@@ -369,6 +369,7 @@
     },
     {"id": "other-all", "source": "gnu", "argv": ["i386.so", "x64.so", "big.so"], "fixture": "other-code", "tree": ["i386.so", "x64.so", "big.so"]},
     {"id": "other-debug", "source": "gnu", "argv": ["-g", "x64.o", "i386.o", "big.o"], "fixture": "other-code", "tree": ["x64.o", "i386.o", "big.o"]},
-    {"id": "other-unneeded", "source": "gnu", "argv": ["--strip-unneeded", "-K", "helper", "i386.o", "big.o"], "fixture": "other-code", "tree": ["i386.o", "big.o"]}
+    {"id": "other-unneeded", "source": "gnu", "argv": ["--strip-unneeded", "-K", "helper", "i386.o", "big.o"], "fixture": "other-code", "tree": ["i386.o", "big.o"]},
+    {"id": "other-index", "source": "gnu", "argv": ["-g", "index64.a"], "fixture": "other-index", "tree": ["index64.a"]}
   ]
 }

@@ -88,11 +88,9 @@ fn address(e: &Elf, symbols: &[Symbol], w: &mut dyn Write, addr: u64) -> Result 
     // Section order breaks ties when TLS and ordinary storage overlap.
     for (index, section) in e.sections.iter().enumerate() {
         if section.flags & 2 != 0 && addr >= section.addr && addr - section.addr < section.size {
-            let end = symbols.partition_point(|s| (usize::from(s.shndx), s.value) <= (index, addr));
+            let end = symbols.partition_point(|s| (s.shndx, s.value) <= (index, addr));
             let (name, base) = match symbols[..end].last() {
-                Some(s) if usize::from(s.shndx) == index && s.value >= section.addr => {
-                    (s.name, s.value)
-                }
+                Some(s) if s.shndx == index && s.value >= section.addr => (s.name, s.value),
                 _ => (section.name, section.addr),
             };
             w.write_all(name)?;

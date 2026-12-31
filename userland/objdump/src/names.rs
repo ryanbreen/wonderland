@@ -1,6 +1,9 @@
 //! Which symbol names an address.
 use crate::View;
-use bu_elf::{cli::*, contents::compression_header, versions::Versions, Elf, Relocation, Section};
+use bu_elf::{
+    cli::*, contents::compression_header, versions::Versions, Elf, Relocation, Section, ABSOLUTE,
+    COMMON,
+};
 use std::{cmp::Reverse, collections::HashMap};
 
 /// The kinds of a symbol, the one that names an address first.
@@ -58,13 +61,13 @@ impl Labels {
         let mapped = symbols.iter().any(|s| s.mapping());
         for (i, s) in symbols.iter().enumerate().skip(1) {
             if s.name.is_empty()
-                || matches!(s.shndx, 0 | 0xfff2)
+                || matches!(s.shndx, 0 | COMMON)
                 || matches!(s.kind(), 3 | 4)
                 || s.mapping()
             {
                 continue;
             }
-            let placed = usize::from(s.shndx) < e.sections.len();
+            let placed = s.shndx < e.sections.len();
             let mut name = s.name.to_vec();
             let bare = name.len();
             if let Some(version) = table.and_then(|t| versions.symbol(t, i)) {
@@ -84,7 +87,7 @@ impl Labels {
                         false => 0,
                     }),
                 size: s.size,
-                section: s.shndx.into(),
+                section: s.shndx,
                 class: match s.kind() {
                     2 => Class::Function,
                     1 => Class::Object,
@@ -104,7 +107,7 @@ impl Labels {
                 name: s.name,
                 value: s.value.wrapping_add(v.adjust),
                 size: 0,
-                section: s.shndx.into(),
+                section: s.shndx,
                 class: Class::Function,
                 rank: 0,
                 synthetic: true,
@@ -133,7 +136,7 @@ impl Labels {
             placed: every
                 .iter()
                 .copied()
-                .filter(|i| section(i) != 0xfff1)
+                .filter(|i| section(i) != ABSOLUTE)
                 .collect(),
             every,
             homes,

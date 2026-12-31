@@ -7,7 +7,7 @@ Refresh the symbol index of an archive.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [10 test cases](../../userland/ranlib/suite).
 
 > [!NOTE]
-> **Limits:** The members of an index are little-endian ELF64 objects. There are no plugins, so `--plugin` is refused.
+> **Limits:** An index has the names of ELF objects only. There are no plugins, so `--plugin` is refused.
 
 ## Usage
 
@@ -15,7 +15,7 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [10
 ranlib [-D|-U] [-t] [@FILE] ARCHIVE ...
 ```
 
-Rebuild each archive index with the same writer as ar s. The index associates defined external names with the archive members that supply them. In messages on a terminal, control characters in names appear as backslash escapes.
+Rebuild each archive index with the same writer as ar s, which replaces the archive as ar does. The index associates defined external names with the archive members that supply them. In messages on a terminal, control characters in names appear as backslash escapes.
 
 ## Options
 

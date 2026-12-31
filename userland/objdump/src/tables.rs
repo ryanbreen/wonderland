@@ -1,6 +1,6 @@
 //! The reports on tables and bytes: -t, -T, -r, -R, -s, and -G.
 use crate::{names, source::Source, View};
-use bu_elf::{cli::*, kinds::older_name, versions::Versions, Elf, Section};
+use bu_elf::{cli::*, kinds::older_name, versions::Versions, Elf, Section, COMMON};
 use std::io::Write;
 
 pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) -> Result {
@@ -22,7 +22,7 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
         }
         let bind = match (s.bind(), s.shndx) {
             (2, _) => " w",
-            (_, 0 | 0xfff2) => "  ",
+            (_, 0 | COMMON) => "  ",
             (0, _) => "l ",
             (10, _) => "u ",
             _ => "g ",
@@ -42,8 +42,8 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
         };
         let value = s.place(e.machine).1;
         // A common symbol has an alignment in place of an address.
-        let (value, size) = match (s.shndx, e.sections.get(usize::from(s.shndx))) {
-            (0xfff2, _) => (s.size, s.value),
+        let (value, size) = match (s.shndx, e.sections.get(s.shndx)) {
+            (COMMON, _) => (s.size, s.value),
             (1.., Some(home)) => (value.wrapping_add(v.shift(home)), s.size),
             _ => (value, s.size),
         };

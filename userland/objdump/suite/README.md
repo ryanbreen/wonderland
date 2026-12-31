@@ -32,7 +32,10 @@ in `dated.a`.
 - `two.c` has two functions, each in a section of its own in `two.o`.
 - `wide.s` has moves with an absolute address, which takes eight bytes with `-M addr32` too, and
   an addend that a 32-bit file has no room for.
-- `property.s` has the note of a 32-bit object that tells its properties.
+- `property.s` has the note of a 32-bit object that tells its properties, and `stack.s` one that
+  tells the size of its stack.
+- `kernel.s` and `kernel.ld` make a small kernel that starts at a low address and runs at a high
+  one. `small.s` has the relocations that x86-64 and i386 share.
 
 The files of the `other-code`, `other-big`, `other-arm`, and `other-isa` fixtures are for x86
 of 64 and 32 bits, for big-endian A64, and for 32-bit Arm of both byte orders.

@@ -133,6 +133,7 @@ iWMMXt and the newer M-profile extensions appear as plain coprocessor or undefin
 instructions. An encoding that the manual calls unpredictable has no mark.
 The formats are ELF and binary, so \-b ihex and \-b srec are refused.
 Stabs are written as they are stored, without decoding their types.
+Compressed debugging sections are expanded up to 1 GiB for one, and 2 GiB for all.
 Private reports by name (\-P) have no form for ELF files.
 .SH EXAMPLES
 Show the instructions of an object file.

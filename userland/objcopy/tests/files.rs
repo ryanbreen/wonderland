@@ -50,6 +50,17 @@ fn a_section_dump_never_replaces_the_object() {
 }
 
 #[test]
+fn another_spelling_of_the_input_is_the_input() {
+    let (dir, bytes) = object("spelling");
+    fs::hard_link(dir.join("in.o"), dir.join("twin")).unwrap();
+    assert!(objcopy(&dir, &["-R.data", "in.o", "./in.o"]));
+    let twin = fs::read(dir.join("twin")).unwrap();
+    assert!(twin.len() < bytes.len());
+    assert_eq!(fs::read(dir.join("in.o")).unwrap(), twin);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_private_output_stays_private() {
     let (dir, mut bytes) = object("private");
     // An executable, as far as its header says.
@@ -79,18 +90,19 @@ fn raw_bytes_may_look_like_an_object() {
 }
 
 #[test]
-fn a_linked_file_keeps_its_class_and_its_machine() {
+fn a_format_for_any_machine_keeps_the_machine() {
     let (dir, mut bytes) = object("format");
     bytes[16] = 2;
     fs::write(dir.join("program"), &bytes).unwrap();
-    for format in ["elf32-littleaarch64", "elf32-little"] {
-        assert!(!objcopy(&dir, &["-O", format, "program"]), "{format}");
-        assert_eq!(fs::read(dir.join("program")).unwrap(), bytes, "{format}");
-    }
-    for input in ["in.o", "program"] {
-        assert!(objcopy(&dir, &["-O", "elf64-little", input, "out"]));
-        let machine = &fs::read(dir.join("out")).unwrap()[18..20];
-        assert_eq!(machine, [183, 0], "{input}");
+    // RISC-V, whose files have no format of their own here.
+    bytes[18] = 243;
+    fs::write(dir.join("other"), &bytes).unwrap();
+    for (input, machine) in [("in.o", 183), ("program", 183), ("other", 243)] {
+        for (format, class) in [("elf64-little", 2), ("elf32-little", 1)] {
+            assert!(objcopy(&dir, &["-O", format, input, "out"]));
+            let out = fs::read(dir.join("out")).unwrap();
+            assert_eq!((out[4], out[18]), (class, machine), "{input} {format}");
+        }
     }
     fs::remove_dir_all(dir).unwrap();
 }

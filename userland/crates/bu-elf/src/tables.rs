@@ -14,7 +14,7 @@ pub struct Relocation<'a> {
 pub struct Synthetic {
     pub name: Vec<u8>,
     pub value: u64,
-    pub shndx: u16,
+    pub shndx: usize,
     pub weak: bool,
 }
 impl Section<'_> {
@@ -33,7 +33,7 @@ impl Symbol<'_> {
     }
     /// The section, or a reserved index, and the address. The address has no part of the low
     /// bit that marks a function as Thumb code.
-    pub fn place(&self, machine: u16) -> (u16, u64) {
+    pub fn place(&self, machine: u16) -> (usize, u64) {
         let thumb = machine == 40 && matches!(self.kind(), 2 | 10);
         (self.shndx, self.value & !u64::from(thumb))
     }
@@ -161,7 +161,7 @@ impl<'a> Elf<'a> {
                 Some(Synthetic {
                     name: [symbol.name, b"@plt"].concat(),
                     value: plt.addr.checked_add(start)?,
-                    shndx: table as u16,
+                    shndx: table,
                     weak: symbol.bind() == 2,
                 })
             })
@@ -255,7 +255,7 @@ impl<'a> Elf<'a> {
                 found.push(Synthetic {
                     name: [&name, &b"@plt"[..]].concat(),
                     value,
-                    shndx: index as u16,
+                    shndx: index,
                     weak,
                 });
             }
@@ -331,15 +331,12 @@ impl<'a> Elf<'a> {
         }
         self.section(b".dynstr").map(|s| s.data).ok_or(BAD)
     }
-    pub fn section_name(&self, index: u16) -> &'a [u8] {
+    pub fn section_name(&self, index: usize) -> &'a [u8] {
         match index {
             0 => b"*UND*",
-            0xfff1 => b"*ABS*",
-            0xfff2 => b"*COM*",
-            _ => self
-                .sections
-                .get(index as usize)
-                .map_or(b"*unknown*", |s| s.name),
+            ABSOLUTE => b"*ABS*",
+            COMMON => b"*COM*",
+            _ => self.sections.get(index).map_or(b"*unknown*", |s| s.name),
         }
     }
 }

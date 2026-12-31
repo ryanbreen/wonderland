@@ -14,4 +14,6 @@ unchanged input. The `mixed` case edits an archive in place that has a member of
 The reference reports the member, keeps its bytes, replaces the archive, and succeeds.
 
 The cases whose names start with `other` read files of other machines: x86 of 64 and 32
-bits, and big-endian A64. The README of objdump's suite tells how they were built.
+bits, and big-endian A64. The README of objdump's suite tells how they were built. The
+archive of `other-index` has one small object. ar writes an index with offsets of 64 bits only for
+archives of 4 GiB, so a script gave it one.

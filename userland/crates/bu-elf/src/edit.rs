@@ -1,5 +1,6 @@
 //! The three ELF editors validate the entire new image before publishing.
 use crate::{targets, Elf, Layout, Section};
+use bu_ar::Staged;
 use std::{
     borrow::Cow,
     ffi::{OsStr, OsString},
@@ -8,11 +9,10 @@ use std::{
     ops::Range,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::MetadataExt,
     },
     path::Path,
     process::ExitCode,
-    sync::atomic::{AtomicU32, Ordering},
 };
 mod args;
 mod class;
@@ -42,73 +42,25 @@ fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
 }
 
+/// Give `target` the contents that `write` makes. `edited` is what the file there was, if they
+/// are its own ones.
 fn publish(
     target: &Path,
     write: impl FnOnce(&mut fs::File) -> Result<()>,
     dates: Option<&fs::Metadata>,
-    in_place: Option<&fs::Metadata>,
+    edited: Option<&fs::Metadata>,
     linked: bool,
 ) -> Result<()> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let resolved;
-    let dest = if target.is_symlink() {
-        resolved = target.canonicalize()?;
-        &resolved
-    } else {
-        target
-    };
-    if dest.exists() && !dest.is_file() {
-        return Err(bad("output is not a regular file"));
-    }
-    let old = dest.metadata().ok();
-    let serial = COUNT.fetch_add(1, Ordering::Relaxed);
-    let temp = dest.with_file_name(format!(".elf-edit-{}-{serial}", std::process::id()));
-    // A new file has the mode that the umask allows, and a linked one can run. While it
-    // is written, the replacement of an existing file is private.
-    let mode = match (&old, linked) {
-        (Some(_), _) => 0o600,
-        (_, true) => 0o777,
-        _ => 0o666,
-    };
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(mode)
-        .open(&temp)?;
-    let result = (|| {
-        write(&mut file)?;
-
-        if let Some(meta) = dates {
-            file.set_times(
-                fs::FileTimes::new()
-                    .set_modified(meta.modified()?)
-                    .set_accessed(meta.accessed()?),
-            )?
-        }
-        let staged = file.metadata()?;
-        let mut mode = staged.mode() & 0o777;
-        if let Some(old) = &old {
-            // Whoever can read a linked file can run it.
-            let run = if linked { old.mode() >> 2 & 0o111 } else { 0 };
-            mode = old.mode() & 0o777 | run
-        }
-        if let Some(meta) = in_place {
-            if (staged.uid(), staged.gid()) != (meta.uid(), meta.gid()) {
-                fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
-            }
-            // Restore special bits only after writes and ownership changes.
-            mode = meta.mode() & 0o7777;
-        }
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        if in_place.is_some() && file.metadata()?.mode() & 0o7777 != mode {
-            return Err(bad("could not preserve mode"));
-        }
-        bu_ar::settle(file, &temp, dest)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
+    let old = target.metadata().ok();
+    // A new file has the mode that the umask allows, and a linked one can run.
+    let mut out = Staged::new(target, edited, if linked { 0o777 } else { 0o666 })?;
+    write(&mut out.file)?;
+    let mode = old.map(|old| {
+        // Whoever can read a linked file can run it.
+        let run = if linked { old.mode() >> 2 & 0o111 } else { 0 };
+        old.mode() & 0o777 | run
+    });
+    out.finish(mode, dates)
 }
 
 /// The error for a number that 32 bits do not hold, and that nothing may cut.
@@ -135,14 +87,6 @@ fn same(a: &Path, b: &Path) -> bool {
         Some((dir.canonicalize().ok()?, p.file_name()?.to_owned()))
     };
     a == b || place(a).is_some_and(|at| place(b) == Some(at))
-}
-
-/// Write a section to a file of its own. A device or a pipe takes the bytes directly.
-fn dump(target: &Path, data: &[u8]) -> Result<()> {
-    if target.metadata().is_ok_and(|m| !m.is_file()) {
-        return fs::write(target, data);
-    }
-    publish(target, |f| f.write_all(data), None, None, false)
 }
 
 /// Edit one object. `label` and `dest` are the names for messages.
@@ -194,11 +138,10 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         }
         let machine = targets::converted(&elf, to);
         let machine = machine.ok_or_else(|| bad("cannot convert between machines"))?;
-        // The code, the tables, and the addresses of a linked file are those of its own format.
         let other = to.layout != elf.layout || machine != elf.machine && elf.machine != 0;
-        if other && (elf.kind != 1 || !elf.programs.is_empty()) {
+        if other && (elf.kind == 4 || class::dynamic(&elf)) {
             return Err(bad(
-                "cannot give a linked file the format of another class or machine",
+                "cannot give a core file, or a file with dynamic tables, the format of another class or machine",
             ));
         }
     }
@@ -235,7 +178,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
                 continue;
             }
         };
-        dump(path(out), sec.data)?;
+        publish(path(out), |f| f.write_all(sec.data), None, None, false)?;
     }
     Ok(bytes)
 }
@@ -263,7 +206,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     }
     let preserve = args.has("preserve-dates");
     let dates = preserve.then_some(&meta);
-    let in_place = (dest == input).then_some(&meta);
+    let edited = same(path(dest), path(input)).then_some(&meta);
     if cmd != "elfedit" && !args.raw() {
         match bu_ar::Archive::detect(source, path(input))? {
             bu_ar::Input::Archive(_) if args.flat() => {
@@ -287,7 +230,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
                         })
                     },
                     dates,
-                    in_place,
+                    edited,
                     false,
                 )?;
                 return Ok(true);
@@ -306,7 +249,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
         path(dest),
         |f| f.write_all(&result),
         dates,
-        in_place,
+        edited,
         !args.flat() && runs(&result),
     )?;
     Ok(true)
@@ -374,6 +317,7 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
 
 #[test]
 fn inplace_strip_preserves_identity_and_dates() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("elf-strip-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let target = dir.join("asset.o");

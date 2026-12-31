@@ -8,9 +8,10 @@ use bu_elf::{
     },
     contents::Debugging,
     functions::Functions,
-    Elf, Section, Symbol,
+    Elf, Section, Symbol, ABSOLUTE, RESERVED,
 };
 use std::{
+    collections::{HashMap, VecDeque},
     ffi::{OsStr, OsString},
     io::{self, BufRead, Read, Write},
     os::unix::ffi::OsStrExt,
@@ -59,7 +60,7 @@ fn address(
     symbols: &[Symbol<'_>],
     decoder: &Options,
     machine: u16,
-) -> Option<(u64, Option<u16>)> {
+) -> Option<(u64, Option<usize>)> {
     let word = word.trim_ascii();
     if let Some(n) = number(word) {
         return Some((n, None));
@@ -77,11 +78,11 @@ fn address(
 /// The sections that the source positions come from: those of the file, or of the file
 /// that holds its debugging information. In an object that has not been linked, each
 /// section starts at zero, and `spread` keeps their addresses apart.
-struct Source<'a> {
-    elf: Elf<'a>,
-    data: Debugging<'a>,
+struct Source<'e, 'a> {
+    elf: &'e Elf<'a>,
+    data: Debugging<'e, 'a>,
 }
-impl Source<'_> {
+impl Source<'_, '_> {
     fn debug(&self) -> bu_dwarf::Debug<'_> {
         bu_dwarf::Debug::parse(!self.elf.layout.little, |name| self.data.get(name))
     }
@@ -101,6 +102,17 @@ impl Source<'_> {
             .filter_map(|(i, s)| Some((i, base(i, s).wrapping_add(inside(s)?))))
             .collect()
     }
+}
+
+/// For each section of `from`, the index of the one of the same name in `to`. Of sections with
+/// one name, the first is the first there.
+fn matches(from: &Elf<'_>, to: &Elf<'_>) -> Vec<Option<usize>> {
+    let mut places: HashMap<&[u8], VecDeque<usize>> = HashMap::new();
+    for (i, s) in to.sections.iter().enumerate() {
+        places.entry(s.name).or_default().push_back(i)
+    }
+    let place = |s: &Section| places.get_mut(s.name)?.pop_front();
+    from.sections.iter().map(place).collect()
 }
 
 fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
@@ -146,16 +158,32 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     };
     let other = linked.as_ref().and_then(|l| Elf::parse(&l.bytes).ok());
     if let Some(other) = &other {
+        // The numbers of the sections are those of this file, which can have fewer.
+        let homes = matches(other, &elf);
         for s in other.sections.iter().filter(|s| s.kind == 2) {
-            symbols.extend(other.symbols(s).map_err(bad)?)
+            symbols.extend(other.symbols(s).map_err(bad)?.into_iter().map(|mut s| {
+                if (1..RESERVED).contains(&s.shndx) {
+                    s.shndx = homes.get(s.shndx).copied().flatten().unwrap_or(ABSOLUTE)
+                }
+                s
+            }))
         }
     }
-    let source = Source { elf, data };
-    let other = other.map(|elf| Source {
+    let source = Source { elf: &elf, data };
+    let other = other.as_ref().map(|elf| Source {
         data: elf.debugging(),
         elf,
     });
     let debug = other.as_ref().unwrap_or(&source).debug();
+    let homes = other.as_ref().map(|other| matches(&elf, other.elf));
+    // The place of an address in the file that has the debugging information.
+    let there = |i: usize, pc: u64| match (&other, &homes) {
+        (Some(other), Some(homes)) => {
+            let base = other.elf.spread(homes[i]?);
+            Some(pc.wrapping_sub(elf.spread(i)).wrapping_add(base))
+        }
+        _ => Some(pc),
+    };
     let pretty = a.has("pretty-print");
     let decoder = Options {
         extended: matches!(
@@ -181,12 +209,12 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
         }
         // The sections of an object that has not been linked all start at zero.
         let section = match home {
-            Some(home) if source.elf.kind == 1 => Some(home.into()),
+            Some(home) if source.elf.kind == 1 => Some(home),
             Some(_) => None,
             None => section,
         };
         let places = source.places(n, section);
-        let with = |(i, pc): &(usize, u64)| Some((*i, *pc, debug.frames(*pc)));
+        let with = |&(i, pc): &(usize, u64)| Some((i, pc, debug.frames(there(i, pc)?)));
         let found = places.iter().filter_map(with).find(|f| !f.2.is_empty());
         let (index, pc, mut frames) = match (found, places.first()) {
             (Some(found), _) => found,
@@ -286,4 +314,21 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         HELP,
         run,
     )
+}
+
+#[test]
+fn a_section_of_another_file_has_the_same_name() {
+    let file = |names: &[&'static str]| {
+        let mut elf = Elf::raw(&[], true);
+        let section = |name: &&'static str| Section {
+            name: name.as_bytes(),
+            ..Section::default()
+        };
+        elf.sections = names.iter().map(section).collect();
+        elf
+    };
+    let whole = file(&["", ".note", ".text", ".text", ".data"]);
+    let stripped = file(&["", ".text", ".text", ".data", ".gnu_debuglink"]);
+    let expected = [Some(0), Some(2), Some(3), Some(4), None];
+    assert_eq!(matches(&stripped, &whole), expected);
 }

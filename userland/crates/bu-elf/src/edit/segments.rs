@@ -10,9 +10,11 @@ const LOAD: u32 = 1;
 /// What follows the program headers in the image, as the input has it.
 pub(super) fn extent(elf: &Elf) -> Range<usize> {
     let first = elf.phoff as usize + elf.programs.len() * elf.layout.program_header();
+    // An emptied segment can keep an offset past the end.
     let ends = elf
         .programs
         .iter()
+        .filter(|p| p.filesz != 0)
         .map(|p| p.offset.saturating_add(p.filesz) as usize);
     first..ends.max().unwrap_or(0).max(first)
 }
@@ -103,14 +105,30 @@ pub(super) fn image(
         };
         let (from, to) = (&elf.sections[head], &parts[head]);
         let vma = to.addr.wrapping_sub(from.addr);
-        let lma = to.lma.wrapping_sub(load_address(elf, from.addr));
+        let lma = |n: usize| {
+            let old = load_address(elf, elf.sections[n].addr);
+            parts[n].lma.wrapping_sub(old)
+        };
+        // A section without contents has nothing to load, so it follows the others.
+        let loaded = |n: &usize| elf.sections[*n].kind != 8;
+        let source = live.iter().copied().find(loaded);
+        let lma_of = |n: usize| match source {
+            Some(source) if !loaded(&n) => lma(source),
+            _ => lma(n),
+        };
+        let lma = lma_of(head);
         for &n in &live {
             let (old, new) = (&elf.sections[n], &parts[n]);
-            if new.addr.wrapping_sub(old.addr) != vma
-                || new.lma.wrapping_sub(load_address(elf, old.addr)) != lma
-            {
+            if new.addr.wrapping_sub(old.addr) != vma || lma_of(n) != lma {
                 return Err(bad("cannot move part of a loaded segment"));
             }
+        }
+        // A loader maps whole pages, so an address and its place in the file, which stays, are the
+        // same modulo the alignment.
+        if p.kind == LOAD && p.align > 1 && !vma.is_multiple_of(p.align) {
+            return Err(bad(
+                "cannot move a loaded segment by less than its alignment",
+            ));
         }
         put(VADDR, p.addr.wrapping_add(vma));
         put(PADDR, p.paddr.wrapping_add(lma));

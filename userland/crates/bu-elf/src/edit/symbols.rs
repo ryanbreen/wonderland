@@ -1,8 +1,6 @@
 //! Which symbols reach the output, and under what name, binding, and order.
-use super::{
-    parts::{Part, COMMON},
-    *,
-};
+use super::{parts::Part, *};
+use crate::{ABSOLUTE, COMMON, RESERVED};
 
 const SECTION: u8 = 3;
 const FILE: u8 = 4;
@@ -30,7 +28,7 @@ pub(super) struct Entry<'a> {
 pub(super) enum Place {
     #[default]
     Undefined,
-    Reserved(u16),
+    Reserved(usize),
     Part(usize),
 }
 
@@ -68,8 +66,8 @@ pub(super) fn select<'a>(
         let (kind, binding) = (sym.info & 15, sym.info >> 4);
         let place = match sym.shndx {
             0 => Place::Undefined,
-            n if n >= 0xff00 => Place::Reserved(n),
-            n => Place::Part(n.into()),
+            RESERVED.. => Place::Reserved(sym.shndx),
+            n => Place::Part(n),
         };
         let home = match place {
             Place::Part(n) => Some(parts.get(n).ok_or_else(|| bad("invalid symbol section"))?),
@@ -143,7 +141,7 @@ pub(super) fn select<'a>(
         };
         if let (Some(p), false) = (home, object) {
             // An executable's symbols hold addresses, so they move with their section.
-            let moved = p.addr.wrapping_sub(elf.sections[sym.shndx as usize].addr);
+            let moved = p.addr.wrapping_sub(elf.sections[sym.shndx].addr);
             entry.value = entry.value.wrapping_add(moved);
             if !elf.layout.wide {
                 entry.value &= u64::from(u32::MAX)
@@ -252,7 +250,7 @@ fn add(out: &mut Vec<Entry>, parts: &[Part], args: &Args, spec: &[u8], object: b
         name: name.to_vec().into(),
         binding: 255,
         section: match section {
-            None => Place::Reserved(0xfff1),
+            None => Place::Reserved(ABSOLUTE),
             Some(s) => Place::Part(
                 parts
                     .iter()

@@ -4,7 +4,7 @@ use bu_elf::{
     names::{self, Names},
     targets,
     versions::Versions,
-    Elf, Section, Symbol,
+    Elf, Section, Symbol, ABSOLUTE, COMMON, RESERVED,
 };
 use std::{borrow::Cow, ffi::OsString, io::Write, process::ExitCode};
 
@@ -120,9 +120,6 @@ struct Row<'a> {
     index: Option<usize>,
 }
 
-/// SHN_COMMON, whose st_value is an alignment. nm prints the size in its place.
-const COMMON: u16 = 0xfff2;
-
 fn section_class(s: &Section) -> u8 {
     let debugging = [&b".debug"[..], b".zdebug", b".gnu.debug"];
     if debugging.iter().any(|n| s.name.starts_with(n)) {
@@ -156,8 +153,8 @@ fn class(elf: &Elf, s: &Symbol, ifunc: &[u8]) -> u8 {
         }
         (2, _) => return if object { b'V' } else { b'W' },
         (10, _) => return b'u',
-        (_, 0xfff1) => b'a',
-        (_, i) => elf.sections.get(i as usize).map_or(b'?', section_class),
+        (_, ABSOLUTE) => b'a',
+        (_, i) => elf.sections.get(i).map_or(b'?', section_class),
     };
     if s.bind() == 0 {
         c
@@ -428,7 +425,7 @@ impl Listing<'_> {
             }
             let mut name = self.names.show(&row.name).into_owned();
             if let Some(v) = row.index.and_then(|i| versions.symbol(table, i)) {
-                if row.symbol.shndx != 0xfff1 || v.name != &*row.name {
+                if row.symbol.shndx != ABSOLUTE || v.name != &*row.name {
                     v.suffix(&mut name, false)
                 }
             }
@@ -471,10 +468,10 @@ impl Lines<'_> {
                     .find_map(|r| self.code(base.wrapping_add(r.offset)))
             });
         }
-        if s.shndx >= 0xff00 || matches!(s.kind(), 3 | 4) {
+        if s.shndx >= RESERVED || matches!(s.kind(), 3 | 4) {
             return None;
         }
-        let address = self.elf.spread(s.shndx.into()).wrapping_add(s.value);
+        let address = self.elf.spread(s.shndx).wrapping_add(s.value);
         self.debug
             .declaration(address, (s.kind() != 2).then_some(s.name))
             .or_else(|| self.code(address))

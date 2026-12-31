@@ -7,7 +7,6 @@ const WRITE: u64 = 1;
 const GROUPED: u64 = 0x200;
 /// SHF_X86_64_LARGE, AMD64 psABI "Section Attribute Flags".
 const LARGE: u64 = 0x1000_0000;
-pub(super) const COMMON: u16 = 0xfff2;
 
 /// One relocation. The symbol is an index into the input's table.
 pub(super) struct Row {
@@ -156,7 +155,9 @@ pub(super) fn load<'a>(elf: &Elf<'a>) -> Result<(Vec<Part<'a>>, Option<usize>)> 
                 });
                 parts[i].gone = true;
             }
-            18 => return Err(bad("extended symbol indices not supported")),
+            // The symbols have them already.
+            18 if table == Some(s.link as usize) => parts[i].gone = true,
+            18 => return Err(bad("invalid extended symbol indices")),
             _ => {}
         }
     }

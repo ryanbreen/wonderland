@@ -7,9 +7,9 @@ Inspect ELF files.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [60 test cases](../../userland/readelf/suite).
 
 > [!NOTE]
-> **Limits:** The names of relocations, flags, and notes are those of Arm and x86 processors. Files of other processors are read, and what is special to their processor appears as a number. This command does not fetch debug information from servers. Names that hold characters outside ASCII are cut at a whole character.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Section contents](#section-contents) · [Debugging data](#debugging-data) · [Names and layout](#names-and-layout) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Section contents](#section-contents) · [Debugging data](#debugging-data) · [Names and layout](#names-and-layout) · [Related](#related)
 
 ## Examples
 
@@ -70,6 +70,10 @@ Select one or more reports for each file. Files may have 32 or 64 bits, either b
 
 - **`-a`**\
   Combine the available reports.
+
+## Limits
+
+The names of relocations, flags, and notes are those of Arm and x86 processors. Files of other processors are read, and what is special to their processor appears as a number. This command does not fetch debug information from servers. Compressed debugging sections are expanded up to 1 GiB for one, and 2 GiB for all. Names that hold characters outside ASCII are cut at a whole character.
 
 ## Section contents
 

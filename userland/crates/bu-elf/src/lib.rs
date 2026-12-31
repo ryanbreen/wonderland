@@ -21,8 +21,13 @@ pub struct Symbol<'a> {
     pub size: u64,
     pub info: u8,
     pub other: u8,
-    pub shndx: u16,
+    /// The index of the section, zero for none, or a reserved index above `RESERVED`.
+    pub shndx: usize,
 }
+/// What is added to the reserved indices, whose numbers a file of very many sections has too.
+pub const RESERVED: usize = 0xffff_0000;
+pub const ABSOLUTE: usize = RESERVED | 0xfff1;
+pub const COMMON: usize = RESERVED | 0xfff2;
 pub struct Program<'a> {
     pub kind: u32,
     pub flags: u32,
@@ -230,13 +235,40 @@ impl<'a> Elf<'a> {
         self.sections.iter().find(|s| s.name == name)
     }
     pub fn symbols(&self, s: &Section<'a>) -> Result<Vec<Symbol<'a>>> {
-        read_symbols(self.layout, s.data, self.symbol_names(s)?)
+        let mut symbols = read_symbols(self.layout, s.data, self.symbol_names(s)?)?;
+        if let Some(more) = self.extended(s) {
+            for (i, symbol) in symbols.iter_mut().enumerate() {
+                self.extend(symbol, more, i)?
+            }
+        }
+        Ok(symbols)
     }
     /// One symbol of a table, by its index.
     fn symbol(&self, s: &Section<'a>, index: usize) -> Result<Symbol<'a>> {
         let names = self.symbol_names(s)?;
         let row = s.data.chunks_exact(self.layout.symbol()).nth(index);
-        read_symbol(self.layout, row.ok_or(BAD)?, names)
+        let mut symbol = read_symbol(self.layout, row.ok_or(BAD)?, names)?;
+        if symbol.shndx == ELSEWHERE {
+            if let Some(more) = self.extended(s) {
+                self.extend(&mut symbol, more, index)?
+            }
+        }
+        Ok(symbol)
+    }
+    /// The section indices that have no room in the symbols of a table: SHT_SYMTAB_SHNDX.
+    fn extended(&self, table: &Section) -> Option<&'a [u8]> {
+        let of = |s: &&Section| {
+            let link = self.sections.get(s.link as usize);
+            s.kind == 18 && link.is_some_and(|t| std::ptr::eq(t.data, table.data))
+        };
+        self.sections.iter().rev().find(of).map(|s| s.data)
+    }
+    fn extend(&self, symbol: &mut Symbol, more: &[u8], index: usize) -> Result<()> {
+        if symbol.shndx == ELSEWHERE {
+            let word = more.chunks_exact(4).nth(index).ok_or(BAD)?;
+            symbol.shndx = self.layout.word(word, 0) as usize;
+        }
+        Ok(())
     }
     /// The strings of a table of symbols, whose own form is checked too.
     fn symbol_names(&self, s: &Section<'a>) -> Result<&'a [u8]> {
@@ -247,6 +279,8 @@ impl<'a> Elf<'a> {
         Ok(self.sections.get(s.link as usize).ok_or(BAD)?.data)
     }
 }
+/// SHN_XINDEX: another section has the index.
+const ELSEWHERE: usize = RESERVED | 0xffff;
 fn read_symbols<'a>(l: Layout, data: &[u8], names: &'a [u8]) -> Result<Vec<Symbol<'a>>> {
     data.chunks_exact(l.symbol())
         .map(|b| read_symbol(l, b, names))
@@ -258,7 +292,10 @@ fn read_symbol<'a>(l: Layout, b: &[u8], names: &'a [u8]) -> Result<Symbol<'a>> {
         name: string(names, l.word(b, 0) as u64)?,
         info: b[l.at(INFO)],
         other: b[l.at(OTHER)],
-        shndx: l.half(b, l.at(SHNDX)),
+        shndx: match l.half(b, l.at(SHNDX)).into() {
+            n @ 0xff00.. => RESERVED | n,
+            n => n,
+        },
         value: l.address(b, l.at(VALUE)),
         size: l.address(b, l.at(SIZE)),
     })

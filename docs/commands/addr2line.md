@@ -7,7 +7,7 @@ Map an ELF address to a source location.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in 9 of its [10 test cases](../../userland/addr2line/suite).
 
 > [!NOTE]
-> **Limits:** The positions come from DWARF data, in the file or in the file that a debugging link names. Stabs are not read. This command does not fetch debug information from servers.
+> **Limits:** The positions come from DWARF data, in the file or in the file that a debugging link names. Stabs are not read. Compressed debugging sections are expanded when they are needed, up to 1 GiB for one and 2 GiB for all. This command does not fetch debug information from servers.
 
 ## Examples
 

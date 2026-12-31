@@ -73,13 +73,10 @@ pub fn generic(name: &[u8], layout: Layout) -> bool {
     named(name).is_some_and(|t| t.machine == 0 && t.layout == layout)
 }
 /// The machine that a file has in another format, if the file can take that format. One for
-/// the files of any processor changes only the class, and the machine stays unless it has no
-/// files of that class.
+/// the files of any processor changes only the class.
 pub fn converted(e: &Elf, to: Target) -> Option<u16> {
-    let held = |t: Target| t.machine == e.machine && t.layout == to.layout;
     match (e.machine, to.machine) {
-        (from, 0) if e.layout == to.layout || ALL.into_iter().any(held) => Some(from),
-        (_, 0) => Some(0),
+        (from, 0) => Some(from),
         (0 | 3, 62) | (0 | 62, 3) => Some(to.machine),
         (from, machine) => (from == 0 || from == machine).then_some(machine),
     }

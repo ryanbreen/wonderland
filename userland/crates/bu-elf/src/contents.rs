@@ -1,7 +1,10 @@
 //! Section contents as a debugger needs them: decompressed, and with the
 //! relocations of an unlinked object applied.
 use super::*;
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    cell::{Cell, OnceCell},
+};
 
 /// SHF_COMPRESSED. The contents start with a header (gABI, "Compression Header").
 pub const COMPRESSED: u64 = 0x800;
@@ -9,6 +12,9 @@ const ZLIB: u32 = 1;
 const ZSTD: u32 = 2;
 /// The largest section this reader expands.
 const LIMIT: u64 = 1 << 30;
+/// The most that all debugging sections of a file expand to. A small damaged file can promise
+/// far more.
+const TOTAL: u64 = 2 << 30;
 
 /// A writer that refuses more than the size that the section header promises.
 struct Bounded(Vec<u8>, usize);
@@ -179,8 +185,8 @@ impl<'a> Elf<'a> {
                 else {
                     continue;
                 };
-                let mut value = symbol.value.wrapping_add(if symbol.shndx < 0xff00 {
-                    base(symbol.shndx.into())
+                let mut value = symbol.value.wrapping_add(if symbol.shndx < RESERVED {
+                    base(symbol.shndx)
                 } else {
                     0
                 });
@@ -217,30 +223,53 @@ impl<'a> Elf<'a> {
     }
 
     /// The debugging sections, ready for a line or name lookup by `spread` address.
-    pub fn debugging(&self) -> Debugging<'a> {
-        Debugging(
-            self.sections
-                .iter()
-                .enumerate()
+    pub fn debugging(&self) -> Debugging<'_, 'a> {
+        let sections = self.sections.iter().enumerate();
+        Debugging {
+            elf: self,
+            left: Cell::new(TOTAL),
+            sections: sections
                 .map(|(i, s)| (i, s, bu_dwarfdump::plain(s.name)))
                 .filter(|(_, s, name)| name.starts_with(b".debug_") && s.kind != 8)
-                .filter_map(|(i, _, name)| {
-                    Some((name, self.relocated(i, |n| self.spread(n)).ok()?))
-                })
+                .map(|(i, _, name)| (i, name, OnceCell::new()))
                 .collect(),
-        )
+        }
+    }
+
+    /// The size that a compressed section promises, or zero.
+    fn promised(&self, index: usize) -> u64 {
+        let section = &self.sections[index];
+        if section.flags & COMPRESSED != 0 {
+            return compression_header(self.layout, section.data).map_or(0, |h| h.1);
+        }
+        gnu_compression(section.name, section.data).map_or(0, |(size, _)| size)
     }
 }
 
-/// A section's name when it is not compressed, and its contents.
-type Expanded<'a> = (Cow<'a, [u8]>, Cow<'a, [u8]>);
-pub struct Debugging<'a>(Vec<Expanded<'a>>);
-impl Debugging<'_> {
+/// The index of a section, its name when it is not compressed, and its contents, once something
+/// has asked for them.
+type Expanded<'a> = (usize, Cow<'a, [u8]>, OnceCell<Cow<'a, [u8]>>);
+/// The debugging sections of a file. Each is expanded when it is asked for.
+pub struct Debugging<'e, 'a> {
+    elf: &'e Elf<'a>,
+    /// How much may still be expanded.
+    left: Cell<u64>,
+    sections: Vec<Expanded<'a>>,
+}
+impl Debugging<'_, '_> {
+    /// The contents of a section. One that cannot be read has none.
     pub fn get(&self, name: &[u8]) -> &[u8] {
-        self.0
-            .iter()
-            .find(|(n, _)| **n == *name)
-            .map_or(&[], |(_, data)| data)
+        let Some((index, _, data)) = self.sections.iter().find(|(_, n, _)| **n == *name) else {
+            return &[];
+        };
+        data.get_or_init(|| {
+            let Some(left) = self.left.get().checked_sub(self.elf.promised(*index)) else {
+                return Cow::default();
+            };
+            self.left.set(left);
+            let data = self.elf.relocated(*index, |n| self.elf.spread(n));
+            data.unwrap_or_default()
+        })
     }
 }
 
@@ -264,4 +293,27 @@ fn refuse_a_section_that_expands_past_its_header() {
     assert_eq!(decompress(Layout::default(), &data).unwrap(), b"12345");
     data.truncate(header - 1);
     assert!(decompress(Layout::default(), &data).is_err());
+}
+
+#[test]
+fn the_debugging_sections_share_one_limit() {
+    let text = [7; 1000];
+    let mut stream = 1000u64.to_be_bytes().to_vec();
+    stream.splice(0..0, *b"ZLIB");
+    let format = bu_flate::Format::Zlib;
+    bu_flate::encode(&mut &text[..], &mut stream, format, 6, None, 0).unwrap();
+    let section = |name| Section {
+        name,
+        kind: 1,
+        data: &stream,
+        ..Section::default()
+    };
+    let mut elf = Elf::raw(&[], true);
+    elf.sections = vec![section(b".zdebug_info"), section(b".zdebug_line")];
+    let data = elf.debugging();
+    data.left.set(1999);
+    assert_eq!(data.get(b".debug_line"), text);
+    // What was asked for once stays, and there is no room for the other.
+    assert!(data.get(b".debug_info").is_empty());
+    assert_eq!(data.get(b".debug_line"), text);
 }

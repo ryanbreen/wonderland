@@ -127,15 +127,15 @@ impl Edited {
     fn len(&self) -> usize {
         self.bytes.len() + self.kept.len()
     }
-    /// Pad to a section's alignment. Nothing maps these sections from the file, so eight
-    /// bytes are enough for any of them.
+    /// Pad to a section's alignment. Nothing maps these sections from the file, so no more than
+    /// a page is needed for any of them.
     fn align(&mut self, align: u64) -> Result<u64> {
         let align = align.max(1);
         if !align.is_power_of_two() {
             return Err(bad("invalid section alignment"));
         }
         let end = (self.len())
-            .checked_next_multiple_of(align.min(8) as usize)
+            .checked_next_multiple_of(align.min(0x1000) as usize)
             .ok_or_else(|| bad("alignment overflow"))?;
         grow(&mut self.bytes, end - self.kept.len(), 0)?;
         Ok(end as u64)
@@ -284,7 +284,7 @@ pub(super) fn from_binary(
     let mut names = vec![0];
     let mut records = vec![0; l.symbol()];
     for (suffix, index, value) in [
-        (b"_start".as_slice(), 1u16, 0),
+        (b"_start".as_slice(), 1, 0),
         (b"_end", 1, input.len()),
         (b"_size", 0xfff1, input.len()),
     ] {
@@ -368,8 +368,8 @@ fn record(
 pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Edited> {
     let target = args.get("output-target").and_then(targets::named);
     let to = target.map_or(elf.layout, |t| t.layout);
-    if elf.shstrndx == 0 || elf.sections.len() >= 0xff00 {
-        return Err(bad("missing or extended section table"));
+    if elf.shstrndx == 0 {
+        return Err(bad("missing section table"));
     }
     let mode = Mode::new(args, strip);
     let (mut parts, table) = parts::load(elf)?;
@@ -392,8 +392,8 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     let machine = machine.unwrap_or(elf.machine);
     // Both forms of x86-64 files share their relocation types.
     let same = machine == elf.machine && (to == elf.layout || machine == 62);
-    if !same && parts.iter().any(related) {
-        return Err(bad("relocations cannot change to those of another format"));
+    if !same {
+        class::relocations(&mut parts, elf.machine, machine)?;
     }
     Output::number(elf, parts, entries, to)?.write(elf, (args, dest), &gone, machine)
 }
@@ -405,8 +405,11 @@ struct Output<'a> {
     /// The output index of each part, and of its relocations.
     index: Vec<u32>,
     relocations: Vec<u32>,
-    /// The output index of the static symbol table, if there is one. Its strings follow it.
+    /// The output index of the static symbol table, if there is one. Its strings follow it, but
+    /// for the section numbers that have no room in it.
     table: u32,
+    /// Whether there are such numbers.
+    extended: bool,
     /// The output index of the section names, which come last.
     names: u32,
     /// The output index of each input symbol.
@@ -435,9 +438,8 @@ impl<'a> Output<'a> {
             table = next;
             next += 2;
         }
-        if next >= 0xff00 {
-            return Err(bad("too many output sections"));
-        }
+        let extended = table != 0 && next >= 0xff00;
+        next += u32::from(extended);
         let count = entries.iter().map(|e| e.source + 1).max().unwrap_or(1);
         let mut symbols = vec![0; count];
         for (i, e) in entries.iter().enumerate().filter(|(_, e)| e.source != 0) {
@@ -456,16 +458,16 @@ impl<'a> Output<'a> {
             index,
             relocations,
             table,
+            extended,
             names: next,
             symbols,
         })
     }
 
-    fn symbol_table(&self, args: &Args, dest: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    /// The symbols, their strings, and the section numbers that have no room in them.
+    fn symbol_table(&self, args: &Args, dest: &[u8]) -> Result<[Vec<u8>; 3]> {
         for e in &self.entries {
-            // An address of 32 bits can stand with its sign.
-            let signed = i32::try_from(e.value as i64).is_ok();
-            let (what, n) = match (self.to.holds(e.value) || signed, self.to.holds(e.size)) {
+            let (what, n) = match (self.to.holds_address(e.value), self.to.holds(e.size)) {
                 (true, true) => continue,
                 (true, _) => (&b"': size"[..], e.size),
                 _ => (&b"': value"[..], e.value),
@@ -489,12 +491,23 @@ impl<'a> Output<'a> {
             .collect();
         let (strings, offsets) = strings.finish()?;
         let mut records = vec![0; self.to.symbol()];
+        let mut far = vec![0; 4];
         for (e, name) in self.entries.iter().zip(names) {
             let section = match e.section {
                 Place::Undefined => 0,
-                Place::Reserved(n) => n,
-                Place::Part(n) => self.index[n] as u16,
+                Place::Reserved(n) => n as u16,
+                Place::Part(n) => match self.index[n] {
+                    // SHN_XINDEX
+                    index @ 0xff00.. => {
+                        let at = far.len();
+                        far.resize(at + 4, 0);
+                        self.to.put_word(&mut far, at, index);
+                        0xffff
+                    }
+                    index => index as u16,
+                },
             };
+            far.resize(records.len() / self.to.symbol() * 4 + 4, 0);
             let marks = (e.binding << 4 | e.kind, e.other);
             records.extend(record(
                 self.to,
@@ -505,7 +518,7 @@ impl<'a> Output<'a> {
                 e.size,
             ));
         }
-        Ok((records, strings))
+        Ok([records, strings, far])
     }
 
     /// Repair the section and symbol indices that contents hold. Others stay as they are.
@@ -523,6 +536,10 @@ impl<'a> Output<'a> {
                             .index
                             .get(old as usize)
                             .ok_or_else(|| bad("invalid table reference"))?;
+                        // Dynamic symbols have no other place for a number.
+                        if new >= 0xff00 {
+                            return Err(bad("too many sections for the dynamic symbols"));
+                        }
                         from.put_half(sym, at, new as u16);
                     }
                 }
@@ -553,6 +570,10 @@ impl<'a> Output<'a> {
         let (to, addend) = (self.to, rows.kind == 4);
         let size = to.address_size();
         data = vec![0; rows.rows.len() * to.relocation(addend)];
+        let holds = |what, n| match what {
+            "offset" => to.holds_address(n),
+            what => what == "addend" || to.holds(n),
+        };
         for (r, row) in rows
             .rows
             .iter()
@@ -569,7 +590,7 @@ impl<'a> Output<'a> {
                     !addend || i32::try_from(r.addend as i64).is_ok(),
                 ),
             ] {
-                if to.wide || fits && (what == "addend" || to.holds(n)) {
+                if to.wide || fits && holds(what, n) {
                     continue;
                 }
                 let place = format!("+{:x}: relocation {what}", r.offset);
@@ -602,25 +623,14 @@ impl<'a> Output<'a> {
             elf.bytes[..elf.layout.file_header()].to_vec()
         } else {
             let hollow = args.has("only-keep-debug");
-            if !hollow && !empty && !gone.contains(&true) {
+            if !hollow && !empty && !gone.contains(&true) && to == elf.layout {
                 kept = segments::extent(elf);
             }
             segments::image(elf, &mut self.parts, gone, hollow, &kept)?
         };
         if to != elf.layout {
-            data.resize(head, 0);
-            data[16..].fill(0);
-            data[4] = if to.wide { 2 } else { 1 };
-            data[5] = if to.little { 1 } else { 2 };
-            to.put_half(&mut data, 16, elf.kind);
-            to.put_word(&mut data, 20, 1);
-            to.put_word(&mut data, to.at(file::FLAGS), elf.flags);
-            to.put_half(&mut data, to.at(file::EHSIZE), head as u16);
-            to.put_half(
-                &mut data,
-                to.at(file::SHENTSIZE),
-                to.section_header() as u16,
-            );
+            let wrong = |what: &[u8], n| too_large(args, dest, what, n);
+            class::headers(&mut data, elf, &self.parts, to, wrong)?;
         }
         to.put_half(&mut data, 18, machine);
         if empty {
@@ -639,7 +649,7 @@ impl<'a> Output<'a> {
             sum if args.start.is_some() && !elf.layout.wide && !to.wide => sum as u32 as u64,
             sum => sum,
         };
-        if !to.holds(entry) {
+        if !to.holds_address(entry) {
             return Err(too_large(args, dest, b"start address", entry));
         }
         to.put_address(&mut data, to.at(file::ENTRY), entry);
@@ -673,14 +683,22 @@ impl<'a> Output<'a> {
                     if p.offset < head as u64 {
                         return Err(bad("invalid mapped section extent"));
                     }
-                    if elf.sections[i].size != p.size || elf.sections[i].kind == 8 {
+                    let mut data = std::mem::take(&mut p.data);
+                    let old = elf.sections[i].size;
+                    // Notes of the smaller class leave a gap.
+                    if to != elf.layout && p.size < old {
+                        data.to_mut().resize(old as usize, 0)
+                    } else if old != p.size || elf.sections[i].kind == 8 {
                         return Err(bad("cannot resize a mapped section"));
                     }
-                    out.place(p.offset as usize, std::mem::take(&mut p.data))?;
+                    out.place(p.offset as usize, data)?;
                 }
                 continue;
             }
-            p.offset = out.align(p.align.min(to.address_size() as u64))?;
+            p.offset = out.align(match elf.programs.is_empty() {
+                true => p.align.min(to.address_size() as u64),
+                false => p.align,
+            })?;
             if p.kind != 8 {
                 out.bytes.extend_from_slice(&p.data);
             }
@@ -690,11 +708,10 @@ impl<'a> Output<'a> {
         let mut strings = Strings::default();
         let mut names = vec![strings.add(&b""[..]); directory.len()];
         if self.table != 0 {
-            let (records, text) = self.symbol_table(args, dest)?;
+            let [records, text, far] = self.symbol_table(args, dest)?;
             let locals = self.entries.iter().filter(|e| e.binding == 0).count() as u64 + 1;
             let t = self.table as usize;
             names[t] = strings.add(&b".symtab"[..]);
-            names[t + 1] = strings.add(&b".strtab"[..]);
             let size = to.address_size() as u64;
             let at = out.align(size)?;
             out.bytes.extend(&records);
@@ -704,13 +721,21 @@ impl<'a> Output<'a> {
                 0,
                 at,
                 records.len() as u64,
-                t as u64 + 1,
+                t as u64 + 1 + u64::from(self.extended),
                 locals,
                 size,
                 to.symbol() as u64,
                 0,
             ];
-            directory[t + 1] = [3, 0, 0, out.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
+            let mut next = t + 1;
+            if self.extended {
+                let (at, size) = (out.align(4)?, far.len() as u64);
+                directory[next] = [18, 0, 0, at, size, t as u64, 0, 4, 4, 0];
+                out.bytes.extend(far);
+                next += 1;
+            }
+            names[next] = strings.add(&b".strtab"[..]);
+            directory[next] = [3, 0, 0, out.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
             out.bytes.extend(text);
         }
         let last = self.names as usize;
@@ -731,14 +756,14 @@ impl<'a> Output<'a> {
                 }
                 _ => p.info,
             };
-            for (what, value) in [
-                (&b"': flags"[..], p.flags),
-                (b"': address", p.addr),
-                (b"': size", p.size),
-                (b"': alignment", p.align),
-                (b"': size of its entries", p.entsize),
+            for (what, value, fits) in [
+                (&b"': flags"[..], p.flags, to.holds(p.flags)),
+                (b"': address", p.addr, to.holds_address(p.addr)),
+                (b"': size", p.size, to.holds(p.size)),
+                (b"': alignment", p.align, to.holds(p.align)),
+                (b"': size of its entries", p.entsize, to.holds(p.entsize)),
             ] {
-                if !to.holds(value) {
+                if !fits {
                     let what = [b"section `", &p.name[..], what].concat();
                     return Err(too_large(args, dest, &what, value));
                 }
@@ -777,6 +802,9 @@ impl<'a> Output<'a> {
                 ];
             }
         }
+        if self.extended {
+            names[self.table as usize + 1] = strings.add(&b".symtab_shndx"[..]);
+        }
         if !headers {
             to.put_address(&mut out.bytes, to.at(file::SHOFF), 0);
             out.bytes[to.at(file::SHENTSIZE)..head].fill(0);
@@ -789,10 +817,24 @@ impl<'a> Output<'a> {
         out.bytes.extend(text);
         let start = out.align(to.address_size() as u64)?;
         to.put_address(&mut out.bytes, to.at(file::SHOFF), start);
+        // The header has no room for numbers from SHN_LORESERVE on. The first section header has
+        // them instead (gABI, "ELF Header").
+        let (mut count, mut strings) = (directory.len(), last);
+        if count >= 0xff00 {
+            directory[0][4] = count as u64;
+            count = 0;
+        }
+        if strings >= 0xff00 {
+            directory[0][5] = last as u64;
+            strings = 0xffff;
+        }
+        if elf.programs.len() >= 0xffff {
+            directory[0][6] = elf.programs.len() as u64;
+        }
         for (place, value) in [
             (file::SHENTSIZE, to.section_header()),
-            (file::SHNUM, directory.len()),
-            (file::SHSTRNDX, last),
+            (file::SHNUM, count),
+            (file::SHSTRNDX, strings),
         ] {
             to.put_half(&mut out.bytes, to.at(place), value as u16);
         }
@@ -1028,6 +1070,41 @@ mod tests {
         for name in ["logo_start", "logo_end", "logo_size"] {
             assert!(names.contains(&name.as_bytes()), "{name}")
         }
+    }
+
+    #[test]
+    fn a_symbol_can_be_in_a_section_past_the_reserved_numbers() {
+        let words = ["-Ibinary", "-Oelf32-i386"];
+        let bytes = from_binary(b"data", b"asset", &parse(&words), false, b"").unwrap();
+        let mut elf = Elf::parse(&bytes).unwrap();
+        let data = elf.sections[1].clone();
+        // The symbols stay in the section that was the first.
+        let name = |n: u8| Section {
+            name: if n == 0 { b".last" } else { b".more" },
+            ..data.clone()
+        };
+        elf.sections[1] = name(1);
+        elf.sections.extend((0..0xff00).map(|_| name(1)));
+        elf.sections.push(name(0));
+        let last = elf.sections.len() - 1;
+        let add = format!("--add-symbol=far=.last:2");
+        let far = edited(&elf, &parse(&[&add]), false, b"").unwrap();
+        let far = Elf::parse(&far).unwrap();
+        // The table of symbols, their strings, and the names of the sections came after the first
+        // one, and the numbers of the sections are new.
+        let home = |elf: &Elf, name: &[u8]| {
+            let symbols = elf.symbols(elf.section(b".symtab").unwrap()).unwrap();
+            symbols.iter().find(|s| s.name == name).unwrap().shndx
+        };
+        assert_eq!(home(&far, b"far"), last - 3);
+        assert_eq!(home(&far, b"_binary_asset_size"), crate::ABSOLUTE);
+        assert_eq!(far.section_name(last - 3), b".last");
+        // Another edit reads the numbers that this one wrote.
+        let near = edited(&far, &parse(&["-R", ".more"]), false, b"");
+        let near = near.unwrap_or_else(|e| panic!("{e}"));
+        let near = Elf::parse(&near).unwrap();
+        assert_eq!(near.section_name(home(&near, b"far")), b".last");
+        assert!(near.section(b".symtab_shndx").is_none());
     }
 
     #[test]

@@ -95,6 +95,10 @@ impl Layout {
     pub fn holds(self, n: u64) -> bool {
         self.wide || n <= u32::MAX.into()
     }
+    /// The same for an address. One of 32 bits can stand with its sign.
+    pub fn holds_address(self, n: u64) -> bool {
+        self.holds(n) || i32::try_from(n as i64).is_ok()
+    }
     /// The size of an address, an offset, or a size.
     pub fn address_size(self) -> usize {
         self.at((8, 4))

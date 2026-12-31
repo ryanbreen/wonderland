@@ -41,7 +41,7 @@ Use one or more report options. With no file, read a.out. Report archive members
 
 ## Limits
 
-This command disassembles the code of Arm and x86 processors. Other processors are left out on purpose. The other reports work on their ELF files too. Of the x86 instructions, APX (the REX2 prefix, the registers r16 to r31, and the promoted forms) is not read. Of 32-bit Arm, the coprocessor extensions FPA and iWMMXt and the newer M-profile extensions appear as plain coprocessor or undefined instructions. An encoding that the manual calls unpredictable has no mark. The formats are ELF and binary, so `-b` ihex and `-b` srec are refused. Stabs are written as they are stored, without decoding their types. Private reports by name (`-P`) have no form for ELF files.
+This command disassembles the code of Arm and x86 processors. Other processors are left out on purpose. The other reports work on their ELF files too. Of the x86 instructions, APX (the REX2 prefix, the registers r16 to r31, and the promoted forms) is not read. Of 32-bit Arm, the coprocessor extensions FPA and iWMMXt and the newer M-profile extensions appear as plain coprocessor or undefined instructions. An encoding that the manual calls unpredictable has no mark. The formats are ELF and binary, so `-b` ihex and `-b` srec are refused. Stabs are written as they are stored, without decoding their types. Compressed debugging sections are expanded up to 1 GiB for one, and 2 GiB for all. Private reports by name (`-P`) have no form for ELF files.
 
 ## Reports
 

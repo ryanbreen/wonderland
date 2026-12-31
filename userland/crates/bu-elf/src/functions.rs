@@ -1,5 +1,5 @@
 //! The function around an address, by the symbol table alone.
-use crate::Symbol;
+use crate::{Symbol, RESERVED};
 
 /// The most symbols that one question looks at, so that a damaged table takes no longer.
 const LOOK: usize = 4096;
@@ -42,12 +42,12 @@ impl Functions {
             .enumerate()
             .filter(|(_, s)| {
                 matches!(s.kind(), 0 | 2 | 10)
-                    && !matches!(s.shndx, 0 | 0xff00..)
+                    && !matches!(s.shndx, 0 | RESERVED..)
                     && !s.name.is_empty()
                     && !s.mapping()
             })
             .map(|(symbol, s)| Entry {
-                section: s.shndx.into(),
+                section: s.shndx,
                 value: s.place(machine).1,
                 size: s.size.max(1),
                 label: s.kind() == 0,

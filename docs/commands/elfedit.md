@@ -15,7 +15,7 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [9 
 elfedit [INPUT-FILTER ...] OUTPUT-OPTION ... FILE ...
 ```
 
-Check the selected input fields before changing any bytes in a file. Each edit replaces the named file by rename. Other hard links keep the previous bytes. Changing a header never translates the instructions.
+Check the selected input fields before changing any bytes in a file. Each edit replaces the named file by rename. A file with several hard links is written in place, and so is one whose owner or attributes a new file cannot get. If that fails, the message names the staged file, which stays. Changing a header never translates the instructions.
 
 ## Options
 

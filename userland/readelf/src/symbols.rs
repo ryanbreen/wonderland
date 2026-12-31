@@ -1,6 +1,6 @@
 //! Symbol tables, from the sections, the dynamic segment, or an LTO object.
 use super::*;
-use bu_elf::{versions::Version, Symbol};
+use bu_elf::{versions::Version, Symbol, ABSOLUTE, COMMON, RESERVED};
 
 pub(super) fn report(v: &View, ordinary: bool, w: &mut dyn Write) -> Result {
     let e = v.e;
@@ -113,9 +113,10 @@ fn rows(v: &View, version: Finder, symbols: &[Symbol], w: &mut dyn Write) -> Res
         }
         let (index, section) = match sym.shndx {
             0 => ("UND".into(), None),
-            65521 => ("ABS".into(), None),
-            65522 => ("COM".into(), None),
-            i => (i.to_string(), v.e.sections.get(i as usize)),
+            ABSOLUTE => ("ABS".into(), None),
+            COMMON => ("COM".into(), None),
+            i @ RESERVED.. => ((i - RESERVED).to_string(), None),
+            i => (i.to_string(), v.e.sections.get(i)),
         };
         write!(w, " {index:>4} ")?;
         if extra {
@@ -130,7 +131,7 @@ fn rows(v: &View, version: Finder, symbols: &[Symbol], w: &mut dyn Write) -> Res
         };
         let mut suffix = Vec::new();
         if let Some(version) = version(i) {
-            if sym.shndx != 0xfff1 || version.name != raw {
+            if sym.shndx != ABSOLUTE || version.name != raw {
                 version.suffix(&mut suffix, true);
             }
         }

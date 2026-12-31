@@ -50,7 +50,8 @@ Raise or restore the nesting limit of names.
 Print usage or the version.
 .SH LIMITS
 The positions come from DWARF data, in the file or in the file that a debugging link names.
-Stabs are not read. This command does not fetch debug information from servers.
+Stabs are not read. Compressed debugging sections are
+expanded when they are needed, up to 1 GiB for one and 2 GiB for all. This command does not fetch debug information from servers.
 .SH EXAMPLES
 Name the function, the file, and the line of two addresses of a program.
 .EX

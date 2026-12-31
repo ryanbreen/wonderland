@@ -111,7 +111,7 @@ impl<'a> Tables<'a, '_> {
         Ok(match found.and_then(|i| rows[i].symbol.as_ref()) {
             Some(symbol) => Aim {
                 address: near.wrapping_add(symbol.value),
-                symbol: Some((usize::from(symbol.shndx), symbol.name)),
+                symbol: Some((symbol.shndx, symbol.name)),
             },
             None => Aim {
                 address: near.wrapping_add(at),

@@ -423,7 +423,7 @@ impl<'a, 'v> Code<'a, 'v> {
         let mut map = Vec::new();
         if let Some(table) = e.sections.iter().find(|s| s.kind == 2) {
             for s in e.symbols(table).map_err(bad)? {
-                if usize::from(s.shndx) == index && s.mapping() {
+                if s.shndx == index && s.mapping() {
                     let kind = match s.name.get(1) {
                         Some(b'd') if !self.all => Contents::Data,
                         Some(b't') if arm => Contents::Thumb,

@@ -37,8 +37,9 @@ unchanged input. `tests/files.rs` tests what no captured case shows:
 
 - A format for any machine, such as `elf64-little`, keeps the machine of the input. The
   reference writes none, and then nothing can run or disassemble the file.
-- A linked file cannot get the format of another class or machine. The reference writes one that
-  cannot run.
+- A linked file with dynamic tables cannot get the format of another class or machine. The
+  reference writes one that no dynamic linker can load. A linked file without them can, as a
+  kernel for a 32-bit boot loader.
 - A value that a 32-bit file has no room for ends the edit. The reference cuts all but addends.
 - `--set-section-flags` wins over what the name of a new section says. In the reference, the name
   adds its flags.
