@@ -80,6 +80,9 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
         set16(&mut m, at, mark.min(0xffff));
     }
     for (i, slot) in t.slots.iter().take(16).enumerate() {
+        if slot.is_none() && be32(&m, 312 + 12 * i) == 0 {
+            continue;
+        }
         let values = slot.as_ref().map_or([0; 3], |p| {
             [p.size, p.start, usize::from_str_radix(&p.kind, 16).unwrap_or(0)]
         });
@@ -94,16 +97,19 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
             let had = file(&m, i);
             let e = &mut m[FILES + 16 * i..][..16];
             let Some(p) = slot else {
-                e.fill(0);
+                // A file without bytes is not shown.
+                if had.is_some_and(|had| had.1 > 0) {
+                    e.fill(0);
+                }
                 continue;
             };
             let bytes = match had {
                 Some((start, bytes, _)) if start == p.start && bytes.div_ceil(t.sector) == p.size => bytes,
                 _ => p.size * t.sector,
             };
-            e[..8].fill(0);
-            for (to, from) in e.iter_mut().zip(p.name.bytes()).take(8) {
-                *to = from
+            if text(&e[..8]) != p.name {
+                e[..8].fill(0);
+                e[..p.name.len()].copy_from_slice(p.name.as_bytes());
             }
             set32(e, 8, p.start);
             set32(e, 12, bytes);
@@ -112,6 +118,7 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
             }
         }
         match boot {
+            Some(name) if name == t.boot_file() => {}
             Some(name) => set_text(&mut m[8..24], &name),
             // The machine starts none of the files that were there.
             None if (0..MOST).any(|i| file(&t.own.body, i).is_some_and(|file| file.2 == t.boot_file())) => m[8..24].fill(0),

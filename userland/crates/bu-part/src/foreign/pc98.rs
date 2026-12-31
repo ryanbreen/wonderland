@@ -82,7 +82,9 @@ pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     for (i, slot) in t.slots.iter().enumerate() {
         let e = &mut m[t.sector + ENTRY * i..][..ENTRY];
         let Some(p) = slot else {
-            e.fill(0);
+            if e[..2] != [0, 0] {
+                e.fill(0);
+            }
             continue;
         };
         if e[..2] == [0, 0] || decode(e, shape) != Some([p.start, p.size]) {

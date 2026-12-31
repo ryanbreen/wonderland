@@ -108,6 +108,11 @@ impl Move {
         })
     }
 
+    /// The bytes of the disk that the data goes to, and their end.
+    pub fn new_place(&self) -> [u64; 2] {
+        [self.to, self.to + self.size].map(|n| (n * self.sector) as u64)
+    }
+
     /// Tell what is to be moved.
     pub fn show(&self, out: &mut impl Write, no_act: bool) -> Result<()> {
         writeln!(out, "\nData move:{}", if no_act { " (--no-act)" } else { "" })?;

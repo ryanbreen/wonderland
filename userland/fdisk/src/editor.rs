@@ -1400,11 +1400,7 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     fn write(&mut self) -> Result<u8> {
-        // A table that cannot be written must not cost a file system its
-        // signature.
-        self.table.check(self.file)?;
-        self.found.remove(&self.table)?;
-        self.table.save(self.file)?;
+        self.table.save_with(self.file, &self.found.besides(&self.table))?;
         if self.outer.is_some() {
             self.changed = false;
             let node = String::from_utf8_lossy(&self.path).into_owned();

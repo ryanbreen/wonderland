@@ -83,6 +83,10 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
     let mut m = t.own.body.clone();
     for (i, slot) in t.slots.iter().enumerate() {
         let p = slot.as_ref();
+        // An entry without sectors can have a type all the same.
+        if p.is_none() && be32(&m, 448 + 8 * i) == 0 {
+            continue;
+        }
         let get = |field: fn(&Partition) -> usize| p.map_or(0, field);
         set16(&mut m, 142 + 4 * i, get(|p| usize::from_str_radix(&p.kind, 16).unwrap_or(0)));
         set16(&mut m, 144 + 4 * i, get(|p| p.attributes));

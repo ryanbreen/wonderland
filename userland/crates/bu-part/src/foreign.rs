@@ -6,7 +6,11 @@
 //!
 //! The layouts are those of tables that fdisk 2.41.5 and parted 3.6 made, with one field changed
 //! at a time.
-use super::{invalid, read, write, Partition, Scheme, Table};
+use super::{
+    invalid, read,
+    save::{in_the_way, Old, Step},
+    Partition, Scheme, Table,
+};
 use bu_uuid::Uuid;
 use std::{
     fs::File,
@@ -137,23 +141,21 @@ pub(super) fn find(f: &mut File, sector: usize, sectors: usize, kinds: &[Scheme]
     Ok(None)
 }
 
-/// A new table takes the place of one of these: take the marks off that are not where it
-/// writes. M is the first sector, which is written later.
-fn clear(f: &mut File, m: &mut [u8], sector: usize) -> Result<()> {
-    let is_label = sgi::is_there(m) || m[bsd::SPARE..bsd::SPARE + 4] == bsd::MAGIC || pc98::is_there(m);
-    if is_label || &m[..2] == b"ER" && mac::is_there(f, sector)? {
-        m[..440].fill(0);
-    }
-    let sectors = bu_probe::size(f)? as usize / sector;
-    if let Some(at) = amiga::place(f, sector, sectors)? {
-        write(f, at * sector, &[0; 4])?;
-        m.copy_from_slice(&read(f, 0, m.len())?);
-    }
+/// Whether a table has its mark where others have what a machine starts from.
+pub(super) fn is_in_start(f: &mut File, sector: usize) -> Result<bool> {
+    let m = read(f, 0, 512)?;
+    let is_label = sgi::is_there(&m) || m[bsd::SPARE..bsd::SPARE + 4] == bsd::MAGIC || pc98::is_there(&m);
+    Ok(is_label || mac::is_there(f, sector)?)
+}
+
+/// The bytes behind the first sector that mark one of these tables: the first one, and how many.
+pub(super) fn marks(f: &mut File, sector: usize, sectors: usize) -> Result<Vec<[usize; 2]>> {
+    let mut found: Vec<_> = amiga::places(f, sector, sectors)?.into_iter().map(|at| [at * sector, 4]).collect();
     let second = read(f, sector, 512)?;
     if second[..4] == bsd::MAGIC || &second[..2] == b"PM" {
-        write(f, sector, &[0; 512])?;
+        found.push([sector, 512]);
     }
-    Ok(())
+    Ok(found)
 }
 
 impl Table {
@@ -263,6 +265,7 @@ impl Table {
         }
         match self.scheme {
             Scheme::Sgi => sgi::validate(self),
+            Scheme::Bsd => bsd::validate(self),
             Scheme::Mac => mac::validate(self),
             Scheme::Amiga => amiga::validate(self),
             Scheme::Pc98 => pc98::validate(self),
@@ -271,35 +274,37 @@ impl Table {
         }
     }
 
-    /// Take off the marks of the table that this new one replaces, where it is elsewhere. M is
-    /// the first sector.
-    pub(super) fn clear_foreign(&self, f: &mut File, m: &mut [u8]) -> Result<()> {
-        clear(f, m, self.sector)?;
-        if self.scheme == Scheme::Bsd && self.own.slice.is_none() {
-            m[440..].fill(0);
-            write(f, 0, m)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn save_foreign(&self, f: &mut File) -> Result<()> {
-        let body = match self.scheme {
+    /// The sectors of the table as they are to be. A table that was read changes only where
+    /// its partitions do.
+    pub(super) fn body(&self) -> Result<Vec<u8>> {
+        Ok(match self.scheme {
             Scheme::Sun => sun::write(self),
             Scheme::Sgi => sgi::write(self),
             Scheme::Bsd => bsd::write(self),
             Scheme::Mac => mac::write(self)?,
             Scheme::Amiga => amiga::write(self)?,
             Scheme::Pc98 => pc98::write(self)?,
-            Scheme::Atari => {
-                for (at, record) in atari::records(self)? {
-                    write(f, at * self.sector, &record)?;
-                }
-                f.sync_all()?;
-                atari::write(self)?
-            }
+            Scheme::Atari => atari::write(self)?,
             _ => return Err(invalid()),
-        };
-        write(f, self.own.at, &body)
+        })
+    }
+
+    /// The sectors besides the table's own that lead to its partitions.
+    pub(super) fn records(&self, f: &mut File, old: &Old) -> Result<Vec<Step>> {
+        match self.scheme {
+            Scheme::Atari => atari::plan(f, self, old),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    /// The sectors that this table is read from, as first ones and ends.
+    pub(super) fn needed(&self) -> Vec<[usize; 2]> {
+        let first = self.own.at / self.sector;
+        match self.scheme {
+            Scheme::Amiga => self.own.blocks.iter().chain([&self.own.label]).map(|at| [*at, at + 1]).collect(),
+            Scheme::Mac => vec![[0, mac::count(&self.own.body, self.sector) + 1]],
+            _ => vec![[first, first + self.own.body.len().div_ceil(self.sector)]],
+        }
     }
 
     /// The sectors that the table takes: the first, and how many.
@@ -459,7 +464,7 @@ impl Table {
 /// written comes back the same.
 #[cfg(test)]
 fn shake(name: &str, scheme: Scheme, fill: impl Fn(&mut Table)) {
-    use crate::list::tests::image;
+    use crate::{list::tests::image, write};
     let mut f = image(name, 409600, |_| ());
     let mut t = Table::new(409600, scheme, 512).unwrap();
     fill(&mut t);

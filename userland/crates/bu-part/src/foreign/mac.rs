@@ -56,6 +56,22 @@ pub(super) fn begin(t: &mut Table) -> Result<()> {
     Ok(())
 }
 
+/// The entries that a map has by its own word.
+pub(super) fn count(m: &[u8], sector: usize) -> usize {
+    be32(m, sector + 4)
+}
+
+/// The partition of an entry, which free space is not.
+fn decode(e: &[u8]) -> Option<Partition> {
+    let kind = text(&e[48..80]);
+    if &e[..2] != ENTRY || kind == FREE || be32(e, 12) == 0 {
+        return None;
+    }
+    let mut p = partition(be32(e, 8), be32(e, 12), kind);
+    p.name = text(&e[16..48]);
+    Some(p)
+}
+
 pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
     let count = be32(&read(f, t.sector, 512)?, 4);
     if !(1..=MOST).contains(&count) || count >= t.sectors {
@@ -71,16 +87,10 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
             good = false;
             continue;
         }
-        let kind = text(&e[48..80]);
-        if kind == MAP {
+        if text(&e[48..80]) == MAP {
             maps.push([be32(e, 8), be32(e, 12)]);
         }
-        if kind == FREE || be32(e, 12) == 0 {
-            continue;
-        }
-        let mut p = partition(be32(e, 8), be32(e, 12), kind);
-        p.name = text(&e[16..48]);
-        t.slots[i] = Some(p);
+        t.slots[i] = decode(e);
     }
     // The map says how many entries there is room for.
     match maps[..] {
@@ -107,8 +117,17 @@ fn free(t: &Table) -> Vec<Partition> {
 
 pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     let mut m = t.own.body.clone();
+    let old = if t.loaded { count(&m, t.sector) } else { 0 };
+    let is_same = |(slot, e): (&Option<Partition>, &[u8])| match (slot, decode(e)) {
+        (Some(p), Some(had)) => p.is_same(&had),
+        (slot, had) => slot.is_none() && had.is_none(),
+    };
+    let entries = || t.slots.iter().zip(t.own.body.chunks_exact(t.sector).skip(1));
+    if t.loaded && entries().take(old).all(is_same) && t.slots[old..].iter().all(Option::is_none) {
+        return Ok(m);
+    }
     // Free space goes where an entry is gone, and then behind the last one.
-    let mut free = free(t).into_iter().peekable();
+    let mut free = free(t).into_iter();
     let used = t.parts().last().map_or(0, |(i, _)| i);
     let holes = t.slots[..used].iter().filter(|slot| slot.is_none()).count();
     let count = used + free.len().saturating_sub(holes);
@@ -117,12 +136,15 @@ pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     }
     for (i, e) in m.chunks_exact_mut(t.sector).skip(1).enumerate() {
         let slot = t.slots.get(i).and_then(Option::as_ref);
+        // Behind the last entry there can be something else than what is left of a longer map.
+        if (old..count).contains(&i) && &e[..2] != ENTRY && e.iter().any(|b| *b != 0) {
+            return Err(Error::other(format!("entry {} of the Apple partition map would go over something else", i + 1)));
+        }
         let Some(p) = slot else {
             match free.next() {
                 Some(p) => new_entry(e, count, &p),
                 None if i < count => new_entry(e, count, &partition(0, 0, FREE.into())),
-                // What is behind the last entry has no meaning.
-                None if &e[..2] == ENTRY => e.fill(0),
+                None if i < old => e.fill(0),
                 None => {}
             }
             continue;

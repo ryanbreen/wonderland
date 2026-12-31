@@ -43,13 +43,19 @@ fn seal(b: &mut [u8]) {
 
 /// The sector of the block of the disk.
 pub(super) fn place(f: &mut File, sector: usize, sectors: usize) -> Result<Option<usize>> {
+    Ok(places(f, sector, sectors)?.first().copied())
+}
+
+/// Every sector with such a block, of which the first one counts.
+pub(super) fn places(f: &mut File, sector: usize, sectors: usize) -> Result<Vec<usize>> {
+    let mut found = Vec::new();
     for at in 0..PLACES.min(sectors) {
         let b = read(f, at * sector, 512)?;
         if &b[..4] == DISK && (WORDS / 2..=sector / 4).contains(&word(&b, 1)) {
-            return Ok(Some(at));
+            found.push(at);
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 pub(super) fn begin(t: &mut Table) -> Result<()> {
@@ -207,7 +213,8 @@ pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     let highest = (t.own.label..body.len() / size).rfind(used).unwrap_or(t.own.label);
     let b = &mut body[t.own.label * size..][..size];
     set32(b, 28, chain.first().copied().unwrap_or(NONE));
-    set32(b, 152, highest);
+    // Who made the table may count blocks here that are not known to this.
+    set32(b, 152, highest.max(be32(b, 152)));
     seal(b);
     Ok(body)
 }

@@ -8,13 +8,13 @@ use crate::{
 };
 use bu_part::{
     reader::{Damage, Reading, State},
-    Part, Scheme, Table,
+    Besides, Part, Scheme, Table,
 };
 use bu_probe::{Held, Lock};
 use bu_sys::disk::Block;
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom},
     os::{
         fd::AsFd,
         unix::fs::{FileTypeExt, MetadataExt},
@@ -65,9 +65,6 @@ pub struct Disk {
 
 /// The number of a partition, with its first byte and its size.
 type Known = (u32, [u64; 2]);
-
-/// Bytes, and where they go.
-type Bytes = Vec<(u64, Vec<u8>)>;
 
 /// How long a change waits for another program to be done with the disk.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -293,11 +290,11 @@ impl Disk {
             table.grow(self.shape.sectors as usize);
             table.last = if grows { end } else { last };
             // The old backup would only confuse who finds it.
-            let mut after = Bytes::new();
+            let mut besides = Besides::default();
             if table.sectors > old {
-                after.push(((old as u64 - 1) * self.shape.sector, vec![0; self.shape.sector as usize]));
+                besides.clear.push([(old as u64 - 1) * self.shape.sector, self.shape.sector]);
             }
-            self.commit(&mut table, [Bytes::new(), after], false, talk)?;
+            self.commit(&mut table, &besides, None, false, talk)?;
         }
         Ok(Label::Table(Box::new(table)))
     }
@@ -368,20 +365,6 @@ impl Disk {
         Ok(())
     }
 
-    /// Write bytes at these places.
-    fn put(&mut self, all: &[(u64, Vec<u8>)], talk: &mut Talk) -> Result<()> {
-        if all.is_empty() {
-            return Ok(());
-        }
-        self.try_write(talk, |file| {
-            for (at, bytes) in all {
-                file.seek(SeekFrom::Start(*at))?;
-                file.write_all(bytes)?;
-            }
-            file.sync_all()
-        })
-    }
-
     /// The partitions in use that this table takes away, moves, or cuts, or whose number it gives
     /// to another. The kernel would refuse that.
     fn in_the_way(&self, table: &Table, held: Option<&Held>) -> io::Result<Vec<u32>> {
@@ -450,16 +433,24 @@ impl Disk {
     /// Write the table, and give its partitions to the kernel. A disk with a DOS table that has
     /// nothing to start from gets it.
     pub fn write(&mut self, table: &mut Table, talk: &mut Talk) -> Result<()> {
-        let mut after = Bytes::new();
+        let mut besides = Besides::default();
         if table.is_dos() && self.bytes(0, 1)?.iter().take(start::ROOM).all(|b| *b == 0) {
-            after.push((0, start::code()));
+            besides.start = Some(start::code());
         }
-        self.commit(table, [Bytes::new(), after], false, talk)
+        self.commit(table, &besides, None, false, talk)
     }
 
-    /// Write the table with these other bytes before and after it, if the disk still has what
-    /// the user has seen. IS_AGREED tells that every partition can change.
-    fn commit(&mut self, table: &mut Table, [before, after]: [Bytes; 2], is_agreed: bool, talk: &mut Talk) -> Result<()> {
+    /// Write the table and these other bytes, if the disk still has what the user has seen.
+    /// A text takes the place of the table on a disk that is to have none. IS_AGREED tells that
+    /// every partition can change.
+    fn commit(
+        &mut self,
+        table: &mut Table,
+        besides: &Besides,
+        text: Option<&[u8]>,
+        is_agreed: bool,
+        talk: &mut Talk,
+    ) -> Result<()> {
         self.need_write(talk)?;
         // What is wrong with the table is no error of the disk, and nothing is written then.
         if let Err(e) = table.check(&mut self.file) {
@@ -483,10 +474,11 @@ impl Disk {
             let name = self.partition(number as usize);
             return talk.error(format!("Partition {name} has come into use.  Nothing was written."));
         }
-        self.put(&before, talk)?;
-        self.try_write(talk, |file| table.save(file))?;
+        self.try_write(talk, |file| match text {
+            Some(text) => bu_part::no_table(file, table.sector, text, besides),
+            None => table.save_with(file, besides),
+        })?;
         self.is_changed = true;
-        self.put(&after, talk)?;
         // What counts from now on is what the disk has.
         match self.look() {
             Ok(Reading { table: Some(new), .. }) => *table = new,
@@ -549,21 +541,17 @@ impl Disk {
         // What is left of a GPT is among the remains, unless a partition has it.
         table.spare = true;
         let size = self.shape.sector;
-        let mut clear: Bytes = remains.iter().map(|[at, count]| (at * size, vec![0; (count * size) as usize])).collect();
-        // The start goes last: until then, the first copy of a GPT is whole.
-        clear.reverse();
-        // What starts from the disk belongs to the table that was there.
-        let after = match table.scheme {
-            _ if is_loop => {
-                let mut sector = NO_TABLE.to_vec();
-                sector.resize(size as usize, 0);
-                vec![(0, sector)]
-            }
-            Scheme::Dos => vec![(0, start::code())],
-            Scheme::Gpt => vec![(0, vec![0; start::ROOM])],
-            _ => Bytes::new(),
+        let besides = Besides {
+            clear: remains.iter().map(|run| run.map(|n| n * size)).collect(),
+            // What starts from the disk belongs to the table that was there.
+            start: match table.scheme {
+                Scheme::Dos => Some(start::code()),
+                Scheme::Gpt => Some(vec![0; start::ROOM]),
+                _ => None,
+            },
+            ..Besides::default()
         };
-        self.commit(table, [clear, after], is_agreed, talk)
+        self.commit(table, &besides, is_loop.then_some(NO_TABLE), is_agreed, talk)
     }
 
     /// The file systems of the partitions, by their first sector.

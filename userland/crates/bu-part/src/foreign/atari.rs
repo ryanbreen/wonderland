@@ -168,9 +168,15 @@ fn seal(m: &mut [u8], whole: usize) {
     set16(m, 510, check & 0xffff);
 }
 
+/// Seal a sector after a change. One without any stays as it is.
+fn seal_again(m: &mut [u8], had: &[u8]) {
+    if m != had {
+        seal(m, if sum(had) == STARTS { STARTS } else { STAYS });
+    }
+}
+
 pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     let mut m = t.own.body.clone();
-    let whole = if sum(&m) == STARTS { STARTS } else { STAYS };
     let outer = t.own.outer.iter();
     let mut all: Vec<_> = t.parts().map(|(_, p)| p).filter(|p| p.attributes & LOGICAL == 0).chain(outer).collect();
     let end = be32(&m, SIZE);
@@ -184,7 +190,9 @@ pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
         match own {
             Some(own) => e.copy_from_slice(&encode(all.remove(own), 0)),
             None => {
-                e.copy_from_slice(if i < 4 { &EMPTY } else { &[0; ENTRY] });
+                if e[0] & IS_THERE != 0 {
+                    e.copy_from_slice(if i < 4 { &EMPTY } else { &[0; ENTRY] });
+                }
                 free.push(i);
             }
         }
@@ -195,13 +203,19 @@ pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     for (p, i) in all.into_iter().zip(free) {
         entry_mut(&mut m, i).copy_from_slice(&encode(p, 0));
     }
-    seal(&mut m, whole);
+    match t.loaded {
+        true => seal_again(&mut m[..512], &t.own.body[..512]),
+        false => seal(&mut m[..512], STAYS),
+    }
     Ok(m)
 }
 
-/// The sectors that lead to the logical partitions, with their places: the last one first, so
-/// that each leads to one that is there.
-pub(super) fn records(t: &Table) -> Result<Vec<(usize, Vec<u8>)>> {
+/// A sector that leads to a logical partition: where it is, the partition, and the next such
+/// sector with all that follows it, both as their entries say it.
+type Record = (usize, Vec<[u8; ENTRY]>);
+
+/// All of them.
+fn records(t: &Table) -> Result<Vec<Record>> {
     let Some(outer) = &t.own.outer else {
         return Ok(Vec::new());
     };
@@ -221,22 +235,52 @@ pub(super) fn records(t: &Table) -> Result<Vec<(usize, Vec<u8>)>> {
         low = p.start + p.size;
     }
     let mut found = Vec::new();
-    for (i, p) in parts.iter().enumerate().rev() {
-        let mut m = vec![0; 512];
-        entry_mut(&mut m, 0).copy_from_slice(&encode(p, at[i]));
+    for (i, p) in parts.iter().enumerate() {
+        let mut entries = vec![encode(p, at[i])];
         if let Some(next) = parts.get(i + 1) {
             let link = partition(at[i + 1], next.start + next.size - at[i + 1], OUTER.into());
-            entry_mut(&mut m, 1).copy_from_slice(&encode(&link, outer.start));
+            entries.push(encode(&link, outer.start));
         }
-        seal(&mut m, STAYS);
-        found.push((at[i], m));
+        found.push((at[i], entries));
     }
     if found.is_empty() {
-        let mut m = vec![0; 512];
-        seal(&mut m, STAYS);
-        found.push((outer.start, m));
+        found.push((outer.start, Vec::new()));
     }
     Ok(found)
+}
+
+/// The sectors that lead to the logical partitions, as far as they change: first those that
+/// are new, and then the others, the last one first, so that each leads to one that is there.
+pub(super) fn plan(f: &mut File, t: &Table, old: &Old) -> Result<Vec<Step>> {
+    let mut steps = vec![Step::new()];
+    // Those of a table that is gone are in the way.
+    let is_same = t.loaded && t.own.outer.as_ref().map(|p| &p.start) == t.chain.first();
+    for (at, entries) in records(t)?.into_iter().rev() {
+        let had = read(f, at * t.sector, 512)?;
+        if is_same && t.chain.contains(&at) {
+            let mut own: Vec<_> = (0..4).map(|i| entry(&had, i)).filter(|e| e[0] & IS_THERE != 0).collect();
+            own.sort_by_key(|e| &e[1..4] == OUTER.as_bytes());
+            if own == entries {
+                continue;
+            }
+            let mut m = had.clone();
+            for i in 0..4 {
+                entry_mut(&mut m, i).copy_from_slice(entries.get(i).unwrap_or(&[0; ENTRY]));
+            }
+            seal_again(&mut m, &had);
+            steps.push(vec![(at * t.sector, m)]);
+        } else if old.has(at) || old.chain.contains(&at) {
+            return Err(in_the_way(at));
+        } else {
+            let mut m = vec![0; 512];
+            for (i, e) in entries.iter().enumerate() {
+                entry_mut(&mut m, i).copy_from_slice(e);
+            }
+            seal(&mut m, STAYS);
+            steps[0].push((at * t.sector, m));
+        }
+    }
+    Ok(steps)
 }
 
 pub(super) fn validate(t: &Table) -> Result<()> {

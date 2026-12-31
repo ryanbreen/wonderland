@@ -10,6 +10,8 @@ mod gpt;
 pub use gpt::{CROWDED, DISPLACED};
 pub mod list;
 pub mod reader;
+mod save;
+pub use save::{no_table, Besides};
 pub mod types;
 pub mod units;
 use bu_crc::crc32;
@@ -148,6 +150,11 @@ impl Partition {
     /// Whether this partition of a DOS table holds logical ones.
     pub(crate) fn extended(&self) -> bool {
         matches!(self.kind.as_str(), "5" | "f" | "85")
+    }
+    /// Whether an entry on the disk that says OLD says this too.
+    pub(crate) fn is_same(&self, old: &Self) -> bool {
+        let all = |p: &Self| (p.start, p.size, p.boot, p.uuid, p.attributes);
+        all(self) == all(old) && self.kind == old.kind && self.name == old.name
     }
     /// The last sector, or the first one of a partition without any.
     pub fn last(&self) -> usize {
@@ -495,91 +502,5 @@ impl Table {
     /// again. What it refused comes back.
     pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
         bu_probe::update(f, &self.spans())
-    }
-    pub fn save(&self, f: &mut File) -> Result<()> {
-        self.check(f)?;
-        let n = self.sectors;
-        let mut m = read(f, 0, 512)?;
-        if !self.loaded && self.own.slice.is_none() {
-            self.clear_foreign(f, &mut m)?;
-        }
-        if !matches!(self.scheme, Scheme::Dos | Scheme::Gpt) {
-            self.save_foreign(f)?;
-            if !self.loaded && !self.spare && self.own.slice.is_none() {
-                self.clear_gpt(f)?;
-            }
-            return f.sync_all();
-        }
-        m[440..].fill(0);
-        m[510..].copy_from_slice(&[85, 170]);
-        if self.is_gpt() {
-            let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
-            m[446..454].copy_from_slice(&[0, 0, 2, 0, 238, 255, 255, 255]);
-            if self.pmbr_boot {
-                m[446] = 128;
-            }
-            put32(&mut m, 454, 1);
-            let disk = bu_probe::size(f)? as usize / self.sector;
-            put32(&mut m, 458, (disk - 1).min(u32::MAX as usize));
-            let (count, width) = (self.slots.len(), self.width());
-            let mut a = vec![0; width * self.sector];
-            for (i, p) in self.parts() {
-                let e = &mut a[(i - 1) * 128..i * 128];
-                e[..16].copy_from_slice(
-                    &guid(&Uuid::parse(p.kind.as_bytes()).ok_or_else(invalid)?.0).0,
-                );
-                e[16..32].copy_from_slice(&guid(&p.uuid.0).0);
-                set(e, 32, p.start);
-                set(e, 40, p.start + p.size - 1);
-                set(e, 48, p.attributes);
-                for (b, v) in e[56..].chunks_exact_mut(2).zip(p.name.encode_utf16()) {
-                    b.copy_from_slice(&v.to_le_bytes())
-                }
-            }
-            for (here, other, pos) in [(n - 1, 1, n - 1 - width), (1, n - 1, 2)] {
-                let mut h = vec![0; self.sector];
-                h[..8].copy_from_slice(b"EFI PART");
-                put32(&mut h, 8, 65536);
-                put32(&mut h, 12, 92);
-                set(&mut h, 24, here);
-                set(&mut h, 32, other);
-                set(&mut h, 40, self.first);
-                set(&mut h, 48, self.last);
-                h[56..72].copy_from_slice(&guid(&id.0).0);
-                set(&mut h, 72, pos);
-                put32(&mut h, 80, count);
-                put32(&mut h, 84, 128);
-                put32(&mut h, 88, crc32(0, &a[..count * 128]) as usize);
-                let check = crc32(0, &h[..92]);
-                put32(&mut h, 16, check as usize);
-                write(f, pos * self.sector, &a)?;
-                write(f, here * self.sector, &h)?;
-                // One whole copy is on the disk before the other one changes.
-                f.sync_all()?;
-            }
-        } else {
-            let id =
-                u32::from_str_radix(self.id.trim_start_matches("0x"), 16).map_err(|_| invalid())?;
-            put32(&mut m, 440, id as usize);
-            for (i, p) in self.parts().take_while(|(i, _)| *i <= 4) {
-                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0, self.geometry)?);
-            }
-            dos::save(f, self)?;
-            if !self.loaded && !self.spare {
-                self.clear_gpt(f)?;
-            }
-        }
-        write(f, 0, &m)?;
-        f.sync_all()
-    }
-    /// Take the marks off the headers of a GPT that this new table replaces.
-    fn clear_gpt(&self, f: &mut File) -> Result<()> {
-        for at in [self.sectors - 1, 1] {
-            let at = at * self.sector;
-            if read(f, at, 8)? == b"EFI PART" {
-                write(f, at, &[0; 8])?
-            }
-        }
-        Ok(())
     }
 }

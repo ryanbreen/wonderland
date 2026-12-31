@@ -114,15 +114,19 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
     let b = &mut m[t.own.label..];
     let had = le16(b, 138);
     let used = t.parts().last().map_or(0, |(i, _)| i);
+    let was = (0..had.min(t.slots.len())).rfind(|i| long(b, FIXED + ENTRY * i) > 0).map_or(0, |i| i + 1);
     // parted counts those that are there, and fdisk never fewer than there were.
-    let count = if t.own.label == 0 { used.max(had) } else { used };
+    let count = if t.own.label == 0 || used == was { used.max(had) } else { used };
     for (i, slot) in t.slots.iter().enumerate() {
         let e = &mut b[FIXED + ENTRY * i..][..ENTRY];
+        let is_there = i < had && long(e, 0) > 0;
         let Some(p) = slot else {
-            e.fill(0);
+            if is_there {
+                e.fill(0);
+            }
             continue;
         };
-        if (long(e, 0), long(e, 4)) == (0, 0) {
+        if !is_there {
             e.fill(0);
         }
         put32(e, 0, p.size);
@@ -138,6 +142,21 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
         m[504..].copy_from_slice(&check.to_le_bytes());
     }
     m
+}
+
+/// The entries that a label counts are its own. What lies behind them can be something else,
+/// like code to start from, and then there is no room for another partition.
+pub(super) fn validate(t: &Table) -> Result<()> {
+    let b = &t.own.body[t.own.label..];
+    let had = le16(b, 138);
+    let used = t.parts().last().map_or(0, |(i, _)| i);
+    for i in had..used {
+        if b[FIXED + ENTRY * i..][..ENTRY].iter().any(|b| *b != 0) {
+            let name = char::from(b'a' + i as u8);
+            return Err(Error::other(format!("the label has no room for partition {name}: something else lies where its entry would go")));
+        }
+    }
+    Ok(())
 }
 
 /// What a BSD label says of the drive.

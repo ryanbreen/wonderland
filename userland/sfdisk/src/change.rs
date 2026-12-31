@@ -2,10 +2,11 @@
 //! field, and the reports on either side of the write.
 use super::*;
 use crate::wipe::{Found, Manner, Wipe};
+use bu_part::Besides;
 use bu_sys::disk::Block;
 use std::{
     fs::File,
-    io::{BufRead, IsTerminal, Read, Seek, SeekFrom},
+    io::{BufRead, IsTerminal, Read, Seek},
     os::{
         fd::AsFd,
         unix::fs::{FileTypeExt, MetadataExt},
@@ -114,9 +115,9 @@ pub fn open_shared(name: &str, path: &OsStr) -> Result<Option<File>> {
 }
 
 /// Write the table, and have the kernel read it if the disk is a device.
-pub fn write(t: &Table, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
+pub fn write(t: &Table, besides: &Besides, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
     if !mode.no_act {
-        t.save(f)?;
+        t.save_with(f, besides)?;
         return written(f, mode, out);
     }
     match mode.quiet {
@@ -329,9 +330,12 @@ pub fn from_script(
                 true => Vec::new(),
                 false => carry.drop_old(&mut claims, f)?,
             };
-            let moved = found.remove(&table).and_then(|()| carry.carry(f, log));
-            let moved = moved.and_then(|missing| {
-                table.save(f).map_err(|e| carry.stranded(&e))?;
+            let moved = carry.carry(f, log).and_then(|missing| {
+                // What the data went over is gone already.
+                let mut besides = found.besides(&table);
+                let [from, to] = carry.new_place();
+                besides.marks.retain(|(at, bytes)| at + bytes.len() as u64 <= from || *at >= to);
+                table.save_with(f, &besides).map_err(|e| carry.stranded(&e))?;
                 Ok(missing)
             });
             let missing = match moved {
@@ -349,11 +353,7 @@ pub fn from_script(
             return told.map(|()| 0);
         }
     }
-    if !mode.no_act {
-        table.check(f)?;
-        found.remove(&table)?;
-    }
-    write(&table, f, mode, out)?;
+    write(&table, &found.besides(&table), f, mode, out)?;
     if let Some(carry) = carry.filter(|_| mode.no_act && !mode.quiet) {
         carry.show(out, true)?;
         writeln!(out, "Your data has not been moved (--no-act).")?;
@@ -1114,7 +1114,7 @@ pub fn action(
                 if t.set_flags(n - 1, value).is_err() {
                     return refuse("failed to set partition attributes");
                 }
-                write(&t, &mut f, mode, out)?;
+                write(&t, &Besides::default(), &mut f, mode, out)?;
                 return Ok(0);
             }
             let Some(p) = t.slots.get_mut(n - 1).and_then(Option::as_mut) else {
@@ -1184,6 +1184,9 @@ pub fn action(
             }
         }
     }
+    // The second copy that was at the end would be taken for the table once the first is lost.
+    let mut besides = Besides::default();
+    besides.marks.extend(stale.map(|at| ((at * t.sector) as u64, b"EFI PART".to_vec())));
     if let Some((mut claims, areas)) = claims {
         t.check(&mut f)?;
         let steady = shift::Steady::new()?;
@@ -1211,26 +1214,14 @@ pub fn action(
                 }
             },
         };
-        if let Err(e) = t.save(&mut f) {
+        if let Err(e) = t.save_with(&mut f, &besides) {
             give_back(&f, &gone)?;
             return Err(e);
         }
         drop(steady);
         announce(&t, &f, claims, &gone, mode, out)?;
     } else {
-        write(&t, &mut f, mode, out)?;
-    }
-    // The second copy that was at the end would be taken for the table once the first is lost.
-    if let Some(at) = stale.filter(|_| !mode.no_act) {
-        let at = SeekFrom::Start((at * t.sector) as u64);
-        let mut magic = [0; 8];
-        f.seek(at)?;
-        f.read_exact(&mut magic)?;
-        if &magic == b"EFI PART" {
-            f.seek(at)?;
-            f.write_all(&[0; 8])?;
-            f.sync_all()?;
-        }
+        write(&t, &besides, &mut f, mode, out)?;
     }
     Ok(0)
 }

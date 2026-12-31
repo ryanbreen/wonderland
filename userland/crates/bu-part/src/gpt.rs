@@ -1,6 +1,7 @@
 //! A GUID partition table, which has two copies: one behind the MBR, and one
 //! that ends at the end of the disk. A damaged one is made good by the other.
-use super::{crc32, guid, intact, invalid, long, quad, read, Partition, Scheme, Table};
+use super::{crc32, guid, intact, invalid, long, put32, quad, read, set, Partition, Scheme, Table};
+use bu_uuid::Uuid;
 use std::{
     fs::File,
     io::{Error, Result},
@@ -78,6 +79,20 @@ pub(super) fn is_corrupt(f: &mut File, sectors: usize, sector: usize) -> Result<
     Ok(true)
 }
 
+/// The sector of the header of a copy that is whole, and the sectors of its entries: those of
+/// the first copy, unless that is damaged.
+pub(super) fn good(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, usize)>> {
+    let whole = |found: Result<Option<(usize, usize)>>| match found {
+        Err(e) if e.raw_os_error().is_none() => Ok(None),
+        found => found,
+    };
+    let first = copy(f, 1, sector).map(|found| found.map(|(_, entries)| (1, width(entries.len() / 128, sector))));
+    match whole(first)? {
+        None => whole(second(f, sectors, sector).map(|found| found.map(|(at, (_, entries))| (at, width(entries.len() / 128, sector))))),
+        found => Ok(found),
+    }
+}
+
 /// The second copy, when the first is damaged, and the sector of its header. A disk that has
 /// grown has it where the first header says, even if the entries behind that one are torn.
 fn second(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, (Vec<u8>, Vec<u8>))>> {
@@ -142,35 +157,117 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Res
     t.last = quad(&h, 48);
     t.id = guid(&h[56..]).to_string().to_ascii_uppercase();
     for (slot, e) in t.slots.iter_mut().zip(entries.chunks_exact(128)) {
-        if e[..16] == [0; 16] {
-            continue;
-        }
-        let start = quad(e, 32);
-        let size = quad(e, 40)
-            .checked_sub(start)
-            .and_then(|v| v.checked_add(1))
-            .ok_or_else(invalid)?;
-        let name = String::from_utf16(
-            &e[56..]
-                .chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                .take_while(|v| *v != 0)
-                .collect::<Vec<_>>(),
-        )
-        .map_err(|_| invalid())?;
-        *slot = Some(Partition {
-            start,
-            size,
-            kind: guid(e).to_string().to_ascii_uppercase(),
-            uuid: guid(&e[16..]),
-            name,
-            attributes: quad(e, 48),
-            boot: false,
-            entry: None,
-        })
+        *slot = decode(e)?;
     }
     t.validate()?;
     Ok(t)
+}
+
+/// The partition of an entry, if it has one.
+fn decode(e: &[u8]) -> Result<Option<Partition>> {
+    if e[..16] == [0; 16] {
+        return Ok(None);
+    }
+    let start = quad(e, 32);
+    let size = quad(e, 40).checked_sub(start).and_then(|v| v.checked_add(1)).ok_or_else(invalid)?;
+    let units = e[56..].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let name = String::from_utf16(&units.take_while(|v| *v != 0).collect::<Vec<_>>()).map_err(|_| invalid())?;
+    Ok(Some(Partition {
+        start,
+        size,
+        kind: guid(e).to_string().to_ascii_uppercase(),
+        uuid: guid(&e[16..]),
+        name,
+        attributes: quad(e, 48),
+        boot: false,
+        entry: None,
+    }))
+}
+
+fn encode(e: &mut [u8], p: &Partition) -> Result<()> {
+    e.fill(0);
+    let kind = Uuid::parse(p.kind.as_bytes()).ok_or_else(invalid)?;
+    e[..16].copy_from_slice(&guid(&kind.0).0);
+    e[16..32].copy_from_slice(&guid(&p.uuid.0).0);
+    for (at, n) in [(32, p.start), (40, p.last()), (48, p.attributes)] {
+        set(e, at, n);
+    }
+    for (b, v) in e[56..].chunks_exact_mut(2).zip(p.name.encode_utf16()) {
+        b.copy_from_slice(&v.to_le_bytes())
+    }
+    Ok(())
+}
+
+/// What the table is on the disk: the end of the protective MBR, from the identifier on, and
+/// both copies, the first with its header in front. A table that was read keeps what it does not
+/// change, also where nobody knows what it means.
+pub(super) fn images(f: &mut File, t: &Table) -> Result<[(usize, Vec<u8>); 3]> {
+    let (size, width, count) = (t.sector, t.width(), t.slots.len());
+    let disk = bu_probe::size(f)? as usize / size;
+    let had = if t.loaded { good(f, disk, size)? } else { None };
+
+    let mut m = vec![0; 72];
+    let whole = (disk - 1).min(u32::MAX as usize);
+    if had.is_some() {
+        m = read(f, 440, 72)?;
+    } else {
+        m[6..14].copy_from_slice(&[0, 0, 2, 0, 238, 255, 255, 255]);
+        put32(&mut m, 14, 1);
+        put32(&mut m, 18, whole);
+        m[70..].copy_from_slice(&[85, 170]);
+    }
+    if (m[6] == 128) != t.pmbr_boot {
+        m[6] = if t.pmbr_boot { 128 } else { 0 };
+    }
+    if ![whole, u32::MAX as usize].contains(&long(&m, 18)) {
+        put32(&mut m, 18, whole);
+    }
+
+    let (mut h, mut a) = (vec![0; size], Vec::new());
+    match had {
+        Some((at, width)) => {
+            h = read(f, at * size, size)?;
+            a = read(f, if at == 1 { 2 } else { at - width } * size, width * size)?;
+            if count * 128 < long(&h, 80) * 128 {
+                a[count * 128..].fill(0);
+            }
+        }
+        None => {
+            h[..8].copy_from_slice(b"EFI PART");
+            put32(&mut h, 8, 65536);
+            put32(&mut h, 12, 92);
+            put32(&mut h, 84, 128);
+        }
+    }
+    a.resize(width * size, 0);
+    for (slot, e) in t.slots.iter().zip(a.chunks_exact_mut(128)) {
+        let old = decode(e).unwrap_or(None);
+        match slot {
+            None if e[..16] != [0; 16] => e.fill(0),
+            None => {}
+            Some(p) if old.is_some_and(|old| old.is_same(p)) => {}
+            Some(p) => encode(e, p)?,
+        }
+    }
+    let id = Uuid::parse(t.id.as_bytes()).ok_or_else(invalid)?;
+    h[56..72].copy_from_slice(&guid(&id.0).0);
+    set(&mut h, 40, t.first);
+    set(&mut h, 48, t.last);
+    put32(&mut h, 80, count);
+    put32(&mut h, 88, crc32(0, &a[..count * 128]) as usize);
+    let end = t.sectors - 1;
+    let mut header = |here: usize, other: usize, pos: usize| {
+        for (at, n) in [(24, here), (32, other), (72, pos)] {
+            set(&mut h, at, n);
+        }
+        put32(&mut h, 16, 0);
+        let check = crc32(0, &h[..92]);
+        put32(&mut h, 16, check as usize);
+        h.clone()
+    };
+    let first = [&header(1, end, 2)[..], &a].concat();
+    let second = [&a[..], &header(end, 1, end - width)].concat();
+    Ok([(440, m), (size, first), ((end - width) * size, second)])
 }
 
 /// Why a table cannot have as many entries as were asked for.
@@ -225,7 +322,7 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{list::tests::image, Uuid};
+    use crate::list::tests::image;
 
     /// Six entries, as sfdisk 2.41.5 writes them for `table-length: 6`, and the second copy
     /// where its --relocate gpt-bak-mini puts it.
