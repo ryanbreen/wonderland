@@ -9,6 +9,7 @@ publish.workspace = true
 bu-diag = { path = "../bu-diag" }
 bu-ar = { path = "../bu-ar" }
 bu-opt = { path = "../bu-opt" }
+bu-quote = { path = "../bu-quote" }
 bu-crc = { path = "../bu-crc" }
 bu-demangle = { path = "../bu-demangle" }
 bu-dwarfdump = { path = "../bu-dwarfdump" }

@@ -1,0 +1,30 @@
+0000000000000000 a 
+0000000000000000 n .comment
+0000000000000000 N .debug_abbrev
+0000000000000000 N .debug_aranges
+0000000000000000 N .debug_info
+0000000000000000 N .debug_line
+0000000000000000 N .debug_line_str
+0000000000000000 N .debug_loclists
+0000000000000000 N .debug_rnglists
+0000000000000000 N .debug_str
+0000000000001f20 b .dynamic
+00000000000002e8 b .dynstr
+0000000000000258 b .dynsym
+00000000000004a0 b .eh_frame
+0000000000000468 b .eh_frame_hdr
+0000000000000220 b .gnu.hash
+0000000000001fe0 b .got
+0000000000001fe8 b .got.plt
+00000000000001f0 b .hash
+00000000000001c8 r .note.gnu.build-id
+00000000000003e0 t .text
+0000000000001f20 a _DYNAMIC
+0000000000001fe0 a _GLOBAL_OFFSET_TABLE_
+0000000000000460 W decltype ({parm#1}+{parm#2}) shapes::add<int, long>(int, long)
+00000000000003e0 T shapes::take(shapes::Tuple<int, shapes::Box, shapes::Tuple<> >, shapes::Tuple<char const*>&&, void (*)(...))
+0000000000000400 W int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)
+00000000000003e8 T std::string::append(char const*, unsigned long)
+00000000000003ec T std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)
+0000000000000468 b __GNU_EH_FRAME_HDR
+0000000000000000 a inline.cc

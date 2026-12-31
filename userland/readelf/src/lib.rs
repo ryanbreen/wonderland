@@ -2,20 +2,25 @@
 use bu_elf::{
     cli::*,
     debug::{self, Request, Tool},
+    layout::file,
     names::{self, Names},
     string,
     versions::Versions,
     Elf, Section,
 };
-use std::{ffi::OsString, io::Write, os::unix::ffi::OsStrExt, process::ExitCode};
+use std::{
+    borrow::Cow, cell::Cell, ffi::OsString, io::Write, os::unix::ffi::OsStrExt, process::ExitCode,
+};
 mod detail;
 mod dumps;
 mod histogram;
+mod machine;
 mod notes;
 mod relocs;
 mod relr;
 mod sections;
 mod symbols;
+mod unwind;
 mod version;
 
 const fn flag(name: &'static str, short: Option<char>) -> Spec {
@@ -119,6 +124,8 @@ struct View<'a, 'e> {
     wide: bool,
     /// The name of a file that another object's debugging link led to.
     linked: Option<String>,
+    /// Whether a report lacked something that it needed.
+    failed: Cell<bool>,
 }
 impl View<'_, '_> {
     /// "this file", or the linked file that the report is about.
@@ -228,6 +235,7 @@ fn view<'a, 'e>(
         versions,
         wide: a.has("wide"),
         linked,
+        failed: Cell::new(false),
     })
 }
 
@@ -249,7 +257,7 @@ fn object(
         Vec::new()
     };
     let origin = (!links.is_empty()).then_some(path);
-    debug::report(request, e, origin, Tool::Readelf, w)?;
+    done &= debug::report(request, (e, None), origin, Tool::Readelf, w)?;
     for link in &links {
         let linked = Elf::parse(&link.bytes).map_err(bad)?;
         if a.has("process-links") {
@@ -261,12 +269,21 @@ fn object(
                 notes::report(&view, w)?;
             }
         }
-        debug::report(request, &linked, Some(link.name()), Tool::Readelf, w)?;
+        done &= debug::report(
+            request,
+            (&linked, Some(e)),
+            Some(link.name()),
+            Tool::Readelf,
+            w,
+        )?;
     }
     if all || a.has("notes") {
         notes::report(&main, w)?;
     }
-    if done {
+    if all || a.has("arch-specific") {
+        attributes(&main, w)?;
+    }
+    if done && !main.failed.get() {
         Ok(())
     } else {
         // The warning is the diagnostic.
@@ -298,11 +315,7 @@ fn tables(v: &View, all: bool, w: &mut dyn Write) -> Result {
         relocs::report(v, w)?
     }
     if all || v.has(&["unwind"]) {
-        writeln!(
-            w,
-            "\nThe decoding of unwind sections for machine type {} is not currently supported.",
-            machine(e)
-        )?
+        unwind::report(v, w)?
     }
     if all || v.has(&["symbols", "syms", "dyn-syms"]) {
         symbols::report(v, all || v.has(&["symbols", "syms"]), w)?
@@ -319,15 +332,23 @@ fn tables(v: &View, all: bool, w: &mut dyn Write) -> Result {
     Ok(())
 }
 
-fn machine(e: &Elf) -> &'static str {
-    match e.machine {
-        183 => "AArch64",
-        62 => "Advanced Micro Devices X86-64",
-        _ => "<unknown>",
+/// The build attributes of a file for a 32-bit Arm processor.
+fn attributes(v: &View, w: &mut dyn Write) -> Result {
+    let found = match v.e.machine {
+        machine::ARM => bu_elf::attributes::read(v.e),
+        _ => return Ok(()),
+    };
+    if !found.is_empty() {
+        writeln!(w, "Attribute Section: aeabi\nFile Attributes")?;
+        for attribute in found {
+            writeln!(w, "  {}", attribute.line())?;
+        }
     }
+    Ok(())
 }
-fn file_kind(e: &Elf) -> &'static str {
-    match e.kind {
+
+fn file_kind(e: &Elf) -> Cow<'static, str> {
+    Cow::Borrowed(match e.kind {
         1 => "REL (Relocatable file)",
         2 => "EXEC (Executable file)",
         // A shared library can carry PT_INTERP too. DF_1_PIE identifies a PIE.
@@ -341,8 +362,11 @@ fn file_kind(e: &Elf) -> &'static str {
         }
         3 => "DYN (Shared object file)",
         4 => "CORE (Core file)",
-        _ => "NONE (None)",
-    }
+        0 => "NONE (None)",
+        n @ 0xfe00..=0xfeff => return format!("OS Specific: ({n:x})").into(),
+        n @ 0xff00.. => return format!("Processor Specific: ({n:x})").into(),
+        n => return format!("<unknown>: {n:x}").into(),
+    })
 }
 fn file_header(v: &View, w: &mut dyn Write) -> Result {
     let e = v.e;
@@ -354,19 +378,15 @@ fn file_header(v: &View, w: &mut dyn Write) -> Result {
     for b in &e.bytes[..16] {
         write!(w, "{b:02x} ")?
     }
-    let abi = match e.bytes[7] {
-        0 => "UNIX - System V",
-        3 => "UNIX - GNU",
-        9 => "UNIX - FreeBSD",
-        _ => "<unknown>",
-    };
+    let l = e.layout;
+    let size = |place| l.half(e.bytes, l.at(place));
     writeln!(
         w,
         "
-  Class:                             ELF64
-  Data:                              2's complement, little endian
+  Class:                             ELF{}
+  Data:                              2's complement, {} endian
   Version:                           1 (current)
-  OS/ABI:                            {abi}
+  OS/ABI:                            {}
   ABI Version:                       {}
   Type:                              {}
   Machine:                           {}
@@ -374,23 +394,27 @@ fn file_header(v: &View, w: &mut dyn Write) -> Result {
   Entry point address:               {:#x}
   Start of program headers:          {} (bytes into file)
   Start of section headers:          {} (bytes into file)
-  Flags:                             {:#x}
-  Size of this header:               64 (bytes)
+  Flags:                             {}
+  Size of this header:               {} (bytes)
   Size of program headers:           {} (bytes)
   Number of program headers:         {}
   Size of section headers:           {} (bytes)
   Number of section headers:         {}
   Section header string table index: {}",
+        l.address_size() * 8,
+        if l.little { "little" } else { "big" },
+        machine::system(e),
         e.bytes[8],
         file_kind(e),
-        machine(e),
+        machine::name(e),
         e.entry,
         e.phoff,
         e.shoff,
-        u32::from_le_bytes(e.bytes[48..52].try_into().unwrap()),
-        e.bytes[54],
+        machine::flags(e),
+        size(file::EHSIZE),
+        size(file::PHENTSIZE),
         e.programs.len(),
-        e.bytes[58],
+        size(file::SHENTSIZE),
         e.sections.len(),
         e.shstrndx
     )

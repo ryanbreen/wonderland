@@ -68,6 +68,7 @@ pub(super) struct Unit {
     pub ranges: Vec<u64>,
     strings: u64,
     dwo: bool,
+    pub big: bool,
     pub id: Option<u64>,
     pub file: String,
     pub dir: String,
@@ -298,6 +299,11 @@ fn description(attribute: u64, value: u64) -> Option<Cow<'static, str>> {
             ],
             "unrecognised",
         ),
+        0x8b => (
+            0,
+            &["no", "in class", "out of class"],
+            "unknown defaulted value",
+        ),
         0x65 => (0, &["default", "big", "little"], "unknown endianity"),
         _ => return None,
     };
@@ -326,7 +332,7 @@ impl Types<'_> {
         if depth >= 16 {
             return Ok(());
         }
-        let mut r = Reader::at(self.data, off)?;
+        let mut r = Reader::at(self.data, off, cu.big)?;
         let Some(a) = self.table.get(&r.u()?) else {
             return Ok(());
         };
@@ -384,9 +390,6 @@ impl Context<'_> {
         }
         let w = unit.w;
         let obj = self.obj;
-        if obj.generic() && f == 23 {
-            v = 0
-        }
         if self.opt.wide {
             write!(out, "({}) ", names::short(f))?
         }
@@ -418,12 +421,8 @@ impl Context<'_> {
                         if !self.opt.wide {
                             write!(out, "(indexed string: {}): ", hex(v))?
                         }
-                        let idx = unit.strings.wrapping_add(v.wrapping_mul(w as u64));
-                        v = if obj.generic() && idx >= 8 {
-                            0
-                        } else {
-                            indexed(obj.data(".debug_str_offsets", unit.dwo), unit.strings, v, w)?
-                        }
+                        let table = obj.data(".debug_str_offsets", unit.dwo);
+                        v = indexed(table, unit.strings, v, w, obj.big)?
                     }
                     string(obj.data(section, unit.dwo), v)?
                 };
@@ -448,7 +447,7 @@ impl Context<'_> {
                     0 if unit.dwo && unit.version >= 5 => 2 * w as u64,
                     base => base,
                 };
-                v = indexed(data, base, v, unit.addr).unwrap_or(0);
+                v = indexed(data, base, v, unit.addr, obj.big).unwrap_or(0);
                 write!(out, "{}", hex(v))?
             }
             34 | 35 => {
@@ -474,11 +473,8 @@ impl Context<'_> {
                 } else {
                     table
                 };
-                v = indexed(obj.data(sec, unit.dwo), table, v, w)?.wrapping_add(if table == 0 {
-                    base
-                } else {
-                    table
-                });
+                v = indexed(obj.data(sec, unit.dwo), table, v, w, obj.big)?
+                    .wrapping_add(if table == 0 { base } else { table });
                 write!(out, "{}", hex(v))?
             }
             3 | 4 | 9 | 10 | 24 | 30 => {
@@ -490,7 +486,10 @@ impl Context<'_> {
                 }
                 if !self.collect && matches!(a,2|0x38|0x40|0x4d|0x7e|0x83..=0x86|0x2111..=0x2114) {
                     write!(out, "\t(")?;
-                    expr::dump(b, unit, self.machine, out, 0)?;
+                    // The block has its own length, so what follows a damaged one can still be read.
+                    if expr::dump(b, unit, self.machine, out, 0).is_err() {
+                        write!(out, "<corrupt>")?
+                    }
                     write!(out, ")")?
                 }
             }
@@ -504,6 +503,17 @@ impl Context<'_> {
         }
         if self.opt.wide && a == 0x49 && matches!(f, 17..=21) {
             types.names(unit, unit.offset.checked_add(v).ok_or(Bad)?, 0, out)?
+        }
+        // What an import brings in.
+        if a == 0x18 && matches!(f, 17..=19 | 21) {
+            let target = Reader::at(types.data, v.wrapping_add(unit.offset), unit.big);
+            let entry = target
+                .and_then(|mut r| r.u())
+                .ok()
+                .and_then(|number| types.table.get(&number).map(|entry| (number, entry.tag)));
+            if let Some((number, tag)) = entry {
+                write!(out, "\t[Abbrev Number: {number} ({})]", names::tag(tag))?
+            }
         }
         if a == 0x8c && f == 23 {
             write!(out, " (location list)")?
@@ -541,7 +551,7 @@ impl Context<'_> {
     }
     fn run(&mut self, sec: &Section, out: Out) -> Res<Vec<Unit>> {
         let dwo = sec.name.ends_with(b".dwo");
-        let mut r = Reader::new(&sec.data);
+        let mut r = Reader::new(&sec.data, self.obj.big);
         let abbrevs = self.obj.data(
             if sec.name == b".trace_info" {
                 ".trace_abbrev"
@@ -565,6 +575,7 @@ impl Context<'_> {
                 offset,
                 w,
                 dwo,
+                big: self.obj.big,
                 ..Unit::default()
             };
             let ab = unit.header(
@@ -572,7 +583,7 @@ impl Context<'_> {
                 plain(sec.name).starts_with(b".debug_types") || sec.name == b".trace_info",
                 if start == 0 { out } else { &mut sink },
             )?;
-            let mut ar = Reader::at(abbrevs, ab)?;
+            let mut ar = Reader::at(abbrevs, ab, false)?;
             let mut table = BTreeMap::new();
             loop {
                 let id = ar.u()?;
@@ -621,7 +632,7 @@ impl Context<'_> {
                 }
                 // The address base can follow the first indexed PC. A link scan also
                 // establishes the string base before the first DIE is displayed.
-                if depth == 0 && !self.obj.generic() && unit.version >= 5 {
+                if depth == 0 && unit.version >= 5 {
                     let mut copy = body;
                     for &(attr, form, k) in &a.attrs {
                         let mut f = form;

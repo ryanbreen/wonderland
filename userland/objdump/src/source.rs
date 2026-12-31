@@ -1,6 +1,6 @@
 //! The source lines of --line-numbers and --source.
 use crate::{names::Labels, View};
-use bu_elf::cli::*;
+use bu_elf::{cli::*, functions::Functions, Elf};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -18,6 +18,7 @@ const CONTEXT: u64 = 5;
 struct File {
     lines: Vec<Vec<u8>>,
     shown: u64,
+    last: u64,
 }
 
 /// Where the last address came from.
@@ -43,11 +44,21 @@ pub struct Source<'a> {
     age: Option<SystemTime>,
     files: HashMap<Vec<u8>, Option<File>>,
     last: Position,
+    functions: Functions,
+    /// The names of the symbols.
+    names: Vec<&'a [u8]>,
 }
 
 impl<'a> Source<'a> {
     /// `debug` keeps the sections of an unlinked object apart by `Elf::spread`.
-    pub fn new(a: &Args<'a>, debug: bu_dwarf::Debug<'a>, age: Option<SystemTime>) -> Result<Self> {
+    pub fn new(
+        a: &Args<'a>,
+        e: &Elf<'a>,
+        debug: bu_dwarf::Debug<'a>,
+        age: Option<SystemTime>,
+    ) -> Result<Self> {
+        let table = e.sections.iter().find(|s| s.kind == 2);
+        let symbols = table.map_or(Ok(vec![]), |t| e.symbols(t)).map_err(bad)?;
         let strip = match a.get("prefix-strip") {
             Some(n) if n.starts_with(b"-") => return Err(bad("prefix strip must be non-negative")),
             Some(n) => bu_elf::debug::number(n) as usize,
@@ -75,6 +86,8 @@ impl<'a> Source<'a> {
             age,
             files: HashMap::new(),
             last: Position::default(),
+            functions: Functions::new(&symbols, e.machine),
+            names: symbols.iter().map(|s| s.name).collect(),
         })
     }
 
@@ -87,8 +100,10 @@ impl<'a> Source<'a> {
         address: u64,
         w: &mut dyn Write,
     ) -> Result {
+        // What the file says of its addresses is without --adjust-vma.
+        let address = address.wrapping_sub(v.adjust);
         let place = v.e.spread(section).wrapping_add(address);
-        let frames = self.debug.frames(place.wrapping_sub(v.adjust));
+        let frames = self.debug.frames(place);
         let mut now = Position::default();
         if let Some(f) = frames.first() {
             now = Position {
@@ -98,13 +113,14 @@ impl<'a> Source<'a> {
                 discriminator: f.discriminator,
             };
         }
-        if now.function.is_empty() {
-            if let Some(l) = labels.function(address, section) {
-                now.function = l.name.clone()
+        let plain = frames.first().is_some_and(|f| f.plain);
+        if (now.function.is_empty() || plain) && !labels.dynamic {
+            if let Some(i) = self.functions.find(section, address) {
+                now.function = self.names[i].to_vec()
             }
         }
         // A variable has no code, but it has a declaration.
-        let variable = || self.debug.declaration(place.wrapping_sub(v.adjust), false);
+        let variable = || self.debug.declaration(place, Some(b""));
         if let Some((file, line)) = Some(())
             .filter(|_| frames.is_empty())
             .and_then(|()| variable())
@@ -114,8 +130,10 @@ impl<'a> Source<'a> {
         if self.numbers {
             let moved = now.function != self.last.function;
             if moved && !now.function.is_empty() {
-                w.write_all(&v.names.show(&now.function))?;
-                writeln!(w, "():")?;
+                let name = v.names.show(&now.function);
+                w.write_all(&name)?;
+                // A decoded name has its parameters.
+                writeln!(w, "{}:", if *name == now.function { "()" } else { "" })?;
             }
             let line = (now.line, now.discriminator) != (self.last.line, self.last.discriminator);
             if now.line > 0 && (moved || line) {
@@ -125,13 +143,13 @@ impl<'a> Source<'a> {
                     write!(w, " (discriminator {})", now.discriminator)?
                 }
                 writeln!(w)?;
-                for f in frames.iter().skip(1).filter(|_| self.inlines) {
-                    write!(w, "inlined by ")?;
-                    w.write_all(&f.file)?;
-                    write!(w, ":{} (", f.line)?;
-                    w.write_all(&v.names.show(f.function))?;
-                    writeln!(w, ")")?;
-                }
+            }
+            for f in frames.iter().skip(1).filter(|_| self.inlines) {
+                write!(w, "inlined by ")?;
+                w.write_all(&f.file)?;
+                write!(w, ":{} (", f.line)?;
+                w.write_all(f.function)?;
+                writeln!(w, ")")?;
             }
         }
         if now.line > 0 && (now.line, &now.file) != (self.last.line, &self.last.file) {
@@ -154,6 +172,11 @@ impl<'a> Source<'a> {
         let Some(Some(file)) = self.files.get_mut(&now.file) else {
             return Ok(());
         };
+        // Back from another file, the line that this one ended at is not repeated.
+        if file.last == now.line {
+            return Ok(());
+        }
+        file.last = now.line;
         let context = now.line.saturating_sub(CONTEXT);
         let first = match file.shown {
             0 if from_start => 1,
@@ -181,7 +204,7 @@ impl<'a> Source<'a> {
         }
         let Some((path, bytes)) = tried
             .into_iter()
-            .find_map(|p| Some((fs::read(&p).ok()?, p)))
+            .find_map(|p| Some((bu_elf::debug::read(&p, None).ok()??, p)))
             .map(|(bytes, p)| (p, bytes))
         else {
             return Ok(None);
@@ -201,7 +224,11 @@ impl<'a> Source<'a> {
         if lines.last().is_some_and(Vec::is_empty) {
             lines.pop();
         }
-        Ok(Some(File { lines, shown: 0 }))
+        Ok(Some(File {
+            lines,
+            shown: 0,
+            last: 0,
+        }))
     }
 
     /// An absolute path below --prefix, without the directories that --prefix-strip

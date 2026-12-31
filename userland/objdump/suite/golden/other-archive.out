@@ -1,0 +1,36 @@
+In archive other.a:
+
+i386.o:     file format elf32-i386
+rw-r--r-- 0/0   3824 Jan  1 00:00 1970 i386.o
+
+Sections:
+Idx Name          Size      VMA       LMA       File off  Algn
+  2 .text         0000007c  00000000  00000000  00000044  2**0
+                  CONTENTS, ALLOC, LOAD, RELOC, READONLY, CODE
+Contents of section .text:
+ 0000 e8fcffff ff81c202 00000089 c18b8200  ................
+ 0010 00000083 c0018982 00000000 01c8c355  ...............U
+ 0020 57565383 ec1ce8fc ffffff05 01000000  WVS.............
+ 0030 8944240c 8b6c2430 8bb00000 000085ed  .D$..l$0........
+ 0040 7e1cbb00 00000089 df0faffb 89d8e8ad  ~...............
+ 0050 ffffff01 f801c683 c30139dd 75e983ec  ..........9.u...
+ 0060 0c8b5c24 188b8300 000000ff 30e8fcff  ..\$........0...
+ 0070 ffff01f0 83c42c5b 5e5f5dc3           ......,[^_].    
+
+big.o:     file format elf64-bigaarch64
+rw-r--r-- 0/0   5160 Jan  1 00:00 1970 big.o
+
+Sections:
+Idx Name          Size      VMA               LMA               File off  Algn
+  0 .text         00000084  0000000000000000  0000000000000000  00000040  2**2
+                  CONTENTS, ALLOC, LOAD, RELOC, READONLY, CODE
+Contents of section .text:
+ 0000 02000090 410040b9 21040011 410000b9  ....A.@.!...A...
+ 0010 2000000b c0035fd6 fd7bbda9 fd030091   ....._..{......
+ 0020 f35301a9 f55b02a9 f603002a 00000090  .S...[.....*....
+ 0030 140040b9 df020071 4d010054 13008052  ..@....qM..T...R
+ 0040 757e131b e003132a eeffff97 0000150b  u~.....*........
+ 0050 9402000b 73060011 df02136b 21ffff54  ....s......k!..T
+ 0060 00000090 000040f9 000040b9 00000094  ......@...@.....
+ 0070 0000140b f35341a9 f55b42a9 fd7bc3a8  .....SA..[B..{..
+ 0080 c0035fd6                             .._.            

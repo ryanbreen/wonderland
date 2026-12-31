@@ -1,17 +1,24 @@
-//! SFrame v2, little-endian FDEs and variable-width frame row entries.
-use super::{word, Error, Result, Write};
+//! SFrame v2, FDEs in the byte order of the machine and variable-width frame row entries.
+use super::{Error, Result, Write};
 
 const BAD: Error = Error::Format("Buffer does not contain SFrame data.");
 
-fn number(data: &mut &[u8], width: usize) -> Result<u32> {
+fn number(data: &mut &[u8], width: usize, big: bool) -> Result<u32> {
     let (n, rest) = data.split_at_checked(width).ok_or(BAD)?;
     *data = rest;
-    Ok(match n {
-        [x] => *x as u32,
-        [a, b] => u16::from_le_bytes([*a, *b]) as u32,
-        [_, _, _, _] => word(n, 0),
-        _ => return Err(BAD),
+    if !matches!(width, 1 | 2 | 4) {
+        return Err(BAD);
+    }
+    let push = |n: u32, b: &u8| n << 8 | u32::from(*b);
+    Ok(if big {
+        n.iter().fold(0, push)
+    } else {
+        n.iter().rev().fold(0, push)
     })
+}
+// Callers establish the record size before reading its fixed fields.
+fn word(b: &[u8], i: usize, big: bool) -> u32 {
+    number(&mut &b[i..], 4, big).unwrap_or(0)
 }
 
 struct Rows<'a> {
@@ -19,6 +26,7 @@ struct Rows<'a> {
     left: u32,
     fp: i8,
     ra: i8,
+    big: bool,
 }
 
 impl Rows<'_> {
@@ -30,10 +38,13 @@ impl Rows<'_> {
         abi: u8,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let pc = addr.wrapping_add_signed(word(fde, 0) as i32 as i64);
-        let size = word(fde, 4);
-        let mut data = self.data.get(word(fde, 8) as usize..).ok_or(BAD)?;
-        let count = word(fde, 12);
+        let pc = addr.wrapping_add_signed(word(fde, 0, self.big) as i32 as i64);
+        let size = word(fde, 4, self.big);
+        let mut data = self
+            .data
+            .get(word(fde, 8, self.big) as usize..)
+            .ok_or(BAD)?;
+        let count = word(fde, 12, self.big);
         self.left = self.left.checked_sub(count).ok_or(BAD)?;
         // SFrame v2 FDE info packs the start width, PC mode, and PAC key.
         let info = fde[16];
@@ -54,19 +65,19 @@ impl Rows<'_> {
         let start = if masked { "STARTPC[m]" } else { "STARTPC" };
         writeln!(out, "    {start:<16}{:<10}{:<10}{:<13}", "CFA", "FP", "RA")?;
         for _ in 0..count {
-            let delta = number(&mut data, width)? as u64;
+            let delta = number(&mut data, width, self.big)? as u64;
             let location = if masked {
                 delta
             } else {
                 pc.wrapping_add(delta)
             };
             // SFrame v2 FRE info selects the base, offset count, width, and signing state.
-            let flags = number(&mut data, 1)?;
+            let flags = number(&mut data, 1, self.big)?;
             let n = ((flags >> 1) & 15) as usize;
             let bytes = 1 << ((flags >> 5) & 3);
             let mut offsets = [-1; 3];
             for off in offsets.get_mut(..n).ok_or(BAD)? {
-                let value = number(&mut data, bytes)?;
+                let value = number(&mut data, bytes, self.big)?;
                 *off = match bytes {
                     1 => value as i8 as i32,
                     2 => value as i16 as i32,
@@ -100,7 +111,8 @@ impl Rows<'_> {
 pub(super) fn dump(name: &[u8], data: &[u8], addr: u64, out: &mut dyn Write) -> Result<()> {
     // SFrame format, fixed header and preamble magic.
     let h = data.get(..28).ok_or(BAD)?;
-    if !h.starts_with(&[0xe2, 0xde]) {
+    let big = h.starts_with(&[0xde, 0xe2]);
+    if !big && !h.starts_with(&[0xe2, 0xde]) {
         return Err(BAD);
     }
     let version = h[2];
@@ -114,13 +126,13 @@ pub(super) fn dump(name: &[u8], data: &[u8], addr: u64, out: &mut dyn Write) -> 
     };
     let fp = h[5] as i8;
     let ra = h[6] as i8;
-    let fdes = word(h, 8);
-    let fres = word(h, 12);
+    let fdes = word(h, 8, big);
+    let fres = word(h, 12, big);
     let body = data.get(28 + h[7] as usize..).ok_or(BAD)?;
-    let entries = body.get(word(h, 20) as usize..).ok_or(BAD)?;
+    let entries = body.get(word(h, 20, big) as usize..).ok_or(BAD)?;
     let rows = body
-        .get(word(h, 24) as usize..)
-        .and_then(|b| b.get(..word(h, 16) as usize))
+        .get(word(h, 24, big) as usize..)
+        .and_then(|b| b.get(..word(h, 16, big) as usize))
         .ok_or(BAD)?;
     // Even a row without stack offsets needs a start and an info byte.
     if fres as usize > rows.len() / 2 {
@@ -152,6 +164,7 @@ pub(super) fn dump(name: &[u8], data: &[u8], addr: u64, out: &mut dyn Write) -> 
         left: fres,
         fp,
         ra,
+        big,
     };
     let len = (fdes as usize).checked_mul(20).ok_or(BAD)?;
     for (i, fde) in entries.get(..len).ok_or(BAD)?.chunks_exact(20).enumerate() {

@@ -99,7 +99,18 @@ fn rows(
     rela: bool,
     w: &mut dyn Write,
 ) -> Result {
-    if v.wide {
+    let small = !v.e.layout.wide;
+    if small && v.wide {
+        write!(
+            w,
+            " Offset     Info    Type                Sym. Value  Symbol's Name"
+        )?
+    } else if small {
+        write!(
+            w,
+            " Offset     Info    Type            Sym.Value  Sym. Name"
+        )?
+    } else if v.wide {
         write!(w,"    Offset             Info             Type               Symbol's Value  Symbol's Name")?
     } else {
         write!(
@@ -108,13 +119,33 @@ fn rows(
         )?
     }
     writeln!(w, "{}", if rela { " + Addend" } else { "" })?;
+    let gap = if small { 3 } else { 1 };
+    let width = 22;
     for r in rows {
-        if v.wide {
-            write!(w, "{:016x}  {:016x} {:22} ", r.offset, r.info, r.kind)?
+        let unknown = format!("unrecognized: {:<7x}", r.code);
+        let (kind, known) = match r.kind {
+            "UNKNOWN" => (&unknown[..], false),
+            kind => (kind, true),
+        };
+        if small {
+            write!(w, "{:08x}  {:08x} ", r.offset, r.info)?;
+            if !known {
+                write!(w, "{kind}")?
+            } else if v.wide {
+                write!(w, "{kind:width$}")?
+            } else {
+                write!(w, "{kind:17.17}")?
+            }
+        } else if v.wide {
+            let width = if known { width } else { 0 };
+            write!(w, "{:016x}  {:016x} {kind:width$}", r.offset, r.info)?
+        } else if !known {
+            write!(w, "{:012x}  {:012x} {kind}", r.offset, r.info)?
         } else {
-            write!(w, "{:012x}  {:012x} {:17.17} ", r.offset, r.info, r.kind)?
+            write!(w, "{:012x}  {:012x} {kind:17.17}", r.offset, r.info)?
         }
         if let Some(sym) = r.symbol {
+            write!(w, " ")?;
             let raw = if sym.kind() == 3 {
                 v.e.section_name(sym.shndx)
             } else {
@@ -123,10 +154,11 @@ fn rows(
             let name = v.names.show(raw);
             // The value of an indirect function is known only when its resolver runs.
             if sym.kind() == 10 {
-                field(w, &[&name[..], b"()"].concat(), 16)?;
-                write!(w, " ")?;
+                field(w, &[&name[..], b"()"].concat(), v.e.digits())?;
+                write!(w, "{:gap$}", "")?;
             } else {
-                write!(w, "{:016x} ", sym.value)?;
+                let digits = v.e.digits();
+                write!(w, "{:0digits$x}{:gap$}", sym.value, "")?;
             }
             if !v.wide && name.len() > 22 {
                 w.write_all(&name[..17])?;
@@ -134,14 +166,14 @@ fn rows(
             } else {
                 w.write_all(&name)?;
             }
-            let index = (r.info >> 32) as usize;
-            if let Some(version) = version(index) {
+            if let Some(version) = version(r.index as usize) {
                 let mut suffix = Vec::new();
                 version.suffix(&mut suffix, false);
                 w.write_all(&suffix)?;
             }
         } else if let Some(n) = r.addend {
-            writeln!(w, "{:19}{n:x}", "")?;
+            let width = v.e.digits() + 4;
+            writeln!(w, "{:width$}{n:x}", "")?;
             continue;
         }
         if let Some(n) = r.addend {
