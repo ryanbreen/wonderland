@@ -5,8 +5,10 @@
 mod address;
 mod daemon;
 mod exchange;
+mod filter;
 mod link;
 mod local;
+mod logins;
 mod message;
 mod options;
 mod policy;
@@ -15,20 +17,23 @@ mod relay;
 mod report;
 mod rights;
 mod rules;
+mod sasl;
 mod saved;
 mod session;
 mod settings;
+mod tables;
 #[cfg(test)]
 mod tests;
 use address::{Found, Place, Recipient, Rights, Site, Stop};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
-use queue::{Envelope, Had, Queue};
+use queue::{Envelope, Had, Queue, Unnamed};
 use relay::{Extras, Relay, Reply, Route, To};
 use report::{Fate, Line, Report};
 use rules::Rules;
 use saved::Saved;
 use settings::Settings;
+use tables::{There, Way};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -58,6 +63,10 @@ impl std::error::Error for Said {}
 fn said(text: impl Into<String>, status: u8) -> io::Error {
     let text = text.into();
     io::Error::new(io::ErrorKind::InvalidInput, Said { text, status })
+}
+/// An error after which the same command can still do its work.
+fn still(text: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, text)
 }
 fn usage(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
@@ -400,8 +409,14 @@ impl Service {
                     }
                 }
                 Err(reply) => {
-                    left.iter_mut().for_each(|one| one.1 = reply.clone());
-                    if !reply.later() {
+                    // A host that refuses before the first message takes no mail at all, and the
+                    // next one can. When all of them do, the message goes back, and it waits when
+                    // one of them may still take it.
+                    let away = reply.remote && !reply.later();
+                    let known = |one: &Reply| away && one.later() && *one != nobody;
+                    let others = left.iter_mut().filter(|one| !known(&one.1));
+                    others.for_each(|one| one.1 = reply.clone());
+                    if !reply.later() && !away {
                         break;
                     }
                 }
@@ -414,7 +429,40 @@ impl Service {
         self.open.replace(first);
     }
 
-    /// Give the message to the hosts of the recipients' own domains.
+    /// Whether mailertable has a way for the mail of a recipient, or cannot say.
+    fn has_way(&self, recipient: &Recipient) -> bool {
+        !matches!(self.site.tables.way(&recipient.address), Ok(None))
+    }
+
+    /// The ways to the hosts of a line of mailertable, in its order.
+    fn hops(&self, there: &There) -> Result<Vec<Route>, Reply> {
+        let port = match &there.port {
+            Some(port) => {
+                let known = bu_inet::service(port, b"tcp");
+                known.map_err(|_| Reply::ours(451, &format!("4.3.5 no port {}", shown(port))))?
+            }
+            None => 25,
+        };
+        let mut ways = Vec::new();
+        let mut done = Ok(());
+        for (host, records) in &there.hosts {
+            if *records {
+                match self.ways(&host.to_ascii_lowercase()) {
+                    Ok(found) => ways.extend(found),
+                    Err(reply) => done = done.and(Err(reply)),
+                }
+            } else {
+                ways.push(self.route.exchange(host, &self.site.host));
+            }
+        }
+        if ways.is_empty() {
+            done?;
+        }
+        Ok(ways.into_iter().map(|way| way.at(port)).collect())
+    }
+
+    /// Give the message to the hosts of the recipients' own domains, or to those that mailertable
+    /// names for them.
     fn send_out(
         &self,
         envelope: &Envelope,
@@ -423,10 +471,27 @@ impl Service {
         outcome: &mut Outcome,
     ) {
         let mut domains: BTreeMap<Vec<u8>, Vec<Recipient>> = BTreeMap::new();
+        let mut tabled: BTreeMap<There, Vec<Recipient>> = BTreeMap::new();
         for recipient in to {
+            match self.site.tables.way(&recipient.address) {
+                Ok(Some(Way::There(there))) => {
+                    tabled.entry(there).or_default().push(recipient);
+                    continue;
+                }
+                Err(reply) => {
+                    outcome.refused.push((recipient, reply));
+                    continue;
+                }
+                Ok(_) => {}
+            }
             let at = recipient.address.iter().rposition(|&b| b == b'@');
             let domain = at.map_or(&b""[..], |at| &recipient.address[at + 1..]);
             domains.entry(domain.to_ascii_lowercase()).or_default().push(recipient);
+        }
+        for (there, to) in tabled {
+            // No domain has a colon.
+            let key = [&there.mailer[..], b":", &there.place].concat();
+            self.pass_on(&key, || self.hops(&there), envelope, to, message, outcome);
         }
         for (domain, to) in domains {
             self.pass_on(&domain, || self.ways(&domain), envelope, to, message, outcome);
@@ -654,9 +719,13 @@ impl Service {
         }
         if !away.is_empty() {
             let before = outcome.sent.len();
-            if self.role != Role::Client && !self.route.named {
-                self.send_out(envelope, std::mem::take(&mut away), message, &mut outcome);
-            } else {
+            if self.role != Role::Client {
+                let to = std::mem::take(&mut away);
+                let (own, rest) = to.into_iter().partition(|to| !self.route.named || self.has_way(to));
+                away = rest;
+                self.send_out(envelope, own, message, &mut outcome);
+            }
+            if !away.is_empty() {
             match closed.map_or_else(|| self.connect(&away), Err) {
                 Ok(relay) => {
                     let left = self.relay(relay, envelope, away, message, &mut outcome);
@@ -719,6 +788,50 @@ impl Service {
             rights::hold(uid);
         }
         done
+    }
+
+    /// Give the senders of the header the names that genericstable has for them, in a message that
+    /// came while nobody could say what those are.
+    fn name(&self, unnamed: Unnamed, message: &mut Saved) -> io::Result<Result<(), Reply>> {
+        let host = &self.site.host;
+        let mut text = message.text()?;
+        let mut mail = message::Message::header(&mut text)?;
+        // A mail server of this host does it itself.
+        if !self.gives() {
+            if let Err(reply) = mail.rename(&self.site.tables, host) {
+                // The line of the table can be repaired while the message waits.
+                let text = reply.text.strip_prefix(&reply.status()).unwrap_or(&reply.text);
+                return Ok(Err(Reply::ours(451, &format!("4.3.5 {}", text.trim_start()))));
+            }
+        }
+        match unnamed {
+            Unnamed::All => mail.complete(host),
+            Unnamed::From => mail.complete_in(&[b"from"], host),
+            Unnamed::Nothing => {}
+        }
+        let named = Saved::new(!elevated(), |out| {
+            mail.write(out)?;
+            out.write_all(b"\n")?;
+            io::copy(&mut text, out).map(drop)
+        })?;
+        drop(text);
+        *message = named;
+        Ok(Ok(()))
+    }
+
+    /// The way of a message as `expand` has it, or none yet if its senders cannot get their names.
+    fn plan(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Plan> {
+        let Some(unnamed) = envelope.unnamed else {
+            return Ok(self.expand(envelope));
+        };
+        Ok(match self.name(unnamed, message)? {
+            Ok(()) => self.expand(envelope),
+            Err(reply) => {
+                let all = envelope.recipients.iter();
+                let found: Vec<_> = all.map(|r| (r.clone(), Err(reply.clone()))).collect();
+                Plan { room: envelope.room(&found, 0), found, led: 0 }
+            }
+        })
     }
 
     /// Try to deliver, and keep the message for those who can still get it later. What is
@@ -800,6 +913,8 @@ impl Service {
             // Nobody waits for a report.
             warned: true,
             owed: Vec::new(),
+            held: None,
+            unnamed: None,
         };
         loop {
             let settled = self.attempt(&own, self.expand(&own), &mut text);
@@ -928,7 +1043,8 @@ impl Service {
             return Err(invalid());
         }
         let host = &self.site.host;
-        let sender = self.site.qualify(&paths.pop().unwrap_or_default());
+        let short = paths.pop().unwrap_or_default();
+        let sender = self.site.qualify(&short);
         if set.recipients.is_empty() && !set.extract {
             return Err(said("Recipient names must be specified", 64));
         }
@@ -954,7 +1070,23 @@ impl Service {
         let created = seconds();
         let id = queue::id(created)?;
         let hops = set.hops + mail.count(b"received");
-        if !set.gateway {
+        // A mail server of this host does that itself.
+        let (mut renamed, mut unnamed) = (None, None);
+        if !self.gives() {
+            let found = self.site.tables.sender(&short, host);
+            match found.and_then(|found| mail.rename(&self.site.tables, host).map(|()| found)) {
+                Ok(found) => renamed = found,
+                // The queue asks the table again.
+                Err(_) => {
+                    unnamed = Some(match (set.gateway, mail.has(b"from")) {
+                        (false, _) => Unnamed::All,
+                        (true, false) => Unnamed::From,
+                        (true, true) => Unnamed::Nothing,
+                    });
+                }
+            }
+        }
+        if !set.gateway && unnamed.is_none() {
             mail.complete(host);
         }
         let mut added: Vec<Vec<u8>> = Vec::new();
@@ -979,10 +1111,12 @@ impl Service {
             added.push(format!("Date: {date}").into_bytes());
         }
         if !mail.has(b"from") {
-            let from = if sender.is_empty() {
-                &self.site.qualify(&user)
-            } else {
-                &sender
+            let from = match &renamed {
+                Some(renamed) => renamed,
+                None if unnamed.is_some() && short.is_empty() => &user,
+                None if unnamed.is_some() => &short,
+                None if sender.is_empty() => &self.site.qualify(&user),
+                None => &sender,
             };
             let name = match &set.name[..] {
                 b"" if own => &full,
@@ -1052,6 +1186,8 @@ impl Service {
             reason: String::new(),
             warned: false,
             owed: Vec::new(),
+            held: None,
+            unnamed,
         };
         let lost = hops > self.rules.hops;
         if set.wait && !lost {
@@ -1068,7 +1204,8 @@ impl Service {
                 ..Settled::default()
             }
         } else {
-            self.attempt(&envelope, self.expand(&envelope), &mut message)
+            let plan = self.plan(&envelope, &mut message)?;
+            self.attempt(&envelope, plan, &mut message)
         };
         if !settled.later.is_empty() {
             let mut waiting = envelope.clone();
@@ -1135,7 +1272,7 @@ impl Service {
                 Ok(envelope) => run.takes(&envelope),
                 // Another user's message is that user's to send.
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => false,
-                Err(_) => true,
+                Err(_) => run.may_take(id),
             };
             if !chosen {
                 continue;
@@ -1143,15 +1280,54 @@ impl Service {
             let path = self.queue.directory.join(id);
             let place = format!("(sequence {} of {})", i + 1, ids.len());
             self.say(format_args!("\nRunning {} {place}", path.display()));
-            self.one(id);
+            self.one(id, run.held);
         }
         self.close();
         Ok(())
     }
 
-    /// Try one message of the queue, if nobody else does.
-    fn one(&self, id: &str) {
+    /// Hold the messages of the queue that the run would take, or let them go.
+    fn hold(&self, run: &Run, reason: Option<&str>) -> io::Result<()> {
+        let ids = match self.queue.list() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
+        };
+        let change = |id: &str| -> io::Result<()> {
+            // One that somebody works on is on its way already.
+            let Some((mut envelope, _, _lock)) = self.queue.take(id)? else {
+                return Ok(());
+            };
+            if run.takes(&envelope) && envelope.held.as_deref() != reason {
+                envelope.held = reason.map(String::from);
+                self.queue.write(&envelope)?;
+            }
+            Ok(())
+        };
+        let mut left = 0;
+        for id in ids.iter().filter(|id| run.may_take(id)) {
+            let Err(e) = change(id) else {
+                continue;
+            };
+            let path = self.queue.directory.join(format!("qf{id}"));
+            let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
+            if e.kind() == io::ErrorKind::NotFound && path.symlink_metadata().is_err_and(gone) {
+                continue;
+            }
+            bu_sys::eprintln!("sendmail: {}", address::named(&path, &e));
+            left += 1;
+        }
+        match left {
+            0 => Ok(()),
+            1 => Err(still("one message stays as it was")),
+            _ => Err(still(&format!("{left} messages stay as they were"))),
+        }
+    }
+
+    /// Try one message of the queue, if nobody else does. One that is held goes only if that is
+    /// what the run is for.
+    fn one(&self, id: &str, held: bool) {
         let done = match self.queue.take(id) {
+            Ok(Some((envelope, ..))) if envelope.held.is_some() != held => Ok(()),
             Ok(Some((envelope, message, _held))) => self.again(envelope, message),
             Ok(None) => Ok(()),
             // Somebody else was faster.
@@ -1174,7 +1350,7 @@ impl Service {
         // Without a recipient only a report is left to do.
         if !envelope.recipients.is_empty() {
             // The queue has to know who got the message, or they would get it again.
-            let plan = self.expand(&envelope);
+            let plan = self.plan(&envelope, &mut message)?;
             let room = self.queue.reserve(&envelope, plan.room)?;
             settled = self.attempt(&envelope, plan, &mut message);
             let left = [&settled.later[..], &settled.never].concat();
@@ -1244,7 +1420,9 @@ impl Service {
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
         // One that cannot be read is shown with the reason.
-        let chosen = |id: &String| run.is_none_or(|run| self.queue.envelope(id).map_or(true, |one| run.takes(&one)));
+        let all = Run::default();
+        let run = run.unwrap_or(&all);
+        let chosen = |id: &String| self.queue.envelope(id).map_or(true, |one| run.takes(&one));
         ids.retain(chosen);
         let mut out = bu_sys::stdout();
         if ids.is_empty() {
@@ -1276,6 +1454,9 @@ impl Service {
                 "{id}{busy}{size:>8} {date} <{}>",
                 shown(&envelope.sender)
             )?;
+            if let Some(reason) = &envelope.held {
+                writeln!(out, "     QUARANTINE: {reason}")?;
+            }
             if !envelope.reason.is_empty() {
                 writeln!(out, "{:17}({})", "", envelope.reason)?;
             }
@@ -1317,8 +1498,12 @@ impl Service {
             let found = found.stops;
             // A name that leads to itself is shown as it was given.
             let one = found.len() == 1;
+            // So is one that a line of virtusertable leads elsewhere.
+            let led = self.site.tables.person(&address, |name| self.site.is_own(name));
+            let led = led.ok().flatten().map(|led| self.site.qualify(&led));
             for (recipient, place) in found {
                 let name = match self.site.local(&recipient.address) {
+                    _ if one && led.as_ref().is_some_and(|led| led.eq_ignore_ascii_case(&recipient.address)) => &address,
                     Some(name) if !one || name != self.site.local(&address).unwrap_or(b"") => name,
                     Some(_) => &address,
                     None => &recipient.address,
@@ -1327,6 +1512,7 @@ impl Service {
                     continue;
                 }
                 let name = shown(name);
+                let user = shown(&recipient.address);
                 match place {
                     Ok(Place::Mailbox(user)) => {
                         bu_sys::println!(
@@ -1347,17 +1533,24 @@ impl Service {
                             "\"|{command}\"... deliverable: mailer prog, user \"|{command}\""
                         );
                     }
+                    Ok(Place::Away) if self.role != Role::Client && self.has_way(&recipient) => {
+                        if let Ok(Some(Way::There(there))) = self.site.tables.way(&recipient.address) {
+                            let (mailer, host) = (shown(&there.mailer), shown(&there.place));
+                            bu_sys::println!("{name}... deliverable: mailer {mailer}, host {host}, user {user}");
+                        }
+                    }
                     Ok(Place::Away) if self.role != Role::Client && !self.route.named => {
-                        let at = name.rfind('@').map_or(0, |at| at + 1);
-                        let domain = &name[at..];
-                        bu_sys::println!("{name}... deliverable: mailer esmtp, host {domain}., user {name}");
+                        let at = user.rfind('@').map_or(0, |at| at + 1);
+                        let domain = &user[at..];
+                        bu_sys::println!("{name}... deliverable: mailer esmtp, host {domain}., user {user}");
                     }
                     Ok(Place::Away) => bu_sys::println!(
-                        "{name}... deliverable: mailer relay, host {}, user {name}",
+                        "{name}... deliverable: mailer relay, host {}, user {user}",
                         self.route
                     ),
                     Err(reply) if reply.code == 550 => {
-                        bu_sys::println!("{name}... User unknown");
+                        let text = reply.text.strip_prefix(&reply.status()).unwrap_or(&reply.text);
+                        bu_sys::println!("{name}... {}", text.trim_start());
                         status = 67;
                     }
                     Err(reply) => {
@@ -1504,19 +1697,35 @@ fn has_two(set: &Options) -> bool {
     !set.chosen && set.queue.is_none() && Path::new(queue::SERVER).is_dir()
 }
 
-/// Run the queue, and that of the mail server as well when root does it.
+/// Run the queue, and that of the mail server as well when root does it. With -Q nothing is sent.
 fn run_all(set: &Options, run: &Run) -> io::Result<()> {
-    Service::new(set)?.run(run)?;
-    if has_two(set) && bu_sys::user_ids().0 == 0 {
-        Service::server(set)?.run(run)?;
+    let work = |service: Service| match &set.hold {
+        Some(reason) => service.hold(run, reason.as_deref()),
+        None => service.run(run),
+    };
+    let done = work(Service::new(set)?);
+    if !has_two(set) || bu_sys::user_ids().0 != 0 {
+        return done;
     }
-    Ok(())
+    // What is wrong with one of them does not keep the other waiting.
+    let other = Service::server(set).and_then(work);
+    if let (Err(e), Err(_)) = (&done, &other) {
+        bu_sys::eprintln!("sendmail: {}", bu_diag::file_error(e));
+    }
+    other.and(done)
 }
 
 fn start(argv: Vec<OsString>) -> io::Result<u8> {
     let Some(set) = options::read(&argv)? else {
         return Ok(0);
     };
+    if let Some(name) = &set.login {
+        let settings = Settings::read(set.settings.as_deref())?;
+        return logins::add(name, settings.people.as_deref());
+    }
+    if set.hold.is_some() && !matches!((set.mode, &set.run), (Mode::Deliver, Some(Run { every: None, .. }))) {
+        return Err(usage("-Q needs -q, and what follows it, to name the messages".into()));
+    }
     match set.mode {
         Mode::Aliases => count_aliases(set.aliases.as_deref()),
         Mode::Queue => {

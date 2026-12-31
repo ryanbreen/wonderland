@@ -3,11 +3,12 @@
 use crate::{
     bits,
     cache::{self, Cache},
-    conf::{Canon, Conf},
+    conf::Conf,
     crypt::Kind,
     failed,
     gss::Context,
-    message::{fault, Fault, Moment, Question, ANSWER, FAULT},
+    message::{code, Fault, Moment, Question, ANSWER, FAULT, FIRST_ANSWER},
+    name::Name,
     Error, Principal, Ticket, HOST,
 };
 use bu_dns::Resolver;
@@ -18,7 +19,7 @@ use std::{
 };
 
 /// The time of this machine.
-fn now() -> Moment {
+pub(crate) fn now() -> Moment {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let now = now.unwrap_or_default();
     (now.as_secs() as i64, now.subsec_micros())
@@ -37,7 +38,8 @@ pub enum Give {
 #[derive(Clone, Copy, Debug)]
 pub struct Ask<'a> {
     pub service: &'a str,
-    pub host: &'a str,
+    /// What the host may be called in its realm, in the order to try the names.
+    pub names: &'a [Name],
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
@@ -50,8 +52,8 @@ pub struct Ask<'a> {
 /// A user with tickets. It keeps the new ones that it gets for as long as it lives.
 #[derive(Clone)]
 pub struct Client {
-    conf: Conf,
-    caches: Vec<Cache>,
+    pub(crate) conf: Conf,
+    pub(crate) caches: Vec<Cache>,
 }
 impl Client {
     /// The tickets and the configuration that the environment names.
@@ -59,6 +61,37 @@ impl Client {
         let conf = Conf::load()?;
         let caches = cache::find(&conf.cache()?, &conf)?;
         Ok(Self { conf, caches })
+    }
+    /// The same for a user who has to read why there are none, and only the tickets of `who` if the
+    /// user names someone.
+    pub fn of_user(who: Option<&[u8]>) -> Result<Self, Error> {
+        let conf = Conf::load()?;
+        let name = conf.cache()?;
+        let mut caches = cache::find(&name, &conf).map_err(|error| match error {
+            Error::Without => {
+                let name = String::from_utf8_lossy(&name);
+                Error::Failed(format!("No Kerberos credentials available (default cache: {name})"))
+            }
+            error => error,
+        })?;
+        if let Some(who) = who {
+            let Some((names, realm)) = Principal::parse(who) else {
+                let who = String::from_utf8_lossy(who);
+                return failed(format!("{who:?} is not the name of a principal"));
+            };
+            let realm = realm.unwrap_or_else(|| conf.home().unwrap_or_default().into());
+            let who = Principal { kind: 1, realm, names };
+            caches.retain(|cache| cache.owner == who);
+            if caches.is_empty() {
+                return failed(format!("Can't find client principal {who} in cache collection"));
+            }
+        }
+        Ok(Self { conf, caches })
+    }
+    /// When the last of the first tickets ends, which moves when the user renews one.
+    pub fn end(&self) -> i64 {
+        let first = |cache: &Cache| cache.granting(cache.home(), i64::MIN).map(|ticket| ticket.end);
+        self.caches.iter().filter_map(first).max().unwrap_or(0)
     }
     #[cfg(test)]
     pub(crate) fn of(conf: Conf, caches: Vec<Cache>) -> Self {
@@ -76,16 +109,19 @@ impl Client {
     }
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
-        let until = ask.until.unwrap_or_else(|| Instant::now() + PATIENCE);
-        let names = self.names(ask.host, until);
+        let until = ask.until.unwrap_or_else(later);
         let mut trouble = None;
-        for name in names {
+        for given in ask.names {
+            let Ok(name) = std::str::from_utf8(given.text()) else {
+                return failed("the name of the server is not valid UTF-8");
+            };
             // The cache of the server's own realm comes first.
-            let realm = self.conf.realm_of(&name).map(str::to_owned);
+            let realm = self.conf.realm_of(name).map(str::to_owned);
             let own =
                 |cache: &Cache| Some(&cache.owner.realm[..]) == realm.as_deref().map(str::as_bytes);
             let at = self.caches.iter().position(own).unwrap_or(0);
-            match self.ticket(at, ask.service, &name, realm.as_deref(), until) {
+            let (service, name) = (ask.service.as_bytes(), name.as_bytes());
+            match self.ticket(at, service, name, realm.as_deref().map(str::as_bytes), until) {
                 Ok(ticket) => {
                     let gift = match ask.give {
                         Give::Always => self.gift(at, until),
@@ -93,7 +129,10 @@ impl Client {
                         _ => None,
                     };
                     let time = self.time(at);
-                    return Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
+                    let begun = Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
+                    let (mut context, token) = begun?;
+                    context.exact = given.is_given() && ticket.server.names == [service, name];
+                    return Ok((context, token));
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
             }
@@ -101,58 +140,22 @@ impl Client {
         Err(trouble.unwrap_or(Error::Without))
     }
     /// The time of the realm.
-    fn time(&self, at: usize) -> Moment {
+    pub(crate) fn time(&self, at: usize) -> Moment {
         let (seconds, part) = now();
         (seconds + self.caches[at].ahead, part)
     }
-    /// The names under which a realm may know a host, in the order to try them.
-    fn names(&self, host: &str, until: Instant) -> Vec<String> {
-        let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
-        let own = || {
-            let name = plain(host);
-            let more = match self.conf.text("qualify_shortname") {
-                Some(domain) => domain.to_owned(),
-                None => {
-                    let domain = Resolver::load(53).search.into_iter().next();
-                    domain.map_or(String::new(), |d| String::from_utf8_lossy(&d).into())
-                }
-            };
-            match name.contains(['.', ':']) || more.is_empty() {
-                true => name,
-                false => format!("{name}.{}", plain(&more)),
-            }
-        };
-        let known = || {
-            let Ok((name, addresses)) = resolve(host, &own(), until) else {
-                return own();
-            };
-            let back = addresses.first().filter(|_| self.conf.on("rdns", true));
-            let back = back.and_then(|ip| bu_dns::name_of(*ip, patience(until)));
-            plain(&String::from_utf8_lossy(&back.unwrap_or(name)))
-        };
-        match self.conf.canon() {
-            Canon::Always => vec![known()],
-            Canon::Never => vec![own()],
-            Canon::Fallback => {
-                let mut names = vec![own(), known()];
-                names.dedup();
-                names
-            }
-        }
-    }
     /// A ticket that a cache has, or a new one.
-    fn ticket(
+    pub(crate) fn ticket(
         &mut self,
         at: usize,
-        service: &str,
-        host: &str,
-        realm: Option<&str>,
+        service: &[u8],
+        host: &[u8],
+        realm: Option<&[u8]>,
         until: Instant,
     ) -> Result<Ticket, Error> {
         let (time, _) = self.time(at);
         let cache = &self.caches[at];
-        let realm = realm.map(str::as_bytes);
-        let mut server = Principal::new(HOST, b"", &[service.as_bytes(), host.as_bytes()]);
+        let mut server = Principal::new(HOST, b"", &[service, host]);
         let good = |ticket: &&Ticket| ticket.end > time && ticket.session().is_ok();
         let held = cache.tickets.iter().filter(good).find(|ticket| {
             let place = realm.is_none_or(|realm| ticket.server.realm == realm);
@@ -198,12 +201,11 @@ impl Client {
             let mut found = self.ask(at, &granting, &want, 0, until);
             // A realm that knows no such server may still know the one that is named like
             // the domain.
-            let domain = host
-                .split_once('.')
-                .map(|(_, domain)| domain.to_uppercase());
-            let domain = domain.filter(|domain| seen.len() == 1 && !domain.as_bytes().eq(&here));
+            let domain = host.iter().position(|b| *b == b'.');
+            let domain = domain.map(|at| host[at + 1..].to_ascii_uppercase());
+            let domain = domain.filter(|domain| seen.len() == 1 && *domain != here);
             if let (Err(_), None, None, Some(domain)) = (&found, realm, &goal, domain) {
-                let other = Principal::granting(domain.as_bytes(), &here);
+                let other = Principal::granting(&domain, &here);
                 found = self.ask(at, &granting, &other, 0, until).or(found);
             }
             let ticket = found?;
@@ -219,7 +221,8 @@ impl Client {
         let cache = &self.caches[at];
         let ticket = cache.granting(cache.home(), self.time(at).0)?;
         let ticket = Some(ticket).filter(|ticket| ticket.flags & bits::FORWARDABLE != 0)?;
-        let gift = self.ask(at, ticket, &ticket.server, bits::FORWARDED, until);
+        let options = bits::FORWARDED | ticket.flags & bits::RENEWABLE;
+        let gift = self.ask(at, ticket, &ticket.server, options, until);
         gift.ok().filter(|gift| gift.server == ticket.server)
     }
     /// Ask the realm that a ticket is for.
@@ -234,12 +237,19 @@ impl Client {
         let options = options | bits::CANONICALIZE | granting.flags & bits::FORWARDABLE;
         let kinds: Vec<Kind> = self.conf.kinds();
         let question = Question::new(granting, server, options, &kinds, self.time(at))?;
-        let realm = String::from_utf8_lossy(&server.realm);
-        let reply = self.exchange(&realm, &question.message, until)?;
+        let Ok(realm) = std::str::from_utf8(&server.realm) else {
+            return failed(format!("Cannot find a KDC for the realm of {server}"));
+        };
+        let reply = self.exchange(realm, &question.message, until)?;
         question.answer(&reply)
     }
     /// Send a message to a realm, and wait for its reply.
-    fn exchange(&self, realm: &str, message: &[u8], until: Instant) -> Result<Vec<u8>, Error> {
+    pub(crate) fn exchange(
+        &self,
+        realm: &str,
+        message: &[u8],
+        until: Instant,
+    ) -> Result<Vec<u8>, Error> {
         let limit = self.conf.text("udp_preference_limit");
         let limit = limit.and_then(|text| text.parse().ok()).unwrap_or(1465);
         let mut ways = Vec::new();
@@ -262,7 +272,7 @@ impl Client {
                 match once(to, tcp, message, wait) {
                     Ok(reply) => {
                         let fault = Fault::read(&reply).map(|fault| fault.code);
-                        if tcp || fault != Some(fault::TOO_BIG) {
+                        if tcp || fault != Some(code::TOO_BIG) {
                             return Ok(reply);
                         }
                         ways.retain(|way| way.1 && way.0 != to);
@@ -330,8 +340,11 @@ impl Client {
 }
 /// How long the way to a ticket may take if the caller has no limit.
 const PATIENCE: Duration = Duration::from_secs(30);
+pub(crate) fn later() -> Instant {
+    Instant::now() + PATIENCE
+}
 /// How long a name server has for its answer.
-fn patience(until: Instant) -> Duration {
+pub(crate) fn patience(until: Instant) -> Duration {
     let left = until.saturating_duration_since(Instant::now());
     left.min(Duration::from_secs(5))
 }
@@ -385,14 +398,14 @@ impl Place {
 }
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+pub(crate) fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     bu_inet::host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for
 /// `full`.
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn resolve(host: &str, full: &str, until: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+pub(crate) fn resolve(host: &str, full: &str, until: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     use std::net::ToSocketAddrs;
     let addresses: Vec<_> = (host, 0).to_socket_addrs()?.map(|to| to.ip()).collect();
     let hosts = bu_inet::config("/etc/hosts").unwrap_or_default();
@@ -457,8 +470,8 @@ fn look(
 /// One message to one address, and the reply.
 fn once(to: SocketAddr, tcp: bool, message: &[u8], wait: Duration) -> io::Result<Vec<u8>> {
     let until = Instant::now() + wait;
-    let ours =
-        |reply: &[u8]| matches!(reply.first(), Some(tag) if [ANSWER, FAULT].contains(&(tag & 31)));
+    const OURS: [u8; 3] = [FIRST_ANSWER, ANSWER, FAULT];
+    let ours = |reply: &[u8]| matches!(reply.first(), Some(tag) if OURS.contains(&(tag & 31)));
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     if tcp {
         let mut stream = bu_inet::connect(to, Some(wait))?;

@@ -141,6 +141,16 @@ programs, version 10.0p2, whose files and messages were looked at from outside:
 - the messages at the socket of a shared connection (`userland/ssh/src/mux.rs`);
 - the channel of a tunnel (`tunnel.rs` in `bu-ssh`). The devices are those of the kernel's document "Universal TUN/TAP device driver".
 
+## Kerberos in SSH, and the rules of PAM on FreeBSD
+
+`userland/crates/bu-krb5` has the messages of Kerberos 5 (RFC 4120) and of GSS-API (RFC 4121), the four kinds of encryption with AES (RFC 3962 and
+RFC 8009, on the frame of RFC 3961), the credential cache, and the keytab, for `curl`, `ssh`, and `sshd`. The exchanges of keys and the logins with a
+ticket (`ticket.rs` in `bu-ssh`) are those of RFC 4462 and RFC 8732. What these leave open comes from the manual pages, and from runs of Debian's `ssh` and
+`sshd` with a KDC of Debian's. `userland/sshd/suite/kerberos.py` does such runs again.
+
+The rules of PAM on FreeBSD (`userland/crates/bu-pam/src/openpam.rs` and `modules/freebsd.rs`) are read as FreeBSD's manual pages describe them: pam.conf(5),
+login.access(5), pam_group(8), pam_lastlog(8), pam_login_access(8), pam_nologin(8), pam_self(8), and pam_unix(8).
+
 ## Order
 
 The tar checksum is checked first, then JSON, CSV, and the properties of compound

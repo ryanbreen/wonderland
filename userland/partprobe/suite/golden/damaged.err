@@ -1,0 +1,9 @@
+{prog}: 'sun': the disk has a partition table of the kind sun, which does not hold together
+{prog}: 'dvh': the disk has a partition table of the kind dvh, which does not hold together
+{prog}: 'bsd': the disk has a partition table of the kind bsd, which does not hold together
+{prog}: 'mac': the disk has a partition table of the kind mac, which does not hold together
+{prog}: 'amiga': the disk has a partition table of the kind amiga, which does not hold together
+{prog}: 'atari': the disk has a partition table of the kind atari, which does not hold together
+{prog}: 'unsigned': the disk has a partition table of the kind msdos, which does not hold together
+{prog}: 'circle': the disk has a partition table of the kind msdos, which does not hold together
+{prog}: 'away': the disk has a partition table of the kind msdos, which does not hold together

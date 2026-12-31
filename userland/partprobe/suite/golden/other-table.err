@@ -1,1 +1,1 @@
-{prog}: 'disk': the disk has a partition table of the kind bsd, which is not supported
+{prog}: 'disk': the disk has a partition table of the kind bsd, which does not hold together

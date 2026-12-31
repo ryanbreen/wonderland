@@ -3,6 +3,7 @@ use bu_tls::fixture;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
+    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -14,9 +15,10 @@ struct House {
     server: Child,
 }
 impl House {
-    /// A server that gives its messages to a relay at this port.
-    fn new(relay: u16) -> Self {
-        let folder = std::env::temp_dir().join(format!("sendmail-server-{}", std::process::id()));
+    /// A server that gives its messages to a relay at this port, and has more lines in its
+    /// configuration.
+    fn new(name: &str, relay: u16, modifier: &str, more: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sendmail-{name}-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("queue")).unwrap();
         std::fs::write(folder.join("certificate"), fixture::identity()).unwrap();
         std::fs::write(folder.join("key"), fixture::key()).unwrap();
@@ -26,10 +28,19 @@ impl House {
         let own = folder.display();
         let text = format!(
             "DS[localhost.]\nMrelay, P=[IPC], A=TCP $h {relay}\n\
-             O DaemonPortOptions=Addr=127.0.0.1, Port={port}\nO PidFile={own}/pid\n\
-             O MinFreeBlocks=0\nO ServerCertFile={own}/certificate\nO ServerKeyFile={own}/key\n"
+             O DaemonPortOptions=Addr=127.0.0.1, Port={port}{modifier}\nO PidFile={own}/pid\n\
+             O MinFreeBlocks=0\nO ServerCertFile={own}/certificate\nO ServerKeyFile={own}/key\n\
+             Klogins text {own}/logins\n{more}"
         );
         std::fs::write(folder.join("cf"), text).unwrap();
+        let mut login = Command::new(env!("CARGO_BIN_EXE_sendmail"))
+            .args(["--login", "printer"])
+            .arg(format!("-C{own}/cf"))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        login.stdin.take().unwrap().write_all(b"open sesame\n").unwrap();
+        assert!(login.wait().unwrap().success());
         let server = Command::new(env!("CARGO_BIN_EXE_sendmail"))
             .arg("-bD")
             .arg(format!("-C{own}/cf"))
@@ -86,7 +97,7 @@ fn hear(relay: &TcpListener) -> String {
 #[test]
 fn a_message_goes_through_the_server() {
     let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let house = House::new(relay.local_addr().unwrap().port());
+    let house = House::new("server", relay.local_addr().unwrap().port(), "", "");
     let mut client = Command::new(env!("CARGO_BIN_EXE_sendmail"))
         .args(["-i", "-v", "-f", "me@far.example", "-Ndelay", "-Vk+2B", "you@far.example"])
         .arg(format!("-oQ{}/none", house.folder.display()))
@@ -113,6 +124,47 @@ fn a_message_goes_through_the_server() {
     while std::fs::read_dir(house.folder.join("queue")).unwrap().count() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "it stays in the queue");
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A client that has to log in does so in each way, and nobody sends without.
+#[test]
+fn logins_open_a_closed_port() {
+    let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = relay.local_addr().unwrap().port();
+    let house = House::new("logins", port, ", M=a", "O AuthMechanisms=PLAIN LOGIN SCRAM-SHA-256\n");
+    let send = |login: &str| {
+        let own = house.folder.display();
+        std::fs::write(house.folder.join("own"), format!("Kauthinfo text {own}/authinfo\n")).unwrap();
+        let secret = house.folder.join("authinfo");
+        std::fs::write(&secret, format!("{login}\n")).unwrap();
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut client = Command::new(env!("CARGO_BIN_EXE_sendmail"))
+            .args(["-i", "-v", "-f", "me@far.example", "you@far.example"])
+            .args([format!("-C{own}/own"), format!("-oQ{own}/none")])
+            .env("SMTPHOST", "127.0.0.1")
+            .env("SMTPPORT", house.port.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        client.stdin.take().unwrap().write_all(b"Subject: s\n\nbody\n").unwrap();
+        String::from_utf8(client.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let said = send("# none");
+    // Before TLS nobody is told of logins.
+    assert_eq!(said.matches("250-AUTH PLAIN LOGIN SCRAM-SHA-256").count(), 1, "{said}");
+    assert!(said.contains("530 5.7.0 Authentication required"), "{said}");
+    let said = send("AuthInfo:127.0.0.1 \"U:printer\" \"P:open sesame!\"");
+    assert!(said.contains("535 5.7.8 Authentication failed"), "{said}");
+    for way in ["PLAIN", "LOGIN", "SCRAM-SHA-256"] {
+        let said = send(&format!("AuthInfo:127.0.0.1 \"U:printer\" \"P:open sesame\" \"M:{way}\""));
+        assert!(said.contains("235 2.7.0 Authentication successful"), "{way}: {said}");
+        assert!(said.contains("Message accepted for delivery"), "{way}: {said}");
+        let got = hear(&relay);
+        assert!(got.contains(" with ESMTPSA id "), "{got}");
+        assert!(!got.contains("printer"), "{got}");
     }
 }
 

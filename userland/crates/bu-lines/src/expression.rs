@@ -753,7 +753,9 @@ impl<'a> Reader<'a, '_> {
                             return Err(BAD_EXPRESSION);
                         }
                         self.bracket(rest)?;
-                        let given = self.arguments(rest, vec![value])?;
+                        let mut given = self.arguments(rest, vec![value])?;
+                        let place = super::known::place_of_base(&name).min(given.len() - 1);
+                        given[..=place].rotate_left(1);
                         match self.idle {
                             true => Number(0),
                             false => self.editor.call_named(&name, given, self.out)?,
@@ -767,12 +769,7 @@ impl<'a> Reader<'a, '_> {
         if let (Value::Function(callee), Some(own)) = (&value, own) {
             let binds = callee.own.is_none() || callee.loose;
             if binds && self.editor.is_of_dict(callee) {
-                let callee = Callee {
-                    own: Some(own),
-                    loose: true,
-                    boxed: callee.boxed || self.editor.sandboxes > 0,
-                    ..(**callee).clone()
-                };
+                let callee = callee.found_in(own, self.editor.sandboxes > 0);
                 return Ok(Value::Function(Rc::new(callee)));
             }
         }
@@ -936,7 +933,7 @@ fn missing_quote(quote: Option<u8>) -> &'static str {
     }
 }
 /// What a backslash in double quotation marks stands for with what comes after it.
-fn escaped<'a>(rest: &'a [u8], text: &mut Vec<u8>) -> Option<&'a [u8]> {
+pub(crate) fn escaped<'a>(rest: &'a [u8], text: &mut Vec<u8>) -> Option<&'a [u8]> {
     let (b, tail) = rest.split_first()?;
     let code = |radix, most| {
         let digits = tail.iter().take(most);
@@ -1002,7 +999,7 @@ fn character(name: &[u8]) -> Option<Vec<u8>> {
     rest.is_empty().then_some(text)
 }
 
-fn read_quoted(s: &[u8]) -> Result<(Vec<u8>, &[u8])> {
+pub(crate) fn read_quoted(s: &[u8]) -> Result<(Vec<u8>, &[u8])> {
     let (quote, mut rest) = s.split_first().ok_or(BAD_EXPRESSION)?;
     let missing = missing_quote(Some(*quote));
     let mut text = Vec::new();
@@ -1073,6 +1070,10 @@ impl Editor {
         idle: bool,
         out: &mut dyn Write,
     ) -> Result<(Value, &'a [u8])> {
+        if self.speaks_new() {
+            let (value, left) = self.value_new(s, idle, out)?;
+            return Ok((value, &s[s.len() - left..]));
+        }
         self.reading(s, idle, false, out, |reader| reader.whole())
     }
     /// The call of :call, and what comes after it.

@@ -7,6 +7,7 @@ use crate::{
     place::{target, Forward, Target, Way},
     tokens::{at_home, Tokens},
 };
+use bu_krb5::Name;
 use bu_ssh::{
     config::{keyword, shown, words},
     own::Who,
@@ -38,6 +39,8 @@ pub struct Facts {
 pub struct Settings {
     found: BTreeMap<&'static str, Vec<Vec<u8>>>,
     pub forwards: Vec<Forward>,
+    /// The name of the host, once it is settled.
+    pub server: Option<Name>,
     /// The addresses of the host, when CanonicalizeHostname has found them already.
     pub addresses: Option<Vec<SocketAddr>>,
 }
@@ -116,6 +119,10 @@ impl Settings {
         tokens.set(b'h', &facts.host[..]);
         tokens.expand(own, false).unwrap_or_else(|_| own.clone())
     }
+    /// The same name with where it is from.
+    pub fn server(&self, facts: &Facts) -> Name {
+        self.server.clone().unwrap_or_else(|| Name::given(self.host(facts)))
+    }
     pub fn user(&self, facts: &Facts) -> Vec<u8> {
         let own = self.found.get("user").and_then(|all| all.first());
         own.unwrap_or(&facts.who.user).clone()
@@ -169,9 +176,9 @@ impl<'a> Reader<'a> {
         if whole || self.again {
             // Host and Match look at the name that the first look led to.
             self.last = true;
-            let mut host = self.settings.host(self.facts);
+            let mut host = self.settings.server(self.facts);
             if whole {
-                let found = canonical::find(&self.settings, &host.to_ascii_lowercase());
+                let found = canonical::find(&self.settings, &host.text().to_ascii_lowercase());
                 (host, self.settings.addresses) = found.map_err(|why| {
                     log::fatal(&why);
                     String::new()
@@ -179,11 +186,12 @@ impl<'a> Reader<'a> {
                 log::debug("hostname canonicalisation enabled, will re-parse configuration");
             }
             // From here on it has no letters after a %.
-            let mut kept = Vec::with_capacity(host.len());
-            for byte in host {
-                kept.extend([byte; 2].iter().take(1 + usize::from(byte == b'%')));
+            let mut kept = Vec::with_capacity(host.text().len());
+            for byte in host.text() {
+                kept.extend([*byte; 2].iter().take(1 + usize::from(*byte == b'%')));
             }
             self.settings.set("hostname", kept);
+            self.settings.server = Some(host);
             log::debug("re-parsing configuration");
             self.pass(own)?;
         }

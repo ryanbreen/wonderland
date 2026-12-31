@@ -49,7 +49,7 @@ impl Move {
         if p.start == old.start {
             return Ok(None);
         }
-        if p.extended() {
+        if t.is_outer(p) {
             return refuse("--move-data: an extended partition does not move");
         }
         // The chain of boot records is read once more when the table is written.
@@ -106,6 +106,11 @@ impl Move {
             let why = bu_diag::file_error(&e);
             refuse(&format!("--move-data: the kernel does not drop the partition: {why}; nothing was changed"))
         })
+    }
+
+    /// The bytes of the disk that the data goes to, and their end.
+    pub fn new_place(&self) -> [u64; 2] {
+        [self.to, self.to + self.size].map(|n| (n * self.sector) as u64)
     }
 
     /// Tell what is to be moved.
@@ -475,7 +480,7 @@ mod tests {
             entry: None,
         };
         let new = |start, size, held: Option<Vec<[u64; 2]>>| {
-            let mut t = Table::new(131072, false, 512).unwrap();
+            let mut t = Table::new(131072, Scheme::Dos, 512).unwrap();
             t.slots[0] = Some(part(start, size));
             let found = Move::new(b"disk", 1, &part(2048, 4096), &t, None)?;
             let held = held.map(|parts| {

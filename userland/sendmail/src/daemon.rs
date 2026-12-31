@@ -2,14 +2,17 @@
 //! the rights of root, and delivers what they leave in the queue.
 use crate::{
     address, exchange,
+    filter::{self, Filters},
     link::{Link, Own},
+    logins::{self, Guard, Logins, Past},
     options::{Options, Run},
     policy::{literal, Peer, Policy},
     queue::{Queue, SERVER},
     rights,
     rules::{Port, Rules},
+    sasl::Way,
     said,
-    session::{self, House},
+    session::{self, Ends, House},
     settings::Settings,
     Service,
 };
@@ -19,10 +22,11 @@ use bu_sys::{
 };
 use bu_tls::{server::Site, Identity};
 use std::{
-    collections::VecDeque,
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
     fs::{self, File},
     io::{self, PipeReader, PipeWriter, Read, Write},
-    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::fs::MetadataExt,
@@ -38,6 +42,18 @@ const RUNNERS: usize = 10;
 const SHARE: usize = 20;
 /// How many messages may wait for one of them by name. The rest waits for a run of the queue.
 const WAITING: usize = 10_000;
+/// After how many wrong logins an address has to wait, for how long at first, which each further one
+/// doubles, and at most, when all of them are forgotten too.
+const WRONG: u32 = 10;
+const FIRST: Duration = Duration::from_secs(60);
+const LAST: Duration = Duration::from_secs(3600);
+/// Of how many addresses the server knows that.
+const KNOWN: usize = 10_000;
+/// How long it remembers that a name logged in from an address, how many such pairs it knows, and how
+/// many of them for one name.
+const MONTH: Duration = Duration::from_secs(30 * 24 * 3600);
+const PAIRS: usize = 10_000;
+const PLACES: usize = 100;
 
 fn log(tag: &str, text: &str) {
     let tag = format!("{tag}[{}]", std::process::id());
@@ -49,7 +65,11 @@ fn rules(set: &Options) -> io::Result<Rules> {
     let settings = Settings::read(set.settings.as_deref())?;
     match settings.wrong {
         Some(why) => Err(said(why, 78)),
-        None => settings.rules_with(set),
+        None => {
+            let rules = settings.rules_with(set)?;
+            rules.check().map_err(|why| said(why, 78))?;
+            Ok(rules)
+        }
     }
 }
 
@@ -57,13 +77,7 @@ fn rules(set: &Options) -> io::Result<Rules> {
 fn identity(rules: &Rules) -> io::Result<Option<Rc<Own>>> {
     let (certificate, key) = match (&rules.certificate, &rules.key) {
         (Some(certificate), Some(key)) => (certificate, key),
-        (None, None) => {
-            if let Some(port) = rules.doors().iter().find(|port| port.tls) {
-                let text = format!("port {} needs ServerCertFile and ServerKeyFile", port.number);
-                return Err(said(text, 78));
-            }
-            return Ok(None);
-        }
+        (None, None) => return Ok(None),
         _ => return Err(said("ServerCertFile and ServerKeyFile need each other", 78)),
     };
     let read = |path: &Path| fs::read(path).map_err(|e| address::named(path, &e));
@@ -138,6 +152,9 @@ struct Child {
     rest: Vec<u8>,
     /// Whether the pipe is over.
     over: bool,
+    /// How many wrong logins it told of, and whose worked.
+    wrong: u32,
+    good: Option<String>,
 }
 
 /// Do something in a process of its own, which gets the other end of a pipe.
@@ -157,6 +174,8 @@ fn start(ip: Option<IpAddr>, what: impl FnOnce(PipeWriter)) -> io::Result<Child>
             ip,
             rest: Vec::new(),
             over: false,
+            wrong: 0,
+            good: None,
         }),
     }
 }
@@ -173,12 +192,16 @@ impl Child {
                 while let Some(end) = self.rest.iter().position(|&b| b == b'\n') {
                     let line: Vec<u8> = self.rest.drain(..=end).collect();
                     let id = &line[..end];
+                    self.wrong += u32::from(line == logins::MARK);
+                    if let Some(name) = id.strip_prefix(&[logins::GOOD]) {
+                        self.good = String::from_utf8(name.to_vec()).ok();
+                    }
                     if (1..=32).contains(&id.len()) && id.iter().all(u8::is_ascii_alphanumeric) {
                         ids.push(String::from_utf8_lossy(id).into_owned());
                     }
                 }
-                // A name has no such length.
-                if self.rest.len() > 64 {
+                // No line has such a length.
+                if self.rest.len() > 2 * logins::NAME {
                     self.rest.clear();
                 }
             }
@@ -203,7 +226,7 @@ fn deliver(set: &Options, ids: &[String], all: bool) {
         Err(e) => return log(&set.tag, &format!("the queue waits: {}", bu_diag::file_error(&e))),
     };
     for id in ids {
-        service.one(id);
+        service.one(id, false);
     }
     service.close();
     if all {
@@ -244,6 +267,10 @@ fn note(path: &Path) -> io::Result<()> {
 pub fn run(set: &Options, front: bool) -> io::Result<u8> {
     let rules = rules(set)?;
     identity(&rules)?;
+    if !rules.ways.is_empty() {
+        let people = Settings::read(set.settings.as_deref())?.people;
+        Logins::read(people.as_deref(), Vec::new()).map_err(|why| said(why, 78))?;
+    }
     let root = bu_sys::user_ids().1 == 0;
     let queue = queue(set);
     queue.prepare(true).map_err(|e| address::named(&queue.directory, &e))?;
@@ -269,6 +296,8 @@ pub fn run(set: &Options, front: bool) -> io::Result<u8> {
         doors,
         children: Vec::new(),
         ids: VecDeque::new(),
+        marks: Marks::default(),
+        seed: Vec::new(),
         // What waits from before gets its chance at once.
         all: true,
     }
@@ -282,12 +311,16 @@ struct Server<'a> {
     children: Vec<Child>,
     /// The messages that nobody delivers yet.
     ids: VecDeque<String>,
+    marks: Marks,
+    /// The secret for the logins, once there are some.
+    seed: Vec<u8>,
     /// Whether the whole queue is to be run.
     all: bool,
 }
 
 impl Server<'_> {
     fn work(mut self) -> io::Result<u8> {
+        self.sow();
         let every = self.set.run.as_ref().and_then(|run| run.every);
         let mut next = every.map(|every| Instant::now() + every);
         // The clients of this second.
@@ -326,6 +359,13 @@ impl Server<'_> {
             for (child, ready) in talking.zip(&ready[open..]) {
                 if *ready {
                     child.read(&mut ids);
+                }
+            }
+            for child in &mut self.children {
+                let (wrong, good) = (std::mem::take(&mut child.wrong), std::mem::take(&mut child.good));
+                // This host's own programs log in for many users.
+                if let Some(ip) = child.ip.filter(|ip| !ip.is_loopback() && (wrong > 0 || good.is_some())) {
+                    self.marks.note(ip, wrong, good, Instant::now());
                 }
             }
             self.children.retain(|child| {
@@ -397,6 +437,20 @@ impl Server<'_> {
         self.children.clear();
     }
 
+    /// Get the secret for the logins, if there are any and it is not there yet. It stays the same for
+    /// all clients of this server, whatever becomes of its file.
+    fn sow(&mut self) {
+        if !self.seed.is_empty() {
+            return;
+        }
+        let Ok(settings) = Settings::read(self.set.settings.as_deref()) else {
+            return;
+        };
+        if settings.rules_with(self.set).is_ok_and(|rules| !rules.ways.is_empty()) {
+            self.seed = Logins::seed(settings.people.as_deref(), &|text| log(&self.set.tag, text));
+        }
+    }
+
     /// Give a client its process, or tell it to come back later.
     fn welcome(&mut self, at: usize, client: TcpStream, ip: IpAddr) {
         let guests = self.children.iter().filter_map(|child| child.ip);
@@ -411,10 +465,15 @@ impl Server<'_> {
             return refuse(client, "Too many connections");
         }
         let (set, port) = (self.set, self.doors[at].1.clone());
+        if port.logins {
+            self.sow();
+        }
+        let past = self.marks.past(ip, Instant::now());
         let spare = client.try_clone();
         let child = start(Some(ip), |end| {
             self.leave();
-            if let Err(e) = guest(set, &port, &client, ip, end) {
+            let seed = std::mem::take(&mut self.seed);
+            if let Err(e) = guest(set, &port, &client, ip, (past, seed), end) {
                 log(&set.tag, &format!("no service for {}: {}", literal(ip), bu_diag::file_error(&e)));
                 refuse(client, "Service not available");
             }
@@ -431,9 +490,111 @@ impl Server<'_> {
     }
 }
 
+/// What the server remembers of each address, or of its network with IPv6.
+#[derive(Default)]
+struct Marks {
+    /// The wrong logins, and when the last one came.
+    wrong: BTreeMap<IpAddr, (u32, Instant)>,
+    /// Who has logged in there, and when last. Nobody else there can keep them out.
+    names: BTreeMap<(IpAddr, String), Instant>,
+}
+impl Marks {
+    fn note(&mut self, ip: IpAddr, wrong: u32, good: Option<String>, now: Instant) {
+        let ip = network(ip);
+        if wrong > 0 {
+            self.wrong.retain(|_, (_, last)| now.duration_since(*last) < LAST);
+            if self.wrong.len() >= KNOWN {
+                let oldest = self.wrong.iter().min_by_key(|(_, (_, last))| *last).map(|(ip, _)| *ip);
+                oldest.and_then(|ip| self.wrong.remove(&ip));
+            }
+            let known = self.wrong.entry(ip).or_insert((0, now));
+            *known = (known.0.saturating_add(wrong), now);
+        }
+        let Some(name) = good else {
+            return;
+        };
+        let pair = (ip, name);
+        if !self.names.contains_key(&pair) {
+            self.names.retain(|_, last| now.duration_since(*last) < MONTH);
+            // Whoever has one login and many addresses does not push out everybody else.
+            let own = self.names.keys().filter(|(_, name)| *name == pair.1).count() >= PLACES;
+            if own || self.names.len() >= PAIRS {
+                let these = self.names.iter().filter(|((_, name), _)| !own || *name == pair.1);
+                let oldest = these.min_by_key(|(_, last)| **last).map(|(pair, _)| pair.clone());
+                oldest.and_then(|pair| self.names.remove(&pair));
+            }
+        }
+        self.names.insert(pair, now);
+    }
+    /// Whether an address has to wait before somebody new may try to log in there, and who does not.
+    fn past(&self, ip: IpAddr, now: Instant) -> Past {
+        let ip = network(ip);
+        let wrong = self.wrong.get(&ip).copied();
+        let held = wrong.is_some_and(|(count, last)| waits(count).is_some_and(|wait| now.duration_since(last) < wait));
+        if !held {
+            return Past::default();
+        }
+        let there = self.names.range((ip, String::new())..).take_while(|((other, _), _)| *other == ip);
+        let names = there.filter(|(_, last)| now.duration_since(**last) < MONTH);
+        Past { held, names: names.map(|((_, name), _)| name.clone()).collect() }
+    }
+}
+
+/// Whoever has an address of IPv6 has all of its network.
+fn network(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(six) => Ipv6Addr::from_bits(six.to_bits() >> 64 << 64).into(),
+    }
+}
+fn waits(count: u32) -> Option<Duration> {
+    let more = count.checked_sub(WRONG)?;
+    Some(FIRST.saturating_mul(1 << more.min(10)).min(LAST))
+}
+
+/// Who hears the logins of a client, if there are any at this port. `past` says who has to wait for the
+/// next one there, and the secret is that of the server.
+fn guard(
+    set: &Options,
+    rules: &Rules,
+    port: &Port,
+    ip: IpAddr,
+    (past, seed): (Past, Vec<u8>),
+    end: &PipeWriter,
+) -> io::Result<session::Door> {
+    let mut door = session::Door {
+        ways: rules.ways.clone(),
+        closed: port.closed,
+        guard: RefCell::new(None),
+    };
+    if !port.logins || rules.certificate.is_none() {
+        door.ways.clear();
+    }
+    if door.ways.is_empty() {
+        return Ok(door);
+    }
+    let from = literal(ip);
+    match Logins::read(Settings::read(set.settings.as_deref())?.people.as_deref(), seed) {
+        Ok(logins) => {
+            door.ways.retain(|way| *way != Way::Scram || logins.has_locks());
+            let tell = |text: &str| log(&set.tag, &format!("{text}, relay={from}"));
+            door.guard = RefCell::new(Some(Guard::start((logins, past), ip, &tell, end.try_clone()?)?));
+        }
+        Err(why) => log(&set.tag, &format!("no logins: {why}")),
+    }
+    Ok(door)
+}
+
 /// Serve a client, in a process of its own. The files are read again, so that a change of them
 /// counts for the next client.
-fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWriter) -> io::Result<()> {
+fn guest(
+    set: &Options,
+    port: &Port,
+    client: &TcpStream,
+    ip: IpAddr,
+    known: (Past, Vec<u8>),
+    end: PipeWriter,
+) -> io::Result<()> {
     let rules = rules(set)?;
     let own = identity(&rules)?;
     client.set_nonblocking(false)?;
@@ -441,9 +602,14 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
     client.set_write_timeout(Some(rules.command))?;
     let mut link = Link::new(Box::new(client.try_clone()?), Box::new(client.try_clone()?));
     // What needs root is done.
-    let site = address::Site::read(set.aliases.as_deref(), &Settings::read(set.settings.as_deref())?)?;
-    let policy = Policy::read();
+    let settings = Settings::read(set.settings.as_deref())?;
+    let site = address::Site::read(set.aliases.as_deref(), &settings)?;
+    let policy = Policy::read(&settings);
     let queue = queue(set);
+    let door = guard(set, &rules, port, ip, known, &end)?;
+    // Root can reach a filter whose socket is closed to others.
+    let filters = rules.filters(port).map_err(|why| said(why, 78))?;
+    let filters = Filters::open(&filters, &rules.macros);
     receiver(&queue)?;
     if port.tls {
         link.limit = rules.command;
@@ -454,7 +620,14 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
         rules: &rules,
         policy,
         queue: &queue,
-        door: client.local_addr().ok().map(|near| near.ip().to_canonical()),
+        near: client.local_addr().ok().map(|near| near.ip().to_canonical()),
+        ends: Ends {
+            port: port.name.clone(),
+            near: port.number,
+            far: client.peer_addr().map_or(0, |far| far.port()),
+        },
+        door,
+        filters: RefCell::new(filters),
         own: own.filter(|_| port.upgrade),
         tag: &set.tag,
         accepted: &|id| {
@@ -466,7 +639,10 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
     };
     session::serve(&house, named(ip), &mut link);
     // An end with unread bytes would take the last answer back from the client.
-    client.shutdown(std::net::Shutdown::Write)?;
+    if client.shutdown(std::net::Shutdown::Write).is_err() {
+        // The client is gone already.
+        return Ok(());
+    }
     client.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut rest = [0; 4096];
     let mut most = 256;
@@ -499,14 +675,16 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let client = TcpStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     if let Ok(from) = client.peer_addr() {
+        // Each client has a server of its own here, so nobody would count the wrong logins.
         let port = Port {
             tls: false,
             upgrade: true,
+            logins: false,
             ..rules(set)?.doors().swap_remove(0)
         };
         let ip = from.ip().to_canonical();
         let mut child = start(Some(ip), |end| {
-            if let Err(e) = guest(set, &port, &client, ip, end) {
+            if let Err(e) = guest(set, &port, &client, ip, Default::default(), end) {
                 log(&set.tag, &format!("no service: {}", bu_diag::file_error(&e)));
             }
         })?;
@@ -519,19 +697,24 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     }
     drop(client);
     let rules = rules(set)?;
+    let filters = filter::chosen(&rules.filters, &rules.order).map_err(|why| said(why, 78))?;
+    let filters = Filters::open(&filters, &rules.macros);
     let service = Service::new(set)?;
     let mut link = Link::new(Box::new(input), Box::new(output));
     let house = House {
         site: &service.site,
         rules: &rules,
         policy: Ok(Policy::default()),
-        door: None,
+        near: None,
+        ends: Ends::default(),
+        door: session::Door::default(),
+        filters: RefCell::new(filters),
         queue: &service.queue,
         own: None,
         tag: &set.tag,
         accepted: &|id| {
             if !set.wait {
-                service.one(id);
+                service.one(id, false);
             }
             Ok(())
         },
@@ -545,4 +728,70 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     session::serve(&house, peer, &mut link);
     service.close();
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrong_logins_of_an_address() {
+        assert_eq!([0, 9, 10, 11, 15, 16, u32::MAX].map(|n| waits(n).map(|wait| wait.as_secs())),
+            [None, None, Some(60), Some(120), Some(1920), Some(3600), Some(3600)]);
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let start = Instant::now();
+        let mut marks = Marks::default();
+        let (ann, bob) = (|| Some("ann".to_string()), || Some("bob".to_string()));
+        let at = |after: u64| start + Duration::from_secs(after);
+        let past = |held, names: &[&str]| Past { held, names: names.iter().map(|name| name.to_string()).collect() };
+        // Ann logs in. Then somebody beside her tries passwords.
+        let (hers, other, beside) = (ip("2001:db8:1:2:3::4"), ip("2001:db8:1:2::9"), ip("2001:db8:1:2::1"));
+        marks.note(hers, 0, ann(), start);
+        marks.note(other, 6, None, start);
+        assert_eq!(marks.past(hers, start), past(false, &[]));
+        marks.note(beside, 4, None, start);
+        // The network has to wait, but for the name that has come in from there.
+        for one in [hers, other, beside, ip("2001:db8:1:2:ff::")] {
+            assert_eq!(marks.past(one, at(59)), past(true, &["ann"]));
+            assert_eq!(marks.past(one, at(60)), past(false, &[]));
+        }
+        assert_eq!(marks.past(ip("2001:db8:1:3::9"), at(1)), past(false, &[]));
+        // With IPv4 one address is all that somebody has. What others do there keeps nobody out who was in.
+        let (one, two) = (ip("192.0.2.1"), ip("192.0.2.2"));
+        marks.note(one, 0, ann(), start);
+        marks.note(two, 0, bob(), start);
+        marks.note(one, 100, None, start);
+        assert_eq!(marks.past(one, at(3599)), past(true, &["ann"]));
+        assert_eq!(marks.past(two, at(1)), past(false, &[]));
+        // A login that works ends no wait of the others.
+        marks.note(one, 0, bob(), at(1));
+        assert_eq!(marks.past(one, at(2)), past(true, &["ann", "bob"]));
+        // After 30 days a name is as new as any other.
+        let month = MONTH.as_secs();
+        marks.note(one, 100, None, at(month));
+        assert_eq!(marks.past(one, at(month)), past(true, &["bob"]));
+        // One name does not fill the list, and it keeps the last places.
+        for i in 0..3 * PLACES as u64 {
+            marks.note(ip(&format!("2001:db8:{i:x}::1")), 0, ann(), at(month + 1 + i));
+        }
+        assert_eq!(marks.names.len(), PLACES);
+        marks.note(one, 0, bob(), at(month + 1000));
+        assert_eq!(marks.names.len(), PLACES + 1);
+        assert!(marks.names.contains_key(&(ip("2001:db8:12b::"), "ann".into())));
+    }
+
+    /// What a client's process tells the server.
+    #[test]
+    fn what_a_child_says() {
+        let long = "n".repeat(logins::NAME);
+        let mut ids = Vec::new();
+        let (pipe, mut end) = io::pipe().unwrap();
+        end.write_all(format!("A1\n!\n!\n+{long}\nB2\n").as_bytes()).unwrap();
+        drop(end);
+        let mut child = Child { pid: 0, pipe, ip: None, rest: Vec::new(), over: false, wrong: 0, good: None };
+        while !child.over {
+            child.read(&mut ids);
+        }
+        assert_eq!((ids, child.wrong, child.good), (vec!["A1".to_string(), "B2".into()], 2, Some(long)));
+    }
 }

@@ -11,6 +11,7 @@ use super::{
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     link::later,
     serve::Signer,
+    ticket::{self, Begin, Context, Guest, Judge, NO_KEY},
     windows::{Held, Windows, ALL, TOO_MUCH},
     wire::{names, Fields, Put},
     Error, Result, Stream,
@@ -79,6 +80,11 @@ pub struct Offer {
     /// The ways to compress, if so.
     pub(crate) packings: &'static [&'static str],
     pub exchanges: Vec<&'static str>,
+    /// The exchanges that need a ticket, which come first when there is one: for a client what
+    /// makes the first token, and for a server who takes it.
+    pub ticketed: Vec<&'static str>,
+    pub begin: Option<Begin>,
+    pub(crate) judge: Option<Judge>,
     pub ciphers: Vec<&'static str>,
     pub macs: Vec<&'static str>,
     /// The bytes after which new keys are due.
@@ -94,6 +100,9 @@ impl Default for Offer {
             packed: false,
             packings: &["zlib@openssh.com", "zlib", "none"],
             exchanges: EXCHANGES.to_vec(),
+            ticketed: Vec::new(),
+            begin: None,
+            judge: None,
             ciphers: cipher::ciphers(),
             macs: MACS.to_vec(),
             limit: KEYS_LAST,
@@ -145,6 +154,11 @@ pub(crate) struct Transport<S> {
     pub(crate) host: Vec<u8>,
     /// What the host signed the first exchange with.
     pub(crate) proof: Vec<u8>,
+    /// What the ticket of the first exchange came to, for a login: here at the client, and here at
+    /// the server, which also keeps who came with a later one.
+    pub(crate) context: Option<Context>,
+    pub(crate) first: Option<Box<Guest>>,
+    pub(crate) guest: Option<Box<Guest>>,
     /// Whether the server takes a login that names its key.
     pub(crate) bound: bool,
     /// The keys of the host on the side of a server.
@@ -213,6 +227,11 @@ impl<S: Stream> Unproven<S> {
         &self.0.host
     }
 
+    /// Whether a ticket vouches for the server, and for the key if there is one.
+    pub fn vouched(&self) -> bool {
+        self.0.context.is_some()
+    }
+
     /// The key is the right one.
     pub fn accept(self) -> super::Login<S> {
         super::Login::new(self.0)
@@ -245,6 +264,9 @@ impl<S: Stream> Transport<S> {
             offer,
             host: Vec::new(),
             proof: Vec::new(),
+            context: None,
+            first: None,
+            guest: None,
             bound: false,
             own: Vec::new(),
             serves: false,
@@ -648,19 +670,19 @@ impl<S: Stream> Transport<S> {
         self.unpacks = on(self.packed[1]).then(Unpacker::new);
     }
 
-    /// Our lists for an exchange.
-    fn lists(&self) -> Result<Vec<u8>> {
+    /// Our lists for an exchange, of which `offered` is the first.
+    fn lists(&self, offered: &[&'static str]) -> Result<Vec<u8>> {
         let first = self.session.is_empty();
         let mut message = vec![KEXINIT];
         message.extend(bu_cipher::random::<16>()?);
-        let mut exchanges = self.offer.exchanges.clone();
+        let mut exchanges = offered.to_vec();
         if first {
             exchanges.extend(STRICT[usize::from(self.serves)]);
         }
         if first {
             exchanges.push(INFORMED[usize::from(self.serves)]);
         }
-        let hosts = self.hosts();
+        let hosts = self.hosts(offered.iter().any(|name| ticket::plain(name).is_some()));
         let packed = self.packings();
         let (ciphers, macs) = (&self.offer.ciphers[..], &self.offer.macs[..]);
         let lists = [
@@ -689,23 +711,34 @@ impl<S: Stream> Transport<S> {
             false => &["none"],
         }
     }
-    fn hosts(&self) -> Vec<&'static str> {
+    /// The kinds of host keys. An exchange with a ticket needs none (RFC 4462 section 5), which a
+    /// server says only if it has none.
+    fn hosts(&self, ticket: bool) -> Vec<&'static str> {
+        let none = ticket.then_some(NO_KEY);
         if self.serves {
-            return self.own.iter().flat_map(|own| own.names.clone()).collect();
-        }
-        if !self.offer.signatures.is_empty() {
-            return self.offer.signatures.clone();
+            let own = self.own.iter().flat_map(|own| own.names.clone());
+            let own: Vec<_> = own.collect();
+            return if own.is_empty() { none.into_iter().collect() } else { own };
         }
         let hosts = self.offer.hosts.iter();
-        hosts
-            .flat_map(|kind| kind.algorithms().split(','))
-            .collect()
+        let mut all: Vec<_> = match self.offer.signatures.is_empty() {
+            true => hosts.flat_map(|kind| kind.algorithms().split(',')).collect(),
+            false => self.offer.signatures.clone(),
+        };
+        all.extend(none);
+        all
     }
 
     /// Agree on new keys (section 7). `theirs` is how the other side began, if it
     /// did.
     pub(crate) fn exchange(&mut self, theirs: Option<Vec<u8>>) -> Result<()> {
-        let ours = self.lists()?;
+        let begun = self.offer.begin.as_mut().and_then(|begin| begin());
+        let mut offered = match begun.is_some() || self.offer.judge.is_some() {
+            true => self.offer.ticketed.clone(),
+            false => Vec::new(),
+        };
+        offered.extend(&self.offer.exchanges);
+        let ours = self.lists(&offered)?;
         self.agreeing = theirs.is_some();
         self.say(&ours)?;
         log::debug("SSH2_MSG_KEXINIT sent");
@@ -722,13 +755,15 @@ impl<S: Stream> Transport<S> {
         let own = usize::from(self.serves);
         proposal(&format!("local {}", sides[own]), &ours);
         proposal(&format!("peer {}", sides[1 - own]), &theirs);
-        let agreed = self.settle(&theirs)?;
+        let agreed = self.settle(&theirs, &offered)?;
         agreed.tell(self.serves);
-        if self.serves {
-            let made = crate::serve::answer(self, &agreed, [&theirs, &ours])?;
-            return self.renew(&agreed, &made);
-        }
-        let made = self.ask(&agreed, [&ours, &theirs])?;
+        let ticket = ticket::plain(agreed.exchange).is_some();
+        let made = match (self.serves, ticket, begun) {
+            (true, true, _) => ticket::answer(self, &agreed, [&theirs, &ours])?,
+            (true, false, _) => crate::serve::answer(self, &agreed, [&theirs, &ours])?,
+            (false, true, Some(begun)) => ticket::ask(self, &agreed, [&ours, &theirs], begun)?,
+            _ => self.ask(&agreed, [&ours, &theirs])?,
+        };
         self.renew(&agreed, &made)
     }
     /// How the other side begins an exchange that we began.
@@ -749,7 +784,7 @@ impl<S: Stream> Transport<S> {
         }
     }
     /// What both sides have in common. The order of the client counts.
-    fn settle(&mut self, theirs: &[u8]) -> Result<Agreed> {
+    fn settle(&mut self, theirs: &[u8], offered: &[&'static str]) -> Result<Agreed> {
         let their = Lists::read(theirs)?;
         let first = self.session.is_empty();
         if first {
@@ -778,7 +813,9 @@ impl<S: Stream> Transport<S> {
             found.ok_or_else(|| Error::Apart(what, theirs()))
         };
         let offer = &self.offer;
-        let hosts = self.hosts();
+        let exchange = pick(offered, 0, "key exchanges")?;
+        let plain = ticket::plain(exchange);
+        let hosts = self.hosts(plain.is_some());
         // Each list comes for what the client sends, and then for what it gets.
         let (to, from) = if self.serves { (1, 0) } else { (0, 1) };
         let ciphers = [
@@ -797,7 +834,8 @@ impl<S: Stream> Transport<S> {
             Packed::named(pick(own, 6 + from, "ways to compress")?),
         ];
         let agreed = Agreed {
-            exchange: pick(&offer.exchanges, 0, "key exchanges")?,
+            exchange,
+            plain: plain.unwrap_or(exchange),
             host: pick(&hosts, 1, "kinds of host keys")?,
             ciphers,
             macs,
@@ -805,7 +843,7 @@ impl<S: Stream> Transport<S> {
             bare: first && self.strict,
         };
         let guessed = |at: usize, own: &str| names(their.lists[at]).next() == Some(own.as_bytes());
-        let right = guessed(0, offer.exchanges[0]) && guessed(1, hosts[0]);
+        let right = guessed(0, offered[0]) && guessed(1, hosts[0]);
         if their.guess && !right {
             self.next(agreed.bare)?;
         }
@@ -815,7 +853,7 @@ impl<S: Stream> Transport<S> {
     /// server signed all of it. `begun` has both beginnings.
     fn ask(&mut self, agreed: &Agreed, begun: [&[u8]; 2]) -> Result<Made> {
         let (secret, group, first) = if kex::theirs(agreed.exchange) {
-            let (secret, group) = self.group(agreed)?;
+            let (secret, group) = self.group(agreed, [GROUP_REQUEST, GROUP])?;
             (secret, group, GROUP_INIT)
         } else {
             (Secret::new(agreed.exchange)?, Vec::new(), KEX_INIT)
@@ -844,7 +882,7 @@ impl<S: Stream> Transport<S> {
         if self.session.is_empty() {
             self.host = key.to_vec();
             self.proof = signature.to_vec();
-        } else if self.host != key {
+        } else if !self.host.is_empty() && self.host != key {
             return Err(Error::Wrong(
                 "another host key in the middle of the session",
             ));
@@ -853,12 +891,12 @@ impl<S: Stream> Transport<S> {
     }
     /// Get a group from the server (RFC 4419 section 3). The second result is what both sides
     /// said about it.
-    fn group(&mut self, agreed: &Agreed) -> Result<(Secret, Vec<u8>)> {
+    pub(crate) fn group(&mut self, agreed: &Agreed, [asks, answers]: [u8; 2]) -> Result<(Secret, Vec<u8>)> {
         let mut said = Vec::new();
         SIZES.into_iter().for_each(|size| said.number(size));
-        self.say(&[&[GROUP_REQUEST], &said[..]].concat())?;
+        self.say(&[&[asks], &said[..]].concat())?;
         let reply = self.next(agreed.bare)?;
-        if reply[0] != GROUP {
+        if reply[0] != answers {
             return Err(Error::Wrong("something else than a group"));
         }
         let mut fields = Fields(&reply[1..]);
@@ -886,7 +924,7 @@ impl<S: Stream> Transport<S> {
         told.extend(group);
         halves.into_iter().for_each(|half| told.string(half));
         told.extend(shared);
-        bu_cipher::hash(kex::bits(agreed.exchange), &told)
+        bu_cipher::hash(kex::bits(agreed.plain), &told)
     }
     /// Take the new keys into use (section 7.3).
     fn renew(&mut self, agreed: &Agreed, made: &Made) -> Result<()> {
@@ -895,7 +933,7 @@ impl<S: Stream> Transport<S> {
         }
         let session = self.session.clone();
         let common = Common {
-            bits: kex::bits(agreed.exchange),
+            bits: kex::bits(agreed.plain),
             shared: &made.shared,
             hash: &made.hash,
             session: &session,
@@ -979,6 +1017,8 @@ fn shown(c: char) -> char {
 #[derive(Clone)]
 pub struct Agreed {
     pub exchange: &'static str,
+    /// The same without its ticket, if it has one.
+    pub(crate) plain: &'static str,
     /// The signature of the host key.
     pub host: &'static str,
     pub ciphers: [&'static str; 2],

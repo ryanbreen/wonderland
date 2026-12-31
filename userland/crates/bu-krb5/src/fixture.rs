@@ -4,8 +4,9 @@ use crate::{
     bits, cache,
     crypt::{Key, Kind},
     der::*,
-    gss::{self, bound, wish, Context},
-    message::{self, usage, Proof},
+    gss::{self, bound, Context},
+    message::{self, code, usage},
+    server::{self, shown},
     spnego, Error, Principal, Ticket,
 };
 use bu_cipher::der::Der;
@@ -64,61 +65,39 @@ fn ticket(
         key: (session.kind().number(), session.bytes().to_vec()),
         start: 0,
         end: END,
+        renew: None,
         flags,
         bytes,
     })
 }
-/// The client, the session key, and the flags in a ticket for `owner`.
-fn untie(ticket: Der) -> Option<(Principal, Key, Principal)> {
-    let mut der = open(ticket.0, message::TICKET)?;
-    read_number(&mut der, 0)?;
-    let realm = read_text(&mut der, 1)?;
-    let owner = read_names(&mut der, 2, realm)?;
-    let (kind, part) = read_sealed(next(&mut der, 3)?)?;
-    let part = key(Kind::of(kind)?, &owner.to_string()).open(usage::TICKET, part)?;
-    let mut der = open(&part, message::TICKET_PART)?;
-    next(&mut der, 0)?;
-    let (kind, session) = read_pair(next(&mut der, 1)?)?;
-    let realm = read_text(&mut der, 2)?;
-    let client = read_names(&mut der, 3, realm)?;
-    Some((client, Key::new(kind, session)?, owner))
+/// The keys that a service has.
+fn keys(owner: &Principal, kind: Kind) -> Vec<Key> {
+    vec![key(kind, &owner.to_string())]
 }
-/// What a client shows with a ticket.
-struct Shown {
-    client: Principal,
-    owner: Principal,
-    session: Key,
-    own: Option<Key>,
-    sum: Vec<u8>,
-    time: message::Moment,
-    number: u32,
+
+/// A server with the keys of these services in this realm.
+pub fn host(realm: &str, services: &[(&str, Kind)]) -> server::Host {
+    let entries = services.iter().map(|(name, kind)| {
+        let names: Vec<&[u8]> = name.split('/').map(str::as_bytes).collect();
+        let owner = Principal::new(3, realm.as_bytes(), &names);
+        let key = key(*kind, &owner.to_string());
+        crate::keytab::Entry { owner, key, age: (0, 1) }
+    });
+    server::Host::of(entries.collect())
 }
-fn shown(bytes: &[u8], usage: u32) -> Option<Shown> {
-    let mut der = open(bytes, message::SHOW)?;
-    skip(&mut der, 0..=2);
-    let (client, session, owner) = untie(next(&mut der, 3)?)?;
-    let (_, part) = read_sealed(next(&mut der, 4)?)?;
-    let part = session.open(usage, part)?;
-    let mut der = open(&part, message::AUTHENTICATOR)?;
-    read_number(&mut der, 0)?;
-    let realm = read_text(&mut der, 1)?;
-    let same = read_names(&mut der, 2, realm)? == client;
-    let (_, sum) = read_pair(next(&mut der, 3)?)?;
-    let sum = sum.to_vec();
-    let part = read_number(&mut der, 4)?;
-    let time = (read_time(&mut der, 5)?, part);
-    let own = next(&mut der, 6).and_then(read_pair);
-    let own = own.and_then(|(kind, bytes)| Key::new(kind, bytes));
-    let number = read_number(&mut der, 7).unwrap_or(0);
-    same.then_some(Shown {
-        client,
-        owner,
-        session,
-        own,
-        sum,
-        time,
-        number,
-    })
+
+/// What a user of this realm shows a service there first, with a ticket to act for the user or
+/// without one.
+pub fn begin(realm: &str, user: &str, service: &str, gives: bool) -> Result<(Context, Vec<u8>), Error> {
+    let kind = Kind::Aes256Sha1;
+    let client = Principal::new(1, realm.as_bytes(), &[user.as_bytes()]);
+    let names: Vec<&[u8]> = service.split('/').map(str::as_bytes).collect();
+    let server = Principal::new(3, realm.as_bytes(), &names);
+    let session = Key::random(kind)?;
+    let own = ticket(&client, &server, &session, kind, bits::TRUSTED)?;
+    let granting = Principal::granting(realm.as_bytes(), realm.as_bytes());
+    let gift = ticket(&client, &granting, &session, kind, bits::FORWARDED)?;
+    Context::new(&own, gives.then_some(&gift), b"", (now(), 0), true)
 }
 
 /// A realm.
@@ -146,32 +125,17 @@ impl Realm {
     }
     /// The answer to a question for a ticket.
     pub fn answer(&self, question: &[u8]) -> Vec<u8> {
-        self.serve(question).unwrap_or_else(|code| {
-            message(
-                message::FAULT,
-                &[
-                    &field(0, &number(5)),
-                    &field(1, &number(message::FAULT.into())),
-                    &field(4, &time(now())),
-                    &field(5, &number(0)),
-                    &field(6, &number(code)),
-                    &field(9, &text(self.name.as_bytes())),
-                    &field(10, &names(&self.granting(&self.name))),
-                ],
-            )
-        })
+        self.serve(question)
+            .unwrap_or_else(|code| message::fault(code, &self.granting(&self.name), (now(), 0)))
     }
     fn serve(&self, question: &[u8]) -> Result<Vec<u8>, u32> {
-        /// KRB_ERR_GENERIC, and KRB_AP_ERR_MODIFIED.
-        const OTHER: u32 = 60;
-        const CHANGED: u32 = 41;
         let read = || {
             let mut der = open(question, message::ASK)?;
             skip(&mut der, 1..=2);
             let mut proofs = next(&mut der, 3)?.seq()?;
             let mut proof = proofs.seq()?;
             read_number(&mut proof, 1).filter(|kind| *kind == 1)?;
-            let who = shown(read_octets(&mut proof, 2)?, usage::ASK_AUTHENTICATOR)?;
+            let who = shown(read_octets(&mut proof, 2)?, usage::ASK_AUTHENTICATOR, keys).ok()?;
             let body = next(&mut der, 4)?;
             let mut der = Der(body.0).seq()?;
             let options = read_flags(&mut der, 0)?;
@@ -182,10 +146,10 @@ impl Realm {
             let nonce = read_number(&mut der, 7)?;
             Some((who, body.0, options, server, nonce))
         };
-        let (who, body, options, mut server, nonce) = read().ok_or(OTHER)?;
+        let (who, body, options, mut server, nonce) = read().ok_or(code::OTHER)?;
         let sum = who.session.sum(usage::ASK_SUM, &[body]);
-        if sum != who.sum || server.realm != self.name.as_bytes() {
-            return Err(CHANGED);
+        if sum != who.sum.1 || server.realm != self.name.as_bytes() {
+            return Err(code::CHANGED);
         }
         let mut flags = options & (bits::FORWARDABLE | bits::FORWARDED);
         let name = server.to_string();
@@ -203,7 +167,7 @@ impl Realm {
                     Some(to) => to == realm,
                     None => name.ends_with(&end[..]),
                 });
-                let (other, _) = other.ok_or(message::fault::UNKNOWN_SERVER)?;
+                let (other, _) = other.ok_or(code::UNKNOWN_SERVER)?;
                 server = self.granting(other);
                 Kind::Aes256Sha1
             }
@@ -241,7 +205,7 @@ impl Realm {
                 ],
             ))
         };
-        answer().map_err(|_| OTHER)
+        answer().map_err(|_| code::OTHER)
     }
 }
 
@@ -260,36 +224,21 @@ pub struct Guest {
 /// empty for a client that asks for none.
 pub fn accept(token: &[u8], binding: &[u8]) -> Option<(Guest, Vec<u8>)> {
     let offered = spnego::offered(token);
-    let who = shown(gss::opened(offered.unwrap_or(token))?, usage::AUTHENTICATOR)?;
-    let (bound_to, rest) = who.sum.get(4..)?.split_at_checked(16)?;
-    let (wishes, rest) = rest.split_first_chunk()?;
-    let wishes = u32::from_le_bytes(*wishes);
-    let mutual = wishes & wish::MUTUAL != 0;
-    if !mutual && offered.is_some() {
+    let inside = gss::opened(offered.unwrap_or(token))?;
+    let (_, guest, answer) = server::take(inside, keys).ok()?;
+    if answer.is_empty() && offered.is_some() {
         return None;
     }
-    let gave = wishes & wish::GIVE != 0 && {
-        let gift = message::given(rest.get(4..)?, &who.session)?;
-        gift.client == who.client && gift.server.grants().is_some()
-    };
-    let key = Key::random(who.session.kind()).ok()?;
-    let proof = mutual.then_some(Proof {
-        time: who.time,
-        own: Some(key),
-        number: 7,
-    });
-    let context = Context::serving(who.session, who.own?, proof, who.number);
     let answer = match offered {
-        Some(_) => spnego::answer(&context, false),
-        None if mutual => context.prove(),
-        None => Ok(Vec::new()),
+        Some(_) => spnego::answer(&guest.context, false).ok()?,
+        None => answer,
     };
     let guest = Guest {
-        client: who.client.to_string(),
-        server: who.owner.to_string(),
-        gave,
-        bound: *bound_to == bound(binding)[..],
-        context,
+        client: guest.client.to_string(),
+        server: guest.server.to_string(),
+        gave: guest.gift.is_some(),
+        bound: guest.bound == bound(binding),
+        context: guest.context,
     };
-    Some((guest, answer.ok()?))
+    Some((guest, answer))
 }

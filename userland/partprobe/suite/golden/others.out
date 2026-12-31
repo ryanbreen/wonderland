@@ -1,0 +1,7 @@
+/work/sun: sun partitions 1 2
+/work/dvh: dvh partitions 9 <> 1 2
+/work/bsd: bsd partitions 1 2
+/work/mac: mac partitions 1 2 3
+/work/amiga: amiga partitions 1 2
+/work/atari: atari partitions 1 0 <2>
+/work/pc98: pc98 partitions 1 2

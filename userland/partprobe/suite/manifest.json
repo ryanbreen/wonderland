@@ -46,6 +46,8 @@
       "fixture": "blank"
     },
     {"id": "other-table", "argv": ["-s", "disk"], "source": "manual", "fixture": "bsd"},
-    {"id": "whole-disk", "argv": ["-s", "disk"], "source": "manual", "fixture": "optical"}
+    {"id": "whole-disk", "argv": ["-s", "disk"], "source": "manual", "fixture": "optical"},
+    {"id": "others", "argv": ["-s", "-d", "sun", "dvh", "bsd", "mac", "amiga", "atari", "pc98"], "source": "gnu", "fixture": "others"},
+    {"id": "damaged", "argv": ["-s", "sun", "dvh", "bsd", "mac", "amiga", "atari", "unsigned", "circle", "away"], "source": "manual", "fixture": "damaged"}
   ]
 }

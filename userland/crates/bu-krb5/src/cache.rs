@@ -43,12 +43,17 @@ impl<'a> Reader<'a> {
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, version: 4 }
     }
-    fn take(&mut self, size: usize) -> Option<&'a [u8]> {
+    pub(crate) fn take(&mut self, size: usize) -> Option<&'a [u8]> {
         let (part, rest) = self.bytes.split_at_checked(size)?;
         self.bytes = rest;
         Some(part)
     }
-    fn word(&mut self) -> Option<u16> {
+    /// Bytes with their size in 16 bits, as a keytab has them.
+    pub(crate) fn short(&mut self) -> Option<&'a [u8]> {
+        let size = self.word()?;
+        self.take(size.into())
+    }
+    pub(crate) fn word(&mut self) -> Option<u16> {
         Some(u16::from_be_bytes(self.take(2)?.try_into().ok()?))
     }
     pub(crate) fn long(&mut self) -> Option<u32> {
@@ -79,7 +84,7 @@ impl<'a> Reader<'a> {
         let key = (kind.into(), self.data()?.to_vec());
         self.long()?;
         let (start, end) = (self.long()?.into(), self.long()?.into());
-        self.long()?;
+        let renew = Some(self.long()?.into()).filter(|until| *until > 0);
         self.take(1)?;
         let flags = self.long()?;
         // Addresses, and what the realm says about the owner.
@@ -97,6 +102,7 @@ impl<'a> Reader<'a> {
             key,
             start,
             end,
+            renew,
             flags,
             bytes,
         })
@@ -180,9 +186,8 @@ pub fn find(name: &[u8], conf: &Conf) -> Result<Vec<Cache>, Error> {
     }
 }
 
-/// A file of version 4 for the tests.
-#[cfg(any(test, feature = "fixture"))]
-pub(crate) fn write(owner: &Principal, tickets: &[Ticket]) -> Vec<u8> {
+/// A file of version 4.
+pub fn write(owner: &Principal, tickets: &[Ticket]) -> Vec<u8> {
     let long = |n: usize| (n as u32).to_be_bytes();
     let data = |bytes: &[u8]| [&long(bytes.len()), bytes].concat();
     let principal = |p: &Principal| {
@@ -197,7 +202,8 @@ pub(crate) fn write(owner: &Principal, tickets: &[Ticket]) -> Vec<u8> {
         out.extend(principal(&ticket.server));
         out.extend((ticket.key.0 as u16).to_be_bytes());
         out.extend(data(&ticket.key.1));
-        for time in [ticket.start, ticket.start, ticket.end, 0] {
+        let renew = ticket.renew.unwrap_or(0);
+        for time in [ticket.start, ticket.start, ticket.end, renew] {
             out.extend((time as u32).to_be_bytes());
         }
         out.push(0);

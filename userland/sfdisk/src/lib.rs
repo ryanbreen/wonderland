@@ -21,7 +21,7 @@ Commands:
   -J, --json DISK                Describe the table in JSON
   -l, --list [DISK...]           Display partitions, of every disk by default
   -s, --show-size [DISK...]      Show sizes in units of 1024 bytes
-  -T, --list-types               List the partition types, of GPT with -X gpt
+  -T, --list-types               List the partition types, of another table with -X
   -V, --verify DISK...           Check the table
   -r, --reorder DISK             Number the partitions as they lie on the disk
       --relocate WHERE DISK      Move the second GPT to the end of the disk, for
@@ -29,7 +29,8 @@ Commands:
                                  gpt-bak-mini
       --discard-free DISK        Discard the unpartitioned areas
       --disk-id DISK [ID]        Print or change the disk identifier
-      --part-attrs DISK N [LIST] Print or change GPT attributes
+      --part-attrs DISK N [LIST] Print or change GPT attributes, or the flags of a
+                                 sun or sgi table
       --part-label DISK N [NAME] Print or change a GPT partition name
       --part-type DISK N [TYPE]  Print or change a partition type
       --part-uuid DISK N [UUID]  Print or change a GPT partition UUID
@@ -56,15 +57,16 @@ Options:
                         auto, which does so for a user at a terminal
   -W, --wipe-partitions WHEN
                         Remove what a new partition holds, in the same way
-  -X, --label TYPE      Create a dos or gpt table if the script names none
+  -X, --label TYPE      Create a dos, gpt, sun, sgi, or bsd table if the script
+                        names none
       --sector-size SIZE
                         Take sectors of SIZE bytes, whatever the disk says
   -L, --Linux, -u, --unit S
                         For old scripts; sectors are the only unit
   -h, --help            Show this guide
   -v, --version         Show the package version
-Use label: dos or label: gpt before the partition lines. The end of the script,
-write, or quit ends it, and abort leaves the disk alone.
+Use label: dos, gpt, sun, sgi, or bsd before the partition lines. The end of the
+script, write, or quit ends it, and abort leaves the disk alone.
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("activate", Some('A'), Arg::Flag),
@@ -138,7 +140,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use bu_part::{random, Partition, Table};
+use bu_part::{random, Partition, Scheme, Table};
 mod backup;
 pub mod change;
 pub mod paint;
@@ -181,14 +183,16 @@ const TYPES: &[(&str, &str, &str, &str)] = &[
         "Linux RAID",
     ),
 ];
-pub fn kind(gpt: bool, s: &str) -> Result<String> {
+pub fn kind(scheme: Scheme, s: &str) -> Result<String> {
+    let gpt = scheme == Scheme::Gpt;
     // These stand for a type in one kind of table only.
-    match (gpt, s) {
-        (false, "E" | "Ex") => return Ok("5".into()),
-        (false, _) if s.eq_ignore_ascii_case("extended") => return Ok("5".into()),
-        (false, "X" | "linuxex") => return Ok("85".into()),
-        (true, "X" | "xbootldr") => return Ok("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
-        (true, "H" | "home") => return Ok("933AC7E1-2EB4-4F13-B844-0E14E2AEF915".into()),
+    match (scheme, s) {
+        (Scheme::Dos, "E" | "Ex") => return Ok("5".into()),
+        (Scheme::Dos, _) if s.eq_ignore_ascii_case("extended") => return Ok("5".into()),
+        (Scheme::Dos, "X" | "linuxex") => return Ok("85".into()),
+        (Scheme::Gpt, "X" | "xbootldr") => return Ok("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
+        (Scheme::Gpt, "H" | "home") => return Ok("933AC7E1-2EB4-4F13-B844-0E14E2AEF915".into()),
+        (Scheme::Bsd, "S" | "swap") => return Ok("1".into()),
         _ => {}
     }
     let s = match s {
@@ -200,14 +204,22 @@ pub fn kind(gpt: bool, s: &str) -> Result<String> {
         "raid" => "R",
         _ => s,
     };
+    let known = |code: &str| matches!(scheme, Scheme::Dos | Scheme::Gpt) || bu_part::types::name(scheme, code).is_some();
     if let Some(t) = TYPES.iter().find(|t| t.1 == s) {
-        return Ok(if gpt { t.2 } else { t.0 }.into());
+        let code = if gpt { t.2 } else { t.0 };
+        return known(code).then(|| code.into()).ok_or_else(invalid);
     }
     let code = if gpt {
         Uuid::parse(s.as_bytes()).map(|id| id.to_string().to_ascii_uppercase())
     } else {
-        let code = u8::from_str_radix(s.trim_start_matches("0x"), 16).ok();
-        code.map(|code| format!("{code:x}"))
+        // A table has this much room for a type.
+        let most = match scheme {
+            Scheme::Sgi => u32::MAX,
+            Scheme::Sun => u16::MAX.into(),
+            _ => u8::MAX.into(),
+        };
+        let code = u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+        code.filter(|code| *code <= most).map(|code| format!("{code:x}"))
     };
     // The name of a type goes too. Only its letters and digits count.
     let plain = |name: &str| {
@@ -215,14 +227,14 @@ pub fn kind(gpt: bool, s: &str) -> Result<String> {
         kept.collect::<String>().to_ascii_lowercase()
     };
     let named = || {
-        let mut all = bu_part::types::table(gpt).iter();
+        let mut all = bu_part::types::table(scheme).iter();
         let wanted = Some(plain(s)).filter(|s| !s.is_empty())?;
         all.find(|(_, name)| plain(name) == wanted).map(|(code, _)| code.to_string())
     };
     code.or_else(named).ok_or_else(invalid)
 }
-pub fn description(gpt: bool, s: &str) -> &'static str {
-    bu_part::types::name(gpt, s).unwrap_or("unknown")
+pub fn description(scheme: Scheme, s: &str) -> &'static str {
+    bu_part::types::name(scheme, s).unwrap_or("unknown")
 }
 pub fn sectors(s: &str, sector: usize) -> Result<usize> {
     amount(s.trim_start_matches('+'), [sector; 2]).map(|(n, _)| n)
@@ -285,10 +297,10 @@ fn moved(s: &str, old: Option<usize>, sizes: [usize; 2]) -> Result<(usize, bool)
 /// as in the reference.
 pub fn rounded(t: &Table, start: usize, n: usize) -> usize {
     let grain = t.grain();
-    if grain == 1 {
+    if grain == 1 || !(t.is_dos() || t.is_gpt()) {
         return n;
     }
-    let stop = start.saturating_add(n).saturating_sub(t.gpt.into());
+    let stop = start.saturating_add(n).saturating_sub(t.is_gpt().into());
     if stop - start < grain {
         return stop - start + 1;
     }
@@ -304,7 +316,7 @@ pub fn whole(t: &Table, start: usize, last: usize) -> usize {
         return room - t.grain();
     }
     let end = last - last % t.grain();
-    if t.gpt && last == t.last && end > start {
+    if t.is_gpt() && last == t.last && end > start {
         end - start
     } else {
         (last + 1).saturating_sub(start)
@@ -316,9 +328,10 @@ pub fn whole(t: &Table, start: usize, last: usize) -> usize {
 pub fn place(t: &Table, size: usize, logical: bool) -> Option<usize> {
     let gaps = match logical {
         true => logical_gaps(t),
-        false => gaps(t),
+        false if t.is_dos() || t.is_gpt() => gaps(t),
+        false => t.areas(),
     };
-    let best = if t.gpt {
+    let best = if t.is_gpt() {
         gaps.iter().rev().max_by_key(|(_, n)| *n)
     } else {
         gaps.iter().find(|(_, n)| *n >= size)
@@ -330,8 +343,21 @@ pub fn is_free(t: &Table, at: usize, logical: bool) -> bool {
     if logical {
         return t.record_for(at).is_some();
     }
-    let mut used = t.parts().filter(|(i, _)| t.gpt || *i <= 4);
-    (t.first..=t.last).contains(&at) && !used.any(|(_, p)| (p.start..=p.last()).contains(&at))
+    let mut used = t.parts().filter(|(i, p)| !t.is_logical(i - 1) && !t.stands_for_all(i - 1, p));
+    (t.first..=t.last).contains(&at) && !t.is_own(at) && !used.any(|(_, p)| (p.start..=p.last()).contains(&at))
+}
+/// Whether a partition has this sector, but for one that stands for the whole disk.
+pub fn is_taken(t: &Table, at: usize) -> bool {
+    t.parts().any(|(i, p)| !t.stands_for_all(i - 1, p) && (p.start..=p.last()).contains(&at))
+}
+/// Why partition P in slot I of a table that is neither DOS nor GPT cannot start where it does,
+/// if not because of another partition.
+pub fn misplaced(t: &Table, i: usize, p: &Partition) -> Option<String> {
+    let at = p.start;
+    if t.scheme == Scheme::Sun && at % t.step() != 0 {
+        return Some(format!("Start sector {at} is not the start of a cylinder, which has {} sectors.", t.step()));
+    }
+    (t.is_own(at) && !t.may_cover(i, p)).then(|| format!("Start sector {at} belongs to the disk label."))
 }
 pub const FLAGS: [&str; 3] = [
     "RequiredPartition",
@@ -372,7 +398,7 @@ fn attributes(s: &str) -> Result<usize> {
     Ok(value)
 }
 /// The names of attributes, or all of them as a number when one has no name.
-fn attribute_text(value: usize) -> String {
+pub fn attribute_text(value: usize) -> String {
     attribute_names(value).unwrap_or_else(|_| format!("0x{value:x}"))
 }
 fn attribute_names(value: usize) -> Result<String> {
@@ -448,7 +474,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
         None => Partition {
             start: 0,
             size: 0,
-            kind: kind(t.gpt, "")?,
+            kind: t.usual_kind(slot.or_else(|| t.slots.iter().position(Option::is_none)).unwrap_or(0)).into(),
             boot: false,
             uuid: random()?,
             name: String::new(),
@@ -468,6 +494,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
     };
     let mut start = None;
     let mut size = None;
+    let mut flags = None;
     for (j, field) in fields(line)?.into_iter().enumerate() {
         if j == 1 && !named && field == "+" {
             fill = true;
@@ -494,21 +521,35 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
             "start" => start = Some(place("start", v, was.as_ref().map(|p| p.start), t.sector)?.0),
             "size" if v == "+" => fill = true,
             "size" => size = Some(place("size", v, was.as_ref().map(|p| p.size), t.sector)?),
-            "type" | "Id" => p.kind = kind(t.gpt, v)?,
-            // A GPT has no such flag, and the reference takes the word there too, as in a
+            "type" | "Id" => p.kind = kind(t.scheme, v)?,
+            // Others have no such flag, and the reference takes the word there too, as in a
             // dump of a DOS table that gets another label.
-            "bootable" => p.boot = !t.gpt,
-            "name" if t.gpt => p.name = unescaped(v.trim_matches('"')).ok_or_else(invalid)?,
-            "uuid" if t.gpt => p.uuid = Uuid::parse(v.as_bytes()).ok_or_else(invalid)?,
-            "attrs" if t.gpt => p.attributes = attributes(v.trim_matches('"'))?,
+            "bootable" => p.boot = t.is_dos(),
+            "name" if t.is_gpt() => p.name = unescaped(v.trim_matches('"')).ok_or_else(invalid)?,
+            "uuid" if t.is_gpt() => p.uuid = Uuid::parse(v.as_bytes()).ok_or_else(invalid)?,
+            "attrs" if t.is_gpt() => p.attributes = attributes(v.trim_matches('"'))?,
+            "attrs" if matches!(t.scheme, Scheme::Sun | Scheme::Sgi) => flags = Some(v.trim_matches('"')),
             _ => return Err(invalid()),
         }
     }
+    let marked = |t: &mut Table, made: Made| {
+        if let (Made::Number(i), Some(flags)) = (&made, flags) {
+            t.set_flags(i - 1, flags).map_err(|_| invalid())?;
+        }
+        Ok(made)
+    };
     let Some(was) = was else {
-        return new(t, slot, p, start, size);
+        let made = match t.scheme {
+            Scheme::Dos | Scheme::Gpt => new(t, slot, p, start, size)?,
+            _ => new_foreign(t, slot, p, start, size.map(|(n, _)| n))?,
+        };
+        return marked(t, made);
     };
     let i = slot.ok_or_else(invalid)?;
     p.start = start.unwrap_or(p.start);
+    if let Some(why) = misplaced(t, i, &p).filter(|_| start.is_some() && p.start != was.start && !t.is_dos() && !t.is_gpt()) {
+        return Ok(Made::No(Some(why), INVALID));
+    }
     if let Some((size, _)) = size {
         p.size = size;
     } else if fill {
@@ -518,7 +559,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
     }
     // The first MiB of a DOS disk often holds a boot loader, so a partition does
     // not move down into it.
-    if !t.gpt && p.start < was.start.min(t.grain()) {
+    if t.is_dos() && p.start < was.start.min(t.grain()) {
         return Ok(Made::No(None, INVALID));
     }
     let same = (p.start, p.size) == (was.start, was.size);
@@ -530,8 +571,61 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
     t.slots[i].as_mut().ok_or_else(invalid)?.kind = kind;
     match t.validate() {
         Err(_) if !same => Ok(Made::No(None, INVALID)),
-        done => done.map(|()| Made::Number(i + 1)),
+        done => done.map(|()| Made::Number(i + 1)).and_then(|made| marked(t, made)),
     }
+}
+/// Give the new partition P its place in a table that is neither DOS nor GPT.
+fn new_foreign(
+    t: &mut Table,
+    slot: Option<usize>,
+    mut p: Partition,
+    start: Option<usize>,
+    size: Option<usize>,
+) -> Result<Made> {
+    let i = match slot.or_else(|| t.slots.iter().position(Option::is_none)) {
+        Some(i) if i < t.slots.len() => i,
+        _ => return Ok(Made::No(None, RANGE)),
+    };
+    // The line for a partition that a new label has by itself takes its place.
+    let made = slot.is_some() && t.own.made == Some(i);
+    if made {
+        t.slots[i] = None;
+    }
+    let usual = t.usual_place(i, &p).filter(|(at, _)| *at == 0 || is_free(t, *at, false));
+    (p.start, p.size) = (start.unwrap_or(0), size.unwrap_or(0));
+    p.start = match start {
+        Some(at) if t.stands_for_all(i, &p) && at <= t.last => at,
+        Some(at) => match misplaced(t, i, &p) {
+            Some(why) => return Made::no(why, RANGE),
+            None if (t.first..=t.last).contains(&at) && !is_taken(t, at) => at,
+            None => return Made::no(format!("Start sector {at} out of range."), RANGE),
+        },
+        None => match usual.or_else(|| t.areas().into_iter().find(|(_, n)| *n >= size.unwrap_or(1))) {
+            Some((at, _)) => at,
+            None => return Made::no(full(t), NO_SPACE),
+        },
+    };
+    let room = match t.stands_for_all(i, &p) {
+        true => t.last + 1 - p.start,
+        false => t.limit(p.start, false) - p.start,
+    };
+    p.size = match (size, usual) {
+        (Some(n), _) if n > room => return Made::no(full(t), NO_SPACE),
+        (Some(n), _) => n,
+        (None, Some((at, n))) if at == p.start => n.min(room),
+        _ => room,
+    };
+    let slot = t.slots.get_mut(i).filter(|slot| slot.is_none());
+    *slot.ok_or_else(invalid)? = Some(p);
+    t.validate()?;
+    if made {
+        t.own.made = None;
+    }
+    // One that takes its place by custom is no surprise.
+    if let Some(text) = t.warning(i + 1).filter(|_| start.is_some()) {
+        paint::warn(&text)?;
+    }
+    Ok(Made::Number(i + 1))
 }
 /// Give the new partition P its place: the one asked for, or the default.
 fn new(
@@ -543,7 +637,7 @@ fn new(
 ) -> Result<Made> {
     let free = t.slots.iter().position(Option::is_none);
     let logical = match (slot, t.extended()) {
-        _ if t.gpt => false,
+        _ if t.is_gpt() => false,
         (Some(i), _) if i < 4 => false,
         (Some(_), None) => {
             let text = "Extended partition does not exists. Failed to add logical partition.";
@@ -562,14 +656,14 @@ fn new(
             return Made::no(e.to_string(), INVALID);
         }
     }
-    if p.extended() && (logical || t.extended().is_some()) {
+    if t.is_outer(&p) && (logical || t.extended().is_some()) {
         return Made::no(bu_part::ANOTHER, INVALID);
     }
     let least = size.map_or(1, |(n, _)| n);
     p.start = match start {
         Some(at) if is_free(t, at, logical) => at,
         Some(at) => {
-            let text = match t.gpt {
+            let text = match t.is_gpt() {
                 true => format!("Sector {at} already used."),
                 false => format!("Start sector {at} out of range."),
             };
@@ -584,7 +678,7 @@ fn new(
     let room = end - p.start;
     p.size = match size {
         None => whole(t, p.start, end - 1),
-        Some((n, _)) if n > room && !t.gpt => return Made::no(full(t), NO_SPACE),
+        Some((n, _)) if n > room && !t.is_gpt() => return Made::no(full(t), NO_SPACE),
         // A size with a unit is as good as the room allows, and ends before the
         // last multiple of the alignment that is free.
         Some((n, exact)) if n > room => {
@@ -621,7 +715,7 @@ fn new(
 }
 /// What is said when no free area is large enough.
 pub fn full(t: &Table) -> &'static str {
-    match t.gpt {
+    match t.is_gpt() {
         true => "No enough free sectors available.",
         false => "No free sectors available.",
     }
@@ -689,13 +783,26 @@ fn unescaped(text: &str) -> Option<String> {
     bytes.extend(rest.bytes());
     String::from_utf8(bytes).ok()
 }
+/// The lines of a dump that its table needs besides those of every table. What no script can
+/// hold is told.
+pub fn headers(t: &Table) -> Result<Vec<(&'static str, String)>> {
+    let names: Vec<_> = t.file_names().iter().map(|name| plain(name)).collect();
+    if !names.is_empty() {
+        paint::warn(&format!("A script does not hold the files in the volume header: {}. Keep a copy of the sectors before the first partition too.", names.join(", ")))?;
+    }
+    t.headers()
+}
 pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> {
     let grain = Some(t.grain() * t.sector).filter(|&grain| grain != 1 << 20);
     if json {
-        write!(out,"{{\n   \"partitiontable\": {{\n      \"label\": \"{}\",\n      \"id\": \"{}\",\n      \"device\": ",t.label(),t.id)?;
+        write!(out, "{{\n   \"partitiontable\": {{\n      \"label\": \"{}\",\n", t.label())?;
+        if !t.id.is_empty() {
+            writeln!(out, "      \"id\": \"{}\",", t.id)?
+        }
+        write!(out, "      \"device\": ")?;
         quoted(out, path)?;
         writeln!(out, ",\n      \"unit\": \"sectors\",")?;
-        if t.gpt {
+        if t.is_gpt() {
             writeln!(
                 out,
                 "      \"firstlba\": {},\n      \"lastlba\": {},",
@@ -714,12 +821,13 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
         }
         write!(out, ",\n      \"partitions\": [")?;
         for (k, (i, p)) in t.parts().enumerate() {
+            let flags = t.flags(i - 1);
             // The objects join as the reference writes them.
             write!(out, "{}", if k > 0 { "," } else { "\n         " })?;
             write!(out, "{{\n            \"node\": ")?;
             quoted(out, &node(path, i))?;
             write!(out,",\n            \"start\": {},\n            \"size\": {},\n            \"type\": \"{}\"",p.start,p.size,p.kind)?;
-            if t.gpt {
+            if t.is_gpt() {
                 write!(
                     out,
                     ",\n            \"uuid\": \"{}\"",
@@ -733,6 +841,9 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     write!(out, ",\n            \"attrs\": \"{}\"", attribute_text(p.attributes))?
                 }
             }
+            if !flags.is_empty() {
+                write!(out, ",\n            \"attrs\": \"{flags}\"")?
+            }
             if p.boot {
                 write!(out, ",\n            \"bootable\": true")?
             }
@@ -740,10 +851,14 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
         }
         writeln!(out, "\n      ]\n   }}\n}}")
     } else {
-        write!(out, "label: {}\nlabel-id: {}\ndevice: ", t.label(), t.id)?;
+        writeln!(out, "label: {}", t.label())?;
+        if !t.id.is_empty() {
+            writeln!(out, "label-id: {}", t.id)?
+        }
+        write!(out, "device: ")?;
         out.write_all(path)?;
         writeln!(out, "\nunit: sectors")?;
-        if t.gpt {
+        if t.is_gpt() {
             writeln!(out, "first-lba: {}\nlast-lba: {}", t.first, t.last)?;
             if t.slots.len() != 128 {
                 writeln!(out, "table-length: {}", t.slots.len())?
@@ -753,6 +868,9 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
             writeln!(out, "grain: {grain}")?
         }
         writeln!(out, "sector-size: {}", t.sector)?;
+        for (key, value) in headers(t)? {
+            writeln!(out, "{key}: {value}")?
+        }
         if t.parts().next().is_some() {
             writeln!(out)?
         }
@@ -766,7 +884,11 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
             if p.boot {
                 write!(out, ", bootable")?
             }
-            if t.gpt {
+            let flags = t.flags(i - 1);
+            if !flags.is_empty() {
+                write!(out, ", attrs=\"{flags}\"")?
+            }
+            if t.is_gpt() {
                 write!(out, ", uuid={}", p.uuid.to_string().to_ascii_uppercase())?;
                 if !p.name.is_empty() {
                     write!(
@@ -776,7 +898,7 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     )?
                 }
                 if p.attributes != 0 {
-                    write!(out, ", attrs=\"{}\"", attribute_names(p.attributes)?)?
+                    write!(out, ", attrs=\"{}\"", attribute_text(p.attributes))?
                 }
             }
             writeln!(out)?
@@ -833,8 +955,15 @@ pub fn load(f: &mut std::fs::File, given: Option<usize>) -> Result<Option<Table>
     let sector = sector(f, given)?;
     Table::load_as(f, sector)
 }
-/// The sectors of a cylinder in the geometry that every disk is given.
-const CYLINDER: usize = 255 * 63;
+/// The heads, and the sectors of a track, that every disk is given.
+const GEOMETRY: [usize; 2] = [255, 63];
+/// The cylinders, the heads, and the sectors of a track of a disk, which some tables tell.
+fn shape(sectors: usize, t: Option<&Table>) -> [usize; 3] {
+    match t {
+        Some(t) if !t.is_dos() && !t.is_gpt() => t.own.shape,
+        _ => [sectors / (GEOMETRY[0] * GEOMETRY[1]), GEOMETRY[0], GEOMETRY[1]],
+    }
+}
 /// Show a disk with this many bytes, in sectors of SECTOR bytes, and its table.
 pub fn list(
     out: &mut impl Write,
@@ -846,6 +975,22 @@ pub fn list(
     if view.quiet {
         return table.map_or(Ok(()), |t| parts(out, path, t, view));
     }
+    head(out, path, [bytes, sector], table, view)?;
+    let Some(t) = table else { return Ok(()) };
+    identity(out, t)?;
+    if view.details {
+        more(out, t)?;
+    }
+    parts(out, path, t, view)
+}
+/// What is told of a disk before its table.
+fn head(
+    out: &mut impl Write,
+    path: &[u8],
+    [bytes, sector]: [usize; 2],
+    table: Option<&Table>,
+    view: View<'_>,
+) -> Result<()> {
     // Only whole sectors count.
     let bytes = bytes / sector * sector;
     let [on, off] = paint::bold();
@@ -857,21 +1002,23 @@ pub fn list(
         human(bytes, true),
         bytes / sector
     )?;
+    let [cylinders, heads, track] = shape(bytes / sector, table);
+    if table.is_some_and(|t| view.cylinders || !t.is_dos() && !t.is_gpt()) {
+        writeln!(out, "Geometry: {heads} heads, {track} sectors/track, {cylinders} cylinders")?;
+    }
     if view.cylinders {
-        if table.is_some() {
-            let cylinders = bytes / sector / CYLINDER;
-            writeln!(out, "Geometry: 255 heads, 63 sectors/track, {cylinders} cylinders")?;
-        }
-        writeln!(out, "Units: cylinders of {CYLINDER} * {sector} = {} bytes", CYLINDER * sector)?
+        let all = heads * track;
+        writeln!(out, "Units: cylinders of {all} * {sector} = {} bytes", all * sector)?
     } else {
         writeln!(out, "Units: sectors of 1 * {sector} = {sector} bytes")?
     }
     let [physical, least, best] = sizes(path, sector);
-    writeln!(out, "Sector size (logical/physical): {sector} bytes / {physical} bytes\nI/O size (minimum/optimal): {least} bytes / {best} bytes")?;
-    let Some(t) = table else { return Ok(()) };
-    identity(out, t)?;
-    if t.gpt && view.details {
-        writeln!(
+    writeln!(out, "Sector size (logical/physical): {sector} bytes / {physical} bytes\nI/O size (minimum/optimal): {least} bytes / {best} bytes")
+}
+/// What a table has besides its partitions.
+fn more(out: &mut impl Write, t: &Table) -> Result<()> {
+    match t.scheme {
+        Scheme::Gpt => writeln!(
             out,
             "First usable LBA: {}\nLast usable LBA: {}\nAlternative LBA: {}\nPartition entries starting LBA: 2\nAllocated partition entries: {}\nPartition entries ending LBA: {}",
             t.first,
@@ -879,9 +1026,57 @@ pub fn list(
             t.sectors - 1,
             t.slots.len(),
             t.low() - 1
-        )?
+        ),
+        Scheme::Sun => writeln!(
+            out,
+            "Label ID: {}\nRpm: {}\nAlternate cylinders: {}\nPhysical cylinders: {}\nExtra sects/cyl: {}\nInterleave: {}",
+            plain(&t.sun_text()),
+            t.sun('o'),
+            t.sun('a'),
+            t.sun('y'),
+            t.sun('e'),
+            t.sun('i')
+        ),
+        Scheme::Sgi => {
+            let [physical, extra, interleave] = t.sgi_shape();
+            writeln!(
+                out,
+                "Physical cylinders: {physical}\nExtra sects/cyl: {extra}\nInterleave: {interleave}\nBootfile: {}",
+                plain(&t.boot_file())
+            )
+        }
+        Scheme::Bsd => drive(out, t),
+        _ => Ok(()),
     }
-    parts(out, path, t, view)
+}
+/// What a BSD label says of the drive.
+pub fn drive(out: &mut impl Write, t: &Table) -> Result<()> {
+    let drive = t.drive();
+    let kind = match drive.kind {
+        2 => "MSCP".into(),
+        4 => "SCSI".into(),
+        5 => "ESDI".into(),
+        6 => "ST506".into(),
+        kind => format!("{kind}"),
+    };
+    writeln!(out, "Type: {kind}\nDisk: {}\nPackname: {}", plain(&drive.name), plain(&drive.pack))?;
+    writeln!(out, "Flags: {}", if drive.flags == 0 { String::new() } else { format!("{:#x}", drive.flags) })?;
+    let [bytes, _, heads, cylinders, cylinder, _] = drive.sizes;
+    let [rpm, interleave, skew, turn] = drive.turns;
+    let [switch, seek] = drive.times;
+    let numbers = [
+        ("Bytes/Sector", bytes),
+        ("Tracks/Cylinder", heads),
+        ("Sectors/Cylinder", cylinder),
+        ("Cylinders", cylinders),
+        ("Rpm", rpm),
+        ("Interleave", interleave),
+        ("Trackskew", skew),
+        ("Cylinderskew", turn),
+        ("Headswitch", switch),
+        ("Track-to-track seek", seek),
+    ];
+    numbers.iter().try_for_each(|(name, n)| writeln!(out, "{name}: {n}"))
 }
 /// The physical sector size of a disk, and its smallest and best sizes for
 /// reading and writing, as sysfs has them. An image file has sectors only, of SECTOR bytes.
@@ -901,16 +1096,12 @@ fn sizes(path: &[u8], sector: usize) -> [usize; 3] {
     let least = read("minimum_io_size").unwrap_or(0).max(physical);
     [physical, least, read("optimal_io_size").unwrap_or(least)]
 }
-fn head(out: &mut impl Write, path: &[u8], sizes: [usize; 2]) -> Result<()> {
-    list(out, path, sizes, None, View::default())
-}
 fn identity(out: &mut impl Write, t: &Table) -> Result<()> {
-    writeln!(
-        out,
-        "Disklabel type: {}\nDisk identifier: {}",
-        t.label(),
-        t.id
-    )
+    writeln!(out, "Disklabel type: {}", t.label())?;
+    match t.id.is_empty() {
+        true => Ok(()),
+        false => writeln!(out, "Disk identifier: {}", t.id),
+    }
 }
 const DOS_COLUMNS: &[&str] = &[
     "Device",
@@ -938,8 +1129,35 @@ const GPT_COLUMNS: &[&str] = &[
     "Name",
     "UUID",
 ];
+/// The columns of a table that is neither DOS nor GPT.
+fn foreign_columns(scheme: Scheme) -> &'static [&'static str] {
+    match scheme {
+        Scheme::Sun => &["Device", "Start", "End", "Sectors", "Cylinders", "Size", "Id", "Type", "Flags"],
+        Scheme::Sgi => &["Device", "Start", "End", "Sectors", "Cylinders", "Size", "Id", "Type", "Attrs"],
+        _ => &["Slice", "Start", "End", "Sectors", "Cylinders", "Size", "Type", "Fsize", "Bsize", "Cpg"],
+    }
+}
+/// Every column of a table.
+pub fn all_columns(t: &Table) -> &'static [&'static str] {
+    match t.scheme {
+        Scheme::Gpt => GPT_COLUMNS,
+        Scheme::Dos => DOS_COLUMNS,
+        scheme => foreign_columns(scheme),
+    }
+}
 fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
-    let usual: &[&'static str] = match (t.gpt, view.details, view.cylinders) {
+    let foreign: Vec<_> = foreign_columns(t.scheme)
+        .iter()
+        .filter(|column| match **column {
+            "Cylinders" => view.cylinders,
+            "Sectors" => !view.cylinders,
+            "Size" | "Type" => t.scheme != Scheme::Sgi || !view.details,
+            _ => true,
+        })
+        .copied()
+        .collect();
+    let usual: &[&'static str] = match (t.is_gpt(), view.details, view.cylinders) {
+        _ if !t.is_dos() && !t.is_gpt() => &foreign,
         (true, true, _) => &[
             "Device",
             "Start",
@@ -987,8 +1205,7 @@ fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
         None => (Vec::new(), text.as_ref()),
     };
     for name in names.split(',') {
-        let known = if t.gpt { GPT_COLUMNS } else { DOS_COLUMNS };
-        let known = known.iter().find(|c| c.eq_ignore_ascii_case(name));
+        let known = all_columns(t).iter().find(|c| c.eq_ignore_ascii_case(name));
         found.push(
             *known.ok_or_else(|| Error::other(format!("{} unknown column: {name}", t.label())))?,
         );
@@ -1005,25 +1222,33 @@ pub fn cell(
     view: View<'_>,
 ) -> Vec<u8> {
     let last = p.last();
+    let [_, heads, track] = shape(t.sectors, Some(t));
+    let cylinder = (heads * track).max(1);
     let unit = |sector| match view.cylinders {
-        true => sector / CYLINDER + 1,
+        true => sector / cylinder + 1,
         false => sector,
     };
     match column {
         "Device" => return node(path, i),
+        "Slice" => char::from(b'a' + i as u8 - 1).into(),
+        "Fsize" => t.fragments(i - 1)[0].to_string(),
+        "Bsize" => t.fragments(i - 1)[1].to_string(),
+        "Cpg" => t.fragments(i - 1)[2].to_string(),
+        "Flags" => t.flags(i - 1),
+        "Attrs" if !t.is_dos() && !t.is_gpt() => t.flags(i - 1),
         "Boot" if p.boot => "*".into(),
         "Start" => unit(p.start).to_string(),
         "End" => unit(last).to_string(),
         "Sectors" => p.size.to_string(),
-        "Cylinders" => p.size.div_ceil(CYLINDER).to_string(),
-        "Size" if view.bytes => (p.size * t.sector).to_string(),
+        "Cylinders" => p.size.div_ceil(cylinder).to_string(),
+        "Size" if view.bytes || view.details && !t.is_gpt() => (p.size * t.sector).to_string(),
         "Size" => human(p.size * t.sector, false),
         "Id" => p.kind.clone(),
-        "Type" => description(t.gpt, &p.kind).to_string(),
+        "Type" => description(t.scheme, &p.kind).to_string(),
         "Type-UUID" => p.kind.clone(),
         "Start-C/H/S" => return p.positions()[0].clone().into(),
         "End-C/H/S" => return p.positions()[1].clone().into(),
-        "Attrs" if t.gpt => {
+        "Attrs" if t.is_gpt() => {
             attribute_text(p.attributes)
         }
         "Attrs" if p.boot => "80".into(),
@@ -1033,7 +1258,7 @@ pub fn cell(
     }
     .into_bytes()
 }
-fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result<()> {
+pub fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result<()> {
     let columns = columns(t, view)?;
     let rows: Vec<Vec<Vec<u8>>> = t
         .parts()
@@ -1057,6 +1282,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
                 "Device" if data < title.len() => title.len(),
                 "Device" => data.max(10),
                 "Start" | "End" | "Sectors" | "Cylinders" | "Size" => width(data, title),
+                "Type" if t.scheme == Scheme::Bsd => data.max(8),
                 _ => data.max(title.len()),
             }
         })
@@ -1071,8 +1297,8 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
             let last = k + 1 == row.len();
             let pad = widths[k].saturating_sub(length(cell));
             let right = match columns[k] {
-                "Device" | "Boot" | "Type" | "Type-UUID" | "Name" | "UUID" => false,
-                "Attrs" => !t.gpt,
+                "Device" | "Slice" | "Boot" | "Type" | "Type-UUID" | "Name" | "UUID" => false,
+                "Attrs" => !t.is_gpt(),
                 _ => true,
             };
             write!(out, "{on}")?;
@@ -1088,7 +1314,9 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
             out.write_all(if last { b"\n" } else { b" " })?
         }
     }
-    let starts: Vec<_> = t.parts().map(|(_, p)| p.start).collect();
+    // The whole disk of a Sun label is the third partition by custom.
+    let counts = |i: usize, p: &Partition| t.scheme != Scheme::Sun || !t.stands_for_all(i - 1, p);
+    let starts: Vec<_> = t.parts().filter(|(i, p)| counts(*i, p)).map(|(_, p)| p.start).collect();
     if !starts.is_sorted() && !view.quiet {
         writeln!(out, "\nPartition table entries are not in disk order.")?
     }
@@ -1097,7 +1325,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
 /// What the table check has to say.
 pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
     let mut problems = t.problems();
-    if t.gpt {
+    if t.is_gpt() {
         let wrong = "MyLBA mismatch with real position at backup header.";
         problems = t.displaced.then(|| wrong.into()).into_iter().collect();
     }
@@ -1106,11 +1334,14 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         for problem in &problems {
             paint::warn(problem)?;
         }
+        if !t.is_dos() && !t.is_gpt() {
+            return Ok(());
+        }
         let many = if problems.len() == 1 { "" } else { "s" };
         return paint::warn(&format!("{} error{many} detected.", problems.len()));
     }
     writeln!(out, "No errors detected.")?;
-    if t.gpt {
+    if t.is_gpt() {
         // Every free sector counts here, aligned or not.
         let mut taken: Vec<_> = t.parts().map(|(_, p)| (p.start, p.start + p.size)).collect();
         taken.sort_unstable();
@@ -1133,6 +1364,8 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         }
         let most = free.iter().max().copied().unwrap_or(0) as u64 * t.sector as u64;
         writeln!(out, "s (the largest is {}).", bu_part::units::long(most))
+    } else if !t.is_dos() {
+        Ok(())
     } else {
         let (all, taken) = (t.sectors, t.taken());
         match all.cmp(&taken) {
@@ -1215,13 +1448,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             }
             "label" => {
                 let value = o.value.unwrap_or_default();
-                label = match value.as_bytes() {
-                    b"gpt" => Some(true),
-                    b"dos" | b"mbr" => Some(false),
-                    _ => {
-                        report(name, &[b"unsupported label '", value.as_bytes(), b"'"])?;
-                        return Ok(1);
-                    }
+                label = value.to_str().and_then(Scheme::named);
+                if label.is_none() {
+                    report(name, &[b"unsupported label '", value.as_bytes(), b"'"])?;
+                    return Ok(1);
                 }
             }
             other if action.is_empty() || action == other => action = other,
@@ -1235,7 +1465,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     match action {
         "list-types" => {
             writeln!(out, "Id  Name\n")?;
-            for (code, name) in bu_part::types::table(label == Some(true)) {
+            for (code, name) in bu_part::types::table(label.unwrap_or(Scheme::Dos)) {
                 writeln!(out, "{code:>2}  {name}")?;
             }
             return Ok(0);
@@ -1535,9 +1765,9 @@ fn heading(out: &mut impl Write, path: &[u8]) -> Result<()> {
 /// go into each area.
 pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
-    let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
+    let used = t.parts().filter(|(i, p)| p.size > 0 && !t.is_logical(i - 1) && t.takes_room(i - 1, p));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let first = t.begin().next_multiple_of(grain);
+    let first = t.begin().max(t.free_from()).next_multiple_of(grain);
     let mut found = between(taken, first, t.last + 1, grain, |end| end);
     found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found

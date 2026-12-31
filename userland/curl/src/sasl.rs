@@ -148,7 +148,7 @@ impl Login {
             }
             None => all.clone(),
         };
-        let mut entry = Entry::new(opts, "service-name", service);
+        let mut entry = Entry::new(opts, "service-name", service, "insecure");
         // The first thing that the server says after the token proves who it is.
         entry.mutual = false;
         let mut login = Self {

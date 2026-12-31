@@ -7,12 +7,12 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Kerberos. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
+> **What's missing:** Security keys and tunnels work on Linux and Breenix only. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Kerberos](#kerberos) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -101,11 +101,11 @@ When a server has another key than the file says, ssh warns and does not connect
 
 ### Logins
 
-ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a password.
+ssh tries what the server allows, in this order: tickets of Kerberos, if a setting asks for them, keys, questions of the server (keyboard-interactive), and a password.
 
 The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, and `~/.ssh/id_ed25519_sk`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
 
-A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. This works on Linux. [ssh-keygen(1)](ssh-keygen.md) makes such keys.
+A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. This works on Linux and Breenix. [ssh-keygen(1)](ssh-keygen.md) makes such keys.
 
 A smart card for identities (PIV) has keys too. `-I` internal, or PKCS11Provider in [ssh\_config(5)](ssh_config.5.md), offers those of the card in the reader, and ssh asks for its PIN when one of them has to sign. A wrong PIN goes to the card once, because a few of them lock it. The ways to a reader are those in [gpg-agent(1)](gpg-agent.md).
 
@@ -178,7 +178,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 
 ### Tunnels
 
-`-w` makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other. It works on Linux, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in [sshd\_config(5)](sshd_config.5.md). At both ends, making the device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
+`-w` makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other. It works on Linux and Breenix, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in [sshd\_config(5)](sshd_config.5.md). At both ends, making the device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
 
 ssh and sshd give the devices no addresses. Do that with [ip(8)](ip.md) when they are there, as under EXAMPLES. The devices are gone when the connection ends, except those that were there before. ssh stays until then, also when the command has ended.
 
@@ -237,8 +237,11 @@ Tunnel ethernet in [ssh\_config(5)](ssh_config.5.md) carries whole Ethernet fram
 - **`-J HOST[,HOST...]`**\
   Connect to HOST first, and from there to the server. Each is \[USER@]HOST\[:PORT] or an ssh:// address. An ssh of its own makes each step, so your keys stay here. When ProxyJump in [ssh\_config(5)](ssh_config.5.md) names the server itself, only the hosts before it are in between. Of the options, only `-F` and `-v` count for these hosts too. Name the others in [ssh\_config(5)](ssh_config.5.md).
 
+- **`-K`**\
+  Log in with a ticket of Kerberos, and give the server one that it can use as you. This is GSSAPIAuthentication yes and GSSAPIDelegateCredentials yes. See KERBEROS.
+
 - **`-k`**\
-  Give no Kerberos tickets to the server. They are never given.
+  Give no tickets of Kerberos to the server, whatever the settings say.
 
 - **`-L FORWARD`**\
   Listen here, and connect from the server.
@@ -340,6 +343,24 @@ ssh asks for the passphrase of a key only when the server accepts that key, and 
 
 A key that begins with BEGIN OPENSSH PRIVATE KEY, as [ssh-keygen(1)](ssh-keygen.md) writes it, needs one more program: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and passwords do not need it.
 
+## Kerberos
+
+After kinit(1), ssh can log in with your tickets, and no password or key is needed. The server and its realm have to know each other, and [sshd\_config(5)](sshd_config.5.md) says what the server needs. Two ways lead there, and both are off otherwise:
+
+- GSSAPIAuthentication yes, or `-K`, logs in with a ticket for the host once the connection is there. The key of the host is checked as always.
+- GSSAPIKeyExchange yes has the ticket prove who the server is, so that its key does not have to be known. Then the ticket logs you in too.
+
+The ticket is for host/NAME, with the name of the server in small letters and without a dot at the end. ssh keeps in mind where the name is from. It is a given one when you typed it, or when HostName or GSSAPIServerIdentity in [ssh\_config(5)](ssh_config.5.md) has it, also with a domain from CanonicalDomains or from `qualify_shortname` in krb5.conf. It is a found one when the network had a part in it: an answer of DNS, or a search domain of `/etc/resolv.conf`, which a name without a dot gets when `qualify_shortname` is not set.
+
+- In an exchange, a ticket takes the place of the key only for a given name, whatever GSSAPITrustDns says. Otherwise ssh checks the key of the host as always.
+- A login can use a found name too, but only at a server that is proven, by its key or by such an exchange. Found names are a name that CanonicalizePermittedCNAMEs allows, a short name with a search domain, and, with GSSAPITrustDns yes, what DNS calls the address of the server. When the name is an alias in DNS or `/etc/hosts`, ssh asks for a ticket under the name itself, and if the realm has none, under the one that the alias leads to, unless `dns_canonicalize_hostname` in krb5.conf is false. When HostName is an address, ssh tries HostKeyAlias, if that is a name, then what the address is called, unless rdns or `dns_canonicalize_hostname` in krb5.conf is false, and then the address.
+
+The first name that the realm has a ticket for is the only one that the server sees. When the server goes by another name, such as the one that DNS has for its address, GSSAPIServerIdentity gives that one. GSSAPIClientIdentity picks one of several users of yours.
+
+With `-K` or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you. `Someone with root there can then act as you` until it ends, so do that only for servers that you trust. Only a server that is proven gets one. A key that ssh took without a look is no proof: that is a new key with StrictHostKeyChecking no or accept-new, a wrong or revoked one with no, and any with NoHostAuthenticationForLocalhost. There a login needs a given name, and hands on no ticket.
+
+The tickets are where KRB5CCNAME or `default_ccache_name` in `/etc/krb5.conf` says, or in `/tmp/krb5cc_UID`. [curl(1)](curl.md) names the settings of krb5.conf that count, under KERBEROS. When there is no ticket, `-v` says why, and the next way to log in has its turn.
+
 ## Exit status
 
 The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh then shows which one it was.
@@ -361,6 +382,9 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 - **`PATH`**\
   The folders where ssh looks for bcrypt-pbkdf. See Keys with a passphrase.
 
+- **`KRB5CCNAME`**, **`KRB5_CONFIG`**\
+  Your tickets, and the settings of Kerberos. See KERBEROS.
+
 - **`DISPLAY`**, **`XAUTHORITY`**\
   Your display, for `-X` and `-Y`, and the file where xauth(1) finds its cookie, which is `~/.Xauthority` otherwise.
 
@@ -377,21 +401,18 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 
 ## Limits
 
-This is missing. Each of these options ends ssh with an error that says so.
-
-- `-O` proxy
-- Logins with Kerberos (`-K`).
+`-O` proxy is missing, and ends ssh with an error that says so.
 
 These are missing too:
 
-- Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+- Security keys and tunnels on macOS and FreeBSD. There ssh says that it has no way to them. An agent on another computer can have the security key.
 - Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 
 It differs from the original here:
 
 - A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
-- SecurityKeyProvider and `SSH_SK_PROVIDER` name a device or a socket, and `-I` and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card has to be one for PIV (NIST SP 800-73).
+- SecurityKeyProvider names a device or a socket, and `-I` and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card has to be one for PIV (NIST SP 800-73).
 - A tunnel is made only on a connection to a host whose key is known, and `-w` on a shared connection says that it has no effect.
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.

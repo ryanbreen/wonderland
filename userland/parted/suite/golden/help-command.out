@@ -1,8 +1,8 @@
-  mkpart NAME|TYPE [FS] START END   make a partition
+  mkpart [NAME|TYPE] [FS] START END make a partition
 
-On a gpt disk the first word is the name of the partition. On an msdos disk it is primary,
-extended, or logical. FS only chooses the type of the partition: make the file system with
-mkfs(1).
+On a gpt, amiga, mac, or pc98 disk the first word is the name of the partition. On an msdos,
+atari, or dvh disk it is primary, extended, or logical. On a bsd or sun disk there is none. FS
+only chooses the type of the partition: make the file system with mkfs(1).
 
 FS is one of: affs0 affs1 affs2 affs3 affs4 affs5 affs6 affs7 amufs amufs0
  amufs1 amufs2 amufs3 amufs4 amufs5 apfs1 apfs2 asfs breenfs btrfs ext2 ext3

@@ -108,6 +108,59 @@ impl Conf {
     pub(crate) fn text(&self, name: &str) -> Option<&str> {
         self.setting(name)
     }
+    /// A length of time, in seconds: a number of them, or a number of minutes, hours, or days with
+    /// the letter for it.
+    pub(crate) fn span(&self, name: &str, usual: i64) -> i64 {
+        let read = |text: &str| {
+            let at = text
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(text.len());
+            let unit = match text[at..].trim() {
+                "" | "s" => 1,
+                "m" => 60,
+                "h" => 3600,
+                "d" => 86400,
+                _ => return None,
+            };
+            text[..at].parse::<i64>().ok()?.checked_mul(unit)
+        };
+        self.setting(name).and_then(read).unwrap_or(usual)
+    }
+    /// The realm of a name that has none.
+    pub fn home(&self) -> Option<&str> {
+        self.setting("default_realm")
+    }
+    /// The name of the file with the keys of this machine's services.
+    pub(crate) fn keytab(&self) -> Result<String, Error> {
+        if let Some(name) = std::env::var("KRB5_KTNAME")
+            .ok()
+            .filter(|name| !name.is_empty())
+        {
+            return Ok(name);
+        }
+        let name = self.setting("default_keytab_name");
+        expand(name.unwrap_or("/etc/krb5.keytab"))
+    }
+    /// The settings of a name in the section of the usual realm.
+    pub(crate) fn of_home(&self, name: &str) -> Vec<&str> {
+        let home = self.home().unwrap_or_default();
+        let realms = self.0.sections("realms");
+        let own = realms.flat_map(|realms| realms.sections(home));
+        own.flat_map(|realm| realm.texts(name)).collect()
+    }
+    /// The users that the usual realm names for some of its own names.
+    pub(crate) fn named_users(&self) -> Vec<(&str, &str)> {
+        let home = self.home().unwrap_or_default();
+        let realms = self.0.sections("realms");
+        let own = realms.flat_map(|realms| realms.sections(home));
+        let lists = own.flat_map(|realm| realm.sections("auth_to_local_names"));
+        let entries = lists.flat_map(|list| &list.entries);
+        let texts = entries.filter_map(|(name, value)| match value {
+            Value::Text(user) => Some((&name[..], &user[..])),
+            Value::Section(_) => None,
+        });
+        texts.collect()
+    }
     /// The name of the cache that the user means.
     pub(crate) fn cache(&self) -> Result<Vec<u8>, Error> {
         use std::os::unix::ffi::OsStringExt;

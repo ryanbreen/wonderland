@@ -73,19 +73,23 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Remove what is at PATH. What a process that is still ending removes itself is gone, which is
+/// what is wanted.
 pub fn remove_scratch(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_dir() => {
-            // A case can make its directories read-only or remove traversal.
-            fs::set_permissions(path, Permissions::from_mode(0o700))?;
-            for child in fs::read_dir(path)? {
-                remove_scratch(&child?.path())?;
-            }
-            fs::remove_dir(path)
+    let removed = || -> io::Result<()> {
+        if !fs::symlink_metadata(path)?.is_dir() {
+            return fs::remove_file(path);
         }
-        Ok(_) => fs::remove_file(path),
+        // A case can make its directories read-only or remove traversal.
+        fs::set_permissions(path, Permissions::from_mode(0o700))?;
+        for child in fs::read_dir(path)? {
+            remove_scratch(&child?.path())?;
+        }
+        fs::remove_dir(path)
+    };
+    match removed() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+        result => result,
     }
 }
 

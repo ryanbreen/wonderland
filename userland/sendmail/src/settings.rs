@@ -1,8 +1,18 @@
 //! The relay, the certificates, and the logins that the administrator names: a few lines of
 //! /etc/mail/sendmail.cf, and /etc/mail/authinfo.
-use crate::{address::NAMES, options::Options, relay::Reply, rules::Rules, said, shown};
+use crate::{
+    address::NAMES,
+    filter::Filter,
+    options::Options,
+    policy::RELAYS,
+    relay::Reply,
+    rules::Rules,
+    said, shown,
+    tables::{Class, Source},
+};
 use bu_tls::{Authorities, Identity};
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     io::{self, Read},
@@ -13,7 +23,7 @@ use std::{
 const FILE: &str = "/etc/mail/sendmail.cf";
 const LOGINS: &str = "/etc/mail/authinfo";
 /// The mailers of the original that speak SMTP.
-const MAILERS: [&[u8]; 5] = [b"smtp", b"esmtp", b"smtp8", b"dsmtp", b"relay"];
+pub const MAILERS: [&[u8]; 5] = [b"smtp", b"esmtp", b"smtp8", b"dsmtp", b"relay"];
 
 /// How to sign in.
 #[derive(Debug, PartialEq, Eq)]
@@ -37,14 +47,25 @@ pub struct Settings {
     certificate: Option<PathBuf>,
     key: Option<PathBuf>,
     logins: Option<PathBuf>,
+    /// The file with those who may log in at the mail server.
+    pub people: Option<PathBuf>,
     pub rules: Rules,
-    /// More names of this host (Cw), and the files with others (Fw), each with whether it may be
-    /// absent.
-    pub names: Vec<Vec<u8>>,
-    pub lists: Vec<(PathBuf, bool)>,
+    /// The classes w, R, VirtHost, and G: more names of this host, more domains to relay for, and
+    /// the domains of virtusertable and of genericstable.
+    pub names: Class,
+    pub relays: Class,
+    pub hosts: Class,
+    pub domains: Class,
+    /// The files of mailertable, virtusertable, and genericstable.
+    pub tables: [Option<Source>; 3],
+    /// The ports of the mailers that have their own.
+    pub ports: BTreeMap<Vec<u8>, Vec<u8>>,
     /// What is wrong with the options of the mail server, which hinders nobody else.
     pub wrong: Option<String>,
 }
+
+/// The kinds of tables whose text makemap(8) reads.
+const KINDS: [&[u8]; 7] = [b"hash", b"btree", b"dbm", b"cdb", b"lmdb", b"text", b"implicit"];
 
 fn path(text: &[u8]) -> Option<PathBuf> {
     (!text.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(text)))
@@ -98,13 +119,20 @@ impl Settings {
                         }
                     }
                 }
+                Some(b'X') => match Filter::parse(rest) {
+                    Ok(filter) => set.rules.filters.push(filter),
+                    Err(why) => {
+                        set.wrong.get_or_insert(why);
+                    }
+                },
                 Some(kind @ (b'C' | b'F')) => {
-                    let list = rest.strip_prefix(b"{w}").or_else(|| rest.strip_prefix(b"w"));
-                    let list = list.unwrap_or_default();
+                    let Some((class, list)) = set.class(rest) else {
+                        continue;
+                    };
                     let mut words = list.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty());
                     if *kind == b'C' {
                         // A macro or another class has no value here.
-                        set.names.extend(words.filter(|w| !w.contains(&b'$')).map(<[u8]>::to_vec));
+                        class.names.extend(words.filter(|w| !w.contains(&b'$')).map(<[u8]>::to_vec));
                     } else {
                         let mut file = words.next().unwrap_or_default();
                         let optional = file == b"-o";
@@ -112,8 +140,8 @@ impl Settings {
                             file = words.next().unwrap_or_default();
                         }
                         // The usual file counts in any case.
-                        if file.starts_with(b"/") && file != NAMES.as_bytes() {
-                            set.lists.extend(path(file).map(|file| (file, optional)));
+                        if file.starts_with(b"/") && ![NAMES.as_bytes(), RELAYS.as_bytes()].contains(&file) {
+                            class.lists.extend(path(file).map(|file| (file, optional)));
                         }
                     }
                 }
@@ -121,9 +149,43 @@ impl Settings {
                     let mut words = rest
                         .split(u8::is_ascii_whitespace)
                         .filter(|w| !w.is_empty());
-                    if words.next() == Some(b"authinfo") {
-                        // The type and its flags come before the file.
-                        set.logins = words.skip(1).find(|w| w[0] != b'-').and_then(path);
+                    let name = words.next();
+                    let kind = words.next().unwrap_or_default();
+                    // The flags come before the file.
+                    let mut optional = false;
+                    let file = words.find(|w| {
+                        optional |= *w == b"-o";
+                        w[0] != b'-'
+                    });
+                    let known = KINDS.contains(&kind) && file.is_some_and(|file| file[0] == b'/');
+                    let file = file.and_then(path);
+                    // The text is beside the form that makemap(8) makes of it.
+                    let table = |file: &Option<PathBuf>| match file {
+                        Some(file) if known && file.extension() == Some(OsStr::new("db")) => {
+                            Some(Source::File(file.with_extension(""), optional))
+                        }
+                        Some(file) if known => Some(Source::File(file.clone(), optional)),
+                        _ => Some(Source::Other(shown(kind))),
+                    };
+                    match name {
+                        Some(b"mailertable") => set.tables[0] = table(&file),
+                        Some(b"virtuser") => set.tables[1] = table(&file),
+                        Some(b"generics") => set.tables[2] = table(&file),
+                        Some(b"authinfo") => set.logins = file,
+                        Some(b"logins") => set.people = file,
+                        _ => {}
+                    }
+                }
+                Some(b'M') => {
+                    let mut fields = rest.split(|&b| b == b',');
+                    let name = fields.next().unwrap_or_default().trim_ascii();
+                    // The third word of its A field is the port.
+                    let port = fields.find_map(|field| {
+                        let field = field.trim_ascii().strip_prefix(b"A=")?;
+                        field.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty()).nth(2)
+                    });
+                    if let Some(port) = port {
+                        set.ports.entry(name.to_vec()).or_insert(port.to_vec());
                     }
                 }
                 _ => {}
@@ -148,19 +210,27 @@ impl Settings {
             return Err(wrong());
         }
         set.relay = Some(host.to_vec());
-        // The third word of its A field is the port.
-        let own = [b"M", mailer, b","].concat();
-        let line = lines.iter().find(|line| line.starts_with(&own));
-        let fields = line.into_iter().flat_map(|line| line.split(|&b| b == b','));
-        set.port = fields
-            .filter_map(|field| field.trim_ascii().strip_prefix(b"A="))
-            .find_map(|field| {
-                let mut words = field
-                    .split(u8::is_ascii_whitespace)
-                    .filter(|w| !w.is_empty());
-                words.nth(2).map(<[u8]>::to_vec)
-            });
+        set.port = set.ports.get(mailer).cloned();
         Ok(set)
+    }
+
+    /// The class that a line is about, and what the line says of it.
+    fn class<'a>(&mut self, text: &'a [u8]) -> Option<(&mut Class, &'a [u8])> {
+        let (name, rest) = match text {
+            [b'{', rest @ ..] => {
+                let end = rest.iter().position(|&b| b == b'}')?;
+                (&rest[..end], &rest[end + 1..])
+            }
+            _ => text.split_at_checked(1)?,
+        };
+        let class = match name {
+            b"w" => &mut self.names,
+            b"R" => &mut self.relays,
+            b"VirtHost" => &mut self.hosts,
+            b"G" => &mut self.domains,
+            _ => return None,
+        };
+        Some((class, rest))
     }
 
     /// The options of the mail server, with those of the command line.
@@ -346,15 +416,29 @@ mod tests {
         let text = b"Cwone.example two.example\nC{w}three.example $j\nCWfour.example\nCw $=X\n\
             Fw/a/list\nFw-o /b/list %[^#]\nF{w} /c/list\nFw|/bin/names\nFw/etc/mail/local-host-names\n";
         let set = Settings::parse(text).unwrap();
-        assert_eq!(set.names, [&b"one.example"[..], b"two.example", b"three.example"]);
+        assert_eq!(set.names.names, [&b"one.example"[..], b"two.example", b"three.example"]);
         let lists = [("/a/list", false), ("/b/list", true), ("/c/list", false)];
-        assert_eq!(set.lists, lists.map(|(file, optional)| (file.into(), optional)));
+        assert_eq!(set.names.lists, lists.map(|(file, optional)| (file.into(), optional)));
+    }
+
+    #[test]
+    fn the_tables_of_addresses() {
+        let text = b"C{VirtHost}a.example\nF{VirtHost}/a/hosts\nCGg.example\nCRr.example $=w\nFR-o /etc/mail/relay-domains %[^#]\n\
+            C{Other}x.example\nC{G\nC\nKmailertable hash -o /a/ways\nKvirtuser hash /a/people.db\nKgenerics ldap -k (x)\n\
+            Kaccess hash /a/access\nMesmtp,\tP=[IPC],\n\tA=TCP $h 2525\nMlocal, P=/bin/x, A=mail -d $u\n";
+        let set = Settings::parse(text).unwrap();
+        assert_eq!(set.hosts, Class { names: vec![b"a.example".to_vec()], lists: vec![("/a/hosts".into(), false)] });
+        assert_eq!((&set.domains.names[..], &set.relays.names[..]), (&[b"g.example".to_vec()][..], &[b"r.example".to_vec()][..]));
+        assert!(set.names == Class::default() && set.relays.lists.is_empty());
+        let file = |path: &str, optional| Some(Source::File(path.into(), optional));
+        assert_eq!(set.tables, [file("/a/ways", true), file("/a/people", false), Some(Source::Other("ldap".into()))]);
+        assert_eq!(set.ports[&b"esmtp"[..]], b"2525");
     }
 
     /// What only the server cannot do leaves the others their mail.
     #[test]
     fn a_wrong_option_of_the_server_is_kept() {
-        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=a\nO X=1\n").unwrap();
+        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=b\nO X=1\n").unwrap();
         assert_eq!(set.rules.largest, 9);
         assert!(set.wrong.unwrap().contains("DaemonPortOptions"));
     }

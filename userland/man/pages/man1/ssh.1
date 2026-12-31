@@ -54,15 +54,15 @@ line out of the file that the warning names, and connect again.
 ssh_config(5) describes the lines of the file, hashed names, certificates of servers, revoked keys, and
 StrictHostKeyChecking, which says what happens without a question.
 .SS Logins
-ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a
-password.
+ssh tries what the server allows, in this order: tickets of Kerberos, if a setting asks for them, keys, questions of the server
+(keyboard-interactive), and a password.
 .PP
 The keys are those of your agent (see ssh\-agent(1)), when SSH_AUTH_SOCK names one, and the files ~/.ssh/id_rsa, ~/.ssh/id_ecdsa,
 ~/.ssh/id_ecdsa_sk, ~/.ssh/id_ed25519, and ~/.ssh/id_ed25519_sk, or those that \-i and IdentityFile name. A file has to be yours alone: when others can
 read it, it is not used. A certificate for a key is in the file with the same name and \-cert.pub at its end.
 .PP
 A key whose kind ends in \-sk is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks
-for its PIN when the key needs it. This works on Linux. ssh\-keygen(1) makes such keys.
+for its PIN when the key needs it. This works on Linux and Breenix. ssh\-keygen(1) makes such keys.
 .PP
 A smart card for identities (PIV) has keys too. \-I internal, or PKCS11Provider in ssh_config(5), offers those of the card in the reader, and ssh asks for its PIN when one of them
 has to sign. A wrong PIN goes to the card once, because a few of them lock it. The ways to a reader are those in gpg\-agent(1).
@@ -143,7 +143,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs [ and ] around it. 
 same computer can connect. An empty ADDRESS or * lets everyone connect.
 .SS Tunnels
 \-w makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other.
-It works on Linux, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in sshd_config(5). At both ends, making the
+It works on Linux and Breenix, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in sshd_config(5). At both ends, making the
 device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
 .PP
 ssh and sshd give the devices no addresses. Do that with ip(8) when they are there, as under EXAMPLES. The devices are gone when the connection
@@ -210,8 +210,12 @@ each step, so your keys stay here. When ProxyJump in ssh_config(5) names the ser
 are in between. Of the options, only \-F and \-v count for these hosts too. Name the others in
 ssh_config(5).
 .TP
+.B \-K
+Log in with a ticket of Kerberos, and give the server one that it can use as you. This is GSSAPIAuthentication yes and GSSAPIDelegateCredentials yes. See
+KERBEROS.
+.TP
 .B \-k
-Give no Kerberos tickets to the server. They are never given.
+Give no tickets of Kerberos to the server, whatever the settings say.
 .TP
 .BI \-L " FORWARD"
 Listen here, and connect from the server.
@@ -330,6 +334,35 @@ https://github.com/ryanbreen/bcrypt\-pbkdf. It makes the secret that opens the k
 PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When
 there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and
 passwords do not need it.
+.SH KERBEROS
+After kinit(1), ssh can log in with your tickets, and no password or key is needed. The server and its realm have to know
+each other, and sshd_config(5) says what the server needs. Two ways lead there, and both are off otherwise:
+.IP \(bu 2
+GSSAPIAuthentication yes, or \-K, logs in with a ticket for the host once the connection is there. The key of the host is checked as always.
+.IP \(bu 2
+GSSAPIKeyExchange yes has the ticket prove who the server is, so that its key does not have to be known. Then the ticket logs you in too.
+.PP
+The ticket is for host/NAME, with the name of the server in small letters and without a dot at the end. ssh keeps in mind where the name is from. It is a given one when you typed it, or when
+HostName or GSSAPIServerIdentity in ssh_config(5) has it, also with a domain from CanonicalDomains or from qualify_shortname in krb5.conf. It is a found one when the network had a part in it: an answer of DNS, or
+a search domain of /etc/resolv.conf, which a name without a dot gets when qualify_shortname is not set.
+.IP \(bu 2
+In an exchange, a ticket takes the place of the key only for a given name, whatever GSSAPITrustDns says. Otherwise ssh checks the key of the host as always.
+.IP \(bu 2
+A login can use a found name too, but only at a server that is proven, by its key or by such an exchange. Found names are a name that CanonicalizePermittedCNAMEs allows, a short name with a search domain, and, with
+GSSAPITrustDns yes, what DNS calls the address of the server. When the name is an alias in DNS or /etc/hosts, ssh asks for a ticket under the name itself, and if the realm has none, under the one that the alias leads to,
+unless dns_canonicalize_hostname in krb5.conf is false. When HostName is an address, ssh tries HostKeyAlias, if that is a name, then what the address is called, unless rdns or dns_canonicalize_hostname
+in krb5.conf is false, and then the address.
+.PP
+The first name that the realm has a ticket for is the only one that the server sees. When the server goes by another name, such as the one that DNS has for its address, GSSAPIServerIdentity gives that one.
+GSSAPIClientIdentity picks one of several users of yours.
+.PP
+With \-K or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you.
+.B Someone with root there can then act as you
+until it ends, so do that only for servers that you trust. Only a server that is proven gets one. A key that ssh took without a look is no proof: that is a new key with StrictHostKeyChecking no or accept\-new, a wrong or
+revoked one with no, and any with NoHostAuthenticationForLocalhost. There a login needs a given name, and hands on no ticket.
+.PP
+The tickets are where KRB5CCNAME or default_ccache_name in /etc/krb5.conf says, or in /tmp/krb5cc_UID. curl(1) names the settings of krb5.conf that count, under
+KERBEROS. When there is no ticket, \-v says why, and the next way to log in has its turn.
 .SH EXIT STATUS
 The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh
 then shows which one it was.
@@ -350,6 +383,9 @@ The shell that runs ProxyCommand, LocalCommand, and Match exec.
 .TP
 .B PATH
 The folders where ssh looks for bcrypt\-pbkdf. See Keys with a passphrase.
+.TP
+.BR KRB5CCNAME ", " KRB5_CONFIG
+Your tickets, and the settings of Kerberos. See KERBEROS.
 .TP
 .BR DISPLAY ", " XAUTHORITY
 Your display, for \-X and \-Y, and the file where xauth(1) finds its cookie, which is ~/.Xauthority otherwise.
@@ -413,15 +449,11 @@ ip link set tun0 up
 ip route add 10.1.0.0/24 via 10.9.0.2
 .EE
 .SH LIMITS
-This is missing. Each of these options ends ssh with an error that says so.
-.IP \(bu 2
-\-O proxy
-.IP \(bu 2
-Logins with Kerberos (\-K).
+\-O proxy is missing, and ends ssh with an error that says so.
 .PP
 These are missing too:
 .IP \(bu 2
-Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+Security keys and tunnels on macOS and FreeBSD. There ssh says that it has no way to them. An agent on another computer can have the security key.
 .IP \(bu 2
 Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 .IP \(bu 2
@@ -431,7 +463,7 @@ It differs from the original here:
 .IP \(bu 2
 A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
 .IP \(bu 2
-SecurityKeyProvider and SSH_SK_PROVIDER name a device or a socket, and \-I and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card
+SecurityKeyProvider names a device or a socket, and \-I and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card
 has to be one for PIV (NIST SP 800\-73).
 .IP \(bu 2
 A tunnel is made only on a connection to a host whose key is known, and \-w on a shared connection says that it has no effect.

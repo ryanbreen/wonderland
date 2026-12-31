@@ -670,7 +670,7 @@ fn all_listeners(
 }
 
 /// Letters and digits that nobody can guess.
-fn letters<const N: usize>() -> io::Result<String> {
+pub fn letters<const N: usize>() -> io::Result<String> {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let letter = |byte: u8| char::from(LETTERS[usize::from(byte) % LETTERS.len()]);
     Ok(bu_cipher::random::<N>()?.into_iter().map(letter).collect())
