@@ -11,7 +11,30 @@ struct Data {
     users: u64,
 }
 
-/// What is wrong with a file, and where. None if it is whole.
+/// Whether a message can have this hash. A field that a program sent more than once is in the message once, and in the hash
+/// as often as it was sent: so any of them may be missing from it.
+fn repeated(difference: u64, hashes: &[u64]) -> bool {
+    let mut basis = [0u64; 64];
+    let reduce = |mut value: u64, basis: &[u64; 64]| {
+        while value != 0 {
+            let top = basis[value.ilog2() as usize];
+            if top == 0 {
+                break;
+            }
+            value ^= top;
+        }
+        value
+    };
+    for &hash in hashes {
+        let left = reduce(hash, &basis);
+        if left != 0 {
+            basis[left.ilog2() as usize] = left;
+        }
+    }
+    reduce(difference, &basis) == 0
+}
+
+/// What is wrong with a file, and where. The seals of a sealed file are not checked, which takes the key. None if it is whole.
 pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut data: HashMap<u64, Data> = HashMap::new();
     let mut entries = Vec::new();
@@ -19,6 +42,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut wrong = None;
     let mut tail = 0;
     let mut number = 0;
+    let mut seal = (0, 0);
     let walked = file.objects(&mut |file, at, kind, _| {
         tail = at;
         counts[usize::from(kind).min(7)] += 1;
@@ -35,7 +59,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             },
             ENTRY => file.entry(at).map(|entry| {
                 entries.push(at);
-                let mut hash = 0;
+                let mut hashes = Vec::with_capacity(entry.items.len());
                 for item in &entry.items {
                     let Some(data) = data.get_mut(item) else {
                         return Some(format!(
@@ -43,20 +67,27 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
                         ));
                     };
                     data.users += 1;
-                    hash ^= data.hash;
+                    hashes.push(data.hash);
                 }
+                let hash = hashes.iter().fold(0, |all, hash| all ^ hash);
                 let before = std::mem::replace(&mut number, entry.number);
                 if entry.number <= before {
                     Some("the numbers of the messages do not go up".into())
                 } else if entry.real == 0 || entry.boot == [0; 16] {
                     Some("a message has no time or no start of the system".into())
-                } else if hash != entry.hash {
+                } else if hash != entry.hash && !repeated(hash ^ entry.hash, &hashes) {
                     Some("a message's hash is not that of its fields".into())
                 } else {
                     None
                 }
             }),
-            DATA_TABLE | FIELD_TABLE | ARRAY | TAG => Ok(None),
+            // Whether a seal is genuine takes its key. That none is left out can be seen without.
+            TAG => file.seal(at).map(|(number, epoch)| {
+                let before = std::mem::replace(&mut seal, (number, epoch));
+                (number <= before.0 || epoch < before.1)
+                    .then(|| "the seals are not in their order".into())
+            }),
+            DATA_TABLE | FIELD_TABLE | ARRAY => Ok(None),
             _ => Ok(Some("an object of an unknown kind".into())),
         };
         wrong = found
@@ -81,6 +112,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         ("messages", Some(header.entries), counts[usize::from(ENTRY)]),
         ("values", header.data, counts[usize::from(DATA)]),
         ("fields", header.fields, counts[usize::from(FIELD)]),
+        ("seals", header.tags, counts[usize::from(TAG)]),
         ("lists", header.arrays, counts[usize::from(ARRAY)]),
     ];
     for (name, said, found) in said {
@@ -117,4 +149,18 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         }
     }
     Ok(None)
+}
+
+#[test]
+fn a_field_sent_twice_is_in_the_hash_twice() {
+    let hashes = [
+        0xdead_beef_0123_4567,
+        0x1357_9bdf_2468_ace0,
+        0x0f0f_1234_5678_9abc,
+    ];
+    assert!(repeated(0, &hashes));
+    assert!(repeated(hashes[1], &hashes));
+    assert!(repeated(hashes[0] ^ hashes[2], &hashes));
+    assert!(!repeated(hashes[1] ^ 1, &hashes));
+    assert!(!repeated(1, &[]));
 }

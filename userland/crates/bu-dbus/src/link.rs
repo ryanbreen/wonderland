@@ -1,5 +1,5 @@
 //! The bus of this machine or of another one, and what asks a person for a password.
-use crate::{told, Bus, Result, Value};
+use crate::{place, told, Bus, Place, Result, Value};
 use std::{
     io::{self, IsTerminal, Read},
     os::{fd::OwnedFd, unix::net::UnixStream},
@@ -47,16 +47,18 @@ impl Link {
         }
     }
 
-    /// The bus of the system here or on a host, or the lines that say why there is none.
-    pub fn system(host: Option<&str>) -> std::result::Result<Self, String> {
-        let (way, link) = match host {
-            Some(host) => ("remote", Self::far(host, false)),
-            None if !booted() => return Err(
+    /// The bus of the system at a place, or the lines that say why there is none.
+    pub fn system(place: &Place) -> std::result::Result<Self, String> {
+        let (way, link) = match place {
+            Place::Host(host) => ("remote", Self::far(host, false)),
+            Place::Machine(name) => ("machine", place::inside(name, false).map(Self::near)),
+            Place::Capsule(name) => ("capsule", place::capsule(name).map(Self::near)),
+            Place::Here if !booted() => return Err(
                 "System has not been booted with systemd as init system (PID 1). Can't operate.\n\
                  Failed to connect to system scope bus via local transport: Host is down"
                     .into(),
             ),
-            None => ("local", Bus::system().map(Self::near)),
+            Place::Here => ("local", Bus::system().map(Self::near)),
         };
         link.map_err(|e| format!("Failed to connect to system scope bus via {way} transport: {e}"))
     }
@@ -64,8 +66,14 @@ impl Link {
     /// The bus of the system on another machine, or that of the user there, over ssh(1).
     pub fn far(host: &str, user: bool) -> Result<Self> {
         let wrong = || io::Error::other("Invalid argument");
-        let (host, container) = host.split_once('/').unwrap_or((host, ""));
-        if !container.is_empty() || host.is_empty() || host.starts_with('-') {
+        let (host, container) = match host.split_once('/') {
+            Some((host, container)) => (host, Some(container)),
+            None => (host, None),
+        };
+        if container.is_some_and(|name| user || !place::valid(name))
+            || host.is_empty()
+            || host.starts_with('-')
+        {
             return Err(wrong().into());
         }
         // USER@[ADDRESS]:PORT, where the brackets are needed only for a port or for colons.
@@ -84,6 +92,9 @@ impl Link {
             ssh.args(["-p", port]);
         }
         ssh.args(["--", &name, "systemd-stdio-bridge"]);
+        if let Some(container) = container {
+            ssh.arg(format!("--machine={container}"));
+        }
         if user {
             // With --user alone the bridge still goes to the bus of the system. The shell there
             // puts in where the user's own one is.
@@ -165,7 +176,14 @@ impl Properties {
 
 #[test]
 fn no_host_is_an_option_of_ssh() {
-    for host in ["", "-oProxyCommand=x", "/box", "web/box", "a@web:22/box"] {
+    for host in [
+        "",
+        "-oProxyCommand=x",
+        "/box",
+        "web/",
+        "a@web:22/-x",
+        "web/a;b",
+    ] {
         let e = Link::far(host, false).err().map(|e| e.to_string());
         assert_eq!(e.as_deref(), Some("Invalid argument"), "{host}");
     }

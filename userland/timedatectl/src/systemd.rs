@@ -2,7 +2,7 @@
 //! org.freedesktop.timesync1(5) the client of network time, and org.freedesktop.network1(5) the
 //! servers of an interface.
 use crate::{truth, zone, zones, State, ZONES};
-use bu_dbus::{Error, Link, Object, Properties, Value, Watch};
+use bu_dbus::{Error, Link, Object, Place, Properties, Value, Watch};
 use bu_opt::{Arg, Spec};
 use bu_service::{length, safe, Program};
 use bu_time::Zone;
@@ -39,6 +39,7 @@ Show and set the clock, the time zone, and network time.
       --no-pager        no pager
       --no-ask-password  do not ask for a password
   -H, --host=HOST       do it on another machine, over ssh(1)
+  -M, --machine=NAME    do it in a container that systemd-machined(8) knows
   -h, --help
       --version
 ";
@@ -57,13 +58,11 @@ const PROGRAM: Program = Program {
         Spec::new("no-pager", None, Arg::Flag),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("host", Some('H'), Arg::Required),
+        Spec::new("machine", Some('M'), Arg::Required),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[(
-        Spec::new("machine", Some('M'), Arg::Required),
-        "use --host, or run timedatectl in the container",
-    )],
+    foreign: &[],
     refused: &[],
     verbs: &[
         ("status", 0, 0),
@@ -144,8 +143,14 @@ impl Wanted {
 fn run(args: &[OsString]) -> Result<(), ExitCode> {
     let line = PROGRAM.read(args)?;
     let has = |name| line.options.iter().any(|(option, _)| *option == name);
-    let host = line.options.iter().rev().find(|(name, _)| *name == "host");
-    let host = host.map(|(_, host)| host.to_string_lossy());
+    let mut place = Place::Here;
+    for (name, value) in &line.options {
+        match *name {
+            "host" => place = Place::Host(value.to_string_lossy().into_owned()),
+            "machine" => place = Place::Machine(value.to_string_lossy().into_owned()),
+            _ => {}
+        }
+    }
     let word = line.words.first().map_or("", String::as_str);
     let bad = |what: &str| {
         wrong(format!(
@@ -167,7 +172,7 @@ fn run(args: &[OsString]) -> Result<(), ExitCode> {
         _ => None,
     };
     let on = Value::Bool(truth == Some(true));
-    let mut link = Link::system(host.as_deref()).map_err(|why| {
+    let mut link = Link::system(&place).map_err(|why| {
         why.lines()
             .for_each(|line| bu_sys::eprintln!("{}", safe(line)));
         ExitCode::FAILURE

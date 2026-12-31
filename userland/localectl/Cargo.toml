@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-dbus = { path = "../crates/bu-dbus" }
+bu-keyboard = { path = "../crates/bu-keyboard" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-page = { path = "../crates/bu-page" }

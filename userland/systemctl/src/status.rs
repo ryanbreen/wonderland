@@ -123,7 +123,7 @@ pub fn status(options: &Options, system: &System, words: &[&str]) -> io::Result<
             text.push(b'\n');
         }
         one(&mut text, options, system, service, &clock, &paint)?;
-        logs.last(&mut text, options, service)?;
+        logs.last(&mut text, options, &service.name)?;
         if service.active().active != "active" && result == 0 {
             result = 3;
         }
@@ -135,6 +135,49 @@ pub fn status(options: &Options, system: &System, words: &[&str]) -> io::Result<
         );
     }
     Ok(result)
+}
+
+/// What `status` shows of init's table and of the logs, among units with files.
+pub struct Table {
+    options: Options,
+    system: System,
+    logs: Logs,
+}
+
+impl Table {
+    pub fn open(options: Options) -> io::Result<Self> {
+        Ok(Self {
+            system: System::read(options.root())?,
+            logs: Logs::open(&options)?,
+            options,
+        })
+    }
+    /// A service of the table.
+    pub fn service(&self, name: &str) -> io::Result<String> {
+        let service = self.system.find(name).ok_or(io::ErrorKind::NotFound)?;
+        let clock = Clock::new(&self.options);
+        let paint = Paint(bu_page::colors());
+        let mut out = Vec::new();
+        one(
+            &mut out,
+            &self.options,
+            &self.system,
+            service,
+            &clock,
+            &paint,
+        )?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+    /// The last lines of a log, with an empty one before them.
+    pub fn log(&mut self, name: &str) -> io::Result<String> {
+        let mut out = Vec::new();
+        self.logs.last(&mut out, &self.options, name)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+    /// Whether this user may not read some of the logs.
+    pub fn denied(&self) -> bool {
+        self.logs.denied
+    }
 }
 
 fn one(
@@ -303,9 +346,11 @@ impl Logs {
         look.colors = bu_page::colors();
         look.terminal = crate::list::terminal();
         look.width = bu_page::columns().filter(|_| !options.full && look.terminal);
-        let folder = bu_service::below(options.root(), bu_journal::LOGS);
-        let journal = Some(folder).filter(|folder| folder.is_dir() && options.lines != Some(0));
-        let journal = journal.map(|folder| Journal::open(&folder)).transpose()?;
+        let journal = match Journal::of(options.root()) {
+            _ if options.lines == Some(0) => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            journal => Some(journal?),
+        };
         let denied = journal
             .as_ref()
             .is_some_and(|journal| !journal.denied.is_empty());
@@ -317,13 +362,14 @@ impl Logs {
     }
 
     /// The last lines about a service since the system started.
-    fn last(&mut self, out: &mut Vec<u8>, options: &Options, service: &Service) -> io::Result<()> {
+    fn last(&mut self, out: &mut Vec<u8>, options: &Options, service: &str) -> io::Result<()> {
         let Some(journal) = &mut self.journal else {
             return Ok(());
         };
         let ask = Ask {
-            logs: &|name| [&service.name, INIT, STORE].contains(&name),
-            takes: &|entry: &Entry| entry.concerns(&|name| name == service.name.as_bytes()),
+            logs: &|name| [service, INIT, STORE].contains(&name),
+            from: None,
+            takes: &|entry: &Entry| entry.concerns(&|name| name == service.as_bytes()),
             boot: journal.boots.last().map(|boot| boot.id.clone()),
             back: true,
             most: options.lines.unwrap_or(10),

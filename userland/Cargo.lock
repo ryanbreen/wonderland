@@ -909,6 +909,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-image"
+version = "0.1.0"
+dependencies = [
+ "bu-loop",
+ "bu-mount",
+ "bu-opt",
+ "bu-part",
+ "bu-probe",
+ "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-inet"
 version = "0.1.0"
 dependencies = [
@@ -963,6 +976,7 @@ dependencies = [
 name = "bu-journal"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-flate",
  "bu-json",
  "bu-quote",
@@ -3761,13 +3775,16 @@ dependencies = [
 name = "journalctl"
 version = "0.1.0"
 dependencies = [
+ "bu-dbus",
  "bu-diag",
  "bu-glob",
+ "bu-image",
  "bu-journal",
  "bu-json",
  "bu-opt",
  "bu-page",
  "bu-pcre",
+ "bu-proc",
  "bu-quote",
  "bu-sdjournal",
  "bu-service",
@@ -4008,6 +4025,7 @@ name = "localectl"
 version = "0.1.0"
 dependencies = [
  "bu-dbus",
+ "bu-keyboard",
  "bu-nls",
  "bu-opt",
  "bu-page",
@@ -6645,6 +6663,7 @@ dependencies = [
  "bu-dbus",
  "bu-diag",
  "bu-glob",
+ "bu-image",
  "bu-initctl",
  "bu-journal",
  "bu-json",

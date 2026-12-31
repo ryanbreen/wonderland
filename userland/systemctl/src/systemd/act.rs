@@ -1,10 +1,10 @@
 //! Jobs: starting, stopping, restarting, and reloading units, and waiting for them.
-use super::{fail, manager::Manager, Did, Options};
+use super::{fail, init, manager::Manager, Did, Options};
 use crate::safe;
 use bu_dbus::{Error, Value};
 use std::{
     collections::{HashMap, HashSet},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// The method of a verb, the type of its job, and whether it stops a unit.
@@ -115,6 +115,9 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
     if o.dry_run {
         return Ok(0);
     }
+    if manager.is_init() {
+        return requested(o, manager, verb, names, mode);
+    }
     manager.ask(o);
     let block = !o.no_block;
     if block {
@@ -165,6 +168,108 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
     Ok(status)
 }
 
+/// The same by Breenix's init, which answers when the jobs are done.
+fn requested(
+    o: &Options,
+    manager: &mut Manager,
+    verb: &Verb,
+    names: &[String],
+    mode: &str,
+) -> Did<u8> {
+    let word = match verb.job {
+        "reload-or-try-restart" => "try-reload-or-restart",
+        word => word,
+    };
+    // Init lets nothing start any more once the system ends.
+    let mode = mode.trim_end_matches("-irreversibly");
+    let wait = if o.no_block { " wait=no" } else { "" };
+    if verb.job != "stop" && !o.no_warn && !o.quiet {
+        let found = init::show(names).unwrap_or_default();
+        for (name, said) in names.iter().zip(found) {
+            if said.is_ok_and(|said| said.get("NeedDaemonReload") == "yes") {
+                super::manager::changed_on_disk(o, name);
+            }
+        }
+    }
+    let mut status = 0;
+    let mut worse = |code: u8| status = if status == 0 { code } else { status };
+    let mut started = Vec::new();
+    let head = format!("{word} mode={mode}{wait}");
+    // Init refuses whoever may not do it before it looks for the unit.
+    let unknown = |name: &str, e: &Error| {
+        let there = || {
+            let found = init::show(&[name.to_owned()]).unwrap_or_default();
+            let mut found = found.into_iter().flatten();
+            found.all(|said| said.get("LoadState") != "not-found")
+        };
+        if e.name() != "AccessDenied" || there() {
+            return None;
+        }
+        let what = if verb.job == "stop" {
+            "loaded"
+        } else {
+            "found"
+        };
+        let text = format!("Unit {name} not {what}.");
+        Some(Error::Says("NoSuchUnit".into(), text))
+    };
+    match init::ask(&head, names, !o.no_block) {
+        Ok(lines) => {
+            for line in lines {
+                let words = init::words(&line);
+                if let Some(e) = init::refusal(&words) {
+                    let e = unknown(&words[1], &e).unwrap_or(e);
+                    worse(refused(o, verb.name, &words[1], &e));
+                } else if let [_, unit, _, result, _] = &words[..] {
+                    if ended(o, manager, unit, result) {
+                        started.push(unit.clone());
+                    } else {
+                        worse(1);
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            for name in names {
+                let other = unknown(name, &e);
+                worse(refused(o, verb.name, name, other.as_ref().unwrap_or(&e)));
+            }
+        }
+    }
+    if o.wait {
+        worse(over(manager, started)?);
+    }
+    if verb.job == "stop" {
+        for name in names {
+            manager.warn_triggers(o, name, "Stopping");
+        }
+    }
+    Ok(status)
+}
+
+/// Waits until units that init started have ended.
+fn over(manager: &mut Manager, mut units: Vec<String>) -> Did<u8> {
+    let mut status = 0;
+    let mut pause = Duration::from_millis(50);
+    loop {
+        let mut left = Vec::new();
+        for unit in units {
+            match manager.active(&unit).as_deref() {
+                Ok("failed") => status = 1,
+                Ok("inactive") => {}
+                Ok(_) => left.push(unit),
+                Err(e) => return super::manager::refused(LOST, e),
+            }
+        }
+        if left.is_empty() {
+            return Ok(status);
+        }
+        units = left;
+        std::thread::sleep(pause);
+        pause = (pause * 5 / 4).min(Duration::from_secs(1));
+    }
+}
+
 /// Asks for the signals about jobs, and with `states` for those about units.
 fn subscribe(manager: &mut Manager, states: bool) -> bu_dbus::Result<()> {
     manager.listen(states)?;
@@ -207,6 +312,12 @@ fn transaction(
 /// Tells why no job was made, and gives the status for it.
 fn refused(o: &Options, verb: &str, name: &str, e: &Error) -> u8 {
     let name = safe(name);
+    // Init says by itself what is no failure of a job.
+    if e.name() == "Inactive" {
+        bu_sys::eprintln!("{}", safe(&e.to_string()));
+        return 1;
+    }
+    init::tell(e);
     bu_sys::eprintln!("Failed to {verb} {name}: {}", safe(&e.to_string()));
     // What says all by itself needs no hint.
     let plain = ["NoSuchUnit", "UnitMasked", "JobTypeNotApplicable"].contains(&e.name());
@@ -288,7 +399,7 @@ pub fn wait(o: &Options, manager: &mut Manager, mut jobs: Jobs, started: &[Strin
             break;
         }
         let now = (!gone.is_empty()).then(Instant::now);
-        let signal = match manager.link.bus.signal(now) {
+        let signal = match manager.bus().and_then(|bus| bus.signal(now)) {
             // With daemon-reexec it comes back, and has its jobs still.
             Ok(Some(signal)) if bu_dbus::lost(&signal) => {
                 if !manager.back().or_else(|e| lost(&e))? {
