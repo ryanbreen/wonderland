@@ -6,6 +6,7 @@ use super::{
     command::Link,
     Fault, Result,
 };
+use bu_secret::Secret;
 use std::{
     io,
     time::{Duration, Instant},
@@ -82,7 +83,7 @@ struct Message {
     /// Whether a card is there and has power, 0, or has none, 1, or is not there, 2.
     state: u8,
     chain: u8,
-    data: Vec<u8>,
+    data: Secret,
 }
 pub struct Ccid {
     pipe: Box<dyn Pipe>,
@@ -104,16 +105,15 @@ impl Ccid {
     }
     /// One message, and what answers it.
     fn trade(&mut self, kind: u8, more: [u8; 3], data: &[u8], answer: u8) -> Result<Message> {
-        let mut out = Vec::with_capacity(HEAD + data.len());
-        out.push(kind);
-        out.extend((data.len() as u32).to_le_bytes());
-        out.extend([0, self.count]);
-        out.extend(more);
-        out.extend(data);
-        let sent = self.pipe.send(&mut out);
-        // It can hold a PIN.
-        bu_sys::wipe(&mut out);
-        sent?;
+        // It can hold a PIN, and what comes can hold a secret as well.
+        let mut out = Secret::with_room(HEAD + data.len());
+        out.add(&[kind]);
+        out.add(&(data.len() as u32).to_le_bytes());
+        out.add(&[0, self.count]);
+        out.add(&more);
+        out.add(data);
+        self.pipe.send(&mut out.0)?;
+        drop(out);
         let own = self.count;
         self.count = self.count.wrapping_add(1);
         let since = Instant::now();
@@ -135,7 +135,7 @@ impl Ccid {
                     return Ok(Message {
                         state,
                         chain: head[9],
-                        data: rest.to_vec(),
+                        data: Secret(rest.to_vec()),
                     })
                 }
                 // The card needs more time.
@@ -155,10 +155,10 @@ impl Ccid {
         Err(Fault::Broken("the card takes too long"))
     }
     /// The bytes of one message. Its head says how many there are.
-    fn message(&mut self) -> Result<Vec<u8>> {
+    fn message(&mut self) -> Result<Secret> {
         let since = Instant::now();
-        let mut out: Vec<u8> = Vec::new();
-        let mut room = vec![0; self.shape.message.div_ceil(512) * 512];
+        let mut out = Secret::default();
+        let mut room = Secret(vec![0; self.shape.message.div_ceil(512) * 512]);
         loop {
             let left = SILENCE.saturating_sub(since.elapsed());
             if left.is_zero() {
@@ -172,22 +172,20 @@ impl Ccid {
                         .filter(|own| *own <= self.shape.message);
                     let whole = whole.ok_or(BROKEN)?;
                     if out.len() >= whole {
-                        out.truncate(whole);
-                        break;
+                        out.cut(whole);
+                        return Ok(out);
                     }
                     whole - out.len()
                 }
                 None => HEAD - out.len(),
             };
-            let size = self.pipe.receive(&mut room, missing, left);
+            let size = self.pipe.receive(&mut room.0, missing, left);
             let size = match size {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 size => size?,
             };
-            out.extend(&room[..size]);
+            out.add(&room[..size]);
         }
-        bu_sys::wipe(&mut room);
-        Ok(out)
     }
     /// Give the card its power, and settle how to speak with it (sections 6.1.1 and 6.1.7).
     fn start(&mut self) -> Result<Atr> {
@@ -258,7 +256,7 @@ impl Ccid {
     }
     /// A command of any length for a reader that takes the longest ones, in parts of as much as it
     /// has room for (section 6.1.4).
-    fn parts(&mut self, command: &[u8]) -> Result<Vec<u8>> {
+    fn parts(&mut self, command: &[u8]) -> Result<Secret> {
         let room = self.shape.message - HEAD;
         let count = command.len().div_ceil(room);
         let mut answer = None;
@@ -284,7 +282,7 @@ impl Ccid {
                 return Err(BROKEN);
             }
             own = self.trade(0x6f, [0, 0x10, 0], &[], DATA)?;
-            out.extend(&own.data);
+            out.add(&own.data);
         }
         Ok(out)
     }
@@ -311,7 +309,7 @@ impl Link for Ccid {
             Level::Blocks => self.protocol == Protocol::Blocks,
         }
     }
-    fn exchange(&mut self, command: &[u8]) -> Result<Vec<u8>> {
+    fn exchange(&mut self, command: &[u8]) -> Result<Secret> {
         match (self.shape.level, self.protocol) {
             (Level::Blocks, Protocol::Blocks) => {
                 self.with_blocks(|blocks, wire| blocks.exchange(command, wire))

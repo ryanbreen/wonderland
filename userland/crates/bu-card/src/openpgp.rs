@@ -362,12 +362,26 @@ impl OpenPgp {
         };
         Ok((facts, derived))
     }
-    /// Read what the card says about itself again.
+    /// Read what the card says about itself again. The keys are asked for again after this, too.
     pub fn renew(&mut self) -> Result<()> {
-        let room = self.card.room();
-        let raw = self.card.send(place(GET, 0x6e), &[], room)?;
-        self.facts = Facts::read(&raw);
+        self.facts = self.now()?;
+        self.keys = [None, None, None];
         Ok(())
+    }
+    /// What the card says about itself, if it is still the one that was chosen.
+    fn now(&mut self) -> Result<Facts> {
+        let room = self.card.room();
+        let own = Facts::read(&self.card.send(place(GET, 0x6e), &[], room)?);
+        if own.name != self.facts.name {
+            self.forget();
+            return Err(Fault::Gone);
+        }
+        Ok(own)
+    }
+    /// The counters, before something secret goes to the card. None goes to another one.
+    fn before(&mut self) -> Result<[u8; 3]> {
+        self.facts.pins = self.now()?.pins;
+        Ok(self.facts.left())
     }
     /// The counters alone.
     pub fn count(&mut self) -> Result<[u8; 3]> {
@@ -390,13 +404,13 @@ impl OpenPgp {
         Ok([0x5b, 0x5f2d, 0x5f35].map(|tag| find(all, tag).unwrap_or_default().to_vec()))
     }
     /// The value of an object that has one.
-    pub fn get(&mut self, tag: u16) -> Result<Vec<u8>> {
+    pub fn get(&mut self, tag: u16) -> Result<Secret> {
         let room = self.card.room();
         let own = self.card.send(place(GET, tag), &[], room);
         self.watch(own)
     }
     /// The certificate of a key (section 7.2.5): they lie in the opposite order.
-    pub fn certificate(&mut self, slot: Slot) -> Result<Vec<u8>> {
+    pub fn certificate(&mut self, slot: Slot) -> Result<Secret> {
         self.point(slot)?;
         self.get(0x7f21)
     }
@@ -452,7 +466,7 @@ impl OpenPgp {
     pub fn verify(&mut self, pin: Pin, word: &[u8]) -> Result<()> {
         let at = if pin == Pin::Admin { 2 } else { 0 };
         self.right[pin as usize] = false;
-        if self.count()?[at] == 0 {
+        if self.before()?[at] == 0 {
             return Err(Fault::Blocked);
         }
         let own = self.word(pin, word);
@@ -474,7 +488,7 @@ impl OpenPgp {
     /// Change the holder's PIN or the administrator's, with the old one.
     pub fn change(&mut self, pin: Pin, old: &[u8], new: &[u8]) -> Result<()> {
         let at = if pin == Pin::Admin { 2 } else { 0 };
-        if self.count()?[at] == 0 {
+        if self.before()?[at] == 0 {
             return Err(Fault::Blocked);
         }
         let number = if pin == Pin::Admin { 0x83 } else { 0x81 };
@@ -485,12 +499,13 @@ impl OpenPgp {
     }
     /// A new PIN for the holder: with the resetting code, or after the administrator's PIN.
     pub fn reset(&mut self, code: Option<&[u8]>, new: &[u8]) -> Result<()> {
+        let left = self.before()?[1];
         let new = self.word(Pin::Sign, new);
         let Some(code) = code else {
             let sent = self.card.send([0, 0x2c, 2, 0x81], &new, 0);
             return self.watch(sent).map(drop);
         };
-        if self.count()?[1] == 0 {
+        if left == 0 {
             return Err(Fault::Blocked);
         }
         let code = match &self.derived {
@@ -503,6 +518,7 @@ impl OpenPgp {
     }
     /// The resetting code, after the administrator's PIN. None takes it away.
     pub fn set_code(&mut self, code: &[u8]) -> Result<()> {
+        self.before()?;
         let own = match &self.derived {
             Some(own) if !code.is_empty() => own.word(1, code),
             _ => Secret(code.to_vec()),
@@ -641,10 +657,10 @@ impl OpenPgp {
         body.extend(value(0x7f48, &shape));
         body.extend(head(0x5f48, size));
         // Nothing of the key stays behind in a buffer that was too small.
-        let mut all = Secret(Vec::with_capacity(body.len() + size + 8));
-        all.0.extend(head(0x4d, body.len() + size));
-        all.0.extend(body);
-        parts.iter().for_each(|own| all.0.extend(&own.1[..]));
+        let mut all = Secret::with_room(body.len() + size + 8);
+        all.add(&head(0x4d, body.len() + size));
+        all.add(&body);
+        parts.iter().for_each(|own| all.add(&own.1));
         self.keys[slot.at()] = None;
         let sent = self.card.send([0, 0xdb, 0x3f, 0xff], &all, 0);
         self.watch(sent).map(drop)
@@ -656,13 +672,13 @@ impl OpenPgp {
         if !self.facts.keeps() {
             self.right[Pin::Sign as usize] = false;
         }
-        self.watch(own)
+        Ok(self.watch(own)?.to_vec())
     }
     /// The same with the key for a login (section 7.2.13).
     pub fn login(&mut self, data: &[u8]) -> Result<Vec<u8>> {
         let room = self.card.room();
         let own = self.card.send([0, 0x88, 0, 0], data, room);
-        self.watch(own)
+        Ok(self.watch(own)?.to_vec())
     }
     /// What someone sealed with RSA for the second key (section 7.2.11).
     pub fn open(&mut self, sealed: &[u8]) -> Result<Secret> {
@@ -676,15 +692,15 @@ impl OpenPgp {
     fn unseal(&mut self, data: &[u8]) -> Result<Secret> {
         let room = self.card.room();
         let own = self.card.send([0, 0x2a, 0x80, 0x86], data, room);
-        self.watch(own).map(Secret)
+        self.watch(own)
     }
     /// So many random bytes.
-    pub fn random(&mut self, size: usize) -> Result<Vec<u8>> {
+    pub fn random(&mut self, size: usize) -> Result<Secret> {
         if !self.facts.can(Able::Random) {
             return Err(Fault::Unsupported);
         }
         let most = self.facts.most(2).clamp(8, 256);
-        let mut out = Vec::new();
+        let mut out = Secret::with_room(size);
         while out.len() < size {
             let own = self
                 .card
@@ -692,9 +708,9 @@ impl OpenPgp {
             if own.is_empty() {
                 return Err(Fault::Broken("the card gives no random bytes"));
             }
-            out.extend(own);
+            out.add(&own);
         }
-        out.truncate(size);
+        out.cut(size);
         Ok(out)
     }
     /// The kinds of keys that the card can have, as it lists them for each slot (tag FA).
@@ -739,7 +755,7 @@ impl OpenPgp {
         Ok(())
     }
     /// A command as someone wrote it, with its status behind the answer.
-    pub fn raw(&mut self, command: &[u8]) -> Result<Vec<u8>> {
+    pub fn raw(&mut self, command: &[u8]) -> Result<Secret> {
         let (head, rest) = command.split_first_chunk::<4>().ok_or(fault(0x6700))?;
         let (data, most) = match rest {
             [] => (&[][..], 0),
@@ -752,7 +768,7 @@ impl OpenPgp {
             }
         };
         let (mut out, status) = self.card.ask(*head, data, most)?;
-        out.extend(status.to_be_bytes());
+        out.add(&status.to_be_bytes());
         Ok(out)
     }
 }

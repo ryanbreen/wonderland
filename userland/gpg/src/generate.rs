@@ -1,6 +1,7 @@
 //! New keys: in one step with --quick-generate-key, from a file with --batch, and with questions.
 use crate::{
     agent::{About, Held},
+    card::Spot,
     certify::{self, Facts, Likes, Owner},
     stop, Gpg, STOPPED,
 };
@@ -154,9 +155,9 @@ fn size(own: usize) -> usize {
 pub enum Source {
     New(Make),
     /// The card makes it, in the place with this number.
-    Card(u8),
+    Card(Spot),
     /// A new key that goes into the card, of which a copy stays in a file.
-    Copied(Make, u8),
+    Copied(Make, Spot),
     /// It is there already, and this program has a key for it already or none.
     There(Box<PublicKey>),
 }
@@ -332,16 +333,16 @@ impl Gpg {
         let mut make = |from: &Source, usage: u8, main: Option<&PublicKey>| {
             let make = match from {
                 Source::New(own) => *own,
-                Source::Copied(own, place) => {
+                Source::Copied(own, spot) => {
                     let Some(maker) = &mut maker else {
                         return Err(crate::unlock::no_private());
                     };
                     let own = maker.make(*own, plan.created, &name, main)?;
-                    return Ok(self.into_card(own, *place, &name)? as Rc<dyn Holder>);
+                    return Ok(self.into_card(own, spot, &name)? as Rc<dyn Holder>);
                 }
-                Source::Card(place) => {
+                Source::Card(spot) => {
                     let encrypts = usage & ENCRYPTS != 0;
-                    let key = self.key_of_card(*place, plan.created, encrypts)?;
+                    let key = self.key_of_card(spot, plan.created, encrypts)?;
                     let about = About::new("unlock", &name, &key, main.unwrap_or(&key));
                     return Ok(Rc::new(Held::new(&self.link, &key, about)?) as _);
                 }

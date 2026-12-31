@@ -1,5 +1,6 @@
 //! Commands to a card and their answers (ISO 7816-4, section 5.1).
 use super::{atr::Atr, block::MOST, tlv, Fault, Result};
+use bu_secret::Secret;
 
 /// A way to one card.
 pub trait Link: Send {
@@ -14,7 +15,7 @@ pub trait Link: Send {
     fn doubts(&self) -> bool {
         false
     }
-    fn exchange(&mut self, command: &[u8]) -> Result<Vec<u8>>;
+    fn exchange(&mut self, command: &[u8]) -> Result<Secret>;
 }
 
 /// The four bytes that begin a command.
@@ -86,17 +87,14 @@ impl Card {
 
     /// The data that answer a command. Any status but the good one is a fault. `most` is how many
     /// bytes the answer has at most, and 0 is for a command that has none.
-    pub fn send(&mut self, head: Head, data: &[u8], most: usize) -> Result<Vec<u8>> {
+    pub fn send(&mut self, head: Head, data: &[u8], most: usize) -> Result<Secret> {
         match self.ask(head, data, most)? {
             (out, 0x9000) => Ok(out),
-            (mut out, status) => {
-                bu_sys::wipe(&mut out);
-                Err(fault(status))
-            }
+            (_, status) => Err(fault(status)),
         }
     }
     /// The same with the status as it is.
-    pub fn ask(&mut self, head: Head, data: &[u8], most: usize) -> Result<(Vec<u8>, u16)> {
+    pub fn ask(&mut self, head: Head, data: &[u8], most: usize) -> Result<(Secret, u16)> {
         let long = self.long;
         let fits = data.len() <= 255 && most <= 256;
         // An answer that is longer than a short command can have comes in several.
@@ -116,20 +114,14 @@ impl Card {
                     let [class, code, a, b] = head;
                     let (_, status) = self.whole([class | 0x10, code, a, b], part, 0, false)?;
                     if status != 0x9000 {
-                        return Ok((Vec::new(), status));
+                        return Ok((Secret::default(), status));
                     }
                 }
                 self.whole(head, rest, most.min(256), false)
             }
         }
     }
-    fn whole(
-        &mut self,
-        head: Head,
-        data: &[u8],
-        most: usize,
-        long: bool,
-    ) -> Result<(Vec<u8>, u16)> {
+    fn whole(&mut self, head: Head, data: &[u8], most: usize, long: bool) -> Result<(Secret, u16)> {
         let (mut out, mut status) = self.one(head, data, most, long)?;
         // 6c has the length that is right, and 61 how much more there is.
         if status >> 8 == 0x6c {
@@ -140,49 +132,47 @@ impl Card {
             if more.is_empty() && next >> 8 == 0x61 || out.len() > MOST {
                 return Err(Fault::Broken("the card's answer has no end"));
             }
-            out.extend(more);
+            out.add(&more);
             status = next;
         }
         Ok((out, status))
     }
-    fn one(&mut self, head: Head, data: &[u8], most: usize, long: bool) -> Result<(Vec<u8>, u16)> {
-        let mut out = Vec::with_capacity(data.len() + 9);
-        out.extend(head);
+    fn one(&mut self, head: Head, data: &[u8], most: usize, long: bool) -> Result<(Secret, u16)> {
+        let mut out = Secret::with_room(data.len() + 9);
+        out.add(&head);
         let two = |own: usize| (own as u16).to_be_bytes();
         // The highest length is written as zero.
         match (long, data.len()) {
             (true, size) => {
-                out.push(0);
+                out.add(&[0]);
                 if size > 0 {
-                    out.extend(two(size));
-                    out.extend(data);
+                    out.add(&two(size));
+                    out.add(data);
                 }
                 if most > 0 {
-                    out.extend(two(most));
+                    out.add(&two(most));
                 }
             }
             (false, size) => {
                 if size > 0 {
-                    out.push(size as u8);
-                    out.extend(data);
+                    out.add(&[size as u8]);
+                    out.add(data);
                 }
                 if most > 0 {
-                    out.push(most as u8);
+                    out.add(&[most as u8]);
                 }
             }
         }
-        let answer = self.link.exchange(&out);
-        bu_sys::wipe(&mut out);
-        let mut answer = answer?;
+        let mut answer = self.link.exchange(&out)?;
         let Some((rest, status)) = answer.split_last_chunk::<2>() else {
             return Err(Fault::Broken("the card's answer has no status"));
         };
         let (size, status) = (rest.len(), u16::from_be_bytes(*status));
-        answer.truncate(size);
+        answer.cut(size);
         Ok((answer, status))
     }
     /// Choose an application by its name.
-    pub fn choose(&mut self, name: &[u8], most: usize) -> Result<Vec<u8>> {
+    pub fn choose(&mut self, name: &[u8], most: usize) -> Result<Secret> {
         match self.ask([0, 0xa4, 4, 0], name, most)? {
             (out, 0x9000) => Ok(out),
             (_, 0x6a82 | 0x6a81 | 0x6d00 | 0x6e00 | 0x6999) => Err(Fault::NoApplication),

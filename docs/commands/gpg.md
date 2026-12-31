@@ -390,7 +390,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 - **`--keyserver server`**\
   Ask this one, such as `hkps://keys.example.org`, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four speak the protocol of key servers.
 
-  `ldap://ldap.example.org` asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port. An address can have more: `ldap://host:port/base????bindname=user,password=word`, or `ldap:host:port:user:password:base:flags`, where the flags are plain, starttls, or ldaptls (TLS from the start, on port 636). Everything but the host can be left out. A password on the command line can be seen by others, so write the server into dirmngr.conf.
+  `ldap://ldap.example.org` asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port, 389. A server that has only port 636 is `ldap:host:::::ldaptls`. An address can have more: `ldap://host:port/base????bindname=user,password=word`, or `ldap:host:port:user:password:base:flags`, where the flags are plain, starttls, or ldaptls (TLS from the start, on port 636). Everything but the host can be left out. A password on the command line can be seen by others, so write the server into dirmngr.conf.
 
 - **`--keyserver-options list`**\
   What is taken from a server and what is given to it, with the words of `--import-options` and `--export-options`, and honor-keyserver-url. The word help lists them. Without a setting, signatures by others are left out of what a server sends (`self-sigs-only`), if it is not a key for an address that was looked for.
@@ -604,6 +604,8 @@ Options that only matter for other programs are accepted and do nothing, so an e
 
 - **`--edit-key name [word...]`**\
   Read words, from the command line and then from the terminal, and change a key: `adduid` and `addkey` add a name and a subkey, `uid` and `key` with a number mark one of them, `revuid`, `revkey`, `deluid`, and `delkey` take back or delete what is marked, `expire` sets an end, `sign` says that the names are right, `tsign` trusts the owner as well to say so of others, as deep and for such addresses as you choose, and `trust` is for you alone (see Trust). `addcardkey` and `keytocard` are for smart cards. `help` lists all of them. Nothing changes until `save`, and `quit` asks whether you want it.
+
+  The addresses that you choose with `tsign` are a limit for the names that this owner signs. Somebody whom the owner makes such an introducer in turn has the limit that the owner sets, or none.
 
 ### Smart cards
 

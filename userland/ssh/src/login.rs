@@ -540,7 +540,7 @@ impl Entrance<'_> {
             let own = (!silent).then(|| ask(&prompt, false)).flatten();
             own.map(Secret)
         };
-        let made = card::sign(key, algorithm, told, Knows::Asked(&mut asks));
+        let made = card::sign(key, algorithm, told, Knows::Asked(&mut None, &mut asks));
         self.locked |= made.is_err();
         made
     }

@@ -1,5 +1,6 @@
 //! The messages of LDAP (RFC 4511): their values, the requests, and the answers, and a client for a
 //! connection that somebody else made.
+use bu_secret::Secret;
 use std::io::{self, Read, Write};
 
 mod client;
@@ -52,7 +53,12 @@ pub type Result<T> = std::result::Result<T, Damaged>;
 
 /// A value with its type and its length (section 5.1).
 pub fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let size: usize = parts.iter().map(|part| part.len()).sum();
+    let mut out = head(kind, parts.iter().map(|part| part.len()).sum());
+    out.extend(parts.concat());
+    out
+}
+/// The type and the length alone.
+fn head(kind: u8, size: usize) -> Vec<u8> {
     let mut out = vec![kind];
     if size < 0x80 {
         out.push(size as u8);
@@ -62,8 +68,20 @@ pub fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
         out.push(0x80 | (bytes.len() - zeros) as u8);
         out.extend(&bytes[zeros..]);
     }
-    out.extend(parts.concat());
     out
+}
+/// The same with a value that nothing of may stay in memory.
+fn hidden(kind: u8, parts: &[&[u8]]) -> Secret {
+    let size = parts.iter().map(|part| part.len()).sum();
+    let head = head(kind, size);
+    let mut out = Secret::with_room(head.len() + size);
+    out.add(&head);
+    parts.iter().for_each(|part| out.add(part));
+    out
+}
+/// A message with its number (section 4.1.1). The request in it can have a password.
+pub fn message(count: u32, request: &[u8]) -> Secret {
+    hidden(LIST, &[&number(count), request])
 }
 pub fn number(number: u32) -> Vec<u8> {
     let bytes = [&[0][..], &number.to_be_bytes()].concat();
@@ -179,9 +197,9 @@ pub fn search<T: AsRef<[u8]>>(
     value(SEARCH, &[&parts.concat()])
 }
 /// The request of a login (section 4.2): 0x80 is the kind of a password.
-pub fn bind(user: &[u8], kind: u8, proof: &[u8]) -> Vec<u8> {
-    let parts = [number(3), value(BYTES, &[user]), value(kind, &[proof])];
-    value(BIND, &[&parts.concat()])
+pub fn bind(user: &[u8], kind: u8, proof: &[u8]) -> Secret {
+    let proof = hidden(kind, &[proof]);
+    hidden(BIND, &[&number(3), &value(BYTES, &[user]), &proof])
 }
 /// The request to turn to TLS (section 4.14).
 pub fn start_tls() -> Vec<u8> {

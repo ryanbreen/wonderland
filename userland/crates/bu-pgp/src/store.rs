@@ -120,6 +120,10 @@ impl List {
         let mut all = self.all.iter();
         self.fault.is_some() || all.any(|own| own.confirm && own.grip == grip)
     }
+    /// Whether a key is switched off for ssh.
+    pub fn is_off(&self, grip: &[u8]) -> bool {
+        self.all.iter().any(|own| own.is_off && own.grip == grip)
+    }
     /// Why its user is asked, where the file does not say so in clear words.
     pub fn doubt(&self, grip: &[u8]) -> Option<String> {
         if let Some(why) = &self.fault {

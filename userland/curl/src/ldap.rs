@@ -11,8 +11,8 @@ use super::{
     Error, Result,
 };
 use bu_ldap::{
-    bind, frame, number, search, start_tls, value, Damaged, End, Values, BOUND, BYTES, DONE, ENTRY,
-    EXTENDED_REPLY, INTERIM, LIST, NUMBER, REFERENCE, SET, UNBIND,
+    bind, frame, message, number, search, start_tls, value, Damaged, End, Values, BOUND, BYTES,
+    DONE, ENTRY, EXTENDED_REPLY, INTERIM, LIST, NUMBER, REFERENCE, SET, UNBIND,
 };
 use bu_http::{
     auth::{base64, unbase64},
@@ -532,7 +532,7 @@ impl Session<'_> {
         let talk = &mut *self.talk;
         talk.count += 1;
         talk.farewell = value(LIST, &[&number(talk.count + 1), &UNBIND]);
-        let bytes = value(LIST, &[&number(talk.count), request]);
+        let bytes = message(talk.count, request);
         talk.give(&bytes).map_err(|error| self.lost(error))?;
         Ok(self.talk.count)
     }

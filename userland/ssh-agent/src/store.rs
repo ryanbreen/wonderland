@@ -104,15 +104,16 @@ impl Job {
                 prompt,
             } => {
                 let mut ask = || -> Option<Secret> { ask_apart(&prompt) };
+                let mut own = None;
                 let pin = match pin.is_empty() {
-                    true => Knows::Asked(&mut ask),
+                    true => Knows::Asked(&mut own, &mut ask),
                     false => Knows::Kept(&pin),
                 };
                 let made = card::sign(&task.key, algorithm, &task.message, pin);
                 Done::Signed(task.shown, made.map_err(|why| why.to_string()))
             }
             Self::Fetch(own) => {
-                let all = card::check(&own.place, &own.pin).and_then(|()| card::keys(&own.place));
+                let all = card::checked(&own.place, &own.pin);
                 Done::Fetched(own, all.map_err(|why| why.to_string()))
             }
         }

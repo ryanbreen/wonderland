@@ -185,18 +185,23 @@ impl Agent {
     /// All keys for ssh in their order, each with its comment. The one of the card comes first.
     fn shown(&self) -> Vec<(Listed, PublicKey, Vec<u8>)> {
         let mut out = Vec::new();
+        let entries = self.entries();
         if let Some((serial, all)) = self.card_keys() {
             let login = all.into_iter().filter(|own| own.0 == Slot::Login);
             for (_, key, grip) in login.filter(|own| own.1.ssh().is_some()) {
-                let own = Listed {
+                // It needs no line in the file, but one that is there counts.
+                let own = entries.iter().find(|own| own.grip == grip).cloned();
+                let own = own.unwrap_or(Listed {
                     grip,
                     ..Listed::default()
-                };
+                });
+                if own.is_off {
+                    continue;
+                }
                 let comment = format!("cardno:{}", crate::card::spaced(&serial, "_"));
                 out.push((own, key, comment.into_bytes()));
             }
         }
-        let entries = self.entries();
         let mut all: Vec<(i32, Listed)> = Vec::new();
         for own in &entries {
             if !own.is_off {

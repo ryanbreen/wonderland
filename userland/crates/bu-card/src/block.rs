@@ -1,10 +1,11 @@
 //! The protocols that a reader does not speak itself: blocks (T=1, section 5.2.4 of book 1 of EMV
 //! 2000), and how commands go without them (T=0, sections 5.2.3 and 5.3.1 there).
 use super::{Fault, Result};
+use bu_secret::Secret;
 
 /// What sends some bytes to the card, and gets others back. The number is by how much more time
 /// than usual the card may take.
-pub type Wire<'a> = &'a mut dyn FnMut(&[u8], u8) -> Result<Vec<u8>>;
+pub type Wire<'a> = &'a mut dyn FnMut(&[u8], u8) -> Result<Secret>;
 
 const MORE: u8 = 0x20;
 /// The most data of a block to us.
@@ -15,11 +16,12 @@ pub const MOST: usize = 65536 + 2;
 const BROKEN: Fault = Fault::Broken("the card breaks the rules of its protocol");
 const NOISE: Fault = Fault::Broken("the card's answers are damaged again and again");
 
-fn frame(head: u8, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + 4);
-    out.extend([0, head, data.len() as u8]);
-    out.extend(data);
-    out.push(out.iter().fold(0, |all, b| all ^ b));
+fn frame(head: u8, data: &[u8]) -> Secret {
+    let mut out = Secret::with_room(data.len() + 4);
+    out.add(&[0, head, data.len() as u8]);
+    out.add(data);
+    let sum = out.iter().fold(0, |all, b| all ^ b);
+    out.add(&[sum]);
     out
 }
 /// The head and the data of a block, if nothing happened to it on its way.
@@ -57,21 +59,19 @@ impl Blocks {
     }
     /// Send one block, and get the next one that is about data or about what we sent. The card may
     /// ask for something in between.
-    fn trade(&mut self, first: Vec<u8>, wire: Wire) -> Result<(u8, Vec<u8>)> {
+    fn trade(&mut self, first: Secret, wire: Wire) -> Result<(u8, Secret)> {
         let mut out = first;
         let (mut faults, mut wait) = (0, 1);
         // A card asks for more time every second or so, and has minutes for the longest work.
         for _ in 0..4096 {
-            let raw = wire(&out, wait);
-            bu_sys::wipe(&mut out);
-            let raw = raw?;
+            let raw = wire(&out, wait)?;
             wait = 1;
             match read(&raw) {
                 Some((head @ 0..=0x7f, data)) if head >> 6 & 1 == self.expects => {
                     self.expects ^= 1;
-                    return Ok((head, data.to_vec()));
+                    return Ok((head, Secret(data.to_vec())));
                 }
-                Some((head @ 0x80..=0xbf, [])) => return Ok((head, Vec::new())),
+                Some((head @ 0x80..=0xbf, [])) => return Ok((head, Secret::default())),
                 Some((0xc3, data @ [more])) => {
                     wait = (*more).max(1);
                     out = frame(0xe3, data);
@@ -93,12 +93,12 @@ impl Blocks {
         Err(BROKEN)
     }
     /// One command, and its answer.
-    pub fn exchange(&mut self, command: &[u8], wire: Wire) -> Result<Vec<u8>> {
+    pub fn exchange(&mut self, command: &[u8], wire: Wire) -> Result<Secret> {
         let mut parts = command.chunks(self.room);
         let mut left = command.len();
         let mut part = parts.next().ok_or(BROKEN)?;
         let mut faults = 0;
-        let mut out = Vec::new();
+        let mut out = Secret::default();
         let (mut head, mut data) = loop {
             left -= part.len();
             let more = if left > 0 { MORE } else { 0 };
@@ -125,8 +125,7 @@ impl Blocks {
             part = parts.next().ok_or(BROKEN)?;
         };
         loop {
-            out.extend(&data);
-            bu_sys::wipe(&mut data);
+            out.add(&data);
             if head & MORE == 0 {
                 return Ok(out);
             }
@@ -143,8 +142,8 @@ impl Blocks {
 
 /// One short command without blocks: what comes back wants its length in a second command, and
 /// a command with data gets its answer by another one.
-pub fn characters(command: &[u8], wire: Wire) -> Result<Vec<u8>> {
-    let mut out = match command {
+pub fn characters(command: &[u8], wire: Wire) -> Result<Secret> {
+    let mut out = Secret(match command {
         // A command of four bytes gets a length of nothing.
         [_, _, _, _] => [command, &[0]].concat(),
         [_, _, _, _, _] => command.to_vec(),
@@ -154,16 +153,14 @@ pub fn characters(command: &[u8], wire: Wire) -> Result<Vec<u8>> {
             command[..command.len() - 1].to_vec()
         }
         _ => return Err(Fault::Unsupported),
-    };
-    let raw = wire(&out, 1);
-    let answer = match raw?[..] {
+    });
+    let raw = wire(&out, 1)?;
+    match raw[..] {
         // The length that would be right.
         [0x6c, right] if command.len() == 5 => {
-            out[4] = right;
+            out.0[4] = right;
             wire(&out, 1)
         }
-        ref own => Ok(own.to_vec()),
-    };
-    bu_sys::wipe(&mut out);
-    answer
+        _ => Ok(raw),
+    }
 }

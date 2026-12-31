@@ -119,11 +119,18 @@ impl Piv {
             card,
             number: Vec::new(),
         };
-        // A card without this object still has its keys.
-        if let Ok(raw) = own.object(&[0x5f, 0xc1, 2]) {
-            own.number = find(&raw, 0x34).unwrap_or_default().to_vec();
-        }
+        own.number = own.now().unwrap_or_default();
         Ok(own)
+    }
+    /// The number that the card has now. One without this object still has its keys.
+    fn now(&mut self) -> Result<Vec<u8>> {
+        match self.object(&[0x5f, 0xc1, 2]) {
+            Ok(raw) => Ok(find(&raw, 0x34).unwrap_or_default().to_vec()),
+            Err(Fault::Missing | Fault::Unsupported | Fault::Status(_) | Fault::Locked) => {
+                Ok(Vec::new())
+            }
+            Err(fault) => Err(fault),
+        }
     }
     /// The number of the card as people read it.
     pub fn serial(&self) -> String {
@@ -173,6 +180,10 @@ impl Piv {
     pub fn verify(&mut self, pin: &[u8]) -> Result<()> {
         if !(6..=8).contains(&pin.len()) || !pin.iter().all(|b| (0x20..0x7f).contains(b)) {
             return Err(Fault::Broken("a PIN has six to eight digits"));
+        }
+        // It is for this card alone.
+        if self.now()? != self.number {
+            return Err(Fault::Gone);
         }
         if self.left()? == Some(0) {
             return Err(Fault::Blocked);

@@ -85,7 +85,7 @@ impl Place {
             login: None,
             base: None,
         };
-        let (mut user, mut word) = (Vec::new(), Vec::new());
+        let (mut user, mut word) = (Vec::new(), Secret::default());
         match rest.strip_prefix("//") {
             Some(rest) => {
                 let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -101,7 +101,7 @@ impl Place {
                     let value = || bu_http::url::decode(value.as_bytes());
                     match &name.to_ascii_lowercase()[..] {
                         "bindname" => user = value(),
-                        "password" => word = value(),
+                        "password" => word = Secret(value()),
                         _ => {}
                     }
                 }
@@ -112,7 +112,7 @@ impl Place {
                 let mut words = rest.strip_prefix(':').unwrap_or(rest).split(':');
                 let mut next = || words.next().unwrap_or_default();
                 let number = next();
-                (user, word) = (next().into(), next().into());
+                (user, word) = (next().into(), Secret(next().into()));
                 let base = next().as_bytes().to_vec();
                 for flag in next().split(',').map(str::trim) {
                     own.tls = match flag {
@@ -136,7 +136,6 @@ impl Place {
         if own.host.is_empty() {
             return Err(Failure::new("Unknown host", NET + 49));
         }
-        let word = Secret(word);
         own.login = (!user.is_empty()).then_some((user, word));
         Ok(own)
     }

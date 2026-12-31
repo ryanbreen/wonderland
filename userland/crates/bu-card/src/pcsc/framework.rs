@@ -1,5 +1,6 @@
 //! The way to a card by the PCSC framework of macOS.
-use super::{fault, Fault, Result, Way, SHARED};
+use super::{block::MOST, fault, Fault, Result, Way, SHARED};
+use bu_secret::Secret;
 use bu_sys::pcsc;
 
 impl From<pcsc::Refused> for Fault {
@@ -54,8 +55,11 @@ impl Way for Framework {
     fn has_blocks(&self) -> bool {
         self.card.as_ref().is_some_and(pcsc::Card::has_blocks)
     }
-    fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>> {
-        Ok(self.card()?.transmit(command)?)
+    fn transmit(&mut self, command: &[u8]) -> Result<Secret> {
+        let mut raw = Secret(vec![0; MOST]);
+        let size = self.card()?.transmit(command, &mut raw.0)?;
+        raw.cut(size);
+        Ok(raw)
     }
     fn leave(&mut self) {
         self.card = None;

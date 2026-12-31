@@ -254,9 +254,9 @@ impl Card {
         raw.truncate(most as usize);
         Ok(raw)
     }
-    pub fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>> {
-        // The longest answer of a card, and its status.
-        let mut raw = vec![0; 65538];
+    /// Send a command, and return how many bytes of `raw` its answer has. That can be a secret, so
+    /// whoever has the buffer sees to it.
+    pub fn transmit(&mut self, command: &[u8], raw: &mut [u8]) -> Result<usize> {
         let mut size = raw.len() as Word;
         let calls = self.service.calls;
         // SAFETY: The connection is open, the constant is that of its protocol, no answer about
@@ -272,13 +272,8 @@ impl Card {
                 &raw mut size,
             )
         };
-        let good = done(code);
-        if good.is_err() {
-            crate::wipe(&mut raw);
-        }
-        good?;
-        raw.truncate(size as usize);
-        Ok(raw)
+        done(code)?;
+        Ok((size as usize).min(raw.len()))
     }
 }
 impl Drop for Card {

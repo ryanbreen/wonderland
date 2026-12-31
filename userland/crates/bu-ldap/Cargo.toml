@@ -5,6 +5,9 @@ edition.workspace = true
 license = "MIT OR Apache-2.0"
 publish.workspace = true
 
+[dependencies]
+bu-secret = { path = "../bu-secret" }
+
 [dev-dependencies]
 bu-damage = { path = "../bu-damage" }
 

@@ -52,8 +52,7 @@ impl<S: Read + Write> Client<S> {
     }
     fn ask(&mut self, request: &[u8]) -> io::Result<()> {
         self.count += 1;
-        let own = value(LIST, &[&number(self.count), request]);
-        self.stream.write_all(&own)?;
+        self.stream.write_all(&message(self.count, request))?;
         self.stream.flush()
     }
     /// The next message of the server. No more is read than belongs to it.

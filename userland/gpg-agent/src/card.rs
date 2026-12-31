@@ -27,16 +27,23 @@ use bu_pgp::{
 };
 use bu_secret::Secret;
 use std::{
+    ops::{Deref, DerefMut},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, MutexGuard, PoisonError, TryLockError,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
     },
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 const SLOTS: [Slot; 3] = [Slot::Sign, Slot::Open, Slot::Login];
+/// How long another program may have the reader first.
+const TURN: Duration = Duration::from_secs(20);
 
-/// The card that is in use. Whoever has the lock has the card.
+/// What everyone may know of a card: its serial number, and its keys with their keygrips.
+type Known = (Vec<u8>, Vec<(Slot, PublicKey, Vec<u8>)>);
+
+/// The card that is in use, or where one will be.
 #[derive(Default)]
 pub struct Held {
     card: Option<OpenPgp>,
@@ -48,26 +55,182 @@ pub struct Held {
     /// The administrator's commands are off.
     is_plain: bool,
 }
-#[derive(Default)]
-pub struct Cards(
-    Mutex<Held>,
+struct State {
+    /// None while somebody has it.
+    held: Option<Held>,
+    /// What was there when somebody looked last.
+    known: Option<Known>,
+    /// Whoever has the card lets go of it afterwards.
+    forget: bool,
+    /// As in what is held, for the time while somebody has it.
+    life: Option<Duration>,
+}
+struct Room {
+    state: Mutex<State>,
+    /// Somebody gave the card back, or something is known of it now.
+    news: Condvar,
+}
+impl Room {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+/// Whoever has this has the card alone, also while a question about it is open. Only others who want
+/// the card itself wait for that.
+pub struct Taken {
+    room: Arc<Room>,
+    held: Held,
+}
+impl Deref for Taken {
+    type Target = Held;
+    fn deref(&self) -> &Held {
+        &self.held
+    }
+}
+impl DerefMut for Taken {
+    fn deref_mut(&mut self) -> &mut Held {
+        &mut self.held
+    }
+}
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let mut own = std::mem::take(&mut self.held);
+        own.used = now();
+        loop {
+            let mut state = self.room.state();
+            if !std::mem::take(&mut state.forget) {
+                state.life = own.life;
+                state.held = Some(own);
+                break;
+            }
+            drop(state);
+            own.leave();
+        }
+        self.room.news.notify_all();
+    }
+}
+pub struct Cards {
+    room: Arc<Room>,
     /// Somebody has asked for one since the start.
-    AtomicBool,
-);
+    are_used: AtomicBool,
+    /// What marks the PINs that a card refused: a random number, and digests with it.
+    refused: Mutex<(Option<[u8; 16]>, Vec<Vec<u8>>)>,
+}
+impl Default for Cards {
+    fn default() -> Self {
+        let state = State {
+            held: Some(Held::default()),
+            known: None,
+            forget: false,
+            life: None,
+        };
+        Self {
+            room: Arc::new(Room {
+                state: Mutex::new(state),
+                news: Condvar::new(),
+            }),
+            are_used: AtomicBool::new(false),
+            refused: Mutex::default(),
+        }
+    }
+}
 impl Cards {
     pub fn are_used(&self) -> bool {
-        self.1.load(Ordering::Relaxed)
+        self.are_used.load(Ordering::Relaxed)
+    }
+    fn taken(&self, held: Held) -> Taken {
+        let room = Arc::clone(&self.room);
+        Taken { room, held }
+    }
+    /// The card, once whoever has it is done. That can be a while, as where a PIN is asked for.
+    fn take(&self, client: &Client) -> Result<Taken> {
+        const LOOK: Duration = Duration::from_millis(500);
+        const TURN: Duration = Duration::from_secs(120);
+        let start = Instant::now();
+        let mut state = self.room.state();
+        loop {
+            if let Some(held) = state.held.take() {
+                return Ok(self.taken(held));
+            }
+            if start.elapsed() >= TURN {
+                return Err(not(fault::BUSY).with("another command has the card"));
+            }
+            if client.is_gone() {
+                return Err(not(fault::CANCELLED));
+            }
+            let own = self.room.news.wait_timeout(state, LOOK);
+            state = own.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+    /// The card if nobody has it, or else what is known of it. Only when that is nothing, whoever
+    /// has it gets some time to find out.
+    fn look(&self) -> std::result::Result<Taken, Option<Known>> {
+        const PATIENCE: Duration = Duration::from_secs(10);
+        let state = self.room.state();
+        let own = self.room.news.wait_timeout_while(state, PATIENCE, |own| {
+            own.held.is_none() && own.known.is_none()
+        });
+        let mut state = own.unwrap_or_else(PoisonError::into_inner).0;
+        match state.held.take() {
+            Some(held) => Ok(self.taken(held)),
+            None => Err(state.known.clone()),
+        }
+    }
+    fn know(&self, own: Option<Known>) {
+        self.room.state().known = own;
+        self.room.news.notify_all();
+    }
+    /// Let go of the card, or have whoever has it do so afterwards. Nobody waits for that.
+    pub fn forget(&self) {
+        let mut state = self.room.state();
+        state.forget = true;
+        let held = state.held.take();
+        drop(state);
+        let Some(taken) = held.map(|own| self.taken(own)) else {
+            return;
+        };
+        if taken.card.is_some() {
+            // A reader can take its time. Without a thread, it is done here.
+            let _ = thread::Builder::new().spawn(move || drop(taken));
+        }
     }
     /// Let go of a card that nobody used for long. This is the time until then.
     pub fn expire(&self) -> Option<Duration> {
-        let mut held = self.0.try_lock().ok()?;
+        let state = self.room.state();
+        let Some(held) = &state.held else {
+            return state.life;
+        };
         let life = held.life.filter(|_| held.card.is_some())?;
         let left = (held.used + life).saturating_sub(now());
+        drop(state);
         if left.is_zero() {
-            held.leave();
+            self.forget();
             return None;
         }
         Some(left)
+    }
+    /// What marks a PIN of one kind for one card.
+    fn mark(&self, serial: &[u8], kind: &str, word: &[u8]) -> Result<Vec<u8>> {
+        let mut own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let salt = match own.0 {
+            Some(salt) => salt,
+            None => {
+                let new = bu_cipher::random().map_err(|e| Fault::system(fault::CARD, &e))?;
+                *own.0.insert(new)
+            }
+        };
+        Ok(Hash::SHA256.of(&[&salt, serial, kind.as_bytes(), b":", word]))
+    }
+    fn is_refused(&self, mark: &[u8]) -> bool {
+        let own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        own.1.iter().any(|own| own == mark)
+    }
+    fn tell(&self, mark: Vec<u8>, refused: bool) {
+        let mut own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        own.1.retain(|own| *own != mark);
+        if refused {
+            own.1.push(mark);
+        }
     }
 }
 impl Held {
@@ -104,8 +267,9 @@ fn not(code: u32) -> Fault {
     Fault::new(fault::CARD, code)
 }
 fn hexadecimal(own: &[u8]) -> Result<Vec<u8>> {
-    let own: Vec<u8> = own.iter().copied().filter(|b| *b != b' ').collect();
-    unhex(&own).ok_or(not(fault::ARGUMENT).with("invalid hexstring"))
+    let mut all = Secret::with_room(own.len());
+    all.0.extend(own.iter().filter(|b| **b != b' '));
+    unhex(&all).ok_or(not(fault::ARGUMENT).with("invalid hexstring"))
 }
 /// The serial number as people read it: the maker, and the number that it gave.
 pub fn short(serial: &[u8]) -> Option<(String, String)> {
@@ -127,14 +291,21 @@ fn turned(name: &[u8]) -> String {
     };
     own.replace('<', " ").trim().into()
 }
-/// Bytes of any kind in a line.
-fn plain_line(raw: &[u8]) -> String {
-    let one = |b: &u8| match b {
-        b'+' | b'%' | 0..=31 | 127.. => format!("%{b:02X}"),
-        b' ' => "+".into(),
-        _ => char::from(*b).into(),
-    };
-    raw.iter().map(one).collect()
+/// Bytes of any kind in a line. What a card gives only to one who knows a PIN comes this way too.
+fn plain_line(raw: &[u8]) -> Secret {
+    let mut out = Secret::with_room(3 * raw.len());
+    for b in raw {
+        match b {
+            b'+' | b'%' | 0..=31 | 127.. => out.0.extend(format!("%{b:02X}").bytes()),
+            b' ' => out.0.push(b'+'),
+            own => out.0.push(*own),
+        }
+    }
+    out
+}
+/// Tell a value that such a line has.
+fn tell(client: &mut Client, name: &str, own: &[u8]) -> Result<()> {
+    status(client, name, std::str::from_utf8(own).unwrap_or_default())
 }
 /// What a file says about a key in a card.
 pub fn shadow(serial: &[u8], slot: Slot) -> Shadow {
@@ -351,7 +522,7 @@ fn of_facts(card: &mut OpenPgp, name: &str) -> Result<Option<Vec<String>>> {
         }
         "UIF" => {
             let all = facts.touch.iter().enumerate();
-            all.filter_map(|(at, own)| Some(format!("{} {}", at + 1, plain_line(&(*own)?))))
+            all.filter_map(|(at, own)| Some(format!("{} {}", at + 1, text(&plain_line(&(*own)?)))))
                 .collect()
         }
         "CHV-STATUS" => {
@@ -381,6 +552,34 @@ impl Asked<'_> {
             ..Question::default()
         };
         self.agent.word(self.client, &question)
+    }
+    /// Have the card take a PIN that somebody said. What it refused, it does not get again from a
+    /// program that speaks for the user and would say the same each time. A person can.
+    fn tried<T>(
+        &self,
+        card: &mut OpenPgp,
+        kind: &str,
+        word: &[u8],
+        run: impl FnOnce(&mut OpenPgp) -> bu_card::Result<T>,
+    ) -> Result<T> {
+        let cards = &self.agent.cards;
+        let mark = cards.mark(&card.facts.name, kind, word)?;
+        if self.client.mode == crate::Mode::Loopback && cards.is_refused(&mark) {
+            return Err(not(fault::BAD_PIN).with("the card has refused it before"));
+        }
+        let done = run(card);
+        match done {
+            Ok(_) => cards.tell(mark, false),
+            Err(bu_card::Fault::Wrong(_)) => cards.tell(mark, true),
+            _ => {}
+        }
+        done.map_err(said)
+    }
+    /// A new PIN counts, whatever was wrong before.
+    fn is_new(&self, card: &OpenPgp, kind: &str, word: &[u8]) -> Result<()> {
+        let cards = &self.agent.cards;
+        cards.tell(cards.mark(&card.facts.name, kind, word)?, false);
+        Ok(())
     }
     fn about(card: &mut OpenPgp, pin: Pin) -> Result<String> {
         let first = match pin {
@@ -416,7 +615,7 @@ impl Asked<'_> {
         if word.len() < pin.least() {
             return Err(not(fault::BAD_PIN).with("this PIN is too short"));
         }
-        card.verify(pin, &word).map_err(said)?;
+        self.tried(card, prompt, &word, |card| card.verify(pin, &word))?;
         // It was right, and is the one for signatures too if they do not need it each time.
         let other = match pin {
             Pin::Other if card.facts.keeps() => Pin::Sign,
@@ -457,18 +656,19 @@ impl Agent {
             Settings::default()
         })
     }
-    /// The card, with its lock. One that is there still is the same as before, and knows the PIN.
-    fn card(&self) -> Result<MutexGuard<'_, Held>> {
-        let mut held = self.cards.0.lock().unwrap_or_else(PoisonError::into_inner);
-        self.ready(&mut held)?;
+    /// The card. One that is there still is the same as before, and knows the PIN.
+    fn card(&self, client: &Client) -> Result<Taken> {
+        let mut held = self.cards.take(client)?;
+        self.ready(&mut held, TURN)?;
         Ok(held)
     }
-    fn ready(&self, held: &mut Held) -> Result<()> {
+    /// Look for the card. Another program can have the reader for so long.
+    fn ready(&self, held: &mut Held, turn: Duration) -> Result<()> {
         if self.settings().has("disable-scdaemon") {
             return Err(Fault::new(AGENT, fault::NO_CARDS));
         }
         held.used = now();
-        self.cards.1.store(true, Ordering::Relaxed);
+        self.cards.are_used.store(true, Ordering::Relaxed);
         let is_there = held.card.as_mut().is_some_and(|own| own.card.holds());
         if is_there && !held.is_odd {
             return Ok(());
@@ -482,53 +682,69 @@ impl Agent {
         held.is_plain = set.has("deny-admin");
         let life = u64::from(set.number("card-timeout", 0));
         held.life = (life > 0).then(|| Duration::from_secs(life));
+        self.cards.room.state().life = held.life;
         // An empty reader is passed over for one with a card.
         use bu_card::Fault as Own;
-        let mut why = Own::NoReader;
-        for reader in bu_card::named(name.as_deref()) {
-            match reader.open().and_then(|own| OpenPgp::choose(own).map_err(|own| own.1)) {
-                Ok(own) => {
-                    held.card = Some(own);
-                    self.count_card();
-                    self.wake();
-                    return Ok(());
+        let open = || {
+            let mut why = Own::NoReader;
+            for reader in bu_card::named(name.as_deref()) {
+                match reader.open().and_then(|own| OpenPgp::choose(own).map_err(|own| own.1)) {
+                    Ok(own) => return Ok(own),
+                    Err(Own::Busy) => why = Own::Busy,
+                    Err(own) if matches!(why, Own::NoReader | Own::Empty) => why = own,
+                    Err(_) => {}
                 }
-                Err(own) if matches!(why, Own::NoReader | Own::Empty) => why = own,
-                Err(_) => {}
+            }
+            Err(why)
+        };
+        match bu_card::patient(turn, open) {
+            Ok(own) => {
+                self.has(held.card.insert(own));
+                self.wake();
+                Ok(())
+            }
+            Err(why) => {
+                if !matches!(why, Own::Busy) {
+                    self.cards.know(None);
+                }
+                Err(said(why))
             }
         }
-        Err(said(why))
+    }
+    /// The card is another one now, or has other keys.
+    fn has(&self, card: &mut OpenPgp) {
+        self.cards.know(Some((card.facts.name.clone(), keys(card))));
+        self.count_card();
     }
     fn count_card(&self) {
         self.card.fetch_add(1, Ordering::Relaxed);
         self.any.fetch_add(1, Ordering::Relaxed);
     }
-    /// Let go of the card.
-    pub fn drop_card(&self) {
-        let mut held = self.cards.0.lock().unwrap_or_else(PoisonError::into_inner);
-        held.leave();
-    }
     /// The keys of a card that is there, and its serial number. While somebody else has it, as
-    /// where its user is asked for the PIN, nothing is known of it.
-    pub fn card_keys(&self) -> Option<(Vec<u8>, Vec<(Slot, PublicKey, Vec<u8>)>)> {
-        let mut held = match self.cards.0.try_lock() {
+    /// where its user is asked for the PIN, they are the ones that it had last.
+    pub fn card_keys(&self) -> Option<Known> {
+        let mut held = match self.cards.look() {
             Ok(own) => own,
-            Err(TryLockError::Poisoned(own)) => own.into_inner(),
-            Err(TryLockError::WouldBlock) => return None,
+            Err(known) => return known,
         };
-        self.ready(&mut held).ok()?;
-        let card = held.card.as_mut()?;
-        Some((card.facts.name.clone(), keys(card)))
+        match self.ready(&mut held, Duration::ZERO) {
+            Ok(()) => {
+                let card = held.card.as_mut()?;
+                Some((card.facts.name.clone(), keys(card)))
+            }
+            Err(e) if e.kind() == fault::BUSY => self.cards.room.state().known.clone(),
+            Err(_) => None,
+        }
     }
     pub fn has_card_with(&self, grip: &[u8]) -> bool {
         let all = self.card_keys().map(|own| own.1).unwrap_or_default();
         all.iter().any(|own| own.2 == grip)
     }
     /// The card with a key, for which its user may have to look.
-    fn card_with(&self, client: &mut Client, serial: &[u8]) -> Result<MutexGuard<'_, Held>> {
+    fn card_with(&self, client: &mut Client, serial: &[u8]) -> Result<Taken> {
         const TRIES: usize = 3;
         for turn in 0..=TRIES {
-            let why = match self.card() {
+            let why = match self.card(client) {
                 Ok(own) if own.card.as_ref().is_some_and(|own| own.facts.name == serial) => {
                     return Ok(own)
                 }
@@ -645,9 +861,9 @@ fn opened(agent: &Agent, client: &mut Client, card: &mut OpenPgp, raw: &[u8]) ->
                 true => b"\x41",
                 false => b"",
             };
-            let mut all = Secret(Vec::with_capacity(own.len() + 1));
-            all.0.extend(front);
-            all.0.extend(&own[..]);
+            let mut all = Secret::with_room(own.len() + 1);
+            all.add(front);
+            all.add(&own);
             Ok(all)
         }
     }
@@ -690,8 +906,8 @@ const HELP: &[&str] = &[
     "GETATTR NAME",
     "SETATTR NAME [VALUE]",
     "WRITECERT KEY",
-    "WRITEKEY [--force] KEY",
-    "GENKEY [--force] [--timestamp=TIME] KEY",
+    "WRITEKEY [--force] [--replaces=OLD] KEY",
+    "GENKEY [--force] [--replaces=OLD] [--timestamp=TIME] KEY",
     "RANDOM COUNT",
     "PASSWD [--reset] [--clear] NUMBER",
     "CHECKPIN SERIAL",
@@ -760,6 +976,37 @@ fn note(card: &mut OpenPgp, slot: Slot, key: &PublicKey) -> Result<()> {
     card.put(0xce + at, &key.created.to_be_bytes()).map_err(said)?;
     card.renew().map_err(said)
 }
+/// What a slot has: the fingerprint of its key, the keygrip of one without that, or nothing.
+fn content(card: &mut OpenPgp, slot: Slot) -> String {
+    if let Some(own) = card.facts.prints[slot.at()] {
+        return hex(&own);
+    }
+    let own = keys(card).into_iter().find(|own| own.0 == slot);
+    match own {
+        Some(own) => hex(&own.2),
+        None if card.facts.has.is_some_and(|own| own[slot.at()] != 0) => "unknown".into(),
+        None => NOTHING.into(),
+    }
+}
+const NOTHING: &str = "none";
+/// Whether a new key may have a slot: a free one, or the one of exactly the key that `--replaces`
+/// names. Its owner read that name in a question, and another card or key can be there since then.
+fn makes_room(card: &mut OpenPgp, slot: Slot, words: &Words<'_>) -> Result<()> {
+    card.renew().map_err(said)?;
+    let there = content(card, slot);
+    let named = match words.value("replaces") {
+        "" => NOTHING,
+        own => own,
+    };
+    if there.eq_ignore_ascii_case(named) {
+        return Ok(());
+    }
+    let own = match &there[..] {
+        NOTHING => format!("the card has no key in {}", slot_name(slot)),
+        own => format!("the card has the key {own} in {}", slot_name(slot)),
+    };
+    Err(not(fault::EXISTS).with(own))
+}
 /// Have a slot take keys of a kind.
 fn prepare(card: &mut OpenPgp, slot: Slot, kind: &Kind) -> Result<()> {
     if card.facts.kind(slot).is_some_and(|own| same_kind(&own, kind)) {
@@ -780,7 +1027,7 @@ impl Talk {
         if client.far && !FOR_ALL.contains(&&name[..]) {
             return Err(not(fault::FORBIDDEN));
         }
-        agent.cards.1.store(true, Ordering::Relaxed);
+        agent.cards.are_used.store(true, Ordering::Relaxed);
         if name == "SETATTR" {
             return self.set(agent, client, rest);
         }
@@ -790,7 +1037,7 @@ impl Talk {
             "GETINFO" => return self.info(agent, client, &text(rest)),
             "DEVINFO" => {
                 status(client, "DEVINFO_START", "")?;
-                let held = agent.card();
+                let held = agent.card(client);
                 if let Some(own) = held.ok().as_ref().and_then(|own| own.card.as_ref()) {
                     let line = format!("generic {} openpgp", hex(&own.facts.name));
                     status(client, "DEVICE", &line)?;
@@ -824,12 +1071,12 @@ impl Talk {
                 return Ok(());
             }
             "KILLSCD" => {
-                agent.drop_card();
-                agent.cards.1.store(false, Ordering::Relaxed);
+                agent.cards.forget();
+                agent.cards.are_used.store(false, Ordering::Relaxed);
                 return Ok(());
             }
             "RESTART" | "DISCONNECT" => {
-                agent.drop_card();
+                agent.cards.forget();
                 return Ok(());
             }
             _ => {}
@@ -840,7 +1087,10 @@ impl Talk {
         if name == "APDU" {
             return self.raw(agent, client, &words);
         }
-        let mut held = agent.card()?;
+        if let "PKSIGN" | "PKAUTH" | "PKDECRYPT" = &name[..] {
+            return self.uses(agent, client, &name, words);
+        }
+        let mut held = agent.card(client)?;
         let is_plain = held.is_plain;
         let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
         let first = words.next().unwrap_or_default();
@@ -877,7 +1127,7 @@ impl Talk {
             "LEARN" => {
                 let all = learned(card, words.has("keypairinfo"))?;
                 all.iter()
-                    .try_for_each(|(name, own)| status(client, name, own))
+                    .try_for_each(|(name, own)| tell(client, name, own))
             }
             "GETATTR" => {
                 let name = text(first).to_ascii_uppercase();
@@ -897,7 +1147,7 @@ impl Talk {
                     Asked { agent, client }.pin(card, pin)?;
                 }
                 let own = value(card, tag)?;
-                status(client, &name, &plain_line(&own))
+                tell(client, &name, &plain_line(&own))
             }
             "READKEY" => {
                 let slot = chosen(card, first)?;
@@ -930,9 +1180,7 @@ impl Talk {
             }
             "WRITEKEY" => {
                 let slot = chosen(card, first)?;
-                if card.facts.prints[slot.at()].is_some() && !words.has("force") {
-                    return Err(not(fault::EXISTS));
-                }
+                makes_room(card, slot, &words)?;
                 let raw = inquire(client, "KEYDATA", 1 << 14, true)?;
                 let list = Item::read(&raw).ok_or(not(fault::INVALID_LIST))?;
                 let (mut key, Loose::Open(own)) = store::unpacked(&list).map_err(failed)? else {
@@ -943,7 +1191,10 @@ impl Talk {
                 let created = created.and_then(|own| text(own).parse().ok());
                 key.created = created.unwrap_or(0);
                 admin(agent, client, card)?;
-                store_key(card, slot, &own, key.created, None)
+                makes_room(card, slot, &words)?;
+                store_key(card, slot, &own, key.created, None)?;
+                agent.has(card);
+                Ok(())
             }
             "GENKEY" => {
                 let slot = chosen(card, first)?;
@@ -951,17 +1202,16 @@ impl Talk {
                     "" => bu_pgp::say::now() as u32,
                     own => time(own)?,
                 };
-                if card.facts.prints[slot.at()].is_some() && !words.has("force") {
-                    return Err(not(fault::EXISTS));
-                }
+                makes_room(card, slot, &words)?;
                 admin(agent, client, card)?;
+                makes_room(card, slot, &words)?;
                 let public = card.make(slot).map_err(said)?;
                 let kind = card.facts.kind(slot);
                 let kind = kind.ok_or(not(fault::NO_ALGORITHM))?;
                 let key = told_key(&kind, &public, created, slot);
                 let key = key.ok_or(not(fault::NO_ALGORITHM))?;
                 note(card, slot, &key)?;
-                agent.count_card();
+                agent.has(card);
                 status(client, "KEY-CREATED-AT", &created.to_string())?;
                 match key.curve() {
                     None => {
@@ -983,22 +1233,6 @@ impl Talk {
                     }
                 }
                 status(client, "KEY-FPR", &key.hex())
-            }
-            "PKSIGN" | "PKAUTH" | "PKDECRYPT" => {
-                let raw = std::mem::take(&mut self.data);
-                let slot = chosen(card, first)?;
-                let fits = (slot == Slot::Open) == (name == "PKDECRYPT");
-                if raw.is_empty() || !fits || name == "PKAUTH" && slot != Slot::Login {
-                    return Err(not(fault::INVALID_VALUE));
-                }
-                if name == "PKDECRYPT" {
-                    let own = opened(agent, client, card, &raw)?;
-                    status(client, "PADDING", "0")?;
-                    return data(client, &own);
-                }
-                let raw = named_digest(card, slot, words.value("hash"), &raw)?;
-                let own = signed(agent, client, card, slot, &raw)?;
-                data(client, &own)
             }
             "RANDOM" => {
                 let size = text(first).parse::<usize>().ok();
@@ -1031,6 +1265,53 @@ impl Talk {
             }
             _ => self.list(client, card, &words, first),
         }
+    }
+    /// A signature or a decryption with a key by its place in the card.
+    fn uses(
+        &mut self,
+        agent: &Agent,
+        client: &mut Client,
+        name: &str,
+        mut words: Words<'_>,
+    ) -> Result<()> {
+        let raw = std::mem::take(&mut self.data);
+        let mut held = agent.card(client)?;
+        let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
+        let slot = chosen(card, words.next().unwrap_or_default())?;
+        let fits = (slot == Slot::Open) == (name == "PKDECRYPT");
+        if raw.is_empty() || !fits || name == "PKAUTH" && slot != Slot::Login {
+            return Err(not(fault::INVALID_VALUE));
+        }
+        let serial = card.facts.name.clone();
+        let grip = key(card, slot)?.keygrip();
+        let grip = grip.ok_or(not(fault::NO_ALGORITHM))?;
+        // Others can have the card while its user thinks about the question.
+        drop(held);
+        let wish = Wish {
+            uses: true,
+            // It is for logins, as with ssh.
+            ssh: (name == "PKAUTH").then_some(None),
+            ..Wish::of(&grip)
+        };
+        let kept = match agent.found(&grip) {
+            Ok((_, kept)) => Some(kept),
+            Err(e) if e.kind() == fault::NO_SECRET => None,
+            Err(e) => return Err(e),
+        };
+        agent.allowed(client, &wish, kept.as_ref())?;
+        let mut held = agent.card(client)?;
+        let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
+        if card.facts.name != serial || key(card, slot)?.keygrip() != Some(grip) {
+            return Err(not(fault::CARD_REMOVED));
+        }
+        if name == "PKDECRYPT" {
+            let own = opened(agent, client, card, &raw)?;
+            status(client, "PADDING", "0")?;
+            return data(client, &own);
+        }
+        let raw = named_digest(card, slot, words.value("hash"), &raw)?;
+        let own = signed(agent, client, card, slot, &raw)?;
+        data(client, &own)
     }
     fn list(
         &self,
@@ -1070,10 +1351,10 @@ impl Talk {
             "socket_name" => return Err(not(fault::NO_DATA)),
             "connections" => agent.clients.load(Ordering::Relaxed).to_string(),
             // u is for a card that is used, and r for one that was taken out.
-            "status" => String::from(if agent.card().is_ok() { "u" } else { "r" }),
+            "status" => String::from(if agent.card(client).is_ok() { "u" } else { "r" }),
             "app_list" => "openpgp:\n".into(),
             "card_list" => {
-                let held = agent.card()?;
+                let held = agent.card(client)?;
                 let own = held.card.as_ref().ok_or(not(fault::NO_CARD))?;
                 return status(client, "SERIALNO", &hex(&own.facts.name));
             }
@@ -1106,10 +1387,10 @@ impl Talk {
     /// Commands for the card as somebody wrote them.
     fn raw(&self, agent: &Agent, client: &mut Client, words: &Words<'_>) -> Result<()> {
         let is_odd = |held: &Held| held.is_odd && held.card.is_some();
-        let mut held = agent.cards.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = agent.cards.take(client)?;
         // The state in which the last one left it is the one for the next.
         if !is_odd(&held) {
-            agent.ready(&mut held)?;
+            agent.ready(&mut held, TURN)?;
         }
         held.used = now();
         let is_plain = held.is_plain;
@@ -1136,7 +1417,7 @@ impl Talk {
         let (name, rest) = rest.split_at(end.unwrap_or(rest.len()));
         let name = text(name).to_ascii_uppercase();
         let own = Secret(word(rest.trim_ascii_start()));
-        let mut held = agent.card()?;
+        let mut held = agent.card(client)?;
         let is_plain = held.is_plain;
         let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
         let tag = match &name[..] {
@@ -1150,10 +1431,20 @@ impl Talk {
         if is_plain && pin == Pin::Admin {
             return Err(not(fault::NO_PERMISSION).with("deny-admin is set"));
         }
+        let options = Words::new(&own);
         let kind = match tag {
-            0xc1 => Some(kind_named(card, &text(&own))?),
+            0xc1 => Some(kind_named(card, &text(options.rest))?),
             _ => None,
         };
+        // A card loses a key when its place is for another kind of key.
+        let changes = kind.as_ref().filter(|(slot, kind)| {
+            let now = card.facts.kind(*slot);
+            !now.is_some_and(|own| same_kind(&own, kind))
+        });
+        let changes = changes.map(|own| own.0);
+        if let Some(slot) = changes {
+            makes_room(card, slot, &options)?;
+        }
         let is_known = |own: &[u8]| own.len() == 2 && own[0] <= 2;
         if (0xd6..=0xd8).contains(&tag) && !is_known(&own)
             || tag == 0xc4 && !matches!(own[..], [0 | 1])
@@ -1164,8 +1455,11 @@ impl Talk {
         Asked { agent, client }.pin(card, pin)?;
         match kind {
             Some((slot, kind)) => {
-                card.set_kind(slot, &kind.raw()).map_err(said)?;
-                agent.count_card();
+                if changes.is_some() {
+                    makes_room(card, slot, &options)?;
+                    card.set_kind(slot, &kind.raw()).map_err(said)?;
+                    agent.has(card);
+                }
                 return Ok(());
             }
             None if tag == 0xf9 => card.derive_raw(&own).map_err(said)?,
@@ -1179,9 +1473,9 @@ impl Talk {
         card.renew().map_err(said)
     }
 }
-/// `[--force] N ALGORITHM NAME`, as a program asks for another kind of key.
+/// `N ALGORITHM NAME`, as a program asks for another kind of key.
 fn kind_named(card: &OpenPgp, own: &str) -> Result<(Slot, Kind)> {
-    let mut all = own.split_ascii_whitespace().filter(|own| *own != "--force");
+    let mut all = own.split_ascii_whitespace();
     let slot = all.next().and_then(|own| own.parse().ok());
     let slot = slot.and_then(Slot::of).ok_or(not(fault::INVALID_ID))?;
     let wrong = || not(fault::INVALID_DATA);
@@ -1236,8 +1530,8 @@ fn named_digest(card: &OpenPgp, slot: Slot, name: &str, raw: &[u8]) -> Result<Ve
         _ => Err(not(fault::INVALID_VALUE)),
     }
 }
-fn value(card: &mut OpenPgp, tag: u16) -> Result<Vec<u8>> {
-    let holder = |card: &mut OpenPgp, at: usize| card.holder().map(|own| own[at].clone());
+fn value(card: &mut OpenPgp, tag: u16) -> Result<Secret> {
+    let holder = |card: &mut OpenPgp, at: usize| card.holder().map(|own| Secret(own[at].clone()));
     match tag {
         // These are in the hands of the one that has all of the holder.
         0x5b => holder(card, 0),
@@ -1245,14 +1539,17 @@ fn value(card: &mut OpenPgp, tag: u16) -> Result<Vec<u8>> {
         0x5f35 => holder(card, 2),
         0xca..=0xcc => {
             let own = card.facts.trusted[usize::from(tag - 0xca)];
-            Ok(own.map(|own| own.to_vec()).unwrap_or_default())
+            Ok(own.map(|own| Secret(own.to_vec())).unwrap_or_default())
         }
         0xd6..=0xd8 => {
             let own = card.facts.touch[usize::from(tag - 0xd6)];
-            return own.map(Vec::from).ok_or(not(fault::NOT_SUPPORTED));
+            return own.map(|own| Secret(own.into())).ok_or(not(fault::NOT_SUPPORTED));
         }
         0xf9 => match card.get(tag) {
-            Ok(own) => Ok(bu_card::tlv::find(&own, 0xf9).map_or(own.clone(), <[u8]>::to_vec)),
+            Ok(own) => match bu_card::tlv::find(&own, 0xf9) {
+                Some(inner) => Ok(Secret(inner.to_vec())),
+                None => Ok(own),
+            },
             own => own,
         },
         _ => card.get(tag),
@@ -1268,12 +1565,13 @@ fn pair_line(card: &OpenPgp, slot: Slot, key: &PublicKey) -> String {
     format!("{grip} {} {} {time} {}", slot_name(slot), usage(slot), key.kind())
 }
 /// All that a card says about itself, in the order of the program of Debian.
-fn learned(card: &mut OpenPgp, is_short: bool) -> Result<Vec<(String, String)>> {
-    let mut all: Vec<(String, String)> = Vec::new();
+fn learned(card: &mut OpenPgp, is_short: bool) -> Result<Vec<(String, Secret)>> {
+    let mut all: Vec<(String, Secret)> = Vec::new();
     let mut names = Vec::new();
     if !is_short {
         let own = card.card.reader.clone();
-        all.push(("READER".into(), escaped(own.as_bytes(), false)));
+        let own = escaped(own.as_bytes(), false);
+        all.push(("READER".into(), Secret(own.into_bytes())));
         names.extend(["SERIALNO", "APPTYPE", "APPVERSION"]);
     }
     names.extend(["EXTCAP", "MANUFACTURER", "DISP-NAME", "DISP-LANG", "DISP-SEX"]);
@@ -1290,7 +1588,8 @@ fn learned(card: &mut OpenPgp, is_short: bool) -> Result<Vec<(String, String)>> 
     }
     for name in names {
         if let Some(own) = of_facts(card, name)? {
-            all.extend(own.into_iter().map(|own| (name.to_owned(), own)));
+            let own = own.into_iter().map(String::into_bytes);
+            all.extend(own.map(|own| (name.to_owned(), Secret(own))));
             continue;
         }
         // A card without such a value has nothing to say about it.
@@ -1301,7 +1600,8 @@ fn learned(card: &mut OpenPgp, is_short: bool) -> Result<Vec<(String, String)>> 
         }
     }
     for (slot, key, _) in keys(card) {
-        all.push(("KEYPAIRINFO".into(), pair_line(card, slot, &key)));
+        let own = pair_line(card, slot, &key).into_bytes();
+        all.push(("KEYPAIRINFO".into(), Secret(own)));
     }
     Ok(all)
 }
@@ -1353,17 +1653,20 @@ fn password(
                 return Err(not(fault::BAD_PIN).with("this PIN is too short"));
             }
             let new = asked.new(card, prompt, pin, 1)?;
-            card.change(pin, &old, &new).map_err(said)
+            asked.tried(card, prompt, &old, |card| card.change(pin, &old, &new))?;
+            asked.is_new(card, prompt, &new)
         }
         (b"1", true) => {
             asked.pin(card, Pin::Admin)?;
             let new = asked.new(card, "PIN", Pin::Sign, 1)?;
-            card.reset(None, &new).map_err(said)
+            card.reset(None, &new).map_err(said)?;
+            asked.is_new(card, "PIN", &new)
         }
         (_, true) => {
             asked.pin(card, Pin::Admin)?;
             let new = asked.new(card, "Reset Code", Pin::Admin, 0)?;
-            card.set_code(&new).map_err(said)
+            card.set_code(&new).map_err(said)?;
+            asked.is_new(card, "Reset Code", &new)
         }
         _ => {
             if left[1] == 0 {
@@ -1374,11 +1677,12 @@ fn password(
                 return Err(not(fault::BAD_RESET_CODE));
             }
             let new = asked.new(card, "PIN", Pin::Sign, 1)?;
-            let own = card.reset(Some(&code), &new);
-            own.map_err(|e| match e {
-                bu_card::Fault::Wrong(_) => not(fault::BAD_RESET_CODE),
-                own => said(own),
-            })
+            let run = |card: &mut OpenPgp| card.reset(Some(&code), &new);
+            asked.tried(card, "Reset Code", &code, run).map_err(|e| match e.kind() {
+                fault::BAD_PIN => not(fault::BAD_RESET_CODE),
+                _ => e,
+            })?;
+            asked.is_new(card, "PIN", &new)
         }
     }
 }
@@ -1420,7 +1724,8 @@ fn store_key(
 }
 
 impl Agent {
-    /// Put a key of this agent into the card: `[--force] GRIP SERIAL KEY [TIME [WRAPS]]`.
+    /// Put a key of this agent into the card:
+    /// `[--force] [--replaces=OLD] GRIP SERIAL KEY [TIME [WRAPS]]`.
     pub fn to_card(&self, client: &mut Client, about: &str, mut words: Words<'_>) -> Result<()> {
         let missing = || Fault::new(AGENT, fault::MISSING_VALUE);
         let grip = grip(words.next().ok_or_else(missing)?)?;
@@ -1444,7 +1749,7 @@ impl Agent {
                 ..Wish::of(&grip)
             },
         )?;
-        let mut held = self.card()?;
+        let mut held = self.card(client)?;
         if held.is_plain {
             return Err(not(fault::NO_PERMISSION).with("deny-admin is set"));
         }
@@ -1452,16 +1757,15 @@ impl Agent {
         if serial != b"-" && unhex(serial).as_ref() != Some(&card.facts.name) {
             return Err(not(fault::NO_CARD));
         }
-        if card.facts.prints[slot.at()].is_some() && !words.has("force") {
-            return Err(not(fault::EXISTS));
-        }
+        makes_room(card, slot, &words)?;
         Asked {
             agent: self,
             client,
         }
         .pin(card, Pin::Admin)?;
+        makes_room(card, slot, &words)?;
         store_key(card, slot, &own.key, created, wraps.as_deref())?;
-        self.count_card();
+        self.has(card);
         Ok(())
     }
     /// Files that say which card has a key. Nothing takes the place of a private key.
@@ -1491,7 +1795,7 @@ impl Agent {
     }
     /// The keys of the card become known to the agent, and the program may see what the card says.
     pub fn learn(&self, client: &mut Client, words: &Words<'_>) -> Result<()> {
-        let mut held = self.card()?;
+        let mut held = self.card(client)?;
         let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
         let serial = card.facts.name.clone();
         let all = learned(card, false)?;
@@ -1511,7 +1815,7 @@ impl Agent {
         }
         if words.has("sendinfo") {
             for (name, own) in all.iter().filter(|own| own.0 != "KEYPAIRINFO") {
-                status(client, name, own)?;
+                tell(client, name, own)?;
             }
             for (slot, _, grip) in &found {
                 let own = format!("{} {}", hex(grip), slot_name(*slot));
@@ -1523,7 +1827,7 @@ impl Agent {
     /// The public key of the card, which becomes known to the agent.
     pub fn card_key(&self, client: &mut Client, words: &mut Words<'_>) -> Result<()> {
         let first = words.next().unwrap_or_default();
-        let mut held = self.card()?;
+        let mut held = self.card(client)?;
         let card = held.card.as_mut().ok_or(not(fault::NO_CARD))?;
         let slot = chosen(card, first)?;
         let key = key(card, slot)?;

@@ -14,11 +14,18 @@ use std::{
     fmt, fs, io,
     os::unix::fs::FileTypeExt,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 /// The provider that is the card in the reader, whichever that is.
 pub const INTERNAL: &[u8] = b"internal";
+
+/// How long another program may have the reader first.
+const TURN: Duration = Duration::from_secs(20);
 
 /// Where the card is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,15 +61,19 @@ impl Place {
             Self::In(name) => Some(&name[..]),
         };
         // An empty reader is passed over for one with a card.
-        let mut why = Fault::NoReader;
-        for reader in bu_card::named(name) {
-            match reader.open().and_then(|own| Piv::choose(own).map_err(|own| own.1)) {
-                Ok(own) => return Ok(own),
-                Err(own) if matches!(why, Fault::NoReader | Fault::Empty) => why = own,
-                Err(_) => {}
+        let open = || {
+            let mut why = Fault::NoReader;
+            for reader in bu_card::named(name) {
+                match reader.open().and_then(|own| Piv::choose(own).map_err(|own| own.1)) {
+                    Ok(own) => return Ok(own),
+                    Err(Fault::Busy) => why = Fault::Busy,
+                    Err(own) if matches!(why, Fault::NoReader | Fault::Empty) => why = own,
+                    Err(_) => {}
+                }
             }
-        }
-        Err(why.into())
+            Err(why)
+        };
+        Ok(bu_card::patient(TURN, open)?)
     }
 }
 
@@ -109,10 +120,13 @@ pub struct Held {
     slot: Slot,
 }
 
-/// A PIN that somebody keeps for later. Once a card says that it is wrong, no card gets it again,
-/// because one that hears a few wrong ones takes none any more.
+/// A PIN that somebody keeps for later. It is for one card, the first one that is there when it is
+/// needed. Once that says that it is wrong, it does not get it again, because a card that hears a
+/// few wrong ones takes none any more.
 pub struct Pin {
     own: Secret,
+    /// The number of the card.
+    card: OnceLock<Vec<u8>>,
     wrong: AtomicBool,
 }
 impl Pin {
@@ -120,15 +134,28 @@ impl Pin {
         let own = Secret(own);
         Self {
             own,
+            card: OnceLock::new(),
             wrong: AtomicBool::new(false),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.own.is_empty()
     }
-    fn say(&self) -> Option<Secret> {
+    fn is_for(&self, card: &Piv) -> bool {
+        *self.card.get_or_init(|| card.number.clone()) == card.number
+    }
+    /// The PIN, if there is one that this card can hear.
+    fn say(&self, card: &Piv) -> Option<&[u8]> {
         let known = !self.own.is_empty() && !self.wrong.load(Ordering::SeqCst);
-        known.then(|| Secret(self.own.to_vec()))
+        (known && self.is_for(card)).then_some(&self.own[..])
+    }
+    fn tell(&self, card: &mut Piv) -> Done<()> {
+        let word = self.say(card).ok_or(Problem::Pin)?;
+        let done = card.verify(word);
+        if let Err(Fault::Wrong(_) | Fault::Blocked | Fault::Broken(_)) = done {
+            self.wrong.store(true, Ordering::SeqCst);
+        }
+        Ok(done?)
     }
 }
 
@@ -153,7 +180,10 @@ fn told(own: &Public) -> (Kind, Vec<u8>) {
 }
 /// The keys of the card, each with its name. Those that are for signatures come first.
 pub fn keys(place: &Place) -> Done<Vec<(Key, String)>> {
-    let mut all = place.open()?.keys()?;
+    listed(&mut place.open()?, place)
+}
+fn listed(card: &mut Piv, place: &Place) -> Done<Vec<(Key, String)>> {
+    let mut all = card.keys()?;
     all.sort_by_key(|(slot, _)| !matches!(slot.0, 0x9a | 0x9c | 0x9e));
     let own = all.into_iter().map(|(slot, own)| {
         let (kind, public) = told(&own);
@@ -165,28 +195,22 @@ pub fn keys(place: &Place) -> Done<Vec<(Key, String)>> {
     });
     Ok(own.collect())
 }
-/// Look whether a PIN is right, which the card hears once.
-pub fn check(place: &Place, pin: &Pin) -> Done<()> {
+/// The keys of the card that a PIN is for, which hears it once. Without one, nobody looks.
+pub fn checked(place: &Place, pin: &Pin) -> Done<Vec<(Key, String)>> {
     let mut card = place.open()?;
-    // One that no key waits for is not needed.
-    let Some(word) = pin.say() else { return Ok(()) };
-    let done = heard(&mut card, &word, Some(pin));
-    card.close();
-    done
-}
-fn heard(card: &mut Piv, word: &[u8], kept: Option<&Pin>) -> Done<()> {
-    let done = card.verify(word);
-    if let (Err(Fault::Wrong(_) | Fault::Blocked | Fault::Broken(_)), Some(own)) = (&done, kept) {
-        own.wrong.store(true, Ordering::SeqCst);
+    if !pin.is_empty() {
+        let done = pin.tell(&mut card);
+        card.close();
+        done?;
     }
-    Ok(done?)
+    listed(&mut card, place)
 }
 
 /// Who knows the PIN.
 pub enum Knows<'a> {
     Kept(&'a Pin),
-    /// A person, who is asked for it when the card wants it.
-    Asked(&'a mut dyn FnMut() -> Option<Secret>),
+    /// A person, who is asked for it when the card wants it. It is kept for the next time.
+    Asked(&'a mut Option<Pin>, &'a mut dyn FnMut() -> Option<Secret>),
 }
 /// The signature of a message by the card that has the key, in the form of SSH.
 pub fn sign(key: &Key, algorithm: &str, message: &[u8], pin: Knows) -> Done<Vec<u8>> {
@@ -211,12 +235,22 @@ pub fn sign(key: &Key, algorithm: &str, message: &[u8], pin: Knows) -> Done<Vec<
         _ => Err(Fault::Locked),
     };
     if matches!(made, Err(Fault::Locked)) {
-        let (word, kept) = match pin {
-            Knows::Kept(own) => (own.say(), Some(own)),
-            Knows::Asked(ask) => (ask(), None),
+        let pin = match pin {
+            Knows::Kept(own) => own,
+            Knows::Asked(kept, ask) => {
+                // The one of another card is no use here.
+                kept.take_if(|own| !own.is_for(&card));
+                match kept {
+                    Some(own) => own,
+                    None => kept.insert(Pin {
+                        own: ask().ok_or(Problem::Pin)?,
+                        card: OnceLock::new(),
+                        wrong: AtomicBool::new(false),
+                    }),
+                }
+            }
         };
-        let word = word.filter(|own| !own.is_empty()).ok_or(Problem::Pin)?;
-        heard(&mut card, &word, kept)?;
+        pin.tell(&mut card)?;
         made = card.sign(own.slot, &there, &data);
         card.close();
     }
@@ -259,11 +293,76 @@ mod tests {
         // What comes back is looked at there.
         sign(key, algorithm, b"a message", pin).map(|_| ())
     }
-    #[test]
-    fn a_card_signs_and_hears_a_wrong_pin_once() {
-        let path = std::env::temp_dir().join(format!("bu-ssh-card-{}", std::process::id()));
+    const P384: &str = "ecdsa-sha2-nistp384";
+    /// A reader at a socket, which serves one program at a time.
+    fn reader(name: &str, card: &Arc<Mutex<Card>>) -> (PathBuf, Place) {
+        let name = format!("bu-ssh-{name}-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
         let _ = fs::remove_file(&path);
         let door = UnixListener::bind(&path).unwrap();
+        let own = card.clone();
+        thread::spawn(move || {
+            loop {
+                let host = door.accept().unwrap().0;
+                let _ = Reader::new(Level::Long, 3072).serve(host, &own);
+            }
+        });
+        let place = Place::named(path.as_os_str().as_encoded_bytes()).unwrap();
+        (path, place)
+    }
+    #[test]
+    fn a_pin_is_for_one_card() {
+        let mut card = Card::new();
+        card.openpgp = None;
+        card.piv = piv(&[(0x9a, "p384")]);
+        let card = Arc::new(Mutex::new(card));
+        let (path, place) = reader("two", &card);
+        let number = |own: u8| {
+            let mut card = card.lock().unwrap();
+            card.piv.as_mut().unwrap().number(&[own; 16]);
+        };
+        let kept = Pin::new(b"123456".to_vec());
+        let all = checked(&place, &kept).unwrap();
+        let key = &all[0].0;
+        // A second card with the same key.
+        number(2);
+        let why = signs(key, P384, Knows::Kept(&kept));
+        assert!(matches!(why, Err(Problem::Pin)));
+        let mut asked = Vec::new();
+        let mut pin = None;
+        for (own, word) in [(2, "123456"), (2, "654321"), (3, "654321"), (3, "123456")] {
+            number(own);
+            let mut ask = || {
+                asked.push(own);
+                Some(Secret(word.into()))
+            };
+            let done = signs(key, P384, Knows::Asked(&mut pin, &mut ask));
+            assert_eq!(done.is_ok(), own == 2, "{own}");
+        }
+        assert_eq!(asked, [2, 3], "once for each card, whatever it said");
+        fs::remove_file(&path).unwrap();
+    }
+    #[test]
+    fn two_programs_and_one_card() {
+        let mut card = Card::new();
+        card.openpgp = None;
+        card.piv = piv(&[(0x9e, "p384")]);
+        let card = Arc::new(Mutex::new(card));
+        let (path, place) = reader("busy", &card);
+        let key = keys(&place).unwrap().remove(0).0;
+        // For longer than a reader is waited for.
+        let other = place.open().unwrap();
+        let wait = thread::spawn(move || {
+            thread::sleep(Duration::from_secs(6));
+            drop(other);
+        });
+        let mut none = || None;
+        signs(&key, P384, Knows::Asked(&mut None, &mut none)).unwrap();
+        wait.join().unwrap();
+        fs::remove_file(&path).unwrap();
+    }
+    #[test]
+    fn a_card_signs_and_hears_a_wrong_pin_once() {
         let mut card = Card::new();
         card.openpgp = None;
         card.piv = piv(&[
@@ -273,14 +372,7 @@ mod tests {
             (0x9a, "p384"),
         ]);
         let card = Arc::new(Mutex::new(card));
-        let own = card.clone();
-        thread::spawn(move || {
-            loop {
-                let host = door.accept().unwrap().0;
-                let _ = Reader::new(Level::Long, 3072).serve(host, &own);
-            }
-        });
-        let place = Place::named(path.as_os_str().as_encoded_bytes()).unwrap();
+        let (path, place) = reader("card", &card);
         let all = keys(&place).unwrap();
         let slots: Vec<_> = all
             .iter()
@@ -292,21 +384,21 @@ mod tests {
         };
 
         let good = Pin::new(b"123456".to_vec());
-        check(&place, &good).unwrap();
+        checked(&place, &good).unwrap();
         signs(&auth.0, "ecdsa-sha2-nistp384", Knows::Kept(&good)).unwrap();
         for name in ["rsa-sha2-256", "rsa-sha2-512"] {
             signs(&two.0, name, Knows::Kept(&good)).unwrap();
         }
         // Whoever has the card can use this one, and nobody is asked.
         let mut never = || panic!("asked");
-        signs(&door.0, "ecdsa-sha2-nistp256", Knows::Asked(&mut never)).unwrap();
+        signs(&door.0, "ecdsa-sha2-nistp256", Knows::Asked(&mut None, &mut never)).unwrap();
 
         // The third wrong one would lock the card.
         let bad = Pin::new(b"654321".to_vec());
         for _ in 0..4 {
             assert!(signs(&auth.0, "ecdsa-sha2-nistp384", Knows::Kept(&bad)).is_err());
         }
-        assert!(check(&place, &bad).is_ok(), "nothing is said");
+        assert!(matches!(checked(&place, &bad), Err(Problem::Pin)), "nothing is said");
         signs(&auth.0, "ecdsa-sha2-nistp384", Knows::Kept(&good)).unwrap();
 
         // Another card does not get the PIN of the first one.
@@ -315,7 +407,7 @@ mod tests {
             let why = signs(
                 &auth.0,
                 "ecdsa-sha2-nistp384",
-                Knows::Asked(&mut || panic!("asked")),
+                Knows::Asked(&mut None, &mut || panic!("asked")),
             );
             assert!(matches!(why, Err(Problem::Unknown)));
         }

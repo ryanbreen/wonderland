@@ -181,8 +181,8 @@ impl Gpg {
             Source::Card(_) | Source::Copied(..) | Source::There(_) => {
                 let primary = self.private(block, &block.primary)?;
                 let key = match from {
-                    Source::Card(place) => {
-                        self.key_of_card(place, created, usage & ENCRYPTS != 0)?
+                    Source::Card(spot) => {
+                        self.key_of_card(&spot, created, usage & ENCRYPTS != 0)?
                     }
                     Source::There(own) => *own,
                     _ => return Err(crate::unlock::no_private()),

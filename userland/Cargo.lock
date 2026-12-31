@@ -1026,6 +1026,7 @@ name = "bu-ldap"
 version = "0.1.0"
 dependencies = [
  "bu-damage",
+ "bu-secret",
 ]
 
 [[package]]

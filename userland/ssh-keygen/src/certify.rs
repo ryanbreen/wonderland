@@ -1,7 +1,7 @@
 //! Certificates: a public key that an authority signs, for users or for hosts, and what is in one.
 use crate::{
     fatal, hard, load, make::write_public, options::Options, print, show::carded, shown, wanted,
-    why, Exit, Result, Secret,
+    why, Exit, Result,
 };
 use bu_ssh::{
     ask,
@@ -237,7 +237,7 @@ pub enum By {
     /// A key, and where to look for the security key if that has it.
     Key(Box<Key>, Option<Place>),
     /// A smart card, its name for the key, and the PIN once it is known.
-    Card(Box<Key>, String, Option<Secret>),
+    Card(Box<Key>, String, Option<card::Pin>),
     /// An agent, and the name that it has for the key: the key itself, or a certificate of it.
     Agent(Agent<UnixStream>, Vec<u8>),
 }
@@ -322,13 +322,8 @@ impl Authority {
             }
             By::Key(key, None) => key.sign(algorithm, message)?,
             By::Card(key, title, pin) => {
-                let mut asks = || {
-                    if pin.is_none() {
-                        *pin = ask::ask_or_read(&format!("Enter PIN for '{title}': ")).ok();
-                    }
-                    pin.as_ref().map(|own| Secret(own.to_vec()))
-                };
-                let made = card::sign(key, algorithm, message, Knows::Asked(&mut asks));
+                let mut asks = || ask::ask_or_read(&format!("Enter PIN for '{title}': ")).ok();
+                let made = card::sign(key, algorithm, message, Knows::Asked(pin, &mut asks));
                 made.map_err(|why| io::Error::other(why.to_string()))?
             }
             By::Agent(agent, name) => agent

@@ -1,5 +1,6 @@
 //! What the menu of --edit-key changes in a key. All of it stays in memory until somebody saves it.
 use crate::{
+    card::Spot,
     certify::{self, Change, Likes, Owner, Vouch},
     change::{ends, names_again, subkey_ends},
     export::clean,
@@ -639,10 +640,10 @@ impl Gpg {
             bu_pgp::algorithm::ECDH => ENCRYPTS,
             own => bu_pgp::algorithm::usage(own),
         };
-        let Some(place) = self.ask_place(key, usage)? else {
+        let Some(spot) = self.ask_place(key, usage)? else {
             return Ok(false);
         };
-        self.into_card_from(key, &raw, place)?;
+        self.into_card_from(key, &raw, &spot)?;
         Ok(false)
     }
     /// The primary key, or the marked subkeys, to which a change belongs.
@@ -1082,7 +1083,7 @@ impl Gpg {
     }
     /// Put a private key that a file has into the card, by way of the agent. What the agent had of
     /// it before is there again if this fails.
-    fn into_card_from(&self, key: &PublicKey, raw: &[u8], place: u8) -> Result<()> {
+    fn into_card_from(&self, key: &PublicKey, raw: &[u8], spot: &Spot) -> Result<()> {
         let kept = self.store.read(key)?;
         let path = self.store.path(&key.keygrip().unwrap_or_default());
         let before = match &kept {
@@ -1097,7 +1098,7 @@ impl Gpg {
                 None
             }
         };
-        let done = self.put_in(key, place, true);
+        let done = self.put_in(key, spot);
         if let Err(e) = done {
             match before {
                 Some(old) => drop(generate::private_file(&path, &old)),
@@ -1105,7 +1106,7 @@ impl Gpg {
             }
             return Err(e);
         }
-        self.only_in_card(key, place)
+        self.only_in_card(key, spot.place)
     }
 
     /// --quick-add-adsk: let a subkey of somebody else open what is encrypted to a key.

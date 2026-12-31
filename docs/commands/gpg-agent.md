@@ -104,7 +104,13 @@ The agent also speaks with cards for OpenPGP, which keep private keys and never 
 
 On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
 
-The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
+The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. When a program gives the PIN in your place, as gpg does with `--pinentry-mode loopback`, the agent sends the card nothing that it refused before. When you type it yourself, it counts again. A PIN is for one card: if another one is in the reader by the time you have typed it, that one does not get it. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
+
+The login key of a card is for ssh without a line in *sshcontrol*. If it has one, that counts for it as for any other key.
+
+While you think about a PIN, a second ssh still gets the list of your keys, with those of the card. If it wants the card itself, it waits up to two minutes. A card that another program uses is waited for as well, for up to 20 seconds. SIGHUP does not wait: the card is let go of after the command that has it.
+
+A new key replaces one in a card only if the command names the old one, by its fingerprint, or by its keygrip where the card has no fingerprint. gpg does so with the one that it showed you in its question. In a command for the agent, such as SCD GENKEY, it is `--replaces=FINGERPRINT`. If the card has another key there by then, nothing changes. `--force` alone replaces no key.
 
 ## Options
 
@@ -284,6 +290,7 @@ These differ from the original:
 - `ssh-add -d` and `ssh-add -D` make the agent forget the passphrases of these keys as well.
 - Whoever comes by the socket for other computers gets no list of the keys, and no passphrase of a message with `GET_PASSPHRASE`. gpg on that computer asks for one itself.
 - The word confirm in *sshcontrol* counts for gpg as well, and a use for which both this and the file of the key want a question has one.
+- A key in a card goes only for a new one if the command names it, as described above. The original takes `--force` for that.
 - The words of the questions are our own.
 - A new passphrase is refused if somebody else changed the key while you typed it.
 - If pinentry is killed on a terminal that the agent cannot open, that stays without echo. The command `stty sane` helps there.

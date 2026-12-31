@@ -5,6 +5,7 @@
 //! command, and all numbers have 32 bits in the order of the processor. An answer is the body
 //! alone, with the same fields, of which the last says what went wrong.
 use super::{fault, Fault, Result, Way};
+use bu_secret::Secret;
 use std::{
     io::{ErrorKind, Read, Write},
     os::unix::net::UnixStream,
@@ -83,18 +84,16 @@ impl Socket {
         Ok(own)
     }
     fn say(&mut self, command: u32, body: &[u8], more: &[u8]) -> Result<()> {
-        let mut all = Vec::with_capacity(8 + body.len() + more.len());
-        all.extend((body.len() as u32).to_ne_bytes());
-        all.extend(command.to_ne_bytes());
-        all.extend(body);
-        all.extend(more);
-        let done = self.stream.write_all(&all);
-        bu_sys::wipe(&mut all);
-        Ok(done?)
+        let mut all = Secret::with_room(8 + body.len() + more.len());
+        all.add(&(body.len() as u32).to_ne_bytes());
+        all.add(&command.to_ne_bytes());
+        all.add(body);
+        all.add(more);
+        Ok(self.stream.write_all(&all)?)
     }
-    fn hear(&mut self, size: usize) -> Result<Vec<u8>> {
-        let mut raw = vec![0; size];
-        match self.stream.read_exact(&mut raw) {
+    fn hear(&mut self, size: usize) -> Result<Secret> {
+        let mut raw = Secret(vec![0; size]);
+        match self.stream.read_exact(&mut raw.0) {
             Ok(()) => Ok(raw),
             // It hangs up on a user who may not have a card.
             Err(error) if error.kind() == ErrorKind::UnexpectedEof => {
@@ -220,7 +219,7 @@ impl Way for Connection {
     fn has_blocks(&self) -> bool {
         self.protocol == 2
     }
-    fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>> {
+    fn transmit(&mut self, command: &[u8]) -> Result<Secret> {
         /// The size of what a caller says of the protocol, which does not come along.
         const HEAD: u32 = 16;
         let size = command.len() as u32;
@@ -285,7 +284,7 @@ mod tests {
         out.extend(b"data\x90\x00");
         out
     }
-    fn whole(raw: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    fn whole(raw: &[u8]) -> Result<(Vec<u8>, Secret)> {
         let (own, mut service) = UnixStream::pair()?;
         // What has no room there is not said.
         service.set_nonblocking(true)?;

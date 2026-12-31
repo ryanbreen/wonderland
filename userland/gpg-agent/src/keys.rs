@@ -71,8 +71,8 @@ pub fn failed(own: Failure) -> Fault {
 const ABOUT: &str =
     "Please enter your passphrase, so that the secret key can be unlocked for this session";
 /// A key in words that no program chose.
-fn named(name: &str, kept: &Kept) -> String {
-    let more = kept.attribute("Label").or(kept.remark.as_deref());
+fn named(name: &str, kept: Option<&Kept>) -> String {
+    let more = kept.and_then(|own| own.attribute("Label").or(own.remark.as_deref()));
     let more = more.filter(|own| !own.is_empty());
     let more = more.map(|own| format!("\n  ({})", String::from_utf8_lossy(own)));
     format!("\n  {name}{}", more.unwrap_or_default())
@@ -125,24 +125,35 @@ impl Agent {
         self.remember(Kind::Nonce, false, &own, word, None);
         Ok(own)
     }
-    /// Whether the user has to agree to each use of a key, by its own file or by the list for ssh,
-    /// and why, where that is not clear from them.
-    fn asks(&self, grip: &[u8], kept: &Kept, far: bool) -> (bool, Option<String>) {
-        if kept.asks(far) {
-            return (true, None);
-        }
+    /// Whether a key may be used, and whether its user has to agree to that, by its own file or by
+    /// the list for ssh, and why, where that is not clear from them. It is the same for a key in a
+    /// file, in a card that a file names, and in a card alone, which has no file.
+    fn rule(&self, wish: &Wish<'_>, kept: Option<&Kept>, far: bool) -> Result<Option<String>> {
         let list = List::of(&self.home.path);
-        (list.asks(grip), list.doubt(grip))
+        if wish.ssh.is_some() && list.is_off(wish.grip) {
+            let own = Fault::new(AGENT, fault::NO_SECRET);
+            return Err(own.with("sshcontrol switches this key off"));
+        }
+        if kept.is_some_and(|own| own.asks(far)) {
+            return Ok(Some(String::new()));
+        }
+        let asks = list.asks(wish.grip);
+        Ok(asks.then(|| list.doubt(wish.grip).unwrap_or_default()))
     }
-    /// Have the user agree to a use of a key, where that is wanted.
-    fn allowed(&self, client: &mut Client, wish: &Wish<'_>, kept: &Kept) -> Result<()> {
-        let (asks, doubt) = match wish.uses {
-            true => self.asks(wish.grip, kept, client.far),
-            false => (false, None),
-        };
-        if !asks {
+    /// Go on with a use of a key only if it may be, and its user agrees where that is wanted. This
+    /// is before every use.
+    pub fn allowed(
+        &self,
+        client: &mut Client,
+        wish: &Wish<'_>,
+        kept: Option<&Kept>,
+    ) -> Result<()> {
+        if !wish.uses {
             return Ok(());
         }
+        let Some(doubt) = self.rule(wish, kept, client.far)? else {
+            return Ok(());
+        };
         let mut about = match wish.wants {
             "" => format!(
                 "A program wants to use the key{}",
@@ -150,9 +161,9 @@ impl Agent {
             ),
             own => own.into(),
         };
-        if let Some(why) = doubt {
-            self.log(&why);
-            about = format!("{about}\n{why}");
+        if !doubt.is_empty() {
+            self.log(&doubt);
+            about = format!("{about}\n{doubt}");
         }
         about += "\nDo you want to allow this?";
         let question = Question {
@@ -175,7 +186,7 @@ impl Agent {
                 let Form::Card(own) = &kept.form else {
                     return Ok(None);
                 };
-                self.allowed(client, wish, &kept)?;
+                self.allowed(client, wish, Some(&kept))?;
                 Ok(Some((key, own.clone())))
             }
             None => {
@@ -183,7 +194,11 @@ impl Agent {
                     return Ok(None);
                 };
                 let own = all.into_iter().find(|own| own.2 == wish.grip);
-                Ok(own.map(|(slot, key, _)| (key, crate::card::shadow(&serial, slot))))
+                let Some((slot, key, _)) = own else {
+                    return Ok(None);
+                };
+                self.allowed(client, wish, None)?;
+                Ok(Some((key, crate::card::shadow(&serial, slot))))
             }
         }
     }
@@ -210,7 +225,7 @@ impl Agent {
         if let Form::Card(_) = kept.form {
             return Err(Fault::new(AGENT, fault::UNUSABLE));
         }
-        self.allowed(client, wish, &kept)?;
+        self.allowed(client, wish, Some(&kept))?;
         if let Form::Open(_) = &kept.form {
             let mut kept = kept;
             let none = Form::Card(Shadow::default());
@@ -259,7 +274,7 @@ impl Agent {
         let about = match wish.about {
             _ if client.far => format!(
                 "Please enter the passphrase to use the key{}",
-                named(&name, &kept)
+                named(&name, Some(&kept))
             ),
             "" => ABOUT.into(),
             own => own.to_owned(),

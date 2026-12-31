@@ -20,13 +20,14 @@ use std::{
 
 const TEXT: &[u8] = b"The cat sat on the mat.\n";
 /// Asks nobody, says what is in a file beside it, and counts how often. Without the file, it waits
-/// for an answer that never comes, and has something to do when its input ends. The Admin PIN of a
-/// card has a file of its own.
+/// for an answer that never comes, and has something to do when its input ends. With a file that
+/// holds it, the answer comes when that is gone. The Admin PIN of a card has a file of its own.
 const PINENTRY: &str = r#"#!/bin/sh
 echo OK; who=word
 while read -r word rest; do case $word in
     SETDESC) case $rest in *Admin*) who=admin;; *) who=word;; esac; echo OK;;
     GETPIN) echo x >> "$0.count"
+        while [ -e "$0.hold" ]; do sleep 0.1; done
         [ -e "$0.word" ] || { read -r rest; echo x > "$0.end"; exit; }
         printf 'S PIN_REPEATED\nD %s\nOK\n' "$(cat "$0.$who")";;
     CONFIRM) echo x >> "$0.count"; cat "$0.yes" || echo 'ERR 83886194 Not confirmed';;
@@ -342,8 +343,9 @@ fn it_ends_with_its_home() {
     }
 }
 
-fn a_card_has_the_keys() {
-    let lab = Lab::new("card");
+/// An agent with a new card.
+fn with_card(name: &str) -> Lab {
+    let lab = Lab::new(name);
     // A socket has a short name.
     let place = lab.0 .0.join("card");
     let door = UnixListener::bind(&place).unwrap();
@@ -358,6 +360,85 @@ fn a_card_has_the_keys() {
     fs::write(lab.0.path("scdaemon.conf"), set).unwrap();
     lab.answers("123456");
     fs::write(lab.0 .0.join("ask.admin"), "12345678").unwrap();
+    lab
+}
+/// While the user thinks about a PIN, everyone else gets an answer, and so do signals.
+fn a_card_holds_nobody_up() {
+    let lab = with_card("busy");
+    let start = Instant::now();
+    let waits = |what: &str| {
+        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    // The first command starts the agent.
+    lab.good("--card-status", b"");
+    for line in [
+        "SCD SETATTR KEY-ATTR 3 22 ed25519",
+        "SCD GENKEY --timestamp=20260105T000000 OPENPGP.3",
+    ] {
+        let own = lab.ask(line);
+        assert!(own.iter().any(|own| own == "OK"), "{own:?}");
+    }
+    let number: i32 = lab.ask("GETINFO pid")[0][2..].parse().unwrap();
+    let hold = lab.0 .0.join("ask.hold");
+    fs::write(&hold, "").unwrap();
+    lab.count();
+
+    let ssh = || {
+        let socket = UnixStream::connect(lab.0.path("S.gpg-agent.ssh")).unwrap();
+        let time = Some(Duration::from_secs(60));
+        socket.set_read_timeout(time).unwrap();
+        socket
+    };
+    let long = |own: &[u8]| [&(own.len() as u32).to_be_bytes()[..], own].concat();
+    let say = |mut socket: &UnixStream, raw: &[u8]| socket.write_all(&long(raw)).unwrap();
+    let heard = |mut socket: &UnixStream| {
+        let mut size = [0; 4];
+        socket.read_exact(&mut size).unwrap();
+        let mut own = vec![0; u32::from_be_bytes(size) as usize];
+        socket.read_exact(&mut own).unwrap();
+        own
+    };
+    let (first, second) = (ssh(), ssh());
+    let list = |socket: &UnixStream| {
+        say(socket, &[11]);
+        let own = heard(socket);
+        assert_eq!(own[..5], [12, 0, 0, 0, 1]);
+        let size = u32::from_be_bytes(own[5..9].try_into().unwrap()) as usize;
+        own[9..9 + size].to_vec()
+    };
+    let blob = list(&first);
+    let sign = [&[13][..], &long(&blob), &long(b"a message"), &[0; 4]].concat();
+    say(&first, &sign);
+    while !lab.0 .0.join("ask.count").exists() {
+        waits("no question");
+    }
+    // The question is open now. Another ssh finds the key, and its request waits.
+    assert_eq!(list(&second), blob);
+    say(&second, &sign);
+    bu_sys::signal::kill(number, bu_sys::signal::SIGHUP).unwrap();
+    let is_there = || lab.ask("GETINFO pid")[0] == format!("D {number}");
+    assert!(is_there());
+    assert_eq!(list(&ssh()), blob);
+    assert_eq!(lab.count(), 1);
+    bu_sys::signal::kill(number, bu_sys::signal::SIGTERM).unwrap();
+    // It takes nobody else in, and is done when these two are.
+    while UnixStream::connect(lab.0.path("S.gpg-agent")).is_ok() {
+        waits("the signal waits for the card");
+    }
+    fs::remove_file(&hold).unwrap();
+    for socket in [&first, &second] {
+        assert_eq!(heard(socket)[0], 14);
+    }
+    // The card was let go of in between, so that it had to hear the PIN again.
+    assert_eq!(lab.count(), 1);
+    drop((first, second));
+    while bu_sys::signal::kill(number, 0).is_ok() {
+        waits("it is still there");
+    }
+}
+fn a_card_has_the_keys() {
+    let lab = with_card("card");
     let loose = "--batch --pinentry-mode loopback --passphrase= --quick-generate-key";
     lab.good(&format!("{loose} soft@example.org ed25519 sign"), b"");
     let seen = lab.good("--card-status --with-colons", b"");
@@ -394,6 +475,17 @@ fn a_card_has_the_keys() {
     lab.good(&format!("{user} -s"), TEXT);
     assert_eq!(tries(&lab), 3);
 
+    // Neither a passphrase for files nor one for a key locks a card, however often it is given.
+    lab.ask("SCD DISCONNECT");
+    let given = "--batch --pinentry-mode loopback --passphrase wrong-one";
+    let file = lab.0 .0.join("sealed.gpg");
+    fs::write(&file, &sealed).unwrap();
+    let files = format!("{0} {0} {0} {0}", file.display());
+    let (code, _, err) = lab.run(&format!("{given} --decrypt-files {files}"), b"");
+    assert_ne!(code, 0);
+    assert_eq!(tries(&lab), 2, "{err}");
+    lab.good("--batch -d", &sealed);
+
     // A key of this computer goes there, and is not here any more.
     let seen = lab.good("--with-colons --with-keygrip -K soft@example.org", b"");
     let seen = String::from_utf8(seen).unwrap();
@@ -417,7 +509,8 @@ fn main() -> ExitCode {
         _ => {}
     }
     let only = args.find(|own| !own.as_encoded_bytes().starts_with(b"-"));
-    let all: [(&str, fn()); 8] = [
+    let all: [(&str, fn()); 9] = [
+        ("a_card_holds_nobody_up", a_card_holds_nobody_up),
         ("a_card_has_the_keys", a_card_has_the_keys),
         ("a_key_asks_at_each_use", a_key_asks_at_each_use),
         ("a_question_ends_by_itself", a_question_ends_by_itself),

@@ -329,6 +329,10 @@ lists all of them. Nothing changes until
 and
 .B quit
 asks whether you want it.
+.IP
+The addresses that you choose with
+.B tsign
+are a limit for the names that this owner signs. Somebody whom the owner makes such an introducer in turn has the limit that the owner sets, or none.
 .SS "Smart cards"
 A card for OpenPGP keeps three private keys, for signatures, for decryption, and for logins. It uses them itself, and never gives them out. The agent
 speaks with it: see gpg\-agent(1) for the readers. A PIN is asked for by the agent as well, and a wrong one is never tried a second time, since the card
@@ -849,7 +853,9 @@ Do not check the signature of a message that is written out.
 Ask this one, such as hkps://keys.example.org, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four
 speak the protocol of key servers.
 .IP
-ldap://ldap.example.org asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port. An address can have more:
+ldap://ldap.example.org asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port, 389. A server that has only port 636 is
+.BI ldap: host :::::ldaptls\fR.
+An address can have more:
 .BI ldap:// host : port / base ????bindname= user ,password= word\fR,
 or
 .BI ldap: host : port : user : password : base : flags\fR,

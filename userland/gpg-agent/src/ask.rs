@@ -181,6 +181,12 @@ fn is_gone(own: &UnixStream) -> bool {
     let done = wait_ready(&mut ready, Some(Duration::ZERO));
     done.is_ok() && ready[0].ready || cfg!(target_os = "macos") && own.peer_addr().is_err()
 }
+impl Client {
+    /// Whether nobody waits for the answer any more.
+    pub fn is_gone(&self) -> bool {
+        self.socket.as_ref().is_some_and(is_gone)
+    }
+}
 /// The one place for questions: what is asked there now, in words for whoever waits.
 #[derive(Default)]
 pub struct Screen {
@@ -329,7 +335,7 @@ impl Agent {
             };
             let what = what.clone();
             drop(now);
-            if client.socket.as_ref().is_some_and(is_gone) {
+            if client.is_gone() {
                 return Err(gone());
             }
             if !is_told && start.elapsed() >= PATIENCE {
@@ -502,8 +508,7 @@ impl Agent {
         let mut own = talk.inquire(what, 255)?;
         // A text ends where C has its end.
         if let Some(end) = own.iter().position(|b| *b == 0) {
-            bu_sys::wipe(&mut own.0[end..]);
-            own.0.truncate(end);
+            own.cut(end);
         }
         Ok(own)
     }

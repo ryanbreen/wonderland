@@ -50,18 +50,21 @@ impl Piv {
             fresh: false,
             asked: Vec::new(),
         };
-        // The number of the card (part 1, section 3.1.2): the form of FASC-N of a card that is no
-        // agency's, a number, the day it ends, and no signature.
-        let number: Vec<u8> = (0x10..0x20).collect();
+        own.number(&std::array::from_fn(|at| 0x10 + at as u8));
+        own
+    }
+    /// The number of the card (part 1, section 3.1.2): the form of FASC-N of a card that is no
+    /// agency's, a number, the day it ends, and no signature.
+    pub fn number(&mut self, number: &[u8; 16]) {
         let holder = [
             tlv::value(0x30, &[0; 25]),
-            tlv::value(0x34, &number),
+            tlv::value(0x34, number),
             tlv::value(0x35, b"20991231"),
             tlv::value(0x3e, &[]),
             tlv::value(0xfe, &[]),
         ];
-        own.objects.insert(vec![0x5f, 0xc1, 2], holder.concat());
-        own
+        self.objects
+            .insert(vec![0x5f, 0xc1, 2], holder.concat());
     }
     /// A key that a file holds, or a new one of "rsa1024", "rsa2048", "rsa3072", "p256", or "p384",
     /// with a certificate that it signs itself.

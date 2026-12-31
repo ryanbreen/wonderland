@@ -23,7 +23,10 @@ pub mod tlv;
 pub use command::Card;
 pub use device::{named, readers, Reader};
 
-use std::{fmt, io};
+use std::{
+    fmt, io, thread,
+    time::{Duration, Instant},
+};
 
 /// Why something did not come of a card.
 #[derive(Debug)]
@@ -57,6 +60,20 @@ pub enum Fault {
     Io(io::Error),
 }
 pub type Result<T> = std::result::Result<T, Fault>;
+
+/// Do something with a reader that another program can have just now, which gets so much time to be
+/// done with it.
+pub fn patient<T>(wait: Duration, mut run: impl FnMut() -> Result<T>) -> Result<T> {
+    let since = Instant::now();
+    loop {
+        match run() {
+            Err(Fault::Busy) if since.elapsed() < wait => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+}
 
 impl From<io::Error> for Fault {
     fn from(error: io::Error) -> Self {

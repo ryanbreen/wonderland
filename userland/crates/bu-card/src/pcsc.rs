@@ -6,6 +6,7 @@ use super::{
     command::Link,
     Fault, Result,
 };
+use bu_secret::Secret;
 use std::io::ErrorKind;
 
 #[cfg(all(test, target_os = "macos"))]
@@ -44,7 +45,7 @@ trait Way: Send {
     /// The card's answer to its reset. This fails when the card is not the same one any more.
     fn answer(&mut self) -> Result<Vec<u8>>;
     fn has_blocks(&self) -> bool;
-    fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>>;
+    fn transmit(&mut self, command: &[u8]) -> Result<Secret>;
     fn leave(&mut self);
 }
 
@@ -81,7 +82,7 @@ impl Link for Service {
     fn doubts(&self) -> bool {
         true
     }
-    fn exchange(&mut self, command: &[u8]) -> Result<Vec<u8>> {
+    fn exchange(&mut self, command: &[u8]) -> Result<Secret> {
         match self.0.has_blocks() {
             true => self.0.transmit(command),
             false => block::characters(command, &mut |raw: &[u8], _: u8| self.0.transmit(raw)),

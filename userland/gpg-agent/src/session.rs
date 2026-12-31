@@ -56,7 +56,7 @@ const HELP: &[&str] = &[
     "INPUT",
     "OUTPUT",
     "SCD COMMAND",
-    "KEYTOCARD [--force] GRIP SERIAL KEY [TIME [WRAPS]]",
+    "KEYTOCARD [--force] [--replaces=OLD] GRIP SERIAL KEY [TIME [WRAPS]]",
     "KEYWRAP_KEY [--clear] --import|--export",
     "IMPORT_KEY [--unattended] [--force] [--timestamp=TIME] [NONCE]",
     "EXPORT_KEY [--cache-nonce=N] [--openpgp | --mode1003] GRIP",
@@ -1274,6 +1274,16 @@ mod tests {
         let own = out.0.lock().unwrap().clone();
         own
     }
+    fn ssh_client() -> Client {
+        Client {
+            talk: None,
+            socket: None,
+            front: Front::default(),
+            mode: Mode::Ask,
+            notify: false,
+            far: false,
+        }
+    }
     const MAKE: &[u8] =
         b"GENKEY --inq-passwd --preset\nD (genkey(ecc(curve 7:Ed25519)(flags eddsa)))\n\
         END\nD some word\nEND\n";
@@ -1382,12 +1392,10 @@ mod tests {
         });
         std::fs::remove_dir_all(&home).unwrap();
     }
-    /// The same with a card that is a program.
-    #[test]
-    fn whatever_is_said_to_a_card_gets_an_answer() {
+    /// An agent with a card that is a program.
+    fn with_card(home: &Path) -> Agent {
         use bu_testcard::{Card, Level, Reader};
-        let home = std::env::temp_dir().join(format!("gpg-agent-scd-{}", std::process::id()));
-        let own = agent(&home);
+        let own = agent(home);
         let place = home.join("card");
         let door = std::os::unix::net::UnixListener::bind(&place).unwrap();
         std::thread::spawn(move || {
@@ -1398,6 +1406,106 @@ mod tests {
         });
         let set = format!("reader-port {}\n", place.display());
         std::fs::write(home.join("scdaemon.conf"), set).unwrap();
+        own
+    }
+    #[test]
+    fn a_card_loses_no_key_and_no_pin() {
+        let home = std::env::temp_dir().join(format!("gpg-agent-card-{}", std::process::id()));
+        let own = with_card(&home);
+        // What comes back up to the end of the last command. An answer that it did not want is a
+        // command of its own, and no part of this.
+        let say = |raw: &str| {
+            let count = raw.matches("SCD ").count() + raw.matches("LEARN --f").count();
+            let raw = format!("OPTION pinentry-mode=loopback\n{raw}");
+            let all = String::from_utf8_lossy(&told(&own, raw.as_bytes())).into_owned();
+            let mut left = 2 + count - raw.matches("SCD LEARN").count();
+            let mut out = String::new();
+            for own in all.lines() {
+                out = format!("{out}{own}\n");
+                left -= usize::from(own.starts_with("OK") || own.starts_with("ERR"));
+                if left == 0 {
+                    break;
+                }
+            }
+            out
+        };
+        let admin = "D 12345678\nEND\n";
+        let has = |place: u8| {
+            let all = say("SCD GETATTR KEY-FPR\n");
+            let own = all.split(&format!("S KEY-FPR {place} ")).nth(1);
+            own.map(|own| own[..40].to_owned())
+        };
+        let make = |options: &str| {
+            let line = format!("SCD GENKEY {options} --timestamp=20260105T000000 OPENPGP.3\n");
+            say(&format!("{line}{admin}"))
+        };
+        let kind = |options: &str, kind: &str| {
+            say(&format!("SCD SETATTR KEY-ATTR {options} 3 {kind}\n{admin}"))
+        };
+        assert!(!kind("--force", "22 ed25519").contains("ERR"));
+
+        // A key goes only for one that its owner has named.
+        assert!(!make("--force").contains("ERR"));
+        let first = has(3).unwrap();
+        let other = "0123456789ABCDEF0123456789ABCDEF01234567";
+        let wrong = format!("--force --replaces={other}");
+        for own in ["", "--force", "--force --replaces=none", &wrong] {
+            assert!(make(own).contains("File exists"), "{own}");
+            assert!(kind(own, "19 nistp256").contains("File exists"), "{own}");
+        }
+        assert_eq!(has(3), Some(first.clone()));
+        assert!(!make(&format!("--replaces={first}")).contains("ERR"));
+        assert_ne!(has(3), Some(first.clone()));
+        assert!(make(&format!("--replaces={first}")).contains("File exists"));
+        // Neither does a new key come where another one was expected.
+        let place = format!("SCD GENKEY --force --replaces={other} OPENPGP.1\n{admin}");
+        assert!(say(&place).contains("File exists") && has(1).is_none());
+
+        // The same wrong PIN comes to the card once, for each kind of PIN.
+        let left = |at: usize| {
+            let all = say("SCD GETATTR CHV-STATUS\n");
+            let own = all.split("CHV-STATUS ").nth(1).unwrap().lines().next();
+            own.unwrap().split('+').nth(at).unwrap().to_owned()
+        };
+        let sign = |word: &str| {
+            let raw = "00".repeat(32);
+            say(&format!("SCD SETDATA {raw}\nSCD PKAUTH OPENPGP.3\nD {word}\nEND\n"))
+        };
+        say("SCD DISCONNECT\n");
+        for _ in 0..4 {
+            assert!(sign("a wrong word").contains("Bad PIN"));
+            let name = "SCD SETATTR DISP-NAME Doe<<Jane\nD a wrong word\nEND\n";
+            assert!(say(name).contains("Bad PIN"));
+        }
+        assert_eq!((left(5), left(7)), ("2".into(), "2".into()));
+        assert!(!sign("123456").contains("ERR"));
+        assert_eq!(left(5), "3");
+
+        // The list for ssh counts for a key that is in the card alone.
+        let all = say("SCD LEARN --force\n");
+        let grip = all.split("KEYPAIRINFO ").nth(1).unwrap()[..40].to_owned();
+        let file = home.join(format!("private-keys-v1.d/{grip}.key"));
+        for has_file in [false, true] {
+            if has_file {
+                assert!(say("LEARN --force\n").contains("OK"));
+            }
+            assert_eq!(file.exists(), has_file);
+            let list = |own: &str| std::fs::write(home.join("sshcontrol"), own).unwrap();
+            list(&format!("{grip} 0 confirm\n"));
+            assert!(sign("123456").contains("INQUIRE CONFIRM"));
+            list(&format!("!{grip} 0\n"));
+            assert!(sign("123456").contains("No secret key"));
+            assert!(own.answer(&mut ssh_client(), &[11])[..] == [12, 0, 0, 0, 0]);
+            list(&format!("{grip} 0\n"));
+            assert!(!sign("123456").contains("ERR"));
+            assert!(own.answer(&mut ssh_client(), &[11])[..5] == [12, 0, 0, 0, 1]);
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+    #[test]
+    fn whatever_is_said_to_a_card_gets_an_answer() {
+        let home = std::env::temp_dir().join(format!("gpg-agent-scd-{}", std::process::id()));
+        let own = with_card(&home);
         let answer = "D 12345678\nEND\nD 123456\nEND\n";
         let (word, data) = ("OPTION pinentry-mode=loopback\n", "00".repeat(32));
         let serial = "D276000124010304FFFE000004710000";
@@ -1436,14 +1544,7 @@ mod tests {
         let made = String::from_utf8_lossy(&told(&own, make)).into_owned();
         let grip = made.split("KEYGRIP ").nth(1).unwrap()[..40].to_owned();
         std::fs::write(home.join("sshcontrol"), format!("{grip} 0\n")).unwrap();
-        let mut client = Client {
-            talk: None,
-            socket: None,
-            front: Front::default(),
-            mode: Mode::Ask,
-            notify: false,
-            far: false,
-        };
+        let mut client = ssh_client();
         let mut say = |raw: &[u8]| own.answer(&mut client, raw);
         let long = |own: &[u8]| [&(own.len() as u32).to_be_bytes()[..], own].concat();
         // The list has the one key, which signs, and another one cannot come in without a question.

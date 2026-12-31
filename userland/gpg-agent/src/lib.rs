@@ -217,7 +217,7 @@ impl Agent {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.clear();
         drop(cache);
-        self.drop_card();
+        self.cards.forget();
         match self.start.settings() {
             Ok(set) => self.take(set),
             Err(why) => self.log(why),

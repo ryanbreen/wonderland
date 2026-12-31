@@ -66,6 +66,23 @@ fn odd() -> Failure {
     Failure::new(fault::text(code), 2 << 24 | code)
 }
 
+/// A place for a new key, with the name of the key that is lost then. Somebody has read that name,
+/// and the agent replaces no other key.
+#[derive(Clone)]
+pub struct Spot {
+    pub place: u8,
+    old: Option<String>,
+}
+impl Spot {
+    fn there(&self) -> &str {
+        self.old.as_deref().unwrap_or("empty")
+    }
+    fn options(&self) -> String {
+        let old = self.old.as_deref().unwrap_or("none");
+        format!("--force --replaces={old}")
+    }
+}
+
 /// What a card says about itself.
 struct Facts(Vec<(String, Vec<u8>)>);
 impl Facts {
@@ -98,6 +115,23 @@ impl Facts {
     fn print(&self, place: u8) -> Option<Vec<u8>> {
         let own = unhex(self.of("KEY-FPR", place)?.as_bytes())?;
         own.iter().any(|b| *b != 0).then_some(own)
+    }
+    /// The keygrip of a key that can be read.
+    fn grip(&self, place: u8) -> Option<String> {
+        let name = place_name(place);
+        let mut all = self.0.iter().filter(|own| own.0 == "KEYPAIRINFO");
+        all.find_map(|own| {
+            let own = String::from_utf8_lossy(&own.1);
+            let mut words = own.split(' ');
+            let grip = words.next()?.to_owned();
+            (words.next() == Some(&name)).then_some(grip)
+        })
+    }
+    /// A place with the key that it has now. One without a fingerprint has its keygrip for a name.
+    fn spot(&self, place: u8) -> Spot {
+        let old = self.print(place).map(|own| hex(&own));
+        let old = old.or_else(|| self.grip(place));
+        Spot { place, old }
     }
     fn time(&self, place: u8) -> u64 {
         let own = self.of("KEY-TIME", place);
@@ -443,17 +477,7 @@ impl Gpg {
         let print = |own: u8| facts.print(own).map(|own| hex(&own)).unwrap_or_default();
         line(format!("fpr:{}:", three(&print)));
         line(format!("fprtime:{}:", three(&|own| facts.time(own).to_string())));
-        let grip = |place: u8| {
-            let name = place_name(place);
-            let mut all = facts.0.iter().filter(|own| own.0 == "KEYPAIRINFO");
-            let own = all.find_map(|own| {
-                let own = String::from_utf8_lossy(&own.1).into_owned();
-                let mut words = own.split(' ');
-                let grip = words.next()?.to_owned();
-                (words.next() == Some(&name)).then_some(grip)
-            });
-            own.unwrap_or_else(|| "0".repeat(40))
-        };
+        let grip = |place: u8| facts.grip(place).unwrap_or_else(|| "0".repeat(40));
         line(format!("grp:{}:", three(&grip)));
     }
 
@@ -832,7 +856,12 @@ impl Gpg {
     fn key_kinds(&self, facts: &Facts) -> Result<()> {
         for (place, (name, usage)) in (1..=3).zip(PLACES) {
             let now = facts.kind(place).map(|own| own.1).unwrap_or_default();
-            self.person(format_args!("\n{name}, which is {now} now:"));
+            let spot = facts.spot(place);
+            let lost = match &spot.old {
+                Some(own) => format!(" (another kind replaces the key {own})"),
+                None => String::new(),
+            };
+            self.person(format_args!("\n{name}, which is {now} now{lost}:"));
             self.person("   1  RSA\n   2  on an elliptic curve\n");
             let is_rsa = loop {
                 let Some(own) = self.line("cardedit.genkeys.algo", "Your choice? ")? else {
@@ -876,8 +905,9 @@ impl Gpg {
             if kind == now {
                 continue;
             }
+            let options = spot.options();
             let done = self.card(format_args!(
-                "SETATTR KEY-ATTR --force {place} {number} {kind}"
+                "SETATTR KEY-ATTR {options} {place} {number} {kind}"
             ));
             if !self.did(&format!("the card takes no {kind} there"), done)? {
                 return Ok(());
@@ -941,9 +971,10 @@ impl Gpg {
     }
 
     /// Have the card make a key, and the agent know that it is there.
-    pub fn key_of_card(&self, place: u8, created: u32, encrypts: bool) -> Result<PublicKey> {
+    pub fn key_of_card(&self, spot: &Spot, created: u32, encrypts: bool) -> Result<PublicKey> {
         let time = stamp(created.into());
-        self.card(format_args!("GENKEY --timestamp={time} --force {place}"))?;
+        let (options, place) = (spot.options(), spot.place);
+        self.card(format_args!("GENKEY --timestamp={time} {options} {place}"))?;
         self.known_in_card(place, created, encrypts)
     }
     /// The public part of a key in the card, which the agent uses for this program from now on.
@@ -954,12 +985,12 @@ impl Gpg {
         key.ok_or_else(odd)
     }
     /// Move a new key of the agent into the card. A copy stays in a file, with its passphrase.
-    pub fn into_card(&self, own: Held, place: u8, name: &str) -> Result<Rc<Held>> {
+    pub fn into_card(&self, own: Held, spot: &Spot, name: &str) -> Result<Rc<Held>> {
         let key = own.key().clone();
         let done = self.copied(&key).and_then(|()| {
-            self.put_in(&key, place, true)?;
+            self.put_in(&key, spot)?;
             self.link.delete(&key)?;
-            self.known_in_card(place, key.created, place == 2)
+            self.known_in_card(spot.place, key.created, spot.place == 2)
         });
         // Without a card that has it, nobody wants the key.
         let kept = done.inspect_err(|_| drop(self.link.delete(&key)))?;
@@ -969,7 +1000,7 @@ impl Gpg {
     fn copied(&self, key: &PublicKey) -> Result<()> {
         let block = Keyblock::new(key.clone());
         let body = self.exported(&block, key, &mut String::new())?;
-        let mut raw = Secret(Vec::new());
+        let mut raw = Secret::with_room(body.len() + 16);
         written(tag::SECRET_KEY, &body, &mut raw.0);
         let path = self.set.home.join(format!("sk_{}.gpg", key.long_id()));
         crate::generate::private_file(&path, &raw)?;
@@ -981,7 +1012,7 @@ impl Gpg {
         Ok(())
     }
     /// Put a private key of the agent into the card.
-    pub fn put_in(&self, key: &PublicKey, place: u8, force: bool) -> Result<Said> {
+    pub fn put_in(&self, key: &PublicKey, spot: &Spot) -> Result<Said> {
         let serial = self.card("SERIALNO")?;
         let serial = serial.note("SERIALNO").unwrap_or_default();
         let serial = serial.split(' ').next().unwrap_or_default().to_owned();
@@ -992,10 +1023,9 @@ impl Gpg {
             (algorithm::ECDH, Some(own)) => format!(" 03{}", hex(own)),
             _ => String::new(),
         };
-        let force = if force { "--force " } else { "" };
-        let place = place_name(place);
+        let (options, place) = (spot.options(), place_name(spot.place));
         let about = About::new("export", "", key, key);
-        let line = format!("KEYTOCARD {force}{grip} {serial} {place} {time}{wraps}");
+        let line = format!("KEYTOCARD {options} {grip} {serial} {place} {time}{wraps}");
         Held::new(&self.link, key, about)?.by_name(line)
     }
 
@@ -1005,8 +1035,11 @@ impl Gpg {
         let own = self.line("cardedit.genkeys.backup_enc", text)?;
         let Some(own) = own else { return Ok(()) };
         let copies = !matches!(own.as_bytes().first(), Some(b'n' | b'N'));
-        if (1..=3).any(|own| facts.print(own).is_some()) {
+        if (1..=3).any(|own| facts.spot(own).old.is_some()) {
             self.con.log("Note: keys are already stored on the card!");
+            for (place, (name, _)) in (1..=3).zip(PLACES) {
+                self.person(format_args!("   {name}: {}", facts.spot(place).there()));
+            }
             let text = "Make new ones in their place?";
             if !self.agrees("cardedit.genkeys.replace_keys", text)? {
                 return Ok(());
@@ -1042,16 +1075,17 @@ impl Gpg {
     fn keys_with(&mut self, facts: &Facts, copies: bool) -> Result<Option<Keyblock>> {
         self.card(format_args!("CHECKPIN {}", hex(&facts.serial())))?;
         let mut plan = Plan::new(crate::generate::time());
-        plan.make = Source::Card(1);
+        plan.make = Source::Card(facts.spot(1));
         plan.usage = SIGNS | CERTIFIES;
         let second = match copies {
             true => {
                 let own = facts.kind(2).ok_or_else(odd)?.1;
-                Source::Copied(crate::generate::kind(&own, Some(ENCRYPTS))?, 2)
+                Source::Copied(crate::generate::kind(&own, Some(ENCRYPTS))?, facts.spot(2))
             }
-            false => Source::Card(2),
+            false => Source::Card(facts.spot(2)),
         };
-        plan.subs = vec![(Source::Card(3), AUTHENTICATES), (second, ENCRYPTS)];
+        let third = Source::Card(facts.spot(3));
+        plan.subs = vec![(third, AUTHENTICATES), (second, ENCRYPTS)];
         let Some(end) = self.ask_end(crate::generate::time())? else {
             return Ok(None);
         };
@@ -1113,7 +1147,7 @@ impl Gpg {
         }
     }
     /// Which place of a card is for a key, with a question where others would do as well.
-    pub fn ask_place(&self, key: &PublicKey, usage: u8) -> Result<Option<u8>> {
+    pub fn ask_place(&self, key: &PublicKey, usage: u8) -> Result<Option<Spot>> {
         let facts = self.some_card()?;
         let can = algorithm::usage(key.algorithm);
         let fits = |own: &u8| {
@@ -1129,11 +1163,8 @@ impl Gpg {
         self.person("Which place of the card is for the key?\n");
         for own in &all {
             let name = PLACES[usize::from(own - 1)].0;
-            let there = match facts.print(*own) {
-                Some(own) => format!(", which has {} now", hex(&own)),
-                None => String::new(),
-            };
-            self.person(format_args!("   {own}  {name}{there}"));
+            let spot = facts.spot(*own);
+            self.person(format_args!("   {own}  {name}: {}", spot.there()));
         }
         self.person("");
         let place = loop {
@@ -1146,15 +1177,16 @@ impl Gpg {
                 None => self.person("There is no such choice."),
             }
         };
-        if facts.print(place).is_some() {
+        let spot = facts.spot(place);
+        if let Some(own) = &spot.old {
             self.con
                 .log("WARNING: such a key has already been stored on the card!");
-            let text = "Put this key in its place?";
-            if !self.agrees("cardedit.genkeys.replace_key", text)? {
+            let text = format!("Put this key in the place of {own}?");
+            if !self.agrees("cardedit.genkeys.replace_key", &text)? {
                 return Ok(None);
             }
         }
-        Ok(Some(place))
+        Ok(Some(spot))
     }
     /// Copy a private key of the agent into the card, where nothing has asked it to stay out.
     pub fn to_card(&self, key: &PublicKey, usage: u8) -> Result<Option<u8>> {
@@ -1162,12 +1194,12 @@ impl Gpg {
             self.con.log("the key is in a card already");
             return Ok(None);
         }
-        let Some(place) = self.ask_place(key, usage)? else {
+        let Some(spot) = self.ask_place(key, usage)? else {
             return Ok(None);
         };
-        let done = self.put_in(key, place, true);
+        let done = self.put_in(key, &spot);
         let what = "the key did not go into the card";
-        Ok(self.did(what, done)?.then_some(place))
+        Ok(self.did(what, done)?.then_some(spot.place))
     }
     /// Take the private key away that is in the card now, so that the card is the only one with it.
     pub fn only_in_card(&self, key: &PublicKey, place: u8) -> Result<()> {
@@ -1185,11 +1217,8 @@ impl Gpg {
         let facts = self.some_card()?;
         self.person("What is the new key of the card for?\n");
         for (own, (name, _)) in (1..=3).zip(PLACES) {
-            let there = match facts.print(own) {
-                Some(own) => format!(", which has {} now", hex(&own)),
-                None => String::new(),
-            };
-            self.person(format_args!("   {own}  {name}{there}"));
+            let spot = facts.spot(own);
+            self.person(format_args!("   {own}  {name}: {}", spot.there()));
         }
         self.person("");
         let place: u8 = loop {
@@ -1202,16 +1231,17 @@ impl Gpg {
                 None => self.person("There is no such choice."),
             }
         };
-        if facts.print(place).is_some() {
+        let spot = facts.spot(place);
+        if let Some(own) = &spot.old {
             self.con
                 .log("WARNING: such a key has already been stored on the card!");
-            let text = "Make a new one in its place?";
-            if !self.agrees("cardedit.genkeys.replace_key", text)? {
+            let text = format!("Make a new one in the place of {own}?");
+            if !self.agrees("cardedit.genkeys.replace_key", &text)? {
                 return Ok(None);
             }
         }
         let usage = PLACES[usize::from(place - 1)].1 & !CERTIFIES;
-        Ok(Some((Source::Card(place), usage)))
+        Ok(Some((Source::Card(spot), usage)))
     }
 }
 const OWN_FAULT: u32 = 2 << 24 | 1;

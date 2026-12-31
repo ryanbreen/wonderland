@@ -23,7 +23,7 @@ use std::{
 };
 
 /// A reader at a socket, which goes with it.
-struct Place(PathBuf);
+struct Place(PathBuf, Arc<Mutex<StandIn>>);
 impl Drop for Place {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -38,12 +38,13 @@ impl Place {
         let _ = std::fs::remove_file(&path);
         let door = UnixListener::bind(&path).unwrap();
         let card = Arc::new(Mutex::new(card));
+        let own = card.clone();
         thread::spawn(move || {
             for stream in door.incoming().flatten() {
                 let _ = make().serve(stream, &card);
             }
         });
-        Self(path)
+        Self(path, own)
     }
     fn open(&self) -> Card {
         open(&self.0).unwrap()
@@ -81,7 +82,7 @@ fn whole(place: &Place) {
     // An object that takes several commands, or several blocks, both ways.
     let long: Vec<u8> = (0..1900u32).map(|n| (n * 7 >> 3) as u8).collect();
     own.put(0x0102, &long).unwrap();
-    assert_eq!(own.get(0x0102).unwrap(), long);
+    assert_eq!(own.get(0x0102).unwrap()[..], long);
 
     // A key of RSA that the card makes, and one that comes from outside.
     let Public::Rsa { n, e } = own.make(Slot::Sign).unwrap() else {
@@ -273,7 +274,7 @@ fn pins_and_what_becomes_of_them() {
     own.put(0x5e, b"jane").unwrap();
     own.forget();
     own.erase().unwrap();
-    assert_eq!(own.get(0x5e).unwrap(), b"");
+    assert_eq!(own.get(0x5e).unwrap()[..], b""[..]);
     assert_eq!(own.facts.left(), [3, 0, 3]);
     own.verify(Pin::Admin, b"12345678").unwrap();
 }
@@ -363,6 +364,34 @@ fn keys_for_an_identity() {
     drop(own);
     let own = Piv::choose(usual().open());
     assert!(matches!(own, Err((_, Fault::NoApplication))));
+}
+/// A PIN never goes to another card than the one that somebody chose.
+#[test]
+fn another_card_hears_no_pin() {
+    let place = usual();
+    let mut own = place.openpgp();
+    let change = |number| {
+        let mut card = place.1.lock().unwrap();
+        card.openpgp.as_mut().unwrap().number = number;
+    };
+    change([0xff, 0xfe, 0, 0, 4, 0x72]);
+    let gone = |done: super::Result<()>| matches!(done, Err(Fault::Gone));
+    assert!(gone(own.verify(Pin::Sign, b"654321")));
+    assert!(gone(own.verify(Pin::Admin, b"87654321")));
+    assert!(gone(own.change(Pin::Sign, b"654321", b"777777")));
+    assert!(gone(own.reset(None, b"777777")) && gone(own.renew()));
+    assert_eq!(own.count().unwrap(), [3, 0, 3]);
+    change([0xff, 0xfe, 0, 0, 4, 0x71]);
+    own.verify(Pin::Sign, b"123456").unwrap();
+    drop(own);
+
+    place.1.lock().unwrap().piv = Some(bu_testcard::Piv::new());
+    let mut own = place.piv();
+    let mut card = place.1.lock().unwrap();
+    card.piv.as_mut().unwrap().number(&[7; 16]);
+    drop(card);
+    assert!(gone(own.verify(b"654321")));
+    assert_eq!(own.left().unwrap(), Some(3));
 }
 #[test]
 fn kinds_of_keys() {
