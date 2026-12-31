@@ -1,7 +1,10 @@
 //! Which symbol names an address.
 use crate::View;
-use bu_elf::{cli::*, versions::Versions, Elf, Relocation, Section};
-use std::cmp::Reverse;
+use bu_elf::{
+    cli::*, contents::compression_header, versions::Versions, Elf, Relocation, Section, ABSOLUTE,
+    COMMON,
+};
+use std::{cmp::Reverse, collections::HashMap};
 
 /// The kinds of a symbol, the one that names an address first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,15 +19,23 @@ pub struct Label {
     pub size: u64,
     pub section: usize,
     pub class: Class,
+    /// The name ends in the version of the symbol.
+    pub versioned: bool,
     /// Global symbols come before weak ones, and those before local ones.
     rank: u8,
     /// An entry of the procedure linkage table, which the symbol table does not hold.
     synthetic: bool,
 }
 pub struct Labels {
+    /// Every label, by address, and where the lists below find them.
     all: Vec<Label>,
+    every: Vec<u32>,
+    placed: Vec<u32>,
+    homes: HashMap<usize, Vec<u32>>,
     /// They come from the dynamic table: the file is stripped.
-    dynamic: bool,
+    pub dynamic: bool,
+    /// There are mapping symbols, which name nothing.
+    mapped: bool,
 }
 
 /// A name and the distance from it.
@@ -47,28 +58,36 @@ impl Labels {
             Some(table) => e.symbols(table).map_err(bad)?,
             None => Vec::new(),
         };
+        let mapped = symbols.iter().any(|s| s.mapping());
         for (i, s) in symbols.iter().enumerate().skip(1) {
             if s.name.is_empty()
-                || matches!(s.shndx, 0 | 0xfff2)
+                || matches!(s.shndx, 0 | COMMON)
                 || matches!(s.kind(), 3 | 4)
                 || s.mapping()
             {
                 continue;
             }
-            let placed = usize::from(s.shndx) < e.sections.len();
+            let placed = s.shndx < e.sections.len();
             let mut name = s.name.to_vec();
+            let bare = name.len();
             if let Some(version) = table.and_then(|t| versions.symbol(t, i)) {
                 version.suffix(&mut name, true);
+            } else if table.and_then(|t| versions.symbol_index(t, i)).is_some() {
+                name.extend(b"@@Base")
             }
             labels.push(Label {
+                versioned: name.len() > bare,
                 name,
-                value: s.value.wrapping_add(match placed && e.kind == 1 {
-                    // --adjust-vma moves the sections of a linked file, not its symbols.
-                    true => v.adjust,
-                    false => 0,
-                }),
+                value: s
+                    .place(e.machine)
+                    .1
+                    .wrapping_add(match placed && e.kind == 1 {
+                        // --adjust-vma moves the sections of a linked file, not its symbols.
+                        true => v.adjust,
+                        false => 0,
+                    }),
                 size: s.size,
-                section: s.shndx.into(),
+                section: s.shndx,
                 class: match s.kind() {
                     2 => Class::Function,
                     1 => Class::Object,
@@ -84,10 +103,11 @@ impl Labels {
         }
         for s in e.synthetic().map_err(bad)? {
             labels.push(Label {
+                versioned: false,
                 name: s.name,
                 value: s.value.wrapping_add(v.adjust),
                 size: 0,
-                section: s.shndx.into(),
+                section: s.shndx,
                 class: Class::Function,
                 rank: 0,
                 synthetic: true,
@@ -106,19 +126,71 @@ impl Labels {
                 .then_with(|| a.name[..bare(a)].cmp(&b.name[..bare(b)]))
                 .then_with(|| a.name.cmp(&b.name))
         });
+        let every: Vec<u32> = (0..labels.len() as u32).collect();
+        let section = |i: &u32| labels[*i as usize].section;
+        let mut homes: HashMap<usize, Vec<u32>> = HashMap::new();
+        for i in &every {
+            homes.entry(section(i)).or_default().push(*i)
+        }
         Ok(Self {
+            placed: every
+                .iter()
+                .copied()
+                .filter(|i| section(i) != ABSOLUTE)
+                .collect(),
+            every,
+            homes,
             all: labels,
             dynamic: table.is_some_and(|t| t.kind == 11),
+            mapped,
         })
     }
 
-    /// The labels of a section, by address.
-    pub fn of(&self, section: usize) -> impl Iterator<Item = &Label> {
-        self.all.iter().filter(move |l| l.section == section)
+    /// Without any symbol, an address stands for itself.
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty() && !self.mapped
+    }
+
+    /// The labels of a section from an address on, in order.
+    pub fn from(&self, section: usize, address: u64) -> impl Iterator<Item = &Label> {
+        let label = |i: &u32| &self.all[*i as usize];
+        let list = self.home(section);
+        let first = list.partition_point(|i| label(i).value < address);
+        list[first..].iter().map(label)
+    }
+    fn home(&self, section: usize) -> &[u32] {
+        self.homes.get(&section).map_or(&[], |list| list)
+    }
+    /// The first address after another that a label of the section names.
+    pub fn next(&self, section: usize, address: u64) -> Option<u64> {
+        let list = self.home(section);
+        let i = list.partition_point(|i| self.all[*i as usize].value <= address);
+        Some(self.all[*list.get(i)? as usize].value)
+    }
+
+    /// The first label of the last address that is not after this one, or else the
+    /// first label of all.
+    fn nearest(&self, list: &[u32], address: u64) -> Option<Place<'_>> {
+        let value = |i: &u32| self.all[*i as usize].value;
+        let end = list.partition_point(|i| value(i) <= address);
+        let at = match end.checked_sub(1) {
+            Some(last) => {
+                let last = value(&list[last]);
+                list.partition_point(|i| value(i) < last)
+            }
+            None => 0,
+        };
+        let l = &self.all[*list.get(at)? as usize];
+        Some(Place {
+            name: &l.name,
+            offset: l.value.abs_diff(address),
+            before: l.value > address,
+            label: Some(l),
+        })
     }
 
     /// The symbol that names an address, as seen from a section. An unlinked object's
-    /// sections all start at zero, so its symbols count in their own section only.
+    /// sections all start at zero, so an address within the section goes by its symbols.
     /// A heading names a place in the section itself, whatever comes before it.
     pub fn find<'a>(
         &'a self,
@@ -127,10 +199,20 @@ impl Labels {
         section: usize,
         heading: bool,
     ) -> Option<Place<'a>> {
-        let base = |s: &Section| if v.e.kind == 1 { v.base(s) } else { s.addr };
-        let inside = |s: &Section| address.wrapping_sub(base(s)) < s.size;
-        let home = if v.e.kind == 1 || heading || inside(&v.e.sections[section]) {
+        let base = |s: &Section| match v.e.kind {
+            0 | 1 => v.base(s),
+            _ => s.addr,
+        };
+        let inside = |s: &Section| address.wrapping_sub(base(s)) < whole(v.e, s);
+        // The reference passes over the sections for a place that an x86 instruction names.
+        let any = v.e.kind != 1 && !matches!(v.machine, 40 | 183) && !heading;
+        if any && !self.all.is_empty() {
+            return self.nearest(&self.every, address);
+        }
+        let home = if heading || inside(&v.e.sections[section]) {
             Some(section)
+        } else if v.e.kind == 1 {
+            None
         } else {
             v.e.sections
                 .iter()
@@ -138,22 +220,30 @@ impl Labels {
         };
         // A stripped file's few symbols name the addresses of any section.
         if self.dynamic {
-            let own = nearest(self.of(section), address);
-            let placed = self.all.iter().filter(|l| l.section != 0xfff1);
+            let own = self.nearest(self.home(section), address);
             let place = match own.filter(|p| home == Some(section) && (heading || !p.before)) {
                 Some(place) => Some(place),
                 None if heading => None,
-                None => nearest(placed, address).filter(|p| !p.before),
+                None => self.nearest(&self.placed, address).filter(|p| !p.before),
             };
             if place.is_some() {
                 return place;
             }
         }
-        if let Some(home) = home {
+        // With mapping symbols alone, the section itself names any address.
+        // On 32-bit Arm, a place in a section without a symbol takes the nearest one before.
+        let bare = |home: &usize| {
+            v.machine == 40 && !heading && self.home(*home).is_empty() && !self.all.is_empty()
+        };
+        if let Some(home) = home
+            .filter(|home| !bare(home))
+            .or(self.all.is_empty().then_some(section))
+        {
             let s = &v.e.sections[home];
-            let place = nearest(self.of(home), address);
+            let place = self.nearest(self.home(home), address);
             // The start of the procedure linkage table has no entry to go by.
-            let entry = |p: &Place| p.label.is_some_and(|l| l.synthetic);
+            let arm = matches!(v.machine, 40 | 183);
+            let entry = |p: &Place| arm && p.label.is_some_and(|l| l.synthetic);
             if let Some(place) = place.filter(|p| !(p.before && entry(p))) {
                 return Some(place);
             }
@@ -166,37 +256,16 @@ impl Labels {
                 });
             }
         }
-        nearest(self.all.iter(), address)
-    }
-
-    /// The function around an address, without the help of debugging data.
-    pub fn function(&self, address: u64, section: usize) -> Option<&Label> {
-        let code = self
-            .of(section)
-            .filter(|l| l.class != Class::Object && !l.synthetic);
-        nearest(code, address)?.label.filter(|l| l.value <= address)
+        self.nearest(&self.every, address)
     }
 }
 
-/// The last label at or before an address, or the first one after it.
-fn nearest<'a>(labels: impl Iterator<Item = &'a Label>, address: u64) -> Option<Place<'a>> {
-    let mut best: Option<&Label> = None;
-    for l in labels {
-        match best {
-            Some(b) if l.value > address || l.value == b.value => {
-                if l.value > address {
-                    break;
-                }
-            }
-            _ => best = Some(l),
-        }
+/// The size of a section, before its compression if it has any.
+fn whole(e: &Elf, s: &Section) -> u64 {
+    if !s.compressed() {
+        return s.size;
     }
-    best.map(|l| Place {
-        name: &l.name,
-        offset: l.value.abs_diff(address),
-        before: l.value > address,
-        label: Some(l),
-    })
+    compression_header(e.layout, s.data).map_or(s.size, |(_, size, _, _)| size)
 }
 
 /// The name of a relocation's symbol, with its version if the file has versions.
@@ -209,7 +278,7 @@ pub fn relocated(e: &Elf, versions: &Versions, r: &Relocation) -> Vec<u8> {
     }
     let mut name = symbol.name.to_vec();
     if e.kind != 1 {
-        let index = (r.info >> 32) as usize;
+        let index = r.index as usize;
         let raw = e
             .sections
             .iter()

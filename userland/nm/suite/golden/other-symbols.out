@@ -1,0 +1,22 @@
+
+i386.o:
+         U _GLOBAL_OFFSET_TABLE_	././lines.c:14
+         U call_out	././lines.c:25
+         U elsewhere	././lines.c:25
+00000000 T __x86.get_pc_thunk.ax
+00000000 T __x86.get_pc_thunk.dx
+00000000 00000004 b calls.0	././lines.c:15
+00000000 0000001f t helper	././lines.c:13
+00000000 00000004 D visible	././lines.c:1
+0000001f 0000005d T entry	././lines.c:20
+
+x64.so:
+                 U call_out
+                 U elsewhere
+0000000000000350 0000000000000012 t helper	././lines.c:13
+0000000000000362 0000000000000055 T entry	././lines.c:20
+00000000000003b8 r __GNU_EH_FRAME_HDR
+0000000000001ea8 d _DYNAMIC
+0000000000001fe8 d _GLOBAL_OFFSET_TABLE_
+0000000000002008 0000000000000004 D visible	././lines.c:1
+000000000000200c 0000000000000004 b calls.0	././lines.c:15

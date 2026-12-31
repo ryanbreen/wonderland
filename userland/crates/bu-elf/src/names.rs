@@ -1,5 +1,6 @@
 //! How nm, objdump, and readelf print a symbol name: --demangle and --unicode.
 use crate::cli::{bad, Arg, Args, Result, Spec};
+use bu_demangle::Style;
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,15 +53,11 @@ impl Names {
             Some(other) => return Err(bad_value("invalid argument to -U/--unicode: ", other)),
         };
         let on = a.last(&["demangle", "no-demangle"]) == Some("demangle");
-        let on = on
-            && match a.get("demangle") {
-                None | Some(b"" | b"auto" | b"gnu-v3") => true,
-                Some(b"none") => false,
-                Some(b"java" | b"gnat" | b"dlang" | b"rust") => {
-                    return Err(bad("only the gnu-v3 demangling style is available"))
-                }
-                Some(other) => return Err(bad_style(other)),
-            };
+        let style = if on {
+            style(a.get("demangle"))?
+        } else {
+            Style::None
+        };
         let extended = a
             .last(&RECURSION)
             .is_some_and(|name| name.starts_with("no-"));
@@ -68,8 +65,10 @@ impl Names {
             unicode,
             readelf,
             terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
-            decoder: on.then(|| bu_demangle::Options {
+            decoder: (style != Style::None).then(|| bu_demangle::Options {
+                verbose: false,
                 extended,
+                style,
                 ..Default::default()
             }),
         })
@@ -78,7 +77,16 @@ impl Names {
     /// The name as the command prints it.
     pub fn show<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
         match &self.decoder {
-            Some(decoder) => Cow::Owned(self.encode(&decoder.decode(raw)).into_owned()),
+            Some(decoder) => {
+                // What follows an @, a version or the word plt, is no part of the name.
+                let at = raw
+                    .iter()
+                    .position(|b| *b == b'@')
+                    .filter(|_| !self.readelf);
+                let (name, rest) = raw.split_at(at.unwrap_or(raw.len()));
+                let name = [&decoder.decode(name), rest].concat();
+                Cow::Owned(self.encode(&name).into_owned())
+            }
             None => self.encode(raw),
         }
     }
@@ -132,6 +140,16 @@ impl Names {
 
 fn bad_value(message: &str, value: &[u8]) -> std::io::Error {
     std::io::Error::other(format!("{message}{}", String::from_utf8_lossy(value)))
+}
+/// The value of --demangle.
+pub fn style(word: Option<&[u8]>) -> Result<Style> {
+    match word {
+        None | Some(b"") => Ok(Style::Auto),
+        Some(b"java" | b"gnat" | b"dlang") => Err(bad(
+            "the demangling styles are none, auto, gnu-v3, and rust",
+        )),
+        Some(word) => Style::named(word).ok_or_else(|| bad_style(word)),
+    }
 }
 fn bad_style(value: &[u8]) -> std::io::Error {
     std::io::Error::other(format!(

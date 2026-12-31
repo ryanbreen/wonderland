@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-use bu_demangle::Options;
+use bu_demangle::{Options, Style};
+use bu_elf::cli;
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -7,7 +8,7 @@ use bu_opt::{
 use std::{
     ffi::OsString,
     io::{self, BufRead, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
 };
 
@@ -25,8 +26,9 @@ const TABLE: &[Spec] = &[
     Spec::new("version", Some('v'), Flag),
     Spec::new("help", Some('h'), Flag),
 ];
-const HELP: &str = "Usage: c++filt [-_nptirR] [-s auto|gnu-v3] [NAME ...]
-Decode C++ names, or filter standard input when no names are supplied.
+const HELP: &str = "Usage: c++filt [-_nptirR] [-s none|auto|gnu-v3|rust] [NAME ...]
+Decode the names of C++ and Rust, or filter standard input when no names are supplied.
+An operand @FILE is replaced with the words in FILE.
   -_  drop a leading underscore before decoding
   -n  use the name as given
   -p  omit parameter types
@@ -38,22 +40,27 @@ Decode C++ names, or filter standard input when no names are supplied.
 fn filter(mut input: impl BufRead, out: &mut impl Write, opts: &Options) -> io::Result<()> {
     let mut word = vec![];
     loop {
+        // Whoever waits for these names sees them before the next ones are read.
+        out.flush()?;
         let chunk = input.fill_buf()?;
         if chunk.is_empty() {
             break;
         }
-        for &byte in chunk {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$') {
-                word.push(byte)
-            } else {
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let end = rest
+                .iter()
+                .position(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'.' | b'$'));
+            let (name, more) = rest.split_at(end.unwrap_or(rest.len()));
+            word.extend(name);
+            rest = more;
+            if let Some((&byte, more)) = rest.split_first() {
+                rest = more;
                 if !word.is_empty() {
                     out.write_all(&opts.decode(&word))?;
                     word.clear()
                 }
                 out.write_all(&[byte])?;
-                if byte == b'\n' {
-                    out.flush()?
-                }
             }
         }
         let count = chunk.len();
@@ -68,7 +75,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
         Err(e) => {
             bu_sys::messages()
                 .lock()
-                .write_all(&[b"c++filt: ".as_slice(), e.as_bytes(), b"\n"].concat())?;
+                .write_all(&[name.as_bytes(), b": ", e.as_bytes(), b"\n"].concat())?;
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -84,17 +91,19 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
             "recurse-limit" | "recursion-limit" => options.extended = false,
             "format" => {
                 let style = opt.value.unwrap_or_default().as_bytes();
-                if !matches!(style, b"auto" | b"gnu-v3") {
+                let Some(style) = Style::named(style) else {
                     bu_sys::messages().lock().write_all(
                         &[
-                            b"c++filt: unknown demangling style \x60".as_slice(),
+                            name.as_bytes(),
+                            b": unknown demangling style \x60",
                             style,
                             b"'\n",
                         ]
                         .concat(),
                     )?;
                     return Ok(ExitCode::FAILURE);
-                }
+                };
+                options.style = style
             }
             "version" => {
                 writeln!(
@@ -131,13 +140,17 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         Some(n) if n == "c++filt" => "c++filt",
         _ => "cxxfilt",
     };
-    let mut out = io::BufWriter::new(bu_sys::stdout());
-    match run(name, &argv.collect::<Vec<_>>(), &mut out)
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+    let mut words = vec![];
+    let expanded = argv.try_for_each(|word| cli::expand(word.into_vec(), 0, &mut words));
+    let words: Vec<_> = words.into_iter().map(OsString::from_vec).collect();
+    match expanded
+        .and_then(|()| run(name, &words, &mut out))
         .and_then(|status| out.flush().map(|_| status))
     {
         Ok(status) => status,
         Err(e) => {
-            bu_sys::eprintln!("c++filt: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

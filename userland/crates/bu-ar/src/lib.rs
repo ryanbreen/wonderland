@@ -5,22 +5,22 @@ mod archive;
 pub use archive::{Archive, Header, Input};
 mod edit;
 mod elf;
+mod file;
 mod format;
 mod options;
 mod script;
 mod show;
 
+pub use file::{named, Staged};
 pub use format::Member;
 use format::Source;
 use options::Options;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use std::process::{self, ExitCode};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::process::ExitCode;
 
 pub struct Error(pub(crate) Vec<u8>, u8);
 type Result<T> = std::result::Result<T, Error>;
@@ -108,62 +108,17 @@ impl<W: Write> Write for Outlet<'_, W> {
 }
 impl Member {
     fn copy_to(&self, archive: &mut Option<File>, out: impl Write, name: &[u8]) -> Result<()> {
-        let mut out = Outlet { out, name, failed: None };
+        let mut out = Outlet {
+            out,
+            name,
+            failed: None,
+        };
         let result = self.copy(archive, &mut out);
         match out.failed {
             Some(e) => Err(Error::at(out.name, &bu_sys::errno::reason(&e))),
             None => result,
         }
     }
-}
-
-// Stage the edit before changing its destination. Extraction passes
-// no archive metadata and replaces the leaf by rename.
-fn publish(
-    path: &Path,
-    mode: Option<u32>,
-    archive: Option<&fs::Metadata>,
-    refused: impl FnOnce(io::Error) -> Error,
-    write: impl FnOnce(&mut File) -> Result<()>,
-) -> Result<()> {
-    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
-    let linked = archive.filter(|m| m.nlink() > 1);
-    let parent = path.parent().unwrap_or(Path::new(""));
-    let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(".bar-{}-{sequence}", process::id()));
-    let mut file = OpenOptions::new()
-        .read(linked.is_some())
-        .write(true)
-        .create_new(true)
-        .mode(if mode.is_some() { 0o600 } else { 0o666 })
-        .open(&temp)
-        .map_err(refused)?;
-    let result = (|| {
-        write(&mut file)?;
-        if let Some(original) = linked {
-            // Rename would detach this name from the other hard links.
-            let mut target = OpenOptions::new().write(true).open(path)?;
-            let current = target.metadata()?;
-            if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
-                return Err("archive changed during update".into());
-            }
-            file.rewind()?;
-            let len = io::copy(&mut file, &mut target)?;
-            target.set_len(len)?;
-            fs::remove_file(&temp)?;
-            return Ok(());
-        }
-        if let Some(mode) = mode {
-            file.set_permissions(Permissions::from_mode(mode & 0o777))?;
-        }
-        drop(file);
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
 }
 
 // Breenix's toolchain has an archiver of its own, bar, whose output layout
@@ -209,7 +164,7 @@ impl Options {
         if self.op == b's' {
             indexable(path)?;
         }
-        let mut file = match File::open(path) {
+        let mut file = match opened(path) {
             Ok(file) => Some(file),
             Err(e)
                 if e.kind() == io::ErrorKind::NotFound
@@ -303,37 +258,35 @@ impl Options {
         file: &mut Option<File>,
         members: &[Member],
     ) -> Result<()> {
-        let mode = original.map(|m| m.mode());
-        let resolved;
-        let destination = if path.is_symlink() {
-            resolved = path.canonicalize().map_err(|e| Error::file(path, e))?;
-            &resolved
-        } else {
-            path
-        };
-        // The rename asks for no right to write to the archive itself.
-        if original.is_some() {
-            OpenOptions::new()
-                .write(true)
-                .open(destination)
-                .map_err(|e| Error::file(path, e))?;
-        }
-        publish(destination, mode, original, Error::from, |out| {
-            if let Some(encode) = self.encoder {
-                out.write_all(&encode(path, file, members)?)?;
-                return Ok(());
+        let refused = |e| Error::file(path, e);
+        let mut out = Staged::new(path, original, 0o666).map_err(refused)?;
+        let written = match self.encoder {
+            Some(encode) => {
+                encode(path, file, members).and_then(|all| Ok(out.file.write_all(&all)?))
             }
-            format::write::<false>(
-                out,
+            None => format::write::<false>(
+                &mut out.file,
                 file,
                 members,
                 self.thin,
                 self.index != Some(false),
                 self.actual,
-            )
-        })
-        .map_err(|e| e.context(path))
+            ),
+        };
+        written
+            .and_then(|()| Ok(out.finish(None, None)?))
+            .map_err(|e| e.context(path))
     }
+}
+
+/// Open an archive. A pipe might wait for a writer that never comes.
+fn opened(path: &Path) -> io::Result<File> {
+    let kind = fs::metadata(path)?;
+    if kind.is_file() || kind.is_dir() {
+        return File::open(path);
+    }
+    let text = "file format not recognized";
+    Err(io::Error::new(io::ErrorKind::InvalidData, text))
 }
 
 /// The words that ranlib, and ar s, have for a name that holds no archive. A
@@ -398,7 +351,9 @@ pub fn touch_index(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>
             0
         };
         file.seek(io::SeekFrom::Start(24)).map_err(read)?;
-        write!(file, "{time:<12}").map_err(read)
+        write!(file, "{time:<12}").map_err(read)?;
+        // Some file systems tell of a failed write only here.
+        bu_sys::server::close_checked(file).map_err(read)
     };
     stamp().map_err(|e| e.0)
 }

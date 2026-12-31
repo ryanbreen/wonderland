@@ -3,28 +3,47 @@ use super::{
     parts::{Part, ALLOC},
     *,
 };
+use crate::layout::{program::*, Place};
 
 const LOAD: u32 = 1;
 
-/// Copy the image, with zeros where a section was removed. With `hollow`, only the
+/// What follows the program headers in the image, as the input has it.
+pub(super) fn extent(elf: &Elf) -> Range<usize> {
+    let first = elf.phoff as usize + elf.programs.len() * elf.layout.program_header();
+    // An emptied segment can keep an offset past the end.
+    let ends = elf
+        .programs
+        .iter()
+        .filter(|p| p.filesz != 0)
+        .map(|p| p.offset.saturating_add(p.filesz) as usize);
+    first..ends.max().unwrap_or(0).max(first)
+}
+
+/// Copy the image but for `kept`, with zeros where a section was removed. With `hollow`, only the
 /// sections that kept their contents take space.
-pub(super) fn image(elf: &Elf, parts: &mut [Part], gone: &[bool], hollow: bool) -> Result<Vec<u8>> {
-    let table = elf.phoff as usize;
-    let first = table + elf.programs.len() * 56;
-    let mut end = first;
+pub(super) fn image(
+    elf: &Elf,
+    parts: &mut [Part],
+    gone: &[bool],
+    hollow: bool,
+    kept: &Range<usize>,
+) -> Result<Vec<u8>> {
+    let l = elf.layout;
+    let (table, step) = (elf.phoff as usize, l.program_header());
+    let first = table + elf.programs.len() * step;
+    let mut end = extent(elf).end;
     if hollow {
-        end = end.max(pack(elf, parts, first as u64)? as usize);
-    } else {
-        for p in &elf.programs {
-            end = end.max(p.offset.saturating_add(p.filesz) as usize)
-        }
+        end = first.max(pack(elf, parts, first as u64)? as usize);
     }
     let outside = || bad("a segment extends beyond the file");
-    let mut data = elf.bytes.get(..first).ok_or_else(outside)?.to_vec();
+    let mut data = Vec::new();
+    let head = elf.bytes.get(..first).ok_or_else(outside)?;
     if hollow {
+        data.extend(head);
         rewrite::grow(&mut data, end, 0)?;
     } else {
-        data.extend(elf.bytes.get(first..end).ok_or_else(outside)?);
+        let whole = elf.bytes.get(..end).ok_or_else(outside)?;
+        data.extend(if kept.is_empty() { whole } else { head });
         for (s, _) in elf
             .sections
             .iter()
@@ -51,16 +70,22 @@ pub(super) fn image(elf: &Elf, parts: &mut [Part], gone: &[bool], hollow: bool) 
             .copied()
             .filter(|&n| !parts[n].gone)
             .collect();
-        let row = table + i * 56;
-        let mut put = |at: usize, value: u64| {
-            data[row + at..row + at + 8].copy_from_slice(&value.to_le_bytes())
+        let row = table + i * step;
+        let mut put = |place: Place, value: u64| {
+            l.put_address(&mut data, row + l.at(place), value);
         };
         let Some(&head) = live.first() else {
             if !members.is_empty() {
                 // Nothing is left for the segment to describe.
-                [(8, 0), (24, 0), (32, 0), (40, 0), (48, 8)]
-                    .iter()
-                    .for_each(|&(at, v)| put(at, v));
+                [
+                    (OFFSET, 0),
+                    (PADDR, 0),
+                    (FILESZ, 0),
+                    (MEMSZ, 0),
+                    (ALIGN, l.address_size() as u64),
+                ]
+                .iter()
+                .for_each(|&(at, v)| put(at, v));
             } else if let Some(l) = elf.programs.iter().find(|l| {
                 l.kind == LOAD && p.kind == 6 && p.addr >= l.addr && p.addr - l.addr < l.memsz
             }) {
@@ -71,26 +96,42 @@ pub(super) fn image(elf: &Elf, parts: &mut [Part], gone: &[bool], hollow: bool) 
                 };
                 if let Some(n) = (0..elf.sections.len()).find(mapped) {
                     let from = elf.sections[n].addr;
-                    put(16, p.addr.wrapping_add(parts[n].addr.wrapping_sub(from)));
+                    put(VADDR, p.addr.wrapping_add(parts[n].addr.wrapping_sub(from)));
                     let lma = parts[n].lma.wrapping_sub(load_address(elf, from));
-                    put(24, p.paddr.wrapping_add(lma));
+                    put(PADDR, p.paddr.wrapping_add(lma));
                 }
             }
             continue;
         };
         let (from, to) = (&elf.sections[head], &parts[head]);
         let vma = to.addr.wrapping_sub(from.addr);
-        let lma = to.lma.wrapping_sub(load_address(elf, from.addr));
+        let lma = |n: usize| {
+            let old = load_address(elf, elf.sections[n].addr);
+            parts[n].lma.wrapping_sub(old)
+        };
+        // A section without contents has nothing to load, so it follows the others.
+        let loaded = |n: &usize| elf.sections[*n].kind != 8;
+        let source = live.iter().copied().find(loaded);
+        let lma_of = |n: usize| match source {
+            Some(source) if !loaded(&n) => lma(source),
+            _ => lma(n),
+        };
+        let lma = lma_of(head);
         for &n in &live {
             let (old, new) = (&elf.sections[n], &parts[n]);
-            if new.addr.wrapping_sub(old.addr) != vma
-                || new.lma.wrapping_sub(load_address(elf, old.addr)) != lma
-            {
+            if new.addr.wrapping_sub(old.addr) != vma || lma_of(n) != lma {
                 return Err(bad("cannot move part of a loaded segment"));
             }
         }
-        put(16, p.addr.wrapping_add(vma));
-        put(24, p.paddr.wrapping_add(lma));
+        // A loader maps whole pages, so an address and its place in the file, which stays, are the
+        // same modulo the alignment.
+        if p.kind == LOAD && p.align > 1 && !vma.is_multiple_of(p.align) {
+            return Err(bad(
+                "cannot move a loaded segment by less than its alignment",
+            ));
+        }
+        put(VADDR, p.addr.wrapping_add(vma));
+        put(PADDR, p.paddr.wrapping_add(lma));
         if hollow {
             // A segment that maps the headers starts with them.
             let start = if p.kind == LOAD && p.offset < first as u64 {
@@ -104,8 +145,11 @@ pub(super) fn image(elf: &Elf, parts: &mut [Part], gone: &[bool], hollow: bool) 
                 .map(|&n| parts[n].offset + parts[n].size)
                 .max()
                 .unwrap_or(start);
-            put(8, start);
-            put(32, stop.max(start) - start);
+            // One that maps nothing is as near to the file's start as its address allows.
+            let empty = p.kind == LOAD && stop <= start && p.align != 0;
+            let place = if empty { p.addr % p.align } else { start };
+            put(OFFSET, place);
+            put(FILESZ, stop.max(start) - start);
         }
     }
     Ok(data)

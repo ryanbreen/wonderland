@@ -1,5 +1,5 @@
 //! ar(1) listing, printing, and extraction.
-use super::{line, publish, shown, Error, Member, Options, Result, Source};
+use super::{line, shown, Error, Member, Options, Result, Source, Staged};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -129,19 +129,19 @@ pub(super) fn extract(
             let part = Path::new(dir.as_os_str());
             enter(part, &fs::symlink_metadata(part)?)?;
         }
-        publish(Path::new(leaf), Some(m.attrs.mode), None, unmade, |temp| {
-            m.copy_to(archive, &mut *temp, said)?;
-            if keep_time {
-                let delta = Duration::from_secs(m.attrs.date.unsigned_abs());
-                let stamp = if m.attrs.date < 0 {
-                    UNIX_EPOCH.checked_sub(delta)
-                } else {
-                    UNIX_EPOCH.checked_add(delta)
-                };
-                temp.set_modified(stamp.ok_or("member date out of range")?)?;
-            }
-            Ok(())
-        })
+        let mut out = Staged::over(Path::new(leaf)).map_err(unmade)?;
+        m.copy_to(archive, &mut out.file, said)?;
+        if keep_time {
+            let delta = Duration::from_secs(m.attrs.date.unsigned_abs());
+            let stamp = if m.attrs.date < 0 {
+                UNIX_EPOCH.checked_sub(delta)
+            } else {
+                UNIX_EPOCH.checked_add(delta)
+            };
+            out.file
+                .set_modified(stamp.ok_or("member date out of range")?)?;
+        }
+        Ok(out.finish(Some(m.attrs.mode & 0o777), None)?)
     })();
     env::set_current_dir(cwd)?;
     result

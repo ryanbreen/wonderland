@@ -93,7 +93,6 @@ fn table<'a>(
                 }
                 14 | 31 => {
                     let offset = r.num(w)?;
-                    let offset = if obj.generic() { 0 } else { offset };
                     let line = f == 31;
                     prefix = format!(
                         "(indirect {}string, offset: {}): ",
@@ -201,7 +200,7 @@ impl State {
 }
 pub(super) fn dump(obj: &Object, sec: &Section, decoded: bool, wide: bool, out: Out) -> Res {
     let name = text(sec.name);
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     if decoded {
         title(obj, out, &name)?
     } else {
@@ -236,6 +235,7 @@ pub(super) fn dump(obj: &Object, sec: &Section, decoded: bool, wide: bool, out: 
         let mut h = Reader {
             data: p.take(length)?,
             pos,
+            big: p.big,
         };
         let min = h.byte()?;
         writeln!(
@@ -319,7 +319,7 @@ pub(super) fn dump(obj: &Object, sec: &Section, decoded: bool, wide: bool, out: 
             } else {
                 match op {
                     0 => {
-                        let mut e = Reader::new(p.block()?);
+                        let mut e = Reader::new(p.block()?, obj.big);
                         let code = e.byte()?;
                         write!(raw, "Extended opcode {code}: ")?;
                         match code {
@@ -436,8 +436,8 @@ pub(super) fn dump(obj: &Object, sec: &Section, decoded: bool, wide: bool, out: 
     Ok(())
 }
 
-pub(super) fn macro_files(data: &[u8], off: u64) -> Res<Vec<String>> {
-    let (mut h, w) = Reader::at(data, off)?.unit()?;
+pub(super) fn macro_files(data: &[u8], off: u64, big: bool) -> Res<Vec<String>> {
+    let (mut h, w) = Reader::at(data, off, big)?.unit()?;
     let version = h.num(2)?;
     if !(2..=4).contains(&version) {
         return Err(Bad);

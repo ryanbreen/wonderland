@@ -65,6 +65,9 @@ fn kind(e: &Elf, s: &Section) -> Cow<'static, str> {
         (_, bu_elf::versions::VERDEF) => "VERDEF",
         (183, 0x70000003) => "AARCH64_ATTRIBUTES",
         (62, 0x70000001) => "X86_64_UNWIND",
+        (machine::ARM, 0x70000001) => "ARM_EXIDX",
+        (machine::ARM, 0x70000002) => "ARM_PREEMPTMAP",
+        (machine::ARM, 0x70000003) => "ARM_ATTRIBUTES",
         (_, n @ 0x60000000..0x70000000) => return format!("LOOS+{:#x}", n - 0x60000000).into(),
         (_, n @ 0x70000000..0x80000000) => return format!("LOPROC+{:#x}", n - 0x70000000).into(),
         (_, n @ 0x80000000..) => return format!("LOUSER+{:#x}", n - 0x80000000).into(),
@@ -109,7 +112,13 @@ pub(super) fn report(v: &View, headers: bool, w: &mut dyn Write) -> Result {
     if v.has(&["section-details"]) {
         return details(v, w);
     }
-    if v.wide {
+    let small = !e.layout.wide;
+    if small {
+        writeln!(
+            w,
+            "  [Nr] Name              Type            Addr     Off    Size   ES Flg Lk Inf Al"
+        )?
+    } else if v.wide {
         writeln!(w,"  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al")?
     } else {
         writeln!(w,"  [Nr] Name              Type             Address           Offset\n       Size              EntSize          Flags  Link  Info  Align")?
@@ -124,10 +133,11 @@ pub(super) fn report(v: &View, headers: bool, w: &mut dyn Write) -> Result {
             w.write_all(&s.name[..12])?;
             w.write_all(b"[...]")?
         }
-        if v.wide {
+        if v.wide || small {
+            let digits = e.digits();
             writeln!(
                 w,
-                " {kind:15} {:016x} {:06x} {:06x} {:02x} {fl:>3} {:2} {:3} {:2}",
+                " {kind:15} {:0digits$x} {:06x} {:06x} {:02x} {fl:>3} {:2} {:3} {:2}",
                 s.addr, s.offset, s.size, s.entsize, s.link, s.info, s.align
             )?
         } else {
@@ -140,14 +150,25 @@ pub(super) fn report(v: &View, headers: bool, w: &mut dyn Write) -> Result {
   W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
   L (link order), O (extra OS processing required), G (group), T (TLS),
   C (compressed), x (unknown), o (OS specific), E (exclude),
-  {}D (mbind), p (processor specific)",
-        if gnu(e) { "R (retain), " } else { "" }
+  {}D (mbind), {}p (processor specific)",
+        if gnu(e) { "R (retain), " } else { "" },
+        match e.machine {
+            62 | 180 | 181 => "l (large), ",
+            machine::ARM => "y (purecode), ",
+            _ => "",
+        }
     )
 }
 
 fn details(v: &View, w: &mut dyn Write) -> Result {
     writeln!(w, "  [Nr] Name")?;
-    if v.wide {
+    let small = !v.e.layout.wide;
+    if small {
+        writeln!(
+            w,
+            "       Type            Addr     Off    Size   ES   Lk Inf Al"
+        )?
+    } else if v.wide {
         writeln!(
             w,
             "       Type            Address          Off    Size   ES   Lk Inf Al"
@@ -160,10 +181,11 @@ fn details(v: &View, w: &mut dyn Write) -> Result {
         let kind = kind(v.e, s);
         write!(w, "  [{i:2}] ")?;
         w.write_all(s.name)?;
-        if v.wide {
+        let digits = v.e.digits();
+        if v.wide || small {
             writeln!(
                 w,
-                "\n       {kind:15} {:016x} {:06x} {:06x} {:02x}  {:2} {:3} {:2}",
+                "\n       {kind:15} {:0digits$x} {:06x} {:06x} {:02x}  {:2} {:3} {:2}",
                 s.addr, s.offset, s.size, s.entsize, s.link, s.info, s.align
             )?
         } else {
@@ -174,15 +196,15 @@ fn details(v: &View, w: &mut dyn Write) -> Result {
             )?
         }
         let names: Vec<_> = flags(v.e, s).map(|(_, name)| name).collect();
-        writeln!(w, "       [{:016x}]: {}", s.flags, names.join(", "))?;
+        writeln!(w, "       [{:0digits$x}]: {}", s.flags, names.join(", "))?;
         if s.flags & COMPRESSED != 0 {
-            let (kind, size, align, _) = compression_header(s.data).map_err(bad)?;
+            let (kind, size, align, _) = compression_header(v.e.layout, s.data).map_err(bad)?;
             let kind: Cow<str> = match kind {
                 1 => "ZLIB".into(),
                 2 => "ZSTD".into(),
                 n => format!("[<unknown>: {n:#x}]").into(),
             };
-            writeln!(w, "       {kind}, {size:016x}, {align}")?
+            writeln!(w, "       {kind}, {size:0digits$x}, {align}")?
         }
     }
     Ok(())
@@ -204,7 +226,7 @@ pub(super) fn groups(v: &View, w: &mut dyn Write) -> Result {
         let words: Vec<_> = g
             .data
             .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .map(|b| e.layout.word(b, 0))
             .collect();
         let (kind, members) = words
             .split_first()

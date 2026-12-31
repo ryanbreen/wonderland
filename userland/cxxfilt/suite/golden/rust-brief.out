@@ -1,0 +1,315 @@
+__rustc::__rust_alloc_zeroed
+<hashbrown::raw::Fallibility>::alloc_err
+<std::thread::scoped::ScopeData>::increment_num_running_threads
+<alloc::raw_vec::RawVecInner>::deallocate
+<core::fmt::builders::DebugList>::finish
+<std::thread::thread::Thread>::new
+<core::fmt::Formatter>::debug_map
+<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1}::__RUST_STD_INTERNAL_VAL
+std::env::_var_os
+core::num::from_ascii_radix_panic
+core::result::unwrap_failed
+core::panicking::panic_bounds_check
+core::panicking::panic_null_pointer_dereference
+core::panicking::panic_fmt
+std::io::stdio::_print
+core::str::converts::from_utf8
+core::panicking::panic_const::panic_const_rem_by_zero
+core::num::imp::int_log10::panic_for_nonpositive_argument
+core::core_arch::arm_shared::neon::generated::vreinterpret_s8_u8
+core::core_arch::arm_shared::neon::generated::vorr_u8
+core::core_arch::aarch64::neon::generated::vst1_u8
+std::panicking::catch_unwind::cleanup
+<u8 as core::fmt::Display>::fmt
+<&str as core::fmt::Debug>::fmt
+<i32 as core::fmt::Display>::fmt
+<char as core::fmt::Display>::fmt
+<u32 as core::fmt::UpperHex>::fmt
+<std::collections::hash::map::Iter<K,V> as core::iter::traits::iterator::Iterator>::next
+<core::panic::unwind_safe::AssertUnwindSafe<F> as core::ops::function::FnOnce<()>>::call_once
+<core::ops::try_trait::NeverShortCircuit<T> as core::ops::try_trait::FromResidual<core::ops::try_trait::NeverShortCircuitResidual>>::from_residual
+c::Ch<_>::show
+c::G<T,_>::new
+c::Bo<_,_,_>::show
+c::g
+c::g
+c::g
+c::g
+c::g
+c::g
+c::m::z
+c::Tr::d
+c::dynf
+c::main::{{closure}}
+c::main::{{closure}}::{{closure}}
+std::collections::hash::map::HashMap<K,V,S,A>::insert
+std::io::Write::write_fmt
+std::io::error::repr_bitpacked::kind_from_prim
+std::rt::lang_start::{{closure}}
+std::sys::thread_local::native::lazy::Storage<T,D>::get_or_init
+std::sys::backtrace::__rust_begin_short_backtrace
+std::hash::random::RandomState::new::KEYS::__rust_std_internal_init_fn
+std::thread::local::LocalKey<T>::with
+std::thread::functions::spawn
+std::thread::lifecycle::spawn_unchecked::{{closure}}
+std::thread::lifecycle::spawn_unchecked::{{closure}}::{{closure}}::{{closure}}
+std::panicking::catch_unwind::do_call
+<&T as core::fmt::Debug>::fmt
+<c::G<T,_> as c::Tr>::m
+<[T] as core::fmt::Debug>::fmt
+core::intrinsics::select_unpredictable
+core::intrinsics::typed_swap_nonoverlapping
+core::cmp::Ord::min
+core::fmt::rt::Argument::new_display
+core::fmt::rt::Argument::new_display
+core::fmt::rt::Argument::new_debug
+core::fmt::Write::write_char
+core::fmt::builders::DebugList::entries
+core::fmt::Arguments::new
+core::num::<impl usize>::unchecked_add::precondition_check
+core::ops::function::FnOnce::call_once{{vtable.shim}}
+core::ops::function::FnOnce::call_once{{vtable.shim}}
+core::ops::function::FnOnce::call_once
+core::ops::function::FnOnce::call_once
+core::ops::function::FnOnce::call_once
+core::ptr::drop_in_place<std::collections::hash::map::HashMap<&str,alloc::vec::Vec<i32>>>
+core::ptr::drop_in_place<core::option::Option<alloc::sync::Arc<std::thread::scoped::ScopeData>>>
+core::ptr::swap_chunk
+core::ptr::drop_in_place<alloc::sync::Weak<std::thread::lifecycle::Packet<u8>,&alloc::alloc::Global>>
+core::ptr::drop_in_place<std::thread::lifecycle::spawn_unchecked::MaybeDangling<c::main::{{closure}}>>
+core::ptr::drop_in_place<dyn core::ops::function::FnOnce<()>+Output = ()+core::marker::Send>
+core::ptr::read_unaligned
+core::ptr::write_unaligned
+core::ptr::drop_in_place<hashbrown::scopeguard::ScopeGuard<&mut hashbrown::raw::RawTableInner,hashbrown::raw::RawTableInner::rehash_in_place::{{closure}}>>
+core::ptr::drop_in_place<hashbrown::scopeguard::ScopeGuard<hashbrown::raw::RawTableInner,hashbrown::raw::RawTableInner::prepare_resize<alloc::alloc::Global>::{{closure}}>>
+core::ptr::swap_nonoverlapping
+core::ptr::swap_nonoverlapping_bytes::swap_nonoverlapping_short
+core::ptr::drop_in_place<std::io::error::Error>
+core::ptr::drop_in_place<alloc::vec::Vec<i32>>
+core::ptr::drop_in_place<std::sys::os_str::bytes::Buf>
+core::ptr::drop_in_place<alloc::raw_vec::RawVec<i32>>
+core::ptr::drop_in_place<std::io::error::repr_bitpacked::Repr>
+core::ptr::drop_in_place<(&str,alloc::vec::Vec<i32>)>
+core::ptr::drop_in_place<core::option::Option<alloc::string::String>>
+core::ptr::drop_in_place<alloc::sync::Arc<std::thread::scoped::ScopeData>>
+core::ptr::drop_in_place<alloc::sync::Arc<std::thread::spawnhook::SpawnHook>>
+core::ptr::drop_in_place<core::result::Result<(),std::io::error::Error>>
+core::ptr::drop_in_place<alloc::sync::ArcInner<std::thread::lifecycle::Packet<u8>>>
+core::ptr::drop_in_place<alloc::sync::Arc<std::thread::thread::Inner,std::alloc::System>>
+core::ptr::drop_in_place<hashbrown::raw::RawTable<(&str,alloc::vec::Vec<i32>)>>
+core::ptr::const_ptr::<impl *const T>::offset_from_unsigned::precondition_check
+core::str::traits::<impl core::cmp::PartialEq for str>::eq
+core::char::methods::encode_utf8_raw::do_panic::runtime
+core::hash::BuildHasher::hash_one
+core::hash::impls::<impl core::hash::Hash for str>::hash
+core::hint::assert_unchecked::precondition_check
+core::hint::black_box
+core::iter::traits::iterator::Iterator::nth
+core::sync::atomic::atomic_load
+core::sync::atomic::fence
+core::array::iter::iter_inner::PolymorphicIter<[core::mem::maybe_uninit::MaybeUninit<T>]>::try_fold::{{closure}}
+core::slice::<impl [T]>::split_at_unchecked::precondition_check
+core::slice::<impl [T]>::split_at_mut_unchecked::precondition_check
+core::slice::<impl [T]>::as_chunks
+core::slice::sort::shared::pivot::median3_rec
+core::slice::sort::shared::smallsort::sort4_stable
+core::slice::sort::shared::smallsort::insertion_sort_shift_left
+core::slice::sort::stable::AlignedStorage<T,_>::as_uninit_slice_mut
+core::slice::sort::stable::drift::sort
+core::slice::sort::stable::merge::merge
+core::slice::sort::stable::quicksort::PartitionState<T>::partition_one
+core::option::Option<T>::map_or
+core::result::Result::Err
+<T as core::borrow::Borrow<T>>::borrow
+<() as std::process::Termination>::report
+alloc::sync::Arc<T,A>::drop_slow
+alloc::alloc::Global::alloc_impl_runtime
+alloc::slice::<impl [T]>::sort_by
+alloc::slice::<impl core::slice::sort::stable::BufGuard<T> for alloc::vec::Vec<T>>::as_uninit_slice_mut
+<I as core::iter::traits::collect::IntoIterator>::into_iter
+<alloc::vec::Vec<T,A> as core::fmt::Debug>::fmt
+<core::hash::sip::Sip13Rounds as core::hash::sip::Sip>::c_rounds
+<alloc::vec::Vec<T,A> as core::ops::drop::Drop>::drop
+<alloc::sync::Arc<T,A> as core::ops::drop::Drop>::drop
+<core::hash::sip::Hasher<S> as core::hash::Hasher>::finish
+<std::hash::random::DefaultHasher as core::hash::Hasher>::write_str
+<alloc::boxed::Box<T,A> as core::ops::drop::Drop>::drop
+<alloc::sync::Weak<T,A> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<T,A> as core::ops::deref::DerefMut>::deref_mut
+<alloc::raw_vec::RawVec<T,A> as core::ops::drop::Drop>::drop
+<std::io::error::repr_bitpacked::Repr as core::ops::drop::Drop>::drop::{{closure}}
+<core::str::iter::Chars as core::iter::traits::iterator::Iterator>::advance_by::{{closure}}
+<std::thread::lifecycle::Packet<T> as core::ops::drop::Drop>::drop
+<core::array::iter::IntoIter<T,_> as core::ops::drop::Drop>::drop
+<core::slice::iter::Iter<T> as core::iter::traits::iterator::Iterator>::advance_by
+<hashbrown::map::Iter<K,V> as core::iter::traits::iterator::Iterator>::next
+<core::ops::try_trait::NeverShortCircuit<T> as core::ops::try_trait::Try>::branch
+<core::hint::select_unpredictable::DropOnPanic<T> as core::ops::drop::Drop>::drop
+hashbrown::map::make_hasher::{{closure}}
+hashbrown::raw::TableLayout::calculate_layout_for
+hashbrown::raw::RawTableInner::rehash_in_place
+hashbrown::raw::RawTableInner::fix_insert_index
+hashbrown::raw::RawTableInner::fallible_with_capacity
+hashbrown::raw::RawTableInner::find_or_find_insert_index_inner
+hashbrown::raw::RawIterRange<T>::next_impl
+hashbrown::raw::RawTable<T,A>::reserve_rehash::{{closure}}
+hashbrown::raw::RawTable<T,A>::find_or_find_insert_index::{{closure}}
+hashbrown::control::group::neon::Group::match_empty_or_deleted
+c::g::<[u16; 8]>
+c::g::<fn() -> !>
+c::g::<extern "system" fn()>
+c::g::<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::collections::btree::map::BTreeMap<u64, core::option::Option<core::result::Result<(), std::io::error::Error>>>>>>
+c::g::<&mut [bool]>
+c::g::<(i8, i16, i32, i64, i128, isize)>
+c::g::<()>
+<[i32]>::sort_by::<c::main::{closure#3}>
+<core::fmt::rt::Argument>::new_display::<bool>
+<core::fmt::rt::Argument>::new_display::<usize>
+<core::fmt::rt::Argument>::new_debug::<std::collections::hash::map::HashMap<&str, alloc::vec::Vec<i32>>>
+<std::sys::thread_local::native::lazy::Storage<core::cell::Cell<(u64, u64)>, !>>::get_or_init::<<std::hash::random::RandomState>::new::KEYS::__rust_std_internal_init_fn>
+<core::fmt::Arguments>::new::<5, 2>
+<std::thread::local::LocalKey<core::cell::Cell<(u64, u64)>>>::with::<<std::hash::random::RandomState>::new::{closure#0}, std::hash::random::RandomState>
+<hashbrown::raw::RawTable<(&str, alloc::vec::Vec<i32>)>>::reserve_rehash::<hashbrown::map::make_hasher<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>::{closure#0}>
+<core::fmt::builders::DebugMap>::entries::<&&str, &alloc::vec::Vec<i32>, std::collections::hash::map::Iter<&str, alloc::vec::Vec<i32>>>
+<hashbrown::raw::RawTableInner>::new_uninitialized::<alloc::alloc::Global>
+std::io::default_write_fmt::<std::sys::stdio::unix::Stderr>
+core::intrinsics::rotate_left::<u64>
+core::intrinsics::is_val_statically_known::<bool>
+core::ptr::swap_chunk::<1>
+core::ptr::swap_chunk::<8>
+core::ptr::drop_in_place::<dyn core::error::Error + core::marker::Sync + core::marker::Send>
+core::ptr::drop_in_place::<core::option::Option<core::result::Result<u8, alloc::boxed::Box<dyn core::any::Any + core::marker::Send>>>>
+core::ptr::drop_in_place::<core::option::Option<alloc::sync::Arc<std::thread::spawnhook::SpawnHook>>>
+core::ptr::drop_in_place::<core::result::Result<(), alloc::boxed::Box<dyn core::any::Any + core::marker::Send>>>
+core::ptr::drop_in_place::<alloc::vec::Vec<u8>>
+core::ptr::drop_in_place::<alloc::sync::Arc<std::thread::scoped::ScopeData>>
+core::ptr::drop_in_place::<alloc::sync::Weak<std::thread::lifecycle::Packet<u8>, &alloc::alloc::Global>>
+core::ptr::drop_in_place::<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>>
+core::ptr::drop_in_place::<alloc::boxed::Box<std::io::error::Custom>>
+core::ptr::drop_in_place::<alloc::raw_vec::RawVec<i32>>
+core::ptr::drop_in_place::<hashbrown::map::HashMap<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>>
+core::ptr::drop_in_place::<core::array::iter::IntoIter<usize, 2>>
+core::ptr::drop_in_place::<std::collections::hash::map::HashMap<&str, alloc::vec::Vec<i32>>>
+core::ptr::drop_in_place::<core::hint::select_unpredictable::DropOnPanic<*const i32>>
+core::ptr::drop_in_place::<std::thread::lifecycle::spawn_unchecked<c::main::{closure#2}, u8>::{closure#1}>
+core::ptr::drop_in_place::<std::io::error::Custom>
+core::ptr::drop_in_place::<std::thread::thread::Thread>
+core::ptr::drop_in_place::<std::thread::spawnhook::ChildSpawnHooks>
+core::ptr::drop_in_place::<[alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>]>
+core::ptr::write_unaligned::<core::core_arch::arm_shared::neon::uint8x8_t>
+core::hint::black_box::<&u8>
+core::hint::black_box::<i32>
+std::sys::backtrace::__rust_begin_short_backtrace::<std::thread::lifecycle::spawn_unchecked<c::main::{closure#2}, u8>::{closure#1}::{closure#0}::{closure#0}, ()>
+std::thread::lifecycle::spawn_unchecked::<c::main::{closure#2}, u8>
+core::sync::atomic::atomic_store::<usize>
+std::io::error::repr_bitpacked::decode_repr::<&std::io::error::Custom, <std::io::error::repr_bitpacked::Repr>::data::{closure#0}>
+core::slice::sort::shared::pivot::choose_pivot::<i32, <[i32]>::sort_by<c::main::{closure#3}>::{closure#0}>
+core::slice::sort::shared::smallsort::sort8_stable::<i32, <[i32]>::sort_by<c::main::{closure#3}>::{closure#0}>
+core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<i32, <[i32]>::sort_by<c::main::{closure#3}>::{closure#0}>
+core::slice::sort::stable::drift::sort::<i32, <[i32]>::sort_by<c::main::{closure#3}>::{closure#0}>
+core::slice::sort::stable::quicksort::stable_partition::<i32, <[i32]>::sort_by<c::main::{closure#3}>::{closure#0}>
+<[_]>::reverse::revswap::<i32>
+std::panicking::catch_unwind::do_catch::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<c::main::{closure#2}, u8>::{closure#1}::{closure#0}>, u8>
+<! as std::sys::thread_local::native::lazy::DestroyedState>::register_dtor::<core::cell::Cell<(u64, u64)>>
+<&&str as core::hash::Hash>::hash::<std::hash::random::DefaultHasher>
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&&str>
+<hashbrown::raw::RawTable<(&str, alloc::vec::Vec<i32>)>>::reserve_rehash::<hashbrown::map::make_hasher<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>::{closure#0}>::{closure#0}
+<core::array::iter::iter_inner::PolymorphicIter<[core::mem::maybe_uninit::MaybeUninit<bool>]>>::try_fold::<u8, <core::ops::try_trait::NeverShortCircuit<u8>>::wrap_mut_2<u8, bool, core::iter::adapters::map::map_fold<bool, u8, u8, <core::str::iter::Chars as core::iter::traits::iterator::Iterator>::advance_by::{closure#0}, <u8 as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<core::array::iter::IntoIter<bool, 32>, <core::str::iter::Chars as core::iter::traits::iterator::Iterator>::advance_by::{closure#0}>>::{closure#0}>::{closure#0}>::{closure#0}, core::ops::try_trait::NeverShortCircuit<u8>>::{closure#0}
+hashbrown::map::make_hasher::<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>::{closure#0}
+std::thread::lifecycle::spawn_unchecked::<c::main::{closure#2}, u8>::{closure#1}
+<u8 as core::iter::traits::accum::Sum>::sum::<core::iter::adapters::map::Map<core::array::iter::IntoIter<bool, 32>, <core::str::iter::Chars as core::iter::traits::iterator::Iterator>::advance_by::{closure#0}>>::{closure#0}
+std::thread::lifecycle::spawn_unchecked::<c::main::{closure#2}, u8>::{closure#1}::{closure#0}::{closure#0}
+c::main::{closure#0}
+c::main::{closure#1}
+<hashbrown::raw::RawTableInner>::rehash_in_place::{closure#0}
+<std::io::error::repr_bitpacked::Repr as core::ops::drop::Drop>::drop::{closure#0}
+<<hashbrown::raw::RawTable<(&str, alloc::vec::Vec<i32>)>>::reserve_rehash<hashbrown::map::make_hasher<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&mut hashbrown::raw::RawTableInner, usize)>>::call_once::{shim:vtable#0}
+<std::thread::lifecycle::spawn_unchecked<c::main::{closure#2}, u8>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+c::dynf
+__rustc::__rust_dealloc
+<str>::chars
+<[i32]>::split_at_mut_unchecked
+<core::result::Result<std::thread::join_handle::JoinHandle<u8>, std::io::error::Error>>::expect
+<hashbrown::raw::Fallibility>::alloc_err
+<std::thread::scoped::ScopeData>::increment_num_running_threads
+<std::collections::hash::map::HashMap<&str, alloc::vec::Vec<i32>>>::new
+<hashbrown::control::group::neon::Group>::match_full
+<hashbrown::control::group::neon::Group>::match_tag
+<c::Ch<'a'>>::show
+<std::thread::join_handle::JoinHandle<u8>>::join
+<std::sys::thread::unix::Thread>::join
+<hashbrown::raw::TableLayout>::calculate_layout_for
+<alloc::raw_vec::RawVecInner>::deallocate
+<alloc::raw_vec::RawVecInner>::try_allocate_in
+<core::fmt::builders::DebugList>::finish
+<core::fmt::builders::DebugMap>::finish
+<c::G<&str, 3>>::new
+<std::thread::thread::Thread>::new
+<core::fmt::Formatter>::debug_map
+<hashbrown::raw::RawTableInner>::find_insert_index
+<hashbrown::raw::RawTableInner>::find_or_find_insert_index_inner
+<alloc::sync::Arc<std::thread::scoped::ScopeData>>::drop_slow
+<usize>::from_ascii_radix
+std::rt::lang_start_internal
+core::intrinsics::cold_path
+core::ptr::swap_nonoverlapping_bytes
+core::result::unwrap_failed
+core::panicking::panic_bounds_check
+core::panicking::panic_null_pointer_dereference
+core::panicking::panic_fmt
+alloc::alloc::handle_alloc_error
+hashbrown::raw::capacity_to_buckets
+std::thread::spawnhook::run_spawn_hooks
+core::char::methods::encode_utf8_raw_unchecked
+core::slice::index::slice_index_fail
+core::panicking::panic_const::panic_const_add_overflow
+std::sys::random::linux::hashmap_random_keys
+core::slice::sort::stable::drift::sqrt_approx
+core::core_arch::arm_shared::neon::generated::vceq_u8
+core::core_arch::aarch64::neon::generated::vld1_u8
+core::core_arch::aarch64::neon::generated::vcltz_s8
+<[_]>::split_at_mut_unchecked::precondition_check
+<core::alloc::layout::Layout>::from_size_alignment_unchecked::precondition_check
+<c::G<_, _>>::new::K
+core::ptr::copy_nonoverlapping::precondition_check
+core::ptr::replace::precondition_check
+core::ub_checks::maybe_is_nonoverlapping::runtime
+core::slice::raw::from_raw_parts_mut::precondition_check
+<usize as core::slice::index::SliceIndex<[_]>>::get_unchecked::precondition_check
+<c::G<u8, 2> as c::Tr>::m
+<&str as core::convert::AsRef<std::ffi::os_str::OsStr>>::as_ref
+<core::str::iter::Chars as core::iter::traits::iterator::Iterator>::advance_by
+<core::slice::iter::Iter<i32> as core::iter::traits::collect::IntoIterator>::into_iter
+<core::hint::select_unpredictable::DropOnPanic<*const i32> as core::ops::drop::Drop>::drop
+<std::thread::lifecycle::Packet<u8> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop
+<hashbrown::scopeguard::ScopeGuard<&mut hashbrown::raw::RawTableInner, <hashbrown::raw::RawTableInner>::rehash_in_place::{closure#0}> as core::ops::drop::Drop>::drop
+<std::io::error::repr_bitpacked::Repr as core::ops::drop::Drop>::drop
+<&&str as core::fmt::Debug>::fmt
+<&str as core::fmt::Display>::fmt
+<core::slice::iter::Iter<i32> as core::iter::traits::iterator::Iterator>::next
+<core::ops::try_trait::NeverShortCircuit<u8> as core::ops::try_trait::FromResidual<core::ops::try_trait::NeverShortCircuitResidual>>::from_residual
+<core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write_str
+<core::array::iter::IntoIter<usize, 2> as core::ops::drop::Drop>::drop
+<core::hash::sip::Sip13Rounds as core::hash::sip::Sip>::d_rounds
+<alloc::vec::Vec<i32> as core::ops::deref::DerefMut>::deref_mut
+<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<i32> as core::slice::sort::stable::BufGuard<i32>>::as_uninit_slice_mut
+<alloc::sync::Arc<std::thread::lifecycle::Packet<u8>> as core::ops::drop::Drop>::drop
+<alloc::sync::Arc<std::thread::spawnhook::SpawnHook> as core::ops::drop::Drop>::drop
+<alloc::sync::Weak<std::thread::scoped::ScopeData, &alloc::alloc::Global> as core::ops::drop::Drop>::drop
+<() as std::process::Termination>::report
+<std::hash::random::RandomState as core::hash::BuildHasher>::build_hasher
+<std::thread::lifecycle::spawn_unchecked::MaybeDangling<c::main::{closure#2}> as core::ops::drop::Drop>::drop
+<hashbrown::raw::RawTable<(&str, alloc::vec::Vec<i32>)> as core::ops::drop::Drop>::drop
+<char as core::fmt::Display>::fmt
+<core::panic::unwind_safe::AssertUnwindSafe<<std::thread::lifecycle::Packet<u8> as core::ops::drop::Drop>::drop::{closure#0}> as core::ops::function::FnOnce<()>>::call_once
+<alloc::vec::Vec<i32> as core::ops::drop::Drop>::drop
+<i32 as core::fmt::LowerHex>::fmt
+<fn() as core::ops::function::FnOnce<()>>::call_once
+<std::io::default_write_fmt::Adapter<std::sys::stdio::unix::Stderr> as core::fmt::Write>::write_char
+<<hashbrown::raw::RawTable<(&str, alloc::vec::Vec<i32>)>>::reserve_rehash<hashbrown::map::make_hasher<&str, alloc::vec::Vec<i32>, std::hash::random::RandomState>::{closure#0}>::{closure#1} as core::ops::function::FnOnce<(*mut u8,)>>::call_once
+<<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<(u64, u64)>>>,)>>::call_once
+<core::result::Result<(), core::num::nonzero::NonZero<usize>>::Err as core::ops::function::FnOnce<(core::num::nonzero::NonZero<usize>,)>>::call_once
+<std::sys::stdio::unix::Stderr as std::io::Write>::write_fmt
+<usize as core::cmp::Ord>::min

@@ -1,0 +1,2287 @@
+# The instructions of x86. A line has a place, the names, the operands, and what is special.
+#
+# Encodings and operands are those of the Intel 64 and IA-32 Architectures Software Developer's Manual, volume 2
+# (September 2026). The names, where assemblers differ from it, are those that the reference writes.
+#
+# A place is the kind of the encoding (l legacy, v VEX, e EVEX, x XOP), the opcode map, and the opcode, with what must hold:
+# .p (no 66, F2, or F3 prefix), .v (none of F2 and F3), .66, .f2, .f3, .w0, .w1, .l0 to .l2 (the length), /N and %N (the
+# reg and rm fields), .m and .r (memory, a register), .64 and .32 (64-bit code or not).
+# With +N, /+, or %+ the names after one another are for places after one another.
+# One byte.
+l0:00+8 add;or;adc;sbb;and;sub;xor;cmp Eb,Gb
+l0:01+8 add;or;adc;sbb;and;sub;xor;cmp Ev,Gv
+l0:02+8 add;or;adc;sbb;and;sub;xor;cmp Gb,Eb
+l0:03+8 add;or;adc;sbb;and;sub;xor;cmp Gv,Ev
+l0:04+8 add;or;adc;sbb;and;sub;xor;cmp al,Ib
+l0:05+8 add;or;adc;sbb;and;sub;xor;cmp Av,Iz
+l0:06.32 push es w16
+l0:07.32 pop es w16
+l0:0e.32 push cs w16
+l0:16.32 push ss w16
+l0:17.32 pop ss w16
+l0:1e.32 push ds w16
+l0:1f.32 pop ds w16
+l0:27.32 daa
+l0:2f.32 das
+l0:37.32 aaa
+l0:3f.32 aas
+l0:40-47.32 inc Zv
+l0:48-4f.32 dec Zv
+l0:50-57 push Zs
+l0:58-5f pop Zs
+l0:60.32 pusha - w16
+l0:61.32 popa - w16
+l0:62.32.m bound Gv,Ma asis
+l0:63.32 arpl Evw,Gv
+l0:63.66.64.w1.r movslq|movsxd Gq,Ed
+l0:63.64.w1 movslq|movsxd Gq,Ed
+l0:63.64 movsxd Gv,Ed
+l0:68 push Iq w16
+l0:69 imul Gv,Ev,Iz
+l0:6a push Ip w16
+l0:6b imul Gv,Ev,Is
+l0:6c-6d ins Yi,dx str
+l0:6e-6f outs dx,Xi str
+l0:70+1 jo;jno;jb;jae;je;jne;jbe;ja;js;jns;jp;jnp;jl;jge;jle;jg Jb
+l0:80/+ add;or;adc;sbb;and;sub;xor;cmp Eb,Ib s
+l0:81/+ add;or;adc;sbb;and;sub;xor;cmp Ev,Iz s
+l0:82.32/+ add;or;adc;sbb;and;sub;xor;cmp Eb,Ib s
+l0:83/+ add;or;adc;sbb;and;sub;xor;cmp Ev,Is s
+l0:84 test Eb,Gb
+l0:85 test Ev,Gv
+l0:86 xchg Eb,Gb
+l0:87 xchg Ev,Gv
+l0:88 mov Eb,Gb
+l0:89 mov Ev,Gv
+l0:8a mov Gb,Eb
+l0:8b mov Gv,Ev
+l0:8c mov Evw,Sw
+l0:8d lea Gv,Mn
+l0:8e mov Sw,Evw
+l0:8f/0 pop Es wq
+l0:90.f3 pause
+l0:90 nop
+l0:90-97 xchg Zv,Av
+l0:98 cbtw;cwtl;cltq|cbw;cwde;cdqe
+l0:99 cwtd;cltd;cqto|cwd;cdq;cqo
+l0:9a.32 lcall|call Fv w16
+l0:9b fwait
+l0:9c pushf - w16
+l0:9d popf - w16
+l0:9e sahf
+l0:9f lahf
+l0:a0 mov al,Ob abs
+l0:a1 mov Av,Ov abs
+l0:a2 mov Ob,al abs
+l0:a3 mov Ov,Av abs
+l0:a4-a5 movs Yv,Xv str
+l0:a6-a7 cmps Xv,Yv str
+l0:a8 test al,Ib
+l0:a9 test Av,Iz
+l0:aa stos Yv,al
+l0:ab stos Yv,Av
+l0:ac lods al,Xv
+l0:ad lods Av,Xv
+l0:ae scas al,Yv
+l0:af scas Av,Yv
+l0:b0-b7 mov Zb,Ib
+l0:b8-bf mov Zv,Iv abs
+l0:c0/+ rol;ror;rcl;rcr;shl;shr;shl;sar Eb,Ib s
+l0:c1/+ rol;ror;rcl;rcr;shl;shr;shl;sar Ev,Ib s
+l0:c2 ret Iw w16
+l0:c3 ret - w16
+l0:c4.32.m les Gv,Mp
+l0:c5.32.m lds Gv,Mp
+l0:c6/0 mov Eb,Ib s
+l0:c6/7%0.r xabort Ib
+l0:c7/0 mov Ev,Iz s
+l0:c7/7%0.r xbegin Jz w16
+l0:c8 enter Iw,Ib asis w16
+l0:c9 leave - w16
+l0:ca lret|retf Iw wq far
+l0:cb lret|retf - wq far
+l0:cc int3
+l0:cd int Ib
+l0:ce.32 into
+l0:cf iret - wq far
+l0:d0/+ rol;ror;rcl;rcr;shl;shr;shl;sar Eb,I1 s
+l0:d1/+ rol;ror;rcl;rcr;shl;shr;shl;sar Ev,I1 s
+l0:d2/+ rol;ror;rcl;rcr;shl;shr;shl;sar Eb,cl s
+l0:d3/+ rol;ror;rcl;rcr;shl;shr;shl;sar Ev,cl s
+l0:d4.32 aam Ib
+l0:d5.32 aad Ib
+l0:d7 xlat Xl
+l0:e0+1 loopne;loope;loop Jb loop
+l0:e3 jcxz;jecxz;jrcxz Jb
+l0:e4 in al,Ib
+l0:e5 in Ax,Ib
+l0:e6 out Ib,al
+l0:e7 out Ib,Ax
+l0:e8 call Jz w16
+l0:e9 jmp Jz w16
+l0:ea.32 ljmp|jmp Fv w16
+l0:eb jmp Jb
+l0:ec in al,dx
+l0:ed in Ax,dx
+l0:ee out dx,al
+l0:ef out dx,Ax
+l0:f1 int1
+l0:f4 hlt
+l0:f5 cmc
+l0:f6/0 test Eb,Ib s
+l0:f6/1 test Eb,Ib s
+l0:f6/+ -;-;not;neg;mul;imul;div;idiv Eb s
+l0:f7/0 test Ev,Iz s
+l0:f7/1 test Ev,Iz s
+l0:f7/+ -;-;not;neg;mul;imul;div;idiv Ev s
+l0:f8+1 clc;stc;cli;sti;cld;std
+l0:fe/+ inc;dec Eb s
+l0:ff/+ inc;dec Ev s
+l0:ff/2 call Es ind w16
+l0:ff/3.m lcall|call Mp ind w16 far
+l0:ff/4 jmp Es ind w16
+l0:ff/5.m ljmp|jmp Mp ind w16 far
+l0:ff/6 push Es wq
+# The numeric coprocessor.
+l0:d8/+.m fadds;fmuls;fcoms;fcomps;fsubs;fsubrs;fdivs;fdivrs|fadd;fmul;fcom;fcomp;fsub;fsubr;fdiv;fdivr Md
+l0:d8/2.r fcom si
+l0:d8/3.r fcomp si
+l0:d8/+.r fadd;fmul;-;-;fsub;fsubr;fdiv;fdivr st,si
+l0:d9/+.m flds;-;fsts;fstps|fld;-;fst;fstp Md
+l0:d9/1.m (bad) Mn
+l0:d9/4.m fldenv Mn env
+l0:d9/5.m fldcw Mw
+l0:d9/6.m fnstenv Mn env
+l0:d9/7.m fnstcw Mw
+l0:d9/+.r fld;fxch si
+l0:d9/2%0.r fnop
+l0:d9/4%+.r fchs;fabs;-;-;ftst;fxam
+l0:d9/5%+.r fld1;fldl2t;fldl2e;fldpi;fldlg2;fldln2;fldz
+l0:d9/6%+.r f2xm1;fyl2x;fptan;fpatan;fxtract;fprem1;fdecstp;fincstp
+l0:d9/7%+.r fprem;fyl2xp1;fsqrt;fsincos;frndint;fscale;fsin;fcos
+l0:da/+.m fiaddl;fimull;ficoml;ficompl;fisubl;fisubrl;fidivl;fidivrl|fiadd;fimul;ficom;ficomp;fisub;fisubr;fidiv;fidivr Md
+l0:da/+.r fcmovb;fcmove;fcmovbe;fcmovu st,si
+l0:da/5%1.r fucompp
+l0:db/+.m fildl;fisttpl;fistl;fistpl|fild;fisttp;fist;fistp Md
+l0:db/4.m (bad) Mn
+l0:db/5.m fldt|fld Mt
+l0:db/6.m (bad) Mn
+l0:db/7.m fstpt|fstp Mt
+l0:db/+.r fcmovnb;fcmovne;fcmovnbe;fcmovnu;-;fucomi;fcomi st,si
+l0:db/4%+.r fneni(8087#only);fndisi(8087#only);fnclex;fninit;fnsetpm(287#only);frstpm(287#only)
+l0:dc/+.m faddl;fmull;fcoml;fcompl;fsubl;fsubrl;fdivl;fdivrl|fadd;fmul;fcom;fcomp;fsub;fsubr;fdiv;fdivr Mq
+l0:dc/+.r fadd;fmul;-;-;fsub;fsubr;fdiv;fdivr|fadd;fmul;-;-;fsubr;fsub;fdivr;fdiv si,st
+l0:dd/+.m fldl;fisttpll;fstl;fstpl|fld;fisttp;fst;fstp Mq
+l0:dd/4.m frstor Mn env
+l0:dd/5.m (bad) Mn
+l0:dd/6.m fnsave Mn env
+l0:dd/7.m fnstsw Mw
+l0:dd/+.r ffree;-;fst;fstp;fucom;fucomp si
+l0:de/+.m fiadds;fimuls;ficoms;ficomps;fisubs;fisubrs;fidivs;fidivrs|fiadd;fimul;ficom;ficomp;fisub;fisubr;fidiv;fidivr Mw
+l0:de/+.r faddp;fmulp;-;-;fsubp;fsubrp;fdivp;fdivrp|faddp;fmulp;-;-;fsubrp;fsubp;fdivrp;fdivp si,st
+l0:de/3%1.r fcompp
+l0:df/+.m filds;fisttps;fists;fistps|fild;fisttp;fist;fistp Mw
+l0:df/4.m fbld Mt
+l0:df/5.m fildll|fild Mq
+l0:df/6.m fbstp Mt
+l0:df/7.m fistpll|fistp Mq
+l0:df/0.r ffreep si
+l0:df/4%0.r fnstsw ax
+l0:df/5.r fucomip st,si
+l0:df/6.r fcomip st,si
+# Two bytes.
+l1:00/+.m sldt;str;lldt;ltr;verr;verw Mw
+l1:00/6.f2.64.m lkgs Mw
+l1:00/6.f2.64.r lkgs Rx
+l1:00/+.r sldt;str Rv
+l1:00/+.r -;-;lldt;ltr;verr;verw Rx
+l1:01/+.m sgdt;sidt;lgdt;lidt Mn desc
+l1:01/4.m smsw Mw
+l1:01/6.m lmsw Mw
+l1:01/7.m invlpg Mb
+l1:01/4.r smsw Rv
+l1:01/6.r lmsw Rw
+l1:01/0%+.r enclv;vmcall;vmlaunch;vmresume;vmxoff;pconfig
+l1:01/0%+.r.p -;-;-;-;-;-;wrmsrns;pbndkb
+l1:01/0%6.r.f2.64 rdmsrlist
+l1:01/0%6.r.f3.64 wrmsrlist
+l1:01/1%0.r monitor ma,ecx,edx asis att
+l1:01/1%1.r mwait eax,ecx asis att
+l1:01/1%3.r stac
+l1:01/1%+.r.p -;-;clac;-;-;-;-;encls
+l1:01/1%2.r.f3.64 eretu
+l1:01/1%2.r.f2.64 erets
+l1:01/1%4.r.66 tdcall
+l1:01/1%5.r.66 seamret
+l1:01/1%6.r.66 seamops
+l1:01/1%7.r.66 seamcall
+l1:01/2%+.r xgetbv;xsetbv;-;-;vmfunc;xend;xtest;enclu
+l1:01/3%+.r vmrun;-;vmload;vmsave;stgi;clgi;skinit;invlpga
+l1:01/3%1.r.p vmmcall
+l1:01/3%1.r.f2 vmgexit
+l1:01/3%1.r.f3 vmgexit
+l1:01/5%0.r.p serialize
+l1:01/5%0.r.f2 xsusldtrk
+l1:01/5%0.r.f3 setssbsy
+l1:01/5%1.r.f2 xresldtrk
+l1:01/5%2.r.f3 saveprevssp
+l1:01/5%4.r.f3.64 uiret
+l1:01/5%5.r.f3.64 testui
+l1:01/5%6.r.f3.64 clui
+l1:01/5%7.r.f3.64 stui
+l1:01/5%6.r.p rdpkru
+l1:01/5%7.r.p wrpkru
+l1:01/5.m.f3 rstorssp Mq
+l1:01/7%0.r swapgs
+l1:01/7%1.r rdtscp
+l1:01/7%2.r.p monitorx ma,ecx,edx asis att
+l1:01/7%2.r.f3 mcommit
+l1:01/7%3.r.p mwaitx eax,ecx,ebx asis att
+l1:01/7%4.r clzero
+l1:01/7%5.r.p rdpru
+l1:01/7%5.r.f3 rmpquery
+l1:01/7%6.r.p invlpgb
+l1:01/7%6.r.f2.64 rmpupdate
+l1:01/7%6.r.f3.64 rmpadjust
+l1:01/7%7.r.p tlbsync
+l1:01/7%7.r.f2 pvalidate
+l1:01/7%7.r.f3.64 psmash
+l1:02 lar Gv,Evw
+l1:03 lsl Gv,Evw
+l1:05 syscall
+l1:06 clts
+l1:07.32 sysret - l
+l1:07.64 sysretl;sysretq|sysretd;sysretq
+l1:08 invd
+l1:09.f3 wbnoinvd
+l1:09.p wbinvd
+l1:77.p emms
+l1:0b ud2
+l1:0d/+ prefetch;prefetchw;prefetchwt1;prefetch;prefetch;prefetch;prefetch;prefetch Mb
+l1:0e femms
+l1:18/+.m prefetchnta;prefetcht0;prefetcht1;prefetcht2;prefetchrst2 Mb
+l1:18/6.m.64.rip prefetchit1 Mb
+l1:18/7.m.64.rip prefetchit0 Mb
+l1:1a.f3.m bndcl bg,Mn
+l1:1a.f3.r bndcl bg,Em
+l1:1a.66 bndmov bg,Wb
+l1:1a.f2.m bndcu bg,Mn
+l1:1a.f2.r bndcu bg,Em
+l1:1a.p.m bndldx bg,Mn
+l1:1b.f3.m bndmk bg,Mn
+l1:1b.66 bndmov Wb,bg
+l1:1b.f2.m bndcn bg,Mn
+l1:1b.f2.r bndcn bg,Em
+l1:1b.p.m bndstx Mn,bg
+l1:1c/0.p.m cldemote Mb
+l1:1e/1.f3.r rdsspd;rdsspq Ry
+l1:1e/7%2.f3.r endbr64
+l1:1e/7%3.f3.r endbr32
+l1:18-1f nop Ev s
+l1:20 mov Rmr,cr
+l1:21 mov Rmr,dr
+l1:24.32 mov Rmr,tr
+l1:26.32 mov tr,Rmr
+l1:22 mov cr,Rmr
+l1:23 mov dr,Rmr
+l1:30+1 wrmsr;rdtsc;rdmsr;rdpmc
+l1:34 sysenter
+l1:35.32 sysexit - l
+l1:35.64 sysexitl;sysexitq|sysexitd;sysexitq
+l1:37 getsec
+l1:40+1 cmovo;cmovno;cmovb;cmovae;cmove;cmovne;cmovbe;cmova;cmovs;cmovns;cmovp;cmovnp;cmovl;cmovge;cmovle;cmovg Gv,Ev
+l1:78.p vmread Em,Gm
+l1:78.66 extrq Wor,Ib,Ib
+l1:78.f2 insertq Vo,Wor,Ib,Ib
+l1:79.p vmwrite Gm,Em
+l1:79.66 extrq Vo,Wor
+l1:79.f2 insertq Vo,Wor
+l1:80+1 jo;jno;jb;jae;je;jne;jbe;ja;js;jns;jp;jnp;jl;jge;jle;jg Jz
+l1:90+1 seto;setno;setb;setae;sete;setne;setbe;seta;sets;setns;setp;setnp;setl;setge;setle;setg Eb
+l1:a0 push fs w16
+l1:a1 pop fs w16
+l1:a2 cpuid
+l1:a3 bt Ev,Gv
+l1:a4 shld Ev,Gv,Ib
+l1:a5 shld Ev,Gv,cl
+l1:a6/0.r.f2 sm2
+l1:a6/5.r.f3 sm3
+l1:a6/3%0.r xsha384
+l1:a6/4%0.r xsha512
+l1:a7/6.r.f3 sm4
+l1:a7/7%0.r xrng2
+l1:a6/0%0.r montmul
+l1:a6/1%0.r xsha1
+l1:a6/2%0.r xsha256
+l1:a6/+ -;xsha1;xsha256 !
+l1:a7/+%0.r xstore-rng;xcrypt-ecb;xcrypt-cbc;xcrypt-ctr;xcrypt-cfb;xcrypt-ofb
+l1:a7/+ xstore-rng;xcrypt-ecb;xcrypt-cbc;xcrypt-ctr;xcrypt-cfb;xcrypt-ofb !
+l1:a8 push gs w16
+l1:a9 pop gs w16
+l1:aa rsm
+l1:ab bts Ev,Gv
+l1:ac shrd Ev,Gv,Ib
+l1:ad shrd Ev,Gv,cl
+l1:ae/+.m fxsave;fxrstor Mn x64
+l1:ae/+.m -;-;ldmxcsr;stmxcsr Md
+l1:ae/+.m.p -;-;-;-;xsave;xrstor;xsaveopt Mn x64
+l1:ae/7.m.p clflush Mb
+l1:ae/6.m.f3 clrssbsy Mq
+l1:ae/6.m.66 clwb Mb
+l1:ae/7.m.66 clflushopt Mb
+l1:ae/4.f3 ptwrite Ey s64
+l1:ae/+.r.f3.64 rdfsbase;rdgsbase;wrfsbase;wrgsbase Ry
+l1:ae/+.r.f3.32 rdfsbase;rdgsbase;wrfsbase;wrgsbase RA
+l1:ae/5.r.f3 incsspd;incsspq Ry
+l1:ae/6.r.f3 umonitor RA
+l1:ae/6.r.f2 umwait Ry
+l1:ae/6.r.66 tpause Ry
+l1:ae/5.r.p lfence
+l1:ae/6%0.r.p mfence
+l1:ae/7%0.r sfence
+l1:af imul Gv,Ev
+l1:b0 cmpxchg Eb,Gb
+l1:b1 cmpxchg Ev,Gv
+l1:b2.m lss Gv,Mp
+l1:b3 btr Ev,Gv
+l1:b4.m lfs Gv,Mp
+l1:b5.m lgs Gv,Mp
+l1:b6 movzb|movzx Gv,Eb to
+l1:b7 movzw|movzx Gv,Ew to
+l1:b8.f3 popcnt Gv,Ev
+l1:b9 ud1 Gv,Ev
+l1:ba/+ -;-;-;-;bt;bts;btr;btc Ev,Ib s
+l1:bb btc Ev,Gv
+l1:bc.f3 tzcnt Gv,Ev
+l1:bd.f3 lzcnt Gv,Ev
+l1:bc.v bsf Gv,Ev
+l1:bd.v bsr Gv,Ev
+l1:be movsb|movsx Gv,Eb to
+l1:bf movsw|movsx Gv,Ew to
+l1:c0 xadd Eb,Gb
+l1:c1 xadd Ev,Gv
+l1:c3.p movnti My,Gy
+l1:c7/1.m.w1 cmpxchg16b MO
+l1:c7/1.m cmpxchg8b Mq
+l1:c7/3.m xrstors Mn x64
+l1:c7/4.m xsavec Mn x64
+l1:c7/5.m xsaves Mn x64
+l1:c7/6.m.p vmptrld Mq
+l1:c7/6.m.66 vmclear Mq
+l1:c7/6.m.f3 vmxon Mq
+l1:c7/7.m vmptrst Mq
+l1:c7/6.r.f3.64 senduipi Rq
+l1:c7/7.r.f3 rdpid Rm
+l1:c7/6.r.v rdrand Rv
+l1:c7/7.r.v rdseed Rv
+l1:c8-cf bswap Zv
+l1:d6.f2 movdq2q P,Wor
+l1:ff ud0 Gv,Ev
+# 0F 38 and 0F 3A.
+l2:80.66.m invept Gm,MO
+l2:81.66.m invvpid Gm,MO
+l2:82.66.m invpcid Gm,Mn
+l2:8a.p.64 movrs Gb,Mb
+l2:8b.v movrs Gv,Mv
+l2:f0.f2 crc32 Gy,Eb s
+l2:f1.f2 crc32 Gy,Ev s
+l2:f0.v movbe Gv,Mv
+l2:f1.v movbe Mv,Gv
+l2:f5.66.m wrussd;wrussq Mn,Gy
+l2:f6.p.m wrssd;wrssq Mn,Gy
+l2:f6.66 adcx Gy,Ey
+l2:f6.f3 adox Gy,Ey
+l2:f8.66.m movdir64b GA,Mn
+l2:f8.f2.m enqcmd GA,Mn
+l2:f8.f3.m enqcmds GA,Mn
+l2:f8.f2.r.64 urdmsr Rq,Gq
+l2:f8.f3.r.64 uwrmsr Gq,Rq
+l2:f9.p.m movdiri My,Gy
+l2:d8.f3/+.m aesencwide128kl;aesdecwide128kl;aesencwide256kl;aesdecwide256kl Mn
+l2:fa.f3 encodekey128 Gd,Rd
+l2:fb.f3 encodekey256 Gd,Rd
+l3:0f.v palignr Px,Qxq,Ib
+l2:fc.p.m aadd My,Gy
+l2:fc.66.m aand My,Gy
+l2:fc.f2.m aor My,Gy
+l2:fc.f3.m axor My,Gy
+# SSE and MMX.
+l1:10.66 movupd Vo,Woo
+l1:10.f2.m movsd Vo,Mq
+l1:10.f2 movsd Vo,Wor
+l1:10.f3.m movss Vo,Md
+l1:10.f3 movss Vo,Wor
+l1:10.p movups Vo,Woo
+l1:11.66 movupd Woo,Vo
+l1:11.f2 movsd Woq,Vo
+l1:11.f3 movss Wod,Vo
+l1:11.p movups Woo,Vo
+l1:12.66 movlpd Vo,Mq
+l1:12.f2 movddup Vo,Woq
+l1:12.f3 movsldup Vo,Woo
+l1:12.p.r movhlps Vo,Wor
+l1:12.p movlps Vo,Mq
+l1:13.66 movlpd Mq,Vo
+l1:13.p movlps Mq,Vo
+l1:14.66 unpcklpd Vo,Woo
+l1:14.p unpcklps Vo,Woo
+l1:15.66 unpckhpd Vo,Woo
+l1:15.p unpckhps Vo,Woo
+l1:16.66 movhpd Vo,Mq
+l1:16.f3 movshdup Vo,Woo
+l1:16.p.r movlhps Vo,Wor
+l1:16.p movhps Vo,Mq
+l1:17.66 movhpd Mq,Vo
+l1:17.p movhps Mq,Vo
+l1:28.66 movapd Vo,Woo
+l1:28.p movaps Vo,Woo
+l1:29.66 movapd Woo,Vo
+l1:29.p movaps Woo,Vo
+l1:2a.66 cvtpi2pd Vo,Qq
+l1:2a.f2.w1 cvtsi2sd Vo,Eq s64
+l1:2a.f2 cvtsi2sd Vo,Ed s64
+l1:2a.f3.w1 cvtsi2ss Vo,Eq s64
+l1:2a.f3 cvtsi2ss Vo,Ed s64
+l1:2a.p cvtpi2ps Vo,Qq
+l1:2b.66 movntpd Mo,Vo
+l1:2b.f2 movntsd Mq,Vo
+l1:2b.f3 movntss Md,Vo
+l1:2b.p movntps Mo,Vo
+l1:2c.66 cvttpd2pi P,Woo
+l1:2c.f2.w1 cvttsd2si Gq,Woq
+l1:2c.f2 cvttsd2si Gd,Woq
+l1:2c.f3.w1 cvttss2si Gq,Wod
+l1:2c.f3 cvttss2si Gd,Wod
+l1:2c.p cvttps2pi P,Woq
+l1:2d.66 cvtpd2pi P,Woo
+l1:2d.f2.w1 cvtsd2si Gq,Woq
+l1:2d.f2 cvtsd2si Gd,Woq
+l1:2d.f3.w1 cvtss2si Gq,Wod
+l1:2d.f3 cvtss2si Gd,Wod
+l1:2d.p cvtps2pi P,Woq
+l1:2e.66 ucomisd Vo,Woq
+l1:2e.p ucomiss Vo,Wod
+l1:2f.66 comisd Vo,Woq
+l1:2f.p comiss Vo,Wod
+l1:50.66 movmskpd Gy,Wor
+l1:50.p movmskps Gy,Wor
+l1:51.66 sqrtpd Vo,Woo
+l1:51.f2 sqrtsd Vo,Woq
+l1:51.f3 sqrtss Vo,Wod
+l1:51.p sqrtps Vo,Woo
+l1:52.f3 rsqrtss Vo,Wod
+l1:52.p rsqrtps Vo,Woo
+l1:53.f3 rcpss Vo,Wod
+l1:53.p rcpps Vo,Woo
+l1:54.66 andpd Vo,Woo
+l1:54.p andps Vo,Woo
+l1:55.66 andnpd Vo,Woo
+l1:55.p andnps Vo,Woo
+l1:56.66 orpd Vo,Woo
+l1:56.p orps Vo,Woo
+l1:57.66 xorpd Vo,Woo
+l1:57.p xorps Vo,Woo
+l1:58.66 addpd Vo,Woo
+l1:58.f2 addsd Vo,Woq
+l1:58.f3 addss Vo,Wod
+l1:58.p addps Vo,Woo
+l1:59.66 mulpd Vo,Woo
+l1:59.f2 mulsd Vo,Woq
+l1:59.f3 mulss Vo,Wod
+l1:59.p mulps Vo,Woo
+l1:5a.66 cvtpd2ps Vo,Woo
+l1:5a.f2 cvtsd2ss Vo,Woq
+l1:5a.f3 cvtss2sd Vo,Wod
+l1:5a.p cvtps2pd Vo,Woq
+l1:5b.66 cvtps2dq Vo,Woo
+l1:5b.f3 cvttps2dq Vo,Woo
+l1:5b.p cvtdq2ps Vo,Woo
+l1:5c.66 subpd Vo,Woo
+l1:5c.f2 subsd Vo,Woq
+l1:5c.f3 subss Vo,Wod
+l1:5c.p subps Vo,Woo
+l1:5d.66 minpd Vo,Woo
+l1:5d.f2 minsd Vo,Woq
+l1:5d.f3 minss Vo,Wod
+l1:5d.p minps Vo,Woo
+l1:5e.66 divpd Vo,Woo
+l1:5e.f2 divsd Vo,Woq
+l1:5e.f3 divss Vo,Wod
+l1:5e.p divps Vo,Woo
+l1:5f.66 maxpd Vo,Woo
+l1:5f.f2 maxsd Vo,Woq
+l1:5f.f3 maxss Vo,Wod
+l1:5f.p maxps Vo,Woo
+l1:60.v punpcklbw Px,Qxd
+l1:61.v punpcklwd Px,Qxd
+l1:62.v punpckldq Px,Qxd
+l1:63.v packsswb Px,Qxq
+l1:64.v pcmpgtb Px,Qxq
+l1:65.v pcmpgtw Px,Qxq
+l1:66.v pcmpgtd Px,Qxq
+l1:67.v packuswb Px,Qxq
+l1:68.v punpckhbw Px,Qxq
+l1:69.v punpckhwd Px,Qxq
+l1:6a.v punpckhdq Px,Qxq
+l1:6b.v packssdw Px,Qxq
+l1:6c.66 punpcklqdq Vo,Woo
+l1:6d.66 punpckhqdq Vo,Woo
+l1:6e.66.w1 movq Vo,Eq
+l1:6e.p.w1 movq P,Eq
+l1:6e.v movd Px,Ed
+l1:6f.66 movdqa Vo,Woo
+l1:6f.f3 movdqu Vo,Woo
+l1:6f.p movq P,Qq
+l1:70.66 pshufd Vo,Woo,Ib
+l1:70.f2 pshuflw Vo,Woo,Ib
+l1:70.f3 pshufhw Vo,Woo,Ib
+l1:70.p pshufw P,Qq,Ib
+l1:71.v/2 psrlw Qxr,Ib
+l1:71.v/4 psraw Qxr,Ib
+l1:71.v/6 psllw Qxr,Ib
+l1:72.v/2 psrld Qxr,Ib
+l1:72.v/4 psrad Qxr,Ib
+l1:72.v/6 pslld Qxr,Ib
+l1:73.66/3 psrldq Wor,Ib
+l1:73.66/7 pslldq Wor,Ib
+l1:73.v/2 psrlq Qxr,Ib
+l1:73.v/6 psllq Qxr,Ib
+l1:74.v pcmpeqb Px,Qxq
+l1:75.v pcmpeqw Px,Qxq
+l1:76.v pcmpeqd Px,Qxq
+l1:7c.66 haddpd Vo,Woo
+l1:7c.f2 haddps Vo,Woo
+l1:7d.66 hsubpd Vo,Woo
+l1:7d.f2 hsubps Vo,Woo
+l1:7e.66.w1 movq Eq,Vo
+l1:7e.66 movd Ed,Vo
+l1:7e.f3 movq Vo,Woq
+l1:7e.p.w1 movq Eq,P
+l1:7e.p movd Ed,P
+l1:7f.66 movdqa Woo,Vo
+l1:7f.f3 movdqu Woo,Vo
+l1:7f.p movq Qqq,P
+l1:c2.66 cmppd Vo,Woo,Ib
+l1:c2.f2 cmpsd Vo,Woq,Ib
+l1:c2.f3 cmpss Vo,Wod,Ib
+l1:c2.p cmpps Vo,Woo,Ib
+l1:c4.v pinsrw Px,Edw,Ib
+l1:c5.v pextrw Gd,Qxr,Ib
+l1:c6.66 shufpd Vo,Woo,Ib
+l1:c6.p shufps Vo,Woo,Ib
+l1:d0.66 addsubpd Vo,Woo
+l1:d0.f2 addsubps Vo,Woo
+l1:d1.v psrlw Px,Qxq
+l1:d2.v psrld Px,Qxq
+l1:d3.v psrlq Px,Qxq
+l1:d4.v paddq Px,Qxq
+l1:d5.v pmullw Px,Qxq
+l1:d6.66 movq Woq,Vo
+l1:d6.f3 movq2dq Vo,Qr
+l1:d7.v pmovmskb Gy,Qxr
+l1:d8.v psubusb Px,Qxq
+l1:d9.v psubusw Px,Qxq
+l1:da.v pminub Px,Qxq
+l1:db.v pand Px,Qxq
+l1:dc.v paddusb Px,Qxq
+l1:dd.v paddusw Px,Qxq
+l1:de.v pmaxub Px,Qxq
+l1:df.v pandn Px,Qxq
+l1:e0.v pavgb Px,Qxq
+l1:e1.v psraw Px,Qxq
+l1:e2.v psrad Px,Qxq
+l1:e3.v pavgw Px,Qxq
+l1:e4.v pmulhuw Px,Qxq
+l1:e5.v pmulhw Px,Qxq
+l1:e6.66 cvttpd2dq Vo,Woo
+l1:e6.f2 cvtpd2dq Vo,Woo
+l1:e6.f3 cvtdq2pd Vo,Woq
+l1:e7.66 movntdq Mo,Vo
+l1:e7.p movntq Mq,P
+l1:e8.v psubsb Px,Qxq
+l1:e9.v psubsw Px,Qxq
+l1:ea.v pminsw Px,Qxq
+l1:eb.v por Px,Qxq
+l1:ec.v paddsb Px,Qxq
+l1:ed.v paddsw Px,Qxq
+l1:ee.v pmaxsw Px,Qxq
+l1:ef.v pxor Px,Qxq
+l1:f0.f2 lddqu Vo,Mn
+l1:f1.v psllw Px,Qxq
+l1:f2.v pslld Px,Qxq
+l1:f3.v psllq Px,Qxq
+l1:f4.v pmuludq Px,Qxq
+l1:f5.v pmaddwd Px,Qxq
+l1:f6.v psadbw Px,Qxq
+l1:f7.66 maskmovdqu Vo,Wor
+l1:f7.p maskmovq P,Qr
+l1:f8.v psubb Px,Qxq
+l1:f9.v psubw Px,Qxq
+l1:fa.v psubd Px,Qxq
+l1:fb.v psubq Px,Qxq
+l1:fc.v paddb Px,Qxq
+l1:fd.v paddw Px,Qxq
+l1:fe.v paddd Px,Qxq
+l2:00.v pshufb Px,Qxq
+l2:01.v phaddw Px,Qxq
+l2:02.v phaddd Px,Qxq
+l2:03.v phaddsw Px,Qxq
+l2:04.v pmaddubsw Px,Qxq
+l2:05.v phsubw Px,Qxq
+l2:06.v phsubd Px,Qxq
+l2:07.v phsubsw Px,Qxq
+l2:08.v psignb Px,Qxq
+l2:09.v psignw Px,Qxq
+l2:0a.v psignd Px,Qxq
+l2:0b.v pmulhrsw Px,Qxq
+l2:10.66 pblendvb Vo,Woo,x0
+l2:14.66 blendvps Vo,Woo,x0
+l2:15.66 blendvpd Vo,Woo,x0
+l2:17.66 ptest Vo,Woo
+l2:1c.v pabsb Px,Qxq
+l2:1d.v pabsw Px,Qxq
+l2:1e.v pabsd Px,Qxq
+l2:20.66 pmovsxbw Vo,Woq
+l2:21.66 pmovsxbd Vo,Wod
+l2:22.66 pmovsxbq Vo,Wow
+l2:23.66 pmovsxwd Vo,Woq
+l2:24.66 pmovsxwq Vo,Wod
+l2:25.66 pmovsxdq Vo,Woq
+l2:28.66 pmuldq Vo,Woo
+l2:29.66 pcmpeqq Vo,Woo
+l2:2a.66 movntdqa Vo,Mo
+l2:2b.66 packusdw Vo,Woo
+l2:30.66 pmovzxbw Vo,Woq
+l2:31.66 pmovzxbd Vo,Wod
+l2:32.66 pmovzxbq Vo,Wow
+l2:33.66 pmovzxwd Vo,Woq
+l2:34.66 pmovzxwq Vo,Wod
+l2:35.66 pmovzxdq Vo,Woq
+l2:37.66 pcmpgtq Vo,Woo
+l2:38.66 pminsb Vo,Woo
+l2:39.66 pminsd Vo,Woo
+l2:3a.66 pminuw Vo,Woo
+l2:3b.66 pminud Vo,Woo
+l2:3c.66 pmaxsb Vo,Woo
+l2:3d.66 pmaxsd Vo,Woo
+l2:3e.66 pmaxuw Vo,Woo
+l2:3f.66 pmaxud Vo,Woo
+l2:40.66 pmulld Vo,Woo
+l2:41.66 phminposuw Vo,Woo
+l2:c8.p sha1nexte Vo,Woo
+l2:c9.p sha1msg1 Vo,Woo
+l2:ca.p sha1msg2 Vo,Woo
+l2:cb.p sha256rnds2 Vo,Woo,x0
+l2:cc.p sha256msg1 Vo,Woo
+l2:cd.p sha256msg2 Vo,Woo
+l2:cf.66 gf2p8mulb Vo,Woo
+l2:db.66 aesimc Vo,Woo
+l2:dc.66 aesenc Vo,Woo
+l2:dc.f3.m aesenc128kl Vo,Mn
+l2:dc.f3.r loadiwkey Vo,Wor
+l2:dd.66 aesenclast Vo,Woo
+l2:dd.f3.m aesdec128kl Vo,Mn
+l2:de.66 aesdec Vo,Woo
+l2:de.f3.m aesenc256kl Vo,Mn
+l2:df.66 aesdeclast Vo,Woo
+l2:df.f3.m aesdec256kl Vo,Mn
+l3:08.66 roundps Vo,Woo,Ib
+l3:09.66 roundpd Vo,Woo,Ib
+l3:0a.66 roundss Vo,Wod,Ib
+l3:0b.66 roundsd Vo,Woq,Ib
+l3:0c.66 blendps Vo,Woo,Ib
+l3:0d.66 blendpd Vo,Woo,Ib
+l3:0e.66 pblendw Vo,Woo,Ib
+l3:14.66 pextrb Edb,Vo,Ib
+l3:15.66 pextrw Edw,Vo,Ib
+l3:16.66.w1 pextrq Eq,Vo,Ib
+l3:16.66 pextrd Ed,Vo,Ib
+l3:17.66 extractps Ed,Vo,Ib
+l3:20.66 pinsrb Vo,Edb,Ib
+l3:21.66 insertps Vo,Wod,Ib
+l3:22.66.w1 pinsrq Vo,Eq,Ib
+l3:22.66 pinsrd Vo,Ed,Ib
+l3:40.66 dpps Vo,Woo,Ib
+l3:41.66 dppd Vo,Woo,Ib
+l3:42.66 mpsadbw Vo,Woo,Ib
+l3:44.66 pclmulqdq Vo,Woo,Ib
+l3:60.66 pcmpestrm;pcmpestrmq Vo,Woo,Ib len
+l3:61.66 pcmpestri;pcmpestriq Vo,Woo,Ib len
+l3:62.66 pcmpistrm Vo,Woo,Ib
+l3:63.66 pcmpistri Vo,Woo,Ib
+l3:cc.p sha1rnds4 Vo,Woo,Ib
+l3:ce.66 gf2p8affineqb Vo,Woo,Ib
+l3:cf.66 gf2p8affineinvqb Vo,Woo,Ib
+l3:df.66 aeskeygenassist Vo,Woo,Ib
+l3:f0/0%0.r.f3 hreset Ib
+# VEX.
+v1:10.66.l01 vmovupd Vx,Wxx
+v1:10.f2.r vmovsd Vo,Ho,Wor
+v1:10.f2.m vmovsd Vo,Mq
+v1:10.f3.r vmovss Vo,Ho,Wor
+v1:10.f3.m vmovss Vo,Md
+v1:10.l01 vmovups Vx,Wxx
+v1:11.66.l01 vmovupd Wxx,Vx
+v1:11.f2.r vmovsd Wxr,Ho,Vo
+v1:11.f2.m vmovsd Mq,Vo
+v1:11.f3.r vmovss Wxr,Ho,Vo
+v1:11.f3.m vmovss Md,Vo
+v1:11.l01 vmovups Wxx,Vx
+v1:12.66.l0.m vmovlpd Vx,Hx,Mq
+v1:12.f2.l01 vmovddup Vx,Wxm
+v1:12.f3.l01 vmovsldup Vx,Wxx
+v1:12.l0.r vmovhlps Vx,Hx,Wxr
+v1:12.l0.m vmovlps Vx,Hx,Mq
+v1:13.66.l0 vmovlpd Mq,Vx
+v1:13.l0 vmovlps Mq,Vx
+v1:14.66.l01 vunpcklpd Vx,Hx,Wxx
+v1:14.l01 vunpcklps Vx,Hx,Wxx
+v1:15.66.l01 vunpckhpd Vx,Hx,Wxx
+v1:15.l01 vunpckhps Vx,Hx,Wxx
+v1:16.66.l0.m vmovhpd Vx,Hx,Mq
+v1:16.f3.l01 vmovshdup Vx,Wxx
+v1:16.l0.m vmovhps Vx,Hx,Mq
+v1:16.l0.r vmovlhps Vx,Hx,Wxr
+v1:17.66.l0 vmovhpd Mq,Vx
+v1:17.l0 vmovhps Mq,Vx
+v1:28.66.l01 vmovapd Vx,Wxx
+v1:28.l01 vmovaps Vx,Wxx
+v1:29.66.l01 vmovapd Wxx,Vx
+v1:29.l01 vmovaps Wxx,Vx
+v1:2a.f2.w0 vcvtsi2sd Vo,Ho,Ed s64
+v1:2a.f2.w1.64 vcvtsi2sd Vo,Ho,Eq s64
+v1:2a.f3.w0 vcvtsi2ss Vo,Ho,Ed s64
+v1:2a.f3.w1.64 vcvtsi2ss Vo,Ho,Eq s64
+v1:2b.66.l01 vmovntpd Mx,Vx
+v1:2b.l01 vmovntps Mx,Vx
+v1:2c.f2.w0 vcvttsd2si Gd,Woq
+v1:2c.f2.w1.64 vcvttsd2si Gq,Woq
+v1:2c.f3.w0 vcvttss2si Gd,Wod
+v1:2c.f3.w1.64 vcvttss2si Gq,Wod
+v1:2d.f2.w0 vcvtsd2si Gd,Woq
+v1:2d.f2.w1.64 vcvtsd2si Gq,Woq
+v1:2d.f3.w0 vcvtss2si Gd,Wod
+v1:2d.f3.w1.64 vcvtss2si Gq,Wod
+v1:2e vucomiss Vo,Wod
+v1:2e.66 vucomisd Vo,Woq
+v1:2f vcomiss Vo,Wod
+v1:2f.66 vcomisd Vo,Woq
+v1:41.66.w0.l1 kandb gk,hk,wk
+v1:41.66.w1.l1 kandd gk,hk,wk
+v1:41.w0.l1 kandw gk,hk,wk
+v1:41.w1.l1 kandq gk,hk,wk
+v1:42.66.w0.l1 kandnb gk,hk,wk
+v1:42.66.w1.l1 kandnd gk,hk,wk
+v1:42.w0.l1 kandnw gk,hk,wk
+v1:42.w1.l1 kandnq gk,hk,wk
+v1:44.66.w0.l0 knotb gk,wk
+v1:44.66.w1.l0 knotd gk,wk
+v1:44.w0.l0 knotw gk,wk
+v1:44.w1.l0 knotq gk,wk
+v1:45.66.w0.l1 korb gk,hk,wk
+v1:45.66.w1.l1 kord gk,hk,wk
+v1:45.w0.l1 korw gk,hk,wk
+v1:45.w1.l1 korq gk,hk,wk
+v1:46.66.w0.l1 kxnorb gk,hk,wk
+v1:46.66.w1.l1 kxnord gk,hk,wk
+v1:46.w0.l1 kxnorw gk,hk,wk
+v1:46.w1.l1 kxnorq gk,hk,wk
+v1:47.66.w0.l1 kxorb gk,hk,wk
+v1:47.66.w1.l1 kxord gk,hk,wk
+v1:47.w0.l1 kxorw gk,hk,wk
+v1:47.w1.l1 kxorq gk,hk,wk
+v1:4a.66.w0.l1 kaddb gk,hk,wk
+v1:4a.66.w1.l1 kaddd gk,hk,wk
+v1:4a.w0.l1 kaddw gk,hk,wk
+v1:4a.w1.l1 kaddq gk,hk,wk
+v1:4b.66.w0.l1 kunpckbw gk,hk,wk
+v1:4b.w0.l1 kunpckwd gk,hk,wk
+v1:4b.w1.l1 kunpckdq gk,hk,wk
+v1:50.66.l01 vmovmskpd Gy,Wxr
+v1:50.l01 vmovmskps Gy,Wxr
+v1:51.66.l01 vsqrtpd Vx,Wxx
+v1:51.f2 vsqrtsd Vo,Ho,Woq
+v1:51.f3 vsqrtss Vo,Ho,Wod
+v1:51.l01 vsqrtps Vx,Wxx
+v1:52.f3 vrsqrtss Vo,Ho,Wod
+v1:52.l01 vrsqrtps Vx,Wxx
+v1:53.f3 vrcpss Vo,Ho,Wod
+v1:53.l01 vrcpps Vx,Wxx
+v1:54.66.l01 vandpd Vx,Hx,Wxx
+v1:54.l01 vandps Vx,Hx,Wxx
+v1:55.66.l01 vandnpd Vx,Hx,Wxx
+v1:55.l01 vandnps Vx,Hx,Wxx
+v1:56.66.l01 vorpd Vx,Hx,Wxx
+v1:56.l01 vorps Vx,Hx,Wxx
+v1:57.66.l01 vxorpd Vx,Hx,Wxx
+v1:57.l01 vxorps Vx,Hx,Wxx
+v1:58.66.l01 vaddpd Vx,Hx,Wxx
+v1:58.f2 vaddsd Vo,Ho,Woq
+v1:58.f3 vaddss Vo,Ho,Wod
+v1:58.l01 vaddps Vx,Hx,Wxx
+v1:59.66.l01 vmulpd Vx,Hx,Wxx
+v1:59.f2 vmulsd Vo,Ho,Woq
+v1:59.f3 vmulss Vo,Ho,Wod
+v1:59.l01 vmulps Vx,Hx,Wxx
+v1:5a.66.l01 vcvtpd2ps Vo,Wxx xyz
+v1:5a.f2 vcvtsd2ss Vo,Ho,Woq
+v1:5a.f3 vcvtss2sd Vo,Ho,Wod
+v1:5a.l01 vcvtps2pd Vx,Woh
+v1:5b.66.l01 vcvtps2dq Vx,Wxx
+v1:5b.f3.l01 vcvttps2dq Vx,Wxx
+v1:5b.l01 vcvtdq2ps Vx,Wxx
+v1:5c.66.l01 vsubpd Vx,Hx,Wxx
+v1:5c.f2 vsubsd Vo,Ho,Woq
+v1:5c.f3 vsubss Vo,Ho,Wod
+v1:5c.l01 vsubps Vx,Hx,Wxx
+v1:5d.66.l01 vminpd Vx,Hx,Wxx
+v1:5d.f2 vminsd Vo,Ho,Woq
+v1:5d.f3 vminss Vo,Ho,Wod
+v1:5d.l01 vminps Vx,Hx,Wxx
+v1:5e.66.l01 vdivpd Vx,Hx,Wxx
+v1:5e.f2 vdivsd Vo,Ho,Woq
+v1:5e.f3 vdivss Vo,Ho,Wod
+v1:5e.l01 vdivps Vx,Hx,Wxx
+v1:5f.66.l01 vmaxpd Vx,Hx,Wxx
+v1:5f.f2 vmaxsd Vo,Ho,Woq
+v1:5f.f3 vmaxss Vo,Ho,Wod
+v1:5f.l01 vmaxps Vx,Hx,Wxx
+v1:60.66.l01 vpunpcklbw Vx,Hx,Wxx
+v1:61.66.l01 vpunpcklwd Vx,Hx,Wxx
+v1:62.66.l01 vpunpckldq Vx,Hx,Wxx
+v1:63.66.l01 vpacksswb Vx,Hx,Wxx
+v1:64.66.l01 vpcmpgtb Vx,Hx,Wxx
+v1:65.66.l01 vpcmpgtw Vx,Hx,Wxx
+v1:66.66.l01 vpcmpgtd Vx,Hx,Wxx
+v1:67.66.l01 vpackuswb Vx,Hx,Wxx
+v1:68.66.l01 vpunpckhbw Vx,Hx,Wxx
+v1:69.66.l01 vpunpckhwd Vx,Hx,Wxx
+v1:6a.66.l01 vpunpckhdq Vx,Hx,Wxx
+v1:6b.66.l01 vpackssdw Vx,Hx,Wxx
+v1:6c.66.l01 vpunpcklqdq Vx,Hx,Wxx
+v1:6d.66.l01 vpunpckhqdq Vx,Hx,Wxx
+v1:6e.66.w0.l0 vmovd Vx,Ed
+v1:6e.66.w1.l0.64 vmovq Vx,Eq
+v1:6f.66.l01 vmovdqa Vx,Wxx
+v1:6f.f3.l01 vmovdqu Vx,Wxx
+v1:70.66.l01 vpshufd Vx,Wxx,Ib
+v1:70.f2.l01 vpshuflw Vx,Wxx,Ib
+v1:70.f3.l01 vpshufhw Vx,Wxx,Ib
+v1:71.66.l01/2 vpsrlw Hx,Wxr,Ib
+v1:71.66.l01/4 vpsraw Hx,Wxr,Ib
+v1:71.66.l01/6 vpsllw Hx,Wxr,Ib
+v1:72.66.l01/2 vpsrld Hx,Wxr,Ib
+v1:72.66.l01/4 vpsrad Hx,Wxr,Ib
+v1:72.66.l01/6 vpslld Hx,Wxr,Ib
+v1:73.66.l01/2 vpsrlq Hx,Wxr,Ib
+v1:73.66.l01/3 vpsrldq Hx,Wxr,Ib
+v1:73.66.l01/6 vpsllq Hx,Wxr,Ib
+v1:73.66.l01/7 vpslldq Hx,Wxr,Ib
+v1:74.66.l01 vpcmpeqb Vx,Hx,Wxx
+v1:75.66.l01 vpcmpeqw Vx,Hx,Wxx
+v1:76.66.l01 vpcmpeqd Vx,Hx,Wxx
+v1:77.l0 vzeroupper
+v1:77.66.l0 vzeroupper
+v1:77.f2.l0 vzeroupper
+v1:77.f3.l0 vzeroupper
+v1:77.l1 vzeroall
+v1:77.66.l1 vzeroall
+v1:77.f2.l1 vzeroall
+v1:77.f3.l1 vzeroall
+v1:7c.66.l01 vhaddpd Vx,Hx,Wxx
+v1:7c.f2.l01 vhaddps Vx,Hx,Wxx
+v1:7d.66.l01 vhsubpd Vx,Hx,Wxx
+v1:7d.f2.l01 vhsubps Vx,Hx,Wxx
+v1:7e.66.w0.l0 vmovd Ed,Vx
+v1:7e.66.w1.l0.64 vmovq Eq,Vx
+v1:7e.f3.l0 vmovq Vx,Wxq
+v1:7f.66.l01 vmovdqa Wxx,Vx
+v1:7f.f3.l01 vmovdqu Wxx,Vx
+v1:90.66.w0.l0 kmovb gk,wkb
+v1:90.66.w1.l0 kmovd gk,wkd
+v1:90.w0.l0 kmovw gk,wkw
+v1:90.w1.l0 kmovq gk,wkq
+v1:91.66.w0.l0 kmovb Mb,gk
+v1:91.66.w1.l0 kmovd Md,gk
+v1:91.w0.l0 kmovw Mw,gk
+v1:91.w1.l0 kmovq Mq,gk
+v1:92.66.w0.l0 kmovb gk,Rd
+v1:92.f2.w0.l0 kmovd gk,Rd
+v1:92.f2.w1.l0.64 kmovq gk,Rq
+v1:92.w0.l0 kmovw gk,Rd
+v1:93.66.w0.l0 kmovb Gd,wk
+v1:93.f2.w0.l0 kmovd Gd,wk
+v1:93.f2.w1.l0.64 kmovq Gq,wk
+v1:93.w0.l0 kmovw Gd,wk
+v1:98.66.w0.l0 kortestb gk,wk
+v1:98.66.w1.l0 kortestd gk,wk
+v1:98.w0.l0 kortestw gk,wk
+v1:98.w1.l0 kortestq gk,wk
+v1:99.66.w0.l0 ktestb gk,wk
+v1:99.66.w1.l0 ktestd gk,wk
+v1:99.w0.l0 ktestw gk,wk
+v1:99.w1.l0 ktestq gk,wk
+v1:ae.l0/2 vldmxcsr Md
+v1:ae.66.l0/2 vldmxcsr Md
+v1:ae.f2.l0/2 vldmxcsr Md
+v1:ae.f3.l0/2 vldmxcsr Md
+v1:ae.l0/3 vstmxcsr Md
+v1:ae.66.l0/3 vstmxcsr Md
+v1:ae.f2.l0/3 vstmxcsr Md
+v1:ae.f3.l0/3 vstmxcsr Md
+v1:c2.66.l01 vcmppd Vx,Hx,Wxx,Ib
+v1:c2.f2 vcmpsd Vo,Ho,Woq,Ib
+v1:c2.f3 vcmpss Vo,Ho,Wod,Ib
+v1:c2.l01 vcmpps Vx,Hx,Wxx,Ib
+v1:c4.66.l0 vpinsrw Vx,Hx,Edw,Ib
+v1:c5.66.l0 vpextrw Gd,Wxr,Ib
+v1:c6.66.l01 vshufpd Vx,Hx,Wxx,Ib
+v1:c6.l01 vshufps Vx,Hx,Wxx,Ib
+v1:d0.66.l01 vaddsubpd Vx,Hx,Wxx
+v1:d0.f2.l01 vaddsubps Vx,Hx,Wxx
+v1:d1.66.l01 vpsrlw Vx,Hx,Woo
+v1:d2.66.l01 vpsrld Vx,Hx,Woo
+v1:d3.66.l01 vpsrlq Vx,Hx,Woo
+v1:d4.66.l01 vpaddq Vx,Hx,Wxx
+v1:d5.66.l01 vpmullw Vx,Hx,Wxx
+v1:d6.66.l0 vmovq Wxq,Vx
+v1:d7.66.l01 vpmovmskb Gy,Wxr
+v1:d8.66.l01 vpsubusb Vx,Hx,Wxx
+v1:d9.66.l01 vpsubusw Vx,Hx,Wxx
+v1:da.66.l01 vpminub Vx,Hx,Wxx
+v1:db.66.l01 vpand Vx,Hx,Wxx
+v1:dc.66.l01 vpaddusb Vx,Hx,Wxx
+v1:dd.66.l01 vpaddusw Vx,Hx,Wxx
+v1:de.66.l01 vpmaxub Vx,Hx,Wxx
+v1:df.66.l01 vpandn Vx,Hx,Wxx
+v1:e0.66.l01 vpavgb Vx,Hx,Wxx
+v1:e1.66.l01 vpsraw Vx,Hx,Woo
+v1:e2.66.l01 vpsrad Vx,Hx,Woo
+v1:e3.66.l01 vpavgw Vx,Hx,Wxx
+v1:e4.66.l01 vpmulhuw Vx,Hx,Wxx
+v1:e5.66.l01 vpmulhw Vx,Hx,Wxx
+v1:e6.66.l01 vcvttpd2dq Vo,Wxx xyz
+v1:e6.f2.l01 vcvtpd2dq Vo,Wxx xyz
+v1:e6.f3.l01 vcvtdq2pd Vx,Woh
+v1:e7.66.l01 vmovntdq Mx,Vx
+v1:e8.66.l01 vpsubsb Vx,Hx,Wxx
+v1:e9.66.l01 vpsubsw Vx,Hx,Wxx
+v1:ea.66.l01 vpminsw Vx,Hx,Wxx
+v1:eb.66.l01 vpor Vx,Hx,Wxx
+v1:ec.66.l01 vpaddsb Vx,Hx,Wxx
+v1:ed.66.l01 vpaddsw Vx,Hx,Wxx
+v1:ee.66.l01 vpmaxsw Vx,Hx,Wxx
+v1:ef.66.l01 vpxor Vx,Hx,Wxx
+v1:f0.f2.l01 vlddqu Vx,Mn
+v1:f1.66.l01 vpsllw Vx,Hx,Woo
+v1:f2.66.l01 vpslld Vx,Hx,Woo
+v1:f3.66.l01 vpsllq Vx,Hx,Woo
+v1:f4.66.l01 vpmuludq Vx,Hx,Wxx
+v1:f5.66.l01 vpmaddwd Vx,Hx,Wxx
+v1:f6.66.l01 vpsadbw Vx,Hx,Wxx
+v1:f7.66.l0 vmaskmovdqu Vx,Wxr
+v1:f8.66.l01 vpsubb Vx,Hx,Wxx
+v1:f9.66.l01 vpsubw Vx,Hx,Wxx
+v1:fa.66.l01 vpsubd Vx,Hx,Wxx
+v1:fb.66.l01 vpsubq Vx,Hx,Wxx
+v1:fc.66.l01 vpaddb Vx,Hx,Wxx
+v1:fd.66.l01 vpaddw Vx,Hx,Wxx
+v1:fe.66.l01 vpaddd Vx,Hx,Wxx
+v2:00.66.l01 vpshufb Vx,Hx,Wxx
+v2:01.66.l01 vphaddw Vx,Hx,Wxx
+v2:02.66.l01 vphaddd Vx,Hx,Wxx
+v2:03.66.l01 vphaddsw Vx,Hx,Wxx
+v2:04.66.l01 vpmaddubsw Vx,Hx,Wxx
+v2:05.66.l01 vphsubw Vx,Hx,Wxx
+v2:06.66.l01 vphsubd Vx,Hx,Wxx
+v2:07.66.l01 vphsubsw Vx,Hx,Wxx
+v2:08.66.l01 vpsignb Vx,Hx,Wxx
+v2:09.66.l01 vpsignw Vx,Hx,Wxx
+v2:0a.66.l01 vpsignd Vx,Hx,Wxx
+v2:0b.66.l01 vpmulhrsw Vx,Hx,Wxx
+v2:0c.66.w0.l01 vpermilps Vx,Hx,Wxx
+v2:0d.66.w0.l01 vpermilpd Vx,Hx,Wxx
+v2:0e.66.w0.l01 vtestps Vx,Wxx
+v2:0f.66.w0.l01 vtestpd Vx,Wxx
+v2:13.66.w0.l01 vcvtph2ps Vx,Woh
+v2:16.66.w0.l1 vpermps Vx,Hx,Wxx
+v2:17.66.l01 vptest Vx,Wxx
+v2:18.66.w0.l01 vbroadcastss Vx,Wod
+v2:18.66.w0.l01 vbroadcastss Vx,Wor
+v2:19.66.w0.l1 vbroadcastsd Vx,Woq
+v2:19.66.w0.l1 vbroadcastsd Vx,Wor
+v2:1a.66.w0.l1 vbroadcastf128 Vx,Mo
+v2:1c.66.l01 vpabsb Vx,Wxx
+v2:1d.66.l01 vpabsw Vx,Wxx
+v2:1e.66.l01 vpabsd Vx,Wxx
+v2:20.66.l01 vpmovsxbw Vx,Woh
+v2:21.66.l01 vpmovsxbd Vx,Wof
+v2:22.66.l01 vpmovsxbq Vx,Woe
+v2:23.66.l01 vpmovsxwd Vx,Woh
+v2:24.66.l01 vpmovsxwq Vx,Wof
+v2:25.66.l01 vpmovsxdq Vx,Woh
+v2:28.66.l01 vpmuldq Vx,Hx,Wxx
+v2:29.66.l01 vpcmpeqq Vx,Hx,Wxx
+v2:2a.66.l01 vmovntdqa Vx,Mx
+v2:2b.66.l01 vpackusdw Vx,Hx,Wxx
+v2:2c.66.w0.l01 vmaskmovps Vx,Hx,Mx
+v2:2d.66.w0.l01 vmaskmovpd Vx,Hx,Mx
+v2:2e.66.w0.l01 vmaskmovps Mx,Hx,Vx
+v2:2f.66.w0.l01 vmaskmovpd Mx,Hx,Vx
+v2:30.66.l01 vpmovzxbw Vx,Woh
+v2:31.66.l01 vpmovzxbd Vx,Wof
+v2:32.66.l01 vpmovzxbq Vx,Woe
+v2:33.66.l01 vpmovzxwd Vx,Woh
+v2:34.66.l01 vpmovzxwq Vx,Wof
+v2:35.66.l01 vpmovzxdq Vx,Whh
+v2:36.66.w0.l1 vpermd Vx,Hx,Wxx
+v2:37.66.l01 vpcmpgtq Vx,Hx,Wxx
+v2:38.66.l01 vpminsb Vx,Hx,Wxx
+v2:39.66.l01 vpminsd Vx,Hx,Wxx
+v2:3a.66.l01 vpminuw Vx,Hx,Wxx
+v2:3b.66.l01 vpminud Vx,Hx,Wxx
+v2:3c.66.l01 vpmaxsb Vx,Hx,Wxx
+v2:3d.66.l01 vpmaxsd Vx,Hx,Wxx
+v2:3e.66.l01 vpmaxuw Vx,Hx,Wxx
+v2:3f.66.l01 vpmaxud Vx,Hx,Wxx
+v2:40.66.l01 vpmulld Vx,Hx,Wxx
+v2:41.66.l0 vphminposuw Vx,Wxx
+v2:45.66.w0.l01 vpsrlvd Vx,Hx,Wxx
+v2:45.66.w1.l01 vpsrlvq Vx,Hx,Wxx
+v2:46.66.w0.l01 vpsravd Vx,Hx,Wxx
+v2:47.66.w0.l01 vpsllvd Vx,Hx,Wxx
+v2:47.66.w1.l01 vpsllvq Vx,Hx,Wxx
+v2:49.66.w0.l0.m.64 sttilecfg Nn
+v2:49.f2.w0.l0%0.r.64 tilezero Wt
+v2:49.w0.l0/0%0.r.64 tilerelease
+v2:49.w0.l0.m.64 ldtilecfg Nn
+v2:4b.66.w0.l0.64 tileloaddt1 Gt,Mn
+v2:4b.f2.w0.l0.64 tileloadd Gt,Mn
+v2:4b.f3.w0.l0.64 tilestored Mn,Gt
+v2:50.66.w0.l01 vpdpbusd Vx,Hx,Wxx vex
+v2:50.f2.w0.l01 vpdpbssd Vx,Hx,Wxx
+v2:50.f3.w0.l01 vpdpbsud Vx,Hx,Wxx
+v2:50.w0.l01 vpdpbuud Vx,Hx,Wxx
+v2:51.66.w0.l01 vpdpbusds Vx,Hx,Wxx vex
+v2:51.f2.w0.l01 vpdpbssds Vx,Hx,Wxx
+v2:51.f3.w0.l01 vpdpbsuds Vx,Hx,Wxx
+v2:51.w0.l01 vpdpbuuds Vx,Hx,Wxx
+v2:52.66.w0.l01 vpdpwssd Vx,Hx,Wxx vex
+v2:53.66.w0.l01 vpdpwssds Vx,Hx,Wxx vex
+v2:58.66.w0.l01 vpbroadcastd Vx,Wod
+v2:59.66.w0.l01 vpbroadcastq Vx,Woq
+v2:5a.66.w0.l1 vbroadcasti128 Vx,Mo
+v2:5c.f2.w0.l0.64 tdpfp16ps Gt,Wt,Ht
+v2:5c.f3.w0.l0.64 tdpbf16ps Gt,Wt,Ht
+v2:5e.66.w0.l0.64 tdpbusd Gt,Wt,Ht
+v2:5e.f2.w0.l0.64 tdpbssd Gt,Wt,Ht
+v2:5e.f3.w0.l0.64 tdpbsud Gt,Wt,Ht
+v2:5e.w0.l0.64 tdpbuud Gt,Wt,Ht
+v2:6c.66.w0.l0.64 tcmmimfp16ps Gt,Wt,Ht
+v2:6c.w0.l0.64 tcmmrlfp16ps Gt,Wt,Ht
+v2:48.w0.l0.64 ttmmultf32ps Gt,Wt,Ht
+v2:48.66.w0.l0.64 tmmultf32ps Gt,Wt,Ht
+v2:6b.w0.l0.64 tconjtcmmimfp16ps Gt,Wt,Ht
+v2:6b.f3.w0.l0.64 ttcmmrlfp16ps Gt,Wt,Ht
+v2:6b.f2.w0.l0.64 ttcmmimfp16ps Gt,Wt,Ht
+v2:6c.f3.w0.l0.64 ttdpbf16ps Gt,Wt,Ht
+v2:6c.f2.w0.l0.64 ttdpfp16ps Gt,Wt,Ht
+v5:fd.w0.l0.64 tdpbf8ps Gt,Wt,Ht
+v7:fd.w0.l0.64 tdpbf8ps Gt,Wt,Ht
+v5:fd.66.w0.l0.64 tdphf8ps Gt,Wt,Ht
+v7:fd.66.w0.l0.64 tdphf8ps Gt,Wt,Ht
+v5:fd.f3.w0.l0.64 tdphbf8ps Gt,Wt,Ht
+v7:fd.f3.w0.l0.64 tdphbf8ps Gt,Wt,Ht
+v5:fd.f2.w0.l0.64 tdpbhf8ps Gt,Wt,Ht
+v7:fd.f2.w0.l0.64 tdpbhf8ps Gt,Wt,Ht
+v2:4a.f2.w0.l0.64 tileloaddrs Gt,Mn
+v2:4a.66.w0.l0.64 tileloaddrst1 Gt,Mn
+v2:72.f3.w0.l01 vcvtneps2bf16 Vo,Wxx xyz vex
+v2:78.66.w0.l01 vpbroadcastb Vx,Wob
+v2:79.66.w0.l01 vpbroadcastw Vx,Wow
+v2:8c.66.w0.l01 vpmaskmovd Vx,Hx,Mx
+v2:8c.66.w1.l01 vpmaskmovq Vx,Hx,Mx
+v2:8e.66.w0.l01 vpmaskmovd Mx,Hx,Vx
+v2:8e.66.w1.l01 vpmaskmovq Mx,Hx,Vx
+v2:90.66.w0.l01 vpgatherdd Vx,Uxd,Hx
+v2:90.66.w1.l01 vpgatherdq Vx,Uod,Hx
+v2:91.66.w0.l01 vpgatherqd Vo,Uxq,Ho
+v2:91.66.w1.l01 vpgatherqq Vx,Uxq,Hx
+v2:92.66.w0.l01 vgatherdps Vx,Uxd,Hx
+v2:92.66.w1.l01 vgatherdpd Vx,Uod,Hx
+v2:93.66.w0.l01 vgatherqps Vo,Uxq,Ho
+v2:93.66.w1.l01 vgatherqpd Vx,Uxq,Hx
+v2:96.66.w0.l01 vfmaddsub132ps Vx,Hx,Wxx
+v2:96.66.w1.l01 vfmaddsub132pd Vx,Hx,Wxx
+v2:97.66.w0.l01 vfmsubadd132ps Vx,Hx,Wxx
+v2:97.66.w1.l01 vfmsubadd132pd Vx,Hx,Wxx
+v2:98.66.w0.l01 vfmadd132ps Vx,Hx,Wxx
+v2:98.66.w1.l01 vfmadd132pd Vx,Hx,Wxx
+v2:99.66.w0 vfmadd132ss Vo,Ho,Wod
+v2:99.66.w1 vfmadd132sd Vo,Ho,Woq
+v2:9a.66.w0.l01 vfmsub132ps Vx,Hx,Wxx
+v2:9a.66.w1.l01 vfmsub132pd Vx,Hx,Wxx
+v2:9b.66.w0 vfmsub132ss Vo,Ho,Wod
+v2:9b.66.w1 vfmsub132sd Vo,Ho,Woq
+v2:9c.66.w0.l01 vfnmadd132ps Vx,Hx,Wxx
+v2:9c.66.w1.l01 vfnmadd132pd Vx,Hx,Wxx
+v2:9d.66.w0 vfnmadd132ss Vo,Ho,Wod
+v2:9d.66.w1 vfnmadd132sd Vo,Ho,Woq
+v2:9e.66.w0.l01 vfnmsub132ps Vx,Hx,Wxx
+v2:9e.66.w1.l01 vfnmsub132pd Vx,Hx,Wxx
+v2:9f.66.w0 vfnmsub132ss Vo,Ho,Wod
+v2:9f.66.w1 vfnmsub132sd Vo,Ho,Woq
+v2:a6.66.w0.l01 vfmaddsub213ps Vx,Hx,Wxx
+v2:a6.66.w1.l01 vfmaddsub213pd Vx,Hx,Wxx
+v2:a7.66.w0.l01 vfmsubadd213ps Vx,Hx,Wxx
+v2:a7.66.w1.l01 vfmsubadd213pd Vx,Hx,Wxx
+v2:a8.66.w0.l01 vfmadd213ps Vx,Hx,Wxx
+v2:a8.66.w1.l01 vfmadd213pd Vx,Hx,Wxx
+v2:a9.66.w0 vfmadd213ss Vo,Ho,Wod
+v2:a9.66.w1 vfmadd213sd Vo,Ho,Woq
+v2:aa.66.w0.l01 vfmsub213ps Vx,Hx,Wxx
+v2:aa.66.w1.l01 vfmsub213pd Vx,Hx,Wxx
+v2:ab.66.w0 vfmsub213ss Vo,Ho,Wod
+v2:ab.66.w1 vfmsub213sd Vo,Ho,Woq
+v2:ac.66.w0.l01 vfnmadd213ps Vx,Hx,Wxx
+v2:ac.66.w1.l01 vfnmadd213pd Vx,Hx,Wxx
+v2:ad.66.w0 vfnmadd213ss Vo,Ho,Wod
+v2:ad.66.w1 vfnmadd213sd Vo,Ho,Woq
+v2:ae.66.w0.l01 vfnmsub213ps Vx,Hx,Wxx
+v2:ae.66.w1.l01 vfnmsub213pd Vx,Hx,Wxx
+v2:af.66.w0 vfnmsub213ss Vo,Ho,Wod
+v2:af.66.w1 vfnmsub213sd Vo,Ho,Woq
+v2:b0.66.w0.l01.m vcvtneeph2ps Vx,Wxx
+v2:b0.f2.w0.l01.m vcvtneobf162ps Vx,Wxx
+v2:b0.f3.w0.l01.m vcvtneebf162ps Vx,Wxx
+v2:b0.w0.l01.m vcvtneoph2ps Vx,Wxx
+v2:b1.66.w0.l01.m vbcstnesh2ps Vx,Wxw
+v2:b1.f3.w0.l01.m vbcstnebf162ps Vx,Wxw
+v2:b4.66.w1.l01 vpmadd52luq Vx,Hx,Wxx vex
+v2:b5.66.w1.l01 vpmadd52huq Vx,Hx,Wxx vex
+v2:b6.66.w0.l01 vfmaddsub231ps Vx,Hx,Wxx
+v2:b6.66.w1.l01 vfmaddsub231pd Vx,Hx,Wxx
+v2:b7.66.w0.l01 vfmsubadd231ps Vx,Hx,Wxx
+v2:b7.66.w1.l01 vfmsubadd231pd Vx,Hx,Wxx
+v2:b8.66.w0.l01 vfmadd231ps Vx,Hx,Wxx
+v2:b8.66.w1.l01 vfmadd231pd Vx,Hx,Wxx
+v2:b9.66.w0 vfmadd231ss Vo,Ho,Wod
+v2:b9.66.w1 vfmadd231sd Vo,Ho,Woq
+v2:ba.66.w0.l01 vfmsub231ps Vx,Hx,Wxx
+v2:ba.66.w1.l01 vfmsub231pd Vx,Hx,Wxx
+v2:bb.66.w0 vfmsub231ss Vo,Ho,Wod
+v2:bb.66.w1 vfmsub231sd Vo,Ho,Woq
+v2:bc.66.w0.l01 vfnmadd231ps Vx,Hx,Wxx
+v2:bc.66.w1.l01 vfnmadd231pd Vx,Hx,Wxx
+v2:bd.66.w0 vfnmadd231ss Vo,Ho,Wod
+v2:bd.66.w1 vfnmadd231sd Vo,Ho,Woq
+v2:be.66.w0.l01 vfnmsub231ps Vx,Hx,Wxx
+v2:be.66.w1.l01 vfnmsub231pd Vx,Hx,Wxx
+v2:bf.66.w0 vfnmsub231ss Vo,Ho,Wod
+v2:bf.66.w1 vfnmsub231sd Vo,Ho,Woq
+v2:cb.f2.w0.l1 vsha512rnds2 Vx,Hx,Wor
+v2:cc.f2.w0.l1.r vsha512msg1 Vx,Wor
+v2:cd.f2.w0.l1.r vsha512msg2 Vx,Wxr
+v2:cf.66.w0.l01 vgf2p8mulb Vx,Hx,Wxx
+v2:d2.66.w0.l01 vpdpwusd Vx,Hx,Wxx
+v2:d2.f3.w0.l01 vpdpwsud Vx,Hx,Wxx
+v2:d2.w0.l01 vpdpwuud Vx,Hx,Wxx
+v2:d3.66.w0.l01 vpdpwusds Vx,Hx,Wxx
+v2:d3.f3.w0.l01 vpdpwsuds Vx,Hx,Wxx
+v2:d3.w0.l01 vpdpwuuds Vx,Hx,Wxx
+v2:da.66.w0.l0 vsm3msg2 Vx,Hx,Wxx
+v2:da.f2.w0.l01 vsm4rnds4 Vx,Hx,Wxx
+v2:da.f3.w0.l01 vsm4key4 Vx,Hx,Wxx
+v2:da.w0.l0 vsm3msg1 Vx,Hx,Wxx
+v2:db.66.l0 vaesimc Vx,Wxx
+v2:dc.66.l01 vaesenc Vx,Hx,Wxx
+v2:dd.66.l01 vaesenclast Vx,Hx,Wxx
+v2:de.66.l01 vaesdec Vx,Hx,Wxx
+v2:df.66.l01 vaesdeclast Vx,Hx,Wxx
+v2:e0.66.w0.l01.m.64 cmpoxadd Md,Gd,Bd
+v2:e0.66.w1.l01.m.64 cmpoxadd Mq,Gq,Bq
+v2:e1.66.w0.l01.m.64 cmpnoxadd Md,Gd,Bd
+v2:e1.66.w1.l01.m.64 cmpnoxadd Mq,Gq,Bq
+v2:e2.66.w0.l01.m.64 cmpbxadd Md,Gd,Bd
+v2:e2.66.w1.l01.m.64 cmpbxadd Mq,Gq,Bq
+v2:e3.66.w0.l01.m.64 cmpaexadd Md,Gd,Bd
+v2:e3.66.w1.l01.m.64 cmpaexadd Mq,Gq,Bq
+v2:e4.66.w0.l01.m.64 cmpexadd Md,Gd,Bd
+v2:e4.66.w1.l01.m.64 cmpexadd Mq,Gq,Bq
+v2:e5.66.w0.l01.m.64 cmpnexadd Md,Gd,Bd
+v2:e5.66.w1.l01.m.64 cmpnexadd Mq,Gq,Bq
+v2:e6.66.w0.l01.m.64 cmpbexadd Md,Gd,Bd
+v2:e6.66.w1.l01.m.64 cmpbexadd Mq,Gq,Bq
+v2:e7.66.w0.l01.m.64 cmpaxadd Md,Gd,Bd
+v2:e7.66.w1.l01.m.64 cmpaxadd Mq,Gq,Bq
+v2:e8.66.w0.l01.m.64 cmpsxadd Md,Gd,Bd
+v2:e8.66.w1.l01.m.64 cmpsxadd Mq,Gq,Bq
+v2:e9.66.w0.l01.m.64 cmpnsxadd Md,Gd,Bd
+v2:e9.66.w1.l01.m.64 cmpnsxadd Mq,Gq,Bq
+v2:ea.66.w0.l01.m.64 cmppxadd Md,Gd,Bd
+v2:ea.66.w1.l01.m.64 cmppxadd Mq,Gq,Bq
+v2:eb.66.w0.l01.m.64 cmpnpxadd Md,Gd,Bd
+v2:eb.66.w1.l01.m.64 cmpnpxadd Mq,Gq,Bq
+v2:ec.66.w0.l01.m.64 cmplxadd Md,Gd,Bd
+v2:ec.66.w1.l01.m.64 cmplxadd Mq,Gq,Bq
+v2:ed.66.w0.l01.m.64 cmpgexadd Md,Gd,Bd
+v2:ed.66.w1.l01.m.64 cmpgexadd Mq,Gq,Bq
+v2:ee.66.w0.l01.m.64 cmplexadd Md,Gd,Bd
+v2:ee.66.w1.l01.m.64 cmplexadd Mq,Gq,Bq
+v2:ef.66.w0.l01.m.64 cmpgxadd Md,Gd,Bd
+v2:ef.66.w1.l01.m.64 cmpgxadd Mq,Gq,Bq
+v2:f2.w0.l0 andn Gd,Bd,Ed
+v2:f2.w1.l0.64 andn Gq,Bq,Eq
+v2:f3.w0.l0/1 blsr Bd,Ed
+v2:f3.w0.l0/2 blsmsk Bd,Ed
+v2:f3.w0.l0/3 blsi Bd,Ed
+v2:f3.w1.l0/1.64 blsr Bq,Eq
+v2:f3.w1.l0/2.64 blsmsk Bq,Eq
+v2:f3.w1.l0/3.64 blsi Bq,Eq
+v2:f5.f2.w0.l0 pdep Gd,Bd,Ed
+v2:f5.f2.w1.l0.64 pdep Gq,Bq,Eq
+v2:f5.f3.w0.l0 pext Gd,Bd,Ed
+v2:f5.f3.w1.l0.64 pext Gq,Bq,Eq
+v2:f5.w0.l0 bzhi Gd,Ed,Bd
+v2:f5.w1.l0.64 bzhi Gq,Eq,Bq
+v2:f6.f2.w0.l0 mulx Gd,Bd,Ed
+v2:f6.f2.w1.l0.64 mulx Gq,Bq,Eq
+v2:f7.66.w0.l0 shlx Gd,Ed,Bd
+v2:f7.66.w1.l0.64 shlx Gq,Eq,Bq
+v2:f7.f2.w0.l0 shrx Gd,Ed,Bd
+v2:f7.f2.w1.l0.64 shrx Gq,Eq,Bq
+v2:f7.f3.w0.l0 sarx Gd,Ed,Bd
+v2:f7.f3.w1.l0.64 sarx Gq,Eq,Bq
+v2:f7.w0.l0 bextr Gd,Ed,Bd
+v2:f7.w1.l0.64 bextr Gq,Eq,Bq
+v3:00.66.w1.l1 vpermq Vx,Wxx,Ib
+v3:01.66.w1.l1 vpermpd Vx,Wxx,Ib
+v3:04.66.w0.l01 vpermilps Vx,Wxx,Ib
+v3:05.66.w0.l01 vpermilpd Vx,Wxx,Ib
+v3:06.66.w0.l1 vperm2f128 Vx,Hx,Wxx,Ib
+v3:08.66.l01 vroundps Vx,Wxx,Ib
+v3:09.66.l01 vroundpd Vx,Wxx,Ib
+v3:0a.66 vroundss Vo,Ho,Wod,Ib
+v3:0b.66 vroundsd Vo,Ho,Woq,Ib
+v3:0c.66.l01 vblendps Vx,Hx,Wxx,Ib
+v3:0d.66.l01 vblendpd Vx,Hx,Wxx,Ib
+v3:0e.66.l01 vpblendw Vx,Hx,Wxx,Ib
+v3:0f.66.l01 vpalignr Vx,Hx,Wxx,Ib
+v3:14.66.l0 vpextrb Edb,Vx,Ib
+v3:15.66.l0 vpextrw Edw,Vx,Ib
+v3:16.66.w0.l0 vpextrd Ed,Vx,Ib
+v3:16.66.w1.l0.64 vpextrq Eq,Vx,Ib
+v3:17.66.l0 vextractps Ed,Vx,Ib
+v3:18.66.w0.l1 vinsertf128 Vx,Hx,Woo,Ib
+v3:19.66.w0.l1 vextractf128 Woo,Vx,Ib
+v3:1d.66.w0.l01 vcvtps2ph Woh,Vx,Ib
+v3:20.66.l0 vpinsrb Vx,Hx,Edb,Ib
+v3:21.66.l0 vinsertps Vx,Hx,Wxd,Ib
+v3:22.66.w0.l0 vpinsrd Vx,Hx,Ed,Ib
+v3:22.66.w1.l0.64 vpinsrq Vx,Hx,Eq,Ib
+v3:30.66.w0.l0 kshiftrb gk,wk,Ib
+v3:30.66.w1.l0 kshiftrw gk,wk,Ib
+v3:31.66.w0.l0 kshiftrd gk,wk,Ib
+v3:31.66.w1.l0 kshiftrq gk,wk,Ib
+v3:32.66.w0.l0 kshiftlb gk,wk,Ib
+v3:32.66.w1.l0 kshiftlw gk,wk,Ib
+v3:33.66.w0.l0 kshiftld gk,wk,Ib
+v3:33.66.w1.l0 kshiftlq gk,wk,Ib
+v3:38.66.w0.l1 vinserti128 Vx,Hx,Woo,Ib
+v3:39.66.w0.l1 vextracti128 Woo,Vx,Ib
+v3:40.66.l01 vdpps Vx,Hx,Wxx,Ib
+v3:41.66.l0 vdppd Vx,Hx,Wxx,Ib
+v3:42.66.l01 vmpsadbw Vx,Hx,Wxx,Ib
+v3:44.66.l01 vpclmulqdq Vx,Hx,Wxx,Ib
+v3:4a.66.w0.l01 vblendvps Vx,Hx,Wxx,Lx
+v3:4b.66.w0.l01 vblendvpd Vx,Hx,Wxx,Lx
+v3:46.66.w0.l1 vperm2i128 Vx,Hx,Wxx,Ib
+v3:4c.66.w0.l01 vpblendvb Vx,Hx,Wxx,Lx
+v3:60.66.l0 vpcmpestrm;vpcmpestrmq Vx,Wxx,Ib len
+v3:61.66.l0 vpcmpestri;vpcmpestriq Vx,Wxx,Ib len
+v3:62.66.l0 vpcmpistrm Vx,Wxx,Ib
+v3:63.66.l0 vpcmpistri Vx,Wxx,Ib
+v3:ce.66.w1.l01 vgf2p8affineqb Vx,Hx,Wxx,Ib
+v3:cf.66.w1.l01 vgf2p8affineinvqb Vx,Hx,Wxx,Ib
+v3:de.66.w0.l0 vsm3rnds2 Vx,Hx,Wxx,Ib
+v3:df.66.l0 vaeskeygenassist Vx,Wxx,Ib
+v3:f0.f2.w0.l0 rorx Gd,Ed,Ib
+v3:f0.f2.w1.l0.64 rorx Gq,Eq,Ib
+v7:f6.f2.w0.l0/0.r.64 rdmsr Eq,Id
+v5:f6.f2.w0.l0/0.r.64 rdmsr Eq,Id
+v7:f6.f3.w0.l0/0.r.64 wrmsrns Id,Eq
+v5:f6.f3.w0.l0/0.r.64 wrmsrns Id,Eq
+v7:f8.f2.w0.l0/0.r.64 urdmsr Eq,Id
+v5:f8.f2.w0.l0/0.r.64 urdmsr Eq,Id
+v7:f8.f3.w0.l0/0.r.64 uwrmsr Id,Eq
+v5:f8.f3.w0.l0/0.r.64 uwrmsr Id,Eq
+v3:02.66.w0.l01 vpblendd Vx,Hx,Wxx,Ib
+v3:48.66.w0.l01 vpermil2ps Vx,Hx,Wxx,Lx,In
+v3:48.66.w1.l01 vpermil2ps Vx,Hx,Lx,Wxx,In
+v3:49.66.w0.l01 vpermil2pd Vx,Hx,Wxx,Lx,In
+v3:49.66.w1.l01 vpermil2pd Vx,Hx,Lx,Wxx,In
+v3:5c.66.w0.l01 vfmaddsubps Vx,Hx,Wxx,Lx
+v3:5c.66.w1.l01 vfmaddsubps Vx,Hx,Lx,Wxx
+v3:5d.66.w0.l01 vfmaddsubpd Vx,Hx,Wxx,Lx
+v3:5d.66.w1.l01 vfmaddsubpd Vx,Hx,Lx,Wxx
+v3:5e.66.w0.l01 vfmsubaddps Vx,Hx,Wxx,Lx
+v3:5e.66.w1.l01 vfmsubaddps Vx,Hx,Lx,Wxx
+v3:5f.66.w0.l01 vfmsubaddpd Vx,Hx,Wxx,Lx
+v3:5f.66.w1.l01 vfmsubaddpd Vx,Hx,Lx,Wxx
+v3:68.66.w0.l01 vfmaddps Vx,Hx,Wxx,Lx
+v3:68.66.w1.l01 vfmaddps Vx,Hx,Lx,Wxx
+v3:69.66.w0.l01 vfmaddpd Vx,Hx,Wxx,Lx
+v3:69.66.w1.l01 vfmaddpd Vx,Hx,Lx,Wxx
+v3:6a.66.w0 vfmaddss Vo,Ho,Wod,Lo
+v3:6a.66.w1 vfmaddss Vo,Ho,Lo,Wod
+v3:6b.66.w0 vfmaddsd Vo,Ho,Woq,Lo
+v3:6b.66.w1 vfmaddsd Vo,Ho,Lo,Woq
+v3:6c.66.w0.l01 vfmsubps Vx,Hx,Wxx,Lx
+v3:6c.66.w1.l01 vfmsubps Vx,Hx,Lx,Wxx
+v3:6d.66.w0.l01 vfmsubpd Vx,Hx,Wxx,Lx
+v3:6d.66.w1.l01 vfmsubpd Vx,Hx,Lx,Wxx
+v3:6e.66.w0 vfmsubss Vo,Ho,Wod,Lo
+v3:6e.66.w1 vfmsubss Vo,Ho,Lo,Wod
+v3:6f.66.w0 vfmsubsd Vo,Ho,Woq,Lo
+v3:6f.66.w1 vfmsubsd Vo,Ho,Lo,Woq
+v3:78.66.w0.l01 vfnmaddps Vx,Hx,Wxx,Lx
+v3:78.66.w1.l01 vfnmaddps Vx,Hx,Lx,Wxx
+v3:79.66.w0.l01 vfnmaddpd Vx,Hx,Wxx,Lx
+v3:79.66.w1.l01 vfnmaddpd Vx,Hx,Lx,Wxx
+v3:7a.66.w0 vfnmaddss Vo,Ho,Wod,Lo
+v3:7a.66.w1 vfnmaddss Vo,Ho,Lo,Wod
+v3:7b.66.w0 vfnmaddsd Vo,Ho,Woq,Lo
+v3:7b.66.w1 vfnmaddsd Vo,Ho,Lo,Woq
+v3:7c.66.w0.l01 vfnmsubps Vx,Hx,Wxx,Lx
+v3:7c.66.w1.l01 vfnmsubps Vx,Hx,Lx,Wxx
+v3:7d.66.w0.l01 vfnmsubpd Vx,Hx,Wxx,Lx
+v3:7d.66.w1.l01 vfnmsubpd Vx,Hx,Lx,Wxx
+v3:7e.66.w0 vfnmsubss Vo,Ho,Wod,Lo
+v3:7e.66.w1 vfnmsubss Vo,Ho,Lo,Wod
+v3:7f.66.w0 vfnmsubsd Vo,Ho,Woq,Lo
+v3:7f.66.w1 vfnmsubsd Vo,Ho,Lo,Woq
+v2:6e.w0.l0.64 t2rpntlvwz0 Gt,Mn
+v2:6f.w0.l0.64 t2rpntlvwz0t1 Gt,Mn
+v2:6e.66.w0.l0.64 t2rpntlvwz1 Gt,Mn
+v2:6f.66.w0.l0.64 t2rpntlvwz1t1 Gt,Mn
+v5:f8.w0.l0.64 t2rpntlvwz0rs Gt,Mn
+v7:f8.w0.l0.64 t2rpntlvwz0rs Gt,Mn
+v5:f9.w0.l0.64 t2rpntlvwz0rst1 Gt,Mn
+v7:f9.w0.l0.64 t2rpntlvwz0rst1 Gt,Mn
+v5:f8.66.w0.l0.64 t2rpntlvwz1rs Gt,Mn
+v7:f8.66.w0.l0.64 t2rpntlvwz1rs Gt,Mn
+v5:f9.66.w0.l0.64 t2rpntlvwz1rst1 Gt,Mn
+v7:f9.66.w0.l0.64 t2rpntlvwz1rst1 Gt,Mn
+v2:6b.66.w0.l0.64.r tconjtfp16 Gt,Wt
+v2:5f.f3.w0.l0.64.r ttransposed Gt,Wt
+# EVEX.
+e1:10.66.w1.l012 vmovupd Vx,Wxx k z
+e1:10.f2.w1.r vmovsd Vo,Ho,Wor k z
+e1:10.f2.w1.m vmovsd Vo,Mq k z
+e1:10.f3.w0.r vmovss Vo,Ho,Wor k z
+e1:10.f3.w0.m vmovss Vo,Md k z
+e1:10.w0.l012 vmovups Vx,Wxx k z
+e1:11.66.w1.l012 vmovupd Wxx,Vx k z
+e1:11.f2.w1.r vmovsd Wor,Ho,Vo k z
+e1:11.f2.w1.m vmovsd Mq,Vo k
+e1:11.f3.w0.r vmovss Wor,Ho,Vo k z
+e1:11.f3.w0.m vmovss Md,Vo k
+e1:11.w0.l012 vmovups Wxx,Vx k z
+e1:12.66.w1.l0.m vmovlpd Vx,Hx,Mq
+e1:12.f2.w1.l012 vmovddup Vx,Wxm k z
+e1:12.f3.w0.l012 vmovsldup Vx,Wxx k z
+e1:12.w0.l0.r vmovhlps Vx,Hx,Wxr
+e1:12.w0.l0.m vmovlps Vx,Hx,Mq
+e1:13.66.w1.l0 vmovlpd Mq,Vx
+e1:13.w0.l0 vmovlps Mq,Vx
+e1:14.66.w1.l012 vunpcklpd Vx,Hx,Wxx b64 k z
+e1:14.w0.l012 vunpcklps Vx,Hx,Wxx b32 k z
+e1:15.66.w1.l012 vunpckhpd Vx,Hx,Wxx b64 k z
+e1:15.w0.l012 vunpckhps Vx,Hx,Wxx b32 k z
+e1:16.66.w1.l0.m vmovhpd Vx,Hx,Mq
+e1:16.f3.w0.l012 vmovshdup Vx,Wxx k z
+e1:16.w0.l0.m vmovhps Vx,Hx,Mq
+e1:16.w0.l0.r vmovlhps Vx,Hx,Wxr
+e1:17.66.w1.l0 vmovhpd Mq,Vx
+e1:17.w0.l0 vmovhps Mq,Vx
+e1:28.66.w1.l012 vmovapd Vx,Wxx k z
+e1:28.w0.l012 vmovaps Vx,Wxx k z
+e1:29.66.w1.l012 vmovapd Wxx,Vx k z
+e1:29.w0.l012 vmovaps Wxx,Vx k z
+e1:2a.f2.w0 vcvtsi2sd Vo,Ho,Ed s64
+e1:2a.f2.w1.64 vcvtsi2sd Vo,Ho,Eq er s64
+e1:2a.f3.w0 vcvtsi2ss Vo,Ho,Ed er s64
+e1:2a.f3.w1.64 vcvtsi2ss Vo,Ho,Eq er s64
+e1:2b.66.w1.l012 vmovntpd Mx,Vx
+e1:2b.w0.l012 vmovntps Mx,Vx
+e1:2c.f2.w0 vcvttsd2si Gd,Woq sae
+e1:2c.f2.w1.64 vcvttsd2si Gq,Woq sae
+e1:2c.f3.w0 vcvttss2si Gd,Wod sae
+e1:2c.f3.w1.64 vcvttss2si Gq,Wod sae
+e1:2d.f2.w0 vcvtsd2si Gd,Woq er
+e1:2d.f2.w1.64 vcvtsd2si Gq,Woq er
+e1:2d.f3.w0 vcvtss2si Gd,Wod er
+e1:2d.f3.w1.64 vcvtss2si Gq,Wod er
+e1:2e.66.w1 vucomisd Vo,Woq sae
+e1:2e.w0 vucomiss Vo,Wod sae
+e1:2f.66.w1 vcomisd Vo,Woq sae
+e1:2f.w0 vcomiss Vo,Wod sae
+e1:51.66.w1.l012 vsqrtpd Vx,Wxx b64 k z er
+e1:51.f2.w1 vsqrtsd Vo,Ho,Woq k z er
+e1:51.f3.w0 vsqrtss Vo,Ho,Wod k z er
+e1:51.w0.l012 vsqrtps Vx,Wxx b32 k z er
+e1:54.66.w1.l012 vandpd Vx,Hx,Wxx b64 k z
+e1:54.w0.l012 vandps Vx,Hx,Wxx b32 k z
+e1:55.66.w1.l012 vandnpd Vx,Hx,Wxx b64 k z
+e1:55.w0.l012 vandnps Vx,Hx,Wxx b32 k z
+e1:56.66.w1.l012 vorpd Vx,Hx,Wxx b64 k z
+e1:56.w0.l012 vorps Vx,Hx,Wxx b32 k z
+e1:57.66.w1.l012 vxorpd Vx,Hx,Wxx b64 k z
+e1:57.w0.l012 vxorps Vx,Hx,Wxx b32 k z
+e1:58.66.w1.l012 vaddpd Vx,Hx,Wxx b64 k z er
+e1:58.f2.w1 vaddsd Vo,Ho,Woq k z er
+e1:58.f3.w0 vaddss Vo,Ho,Wod k z er
+e1:58.w0.l012 vaddps Vx,Hx,Wxx b32 k z er
+e1:59.66.w1.l012 vmulpd Vx,Hx,Wxx b64 k z er
+e1:59.f2.w1 vmulsd Vo,Ho,Woq k z er
+e1:59.f3.w0 vmulss Vo,Ho,Wod k z er
+e1:59.w0.l012 vmulps Vx,Hx,Wxx b32 k z er
+e1:5a.66.w1.l012 vcvtpd2ps Vh,Wxx b64 k z er xyz
+e1:5a.f2.w1 vcvtsd2ss Vo,Ho,Woq k z er
+e1:5a.f3.w0 vcvtss2sd Vo,Ho,Wod k z sae
+e1:5a.w0.l012 vcvtps2pd Vx,Whh b32 k z sae
+e1:5b.66.w0.l012 vcvtps2dq Vx,Wxx b32 k z er
+e1:5b.f3.w0.l012 vcvttps2dq Vx,Wxx b32 k z sae
+e1:5b.w0.l012 vcvtdq2ps Vx,Wxx b32 k z er
+e1:5b.w1.l012 vcvtqq2ps Vh,Wxx b64 k z er xyz
+e1:5c.66.w1.l012 vsubpd Vx,Hx,Wxx b64 k z er
+e1:5c.f2.w1 vsubsd Vo,Ho,Woq k z er
+e1:5c.f3.w0 vsubss Vo,Ho,Wod k z er
+e1:5c.w0.l012 vsubps Vx,Hx,Wxx b32 k z er
+e1:5d.66.w1.l012 vminpd Vx,Hx,Wxx b64 k z sae
+e1:5d.f2.w1 vminsd Vo,Ho,Woq k z sae
+e1:5d.f3.w0 vminss Vo,Ho,Wod k z sae
+e1:5d.w0.l012 vminps Vx,Hx,Wxx b32 k z sae
+e1:5e.66.w1.l012 vdivpd Vx,Hx,Wxx b64 k z er
+e1:5e.f2.w1 vdivsd Vo,Ho,Woq k z er
+e1:5e.f3.w0 vdivss Vo,Ho,Wod k z er
+e1:5e.w0.l012 vdivps Vx,Hx,Wxx b32 k z er
+e1:5f.66.w1.l012 vmaxpd Vx,Hx,Wxx b64 k z sae
+e1:5f.f2.w1 vmaxsd Vo,Ho,Woq k z sae
+e1:5f.f3.w0 vmaxss Vo,Ho,Wod k z sae
+e1:5f.w0.l012 vmaxps Vx,Hx,Wxx b32 k z sae
+e1:60.66.l012 vpunpcklbw Vx,Hx,Wxx k z
+e1:61.66.l012 vpunpcklwd Vx,Hx,Wxx k z
+e1:62.66.w0.l012 vpunpckldq Vx,Hx,Wxx b32 k z
+e1:63.66.l012 vpacksswb Vx,Hx,Wxx k z
+e1:64.66.l012 vpcmpgtb gk,Hx,Wxx k
+e1:65.66.l012 vpcmpgtw gk,Hx,Wxx k
+e1:66.66.w0.l012 vpcmpgtd gk,Hx,Wxx b32 k
+e1:67.66.l012 vpackuswb Vx,Hx,Wxx k z
+e1:68.66.l012 vpunpckhbw Vx,Hx,Wxx k z
+e1:69.66.l012 vpunpckhwd Vx,Hx,Wxx k z
+e1:6a.66.w0.l012 vpunpckhdq Vx,Hx,Wxx b32 k z
+e1:6b.66.w0.l012 vpackssdw Vx,Hx,Wxx b32 k z
+e1:6c.66.w1.l012 vpunpcklqdq Vx,Hx,Wxx b64 k z
+e1:6d.66.w1.l012 vpunpckhqdq Vx,Hx,Wxx b64 k z
+e1:6e.66.w0.l0 vmovd Vx,Ed
+e1:6e.66.w1.l0.64 vmovq Vx,Eq
+e1:6f.66.w0.l012 vmovdqa32 Vx,Wxx k z
+e1:6f.66.w1.l012 vmovdqa64 Vx,Wxx k z
+e1:6f.f2.w0.l012 vmovdqu8 Vx,Wxx k z
+e1:6f.f2.w1.l012 vmovdqu16 Vx,Wxx k z
+e1:6f.f3.w0.l012 vmovdqu32 Vx,Wxx k z
+e1:6f.f3.w1.l012 vmovdqu64 Vx,Wxx k z
+e1:70.66.w0.l012 vpshufd Vx,Wxx,Ib b32 k z
+e1:70.f2.l012 vpshuflw Vx,Wxx,Ib k z
+e1:70.f3.l012 vpshufhw Vx,Wxx,Ib k z
+e1:71.66.l012/2 vpsrlw Hx,Wxx,Ib k z
+e1:71.66.l012/4 vpsraw Hx,Wxx,Ib k z
+e1:71.66.l012/6 vpsllw Hx,Wxx,Ib k z
+e1:72.66.w0.l012/0 vprord Hx,Wxx,Ib b32 k z
+e1:72.66.w0.l012/1 vprold Hx,Wxx,Ib b32 k z
+e1:72.66.w0.l012/2 vpsrld Hx,Wxx,Ib b32 k z
+e1:72.66.w0.l012/4 vpsrad Hx,Wxx,Ib b32 k z
+e1:72.66.w0.l012/6 vpslld Hx,Wxx,Ib b32 k z
+e1:72.66.w1.l012/0 vprorq Hx,Wxx,Ib b64 k z
+e1:72.66.w1.l012/1 vprolq Hx,Wxx,Ib b64 k z
+e1:72.66.w1.l012/4 vpsraq Hx,Wxx,Ib b64 k z
+e1:73.66.l012/3 vpsrldq Hx,Wxx,Ib
+e1:73.66.l012/7 vpslldq Hx,Wxx,Ib
+e1:73.66.w1.l012/2 vpsrlq Hx,Wxx,Ib b64 k z
+e1:73.66.w1.l012/6 vpsllq Hx,Wxx,Ib b64 k z
+e1:74.66.l012 vpcmpeqb gk,Hx,Wxx k
+e1:75.66.l012 vpcmpeqw gk,Hx,Wxx k
+e1:76.66.w0.l012 vpcmpeqd gk,Hx,Wxx b32 k
+e1:78.66.w0.l012 vcvttps2uqq Vx,Whh b32 k z sae
+e1:78.66.w1.l012 vcvttpd2uqq Vx,Wxx b64 k z sae
+e1:78.f2.w0 vcvttsd2usi Gd,Woq sae
+e1:78.f2.w1.64 vcvttsd2usi Gq,Woq sae
+e1:78.f3.w0 vcvttss2usi Gd,Wod sae
+e1:78.f3.w1.64 vcvttss2usi Gq,Wod sae
+e1:78.w0.l012 vcvttps2udq Vx,Wxx b32 k z sae
+e1:78.w1.l012 vcvttpd2udq Vh,Wxx b64 k z sae xyz
+e1:79.66.w0.l012 vcvtps2uqq Vx,Whh b32 k z er
+e1:79.66.w1.l012 vcvtpd2uqq Vx,Wxx b64 k z er
+e1:79.f2.w0 vcvtsd2usi Gd,Woq er
+e1:79.f2.w1.64 vcvtsd2usi Gq,Woq er
+e1:79.f3.w0 vcvtss2usi Gd,Wod er
+e1:79.f3.w1.64 vcvtss2usi Gq,Wod er
+e1:79.w0.l012 vcvtps2udq Vx,Wxx b32 k z er
+e1:79.w1.l012 vcvtpd2udq Vh,Wxx b64 k z er xyz
+e1:7a.66.w0.l012 vcvttps2qq Vx,Whh b32 k z sae
+e1:7a.66.w1.l012 vcvttpd2qq Vx,Wxx b64 k z sae
+e1:7a.f2.w0.l012 vcvtudq2ps Vx,Wxx b32 k z er
+e1:7a.f2.w1.l012 vcvtuqq2ps Vh,Wxx b64 k z er xyz
+e1:7a.f3.w0.l012 vcvtudq2pd Vx,Whh b32 k z
+e1:7a.f3.w1.l012 vcvtuqq2pd Vx,Wxx b64 k z er
+e1:7b.66.w0.l012 vcvtps2qq Vx,Whh b32 k z er
+e1:7b.66.w1.l012 vcvtpd2qq Vx,Wxx b64 k z er
+e1:7b.f2.w0 vcvtusi2sd Vo,Ho,Ed s64
+e1:7b.f2.w1.64 vcvtusi2sd Vo,Ho,Eq er s64
+e1:7b.f3.w0 vcvtusi2ss Vo,Ho,Ed er s64
+e1:7b.f3.w1.64 vcvtusi2ss Vo,Ho,Eq er s64
+e1:7e.66.w0.l0 vmovd Ed,Vx
+e1:7e.66.w1.l0.64 vmovq Eq,Vx
+e1:7e.f3.w0.l0 vmovd Vo,Wod
+e1:7e.f3.w1.l0 vmovq Vx,Wxq
+e1:7f.66.w0.l012 vmovdqa32 Wxx,Vx k z
+e1:7f.66.w1.l012 vmovdqa64 Wxx,Vx k z
+e1:7f.f2.w0.l012 vmovdqu8 Wxx,Vx k z
+e1:7f.f2.w1.l012 vmovdqu16 Wxx,Vx k z
+e1:7f.f3.w0.l012 vmovdqu32 Wxx,Vx k z
+e1:7f.f3.w1.l012 vmovdqu64 Wxx,Vx k z
+e1:c2.66.w1.l012 vcmppd gk,Hx,Wxx,Ib b64 k sae
+e1:c2.f2.w1 vcmpsd gk,Ho,Woq,Ib k sae
+e1:c2.f3.w0 vcmpss gk,Ho,Wod,Ib k sae
+e1:c2.w0.l012 vcmpps gk,Hx,Wxx,Ib b32 k sae
+e1:c4.66.l0 vpinsrw Vx,Hx,Edw,Ib
+e1:c5.66.l0 vpextrw Gd,Wxr,Ib
+e1:c6.66.w1.l012 vshufpd Vx,Hx,Wxx,Ib b64 k z
+e1:c6.w0.l012 vshufps Vx,Hx,Wxx,Ib b32 k z
+e1:d1.66.l012 vpsrlw Vx,Hx,Woo k z
+e1:d2.66.w0.l012 vpsrld Vx,Hx,Woo k z
+e1:d3.66.w1.l012 vpsrlq Vx,Hx,Woo k z
+e1:d4.66.w1.l012 vpaddq Vx,Hx,Wxx b64 k z
+e1:d5.66.l012 vpmullw Vx,Hx,Wxx k z
+e1:d6.66.w0.l0 vmovd Wod,Vo
+e1:d6.66.w1.l0 vmovq Wxq,Vx
+e1:d8.66.l012 vpsubusb Vx,Hx,Wxx k z
+e1:d9.66.l012 vpsubusw Vx,Hx,Wxx k z
+e1:da.66.l012 vpminub Vx,Hx,Wxx k z
+e1:db.66.w0.l012 vpandd Vx,Hx,Wxx b32 k z
+e1:db.66.w1.l012 vpandq Vx,Hx,Wxx b64 k z
+e1:dc.66.l012 vpaddusb Vx,Hx,Wxx k z
+e1:dd.66.l012 vpaddusw Vx,Hx,Wxx k z
+e1:de.66.l012 vpmaxub Vx,Hx,Wxx k z
+e1:df.66.w0.l012 vpandnd Vx,Hx,Wxx b32 k z
+e1:df.66.w1.l012 vpandnq Vx,Hx,Wxx b64 k z
+e1:e0.66.l012 vpavgb Vx,Hx,Wxx k z
+e1:e1.66.l012 vpsraw Vx,Hx,Woo k z
+e1:e2.66.w0.l012 vpsrad Vx,Hx,Woo k z
+e1:e2.66.w1.l012 vpsraq Vx,Hx,Woo k z
+e1:e3.66.l012 vpavgw Vx,Hx,Wxx k z
+e1:e4.66.l012 vpmulhuw Vx,Hx,Wxx k z
+e1:e5.66.l012 vpmulhw Vx,Hx,Wxx k z
+e1:e6.66.w1.l012 vcvttpd2dq Vh,Wxx b64 k z sae xyz
+e1:e6.f2.w1.l012 vcvtpd2dq Vh,Wxx b64 k z er xyz
+e1:e6.f3.w0.l012 vcvtdq2pd Vx,Whh b32 k z
+e1:e6.f3.w1.l012 vcvtqq2pd Vx,Wxx b64 k z er
+e1:e7.66.w0.l012 vmovntdq Mx,Vx
+e1:e8.66.l012 vpsubsb Vx,Hx,Wxx k z
+e1:e9.66.l012 vpsubsw Vx,Hx,Wxx k z
+e1:ea.66.l012 vpminsw Vx,Hx,Wxx k z
+e1:eb.66.w0.l012 vpord Vx,Hx,Wxx b32 k z
+e1:eb.66.w1.l012 vporq Vx,Hx,Wxx b64 k z
+e1:ec.66.l012 vpaddsb Vx,Hx,Wxx k z
+e1:ed.66.l012 vpaddsw Vx,Hx,Wxx k z
+e1:ee.66.l012 vpmaxsw Vx,Hx,Wxx k z
+e1:ef.66.w0.l012 vpxord Vx,Hx,Wxx b32 k z
+e1:ef.66.w1.l012 vpxorq Vx,Hx,Wxx b64 k z
+e1:f1.66.l012 vpsllw Vx,Hx,Woo k z
+e1:f2.66.w0.l012 vpslld Vx,Hx,Woo k z
+e1:f3.66.w1.l012 vpsllq Vx,Hx,Woo k z
+e1:f4.66.w1.l012 vpmuludq Vx,Hx,Wxx b64 k z
+e1:f5.66.l012 vpmaddwd Vx,Hx,Wxx k z
+e1:f6.66.l012 vpsadbw Vx,Hx,Wxx
+e1:f8.66.l012 vpsubb Vx,Hx,Wxx k z
+e1:f9.66.l012 vpsubw Vx,Hx,Wxx k z
+e1:fa.66.w0.l012 vpsubd Vx,Hx,Wxx b32 k z
+e1:fb.66.w1.l012 vpsubq Vx,Hx,Wxx b64 k z
+e1:fc.66.l012 vpaddb Vx,Hx,Wxx k z
+e1:fd.66.l012 vpaddw Vx,Hx,Wxx k z
+e1:fe.66.w0.l012 vpaddd Vx,Hx,Wxx b32 k z
+e2:00.66.l012 vpshufb Vx,Hx,Wxx k z
+e2:04.66.l012 vpmaddubsw Vx,Hx,Wxx k z
+e2:0b.66.l012 vpmulhrsw Vx,Hx,Wxx k z
+e2:0c.66.w0.l012 vpermilps Vx,Hx,Wxx b32 k z
+e2:0d.66.w1.l012 vpermilpd Vx,Hx,Wxx b64 k z
+e2:10.66.w1.l012 vpsrlvw Vx,Hx,Wxx k z
+e2:10.f3.w0.l012 vpmovuswb Whh,Vx k z
+e2:11.66.w1.l012 vpsravw Vx,Hx,Wxx k z
+e2:11.f3.w0.l012 vpmovusdb Wof,Vx k z
+e2:12.66.w1.l012 vpsllvw Vx,Hx,Wxx k z
+e2:12.f3.w0.l012 vpmovusqb Woe,Vx k z
+e2:13.66.w0.l012 vcvtph2ps Vx,Whh k z sae
+e2:13.f3.w0.l012 vpmovusdw Whh,Vx k z
+e2:14.66.w0.l012 vprorvd Vx,Hx,Wxx b32 k z
+e2:14.66.w1.l012 vprorvq Vx,Hx,Wxx b64 k z
+e2:14.f3.w0.l012 vpmovusqw Wof,Vx k z
+e2:15.66.w0.l012 vprolvd Vx,Hx,Wxx b32 k z
+e2:15.66.w1.l012 vprolvq Vx,Hx,Wxx b64 k z
+e2:15.f3.w0.l012 vpmovusqd Whh,Vx k z
+e2:16.66.w0.l12 vpermps Vx,Hx,Wxx b32 k z
+e2:16.66.w1.l12 vpermpd Vx,Hx,Wxx b64 k z evex
+e2:18.66.w0.l012 vbroadcastss Vx,Wod k z
+e2:19.66.w0.l12 vbroadcastf32x2 Vx,Woq k z
+e2:19.66.w1.l12 vbroadcastsd Vx,Woq k z
+e2:1a.66.w0.l12 vbroadcastf32x4 Vx,Mo k z
+e2:1a.66.w1.l12 vbroadcastf64x2 Vx,Mo k z
+e2:1b.66.w0.l2 vbroadcastf32x8 Vx,MY k z
+e2:1b.66.w1.l2 vbroadcastf64x4 Vx,MY k z
+e2:1c.66.l012 vpabsb Vx,Wxx k z
+e2:1d.66.l012 vpabsw Vx,Wxx k z
+e2:1e.66.w0.l012 vpabsd Vx,Wxx b32 k z
+e2:1f.66.w1.l012 vpabsq Vx,Wxx b64 k z
+e2:20.66.l012 vpmovsxbw Vx,Whh k z
+e2:20.f3.w0.l012 vpmovswb Whh,Vx k z
+e2:21.66.l012 vpmovsxbd Vx,Wof k z
+e2:21.f3.w0.l012 vpmovsdb Wof,Vx k z
+e2:22.66.l012 vpmovsxbq Vx,Woe k z
+e2:22.f3.w0.l012 vpmovsqb Woe,Vx k z
+e2:23.66.l012 vpmovsxwd Vx,Whh k z
+e2:23.f3.w0.l012 vpmovsdw Whh,Vx k z
+e2:24.66.l012 vpmovsxwq Vx,Wof k z
+e2:24.f3.w0.l012 vpmovsqw Wof,Vx k z
+e2:25.66.w0.l012 vpmovsxdq Vx,Whh k z
+e2:25.f3.w0.l012 vpmovsqd Whh,Vx k z
+e2:26.66.w0.l012 vptestmb gk,Hx,Wxx k
+e2:26.66.w1.l012 vptestmw gk,Hx,Wxx k
+e2:26.f3.w0.l012 vptestnmb gk,Hx,Wxx k
+e2:26.f3.w1.l012 vptestnmw gk,Hx,Wxx k
+e2:27.66.w0.l012 vptestmd gk,Hx,Wxx b32 k
+e2:27.66.w1.l012 vptestmq gk,Hx,Wxx b64 k
+e2:27.f3.w0.l012 vptestnmd gk,Hx,Wxx b32 k
+e2:27.f3.w1.l012 vptestnmq gk,Hx,Wxx b64 k
+e2:28.66.w1.l012 vpmuldq Vx,Hx,Wxx b64 k z
+e2:28.f3.w0.l012 vpmovm2b Vx,wk
+e2:28.f3.w1.l012 vpmovm2w Vx,wk
+e2:29.66.w1.l012 vpcmpeqq gk,Hx,Wxx b64 k
+e2:29.f3.w0.l012 vpmovb2m gk,Wxr
+e2:29.f3.w1.l012 vpmovw2m gk,Wxr
+e2:2a.66.w0.l012 vmovntdqa Vx,Mx
+e2:2a.f3.w1.l012 vpbroadcastmb2q Vx,wk
+e2:2b.66.w0.l012 vpackusdw Vx,Hx,Wxx b32 k z
+e2:2c.66.w0.l012 vscalefps Vx,Hx,Wxx b32 k z er
+e2:2c.66.w1.l012 vscalefpd Vx,Hx,Wxx b64 k z er
+e2:2d.66.w0 vscalefss Vo,Ho,Wod k z er
+e2:2d.66.w1 vscalefsd Vo,Ho,Woq k z er
+e2:30.66.l012 vpmovzxbw Vx,Whh k z
+e2:30.f3.w0.l012 vpmovwb Whh,Vx k z
+e2:31.66.l012 vpmovzxbd Vx,Wof k z
+e2:31.f3.w0.l012 vpmovdb Wof,Vx k z
+e2:32.66.l012 vpmovzxbq Vx,Woe k z
+e2:32.f3.w0.l012 vpmovqb Woe,Vx k z
+e2:33.66.l012 vpmovzxwd Vx,Whh k z
+e2:33.f3.w0.l012 vpmovdw Whh,Vx k z
+e2:34.66.l012 vpmovzxwq Vx,Wof k z
+e2:34.f3.w0.l012 vpmovqw Wof,Vx k z
+e2:35.66.w0.l012 vpmovzxdq Vx,Whh k z
+e2:35.f3.w0.l012 vpmovqd Whh,Vx k z
+e2:36.66.w0.l12 vpermd Vx,Hx,Wxx b32 k z
+e2:36.66.w1.l12 vpermq Vx,Hx,Wxx b64 k z
+e2:37.66.w1.l012 vpcmpgtq gk,Hx,Wxx b64 k
+e2:38.66.l012 vpminsb Vx,Hx,Wxx k z
+e2:38.f3.w0.l012 vpmovm2d Vx,wk
+e2:38.f3.w1.l012 vpmovm2q Vx,wk
+e2:39.66.w0.l012 vpminsd Vx,Hx,Wxx b32 k z
+e2:39.66.w1.l012 vpminsq Vx,Hx,Wxx b64 k z
+e2:39.f3.w0.l012 vpmovd2m gk,Wxr
+e2:39.f3.w1.l012 vpmovq2m gk,Wxr
+e2:3a.66.l012 vpminuw Vx,Hx,Wxx k z
+e2:3a.f3.w0.l012 vpbroadcastmw2d Vx,wk
+e2:3b.66.w0.l012 vpminud Vx,Hx,Wxx b32 k z
+e2:3b.66.w1.l012 vpminuq Vx,Hx,Wxx b64 k z
+e2:3c.66.l012 vpmaxsb Vx,Hx,Wxx k z
+e2:3d.66.w0.l012 vpmaxsd Vx,Hx,Wxx b32 k z
+e2:3d.66.w1.l012 vpmaxsq Vx,Hx,Wxx b64 k z
+e2:3e.66.l012 vpmaxuw Vx,Hx,Wxx k z
+e2:3f.66.w0.l012 vpmaxud Vx,Hx,Wxx b32 k z
+e2:3f.66.w1.l012 vpmaxuq Vx,Hx,Wxx b64 k z
+e2:40.66.w0.l012 vpmulld Vx,Hx,Wxx b32 k z
+e2:40.66.w1.l012 vpmullq Vx,Hx,Wxx b64 k z
+e2:42.66.w0.l012 vgetexpps Vx,Wxx b32 k z sae
+e2:42.66.w1.l012 vgetexppd Vx,Wxx b64 k z sae
+e2:43.66.w0 vgetexpss Vo,Ho,Wod k z sae
+e2:43.66.w1 vgetexpsd Vo,Ho,Woq k z sae
+e2:44.66.w0.l012 vplzcntd Vx,Wxx b32 k z
+e2:44.66.w1.l012 vplzcntq Vx,Wxx b64 k z
+e2:45.66.w0.l012 vpsrlvd Vx,Hx,Wxx b32 k z bare
+e2:45.66.w1.l012 vpsrlvq Vx,Hx,Wxx b64 k z bare
+e2:46.66.w0.l012 vpsravd Vx,Hx,Wxx b32 k z bare
+e2:46.66.w1.l012 vpsravq Vx,Hx,Wxx b64 k z
+e2:47.66.w0.l012 vpsllvd Vx,Hx,Wxx b32 k z bare
+e2:47.66.w1.l012 vpsllvq Vx,Hx,Wxx b64 k z bare
+e2:4c.66.w0.l012 vrcp14ps Vx,Wxx b32 k z
+e2:4c.66.w1.l012 vrcp14pd Vx,Wxx b64 k z
+e2:4d.66.w0 vrcp14ss Vo,Ho,Wod k z
+e2:4d.66.w1 vrcp14sd Vo,Ho,Woq k z
+e2:4e.66.w0.l012 vrsqrt14ps Vx,Wxx b32 k z
+e2:4e.66.w1.l012 vrsqrt14pd Vx,Wxx b64 k z
+e2:4f.66.w0 vrsqrt14ss Vo,Ho,Wod k z
+e2:4f.66.w1 vrsqrt14sd Vo,Ho,Woq k z
+e2:50.66.w0.l012 vpdpbusd Vx,Hx,Wxx b32 k z bare
+e2:51.66.w0.l012 vpdpbusds Vx,Hx,Wxx b32 k z bare
+e2:52.66.w0.l012 vpdpwssd Vx,Hx,Wxx b32 k z bare
+e2:52.f3.w0.l012 vdpbf16ps Vx,Hx,Wxx b32 k z
+e2:53.66.w0.l012 vpdpwssds Vx,Hx,Wxx b32 k z bare
+e2:54.66.w0.l012 vpopcntb Vx,Wxx k z
+e2:54.66.w1.l012 vpopcntw Vx,Wxx k z
+e2:55.66.w0.l012 vpopcntd Vx,Wxx b32 k z
+e2:55.66.w1.l012 vpopcntq Vx,Wxx b64 k z
+e2:58.66.w0.l012 vpbroadcastd Vx,Wod k z
+e2:59.66.w0.l012 vbroadcasti32x2 Vx,Woq k z
+e2:59.66.w1.l012 vpbroadcastq Vx,Woq k z
+e2:5a.66.w0.l12 vbroadcasti32x4 Vx,Mo k z
+e2:5a.66.w1.l12 vbroadcasti64x2 Vx,Mo k z
+e2:5b.66.w0.l2 vbroadcasti32x8 Vx,MY k z
+e2:5b.66.w1.l2 vbroadcasti64x4 Vx,MY k z
+e2:62.66.w0.l012 vpexpandb Vx,Wxx k z n1
+e2:62.66.w1.l012 vpexpandw Vx,Wxx k z n2
+e2:63.66.w0.l012 vpcompressb Wxx,Vx k z n1
+e2:63.66.w1.l012 vpcompressw Wxx,Vx k z n2
+e2:64.66.w0.l012 vpblendmd Vx,Hx,Wxx b32 k z
+e2:64.66.w1.l012 vpblendmq Vx,Hx,Wxx b64 k z
+e2:65.66.w0.l012 vblendmps Vx,Hx,Wxx b32 k z
+e2:65.66.w1.l012 vblendmpd Vx,Hx,Wxx b64 k z
+e2:66.66.w0.l012 vpblendmb Vx,Hx,Wxx k z
+e2:66.66.w1.l012 vpblendmw Vx,Hx,Wxx k z
+e2:68.f2.w0.l012 vp2intersectd gk,Hx,Wxx b32 sae
+e2:68.f2.w1.l012 vp2intersectq gk,Hx,Wxx b64 sae
+e2:70.66.w1.l012 vpshldvw Vx,Hx,Wxx k z
+e2:71.66.w0.l012 vpshldvd Vx,Hx,Wxx b32 k z
+e2:71.66.w1.l012 vpshldvq Vx,Hx,Wxx b64 k z
+e2:72.66.w1.l012 vpshrdvw Vx,Hx,Wxx k z
+e2:72.f2.w0.l012 vcvtne2ps2bf16 Vx,Hx,Wxx b32 k z
+e2:72.f3.w0.l012 vcvtneps2bf16 Vh,Wxx b32 k z xyz bare
+e2:73.66.w0.l012 vpshrdvd Vx,Hx,Wxx b32 k z
+e2:73.66.w1.l012 vpshrdvq Vx,Hx,Wxx b64 k z
+e2:75.66.w0.l012 vpermi2b Vx,Hx,Wxx k z
+e2:75.66.w1.l012 vpermi2w Vx,Hx,Wxx k z
+e2:76.66.w0.l012 vpermi2d Vx,Hx,Wxx b32 k z
+e2:76.66.w1.l012 vpermi2q Vx,Hx,Wxx b64 k z
+e2:77.66.w0.l012 vpermi2ps Vx,Hx,Wxx b32 k z
+e2:77.66.w1.l012 vpermi2pd Vx,Hx,Wxx b64 k z
+e2:78.66.w0.l012 vpbroadcastb Vx,Wob k z
+e2:79.66.w0.l012 vpbroadcastw Vx,Wow k z
+e2:7a.66.w0.l012 vpbroadcastb Vx,Ed k z
+e2:7b.66.w0.l012 vpbroadcastw Vx,Ed k z
+e2:7c.66.w0.l012 vpbroadcastd Vx,Ed k z
+e2:7c.66.w1.l012.64 vpbroadcastq Vx,Eq k z
+e2:7d.66.w0.l012 vpermt2b Vx,Hx,Wxx k z
+e2:7d.66.w1.l012 vpermt2w Vx,Hx,Wxx k z
+e2:7e.66.w0.l012 vpermt2d Vx,Hx,Wxx b32 k z
+e2:7e.66.w1.l012 vpermt2q Vx,Hx,Wxx b64 k z
+e2:7f.66.w0.l012 vpermt2ps Vx,Hx,Wxx b32 k z
+e2:7f.66.w1.l012 vpermt2pd Vx,Hx,Wxx b64 k z
+e2:83.66.w1.l012 vpmultishiftqb Vx,Hx,Wxx b64 k z
+e2:88.66.w0.l012 vexpandps Vx,Wxx k z n4
+e2:88.66.w1.l012 vexpandpd Vx,Wxx k z n8
+e2:89.66.w0.l012 vpexpandd Vx,Wxx k z n4
+e2:89.66.w1.l012 vpexpandq Vx,Wxx k z n8
+e2:8a.66.w0.l012 vcompressps Wxx,Vx k z n4
+e2:8a.66.w1.l012 vcompresspd Wxx,Vx k z n8
+e2:8b.66.w0.l012 vpcompressd Wxx,Vx k z n4
+e2:8b.66.w1.l012 vpcompressq Wxx,Vx k z n8
+e2:8d.66.w0.l012 vpermb Vx,Hx,Wxx k z
+e2:8d.66.w1.l012 vpermw Vx,Hx,Wxx k z
+e2:8f.66.w0.l012 vpshufbitqmb gk,Hx,Wxx k
+e2:96.66.w0.l012 vfmaddsub132ps Vx,Hx,Wxx b32 k z er
+e2:96.66.w1.l012 vfmaddsub132pd Vx,Hx,Wxx b64 k z er
+e2:97.66.w0.l012 vfmsubadd132ps Vx,Hx,Wxx b32 k z er
+e2:97.66.w1.l012 vfmsubadd132pd Vx,Hx,Wxx b64 k z er
+e2:98.66.w0.l012 vfmadd132ps Vx,Hx,Wxx b32 k z er
+e2:98.66.w1.l012 vfmadd132pd Vx,Hx,Wxx b64 k z er
+e2:99.66.w0 vfmadd132ss Vo,Ho,Wod k z er
+e2:99.66.w1 vfmadd132sd Vo,Ho,Woq k z er
+e2:9a.66.w0.l012 vfmsub132ps Vx,Hx,Wxx b32 k z er
+e2:9a.66.w1.l012 vfmsub132pd Vx,Hx,Wxx b64 k z er
+e2:9b.66.w0 vfmsub132ss Vo,Ho,Wod k z er
+e2:9b.66.w1 vfmsub132sd Vo,Ho,Woq k z er
+e2:9c.66.w0.l012 vfnmadd132ps Vx,Hx,Wxx b32 k z er
+e2:9c.66.w1.l012 vfnmadd132pd Vx,Hx,Wxx b64 k z er
+e2:9d.66.w0 vfnmadd132ss Vo,Ho,Wod k z er
+e2:9d.66.w1 vfnmadd132sd Vo,Ho,Woq k z er
+e2:9e.66.w0.l012 vfnmsub132ps Vx,Hx,Wxx b32 k z er
+e2:9e.66.w1.l012 vfnmsub132pd Vx,Hx,Wxx b64 k z er
+e2:9f.66.w0 vfnmsub132ss Vo,Ho,Wod k z er
+e2:9f.66.w1 vfnmsub132sd Vo,Ho,Woq k z er
+e2:a0.66.w0.l012 vpscatterdd Uxd,Vx k
+e2:a0.66.w1.l012 vpscatterdq Uhd,Vx k n8
+e2:a1.66.w0.l012 vpscatterqd Uxq,Vh k n4
+e2:a1.66.w1.l012 vpscatterqq Uxq,Vx k
+e2:a2.66.w0.l012 vscatterdps Uxd,Vx k
+e2:a2.66.w1.l012 vscatterdpd Uhd,Vx k n8
+e2:a3.66.w0.l012 vscatterqps Uxq,Vh k n4
+e2:a3.66.w1.l012 vscatterqpd Uxq,Vx k
+e2:a6.66.w0.l012 vfmaddsub213ps Vx,Hx,Wxx b32 k z er
+e2:a6.66.w1.l012 vfmaddsub213pd Vx,Hx,Wxx b64 k z er
+e2:a7.66.w0.l012 vfmsubadd213ps Vx,Hx,Wxx b32 k z er
+e2:a7.66.w1.l012 vfmsubadd213pd Vx,Hx,Wxx b64 k z er
+e2:a8.66.w0.l012 vfmadd213ps Vx,Hx,Wxx b32 k z er
+e2:a8.66.w1.l012 vfmadd213pd Vx,Hx,Wxx b64 k z er
+e2:a9.66.w0 vfmadd213ss Vo,Ho,Wod k z er
+e2:a9.66.w1 vfmadd213sd Vo,Ho,Woq k z er
+e2:aa.66.w0.l012 vfmsub213ps Vx,Hx,Wxx b32 k z er
+e2:aa.66.w1.l012 vfmsub213pd Vx,Hx,Wxx b64 k z er
+e2:ab.66.w0 vfmsub213ss Vo,Ho,Wod k z er
+e2:ab.66.w1 vfmsub213sd Vo,Ho,Woq k z er
+e2:ac.66.w0.l012 vfnmadd213ps Vx,Hx,Wxx b32 k z er
+e2:ac.66.w1.l012 vfnmadd213pd Vx,Hx,Wxx b64 k z er
+e2:ad.66.w0 vfnmadd213ss Vo,Ho,Wod k z er
+e2:ad.66.w1 vfnmadd213sd Vo,Ho,Woq k z er
+e2:ae.66.w0.l012 vfnmsub213ps Vx,Hx,Wxx b32 k z er
+e2:ae.66.w1.l012 vfnmsub213pd Vx,Hx,Wxx b64 k z er
+e2:af.66.w0 vfnmsub213ss Vo,Ho,Wod k z er
+e2:af.66.w1 vfnmsub213sd Vo,Ho,Woq k z er
+e2:b4.66.w1.l012 vpmadd52luq Vx,Hx,Wxx b64 k z bare
+e2:b5.66.w1.l012 vpmadd52huq Vx,Hx,Wxx b64 k z bare
+e2:b6.66.w0.l012 vfmaddsub231ps Vx,Hx,Wxx b32 k z er
+e2:b6.66.w1.l012 vfmaddsub231pd Vx,Hx,Wxx b64 k z er
+e2:b7.66.w0.l012 vfmsubadd231ps Vx,Hx,Wxx b32 k z er
+e2:b7.66.w1.l012 vfmsubadd231pd Vx,Hx,Wxx b64 k z er
+e2:b8.66.w0.l012 vfmadd231ps Vx,Hx,Wxx b32 k z er
+e2:b8.66.w1.l012 vfmadd231pd Vx,Hx,Wxx b64 k z er
+e2:b9.66.w0 vfmadd231ss Vo,Ho,Wod k z er
+e2:b9.66.w1 vfmadd231sd Vo,Ho,Woq k z er
+e2:ba.66.w0.l012 vfmsub231ps Vx,Hx,Wxx b32 k z er
+e2:ba.66.w1.l012 vfmsub231pd Vx,Hx,Wxx b64 k z er
+e2:bb.66.w0 vfmsub231ss Vo,Ho,Wod k z er
+e2:bb.66.w1 vfmsub231sd Vo,Ho,Woq k z er
+e2:bc.66.w0.l012 vfnmadd231ps Vx,Hx,Wxx b32 k z er
+e2:bc.66.w1.l012 vfnmadd231pd Vx,Hx,Wxx b64 k z er
+e2:bd.66.w0 vfnmadd231ss Vo,Ho,Wod k z er
+e2:bd.66.w1 vfnmadd231sd Vo,Ho,Woq k z er
+e2:be.66.w0.l012 vfnmsub231ps Vx,Hx,Wxx b32 k z er
+e2:be.66.w1.l012 vfnmsub231pd Vx,Hx,Wxx b64 k z er
+e2:bf.66.w0 vfnmsub231ss Vo,Ho,Wod k z er
+e2:bf.66.w1 vfnmsub231sd Vo,Ho,Woq k z er
+e2:c4.66.w0.l012 vpconflictd Vx,Wxx b32 k z
+e2:c4.66.w1.l012 vpconflictq Vx,Wxx b64 k z
+e2:cf.66.w0.l012 vgf2p8mulb Vx,Hx,Wxx k z
+e2:dc.66.l012 vaesenc Vx,Hx,Wxx
+e2:dd.66.l012 vaesenclast Vx,Hx,Wxx
+e2:de.66.l012 vaesdec Vx,Hx,Wxx
+e2:df.66.l012 vaesdeclast Vx,Hx,Wxx
+e3:00.66.w1.l12 vpermq Vx,Wxx,Ib b64 k z
+e3:01.66.w1.l12 vpermpd Vx,Wxx,Ib b64 k z
+e3:03.66.w0.l012 valignd Vx,Hx,Wxx,Ib b32 k z
+e3:03.66.w1.l012 valignq Vx,Hx,Wxx,Ib b64 k z
+e3:04.66.w0.l01 vpermilps Vx,Wxx,Ib b32 k z
+e3:04.66.w0.l2 vpermilps Vx,Wxx,Ib b32 k z
+e3:05.66.w1.l012 vpermilpd Vx,Wxx,Ib b64 k z
+e3:08.66.w0.l012 vrndscaleps Vx,Wxx,Ib b32 k z sae
+e3:08.w0.l012 vrndscaleph Vx,Wxx,Ib b16 k z sae
+e3:09.66.w1.l012 vrndscalepd Vx,Wxx,Ib b64 k z sae
+e3:0a.66.w0 vrndscaless Vo,Ho,Wod,Ib k z sae
+e3:0a.w0 vrndscalesh Vo,Ho,Wow,Ib k z sae
+e3:0b.66.w1 vrndscalesd Vo,Ho,Woq,Ib k z sae
+e3:0f.66.l012 vpalignr Vx,Hx,Wxx,Ib k z
+e3:14.66.l0 vpextrb Edb,Vx,Ib
+e3:15.66.l0 vpextrw Edw,Vx,Ib
+e3:16.66.w0.l0 vpextrd Ed,Vx,Ib
+e3:16.66.w1.l0.64 vpextrq Eq,Vx,Ib
+e3:17.66.l0 vextractps Ed,Vx,Ib
+e3:18.66.w0.l12 vinsertf32x4 Vx,Hx,Woo,Ib k z
+e3:18.66.w1.l12 vinsertf64x2 Vx,Hx,Woo,Ib k z
+e3:19.66.w0.l12 vextractf32x4 Woo,Vx,Ib k z
+e3:19.66.w1.l12 vextractf64x2 Woo,Vx,Ib k z
+e3:1a.66.w0.l2 vinsertf32x8 Vx,Hx,WYY,Ib k z
+e3:1a.66.w1.l2 vinsertf64x4 Vx,Hx,WYY,Ib k z
+e3:1b.66.w0.l2 vextractf32x8 WYY,Vx,Ib k z
+e3:1b.66.w1.l2 vextractf64x4 WYY,Vx,Ib k z
+e3:1d.66.w0.l012 vcvtps2ph Whh,Vx,Ib k z sae
+e3:1e.66.w0.l012 vpcmpud gk,Hx,Wxx,Ib b32 k
+e3:1e.66.w1.l012 vpcmpuq gk,Hx,Wxx,Ib b64 k
+e3:1f.66.w0.l012 vpcmpd gk,Hx,Wxx,Ib b32 k
+e3:1f.66.w1.l012 vpcmpq gk,Hx,Wxx,Ib b64 k
+e3:20.66.l0 vpinsrb Vx,Hx,Edb,Ib
+e3:21.66.w0.l0 vinsertps Vx,Hx,Wxd,Ib
+e3:22.66.w0.l0 vpinsrd Vx,Hx,Ed,Ib
+e3:22.66.w1.l0.64 vpinsrq Vx,Hx,Eq,Ib
+e3:23.66.w0.l12 vshuff32x4 Vx,Hx,Wxx,Ib b32 k z
+e3:23.66.w1.l12 vshuff64x2 Vx,Hx,Wxx,Ib b64 k z
+e3:25.66.w0.l012 vpternlogd Vx,Hx,Wxx,Ib b32 k z
+e3:25.66.w1.l012 vpternlogq Vx,Hx,Wxx,Ib b64 k z
+e3:26.66.w0.l012 vgetmantps Vx,Wxx,Ib b32 k z sae
+e3:26.66.w1.l012 vgetmantpd Vx,Wxx,Ib b64 k z sae
+e3:26.w0.l012 vgetmantph Vx,Wxx,Ib b16 k z sae
+e3:27.66.w0 vgetmantss Vo,Ho,Wod,Ib k z sae
+e3:27.66.w1 vgetmantsd Vo,Ho,Woq,Ib k z sae
+e3:27.w0 vgetmantsh Vo,Ho,Wow,Ib k z sae
+e3:38.66.w0.l12 vinserti32x4 Vx,Hx,Woo,Ib k z
+e3:38.66.w1.l12 vinserti64x2 Vx,Hx,Woo,Ib k z
+e3:39.66.w0.l12 vextracti32x4 Woo,Vx,Ib k z
+e3:39.66.w1.l12 vextracti64x2 Woo,Vx,Ib k z
+e3:3a.66.w0.l2 vinserti32x8 Vx,Hx,WYY,Ib k z
+e3:3a.66.w1.l2 vinserti64x4 Vx,Hx,WYY,Ib k z
+e3:3b.66.w0.l2 vextracti32x8 WYY,Vx,Ib k z
+e3:3b.66.w1.l2 vextracti64x4 WYY,Vx,Ib k z
+e3:3e.66.w0.l012 vpcmpub gk,Hx,Wxx,Ib k
+e3:3e.66.w1.l012 vpcmpuw gk,Hx,Wxx,Ib k
+e3:3f.66.w0.l012 vpcmpb gk,Hx,Wxx,Ib k
+e3:3f.66.w1.l012 vpcmpw gk,Hx,Wxx,Ib k
+e3:43.66.w0.l12 vshufi32x4 Vx,Hx,Wxx,Ib b32 k z
+e3:43.66.w1.l12 vshufi64x2 Vx,Hx,Wxx,Ib b64 k z
+e3:44.66.l012 vpclmulqdq Vx,Hx,Wxx,Ib
+e3:54.66.w0.l012 vfixupimmps Vx,Hx,Wxx,Ib b32 k z sae
+e3:54.66.w1.l012 vfixupimmpd Vx,Hx,Wxx,Ib b64 k z sae
+e3:55.66.w0 vfixupimmss Vo,Ho,Wod,Ib k z sae
+e3:55.66.w1 vfixupimmsd Vo,Ho,Woq,Ib k z sae
+e3:56.66.w0.l012 vreduceps Vx,Wxx,Ib b32 k z sae
+e3:56.66.w1.l012 vreducepd Vx,Wxx,Ib b64 k z sae
+e3:56.w0.l012 vreduceph Vx,Wxx,Ib b16 k z sae
+e3:57.66.w0 vreducess Vo,Ho,Wod,Ib k z sae
+e3:57.66.w1 vreducesd Vo,Ho,Woq,Ib k z sae
+e3:57.w0 vreducesh Vo,Ho,Wow,Ib k z sae
+e3:66.66.w0.l012 vfpclassps gk,Wxx,Ib b32 k xyz
+e3:66.66.w1.l012 vfpclasspd gk,Wxx,Ib b64 k xyz
+e3:66.w0.l012 vfpclassph gk,Wxx,Ib b16 k xyz
+e3:67.66.w0 vfpclassss gk,Wod,Ib k
+e3:67.66.w1 vfpclasssd gk,Woq,Ib k
+e3:67.w0 vfpclasssh gk,Wow,Ib k
+e3:70.66.w1.l012 vpshldw Vx,Hx,Wxx,Ib k z
+e3:71.66.w0.l012 vpshldd Vx,Hx,Wxx,Ib b32 k z
+e3:71.66.w1.l012 vpshldq Vx,Hx,Wxx,Ib b64 k z
+e3:72.66.w1.l012 vpshrdw Vx,Hx,Wxx,Ib k z
+e3:73.66.w0.l012 vpshrdd Vx,Hx,Wxx,Ib b32 k z
+e3:73.66.w1.l012 vpshrdq Vx,Hx,Wxx,Ib b64 k z
+e3:c2.f2.w0.l012 vcmpbf16 gk,Hx,Wxx,Ib b16 k
+e3:c2.f3.w0 vcmpsh gk,Ho,Wow,Ib k sae
+e3:c2.w0.l012 vcmpph gk,Hx,Wxx,Ib b16 k sae
+e3:ce.66.w1.l012 vgf2p8affineqb Vx,Hx,Wxx,Ib b64 k z
+e3:cf.66.w1.l012 vgf2p8affineinvqb Vx,Hx,Wxx,Ib b64 k z
+e5:10.f3.w0.m vmovsh Vo,Mw k z
+e5:10.f3.w0 vmovsh Vo,Ho,Wor k z
+e5:11.f3.w0.m vmovsh Mw,Vo k
+e5:11.f3.w0 vmovsh Wor,Ho,Vo k z
+e5:1d.66.w0.l012 vcvtps2phx Vh,Wxx b32 k z er xyz
+e5:1d.w0 vcvtss2sh Vo,Ho,Wod k z er
+e5:2a.f3.w0 vcvtsi2sh Vo,Ho,Ed er s64
+e5:2a.f3.w1.64 vcvtsi2sh Vo,Ho,Eq er s64
+e5:2c.f3.w0 vcvttsh2si Gd,Wow sae
+e5:2c.f3.w1.64 vcvttsh2si Gq,Wow sae
+e5:2d.f3.w0 vcvtsh2si Gd,Wow er
+e5:2d.f3.w1.64 vcvtsh2si Gq,Wow er
+e5:2e.w0 vucomish Vo,Wow sae
+e5:2f.w0 vcomish Vo,Wow sae
+e5:51.f3.w0 vsqrtsh Vo,Ho,Wow k z er
+e5:51.w0.l012 vsqrtph Vx,Wxx b16 k z er
+e5:58.f3.w0 vaddsh Vo,Ho,Wow k z er
+e5:58.w0.l012 vaddph Vx,Hx,Wxx b16 k z er
+e5:59.f3.w0 vmulsh Vo,Ho,Wow k z er
+e5:59.w0.l012 vmulph Vx,Hx,Wxx b16 k z er
+e5:5a.66.w1.l012 vcvtpd2ph Vo,Wxx b64 k z er xyz
+e5:5a.f2.w1 vcvtsd2sh Vo,Ho,Woq k z er
+e5:5a.f3.w0 vcvtsh2sd Vo,Ho,Wow k z sae
+e5:5a.w0.l012 vcvtph2pd Vx,Wof b16 k z sae
+e5:5b.66.w0.l012 vcvtph2dq Vx,Whh b16 k z er
+e5:5b.f3.w0.l012 vcvttph2dq Vx,Whh b16 k z sae
+e5:5b.w0.l012 vcvtdq2ph Vh,Wxx b32 k z er xyz
+e5:5b.w1.l012 vcvtqq2ph Vo,Wxx b64 k z er xyz
+e5:5c.f3.w0 vsubsh Vo,Ho,Wow k z er
+e5:5c.w0.l012 vsubph Vx,Hx,Wxx b16 k z er
+e5:5d.f3.w0 vminsh Vo,Ho,Wow k z sae
+e5:5d.w0.l012 vminph Vx,Hx,Wxx b16 k z sae
+e5:5e.f3.w0 vdivsh Vo,Ho,Wow k z er
+e5:5e.w0.l012 vdivph Vx,Hx,Wxx b16 k z er
+e5:5f.f3.w0 vmaxsh Vo,Ho,Wow k z sae
+e5:5f.w0.l012 vmaxph Vx,Hx,Wxx b16 k z sae
+e5:6e.66.l0 vmovw Vx,Edw
+e5:6e.f3.w0.l0 vmovw Vo,Wow k
+e5:78.66.w0.l012 vcvttph2uqq Vx,Wof b16 k z sae
+e5:78.f3.w0 vcvttsh2usi Gd,Wow sae
+e5:78.f3.w1.64 vcvttsh2usi Gq,Wow sae
+e5:78.w0.l012 vcvttph2udq Vx,Whh b16 k z sae
+e5:79.66.w0.l012 vcvtph2uqq Vx,Wof b16 k z er
+e5:79.f3.w0 vcvtsh2usi Gd,Wow er
+e5:79.f3.w1.64 vcvtsh2usi Gq,Wow er
+e5:79.w0.l012 vcvtph2udq Vx,Whh b16 k z er
+e5:7a.66.w0.l012 vcvttph2qq Vx,Wof b16 k z sae
+e5:7a.f2.w0.l012 vcvtudq2ph Vh,Wxx b32 k z er xyz
+e5:7a.f2.w1.l012 vcvtuqq2ph Vo,Wxx b64 k z er xyz
+e5:7b.66.w0.l012 vcvtph2qq Vx,Wof b16 k z er
+e5:7b.f3.w0 vcvtusi2sh Vo,Ho,Ed er s64
+e5:7b.f3.w1.64 vcvtusi2sh Vo,Ho,Eq er s64
+e5:7c.66.w0.l012 vcvttph2w Vx,Wxx b16 k z sae
+e5:7c.w0.l012 vcvttph2uw Vx,Wxx b16 k z sae
+e5:7d.66.w0.l012 vcvtph2w Vx,Wxx b16 k z er
+e5:7d.f2.w0.l012 vcvtuw2ph Vx,Wxx b16 k z er
+e5:7d.f3.w0.l012 vcvtw2ph Vx,Wxx b16 k z er
+e5:7d.w0.l012 vcvtph2uw Vx,Wxx b16 k z er
+e5:7e.66.l0 vmovw Edw,Vx
+e5:7e.f3.w0.l0 vmovw Wow,Vo k
+e6:13.66.w0.l012 vcvtph2psx Vx,Whh b16 k z sae
+e6:13.w0 vcvtsh2ss Vo,Ho,Wow k z sae
+e6:2c.66.w0.l012 vscalefph Vx,Hx,Wxx b16 k z er
+e6:2d.66.w0 vscalefsh Vo,Ho,Wow k z er
+e6:42.66.w0.l012 vgetexpph Vx,Wxx b16 k z sae
+e6:43.66.w0 vgetexpsh Vo,Ho,Wow k z sae
+e6:4c.66.w0.l012 vrcpph Vx,Wxx b16 k z
+e6:4d.66.w0 vrcpsh Vo,Ho,Wow k z
+e6:4e.66.w0.l012 vrsqrtph Vx,Wxx b16 k z
+e6:4f.66.w0 vrsqrtsh Vo,Ho,Wow k z
+e6:56.f2.w0.l012 vfcmaddcph Vx,Hx,Wxx b32 k z er
+e6:56.f3.w0.l012 vfmaddcph Vx,Hx,Wxx b32 k z er
+e6:57.f2.w0 vfcmaddcsh Vo,Ho,Wod k z er
+e6:57.f3.w0 vfmaddcsh Vo,Ho,Wod k z er
+e6:96.66.w0.l012 vfmaddsub132ph Vx,Hx,Wxx b16 k z er
+e6:97.66.w0.l012 vfmsubadd132ph Vx,Hx,Wxx b16 k z er
+e6:98.66.w0.l012 vfmadd132ph Vx,Hx,Wxx b16 k z er
+e6:99.66.w0 vfmadd132sh Vo,Ho,Wow k z er
+e6:9a.66.w0.l012 vfmsub132ph Vx,Hx,Wxx b16 k z er
+e6:9b.66.w0 vfmsub132sh Vo,Ho,Wow k z er
+e6:9c.66.w0.l012 vfnmadd132ph Vx,Hx,Wxx b16 k z er
+e6:9d.66.w0 vfnmadd132sh Vo,Ho,Wow k z er
+e6:9e.66.w0.l012 vfnmsub132ph Vx,Hx,Wxx b16 k z er
+e6:9f.66.w0 vfnmsub132sh Vo,Ho,Wow k z er
+e6:a6.66.w0.l012 vfmaddsub213ph Vx,Hx,Wxx b16 k z er
+e6:a7.66.w0.l012 vfmsubadd213ph Vx,Hx,Wxx b16 k z er
+e6:a8.66.w0.l012 vfmadd213ph Vx,Hx,Wxx b16 k z er
+e6:a9.66.w0 vfmadd213sh Vo,Ho,Wow k z er
+e6:aa.66.w0.l012 vfmsub213ph Vx,Hx,Wxx b16 k z er
+e6:ab.66.w0 vfmsub213sh Vo,Ho,Wow k z er
+e6:ac.66.w0.l012 vfnmadd213ph Vx,Hx,Wxx b16 k z er
+e6:ad.66.w0 vfnmadd213sh Vo,Ho,Wow k z er
+e6:ae.66.w0.l012 vfnmsub213ph Vx,Hx,Wxx b16 k z er
+e6:af.66.w0 vfnmsub213sh Vo,Ho,Wow k z er
+e6:b6.66.w0.l012 vfmaddsub231ph Vx,Hx,Wxx b16 k z er
+e6:b7.66.w0.l012 vfmsubadd231ph Vx,Hx,Wxx b16 k z er
+e6:b8.66.w0.l012 vfmadd231ph Vx,Hx,Wxx b16 k z er
+e6:b9.66.w0 vfmadd231sh Vo,Ho,Wow k z er
+e6:ba.66.w0.l012 vfmsub231ph Vx,Hx,Wxx b16 k z er
+e6:bb.66.w0 vfmsub231sh Vo,Ho,Wow k z er
+e6:bc.66.w0.l012 vfnmadd231ph Vx,Hx,Wxx b16 k z er
+e6:bd.66.w0 vfnmadd231sh Vo,Ho,Wow k z er
+e6:be.66.w0.l012 vfnmsub231ph Vx,Hx,Wxx b16 k z er
+e6:bf.66.w0 vfnmsub231sh Vo,Ho,Wow k z er
+e6:d6.f2.w0.l012 vfcmulcph Vx,Hx,Wxx b32 k z er
+e6:d6.f3.w0.l012 vfmulcph Vx,Hx,Wxx b32 k z er
+e6:d7.f2.w0 vfcmulcsh Vo,Ho,Wod k z er
+e6:d7.f3.w0 vfmulcsh Vo,Ho,Wod k z er
+e1:2e.f3.w0 vucomxss Vo,Wod k z sae
+e1:2f.f3.w0 vcomxss Vo,Wod k z sae
+e1:2e.f2.w1 vucomxsd Vo,Woq k z sae
+e1:2f.f2.w1 vcomxsd Vo,Woq k z sae
+e2:50.w0.l012 vpdpbuud Vx,Hx,Wxx b32 k z
+e2:51.w0.l012 vpdpbuuds Vx,Hx,Wxx b32 k z
+e2:52.w0.l012 vdpphps Vx,Hx,Wxx b32 k z bare
+e2:6d.w0.l2.64 tcvtrowps2phh VZ,Wt,Bd
+e2:74.w0.l012 vcvtbiasph2bf8 Vh,Hx,Wxx b16 k z
+e2:d2.w0.l012 vpdpwuud Vx,Hx,Wxx b32 k z
+e2:d3.w0.l012 vpdpwuuds Vx,Hx,Wxx b32 k z
+e2:da.w0.l0 vsm3msg1 Vo,Ho,Woo k z bare
+e2:f2.w0.l0 andn Gd,Bd,Ed n1
+e2:f2.w1.l0.64 andn Gq,Bq,Eq n1
+e2:f5.w0.l0 bzhi Gd,Ed,Bd n1
+e2:f5.w1.l0.64 bzhi Gq,Eq,Bq n1
+e2:f7.w0.l0 bextr Gd,Ed,Bd n1
+e2:f7.w1.l0.64 bextr Gq,Eq,Bq n1
+e2:4a.66.w0.l2.64 tilemovrow VZ,Wt,Bd
+e2:67.66.w0.l012 vcvt2ps2phx Vx,Hx,Wxx b32 k z er
+e2:6d.66.w0.l2.64 tcvtrowps2phl VZ,Wt,Bd
+e2:c8.66.w0.l012 vexp2ps Vx,Wxx b32 k z sae
+e2:c8.66.w1.l012 vexp2pd Vx,Wxx b64 k z sae
+e2:ca.66.w0.l012 vrcp28ps Vx,Wxx b32 k z sae
+e2:ca.66.w1.l012 vrcp28pd Vx,Wxx b64 k z sae
+e2:cb.66.w0 vrcp28ss Vo,Ho,Wod k z sae
+e2:cb.66.w1 vrcp28sd Vo,Ho,Woq k z sae
+e2:cc.66.w0.l012 vrsqrt28ps Vx,Wxx b32 k z sae
+e2:cc.66.w1.l012 vrsqrt28pd Vx,Wxx b64 k z sae
+e2:cd.66.w0 vrsqrt28ss Vo,Ho,Wod k z sae
+e2:cd.66.w1 vrsqrt28sd Vo,Ho,Woq k z sae
+e2:d2.66.w0.l012 vpdpwusd Vx,Hx,Wxx b32 k z
+e2:d3.66.w0.l012 vpdpwusds Vx,Hx,Wxx b32 k z
+e2:da.66.w0.l0 vsm3msg2 Vo,Ho,Woo k z bare
+e2:f7.66.w0.l0 shlx Gd,Ed,Bd n1
+e2:f7.66.w1.l0.64 shlx Gq,Eq,Bq n1
+e2:4a.f3.w0.l2.64 tcvtrowd2ps VZ,Wt,Bd
+e2:50.f3.w0.l012 vpdpbsud Vx,Hx,Wxx b32 k z
+e2:51.f3.w0.l012 vpdpbsuds Vx,Hx,Wxx b32 k z
+e2:6d.f3.w0.l2.64 tcvtrowps2bf16l VZ,Wt,Bd
+e2:74.f3.w0.l012 vcvtph2bf8 Vh,Wxx b16 k z xyz
+e2:d2.f3.w0.l012 vpdpwsud Vx,Hx,Wxx b32 k z
+e2:d3.f3.w0.l012 vpdpwsuds Vx,Hx,Wxx b32 k z
+e2:da.f3.w0.l012 vsm4key4 Vx,Hx,Wxx b32 k z
+e2:f5.f3.w0.l0 pext Gd,Bd,Ed n1
+e2:f5.f3.w1.l0.64 pext Gq,Bq,Eq n1
+e2:f7.f3.w0.l0 sarx Gd,Ed,Bd n1
+e2:f7.f3.w1.l0.64 sarx Gq,Eq,Bq n1
+e2:50.f2.w0.l012 vpdpbssd Vx,Hx,Wxx b32 k z
+e2:51.f2.w0.l012 vpdpbssds Vx,Hx,Wxx b32 k z
+e2:52.f2.w0.l012 vp4dpwssd Vx,Hx,Mo k z
+e2:53.f2.w0.l012 vp4dpwssds Vx,Hx,Mo k z
+e2:6d.f2.w0.l2.64 tcvtrowps2bf16h VZ,Wt,Bd
+e2:74.f2.w0.l012 vcvt2ph2bf8 Vx,Hx,Wxx b16 k z
+e2:9a.f2.w0.l012 v4fmaddps Vx,Hx,Mo k z
+e2:9b.f2.w0 v4fmaddss Vo,Ho,Mo k z
+e2:aa.f2.w0.l012 v4fnmaddps Vx,Hx,Mo k z
+e2:ab.f2.w0 v4fnmaddss Vo,Ho,Mo k z
+e2:da.f2.w0.l012 vsm4rnds4 Vx,Hx,Wxx b32 k z
+e2:f5.f2.w0.l0 pdep Gd,Bd,Ed n1
+e2:f5.f2.w1.l0.64 pdep Gq,Bq,Eq n1
+e2:f6.f2.w0.l0 mulx Gd,Bd,Ed n1
+e2:f6.f2.w1.l0.64 mulx Gq,Bq,Eq n1
+e2:f7.f2.w0.l0 shrx Gd,Ed,Bd n1
+e2:f7.f2.w1.l0.64 shrx Gq,Eq,Bq n1
+e3:07.w0.l2.64 tcvtrowps2phh VZ,Wt,Ib
+e3:52.w0.l012 vminmaxph Vx,Hx,Wxx,Ib b16 k z sae
+e3:53.w0 vminmaxsh Vo,Ho,Wow,Ib k z sae
+e3:07.66.w0.l2.64 tilemovrow VZ,Wt,Ib
+e3:42.66.w0.l012 vdbpsadbw Vx,Hx,Wxx,Ib b32 k z
+e3:50.66.w0.l012 vrangeps Vx,Hx,Wxx,Ib b32 k z sae
+e3:50.66.w1.l012 vrangepd Vx,Hx,Wxx,Ib b64 k z sae
+e3:51.66.w0 vrangess Vo,Ho,Wod,Ib k z sae
+e3:51.66.w1 vrangesd Vo,Ho,Woq,Ib k z sae
+e3:52.66.w0.l012 vminmaxps Vx,Hx,Wxx,Ib b32 k z sae
+e3:52.66.w1.l012 vminmaxpd Vx,Hx,Wxx,Ib b64 k z sae
+e3:53.66.w0 vminmaxss Vo,Ho,Wod,Ib k z sae
+e3:53.66.w1 vminmaxsd Vo,Ho,Woq,Ib k z sae
+e3:07.f3.w0.l2.64 tcvtrowd2ps VZ,Wt,Ib
+e3:42.f3.w0.l012 vmpsadbw Vx,Hx,Wxx,Ib b32 k z evex
+e3:77.f3.w0.l2.64 tcvtrowps2bf16l VZ,Wt,Ib
+e3:07.f2.w0.l2.64 tcvtrowps2bf16h VZ,Wt,Ib
+e3:08.f2.w0.l012 vrndscalebf16 Vx,Wxx,Ib b16 k z
+e3:26.f2.w0.l012 vgetmantbf16 Vx,Wxx,Ib b16 k z
+e3:52.f2.w0.l012 vminmaxbf16 Vx,Hx,Wxx,Ib b16 k z
+e3:56.f2.w0.l012 vreducebf16 Vx,Wxx,Ib b16 k z
+e3:66.f2.w0.l012 vfpclassbf16 gk,Wxx,Ib b16 k xyz
+e3:77.f2.w0.l2.64 tcvtrowps2phl VZ,Wt,Ib
+e3:f0.f2.w0.l0 rorx Gd,Ed,Ib n1
+e3:f0.f2.w1.l0.64 rorx Gq,Eq,Ib n1
+e5:18.w0.l012 vcvtbiasph2hf8 Vh,Hx,Wxx b16 k z
+e5:1b.w0.l012 vcvtbiasph2hf8s Vh,Hx,Wxx b16 k z
+e5:68.w0.l012 vcvttph2ibs Vx,Wxx b16 k z sae
+e5:69.w0.l012 vcvtph2ibs Vx,Wxx b16 k z er
+e5:6a.w0.l012 vcvttph2iubs Vx,Wxx b16 k z sae
+e5:6b.w0.l012 vcvtph2iubs Vx,Wxx b16 k z er
+e5:6c.w0.l012 vcvttps2udqs Vx,Wxx b32 k z sae
+e5:6c.w1.l012 vcvttpd2udqs Vh,Wxx b64 k z sae xyz
+e5:6d.w0.l012 vcvttps2dqs Vx,Wxx b32 k z sae
+e5:6d.w1.l012 vcvttpd2dqs Vh,Wxx b64 k z sae xyz
+e5:74.w0.l012 vcvtbiasph2bf8s Vh,Hx,Wxx b16 k z
+e5:2f.66.w0 vcomisbf16 Vo,Wow k z sae
+e5:51.66.w0.l012 vsqrtbf16 Vx,Wxx b16 k z
+e5:58.66.w0.l012 vaddbf16 Vx,Hx,Wxx b16 k z
+e5:59.66.w0.l012 vmulbf16 Vx,Hx,Wxx b16 k z
+e5:5c.66.w0.l012 vsubbf16 Vx,Hx,Wxx b16 k z
+e5:5d.66.w0.l012 vminbf16 Vx,Hx,Wxx b16 k z
+e5:5e.66.w0.l012 vdivbf16 Vx,Hx,Wxx b16 k z
+e5:5f.66.w0.l012 vmaxbf16 Vx,Hx,Wxx b16 k z
+e5:68.66.w0.l012 vcvttps2ibs Vx,Wxx b32 k z sae
+e5:69.66.w0.l012 vcvtps2ibs Vx,Wxx b32 k z er
+e5:6a.66.w0.l012 vcvttps2iubs Vx,Wxx b32 k z sae
+e5:6b.66.w0.l012 vcvtps2iubs Vx,Wxx b32 k z er
+e5:6c.66.w0.l012 vcvttps2uqqs Vx,Whh b32 k z sae
+e5:6c.66.w1.l012 vcvttpd2uqqs Vx,Wxx b64 k z sae
+e5:6d.66.w0.l012 vcvttps2qqs Vx,Whh b32 k z sae
+e5:6d.66.w1.l012 vcvttpd2qqs Vx,Wxx b64 k z sae
+e5:18.f3.w0.l012 vcvtph2hf8 Vh,Wxx b16 k z xyz
+e5:1b.f3.w0.l012 vcvtph2hf8s Vh,Wxx b16 k z xyz
+e5:2e.f3.w0 vucomxsh Vo,Wow k z sae
+e5:2f.f3.w0 vcomxsh Vo,Wow k z sae
+e5:6c.f3.w0 vcvttss2usis Gd,Wod sae
+e5:6c.f3.w1.64 vcvttss2usis Gq,Wod sae
+e5:6d.f3.w0 vcvttss2sis Gd,Wod sae
+e5:6d.f3.w1.64 vcvttss2sis Gq,Wod sae
+e5:6f.f3.w0.l012 vmovrsd Vx,Mx k z
+e5:6f.f3.w1.l012 vmovrsq Vx,Mx k z
+e5:74.f3.w0.l012 vcvtph2bf8s Vh,Wxx b16 k z xyz
+e5:18.f2.w0.l012 vcvt2ph2hf8 Vx,Hx,Wxx b16 k z
+e5:1b.f2.w0.l012 vcvt2ph2hf8s Vx,Hx,Wxx b16 k z
+e5:1e.f2.w0.l012 vcvthf82ph Vx,Whh k z
+e5:68.f2.w0.l012 vcvttbf162ibs Vx,Wxx b16 k z
+e5:69.f2.w0.l012 vcvtbf162ibs Vx,Wxx b16 k z
+e5:6a.f2.w0.l012 vcvttbf162iubs Vx,Wxx b16 k z
+e5:6b.f2.w0.l012 vcvtbf162iubs Vx,Wxx b16 k z
+e5:6c.f2.w0 vcvttsd2usis Gd,Woq sae
+e5:6c.f2.w1.64 vcvttsd2usis Gq,Woq sae
+e5:6d.f2.w0 vcvttsd2sis Gd,Woq sae
+e5:6d.f2.w1.64 vcvttsd2sis Gq,Woq sae
+e5:6f.f2.w0.l012 vmovrsb Vx,Mx k z
+e5:6f.f2.w1.l012 vmovrsw Vx,Mx k z
+e5:74.f2.w0.l012 vcvt2ph2bf8s Vx,Hx,Wxx b16 k z
+e6:2c.w0.l012 vscalefbf16 Vx,Hx,Wxx b16 k z
+e6:42.w0.l012 vgetexpbf16 Vx,Wxx b16 k z
+e6:4c.w0.l012 vrcpbf16 Vx,Wxx b16 k z
+e6:4e.w0.l012 vrsqrtbf16 Vx,Wxx b16 k z
+e6:98.w0.l012 vfmadd132bf16 Vx,Hx,Wxx b16 k z
+e6:9a.w0.l012 vfmsub132bf16 Vx,Hx,Wxx b16 k z
+e6:9c.w0.l012 vfnmadd132bf16 Vx,Hx,Wxx b16 k z
+e6:9e.w0.l012 vfnmsub132bf16 Vx,Hx,Wxx b16 k z
+e6:a8.w0.l012 vfmadd213bf16 Vx,Hx,Wxx b16 k z
+e6:aa.w0.l012 vfmsub213bf16 Vx,Hx,Wxx b16 k z
+e6:ac.w0.l012 vfnmadd213bf16 Vx,Hx,Wxx b16 k z
+e6:ae.w0.l012 vfnmsub213bf16 Vx,Hx,Wxx b16 k z
+e6:b8.w0.l012 vfmadd231bf16 Vx,Hx,Wxx b16 k z
+e6:ba.w0.l012 vfmsub231bf16 Vx,Hx,Wxx b16 k z
+e6:bc.w0.l012 vfnmadd231bf16 Vx,Hx,Wxx b16 k z
+e6:be.w0.l012 vfnmsub231bf16 Vx,Hx,Wxx b16 k z
+e2:90.66.w0.l012 vpgatherdd Vx,Uxd k
+e2:90.66.w1.l012 vpgatherdq Vx,Uhd k n8
+e2:91.66.w0.l012 vpgatherqd Vh,Uxq k n4
+e2:91.66.w1.l012 vpgatherqq Vx,Uxq k
+e2:92.66.w0.l012 vgatherdps Vx,Uxd k
+e2:92.66.w1.l012 vgatherdpd Vx,Uhd k n8
+e2:93.66.w0.l012 vgatherqps Vh,Uxq k n4
+e2:93.66.w1.l012 vgatherqpd Vx,Uxq k
+e2:c6.66.w0.l2/1.m vgatherpf0dps Uxd k n4
+e2:c6.66.w1.l2/1.m vgatherpf0dpd Uhd k n8
+e2:c7.66.w0.l2/1.m vgatherpf0qps Uxq k n4
+e2:c7.66.w1.l2/1.m vgatherpf0qpd Uxq k n8
+e2:c6.66.w0.l2/2.m vgatherpf1dps Uxd k n4
+e2:c6.66.w1.l2/2.m vgatherpf1dpd Uhd k n8
+e2:c7.66.w0.l2/2.m vgatherpf1qps Uxq k n4
+e2:c7.66.w1.l2/2.m vgatherpf1qpd Uxq k n8
+e2:c6.66.w0.l2/5.m vscatterpf0dps Uxd k n4
+e2:c6.66.w1.l2/5.m vscatterpf0dpd Uhd k n8
+e2:c7.66.w0.l2/5.m vscatterpf0qps Uxq k n4
+e2:c7.66.w1.l2/5.m vscatterpf0qpd Uxq k n8
+e2:c6.66.w0.l2/6.m vscatterpf1dps Uxd k n4
+e2:c6.66.w1.l2/6.m vscatterpf1dpd Uhd k n8
+e2:c7.66.w0.l2/6.m vscatterpf1qps Uxq k n4
+e2:c7.66.w1.l2/6.m vscatterpf1qpd Uxq k n8
+# XOP and the bit operations beside it, as the reference reads them.
+x8:85.w0.l0 vpmacssww Vo,Ho,Woo,Lo
+x8:86.w0.l0 vpmacsswd Vo,Ho,Woo,Lo
+x8:87.w0.l0 vpmacssdql Vo,Ho,Woo,Lo
+x8:8e.w0.l0 vpmacssdd Vo,Ho,Woo,Lo
+x8:8f.w0.l0 vpmacssdqh Vo,Ho,Woo,Lo
+x8:95.w0.l0 vpmacsww Vo,Ho,Woo,Lo
+x8:96.w0.l0 vpmacswd Vo,Ho,Woo,Lo
+x8:97.w0.l0 vpmacsdql Vo,Ho,Woo,Lo
+x8:9e.w0.l0 vpmacsdd Vo,Ho,Woo,Lo
+x8:9f.w0.l0 vpmacsdqh Vo,Ho,Woo,Lo
+x8:a6.w0.l0 vpmadcsswd Vo,Ho,Woo,Lo
+x8:b6.w0.l0 vpmadcswd Vo,Ho,Woo,Lo
+x8:a2.w0.l01 vpcmov Vx,Hx,Wxx,Lx
+x8:a2.w1.l01 vpcmov Vx,Hx,Lx,Wxx
+x8:a3.w0.l0 vpperm Vo,Ho,Woo,Lo
+x8:a3.w1.l0 vpperm Vo,Ho,Lo,Woo
+x8:c0+1.w0.l0 vprotb;vprotw;vprotd;vprotq Vo,Woo,Ib
+x8:cc+1.w0.l0 vpcomb;vpcomw;vpcomd;vpcomq Vo,Ho,Woo,Ib
+x8:ec+1.w0.l0 vpcomub;vpcomuw;vpcomud;vpcomuq Vo,Ho,Woo,Ib
+x9:01/+.l0 -;blcfill;blsfill;blcs;tzmsk;blcic;blsic;t1mskc By,Ey
+x9:02/+.l0 -;blcmsk;-;-;-;-;blci By,Ey
+x9:12/+.l0.r llwpcb;slwpcb Ry
+x9:80.w0.l01 vfrczps Vx,Wxx
+x9:81.w0.l01 vfrczpd Vx,Wxx
+x9:82.w0.l0 vfrczss Vo,Wod
+x9:83.w0.l0 vfrczsd Vo,Woq
+x9:90+1.w0.l0 vprotb;vprotw;vprotd;vprotq;vpshlb;vpshlw;vpshld;vpshlq;vpshab;vpshaw;vpshad;vpshaq Vo,Woo,Ho
+x9:90+1.w1.l0 vprotb;vprotw;vprotd;vprotq;vpshlb;vpshlw;vpshld;vpshlq;vpshab;vpshaw;vpshad;vpshaq Vo,Ho,Woo
+x9:c1+1.w0.l0 vphaddbw;vphaddbd;vphaddbq;-;-;vphaddwd;vphaddwq;-;-;-;vphadddq Vo,Woo
+x9:d1+1.w0.l0 vphaddubw;vphaddubd;vphaddubq;-;-;vphadduwd;vphadduwq;-;-;-;vphaddudq Vo,Woo
+x9:e1+1.w0.l0 vphsubbw;vphsubwd;vphsubdq Vo,Woo
+xa:10 bextr Gy,Ey,Id
+xa:12/+.l0 lwpins;lwpval By,Ed,Id

@@ -1,0 +1,7 @@
+0x0000000000000000: ?? ??:0
+0x00000000000003ec: std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char) at ././inline.cc:41
+ (inlined by) std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char) at ././inline.cc:42
+0x000000000000042c: shapes::Box::area() const at ././inline.cc:7
+ (inlined by) twice at ././inline.cc:11
+ (inlined by) int shapes::measure<int, long, char>(shapes::Box const&, int, long, char) at ././inline.cc:18
+0x00000000000003fc: std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char) at ??:?

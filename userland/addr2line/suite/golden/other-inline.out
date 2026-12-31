@@ -1,0 +1,32 @@
+0x00000000000003e0
+shapes::take(shapes::Tuple<int, shapes::Box, shapes::Tuple<> >, shapes::Tuple<char const*>&&, void (*)(...))
+././inline.cc:33
+0x00000000000003e8
+std::string::append(char const*, unsigned long)
+././inline.cc:38
+0x00000000000003ec
+std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)
+././inline.cc:41
+std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)
+././inline.cc:42
+0x00000000000003f0
+std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)
+././inline.cc:42 (discriminator 2)
+0x0000000000000400
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)
+././inline.cc:14
+0x000000000000042c
+shapes::Box::area() const
+././inline.cc:7
+twice
+././inline.cc:11
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)
+././inline.cc:18
+0x0000000000000434
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)
+././inline.cc:11 (discriminator 1)
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)
+././inline.cc:18 (discriminator 1)
+0x0000000000000460
+decltype ({parm#1}+{parm#2}) shapes::add<int, long>(int, long)
+././inline.cc:27

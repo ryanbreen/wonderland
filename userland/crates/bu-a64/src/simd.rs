@@ -180,7 +180,7 @@ fn copy(w: Word, alias: bool) -> Option<Inst> {
 }
 
 // Arm ARM, VFPExpandImm. All fractions are exact multiples of a power of two.
-fn float(imm: u32) -> String {
+pub(super) fn float(imm: u32) -> String {
     let exp = (((imm >> 4) & 7) as i32 ^ 4) - 3;
     let sign = if imm >= 128 { "-" } else { "" };
     let val = (16 + (imm & 15)) as f64 * 2f64.powi(exp - 4);

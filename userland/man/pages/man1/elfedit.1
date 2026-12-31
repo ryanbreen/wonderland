@@ -6,8 +6,11 @@ elfedit \- change ELF identification fields
 [INPUT-FILTER ...] OUTPUT-OPTION ... FILE ...
 .SH DESCRIPTION
 Check the selected input fields before changing any bytes in a file.
-Each edit replaces the named file by rename. Other hard links keep the
-previous bytes. Changing a header never translates the instructions.
+Each edit replaces the named file by rename.
+A file with several hard links is written in place, and so is one whose
+owner or attributes a new file cannot get. If that fails, the message names the
+staged file, which stays.
+Changing a header never translates the instructions.
 .SH OPTIONS
 .TP
 .B \-\-output\-type=TYPE

@@ -1,0 +1,10 @@
+i386.so:
+call_out U         
+elsewhere U         
+entry T 24f 5f
+visible D 2004 4
+x64.so:
+call_out U         
+elsewhere U         
+entry T 362 55
+visible D 2008 4

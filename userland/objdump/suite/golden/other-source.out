@@ -1,0 +1,198 @@
+
+x64.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <helper>:
+helper():
+././lines.c:16
+__attribute__((noinline))
+static int
+helper(int a)
+{
+    static int calls;
+    calls++;
+   0:	8b 05 00 00 00 00    	mov    0x0(%rip),%eax        # 6 <helper+0x6>
+			2: R_X86_64_PC32	.bss-0x4
+   6:	83 c0 01             	add    $0x1,%eax
+   9:	89 05 00 00 00 00    	mov    %eax,0x0(%rip)        # f <helper+0xf>
+			b: R_X86_64_PC32	.bss-0x4
+././lines.c:17
+    return a + hidden[a & 3] + calls;
+   f:	01 f8                	add    %edi,%eax
+././lines.c:18
+}
+  11:	c3                   	ret
+
+0000000000000012 <entry>:
+entry():
+././lines.c:21
+
+int entry(int a)
+{
+  12:	41 55                	push   %r13
+  14:	41 54                	push   %r12
+  16:	55                   	push   %rbp
+  17:	53                   	push   %rbx
+  18:	48 83 ec 08          	sub    $0x8,%rsp
+././lines.c:22
+    int total = visible;
+  1c:	8b 2d 00 00 00 00    	mov    0x0(%rip),%ebp        # 22 <entry+0x10>
+			1e: R_X86_64_PC32	visible-0x4
+././lines.c:23 (discriminator 1)
+    for (int i = 0; i < a; i++)
+  22:	85 ff                	test   %edi,%edi
+  24:	7e 23                	jle    49 <entry+0x37>
+  26:	41 89 fd             	mov    %edi,%r13d
+././lines.c:23
+  29:	bb 00 00 00 00       	mov    $0x0,%ebx
+square():
+././lines.c:8
+    return x * x;
+  2e:	41 89 dc             	mov    %ebx,%r12d
+  31:	44 0f af e3          	imul   %ebx,%r12d
+entry():
+././lines.c:24 (discriminator 1)
+        total += square(i) + helper(i);
+  35:	89 df                	mov    %ebx,%edi
+  37:	e8 c4 ff ff ff       	call   0 <helper>
+././lines.c:24 (discriminator 2)
+  3c:	44 01 e0             	add    %r12d,%eax
+  3f:	01 c5                	add    %eax,%ebp
+././lines.c:23 (discriminator 3)
+    for (int i = 0; i < a; i++)
+  41:	83 c3 01             	add    $0x1,%ebx
+././lines.c:23 (discriminator 1)
+  44:	41 39 dd             	cmp    %ebx,%r13d
+  47:	75 e5                	jne    2e <entry+0x1c>
+././lines.c:25
+    return total + call_out(elsewhere);
+  49:	8b 3d 00 00 00 00    	mov    0x0(%rip),%edi        # 4f <entry+0x3d>
+			4b: R_X86_64_PC32	elsewhere-0x4
+  4f:	e8 00 00 00 00       	call   54 <entry+0x42>
+			50: R_X86_64_PLT32	call_out-0x4
+././lines.c:25 (discriminator 1)
+  54:	01 e8                	add    %ebp,%eax
+././lines.c:26
+}
+  56:	48 83 c4 08          	add    $0x8,%rsp
+  5a:	5b                   	pop    %rbx
+  5b:	5d                   	pop    %rbp
+  5c:	41 5c                	pop    %r12
+  5e:	41 5d                	pop    %r13
+  60:	c3                   	ret
+
+i386.o:     file format elf32-i386
+
+
+Disassembly of section .text:
+
+00000000 <helper>:
+helper():
+././lines.c:14
+}
+
+__attribute__((noinline))
+static int
+helper(int a)
+{
+   0:	e8 fc ff ff ff       	call   1 <helper+0x1>
+			1: R_386_PC32	__x86.get_pc_thunk.dx
+   5:	81 c2 02 00 00 00    	add    $0x2,%edx
+			7: R_386_GOTPC	_GLOBAL_OFFSET_TABLE_
+   b:	89 c1                	mov    %eax,%ecx
+././lines.c:16
+    static int calls;
+    calls++;
+   d:	8b 82 00 00 00 00    	mov    0x0(%edx),%eax
+			f: R_386_GOTOFF	.bss
+  13:	83 c0 01             	add    $0x1,%eax
+  16:	89 82 00 00 00 00    	mov    %eax,0x0(%edx)
+			18: R_386_GOTOFF	.bss
+././lines.c:17
+    return a + hidden[a & 3] + calls;
+  1c:	01 c8                	add    %ecx,%eax
+././lines.c:18
+}
+  1e:	c3                   	ret
+
+0000001f <entry>:
+entry():
+././lines.c:21
+
+int entry(int a)
+{
+  1f:	55                   	push   %ebp
+  20:	57                   	push   %edi
+  21:	56                   	push   %esi
+  22:	53                   	push   %ebx
+  23:	83 ec 1c             	sub    $0x1c,%esp
+  26:	e8 fc ff ff ff       	call   27 <entry+0x8>
+			27: R_386_PC32	__x86.get_pc_thunk.ax
+  2b:	05 01 00 00 00       	add    $0x1,%eax
+			2c: R_386_GOTPC	_GLOBAL_OFFSET_TABLE_
+  30:	89 44 24 0c          	mov    %eax,0xc(%esp)
+  34:	8b 6c 24 30          	mov    0x30(%esp),%ebp
+././lines.c:22
+    int total = visible;
+  38:	8b b0 00 00 00 00    	mov    0x0(%eax),%esi
+			3a: R_386_GOTOFF	visible
+././lines.c:23 (discriminator 1)
+    for (int i = 0; i < a; i++)
+  3e:	85 ed                	test   %ebp,%ebp
+  40:	7e 1c                	jle    5e <entry+0x3f>
+././lines.c:23
+  42:	bb 00 00 00 00       	mov    $0x0,%ebx
+square():
+././lines.c:8
+    return x * x;
+  47:	89 df                	mov    %ebx,%edi
+  49:	0f af fb             	imul   %ebx,%edi
+entry():
+././lines.c:24 (discriminator 1)
+        total += square(i) + helper(i);
+  4c:	89 d8                	mov    %ebx,%eax
+  4e:	e8 ad ff ff ff       	call   0 <helper>
+././lines.c:24 (discriminator 2)
+  53:	01 f8                	add    %edi,%eax
+  55:	01 c6                	add    %eax,%esi
+././lines.c:23 (discriminator 3)
+    for (int i = 0; i < a; i++)
+  57:	83 c3 01             	add    $0x1,%ebx
+././lines.c:23 (discriminator 1)
+  5a:	39 dd                	cmp    %ebx,%ebp
+  5c:	75 e9                	jne    47 <entry+0x28>
+././lines.c:25
+    return total + call_out(elsewhere);
+  5e:	83 ec 0c             	sub    $0xc,%esp
+  61:	8b 5c 24 18          	mov    0x18(%esp),%ebx
+  65:	8b 83 00 00 00 00    	mov    0x0(%ebx),%eax
+			67: R_386_GOT32X	elsewhere
+  6b:	ff 30                	push   (%eax)
+  6d:	e8 fc ff ff ff       	call   6e <entry+0x4f>
+			6e: R_386_PLT32	call_out
+././lines.c:25 (discriminator 1)
+  72:	01 f0                	add    %esi,%eax
+././lines.c:26
+}
+  74:	83 c4 2c             	add    $0x2c,%esp
+  77:	5b                   	pop    %ebx
+  78:	5e                   	pop    %esi
+  79:	5f                   	pop    %edi
+  7a:	5d                   	pop    %ebp
+  7b:	c3                   	ret
+
+Disassembly of section .text.__x86.get_pc_thunk.ax:
+
+00000000 <__x86.get_pc_thunk.ax>:
+__x86.get_pc_thunk.ax():
+   0:	8b 04 24             	mov    (%esp),%eax
+   3:	c3                   	ret
+
+Disassembly of section .text.__x86.get_pc_thunk.dx:
+
+00000000 <__x86.get_pc_thunk.dx>:
+__x86.get_pc_thunk.dx():
+   0:	8b 14 24             	mov    (%esp),%edx
+   3:	c3                   	ret

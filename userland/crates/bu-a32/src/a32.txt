@@ -1,0 +1,172 @@
+; Unconditional
+1111101hiiiiiiiiiiiiiiiiiiiiiiii blx {target}
+1111000100001m000000000aif000000 cps{?m:ie|id} {flags}
+1111000100001m100000000aif0ooooo cps{?m:ie|id} {flags}, #{d:o}
+11110001000000100000000000-ooooo cps #{d:o}
+1111000100000001000000e000000000 setend {?e:le|be}
+11110001000100000000000000e00000 setpan #{d:e}
+11110101011111111111000000011111 clrex
+11110101011111111111000001000000 ssbb
+11110101011111111111000001000100 pssbb
+1111010101111111111100000100oooo dsb {barrier}
+11110101011111111111000001110000 sb
+1111010101111111111100000101oooo dmb {barrier}
+1111010101111111111100000110oooo isb {?o:#0|#1|#2|#3|#4|#5|#6|#7|#8|#9|#10|#11|#12|#13|#14|sy}
+11110100u101nnnn1111iiiiiiiiiiii pli {mem12}
+11110110u101nnnn1111iiiiitt0mmmm pli {memr}
+11110101u101nnnn1111iiiiiiiiiiii pld {mem12}
+11110111u101nnnn1111iiiiitt0mmmm pld {memr}
+11110101u001nnnn1111iiiiiiiiiiii pldw {mem12}
+11110111u001nnnn1111iiiiitt0mmmm pldw {memr}
+1111100ax0w11101000001010000oooo srs{?ax:da|ia|db|ib} sp{back}, #{d:o}
+1111100ax1w011010000010100oooooo srs{?ax:da|ia|db|ib} sp{back}, #{d:o}
+1111100ax1w0nnnn0000010100-ooooo srs{?ax:da|ia|db|ib} {r:n}{back}, #{d:o}
+1111100ax0w1nnnn0000101000000000 rfe{?ax:da|ia|db|ib} {r:n}{back}
+; Hints, and the moves of 16 bits
+cccc0011001000001111000000000000 nop{c} (0)
+cccc0011001000001111000000000001 yield{c}
+cccc0011001000001111000000000010 wfe{c}
+cccc0011001000001111000000000011 wfi{c}
+cccc0011001000001111000000000100 sev{c}
+cccc0011001000001111000000000101 sevl{c}
+cccc0011001000001111000000010000 esb{c}
+cccc0011001000001111000000010010 tsb{c} csync
+cccc0011001000001111000000010100 csdb{c}
+cccc0011001000001111000000010110 clrbhb{c}
+cccc001100100000111100001111oooo dbg{c} #{d:o}
+cccc00110010000011110000oooooooo nop{c} ({n:o})
+cccc00110000jjjjddddiiiiiiiiiiii movw{c} {r:d}, {i:ji}
+cccc00110100jjjjddddiiiiiiiiiiii movt{c} {r:d}, {i:ji}
+cccc00110s10mmmm1111iiiiiiiiiiii msr{c} {psr}, {imm12}
+; Multiplications
+cccc0000000sdddd0000mmmm1001nnnn mul{s}{c} {r:d}, {r:n}, {r:m}
+cccc0000001sddddaaaammmm1001nnnn mla{s}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc00000100hhhhllllmmmm1001nnnn umaal{c} {r:l}, {r:h}, {r:n}, {r:m}
+cccc00000110ddddaaaammmm1001nnnn mls{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc00001uashhhhllllmmmm1001nnnn {?u:u|s}m{?a:ul|la}l{s}{c} {r:l}, {r:h}, {r:n}, {r:m}
+; Exclusive and other synchronizing accesses
+cccc00010b00nnnndddd00001001mmmm swp{?b:|b}{c} {r:d}, {r:m}, [{r:n}]
+cccc00011zz0nnnndddd11111001tttt strex{?z:|d|b|h}{c} {r:d}, {r:t}, [{r:n}]
+cccc00011zz0nnnndddd11101001tttt stlex{?z:|d|b|h}{c} {r:d}, {r:t}{?z:|, @|||}, [{r:n}]
+cccc00011zz0nnnn111111001001tttt stl{?z:|!|b|h}{c} {r:t}, [{r:n}]
+cccc00011zz1nnnntttt111110011111 ldrex{?z:|d|b|h}{c} {r:t}, [{r:n}]
+cccc00011zz1nnnntttt111010011111 ldaex{?z:|d|b|h}{c} {r:t}{?z:|, @|||}, [{r:n}]
+cccc00011zz1nnnntttt110010011111 lda{?z:|!|b|h}{c} {r:t}, [{r:n}]
+; Halves, doubles, and signed bytes
+cccc0000u110nnnnttttiiii1011jjjj strht{c} {r:t}, {post8}
+cccc0000u111nnnnttttiiii1011jjjj ldrht{c} {r:t}, {post8}
+cccc0000u111nnnnttttiiii1101jjjj ldrsbt{c} {r:t}, {post8}
+cccc0000u111nnnnttttiiii1111jjjj ldrsht{c} {r:t}, {post8}
+cccc0000u010nnnntttt----1011mmmm strht{c} {r:t}, {postr}
+cccc0000u011nnnntttt----1011mmmm ldrht{c} {r:t}, {postr}
+cccc0000u011nnnntttt----1101mmmm ldrsbt{c} {r:t}, {postr}
+cccc0000u011nnnntttt----1111mmmm ldrsht{c} {r:t}, {postr}
+cccc000pu1w0nnnnttttiiii1011jjjj strh{c} {r:t}, {mem8}
+cccc000pu1w1nnnnttttiiii1011jjjj ldrh{c} {r:t}, {mem8}
+cccc000pu1w0nnnnttttiiii1101jjjj ldrd{c} {r:t}, {mem8}
+cccc000pu1w1nnnnttttiiii1101jjjj ldrsb{c} {r:t}, {mem8}
+cccc000pu1w0nnnnttttiiii1111jjjj strd{c} {r:t}, {mem8}
+cccc000pu1w1nnnnttttiiii1111jjjj ldrsh{c} {r:t}, {mem8}
+cccc000pu0w0nnnntttt00001011mmmm strh{c} {r:t}, {memh}
+cccc000pu0w1nnnntttt00001011mmmm ldrh{c} {r:t}, {memh}
+cccc000pu0w0nnnntttt----1101mmmm ldrd{c} {r:t}, {memh}
+cccc000pu0w1nnnntttt00001101mmmm ldrsb{c} {r:t}, {memh}
+cccc000pu0w0nnnntttt----1111mmmm strd{c} {r:t}, {memh}
+cccc000pu0w1nnnntttt00001111mmmm ldrsh{c} {r:t}, {memh}
+; Miscellaneous
+cccc00010r00----dddd001m0000---- mrs{c} {r:d}, {banked}
+cccc00010r001111dddd000000000000 mrs{c} {r:d}, {?r:C|S}PSR
+cccc00010r10mmmm1111001s0000nnnn msr{c} {banked}, {r:n}
+cccc00010s10mmmm111100000000nnnn msr{c} {psr}, {r:n}
+cccc000100101111111111110001mmmm bx{c} {r:m}
+cccc000100101111111111110010mmmm bxj{c} {r:m}
+cccc000100101111111111110011mmmm blx{c} {r:m}
+cccc000101101111dddd11110001mmmm clz{c} {r:d}, {r:m}
+cccc0001011000000000000001101110 eret{c}
+cccc00010oo0nnnndddd00000101mmmm q{?o:add|sub|dadd|dsub}{c} {r:d}, {r:m}, {r:n}
+111000010000iiiiiiiiiiii0111jjjj hlt {x4:ij}
+111000010010iiiiiiiiiiii0111jjjj bkpt {x4:ij}
+111000010100iiiiiiiiiiii0111jjjj hvc {n:ij}
+cccc000101100000000000000111iiii smc{c} {d:i}
+cccc00010zz0nnnndddd00000100mmmm crc32{?z:b|h|w|!}{c} {r:d}, {r:n}, {r:m}
+cccc00010zz0nnnndddd00100100mmmm crc32c{?z:b|h|w|!}{c} {r:d}, {r:n}, {r:m}
+cccc00010000ddddaaaammmm1yx0nnnn smla{?x:b|t}{?y:b|t}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc00010010ddddaaaammmm1y00nnnn smlaw{?y:b|t}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc00010010dddd0000mmmm1y10nnnn smulw{?y:b|t}{c} {r:d}, {r:n}, {r:m}
+cccc00010100hhhhllllmmmm1yx0nnnn smlal{?x:b|t}{?y:b|t}{c} {r:l}, {r:h}, {r:n}, {r:m}
+cccc00010110dddd0000mmmm1yx0nnnn smul{?x:b|t}{?y:b|t}{c} {r:d}, {r:n}, {r:m}
+; Data processing
+11100001101000000000000000000000 nop~~~@ <mov r0, r0>
+cccc0001101s0000dddd00000000mmmm mov{s}{c} {r:d}, {r:m}
+cccc0001101s0000dddd00000110mmmm rrx{s}{c} {r:d}, {r:m}
+cccc0001101s0000ddddiiiiitt0mmmm {?t:lsl|lsr|asr|ror}{s}{c} {r:d}, {r:m}, {amount}
+cccc0001101s0000ddddiiii0tt1mmmm {?t:lsl|lsr|asr|ror}{s}{c} {r:d}, {r:m}, {r:i}
+cccc0011101s0000ddddiiiiiiiiiiii mov{s}{c} {r:d}, {imm12}
+cccc0001111s----ddddiiiiitt0mmmm mvn{s}{c} {r:d}, {shifted}
+cccc0001111s----ddddiiii0tt1mmmm mvn{s}{c} {r:d}, {byreg}
+cccc0011111s----ddddiiiiiiiiiiii mvn{s}{c} {r:d}, {imm12}
+cccc000100o1nnnnddddiiiiitt0mmmm {?o:tst|teq}{?d:|||||||||||||||p}{c} {r:n}, {shifted}{old}
+cccc000101o-nnnnddddiiiiitt0mmmm {?o:cmp|cmn}{?d:|||||||||||||||p}{c} {r:n}, {shifted}{old}
+cccc000100o1nnnnddddiiii0tt1mmmm {?o:tst|teq}{?d:|||||||||||||||p}{c} {r:n}, {byreg}{old}
+cccc000101o-nnnnddddiiii0tt1mmmm {?o:cmp|cmn}{?d:|||||||||||||||p}{c} {r:n}, {byreg}{old}
+cccc001100o1nnnnddddiiiiiiiiiiii {?o:tst|teq}{?d:|||||||||||||||p}{c} {r:n}, {imm12}{old}
+cccc001101o-nnnnddddiiiiiiiiiiii {?o:cmp|cmn}{?d:|||||||||||||||p}{c} {r:n}, {imm12}{old}
+cccc000oooosnnnnddddiiiiitt0mmmm {?o:and|eor|sub|rsb|add|adc|sbc|rsc|!|!|!|!|orr|!|bic|!}{s}{c} {r:d}, {r:n}, {shifted}
+cccc000oooosnnnnddddiiii0tt1mmmm {?o:and|eor|sub|rsb|add|adc|sbc|rsc|!|!|!|!|orr|!|bic|!}{s}{c} {r:d}, {r:n}, {byreg}
+cccc001oooosnnnnddddiiiiiiiiiiii {?o:and|eor|sub|rsb|add|adc|sbc|rsc|!|!|!|!|orr|!|bic|!}{s}{c} {r:d}, {r:n}, {imm12}
+; Words and bytes
+cccc0100ub1lnnnnttttiiiiiiiiiiii {?l:st|ld}r{?b:|b}t{c} {r:t}, {post12}
+cccc0110ub1lnnnnttttiiiiiqq0mmmm {?l:st|ld}r{?b:|b}t{c} {r:t}, {postm}
+cccc010100101101tttt000000000100 push{c} ({r:t})~~@ <str{c} {r:t}, [{sp}, #-4]!>
+cccc010010011101tttt000000000100 pop{c} ({r:t})~~@ <ldr{c} {r:t}, [{sp}], #4>
+cccc010pubwlnnnnttttiiiiiiiiiiii {?l:st|ld}r{?b:|b}{c} {r:t}, {memw}
+cccc011pubwlnnnnttttiiiiiqq0mmmm {?l:st|ld}r{?b:|b}{c} {r:t}, {memm}
+; Media
+cccc01100ooonnnndddd1111kkk1mmmm {?o:!|s|q|sh|!|u|uq|uh}{?k:add16|asx|sax|sub16|add8|!|!|sub8}{c} {r:d}, {r:n}, {r:m}
+cccc01101000nnnnddddiiiii001mmmm pkhbt{c} {r:d}, {r:n}, {r:m}{z:i}
+cccc01101000nnnnddddiiiii101mmmm pkhtb{c} {r:d}, {r:n}, {r:m}{tb}
+cccc01101000nnnndddd11111011mmmm sel{c} {r:d}, {r:n}, {r:m}
+cccc01101010iiiidddd11110011nnnn ssat16{c} {r:d}, #{d:i+1}, {r:n}
+cccc01101110iiiidddd11110011nnnn usat16{c} {r:d}, #{d:i}, {r:n}
+cccc0110101jjjjjddddiiiiit01nnnn ssat{c} {r:d}, #{d:j+1}, {r:n}{sat}
+cccc0110111jjjjjddddiiiiit01nnnn usat{c} {r:d}, #{d:j}, {r:n}{sat}
+cccc01101uzz1111ddddoo000111mmmm {?u:s|u}xt{?z:b16|!|b|h}{c} {r:d}, {r:m}{?o:|, ror #8|, ror #16|, ror #24}
+cccc01101uzznnnnddddoo000111mmmm {?u:s|u}xta{?z:b16|!|b|h}{c} {r:d}, {r:n}, {r:m}{?o:|, ror #8|, ror #16|, ror #24}
+cccc011010111111dddd11110011mmmm rev{c} {r:d}, {r:m}
+cccc011010111111dddd11111011mmmm rev16{c} {r:d}, {r:m}
+cccc011011111111dddd11110011mmmm rbit{c} {r:d}, {r:m}
+cccc011011111111dddd11111011mmmm revsh{c} {r:d}, {r:m}
+cccc01110000dddd1111mmmm0oo1nnnn smu{?o:ad|adx|sd|sdx}{c} {r:d}, {r:n}, {r:m}
+cccc01110000ddddaaaammmm0oo1nnnn sml{?o:ad|adx|sd|sdx}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc01110001dddd1111mmmm0001nnnn sdiv{c} {r:d}, {r:n}, {r:m}
+cccc01110011dddd1111mmmm0001nnnn udiv{c} {r:d}, {r:n}, {r:m}
+cccc01110100hhhhllllmmmm0oo1nnnn sml{?o:ald|aldx|sld|sldx}{c} {r:l}, {r:h}, {r:n}, {r:m}
+cccc01110101dddd1111mmmm00r1nnnn smmul{?r:|r}{c} {r:d}, {r:n}, {r:m}
+cccc01110101ddddaaaammmm00r1nnnn smmla{?r:|r}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc01110101ddddaaaammmm11r1nnnn smmls{?r:|r}{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc01111000dddd1111mmmm0001nnnn usad8{c} {r:d}, {r:n}, {r:m}
+cccc01111000ddddaaaammmm0001nnnn usada8{c} {r:d}, {r:n}, {r:m}, {r:a}
+cccc01111u1wwwwwddddlllll101nnnn {?u:s|u}bfx{c} {r:d}, {r:n}, #{d:l}, #{d:w+1}
+cccc0111110hhhhhddddlllll0011111 bfc{c} {r:d}, {field}
+cccc0111110hhhhhddddlllll001nnnn bfi{c} {r:d}, {r:n}, {field}
+111001111111iiiiiiiiiiii1111jjjj udf #{n:ij}
+; Several registers, and branches
+cccc100100101101gggggggggggggggg push{c} {list}
+cccc100010111101gggggggggggggggg pop{c} {list}
+cccc100puswlnnnngggggggggggggggg {?l:st|ld}m{mode}{c} {r:n}{back}, {list}{?s:|^}
+cccc1010iiiiiiiiiiiiiiiiiiiiiiii b{c} {target}
+cccc1011iiiiiiiiiiiiiiiiiiiiiiii bl{c} {target}
+; Coprocessors
+cccc11000100uuuuttttkkkkoooommmm mcrr{c} {d:k}, {d:o}, {r:t}, {r:u}, cr{d:m}
+cccc11000101uuuuttttkkkkoooommmm mrrc{c} {d:k}, {d:o}, {r:t}, {r:u}, cr{d:m}
+cccc1110oooonnnnddddkkkkqqq0mmmm cdp{c} {cp}, {d:o}, cr{d:d}, cr{d:n}, cr{d:m}, ({d:q})
+cccc1110ooo0nnnnttttkkkkqqq1mmmm mcr{c} {cp}, {d:o}, {r:t}, cr{d:n}, cr{d:m}, ({d:q})
+cccc1110ooo1nnnnttttkkkkqqq1mmmm mrc{c} {cp}, {d:o}, {flagsreg}, cr{d:n}, cr{d:m}, ({d:q})
+cccc110puzwlnnnnddddkkkkiiiiiiii {?l:st|ld}c{?z:|l}{c} {cp}, cr{d:d}, {memc}
+111111000100uuuuttttkkkkoooommmm mcrr2 {d:k}, {d:o}, {r:t}, {r:u}, cr{d:m}
+111111000101uuuuttttkkkkoooommmm mrrc2 {d:k}, {d:o}, {r:t}, {r:u}, cr{d:m}
+11111110oooonnnnddddkkkkqqq0mmmm cdp2 {cp}, {d:o}, cr{d:d}, cr{d:n}, cr{d:m}, ({d:q})
+11111110ooo0nnnnttttkkkkqqq1mmmm mcr2 {cp}, {d:o}, {r:t}, cr{d:n}, cr{d:m}, ({d:q})
+11111110ooo1nnnnttttkkkkqqq1mmmm mrc2 {cp}, {d:o}, {r:t}, cr{d:n}, cr{d:m}, ({d:q})
+1111110puzwlnnnnddddkkkkiiiiiiii {?l:st|ld}c2{?z:|l} {cp}, cr{d:d}, {memc}
+cccc1111iiiiiiiiiiiiiiiiiiiiiiii svc{c} {x8:i}

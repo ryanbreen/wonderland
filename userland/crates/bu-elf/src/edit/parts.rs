@@ -1,12 +1,12 @@
 //! The sections of the object under construction, and every option that changes one.
 use super::*;
+use crate::Layout;
 
 pub(super) const ALLOC: u64 = 2;
 const WRITE: u64 = 1;
 const GROUPED: u64 = 0x200;
 /// SHF_X86_64_LARGE, AMD64 psABI "Section Attribute Flags".
 const LARGE: u64 = 0x1000_0000;
-pub(super) const COMMON: u16 = 0xfff2;
 
 /// One relocation. The symbol is an index into the input's table.
 pub(super) struct Row {
@@ -25,7 +25,7 @@ pub(super) struct Rows {
 /// A section of the output. An input section keeps its input index, and a section
 /// that does not reach the output stays in the list with `gone` set.
 #[derive(Default)]
-pub(super) struct Part {
+pub(super) struct Part<'a> {
     pub name: Vec<u8>,
     pub kind: u32,
     pub flags: u64,
@@ -39,14 +39,15 @@ pub(super) struct Part {
     pub info: u32,
     pub align: u64,
     pub entsize: u64,
-    pub data: Vec<u8>,
+    /// The input's own bytes until something changes them.
+    pub data: Cow<'a, [u8]>,
     pub rows: Option<Rows>,
     pub gone: bool,
     /// The section occupied a fixed place in the input image.
     pub mapped: bool,
 }
 
-impl Part {
+impl Part<'_> {
     pub fn live(&self) -> bool {
         !self.gone
     }
@@ -74,14 +75,14 @@ impl Part {
     /// Change the section into one that takes no space in the file.
     pub fn hollow(&mut self) {
         self.kind = 8;
-        self.data.clear();
+        self.data = Cow::default();
         self.flags &= !0x40;
     }
 }
 
 /// Read the sections. The static symbol table, its strings, the section names, and
 /// the relocations that belong to a section are rebuilt at the end, so they are `gone` here.
-pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
+pub(super) fn load<'a>(elf: &Elf<'a>) -> Result<(Vec<Part<'a>>, Option<usize>)> {
     let mut parts = Vec::new();
     for s in &elf.sections {
         let lma = elf
@@ -101,7 +102,7 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
             info: s.info,
             align: s.align,
             entsize: s.entsize,
-            data: s.data.to_vec(),
+            data: s.data.into(),
             rows: None,
             // SHT_LLVM_ADDRSIG names symbols by index. Without this optional hint a
             // linker conservatively treats every address as significant.
@@ -125,7 +126,8 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
                 if table != Some(s.link as usize) {
                     return Err(bad("invalid relocation symbols"));
                 }
-                let step = if s.kind == 4 { 24 } else { 16 };
+                let l = elf.layout;
+                let (step, size) = (l.relocation(s.kind == 4), l.address_size());
                 if !s.data.len().is_multiple_of(step) {
                     return Err(bad("invalid relocations"));
                 }
@@ -134,11 +136,18 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
                     .filter(|p| !matches!(p.kind, 4 | 9))
                     .filter(|p| p.rows.is_none())
                     .ok_or_else(|| bad("invalid relocation target"))?;
-                let rows = s.data.chunks_exact(step).map(|r| Row {
-                    offset: long(r),
-                    kind: word(&r[8..]),
-                    symbol: word(&r[12..]),
-                    addend: if step == 24 { long(&r[16..]) } else { 0 },
+                let rows = s.data.chunks_exact(step).map(|r| {
+                    let (symbol, kind) = l.split(l.address(r, size));
+                    Row {
+                        offset: l.address(r, 0),
+                        kind,
+                        symbol,
+                        addend: if s.kind == 4 {
+                            l.signed(r, 2 * size) as u64
+                        } else {
+                            0
+                        },
+                    }
                 });
                 target.rows = Some(Rows {
                     kind: s.kind,
@@ -146,7 +155,9 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
                 });
                 parts[i].gone = true;
             }
-            18 => return Err(bad("extended symbol indices not supported")),
+            // The symbols have them already.
+            18 if table == Some(s.link as usize) => parts[i].gone = true,
+            18 => return Err(bad("invalid extended symbol indices")),
             _ => {}
         }
     }
@@ -196,7 +207,7 @@ pub(super) fn ungroup(elf: &Elf, parts: &mut [Part], args: &Args, mode: &Mode) -
             .data
             .chunks_exact(4)
             .skip(1)
-            .map(|m| word(m) as usize)
+            .map(|m| elf.layout.word(m, 0) as usize)
             .collect();
         if members.iter().any(|&m| m >= parts.len()) {
             return Err(bad("invalid group member"));
@@ -261,15 +272,16 @@ fn wanted(args: &Args, machine: u16, value: &[u8], place: &[u8]) -> Result<Wante
     Ok(f)
 }
 
-impl Part {
+impl Part<'_> {
     fn set_flags(&mut self, new: Wanted) -> Result<()> {
         // The bits that say how the contents are encoded or grouped are not the user's to drop.
         let kept = self.flags & (0x40 | GROUPED | crate::contents::COMPRESSED);
         self.flags = new.flags | kept;
         if self.kind == 8 && (new.contents || new.flags & ALLOC == 0) {
             self.kind = 1;
-            self.data.clear();
-            rewrite::grow(&mut self.data, self.size as usize, 0)?;
+            let mut zeros = Vec::new();
+            rewrite::grow(&mut zeros, self.size as usize, 0)?;
+            self.data = zeros.into();
         } else if self.kind == 7 {
             self.kind = 1;
         }
@@ -290,6 +302,13 @@ impl Change {
             Some((b'+', n)) => number(n)?,
             _ => number(value)?,
         }))
+    }
+    /// The value that takes the place of any other.
+    fn set(self) -> Option<u64> {
+        match self {
+            Self::Set(n) => Some(n),
+            Self::Add(_) => None,
+        }
     }
     pub fn apply(self, old: u64) -> u64 {
         match self {
@@ -315,13 +334,23 @@ pub(super) fn address(option: &[u8]) -> Result<(&[u8], Change)> {
 }
 
 /// The later options win, as they do for a repeated `--change-section-address`.
-fn addresses(parts: &mut [Part], args: &Args) -> Result<()> {
+fn addresses(
+    parts: &mut [Part],
+    args: &Args,
+    (from, to): (Layout, Layout),
+    dest: &[u8],
+) -> Result<()> {
+    // Sums have the size of the wider file, and `write` looks whether they fit the output.
+    let sum = |change: Change, old| match from.wide || to.wide {
+        true => change.apply(old),
+        false => change.apply(old) & u64::from(u32::MAX),
+    };
     if let Some(all) = args.get("change-addresses") {
         let change = Change::delta(all)?;
         for p in parts.iter_mut().filter(|p| p.live()) {
             // Sections past the loaded image have no address of their own.
-            p.addr = change.apply(p.addr);
-            p.lma = change.apply(p.lma);
+            p.addr = sum(change, p.addr);
+            p.lma = sum(change, p.lma);
         }
     }
     for (option, vma, lma) in [
@@ -335,11 +364,15 @@ fn addresses(parts: &mut [Part], args: &Args) -> Result<()> {
             for p in parts.iter_mut().filter(|p| p.live()) {
                 if glob(pattern, &p.name) {
                     used = true;
+                    if let Some(n) = change.set().filter(|n| !to.holds(*n)) {
+                        let what = [b"section `", &p.name[..], b"': address"].concat();
+                        return Err(too_large(args, dest, &what, n));
+                    }
                     if vma {
-                        p.addr = change.apply(p.addr)
+                        p.addr = sum(change, p.addr)
                     }
                     if lma {
-                        p.lma = change.apply(p.lma)
+                        p.lma = sum(change, p.lma)
                     }
                 }
             }
@@ -364,8 +397,46 @@ fn addresses(parts: &mut [Part], args: &Args) -> Result<()> {
     Ok(())
 }
 
+impl Part<'_> {
+    /// What the name of a new section says about it (the gABI's "Special Sections"). The user
+    /// can have given it other flags, and then those count.
+    fn known(&mut self, to: Layout, given: bool) {
+        let word = to.address_size() as u64;
+        let of = |stem: &[u8]| match self.name.strip_prefix(stem) {
+            Some(rest) => rest.is_empty() || rest[0] == b'.',
+            None => false,
+        };
+        let any = |stems: &[&[u8]]| stems.iter().any(|stem| of(stem));
+        let (kind, flags, entsize) = if self.name == b".note.GNU-stack" {
+            return;
+        } else if self.name.starts_with(b".note") {
+            (7, 0, 0)
+        } else if of(b".init_array") {
+            (14, 3, word)
+        } else if of(b".fini_array") {
+            (15, 3, word)
+        } else if of(b".preinit_array") {
+            (16, 3, word)
+        } else if any(&[b".text", b".init", b".fini", b".plt"]) {
+            (1, 6, 0)
+        } else if any(&[b".data", b".data1", b".got", b".persistent"]) {
+            (1, 3, 0)
+        } else if any(&[b".rodata", b".rodata1"]) {
+            (1, 2, 0)
+        } else if of(b".tdata") {
+            (1, 0x403, 0)
+        } else {
+            return;
+        };
+        self.kind = kind;
+        // No option speaks of thread-local storage.
+        self.flags |= if given { flags & 0x400 } else { flags };
+        self.entsize = entsize;
+    }
+}
+
 /// Append the sections that `--add-section` and `--add-gnu-debuglink` ask for.
-fn append(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
+fn append(parts: &mut Vec<Part>, args: &Args, to: Layout, dest: &[u8]) -> Result<()> {
     let mut add = |name: &[u8], data: Vec<u8>, align| {
         if parts.iter().any(|p| p.live() && p.name == name) {
             return Err(args.report(
@@ -383,7 +454,7 @@ fn append(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
             kind: 1,
             align,
             size: data.len() as u64,
-            data,
+            data: data.into(),
             ..Default::default()
         });
         Ok(())
@@ -406,14 +477,16 @@ fn append(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
             .to_vec();
         link.push(0);
         link.resize(link.len().next_multiple_of(4), 0);
-        link.extend(bu_crc::crc32(0, &bytes).to_le_bytes());
+        let at = link.len();
+        link.resize(at + 4, 0);
+        to.put_word(&mut link, at, bu_crc::crc32(0, &bytes));
         add(b".gnu_debuglink", link, 4)?;
     }
     Ok(())
 }
 
 /// Replace, reverse, thin out, compress, and expand contents.
-fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
+fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result<()> {
     for spec in args.values("update-section") {
         let (name, file) = pair(spec)?;
         let part = parts
@@ -422,7 +495,9 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
             .ok_or_else(|| {
                 args.report(&[b"error: ", name, b" not found, can't be updated"].concat())
             })?;
-        part.data = fs::read(path(file)).map_err(|e| args.missing(file, &e))?;
+        part.data = fs::read(path(file))
+            .map_err(|e| args.missing(file, &e))?
+            .into();
         // The old relocations do not describe the new contents.
         if let Some(rows) = &mut part.rows {
             rows.rows.clear()
@@ -434,8 +509,17 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
     let live = || |p: &&mut Part| p.live() && !matches!(p.kind, 8 | 17);
     for p in parts.iter_mut().filter(live()) {
         if let Some(form) = args.compress {
-            compression::expand(p, form)?;
-            compression::compress(p, form)?;
+            compression::expand(from, p, form)?;
+            compression::compress(to, p, form)?;
+        } else if from != to && p.flags & crate::contents::COMPRESSED != 0 {
+            let (kind, size, align, stream) =
+                crate::contents::compression_header(from, &p.data).map_err(bad)?;
+            p.data = [&compression::gabi(to, kind, size, align), stream]
+                .concat()
+                .into();
+        }
+        if from.wide != to.wide {
+            class::turn(p, from, to)?;
         }
     }
     if let Some(v) = args.get("reverse-bytes") {
@@ -452,7 +536,7 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
                     .concat(),
                 ));
             }
-            for chunk in p.data.chunks_exact_mut(width) {
+            for chunk in p.data.to_mut().chunks_exact_mut(width) {
                 chunk.reverse()
             }
         }
@@ -460,7 +544,7 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
     if let Some((stride, first, width)) = args.interleave()? {
         for p in parts.iter_mut().filter(live()) {
             let mut at = 0;
-            p.data.retain(|_| {
+            p.data.to_mut().retain(|_| {
                 let lane = at % stride;
                 at += 1;
                 (first..first + width).contains(&lane)
@@ -472,15 +556,27 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
 }
 
 /// Apply every option that changes a section in place, then the new names.
-pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u8]) -> Result<()> {
-    contents(parts, args)?;
-    append(parts, args, dest)?;
+pub(super) fn modify(
+    parts: &mut Vec<Part>,
+    args: &Args,
+    (from, to): (Layout, Layout),
+    machine: u16,
+    dest: &[u8],
+) -> Result<()> {
+    contents(parts, args, from, to)?;
+    let old = parts.len();
+    append(parts, args, to, dest)?;
     for spec in args.values("set-section-flags") {
         let (name, value) = pair(spec)?;
         for p in parts.iter_mut().filter(|p| glob(name, &p.name)) {
             let place = [dest, b"[", &p.name[..], b"]: "].concat();
             p.set_flags(wanted(args, machine, value, &place)?)?
         }
+    }
+    for p in &mut parts[old..] {
+        let mut specs = args.values("set-section-flags");
+        let given = specs.any(|s| pair(s).is_ok_and(|(name, _)| glob(name, &p.name)));
+        p.known(to, given)
     }
     for spec in args.values("set-section-alignment") {
         let (name, value) = pair(spec)?;
@@ -494,7 +590,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u
             p.align = align
         }
     }
-    addresses(parts, args)?;
+    addresses(parts, args, (from, to), dest)?;
     for p in parts.iter_mut().filter(|p| p.live()) {
         let mut name = p.name.clone();
         for spec in args.values("rename-section") {
@@ -514,7 +610,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u
             .or_else(|| args.get("prefix-sections"));
         p.name = [prefix.unwrap_or_default(), &name].concat();
         if args.has("extract-symbol") {
-            p.data.clear();
+            p.data = Cow::default();
             p.size = 0;
             if let Some(rows) = &mut p.rows {
                 rows.rows.clear()

@@ -18,6 +18,8 @@ mod tests;
 mod unary;
 mod vector;
 
+use std::borrow::Cow;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     Text,
@@ -32,9 +34,11 @@ pub enum Style {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
-    Text(Style, String),
+    Text(Style, Cow<'static, str>),
     /// The caller resolves the address and supplies any symbol annotation.
     Target(u64),
+    /// The same in a comment.
+    Note(u64),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -112,7 +116,7 @@ fn base(n: u32) -> String {
 }
 
 fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
-    let mut tokens = vec![Token::Text(Style::Mnemonic, name.into())];
+    let mut tokens = vec![Token::Text(Style::Mnemonic, name.to_owned().into())];
     let mut rest = args.as_ref();
     if !rest.is_empty() {
         tokens.push(Token::Text(Style::Text, "\t".into()));
@@ -120,15 +124,22 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
     // Only the operand grammar is scanned. Comments and addresses stay separate.
     while !rest.is_empty() {
         if rest.starts_with("\t//") || rest.starts_with("  //") {
-            tokens.push(Token::Text(Style::Comment, rest.into()));
+            tokens.push(Token::Text(Style::Comment, rest.to_owned().into()));
             break;
         }
         let sep = |c: char| " ,[]{}!\t".contains(c);
-        let (end, style) = if rest.starts_with(sep) || rest.starts_with('-') {
+        let number = rest.starts_with(|c: char| c.is_ascii_digit());
+        let (end, style) = if rest.starts_with(sep) || rest.starts_with(['-', ':']) {
             (1, Style::Text)
+        } else if rest.starts_with("mul vl") {
+            (6, Style::SubMnemonic)
         } else {
             let end = rest
-                .find(|c| sep(c) || (c == '-' && rest.starts_with('v')))
+                .find(|c| {
+                    sep(c)
+                        || (c == '-' && rest.starts_with(['v', 'z', 'p']))
+                        || (c == ':' && number)
+                })
                 .unwrap_or(rest.len());
             let part = &rest[..end];
             let style = if part.starts_with('#') || part.starts_with(|c: char| c.is_ascii_digit()) {
@@ -153,7 +164,15 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
                     | "cpp"
                     | "rprfm"
             ) || part.starts_with(['x', 'w'])
-                || matches!(part, "sp" | "wsp")
+                || matches!(
+                    part,
+                    "sp" | "wsp" | "zt0" | "pow2" | "all" | "mul3" | "mul4"
+                )
+                || matches!(part.as_bytes(), [b'v', b'l', b'0'..=b'9', ..])
+                || matches!(name, "prfb" | "prfh" | "prfw" | "prfd") && part.starts_with('p')
+                || part == "za" && !matches!(name, "smstart" | "smstop")
+                || matches!(part.as_bytes(), [b'z', b'a', b'.' | b'0'..=b'9', ..])
+                || matches!(part.as_bytes(), [b'p', b'n', b'0'..=b'9', ..])
                 || (part.starts_with(['s', 'h', 'b', 'q', 'd', 'v', 'z', 'p'])
                     && part.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
             {
@@ -170,7 +189,7 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
                 style,
             )
         };
-        tokens.push(Token::Text(style, rest[..end].into()));
+        tokens.push(Token::Text(style, rest[..end].to_owned().into()));
         rest = &rest[end..];
     }
     Some(Inst {
@@ -221,21 +240,14 @@ fn condition(i: u32) -> String {
     }
 }
 
-// Arm ARM, top-level encoding groups. Leave SME and most of SVE to the caller.
+// Arm ARM, top-level encoding groups.
 fn classify(w: Word, pc: u64, o: Options) -> Option<Option<Inst>> {
     Some(match w.bits(25, 4) {
-        0 if w.wide() => return None,
-        _ if matches!(
-            w.0,
-            0xd503427f | 0xd503437f | 0xd503447f | 0xd503457f | 0xd503467f | 0xd503477f
-        ) =>
-        {
-            return None
-        }
-        0 if w.bits(21, 11) == 1 => Some(unallocated(w.0, " ; NYI")),
+        0 if !w.wide() && w.bits(21, 11) == 1 => Some(unallocated(w.0, " ; NYI")),
         0 if w.0 < 65536 => op("udf", format!("#{}", w.0)),
+        0 if w.wide() => sve::decode(w, o.aliases),
         0 | 1 | 3 => None,
-        2 => return sve::decode(w).map(Some),
+        2 => sve::decode(w, o.aliases),
         8 | 9 => integer::immediate(w, pc, o.aliases),
         5 | 13 => integer::register(w, o.aliases),
         10 | 11 => system::branch(w, pc, o),
@@ -260,8 +272,8 @@ fn unallocated(word: u32, comment: &str) -> Inst {
         branch: None,
         tokens: vec![
             Token::Text(Style::Mnemonic, ".inst\t".into()),
-            Token::Text(Style::Immediate, format!("0x{word:08x}")),
-            Token::Text(Style::Comment, comment.into()),
+            Token::Text(Style::Immediate, format!("0x{word:08x}").into()),
+            Token::Text(Style::Comment, comment.to_owned().into()),
         ],
     }
 }

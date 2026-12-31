@@ -1,0 +1,878 @@
+
+isa32.o:     file format elf32-i386
+
+
+Disassembly of section .text:
+
+00000000 <.text>:
+   0:	f3 0f ae c2          	rdfsbase dx
+   4:	dc e6                	fsubr  st(6),st
+   6:	db e5                	frstpm(287 only)
+   8:	66 0f 38 38 d9       	pminsb xmm3,xmm1
+   d:	0f 01 d1             	xsetbv
+  10:	66 0f 38 25 23       	pmovsxdq xmm4,QWORD PTR [bp+di]
+  15:	0f 4c 0b             	cmovl  cx,WORD PTR [bp+di]
+  18:	0f ae 33             	xsaveopt [bp+di]
+  1b:	0f b6 cc             	movzx  cx,ah
+  1e:	0f 1a 0b             	bndldx bnd1,(bad)
+  21:	0f 74 d9             	pcmpeqb mm3,mm1
+  24:	0f 5c c7             	subps  xmm0,xmm7
+  27:	0f eb 13             	por    mm2,QWORD PTR [bp+di]
+  2a:	d8 da                	fcomp  st(2)
+  2c:	de cc                	fmulp  st(4),st
+  2e:	de 33                	fidiv  WORD PTR [bp+di]
+  30:	cb                   	retf
+  31:	66 0f 38 37 13       	pcmpgtq xmm2,XMMWORD PTR [bp+di]
+  36:	d9 e1                	fabs
+  38:	0f ec f4             	paddsb mm6,mm4
+  3b:	f3 0f 38 fb c5       	encodekey256 eax,ebp
+  40:	66 ff 2b             	jmp    FWORD PTR [bp+di]
+  43:	66 61                	popad
+  45:	d9 fd                	fscale
+  47:	0f 61 03             	punpcklwd mm0,DWORD PTR [bp+di]
+  4a:	d0 3b                	sar    BYTE PTR [bp+di],1
+  4c:	0f 0d 13             	prefetchwt1 BYTE PTR [bp+di]
+  4f:	f3 0f d6 c1          	movq2dq xmm0,mm1
+  53:	f3 0f 5f d6          	maxss  xmm2,xmm6
+  57:	0f 38 1d e5          	pabsw  mm4,mm5
+  5b:	0f 75 2b             	pcmpeqw mm5,QWORD PTR [bp+di]
+  5e:	d9 ff                	fcos
+  60:	66 f7 3b             	idiv   DWORD PTR [bp+di]
+  63:	0f 01 c9             	mwait
+  66:	0f 93 13             	setae  BYTE PTR [bp+di]
+  69:	66 0f 3a 09 13 51    	roundpd xmm2,XMMWORD PTR [bp+di],0x51
+  6f:	24 13                	and    al,0x13
+  71:	66 0f 79 ec          	extrq  xmm5,xmm4
+  75:	66 0f 3a 0b c4 f5    	roundsd xmm0,xmm4,0xf5
+  7b:	0f 56 ea             	orps   xmm5,xmm2
+  7e:	de 1b                	ficomp WORD PTR [bp+di]
+  80:	de 23                	fisub  WORD PTR [bp+di]
+  82:	0f 6b d4             	packssdw mm2,mm4
+  85:	0f 0f cb aa          	pfsubr mm1,mm3
+  89:	66 98                	cwde
+  8b:	0f 07                	sysret
+  8d:	f3 0f 01 d9          	vmgexit
+  91:	f3 0f c7 33          	vmxon  QWORD PTR [bp+di]
+  95:	0f 0f cb 1c          	pf2iw  mm1,mm3
+  99:	0f 0f cb b0          	pfcmpeq mm1,mm3
+  9d:	0f 38 f6 03          	wrssd  [bp+di],eax
+  a1:	0f 00 2b             	verw   WORD PTR [bp+di]
+  a4:	f3 0f 01 2b          	rstorssp QWORD PTR [bp+di]
+  a8:	66 0f 3a 21 ff c7    	insertps xmm7,xmm7,0xc7
+  ae:	de fb                	fdivp  st(3),st
+  b0:	d9 fe                	fsin
+  b2:	66 0f 2b 3b          	movntpd XMMWORD PTR [bp+di],xmm7
+  b6:	eb 2b                	jmp    0xe3
+  b8:	82 3b ec             	cmp    BYTE PTR [bp+di],0xec
+  bb:	66 0f 38 3b db       	pminud xmm3,xmm3
+  c0:	66 0f 38 24 0b       	pmovsxwq xmm1,DWORD PTR [bp+di]
+  c5:	0f 00 d8             	ltr    ax
+  c8:	ee                   	out    dx,al
+  c9:	db c5                	fcmovnb st,st(5)
+  cb:	0f 0f cb ae          	pfacc  mm1,mm3
+  cf:	0f 0f cb bb          	pswapd mm1,mm3
+  d3:	cf                   	iret
+  d4:	f3 90                	pause
+  d6:	0f 52 33             	rsqrtps xmm6,XMMWORD PTR [bp+di]
+  d9:	d3 ea                	shr    dx,cl
+  db:	f2 0f 1a cb          	bndcu  bnd1,ebx
+  df:	f3 0f 38 de 1b       	aesenc256kl xmm3,[bp+di]
+  e4:	66 6d                	ins    DWORD PTR es:[di],dx
+  e6:	66 0f 38 40 e3       	pmulld xmm4,xmm3
+  eb:	f2 0f 11 f9          	movsd  xmm1,xmm7
+  ef:	56                   	push   si
+  f0:	0f 01 0b             	sidtw  [bp+di]
+  f3:	66 d1 0b             	ror    DWORD PTR [bp+di],1
+  f6:	dd 13                	fst    QWORD PTR [bp+di]
+  f8:	de d9                	fcompp
+  fa:	0f 38 04 fe          	pmaddubsw mm7,mm6
+  fe:	f3 0f bc 13          	tzcnt  dx,WORD PTR [bp+di]
+ 102:	dc 0b                	fmul   QWORD PTR [bp+di]
+ 104:	0f b7 d2             	movzx  dx,dx
+ 107:	db cf                	fcmovne st,st(7)
+ 109:	0f 01 fd             	rdpru
+ 10c:	d9 f2                	fptan
+ 10e:	d3 2b                	shr    WORD PTR [bp+di],cl
+ 110:	82 23 7e             	and    BYTE PTR [bp+di],0x7e
+ 113:	66 f7 0b 91 e0 f3 0f 	test   DWORD PTR [bp+di],0xff3e091
+ 11a:	5b                   	pop    bx
+ 11b:	de db                	(bad)
+ 11d:	e2 0f                	loop   0x12e
+ 11f:	94                   	xchg   sp,ax
+ 120:	c1 f3 0f             	shl    bx,0xf
+ 123:	11 03                	adc    WORD PTR [bp+di],ax
+ 125:	0f 77                	emms
+ 127:	0f 08                	invd
+ 129:	0f 38 c9 fb          	sha1msg1 xmm7,xmm3
+ 12d:	0f ae 1b             	stmxcsr DWORD PTR [bp+di]
+ 130:	0f 01 d6             	xtest
+ 133:	0f ff 03             	ud0    ax,WORD PTR [bp+di]
+ 136:	de c5                	faddp  st(5),st
+ 138:	0f 38 c8 fa          	sha1nexte xmm7,xmm2
+ 13c:	d8 f2                	fdiv   st,st(2)
+ 13e:	f2 0f 7c 13          	haddps xmm2,XMMWORD PTR [bp+di]
+ 142:	de 3b                	fidivr WORD PTR [bp+di]
+ 144:	d9 f9                	fyl2xp1
+ 146:	f9                   	stc
+ 147:	de f4                	fdivrp st(4),st
+ 149:	0f 98 1b             	sets   BYTE PTR [bp+di]
+ 14c:	0f bb c6             	btc    si,ax
+ 14f:	f6 1b                	neg    BYTE PTR [bp+di]
+ 151:	d8 c0                	fadd   st,st(0)
+ 153:	0f 35                	sysexit
+ 155:	0f 18 1b             	prefetcht2 BYTE PTR [bp+di]
+ 158:	f7 23                	mul    WORD PTR [bp+di]
+ 15a:	0f 38 0b 3b          	pmulhrsw mm7,QWORD PTR [bp+di]
+ 15e:	0f 0f cb 0d          	pi2fd  mm1,mm3
+ 162:	0f 11 d9             	movups xmm1,xmm3
+ 165:	66 0f 7f dc          	movdqa xmm4,xmm3
+ 169:	4a                   	dec    dx
+ 16a:	a7                   	cmps   WORD PTR ds:[si],WORD PTR es:[di]
+ 16b:	66 0f 17 03          	movhpd QWORD PTR [bp+di],xmm0
+ 16f:	0f b9 e7             	ud1    sp,di
+ 172:	0f 5d 0b             	minps  xmm1,XMMWORD PTR [bp+di]
+ 175:	82 0b b0             	or     BYTE PTR [bp+di],0xb0
+ 178:	66 d1 2b             	shr    DWORD PTR [bp+di],1
+ 17b:	0f c5 d7 fe          	pextrw edx,mm7,0xfe
+ 17f:	0f 01 c4             	vmxoff
+ 182:	0f 01 e8             	serialize
+ 185:	66 0f 38 fc 0b       	aand   DWORD PTR [bp+di],ecx
+ 18a:	66 f7 33             	div    DWORD PTR [bp+di]
+ 18d:	34 7c                	xor    al,0x7c
+ 18f:	0f c7 fb             	rdseed bx
+ 192:	66 0f 38 3d fa       	pmaxsd xmm7,xmm2
+ 197:	66 0f 38 23 ea       	pmovsxwd xmm5,xmm2
+ 19c:	f3 0f 2a ce          	cvtsi2ss xmm1,esi
+ 1a0:	f2 0f f0 2b          	lddqu  xmm5,[bp+di]
+ 1a4:	0f 01 df             	invlpga
+ 1a7:	0f ae 23             	xsave  [bp+di]
+ 1aa:	66 0f 38 30 23       	pmovzxbw xmm4,QWORD PTR [bp+di]
+ 1af:	d9 e4                	ftst
+ 1b1:	d9 f8                	fprem
+ 1b3:	f2 0f 38 f8 2b       	enqcmd bp,[bp+di]
+ 1b8:	66 0f 11 ef          	movupd xmm7,xmm5
+ 1bc:	66 0f 38 81 2b       	invvpid ebp,OWORD PTR [bp+di]
+ 1c1:	dd d0                	fst    st(0)
+ 1c3:	0f 01 f6             	lmsw   si
+ 1c6:	f2 0f 51 c3          	sqrtsd xmm0,xmm3
+ 1ca:	f1                   	int1
+ 1cb:	66 0f 15 cd          	unpckhpd xmm1,xmm5
+ 1cf:	0f 01 da             	vmload
+ 1d2:	0f ae 03             	fxsave [bp+di]
+ 1d5:	0f b3 ce             	btr    si,cx
+ 1d8:	66 0f 38 82 13       	invpcid edx,[bp+di]
+ 1dd:	ce                   	into
+ 1de:	66 0f 12 0b          	movlpd xmm1,QWORD PTR [bp+di]
+ 1e2:	71 54                	jno    0x238
+ 1e4:	f3 0f 01 ea          	saveprevssp
+ 1e8:	f3 0f ae 23          	ptwrite DWORD PTR [bp+di]
+ 1ec:	0f 0f cb a4          	pfmax  mm1,mm3
+ 1f0:	e0 fa                	loopne 0x1ec
+ 1f2:	0f fd e8             	paddw  mm5,mm0
+ 1f5:	90                   	nop
+ 1f6:	d9 ee                	fldz
+ 1f8:	0f 32                	rdmsr
+ 1fa:	0f 90 cc             	seto   ah
+ 1fd:	0f cc                	bswap  sp
+ 1ff:	66 0f 5e 3b          	divpd  xmm7,XMMWORD PTR [bp+di]
+ 203:	66 83 13 11          	adc    DWORD PTR [bp+di],0x11
+ 207:	0f 01 d4             	vmfunc
+ 20a:	d9 f3                	fpatan
+ 20c:	0f 38 00 ce          	pshufb mm1,mm6
+ 210:	66 83 23 1d          	and    DWORD PTR [bp+di],0x1d
+ 214:	ac                   	lods   al,BYTE PTR ds:[si]
+ 215:	f3 0f 01 fa          	mcommit
+ 219:	66 6f                	outs   dx,DWORD PTR ds:[si]
+ 21b:	0f 0f cb b7          	pmulhrw mm1,mm3
+ 21f:	66 dd 33             	fnsaved [bp+di]
+ 222:	0f 1b 1b             	bndstx (bad),bnd3
+ 225:	0f f1 d6             	psllw  mm2,mm6
+ 228:	66 0f 38 34 2b       	pmovzxwq xmm5,DWORD PTR [bp+di]
+ 22d:	f2 0f 79 d8          	insertq xmm3,xmm0
+ 231:	03 13                	add    dx,WORD PTR [bp+di]
+ 233:	d2 d6                	rcl    dh,cl
+ 235:	0f 01 c2             	vmlaunch
+ 238:	f2 0f 2c c5          	cvttsd2si eax,xmm5
+ 23c:	d8 2b                	fsubr  DWORD PTR [bp+di]
+ 23e:	66 ff 23             	jmp    DWORD PTR [bp+di]
+ 241:	66 0f c6 23 75       	shufpd xmm4,XMMWORD PTR [bp+di],0x75
+ 246:	0f c6 e5 25          	shufps xmm4,xmm5,0x25
+ 24a:	da 2b                	fisubr DWORD PTR [bp+di]
+ 24c:	7a 6c                	jp     0x2ba
+ 24e:	0f 01 13             	lgdtw  [bp+di]
+ 251:	83 3b 55             	cmp    WORD PTR [bp+di],0x55
+ 254:	de 13                	ficom  WORD PTR [bp+di]
+ 256:	0f c3 2b             	movnti DWORD PTR [bp+di],ebp
+ 259:	da 03                	fiadd  DWORD PTR [bp+di]
+ 25b:	66 0f 38 41 03       	phminposuw xmm0,XMMWORD PTR [bp+di]
+ 260:	82 13 90             	adc    BYTE PTR [bp+di],0x90
+ 263:	66 0f 2d 03          	cvtpd2pi mm0,XMMWORD PTR [bp+di]
+ 267:	d9 ea                	fldl2e
+ 269:	dd 1b                	fstp   QWORD PTR [bp+di]
+ 26b:	fc                   	cld
+ 26c:	f7 f9                	idiv   cx
+ 26e:	66 0f 38 10 f6       	pblendvb xmm6,xmm6,xmm0
+ 273:	66 0f 3a 40 2b 01    	dpps   xmm5,XMMWORD PTR [bp+di],0x1
+ 279:	0f 76 33             	pcmpeqd mm6,QWORD PTR [bp+di]
+ 27c:	27                   	daa
+ 27d:	f5                   	cmc
+ 27e:	0f e7 0b             	movntq QWORD PTR [bp+di],mm1
+ 281:	0f 1d 0b             	nop    WORD PTR [bp+di]
+ 284:	66 d3 03             	rol    DWORD PTR [bp+di],cl
+ 287:	f3 89 0b             	xrelease mov WORD PTR [bp+di],cx
+ 28a:	0f 16 c4             	movlhps xmm0,xmm4
+ 28d:	0f 4d 0b             	cmovge cx,WORD PTR [bp+di]
+ 290:	f2 86 3b             	xacquire xchg BYTE PTR [bp+di],bh
+ 293:	66 0f 38 df fc       	aesdeclast xmm7,xmm4
+ 298:	dd 23                	frstor [bp+di]
+ 29a:	66 06                	pushd  es
+ 29c:	f2 0f 01 ff          	pvalidate
+ 2a0:	80 2b 57             	sub    BYTE PTR [bp+di],0x57
+ 2a3:	96                   	xchg   si,ax
+ 2a4:	f2 0f 38 fc 3b       	aor    DWORD PTR [bp+di],edi
+ 2a9:	66 0f c2 e0 06       	cmpnlepd xmm4,xmm0
+ 2ae:	66 c8 74 bd 71       	enterd 0xbd74,0x71
+ 2b3:	0f 09                	wbinvd
+ 2b5:	8d 1b                	lea    bx,[bp+di]
+ 2b7:	d7                   	xlat   BYTE PTR ds:[bx]
+ 2b8:	0f 01 3b             	invlpg BYTE PTR [bp+di]
+ 2bb:	dc 33                	fdiv   QWORD PTR [bp+di]
+ 2bd:	66 0f 58 13          	addpd  xmm2,XMMWORD PTR [bp+di]
+ 2c1:	0f 57 c0             	xorps  xmm0,xmm0
+ 2c4:	0f 16 3b             	movhps xmm7,QWORD PTR [bp+di]
+ 2c7:	0f ae 2b             	xrstor [bp+di]
+ 2ca:	0f f5 d6             	pmaddwd mm2,mm6
+ 2cd:	db e1                	fndisi(8087 only)
+ 2cf:	df 13                	fist   WORD PTR [bp+di]
+ 2d1:	d9 e9                	fldl2t
+ 2d3:	f3 0f 38 d8 03       	aesencwide128kl [bp+di]
+ 2d8:	f3 0f ae cb          	rdgsbase bx
+ 2dc:	0f 06                	clts
+ 2de:	d9 f6                	fdecstp
+ 2e0:	66 0f 5b 1b          	cvtps2dq xmm3,XMMWORD PTR [bp+di]
+ 2e4:	0f 43 f7             	cmovae si,di
+ 2e7:	0f 01 f9             	rdtscp
+ 2ea:	70 33                	jo     0x31f
+ 2ec:	f3 0f ae ed          	incsspd ebp
+ 2f0:	f2 0f a6 c4          	sm2
+ 2f4:	f2 0f 38 f0 fa       	crc32  edi,dl
+ 2f9:	0f bd 2b             	bsr    bp,WORD PTR [bp+di]
+ 2fc:	66 0f 38 2b 0b       	packusdw xmm1,XMMWORD PTR [bp+di]
+ 301:	f3 0f 52 c1          	rsqrtss xmm0,xmm1
+ 305:	0f 01 db             	vmsave
+ 308:	ff 0b                	dec    WORD PTR [bp+di]
+ 30a:	66 0f 3a 16 2b 8e    	pextrd DWORD PTR [bp+di],xmm5,0x8e
+ 310:	0f 2c f1             	cvttps2pi mm6,xmm1
+ 313:	0f d9 2b             	psubusw mm5,QWORD PTR [bp+di]
+ 316:	0f 01 d8             	vmrun
+ 319:	66 0f 29 03          	movapd XMMWORD PTR [bp+di],xmm0
+ 31d:	d1 db                	rcr    bx,1
+ 31f:	d8 cd                	fmul   st,st(5)
+ 321:	0f e0 d1             	pavgb  mm2,mm1
+ 324:	66 0f ba 23 fe       	bt     DWORD PTR [bp+di],0xfe
+ 329:	0f 01 d7             	enclu
+ 32c:	f3 0f a7 f1          	sm4
+ 330:	0f 01 ee             	rdpkru
+ 333:	0f 54 ed             	andps  xmm5,xmm5
+ 336:	ff 1b                	call   DWORD PTR [bp+di]
+ 338:	66 0f 38 39 e6       	pminsd xmm4,xmm6
+ 33d:	83 2b 7d             	sub    WORD PTR [bp+di],0x7d
+ 340:	0f c7 2b             	xsaves [bp+di]
+ 343:	37                   	aaa
+ 344:	0f 38 fc 13          	aadd   DWORD PTR [bp+di],edx
+ 348:	66 0f 2a e1          	cvtpi2pd xmm4,mm1
+ 34c:	0f 40 23             	cmovo  sp,WORD PTR [bp+di]
+ 34f:	66 0f 38 cf 0b       	gf2p8mulb xmm1,XMMWORD PTR [bp+di]
+ 354:	83 13 9c             	adc    WORD PTR [bp+di],0xff9c
+ 357:	0f 9b e8             	setnp  al
+ 35a:	d0 f9                	sar    cl,1
+ 35c:	d2 2b                	shr    BYTE PTR [bp+di],cl
+ 35e:	3f                   	aas
+ 35f:	d9 03                	fld    DWORD PTR [bp+di]
+ 361:	66 0f c7 33          	vmclear QWORD PTR [bp+di]
+ 365:	dc 23                	fsub   QWORD PTR [bp+di]
+ 367:	db f1                	fcomi  st,st(1)
+ 369:	dd d9                	fstp   st(1)
+ 36b:	66 0f 5d 1b          	minpd  xmm3,XMMWORD PTR [bp+di]
+ 36f:	0f 01 c1             	vmcall
+ 372:	0f f4 e0             	pmuludq mm4,mm0
+ 375:	66 0f b6 2b          	movzx  ebp,BYTE PTR [bp+di]
+ 379:	f3 0f 16 c5          	movshdup xmm0,xmm5
+ 37d:	f2 0f 7d 0b          	hsubps xmm1,XMMWORD PTR [bp+di]
+ 381:	d0 13                	rcl    BYTE PTR [bp+di],1
+ 383:	0f 14 23             	unpcklps xmm4,XMMWORD PTR [bp+di]
+ 386:	66 0f 73 fa e2       	pslldq xmm2,0xe2
+ 38b:	d9 f1                	fyl2x
+ 38d:	0f a6 d0             	xsha256
+ 390:	a8 cb                	test   al,0xcb
+ 392:	db 13                	fist   DWORD PTR [bp+di]
+ 394:	0f 9d e2             	setge  dl
+ 397:	f3 0f 51 ef          	sqrtss xmm5,xmm7
+ 39b:	0f 37                	getsec
+ 39d:	f3 0f 1e cf          	rdsspd edi
+ 3a1:	0f 5f c2             	maxps  xmm0,xmm2
+ 3a4:	f3 0f 09             	wbnoinvd
+ 3a7:	0f 0f cb a6          	pfrcpit1 mm1,mm3
+ 3ab:	0f c7 23             	xsavec [bp+di]
+ 3ae:	0f 01 cf             	encls
+ 3b1:	66 f7 1b             	neg    DWORD PTR [bp+di]
+ 3b4:	66 0f 7d 1b          	hsubpd xmm3,XMMWORD PTR [bp+di]
+ 3b8:	66 0f e6 eb          	cvttpd2dq xmm5,xmm3
+ 3bc:	66 0f 57 1b          	xorpd  xmm3,XMMWORD PTR [bp+di]
+ 3c0:	66 0f 3a ce e2 dc    	gf2p8affineqb xmm4,xmm2,0xdc
+ 3c6:	66 0f 7c 1b          	haddpd xmm3,XMMWORD PTR [bp+di]
+ 3ca:	0f fc dd             	paddb  mm3,mm5
+ 3cd:	a4                   	movs   BYTE PTR es:[di],BYTE PTR ds:[si]
+ 3ce:	0f 0f cb b6          	pfrcpit2 mm1,mm3
+ 3d2:	0f 01 fe             	invlpgb
+ 3d5:	0f 2d f0             	cvtps2pi mm6,xmm0
+ 3d8:	ec                   	in     al,dx
+ 3d9:	0f f7 ff             	maskmovq mm7,mm7
+ 3dc:	66 0f 38 db fa       	aesimc xmm7,xmm2
+ 3e1:	0f 01 c3             	vmresume
+ 3e4:	66 0f 38 35 f5       	pmovzxdq xmm6,xmm5
+ 3e9:	0f 01 c5             	pconfig
+ 3ec:	0f dd de             	paddusw mm3,mm6
+ 3ef:	0f 0d 2b             	prefetch BYTE PTR [bp+di]
+ 3f2:	66 c7 03 58 31 66 0f 	mov    DWORD PTR [bp+di],0xf663158
+ 3f9:	3a 0c                	cmp    cl,BYTE PTR [si]
+ 3fb:	3b 29                	cmp    bp,WORD PTR [bx+di]
+ 3fd:	dd e4                	fucom  st(4)
+ 3ff:	f3 0f 38 d8 1b       	aesdecwide256kl [bp+di]
+ 404:	f3 0f 5e 1b          	divss  xmm3,DWORD PTR [bp+di]
+ 408:	cd e4                	int    0xe4
+ 40a:	dc 2b                	fsubr  QWORD PTR [bp+di]
+ 40c:	0f ba 33 a5          	btr    WORD PTR [bp+di],0xa5
+ 410:	df 03                	fild   WORD PTR [bp+di]
+ 412:	0f 18 23             	prefetchrst2 BYTE PTR [bp+di]
+ 415:	66 83 0b e8          	or     DWORD PTR [bp+di],0xffffffe8
+ 419:	df f0                	fcomip st,st(0)
+ 41b:	ff 03                	inc    WORD PTR [bp+di]
+ 41d:	0f 0f cb a0          	pfcmpgt mm1,mm3
+ 421:	0f ba 23 7c          	bt     WORD PTR [bp+di],0x7c
+ 425:	0f 0d 0b             	prefetchw BYTE PTR [bp+di]
+ 428:	66 d3 1b             	rcr    DWORD PTR [bp+di],cl
+ 42b:	0f ae 3b             	clflush BYTE PTR [bp+di]
+ 42e:	f3 0f e6 da          	cvtdq2pd xmm3,xmm2
+ 432:	66 0f 59 3b          	mulpd  xmm7,XMMWORD PTR [bp+di]
+ 436:	0f 38 f1 3b          	movbe  WORD PTR [bp+di],di
+ 43a:	0f f3 c4             	psllq  mm0,mm4
+ 43d:	df 2b                	fild   QWORD PTR [bp+di]
+ 43f:	0f 0f cb 94          	pfmin  mm1,mm3
+ 443:	0f 02 1b             	lar    bx,WORD PTR [bp+di]
+ 446:	6d                   	ins    WORD PTR es:[di],dx
+ 447:	c8 80 16 27          	enter  0x1680,0x27
+ 44b:	0f 30                	wrmsr
+ 44d:	d8 03                	fadd   DWORD PTR [bp+di]
+ 44f:	66 0f 38 de 03       	aesdec xmm0,XMMWORD PTR [bp+di]
+ 454:	0f ab d4             	bts    sp,dx
+ 457:	0f fa 33             	psubd  mm6,QWORD PTR [bp+di]
+ 45a:	66 d9 23             	fldenvd [bp+di]
+ 45d:	66 0f ba 3b c6       	btc    DWORD PTR [bp+di],0xc6
+ 462:	f2 0f 5a c7          	cvtsd2ss xmm0,xmm7
+ 466:	e1 13                	loope  0x47b
+ 468:	db 2b                	fld    TBYTE PTR [bp+di]
+ 46a:	f3 0f 38 d8 13       	aesencwide256kl [bp+di]
+ 46f:	d8 0b                	fmul   DWORD PTR [bp+di]
+ 471:	66 f7 2b             	imul   DWORD PTR [bp+di]
+ 474:	0f ad e5             	shrd   bp,sp,cl
+ 477:	d9 c8                	fxch   st(0)
+ 479:	af                   	scas   ax,WORD PTR es:[di]
+ 47a:	fe 03                	inc    BYTE PTR [bp+di]
+ 47c:	0f dc ff             	paddusb mm7,mm7
+ 47f:	f7 2b                	imul   WORD PTR [bp+di]
+ 481:	df c5                	ffreep st(5)
+ 483:	f3 0f ae dc          	wrgsbase sp
+ 487:	d2 c7                	rol    bh,cl
+ 489:	2c d9                	sub    al,0xd9
+ 48b:	66 a5                	movs   DWORD PTR es:[di],DWORD PTR ds:[si]
+ 48d:	f2 0f 5f ed          	maxsd  xmm5,xmm5
+ 491:	0f f9 e8             	psubw  mm5,mm0
+ 494:	f2 0f 12 0b          	movddup xmm1,QWORD PTR [bp+di]
+ 498:	d8 13                	fcom   DWORD PTR [bp+di]
+ 49a:	0f 00 c3             	sldt   bx
+ 49d:	f7 f6                	div    si
+ 49f:	0f d3 3b             	psrlq  mm7,QWORD PTR [bp+di]
+ 4a2:	da 3b                	fidivr DWORD PTR [bp+di]
+ 4a4:	0f c7 1b             	xrstors [bp+di]
+ 4a7:	d2 23                	shl    BYTE PTR [bp+di],cl
+ 4a9:	db e3                	fninit
+ 4ab:	0f 2f c1             	comiss xmm0,xmm1
+ 4ae:	f6 ea                	imul   dl
+ 4b0:	98                   	cbw
+ 4b1:	dd 33                	fnsave [bp+di]
+ 4b3:	0f e3 fc             	pavgw  mm7,mm4
+ 4b6:	7e 44                	jle    0x4fc
+ 4b8:	0f 50 d2             	movmskps edx,xmm2
+ 4bb:	f3 0f ae 33          	clrssbsy QWORD PTR [bp+di]
+ 4bf:	76 33                	jbe    0x4f4
+ 4c1:	ff 13                	call   WORD PTR [bp+di]
+ 4c3:	0f e4 ed             	pmulhuw mm5,mm5
+ 4c6:	d9 fc                	frndint
+ 4c8:	66 d3 13             	rcl    DWORD PTR [bp+di],cl
+ 4cb:	0f 38 f9 03          	movdiri DWORD PTR [bp+di],eax
+ 4cf:	f3 0f 6f 1b          	movdqu xmm3,XMMWORD PTR [bp+di]
+ 4d3:	da 0b                	fimul  DWORD PTR [bp+di]
+ 4d5:	f3 0f 1a 0b          	bndcl  bnd1,(bad)
+ 4d9:	f2 0f 70 d4 94       	pshuflw xmm2,xmm4,0x94
+ 4de:	0f 99 ce             	setns  dh
+ 4e1:	0f 18 13             	prefetcht1 BYTE PTR [bp+di]
+ 4e4:	0f f2 1b             	pslld  mm3,QWORD PTR [bp+di]
+ 4e7:	0f 01 ff             	tlbsync
+ 4ea:	66 0f f7 dd          	maskmovdqu xmm3,xmm5
+ 4ee:	0f 4a 2b             	cmovp  bp,WORD PTR [bp+di]
+ 4f1:	66 9d                	popfd
+ 4f3:	63 1b                	arpl   WORD PTR [bp+di],bx
+ 4f5:	f2 0f 01 e9          	xresldtrk
+ 4f9:	0f 63 1b             	packsswb mm3,QWORD PTR [bp+di]
+ 4fc:	dc 13                	fcom   QWORD PTR [bp+di]
+ 4fe:	0f 42 1b             	cmovb  bx,WORD PTR [bp+di]
+ 501:	ab                   	stos   WORD PTR es:[di],ax
+ 502:	0f 38 03 03          	phaddsw mm0,QWORD PTR [bp+di]
+ 506:	0f 00 cd             	str    bp
+ 509:	0f 67 0b             	packuswb mm1,QWORD PTR [bp+di]
+ 50c:	66 0f 3a 42 0b c1    	mpsadbw xmm1,XMMWORD PTR [bp+di],0xc1
+ 512:	80 03 3e             	add    BYTE PTR [bp+di],0x3e
+ 515:	dd 3b                	fnstsw WORD PTR [bp+di]
+ 517:	df ec                	fucomip st,st(4)
+ 519:	0f a3 2b             	bt     WORD PTR [bp+di],bp
+ 51c:	0f 38 0a 03          	psignd mm0,QWORD PTR [bp+di]
+ 520:	0f ae ee             	lfence
+ 523:	f4                   	hlt
+ 524:	0f b5 2b             	lgs    bp,DWORD PTR [bp+di]
+ 527:	d8 3b                	fdivr  DWORD PTR [bp+di]
+ 529:	d8 1b                	fcomp  DWORD PTR [bp+di]
+ 52b:	0f d8 3b             	psubusb mm7,QWORD PTR [bp+di]
+ 52e:	0f fe ea             	paddd  mm5,mm2
+ 531:	0f 5b d0             	cvtdq2ps xmm2,xmm0
+ 534:	0f 38 1c dd          	pabsb  mm3,mm5
+ 538:	66 0f bf 03          	movsx  eax,WORD PTR [bp+di]
+ 53c:	cc                   	int3
+ 53d:	0f 01 03             	sgdtw  [bp+di]
+ 540:	0f 44 23             	cmove  sp,WORD PTR [bp+di]
+ 543:	66 0f 70 33 91       	pshufd xmm6,XMMWORD PTR [bp+di],0x91
+ 548:	f7 3b                	idiv   WORD PTR [bp+di]
+ 54a:	0f 13 3b             	movlps QWORD PTR [bp+di],xmm7
+ 54d:	f3 aa                	rep stos BYTE PTR es:[di],al
+ 54f:	a6                   	cmps   BYTE PTR ds:[si],BYTE PTR es:[di]
+ 550:	f3 0f a6 ec          	sm3
+ 554:	0f c2 de 04          	cmpneqps xmm3,xmm6
+ 558:	66 83 3b 7b          	cmp    DWORD PTR [bp+di],0x7b
+ 55c:	d9 1b                	fstp   DWORD PTR [bp+di]
+ 55e:	db ed                	fucomi st,st(5)
+ 560:	0f ba 3b ff          	btc    WORD PTR [bp+di],0xff
+ 564:	0f 38 cb c1          	sha256rnds2 xmm0,xmm1,xmm0
+ 568:	66 0f 3a 08 d7 4a    	roundps xmm2,xmm7,0x4a
+ 56e:	0f 55 fc             	andnps xmm7,xmm4
+ 571:	73 88                	jae    0x4fb
+ 573:	d9 e0                	fchs
+ 575:	0f 38 07 d4          	phsubsw mm2,mm4
+ 579:	0f f8 0b             	psubb  mm1,QWORD PTR [bp+di]
+ 57c:	0f 15 2b             	unpckhps xmm5,XMMWORD PTR [bp+di]
+ 57f:	d4 b9                	aam    0xb9
+ 581:	db 03                	fild   DWORD PTR [bp+di]
+ 583:	0f 12 c9             	movhlps xmm1,xmm1
+ 586:	d1 3b                	sar    WORD PTR [bp+di],1
+ 588:	0f 0f 23 96          	pfrcp  mm4,QWORD PTR [bp+di]
+ 58c:	0f a5 33             	shld   WORD PTR [bp+di],si,cl
+ 58f:	f2 0f 58 df          	addsd  xmm3,xmm7
+ 593:	0f 01 dc             	stgi
+ 596:	0f 0f cb 0c          	pi2fw  mm1,mm3
+ 59a:	0f 0f cb 8e          	pfpnacc mm1,mm3
+ 59e:	0f 0f cb 97          	pfrsqrt mm1,mm3
+ 5a2:	0f 3a cc d0 78       	sha1rnds4 xmm2,xmm0,0x78
+ 5a7:	f3 0f b8 c1          	popcnt ax,cx
+ 5ab:	0f 0b                	ud2
+ 5ad:	0f 46 03             	cmovbe ax,WORD PTR [bp+di]
+ 5b0:	0f 79 c0             	vmwrite eax,eax
+ 5b3:	66 0f 38 14 d8       	blendvps xmm3,xmm0,xmm0
+ 5b8:	ff 2b                	jmp    DWORD PTR [bp+di]
+ 5ba:	de 2b                	fisubr WORD PTR [bp+di]
+ 5bc:	66 0f 3a 0d 3b fd    	blendpd xmm7,XMMWORD PTR [bp+di],0xfd
+ 5c2:	66 a7                	cmps   DWORD PTR ds:[si],DWORD PTR es:[di]
+ 5c4:	0f d4 e6             	paddq  mm4,mm6
+ 5c7:	66 0f 5a 2b          	cvtpd2ps xmm5,XMMWORD PTR [bp+di]
+ 5cb:	d9 f5                	fprem1
+ 5cd:	0c 98                	or     al,0x98
+ 5cf:	db d7                	fcmovnbe st,st(7)
+ 5d1:	0f 38 ca f3          	sha1msg2 xmm6,xmm3
+ 5d5:	66 0f 38 28 dd       	pmuldq xmm3,xmm5
+ 5da:	dc e8                	fsub   st(0),st
+ 5dc:	6c                   	ins    BYTE PTR es:[di],dx
+ 5dd:	f2 0f 59 e8          	mulsd  xmm5,xmm0
+ 5e1:	9f                   	lahf
+ 5e2:	74 cf                	je     0x5b3
+ 5e4:	0f 0f cb 1d          	pf2id  mm1,mm3
+ 5e8:	66 0f 3a 62 0b 74    	pcmpistrm xmm1,XMMWORD PTR [bp+di],0x74
+ 5ee:	0f 01 fc             	clzero
+ 5f1:	0f be 23             	movsx  sp,BYTE PTR [bp+di]
+ 5f4:	66 0f 3a 63 c9 2c    	pcmpistri xmm1,xmm1,0x2c
+ 5fa:	66 0f 01 0b          	sidtd  [bp+di]
+ 5fe:	da 33                	fidiv  DWORD PTR [bp+di]
+ 600:	7d 92                	jge    0x594
+ 602:	d2 03                	rol    BYTE PTR [bp+di],cl
+ 604:	dd 03                	fld    QWORD PTR [bp+di]
+ 606:	66 f7 13             	not    DWORD PTR [bp+di]
+ 609:	0f ed f3             	paddsw mm6,mm3
+ 60c:	0f 38 1e f2          	pabsd  mm6,mm2
+ 610:	0f 34                	sysenter
+ 612:	66 cb                	retfd
+ 614:	0f 78 e4             	vmread esp,esp
+ 617:	0f 95 3b             	setne  BYTE PTR [bp+di]
+ 61a:	0f bf 1b             	movsx  bx,WORD PTR [bp+di]
+ 61d:	f3 0f 2c d7          	cvttss2si edx,xmm7
+ 621:	66 0f 3a 22 33 de    	pinsrd xmm6,DWORD PTR [bp+di],0xde
+ 627:	f7 d3                	not    bx
+ 629:	66 ff 03             	inc    DWORD PTR [bp+di]
+ 62c:	d8 23                	fsub   DWORD PTR [bp+di]
+ 62e:	66 99                	cdq
+ 630:	f2 0f 2b 03          	movntsd QWORD PTR [bp+di],xmm0
+ 634:	7b 03                	jnp    0x639
+ 636:	f2 0f 38 f0 13       	crc32  edx,BYTE PTR [bp+di]
+ 63b:	40                   	inc    ax
+ 63c:	f6 33                	div    BYTE PTR [bp+di]
+ 63e:	c6 03 2a             	mov    BYTE PTR [bp+di],0x2a
+ 641:	f2 0f d6 c5          	movdq2q mm0,xmm5
+ 645:	66 c9                	leaved
+ 647:	f3 0f c7 fd          	rdpid  ebp
+ 64b:	0f 9c c7             	setl   bh
+ 64e:	66 0f 3a 20 03 f5    	pinsrb xmm0,BYTE PTR [bp+di],0xf5
+ 654:	66 0f 38 22 2b       	pmovsxbq xmm5,WORD PTR [bp+di]
+ 659:	0f 31                	rdtsc
+ 65b:	82 33 17             	xor    BYTE PTR [bp+di],0x17
+ 65e:	b6 23                	mov    dh,0x23
+ 660:	66 0f 38 29 0b       	pcmpeqq xmm1,XMMWORD PTR [bp+di]
+ 665:	66 0f 2e 23          	ucomisd xmm4,QWORD PTR [bp+di]
+ 669:	0f 45 ec             	cmovne bp,sp
+ 66c:	72 c6                	jb     0x634
+ 66e:	d9 fb                	fsincos
+ 670:	f3 0f c2 c7 21       	cmpss  xmm0,xmm7,0x21
+ 675:	0f 69 dd             	punpckhwd mm3,mm5
+ 678:	0f 38 08 03          	psignb mm0,QWORD PTR [bp+di]
+ 67c:	f7 1b                	neg    WORD PTR [bp+di]
+ 67e:	66 0f be da          	movsx  ebx,dl
+ 682:	0f 2e e0             	ucomiss xmm4,xmm0
+ 685:	f3 0f 38 dc 3b       	aesenc128kl xmm7,[bp+di]
+ 68a:	9c                   	pushf
+ 68b:	0f c7 3b             	vmptrst QWORD PTR [bp+di]
+ 68e:	db e4                	fnsetpm(287 only)
+ 690:	de e2                	fsubrp st(2),st
+ 692:	66 0f 38 2a 13       	movntdqa xmm2,XMMWORD PTR [bp+di]
+ 697:	66 0f 5c 2b          	subpd  xmm5,XMMWORD PTR [bp+di]
+ 69b:	f3 0f 38 fc 0b       	axor   DWORD PTR [bp+di],ecx
+ 6a0:	0f df ed             	pandn  mm5,mm5
+ 6a3:	66 d9 33             	fnstenvd [bp+di]
+ 6a6:	d2 e6                	shl    dh,cl
+ 6a8:	df 1b                	fistp  WORD PTR [bp+di]
+ 6aa:	0f ee d1             	pmaxsw mm2,mm1
+ 6ad:	f6 e2                	mul    dl
+ 6af:	f2 0f 2d 03          	cvtsd2si eax,QWORD PTR [bp+di]
+ 6b3:	77 1b                	ja     0x6d0
+ 6b5:	0f 5a c0             	cvtps2pd xmm0,xmm0
+ 6b8:	66 0f 38 3c e6       	pmaxsb xmm4,xmm6
+ 6bd:	0f 4e e4             	cmovle sp,sp
+ 6c0:	f3 0f 1b 0b          	bndmk  bnd1,(bad)
+ 6c4:	14 ff                	adc    al,0xff
+ 6c6:	3c 3b                	cmp    al,0x3b
+ 6c8:	0f 38 cd 2b          	sha256msg2 xmm5,XMMWORD PTR [bp+di]
+ 6cc:	f7 0b ef 3d          	test   WORD PTR [bp+di],0x3def
+ 6d0:	f6 6b 66             	imul   BYTE PTR [bp+di+0x66]
+ 6d3:	d1 23                	shl    WORD PTR [bp+di],1
+ 6d5:	db df                	fcmovnu st,st(7)
+ 6d7:	d9 3b                	fnstcw WORD PTR [bp+di]
+ 6d9:	0f ef eb             	pxor   mm5,mm3
+ 6dc:	0f bc 2b             	bsf    bp,WORD PTR [bp+di]
+ 6df:	0f e5 3b             	pmulhw mm7,QWORD PTR [bp+di]
+ 6e2:	f2 0f 1b dd          	bndcn  bnd3,ebp
+ 6e6:	66 0f 6d 0b          	punpckhqdq xmm1,XMMWORD PTR [bp+di]
+ 6ea:	66 ff 0b             	dec    DWORD PTR [bp+di]
+ 6ed:	66 ff 13             	call   DWORD PTR [bp+di]
+ 6f0:	d9 33                	fnstenv [bp+di]
+ 6f2:	d1 0b                	ror    WORD PTR [bp+di],1
+ 6f4:	75 54                	jne    0x74a
+ 6f6:	83 03 04             	add    WORD PTR [bp+di],0x4
+ 6f9:	d9 fa                	fsqrt
+ 6fb:	66 0f 3a cf d9 63    	gf2p8affineinvqb xmm3,xmm1,0x63
+ 701:	f2 0f 2a 13          	cvtsi2sd xmm2,DWORD PTR [bp+di]
+ 705:	66 0f 3a 0e c7 ae    	pblendw xmm0,xmm7,0xae
+ 70b:	66 0f 38 3a 23       	pminuw xmm4,XMMWORD PTR [bp+di]
+ 710:	f3 0f 59 23          	mulss  xmm4,DWORD PTR [bp+di]
+ 714:	0f 01 f8             	swapgs
+ 717:	0f 38 02 fc          	phaddd mm7,mm4
+ 71b:	0f 0f cb a7          	pfrsqit1 mm1,mm3
+ 71f:	f7 13                	not    WORD PTR [bp+di]
+ 721:	66 0f 38 f5 1b       	wrussd [bp+di],ebx
+ 726:	66 0f b7 03          	movzx  eax,WORD PTR [bp+di]
+ 72a:	66 0f 38 32 d4       	pmovzxbq xmm2,xmm4
+ 72f:	f6 2b                	imul   BYTE PTR [bp+di]
+ 731:	f3 0f 1e fa          	endbr64
+ 735:	66 0f 1c 0b          	nop    DWORD PTR [bp+di]
+ 739:	d3 1b                	rcr    WORD PTR [bp+di],cl
+ 73b:	83 1b 43             	sbb    WORD PTR [bp+di],0x43
+ 73e:	0f 38 05 33          	phsubw mm6,QWORD PTR [bp+di]
+ 742:	66 0f 3a df c0 d0    	aeskeygenassist xmm0,xmm0,0xd0
+ 748:	0f 92 23             	setb   BYTE PTR [bp+di]
+ 74b:	db 0b                	fisttp DWORD PTR [bp+di]
+ 74d:	66 0f 38 3e 03       	pmaxuw xmm0,XMMWORD PTR [bp+di]
+ 752:	7c 2b                	jl     0x77f
+ 754:	0f 70 e0 33          	pshufw mm4,mm0,0x33
+ 758:	0f 0f cb 9e          	pfadd  mm1,mm3
+ 75c:	66 0f 54 33          	andpd  xmm6,XMMWORD PTR [bp+di]
+ 760:	0f 9f 03             	setg   BYTE PTR [bp+di]
+ 763:	6e                   	outs   dx,BYTE PTR ds:[si]
+ 764:	66 0f 2f 3b          	comisd xmm7,QWORD PTR [bp+di]
+ 768:	f2 0f d0 13          	addsubps xmm2,XMMWORD PTR [bp+di]
+ 76c:	66 0f ba 2b 0c       	bts    DWORD PTR [bp+di],0xc
+ 771:	9e                   	sahf
+ 772:	0f 0e                	femms
+ 774:	f6 13                	not    BYTE PTR [bp+di]
+ 776:	0f 9e d0             	setle  al
+ 779:	0f 33                	rdpmc
+ 77b:	f3 0f 5d fc          	minss  xmm7,xmm4
+ 77f:	66 83 1b e3          	sbb    DWORD PTR [bp+di],0xffffffe3
+ 783:	0f 00 23             	verr   WORD PTR [bp+di]
+ 786:	f2 0f 5c 1b          	subsd  xmm3,QWORD PTR [bp+di]
+ 78a:	0f 38 cc e7          	sha256msg1 xmm4,xmm7
+ 78e:	e2 f4                	loop   0x784
+ 790:	c3                   	ret
+ 791:	66 0f ae f6          	tpause esi
+ 795:	78 a0                	js     0x737
+ 797:	0f da 03             	pminub mm0,QWORD PTR [bp+di]
+ 79a:	d9 f7                	fincstp
+ 79c:	de ec                	fsubp  st(4),st
+ 79e:	d3 03                	rol    WORD PTR [bp+di],cl
+ 7a0:	0f 91 2b             	setno  BYTE PTR [bp+di]
+ 7a3:	da 23                	fisub  DWORD PTR [bp+di]
+ 7a5:	82 1b 41             	sbb    BYTE PTR [bp+di],0x41
+ 7a8:	0f c4 cf 72          	pinsrw mm1,edi,0x72
+ 7ac:	d9 23                	fldenv [bp+di]
+ 7ae:	0f 68 33             	punpckhbw mm6,QWORD PTR [bp+di]
+ 7b1:	d3 13                	rcl    WORD PTR [bp+di],cl
+ 7b3:	df 23                	fbld   TBYTE PTR [bp+di]
+ 7b5:	fb                   	sti
+ 7b6:	dc 03                	fadd   QWORD PTR [bp+di]
+ 7b8:	6f                   	outs   dx,WORD PTR ds:[si]
+ 7b9:	0f 6e c1             	movd   mm0,ecx
+ 7bc:	66 0f e7 3b          	movntdq XMMWORD PTR [bp+di],xmm7
+ 7c0:	da 1b                	ficomp DWORD PTR [bp+di]
+ 7c2:	0f 5e 33             	divps  xmm6,XMMWORD PTR [bp+di]
+ 7c5:	83 23 ec             	and    WORD PTR [bp+di],0xffec
+ 7c8:	0f 18 0b             	prefetcht0 BYTE PTR [bp+di]
+ 7cb:	0f 0f cb bf          	pavgusb mm1,mm3
+ 7cf:	66 0f 3a 44 0b c0    	pclmulqdq xmm1,XMMWORD PTR [bp+di],0xc0
+ 7d5:	e3 b3                	jcxz   0x78a
+ 7d7:	0f 0f cb b4          	pfmul  mm1,mm3
+ 7db:	dc 1b                	fcomp  QWORD PTR [bp+di]
+ 7dd:	0f f6 c2             	psadbw mm0,mm2
+ 7e0:	d8 33                	fdiv   DWORD PTR [bp+di]
+ 7e2:	66 83 33 6d          	xor    DWORD PTR [bp+di],0x6d
+ 7e6:	f3 0f 2b 3b          	movntss DWORD PTR [bp+di],xmm7
+ 7ea:	df 0b                	fisttp WORD PTR [bp+di]
+ 7ec:	0f 01 d9             	vmmcall
+ 7ef:	0f e8 d5             	psubsb mm2,mm5
+ 7f2:	da e9                	fucompp
+ 7f4:	f3 0f 38 df 3b       	aesdec256kl xmm7,[bp+di]
+ 7f9:	66 dd 23             	frstord [bp+di]
+ 7fc:	d3 33                	shl    WORD PTR [bp+di],cl
+ 7fe:	0f 29 0b             	movaps XMMWORD PTR [bp+di],xmm1
+ 801:	f2 0f e6 c8          	cvtpd2dq xmm1,xmm0
+ 805:	0f 01 fa             	monitorx
+ 808:	66 0f 50 c4          	movmskpd eax,xmm4
+ 80c:	0f 01 c0             	enclv
+ 80f:	0f 9a fe             	setp   dh
+ 812:	66 0f d0 f2          	addsubpd xmm6,xmm2
+ 816:	66 cf                	iretd
+ 818:	f3 0f 5c 0b          	subss  xmm1,DWORD PTR [bp+di]
+ 81c:	d9 e8                	fld1
+ 81e:	0f 38 09 2b          	psignw mm5,QWORD PTR [bp+di]
+ 822:	66 ff 1b             	call   FWORD PTR [bp+di]
+ 825:	fe 0b                	dec    BYTE PTR [bp+di]
+ 827:	db e0                	fneni(8087 only)
+ 829:	0f 49 f3             	cmovns si,bx
+ 82c:	dd eb                	fucomp st(3)
+ 82e:	66 0f 14 d0          	unpcklpd xmm2,xmm0
+ 832:	66 0f 38 20 3b       	pmovsxbw xmm7,QWORD PTR [bp+di]
+ 837:	0f 01 e1             	smsw   cx
+ 83a:	0f 00 d3             	lldt   bx
+ 83d:	d5 fc                	aad    0xfc
+ 83f:	a5                   	movs   WORD PTR es:[di],WORD PTR ds:[si]
+ 840:	2f                   	das
+ 841:	f6 3b                	idiv   BYTE PTR [bp+di]
+ 843:	66 60                	pushad
+ 845:	d9 d0                	fnop
+ 847:	0f 62 23             	punpckldq mm4,DWORD PTR [bp+di]
+ 84a:	d8 ff                	fdivr  st,st(7)
+ 84c:	66 0f 51 2b          	sqrtpd xmm5,XMMWORD PTR [bp+di]
+ 850:	0f b2 23             	lss    sp,DWORD PTR [bp+di]
+ 853:	f2 0f 5d cf          	minsd  xmm1,xmm7
+ 857:	66 0f 38 80 0b       	invept ecx,OWORD PTR [bp+di]
+ 85c:	f2 0f 38 f1 13       	crc32  edx,WORD PTR [bp+di]
+ 861:	0f 47 23             	cmova  sp,WORD PTR [bp+di]
+ 864:	66 c3                	retd
+ 866:	0f 01 dd             	clgi
+ 869:	0f 4f e1             	cmovg  sp,cx
+ 86c:	0f 01 cb             	stac
+ 86f:	66 83 2b 43          	sub    DWORD PTR [bp+di],0x43
+ 873:	66 0f 6c 13          	punpcklqdq xmm2,XMMWORD PTR [bp+di]
+ 877:	0f e1 f2             	psraw  mm6,mm2
+ 87a:	0f 60 33             	punpcklbw mm6,DWORD PTR [bp+di]
+ 87d:	0f 3a 0f 2b 6b       	palignr mm5,QWORD PTR [bp+di],0x6b
+ 882:	f3 0f 38 d8 0b       	aesdecwide128kl [bp+di]
+ 887:	dc 3b                	fdivr  QWORD PTR [bp+di]
+ 889:	0f 66 cd             	pcmpgtd mm1,mm5
+ 88c:	df 3b                	fistp  QWORD PTR [bp+di]
+ 88e:	0f c7 0b             	cmpxchg8b QWORD PTR [bp+di]
+ 891:	66 0f 01 13          	lgdtd  [bp+di]
+ 895:	d9 ed                	fldln2
+ 897:	0f de 1b             	pmaxub mm3,QWORD PTR [bp+di]
+ 89a:	d9 eb                	fldpi
+ 89c:	9d                   	popf
+ 89d:	66 0f c2 23 f2       	cmppd  xmm4,XMMWORD PTR [bp+di],0xf2
+ 8a2:	0f 03 2b             	lsl    bp,WORD PTR [bp+di]
+ 8a5:	66 0f 3a 41 f7 8b    	dppd   xmm6,xmm7,0x8b
+ 8ab:	66 0f 3a 0a f0 4a    	roundss xmm6,xmm0,0x4a
+ 8b1:	0f c0 0b             	xadd   BYTE PTR [bp+di],cl
+ 8b4:	f3 0f 38 fa eb       	encodekey128 ebp,ebx
+ 8b9:	0f 2a 3b             	cvtpi2ps xmm7,QWORD PTR [bp+di]
+ 8bc:	66 0f ae 3b          	clflushopt BYTE PTR [bp+di]
+ 8c0:	1f                   	pop    ds
+ 8c1:	66 0f 3a 14 23 8d    	pextrb BYTE PTR [bp+di],xmm4,0x8d
+ 8c7:	de 03                	fiadd  WORD PTR [bp+di]
+ 8c9:	f2 0f 01 e8          	xsusldtrk
+ 8cd:	0f 6f d8             	movq   mm3,mm0
+ 8d0:	66 83 03 5c          	add    DWORD PTR [bp+di],0x5c
+ 8d4:	79 83                	jns    0x859
+ 8d6:	0f 01 ef             	wrpkru
+ 8d9:	66 0f 55 33          	andnpd xmm6,XMMWORD PTR [bp+di]
+ 8dd:	66 0f 01 cc          	tdcall
+ 8e1:	0f 97 e0             	seta   al
+ 8e4:	0f 2b 0b             	movntps XMMWORD PTR [bp+di],xmm1
+ 8e7:	66 0f 5f 2b          	maxpd  xmm5,XMMWORD PTR [bp+di]
+ 8eb:	0f 01 ca             	clac
+ 8ee:	0f 38 01 ce          	phaddw mm1,mm6
+ 8f2:	0f 01 1b             	lidtw  [bp+di]
+ 8f5:	d8 d7                	fcom   st(7)
+ 8f7:	c9                   	leave
+ 8f8:	0f a2                	cpuid
+ 8fa:	0f 0f cb 8a          	pfnacc mm1,mm3
+ 8fe:	0f c7 f1             	rdrand cx
+ 901:	0f 38 06 eb          	phsubd mm5,mm3
+ 905:	f3 0f 70 0b 6b       	pshufhw xmm1,XMMWORD PTR [bp+di],0x6b
+ 90a:	66 0f 3a 17 03 ad    	extractps DWORD PTR [bp+di],xmm0,0xad
+ 910:	0f db 23             	pand   mm4,QWORD PTR [bp+di]
+ 913:	0f 1c 03             	cldemote BYTE PTR [bp+di]
+ 916:	0f e2 c7             	psrad  mm0,mm7
+ 919:	f6 23                	mul    BYTE PTR [bp+di]
+ 91b:	f3 0f 38 f6 0b       	adox   ecx,DWORD PTR [bp+di]
+ 920:	7f 8b                	jg     0x8ad
+ 922:	66 0f 56 de          	orpd   xmm3,xmm6
+ 926:	1a 33                	sbb    dh,BYTE PTR [bp+di]
+ 928:	60                   	pusha
+ 929:	0f b1 c4             	cmpxchg sp,ax
+ 92c:	f2 0f ae f0          	umwait eax
+ 930:	66 0f 2c 0b          	cvttpd2pi mm1,XMMWORD PTR [bp+di]
+ 934:	0f 58 c1             	addps  xmm0,xmm1
+ 937:	da 13                	ficom  DWORD PTR [bp+di]
+ 939:	0f 51 2b             	sqrtps xmm5,XMMWORD PTR [bp+di]
+ 93c:	0f 48 ea             	cmovs  bp,dx
+ 93f:	d9 f4                	fxtract
+ 941:	d0 1b                	rcr    BYTE PTR [bp+di],1
+ 943:	0f c7 33             	vmptrld QWORD PTR [bp+di]
+ 946:	f2 0f 5e 0b          	divsd  xmm1,QWORD PTR [bp+di]
+ 94a:	0f d1 23             	psrlw  mm4,QWORD PTR [bp+di]
+ 94d:	0f ba 2b 90          	bts    WORD PTR [bp+di],0x90
+ 951:	66 0f ae 33          	clwb   BYTE PTR [bp+di]
+ 955:	de 0b                	fimul  WORD PTR [bp+di]
+ 957:	0f 01 de             	skinit
+ 95a:	66 0f 3a 61 0b 40    	pcmpestri xmm1,XMMWORD PTR [bp+di],0x40
+ 960:	f6 db                	neg    bl
+ 962:	f3 0f 38 dd 1b       	aesdec128kl xmm3,[bp+di]
+ 967:	f3 0f 58 d5          	addss  xmm2,xmm5
+ 96b:	f3 0f 53 e4          	rcpss  xmm4,xmm4
+ 96f:	66 9c                	pushfd
+ 971:	df 33                	fbstp  TBYTE PTR [bp+di]
+ 973:	0f ae 0b             	fxrstor [bp+di]
+ 976:	66 0f 38 33 13       	pmovzxwd xmm2,QWORD PTR [bp+di]
+ 97b:	f3 0f 5a 03          	cvtss2sd xmm0,DWORD PTR [bp+di]
+ 97f:	da d5                	fcmovbe st,st(5)
+ 981:	f3 0f 38 dc d3       	loadiwkey xmm2,xmm3
+ 986:	0f 59 c0             	mulps  xmm0,xmm0
+ 989:	0f 53 3b             	rcpps  xmm7,XMMWORD PTR [bp+di]
+ 98c:	f3 0f 2d de          	cvtss2si ebx,xmm6
+ 990:	0f d5 03             	pmullw mm0,QWORD PTR [bp+di]
+ 993:	d9 2b                	fldcw  WORD PTR [bp+di]
+ 995:	fa                   	cli
+ 996:	0f 18 03             	prefetchnta BYTE PTR [bp+di]
+ 999:	0f aa                	rsm
+ 99b:	66 17                	popd   ss
+ 99d:	f3 0f 38 f8 1b       	enqcmds bx,[bp+di]
+ 9a2:	0f 6a dc             	punpckhdq mm3,mm4
+ 9a5:	66 0f 01 1b          	lidtd  [bp+di]
+ 9a9:	f3 0f ae f6          	umonitor si
+ 9ad:	0f b4 23             	lfs    sp,DWORD PTR [bp+di]
+ 9b0:	f7 33                	div    WORD PTR [bp+di]
+ 9b2:	da cd                	fcmove st,st(5)
+ 9b4:	fd                   	std
+ 9b5:	66 0f 38 3f e5       	pmaxud xmm4,xmm5
+ 9ba:	83 0b 08             	or     WORD PTR [bp+di],0x8
+ 9bd:	66 0f 38 dc ca       	aesenc xmm1,xmm2
+ 9c2:	0f 65 e1             	pcmpgtw mm4,mm1
+ 9c5:	0f d2 33             	psrld  mm6,QWORD PTR [bp+di]
+ 9c8:	d9 e5                	fxam
+ 9ca:	83 33 b3             	xor    WORD PTR [bp+di],0xffb3
+ 9cd:	d9 f0                	f2xm1
+ 9cf:	0f 05                	syscall
+ 9d1:	66 f7 23             	mul    DWORD PTR [bp+di]
+ 9d4:	c7 03 08 a0          	mov    WORD PTR [bp+di],0xa008
+ 9d8:	37                   	aaa
+ 9d9:	86 0f                	xchg   BYTE PTR [bx],cl
+ 9db:	01 d5                	add    bp,dx
+ 9dd:	66 0f 73 df a8       	psrldq xmm7,0xa8
+ 9e2:	f6 0b 9a             	test   BYTE PTR [bp+di],0x9a
+ 9e5:	0f 01 d0             	xgetbv
+ 9e8:	0f 41 3b             	cmovno di,WORD PTR [bp+di]
+ 9eb:	0f ae 13             	ldmxcsr DWORD PTR [bp+di]
+ 9ee:	0f 01 c6             	wrmsrns
+ 9f1:	d9 13                	fst    DWORD PTR [bp+di]
+ 9f3:	0f 01 fb             	mwaitx
+ 9f6:	f3 0f 12 3b          	movsldup xmm7,XMMWORD PTR [bp+di]
+ 9fa:	66 0f 3a 60 f0 aa    	pcmpestrm xmm6,xmm0,0xaa
+ a00:	0f 96 cf             	setbe  bh
+ a03:	d9 c2                	fld    st(2)
+ a05:	dd 0b                	fisttp QWORD PTR [bp+di]
+ a07:	db 1b                	fistp  DWORD PTR [bp+di]
+ a09:	0f fb 0b             	psubq  mm1,QWORD PTR [bp+di]
+ a0c:	d0 0b                	ror    BYTE PTR [bp+di],1
+ a0e:	0f ea 3b             	pminsw mm7,QWORD PTR [bp+di]
+ a11:	0f 01 c8             	monitor
+ a14:	0f 4b 0b             	cmovnp cx,WORD PTR [bp+di]
+ a17:	66 0f 38 17 0b       	ptest  xmm1,XMMWORD PTR [bp+di]
+ a1c:	66 0f 01 03          	sgdtd  [bp+di]
+ a20:	0f e9 3b             	psubsw mm7,QWORD PTR [bp+di]
+ a23:	66 d3 3b             	sar    DWORD PTR [bp+di],cl
+ a26:	0f d7 cd             	pmovmskb ecx,mm5
+ a29:	66 0f 38 31 da       	pmovzxbd xmm3,xmm2
+ a2e:	66 0f 38 dd c4       	aesenclast xmm0,xmm4
+ a33:	66 0f 38 21 c9       	pmovsxbd xmm1,xmm1
+ a38:	0f c2 c1 97          	cmpps  xmm0,xmm1,0x97
+ a3c:	61                   	popa
+ a3d:	0f 0f cb 90          	pfcmpge mm1,mm3
+ a41:	f8                   	clc
+ a42:	66 0f 38 15 33       	blendvpd xmm6,XMMWORD PTR [bp+di],xmm0
+ a47:	66 0f 38 f6 2b       	adcx   ebp,DWORD PTR [bp+di]
+ a4c:	d2 cb                	ror    bl,cl
+ a4e:	f3 0f bd d7          	lzcnt  dx,di
+ a52:	f2 0f c2 e8 b4       	cmpsd  xmm5,xmm0,0xb4
+ a57:	f3 0f ae d4          	wrfsbase sp
+ a5b:	f3 0f 01 e8          	setssbsy
+ a5f:	99                   	cwd
+ a60:	db 3b                	fstp   TBYTE PTR [bp+di]
+ a62:	66 0f 1a 03          	bndmov bnd0,(bad)
+ a66:	dd c7                	ffree  st(7)
+ a68:	d9 ec                	fldlg2
+ a6a:	da dd                	fcmovu st,st(5)
+ a6c:	66 0f 38 f8 2b       	movdir64b bp,[bp+di]
+ a71:	0f 0f cb 9a          	pfsub  mm1,mm3
+ a75:	da c1                	fcmovb st,st(1)
+ a77:	0f 64 13             	pcmpgtb mm2,QWORD PTR [bp+di]
+ a7a:	66 0f ba 33 03       	btr    DWORD PTR [bp+di],0x3
