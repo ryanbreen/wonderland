@@ -4,7 +4,7 @@ use crate::{
     ask::{Client, Mode, Question, Use},
     cache::Kind,
     keys::{failed, Wish},
-    list, ssh, Agent, Result, LIKE,
+    list, Agent, Result, LIKE,
 };
 use bu_assuan::{
     fault::{self, Fault, AGENT},
@@ -732,7 +732,7 @@ impl Session {
         }
         let not = || Fault::new(AGENT, fault::NO_ALGORITHM);
         if words.value("format") == "ssh" {
-            let own = ssh::blob(&key).ok_or_else(not)?;
+            let own = key.ssh().ok_or_else(not)?;
             let name = bu_ssh::wire::Fields(&own).string().map_err(|_| not())?;
             let own = text(&bu_ssh::key::encode(&own));
             return data(client, format!("{} {own} (none)", text(name)).as_bytes());
@@ -1290,6 +1290,59 @@ mod tests {
             assert!(answer
                 .split_inclusive(|b| *b == b'\n')
                 .all(|own| own.len() <= 1000));
+        });
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+    #[test]
+    fn whatever_ssh_says_gets_an_answer() {
+        let home = std::env::temp_dir().join(format!("gpg-agent-ssh-{}", std::process::id()));
+        let own = agent(&home);
+        let make = b"GENKEY --no-protection\nD (genkey(ecc(curve 7:Ed25519)(flags eddsa)))\nEND\n";
+        let made = String::from_utf8_lossy(&told(&own, make)).into_owned();
+        let grip = made.split("KEYGRIP ").nth(1).unwrap()[..40].to_owned();
+        std::fs::write(home.join("sshcontrol"), format!("{grip} 0\n")).unwrap();
+        let mut client = Client {
+            talk: None,
+            socket: None,
+            front: Front::default(),
+            mode: Mode::Ask,
+            notify: false,
+            far: false,
+        };
+        let mut say = |raw: &[u8]| own.answer(&mut client, raw);
+        let long = |own: &[u8]| [&(own.len() as u32).to_be_bytes()[..], own].concat();
+        // The list has the one key, which signs, and another one cannot come in without a question.
+        let list = say(&[11]);
+        assert_eq!(list[..5], [12, 0, 0, 0, 1]);
+        let size = u32::from_be_bytes(list[5..9].try_into().unwrap()) as usize;
+        let blob = &list[9..9 + size];
+        let sign = [&[13][..], &long(blob), &long(b"a message"), &[0; 4]].concat();
+        assert_eq!(say(&sign)[0], 14);
+        // The first key of RFC 8032, 7.1.
+        let digits = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60\
+                      d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let key: Vec<u8> = (0..64)
+            .map(|at| u8::from_str_radix(&digits[2 * at..2 * at + 2], 16).unwrap())
+            .collect();
+        let half = long(&key[32..]);
+        let fields = [&long(b"ssh-ed25519")[..], &half, &long(&key), &long(b"me")].concat();
+        let add = [&[17][..], &fields].concat();
+        assert_eq!(say(&add), [5]);
+        let limited = [&[25][..], &fields, &[1, 0, 0, 0, 9, 2]].concat();
+        let remove = [&[18][..], &long(blob)].concat();
+        let all = [
+            vec![11],
+            sign,
+            add,
+            limited,
+            remove,
+            vec![27, 0, 0, 0, 1, b'x'],
+        ];
+        bu_damage::run("messages of ssh", 4000, 1 << 20, &all, |raw| {
+            // Locked, it would answer nothing else.
+            if raw.first().is_some_and(|own| !matches!(own, 22 | 23)) {
+                assert!(!say(raw).is_empty());
+            }
         });
         std::fs::remove_dir_all(&home).unwrap();
     }

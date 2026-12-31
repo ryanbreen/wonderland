@@ -78,6 +78,7 @@ const OWN: &[Known] = &[
     command("delete-secret-and-public-keys"),
     command("import-ownertrust"),
     command("export-ownertrust"),
+    command("export-ssh-key"),
     command("check-trustdb"),
     command("update-trustdb"),
     command("quick-set-ownertrust"),
@@ -314,7 +315,6 @@ const SECRET: &[Known] = &[
 ];
 /// The rest that others have.
 const REST: &[Known] = &[
-    command("export-ssh-key"),
     command("server"),
     command("tofu-policy"),
     command("list-trustdb"),
@@ -1804,6 +1804,7 @@ Commands for keys:
                                 read how far owners are trusted
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
+      --export-ssh-key KEY      write a public key as a line for ssh
 
 Commands that ask others:
       --receive-keys KEY...     get keys from a keyserver by their fingerprints

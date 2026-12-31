@@ -4,7 +4,7 @@ use crate::{
     cache::Kind,
     now,
     session::{data, status, Words},
-    ssh::{blob, Entry},
+    ssh::Entry,
     Agent, Result,
 };
 use bu_assuan::fault::{self, Fault, AGENT};
@@ -86,7 +86,7 @@ fn line(
         true => "1",
         false => "-",
     };
-    let print = print.and_then(|own| Some(own.text(&blob(&found.as_ref()?.0)?)));
+    let print = print.and_then(|own| Some(own.text(&found.as_ref()?.0.ssh()?)));
     let print = print.as_deref().unwrap_or("-");
     let life = entry.and_then(|own| own.life);
     let life = life.map_or("-".into(), |own| own.to_string());

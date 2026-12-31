@@ -214,6 +214,7 @@ impl Gpg {
             "search-keys" => ("search-keys", "keyserver search failed"),
             "refresh-keys" => ("refresh-keys", "keyserver refresh failed"),
             "fetch-keys" => ("fetch-keys", "key fetch failed"),
+            "export-ssh-key" => ("export-ssh-key", "export as ssh key failed"),
             _ => return None,
         };
         // These tell which file it was.
@@ -244,6 +245,7 @@ impl Gpg {
             "fetch-keys" => self.fetch(operands),
             "locate-keys" | "locate-external-keys" => self.locate(operands),
             "export" | "export-secret-keys" | "export-secret-subkeys" => self.export(operands),
+            "export-ssh-key" => self.export_for_ssh(operands),
             "generate-key" | "full-generate-key" => self.generate(operands),
             "quick-generate-key" => self.quick_generate(operands),
             "quick-add-key" => self.quick_add_key(operands),

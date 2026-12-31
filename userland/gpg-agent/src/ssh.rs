@@ -72,30 +72,6 @@ const HEAD: &str = "\
 # off. ssh-add adds lines here.
 ";
 
-/// A public key in the form of ssh (RFC 4253, 6.6, RFC 5656, 3.1, and RFC 8709, 4).
-pub fn blob(key: &PublicKey) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    match key.algorithm {
-        algorithm::RSA | algorithm::RSA_SIGNS => {
-            out.string(b"ssh-rsa");
-            out.integer(&key.numbers[1]);
-            out.integer(&key.numbers[0]);
-        }
-        algorithm::EDDSA if key.curve()?.bits == 255 => {
-            out.string(b"ssh-ed25519");
-            let own = &key.numbers[1];
-            out.string(own.strip_prefix(b"\x40").unwrap_or(own));
-        }
-        algorithm::ECDSA => {
-            let own = curve_name(key)?;
-            out.string(format!("ecdsa-sha2-{own}").as_bytes());
-            out.string(own.as_bytes());
-            out.string(&key.numbers[1]);
-        }
-        _ => return None,
-    }
-    Some(out)
-}
 fn curve_name(key: &PublicKey) -> Option<&'static str> {
     let own = key.curve()?.name;
     own.starts_with("nistp").then_some(own)
@@ -255,7 +231,7 @@ impl Agent {
         all.sort_by_key(|own| own.0);
         let whole = |(_, own): (i32, Entry)| {
             let (key, kept) = self.found(&own.grip).ok()?;
-            blob(&key)?;
+            key.ssh()?;
             Some((own, key, kept.remark.unwrap_or_else(|| b"(none)".to_vec())))
         };
         all.into_iter().filter_map(whole).collect()
@@ -330,7 +306,7 @@ impl Agent {
         let mut fields = Fields(raw);
         let bad = || Fault::new(AGENT, fault::NO_ALGORITHM);
         let key = private(&mut fields).ok_or_else(bad)?;
-        let public = blob(&key.key).ok_or_else(bad)?;
+        let public = key.key.ssh().ok_or_else(bad)?;
         let comment = fields.string().map_err(|_| bad())?;
         let limits = match has_limits {
             true => Limits::read(&mut fields).map_err(|_| bad())?,
@@ -406,7 +382,7 @@ impl Agent {
         signed(&own.key, message, flags)
     }
     /// The answer to a message.
-    fn answer(&self, client: &mut Client, message: &[u8]) -> Vec<u8> {
+    pub fn answer(&self, client: &mut Client, message: &[u8]) -> Vec<u8> {
         let (kind, rest) = (message[0], &message[1..]);
         let mut lock = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let digest = |salt: &[u8], word: &[u8]| Hash::SHA256.of(&[salt, word]);
@@ -439,7 +415,7 @@ impl Agent {
                 let mut out = vec![IDENTITIES_ANSWER];
                 out.number(all.len() as u32);
                 for (_, key, comment) in all {
-                    out.string(&blob(&key).unwrap_or_default());
+                    out.string(&key.ssh().unwrap_or_default());
                     out.string(&comment);
                 }
                 Ok(out)
@@ -515,5 +491,5 @@ fn a_key_has_two_forms() {
     let key = read(&raw).unwrap();
     let grip = "75B92D346CF94FC1FAD9FFE7BFA2AC55A920F2A2";
     assert_eq!(hex(&key.keygrip().unwrap()), grip);
-    assert_eq!(blob(&key).unwrap(), raw);
+    assert_eq!(key.ssh().unwrap(), raw);
 }

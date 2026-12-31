@@ -3,20 +3,24 @@
 use crate::{
     filter::{of_key, of_user, Filter},
     options::Exports,
+    people::Fit,
     Gpg,
 };
 use bu_pgp::{
-    algorithm::Hash,
+    algorithm::{self, Hash},
     armor::Writer,
     key::PublicKey,
-    keyblock::{Keyblock, State, Verdict},
+    keyblock::{Keyblock, State, Verdict, ALL, AUTHENTICATES},
     packet::{tag, written},
     private,
-    say::{hex, shown, Console, Result},
+    ring::Who,
+    say::{hex, shown, Console, Failure, Result},
     signature::{mailbox, sub, Signature},
 };
 use bu_secret::Secret;
 use std::{collections::HashMap, ffi::OsString, ops::Range};
+
+const OWN: u32 = 2 << 24;
 
 /// Whether a signature is for one place only.
 pub fn is_local(sig: &Signature) -> bool {
@@ -113,6 +117,64 @@ impl Gpg {
             }
         }
         self.written_out(whole, Some(privates), [count, secret])
+    }
+    /// The public key of somebody as a line for ssh: the newest part that logs in, or the one that
+    /// was named.
+    pub fn export_for_ssh(&self, operands: &[OsString]) -> Result<()> {
+        let [name] = operands else {
+            return Err(self.usage("--export-ssh-key <user-id>"));
+        };
+        self.need_trust()?;
+        let raw = name.as_encoded_bytes();
+        let fails = |e: Failure| {
+            let name = shown(raw);
+            self.con
+                .log(format_args!("key \"{name}\" not found: {}", e.text));
+            e
+        };
+        let who = Who::read(raw).map_err(fails)?;
+        let fits = self.rings.keys().filter(|own| who.fits(own).is_some());
+        let mut all: Vec<&Keyblock> = Vec::new();
+        for own in fits {
+            if all.iter().all(|one| one.primary != own.primary) {
+                all.push(own);
+            }
+        }
+        let is_name = !matches!(who, Who::Id(_) | Who::Exactly(_) | Who::Grip(_));
+        for own in &all {
+            (0..=usize::from(is_name)).for_each(|_| drop(self.checker().look(own, 0)));
+        }
+        let block = match all[..] {
+            [] => return Err(fails(Failure::no_key())),
+            [own] => own,
+            _ => return Err(fails(Failure::new("Ambiguous name", OWN + 107))),
+        };
+        let exactly = who.fits(block).filter(|_| matches!(who, Who::Exactly(_)));
+        let state = self.state(block);
+        // Whoever names a part knows what for.
+        let usage = if exactly.is_some() {
+            ALL
+        } else {
+            AUTHENTICATES
+        };
+        let Fit::Good(at) = self.fit(block, &state, usage, exactly) else {
+            return Err(fails(Failure::new("Unusable public key", OWN + 53)));
+        };
+        let key = block.keys().nth(at).ok_or_else(Failure::no_key)?;
+        let raw = key.ssh().ok_or_else(|| match key.algorithm {
+            algorithm::ECDSA | algorithm::EDDSA => {
+                Failure::new("Unknown elliptic curve", OWN + 188)
+            }
+            _ => Failure::new("Unsupported algorithm", OWN + 84),
+        })?;
+        let kind = raw.get(4..).and_then(|own| own.split(|b| *b == 0).next());
+        let kind = String::from_utf8_lossy(kind.unwrap_or_default());
+        let text = bu_dns::text::base64(&raw);
+        let id = key.long_id();
+        let line = format!("{kind} {text} openpgp:0x{}\n", &id[id.len() - 8..]);
+        let mut to = self.output(None)?;
+        to.write_all(line.as_bytes())?;
+        Ok(to.finish()?)
     }
     /// The packets for the private parts of a key. None if one of them could not be had, which is
     /// told.
