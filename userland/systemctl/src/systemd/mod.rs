@@ -126,7 +126,7 @@ impl Options {
     /// Refuses what a verb cannot do at this place.
     fn allow(&self, verb: &str, on: On, words: &[&str]) -> Did<()> {
         let far = self.host().is_some();
-        if far && self.place.scope != Scope::System {
+        if far && self.global() {
             return fail("Cannot access user instance remotely.");
         }
         if self.root().is_some() && on == Bus {

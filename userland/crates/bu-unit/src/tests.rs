@@ -153,6 +153,53 @@ fn links_do_not_leave_the_root() {
     assert!(fs::symlink_metadata(link).is_ok());
 }
 
+/// Somebody else can put a link in the place of a folder after it was looked at.
+#[test]
+fn a_folder_that_became_a_link_is_not_gone_through() {
+    let root = Root::new("swapped");
+    let units = root.units();
+    let outside = root.0.with_extension("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(root.0.join("etc")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.0.join("etc/systemd")).unwrap();
+    let top = units.top.as_ref().unwrap();
+    for make in [false, true] {
+        assert!(down(top, Path::new("etc/systemd/system"), make).is_err());
+        assert!(down(top, Path::new("etc/systemd"), make).is_err());
+    }
+    let empty = fs::read_dir(&outside).unwrap().next().is_none();
+    fs::remove_dir(&outside).unwrap();
+    assert!(empty);
+    assert!(down(top, Path::new("etc/units/system"), true).is_ok());
+    assert!(root.0.join("etc/units/system").is_dir());
+}
+
+/// Links from before /lib became one to /usr/lib.
+#[test]
+fn links_to_the_same_file_are_the_same() {
+    let root = Root::new("moved");
+    root.unit("ssh.service", "WantedBy=a.target\nAlias=sshd.service");
+    root.file("usr/lib/systemd/system-preset/1.preset", "enable *\n");
+    let own = root.0.join("etc/systemd/system");
+    fs::create_dir_all(own.join("a.target.wants")).unwrap();
+    std::os::unix::fs::symlink("usr/lib", root.0.join("lib")).unwrap();
+    for name in ["a.target.wants/ssh.service", "sshd.service"] {
+        std::os::unix::fs::symlink("/lib/systemd/system/ssh.service", own.join(name)).unwrap();
+    }
+    let units = root.units();
+    let how = How::default();
+    let on = [
+        units.enable(&["ssh.service"], how),
+        units.preset_all(Mode::Full, how),
+    ];
+    let made = |change: &Change| matches!(change, Change::Made(..) | Change::Failed(_));
+    for out in on {
+        assert!(!out.changes.iter().any(made), "{out:?}");
+    }
+    assert_eq!(root.state("sshd.service"), "alias");
+    assert_eq!(units.disable(&["ssh.service"], how).changes.len(), 2);
+}
+
 #[test]
 fn presets_say_what_is_enabled() {
     let root = Root::new("preset");

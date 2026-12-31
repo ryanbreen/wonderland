@@ -2,7 +2,10 @@
 use super::{fail, manager::Manager, Did, Options};
 use crate::safe;
 use bu_dbus::{Error, Value};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 /// The method of a verb, the type of its job, and whether it stops a unit.
 struct Verb {
@@ -33,13 +36,28 @@ fn verb(word: &str) -> Verb {
     Verb { name, method, job }
 }
 
-/// Jobs that are not done yet, by their objects, with the names of their units.
+const LOST: &str = "Failed to wait for response";
+
+/// Jobs that are not done yet.
 #[derive(Default)]
-pub struct Jobs(HashMap<String, String>);
+pub struct Jobs {
+    /// The names of their units, by the objects of the jobs.
+    units: HashMap<String, String>,
+    /// They stop units.
+    stop: bool,
+}
 
 impl Jobs {
     pub fn add(&mut self, path: String, unit: String) {
-        self.0.insert(path, unit);
+        self.units.insert(path, unit);
+    }
+
+    /// How a job ended that a manager which started anew no longer has: what its unit came to.
+    fn result(&self, manager: &mut Manager, unit: &str) -> &'static str {
+        match manager.active(unit).as_deref() {
+            Ok("failed") if !self.stop => "failed",
+            _ => "done",
+        }
     }
 }
 
@@ -105,7 +123,10 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
         }
     }
     let mut status = 0;
-    let mut jobs = Jobs::default();
+    let mut jobs = Jobs {
+        stop: verb.job == "stop",
+        ..Jobs::default()
+    };
     let mut started = Vec::new();
     for name in names {
         if verb.job != "stop" {
@@ -229,8 +250,8 @@ fn marked(o: &Options, manager: &mut Manager) -> Did<u8> {
 
 /// Waits until the jobs are done, and until the units in `started` have ended again. A job can
 /// take as long as it takes.
-pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) -> Did<u8> {
-    let mut jobs = jobs.0;
+pub fn wait(o: &Options, manager: &mut Manager, mut jobs: Jobs, started: &[String]) -> Did<u8> {
+    let lost = |e: &Error| super::manager::refused::<bool>(LOST, e);
     let mut status = 0;
     let mut running: HashMap<String, String> = HashMap::new();
     for name in started {
@@ -239,16 +260,22 @@ pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) 
         }
     }
     let mut look: HashSet<String> = HashSet::new();
-    while !jobs.is_empty() || !running.is_empty() {
+    // Jobs that a manager which started anew does not know. It can have told of their end by then.
+    let mut gone: Vec<String> = Vec::new();
+    while !jobs.units.is_empty() || !running.is_empty() {
         // A unit counts as ended only when no job for it is left.
         for path in look.drain() {
             let Some(name) = running.get(&path) else {
                 continue;
             };
-            if jobs.values().any(|unit| unit == name) {
+            if jobs.units.values().any(|unit| unit == name) {
                 continue;
             }
-            let state = manager.get(&path, "ActiveState").ok();
+            let state = match manager.get(&path, "ActiveState") {
+                // The manager itself is away. When it is back, all units are looked at.
+                Err(e) if ["NoReply", "ServiceUnknown"].contains(&e.name()) => continue,
+                state => state.ok(),
+            };
             let state = state.and_then(|v| v.text().map(str::to_owned));
             match state.as_deref() {
                 Some("failed") => status = 1,
@@ -257,17 +284,40 @@ pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) 
             }
             running.remove(&path);
         }
-        if jobs.is_empty() && running.is_empty() {
+        if jobs.units.is_empty() && running.is_empty() {
             break;
         }
-        let signal = match manager.link.bus.signal(None) {
-            // The jobs were those of the manager that is gone.
+        let now = (!gone.is_empty()).then(Instant::now);
+        let signal = match manager.link.bus.signal(now) {
+            // With daemon-reexec it comes back, and has its jobs still.
             Ok(Some(signal)) if bu_dbus::lost(&signal) => {
-                return fail("Failed to wait for response: The service manager has gone")
+                if !manager.back().or_else(|e| lost(&e))? {
+                    return fail(format!("{LOST}: The service manager has gone"));
+                }
+                gone.clear();
+                for path in jobs.units.keys() {
+                    if !manager.has_job(path).or_else(|e| lost(&e))? {
+                        gone.push(path.clone());
+                    }
+                }
+                look.extend(running.keys().cloned());
+                continue;
             }
             Ok(Some(signal)) => signal,
-            Ok(None) => continue,
-            Err(e) => return super::manager::refused("Failed to wait for response", &e),
+            Ok(None) => {
+                for path in gone.drain(..) {
+                    let Some(unit) = jobs.units.remove(&path) else {
+                        continue;
+                    };
+                    let result = jobs.result(manager, &unit);
+                    if !ended(o, manager, &unit, result) {
+                        status = 1;
+                    }
+                }
+                look.extend(running.keys().cloned());
+                continue;
+            }
+            Err(e) => return super::manager::refused(LOST, &e),
         };
         let path = signal.path.as_deref().unwrap_or_default();
         if running.contains_key(path) {
@@ -277,7 +327,7 @@ pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) 
             continue;
         }
         let text = |n: usize| signal.body.get(n).and_then(Value::text).unwrap_or_default();
-        let Some(own) = jobs.remove(text(1)) else {
+        let Some(own) = jobs.units.remove(text(1)) else {
             continue;
         };
         let unit = if text(2).is_empty() { &*own } else { text(2) };

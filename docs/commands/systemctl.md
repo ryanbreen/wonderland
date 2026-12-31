@@ -4,7 +4,7 @@
 
 Show and control services.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 95 of its [96 test cases](../../userland/systemctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 97 of its [98 test cases](../../userland/systemctl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd, and files with `--root` · macOS: only files (`--root`) · FreeBSD: only files (`--root`) · Breenix: yes
 
@@ -103,7 +103,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   systemd: the manager of the system, your own one, or the unit files of all users. Breenix has only that of the system.
 
 - **`-H`**, **`--host=[USER@]HOST`**\
-  systemd: the system on another machine, over [ssh(1)](ssh.md). That machine needs systemd-stdio-bridge. Nothing is done on this one. `--user`, `--global`, `--root`, edit, cat, switch-root, and a second `--force` are refused with it.
+  systemd: the system on another machine, over [ssh(1)](ssh.md). That machine needs systemd-stdio-bridge. Nothing is done on this one. With `--user` it is your own manager there, which Debian's systemctl refuses. The shell there has to have `XDG_RUNTIME_DIR`, as after a login with pam\_systemd(8). `--global`, `--root`, edit, cat, switch-root, and a second `--force` are refused with it.
 
 - **`--no-reload`**, **`--no-warn`**, **`--no-ask-password`**\
   systemd: do not have the manager read the unit files after a change, do not warn, and do not ask for a password. Breenix does none of this in any case.
@@ -250,7 +250,7 @@ On Linux these also work without systemd, as in a container or a chroot: they th
   systemd: make a unit file from elsewhere known, without enabling it.
 
 - **`edit NAME...`**\
-  systemd: change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of, and a new drop-in can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
+  systemd: change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of. A new one, or one in the place of a link, is yours, and can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
 
 - **`revert NAME...`**\
   systemd: undo what edit, set-property, and mask have done, down to what the vendor has.
@@ -290,7 +290,7 @@ On Linux these also work without systemd, as in a container or a chroot: they th
 
 systemd: `SYSTEMD_OFFLINE=1` works on unit files alone, and 0 asks the manager also in a chroot. `SYSTEMCTL_INSTALL_CLIENT_SIDE=1` has the links made here. `SYSTEMCTL_FORCE_BUS=1` has root ask over the system's bus. `SYSTEMD_BUS_TIMEOUT` is how long to wait for an answer. `DBUS_SYSTEM_BUS_ADDRESS`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` say where the bus is, and `SYSTEMD_SSH` names another ssh. A program that runs with other rights than its caller ignores these.
 
-The other end of the system's bus has to be root, messagebus, or dbus, and that of a manager's own socket root or yourself. The command stops if it is somebody else.
+The other end of the system's bus has to be root, or the account messagebus or dbus if the socket or its folder belongs to it. That of a manager's own socket has to be root or yourself. The command stops if it is somebody else. In a user namespace that has no root, as bwrap(1) makes one, the owner of the usual socket can be the user that stands for all others there. That does not go for a socket that `DBUS_SYSTEM_BUS_ADDRESS` names. In a namespace that has another root, as in a rootless container, the bus of the machine outside is refused.
 
 ## Exit status
 

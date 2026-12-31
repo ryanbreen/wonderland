@@ -99,6 +99,8 @@
     {"id": "units-force", "argv": ["--root=.", "enable", "--force", "web"], "source": "gnu", "fixture": "units", "tree": ["etc/systemd"]},
     {"id": "units-alias-taken", "argv": ["--root=.", "enable", "www.service"], "source": "gnu", "fixture": "units", "tree": ["etc/systemd"]},
     {"id": "units-global", "argv": ["--root=.", "--global", "enable", "music"], "source": "gnu", "fixture": "units", "tree": ["etc/systemd"]},
-    {"id": "units-global-enabled", "argv": ["--root=.", "--global", "is-enabled", "music"], "source": "gnu", "fixture": "units"}
+    {"id": "units-global-enabled", "argv": ["--root=.", "--global", "is-enabled", "music"], "source": "gnu", "fixture": "units"},
+    {"id": "moved-enable", "argv": ["--root=.", "enable", "ssh"], "source": "gnu", "fixture": "moved", "tree": ["etc/systemd"]},
+    {"id": "moved-preset-all", "argv": ["--root=.", "preset-all"], "source": "gnu", "fixture": "moved", "tree": ["etc/systemd"]}
   ]
 }

@@ -5,13 +5,16 @@ use std::{
     collections::{HashMap, VecDeque},
     env,
     ffi::OsString,
-    fmt,
+    fmt, fs,
     io::{self, Read, Write},
     os::{
         fd::AsFd,
-        unix::net::{SocketAddr, UnixStream},
+        unix::{
+            fs::MetadataExt,
+            net::{SocketAddr, UnixStream},
+        },
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -204,16 +207,40 @@ fn wanted() -> Option<Duration> {
     (!time.is_zero()).then_some(time)
 }
 
-/// The users that a bus of the system runs as, beside root.
+/// The accounts that a bus of the system has where it does not run as root.
 const SPEAKERS: [&[u8]; 2] = [b"messagebus", b"dbus"];
 
-/// Fails if the program at the other end does not run as root or as one of those users.
-fn trusted(stream: &UnixStream, others: &[u32]) -> Result<()> {
+/// Fails if the program at the other end does not run as root or as somebody who is `known`.
+fn trusted(stream: &UnixStream, known: impl Fn(u32) -> bool) -> Result<()> {
     let uid = bu_sys::socket::peer_user(stream.as_fd())?;
-    if uid == 0 || others.contains(&uid) {
+    if uid == 0 || known(uid) {
         return Ok(());
     }
     Err(Error::Stranger(uid))
+}
+
+/// Whether a map of users, as /proc/self/uid_map has it, leaves out root: user_namespaces(7).
+fn without_root(map: &str) -> bool {
+    let mut lines = map.lines().map(|line| line.split_whitespace().next());
+    !map.is_empty() && lines.all(|first| first.is_some_and(|first| first != "0"))
+}
+
+/// The number that stands for all users whom the map leaves out, if root is one of them.
+fn nobody() -> Option<u32> {
+    let map = fs::read_to_string("/proc/self/uid_map").ok()?;
+    let number = fs::read_to_string("/proc/sys/kernel/overflowuid").ok();
+    let number = number.and_then(|number| number.trim().parse().ok());
+    without_root(&map).then(|| number.unwrap_or(65534))
+}
+
+/// Whether a user may speak for the system at this socket, beside root. That is the bus's own
+/// account, if the socket or its folder belongs to it: another service with the name of the other
+/// account has neither. `nobody` is the number of a root who has none here.
+fn speaks(uid: u32, socket: &Path, accounts: &[u32], nobody: Option<u32>) -> bool {
+    let owner = |path: &Path| fs::metadata(path).ok().map(|data| data.uid());
+    let owners = [Some(socket), socket.parent()].map(|path| path.and_then(owner));
+    let own = accounts.contains(&uid) && owners.contains(&Some(uid));
+    own || (nobody == Some(uid) && owners == [Some(uid); 2])
 }
 
 impl Bus {
@@ -221,15 +248,15 @@ impl Bus {
     pub fn system() -> Result<Self> {
         let address =
             told("DBUS_SYSTEM_BUS_ADDRESS").and_then(|address| address.into_string().ok());
-        let stream = Self::connect(address.as_deref().unwrap_or(SYSTEM))?;
-        if trusted(&stream, &[]).is_err() {
+        let (stream, socket) = Self::connect(address.as_deref().unwrap_or(SYSTEM))?;
+        trusted(&stream, |uid| {
             let users = bu_sys::accounts::Table::Users;
-            let own: Vec<u32> = SPEAKERS
-                .iter()
-                .filter_map(|name| users.id_of(name))
-                .collect();
-            trusted(&stream, &own)?;
-        }
+            let accounts = SPEAKERS.iter().filter_map(|name| users.id_of(name));
+            // Where the environment leads, nobody is not taken for root.
+            let nobody = address.is_none().then(nobody).flatten();
+            let socket = socket.as_pathname();
+            socket.is_some_and(|socket| speaks(uid, socket, &accounts.collect::<Vec<_>>(), nobody))
+        })?;
         Self::over(stream)
     }
 
@@ -246,14 +273,15 @@ impl Bus {
 
     /// A bus at an address, and a name there.
     pub fn shared(address: &str) -> Result<Self> {
-        Self::over(Self::connect(address)?)
+        Self::over(Self::connect(address)?.0)
     }
 
-    fn connect(address: &str) -> Result<UnixStream> {
+    /// The first socket of an address where somebody listens, and which one it is.
+    fn connect(address: &str) -> Result<(UnixStream, SocketAddr)> {
         let mut last = io::Error::from(io::ErrorKind::NotFound);
         for socket in sockets(address) {
             match UnixStream::connect_addr(&socket) {
-                Ok(stream) => return Ok(stream),
+                Ok(stream) => return Ok((stream, socket)),
                 // A socket that is there says more than one that is not.
                 Err(e) if last.kind() == io::ErrorKind::NotFound => last = e,
                 Err(_) => {}
@@ -272,7 +300,7 @@ impl Bus {
     /// One program at the end of a socket, without a bus. It runs as root or as this user.
     pub fn alone(path: &str) -> Result<Self> {
         let stream = UnixStream::connect(path)?;
-        trusted(&stream, &[bu_sys::user_ids().1])?;
+        trusted(&stream, |uid| uid == bu_sys::user_ids().1)?;
         Self::open(stream)
     }
 
@@ -556,6 +584,20 @@ impl Bus {
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    /// Waits until somebody has the name of a service that is gone again, but not longer than until
+    /// then. False if nobody has it.
+    pub fn back(&mut self, name: &str, deadline: Instant) -> Result<bool> {
+        while self.owners.get(name).is_some_and(String::is_empty) {
+            match self.message(Some(deadline)) {
+                Ok(message) if message.kind == Kind::Signal => self.keep(message),
+                Ok(_) => {}
+                Err(Error::Io(e)) if e.kind() == io::ErrorKind::TimedOut => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(true)
     }
 
     /// One property of an object, without the variant around it.

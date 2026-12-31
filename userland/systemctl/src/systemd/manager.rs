@@ -3,7 +3,10 @@ use super::{fail, Did, Options};
 use crate::safe;
 pub use bu_dbus::Properties;
 use bu_dbus::{told, Bus, Error, Link, Object, Value, Watch};
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 pub const SYSTEMD: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
@@ -13,6 +16,8 @@ const MANAGER: Object = Object {
     interface: "org.freedesktop.systemd1.Manager",
 };
 pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
+/// How long a manager can take to start anew.
+const BACK: Duration = Duration::from_secs(60);
 
 pub struct Manager {
     pub link: Link,
@@ -54,7 +59,7 @@ impl Manager {
     /// The manager that the options mean.
     pub fn open(o: &Options) -> Did<Self> {
         if let Some(host) = o.host() {
-            return Self::far(host);
+            return Self::far(host, o.user());
         }
         if !o.user() && !super::booted() {
             bu_sys::eprintln!(
@@ -115,15 +120,16 @@ impl Manager {
     }
 
     /// The manager of another machine, over ssh(1).
-    fn far(host: &str) -> Did<Self> {
-        match Link::far(host) {
+    fn far(host: &str, user: bool) -> Did<Self> {
+        match Link::far(host, user) {
             Ok(link) => Ok(Self {
                 link,
-                user: false,
+                user,
                 alone: false,
             }),
             Err(e) => fail(format!(
-                "Failed to connect to system scope bus via remote transport: {}",
+                "Failed to connect to {} scope bus via remote transport: {}",
+                scope(user),
                 safe(&e.to_string())
             )),
         }
@@ -179,6 +185,33 @@ impl Manager {
     /// The properties of the manager itself.
     pub fn own(&mut self) -> bu_dbus::Result<Properties> {
         self.link.bus.all(MANAGER).map(Properties)
+    }
+
+    /// After the manager was lost, as when it starts anew: waits for the next one, and asks for its
+    /// signals. False if there is none after a time.
+    pub fn back(&mut self) -> bu_dbus::Result<bool> {
+        let deadline = Instant::now() + BACK;
+        if !self.link.bus.back(SYSTEMD, deadline)? {
+            return Ok(false);
+        }
+        match self.call("Subscribe", vec![]) {
+            // It can know that already.
+            Ok(_) | Err(Error::Says(..)) => Ok(true),
+            Err(e) => Err(e),
+        }
+    }
+    /// Whether the manager still has a job, by its object.
+    pub fn has_job(&mut self, path: &str) -> bu_dbus::Result<bool> {
+        let job = Object {
+            at: SYSTEMD,
+            path,
+            interface: "org.freedesktop.systemd1.Job",
+        };
+        match self.link.bus.get(job, "State") {
+            Ok(_) => Ok(true),
+            Err(Error::Says(..)) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// The object of a unit. A unit that is not loaded is loaded for this.

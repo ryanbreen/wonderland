@@ -122,7 +122,7 @@ pub fn clean(o: &Options) -> Result<u8, Error> {
     }
     let now = bu_service::now() * 1000;
     let mut status = 0;
-    for folder in o.places().folders().unwrap_or_default() {
+    for folder in o.places().cleaned().unwrap_or_default() {
         if !folder.is_dir() {
             continue;
         }

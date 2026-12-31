@@ -5,14 +5,16 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
-    env, fmt, fs,
+    env,
+    ffi::OsString,
+    fmt, fs,
     io::{self, Read},
     os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
 
-use bu_sys::errno::ELOOP;
+use bu_sys::{errno::ELOOP, Entry as At};
 
 mod change;
 mod name;
@@ -194,6 +196,8 @@ enum Entry {
 #[derive(Debug)]
 pub struct Units {
     root: PathBuf,
+    /// The same, open, if it is not the root of this system.
+    top: Option<fs::File>,
     folders: Vec<Folder>,
     /// Where links are made: for good, and until the next start.
     linked: Vec<(PathBuf, Place)>,
@@ -202,6 +206,44 @@ pub struct Units {
     notes: RefCell<Vec<String>>,
     /// The sections that were read, by the name of the unit.
     read: RefCell<HashMap<String, Rc<Install>>>,
+}
+
+/// The folder below an open one, by names alone. None of them may be a link: whoever can write there
+/// could put one in the way at any time, and it would lead out of the root.
+fn down(top: &fs::File, below: &Path, make: bool) -> io::Result<fs::File> {
+    let mut dir = top.try_clone()?;
+    for part in below {
+        let at = At {
+            parent: Some(&dir),
+            name: Path::new(part),
+        };
+        let next = match at.pin_directory_nofollow() {
+            Err(e) if make && e.kind() == io::ErrorKind::NotFound => {
+                match at.create_directory(0o777) {
+                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                    _ => at.pin_directory_nofollow(),
+                }
+            }
+            next => next,
+        }?;
+        dir = next;
+    }
+    Ok(dir)
+}
+
+/// Where a link in `dir` leads, without its dots.
+fn clean(dir: &Path, to: &Path) -> PathBuf {
+    let mut clean = PathBuf::from("/");
+    for part in dir.join(to).components() {
+        match part {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::Normal(part) => clean.push(part),
+            _ => {}
+        }
+    }
+    clean
 }
 
 fn folder(path: impl Into<PathBuf>, place: Place) -> Folder {
@@ -307,6 +349,12 @@ impl Units {
         if scope == Scope::User && root != Path::new("/") {
             return Err(Problem::Argument);
         }
+        let top = At {
+            parent: None,
+            name: &root,
+        };
+        let top = (root != Path::new("/")).then(|| top.pin_directory_nofollow());
+        let top = top.transpose().map_err(|e| Problem::Io(None, e))?;
         let (kind, usual) = match scope {
             Scope::System => ("system", system_folders("system")),
             Scope::Global => ("user", global_folders()),
@@ -344,6 +392,7 @@ impl Units {
         }
         Ok(Self {
             root,
+            top,
             folders,
             linked,
             presets,
@@ -418,6 +467,40 @@ impl Units {
         Ok(self.root.join(at))
     }
 
+    /// The open folder in which a path of the system is, and its name there, for a change. With
+    /// `make`, folders that are missing are made.
+    fn spot(&self, path: &Path, make: bool) -> io::Result<(fs::File, OsString)> {
+        let real = self.real(path, false)?;
+        let (Some(dir), Some(name)) = (real.parent(), real.file_name()) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let dir = match (&self.top, dir.strip_prefix(&self.root)) {
+            (Some(top), Ok(below)) => down(top, below, make)?,
+            _ => {
+                if make {
+                    // What fails here fails again with the folder, which then tells it.
+                    let _ = fs::create_dir_all(dir);
+                }
+                let dir = At {
+                    parent: None,
+                    name: dir,
+                };
+                dir.pin_directory()?
+            }
+        };
+        Ok((dir, name.to_owned()))
+    }
+
+    /// Removes an entry of a folder.
+    fn erase(&self, path: &Path, directory: bool) -> io::Result<()> {
+        let (dir, name) = self.spot(path, false)?;
+        let at = At {
+            parent: Some(&dir),
+            name: Path::new(&name),
+        };
+        at.remove(directory)
+    }
+
     fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
         fs::symlink_metadata(self.real(path, false)?)
     }
@@ -433,24 +516,18 @@ impl Units {
         }
         Ok(bytes)
     }
+    /// Whether a path is one of the folders, or leads to one, as /lib/systemd/system does.
     fn is_folder(&self, path: &Path) -> bool {
-        self.folders.iter().any(|f| f.path == path)
+        let leads = |real: PathBuf| {
+            let same = |f: &Folder| self.real(&f.path, true).is_ok_and(|own| own == real);
+            self.folders.iter().any(same)
+        };
+        self.folders.iter().any(|f| f.path == path) || self.real(path, true).is_ok_and(leads)
     }
 
     /// What a link in `dir` leads to, as an absolute path of the system.
     fn target(&self, dir: &Path, path: &Path) -> io::Result<PathBuf> {
-        let to = fs::read_link(self.real(path, false)?)?;
-        let mut clean = PathBuf::from("/");
-        for part in dir.join(to).components() {
-            match part {
-                Component::ParentDir => {
-                    clean.pop();
-                }
-                Component::Normal(part) => clean.push(part),
-                _ => {}
-            }
-        }
-        Ok(clean)
+        Ok(clean(dir, &fs::read_link(self.real(path, false)?)?))
     }
 
     /// What stands under exactly this name, in the first folder that has it.

@@ -208,12 +208,13 @@ fn from_input(works: &[Work]) -> Did<u8> {
 }
 
 /// Gives a new file the owner, the group, and the rights of the one that it takes the place of. One
-/// that is new altogether can be read by everybody, unless a file that it is made from cannot.
+/// that is new, or that takes the place of a link, belongs to whoever runs this: the file behind the
+/// link can be somebody else's, who would then change the unit. It can be read by everybody, unless
+/// a file that it is made from cannot.
 fn set_rights(file: &fs::File, work: &Work) -> io::Result<()> {
     let like = |path: &PathBuf| fs::metadata(path).ok();
-    let source = work.sources.first().filter(|_| work.whole);
-    let old = like(&work.path).or_else(|| source.and_then(like));
-    let mode = match old {
+    let old = fs::symlink_metadata(&work.path).ok();
+    let mode = match old.filter(|old| old.is_file()) {
         Some(old) => {
             let mode = old.mode() & 0o777;
             let own = file.metadata()?;
@@ -528,6 +529,16 @@ fn a_file_with_the_lines_of_a_draft_stays_whole() {
     let new = Work::new(dir.join("new.conf"), vec![source], false);
     write(&new, b"[Unit]").unwrap();
     assert_eq!(rights(&new.path), 0o600);
+    // One in the place of a link has not the rights of what the link leads to.
+    let theirs = dir.join("theirs.service");
+    fs::write(&theirs, b"[Unit]\n").unwrap();
+    set(&theirs, 0o666);
+    let link = dir.join("linked.service");
+    std::os::unix::fs::symlink(&theirs, &link).unwrap();
+    let work = Work::new(link.clone(), vec![theirs], true);
+    write(&work, b"[Unit]").unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_file());
+    assert_eq!(rights(&link), 0o644);
     fs::remove_dir_all(&dir).unwrap();
 }
 

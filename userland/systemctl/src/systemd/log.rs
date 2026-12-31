@@ -21,7 +21,7 @@ impl<'a> Log<'a> {
         if o.lines == Some(0) || !o.here() {
             return None;
         }
-        let journal = Places::default().open().ok()?;
+        let journal = Places::of("/").open().ok()?;
         let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
         let form = FORMS.iter().find(|(name, _)| *name == o.output);
         Some(Self {

@@ -1,13 +1,18 @@
 //! The links that enable, disable, mask, and link units, by systemctl(1).
 use crate::{
-    preset::Presets, specifiers, state::hooks, Entry, Found, Mode, Name, Place, Problem, Rule,
-    Units, NULL,
+    clean, preset::Presets, specifiers, state::hooks, At, Entry, Found, Mode, Name, Place, Problem,
+    Rule, Units, NULL,
 };
 use std::{
     collections::{HashSet, VecDeque},
+    ffi::OsString,
     fs, io,
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
+
+/// The longest path that a link holds.
+const LINK: usize = 4096;
 
 /// One thing that was done, or that was not.
 #[derive(Debug)]
@@ -78,6 +83,16 @@ pub struct How {
     pub force: bool,
 }
 
+/// What became of a link.
+enum Put {
+    /// With `true`, in the place of another one.
+    Made(bool),
+    /// It was there already.
+    There,
+    /// Something else stands there, and where it leads if it is a link.
+    Taken(Option<PathBuf>),
+}
+
 /// The kinds of folders with links, and the lists that fill them.
 type Hook = (&'static str, fn(&crate::Install) -> &Vec<String>);
 const HOOKS: [Hook; 3] = [
@@ -111,56 +126,59 @@ impl Units {
     /// Makes one link. What stands there already may be the same one.
     fn link(&self, out: &mut Outcome, path: &Path, to: &Path, force: bool) {
         let shown = self.shown(path);
-        let result = self.real(path, false).and_then(|real| {
-            if let Some(dir) = real.parent() {
-                // What fails here fails again with the link, which then tells it.
-                let _ = fs::create_dir_all(dir);
-            }
-            match std::os::unix::fs::symlink(to, &real) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let old = match fs::read_link(&real) {
-                        Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Ok(None),
-                        old => old?,
-                    };
-                    let dir = path.parent().unwrap_or(Path::new("/"));
-                    if old == to || self.same(&self.target(dir, path)?, to) {
-                        return Ok(Some(false));
-                    }
-                    if !force {
-                        return Ok(Some(true));
-                    }
-                    let beside = real.with_extension(format!("{}~", std::process::id()));
-                    std::os::unix::fs::symlink(to, &beside)?;
-                    if let Err(e) = fs::rename(&beside, &real) {
-                        let _ = fs::remove_file(&beside);
-                        return Err(e);
-                    }
+        match self.put(path, to, force) {
+            Ok(Put::There) => {}
+            Ok(Put::Taken(old)) => out.wrong(Problem::Exists(shown, old)),
+            Ok(Put::Made(instead)) => {
+                if instead {
                     out.changes.push(Change::Removed(shown.clone()));
-                    out.changes.push(Change::Made(shown.clone(), to.into()));
-                    Ok(Some(false))
                 }
-                made => {
-                    made?;
-                    out.changes.push(Change::Made(shown.clone(), to.into()));
-                    Ok(Some(false))
-                }
-            }
-        });
-        match result {
-            Ok(Some(false)) => {}
-            Ok(None) => out.wrong(Problem::Exists(shown, None)),
-            Ok(Some(true)) => {
-                let old = self.real(path, false).and_then(fs::read_link);
-                out.wrong(Problem::Exists(shown, old.ok()));
+                out.changes.push(Change::Made(shown, to.into()));
             }
             Err(e) => out.wrong(Problem::Io(Some(shown), e)),
         }
     }
 
-    /// Whether two paths are of one unit: both are in the folders, under one name.
+    fn put(&self, path: &Path, to: &Path, force: bool) -> io::Result<Put> {
+        let (folder, name) = self.spot(path, true)?;
+        let at = |name| At {
+            parent: Some(&folder),
+            name,
+        };
+        let own = at(Path::new(&name));
+        match own.symlink(to.as_os_str()) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            made => return made.map(|()| Put::Made(false)),
+        }
+        let old = match own.read_link(LINK) {
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Ok(Put::Taken(None)),
+            old => PathBuf::from(OsString::from_vec(old?)),
+        };
+        let dir = path.parent().unwrap_or(Path::new("/"));
+        if old == to || self.same(&clean(dir, &old), to) {
+            return Ok(Put::There);
+        }
+        if !force {
+            return Ok(Put::Taken(Some(old)));
+        }
+        let beside = Path::new(&name).with_extension(format!("{}~", std::process::id()));
+        let beside = at(&beside);
+        beside.symlink(to.as_os_str())?;
+        if let Err(e) = beside.rename(&own) {
+            let _ = beside.remove(false);
+            return Err(e);
+        }
+        Ok(Put::Made(true))
+    }
+
+    /// Whether two paths are of one unit: both lead to one file, or both are in the folders under
+    /// one name.
     fn same(&self, a: &Path, b: &Path) -> bool {
         let inside = |path: &Path| path.parent().is_some_and(|dir| self.is_folder(dir));
-        a == b || (a.file_name() == b.file_name() && inside(a) && inside(b))
+        let real = |path: &Path| self.real(path, true).ok();
+        a == b
+            || (a.file_name() == b.file_name() && inside(a) && inside(b))
+            || real(a).is_some_and(|a| real(b) == Some(a))
     }
 
     /// The unit that a word of the command line names. A path may lead to a file elsewhere.
@@ -408,7 +426,7 @@ impl Units {
                     }
                     if any {
                         // It stays as long as something else is in it.
-                        let _ = self.real(&path, false).and_then(fs::remove_dir);
+                        let _ = self.erase(&path, true);
                     }
                     again |= any;
                 } else {
@@ -444,7 +462,7 @@ impl Units {
         if !goes {
             return false;
         }
-        match self.real(&path, false).and_then(fs::remove_file) {
+        match self.erase(&path, false) {
             Ok(()) => {
                 out.changes.push(Change::Removed(shown));
                 gone.insert(name.to_string());
@@ -506,13 +524,9 @@ impl Units {
 
     fn remove(&self, out: &mut Outcome, path: &Path) {
         let shown = self.shown(path);
-        let removed = self.real(path, false).and_then(|real| {
-            if fs::symlink_metadata(&real)?.is_dir() {
-                fs::remove_dir(real)
-            } else {
-                fs::remove_file(real)
-            }
-        });
+        let removed = self
+            .metadata(path)
+            .and_then(|data| self.erase(path, data.is_dir()));
         match removed {
             Ok(()) => out.changes.push(Change::Removed(shown)),
             Err(e) => out.wrong(Problem::Io(Some(shown), e)),

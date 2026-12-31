@@ -487,6 +487,23 @@ fn holes_take_no_memory() {
     journal.names();
 }
 
+/// Tables that begin or end where no number is left.
+#[test]
+fn a_table_at_the_end_of_all_numbers_is_empty() {
+    let folder = Folder::new("ends");
+    let mut bytes = write(&some(4), 0);
+    for at in [104, 120] {
+        bytes[at..at + 8].copy_from_slice(&(u64::MAX - 7).to_le_bytes());
+    }
+    let mut journal = Journal::new();
+    if journal.add(&folder.file("one.journal", &bytes)) {
+        assert_eq!(journal.names().len(), 0);
+        for file in journal.files() {
+            assert_eq!(file.all_data().len(), 0);
+        }
+    }
+}
+
 #[test]
 fn a_length_that_nothing_stands_for_is_refused() {
     let folder = Folder::new("claims");
@@ -513,10 +530,7 @@ fn a_system_reads_the_journal_of_its_own_machine() {
     for name in [&own, &other, &format!("{own}.one"), &format!("{other}.two")] {
         fs::create_dir_all(place.join(name)).unwrap();
     }
-    let mut places = Places {
-        root: folder.0.clone(),
-        ..Places::default()
-    };
+    let mut places = Places::of(&folder.0);
     let names = |places: &Places| {
         let found = places.folders().unwrap().into_iter();
         let below = found.filter_map(|path| Some(path.strip_prefix(&place).ok()?.to_owned()));
@@ -533,7 +547,10 @@ fn a_system_reads_the_journal_of_its_own_machine() {
     let early = folder.0.join("run/log/journal").join(&other);
     fs::create_dir_all(&early).unwrap();
     assert!(places.folders().unwrap().contains(&early));
+    // What somebody else has there all the same is read, and never cleaned up.
+    assert!(!places.cleaned().unwrap().contains(&early));
     places.merge = true;
+    assert!(places.cleaned().unwrap().contains(&early));
     assert_eq!(names(&places), [own.clone(), other.clone()]);
     places.merge = false;
     places.folder = Some(place.clone());

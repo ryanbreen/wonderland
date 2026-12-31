@@ -336,6 +336,7 @@ fn only_the_owner_of_a_name_is_heard() {
             },
             answer(":1.1", "real"),
             owner(":1.1", ""),
+            signal(":1.1", "/x", "gone"),
             owner("", ":1.2"),
             signal(":1.1", "/x", "late"),
             signal(":1.2", "/x", "new"),
@@ -352,8 +353,40 @@ fn only_the_owner_of_a_name_is_heard() {
     let mut next = || bus.signal(None).unwrap().unwrap();
     assert_eq!(next().body, ["real".into()]);
     assert!(lost(&next()));
-    assert_eq!(next().body, ["new".into()]);
+    let soon = Instant::now() + Duration::from_secs(20);
+    assert!(bus.back(of.at, soon).unwrap());
+    assert_eq!(bus.signal(None).unwrap().unwrap().body, ["new".into()]);
     thread.join().unwrap();
+}
+
+#[test]
+fn the_bus_belongs_to_root_or_to_its_own_account() {
+    let dir = env::temp_dir().join(format!("bu-dbus-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("bus");
+    fs::write(&socket, "").unwrap();
+    let me = fs::metadata(&socket).unwrap().uid();
+    let other = me + 1;
+    let speaks = |uid, nobody| speaks(uid, &socket, &[me, other], nobody);
+    assert!(speaks(me, None));
+    // An account with the right name, whose socket this is not.
+    assert!(!speaks(other, None));
+    assert!(!speaks(other, Some(other)));
+    // In a space of users without root, all others have one number.
+    assert!(super::speaks(me, &socket, &[], Some(me)));
+    assert!(!super::speaks(me, &socket, &[], None));
+    fs::remove_dir_all(&dir).unwrap();
+    for (map, without) in [
+        ("         0          0 4294967295\n", false),
+        ("      1000       1000          1\n", true),
+        (
+            "      1000       1000          1\n         0     100000       1000\n",
+            false,
+        ),
+        ("", false),
+    ] {
+        assert_eq!(without_root(map), without, "{map}");
+    }
 }
 
 #[test]

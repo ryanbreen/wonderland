@@ -343,6 +343,8 @@ pub struct File {
     shared: Vec<Shared>,
     sets: Vec<Rc<Names>>,
     weight: usize,
+    /// So much was unpacked for the fields of one message that turned out to be damaged.
+    spent: usize,
 }
 
 /// The parts of a piece in which these bytes are.
@@ -376,6 +378,7 @@ impl File {
             shared: Vec::new(),
             sets: Vec::new(),
             weight: 0,
+            spent: 0,
         };
         file.refresh()?;
         Ok(file)
@@ -629,6 +632,7 @@ impl File {
         };
         let mut found = Vec::new();
         let mut size = 0;
+        self.spent = 0;
         for &at in places {
             if let Ok(Some(field)) = self.one(at, names, 1 << set) {
                 size += field.bytes.len();
@@ -636,6 +640,10 @@ impl File {
                     break;
                 }
                 found.push(field);
+            }
+            // What is damaged only at its end has taken its time, too.
+            if self.spent > MESSAGE {
+                break;
             }
         }
         found
@@ -672,7 +680,8 @@ impl File {
         let name = start.iter().position(|&b| b == b'=');
         // A longer name is none that anybody looks for.
         let wanted = names.take(&start[..name.unwrap_or(start.len())]);
-        let field = wanted.then(|| self.field(at)).transpose()?;
+        // One that is damaged is left out from here on, like one that nobody wants.
+        let field = wanted.then(|| self.field(at).ok()).flatten();
         if count > 1 {
             let weight = field.as_ref().map_or(0, |field| field.bytes.len()) + 64;
             self.weight += weight;
@@ -704,7 +713,12 @@ impl File {
         match u32::from(object.flags) {
             0 => Ok(self.view(at + head, size.min(most))?.to_vec()),
             _ if size > LONGEST => Err(wrong("a packed field is too long")),
-            flags => expand(self.view(at + head, size)?, flags, most),
+            flags => {
+                let mut spent = 0;
+                let done = expand(self.view(at + head, size)?, flags, most, &mut spent);
+                self.spent += if done.is_err() { spent } else { 0 };
+                done
+            }
         }
     }
 
@@ -852,7 +866,7 @@ impl File {
         let end = table.saturating_add(size).min(self.length);
         let mut heads = Vec::new();
         let (mut at, mut empty) = (table, 0);
-        while at + 16 <= end {
+        while at.checked_add(16).is_some_and(|next| next <= end) {
             let Ok(head) = self.some::<8>(at) else {
                 break;
             };
@@ -1007,8 +1021,9 @@ impl Write for Most<'_> {
     }
 }
 
-/// Expands the contents of a DATA object, up to so many bytes.
-fn expand(packed: &[u8], flags: u32, most: usize) -> io::Result<Vec<u8>> {
+/// Expands the contents of a DATA object, up to so many bytes. `spent` is what was expanded for it,
+/// also if that failed in the end.
+fn expand(packed: &[u8], flags: u32, most: usize, spent: &mut usize) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let done = match flags {
         1 => {
@@ -1034,6 +1049,7 @@ fn expand(packed: &[u8], flags: u32, most: usize) -> io::Result<Vec<u8>> {
             if size / GROWTH > block.len() {
                 return Err(wrong("a packed field has less than it says"));
             }
+            *spent = size;
             let mut window = bu_lz4::block::Window::new(size, false);
             let found = window
                 .expand(block)
@@ -1044,6 +1060,7 @@ fn expand(packed: &[u8], flags: u32, most: usize) -> io::Result<Vec<u8>> {
         4 => bu_zstd::decode(packed.take(packed.len() as u64), Most(&mut out, most)),
         _ => return Err(wrong("a field is packed in an unknown way")),
     };
+    *spent = out.len().max(*spent);
     match done {
         // The end that was asked for.
         Err(_) if out.len() == most => Ok(out),

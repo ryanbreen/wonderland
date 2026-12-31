@@ -1,4 +1,5 @@
 systemctl status lab-simple lab-forking --no-pager
+cd /srv && systemctl status lab-simple --no-pager
 systemctl status lab-notify --no-pager -n 0
 systemctl status lab-fail lab-signal --no-pager -n 2
 systemctl status lab-oneshot lab-once --no-pager

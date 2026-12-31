@@ -114,7 +114,7 @@ fn has_files(folder: &Path) -> bool {
     let places = Places {
         folder: Some(folder.to_owned()),
         namespace: Namespace::All,
-        ..Default::default()
+        ..Places::of("/")
     };
     let folders = places.folders().unwrap_or_default();
     folders.iter().any(|folder| journal(folder))

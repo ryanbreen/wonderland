@@ -93,3 +93,5 @@ units-force	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c
 units-alias-taken	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-global	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-global-enabled	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+moved-enable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+moved-preset-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1

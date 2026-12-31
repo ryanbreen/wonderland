@@ -27,8 +27,9 @@ impl Namespace {
     }
 }
 
-/// Which files to read.
-#[derive(Clone, Debug, Default)]
+/// Which files to read. There is no default, because a path without a root is one of the folder in
+/// which somebody happens to be.
+#[derive(Clone, Debug)]
 pub struct Places {
     /// The files of this folder, and of the folders of machines in it.
     pub folder: Option<PathBuf>,
@@ -64,6 +65,17 @@ fn below(folder: &Path) -> io::Result<Vec<String>> {
 }
 
 impl Places {
+    /// The journal of the system below this root.
+    pub fn of(root: impl Into<PathBuf>) -> Self {
+        Self {
+            folder: None,
+            root: root.into(),
+            merge: false,
+            namespace: Namespace::Own,
+            which: Which::default(),
+        }
+    }
+
     /// The only machine whose folders count, or None if all do: in a folder that somebody names,
     /// and where a system does not say who it is.
     fn own(&self) -> Option<Id> {
@@ -76,6 +88,17 @@ impl Places {
 
     /// The folders that can have files, whether they are there or not.
     pub fn folders(&self) -> io::Result<Vec<PathBuf>> {
+        self.all(None)
+    }
+
+    /// Those whose old files may go. Without `merge`, nothing of another machine goes, not below
+    /// /run either: a container can keep its journal there.
+    pub fn cleaned(&self) -> io::Result<Vec<PathBuf>> {
+        self.all(self.own())
+    }
+
+    /// The folders, and below /run only those of one machine if there is one.
+    fn all(&self, running: Option<Id>) -> io::Result<Vec<PathBuf>> {
         let own = self.own();
         let given = |folder: &Path, own: Option<Id>| {
             let mut found = vec![folder.to_owned()];
@@ -93,7 +116,7 @@ impl Places {
             return given(folder, None);
         }
         let mut all = Vec::new();
-        for (place, own) in PLACES.into_iter().zip([None, own]) {
+        for (place, own) in PLACES.into_iter().zip([running, own]) {
             let place = self.root.join(place);
             // What may not be read is told of when its files are looked for.
             all.extend(given(&place, own).unwrap_or_else(|_: io::Error| vec![place]));

@@ -50,7 +50,7 @@ impl Link {
     /// The bus of the system here or on a host, or the lines that say why there is none.
     pub fn system(host: Option<&str>) -> std::result::Result<Self, String> {
         let (way, link) = match host {
-            Some(host) => ("remote", Self::far(host)),
+            Some(host) => ("remote", Self::far(host, false)),
             None if !booted() => return Err(
                 "System has not been booted with systemd as init system (PID 1). Can't operate.\n\
                  Failed to connect to system scope bus via local transport: Host is down"
@@ -61,8 +61,8 @@ impl Link {
         link.map_err(|e| format!("Failed to connect to system scope bus via {way} transport: {e}"))
     }
 
-    /// The bus of the system on another machine, over ssh(1).
-    pub fn far(host: &str) -> Result<Self> {
+    /// The bus of the system on another machine, or that of the user there, over ssh(1).
+    pub fn far(host: &str, user: bool) -> Result<Self> {
         let wrong = || io::Error::other("Invalid argument");
         let (host, container) = host.split_once('/').unwrap_or((host, ""));
         if !container.is_empty() || host.is_empty() || host.starts_with('-') {
@@ -84,6 +84,11 @@ impl Link {
             ssh.args(["-p", port]);
         }
         ssh.args(["--", &name, "systemd-stdio-bridge"]);
+        if user {
+            // With --user alone the bridge still goes to the bus of the system. The shell there
+            // puts in where the user's own one is.
+            ssh.arg("-punix:path=$XDG_RUNTIME_DIR/bus");
+        }
         ssh.stdin(Stdio::from(OwnedFd::from(input)));
         ssh.stdout(Stdio::from(OwnedFd::from(output)));
         let mut far = ssh.spawn()?;
@@ -161,7 +166,7 @@ impl Properties {
 #[test]
 fn no_host_is_an_option_of_ssh() {
     for host in ["", "-oProxyCommand=x", "/box", "web/box", "a@web:22/box"] {
-        let e = Link::far(host).err().map(|e| e.to_string());
+        let e = Link::far(host, false).err().map(|e| e.to_string());
         assert_eq!(e.as_deref(), Some("Invalid argument"), "{host}");
     }
 }
