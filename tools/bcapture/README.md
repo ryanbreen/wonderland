@@ -48,7 +48,7 @@ The same read-only mounts, network isolation and scratch copy described
 below apply to both Docker modes.
 
 The `psh` suite runs `bash --posix` from the image, and the `bash` suite runs
-`bash`. Their scripts write files and then run them, so for bash alone the
+`bash`. The `dash` suite runs `dash`. Their scripts write files and then run them, so for bash and dash the
 scratch copy permits execution. psh follows POSIX where bash differs, and those
 cases are manual. See the [suite's README](../../userland/psh/suite/README.md).
 
