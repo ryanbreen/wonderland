@@ -179,7 +179,7 @@ echo Count(['a', 'b', 'a'], 2) Point.new(12).Far()
   Make a variable, one that always has the same list or other value, and one whose value cannot change either. Without a type it gets that of its value. After that `NAME = VALUE` changes it, without `:let`. `[a, b; rest] = LIST` takes a list apart, and `+=` and the like work as with `:let`. A name ends with the block in `{ }`, the loop, or the function that has it.
 
 - **`bool`**, **`number`**, **`float`**, **`string`**, **`blob`**, **`any`**, **`func`**, **`job`**, **`channel`**, **`list<TYPE>`**, **`dict<TYPE>`**, **`func(TYPE, ?TYPE, ...list<TYPE>): TYPE`**, **`object<NAME>`**\
-  The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. true, false, null, `null_list`, and the like are values.
+  The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. What a script puts into a dictionary through a name of the type any is not checked. true, false, null, `null_list`, and the like are values.
 
 - **`:def[!] NAME(NAME: TYPE, NAME = VALUE, ...NAME: list<TYPE>): TYPE`**, **`:enddef`**\
   Make a function. An argument with a value can be left out, or given as v:none. A function in a function sees the variables around it, also after that one ended. `:function` makes one of the older language.

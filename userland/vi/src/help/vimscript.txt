@@ -297,7 +297,8 @@ file and across files.
 bool, number, float, string, blob, any, func, job, channel, list<TYPE>, dict<TYPE>, func(TYPE, ?TYPE, ...list<TYPE>): TYPE, object<NAME>
     The types, and those of classes, interfaces, enums, and type aliases by
     their names. A value of another type is an error, in a function when it is
-    made. true, false, null, null_list, and the like are values.
+    made. What a script puts into a dictionary through a name of the type any
+    is not checked. true, false, null, null_list, and the like are values.
 
                                 *:def* *NAME=VALUE* *...NAME:list<TYPE>):TYPE*
                                                                      *:enddef*

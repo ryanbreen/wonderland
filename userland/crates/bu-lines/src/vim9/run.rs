@@ -90,6 +90,13 @@ enum Place {
     Nowhere,
 }
 
+/// What the turns of loops and the calls do now and then.
+#[cold]
+#[inline(never)]
+fn looks() -> Result<()> {
+    crate::cycles::tidy();
+    still_wanted()
+}
 /// Whether other values, or an object with a text of its own, can be in it.
 fn holds(value: &&Value) -> bool {
     value.holds()
@@ -1766,12 +1773,12 @@ impl Machine<'_> {
         })
     }
     /// Count the turn of a loop or a call, and look when it is time.
+    #[inline(always)]
     fn goes_on(&mut self) -> Result<()> {
-        if crate::value::step() {
-            crate::cycles::tidy();
-            still_wanted()?;
+        match crate::value::step() {
+            true => looks(),
+            false => Ok(()),
         }
-        Ok(())
     }
     /// :for, whose list can change while it runs.
     fn each(

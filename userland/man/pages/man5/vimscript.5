@@ -178,7 +178,7 @@ Make a variable, one that always has the same list or other value, and one whose
 \fB[a, b; rest] = LIST\fR takes a list apart, and \fB+=\fR and the like work as with :let. A name ends with the block in \fB{ }\fR, the loop, or the function that has it.
 .TP
 .B bool, number, float, string, blob, any, func, job, channel, list<TYPE>, dict<TYPE>, func(TYPE, ?TYPE, ...list<TYPE>): TYPE, object<NAME>
-The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. true, false, null, null_list, and the like are values.
+The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. What a script puts into a dictionary through a name of the type any is not checked. true, false, null, null_list, and the like are values.
 .TP
 .B :def[!] NAME(NAME: TYPE, NAME = VALUE, ...NAME: list<TYPE>): TYPE, :enddef
 Make a function. An argument with a value can be left out, or given as v:none. A function in a function sees the variables around it, also after that one ended. :function makes one of the older language.

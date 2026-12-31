@@ -577,13 +577,20 @@ thread_local! {
 }
 /// Count the turn of a loop, a call, or an item of a walk over data. Returns whether it is time
 /// for a look.
+#[inline(always)]
 pub(crate) fn step() -> bool {
     let left = LEFT.get() - 1;
-    let now = left <= 0;
-    LEFT.set(if now { OFTEN } else { left });
+    LEFT.set(left);
+    left <= 0 && again()
+}
+/// Start the count anew.
+#[cold]
+#[inline(never)]
+fn again() -> bool {
+    LEFT.set(OFTEN);
     #[cfg(test)]
-    LOOKS.set(LOOKS.get() + usize::from(now));
-    now
+    LOOKS.set(LOOKS.get() + 1);
+    true
 }
 #[cfg(test)]
 thread_local! {
@@ -591,6 +598,7 @@ thread_local! {
     pub(crate) static LOOKS: Cell<usize> = const { Cell::new(0) };
 }
 /// Count what can't end with an error: the next step looks if this was much.
+#[inline(always)]
 pub(crate) fn count_step() {
     LEFT.set(LEFT.get() - 1);
 }
