@@ -372,3 +372,88 @@ fn a_damaged_script_never_ends_the_editor() {
         NOW.store(u64::MAX, Relaxed);
     });
 }
+
+/// What is made in the sandbox stays there: whoever calls it later, it can start no program.
+#[test]
+fn what_the_sandbox_makes_stays_in_it() {
+    with_file("vim9-boxed", b"one\n", |e, dir| {
+        let old = "def g:Old(): string\n\
+            return system('echo out')\n\
+            enddef\n\
+            def g:Gives(): func\n\
+            return () => system('echo out')\n\
+            enddef\n";
+        fs::write(dir.join("old"), old).unwrap();
+        for (name, make, call) in [
+            ("def", "sandbox def g:F(): string\nreturn system('echo out')\nenddef", "g:F()"),
+            ("joined", "silent!sandbox def g:F(): string\nreturn system('echo out')\nenddef", "g:F()"),
+            ("file", "sandbox source old", "g:Old()"),
+            ("inner", "sandbox source old", "g:Gives()()"),
+            ("lambda", "sandbox g:L = () => system('echo out')", "g:L()"),
+            ("partial", "sandbox g:L = function('system', ['echo out'])", "g:L()"),
+            ("named", "sandbox g:L = 'system'", "function(g:L, ['1' .. (() => 'x')()])->type()"),
+            ("text", "sandbox execute \"def g:F(): string\\n return system('echo out')\\nenddef\"", "g:F()"),
+            ("late", "sandbox execute \"def g:F(): func\\n return () => system('echo out')\\nenddef\"", "g:F()()"),
+            ("compiled", "sandbox execute \"def g:F(): string\\n return system('echo out')\\nenddef\"\ndefcompile", "g:F()"),
+            ("again", "def! g:F(): string\nreturn 'mine'\nenddef\nsandbox def! g:F(): string\nreturn system('echo out')\nenddef", "g:F()"),
+        ] {
+            let make = make.replace("source old", &format!("source {}", dir.join("old").display()));
+            for lines in [
+                format!("vim9script\n{make}\ng:said = 'none'\ntry\ng:said = '' .. {call}\ncatch /E48/\ng:said = 'kept'\nendtry\n"),
+                format!("vim9script\n{make}\ndef G()\ng:said = 'none'\ntry\ng:said = '' .. {call}\ncatch /E48/\ng:said = 'kept'\nendtry\nenddef\nG()\n"),
+            ] {
+                let said = says(e, dir, name, &lines, "echo g:said");
+                let want = if name == "named" { "2" } else { "kept" };
+                assert_eq!(said.trim(), want, "{name}: {lines}");
+            }
+            let _ = says(e, dir, "end", "vim9script\nunlet! g:L\nsilent! delfunction! g:F\n", "");
+        }
+        // The sandbox ends with what was in it, also when that failed.
+        let after =
+            "vim9script\ntry\nsandbox call g:Old()\ncatch\nendtry\necho system('echo out')\n";
+        assert_eq!(says(e, dir, "after", after, "").trim(), "out");
+    });
+}
+
+/// All loops and calls have one count, so that none goes on without a look for Ctrl-C.
+#[test]
+fn calls_and_loops_in_loops_are_counted() {
+    with_file("vim9-count", b"one\n", |e, dir| {
+        for (name, lines) in [
+            ("calls", "def F(n: number): number\nreturn n < 2 ? n : F(n - 1) + F(n - 2)\nenddef\nF(16)\n"),
+            ("loops", "def F()\nfor i in range(100)\nfor k in range(20)\nendfor\nendfor\nenddef\nF()\n"),
+            ("while", "def F()\nfor i in range(100)\nvar k = 0\nwhile k < 20\nk += 1\nendwhile\nendfor\nenddef\nF()\n"),
+            ("walk", "class A\ndef string(): string\nreturn 'a'\nenddef\nendclass\nvar x: any = range(3000)->mapnew((_, v) => [v, A.new()])\ng:n = len(string(x))\n"),
+        ] {
+            let before = crate::value::LOOKS.get();
+            assert_eq!(says(e, dir, name, &format!("vim9script\n{lines}"), ""), "", "{name}");
+            assert!(crate::value::LOOKS.get() > before, "{name}");
+        }
+    });
+}
+
+/// A function that holds the one before it, many times over, goes without a call for each.
+#[test]
+fn a_long_chain_of_closures_goes() {
+    with_room(|| {
+        with_file("vim9-chain", b"one\n", |e, dir| {
+            let lines = "vim9script\n\
+                def F(): number\n\
+                var L: func = () => 0\n\
+                for i in range(200000)\n\
+                var Before = L\n\
+                L = () => Before\n\
+                endfor\n\
+                return 1\n\
+                enddef\n\
+                var O: func = () => 0\n\
+                for i in range(20000)\n\
+                var Before = O\n\
+                O = function((_) => 1, [Before])\n\
+                endfor\n\
+                O = () => 0\n\
+                echo F()\n";
+            assert_eq!(says(e, dir, "chain", lines, "").trim(), "1");
+        });
+    });
+}

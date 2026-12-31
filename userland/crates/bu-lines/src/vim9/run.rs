@@ -701,7 +701,12 @@ impl<'a> Machine<'a> {
                 let object = self.value(object)?;
                 let object = self.object(object)?;
                 let def = object.class.methods.borrow()[*place].def.clone();
-                super::value_of(self.editor, &def, Rc::default(), Some(Value::Object(Some(object))))
+                super::value_of(
+                    self.editor,
+                    &def,
+                    Rc::default(),
+                    Some(Value::Object(Some(object))),
+                )
             }
             Expr::Builtin(name, found, given) => return self.builtin(name, *found, given),
             Expr::CallNamed(name, given) => {
@@ -770,7 +775,9 @@ impl<'a> Machine<'a> {
         };
         match (known, entry) {
             // Measured: whether the script exports a function is not asked.
-            (Some(Entry::Function(def)), _) => Ok(super::value_of(self.editor, &def, Rc::default(), None)),
+            (Some(Entry::Function(def)), _) => {
+                Ok(super::value_of(self.editor, &def, Rc::default(), None))
+            }
             (Some(Entry::Var(var)), Ok(_)) => Ok(var.slot.borrow().clone()),
             (_, Err(error)) if !self.editor.detail.starts_with(b"E104") => Err(error),
             _ => {
@@ -886,7 +893,12 @@ impl<'a> Machine<'a> {
                 }
                 if let Some((_, method)) = object.class.method(name) {
                     let object = Value::Object(Some(object.clone()));
-                    return Ok(super::value_of(self.editor, &method.def, Rc::default(), Some(object)));
+                    return Ok(super::value_of(
+                        self.editor,
+                        &method.def,
+                        Rc::default(),
+                        Some(object),
+                    ));
                 }
                 let class = shown(&object.class.name);
                 if self.own.loose && object.class.shared(name).is_some() {

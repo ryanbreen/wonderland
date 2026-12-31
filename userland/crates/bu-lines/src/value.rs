@@ -581,7 +581,14 @@ pub(crate) fn step() -> bool {
     let left = LEFT.get() - 1;
     let now = left <= 0;
     LEFT.set(if now { OFTEN } else { left });
+    #[cfg(test)]
+    LOOKS.set(LOOKS.get() + usize::from(now));
     now
+}
+#[cfg(test)]
+thread_local! {
+    /// How many times it was time.
+    pub(crate) static LOOKS: Cell<usize> = const { Cell::new(0) };
 }
 /// Count what can't end with an error: the next step looks if this was much.
 pub(crate) fn count_step() {

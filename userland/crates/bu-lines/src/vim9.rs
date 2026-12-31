@@ -423,9 +423,13 @@ pub(crate) fn end_closure(closure: Rc<Closure>, to: &mut Vec<Value>) {
     }
 }
 pub(crate) fn end_slots(slots: &mut Rc<[Slot]>, to: &mut Vec<Value>) {
-    for slot in Rc::get_mut(slots).into_iter().flatten() {
-        if let Some(value) = Rc::get_mut(slot) {
-            to.push(std::mem::replace(value.get_mut(), Value::Number(0)));
+    if Rc::strong_count(slots) > 1 {
+        return;
+    }
+    for slot in slots.iter().filter(|slot| Rc::strong_count(slot) == 1) {
+        // The list of what can hold itself knows the place too, without holding it.
+        if let Ok(mut value) = slot.try_borrow_mut() {
+            to.push(std::mem::replace(&mut *value, Value::Number(0)));
         }
     }
 }
