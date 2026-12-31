@@ -16,7 +16,7 @@ use helper::{Helper, Remote};
 use image::{Image, Source, LARGEST_SUM, MACHINE};
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs::OpenOptions;
+use std::fs::{Metadata, OpenOptions};
 use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
@@ -144,7 +144,8 @@ impl Memory for Thread<'_> {
             (self.start, self.window) = (address, window);
             return copy(&self.window, bytes);
         }
-        if mapping.permissions.get(1) == Some(&b'w') || mapping.permissions.get(2) != Some(&b'x') {
+        let is_code = mapping.permissions.get(1) != Some(&b'w') && mapping.permissions.get(2) == Some(&b'x');
+        if !is_code || mapping.inode == 0 {
             let window = read_mapped(self.helper, mapping.device, self.id, address, length);
             (self.start, self.window) = (address, window);
             return copy(&self.window, bytes);
@@ -273,10 +274,12 @@ fn open(id: i32, mapping: &Mapping, maps: &[Mapping], helper: &Helper) -> Option
         let mut alike = None;
         for root in [String::new(), format!("/proc/{id}/root")] {
             let path = [root.as_bytes(), &path].concat();
-            let Some((file, known)) = open(OsStr::from_bytes(&path)).filter(|(_, known)| known.ino() == inode) else {
+            // Breenix does not tell which inode is mapped.
+            let is_like = |(_, known): &(_, Metadata)| inode == 0 || known.ino() == inode;
+            let Some((file, known)) = open(OsStr::from_bytes(&path)).filter(is_like) else {
                 continue;
             };
-            if device(known.dev()) == number {
+            if inode != 0 && device(known.dev()) == number {
                 return Some((file, known.len()));
             }
             // Some file systems have a device of their own for stat(2), so what is in the file has to tell.
