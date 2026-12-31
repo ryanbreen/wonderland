@@ -8,6 +8,7 @@ mod begin;
 mod conf;
 mod convert;
 mod daemon;
+mod debug;
 mod delete;
 mod delta;
 mod fake;
@@ -39,6 +40,7 @@ mod wall;
 
 use asked::Asked;
 use bu_rsync::plan::Agreed;
+use debug::tell;
 use bu_sys::signal::{self, Sigaction};
 use link::{From, In, Out, Record, Stop, To};
 use options::{Names, Options};
@@ -213,13 +215,17 @@ fn talk(mut o: Options, known: Option<Known>, out: &Out, from: &mut In, say: &Ar
     if let Some(name) = &o.log_file {
         say.log_to(name);
     }
+    ids::copy_as(&o, role)?;
     let pull = o.sender;
     from.flushes(Some(out.clone()));
-    let a = begin::agree(&o, true, pull, theirs, out, from)?;
+    let a = begin::agree(&o, None, pull, theirs, out, from)?;
     *protocol = a.protocol;
     // The client has the data, and this side is only asked.
     o.dry |= o.only_batch && !pull;
     say.connect(out.clone(), o.convert, a.protocol);
+    if !pull {
+        tell!(o, say, RECV 1, "server_recv(2) starting pid={}", std::process::id());
+    }
     ready?;
     if patience > 0 && a.protocol >= 31 {
         out.message(bu_rsync::frame::kind::TIMEOUT, &u32::try_from(patience).unwrap_or(u32::MAX).to_le_bytes());
@@ -278,7 +284,12 @@ fn client(mut o: Options) -> u8 {
             Quit::new(code, if role == "sender" { "main.c(1394)" } else { "main.c(1956)" })
         }
     };
+    let (file, line) = quit.place.trim_end_matches(')').split_once('(').unwrap_or((quit.place, "0"));
+    let shown = if quit.role.is_empty() { role } else { quit.role };
+    tell!(o, say, EXIT 2, "[{shown}] _exit_cleanup(code={}, file={file}, line={line}): entered", quit.code);
     say.end(role, &quit);
+    tell!(o, say, EXIT 1, "[{shown}] _exit_cleanup(code={0}, file={file}, line={line}): about to call exit({0})", quit.code);
+    say.flush();
     quit.code
 }
 fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8) -> Result<(), Quit> {
@@ -471,6 +482,7 @@ fn reads(o: &mut Options, say: &Arc<Say>, dest: Option<Vec<u8>>, role: &mut &'st
     let mut from = In::new(From::File(file), o.timeout, stop.clone(), say.clone(), "Receiver");
     o.over = o.inplace;
     let a = batch::agree(o, say, &mut from)?;
+    ids::copy_as(o, "Receiver")?;
     if o.cvs {
         o.rules.add_cvs(true)?;
         o.rules.settle(a.protocol);
@@ -507,6 +519,7 @@ fn pushes(
         o.rules.add_cvs(false)?;
     }
     begin::own_rules(o)?;
+    ids::who(o, "sender")?;
     let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let local = there.is_none();
@@ -549,11 +562,14 @@ fn pushes(
             (other.munge_links, other.batched) = (false, o.write_batch.is_some());
             // --progress brings names, but not beside -i.
             let info = if o.itemize > 0 { o.info.with_names(other.info) } else { o.info };
+            other.debug = o.debug;
             (other.info, other.list_only, other.perms, other.no_implied) = (info, o.list_only, o.perms, o.no_implied);
             // The last part of the path is as the user wrote it.
             if let Some(last) = other.paths.last_mut() {
                 last.clone_from(&dest);
             }
+            // It holds for all of this process, so it comes ahead of the other thread.
+            ids::copy_as(o, "sender")?;
             let ((to, take), (give, from)) = (link::queue(), link::queue());
             let stop = stop.other();
             thread = Some(std::thread::spawn(move || serve(other, give, take, stop, true)));
@@ -573,6 +589,9 @@ fn pushes(
             };
             (theirs, secluded) = (Some(version), (o.secluded == Some(true)).then_some(rest));
         }
+        if there.is_some() {
+            ids::copy_as(o, "sender")?;
+        }
         push(o, say, &out, &mut from, secluded, &paths, local, theirs, batch.take(), &mut protocol)
     })();
     let child = child.or_else(|| way.and_then(|(_, way)| way.child));
@@ -591,6 +610,9 @@ fn pushes(
         });
     }
     drop(from);
+    if let Some(child) = &child {
+        tell!(o, say, EXIT 2, "client_run waiting on {}", child.id());
+    }
     wait(child, result, code)
 }
 #[allow(clippy::too_many_arguments)]
@@ -601,7 +623,7 @@ fn push(
     if let Some(args) = secluded {
         begin::seclude(out, args, o.convert);
     }
-    let a = begin::agree(o, false, false, theirs, out, from)?;
+    let a = begin::agree(o, Some(say), false, theirs, out, from)?;
     *protocol = a.protocol;
     let record = batch.map(|batch| batch.start(o, &a)).transpose()?;
     begin::rules(&a, &mut o.rules, true, out, from)?;
@@ -625,6 +647,7 @@ fn pulls(
     role: &mut &'static str,
 ) -> Result<(), Quit> {
     begin::own_rules(o)?;
+    ids::who(o, "Receiver")?;
     let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
@@ -658,10 +681,11 @@ fn pulls(
             };
             (theirs, secluded) = (Some(version), rest);
         }
+        ids::copy_as(o, "Receiver")?;
         if o.secluded == Some(true) {
             begin::seclude(&out, std::mem::take(&mut secluded), o.convert);
         }
-        let a = begin::agree(o, false, true, theirs, &out, &mut from)?;
+        let a = begin::agree(o, Some(say), true, theirs, &out, &mut from)?;
         protocol = a.protocol;
         let record = batch.take().map(|batch| batch.start(o, &a)).transpose()?;
         begin::rules(&a, &mut o.rules, true, &out, &mut from)?;
@@ -690,7 +714,11 @@ fn pulls(
     drop(from);
     // A list of modules is whole, whatever the status of a daemon at the end of a remote shell is.
     let own = *code;
-    let result = wait(child.or_else(|| way.and_then(|way| way.child)), result, code);
+    let child = child.or_else(|| way.and_then(|way| way.child));
+    if let Some(child) = &child {
+        tell!(o, say, RECV 1, "client_run2 waiting on {}", child.id());
+    }
+    let result = wait(child, result, code);
     if listed {
         *code = own;
     }

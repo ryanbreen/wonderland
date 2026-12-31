@@ -147,6 +147,8 @@ Say nothing.
 A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519\-sk or ecdsa\-sk has its private half in
 the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an
 authority, as each other key. This works on Linux with devices for FIDO2 on USB. Your user has to be able to write to the /dev/hidraw file of the device, as systemd arranges it for whoever sits at the computer.
+.PP
+A new key can take the place of one that the security key keeps. So ssh\-keygen asks about its files and their passphrase first, and sees whether it can write there, before the device hears of the new key. Then comes the question about the key in the device. If the file cannot be written after all, the new key goes into FILE.new beside it, and ssh\-keygen names that file and ends with status 1.
 .TP
 .B \-K
 Save the keys that the security key keeps for SSH into files in this folder, such as id_ed25519_sk_rk. It asks for the PIN.
@@ -180,7 +182,7 @@ The same as \-w.
 What the maker's certificate of the device is to sign: the bytes of FILE, and not a number by chance.
 .TP
 .BI write\-attestation= FILE
-Save what the device says about itself, for those who want to check which device made the key.
+Save what the device says about itself, for those who want to check which device made the key. FILE cannot be one of the two files of the key.
 .RE
 .SS Keys that are there
 These take the file of \-f, or ask for one.
@@ -298,7 +300,7 @@ RevokedHostKeys, and \-Y verify with \-r.
 .TP
 .BI "\-k \-f " "LIST FILE" ...
 Make LIST. Each FILE has public keys and certificates, one on each line, as a .pub file does, or lines that say more, which LINES OF REVOKED KEYS describes. \- is the
-standard input. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
+standard input. A list is replaced as a whole, and has to be wherever you copy it, because the format has no end mark: one that is cut off between two of its parts reads as a whole list. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
 .TP
 .B \-u
 With \-k, add to the LIST that is there.

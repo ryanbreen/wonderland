@@ -8,11 +8,15 @@ use crate::{
     wall,
 };
 use bu_rsync::list::{FILE, FOLDER, LINK, PIPE};
-use bu_sys::Entry;
+use bu_sys::{
+    shell::{fork, wait, Fork},
+    signal::{self, Sigaction},
+    Entry,
+};
 use std::{
     fs::File,
-    io::{self, ErrorKind, Read},
-    os::fd::AsFd,
+    io::{self, ErrorKind, Read, Write},
+    os::{fd::AsFd, unix::net::UnixStream},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
@@ -171,9 +175,38 @@ pub struct Fresh {
     name: Vec<u8>,
 }
 impl Fresh {
-    pub fn settle(mut self) -> io::Result<()> {
+    /// Make a file with this MODE beside the one that is, or is to be, NAME in DIR.
+    pub fn beside(dir: File, name: Vec<u8>, mode: u32) -> io::Result<(File, Self)> {
+        for _ in 0..100 {
+            let mut random = [0; RANDOM];
+            let _ = bu_sys::random_bytes(&mut random);
+            let temp = temporary_name(&name, Some(&random));
+            match (Entry { parent: Some(&dir), name: path(&temp) }).create_new(mode) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                file => return file.map(|file| (file, Self { dir, temp, name })),
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
+    }
+    pub fn settle(self) -> io::Result<()> {
+        self.take_name(false)
+    }
+    /// The same, if nothing has that name yet.
+    pub fn settle_new(self) -> io::Result<()> {
+        self.take_name(true)
+    }
+    fn take_name(mut self, new: bool) -> io::Result<()> {
         let to = Entry { parent: Some(&self.dir), name: path(&self.name) };
-        Entry { parent: Some(&self.dir), name: path(&self.temp) }.rename(&to)?;
+        let from = Entry { parent: Some(&self.dir), name: path(&self.temp) };
+        if new {
+            match from.rename_new(&to) {
+                // Not every system, and not every kind of disk, has that. A second name for a file replaces nothing either.
+                Err(e) if matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) => from.publish(&to, false),
+                result => result,
+            }
+        } else {
+            from.rename(&to)
+        }?;
         self.temp.clear();
         Ok(())
     }
@@ -182,6 +215,67 @@ impl Drop for Fresh {
     fn drop(&mut self) {
         if !self.temp.is_empty() {
             let _ = Entry { parent: Some(&self.dir), name: path(&self.temp) }.remove(false);
+        }
+    }
+}
+/// New files that take their names together at the end of a run, or go if the run does not get there.
+#[derive(Default)]
+pub struct Pending {
+    own: Vec<Fresh>,
+    /// The process that has them in the place of this one, and the way to it.
+    keeper: Option<(UnixStream, i32)>,
+}
+impl Pending {
+    pub fn new(own: Vec<Fresh>) -> Self {
+        Self { own, keeper: None }
+    }
+    /// Leave the files to a copy of this process, which keeps the rights that this one is about to give up: the user of
+    /// --copy-as may not be able to give them their names. All that this process can say to it is that they are whole.
+    /// Nothing else may run in this process yet.
+    pub fn keep_apart(mut self) -> io::Result<Self> {
+        if self.own.is_empty() {
+            return Ok(self);
+        }
+        let (here, mut there) = UnixStream::pair()?;
+        if let Fork::Parent(pid) = fork()? {
+            // They are no longer this one's to remove.
+            self.own.iter_mut().for_each(|fresh| fresh.temp.clear());
+            self.own.clear();
+            self.keeper = Some((here, pid));
+            return Ok(self);
+        }
+        drop(here);
+        // The end of the other one, which the same signals end, is what counts here.
+        for number in [signal::SIGHUP, signal::SIGINT, signal::SIGQUIT, signal::SIGTERM] {
+            let _ = signal::sigaction(number, Some(&Sigaction::ignore()), None);
+        }
+        if there.read_exact(&mut [0; 1]).is_ok() {
+            let number = self.settle().err().map_or(0, |e| e.raw_os_error().unwrap_or(5));
+            let _ = there.write_all(&number.to_ne_bytes());
+        } else {
+            drop(self);
+        }
+        std::process::exit(0)
+    }
+    pub fn settle(mut self) -> io::Result<()> {
+        if let Some((line, _)) = &mut self.keeper {
+            let mut number = [0; 4];
+            line.write_all(&[1])?;
+            line.read_exact(&mut number)?;
+            return match i32::from_ne_bytes(number) {
+                0 => Ok(()),
+                number => Err(io::Error::from_raw_os_error(number)),
+            };
+        }
+        self.own.drain(..).try_for_each(Fresh::settle)
+    }
+}
+impl Drop for Pending {
+    /// Once this is over, no file of the run is left without its name.
+    fn drop(&mut self) {
+        if let Some((line, pid)) = self.keeper.take() {
+            drop(line);
+            while wait(pid, true, false).is_err_and(|e| e.kind() == ErrorKind::Interrupted) {}
         }
     }
 }
@@ -227,16 +321,7 @@ pub fn fresh(name: &[u8], mode: u32) -> io::Result<(File, Option<Fresh>)> {
             }
             None => {}
         }
-        for _ in 0..100 {
-            let mut random = [0; RANDOM];
-            let _ = bu_sys::random_bytes(&mut random);
-            let temp = temporary_name(&part, Some(&random));
-            match (Entry { parent: Some(&dir), name: path(&temp) }).create_new(mode) {
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                file => return file.map(|file| (file, Some(Fresh { dir, temp, name: part }))),
-            }
-        }
-        return Err(ErrorKind::AlreadyExists.into());
+        return Fresh::beside(dir, part, mode).map(|(file, fresh)| (file, Some(fresh)));
     }
     Err(io::Error::from_raw_os_error(21))
 }

@@ -8,6 +8,7 @@ pub mod data;
 pub mod explain;
 pub mod frame;
 pub mod list;
+pub mod place;
 pub mod plan;
 pub mod record;
 pub mod sums;

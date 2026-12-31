@@ -4,10 +4,10 @@
 
 Show the routers on the way to a host.
 
-Compared with **traceroute 2.1.6**, the version in Debian 13, in all of its [7 test cases](../../userland/traceroute/suite).
+Compared with **traceroute 2.1.6**, the version in Debian 13, in all of its [10 test cases](../../userland/traceroute/suite).
 
 > [!NOTE]
-> **What's missing:** ICMP extensions such as MPLS (`-e`), flow labels, DCCP, UDP-Lite, and source routes for IPv6. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Diagnostics](#diagnostics) · [Access](#access) · [Exit status](#exit-status) · [Related](#related)
 
@@ -23,6 +23,12 @@ Go through a firewall that lets only the web pass, as root.
 
 ```sh
 traceroute -T -p 443 example.com
+```
+
+See the MPLS labels on the way, and whether anything listens to a port.
+
+```sh
+traceroute -e -T -p 443 -O info example.com
 ```
 
 ## Usage
@@ -52,14 +58,59 @@ Without `-4` and `-6`, the first address of the name decides.
 - **`-U`**, **`--udp`**\
   Send UDP to one port, which is 53.
 
+- **`-UL`**\
+  The same with UDP-Lite, whose checksum covers only the header.
+
+- **`-D`**, **`--dccp`**\
+  Send the request that opens a DCCP connection, to port 33434. This needs privilege, but no DCCP in this system.
+
+- **`-P`**, **`--protocol protocol`**\
+  Send packets of this protocol, by its number or by its name in `/etc/protocols`, that hold only bytes to fill them. This needs privilege, and sends one packet at a time.
+
 - **`-M`**, **`--module name`**\
-  Choose the kind by name: `default`, `icmp`, `tcp`, or `udp`.
+  Choose the kind by name: `default`, `icmp`, `tcp`, `udp`, `udplite`, `dccp`, or `raw`, which is `-P` with protocol 253.
+
+- **`-O`**, **`--options list`**\
+  Details of the packets, with commas between them. `-O help` lists those of the kind that the other options choose. The default kind and `-U` have none, and ignore them. The others are:
+
+  - **`raw`**, **`dgram`**\
+    With `-I`, use only this kind of socket. Otherwise traceroute tries both.
+
+  - **`syn`**, **`ack`**, **`fin`**, **`rst`**, **`psh`**, **`urg`**, **`ece`**, **`cwr`**\
+    With `-T`, set these flags, and not SYN alone.
+
+  - **`flags=number`**\
+    With `-T`, set exactly these flags.
+
+  - **`ecn`**, **`sack`**, **`timestamps`**, **`window_scaling`**\
+    With `-T`, ask for congestion notification, and send these options of TCP.
+
+  - **`sysctl`**\
+    With `-T`, send those of the last four that this system uses itself. This is the default if none of them and no flag is given.
+
+  - **`fastopen`**\
+    With `-T`, ask for a cookie of TCP Fast Open.
+
+  - **`mss[=number]`**\
+    With `-T`, send this largest segment, and show M= and the new one where a router changes it.
+
+  - **`info`**\
+    With `-T`, show the flags and the options of the host's answer. A port where a program listens answers with syn,ack, and another one with rst,ack.
+
+  - **`coverage=number`**\
+    With `-UL`, the bytes that the checksum covers. 0 stands for all.
+
+  - **`service=number`**\
+    With `-D`, the service code.
+
+  - **`protocol=protocol`**\
+    With `-M` raw, the protocol.
 
 - **`-p`**, **`--port number`**\
   The port of the host. For the default kind, it is the first one, and for `-I` the first sequence number.
 
 - **`--sport number`**\
-  The port to send from. Only one packet is on the way at once then, and traceroute waits up to 5 seconds for it.
+  The port to send from. Only one packet is on the way at once then, and traceroute waits up to 5 seconds for it. A later `-N` allows more again, but not with `-D`, whose packets a router's answer may not tell apart.
 
 - **`-F`**, **`--dont-fragment`**\
   Do not let routers cut packets up. One that is too big for a link ends the trace with !F and the size that fits.
@@ -69,6 +120,12 @@ Without `-4` and `-6`, the first address of the name decides.
 
 - **`-t`**, **`--tos number`**\
   The type of service, or for IPv6 the traffic class, from 0 to 255.
+
+- **`-l`**, **`--flowlabel number`**\
+  The flow label of IPv6 packets, up to 1048575. Routers with several ways to a host choose one by it. IPv4 has none, and ignores this.
+
+- **`--fwmark number`**\
+  The firewall mark of the packets, for the rules of this system. This needs privilege, and Linux.
 
 - **`-4`**, **`-6`**\
   Use IPv4 only, or IPv6 only.
@@ -83,6 +140,8 @@ Without `-4` and `-6`, the first address of the name decides.
 
 - **`-g`**, **`--gateway router`**\
   Go by way of this router (loose source route). Give up to eight, with commas between them or with the option repeated. Most routers drop such packets.
+
+  With IPv6, a number may come first: the type of the routing header, which is 2 by default. The system decides which types it sends. Linux takes one router with type 2, and refuses type 0, which RFC 5095 withdrew.
 
 - **`-i`**, **`--interface name`**\
   Send through this network interface.
@@ -115,6 +174,9 @@ Without `-4` and `-6`, the first address of the name decides.
 - **`-A`**, **`--as-path-lookups`**\
   Show after each address which autonomous systems announce its network. This asks the registry at whois.radb.net. \[\*] says that it knows none, and \[!!] that it did not answer.
 
+- **`-e`**, **`--extensions`**\
+  Show what routers add to their errors, after the address and between \< and >. MPLS: has the labels that the packet came with: the label, its traffic class (E), whether it is the last one (S), and its time to live (T). INC:, SUB:, OUT:, and NXT: describe an interface: the one that the packet came in by, a part of it, the one that it would have left by, and the next hop. Each shows its number, its address, its name, and its MTU, as far as the router sends them. Anything else is `class/type:` and its bytes in hexadecimal.
+
 - **`--back`**\
   Show how many hops an answer took, such as `'-5`', if that is not as many as the packet took. This is a guess, because systems start at 64, 128, or 255.
 
@@ -129,9 +191,11 @@ Without `-4` and `-6`, the first address of the name decides.
 
 ## Limits
 
-These options of the reference are not built, and traceroute says so and exits with status 2: `-e` (extensions of the errors, such as MPLS), `-l` (flow label), `-D` (DCCP), `-UL` (UDP-Lite), `-P` (any protocol), `-O` (options of a kind), `--fwmark`, and `-g` for IPv6.
+The kind tcpconn of the reference, which opens whole connections, is not there.
 
-`-T`, `-F`, and `--mtu` are not there on macOS and FreeBSD.
+`-T`, `-UL`, `-F`, and `--mtu` are not there on macOS and FreeBSD.
+
+With `-e`, the reference looks for extensions after 128 bytes of the packet. This traceroute also finds them further on by their checksum.
 
 The reference stops waiting after a few times the round trip even if that is a few microseconds. This traceroute waits at least 10 milliseconds, so an answer on a fast network is not lost while the system is busy.
 
@@ -161,7 +225,7 @@ A mark after a time says why the packet went no further, and the trace ends with
 
 ## Access
 
-On Linux anybody can use the default kind and `-U`. `-I` needs an ICMP socket, and the setting net.ipv4.ping\_group\_range says who may open one. `-T` needs a raw socket, and so privilege.
+On Linux anybody can use the default kind and `-U`. `-I` needs an ICMP socket, and the setting net.ipv4.ping\_group\_range says who may open one. `-T`, `-D`, and `-P` need a raw socket, and so privilege. `-UL` needs a system with UDP-Lite.
 
 On macOS and FreeBSD every kind reads the answers from an ICMP socket. FreeBSD lets only root open one, so there traceroute needs root.
 

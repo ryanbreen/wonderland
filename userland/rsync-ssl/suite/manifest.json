@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "program": "rsync-ssl",
+  "binary": "rsync-ssl",
+  "provenance": "rsync-ssl(1), and runs of the reference. The files are our own.",
+  "cases": [
+    {"id": "asks-default-port", "argv": ["--type=openssl", "-a", "-e", "sh ./reach", "there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"WAY": "full"}, "tree": ["asked"]},
+    {"id": "pull", "argv": ["--type=openssl", "-ai", "-e", "sh ./reach", "rsync://me@there:9000/box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"WAY": "pull"}, "tree": ["asked", {"path": "copy", "mtime": true}]},
+    {"id": "no-daemon", "argv": ["-a", "src/", "copy"], "source": "manual", "fixture": "project"},
+    {"id": "wrong-type", "argv": ["--type=fish", "there::box", "copy"], "source": "manual", "fixture": "project"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

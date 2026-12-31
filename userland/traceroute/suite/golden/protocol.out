@@ -1,0 +1,2 @@
+traceroute to 127.0.0.1 (127.0.0.1), 30 hops max, 60 byte packets
+ 1  127.0.0.1  {time} ms  {time} ms

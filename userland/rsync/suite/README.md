@@ -21,6 +21,7 @@ The reference is rsync 3.5.0 from Debian 13
 | `daemon-space` | A space ahead of the name of the module, at which a daemon would begin another path |
 | `daemon-unknown`, `daemon-full`, `daemon-noise`, `daemon-gone`, `daemon-leaves`, `daemon-silent`, `daemon-refused`, `two-daemons`, `contimeout-ssh` | A daemon that refuses, that is none, or that stops, and mistakes |
 | `daemon-socket*`, `daemon-sockopts`, `daemon-proxy*` | TCP, IPv6, the options of the socket, and a web proxy |
+| `debug-*`, `copy-as-unknown` | What `--debug` says of the sender and of what is deleted, how it is turned off, and names that nobody has |
 | `batch-write`, `batch-only`, `batch-push`, `batch-dry`, `batch-no-place` | What a run that writes a batch does. A test of the program `rsync` looks at the script, since the path of the program stands in it |
 | `batch-read*`, `batch-both` | Reading the files `made` and `made-29`, which the reference wrote |
 | `served-*` | rsync as the daemon: the list, copies in both directions, and one or more cases for each parameter of rsyncd.conf(5) that an ordinary user can try |

@@ -1,57 +1,17 @@
 //! The other computer: how it is named, how its rsync is started, and which arguments that one gets.
 use crate::{
+    debug,
     link::{From, To},
     options::{Delete, Errors, Names, Options},
     say::{Quit, Say},
 };
+pub use bu_rsync::place::{host, Place};
 use bu_rsync::plan::can;
 use std::{
     fs::File,
     os::fd::OwnedFd,
     process::{Child, Command, Stdio},
 };
-
-/// An argument that names something on another computer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Place {
-    /// The user with an `@`, and the host.
-    pub host: Vec<u8>,
-    pub path: Vec<u8>,
-    /// `HOST::MODULE` or `rsync://`.
-    pub daemon: bool,
-    /// The port that a URL has, or 0. None: something else is there, which may be a password.
-    pub port: Option<u16>,
-}
-/// Read HOST:PATH, or a URL. A slash ahead of the colon makes it the name of a file here.
-pub fn host(arg: &[u8]) -> Option<Place> {
-    if let Some((_, rest)) = arg.split_at_checked(8).filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"rsync://")) {
-        let (place, path) = rest.split_at(rest.iter().position(|b| *b == b'/').unwrap_or(rest.len()));
-        let user = place.iter().rposition(|b| *b == b'@').map_or(0, |at| at + 1);
-        let close = if place.get(user) == Some(&b'[') { place.iter().rposition(|b| *b == b']').unwrap_or(user) } else { user };
-        let end = place[close..].iter().position(|b| *b == b':').map_or(place.len(), |at| close + at);
-        let port = match place.get(end + 1..).unwrap_or_default() {
-            b"" => Some(0),
-            port => std::str::from_utf8(port).ok().and_then(|port| port.parse().ok()),
-        };
-        // `USER:PASSWORD@` is no user.
-        let port = port.filter(|_| !place[..user].contains(&b':') && end > user);
-        let host = place[..end].iter().filter(|b| !matches!(b, b'[' | b']')).copied().collect();
-        return Some(Place { host, path: path.get(1..).unwrap_or_default().to_vec(), daemon: true, port });
-    }
-    let user = arg.iter().position(|b| *b == b'@').map_or(0, |at| at + 1);
-    let end = match arg.get(user) {
-        // The address of a host can have colons of its own.
-        Some(b'[') => user + arg[user..].iter().position(|b| *b == b']')? + 1,
-        _ => arg.iter().position(|b| *b == b':')?,
-    };
-    if arg.get(end) != Some(&b':') || arg[..end].contains(&b'/') {
-        return None;
-    }
-    let name: Vec<u8> = arg[..end].iter().filter(|b| !matches!(b, b'[' | b']')).copied().collect();
-    let path = &arg[end + 1..];
-    let daemon = path.starts_with(b":");
-    Some(Place { host: name, path: path.strip_prefix(b":").unwrap_or(path).to_vec(), daemon, port: Some(0) })
-}
 
 /// The arguments of a server.
 #[derive(Debug, Default)]
@@ -386,12 +346,25 @@ pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say
     if o.secluded != Some(true) || place.daemon {
         command.extend(args.rest.iter().cloned());
     }
-    if o.verbose > 1 {
+    if o.debug.has(debug::CMD, 2) {
+        let none = || b"<NULL>".to_vec();
+        let shown = |word: Option<Vec<u8>>| say.name(&word.unwrap_or_else(none)).into_owned();
+        let mut line = [b"cmd=", &shown(o.rsh.clone())[..], b" machine=", &shown(Some(host.to_vec())), b" user="].concat();
+        line.extend([&shown(user.map(<[u8]>::to_vec))[..], b" path=", &shown(Some(place.path.clone())), b"\n"].concat());
+        for (n, word) in command.iter().enumerate() {
+            line.extend([format!("cmd[{n}]=").as_bytes(), &shown(Some(word.clone())), b" "].concat());
+        }
+        line.push(b'\n');
+        say.show(&line);
+    }
+    if o.debug.has(debug::CMD, 1) {
         // The number leaves the shell and the host out.
         let count = command.len();
         let line = [b"opening connection using:", &listed(&command, say)[..], format!("  ({count} args)\n").as_bytes()].concat();
         say.show(&line);
-        crate::begin::tell_charset(o, role, say);
+    }
+    crate::begin::tell_charset(o, role, say);
+    if o.debug.has(debug::CMD, 1) {
         if o.secluded == Some(true) && !place.daemon {
             let count = format!("  ({} args)\n", args.rest.len());
             say.show(&[b"protected args:", &listed(&args.rest, say)[..], count.as_bytes()].concat());
@@ -448,7 +421,8 @@ mod tests {
         for (arg, wanted) in [
             (&b"h:a b"[..], place(b"h", b"a b", false)), (b"u@h:", place(b"u@h", b"", false)),
             (b"[::1]:d", place(b"::1", b"d", false)), (b"u@[::1]:d", place(b"u@::1", b"d", false)),
-            (b":x", place(b"", b"x", false)), (b"h::m/x", place(b"h", b"m/x", true)), (b"./a:b", None), (b"/a:b", None),
+            (b":x", place(b"", b"x", false)), (b"h::m/x", place(b"h", b"m/x", true)), (b"h::m/a@[b", place(b"h", b"m/a@[b", true)),
+            (b"./a:b", None), (b"/a:b", None),
             (b"ab", None),
         ] {
             assert_eq!(host(arg), wanted, "{arg:?}");

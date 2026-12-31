@@ -3,7 +3,7 @@
 use crate::{
     receive::{Event, Post},
     say::{tame, Quit, Say},
-    trust::Fresh,
+    trust::Pending,
 };
 use bu_rsync::{
     frame::kind,
@@ -214,10 +214,10 @@ impl Waiting {
     }
 }
 /// The batch that a run writes: all that the sender says as data, whichever side that is.
-pub struct Record(io::BufWriter<File>, Option<Quit>, Vec<Fresh>);
+pub struct Record(io::BufWriter<File>, Option<Quit>, Pending);
 impl Record {
     /// It and its script take their names at the end, if they are FRESH.
-    pub fn new(file: File, fresh: Vec<Fresh>) -> Self {
+    pub fn new(file: File, fresh: Pending) -> Self {
         Self(io::BufWriter::with_capacity(BULK, file), None, fresh)
     }
     fn note(&mut self, n: usize, result: io::Result<()>) {
@@ -241,13 +241,10 @@ impl Record {
         let result = self.0.flush();
         self.note(self.0.buffer().len(), result);
         self.result()?;
-        for fresh in self.2.drain(..) {
-            fresh.settle().map_err(|e| {
-                let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
-                Quit::saying(11, "batch.c(271)", format!("rsync: [Receiver] Batch file rename error: {reason} ({number})"))
-            })?;
-        }
-        Ok(())
+        self.2.settle().map_err(|e| {
+            let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
+            Quit::saying(11, "batch.c(271)", format!("rsync: [Receiver] Batch file rename error: {reason} ({number})"))
+        })
     }
 }
 struct Pace {

@@ -1,6 +1,6 @@
 //! The transfer: both ways at once until the data ends.
 use super::{
-    channel::{End, Input, Reader, Writer},
+    channel::{End, Input, Line, Reader, Writer},
     log::*,
     Context,
 };
@@ -32,6 +32,8 @@ struct Lane {
     held: Vec<u8>,
     sent: usize,
     ended: bool,
+    /// An error ended the data, or TLS did not say that this was the end.
+    cut: bool,
     /// A program that only takes data and has all of it, and the end of the
     /// time for its work.
     work: Option<(i32, Instant)>,
@@ -44,7 +46,13 @@ struct Lane {
 }
 impl Lane {
     fn pending(&self) -> bool {
-        self.sent < self.held.len()
+        self.sent < self.held.len() || self.writer.is_waiting()
+    }
+    /// Whether the data ended in an ordinary way and all of it was handed on, so that a peer behind
+    /// TLS may hear that this was all. A transfer that went WELL can end by a limit of time, too,
+    /// which is what the user asked for.
+    fn is_whole(&self, well: bool) -> bool {
+        !self.cut && !self.pending() && (self.ended || well)
     }
 }
 
@@ -120,6 +128,7 @@ pub(super) fn transfer(
             held: Vec::new(),
             sent: 0,
             ended: false,
+            cut: false,
             work: None,
             gone: false,
             rest: None,
@@ -157,13 +166,24 @@ pub(super) fn transfer(
         result = ctx.check();
     }
     ctx.programs.stop_all(&mut ctx.log);
-    result?;
+    // What goes out decides how a connection ends, and only on one that is just read, what comes in.
+    let whole = |lane: &Lane| lane.is_whole(result.is_ok());
     for lane in lanes.iter().flatten() {
-        lane.writer.hang_up();
+        if let Some(way) = &lane.writer.way {
+            way.leave(whole(lane));
+        }
     }
+    for lane in lanes.iter().flatten() {
+        lane.reader.way.leave(whole(lane));
+        if result.is_ok() {
+            lane.writer.hang_up();
+        }
+    }
+    result?;
+    let cut = lanes.iter().flatten().any(|l| l.cut);
     // Only now, for a program at a closed terminal would report an error.
     drop((lanes, keep));
-    if ctx.programs.failed {
+    if ctx.programs.failed || cut {
         return Err(Failure {
             text: Vec::new(),
             status: 1,
@@ -304,7 +324,8 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 }
             }
             if lane.ended && !lane.pending() {
-                lane.writer.finish();
+                let whole = lane.is_whole(true);
+                lane.writer.finish(whole);
                 lane.work = lane.writer.program.map(|id| (id, Instant::now() + WORK));
             }
         }
@@ -328,7 +349,7 @@ fn take(
         Ok(Input::Data(size)) => size,
         Ok(Input::Nothing) => return Ok(false),
         Ok(Input::Refused(peer, option)) => {
-            super::socket::refuse(ctx, peer, option);
+            super::socket::refuse(ctx, &peer, option);
             return Ok(false);
         }
         Ok(Input::End) if lane.reader.follow && !lane.reader.ready() => {
@@ -350,7 +371,15 @@ fn take(
         {
             return Ok(false)
         }
+        // Someone else may have cut the rest off. What came is written, and an answer can still
+        // go out, but the transfer is no good one.
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            (lane.ended, lane.cut) = (true, true);
+            ctx.log.say(Error, bu_inet::reason(&e));
+            return Ok(true);
+        }
         Err(e) => {
+            lane.cut = true;
             return Err(fail(format!(
                 "read({}, {}): {}",
                 lane.reader.way.fd().as_raw_fd(),
@@ -364,7 +393,12 @@ fn take(
         file.write_all(&buf[..size])
             .map_err(|e| fail(format!("write(): {}", bu_inet::reason(&e))))?;
     }
-    lane.held = lane.reader.line.convert(lane.writer.line, &buf[..size]);
+    if lane.reader.line == lane.writer.line && lane.reader.line != Line::CrNl {
+        lane.held.clear();
+        lane.held.extend(&buf[..size]);
+    } else {
+        lane.held = lane.reader.line.convert(lane.writer.line, &buf[..size]);
+    }
     lane.sent = 0;
     if settings.text || settings.hex {
         let mut out = ctx.log.heading(at, lane.held.len(), lane.bytes);

@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 216 of its [223 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 218 of its [223 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Plug-ins, Vim9 script, Select mode, and `:help`. [Limits](#limits) has more.

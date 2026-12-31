@@ -10,6 +10,9 @@
     {"id":"far-start","argv":["-n","-f","12","-q","10","-N","4","-s","127.0.0.1","127.0.0.1","100"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
     {"id":"one-port","argv":["-n","-U","-p","9","-w","2,3","-z","20","127.0.0.1","10"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
     {"id":"tcp","argv":["-n","-T","-p","9","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
-    {"id":"mtu","argv":["-n","--mtu","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}}
+    {"id":"mtu","argv":["-n","--mtu","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id": "answer", "argv": ["-n", "-T", "-O", "ack,info", "-p", "9", "-q", "1", "127.0.0.1"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_TIME": "1"}},
+    {"id": "protocol", "argv": ["-n", "-P", "253", "-q", "2", "127.0.0.1"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_TIME": "1"}},
+    {"id": "extensions", "argv": ["-n", "-e", "-q", "1", "127.0.0.1"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_TIME": "1"}}
   ]
 }

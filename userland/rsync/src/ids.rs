@@ -4,6 +4,7 @@ use crate::{
     rules::matches,
     say::{Quit, Say, Shown},
 };
+use bu_sys::accounts::database;
 use std::{
     collections::HashMap,
     fs::File,
@@ -60,6 +61,37 @@ enum From {
     Ids(u32, u32),
     Name(Vec<u8>),
 }
+/// The user of --copy-as, with the name. A group behind a colon is the only one, and otherwise there are all of the user's.
+pub fn who(o: &Options, role: &'static str) -> Result<Option<(String, u32, Vec<u32>)>, Quit> {
+    let Some(wanted) = &o.copy_as else { return Ok(None) };
+    let (user, group) = match wanted.iter().position(|b| *b == b':') {
+        Some(at) => (&wanted[..at], Some(&wanted[at + 1..])),
+        None => (&wanted[..], None),
+    };
+    let wrong = |what: &str, name: &[u8], place| Quit::usage(format!("Invalid copy-as {what}: {}", Shown(name)), place).of(role);
+    let known = database::named_user(user).ok().flatten().or_else(|| database::user_by_id(number(user)?));
+    let uid = known.as_ref().map(|user| user.uid).or_else(|| number(user)).filter(|uid| *uid != u32::MAX);
+    let uid = uid.ok_or_else(|| wrong("user", user, "main.c(270)"))?;
+    let groups = match (group, known) {
+        (Some(name), _) => {
+            let gid = database::group(name).map(|group| group.gid).or_else(|| number(name)).filter(|gid| *gid != u32::MAX);
+            vec![gid.ok_or_else(|| wrong("group", name, "main.c(276)"))?]
+        }
+        (None, Some(user)) => [vec![user.gid], user.group_ids()].concat(),
+        (None, None) => {
+            let text = format!("rsync: [{role}] --copy-as={}: no user has this number, so it needs a group", Shown(user));
+            return Err(Quit::usage(text, "main.c(282)").of(role));
+        }
+    };
+    Ok(Some((Shown(user).to_string(), uid, groups)))
+}
+/// Become that user, once and for good.
+pub fn copy_as(o: &Options, role: &'static str) -> Result<(), Quit> {
+    let Some((name, uid, groups)) = who(o, role)? else { return Ok(()) };
+    bu_sys::accounts::session::take_identity(&name, uid, groups[0], &groups)
+        .map_err(|why| Quit::usage(format!("rsync: [{role}] cannot become {name}: {why}"), "main.c(289)").of(role))
+}
+
 /// The users, or the groups, as the receiver sees them.
 pub struct Map {
     users: bool,
@@ -67,6 +99,8 @@ pub struct Map {
     numeric: bool,
     wanted: Vec<(From, u32)>,
     known: HashMap<u32, u32>,
+    /// What --debug has to say of them.
+    said: Option<Vec<String>>,
 }
 impl Map {
     pub fn new(o: &Options, users: bool, say: &Say) -> Result<Self, Quit> {
@@ -101,7 +135,11 @@ impl Map {
             wanted.push((from, to));
         }
         wanted.reverse();
-        Ok(Self { users, numeric: o.numeric, wanted, known: HashMap::new() })
+        let said = o.debug.has(crate::debug::OWN, 2).then(Vec::new);
+        Ok(Self { users, numeric: o.numeric, wanted, known: HashMap::new(), said })
+    }
+    pub fn tell(&mut self, say: &Say) {
+        self.said.iter_mut().flat_map(|said| said.drain(..)).for_each(|line| say.line(line));
     }
     /// The number that a name has on this computer.
     fn here(users: bool, name: &[u8]) -> Option<u32> {
@@ -127,6 +165,10 @@ impl Map {
             None if id == 0 || self.numeric || name.is_empty() => id,
             None => Self::here(users, name).unwrap_or(id),
         };
+        if let Some(said) = &mut self.said {
+            let what = if users { "uid" } else { "gid" };
+            said.push(format!("{what} {id}({}) maps to {to}", Shown(name)));
+        }
         self.known.insert(id, to);
         to
     }

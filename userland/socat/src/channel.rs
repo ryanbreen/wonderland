@@ -1,8 +1,10 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{log::*, options::Options, socket::Guard};
+use super::{any::Sieve, log::*, options::Options, secure::Secure, socket::Guard};
 use bu_inet::Cidr;
+use bu_sys::any_socket::{self, Place};
 use std::{
+    cell::RefCell,
     fs::File,
     io::{self, IsTerminal, Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpStream, UdpSocket},
@@ -18,16 +20,39 @@ pub(super) enum Peer {
     Udp(SocketAddr),
     /// The path of a UNIX socket.
     Unix(super::socket::Local),
+    Any(Place),
 }
 pub(super) enum Datagram {
     Udp(UdpSocket),
     Unix(UnixDatagram),
+    /// A raw socket, whose packets come with their header under IPv4.
+    Raw(UdpSocket),
+    /// A socket of another family, and whether a VLAN tag goes back into the packet.
+    Any { fd: OwnedFd, tagged: bool },
+}
+/// Take the header of IPv4 (RFC 791, section 3.1) out of a packet.
+pub(super) fn beheaded(buf: &mut [u8], size: usize) -> usize {
+    let head = buf.first().map_or(0, |b| usize::from(b & 15) * 4);
+    let head = head.clamp(20, 60).min(size);
+    buf.copy_within(head..size, 0);
+    size - head
+}
+/// Put a VLAN tag behind the two addresses of a frame.
+fn tag(buf: &mut [u8], size: usize, tag: [u8; 4]) -> usize {
+    if size < 12 || size + 4 > buf.len() {
+        return size;
+    }
+    buf.copy_within(12..size, 16);
+    buf[12..16].copy_from_slice(&tag);
+    size + 4
 }
 impl Datagram {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Udp(s) => s.as_fd(),
             Self::Unix(s) => s.as_fd(),
+            Self::Raw(s) => s.as_fd(),
+            Self::Any { fd, .. } => fd.as_fd(),
         }
     }
     pub fn receive(&self, buf: &mut [u8]) -> io::Result<(usize, Option<Peer>)> {
@@ -36,12 +61,33 @@ impl Datagram {
             Self::Unix(s) => s
                 .recv_from(buf)
                 .map(|(n, from)| (n, super::socket::Local::of(&from).map(Peer::Unix))),
+            Self::Raw(s) => {
+                // The room is for the data, and the header of IPv4 comes ahead of them.
+                let mut whole = vec![0; buf.len() + 60];
+                let (size, from) = s.recv_from(&mut whole)?;
+                let size = if from.is_ipv4() { beheaded(&mut whole, size) } else { size };
+                let size = size.min(buf.len());
+                buf[..size].copy_from_slice(&whole[..size]);
+                Ok((size, Some(Peer::Udp(from))))
+            }
+            Self::Any { fd, tagged } => {
+                let (size, from, vlan) = any_socket::receive(fd.as_fd(), buf)?;
+                let size = match vlan.filter(|_| *tagged) {
+                    Some(vlan) => tag(buf, size, vlan),
+                    None => size,
+                };
+                Ok((size, Some(Peer::Any(from))))
+            }
         }
     }
     fn send(&self, data: &[u8], to: Option<&Peer>) -> io::Result<usize> {
         match (self, to) {
-            (Self::Udp(s), Some(Peer::Udp(to))) => s.send_to(data, to),
-            (Self::Udp(s), _) => s.send(data),
+            (Self::Udp(s) | Self::Raw(s), Some(Peer::Udp(to))) => s.send_to(data, to),
+            (Self::Udp(s) | Self::Raw(s), _) => s.send(data),
+            (Self::Any { fd, .. }, Some(Peer::Any(to))) => {
+                any_socket::send(fd.as_fd(), data, Some(to))
+            }
+            (Self::Any { fd, .. }, _) => any_socket::send(fd.as_fd(), data, None),
             (Self::Unix(s), Some(Peer::Unix(to))) => s.send_to_addr(data, &to.address()?),
             (Self::Unix(s), _) => s.send(data),
         }
@@ -49,11 +95,15 @@ impl Datagram {
 }
 
 /// The peers whose packets count.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Filter {
     Any,
     Only(SocketAddr),
     Guard(Guard),
+    Place(Place),
+    Sieve(Sieve),
+    /// Everyone's but this machine's own, on an interface.
+    Arriving,
 }
 /// Whether ADDRESS is in RANGE. An IPv6 socket shows an IPv4 peer as a mapped
 /// address, which counts as the IPv4 one.
@@ -69,12 +119,21 @@ pub(super) enum Way {
         to: Option<Peer>,
         from: Filter,
     },
+    /// TLS, with its socket to wait for.
+    Secure(TcpStream, Rc<RefCell<Secure>>),
 }
 impl Way {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Stream(file) => file.as_fd(),
             Self::Packets { socket, .. } => socket.fd(),
+            Self::Secure(socket, _) => socket.as_fd(),
+        }
+    }
+    /// End TLS as `Secure::end` does, also on an endpoint that is only read.
+    pub fn leave(&self, ordinary: bool) {
+        if let Self::Secure(_, own) = self {
+            own.borrow_mut().hang_up(ordinary);
         }
     }
 }
@@ -139,8 +198,8 @@ pub(super) enum Input {
     End,
     /// Nothing for this transfer.
     Nothing,
-    /// A packet that an option turns away, and the option.
-    Refused(SocketAddr, &'static str),
+    /// A packet that an option turns away: who sent it, and the option.
+    Refused(String, &'static str),
 }
 impl Reader {
     pub fn new(way: Way) -> Self {
@@ -195,6 +254,7 @@ impl Reader {
                 Err(e) if self.terminal && e.raw_os_error() == Some(5) => 0,
                 result => result?,
             },
+            Way::Secure(_, own) => own.borrow_mut().read(buf)?,
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
                 match (from, &peer) {
@@ -202,7 +262,15 @@ impl Reader {
                     (Filter::Only(a), Some(Peer::Udp(b))) if a == b => {}
                     (Filter::Guard(guard), Some(Peer::Udp(peer))) => {
                         if let Some(option) = guard.refusal(*peer) {
-                            return Ok(Input::Refused(*peer, option));
+                            return Ok(Input::Refused(super::socket::shown(*peer), option));
+                        }
+                    }
+                    (Filter::Place(a), Some(Peer::Any(b))) if a == b => {}
+                    (Filter::Arriving, Some(Peer::Any(from))) if !super::any::is_outgoing(from) => {
+                    }
+                    (Filter::Sieve(sieve), Some(Peer::Any(peer))) => {
+                        if let Some(option) = sieve.refusal(peer) {
+                            return Ok(Input::Refused(super::any::shown(peer), option));
                         }
                     }
                     _ => return Ok(Input::Nothing),
@@ -230,7 +298,8 @@ impl Reader {
     }
     /// Whether the next read needs no input.
     pub fn ready(&self) -> bool {
-        self.first.is_some() || self.once || self.left == Some(0)
+        let more = matches!(&self.way, Way::Secure(_, own) if own.borrow().is_ready());
+        more || self.first.is_some() || self.once || self.left == Some(0)
     }
 }
 
@@ -269,7 +338,7 @@ impl Writer {
                     _ => Some(4096),
                 }
             }
-            Way::Packets { .. } => Some(usize::MAX),
+            Way::Packets { .. } | Way::Secure(..) => Some(usize::MAX),
         };
         Self {
             way: Some(way),
@@ -291,8 +360,13 @@ impl Writer {
             };
         }
     }
+    /// Whether something still has to go out that the other side does not have to give again.
+    pub fn is_waiting(&self) -> bool {
+        matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+    }
     pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match &mut self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().write(data),
             Some(Way::Stream(file)) => {
                 file.write(&data[..data.len().min(self.chunk.unwrap_or(usize::MAX))])
             }
@@ -303,6 +377,7 @@ impl Writer {
             None => Err(io::ErrorKind::BrokenPipe.into()),
         }
     }
+
     /// End a connection in both directions before it closes. A peer then
     /// sees the end of the data where a close alone could reset it.
     pub fn hang_up(&self) {
@@ -312,8 +387,16 @@ impl Writer {
             }
         }
     }
-    /// The data has ended.
-    pub fn finish(&mut self) {
+    /// The data has ended, in an ORDINARY way or where someone may have cut the rest off.
+    pub fn finish(&mut self, ordinary: bool) {
+        if let Some(Way::Secure(_, own)) = &self.way {
+            // An option can keep the end back until the transfer is over, but nothing makes a cut
+            // look whole.
+            if !ordinary || matches!(self.shut, Shut::Down | Shut::Close(_)) {
+                own.borrow_mut().end(ordinary);
+            }
+            return;
+        }
         match self.shut {
             Shut::Nothing => {}
             Shut::Down => {
@@ -372,6 +455,19 @@ impl End {
     pub fn both(fd: OwnedFd, shut: Shut, way: super::address::Use) -> io::Result<Self> {
         Ok(Self::halves(fd.try_clone()?, fd, shut, way))
     }
+    /// An endpoint with TLS.
+    pub fn secure(mut own: Secure, way: super::address::Use) -> io::Result<Self> {
+        let (one, two) = (own.socket()?, own.socket()?);
+        let own = Rc::new(RefCell::new(own));
+        let mut end = Self::default();
+        if way.reading {
+            end.reader = Some(Reader::new(Way::Secure(one, Rc::clone(&own))));
+        }
+        if way.writing {
+            end.writer = Some(Writer::new(Way::Secure(two, own), Shut::Down));
+        }
+        Ok(end)
+    }
     /// Take the writing half of another endpoint.
     pub fn join(&mut self, other: Self) {
         self.writer = other.writer;
@@ -381,7 +477,7 @@ impl End {
 
 #[cfg(test)]
 mod tests {
-    use super::{within, Line};
+    use super::{beheaded, tag, within, Line};
     use bu_inet::Cidr;
 
     // The bytes that socat 1.8.0.3 writes for these.
@@ -395,6 +491,21 @@ mod tests {
             Line::Cr.convert(Line::CrNl, b"a\rb\nc\r\nd"),
             b"a\r\nb\nc\r\n\nd"
         );
+    }
+
+    #[test]
+    fn headers_and_tags_of_packets() {
+        let mut packet = [0u8; 30];
+        packet[0] = 0x46;
+        packet[24..27].copy_from_slice(b"abc");
+        assert_eq!((beheaded(&mut packet, 27), &packet[..3]), (3, &b"abc"[..]));
+        // What the first byte says cannot be more than there is.
+        packet[0] = 0x4f;
+        assert_eq!((beheaded(&mut packet, 21), beheaded(&mut packet, 0)), (0, 0));
+        let mut frame = *b"receiversendertype....";
+        assert_eq!(tag(&mut frame, 18, *b"VLAN"), 22);
+        assert_eq!(&frame, b"receiversendVLANertype");
+        assert_eq!(tag(&mut frame, 20, *b"VLAN"), 20);
     }
 
     #[test]
