@@ -8,6 +8,8 @@ mod count;
 mod digraph;
 mod display;
 mod edit;
+#[cfg(test)]
+mod fold_tests;
 mod format;
 mod insert;
 mod layout;
@@ -29,10 +31,9 @@ mod scripted;
 mod status;
 mod styles;
 #[cfg(test)]
-mod fold_tests;
-#[cfg(test)]
 mod tests;
 mod typing;
+mod watch;
 mod windows;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
@@ -669,6 +670,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut ring = false;
     let mut drawn_at = None;
     let mut unkept = false;
+    let mut started = false;
+    // Where the cursor was drawn, if nothing but a timer had its turn since.
+    let mut waited = None;
+    let mut at = (0, 0);
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -690,6 +695,22 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             early = Some(input).filter(|input| *input != Input::Timeout);
         }
         let skips = matches!(early, Some(Input::Key(_))) && vi.skip_frame();
+        if early.is_none() && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let mut said = Vec::new();
+            if !std::mem::replace(&mut started, true) {
+                vi.touched();
+                vi.watch_key(&mut said);
+            }
+            // With keys that wait already there is no rest.
+            let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+            early = Some(input).filter(|input| *input != Input::Timeout);
+            if early.is_none() && vi.watch_rest(&mut said) && vi.editor.done() {
+                break;
+            }
+            if !said.is_empty() {
+                vi.print(&since_redraw(said), parts.tty.size().0);
+            }
+        }
         if !skips && std::mem::take(&mut unkept) {
             if let Some(e) = vi.editor.keep_copy(0).filter(|_| vi.message.is_empty()) {
                 vi.say(e);
@@ -726,7 +747,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             if bu_lines::end_work() {
                 parts.tty.raw()?;
             }
-            active.draw_at(rows, cols, &lines, row, col)?;
+            // A timer that changes nothing that is seen leaves the terminal alone.
+            if waited.take() != Some((row, col)) || ring || parts.drawn != lines {
+                active.draw_at(rows, cols, &lines, row, col)?;
+            }
+            at = (row, col);
             if ring && vi.editor.flag("visualbell") && !vi.editor.value("t_vb").is_empty() {
                 console::flash()?;
             }
@@ -739,7 +764,13 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 false => b"",
             })?;
         }
-        let patience = vi.patience();
+        let mut patience = vi.patience();
+        if parts.screen.is_some() && !parts.decoder.in_paste() {
+            if let Some(due) = vi.due() {
+                // What a timer does in between makes no longer mapping of the keys.
+                patience = patience.saturating_sub(vi.since_key()).min(due);
+            }
+        }
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
         let mut input = match early {
             Some(input) => input,
@@ -755,6 +786,27 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 input = console.input(parts, patience - pause, vi.key_patience())?;
             }
         }
+        if input == Input::Timeout && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let mut said = Vec::new();
+            drop(own);
+            bu_lines::begin_work();
+            let asked = vi.editor.asked;
+            let passed = vi.pass_time(&mut said);
+            let worked = bu_lines::end_work();
+            own = console.parts()?;
+            if worked {
+                own.tty.raw()?;
+            }
+            if passed {
+                waited =
+                    Some(at).filter(|_| said.is_empty() && !worked && vi.editor.asked == asked);
+                if !said.is_empty() {
+                    vi.print(&since_redraw(said), own.tty.size().0);
+                }
+                continue;
+            }
+        }
+        let parts = &mut *own;
         if let Input::Key(Key::Unknown(bytes)) = &input {
             // A report that came late is of a mode without the mouse.
             let taken = parts.screen.is_some() && vi.takes_mouse();
@@ -858,6 +910,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 console.stays.set(false);
                 vi.ended = false;
                 bu_lines::begin_work();
+                if key.is_some() {
+                    vi.touched();
+                }
                 match key {
                     Some(key) => vi.key(key, &mut out),
                     None => vi.give_up(&mut out),

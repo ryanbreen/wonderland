@@ -353,7 +353,7 @@ impl Visual {
         }
         let other = self.windows.others[&id].file != self.editor.number();
         let closes = matches!(leave, Leave::Closed { .. });
-        let unasked = self.leave_window(other, closes, out);
+        let unasked = self.leave_window(other, false, closes, out);
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -370,7 +370,7 @@ impl Visual {
         self.windows.before = old;
         self.windows.current = id;
         self.arrive_in(&next, force, hide, out)?;
-        self.enter_window(other, out);
+        self.enter_window(other, false, out);
         Ok(())
     }
 
@@ -380,6 +380,7 @@ impl Visual {
     pub(super) fn leave_window(
         &mut self,
         other: bool,
+        page: bool,
         closes: bool,
         out: &mut dyn io::Write,
     ) -> bool {
@@ -391,16 +392,50 @@ impl Visual {
             self.fire("BufLeave", out);
         }
         self.fire("WinLeave", out);
+        if page {
+            self.fire("TabLeave", out);
+        }
+        if closes {
+            self.tell_window("WinClosed", self.windows.current, self.editor.number(), out);
+        }
         if closes && !self.editor.elsewhere.contains(&self.editor.number()) {
             self.fire("BufWinLeave", out);
         }
         self.editor.is_new_loss(number, saved)
     }
     /// The same for the window that is entered.
-    pub(super) fn enter_window(&mut self, other: bool, out: &mut dyn io::Write) {
+    pub(super) fn enter_window(&mut self, other: bool, page: bool, out: &mut dyn io::Write) {
         self.fire("WinEnter", out);
+        if page {
+            self.fire("TabEnter", out);
+        }
         if other {
             self.fire("BufEnter", out);
+        }
+    }
+    /// Run the commands of an event about a window.
+    pub(super) fn tell_window(
+        &mut self,
+        event: &'static str,
+        id: usize,
+        file: usize,
+        out: &mut dyn io::Write,
+    ) {
+        if self.editor.awaits(event) && !self.editor.first {
+            let id = crate::scripted::FIRST_WINDOW + id;
+            let result = self.run_unseen(|editor| editor.run_window(event, (id, file), out));
+            if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
+                self.fail(error);
+            }
+        }
+    }
+    /// The same for one that has nothing to tell yet.
+    pub(super) fn tell_blank(&mut self, event: &'static str, out: &mut dyn io::Write) {
+        if self.editor.awaits(event) && !self.editor.first {
+            let result = self.run_unseen(|editor| editor.run_blank(event, out));
+            if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
+                self.fail(error);
+            }
         }
     }
     /// Make a window as a command does, which runs commands of events too.
@@ -412,15 +447,22 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<()> {
         // Without room the cursor stays in its window, and no event comes.
-        if !matches!(side, bu_lines::Side::Page(_)) {
+        let page = matches!(side, bu_lines::Side::Page(_));
+        if !page {
             self.room_for(across, side, size)?;
+            self.tell_blank("WinNewPre", out);
         }
-        self.leave_window(false, false, out);
-        let result = self.split(across, side, size);
+        self.leave_window(false, page, false, out);
+        self.split(across, side, size)?;
         if !self.editor.first {
-            self.enter_window(false, out);
+            self.fire("WinNew", out);
+            self.fire("WinEnter", out);
+            if page {
+                self.fire("TabNew", out);
+                self.fire("TabEnter", out);
+            }
         }
-        result
+        Ok(())
     }
 
     /// Take what the current window has of its own, and give the editor the ways back of the
@@ -530,9 +572,20 @@ impl Visual {
                 result = Err(CHANGED);
                 continue;
             }
+            if self.editor.awaits("WinClosed") {
+                self.tell_window("WinClosed", id, file, out);
+                if self
+                    .windows
+                    .others
+                    .get(&id)
+                    .is_none_or(|window| window.file != file)
+                {
+                    continue;
+                }
+            }
             if !shown && self.editor.awaits("BufWinLeave") {
                 let name = self.editor.name_of(file).unwrap_or_default().to_vec();
-                self.run_unseen(|editor| editor.fire("BufWinLeave", &name, out))?;
+                self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
                 // The commands can have closed the window, or left text in it that is not
                 // saved.
                 let still = self.windows.others.get(&id);
@@ -811,7 +864,7 @@ impl Visual {
         let n = count.unwrap_or(1).max(1);
         let current = self.windows.current;
         if key == b'T' {
-            return self.window_to_page(count);
+            return self.window_to_page(count, out);
         }
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
@@ -1207,7 +1260,10 @@ impl Visual {
         let options = self.editor.value("scrollopt");
         let has = |name: &[u8]| options.split(|&b| b == b',').any(|part| part == name);
         let (down, across, jumps) = (has(b"ver"), has(b"hor"), has(b"jump"));
-        let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
+        let (scrolls, moves) = (
+            self.editor.flag("scrollbind"),
+            self.editor.flag("cursorbind"),
+        );
         let entered = self.windows.leader != self.windows.current;
         self.windows.leader = self.windows.current;
         self.bound = self.bound.filter(|_| scrolls && down);
@@ -1223,7 +1279,8 @@ impl Visual {
         for place in places {
             self.in_window(place, |vi| {
                 let at = vi.top as isize;
-                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
+                vi.bound =
+                    (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
                 if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
                     let top = usize::try_from(bound).unwrap_or(1).clamp(1, vi.end());
                     vi.top = vi.editor.fold_start(top);
@@ -1238,7 +1295,11 @@ impl Visual {
                     if !rows.wrap && rows.place(line, vi.pos.col).start < left {
                         let at = rows.at_column(line, left);
                         let hidden = rows.place(line, at).start < left;
-                        vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
+                        vi.pos.col = if hidden {
+                            crate::motion::next(line, at)
+                        } else {
+                            at
+                        };
                     }
                 }
                 if moves && vi.editor.flag("cursorbind") {
@@ -1365,7 +1426,13 @@ impl Visual {
         Value::Text(text.into_bytes())
     }
     /// The line that an option asks for, if it has a format.
-    pub(crate) fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
+    pub(crate) fn formatted(
+        &self,
+        option: &str,
+        cols: usize,
+        here: Pos,
+        ruler: &Ruler,
+    ) -> Option<Shown> {
         let items = self.line_format(option);
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),
@@ -1438,7 +1505,12 @@ impl Visual {
     /// The rows for messages and the command line at the end of the screen: Vim's reference
     /// manual, cmdheight.
     pub(crate) fn message_rows(&self) -> usize {
-        let least = match self.windows.layout.as_ref().filter(|_| self.windows.are_many()) {
+        let least = match self
+            .windows
+            .layout
+            .as_ref()
+            .filter(|_| self.windows.are_many())
+        {
             Some(layout) => layout.least(),
             None => 1 + usize::from(self.editor.num("laststatus") > 1),
         };

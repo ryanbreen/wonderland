@@ -540,7 +540,10 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     // python3 has a digit, and k takes the name of a mark without a blank.
     let n = if s.starts_with(b"py") || s.starts_with(b"vim9") {
         let n = n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count();
-        n + s[n..].iter().take_while(|b| b.is_ascii_alphabetic()).count()
+        n + s[n..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphabetic())
+            .count()
     } else {
         n
     };
@@ -1204,10 +1207,12 @@ impl Editor {
             }
             More::WriteAll => return self.write_all(bang, out),
             More::WriteQuitAll => {
+                self.before_leaving(true, out)?;
                 self.write_all(bang, out)?;
                 self.quit = true;
             }
             More::QuitAll => {
+                self.before_leaving(true, out)?;
                 if !bang && self.flag("autowriteall") {
                     self.write_all(false, out)?;
                 }
@@ -1592,7 +1597,7 @@ impl Editor {
                 }
             }
             More::Start(prefix, key) => self.starts = Some(((prefix, key), bang)),
-            More::Folder(reach) => return self.go_to_folder(reach, args, bang),
+            More::Folder(reach) => return self.go_to_folder(reach, args, bang, out),
             More::Redirect => return self.redirect_to(args, bang),
             More::Sleep => {
                 let mut rest = args;
@@ -1605,7 +1610,7 @@ impl Editor {
                 if let Some(asker) = self.asker.as_ref().filter(|_| self.has_echoed && self.ask) {
                     asker.tell(&self.echoed.0);
                 }
-                super::sleep(time);
+                self.sleep_for(std::time::Duration::from_millis(time), out);
             }
             More::Character => self.note = self.character(here.0, self.cursor),
             More::ForgetJumps => self.jumps.clear(),

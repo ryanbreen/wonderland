@@ -582,8 +582,29 @@ impl Editor {
         }
         Ok(())
     }
+    /// Run what is to be done before a window closes that a command wants to leave, or the whole
+    /// editor, and tell whether the commands went to another one.
+    pub(crate) fn before_leaving(&mut self, all: bool, out: &mut dyn Write) -> Result<bool> {
+        if !self.awaits("QuitPre") && !self.awaits("ExitPre") {
+            return Ok(false);
+        }
+        let here = |editor: &mut Self, out: &mut dyn Write| {
+            let all = editor.windows_now(out).map_or(1, |all| all.len());
+            (editor.number, all)
+        };
+        let before = here(self, out);
+        let name = self.name.clone();
+        self.fire("QuitPre", &name, out)?;
+        if all || before.1 <= 1 {
+            self.fire("ExitPre", &name, out)?;
+        }
+        Ok(here(self, out) != before && !all)
+    }
     /// End the editor, unless there is text to save. ed says so once.
     fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
+        if self.before_leaving(false, out)? {
+            return Ok(());
+        }
         let shown = self.elsewhere.contains(&self.number);
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
@@ -1659,7 +1680,19 @@ impl Editor {
                     return Ok(());
                 }
                 if cmd == b'y' || self.options.ed_compat || ex {
-                    self.buffer.yank(lo, hi, reg, ex && cmd == b'd')
+                    self.buffer.yank(lo, hi, reg, ex && cmd == b'd');
+                    if self.awaits("TextYankPost") {
+                        let rows = lo..=hi;
+                        let text: Vec<Text> = rows
+                            .map(|row| Text::from(self.buffer.line(row).unwrap_or_default()))
+                            .collect();
+                        self.tell_yank(
+                            cmd,
+                            reg,
+                            (&text, super::RegisterShape::Lines),
+                            (false, false),
+                        );
+                    }
                 }
                 if cmd == b'd' {
                     self.jumped = true;
@@ -1897,7 +1930,7 @@ impl Editor {
                 self.run_first(first, input, out)?;
             }
             b'I' if ex => {
-                self.go_to_folder(Reach::All, s, force)?;
+                self.go_to_folder(Reach::All, s, force, out)?;
             }
             b'P' if ex => {
                 self.preserve()?;

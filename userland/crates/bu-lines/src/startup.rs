@@ -496,6 +496,10 @@ impl Editor {
                 }
                 None => self.command_from(line, &mut input.within(&mut after), out),
             };
+            let result = match self.has_coming() {
+                true => result.and(self.run_coming(out)),
+                false => result,
+            };
             let place = self.went.filter(|_| self.ask);
             if let Some((row, col)) = place.filter(|_| !self.loaded || place != went) {
                 // The next line starts where this one has moved the cursor.
@@ -770,6 +774,10 @@ impl Editor {
             self.explains = explains;
             return result;
         }
+        if self.awaits_for("SourceCmd", path) {
+            self.run_coming(out)?;
+            return self.fire("SourceCmd", path, out);
+        }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
         self.source_text(path, &text, input, out)
     }
@@ -809,11 +817,13 @@ impl Editor {
         if self.sources.is_empty() {
             self.reported = None;
         }
+        self.fire("SourcePre", path, out)?;
         let mut source = Source::file(path, Path::new(OsStr::from_bytes(path)));
         if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
             source.name.clone_from(whole);
         }
-        self.run_lines(source, text, 1, input, out)
+        self.run_lines(source, text, 1, input, out)?;
+        self.fire("SourcePost", path, out)
     }
 }
 

@@ -124,10 +124,9 @@ impl Visual {
     /// how many lines there are.
     fn is_cut(&self) -> bool {
         self.cut != Cut::Never
-            && self
-                .message
-                .first()
-                .is_some_and(|&b| b == b'"' || b.is_ascii_digit() || self.message.starts_with(b"search hit "))
+            && self.message.first().is_some_and(|&b| {
+                b == b'"' || b.is_ascii_digit() || self.message.starts_with(b"search hit ")
+            })
     }
 
     /// The columns that a message has before the ruler and the keys of a command.

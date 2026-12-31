@@ -9,8 +9,10 @@ use super::{
     interrupted,
     messages::DAMAGED,
     names::{Pattern, Rules},
-    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED,
-    UNREADABLE, WRITE,
+    seen,
+    value::Value,
+    Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED, UNREADABLE,
+    WRITE,
 };
 use bu_sys::{
     isatty,
@@ -127,6 +129,7 @@ fn can_write(name: &[u8]) -> bool {
 
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
+const PARTIAL: &str = "Partial write requires !";
 const EXISTS: &str = "File exists";
 pub(crate) const IS_FOLDER: &str = "The output file is a folder";
 const WENT: &str = "Not written, because a command for BufWritePre went to another file";
@@ -626,6 +629,7 @@ impl Editor {
                 false => (lo, hi),
             };
             self.filter(lo, hi, cmd, out)?;
+            self.tell_here("ShellFilterPost");
             self.note(hi - lo + 1, "filtered");
             // Measured: it does not say how many lines came or went.
             self.quiet = true;
@@ -639,6 +643,7 @@ impl Editor {
             false => self.unread.lend(run),
         }
         .map_err(|_| "Cannot execute shell")?;
+        self.tell_here("ShellCmdPost");
         if self.options.ex && !self.options.script && !status.success() {
             tell_status(status, out)?;
         } else if !self.options.script {
@@ -1008,6 +1013,40 @@ impl Editor {
         }
     }
     /// Run the commands for BufWritePre, and tell the name that the file has after them.
+    /// Run the commands of an event about a part of the text and a file.
+    fn run_for_file(
+        &mut self,
+        event: &'static str,
+        name: &[u8],
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let (number, version) = (self.number, self.buffer.revision());
+        // Measured: the text that takes the lines has no part in it.
+        let told = if event.starts_with("FileRead") {
+            0
+        } else {
+            number
+        };
+        let coming = super::coming::Coming {
+            event,
+            file: name.to_vec(),
+            number: told,
+            values: vec![
+                ("cmdarg", Value::Text(self.forced_text())),
+                ("cmdbang", Value::Number(i64::from(force))),
+            ],
+            about: None,
+        };
+        self.run_coming(out)?;
+        self.run_with(&coming, out)?;
+        // The lines that the command is about have to be the ones that it was given.
+        let same = self.number == number && self.buffer.revision() == version;
+        match same || !event.ends_with("Pre") {
+            true => Ok(()),
+            false => Err(WENT),
+        }
+    }
     fn before_writing(&mut self, name: &[u8], out: &mut dyn Write) -> Result<Vec<u8>> {
         let (number, current) = (self.number, self.name == name);
         let name = self.fire_before("BufWritePre", name, name, out)?;
@@ -1134,6 +1173,22 @@ impl Editor {
                     self.disk = Disk::unreadable(&name);
                 }
                 self.start_over();
+                let file = self.options.ex && !pipe;
+                if file && self.awaits_for("FileReadCmd", &name) {
+                    self.with_place(|editor| {
+                        editor.buffer.focus(at.max(1));
+                        editor.run_for_file("FileReadCmd", &name, force, out)
+                    })?;
+                    self.mention(&name);
+                    return Ok(());
+                }
+                let there = file && Disk::now(&name) != Disk::Missing;
+                if file && !there {
+                    self.mention(&name);
+                }
+                if there && self.awaits("FileReadPre") {
+                    self.run_for_file("FileReadPre", &name, force, out)?;
+                }
                 let reading = self.read(&name, false, pipe, out)?;
                 if self.disk == Disk::Refused && self.name == name {
                     self.disk = Disk::Unread;
@@ -1166,12 +1221,22 @@ impl Editor {
                     self.went = Some((row, None));
                 }
                 if self.name.is_empty() && !pipe && !self.options.ex {
-                    self.name = name
+                    self.name.clone_from(&name)
                 } else if !pipe {
                     self.mention(&name);
                 }
                 // Measured: ex shows no line after the output of a command.
                 self.shown |= pipe;
+                if file && self.awaits("FileReadPost") && count > 0 {
+                    self.buffer.finish();
+                    self.buffer.mark(b'[', at + 1, 0)?;
+                    self.buffer.mark(b']', at + count, 0)?;
+                    self.with_place(|editor| {
+                        editor.run_for_file("FileReadPost", &name, force, out)
+                    })?;
+                } else if pipe && self.options.ex {
+                    self.tell_here("ShellFilterPost");
+                }
             }
             _ => {
                 if self.options.ex && !pipe && !self.flag("write") {
@@ -1185,6 +1250,37 @@ impl Editor {
                 }
                 // Vim's reference manual, BufWritePre: only for the whole text.
                 let fires = !pipe && cmd != b'W' && lo == 1 && hi == self.buffer.len();
+                let events = match (cmd == b'W', fires) {
+                    _ if pipe || !self.options.ex => ["", "", ""],
+                    (true, _) => ["FileAppendCmd", "FileAppendPre", "FileAppendPost"],
+                    (_, true) => ["BufWriteCmd", "BufWritePre", "BufWritePost"],
+                    _ => ["FileWriteCmd", "FileWritePre", "FileWritePost"],
+                };
+                let told = self.awaits_for(events[0], &name) || self.awaits(events[1]);
+                if told && !fires && !force && self.name == name && !self.flag("writeany") {
+                    // Measured: a part of the file itself is refused before anyone is told.
+                    if !self.flag("confirm") && cmd != b'W' {
+                        return Err(PARTIAL);
+                    }
+                }
+                if told && fires && self.name != name && cmd != b'S' {
+                    self.mention(&name);
+                }
+                if self.awaits_for(events[0], &name) {
+                    self.buffer.mark(b'[', lo, 0)?;
+                    self.buffer.mark(b']', hi.max(1), 0)?;
+                    self.with_place(|editor| editor.run_for_file(events[0], &name, force, out))?;
+                    if cmd == b'S' && self.name != name {
+                        return self.rename(name, true);
+                    }
+                    if self.name != name {
+                        self.mention(&name);
+                    }
+                    return Ok(());
+                }
+                if !fires && self.awaits(events[1]) {
+                    self.run_for_file(events[1], &name, force, out)?;
+                }
                 let (name, lo, hi) = match fires && self.awaits("BufWritePre") {
                     true => {
                         let name = self.before_writing(&name, out)?;
@@ -1229,7 +1325,7 @@ impl Editor {
                         }
                         let question = b"Write partial file?";
                         if !full && !asked && !self.asks_whether(question, false)? {
-                            return Err("Partial write requires !");
+                            return Err(PARTIAL);
                         }
                     }
                 }
@@ -1402,6 +1498,10 @@ impl Editor {
                 self.count(bytes.len(), out)?;
                 if fires {
                     self.fire("BufWritePost", &name, out)?;
+                } else if self.awaits(events[2]) {
+                    self.run_for_file(events[2], &name, force, out)?;
+                } else if pipe && self.options.ex {
+                    self.tell_here("ShellFilterPost");
                 }
             }
         }

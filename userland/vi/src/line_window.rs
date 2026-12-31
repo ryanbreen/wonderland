@@ -29,7 +29,13 @@ pub(crate) const OPEN: &str = "The window of command lines is open";
 
 impl Visual {
     /// Open the window with the lines of a kind and one more, and the cursor in that.
-    pub(crate) fn open_line_window(&mut self, kind: u8, line: &[u8], col: usize) -> Result<()> {
+    pub(crate) fn open_line_window(
+        &mut self,
+        kind: u8,
+        line: &[u8],
+        col: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         if self.line_window.is_some() {
             return Err(OPEN);
         }
@@ -71,12 +77,18 @@ impl Visual {
         } else {
             self.say([&[kind], line].concat());
         }
+        self.editor.aside_kind = Some(kind);
+        self.fire_prompt("CmdwinEnter", kind, out);
         Ok(())
     }
 
     /// Close the window, and leave everything else as it was. Returns the kind of its lines
     /// and the one with the cursor.
     fn close_line_window(&mut self, out: &mut dyn io::Write) -> Result<Option<(u8, Vec<u8>)>> {
+        if let Some(kind) = self.line_window.as_ref().map(|window| window.kind) {
+            self.fire_prompt("CmdwinLeave", kind, out);
+        }
+        self.editor.aside_kind = None;
         let Some(window) = self.line_window.take() else {
             return Ok(None);
         };

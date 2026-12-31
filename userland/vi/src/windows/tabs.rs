@@ -143,7 +143,7 @@ impl Visual {
         let stays = matches!(leave, Leave::Open) && !self.editor.first;
         let other = self.is_other_page(to);
         if stays {
-            self.leave_window(other, false, out);
+            self.leave_window(other, true, false, out);
             if to == self.windows.page || to >= self.windows.pages.len() {
                 return Ok(());
             }
@@ -174,7 +174,7 @@ impl Visual {
         };
         self.arrive_in(&next, force, hide, out)?;
         if stays {
-            self.enter_window(other, out);
+            self.enter_window(other, true, out);
         }
         Ok(())
     }
@@ -226,7 +226,14 @@ impl Visual {
     }
 
     /// Ctrl-W T: put the window on a page of its own.
-    pub(super) fn window_to_page(&mut self, after: Option<usize>) -> Result<()> {
+    pub(super) fn window_to_page(
+        &mut self,
+        after: Option<usize>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        if self.windows.are_many() {
+            self.leave_window(false, true, false, out);
+        }
         if !self.windows.are_many() {
             self.say(ALONE);
             return Ok(());
@@ -243,6 +250,9 @@ impl Visual {
         self.add_page(after.unwrap_or(self.windows.page + 1), current);
         // Measured: the cursor stays in its row, and not as far down as it was.
         self.aim.part = (0, 0);
+        for event in ["WinNew", "WinEnter", "TabNew", "TabEnter"] {
+            self.fire(event, out);
+        }
         Ok(())
     }
 
@@ -280,6 +290,10 @@ impl Visual {
         hide: bool,
         out: &mut dyn io::Write,
     ) -> Result<()> {
+        self.tell_blank("TabClosedPre", out);
+        if at >= self.windows.pages.len() {
+            return Ok(());
+        }
         let row = |window: &Window| (window.file, window.line.row);
         let mut files: Vec<_>;
         let mut entered = None;
@@ -289,7 +303,7 @@ impl Visual {
                 false => at - 1,
             };
             let other = self.is_other_page(to);
-            let hide = self.leave_window(other, true, out) || hide;
+            let hide = self.leave_window(other, true, true, out) || hide;
             if at != self.windows.page || to >= self.windows.pages.len() {
                 return Ok(());
             }
@@ -304,6 +318,16 @@ impl Visual {
             });
             self.go_to_page(to, Leave::Closed { force, hide }, out)?;
         } else {
+            let known = self.windows.pages[at].id;
+            self.tell_closed(at, out);
+            if self
+                .windows
+                .pages
+                .get(at)
+                .is_none_or(|page| page.id != known)
+            {
+                return Ok(());
+            }
             files = self.windows.pages[at].windows.values().map(row).collect();
             for id in self.windows.pages[at].windows.keys() {
                 self.editor.trails.remove(id);
@@ -322,10 +346,31 @@ impl Visual {
             // Measured: :ls knows the line where a closed page had a file.
             self.editor.left_at.entry(file).or_insert(row);
         }
+        self.fire("TabClosed", out);
         if let Some(other) = entered {
-            self.enter_window(other, out);
+            self.enter_window(other, true, out);
         }
         Ok(())
+    }
+    /// Tell that the windows of another page close.
+    fn tell_closed(&mut self, at: usize, out: &mut dyn io::Write) {
+        if !self.editor.awaits("WinClosed") && !self.editor.awaits("BufWinLeave") {
+            return;
+        }
+        let windows = self.windows.pages[at].windows.iter();
+        let windows: Vec<_> = windows.map(|(id, window)| (*id, window.file)).collect();
+        for (id, file) in windows {
+            self.tell_window("WinClosed", id, file, out);
+            let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count() > 1;
+            if !shown && file != self.editor.number() {
+                let name = self.editor.name_of(file).unwrap_or_default().to_vec();
+                let result =
+                    self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out));
+                if let Err(error) = result {
+                    self.fail(error);
+                }
+            }
+        }
     }
 
     /// Close the windows of other pages that show a file.

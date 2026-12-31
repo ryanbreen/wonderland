@@ -106,7 +106,10 @@ fn walk(
         return;
     }
     let Some(((part, wild), rest)) = parts.split_first() else {
-        if Path::new(OsStr::from_bytes(&before)).symlink_metadata().is_ok() {
+        if Path::new(OsStr::from_bytes(&before))
+            .symlink_metadata()
+            .is_ok()
+        {
             found.push(before);
         }
         return;
@@ -431,6 +434,9 @@ pub fn from_home(name: Vec<u8>) -> Vec<u8> {
     }
 }
 pub fn absolute(name: &[u8]) -> Vec<u8> {
+    if is_address(name) {
+        return name.to_vec();
+    }
     let path = std::path::absolute(OsStr::from_bytes(name));
     let path = path.map(|path| path.into_os_string().as_bytes().to_vec());
     let mut path = path.unwrap_or_else(|_| name.to_vec());
@@ -438,6 +444,12 @@ pub fn absolute(name: &[u8]) -> Vec<u8> {
         path.push(b'/');
     }
     path
+}
+
+/// Whether a name is an address with letters and :// in front, and no path of a file.
+pub(crate) fn is_address(name: &[u8]) -> bool {
+    let word = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    word > 0 && name[word..].starts_with(b"://")
 }
 
 /// A name with another start, if it is in a folder.

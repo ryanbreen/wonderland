@@ -760,6 +760,7 @@ impl Editor {
                 .write_all(&[&name[..], b"\n"].concat())
                 .map_err(|_| WRITE);
         }
+        self.fire("ColorSchemePre", name, out)?;
         self.load_scheme(name, out)?;
         self.colors.repaint = true;
         self.fire("ColorScheme", name, out)

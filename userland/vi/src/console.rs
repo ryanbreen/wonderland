@@ -664,6 +664,7 @@ impl Asks for Console {
 impl Parts {
     /// Show the screen again after the output of a shell command.
     pub fn resume(&mut self) -> io::Result<()> {
+        self.drawn.clear();
         if let Some(mut held) = self.held.take() {
             held.bracketed_paste(true)?;
             held.invalidate();

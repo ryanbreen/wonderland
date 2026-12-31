@@ -278,6 +278,21 @@ impl Editor {
         let at = self.others.partition_point(|o| o.number < other.number);
         self.others.insert(at, other);
     }
+    /// The same for a file that nobody has named before.
+    fn add_new(&mut self, other: Other) {
+        let (name, listed) = (other.name.clone(), other.listed);
+        self.add(other);
+        self.tell_new_file(&name, self.last_number, listed);
+    }
+    fn tell_new_file(&mut self, name: &[u8], number: usize, listed: bool) {
+        if std::mem::take(&mut self.events.known) {
+            return;
+        }
+        self.tell("BufNew", name, number);
+        if listed {
+            self.tell("BufAdd", name, number);
+        }
+    }
     /// Make a name the one that # stands for, as writing to it or reading from it does.
     pub(crate) fn mention(&mut self, name: &[u8]) {
         if !self.options.ex || name.starts_with(b"!") {
@@ -292,7 +307,7 @@ impl Editor {
         let mut other = Other::new(0, name, self.settings.fresh());
         other.listed = false;
         other.place = Some((1, 0));
-        self.add(other);
+        self.add_new(other);
         self.other = self.last_number;
     }
     /// Give the text another name. The old one stays as the name of a file.
@@ -316,10 +331,14 @@ impl Editor {
             let mut other = Other::new(0, &self.name, self.settings.fresh());
             other.listed = listed;
             other.place = Some((self.buffer.dot, self.cursor));
-            self.add(other);
+            self.tell_here("BufFilePre");
+            self.add_new(other);
             self.other = self.last_number;
+        } else {
+            self.tell_here("BufFilePre");
         }
         self.name = name;
+        self.tell_here("BufFilePost");
         Ok(())
     }
     /// Fail if the text of a file that a command writes is here too.
@@ -388,17 +407,26 @@ impl Editor {
             self.expect(&name, None);
         }
     }
+    /// A file that was in no list is in it again.
+    fn list_again(&mut self, number: usize) {
+        let other = self.others.iter_mut().find(|other| other.number == number);
+        if let Some(other) = other.filter(|other| !other.listed) {
+            other.listed = true;
+            let name = other.name.clone();
+            self.tell("BufAdd", &name, number);
+        }
+    }
     /// Put a name in the list.
     pub(crate) fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
         match self.number_of(name) {
             None => {
                 let mut other = Other::new(0, name, self.settings.fresh());
                 other.place = place;
-                self.add(other);
+                self.add_new(other);
             }
             Some(number) => {
+                self.list_again(number);
                 if let Some(other) = self.others.iter_mut().find(|o| o.number == number) {
-                    other.listed = true;
                     other.place = place.or(other.place);
                 }
             }
@@ -455,6 +483,9 @@ impl Editor {
         } else {
             Back::Name
         };
+        if let Some(number) = known {
+            self.list_again(number);
+        }
         self.enter(known.unwrap_or(0), &name, keep, out)?;
         self.unlisted = false;
         Ok(())
@@ -512,6 +543,15 @@ impl Editor {
         // Measured: a new text that the file takes the place of is not left.
         let vacant = number == 0 && self.is_vacant();
         let (mut number, mut keep) = (number, keep);
+        if number == 0
+            && !vacant
+            && !name.is_empty()
+            && self.awaits("BufNew") | self.awaits("BufAdd")
+        {
+            // Measured: a new file is known before the other one is left.
+            self.add_new(Other::new(0, &name, self.settings.fresh()));
+            number = self.last_number;
+        }
         let last = !self.elsewhere.contains(&before) && self.awaits("BufWinLeave");
         if before != number && !passed && !vacant && (last || self.awaits("BufLeave")) {
             let saved = !self.buffer.modified();
@@ -548,7 +588,8 @@ impl Editor {
             // Measured: the options of the window are set again.
             self.follow_modelines(true, out)?;
         }
-        if !here && !name.is_empty() {
+        let read = std::mem::take(&mut self.events.read);
+        if !here && !name.is_empty() && !read {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
             let result = self.with_place(|editor| editor.fire(event, &name, out));
@@ -595,7 +636,7 @@ impl Editor {
         }
     }
     /// Run commands with the cursor where it goes, and keep the place that they leave it at.
-    fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    pub(crate) fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let before = (self.buffer.dot, self.cursor);
         let state = (self.typed, self.moved, self.jumped, self.loaded);
         let went = self.went.take();
@@ -639,6 +680,45 @@ impl Editor {
             self.note = self.describe();
             return Ok(());
         }
+        // Vim's reference manual, BufReadPre and BufReadCmd: the file is the one that is edited
+        // then, and its text is not here yet.
+        let command = !name.is_empty() && self.awaits_for("BufReadCmd", name);
+        let first = !name.is_empty() && self.awaits("BufReadPre");
+        let first = command || first && Disk::now(name) != Disk::Missing;
+        let fresh = first && number != self.number;
+        if fresh {
+            self.make_room(number, name, keep);
+            if self.uncopied {
+                self.set_flag("swapfile", false);
+            }
+        }
+        if fresh || command {
+            self.load(name, Vec::new(), self.fresh_form());
+            self.disk = Disk::Refused;
+        }
+        let number = if fresh { self.number } else { number };
+        if first {
+            let event = if command { "BufReadCmd" } else { "BufReadPre" };
+            let arguments = super::value::Value::Text(self.forced_text());
+            let coming = super::coming::Coming {
+                event,
+                file: name.to_vec(),
+                number,
+                values: vec![("cmdarg", arguments)],
+                about: None,
+            };
+            self.run_coming(out)?;
+            let result = self.with_place(|editor| editor.run_with(&coming, out));
+            if self.number != number || command {
+                self.events.read = true;
+                if self.number == number {
+                    self.disk = Disk::Unread;
+                    self.buffer.saved();
+                }
+                return result;
+            }
+            result?;
+        }
         let mut options = match self.other_file(number) {
             Some(other) => other.local.clone(),
             None if number == self.number => self.local(),
@@ -657,7 +737,11 @@ impl Editor {
         // What reading it found: whether the file can be written.
         let only_read = std::mem::replace(&mut self.options.readonly, readonly);
         self.forced.binary = asked;
-        let mut reading = read?;
+        let mut reading = read.inspect_err(|_| {
+            if fresh {
+                self.disk = Disk::Refused;
+            }
+        })?;
         if self.uncopied {
             options.flags.insert("swapfile", false);
         }
@@ -673,10 +757,15 @@ impl Editor {
                 flags.insert_str(0, " [RO]");
             }
         }
-        let again = number == self.number && self.here().is_some();
+        let again = !fresh && number == self.number && self.here().is_some();
         let most = self.signed("undoreload");
         let before = again.then(|| self.buffer.past(most));
-        self.make_room(number, name, keep);
+        if again {
+            self.tell("BufUnload", name, number);
+        }
+        if !fresh {
+            self.make_room(number, name, keep);
+        }
         if self.uncopied {
             // Measured: also for one that was known before, but not for a text that is here.
             self.set_flag("swapfile", false);
@@ -795,6 +884,7 @@ impl Editor {
             }
             None => {
                 self.last_number += 1;
+                self.tell_new_file(name, self.last_number, true);
                 Other::new(self.last_number, name, self.settings.fresh())
             }
         };
@@ -803,6 +893,10 @@ impl Editor {
         }
         let left = self.stash(keep);
         self.other = left.number;
+        if left.listed && !self.elsewhere.contains(&left.number) && self.homes.is_empty() {
+            let event = if keep { "BufHidden" } else { "BufUnload" };
+            self.tell(event, &left.name, left.number);
+        }
         self.add(left);
         self.adopt(next);
     }
@@ -1434,7 +1528,10 @@ impl Editor {
             self.buffer = current;
             self.others[at].left = left;
             self.others[at].recovery = Default::default();
+            let name = self.others[at].name.clone();
+            self.tell("BufUnload", &name, number);
         }
+        self.tell_deletion(at, what);
         match what {
             Deletion::Unload => {}
             Deletion::Delete => {
@@ -1442,6 +1539,15 @@ impl Editor {
                 self.others[at].place.get_or_insert((1, 0));
             }
             Deletion::Wipe => self.forget(at),
+        }
+    }
+    fn tell_deletion(&mut self, at: usize, what: Deletion) {
+        let (name, number) = (self.others[at].name.clone(), self.others[at].number);
+        if what != Deletion::Unload && self.others[at].listed {
+            self.tell("BufDelete", &name, number);
+        }
+        if what == Deletion::Wipe {
+            self.tell("BufWipeout", &name, number);
         }
     }
     fn forget(&mut self, at: usize) {
@@ -1501,6 +1607,7 @@ impl Editor {
             }
         }
         if let Some(at) = self.others.iter().position(|other| other.number == old) {
+            self.tell_deletion(at, what);
             match what {
                 Deletion::Unload => {}
                 Deletion::Delete => self.others[at].listed = false,
@@ -1518,6 +1625,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut keep = self.parting(how)?;
+        match stays {
+            // Measured: a new text is known before the other one is left.
+            true if !self.is_vacant() => {
+                self.tell_new_file(b"", self.last_number + 1, true);
+                self.events.known = true;
+            }
+            true => (),
+            false => self.events.passing = Some(self.last_number + 1),
+        }
         if !self.first && !self.is_vacant() {
             let (number, saved) = (self.number, !self.buffer.modified());
             let name = self.name.clone();
@@ -1528,6 +1644,7 @@ impl Editor {
             keep |= self.is_new_loss(number, saved);
         }
         self.make_new(keep);
+        self.events.known = false;
         self.parted = !stays;
         match stays {
             true => self.entered(out),
@@ -1856,8 +1973,14 @@ impl Editor {
             return false;
         };
         let modified = self.others[at].is_modified();
-        if !modified && !self.elsewhere.contains(&number) && !self.flag("hidden") {
+        if self.elsewhere.contains(&number) {
+            return modified;
+        }
+        if !modified && !self.flag("hidden") {
             self.empty_other(at, Deletion::Unload);
+        } else {
+            let name = self.others[at].name.clone();
+            self.tell("BufHidden", &name, number);
         }
         modified
     }
@@ -1919,10 +2042,13 @@ impl Editor {
         let (went, quiet, unsure) = (self.went.take(), self.quiet, self.unsure);
         let (note, line) = (self.take_note(), self.left_at.get(&home).copied());
         self.jumping = true;
+        self.homes.push(home);
         let mut result = self.take_file(file, &name, true, out);
+        self.homes.pop();
+        let read = std::mem::take(&mut self.events.read);
         if self.number != home {
             self.homes.push(home);
-            if result.is_ok() && !name.is_empty() {
+            if result.is_ok() && !name.is_empty() && !read {
                 let new = self.disk == Disk::Missing;
                 let event = if new { "BufNewFile" } else { "BufReadPost" };
                 result = self.fire(event, &name, out);

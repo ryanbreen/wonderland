@@ -209,6 +209,8 @@ pub struct Visual {
     /// until the command has run.
     pub(crate) covered: Option<Vec<Vec<u8>>>,
     pub prompt: Prompt,
+    /// What events were told last.
+    pub(crate) watch: crate::watch::Watch,
     pub asking: Option<u8>,
     pub(crate) line_window: Option<LineWindow>,
     /// The cursor can be after the last character of its line until the next key.
@@ -335,6 +337,10 @@ pub struct Visual {
     awaited: Option<Awaited>,
     /// The line of the cursor as it was before it was changed, for U.
     pub(crate) watched: Option<(u64, Text, usize)>,
+    /// Whether the last motion or selection took the character at its end.
+    pub(crate) including: bool,
+    /// Whether the operator that comes next has a selection.
+    pub(crate) choosing: bool,
     /// How many lines the text had then.
     watched_lines: usize,
     /// The last line that was changed before that, as it was.
@@ -372,7 +378,15 @@ fn reason(keys: Keys) -> &'static [u8] {
 /// The same for a command line, by the start of its name.
 fn line_reason(word: &[u8]) -> &'static [u8] {
     const TAGS: [&str; 9] = [
-        "tag", "tjump", "tselect", "tnext", "tprevious", "tNext", "trewind", "tfirst", "tlast",
+        "tag",
+        "tjump",
+        "tselect",
+        "tnext",
+        "tprevious",
+        "tNext",
+        "trewind",
+        "tfirst",
+        "tlast",
     ];
     let is = |name: &&str| word.len() > 1 && name.as_bytes().starts_with(word);
     match TAGS.iter().any(|name| is(&name)) || is(&"pop") {
@@ -610,7 +624,9 @@ impl Visual {
         // Measured: it also goes on past the end of the line where a selection started there.
         let start = self.anchor.map(|(anchor, _)| anchor.min(self.pos));
         let ends = |start: &Pos| start.col > 0 && start.col == self.line(start.row).len();
-        let after = start.filter(|start| once && !mouse && ends(start)).map(|start| start.row);
+        let after = start
+            .filter(|start| once && !mouse && ends(start))
+            .map(|start| start.row);
         let from = self.pos;
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
@@ -1291,7 +1307,9 @@ impl Visual {
                 self.recording = Some((r, Vec::new()));
                 Ok(())
             }
-            (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => self.open_line_window(k, b"", 0),
+            (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => {
+                self.open_line_window(k, b"", 0, out)
+            }
             (b'r' | OVER, _) if self.editor.modifiable().is_err() => self.editor.modifiable(),
             (b'r', _) => {
                 self.replace_characters(character, entered)?;
@@ -1404,6 +1422,7 @@ impl Visual {
         let kind = self.asking.unwrap_or(b':');
         if self.prompt.leaves(&key) {
             self.prompt.finish(kind);
+            self.leave_prompt(kind, None, out);
             self.outer = None;
             self.reset();
             return Ok(());
@@ -1418,7 +1437,7 @@ impl Visual {
                     self.prompt.before_cursor().len(),
                 );
                 self.prompt.drop_line();
-                return self.open_line_window(kind, &line, col);
+                return self.open_line_window(kind, &line, col, out);
             }
             let empty = self.prompt.line().is_empty();
             let leaves = matches!(key, Key::Escape | Key::Byte(3));
@@ -1433,7 +1452,9 @@ impl Visual {
             }
             if (leaves || erases) && kind == EXPRESSION {
                 self.prompt.drop_line();
+                self.leave_prompt(kind, None, out);
                 self.leave_expression();
+                self.return_prompt();
                 if self.asking.is_none() && !self.inserting {
                     self.reset();
                 }
@@ -1441,6 +1462,7 @@ impl Visual {
             }
             if leaves || erases {
                 self.prompt.finish(kind);
+                self.leave_prompt(kind, None, out);
                 self.reset();
                 return Ok(());
             }
@@ -1465,7 +1487,9 @@ impl Visual {
         if kind == EXPRESSION {
             return self.take_expression(line, out);
         }
+        self.leave_prompt(kind, Some(&line), out);
         self.asking = None;
+        self.watch_mode(out);
         if kind == b':' && !self.filtering && self.op.is_some() {
             return self.operate_to_command(&line, out);
         }
@@ -1618,7 +1642,21 @@ impl Visual {
         let keeps = !self.editor.flag("startofline")
             && matches!(
                 k,
-                2 | 4 | 6 | 21 | b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'D' | b'x' | b'X' | b'<' | b'>'
+                2 | 4
+                    | 6
+                    | 21
+                    | b'g'
+                    | b'G'
+                    | b'H'
+                    | b'M'
+                    | b'L'
+                    | b'%'
+                    | b'd'
+                    | b'D'
+                    | b'x'
+                    | b'X'
+                    | b'<'
+                    | b'>'
             )
             || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24)
             || keys.0 == b'z';
@@ -2778,9 +2816,17 @@ impl Number {
         let text = String::from_utf8_lossy(&line[self.start..self.end]).into_owned();
         let n = n as u64;
         if self.radix == 0 {
-            let first = if line[self.start].is_ascii_lowercase() { b'a' } else { b'A' };
+            let first = if line[self.start].is_ascii_lowercase() {
+                b'a'
+            } else {
+                b'A'
+            };
             let place = u64::from(line[self.start] - first);
-            let place = if subtract { place.saturating_sub(n) } else { place.saturating_add(n) };
+            let place = if subtract {
+                place.saturating_sub(n)
+            } else {
+                place.saturating_add(n)
+            };
             return vec![first + place.min(25) as u8];
         }
         if self.radix != 10 {

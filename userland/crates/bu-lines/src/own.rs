@@ -423,6 +423,11 @@ impl Editor {
             .take_while(|b| b.is_ascii_alphanumeric())
             .count();
         let (name, rest) = line.split_at(end);
+        if name.first().is_some_and(u8::is_ascii_uppercase) && self.own_command(name).is_none() {
+            if let Err(error) = self.ask_for("CmdUndefined", name, out) {
+                return Some(Err(error));
+            }
+        }
         let own = match self.own_command(name)? {
             Ok(own) => own.clone(),
             Err(error) => return Some(Err(self.blame(line, error))),
@@ -433,12 +438,8 @@ impl Editor {
         let plain = end.plain();
         let args = super::commands::trimmed(plain.as_deref().unwrap_or(end.args));
         // A number that is no line stays as it is, also at a closed fold.
-<<<<<<< /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/h.rs
-        let range = if matches!(own.range, Range::Count(_)) { named } else { range };
-=======
         let counts = matches!(own.range, Range::Count(_) | Range::Number(_)) || own.address > 0;
         let range = if counts { named } else { range };
->>>>>>> /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/c.rs
         let result = self.own_line(&own, bang, range, args);
         let mods = std::mem::take(&mut self.mods);
         let result = result.and_then(|line| {

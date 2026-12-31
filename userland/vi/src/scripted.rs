@@ -26,13 +26,20 @@ impl Visual {
     /// The mode as mode() names it.
     pub(crate) fn mode_name(&self) -> &'static str {
         match (self.asking, self.inserting, self.anchor) {
-            (Some(kind), ..) if kind != EXPRESSION => "c",
+            (Some(_), ..) => "c",
+            (_, true, _) if self.insertion.over_cells() => "Rv",
             (_, true, _) if self.insertion.replacing() => "R",
             (_, true, _) => "i",
             (_, _, Some((_, Shape::Lines))) => "V",
             (_, _, Some((_, Shape::Block))) => "\x16",
             (_, _, Some(_)) => "v",
             _ if self.is_operating() => "no",
+            // Ctrl-O runs one command from there.
+            _ if self.insertion.once.is_some() => match () {
+                () if self.insertion.over_cells() => "niV",
+                () if self.insertion.replacing() => "niR",
+                () => "niI",
+            },
             _ => "n",
         }
     }
@@ -137,10 +144,14 @@ impl Visual {
 
     /// An expression was typed after Ctrl-R or a quotation mark, and =.
     pub(crate) fn take_expression(&mut self, line: Vec<u8>, out: &mut dyn io::Write) -> Result<()> {
+        let line_typed = line.clone();
         if !line.is_empty() {
             self.expression = (line, self.editor.is_boxed());
         }
+        self.leave_prompt(EXPRESSION, Some(&line_typed), out);
         self.leave_expression();
+        self.return_prompt();
+        self.watch_mode(out);
         let (line, boxed) = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
@@ -171,6 +182,7 @@ impl Visual {
             self.complain(error);
             return Ok(());
         }
+        self.take_prompt();
         if self.asking.is_some() {
             let mark = |b| if b == b'\n' { b'\r' } else { b };
             self.prompt
@@ -284,6 +296,7 @@ impl Visual {
             top: self.top,
             bottom: self.last_shown().min(self.end()),
             left: self.left,
+            skip: self.skip,
             lines: self.end(),
             place: (self.pos.row, self.pos.col),
             cell: self.cursor_cell(),

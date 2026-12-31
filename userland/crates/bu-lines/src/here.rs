@@ -132,7 +132,10 @@ impl Editor {
             b"amatch>" => event(&self.events.about, NO_MATCH)?,
             b"abuf>" => {
                 let number = self.events.file.as_ref();
-                let number = number.map(|_| self.events.number.to_string());
+                let number = number.map(|_| match self.events.number {
+                    0 => String::new(),
+                    number => number.to_string(),
+                });
                 number.ok_or(NO_BUFFER)?.into_bytes()
             }
             _ => {

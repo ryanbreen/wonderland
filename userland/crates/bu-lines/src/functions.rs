@@ -291,6 +291,19 @@ impl Editor {
         name: &[u8],
         out: &mut dyn Write,
     ) -> Result<Option<Rc<Function>>> {
+        match self.known_function(name, out)? {
+            None if self.ask_for("FuncUndefined", name, out)? => {
+                Ok(self.functions.get(name).cloned())
+            }
+            known => Ok(known),
+        }
+    }
+    /// The same without asking the commands of an event for it.
+    pub(crate) fn known_function(
+        &mut self,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Option<Rc<Function>>> {
         if let Some(function) = self.functions.get(name) {
             return Ok(Some(function.clone()));
         }
@@ -1666,7 +1679,7 @@ impl Editor {
                 let whole = self.function_name(&text);
                 let lower = whole.first().is_some_and(u8::is_ascii_lowercase);
                 let plain = lower && !whole.contains(&b'#');
-                let known = self.find_function(&whole, out)?;
+                let known = self.known_function(&whole, out)?;
                 let there = match plain && !bound {
                     true => super::known::is_known(&whole),
                     // Vim's reference manual, function(): one of autoload need not be there.
@@ -1733,6 +1746,7 @@ impl Editor {
             b"searchforward" => Number(1),
             b"oldfiles" => Vec::new().into(),
             b"errors" => self.errors.get_or_init(|| Vec::new().into()).clone(),
+            b"insertmode" => Text(self.insert_kind.into()),
             b"register" => Text(vec![self.given.1.unwrap_or(b'"')]),
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
@@ -1758,9 +1772,10 @@ impl Editor {
             b"t_bool" => Number(6),
             b"t_none" => Number(7),
             b"t_blob" => Number(10),
+            _ if Self::no_event(name).is_some() => return Self::no_event(name),
             b"" => {
                 let mut all = self.own_variables.clone();
-                for name in OWN_NAMES {
+                for name in own_names() {
                     let name = name.as_bytes();
                     if let Some(value) = self.own_variable(name) {
                         all.insert(name.to_vec(), value);
@@ -1845,10 +1860,12 @@ const SETTABLE: &[&[u8]] = &[
     b"errors",
 ];
 pub(crate) fn own_names() -> impl Iterator<Item = &'static str> {
-    OWN_NAMES.iter().copied()
+    let events = super::coming::GIVEN.iter().map(|own| own.0);
+    OWN_NAMES.iter().copied().chain(events)
 }
 /// The variables with v: that have a value though nothing gave them one.
 const OWN_NAMES: &[&str] = &[
+    "insertmode",
     "version",
     "versionlong",
     "true",

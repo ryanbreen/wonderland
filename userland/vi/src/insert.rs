@@ -590,6 +590,7 @@ impl Visual {
         let line = self.line(p.row);
         match key {
             Key::Escape | Key::Byte(3) => {
+                self.fire_unseen("InsertLeavePre");
                 self.end_insertion(key == Key::Escape)?;
                 self.pos.col = prev(self.line(self.pos.row), self.pos.col);
             }
@@ -597,6 +598,7 @@ impl Visual {
             Key::Byte(15) => {
                 // Measured: a count is forgotten then.
                 self.insertion.copies = 1;
+                self.fire_unseen("InsertLeavePre");
                 self.end_insertion(true)?;
                 let line = self.line(self.pos.row);
                 let past = self.pos.col > 0 && self.pos.col == line.len();
@@ -696,6 +698,8 @@ impl Visual {
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
             Key::Insert => {
+                self.editor.insert_kind = if self.insertion.replace { "i" } else { "r" };
+                self.fire_unseen("InsertChange");
                 self.insertion.replace = !self.insertion.replace;
                 self.insertion.cells = false;
             }
@@ -727,7 +731,9 @@ impl Visual {
                 }
                 if joined && matches!(key, Key::Left | Key::Right) {
                     self.pos.col = col;
-                    self.insertion.turns.push((self.insertion.typed.len(), key.clone()));
+                    self.insertion
+                        .turns
+                        .push((self.insertion.typed.len(), key.clone()));
                     self.keys.push(key);
                 } else {
                     self.go_on_from(Pos::new(p.row, col))?;
@@ -787,7 +793,10 @@ impl Visual {
                 };
                 let back = matches!(*base, Key::Left | Key::Home);
                 self.keys.pop();
-                if let Some(there) = there.ok().filter(|&there| (there < p) == back && there != p) {
+                if let Some(there) = there
+                    .ok()
+                    .filter(|&there| (there < p) == back && there != p)
+                {
                     if matches!(*base, Key::Left | Key::Right) {
                         // Measured: the indent stays then.
                         self.leave_off();
@@ -1007,7 +1016,38 @@ impl Visual {
         Ok(())
     }
 
+    /// Run the commands for an event in the middle of a key, whose words come with the next
+    /// screen.
+    fn fire_unseen(&mut self, event: &str) {
+        if self.editor.awaits(event) {
+            let mut said = Vec::new();
+            self.fire(event, &mut said);
+            self.unseen.append(&mut said);
+        }
+    }
     fn type_character(&mut self, character: &[u8]) -> Result<()> {
+        if self.editor.awaits("InsertCharPre") && !self.editor.flag("paste") {
+            let mut said = Vec::new();
+            let mut made = character.to_vec();
+            let result = self.run_unseen(|editor| {
+                made = editor.typed_as(character, &mut said)?;
+                Ok(())
+            });
+            self.unseen.append(&mut said);
+            if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
+                self.complain(error);
+            }
+            if made != character {
+                // Vim's reference manual, InsertCharPre: more than one go in as they are.
+                for (at, unit) in made.unit_indices() {
+                    self.type_as_is(&made[at..at + unit.width()])?;
+                }
+                return Ok(());
+            }
+        }
+        self.type_as_is(character)
+    }
+    fn type_as_is(&mut self, character: &[u8]) -> Result<()> {
         self.smart_indent(character)?;
         self.insertion.indented = false;
         if let Some((marks, end)) = self.insertion.closes.take() {

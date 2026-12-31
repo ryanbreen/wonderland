@@ -142,6 +142,7 @@ impl Editor {
             Self::on_user,
             Self::on_assertions,
             Self::on_digraphs,
+            Self::on_timing,
         ] {
             let done = run(self, name, &given, out);
             if let Some(value) = done.map_err(|error| self.blame_call(name, error))? {
@@ -1010,7 +1011,7 @@ impl Editor {
     pub(crate) fn stand_at(&mut self, row: usize, col: usize) {
         self.buffer.focus(row);
         let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
-        let last = match matches!(self.mode, "i" | "R") {
+        let last = match matches!(self.mode, "i" | "R" | "Rv") {
             true => line.len(),
             false => line.len() - line.units().next_back().map_or(0, |unit| unit.width()),
         };
@@ -2062,8 +2063,9 @@ impl Editor {
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
                 let mode = match (self.mode, whole) {
-                    ("no", false) => "n",
                     ("", _) => "c",
+                    // One letter says the most of it.
+                    (mode, false) => &mode[..1],
                     (mode, _) => mode,
                 };
                 Text(mode.into())
@@ -2322,7 +2324,7 @@ impl Editor {
                     || own_script(name);
                 let whole = self.function_name(name);
                 own && (self.functions.contains_key(&whole)
-                    || name.contains(&b'#') && self.find_function(&whole, out)?.is_some())
+                    || name.contains(&b'#') && self.known_function(&whole, out)?.is_some())
             }
             [b'?', name @ ..] => is_known(name),
             [b':', name @ ..] => {
@@ -2450,6 +2452,8 @@ pub struct Shape {
     pub top: usize,
     pub bottom: usize,
     pub left: usize,
+    /// The columns or the rows of its first line that are above it.
+    pub skip: usize,
     pub lines: usize,
     /// The cursor in the text and in the window.
     pub place: (usize, usize),

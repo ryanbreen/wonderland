@@ -44,127 +44,128 @@ pub(crate) enum Events {
 
 /// The events that are here. The other name that some have comes after the first.
 const EVENTS: &[(&str, &str)] = &[
+    ("BufAdd", "BufCreate"),
+    ("BufDelete", ""),
     ("BufEnter", ""),
+    ("BufFilePost", ""),
+    ("BufFilePre", ""),
+    ("BufHidden", ""),
     ("BufLeave", ""),
+    ("BufNew", ""),
     ("BufNewFile", ""),
+    ("BufReadCmd", ""),
     ("BufReadPost", "BufRead"),
+    ("BufReadPre", ""),
+    ("BufUnload", ""),
     ("BufWinEnter", ""),
     ("BufWinLeave", ""),
+    ("BufWipeout", ""),
+    ("BufWriteCmd", ""),
     ("BufWritePost", ""),
     ("BufWritePre", "BufWrite"),
+    ("CmdlineChanged", ""),
+    ("CmdlineEnter", ""),
+    ("CmdlineLeave", ""),
+    ("CmdUndefined", ""),
+    ("CmdwinEnter", ""),
+    ("CmdwinLeave", ""),
     ("ColorScheme", ""),
+    ("ColorSchemePre", ""),
+    ("CompleteChanged", ""),
+    ("CompleteDone", ""),
+    ("CompleteDonePre", ""),
+    ("CursorHold", ""),
+    ("CursorHoldI", ""),
+    ("CursorMoved", ""),
+    ("CursorMovedC", ""),
+    ("CursorMovedI", ""),
+    ("DirChanged", ""),
+    ("DirChangedPre", ""),
+    ("ExitPre", ""),
+    ("FileAppendCmd", ""),
+    ("FileAppendPost", ""),
+    ("FileAppendPre", ""),
+    ("FileChangedRO", ""),
+    ("FileReadCmd", ""),
+    ("FileReadPost", ""),
+    ("FileReadPre", ""),
     ("FileType", ""),
+    ("FileWriteCmd", ""),
+    ("FileWritePost", ""),
+    ("FileWritePre", ""),
+    ("FuncUndefined", ""),
+    ("InsertChange", ""),
+    ("InsertCharPre", ""),
     ("InsertEnter", ""),
     ("InsertLeave", ""),
+    ("InsertLeavePre", ""),
+    ("ModeChanged", ""),
+    ("OptionSet", ""),
+    ("QuitPre", ""),
+    ("SafeState", ""),
+    ("ShellCmdPost", ""),
+    ("ShellFilterPost", ""),
+    ("SourceCmd", ""),
+    ("SourcePost", ""),
+    ("SourcePre", ""),
+    ("Syntax", ""),
+    ("TabClosed", ""),
+    ("TabClosedPre", ""),
+    ("TabEnter", ""),
+    ("TabLeave", ""),
+    ("TabNew", ""),
+    ("TextChanged", ""),
+    ("TextChangedI", ""),
+    ("TextChangedP", ""),
+    ("TextYankPost", ""),
     ("User", ""),
     ("VimEnter", ""),
     ("VimLeave", ""),
     ("VimLeavePre", ""),
     ("VimResized", ""),
+    ("VimResume", ""),
+    ("VimSuspend", ""),
+    ("WinClosed", ""),
     ("WinEnter", ""),
     ("WinLeave", ""),
+    ("WinNew", ""),
+    ("WinNewPre", ""),
+    ("WinResized", ""),
+    ("WinScrolled", ""),
 ];
 
 /// The other events of Vim. Their commands are kept, for :doautocmd, but nothing leads to them.
 const NEVER: &[&str] = &[
-    "BufAdd",
-    "BufDelete",
-    "BufFilePost",
-    "BufFilePre",
-    "BufHidden",
-    "BufNew",
-    "BufReadCmd",
-    "BufReadPre",
-    "BufUnload",
-    "BufWipeout",
-    "BufWriteCmd",
-    "CmdlineChanged",
-    "CmdlineEnter",
-    "CmdlineLeave",
-    "CmdUndefined",
-    "CmdwinEnter",
-    "CmdwinLeave",
-    "ColorSchemePre",
-    "CompleteChanged",
-    "CompleteDone",
-    "CompleteDonePre",
-    "CursorHold",
-    "CursorHoldI",
-    "CursorMoved",
-    "CursorMovedC",
-    "CursorMovedI",
     "DiffUpdated",
-    "DirChanged",
-    "DirChangedPre",
     "EncodingChanged",
-    "ExitPre",
-    "FileAppendCmd",
-    "FileAppendPost",
-    "FileAppendPre",
-    "FileChangedRO",
     "FileChangedShell",
     "FileChangedShellPost",
-    "FileReadCmd",
-    "FileReadPost",
-    "FileReadPre",
-    "FileWriteCmd",
-    "FileWritePost",
-    "FileWritePre",
     "FilterReadPost",
     "FilterReadPre",
     "FilterWritePost",
     "FilterWritePre",
     "FocusGained",
     "FocusLost",
-    "FuncUndefined",
     "GUIEnter",
     "GUIFailed",
-    "InsertChange",
-    "InsertCharPre",
-    "InsertLeavePre",
     "KeyInputPre",
     "MenuPopup",
-    "ModeChanged",
-    "OptionSet",
     "QuickFixCmdPost",
     "QuickFixCmdPre",
-    "QuitPre",
     "RemoteReply",
-    "SafeState",
     "SafeStateAgain",
     "SessionLoadPost",
     "SessionWritePost",
-    "ShellCmdPost",
-    "ShellFilterPost",
-    "SourceCmd",
-    "SourcePost",
-    "SourcePre",
     "SpellFileMissing",
     "StdinReadPost",
     "StdinReadPre",
     "SwapExists",
-    "Syntax",
-    "TabClosed",
-    "TabClosedPre",
-    "TabEnter",
-    "TabLeave",
-    "TabNew",
     "TermChanged",
     "TerminalOpen",
     "TerminalWinOpen",
     "TermResponse",
     "TermResponseAll",
-    "TextChanged",
-    "TextChangedI",
-    "TextChangedP",
     "TextChangedT",
-    "TextYankPost",
-    "VimResume",
-    "VimSuspend",
-    "WinClosed",
-    "WinNew",
-    "WinNewPre",
-    "WinScrolled",
 ];
 
 pub(crate) const NO_GROUP: &str = "No such group";
@@ -219,6 +220,15 @@ pub(crate) struct Registry {
     /// The number that the file had when the event came. A command can go to another one.
     pub number: usize,
     pub about: Option<Vec<u8>>,
+    /// Those whose commands wait, and the number and what else goes with the one that runs next.
+    pub(crate) coming: std::collections::VecDeque<super::coming::Coming>,
+    pub(crate) told: Option<(usize, Option<Vec<u8>>)>,
+    /// The number of a text that is there only until the file of its window is read, which
+    /// nobody is told of, and whether the next new file was told of already.
+    pub(crate) passing: Option<usize>,
+    pub(crate) known: bool,
+    /// Commands for an event read the file, or went to another one.
+    pub(crate) read: bool,
     /// The command that runs is one of an event, and leads to no other.
     off: bool,
     /// :noautocmd is in front of the command that runs. Measured: then the option filetype
@@ -230,6 +240,9 @@ impl Registry {
     /// Whether a command of an event runs.
     pub(crate) fn runs(&self) -> bool {
         self.depth > 0
+    }
+    pub(crate) fn is_off(&self) -> bool {
+        self.off
     }
 }
 
@@ -576,8 +589,17 @@ impl Editor {
             && self.options.ex
             && events.list.iter().any(|a| a.event == name)
     }
+    /// Whether it has some for this file.
+    pub(crate) fn awaits_for(&self, name: &str, file: &[u8]) -> bool {
+        let full = super::absolute(file);
+        let mut all = self.events.list.iter().filter(|auto| auto.event == name);
+        self.awaits(name) && all.any(|auto| fits(&auto.pattern, file, &full))
+    }
     /// Run the commands for an event of a file.
     pub fn fire(&mut self, name: &str, file: &[u8], out: &mut dyn Write) -> Result<()> {
+        if self.has_coming() {
+            self.run_coming(out)?;
+        }
         match self.awaits(name) {
             true => self.run_event(name, None, file, out).map(drop),
             false => Ok(()),
@@ -610,7 +632,7 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
-        for event in ["BufWinLeave", "VimLeavePre", "VimLeave"] {
+        for event in ["BufWinLeave", "BufUnload", "VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
             if let Err(error) = self.fire(event, &name, out) {
                 // The editor ends all the same.
@@ -619,15 +641,42 @@ impl Editor {
         }
         self.quit = quit;
     }
-    fn run_event(
+    /// Run something that has nothing to do with the command that runs now, if one does.
+    pub(crate) fn apart_from_all<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let branches = std::mem::take(&mut self.branches);
+        let forced = std::mem::take(&mut self.forced);
+        let ended = std::mem::take(&mut self.ended);
+        let (here, frames) = (self.here.take(), std::mem::take(&mut self.frames));
+        let (script, trying) = (self.script, std::mem::take(&mut self.trying));
+        let (note, quiet, hushed) = (self.take_note(), self.quiet, self.hushed);
+        let result = run(self);
+        self.branches = branches;
+        (self.forced, self.ended) = (forced, ended);
+        (self.here, self.frames) = (here, frames);
+        (self.script, self.trying) = (script, trying);
+        if self.note.is_empty() || !note.is_empty() {
+            self.note = note;
+        }
+        (self.quiet, self.hushed) = (quiet, hushed);
+        self.reported = None;
+        result
+    }
+    pub(crate) fn run_event(
         &mut self,
         name: &str,
         group: Option<&[u8]>,
         file: &[u8],
         out: &mut dyn Write,
     ) -> Result<bool> {
-        let full = match name {
-            "FileType" | "User" => file.to_vec(),
+        let (number, about) = self.events.told.take().unwrap_or((self.number, None));
+        let theme = name.starts_with("ColorScheme");
+        // What the patterns are for: the file, or what the event says of it.
+        let matched = about.clone();
+        let full = match (name, about) {
+            (_, Some(about)) => about,
+            ("FileType" | "User", _) => file.to_vec(),
+            _ if theme => file.to_vec(),
+            _ if file.is_empty() => Vec::new(),
             _ => super::absolute(file),
         };
         if self.events.depth >= DEPTH {
@@ -636,12 +685,12 @@ impl Editor {
         if self.events.depth == 0 && name != "FileType" {
             self.events.typed = Typed::No;
         }
-        let number = self.number;
         let wanted = |auto: &Auto| {
             auto.event == name
                 && group.is_none_or(|group| auto.group == group)
                 && auto.file.is_none_or(|own| own == number)
-                && (auto.file.is_some() || fits(&auto.pattern, file, &full))
+                && (auto.file.is_some()
+                    || fits(&auto.pattern, matched.as_deref().unwrap_or(file), &full))
         };
         let list: Vec<Auto> = self
             .events
@@ -656,6 +705,7 @@ impl Editor {
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
         let own = match name {
             "FileType" => self.name.clone(),
+            _ if theme => self.name.clone(),
             _ => file.to_vec(),
         };
         let before = std::mem::replace(&mut self.events.file, Some(own));
@@ -940,7 +990,15 @@ impl Editor {
             self.events.bare.remove(&self.number);
             self.set_text("syntax", kind.clone());
         }
+        // Measured: what is said of the option itself comes after these.
+        let waiting = std::mem::take(&mut self.events.coming);
+        if self.colors.on && !self.events.plain {
+            self.tell_syntax();
+        }
         let result = self.fire("FileType", &kind, out);
+        for (at, one) in waiting.into_iter().enumerate() {
+            self.events.coming.insert(at, one);
+        }
         self.events.off = off;
         self.events.typing = false;
         result

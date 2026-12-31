@@ -21,6 +21,7 @@ impl Visual {
         if self.expansion > 0 {
             self.feed(key, out);
             self.fire_mode(out);
+            self.watch_key(out);
             return;
         }
         (self.said, self.typed, self.noted) = (false, false, false);
@@ -30,11 +31,19 @@ impl Visual {
         let before = self.look();
         // Measured: what the commands for the start and the end of insert mode change is a part
         // of what is typed.
-        let awaited = ["InsertEnter", "InsertLeave"].map(|event| self.editor.awaits(event));
-        let holds = awaited.contains(&true) && !self.editor.buffer.hold(true);
+        let events = [
+            "InsertEnter",
+            "InsertLeave",
+            "InsertLeavePre",
+            "TextYankPost",
+        ];
+        self.choosing = false;
+        let holds =
+            events.iter().any(|event| self.editor.awaits(event)) && !self.editor.buffer.hold(true);
         self.feed(key, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        self.watch_key(out);
         if holds {
             self.editor.buffer.hold(false);
             if !self.inserting {
@@ -223,6 +232,7 @@ impl Visual {
         self.settle(true, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        self.watch_key(out);
         self.settle_folds();
         self.settle_message(before);
     }
@@ -247,8 +257,14 @@ impl Visual {
             return;
         }
         if !self.inserting {
+            self.watch_mode(out);
             return self.fire("InsertLeave", out);
         }
+        self.editor.insert_kind = match self.mode_name() {
+            "Rv" => "v",
+            "R" => "r",
+            _ => "i",
+        };
         if !self.editor.awaits("InsertEnter") {
             return;
         }
@@ -623,7 +639,9 @@ fn name(key: &Key) -> Option<&'static [u8; 2]> {
 }
 fn named(name: [u8; 2]) -> Option<Key> {
     let known = SPECIAL.iter().find(|(_, known)| **known == name);
-    known.map(|(key, _)| key.clone()).or_else(|| mouse::named(name))
+    known
+        .map(|(key, _)| key.clone())
+        .or_else(|| mouse::named(name))
 }
 
 pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
@@ -687,10 +705,7 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
     if let [0x80, 0xfc, bits, 0x80, a, b, rest @ ..] = bytes {
         if let Some(key) = named([*a, *b]) {
             *bytes = rest;
-            return Some(Key::Modified(
-                Box::new(key),
-                bu_lines::modifiers(*bits),
-            ));
+            return Some(Key::Modified(Box::new(key), bu_lines::modifiers(*bits)));
         }
     }
     if let [0x80, a, b, rest @ ..] = bytes {

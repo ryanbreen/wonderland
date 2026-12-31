@@ -116,7 +116,9 @@ impl Prompt {
     }
     /// The mouse ends what waits for a key. Returns whether it did.
     pub(crate) fn stops_waiting(&mut self) -> bool {
-        self.wait.take().is_some_and(|wait| !matches!(wait, Wait::Leave))
+        self.wait
+            .take()
+            .is_some_and(|wait| !matches!(wait, Wait::Leave))
     }
     /// Put the cursor at a place in the line.
     pub(crate) fn point(&mut self, at: usize) {

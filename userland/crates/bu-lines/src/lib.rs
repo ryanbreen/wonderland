@@ -13,6 +13,7 @@ mod calls;
 pub mod classes;
 pub mod colors;
 mod columns;
+mod coming;
 pub mod command_line;
 mod commands;
 pub mod comments;
@@ -81,6 +82,7 @@ mod tests;
 #[cfg(test)]
 mod stored_tests;
 mod texts;
+mod timers;
 mod typed;
 mod undofile;
 mod value;
@@ -99,6 +101,7 @@ pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
 pub use histories::{history_of, History};
+use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
@@ -448,6 +451,14 @@ pub struct Editor {
     pub keys_to_type: Vec<(Vec<u8>, bool)>,
     /// The command line that is typed: its kind, its text, and the place in it.
     pub typing: Option<(u8, Vec<u8>, usize)>,
+    /// Whether a function changed that.
+    pub retyped: bool,
+    /// The kind of the lines in the window of command lines, if that is open.
+    pub aside_kind: Option<u8>,
+    /// What the last insertion did with the text: i, r, or v.
+    pub insert_kind: &'static str,
+    /// The functions that are called some time later.
+    timers: timers::Timers,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// Whether the command line shows what it can be completed with.

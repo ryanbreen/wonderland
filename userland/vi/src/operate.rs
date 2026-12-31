@@ -134,7 +134,9 @@ impl Visual {
         let (mut from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
             // Measured: a motion that goes nowhere makes no block.
-            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => return Ok(()),
+            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => {
+                return Ok(())
+            }
             Some(Shape::Block) => {
                 let block = self.block_between(self.pos, dest, false);
                 return self.operate_block(op, block, 1);
@@ -156,9 +158,7 @@ impl Visual {
                 from = Pos::new(row, 0);
             }
             to.row = self.editor.fold_end(to.row);
-        } else if self.editor.has_folds()
-            && (from < to || shape == Shape::Inclusive)
-        {
+        } else if self.editor.has_folds() && (from < to || shape == Shape::Inclusive) {
             if let Some((row, _)) = self.editor.closed_fold(from.row) {
                 from = Pos::new(row, 0);
             }
@@ -170,6 +170,11 @@ impl Visual {
         }
         if shape == Shape::Inclusive {
             to.col = next(self.line(to.row), to.col);
+        }
+        if shape != Shape::Lines {
+            // Measured: a motion that ends with the line takes its last character.
+            let ends = from.row == to.row && from < to && to.col == self.line(to.row).len();
+            self.including = shape == Shape::Inclusive || ends;
         }
         if exact
             && to.col == 0
@@ -266,7 +271,10 @@ impl Visual {
                     ".!".to_owned()
                 } else if last == self.end() {
                     ".,$!".to_owned()
-                } else if [from.row, last].iter().any(|&r| self.editor.closed_fold(r).is_some()) {
+                } else if [from.row, last]
+                    .iter()
+                    .any(|&r| self.editor.closed_fold(r).is_some())
+                {
                     format!(".,{last}!")
                 } else {
                     format!(".,.+{}!", rows - 1)
@@ -468,7 +476,22 @@ impl Visual {
             Some(_) => return Err("This register cannot be written"),
         };
         let deleted = (op != b'y').then_some(large);
-        self.editor.buffer.store(register, text, shape, deleted);
+        let kind = (self.including, std::mem::take(&mut self.choosing));
+        if !self.editor.awaits("TextYankPost") {
+            self.editor.buffer.store(register, text, shape, deleted);
+            return Ok(());
+        }
+        (self.editor.given.1, self.editor.given.2) = (register, vec![op]);
+        let name = register.unwrap_or(b'"');
+        self.editor
+            .buffer
+            .store(register, text.clone(), shape, deleted);
+        // What goes to the end of a register is told with all of it.
+        let (text, shape) = match self.editor.buffer.register(name) {
+            Some((text, shape)) if name.is_ascii_uppercase() => (text.to_vec(), shape),
+            _ => (text, shape),
+        };
+        self.editor.tell_yank(op, register, (&text, shape), kind);
         Ok(())
     }
 
@@ -927,8 +950,16 @@ impl Visual {
         // Text on one line has more columns then, and other text more lines.
         let text = size.shape == Shape::Inclusive;
         let size = Size {
-            rows: if text && size.rows == 0 { 0 } else { (size.rows + 1) * count - 1 },
-            width: if text && size.rows > 0 { size.width } else { size.width * count },
+            rows: if text && size.rows == 0 {
+                0
+            } else {
+                (size.rows + 1) * count - 1
+            },
+            width: if text && size.rows > 0 {
+                size.width
+            } else {
+                size.width * count
+            },
             ..size
         };
         self.select_size(size);
@@ -1116,6 +1147,7 @@ impl Visual {
             }
             let width = width - usize::from(block.right == usize::MAX);
             let large = block.top != block.bottom;
+            self.including = true;
             self.store(text, RegisterShape::Block(width), op, large)?;
         }
         // The marks [ and ] are its corners, which are the same column after a deletion.
@@ -1450,6 +1482,7 @@ impl Visual {
             }
             _ => {
                 let to = if lines { end } else { self.selection_end(end) };
+                self.including = lines || to.row == end.row;
                 self.operate(op, from, to, lines, false)?;
             }
         }
@@ -1459,6 +1492,7 @@ impl Visual {
     /// End a selection at the command that uses it.
     fn end_selection(&mut self, anchor: Pos, shape: Shape) {
         self.anchor = None;
+        self.choosing = true;
         self.keep_selection(anchor, self.pos, shape);
         self.goal = None;
     }

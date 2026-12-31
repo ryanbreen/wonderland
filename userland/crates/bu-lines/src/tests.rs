@@ -208,7 +208,13 @@ fn a_modeline_runs_no_expression() {
             fs::write(dir.join("b"), format!("# vim: {option} fdm=marker\n")).unwrap();
             // The rest of the line does not count either.
             run(e, format!("e {}", dir.join("b").display())).unwrap();
-            let values = ["foldmethod", "foldexpr", "foldtext", "statusline", "indentexpr"];
+            let values = [
+                "foldmethod",
+                "foldexpr",
+                "foldtext",
+                "statusline",
+                "indentexpr",
+            ];
             let values = values.map(|name| e.value(name).to_vec());
             let default: [&[u8]; 5] = [b"manual", b"0", b"foldtext()", b"", b""];
             assert_eq!(values, default, "{option}");
@@ -1493,14 +1499,10 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
     }
     let known = "exists('&spell') exists('+spell') exists('+emoji') &spell &mp &t_xy &sel";
     let known = known.replace(' ', ".' '.");
-<<<<<<< /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/h.rs
-    assert_eq!(printed(&mut e, &format!("echo {known}")), "0 0 1 0   inclusive\n");
-=======
     assert_eq!(
         printed(&mut e, &format!("echo {known}")),
         "1 1 1 1 ninja -v  inclusive\n"
     );
->>>>>>> /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/c.rs
     // Of a list what is here stays. One value that is not here leaves the option as it is.
     run(&mut e, "set signcolumn=yes").unwrap();
     for (asked, stays) in [
@@ -1519,12 +1521,18 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         let name = asked.split('=').next().unwrap();
         let now = printed(&mut e, &format!("echo &{name}"));
         assert_eq!(now.trim_end().len(), stays.len(), "{asked}: {now}");
-        assert!(name == "formatoptions" || now.trim_end() == stays, "{asked}: {now}");
+        assert!(
+            name == "formatoptions" || now.trim_end() == stays,
+            "{asked}: {now}"
+        );
     }
     // An event that never comes keeps its commands.
     run(&mut e, "autocmd FocusGained * let g:seen = 1").unwrap();
     run(&mut e, "doautocmd FocusGained").unwrap();
-    assert_eq!(printed(&mut e, "echo g:seen exists('##FocusGained')"), "1 0\n");
+    assert_eq!(
+        printed(&mut e, "echo g:seen exists('##FocusGained')"),
+        "1 0\n"
+    );
     assert!(run(&mut e, "autocmd NoSuchEvent * echo").is_err());
 }
 
@@ -1534,7 +1542,9 @@ fn an_option_for_all_can_have_a_value_of_one_file() {
         let [name, other] = ["doc", "other"].map(|name| dir.join(name).display().to_string());
         let shown = |e: &mut Editor| {
             let all = "[&fp, &g:fp, &l:fp, &so, &g:so, &l:so, &ar, &l:ar]";
-            printed(e, &format!("echo {all}")).trim_end().replace("'", "")
+            printed(e, &format!("echo {all}"))
+                .trim_end()
+                .replace("'", "")
         };
         for (line, now) in [
             ("set formatprg=g so=1 hidden", "[g, g, , 1, 1, -1, 0, -1]"),
@@ -1547,13 +1557,19 @@ fn an_option_for_all_can_have_a_value_of_one_file() {
             ("setlocal fp=a so< ar<", "[a, k, a, 4, 4, -1, 0, -1]"),
             ("set fp<", "[k, k, , 4, 4, -1, 0, -1]"),
             ("setlocal fp=a | setlocal fp=", "[k, k, , 4, 4, -1, 0, -1]"),
-            ("let &l:fp = 'b' | let &g:fp = 'c'", "[b, c, b, 4, 4, -1, 0, -1]"),
+            (
+                "let &l:fp = 'b' | let &g:fp = 'c'",
+                "[b, c, b, 4, 4, -1, 0, -1]",
+            ),
         ] {
             let line = line.replace("OTHER", &other).replace("OWN", &name);
             run(e, &line).unwrap_or_else(|error| panic!("{line}: {error}"));
             assert_eq!(shown(e), now, "{line}");
         }
-        assert_eq!(printed(e, "setlocal ar? so?"), "--autoread\n  scrolloff=-1\n");
+        assert_eq!(
+            printed(e, "setlocal ar? so?"),
+            "--autoread\n  scrolloff=-1\n"
+        );
         run(e, "set tags=a,b | setlocal tags=c | set tags+=d").unwrap();
         assert_eq!(printed(e, "echo &tags"), "a,b,d\n");
     });
@@ -1610,8 +1626,14 @@ fn a_script_takes_the_newline_from_the_output_of_a_command() {
     with_file("newline", b"", |e, _| {
         for (text, expected) in [
             (r"substitute(system('echo hi'), '\n$', '', '')", "hi\n"),
-            (r"substitute(system('echo a; echo b'), '\n', '-', 'g')", "a-b-\n"),
-            (r"string(split(system('echo a; echo b'), '\n'))", "['a', 'b']\n"),
+            (
+                r"substitute(system('echo a; echo b'), '\n', '-', 'g')",
+                "a-b-\n",
+            ),
+            (
+                r"string(split(system('echo a; echo b'), '\n'))",
+                "['a', 'b']\n",
+            ),
         ] {
             assert_eq!(printed(e, &format!("echo {text}")), expected, "{text}");
         }
