@@ -24,11 +24,8 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     fmt::Write as _,
-    fs::File,
     io::ErrorKind,
-    os::fd::AsFd,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 const OPTIONS: &[Row] = &[
@@ -516,7 +513,12 @@ impl Office<'_> {
         if signer.as_ref().is_some_and(|own| own.info != key.public()) {
             return fail("CA certificate and CA private key do not match");
         }
-        let _alone = self.alone()?;
+        // One run at a time reads the list and the numbers and writes new ones. Another authority
+        // can have the same numbers.
+        let mut paths = vec![self.file("database")?];
+        let numbers = ["serial", "crlnumber"].map(|name| self.setting(name));
+        paths.extend(numbers.into_iter().flatten().map(PathBuf::from));
+        let _turn = files::Turn::take("ca", &paths)?;
         let mut book = self.book()?;
         if own.has("updatedb") {
             self.expire(&mut book)?;
@@ -550,39 +552,6 @@ impl Office<'_> {
         Ok(())
     }
 
-    /// One run at a time reads the list and the numbers and writes new ones: this waits for the
-    /// others. The lock is on the folder of the list, and ends when the file is closed.
-    fn alone(&self) -> Result<Option<File>> {
-        let path = self.file("database")?;
-        let target = files::behind(&path);
-        let Some(folder) = target.as_deref().and_then(Path::parent) else {
-            return Ok(None);
-        };
-        let stuck = |e: &std::io::Error| {
-            let why = bu_diag::file_error(e);
-            fault(format!("ca: Cannot lock {}, {why}", folder.display()))
-        };
-        let own = match File::open(folder) {
-            // Without a folder there is no list, and that is told soon.
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            own => own.map_err(|e| stuck(&e))?,
-        };
-        let mut waited = 0;
-        loop {
-            match bu_sys::lock_exclusive(own.as_fd()) {
-                Ok(()) => return Ok(Some(own)),
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() != ErrorKind::WouldBlock => return Err(stuck(&e)),
-                Err(_) => {}
-            }
-            waited += 1;
-            if waited == 100 {
-                let folder = folder.display();
-                bu_sys::eprintln!("ca: Waiting for another run that uses {folder}");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
     fn book(&self) -> Result<Book> {
         let path = self.file("database")?;
         let shown = path.display();
@@ -1535,10 +1504,10 @@ fn beside(path: &Path, end: &str) -> PathBuf {
 /// New content for a file, whose old content goes into one beside it.
 fn replaced(outs: &mut Outs, path: &Path, text: &str) -> Result<()> {
     if let Ok(old) = files::read(Some(path.as_os_str())) {
-        let at = outs.open("", Some(beside(path, ".old").as_os_str()))?;
+        let at = outs.whole(&beside(path, ".old"))?;
         outs[at].add(old);
     }
-    let at = outs.open("", Some(path.as_os_str()))?;
+    let at = outs.whole(path)?;
     outs[at].add(text);
     Ok(())
 }

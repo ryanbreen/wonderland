@@ -325,7 +325,7 @@ pub fn unfit(group: &Group) -> &'static str {
     match group.unfit() {
         None => "",
         Some(Flaw::Size) => "\nThe prime has less than 512 bits, or too many",
-        Some(Flaw::Order) => "\nThe order of the parameters is none",
+        Some(Flaw::Order) => "\nThe parameters have no order that fits",
         Some(Flaw::Generator) => "\nThe generator of the parameters does not fit them",
         Some(Flaw::Prime | Flaw::Safe) => "\nThe parameters have no prime",
     }

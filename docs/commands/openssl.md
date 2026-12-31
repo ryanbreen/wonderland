@@ -208,7 +208,7 @@ Make a private key. The name of a cipher, such as `-aes256`, locks the file with
   Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
 
 - **`-paramfile FILE`**\
-  Make a key with the parameters in this file. They are tested first: the prime and the order have to be primes that belong together, and the generator has to make a group of that order. Parameters for DH without an order need a prime, and a generator other than 0, 1, and one less than the prime. dhparam `-check` asks for a safe prime too.
+  Make a key with the parameters in this file. They are tested first: the prime and the order have to be primes that belong together, the order of 160 bits or more, and the generator has to make a group of that order. Parameters for DH without an order need a prime, and a generator that makes more than a few numbers: its order is refused when all of its prime factors are below 8192. dhparam `-check` asks for a safe prime too.
 
 - **`-genparam`**\
   Write parameters, and make no key.
@@ -1228,7 +1228,9 @@ The section of the settings that the option `-name` or the setting `default_ca` 
 
 It shows each request, and asks before it signs. All files are written beside the old ones, and take their place at the end, each once the one before it is on the disk: the next serial number, the list, and then the certificates. So no number is given out twice, whatever ends the command. The list can then name a certificate that nobody has got.
 
-One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so after two seconds. The lock is on the directory of the list.
+The list, the numbers, and the copies of their old content are always new files, never old ones that are written over. So another name (a hard link) that one of them has keeps the old file. Where no new file can be made beside the old one, the command fails.
+
+One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so after two seconds. The locks are on the directories of the list and of the two files with the next numbers, so several authorities can take their numbers from one file.
 
 - **`-in FILE`**\
   Sign the request in this file.
@@ -1693,6 +1695,8 @@ Get a time for a file from a time stamping authority, answer as one, and check w
 The settings are those of the section that `-section` or the setting `default_tsa` in the section tsa names: serial, `signer_cert`, `signer_key`, certs, `signer_digest`, `default_policy`, `other_policies`, digests, accuracy (secs:1, millisecs:500, microsecs:100), ordering, `tsa_name`, `ess_cert_id_chain`, `ess_cert_id_alg`, and `clock_precision_digits`. The certificate of the signer needs the extended use timeStamping alone, and critical.
 
 A request or an answer whose digest is not as long as its name says is refused.
+
+Several runs can take their numbers from one file at the same time: the directory of that file is locked while one of them gets its number. The file is always a new one, as those of `ca` are.
 
 It also takes the options under Trust below. Those under Checks of a certificate count too.
 

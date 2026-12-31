@@ -132,8 +132,9 @@ machine can see.
 .TP
 .B "\-paramfile FILE"
 Make a key with the parameters in this file. They are tested first: the prime and the order have to be
-primes that belong together, and the generator has to make a group of that order. Parameters for DH without
-an order need a prime, and a generator other than 0, 1, and one less than the prime. dhparam \-check asks
+primes that belong together, the order of 160 bits or more, and the generator has to make a group of that
+order. Parameters for DH without an order need a prime, and a generator that makes more than a few numbers:
+its order is refused when all of its prime factors are below 8192. dhparam \-check asks
 for a safe prime too.
 .TP
 .B \-genparam
@@ -1161,8 +1162,13 @@ place at the end, each once the one before it is on the disk: the next serial nu
 the certificates. So no number is given out twice, whatever ends the command. The list can then name a
 certificate that nobody has got.
 .PP
+The list, the numbers, and the copies of their old content are always new files, never old ones that are
+written over. So another name (a hard link) that one of them has keeps the old file. Where no new file can
+be made beside the old one, the command fails.
+.PP
 One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so
-after two seconds. The lock is on the directory of the list.
+after two seconds. The locks are on the directories of the list and of the two files with the next numbers,
+so several authorities can take their numbers from one file.
 .TP
 .B "\-in FILE"
 Sign the request in this file.
@@ -1635,6 +1641,11 @@ and clock_precision_digits. The certificate of the signer needs the extended use
 critical.
 .PP
 A request or an answer whose digest is not as long as its name says is refused.
+.PP
+Several runs can take their numbers from one file at the same time: the directory of that file is locked
+while one of them gets its number. The file is always a new one, as those of
+.B ca
+are.
 .PP
 It also takes the options under Trust below.
 Those under Checks of a certificate count too.

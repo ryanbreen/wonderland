@@ -613,6 +613,7 @@ impl Office {
     /// The number of the next answer, which goes to the file of numbers. None if that is damaged.
     fn count(&self) -> Result<Option<Vec<u8>>> {
         let path = &self.serial;
+        let _turn = files::Turn::take("ts", &[path.into()])?;
         let next = match std::fs::read(path) {
             Ok(raw) => {
                 let raw = String::from_utf8_lossy(&raw);
@@ -647,7 +648,7 @@ impl Office {
             let text = format!("{}\ncould not save serial number to {path}", own.text);
             Fault { text, ..own }
         };
-        let mut out = files::Out::open("", Some(path.as_ref())).map_err(stuck)?;
+        let mut out = files::Out::whole(path.as_ref()).map_err(stuck)?;
         out.line(text::capitals(&next, ""));
         out.close().map_err(stuck)?;
         Ok(Some(next))
