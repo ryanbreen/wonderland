@@ -1352,7 +1352,8 @@ impl Editor {
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
                 let result = match own {
                     true => Ok(()),
-                    false => self.new_buffer(how, args.is_empty(), out),
+                    false => (self.foretell(&args))
+                        .and_then(|()| self.new_buffer(how, args.is_empty(), out)),
                 };
                 let result = result.and_then(|()| match &args[..] {
                     b"" => Ok(()),
@@ -1360,7 +1361,7 @@ impl Editor {
                         // The file is there already, and nothing leaves it.
                         self.arrive_at((1, 0));
                         self.note = self.describe();
-                        Ok(())
+                        self.entered(out)
                     }
                     _ => {
                         self.by_number = by_number;

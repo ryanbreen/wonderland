@@ -979,7 +979,7 @@ impl Editor {
     /// The one empty line of an empty text is there for a whole command line, with the answers
     /// to its questions and with what waits for them. After that, however it ended, the text
     /// is empty again and has no change if nothing was done to the line.
-    fn settle_text(&mut self) {
+    pub fn settle_text(&mut self) {
         if !self.running && !self.waits() && !self.has_more() {
             self.buffer.end_loan();
         }

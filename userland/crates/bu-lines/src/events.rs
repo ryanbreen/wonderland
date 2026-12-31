@@ -249,7 +249,8 @@ impl Registry {
 
 /// The event that a name stands for.
 fn event(name: &[u8]) -> Option<&'static str> {
-    let same = |own: &str| own.as_bytes().eq_ignore_ascii_case(name);
+    // Most events have no other name.
+    let same = |own: &str| !own.is_empty() && own.as_bytes().eq_ignore_ascii_case(name);
     let known = EVENTS.iter().find(|(own, other)| same(own) || same(other));
     let never = NEVER.iter().find(|own| same(own));
     known.map(|(own, _)| *own).or(never.copied())

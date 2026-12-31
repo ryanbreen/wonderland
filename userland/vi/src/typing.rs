@@ -539,6 +539,8 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        // The commands of an event are no command line, which would do this itself.
+        self.editor.settle_text();
         let answers = std::mem::take(&mut self.editor.answers);
         if let Some((_, keys)) = &mut self.recording {
             keys.extend(answers);

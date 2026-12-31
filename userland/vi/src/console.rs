@@ -29,6 +29,8 @@ pub(crate) struct Parts {
     pub decoder: Decoder,
     /// What the screen shows.
     pub drawn: Vec<Vec<u8>>,
+    /// Whether something else than that can be on the screen.
+    pub stale: bool,
     pub title: Title,
     pub shape: Shape,
     pub mouse: Reports,
@@ -217,6 +219,7 @@ impl Console {
                     held: None,
                     tty,
                     drawn: Vec::new(),
+                    stale: false,
                     title: Title::default(),
                     shape: Shape::default(),
                     mouse: Reports::default(),
@@ -664,7 +667,7 @@ impl Asks for Console {
 impl Parts {
     /// Show the screen again after the output of a shell command.
     pub fn resume(&mut self) -> io::Result<()> {
-        self.drawn.clear();
+        self.stale = true;
         if let Some(mut held) = self.held.take() {
             held.bracketed_paste(true)?;
             held.invalidate();

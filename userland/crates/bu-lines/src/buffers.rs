@@ -113,6 +113,8 @@ pub(crate) struct Other {
     pub known: Known,
     pub(crate) recovery: recovery::Recovery,
     local: Local,
+    /// It was never edited since it is known. It takes the options of a new file once it is.
+    unused: bool,
 }
 
 impl Other {
@@ -129,6 +131,7 @@ impl Other {
             known: Known::default(),
             recovery: Default::default(),
             local,
+            unused: true,
         }
     }
     pub fn is_modified(&self) -> bool {
@@ -353,6 +356,17 @@ impl Editor {
             self.tell("BufAdd", name, number);
         }
     }
+    /// Measured: a file that is new is known before :new leaves the other one.
+    pub(crate) fn foretell(&mut self, args: &[u8]) -> Result<()> {
+        if args.is_empty() || args.starts_with(b"++") {
+            return Ok(());
+        }
+        let name = self.filename(args)?;
+        if self.awaits("BufNew") | self.awaits("BufAdd") && self.number_of(&name).is_none() {
+            self.expect(&name, None);
+        }
+        Ok(())
+    }
     /// Make a name the one that # stands for, as writing to it or reading from it does.
     pub(crate) fn mention(&mut self, name: &[u8]) {
         if !self.options.ex || name.starts_with(b"!") {
@@ -557,6 +571,9 @@ impl Editor {
             // Neither hidden nor another window saves its text from being read again.
             self.save_or_fail(how)?;
             self.back = Back::Text;
+            if std::mem::take(&mut self.unlisted) {
+                self.tell("BufAdd", &name, self.number);
+            }
             return self.enter(self.number, &name, false, out);
         }
         // The file is known from now on, also when this one cannot be left.
@@ -674,6 +691,12 @@ impl Editor {
             self.follow_modelines(true, out)?;
         }
         let read = std::mem::take(&mut self.events.read);
+        // Measured: a text that is no file is not read again.
+        let stays = !here && !name.is_empty() && self.value("buftype") == b"nofile";
+        if stays && !self.showing {
+            let result = self.with_place(|editor| editor.fire("BufEnter", &name, out));
+            return self.go_on_after(result, out);
+        }
         if !here && !name.is_empty() && !read {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
@@ -768,7 +791,12 @@ impl Editor {
         // Vim's reference manual, BufReadPre and BufReadCmd: the file is the one that is edited
         // then, and its text is not here yet.
         let command = !name.is_empty() && self.awaits_for("BufReadCmd", name);
-        let first = !name.is_empty() && self.awaits("BufReadPre");
+        let kind = match self.other_file(number) {
+            Some(other) => other.local.text("buftype"),
+            None if number == self.number => self.value("buftype"),
+            None => b"",
+        };
+        let first = !name.is_empty() && kind != b"nofile" && self.awaits("BufReadPre");
         let first = command || first && Disk::now(name) != Disk::Missing;
         let fresh = first && number != self.number;
         if fresh {
@@ -782,6 +810,10 @@ impl Editor {
             self.disk = Disk::Refused;
         }
         let number = if fresh { self.number } else { number };
+        let told = first && !fresh && self.here().is_some();
+        if told {
+            self.tell("BufUnload", name, number);
+        }
         if first {
             let event = if command { "BufReadCmd" } else { "BufReadPre" };
             let arguments = super::value::Value::Text(self.forced_text());
@@ -805,9 +837,9 @@ impl Editor {
             result?;
         }
         let mut options = match self.other_file(number) {
-            Some(other) => other.local.clone(),
+            Some(other) if !other.unused => other.local.clone(),
             None if number == self.number => self.local(),
-            None => self.settings.fresh(),
+            _ => self.settings.fresh(),
         };
         let asked = self.forced.binary;
         // The option of the file that is left says nothing about this one.
@@ -847,7 +879,7 @@ impl Editor {
         let again = !fresh && number == self.number && self.here().is_some();
         let most = self.signed("undoreload");
         let before = again.then(|| self.buffer.past(most));
-        if again {
+        if again && !told {
             self.tell("BufUnload", name, number);
         }
         if !fresh {
@@ -970,8 +1002,15 @@ impl Editor {
             None if self.is_vacant() => {
                 self.place = None;
                 if !name.is_empty() {
+                    if !self.first && self.events.passing != Some(self.number) {
+                        // Measured: the text without a name is told to go away.
+                        let events = ["BufUnload", "BufDelete", "BufWipeout"];
+                        (events.iter()).for_each(|event| self.tell(event, b"", self.number));
+                    }
                     // It is a file of its own from now on.
-                    self.events.passing = None;
+                    if self.events.passing.take().is_none() && !self.first {
+                        self.tell_new_file(name, self.number, true);
+                    }
                 }
                 self.name = name.to_vec();
                 // Measured: what :setlocal gave the text without a name goes with it.
@@ -1045,6 +1084,7 @@ impl Editor {
                 }
             },
             local: self.local(),
+            unused: false,
         }
     }
     /// Make another file the one that is edited.
@@ -1065,7 +1105,11 @@ impl Editor {
             text.succeed(&mut self.buffer);
             self.buffer = text;
         }
-        self.set_local_of_file(next.local);
+        let local = match next.unused {
+            true => self.settings.fresh(),
+            false => next.local,
+        };
+        self.set_local_of_file(local);
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {
@@ -1683,7 +1727,8 @@ impl Editor {
     fn clear(&mut self, at: usize) {
         let number = self.others[at].number;
         self.others[at].listed = false;
-        self.others[at].local = self.settings.fresh();
+        self.others[at].local.drop_text("buftype");
+        self.others[at].unused = true;
         self.maps.forget(number);
         // The commands for the events that came meanwhile can still look at them.
         if !self
@@ -2177,7 +2222,22 @@ impl Editor {
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
     }
-    /// Read or set the options of another file, whose text does not have to be here.
+    /// Read the options of another file. Measured: that is no use of it.
+    pub(crate) fn see_options_of<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let other = |editor: &Self| editor.others.iter().position(|o| o.number == number);
+        let at = other(self)?;
+        let unused = std::mem::take(&mut self.others[at].unused);
+        let result = self.with_options_of(number, run);
+        if let Some(at) = other(self) {
+            self.others[at].unused = unused;
+        }
+        result
+    }
+    /// Set the options of another file, whose text does not have to be here.
     pub(crate) fn with_options_of<T>(
         &mut self,
         number: usize,
@@ -2201,7 +2261,7 @@ impl Editor {
     pub(crate) fn new_file(&mut self, name: &[u8]) -> usize {
         let mut other = Other::new(0, name, self.settings.fresh());
         other.listed = false;
-        self.add(other);
+        self.add_new(other);
         self.last_number
     }
     /// Read the text of a file that stays where it is: bufload().

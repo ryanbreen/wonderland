@@ -1946,7 +1946,7 @@ impl Editor {
                     let value = match letter {
                         b'b' if number == self.number => self.option_in(b"", option),
                         b'b' => self
-                            .with_options_of(number, |editor| editor.option_in(b"", option))
+                            .see_options_of(number, |editor| editor.option_in(b"", option))
                             .flatten(),
                         b'w' => match self.window_named(&Value::from(number), out)? {
                             Some(shape) => self.option_there(&shape, option, out)?,

@@ -769,7 +769,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 parts.tty.raw()?;
             }
             // A timer that changes nothing that is seen leaves the terminal alone.
-            if waited.take() != Some((row, col)) || ring || parts.drawn != lines {
+            if waited.take() != Some((row, col)) || ring || parts.stale || parts.drawn != lines {
                 active.draw_at(rows, cols, &lines, row, col)?;
             }
             at = (row, col);
@@ -777,7 +777,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 console::flash()?;
             }
             ring = false;
-            parts.drawn = lines;
+            (parts.drawn, parts.stale) = (lines, false);
             parts.title.set(vi.title())?;
             parts.shape.set(&vi.editor)?;
             parts.mouse.set(match vi.takes_mouse() {

@@ -1863,3 +1863,10 @@ fn a_function_reads_the_keys_after_it() {
     let count = b":nnoremap Q <Cmd>call setline(1, v:count . '.' . v:prevcount)<CR>\r3Q";
     assert_eq!(after(count), b"3.0\n");
 }
+
+/// The empty line that an event borrows for its commands goes when they end.
+#[test]
+fn an_event_leaves_an_empty_text_empty() {
+    let keys = b":au TextYankPost * let g:x = 1\rggVGdp";
+    assert_eq!(edit(b"a\nb", keys).editor.buffer.bytes(), b"\na\nb\n");
+}

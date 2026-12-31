@@ -1032,6 +1032,9 @@ pub struct Local {
 }
 
 impl Local {
+    pub(crate) fn drop_text(&mut self, name: &str) {
+        self.strings.remove(name);
+    }
     pub(crate) fn text(&self, name: &str) -> &[u8] {
         self.strings.get(name).map_or(b"", |held| &held.text)
     }

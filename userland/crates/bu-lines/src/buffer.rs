@@ -226,6 +226,11 @@ impl Buffer {
     pub(crate) fn end_loan(&mut self) {
         if let Some(lent) = self.lent.take() {
             self.lines.exchange(0..1, Vec::new());
+            // A command can have asked for the folds meanwhile.
+            self.lines
+                .folds
+                .iter_mut()
+                .for_each(|folds| folds.remove(0..1));
             self.marks.retain(|_, id| *id != lent);
             self.dot = 0;
         }

@@ -514,7 +514,12 @@ fn complete(name: &[u8]) -> Vec<u8> {
             }
             whole
         }
-        Err(_) => absolute(&name),
+        // Measured: behind the current folder the name stays as it is.
+        Err(_) if name.starts_with(b"/") => name,
+        Err(_) => match std::env::current_dir() {
+            Ok(here) => [here.as_os_str().as_bytes(), b"/", &name[..]].concat(),
+            Err(_) => name,
+        },
     }
 }
 pub fn absolute(name: &[u8]) -> Vec<u8> {
