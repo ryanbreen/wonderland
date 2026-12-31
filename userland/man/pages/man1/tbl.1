@@ -1,0 +1,97 @@
+.TH TBL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+tbl \- lay out tables for troff
+.SH SYNOPSIS
+\fBtbl\fR [\fB\-C\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Copy each FILE, or standard input, and turn the tables between its lines .TS and .TE
+into requests for troff(1) or nroff(1). A FILE of \- is standard input. groff(1) and nroff(1) do this
+with their option \-t, and man(1) always does.
+.PP
+With .TS H, the rows before a line .TH are a heading that comes again on each page,
+when a package of macros has these requests.
+.SH OPTIONS
+.TP
+\fB\-C\fR
+Know .TS and .TE whatever character follows them.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH LANGUAGE
+A table has up to three parts: a line of options that ends with a semicolon, a format that ends
+with a period, and the data.
+.SS Options
+.IP "\fBcenter\fR, \fBexpand\fR" 4
+put the table in the middle, or make it as wide as the line
+.IP "\fBbox\fR, \fBdoublebox\fR, \fBallbox\fR" 4
+draw one line around it, two lines, or lines around every entry
+.IP "\fBtab(\fIc\fB)\fR, \fBdecimalpoint(\fIc\fB)\fR" 4
+the character between entries, which is a tab, and the one in numbers
+.IP "\fBdelim(\fIxy\fB)\fR" 4
+the characters around the equations in it, for eqn(1)
+.IP "\fBlinesize(\fIn\fB)\fR" 4
+how thick its lines are, in points
+.IP "\fBnospaces\fR, \fBnowarn\fR" 4
+leave out the spaces around entries, and warnings about tables that are too wide
+.PP
+nokeep and experimental are accepted. Here a table may always go on across pages.
+.SS Format
+Each line or part between commas is for one row, and the last one is for all rows after it. It has a letter for each column:
+.IP "\fBl\fR, \fBr\fR, \fBc\fR" 4
+left, right, or in the middle
+.IP "\fBn\fR" 4
+a number, set so that the points are below one another
+.IP "\fBa\fR" 4
+left, in a column whose widest entry is in the middle
+.IP "\fBs\fR, \fB^\fR" 4
+part of the entry to the left, or of the one above
+.IP "\fB_\fR, \fB=\fR" 4
+a line, or two of them
+.IP "\fB|\fR, \fB||\fR" 4
+a line down between two columns, or two of them
+.PP
+A letter can have more after it: \fBb\fR, \fBi\fR, or \fBf\fIF\fR for a font, \fBp\fIn\fR for a
+size, \fBv\fIn\fR for the space between lines, \fBw(\fIn\fB)\fR for a width, \fBe\fR for
+columns of the same width, \fBx\fR for a column that takes the room left on the line, \fBt\fR and \fBd\fR for the top and the bottom of the rows
+that an entry spans, \fBu\fR for half a line up, \fBz\fR for an entry whose width does not
+count, \fBm\fIname\fR for a macro to run, and a number for the space after the column.
+.SS Data
+Each line is a row, with its entries between tabs. A line that is \fB_\fR or \fB=\fR
+draws one or two lines across. An entry can be:
+.IP "\fB_\fR, \fB=\fR, \fB\e_\fR" 4
+a line, two lines, or a short line
+.IP "\fB\e^\fR" 4
+part of the entry above
+.IP "\fB\eR\fIc\fR" 4
+the character c, again and again for the width of the column
+.IP "\fBT{\fR, and later \fBT}\fR at the start of a line" 4
+text that is filled to the column's width
+.PP
+A line .T& begins another format, and other lines with a period and a letter go to
+troff.
+.SH "EXIT STATUS"
+0 on success, also when a table had a mistake, 1 when the command line had one, and 3
+when a file could not be read.
+.SH EXAMPLES
+.EX
+\&.TS
+box tab(;);
+cb s, l n.
+Weights
+_
+iron;7.87
+gold;19.3
+\&.TE
+.EE
+.PP
+.EX
+tbl weights.roff | nroff
+.EE
+.SH LIMITS
+A table that has a mistake in its options or its format is left out, and a message says where the
+mistake is.
+.SH "SEE ALSO"
+eqn(1), groff(1), nroff(1), pic(1), troff(1)

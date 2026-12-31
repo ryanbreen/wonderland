@@ -1,0 +1,5 @@
+{prog}: invalid option -- 'q'
+usage: post-grohtml [-bCGhlnrVy] [-F FOLDER] [-j STEM] [-s SIZE] [-S LEVEL] [-x DIALECT]
+                    [FILE...]
+usage: post-grohtml {-v | --version}
+usage: post-grohtml --help

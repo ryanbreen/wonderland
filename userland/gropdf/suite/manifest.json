@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "program": "gropdf",
+  "binary": "gropdf",
+  "cases": [
+    {"id": "page", "argv": ["-d"], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "drawings", "argv": ["-d"], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "compressed", "argv": ["-pa4", "-l"], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "no-output", "argv": ["text"], "source": "manual", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

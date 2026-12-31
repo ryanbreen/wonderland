@@ -62,7 +62,8 @@ Sign a file, and check it on another computer, whose file of signers has the pub
 ```sh
 ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n file notes.txt
 echo "una@example.com $(cat id_ed25519.pub)" >>signers
-ssh-keygen -Y verify -f signers -I una@example.com -n file -s notes.txt.sig <notes.txt
+ssh-keygen -Y verify -f signers -I una@example.com -n file \
+    -s notes.txt.sig <notes.txt
 ```
 
 Let git sign each commit, and check the signatures.

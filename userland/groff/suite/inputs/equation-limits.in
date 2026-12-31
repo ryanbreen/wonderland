@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+lim from {n -> inf} a sub n = max from i b sub i
+.EN
+holds.

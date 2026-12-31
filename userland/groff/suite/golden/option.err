@@ -1,0 +1,7 @@
+{prog}: invalid option -- 'q'
+usage: groff [-abcCeEgGijklNpRsStUVXzZ] [-d STRING=TEXT] [-D ENCODING] [-f FAMILY] [-F FOLDER]
+             [-I FOLDER] [-K ENCODING] [-L ARGUMENT] [-m PACKAGE] [-M FOLDER] [-n PAGE]
+             [-o PAGES] [-P ARGUMENT] [-r REGISTER=NUMBER] [-T DEVICE] [-w KIND] [-W KIND]
+             [FILE...]
+usage: groff {-v | --version}
+usage: groff {-h | --help}

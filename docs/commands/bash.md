@@ -326,7 +326,9 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
 
 ```
 enable -f csv csv; enable -f basename basename
-while IFS= read -r line; do csv "$line"; basename "${CSV[1]}"; done <list.csv
+while IFS= read -r line; do
+    csv "$line"; basename "${CSV[1]}"
+done <list.csv
 ```
 
 ## Compatibility levels

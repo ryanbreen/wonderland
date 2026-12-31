@@ -294,6 +294,92 @@ class Pager(unittest.TestCase):
                 self.quit()
             self.assertFalse((Path(root) / "y").exists())
 
+    @staticmethod
+    def link(address, text="link"):
+        return f"\x1b]8;;{address}\x1b\\{text}\x1b]8;;\x1b\\"
+
+    def test_address_is_no_command(self):
+        # The handler's shell reads the form, and a second shell what the handler writes.
+        handlers = ("echo echo %o", "echo \"echo '%o'\"", "echo 'echo \"%o\"'", "x=%o; echo echo $x",
+                    "bash quote %o")
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "quote").write_text("printf 'echo %q 2>&1' \"$1\"\n")
+            for address in ("h://x/$(touch${IFS}y)", "h://x/`touch y`", "h:;touch y;echo", "h://x/?a=1&b=2"):
+                (Path(root) / "text").write_text(self.link(address) + "\n")
+                for handler in handlers:
+                    with self.subTest(address=address, handler=handler):
+                        self.launch("-R", "text", folder=root, LESS_OSC8_h=handler)
+                        self.until(b"text")
+                        os.write(self.master, b"\x0f\x0e")
+                        self.until(b"Link: ")
+                        os.write(self.master, b"\x0f\x0f")
+                        shown = b">" + address.encode() + b"\r\n"
+                        self.assertIn(shown, self.until(b"done"))
+                        os.write(self.master, b"\r")
+                        self.quit()
+            # A part of an address stays as the handler quotes it, and without quotes it does not run.
+            (Path(root) / "text").write_text(self.link("h:x&touch y") + "\n")
+            for handler, shown in (("x=%o; echo \"echo '${x#h\\:}'\"", b">x&touch y\r\n"),
+                                   ("x=%o; echo \"echo ${x#h\\:}\"", b"does not quote a part")):
+                self.launch("-R", "text", folder=root, LESS_OSC8_h=handler)
+                self.until(b"text")
+                os.write(self.master, b"\x0f\x0e")
+                self.until(b"Link: ")
+                os.write(self.master, b"\x0f\x0f")
+                self.until(shown)
+                os.write(self.master, b"\r")
+                self.quit()
+            # One character of an address can also come from it.
+            for character in ";", "|", "&", "`", "$", "(", "<", ">":
+                (Path(root) / "text").write_text(self.link(f"telnet://{character}:reboot") + "\n")
+                with self.subTest(character=character):
+                    self.launch("-R", "text", folder=root, LESS_OSC8_telnet=f"x=%o; echo 'echo {character} touch y'")
+                    self.until(b"text")
+                    os.write(self.master, b"\x0f\x0e")
+                    self.until(b"Link: ")
+                    os.write(self.master, b"\x0f\x0f")
+                    self.until(b"does not quote a part")
+                    os.write(self.master, b"\r")
+                    self.quit()
+            (Path(root) / "text").write_text(self.link("h:\\0047;touch y;") + "\n")
+            self.launch("-R", "text", folder=root, LESS_OSC8_h=handlers[1])
+            self.until(b"text")
+            os.write(self.master, b"\x0f\x0e")
+            self.until(b"Link: ")
+            os.write(self.master, b"\x0f\x0f")
+            self.until(b"dangerous characters")
+            self.quit()
+            self.assertFalse((Path(root) / "y").exists())
+
+    def test_link_on_the_screen(self):
+        with tempfile.TemporaryDirectory() as root:
+            # The link is in the sixth row of a line, which comes to the top.
+            text = "word " * 85 + self.link("h:long", "far away") + " word" * 200 + "\n"
+            (Path(root) / "text").write_text(text)
+            self.launch("-R", "text", folder=root)
+            self.shows(lambda rows: rows[-1] == b"text")
+            os.write(self.master, b"\x0f\x0e")
+            self.shows(lambda rows: b"far away" in rows[0])
+            os.write(self.master, b"g")
+            self.shows(lambda rows: b"far away" not in b"".join(rows))
+            os.write(self.master, b"\x0f\x0c")
+            self.shows(lambda rows: b"far away" in rows[0])
+            self.quit()
+            # In a line that is cut, farther along than less looks for the start of one.
+            (Path(root) / "text").write_text("one\n" + "word " * 9000 + self.link("h:long", "far away") + "\n")
+            self.launch("-RS", "text", folder=root)
+            self.shows(lambda rows: rows[-1].startswith(b"text"))
+            os.write(self.master, b"\x0f\x0e")
+            self.shows(lambda rows: b"far away" in b"".join(rows))
+            self.quit()
+            # A short text is at the bottom of the screen, and the click counts there.
+            (Path(root) / "text").write_text("one\n" + self.link("h:short") + "\n")
+            self.launch("-R", "--mouse", "text", folder=root)
+            self.shows(lambda rows: b"link" in rows[4] and rows[5].startswith(b"text"))
+            os.write(self.master, b"\x1b[<0;2;2M\x1b[<0;2;2m\x1b[<0;2;5M\x1b[<0;2;5m")
+            self.shows(lambda rows: rows[5].startswith(b"Link: h:short"))
+            self.quit()
+
     def test_signal_during_a_command(self):
         self.launch(PAGES)
         self.until(b"pipe.in")
@@ -651,6 +737,19 @@ class Pager(unittest.TestCase):
         self.until(b"Waiting for data")
         self.child.stdin.close()
         self.assertIn(b"\x1b[4;1Hone", self.until(b"first"))
+        os.write(self.master, b"q")
+        self.assertEqual(self.status(), 0)
+
+    def test_first_prompt_of_a_pipe_that_ends_at_once(self):
+        # The text and the end come together to a less that waits. As for the original, the end
+        # is behind what the first screen has read.
+        self.launch("-P?LLast %L:More.", pipe=True)
+        time.sleep(0.3)
+        os.kill(self.child.pid, signal.SIGSTOP)
+        self.child.stdin.write(self.lines(1, 7))
+        self.child.stdin.close()
+        os.kill(self.child.pid, signal.SIGCONT)
+        self.until(b"More")
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
 

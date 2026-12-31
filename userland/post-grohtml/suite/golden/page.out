@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Creator: groff (Wonderland) -->
+<title>LAMP(1)</title>
+<style>
+h1 { text-align: center }
+p, pre, table { margin: 0 }
+pre { overflow-x: auto }
+td { vertical-align: top; padding: 0 }
+svg { max-width: 100% }
+</style>
+</head>
+<body>
+<h1>LAMP(1)</h1>
+<p><a href="#NAME">NAME</a><br>
+<a href="#DESCRIPTION">DESCRIPTION</a><br></p>
+<hr>
+<h2 id="NAME">NAME</h2>
+<p style="margin-left:9%">lamp - turn a light on</p>
+<h2 id="DESCRIPTION">DESCRIPTION</h2>
+<p style="margin-left:9%"><b>lamp</b> turns on the lights of a <i>room</i>. See <a href="http://example.com/lamps">the list</a>.</p>
+<p style="margin-left:9%;margin-top:1em"><b>-b</b> <i>LEVEL</i></p>
+<p style="margin-left:18%">How bright it is.</p>
+<pre style="margin-left:18%">lamp -b 3 hall</pre>
+<hr>
+</body>
+</html>

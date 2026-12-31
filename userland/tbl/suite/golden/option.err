@@ -1,0 +1,4 @@
+{prog}: invalid option -- 'q'
+usage: tbl [-C] [FILE...]
+usage: tbl {-v | --version}
+usage: tbl --help

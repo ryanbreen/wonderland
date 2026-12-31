@@ -64,7 +64,10 @@ ssh -S ~/.ssh/%C -O exit web.example.com
 Reach the network 10.1.0.0/24 behind a server, as root at both ends. With `-f`, the prompt is there once the tunnel is.
 
 ```sh
-ssh -f -w 0:0 root@gate.example.com 'ip addr add 10.9.0.2 peer 10.9.0.1 dev tun0; ip link set tun0 up; sleep 5'
+ssh -f -w 0:0 root@gate.example.com '
+    ip addr add 10.9.0.2 peer 10.9.0.1 dev tun0
+    ip link set tun0 up
+    sleep 5'
 ip addr add 10.9.0.1 peer 10.9.0.2 dev tun0
 ip link set tun0 up
 ip route add 10.1.0.0/24 via 10.9.0.2

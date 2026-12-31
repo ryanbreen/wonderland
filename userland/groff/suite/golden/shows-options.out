@@ -1,0 +1,1 @@
+troff -dx=1 -ra2 -ww -Wmac -n3 -o1-2 -fH -Tps a | grops

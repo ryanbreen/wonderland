@@ -1,0 +1,123 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 21 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node: Green tea
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 19 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node: Greent ea
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 12 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node: Greent ea
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 12 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:  ea
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 12 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 15 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:  ea
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 16 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:  eax
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 14 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:  e
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 12 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Goto node:
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Quit
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

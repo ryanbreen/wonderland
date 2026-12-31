@@ -1,0 +1,23 @@
+usage: post-grohtml [-bCGhlnrVy] [-F FOLDER] [-j STEM] [-s SIZE] [-S LEVEL] [-x DIALECT]
+                    [FILE...]
+usage: post-grohtml {-v | --version}
+usage: post-grohtml --help
+
+Turn the output of troff -T html in each FILE, or standard input, into a web page.
+
+  -b              give the page a white background
+  -C              do not write when the page was made
+  -F FOLDER       ignored, as the fonts are the browser's
+  -G              do not write what made the page
+  -h              make headings of bold text in a larger size
+  -j STEM         write each section to a file, STEM-1.html, STEM-2.html, and so on
+  -l              do not list the headings at the top
+  -n              name headings by their numbers
+  -r              draw no lines above and below the page
+  -s SIZE         take text of SIZE points as that of the browser; the usual one is 10
+  -S LEVEL        with -j, begin a file at headings of LEVEL too; the usual one is 1
+  -V              link to a service that checks the page
+  -x DIALECT      write HTML for 4, or XHTML for x
+  -y              with -V, say what made the page
+  -v, --version   show the version and exit
+      --help      show this help and exit

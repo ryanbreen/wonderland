@@ -19,7 +19,8 @@ Ask for a passphrase in a script. The answer is in the line that begins with D.
 
 ```
 terminal=$(tty)
-printf '%s\n' 'SETDESC The disk of the archive' 'SETPROMPT Passphrase:' GETPIN |
+printf '%s\n' 'SETDESC The disk of the archive' \
+    'SETPROMPT Passphrase:' GETPIN |
     gpg-connect-agent --exec pinentry --ttyname "$terminal"
 ```
 

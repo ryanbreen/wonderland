@@ -1,0 +1,6 @@
+text
+\!x X here
+.br
+.device ps: exec x
+.output x X there
+\X'ps: exec y'z

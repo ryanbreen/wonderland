@@ -1,0 +1,20 @@
+one	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+standard-input	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+input-between	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+nested	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+no-end-of-line	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+names	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+forms	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+old-forms	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+no-name	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+lines	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+folders	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+quiet	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+tex	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+bytes	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+missing-inside	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim	groff-base 1.23.0-9
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim --version	groff-base 1.23.0-9; manual: the version is our own
+loop	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 soelim -r loop	groff-base 1.23.0-9; manual: a file that names itself ends with an error

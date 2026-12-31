@@ -1,0 +1,13 @@
+[4mLAMP[24m(1)                     General Commands Manual                    [4mLAMP[24m(1)
+
+[1mNAME[0m
+       lamp — turn a light on
+
+[1mSYNOPSIS[0m
+       [1mlamp [22m[[1m-b [4m[22mlevel[24m] [4mroom[24m [4m...[0m
+
+[1mDESCRIPTION[0m
+       [1m-b [4m[22mlevel[0m
+               How bright it is.
+
+Debian                          January 2, 2026                        [4mLAMP[24m(1)

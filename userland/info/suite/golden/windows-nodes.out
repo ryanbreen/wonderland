@@ -1,0 +1,31 @@
+before 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 12 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+11|-----Info: (tea)Water, 8 lines --All------------------------
+12|Prev: Green,  Up: Leaves
+14|1.2 Black
+15|=========
+17|Use boiling water.(1)
+19|   ---------- Footnotes ----------
+21|   (1) At sea level.
+23|-----Info: (tea)Black, 11 lines --All-----------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 12 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+11|-----Info: (tea)Water, 8 lines --All------------------------
+12|Next: Black,  Up: Leaves
+14|1.1 Green
+15|=========
+17|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All------------------------
+after 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

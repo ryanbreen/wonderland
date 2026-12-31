@@ -1,0 +1,3 @@
+.PS
+sh { echo no }
+.PE

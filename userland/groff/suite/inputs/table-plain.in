@@ -1,0 +1,7 @@
+Before.
+.TS
+l r c n.
+name	left	mid	1.5
+longer name	r	c	12.25
+.TE
+After.

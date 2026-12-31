@@ -1,0 +1,4 @@
+.EQ
+define half % 1 over $1 %
+half(2) + half(4)
+.EN

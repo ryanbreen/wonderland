@@ -1,11 +1,11 @@
 //! Finding manuals: INFOPATH, the names a manual's file can have, the "dir"
 //! menus, and the way from a menu entry or a reference to a node.
-use crate::manual::{names_utf8, parts, Manual, Node, Page, Reference};
+use crate::manual::{is_menu, names_utf8, parts, Manual, Node, Page, Reference, Shape};
 use crate::pages::PAGES;
 use bu_bytes::Charset;
 use bu_sys::Entry;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     ffi::OsStr,
     fs,
@@ -22,6 +22,10 @@ const COMPRESSED: [&str; 6] = ["", ".gz", ".xz", ".bz2", ".zst", ".lzma"];
 pub struct Library {
     path: Vec<PathBuf>,
     open: RefCell<HashMap<PathBuf, Rc<Manual>>>,
+    /// How nodes show.
+    pub shape: Rc<Cell<Shape>>,
+    /// Whether a manual is looked for only on the path, and not beside the one that names it.
+    pub by_path: Cell<bool>,
 }
 
 /// A node on view, and the byte of its page to go to.
@@ -173,11 +177,16 @@ impl Library {
     /// `first` comes before INFOPATH. An empty name in INFOPATH stands for the
     /// default directories, and so does an INFOPATH that is unset.
     pub fn new(first: &[&OsStr], variable: Option<&OsStr>) -> Self {
+        Self::with(first, variable, &DEFAULT)
+    }
+
+    /// The same with other default directories, or none.
+    pub fn with(first: &[&OsStr], variable: Option<&OsStr>, usual: &[&str]) -> Self {
         let mut path: Vec<PathBuf> = first.iter().map(PathBuf::from).collect();
         let list = variable.map_or(&b""[..], OsStr::as_bytes);
         for name in list.split(|&b| b == b':') {
             if name.is_empty() {
-                path.extend(DEFAULT.map(PathBuf::from));
+                path.extend(usual.iter().map(PathBuf::from));
             } else {
                 path.push(OsStr::from_bytes(name).into());
             }
@@ -192,6 +201,8 @@ impl Library {
         Self {
             path,
             open: RefCell::default(),
+            shape: Rc::default(),
+            by_path: Cell::default(),
         }
     }
 
@@ -240,6 +251,7 @@ impl Library {
         let plain = Charset::of_locale() == Charset::Bytes && names_utf8(&text);
         let mut manual = Manual::new(path.to_path_buf(), name, text);
         manual.plain = plain;
+        manual.shape = self.shape.clone();
         for part in split {
             // The parts are beside the first file, compressed as it is.
             let directory = path.parent().unwrap_or(Path::new(""));
@@ -271,12 +283,19 @@ impl Library {
             if name == near.file || name == near.short_name() {
                 return self.load(&near.path).ok();
             }
-            let beside = near.path.parent().and_then(|d| Self::file(d, name));
+            let folder = near.path.parent().filter(|_| !self.by_path.get());
+            let beside = folder.and_then(|d| Self::file(d, name));
             if let Some(manual) = beside.and_then(|path| self.reach(&path)) {
                 return Some(manual);
             }
         }
-        self.find(name).iter().find_map(|path| self.reach(path))
+        let mut found = self.find(name).into_iter();
+        found.find_map(|path| self.reach(&path)).or_else(|| {
+            // One that --file named can be in no directory of the path.
+            let open = self.open.borrow();
+            let named = |m: &&Rc<Manual>| m.file == name || m.short_name() == name;
+            open.values().filter(named).min_by_key(|m| &m.path).cloned()
+        })
     }
 
     /// The manual that a name leads to. A file that is open under another path is that
@@ -314,7 +333,7 @@ impl Library {
         for manual in self.directories() {
             let node = manual.printed(manual.top());
             let mut lines = node.split_inclusive(|&b| b == b'\n');
-            lines.find(|line| line.len() >= 7 && line[..7].eq_ignore_ascii_case(b"* Menu:"));
+            lines.find(|line| is_menu(line));
             // An entry that another file has is left out, with its text.
             let mut kept = true;
             for line in lines {
@@ -329,7 +348,7 @@ impl Library {
                 text.push(b'\n');
             }
         }
-        Page::new(text, false)
+        Page::shaped(&text, false, self.shape.get())
     }
 
     pub fn has_directory(&self) -> bool {
@@ -378,10 +397,8 @@ impl Library {
     /// Follow a menu entry or a cross reference.
     pub fn follow(&self, reference: &Reference, from: Option<&Rc<Manual>>) -> Option<Place> {
         let mut place = self.go(&reference.target, from)?;
-        if let Some(line) = reference.line {
-            let text = place.page(self).text;
-            let mut starts = text.split_inclusive(|&b| b == b'\n').map(<[u8]>::len);
-            place.point = starts.by_ref().take(line.saturating_sub(1)).sum();
+        if let (Some(line), Source::Node(manual, node)) = (reference.line, &place.source) {
+            place.point = manual.line(*node, line);
         }
         Some(place)
     }
@@ -444,6 +461,24 @@ impl Library {
             }
         }
         places.pop().filter(|place| !place.same_node(first))
+    }
+
+    /// The index entries of all manuals that have a text: the node of each, and its label.
+    pub fn apropos(&self, text: &str) -> Vec<(String, String)> {
+        let wanted = text.to_lowercase();
+        let mut found = Vec::new();
+        for manual in self.manuals() {
+            for (entry, _) in index(&manual) {
+                if entry.label.to_lowercase().contains(&wanted) {
+                    let target = match split(&entry.target) {
+                        (Some(_), _) => entry.target,
+                        (None, node) => format!("({}){node}", manual.short_name()),
+                    };
+                    found.push((target, entry.label));
+                }
+            }
+        }
+        found
     }
 
     /// The manuals that the menus name.

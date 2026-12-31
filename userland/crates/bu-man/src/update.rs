@@ -6,6 +6,7 @@ use crate::{
     index::{self, Directory, Entry, Index, Kind, Unindexed},
     name, page, whatis,
 };
+use bu_roff::Named;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -52,6 +53,8 @@ pub struct Updater<'a> {
     pub counts: Counts,
     /// What each page said, by its device and inode.
     read: HashMap<(u64, u64), Rc<whatis::Page>>,
+    /// The hierarchy that is being read.
+    named: Named,
 }
 
 type Entries = HashMap<(String, String), Entry>;
@@ -157,6 +160,7 @@ impl<'a> Updater<'a> {
             options,
             counts: Counts::default(),
             read: HashMap::new(),
+            named: Named::default(),
         }
     }
 
@@ -205,6 +209,7 @@ impl<'a> Updater<'a> {
     }
 
     fn one(&mut self, pages: &Path, cache: &Path) {
+        self.named = Named::open(&[pages.to_owned()]);
         let sections: Vec<OsString> = directories(pages)
             .into_iter()
             .filter(|name| name.as_bytes().starts_with(b"man"))
@@ -523,7 +528,7 @@ impl<'a> Updater<'a> {
         let (alias, parsed) = if let Some(parsed) = self.read.get(&place) {
             (link.is_symlink(), parsed.clone())
         } else {
-            let resolved = match page::resolve(&path, pages) {
+            let resolved = match page::resolve(&path, pages, &self.named) {
                 Ok(resolved) => resolved,
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return,
                 Err(e) => {
@@ -728,13 +733,14 @@ impl<'a> Updater<'a> {
     /// Update the entries of one page, when it is in one of `paths`.
     pub fn file(&mut self, file: &Path, paths: &[PathBuf]) -> io::Result<()> {
         let file = config::absolute(file)?;
-        let pages = page::hierarchy(&file);
+        let pages = page::tree(&file).to_owned();
         let Some(top) = paths
             .iter()
             .find(|p| **p == pages || pages.parent() == Some(p.as_path()))
         else {
             return Ok(());
         };
+        self.named = Named::open(std::slice::from_ref(&pages));
         let cache = self.config.cache(&pages);
         let directory = file.parent().unwrap_or(&pages).to_owned();
         let section = section_of(directory.file_name().unwrap_or_default());

@@ -1,0 +1,136 @@
+before 24x70 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 5 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+23|-----Info: (tea)Top, 15 lines --All-----------------------------------
+24|M-x
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 11 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+23|-----Info: (tea)Top, 15 lines --All-----------------------------------
+24|M-x next-n
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|* Black::    Oxidized.
+23|-----Info: (tea)Leaves, 12 lines --All--------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 12 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|* Black::    Oxidized.
+23|-----Info: (tea)Leaves, 12 lines --All--------------------------------
+24|M-x global-
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 12 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|* Black::    Oxidized.
+19|-----Info: (tea)Leaves, 12 lines --All--------------------------------
+20|2 completions:
+21|global-next-node    global-prev-node
+23|-----Info: *Completions*, 3 lines --All-------------------------------
+24|M-x global-
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|No menu in this node
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 7 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|3 M-x
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 4 1 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 11 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|M-x nosuch
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 11 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|M-x nosuch [No completions]
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 11 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|M-x nosuch
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 5 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|M-x
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 4 1 visible true
+1|Next: Black,  Up: Leaves
+3|1.1 Green
+4|=========
+6|Use cooler water.  Café style.
+23|-----Info: (tea)Green, 7 lines --All----------------------------------
+24|Quit
+after 24x70 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

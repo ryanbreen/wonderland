@@ -834,7 +834,9 @@ starts a copy of the shell.
 .PP
 .EX
 enable \-f csv csv; enable \-f basename basename
-while IFS= read \-r line; do csv "$line"; basename "${CSV[1]}"; done <list.csv
+while IFS= read \-r line; do
+    csv "$line"; basename "${CSV[1]}"
+done <list.csv
 .EE
 .SH COMPATIBILITY LEVELS
 A script for an older version of bash can ask for what that version did. The variable

@@ -1,0 +1,10 @@
+no-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops	groff-base 1.23.0-9
+before-a-page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops early	groff-base 1.23.0-9; manual: the message is worded in another way
+other-device	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops other	groff-base 1.23.0-9; manual: the message is worded in another way
+page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops 	groff-base 1.23.0-9; manual: the document has procedures of our own, never the reference's, and the pages were compared as images
+drawings	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops 	groff-base 1.23.0-9; manual: the document has procedures of our own, never the reference's, and the pages were compared as images
+paper	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops -pa4 -l -c2	groff-base 1.23.0-9; manual: the document has procedures of our own, never the reference's, and the pages were compared as images
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops none	groff-base 1.23.0-9; manual: the document has procedures of our own, never the reference's, and the pages were compared as images
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grops --version	groff-base 1.23.0-9; manual: the version is our own

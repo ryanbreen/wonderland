@@ -57,6 +57,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         config::search_path(&config, manpath.as_deref(), path.as_deref()).0
     };
     let expander = Expander {
+        // The files are the user's own.
+        reach: Default::default(),
         command: NAME,
         here: true,
         // A configuration that cannot be read is man(1)'s to report.

@@ -66,6 +66,16 @@ impl Troff<'_> {
             }
         }
         address.extend(close.iter().cloned());
+        if self.is_web() {
+            let start = if name == "an-url" { "" } else { "mailto:" };
+            let link = text(&format!(
+                "\\X\u{1}tty: link {start}{}\u{1}",
+                super::man::target(part(0))
+            ));
+            let shown = if part(1).is_empty() { part(0) } else { part(1) };
+            let end = text("\\X\u{1}tty: link\u{1}");
+            return self.insert(&[&link, shown, &end, part(2)], "");
+        }
         let marked = |shown: &[Item]| {
             let start = text(&format!("\\m[{color}]\\f[{font}]"));
             [&start, shown, &text("\\f[]\\m[]")].concat()

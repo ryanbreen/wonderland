@@ -1,0 +1,6 @@
+Before.
+.PS
+define pair { box "$1" wid .8; move .3; box "$2" wid .8 }
+pair(x, y)
+.PE
+After.

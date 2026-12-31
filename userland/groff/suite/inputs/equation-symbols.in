@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+a != b , a <= b , a >= b , a -> b , a +- b , a times b , a approx b , partial f , a == b
+.EN
+holds.

@@ -5,7 +5,7 @@
 use crate::name;
 use std::{
     cmp::Ordering,
-    fs::{self, File},
+    fs,
     io::{self, Write},
     path::Path,
 };
@@ -222,15 +222,6 @@ impl Index {
             text += &fields.join("\t");
             text.push('\n');
         }
-        let temporary = path.with_file_name(format!("{FILE}.{}", std::process::id()));
-        // A crashed run may have left a file under this process's number.
-        let _ = fs::remove_file(&temporary);
-        let result = File::create_new(&temporary)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .and_then(|()| fs::rename(&temporary, path));
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        bu_sys::replace_file(path, 0o666, |file| file.write_all(text.as_bytes()))
     }
 }

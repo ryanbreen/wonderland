@@ -1,4 +1,5 @@
 //! Page files: their names, and their contents when compressed.
+use bu_roff::{Named, Own, Reach};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -6,6 +7,9 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
+
+/// The sections whose names are no number, as man(1) and catman(8) know them.
+const LETTERS: &[&[u8]] = &[b"n", b"l"];
 
 /// The suffixes of compressed pages, in the order they are tried.
 pub const COMPRESSED: &[&str] = &["gz", "bz2", "xz", "zst", "lz", "lzma", "Z"];
@@ -57,7 +61,11 @@ fn compression(data: &[u8]) -> Option<&'static str> {
 /// link, which says nothing about the file it leads to, so how the file starts
 /// decides, and then the file's own suffix: a start of LZMA is no sure sign.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    let mut file = File::open(path)?;
+    read_open(File::open(path)?, path)
+}
+
+/// The same for a file that is open already.
+pub fn read_open(mut file: File, path: &Path) -> io::Result<Vec<u8>> {
     if file.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -212,35 +220,51 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
     (!name.is_empty() && !name.starts_with(b"/")).then_some(name)
 }
 
-/// Refuse a file that a page names when it is not a regular one: reading a
-/// terminal, a pipe, or a device such as /dev/zero may never end.
-pub fn regular(path: &Path) -> io::Result<()> {
-    if std::fs::metadata(path)?.is_file() {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "not a regular file",
-    ))
+/// What a page may read, which can be a stranger's: the files in the hierarchies that the
+/// user has named, and those in its own, which is another one when `file` is a link, as those
+/// of a package manager are. A page from standard input, which is `-`, has none. Names are
+/// looked up in `root` first.
+pub fn reach(file: &Path, root: &Path, named: &Named) -> Reach {
+    let file = Some(file).filter(|file| file.as_os_str() != "-");
+    let own = file.and_then(|file| Some(hierarchy(&file.canonicalize().ok()?)));
+    let own = own.map_or_else(Own::default, |own| Own::open(&own));
+    Reach::below(Some(root), named, own)
 }
 
-/// The hierarchy a page file belongs to: the directory above its section.
-pub fn hierarchy(file: &Path) -> PathBuf {
+/// The directory above a page's section, such as man1, man3p, or mann, or else the page's
+/// own directory.
+pub fn tree(file: &Path) -> &Path {
     let directory = file.parent().unwrap_or(Path::new(""));
-    let in_section = directory
-        .file_name()
-        .is_some_and(|name| name.as_bytes().starts_with(b"man"));
-    match directory.parent() {
-        Some(parent) if in_section => parent.to_owned(),
-        _ => directory.to_owned(),
+    let name = directory.file_name().unwrap_or_default().as_bytes();
+    let section = name.strip_prefix(b"man").unwrap_or_default();
+    let in_section = LETTERS.contains(&section)
+        || section.first().is_some_and(u8::is_ascii_digit)
+            && section.iter().all(u8::is_ascii_alphanumeric);
+    directory
+        .parent()
+        .filter(|_| in_section)
+        .unwrap_or(directory)
+}
+
+/// The hierarchy that the place of a page file gives, which is never above its section when
+/// that folder holds much more than pages.
+pub fn hierarchy(file: &Path) -> PathBuf {
+    let tree = tree(file);
+    match file.parent() {
+        Some(directory) if tree != directory && bu_roff::is_common(tree) => directory.to_owned(),
+        _ => tree.to_owned(),
     }
 }
 
 /// Follow a chain of aliases, each named from the top of the hierarchy, or
 /// else from the directory of the page. The error is the name that could not
 /// be found.
-pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
-    follow(file, read(file)?, root)
+pub fn resolve(
+    file: &Path,
+    root: &Path,
+    named: &Named,
+) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
+    follow(file, read(file)?, root, named)
 }
 
 /// `resolve` for a file whose contents are `text`.
@@ -248,13 +272,16 @@ pub fn follow(
     file: &Path,
     mut text: Vec<u8>,
     root: &Path,
+    named: &Named,
 ) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
+    let mut allowed = None;
     // groff_man(7) pages chain once or twice; a longer chain is a loop.
     for _ in 0..10 {
         let Some(name) = alias(&text) else {
             return Ok(Ok((path, text)));
         };
+        let reach = allowed.get_or_insert_with(|| reach(file, root, named));
         let name = OsStr::from_bytes(name);
         let beside = || {
             // A name such as man1/ls.1 is only one from the top.
@@ -264,15 +291,15 @@ pub fn follow(
             near.then(|| directory.join(name))
         };
         let next = find(&root.join(name)).ok();
-        match next.or_else(|| find(&beside()?).ok()) {
-            Some(next) if regular(&next).is_ok() => {
-                // Without the dots of ../man3/x.3 in it.
-                let dots = name.as_bytes().starts_with(b".");
-                path = next.canonicalize().ok().filter(|_| dots).unwrap_or(next);
-            }
-            _ => return Ok(Err(name.to_owned())),
-        }
-        text = read(&path)?;
+        let next = next.or_else(|| find(&beside()?).ok());
+        let opened = next.and_then(|next| Some((reach.open(&next).ok()?, next)));
+        let Some((open, next)) = opened else {
+            return Ok(Err(name.to_owned()));
+        };
+        // Without the dots of ../man3/x.3 in it.
+        let dots = name.as_bytes().starts_with(b".");
+        path = next.canonicalize().ok().filter(|_| dots).unwrap_or(next);
+        text = read_open(open, &path)?;
     }
     Ok(Err(OsString::from_vec(file.as_os_str().as_bytes().into())))
 }

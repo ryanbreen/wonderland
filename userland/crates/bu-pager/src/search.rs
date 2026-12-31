@@ -268,40 +268,54 @@ impl Search {
         let Some(span) = self.range(&text, from)? else {
             return Ok(shift);
         };
-        let col = ruler.columns(&text, span.start);
-        let last = ruler.columns(&text, span.end);
-        let gutter = if opt.number {
-            opt.number_width.min(width) + 1
-        } else {
-            0
-        } + if opt.status {
-            opt.status_width.min(width)
-        } else {
-            0
-        };
-        // The last column belongs to the mark of a chopped line.
-        let room = width.saturating_sub(gutter + 1);
-        if col < opt.columns || last < room {
-            // The start of the line shows it.
-            Ok(0)
-        } else if col < shift.saturating_add(opt.columns) || last >= shift.saturating_add(room) {
-            let ahead = match opt.match_shift {
-                Amount::Default => width / 2,
-                amount => amount.size(width, 0),
-            };
-            let line = text.strip_suffix(b"\n").unwrap_or(&text);
-            // The end of the line, where that shows the match.
-            let end = ruler.columns(line, line.len()).saturating_sub(room);
-            Ok(if col >= end {
-                end
-            } else {
-                col.saturating_sub(ahead)
-            })
-        } else {
-            Ok(shift)
-        }
+        Ok(shift_for(&text, span, ruler, width, shift))
     }
+}
 
+/// How far to shift a line that is cut, so that a part of it is on the screen.
+pub fn shift_for(
+    text: &[u8],
+    span: Range<usize>,
+    ruler: Ruler<'_>,
+    width: usize,
+    shift: usize,
+) -> usize {
+    let opt = ruler.opt;
+    let col = ruler.columns(text, span.start);
+    let last = ruler.columns(text, span.end);
+    let gutter = if opt.number {
+        opt.number_width.min(width) + 1
+    } else {
+        0
+    } + if opt.status {
+        opt.status_width.min(width)
+    } else {
+        0
+    };
+    // The last column belongs to the mark of a chopped line.
+    let room = width.saturating_sub(gutter + 1);
+    if col < opt.columns || last < room {
+        // The start of the line shows it.
+        0
+    } else if col < shift.saturating_add(opt.columns) || last >= shift.saturating_add(room) {
+        let ahead = match opt.match_shift {
+            Amount::Default => width / 2,
+            amount => amount.size(width, 0),
+        };
+        let line = text.strip_suffix(b"\n").unwrap_or(text);
+        // The end of the line, where that shows the match.
+        let end = ruler.columns(line, line.len()).saturating_sub(room);
+        if col >= end {
+            end
+        } else {
+            col.saturating_sub(ahead)
+        }
+    } else {
+        shift
+    }
+}
+
+impl Search {
     pub fn on<'a>(&'a self, text: &'a [u8]) -> Line<'a> {
         Line {
             search: self,

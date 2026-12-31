@@ -1,0 +1,6 @@
+.defcolor sky rgb 0 .5 1
+.defcolor ink gray .25
+\m[sky]blue \M[ink]\D'P 1i 0 0 .5i'\M[] text\m[] black
+.gcolor red
+red
+.gcolor

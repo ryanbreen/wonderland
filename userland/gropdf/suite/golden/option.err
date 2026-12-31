@@ -1,0 +1,4 @@
+{prog}: invalid option -- 'q'
+usage: gropdf [-dels] [-I FOLDER] [-p PAPER] [-u[MAP]] [FILE...]
+usage: gropdf {-v | --version}
+usage: gropdf --help
