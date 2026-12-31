@@ -1268,7 +1268,7 @@ impl Gropdf {
             body += &page.transition;
             body += &page.more;
             self.objects.set(page.object, body + ">>");
-            let _ = write!(kids, "{} 0 R\n", page.object);
+            let _ = writeln!(kids, "{} 0 R", page.object);
         }
         let count = pages.len();
         self.objects

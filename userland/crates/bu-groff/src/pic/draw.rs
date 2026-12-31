@@ -537,14 +537,13 @@ fn line(paper: &mut dyn Paper, object: &Object, view: View, pen: Pen<'_>) {
         };
         points[at] = add(points[at], mul(way, less / long));
     }
-    if spline {
-        if last == 1
+    if spline
+        && (last == 1
             || !matches!(object.stroke, Stroke::Dashed(_) | Stroke::Dotted(_))
-            || !paper.broken_splines()
-        {
-            paper.draw(Drawn::Stroke(Shape::Spline(points)), pen);
-            return;
-        }
+            || !paper.broken_splines())
+    {
+        paper.draw(Drawn::Stroke(Shape::Spline(points)), pen);
+        return;
     }
     for pair in points.windows(2) {
         let (from, to) = (pair[0], pair[1]);

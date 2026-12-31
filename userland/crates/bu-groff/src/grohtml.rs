@@ -703,7 +703,7 @@ impl Page {
         let ends = line.cells.iter().skip(1).map(|c| c.0).chain([line.start]);
         for ((start, html), end) in line.cells.iter().zip(ends) {
             let least = output::decimal((end - start).max(0) as f64 / 48.0);
-            let _ = write!(out, "<td style=\"{top}min-width:{least}em\">{html}</td>\n");
+            let _ = writeln!(out, "<td style=\"{top}min-width:{least}em\">{html}</td>");
         }
         let top = top.trim_end_matches(';');
         out += &match top {

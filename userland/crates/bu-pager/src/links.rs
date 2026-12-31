@@ -219,7 +219,9 @@ pub(crate) fn at(
     let end = src.next(line, false)?;
     let text = src.text(line, end)?;
     let place = layout.byte_at(&text, start.saturating_sub(line), column);
-    let link = of(&text).into_iter().find(|link| place.is_some_and(|p| link.text.contains(&p)));
+    let link = of(&text)
+        .into_iter()
+        .find(|link| place.is_some_and(|p| link.text.contains(&p)));
     Ok(link.map(|link| Selected::new(line, link)))
 }
 
@@ -277,9 +279,16 @@ fn manual(rest: &[u8]) -> Opener {
     let mut parts = rest.splitn(2, |&c| c == b'(');
     let name = parts.next().unwrap_or_default().trim_ascii();
     let section = parts.next().unwrap_or_default();
-    let section = section.split(|&c| c == b')').next().unwrap_or_default().trim_ascii();
+    let section = section
+        .split(|&c| c == b')')
+        .next()
+        .unwrap_or_default()
+        .trim_ascii();
     // Either would be an option.
-    if [name, section].iter().any(|part| part.is_empty() || part[0] == b'-') {
+    if [name, section]
+        .iter()
+        .any(|part| part.is_empty() || part[0] == b'-')
+    {
         return Opener::Run(b"echo Invalid man link".to_vec());
     }
     Opener::Run([b"man '", section, b"' '", name, b"'"].concat())
@@ -308,9 +317,14 @@ fn decoded(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut at = 0;
     while let Some(&c) = text.get(at) {
-        let digits = text.get(at + 1..at + 3).and_then(|d| std::str::from_utf8(d).ok());
+        let digits = text
+            .get(at + 1..at + 3)
+            .and_then(|d| std::str::from_utf8(d).ok());
         let digits = digits.filter(|d| c == b'%' && d.bytes().all(|d| d.is_ascii_hexdigit()));
-        match digits.and_then(|d| u8::from_str_radix(d, 16).ok()).filter(|&c| c != 0) {
+        match digits
+            .and_then(|d| u8::from_str_radix(d, 16).ok())
+            .filter(|&c| c != 0)
+        {
             Some(code) => {
                 out.push(code);
                 at += 3;
@@ -329,7 +343,10 @@ pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[u8]) -> io::R
     let shell = opt.env("SHELL").filter(|shell| !shell.is_empty());
     let mut command = Command::new(shell.unwrap_or_else(|| "/bin/sh".into()));
     command.arg("-c").arg(OsStr::from_bytes(handler));
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut text = Vec::new();
     let done = display.stoppable(|| {
         let mut child = command.spawn()?;
@@ -342,7 +359,9 @@ pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[u8]) -> io::R
         return Ok(Opener::Refused(bu_diag::file_error(&e).into_bytes()));
     }
     let line = text.split(|&c| c == b'\n').next().unwrap_or_default();
-    let name = line.strip_prefix(b":e").filter(|name| name.starts_with(b" ") || name.starts_with(b"\t"));
+    let name = line
+        .strip_prefix(b":e")
+        .filter(|name| name.starts_with(b" ") || name.starts_with(b"\t"));
     Ok(match name.map(<[u8]>::trim_ascii) {
         Some(name) if !name.is_empty() => Opener::File(name.to_vec()),
         _ => Opener::Run(line.to_vec()),
@@ -355,23 +374,32 @@ mod tests {
 
     #[test]
     fn links_of_a_line() {
-        let line = b"a \x1b]8;id=x:y=z;h:1\x1b\\one\x1b]8;;\x07 \x1b]8;;h:2\x07\x1b]8;;h:3\x07three\n";
+        let line =
+            b"a \x1b]8;id=x:y=z;h:1\x1b\\one\x1b]8;;\x07 \x1b]8;;h:2\x07\x1b]8;;h:3\x07three\n";
         let links = of(line);
         assert_eq!(links.len(), 2);
         assert_eq!(&line[links[0].text.clone()], b"one");
         assert_eq!(links[0].id.as_deref(), Some(&b"x"[..]));
-        assert_eq!((&line[links[1].text.clone()], &links[1].uri[..]), (&b"three"[..], &b"h:3"[..]));
+        assert_eq!(
+            (&line[links[1].text.clone()], &links[1].uri[..]),
+            (&b"three"[..], &b"h:3"[..])
+        );
         // A line that is cut anywhere has only links that are whole.
         for (start, end) in (0..line.len()).flat_map(|s| (s..line.len()).map(move |e| (s, e))) {
             let piece = &line[start..end];
-            assert!(of(piece).iter().all(|link| link.text.end <= piece.len() && link.uri.len() == 3));
+            assert!(of(piece)
+                .iter()
+                .all(|link| link.text.end <= piece.len() && link.uri.len() == 3));
         }
     }
 
     #[test]
     fn what_opens_a_link_is_no_command_of_its_own() {
         assert_eq!(manual(b"ls (1p)"), Opener::Run(b"man '1p' 'ls'".to_vec()));
-        assert_eq!(manual(b"-Psh(1)"), Opener::Run(b"echo Invalid man link".to_vec()));
+        assert_eq!(
+            manual(b"-Psh(1)"),
+            Opener::Run(b"echo Invalid man link".to_vec())
+        );
         assert_eq!(file(b"///no/a%20b%2"), Opener::File(b"/no/a b%2".to_vec()));
         assert_eq!(file(b"no"), Opener::Run(b"echo Invalid file link".to_vec()));
     }

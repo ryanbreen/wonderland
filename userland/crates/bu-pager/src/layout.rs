@@ -319,7 +319,10 @@ impl Layout<'_, '_> {
         let mut limit = width;
         let mut colored = false;
         let mut link = false;
-        let link_text = self.link.filter(|link| link.0 == at).map(|(_, start, end)| start..end);
+        let link_text = self
+            .link
+            .filter(|link| link.0 == at)
+            .map(|(_, start, end)| start..end);
         // The colors and fonts in effect. They end with a row, which can be the
         // last one on the screen, and the next row takes them up again. So does
         // the text after a match, but after a colored code they are lost.
@@ -474,8 +477,8 @@ impl Layout<'_, '_> {
             }
             // The style of a match would take a sequence apart.
             let linked = link_text.as_ref().is_some_and(|r| r.contains(&offset));
-            let selected = offset >= sent
-                && (linked || active.as_ref().is_some_and(|r| r.contains(&offset)));
+            let selected =
+                offset >= sent && (linked || active.as_ref().is_some_and(|r| r.contains(&offset)));
             let mut font = None;
             if selected {
                 // A match in a bold word is bold as well.

@@ -35,10 +35,10 @@ use input::{InputFile, Source};
 use keys::Ahead;
 use layout::{Layout, Page, Position};
 use line::{Edited, Line};
+use links::{Opener, Selected};
 use options::{Amount, Options};
 use prompt::PromptInfo;
 use search::{Hunt, Search};
-use links::{Opener, Selected};
 use secure::Feature;
 use settings::{Dialog, Named, Step};
 use std::collections::BTreeMap;
@@ -749,7 +749,9 @@ fn view(
             underline: None,
             marks: &marks,
             highlight: search.as_ref().filter(|q| !q.hidden),
-            link: visit.link_in(&here).map(|link| (link.line, link.text.start, link.text.end)),
+            link: visit
+                .link_in(&here)
+                .map(|link| (link.line, link.text.start, link.text.end)),
         };
         if let Some((columns, place, byte)) = folded.take() {
             // Another width, and the text at the top is in another row.

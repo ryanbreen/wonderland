@@ -45,8 +45,6 @@ pub(crate) struct Diversion {
     pub no_space: bool,
 }
 
-/// The row of a position. One halfway between two rows belongs to the lower one.
-
 /// How many traps may run inside one another.
 const NESTED: usize = 100;
 

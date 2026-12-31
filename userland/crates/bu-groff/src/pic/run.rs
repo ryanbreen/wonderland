@@ -1558,7 +1558,11 @@ impl<'a> Picture<'a> {
                 if !matches!(self.next()?, Token::Th) {
                     return Err("''th' is missing after an expression".into());
                 }
-                count = Some(if n >= 1.0 && n < 1e9 { n as usize } else { 0 });
+                count = Some(if (1.0..1e9).contains(&n) {
+                    n as usize
+                } else {
+                    0
+                });
             }
             Token::Name(name) if name == "last" => (),
             other => {

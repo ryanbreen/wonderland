@@ -827,7 +827,7 @@ impl Troff<'_> {
                 then = "doc-break";
             }
             // With no name before another macro it goes on where it is.
-            "Nm" if synopsis && !args.first().is_some_and(|a| callable(&plain(a)).is_some()) => {
+            "Nm" if synopsis && args.first().is_none_or(|a| callable(&plain(a)).is_none()) => {
                 let first = args.first().filter(|a| !closing(&plain(a)));
                 if let Some(name) = first.cloned().or_else(|| doc.name.clone()) {
                     let font = if self.dev.tty { "\\f[B]" } else { "\\f[CB]" };

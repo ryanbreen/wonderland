@@ -737,7 +737,7 @@ impl Troff<'_> {
             // Letters that are all as wide as each other stay apart.
             let wider =
                 |metric: &Metric| metric.width > face.metric(last.id).map_or(0, |m| m.width);
-            let joint = id.and_then(|id| Some((id, face.metric(id).filter(|m| wider(m))?)));
+            let joint = id.and_then(|id| Some((id, face.metric(id).filter(wider)?)));
             if let Some((id, metric)) = joint {
                 let size = self.units(i64::from(glyph.style.size));
                 glyph.width = scaled(metric.width, size) + i64::from(last.track);

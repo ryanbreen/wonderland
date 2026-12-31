@@ -142,7 +142,7 @@ pub fn package(settings: &mut Settings, name: &str, folders: &[PathBuf]) -> Resu
 
 /// The folders of macro files: those given, then those of GROFF_TMAC_PATH.
 pub fn macro_folders(given: Vec<PathBuf>) -> Vec<PathBuf> {
-    let more = std::env::var_os("GROFF_TMAC_PATH").unwrap_or_else(OsString::new);
+    let more = std::env::var_os("GROFF_TMAC_PATH").unwrap_or_default();
     given
         .into_iter()
         .chain(std::env::split_paths(&more).filter(|p| !p.as_os_str().is_empty()))

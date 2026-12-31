@@ -1017,8 +1017,8 @@ impl Troff<'_> {
                         let previous = word[..i].iter().rev().find(|n| n.width() > 0);
                         let next = word[i + 1..].iter().find(|n| n.width() > 0);
                         let between = before.is_some()
-                            && previous.and_then(&letter).is_some()
-                            && next.and_then(&letter).is_some();
+                            && previous.and_then(letter).is_some()
+                            && next.and_then(letter).is_some();
                         between.then_some(false)
                     }
                     _ => None,
