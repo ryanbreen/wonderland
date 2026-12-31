@@ -8,7 +8,7 @@ mod contents;
 mod crc;
 mod hash;
 mod make;
-pub use admin::{admin, Apart, feature, history, mount_options, now, spelled, unwritten};
+pub use admin::{admin, feature, history, location, mount_options, now, spelled, unwritten, Apart};
 pub use admin::{check, visible, Busy, Damaged, Event, Halt, Mode, Problem, Report, Request, Undo};
 use bu_uuid::Uuid;
 pub use contents::{contents, unread};

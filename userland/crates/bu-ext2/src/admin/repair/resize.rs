@@ -1,8 +1,6 @@
 //! What resize2fs(8) says and refuses. `check::resize` changes the size of a volume,
 //! or the kernel does where it is mounted.
-use super::check::{
-    estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
-};
+use super::check::{estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY};
 use super::layout::*;
 use super::*;
 use std::os::fd::AsFd;
@@ -216,13 +214,17 @@ fn resized(
         let no = |text: &str| Err(refused(format!("{text}\n")));
         let digits = if wide { "64" } else { "32" };
         if mounted.is_some() {
-            return no("resize2fs: Cannot change the 64bit feature while the filesystem is mounted.\n");
+            return no(
+                "resize2fs: Cannot change the 64bit feature while the filesystem is mounted.\n",
+            );
         } else if wide == (disk.incompat() & WIDE != 0) {
             return no(&format!("The filesystem is already {digits}-bit.\n"));
         } else if disk.blocks > u32::MAX as usize {
             return no("resize2fs: The filesystem has too many blocks for 32 bits.\n");
         } else if wide && disk.incompat() & EXTENTS == 0 {
-            return no("Please enable the extents feature with tune2fs before enabling the 64bit feature.");
+            return no(
+                "Please enable the extents feature with tune2fs before enabling the 64bit feature.",
+            );
         }
     } else if asked == disk.blocks {
         return already(f);

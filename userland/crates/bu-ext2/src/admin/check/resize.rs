@@ -127,7 +127,11 @@ fn copies(disk: &Disk, g: usize) -> Vec<Range<usize>> {
 
 /// The same volume in another shape, before anything is moved.
 pub(in crate::admin) fn reshaped(old: &Disk, shape: Shape) -> Result<Disk> {
-    let Shape { blocks, inode, wide } = shape;
+    let Shape {
+        blocks,
+        inode,
+        wide,
+    } = shape;
     let mut sb = old.sb.clone();
     let desc = match (old.incompat() & WIDE != 0, wide) {
         (true, false) => 32,

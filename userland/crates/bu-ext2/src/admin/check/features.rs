@@ -356,7 +356,9 @@ impl Editor<'_> {
         put32(sb, 0x168, 0);
         put32(sb, 0x16c, 0);
         if !self.v.free_blocks(&mut [at])? {
-            return refuse(format!("the bitmap does not fit block {at}: run e2fsck first"));
+            return refuse(format!(
+                "the bitmap does not fit block {at}: run e2fsck first"
+            ));
         }
         self.v.blocks.release(at);
         Ok(())

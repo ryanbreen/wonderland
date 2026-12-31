@@ -182,8 +182,11 @@ impl Volume<'_> {
     /// Whether each block of a directory has room for a checksum. An index gets it here.
     fn has_room(&mut self, n: usize) -> Result<bool> {
         let inode = self.inode(n)?;
-        let damaged =
-            || refuse(format!("the directory with the inode {n} is damaged: run e2fsck first"));
+        let damaged = || {
+            refuse(format!(
+                "the directory with the inode {n} is damaged: run e2fsck first"
+            ))
+        };
         let Some(blocks) = self.blocks_of(n, &inode).filter(|b| !b.is_empty()) else {
             return damaged();
         };
@@ -228,7 +231,10 @@ impl Editor<'_> {
             };
             for run in &runs {
                 let own = matches!(run.place, Use::Node(_)) || folder;
-                if own && v.blocks.within(run.block..run.block + run.count) != [run.block..run.block + run.count] {
+                if own
+                    && v.blocks.within(run.block..run.block + run.count)
+                        != [run.block..run.block + run.count]
+                {
                     return wrong(n).map(|()| false);
                 }
             }
@@ -264,7 +270,8 @@ impl Editor<'_> {
         for &n in &found.folders {
             let flags = long(&self.v.inode(n)?, 32);
             if flags & 0x1000 != 0 {
-                self.v.edit_inode(n, |inode| put32(inode, 32, flags & !0x1000))?;
+                self.v
+                    .edit_inode(n, |inode| put32(inode, 32, flags & !0x1000))?;
                 self.v.flatten(n)?;
             }
         }
@@ -276,8 +283,16 @@ impl Editor<'_> {
         for g in 0..v.count() {
             let group = old.group(v.f, g)?;
             let maps = [
-                (group.says(BLOCKS_UNUSED), old.per / old.ratio / 8, old.block_map(v.f, g, &group)?),
-                (group.says(INODES_UNUSED), old.ipg / 8, old.inode_map(v.f, g, &group)?),
+                (
+                    group.says(BLOCKS_UNUSED),
+                    old.per / old.ratio / 8,
+                    old.block_map(v.f, g, &group)?,
+                ),
+                (
+                    group.says(INODES_UNUSED),
+                    old.ipg / 8,
+                    old.inode_map(v.f, g, &group)?,
+                ),
             ];
             let seed = v.disk.seed;
             let on = v.disk.has_sums();

@@ -295,10 +295,18 @@ impl Plan<'_> {
         let order = [0, 2, 3, 4, 5, 1].into_iter().chain(6..pieces.len());
         places.resize((pieces.len() * PIECE).div_ceil(size), None);
         for i in order {
-            let place = &mut places[i * PIECE / size];
-            if place.is_none() {
-                *place = Some(self.space.take_run(0, 1).ok_or_else(full)?.start);
+            let n = i * PIECE / size;
+            if places[n].is_some() {
+                continue;
             }
+            // What is in the same cluster of the file stays together.
+            let ratio = self.opt.cluster;
+            let first = n - n % ratio;
+            let near = (first..places.len().min(first + ratio)).find_map(|k| Some((k, places[k]?)));
+            places[n] = Some(match near {
+                Some((k, at)) => at + n - k,
+                None => self.space.take_run(0, 1).ok_or_else(full)?.start + n % ratio,
+            });
         }
         let mut map = Grown::new(self.has_extents(), size, 0);
         let bytes = pieces.concat();
@@ -309,10 +317,9 @@ impl Plan<'_> {
             block.resize(size, 0);
             self.contents.push((at, block));
         }
-        let blocks = map.count();
         let (body, index) = map.finish(self.opt.sums().then(|| self.seed(number)));
         let map = Map {
-            blocks: vec![0; blocks - index.len()],
+            blocks: vec![0; places.len()],
             index,
             body,
         };

@@ -18,6 +18,8 @@ pub struct Apart {
     pub uuid: [u8; 16],
     /// The number of the device, as volumes note it, or 0 for an image file.
     pub number: usize,
+    /// Bytes of its blocks, which are those of the volumes that use it.
+    pub size: usize,
 }
 impl Apart {
     /// The device that a word names, which can be UUID=... or LABEL=...
@@ -34,6 +36,14 @@ impl Apart {
     }
     /// Open the journal on a device, for a volume with blocks of this size.
     pub fn open(path: &Path, size: usize) -> Result<Self> {
+        let journal = Self::find(path)?;
+        if journal.size != size {
+            return Err(Error::other("Filesystem has unexpected block size"));
+        }
+        Ok(journal)
+    }
+    /// Open the journal on a device, whatever its blocks are.
+    pub fn find(path: &Path) -> Result<Self> {
         let mut f = bu_probe::image(path, true).and_then(writable)?;
         let how = How {
             any: true,
@@ -44,9 +54,7 @@ impl Apart {
         if disk.incompat() & JOURNAL_DEVICE == 0 {
             return Err(Error::other("the device is not one for a journal"));
         }
-        if disk.size != size {
-            return Err(Error::other("Filesystem has unexpected block size"));
-        }
+        let size = disk.size;
         // It comes in the block after that with the superblock of the device.
         let at = (1024 / size + 1) * size;
         let head = read(&mut f, at, 1024)?;
@@ -65,6 +73,7 @@ impl Apart {
             head,
             uuid: disk.sb[104..120].try_into().unwrap(),
             number,
+            size,
         })
     }
     /// Whether it holds changes that are not in their places yet.

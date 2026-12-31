@@ -39,7 +39,9 @@ pub(super) use features::{rework, NewJournal, Work};
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
-pub(super) use resize::{estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY};
+pub(super) use resize::{
+    estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
+};
 use std::io::ErrorKind;
 use volume::{End, Volume};
 pub use worn::Damaged;

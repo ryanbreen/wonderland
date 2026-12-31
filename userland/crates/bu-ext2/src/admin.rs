@@ -35,7 +35,7 @@ pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Req
 pub use header::{feature, history, unwritten};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use sign::Busy;
-pub use tune::mount_options;
+pub use tune::{location, mount_options};
 pub use undo::Undo;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();

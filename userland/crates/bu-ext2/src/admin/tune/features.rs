@@ -14,30 +14,22 @@ const FROZEN: usize = 1 << 12;
 /// What can be set and cleared, by the words of the superblock.
 const SETTABLE: [usize; 3] = [
     JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE | STABLE_INODES,
-    FILETYPE
-        | EXTENTS
-        | FLEX
-        | SEED
-        | LARGE_FOLDERS
-        | MMP
-        | EA_INODES
-        | ENCRYPT
-        | CASEFOLD,
-    LARGE_FILE | HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT
+    FILETYPE | EXTENTS | FLEX | SEED | LARGE_FOLDERS | MMP | EA_INODES | ENCRYPT | CASEFOLD,
+    LARGE_FILE
+        | HUGE_FILE
+        | GROUP_SUMS
+        | MANY_FOLDERS
+        | EXTRA_FIELDS
+        | FROZEN
+        | QUOTA
+        | PROJECT
         | METADATA_SUMS
         | VERITY,
 ];
 const CLEARABLE: [usize; 3] = [
     JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE | RESIZE,
     FILETYPE | SEED | MMP,
-    LARGE_FILE
-        | HUGE_FILE
-        | MANY_FOLDERS
-        | EXTRA_FIELDS
-        | FROZEN
-        | QUOTA
-        | PROJECT
-        | METADATA_SUMS,
+    LARGE_FILE | HUGE_FILE | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT | METADATA_SUMS,
 ];
 /// Files or directories have to be looked at after one of these was cleared.
 const CHECKED: [usize; 3] = [RESIZE, FILETYPE, LARGE_FILE | HUGE_FILE];
@@ -188,7 +180,13 @@ impl Wanted {
         let wish = self.journal.get_or_insert_default();
         for word in text.split(',') {
             let (name, value) = word.split_once('=').ok_or_else(wrong)?;
-            let number = || value.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(wrong);
+            let number = || {
+                value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or_else(wrong)
+            };
             match name {
                 "size" => wish.megabytes = Some(number()?),
                 "fast_commit_size" => wish.fast = Some(number()?),
@@ -310,13 +308,9 @@ impl Wanted {
         }
         if on[0] & ORPHAN_FILE != 0 {
             let usual = crate::make::orphan_blocks(disk.blocks);
-            let given = self.orphans.map(|(n, bytes)| {
-                if bytes {
-                    n.div_ceil(disk.size)
-                } else {
-                    n
-                }
-            });
+            let given =
+                self.orphans
+                    .map(|(n, bytes)| if bytes { n.div_ceil(disk.size) } else { n });
             work.orphans = Some(given.unwrap_or(usual));
         }
         if mounted && (checked || work != Work::default() || size.is_some()) {
@@ -446,8 +440,8 @@ pub fn location(text: &str) -> Option<(usize, bool)> {
 /// Have a journal on another device be that of the volume.
 fn join(disk: &mut Disk, device: &OsStr, out: &mut impl Write) -> Result<PathBuf> {
     let shown = spelled(device.as_bytes());
-    let place = Apart::place(device)
-        .ok_or_else(|| refused(format!("Unable to resolve '{shown}'")))?;
+    let place =
+        Apart::place(device).ok_or_else(|| refused(format!("Unable to resolve '{shown}'")))?;
     let shown = spelled(place.as_os_str().as_bytes());
     let failed = |e: Error| {
         let why = bu_diag::file_error(&e);
@@ -489,12 +483,16 @@ fn blocks(
             ));
         }
     }
-    let kept = wish.fast.map(|n| n.saturating_mul(1024).div_ceil(disk.size));
+    let kept = wish
+        .fast
+        .map(|n| n.saturating_mul(1024).div_ceil(disk.size));
     let fast = if fast { kept.unwrap_or(count / 64) } else { 0 };
     if count.saturating_add(fast) > disk.wide(12, 0x158) / 2 {
         return wrong("\nTotal journal size too big for filesystem.\n".into());
     }
-    let from = wish.from.map(|(at, bytes)| if bytes { at / disk.size } else { at });
+    let from = wish
+        .from
+        .map(|(at, bytes)| if bytes { at / disk.size } else { at });
     if from.is_some_and(|at| at < disk.first || at >= disk.blocks) {
         return wrong("\nThe location of the journal is not in the filesystem.\n".into());
     }

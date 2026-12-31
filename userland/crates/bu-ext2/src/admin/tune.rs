@@ -6,6 +6,7 @@ use super::layout::{
 };
 use super::*;
 mod features;
+pub use features::location;
 use features::{fixed_seed, Wanted};
 
 pub(super) const USAGE: &str =
@@ -239,7 +240,9 @@ impl Changes {
                 }
                 "o" => changes.mount = Some(value.into()),
                 "E" => {
-                    let sizes = text.split(',').filter_map(|w| w.strip_prefix("orphan_file_size="));
+                    let sizes = text
+                        .split(',')
+                        .filter_map(|w| w.strip_prefix("orphan_file_size="));
                     for size in sizes {
                         let found = features::location(size).filter(|size| size.0 > 0);
                         changes.wanted.orphans = Some(found.ok_or_else(|| {
@@ -670,7 +673,8 @@ impl Disk {
         if self.incompat() & NEEDS_RECOVERY == 0 {
             return Ok(false);
         }
-        if self.journal_is_elsewhere() && changes.wanted.drops_journal() && changes.wanted.force > 1 {
+        if self.journal_is_elsewhere() && changes.wanted.drops_journal() && changes.wanted.force > 1
+        {
             return Ok(false);
         }
         writeln!(out, "Recovering journal.")?;

@@ -15,6 +15,7 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::STABLE_INODES
             | features::ORPHAN_FILE,
         features::FILETYPE
+            | features::JOURNAL_DEVICE
             | features::META_BG
             | features::EXTENTS
             | features::WIDE
@@ -24,7 +25,8 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::MMP
             | features::LARGE_DIR
             | features::ENCRYPT
-            | features::CASEFOLD,
+            | features::CASEFOLD
+            | features::INLINE,
         features::SPARSE
             | features::LARGE_FILE
             | features::HUGE_FILE
@@ -32,6 +34,7 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::DIR_NLINK
             | features::EXTRA_ISIZE
             | features::METADATA_SUMS
+            | features::CLUSTERS
             | features::QUOTA
             | features::PROJECT
             | features::VERITY,
@@ -61,6 +64,8 @@ pub struct Settings<'a> {
     usage: Option<&'a str>,
     /// Bytes of a block, or the least of them where it is negative.
     size: Option<i64>,
+    /// Bytes of a cluster.
+    cluster: Option<usize>,
     inode: Option<&'a str>,
     count: Option<usize>,
     ratio: Option<usize>,
@@ -73,6 +78,10 @@ pub struct Settings<'a> {
     /// Whether to have a journal at any rate, and of how many MiB.
     journal: bool,
     megabytes: Option<usize>,
+    /// The block or the byte that it begins at, and the device that has it.
+    from: Option<(usize, bool)>,
+    device: Option<&'a str>,
+    apart: Option<([u8; 16], usize)>,
     fast: Option<usize>,
     /// Every -O and every -E, in their order.
     features: Vec<&'a str>,
@@ -98,6 +107,8 @@ Journal options are separated by commas, and may take an argument which
 
 Valid journal options are:
 \tsize=<journal size in megabytes>
+\tdevice=<journal device>
+\tlocation=<journal location>
 \tfast_commit_size=<fast commit area size in kilobytes>
 
 The journal size must be between 1024 and 10240000 filesystem blocks.
@@ -109,6 +120,7 @@ impl<'a> Settings<'a> {
             kind: kind.or_else(|| name.strip_prefix("mkfs.")),
             usage: None,
             size: None,
+            cluster: None,
             inode: None,
             count: None,
             ratio: None,
@@ -118,6 +130,9 @@ impl<'a> Settings<'a> {
             undo: None,
             journal: false,
             megabytes: None,
+            from: None,
+            device: None,
+            apart: None,
             fast: None,
             features: Vec::new(),
             extended: Vec::new(),
@@ -165,9 +180,11 @@ impl<'a> Settings<'a> {
                             Some(("fast_commit_size", n)) if n.parse::<usize>().is_ok() => {
                                 set.fast = n.parse().ok().filter(|&n| n > 0);
                             }
-                            Some((what @ ("device" | "location"), _)) => {
-                                let text = format!("the journal option {what} is not supported");
-                                return Err(Error::other(text));
+                            Some(("device", device)) if !device.is_empty() => {
+                                set.device = Some(device);
+                            }
+                            Some(("location", text)) if bu_ext2::location(text).is_some() => {
+                                set.from = bu_ext2::location(text);
                             }
                             _ => return Err(plain(JOURNAL_OPTIONS)),
                         }
@@ -201,6 +218,11 @@ impl<'a> Settings<'a> {
                         writeln!(bu_sys::messages(), "Warning: {text}.")?;
                     }
                     set.size = Some(size);
+                }
+                "C" => {
+                    let size = length(s, 1).filter(|n| (2048..=1 << 29).contains(n));
+                    let size = size.ok_or_else(|| invalid("invalid cluster size"))?;
+                    set.cluster = Some(1 << size.ilog2());
                 }
                 "N" => {
                     let count = s.parse().map_err(|_| invalid("bad num inodes"))?;
@@ -249,7 +271,7 @@ impl<'a> Settings<'a> {
                          revision=0\".\n",
                     ))
                 }
-                "C" | "D" | "l" | "S" => {
+                "D" | "l" | "S" => {
                     let text = format!("the option -{} is not supported", o.name);
                     return Err(Error::other(text));
                 }
@@ -373,7 +395,9 @@ impl<'a> Settings<'a> {
         if system == 1 && self.conf.defines("hurd") {
             types.push("hurd".into());
         }
-        if self.verbose {
+        if self.verbose && self.is_journal() {
+            writeln!(out, "fs_types for mke2fs.conf resolution: 'journal'")?;
+        } else if self.verbose {
             let list: Vec<_> = types.iter().map(|word| format!("'{word}'")).collect();
             let list = list.join(", ");
             writeln!(out, "fs_types for mke2fs.conf resolution: {list}")?;
@@ -383,11 +407,52 @@ impl<'a> Settings<'a> {
             let text = "make_hugefiles in mke2fs.conf is not supported";
             return Err(Error::other(text));
         }
-        if self.conf.text("journal_location").is_some() {
-            let text = "journal_location in mke2fs.conf is not supported";
-            return Err(Error::other(text));
+        if let Some(text) = self.conf.text("journal_location") {
+            let wrong = || Error::other(format!("invalid journal_location - {text}"));
+            let usual = bu_ext2::location(text).ok_or_else(wrong)?;
+            self.from.get_or_insert(usual);
         }
         Ok(())
+    }
+
+    /// The device that has the journal.
+    pub fn device(&self) -> Option<&'a str> {
+        self.device
+    }
+    /// Whether the new device is only a journal.
+    fn is_journal(&self) -> bool {
+        let words = self.features.iter().flat_map(|list| list.split([',', ' ']));
+        let words = words.map(|word| word.to_ascii_lowercase());
+        words.fold(false, |is, word| match word.as_str() {
+            "journal_dev" => true,
+            "^journal_dev" | "none" => false,
+            _ => is,
+        })
+    }
+    /// The device that has the journal, whose blocks have the size of those here.
+    pub fn apart(&mut self, out: &mut impl Write, quiet: bool) -> Result<Option<Apart>> {
+        let Some(name) = self.device else {
+            return Ok(None);
+        };
+        let failed = |e: Error| {
+            let why = bu_diag::file_error(&e);
+            Error::other(format!("{why} while trying to open journal device {name}"))
+        };
+        let place = Apart::place(OsStr::new(name))
+            .ok_or_else(|| Error::other(format!("Unable to resolve '{name}'")))?;
+        let journal = match self.size {
+            Some(size) if size > 0 => Apart::open(&place, size as usize),
+            _ => Apart::find(&place),
+        };
+        let journal = journal.map_err(failed)?;
+        if self.size.is_none_or(|size| size < 0) {
+            if !quiet {
+                writeln!(out, "Using journal device's blocksize: {}", journal.size)?;
+            }
+            self.size = Some(journal.size as i64);
+        }
+        self.apart = Some((journal.uuid, journal.number));
+        Ok(Some(journal))
     }
 
     /// Bytes of a block, on a device with sectors of a size.
@@ -462,6 +527,10 @@ impl<'a> Settings<'a> {
                         rectify.";
             writeln!(out, "{text}")?;
             return Err(stopped());
+        }
+        if words[2] & CLUSTERS != 0 && words[1] & EXTENTS == 0 {
+            let text = "Can't support bigalloc feature without extents feature";
+            return Err(Error::other(text));
         }
         if words[2] & VERITY != 0 && words[1] & EXTENTS == 0 {
             let text =
@@ -554,11 +623,37 @@ impl<'a> Settings<'a> {
             let text = "128-byte inodes cannot handle dates beyond 2038 and are deprecated";
             writeln!(out, "{text}")?;
         }
+        let clusters = restrict & features::CLUSTERS != 0;
+        let bytes = match (self.cluster, clusters) {
+            (Some(_), false) => {
+                let text = "specifying a cluster size requires the bigalloc feature";
+                return Err(Error::other(text));
+            }
+            (None, false) => size,
+            (Some(bytes), true) => bytes,
+            (None, true) => match conf.number("cluster_size")? {
+                Some(n) if n > 0 => 1 << n.ilog2(),
+                _ => size * 16,
+            },
+        };
+        if bytes < size {
+            let text = "The cluster size may not be smaller than the block size.\n";
+            return Err(Error::other(text));
+        }
+        if bytes > 16 * size {
+            let text = "Warning: bigalloc file systems with a cluster size greater than\n\
+                        16 times the block size is considered experimental";
+            writeln!(bu_sys::messages(), "\n{text}")?;
+        }
+        if inode == 128 && incompat & features::INLINE != 0 {
+            let text = "128 byte inodes are too small for inline data; specify larger size";
+            return Err(Error::other(text));
+        }
         let ratio = match (self.ratio, conf.number("inode_ratio")?) {
             (Some(ratio), _) => ratio,
-            (_, None) => size.max(8192),
-            // A block holds no more than one inode's worth of a file.
-            (_, Some(n)) if (0..=1 << 26).contains(&n) => size.max(n as usize),
+            (_, None) => bytes.max(8192),
+            // A cluster holds no more than one inode's worth of a file.
+            (_, Some(n)) if (0..=1 << 26).contains(&n) => bytes.max(n as usize),
             (_, Some(n)) => {
                 return Err(Error::other(format!(
                     "invalid inode ratio {n} (min 1024/max 67108864)"
@@ -640,6 +735,13 @@ impl<'a> Settings<'a> {
                 Some(count)
             }
         };
+        let from = self
+            .from
+            .map(|(at, bytes)| if bytes { at / size } else { at });
+        if from.is_some_and(|at| at >= blocks) {
+            let text = "The location of the journal is not in the filesystem.";
+            return Err(plain(format!("\n{text}")));
+        }
         let errors = match (self.errors, conf.text("errors")) {
             (Some(errors), _) => errors,
             (_, None) => 1,
@@ -681,6 +783,7 @@ impl<'a> Settings<'a> {
             size,
             inode: inode as usize,
             blocks,
+            cluster: bytes / size,
             count: self.count,
             ratio,
             per: self.per,
@@ -708,6 +811,8 @@ impl<'a> Settings<'a> {
                 .then(time)
                 .transpose()?,
             journal,
+            from,
+            apart: self.apart,
             orphans: more.orphans,
             fast,
             // The one that there is, by its number.
