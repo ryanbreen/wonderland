@@ -33,9 +33,61 @@ pub(crate) struct Lines {
     pub since_painted: RefCell<Hunks>,
     /// The folds of each window that shows the text, or that did last. They go with the lines.
     pub folds: Vec<Folds>,
+    /// Rows that lists outside of the text name: each one as they have it, and where it is now.
+    anchors: Vec<(usize, usize)>,
+    moved: bool,
+}
+
+/// Lines went away at a row, counted from 0, and others came there. What names a line after
+/// them goes with it. Measured: a line that is gone leaves its number to what named it.
+fn shift(anchors: &mut [(usize, usize)], row: usize, gone: usize, come: usize) -> bool {
+    let after = |now: &usize| *now > row + gone;
+    let mut any = false;
+    for (_, now) in anchors.iter_mut().filter(|(_, now)| after(now)) {
+        *now = *now - gone + come;
+        any = true;
+    }
+    any
 }
 
 impl Lines {
+    /// Follow some rows, counted from 1, as well as those that are followed already.
+    pub fn follow(&mut self, rows: Vec<usize>) {
+        self.anchors.extend(rows.into_iter().map(|row| (row, row)));
+        self.anchors.sort_unstable();
+        self.anchors.dedup();
+    }
+    /// Where the rows are that are somewhere else now. They are followed from there on.
+    pub fn followed(&mut self) -> HashMap<usize, usize> {
+        if !std::mem::take(&mut self.moved) {
+            return HashMap::new();
+        }
+        let moved = self.anchors.iter().filter(|(was, now)| was != now);
+        let moved = moved.copied().collect();
+        self.anchors.iter_mut().for_each(|(was, now)| *was = *now);
+        self.anchors.sort_unstable();
+        self.anchors.dedup();
+        moved
+    }
+    /// Take the rows that lists follow over from the text that this one takes the place of.
+    pub fn inherit(&mut self, old: &mut Self) {
+        self.anchors = std::mem::take(&mut old.anchors);
+        self.moved = old.moved;
+    }
+    /// A block of lines goes to another place, whose row counts without it.
+    pub fn lift(&mut self, at: usize, count: usize, to: usize) -> Vec<(usize, usize)> {
+        let mut own = Vec::new();
+        self.anchors.retain(|&(was, now)| {
+            let inside = now > at && now <= at + count;
+            own.extend(inside.then(|| (was, now - at + to)));
+            !inside
+        });
+        self.moved |= !own.is_empty();
+        own
+    }
+    pub fn drop_in(&mut self, own: Vec<(usize, usize)>) {
+        self.anchors.extend(own);
+    }
     pub fn len(&self) -> usize {
         self.len
     }
@@ -146,7 +198,7 @@ impl Lines {
         self.note(rows.start, rows.len(), insert.len());
         let (at, new) = (rows.start, insert.len());
         let old = self.exchange(rows, insert);
-        if !self.folds.is_empty() {
+        if !self.folds.is_empty() || !self.anchors.is_empty() && old.len() != new {
             self.move_folds(at, &old, new);
         }
         old
@@ -159,6 +211,7 @@ impl Lines {
                 folds.insert(at, new);
                 folds.change(at..at + new);
             }
+            self.moved |= shift(&mut self.anchors, at, 0, new);
             return;
         }
         let ids: Vec<_> = self.range(at..at + new).map(|line| line.id).collect();
@@ -175,6 +228,7 @@ impl Lines {
         // How many of the lines that are here now have their place already.
         let (mut done, mut gone) = (0, 0);
         let mut turn = |row: usize, gone: usize, come: usize| {
+            self.moved |= gone != come && shift(&mut self.anchors, row, gone, come);
             for folds in &mut folds {
                 if gone > 0 {
                     folds.remove(row..row + gone);

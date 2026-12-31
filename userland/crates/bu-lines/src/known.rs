@@ -154,11 +154,13 @@ const FUNCTIONS: &[Known] = &{
         ("getftype", 1, 1, "s", Nothing),
         ("getjumplist", 0, 2, "nn", Nothing),
         ("getline", 1, 2, "nn", Nothing),
+        ("getloclist", 1, 2, "n", Nothing),
         ("getmarklist", 0, 1, ".", Nothing),
         ("getmatches", 0, 1, "n", Nothing),
         ("getmousepos", 0, 0, "", Nothing),
         ("getpid", 0, 0, "", Nothing),
         ("getpos", 1, 1, "", Nothing),
+        ("getqflist", 0, 1, "", Nothing),
         ("getreg", 0, 3, "snn", Nothing),
         ("getreginfo", 0, 1, "s", Nothing),
         ("getregion", 2, 3, "LLD", Nothing),
@@ -298,8 +300,10 @@ const FUNCTIONS: &[Known] = &{
         ("setenv", 2, 2, "ss", Script),
         ("setfperm", 2, 2, "ss", Files),
         ("setline", 2, 2, "n", Text),
+        ("setloclist", 2, 4, "n", Names),
         ("setmatches", 1, 2, "Ln", Script),
         ("setpos", 2, 2, "s", Cursor),
+        ("setqflist", 1, 3, "", Names),
         ("setreg", 2, 3, "s.s", Script),
         ("settabvar", 3, 3, "ns", Parts),
         ("settabwinvar", 4, 4, "nns.", Parts),
@@ -532,7 +536,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
-        path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
+        path_extra persistent_undo quickfix reltime smartindent statusline syntax system termguicolors \
         textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {

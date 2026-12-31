@@ -722,6 +722,7 @@ impl Visual {
         let lines = self.editor.value("cursorlineopt");
         let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
+        let entry = self.editor.current_entry();
         let block = self.block();
         let marked = self.marked_on_screen(&shown, selecting);
         let columns = self.columns_behind(here);
@@ -845,7 +846,11 @@ impl Visual {
                 |pos: Pos| hidden.map_or(row, |(_, last)| last) >= pos.row && row <= pos.row;
             let current = lined && row == here.row && hidden.is_none();
             let behind = Behind {
-                line: (current && whole && self.anchor.is_none()).then(|| self.look_of(Part::CursorLine)),
+                line: match entry == Some(row) {
+                    true => Some(self.look_of(Part::QuickFixLine)),
+                    false => (current && whole && self.anchor.is_none())
+                        .then(|| self.look_of(Part::CursorLine)),
+                },
                 columns: match current {
                     // Measured: the column of the cursor shows in the other lines.
                     true => columns

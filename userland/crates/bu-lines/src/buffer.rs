@@ -438,11 +438,13 @@ impl Buffer {
         let gap = to + if to < at { 0 } else { count };
         let folds = self.lines.folds.iter_mut();
         let folds: Vec<_> = folds.map(|f| f.lift(&(at..at + count), gap)).collect();
+        let anchors = self.lines.lift(at, count, to);
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
         for (window, folds) in self.lines.folds.iter_mut().zip(folds) {
             window.put(to, folds);
         }
+        self.lines.drop_in(anchors);
         for (key, end) in b"<>".iter().zip(ends) {
             end.map(|id| self.marks.insert(*key, id));
         }

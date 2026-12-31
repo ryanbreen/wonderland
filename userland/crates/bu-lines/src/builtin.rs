@@ -146,6 +146,7 @@ impl Editor {
             Self::on_values,
             Self::on_patterns,
             Self::on_windowing,
+            Self::on_lists,
             Self::on_editing,
             Self::on_text,
             Self::on_files,

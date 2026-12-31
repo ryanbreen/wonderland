@@ -1,6 +1,7 @@
 //! What scripts cannot do while something waits for the value of an expression: Vim's
 //! reference manual, textlock. The commands and the functions that change something ask here.
 use super::{
+    errors::Errors,
     events::Events,
     more::{Colors, More},
     script::Word,
@@ -397,6 +398,12 @@ impl More {
             | More::EachWindow
             | More::Tab(_)
             | More::Find { split: true } => Windows,
+            More::Errors(what, _) => match what {
+                Errors::List | Errors::History => Nothing,
+                Errors::Older | Errors::Newer | Errors::Close | Errors::Bottom => Windows,
+                Errors::Open | Errors::Window => Windows,
+                _ => Names,
+            },
             More::Set(_) | More::Events(Events::Type) => Options,
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another

@@ -154,8 +154,9 @@ pub enum Part {
     Folded,
     FoldColumn,
     CursorLineFold,
+    QuickFixLine,
 }
-const PARTS: [&str; 38] = [
+const PARTS: [&str; 39] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -194,6 +195,7 @@ const PARTS: [&str; 38] = [
     "Folded",
     "FoldColumn",
     "CursorLineFold",
+    "QuickFixLine",
 ];
 
 /// The kinds of words in code, each with the letter that stands for it in the tables of

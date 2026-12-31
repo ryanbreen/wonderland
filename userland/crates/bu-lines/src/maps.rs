@@ -50,6 +50,8 @@ pub enum WindowCommand {
     Forget(usize),
     /// Name the alternate file of the window that was split.
     Alternate(usize),
+    /// Name the window that was the current one before, by its identity.
+    Before(usize),
     /// Give the window, or the one with a number, more or fewer rows or columns.
     Resize {
         across: bool,

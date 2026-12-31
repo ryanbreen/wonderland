@@ -117,6 +117,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (ADDRESS, "E16: Invalid range", true),
     (
+        super::errors::NOT_POSITIVE,
+        super::errors::NOT_POSITIVE,
+        true,
+    ),
+    (
         super::RESTRICTED,
         "E145: Shell commands and some functionality not allowed in rvim",
         false,

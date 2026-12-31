@@ -1,6 +1,7 @@
 //! Where the arguments of a command end: Vim's reference manual, :bar and :comment. Both the
 //! commands that run and those that are only read over, in a part of a block, ask here.
 use super::{
+    errors::{Errors, Origin},
     events::Events,
     modifiers::sieve_pattern,
     more::{Colors, More, LANGUAGE, SCRIPT, VIM9},
@@ -182,6 +183,20 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
     let start = blanks(args);
     match command {
         More::Substitute { magic } => substitution(editor, args, magic),
+        More::Errors(what, _) => match what {
+            Errors::Each { .. } => end(editor, args, 0, Ends::Line),
+            Errors::Make | Errors::Grep { .. } => end(editor, args, 0, Ends::Bar),
+            Errors::SearchHelp => end(editor, args, 0, Ends::Break),
+            Errors::Search { .. } => {
+                let from = after_pattern(args, start, editor.flag("magic"));
+                end(editor, args, from, Ends::Bar)
+            }
+            Errors::Read(Origin::Value, _) => {
+                let from = super::errors::after_value(args);
+                end(editor, args, from, Ends::Comment)
+            }
+            _ => end(editor, args, 0, Ends::Comment),
+        },
         // The keys can have a bar with Ctrl-V in front of it.
         More::Map(_) => {
             let mut at = 0;

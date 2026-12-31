@@ -107,7 +107,11 @@ const OPTIONS: &[Entry] = &[
     ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
     ("errorfile", "ef", Text(b"errors.err")),
-    ("errorformat", "efm", Text(b"")),
+    (
+        "errorformat",
+        "efm",
+        Text(super::errorformat::USUAL.as_bytes()),
+    ),
     ("eventignore", "ei", Text(b"")),
     ("eventignorewin", "eiw", Text(b"")),
     ("expandtab", "et", Flag(false)),

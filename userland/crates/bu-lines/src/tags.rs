@@ -103,6 +103,23 @@ impl Definition {
         }
     }
 
+    /// Its line, or a pattern for that, as a list of places has them.
+    pub(crate) fn place(&self) -> (Option<usize>, Vec<u8>) {
+        let address = &self.address[..];
+        if let Ok(Some(row)) = number(&mut &address[..]) {
+            return (Some(row), Vec::new());
+        }
+        let mut text = address.get(1..).unwrap_or_default();
+        text = text
+            .strip_suffix(address.get(..1).unwrap_or_default())
+            .unwrap_or(text);
+        let (from, to) = (text.strip_prefix(b"^"), text.ends_with(b"$"));
+        let start = if from.is_some() { "^\\V" } else { "\\V" };
+        text = from.unwrap_or(text);
+        text = text.strip_suffix(b"$").unwrap_or(text);
+        let end = if to { "\\$" } else { "" };
+        (None, [start.as_bytes(), text, end.as_bytes()].concat())
+    }
     /// What taglist() says of it.
     pub(crate) fn described(&self) -> Value {
         let text = |text: &[u8]| Value::Text(text.to_vec());

@@ -156,13 +156,23 @@ pub(crate) struct Leaving {
 pub(crate) fn is_passing(kind: &[u8]) -> bool {
     [&b"nofile"[..], b"nowrite", b"popup", b"terminal"].contains(&kind)
 }
+/// What is said of a file, with its size in words.
+fn in_words(said: String) -> String {
+    let said = said
+        .replace(" 1L, ", " 1 line, ")
+        .replace("L, ", " lines, ");
+    match said.strip_suffix('B') {
+        Some(said) => format!("{said} bytes"),
+        None => said,
+    }
+}
 /// What stands for the name of a text that has none. Measured.
 fn unnamed(kind: &[u8]) -> &'static [u8] {
     match kind {
         b"acwrite" | b"nofile" | b"terminal" => b"[Scratch]",
         b"popup" => b"[Popup]",
         b"prompt" => b"[Prompt]",
-        b"quickfix" => b"[Location List]",
+        b"quickfix" => b"[Quickfix List]",
         _ => b"[No Name]",
     }
 }
@@ -192,6 +202,11 @@ pub(crate) enum Step {
 pub(crate) enum List {
     Buffers,
     Arguments,
+    /// The entries of a list of errors, or the files that they are in.
+    Entries {
+        key: usize,
+        files: bool,
+    },
 }
 
 /// A command that runs in several files, or without a list in several windows.
@@ -275,7 +290,10 @@ impl Editor {
             // Measured: the folder of the help says nothing.
             return name.rsplit(|b| *b == b'/').next().unwrap_or(name);
         }
-        name.unwrap_or_else(|| unnamed(self.kind_of(number, "buftype")))
+        name.unwrap_or_else(|| match self.lists.shown_in(number) {
+            Some(key) if key != super::lists::QUICKFIX => b"[Location List]",
+            _ => unnamed(self.kind_of(number, "buftype")),
+        })
     }
     pub fn is_help(&self, number: usize) -> bool {
         self.kind_of(number, "buftype") == b"help"
@@ -499,7 +517,7 @@ impl Editor {
         }
     }
     /// A file that was in no list is in it again.
-    fn list_again(&mut self, number: usize) {
+    pub(crate) fn list_again(&mut self, number: usize) {
         let other = self.others.iter_mut().find(|other| other.number == number);
         if let Some(other) = other.filter(|other| !other.listed) {
             other.listed = true;
@@ -1045,7 +1063,10 @@ impl Editor {
         if let Some((row, _)) = self.here() {
             self.left_at.insert(self.number, row);
         }
-        let left = self.stash(keep);
+        let mut left = self.stash(keep);
+        if left.local.text("buftype") == b"quickfix" && !self.elsewhere.contains(&left.number) {
+            left.listed = false;
+        }
         let goes = match left.local.text("bufhidden") {
             _ if keep => None,
             b"delete" => Some(Deletion::Delete),
@@ -1131,6 +1152,7 @@ impl Editor {
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {
+        self.settle_entries_in(self.number);
         let number = self.number;
         let lists = || {
             self.jumps
@@ -1172,6 +1194,7 @@ impl Editor {
                 }
             }
         }
+        self.follow_loaded();
     }
 
     /// Remember where a jump came from. Each line is in the list once.
@@ -1524,11 +1547,12 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut lines = Vec::new();
-        let mut line = |number: usize, state: [bool; 6], name: &[u8], row: usize| {
-            let [listed, current, loaded, shown, modified, readonly] = state;
+        let mut line = |number: usize, state: [bool; 7], name: &[u8], row: usize| {
+            let [listed, current, loaded, shown, modified, readonly, fixed] = state;
             let wanted = |flag: &u8| match flag {
                 b'+' => modified,
-                b'-' | b'=' => readonly,
+                b'-' => fixed,
+                b'=' => readonly,
                 b'a' => shown,
                 b'h' => loaded && !shown,
                 b'u' => !listed,
@@ -1555,7 +1579,10 @@ impl Editor {
                     (_, true) => 'h',
                     _ => ' ',
                 },
-                mark(readonly, '='),
+                match fixed {
+                    true => '-',
+                    false => mark(readonly, '='),
+                },
                 mark(modified, '+'),
             )
             .into_bytes();
@@ -1574,6 +1601,7 @@ impl Editor {
                 self.elsewhere.contains(&other.number),
                 other.is_modified(),
                 other.text.is_some() && other.local.is_readonly(),
+                other.text.is_some() && other.local.flag("modifiable") == Some(false),
             ];
             let apart = other.apart || self.elsewhere.contains(&other.number);
             let place = other.place.filter(|_| !apart);
@@ -1589,6 +1617,7 @@ impl Editor {
             true,
             self.buffer.modified(),
             self.options.readonly,
+            !self.flag("modifiable"),
         ];
         line(self.number, state, &self.name, self.buffer.dot.max(1));
         lines.sort_by_key(|line| line.0);
@@ -1758,6 +1787,31 @@ impl Editor {
             self.scopes.borrow_mut().remove(&(b'b', number));
         }
     }
+    /// The numbers of all files that are known.
+    pub(crate) fn known_files(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::once(self.number).chain(self.others.iter().map(|other| other.number))
+    }
+    /// Take a file away that is not the one that is edited.
+    pub(crate) fn drop_file(&mut self, number: usize, what: Deletion) {
+        if let Some(at) = self.others.iter().position(|other| other.number == number) {
+            self.empty_other(at, what);
+        }
+    }
+    /// Do something with the lines of a file whose text is here.
+    pub(crate) fn with_lines<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut super::buffer::Lines) -> T,
+    ) -> Option<T> {
+        if number == self.number {
+            return Some(run(&mut self.buffer.lines));
+        }
+        let other = self
+            .others
+            .iter_mut()
+            .find(|other| other.number == number)?;
+        other.text.as_mut().map(|text| run(&mut text.lines))
+    }
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
         self.maps.forget(number);
@@ -1911,13 +1965,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let how = each.how;
-        let mut next = Some(each.range.0);
+        let start = each.range.0;
+        let mut next = Some(start);
         while let Some(at) = next.filter(|at| *at <= each.range.1) {
             self.checkpoint()?;
             next = match each.list {
                 // Measured: the next one is chosen now, and if the command takes it away the
                 // ones after it have no turn.
                 Some(List::Buffers) => self.listed().into_iter().find(|number| *number > at),
+                Some(List::Entries { key, files }) => self.next_place(key, files, at),
                 _ => Some(at + 1),
             };
             // The command can change the list, take a buffer away, or close windows. So each
@@ -1938,6 +1994,19 @@ impl Editor {
                 // Only the first number can be one that no file has.
                 Some(List::Buffers) if at == each.range.0 => continue,
                 Some(List::Buffers) => break,
+                Some(List::Entries { key, .. }) => {
+                    let said = self.visit_entry(key, at, how.anyway, false, out)?;
+                    let own = self.take_note();
+                    if !self.options.script {
+                        // Measured: a file after others has an empty line in front of it.
+                        if !said.is_empty() && at != start {
+                            writeln!(out).map_err(|_| WRITE)?;
+                        }
+                        for line in [in_words(said), own].iter().filter(|line| !line.is_empty()) {
+                            writeln!(out, "{line}").map_err(|_| WRITE)?;
+                        }
+                    }
+                }
                 Some(List::Arguments) => {
                     let Some(name) = self.arguments.get(at - 1).cloned() else {
                         break;
@@ -1958,15 +2027,7 @@ impl Editor {
             }
             let mut first = String::new();
             if each.list.is_some() && from != self.number {
-                let note = self.take_note();
-                let note = note
-                    .replace(" 1L, ", " 1 line, ")
-                    .replace("L, ", " lines, ");
-                // The size is in words here.
-                first = match note.strip_suffix('B') {
-                    Some(note) => format!("{note} bytes"),
-                    None => note,
-                };
+                first = in_words(self.take_note());
             }
             if each.list.is_some() {
                 self.went = None;

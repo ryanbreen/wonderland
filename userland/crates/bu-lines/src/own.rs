@@ -363,7 +363,7 @@ impl Editor {
                 "loaded_buffers" => Unit::Loaded,
                 "windows" => Unit::Window,
                 "tabs" => Unit::Page,
-                "quickfix" => Unit::Error,
+                "quickfix" => Unit::Error(false, None),
                 "other" => Unit::Count,
                 _ => return None,
             }),

@@ -4,6 +4,7 @@ use super::{
     arguments::Arguments,
     buffer::{folds::Turn, Text},
     buffers::{Deletion, Each, Leaving, List, Step},
+    errors::{Errors, Origin, To},
     events::Events,
     folders::Reach,
     help::Help,
@@ -157,6 +158,8 @@ pub(crate) enum More {
     /// The colors of code and of the screen, in colors.rs.
     Colors(Colors),
     Help(Help),
+    /// The lists of errors, in errors.rs: the quickfix list, or a location list.
+    Errors(Errors, bool),
     /// Refused, with the reason.
     Refused(&'static str),
 }
@@ -484,6 +487,261 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("foldopen", 5, More::TurnFolds { open: true }),
     ("find", 3, More::Find { split: false }),
     ("sfind", 2, More::Find { split: true }),
+    ("cc", 2, More::Errors(Errors::Go, false)),
+    ("ll", 2, More::Errors(Errors::Go, true)),
+    ("cnext", 2, More::Errors(Errors::Next, false)),
+    ("lnext", 3, More::Errors(Errors::Next, true)),
+    ("cprevious", 2, More::Errors(Errors::Previous, false)),
+    ("lprevious", 2, More::Errors(Errors::Previous, true)),
+    ("cNext", 2, More::Errors(Errors::Previous, false)),
+    ("lNext", 2, More::Errors(Errors::Previous, true)),
+    ("cfirst", 4, More::Errors(Errors::First, false)),
+    ("lfirst", 4, More::Errors(Errors::First, true)),
+    ("crewind", 2, More::Errors(Errors::First, false)),
+    ("lrewind", 2, More::Errors(Errors::First, true)),
+    ("clast", 3, More::Errors(Errors::Last, false)),
+    ("llast", 3, More::Errors(Errors::Last, true)),
+    ("cnfile", 3, More::Errors(Errors::NextFile, false)),
+    ("lnfile", 3, More::Errors(Errors::NextFile, true)),
+    ("cpfile", 3, More::Errors(Errors::PreviousFile, false)),
+    ("lpfile", 3, More::Errors(Errors::PreviousFile, true)),
+    ("cNfile", 3, More::Errors(Errors::PreviousFile, false)),
+    ("lNfile", 3, More::Errors(Errors::PreviousFile, true)),
+    (
+        "cabove",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: false,
+            },
+            false,
+        ),
+    ),
+    (
+        "labove",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: false,
+            },
+            true,
+        ),
+    ),
+    (
+        "cbelow",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: false,
+            },
+            false,
+        ),
+    ),
+    (
+        "lbelow",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: false,
+            },
+            true,
+        ),
+    ),
+    (
+        "cbefore",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: true,
+            },
+            false,
+        ),
+    ),
+    (
+        "lbefore",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: true,
+            },
+            true,
+        ),
+    ),
+    (
+        "cafter",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: true,
+            },
+            false,
+        ),
+    ),
+    (
+        "lafter",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: true,
+            },
+            true,
+        ),
+    ),
+    ("clist", 2, More::Errors(Errors::List, false)),
+    ("llist", 3, More::Errors(Errors::List, true)),
+    ("colder", 3, More::Errors(Errors::Older, false)),
+    ("lolder", 3, More::Errors(Errors::Older, true)),
+    ("cnewer", 4, More::Errors(Errors::Newer, false)),
+    ("lnewer", 4, More::Errors(Errors::Newer, true)),
+    ("chistory", 3, More::Errors(Errors::History, false)),
+    ("lhistory", 3, More::Errors(Errors::History, true)),
+    (
+        "cfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Jump), false),
+    ),
+    (
+        "lfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Jump), true),
+    ),
+    (
+        "cgetfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Get), false),
+    ),
+    (
+        "lgetfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Get), true),
+    ),
+    (
+        "caddfile",
+        5,
+        More::Errors(Errors::Read(Origin::File, To::Add), false),
+    ),
+    (
+        "laddfile",
+        5,
+        More::Errors(Errors::Read(Origin::File, To::Add), true),
+    ),
+    (
+        "cexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Jump), false),
+    ),
+    (
+        "lexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Jump), true),
+    ),
+    (
+        "cgetexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Get), false),
+    ),
+    (
+        "lgetexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Get), true),
+    ),
+    (
+        "caddexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Add), false),
+    ),
+    (
+        "laddexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Add), true),
+    ),
+    (
+        "cbuffer",
+        2,
+        More::Errors(Errors::Read(Origin::Buffer, To::Jump), false),
+    ),
+    (
+        "lbuffer",
+        2,
+        More::Errors(Errors::Read(Origin::Buffer, To::Jump), true),
+    ),
+    (
+        "cgetbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Get), false),
+    ),
+    (
+        "lgetbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Get), true),
+    ),
+    (
+        "caddbuffer",
+        3,
+        More::Errors(Errors::Read(Origin::Buffer, To::Add), false),
+    ),
+    (
+        "laddbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Add), true),
+    ),
+    ("make", 3, More::Errors(Errors::Make, false)),
+    ("lmake", 4, More::Errors(Errors::Make, true)),
+    ("grep", 2, More::Errors(Errors::Grep { add: false }, false)),
+    ("lgrep", 3, More::Errors(Errors::Grep { add: false }, true)),
+    (
+        "grepadd",
+        5,
+        More::Errors(Errors::Grep { add: true }, false),
+    ),
+    (
+        "lgrepadd",
+        6,
+        More::Errors(Errors::Grep { add: true }, true),
+    ),
+    (
+        "vimgrep",
+        3,
+        More::Errors(Errors::Search { add: false }, false),
+    ),
+    (
+        "lvimgrep",
+        2,
+        More::Errors(Errors::Search { add: false }, true),
+    ),
+    (
+        "vimgrepadd",
+        8,
+        More::Errors(Errors::Search { add: true }, false),
+    ),
+    (
+        "lvimgrepadd",
+        9,
+        More::Errors(Errors::Search { add: true }, true),
+    ),
+    ("helpgrep", 5, More::Errors(Errors::SearchHelp, false)),
+    ("lhelpgrep", 2, More::Errors(Errors::SearchHelp, true)),
+    ("copen", 4, More::Errors(Errors::Open, false)),
+    ("lopen", 3, More::Errors(Errors::Open, true)),
+    ("cclose", 3, More::Errors(Errors::Close, false)),
+    ("lclose", 3, More::Errors(Errors::Close, true)),
+    ("cwindow", 2, More::Errors(Errors::Window, false)),
+    ("lwindow", 2, More::Errors(Errors::Window, true)),
+    ("cbottom", 3, More::Errors(Errors::Bottom, false)),
+    ("lbottom", 3, More::Errors(Errors::Bottom, true)),
+    ("cdo", 3, More::Errors(Errors::Each { files: false }, false)),
+    ("ldo", 2, More::Errors(Errors::Each { files: false }, true)),
+    ("cfdo", 4, More::Errors(Errors::Each { files: true }, false)),
+    ("lfdo", 4, More::Errors(Errors::Each { files: true }, true)),
+    ("ltag", 2, More::Errors(Errors::Tag, true)),
 ];
 
 #[cfg(test)]
@@ -579,8 +837,9 @@ pub(crate) enum Unit {
     Buffer,
     /// A file that has its text here.
     Loaded,
-    /// One of the list of errors.
-    Error,
+    /// An entry of the quickfix list or of a location list, or for a command that runs at each,
+    /// one that names a place, or the first one of each file.
+    Error(bool, Option<bool>),
     Argument,
     Window,
     Page,
@@ -666,7 +925,7 @@ impl Editor {
             }
             Unit::Window => (1, self.window.max(1), self.windows.max(1)),
             Unit::Page => (1, self.tab.max(1), self.tabs.max(1)),
-            Unit::Error => (1, 1, 1),
+            Unit::Error(location, files) => self.entry_units(location, files),
         }
     }
     /// Read the numbers in front of a command that counts something else than lines, and leave
@@ -805,6 +1064,11 @@ impl More {
             }
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
+            More::Errors(Errors::Go, location) => Some(Unit::Error(location, None)),
+            More::Errors(Errors::Each { files }, location) => {
+                Some(Unit::Error(location, Some(files)))
+            }
+            More::Errors(what, _) => what.takes_count().then_some(Unit::Count),
             More::Step(_)
             | More::Tag(_)
             | More::SplitTag(_)
@@ -830,6 +1094,8 @@ impl More {
     pub(crate) fn allow_range(self, counted: bool) -> Result<()> {
         match self {
             More::Before(Modifier::Verbose) if counted => Ok(()),
+            More::Errors(what, _) if !what.takes_range() => Err(NO_RANGE),
+            More::Errors(what, _) if !counted && what.takes_count() => Err(ADDRESS),
             More::Map(_)
             | More::Registers
             | More::Marks
@@ -913,7 +1179,8 @@ impl More {
     pub(crate) fn only_tells(self) -> bool {
         matches!(
             self,
-            More::Map(_)
+            More::Errors(Errors::List | Errors::History, _)
+                | More::Map(_)
                 | More::Registers
                 | More::Marks
                 | More::Buffers
@@ -1275,7 +1542,7 @@ impl Editor {
             More::Each(list) => {
                 let last = match list {
                     List::Buffers => self.last_number,
-                    List::Arguments => self.arguments.len(),
+                    _ => self.arguments.len(),
                 };
                 // Measured: with ! the text of a buffer stays, and that of an argument is lost.
                 let buffers = list == List::Buffers;
@@ -1703,6 +1970,9 @@ impl Editor {
                 Colors::Brackets(on) => self.colors.brackets = on,
             },
             More::Help(what) => self.help(what, args, bang, out)?,
+            More::Errors(what, location) => {
+                return self.errors((what, location), bang, range, args, input, out)
+            }
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}

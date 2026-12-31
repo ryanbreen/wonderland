@@ -529,7 +529,8 @@ impl Buffer {
         };
         if let Some(side) = side {
             self.pending = Change::default();
-            self.lines = side.text;
+            let mut old = std::mem::replace(&mut self.lines, side.text);
+            self.lines.inherit(&mut old);
             self.dot = side.dot;
             self.version = side.version;
             self.ticks += 1;

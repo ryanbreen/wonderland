@@ -818,6 +818,10 @@ impl Editor {
             None => (common, None),
         })
     }
+    /// The name of a file for what a program says.
+    pub(crate) fn scratch_name(&mut self) -> Result<Vec<u8>> {
+        self.scratch.next().map_err(|_| NO_WRITING)
+    }
     /// A text with the names of files that %, #, and the like stand for.
     pub(crate) fn with_names(&mut self, text: &[u8]) -> Result<Vec<u8>> {
         let mut made = Vec::new();

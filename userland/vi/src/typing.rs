@@ -770,7 +770,7 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
     *bytes = rest;
     Some(match b {
         ESCAPE => Key::Escape,
-        10 | 13 => Key::Enter,
+        13 => Key::Enter,
         8 | 127 => Key::Backspace,
         _ => Key::Byte(b),
     })

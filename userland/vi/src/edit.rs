@@ -1171,6 +1171,9 @@ impl Visual {
         if k == b'q' && self.op.is_none() {
             return self.record_macro();
         }
+        if k == 13 && self.op.is_none() && self.editor.is_list() {
+            return self.enter_entry(false, out);
+        }
         let rotating = k == b'?' && matches!(self.op, Some((b'?', _)));
         if matches!(k, b'/' | b'?') && !rotating || k == b':' {
             if k == b':' {

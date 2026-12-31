@@ -26,6 +26,8 @@ mod editing;
 mod encoding;
 mod endings;
 mod ends;
+mod errorformat;
+mod errors;
 mod events;
 mod expression;
 mod extended;
@@ -46,6 +48,7 @@ mod json;
 mod kinds;
 mod known;
 mod library;
+mod lists;
 mod locks;
 mod maps;
 mod memory;
@@ -252,6 +255,8 @@ pub struct Editor {
     pub explains: bool,
     /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
+    /// The quickfix list and the location lists.
+    pub(crate) lists: lists::Lists,
     /// The number of the window that has the cursor, how many there are on its tab page, the
     /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,

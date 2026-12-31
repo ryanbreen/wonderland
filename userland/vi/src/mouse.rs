@@ -764,7 +764,7 @@ impl Visual {
                     held if held & CONTROL != 0 => 29,
                     held if held & SHIFT != 0 => b'*',
                     held => {
-                        self.click(event.clicks)?;
+                        self.click(event.clicks, out)?;
                         if held == ALT {
                             // Measured: a drag selects nothing then.
                             self.mouse.grip = Grip::Nothing;
@@ -859,7 +859,7 @@ impl Visual {
         if let Some(op) = op.filter(|_| button == Button::Left && event.clicks > 1 && self.selects()) {
             // Measured: what these clicks select is what the operator is for.
             (self.pos, self.force) = (to, None);
-            self.click(event.clicks)?;
+            self.click(event.clicks, out)?;
             return self.operate_selection(op, out);
         }
         if button == Button::Right {
@@ -906,8 +906,11 @@ impl Visual {
     }
 
     /// The left button was pressed in the text, where the cursor is now.
-    fn click(&mut self, clicks: u8) -> Result<()> {
+    fn click(&mut self, clicks: u8, out: &mut dyn Write) -> Result<()> {
         let from = self.pos;
+        if clicks == 2 && !self.inserting && self.editor.is_list() {
+            return self.enter_entry(false, out);
+        }
         let mut word = None;
         let selected = clicks > 1 && self.selects();
         if selected {

@@ -1724,13 +1724,16 @@ impl Pattern {
             Some(quick) => {
                 let hit = quick.find_at_bytes(line, col).map_err(|_| TOO_LONG)?;
                 // A match has all of a character with its marks, which the quick look does not
-                // know. It passed no more than what is before the end of its match and the
-                // character there, so a text with many matches is looked at once.
+                // know, and a byte that is no character fits a set of all others, which it does
+                // not know either. It passed no more than what is before the end of its match
+                // and the character there, so a text with many matches is looked at once.
                 let passed = hit
                     .as_ref()
                     .map_or(line.len(), |hit| line.len().min(hit.end + 4));
                 let passed = &line[col..passed];
-                let marks = !passed.is_ascii() && passed.units().any(is_mark);
+                let no_text = |e: std::str::Utf8Error| e.error_len().is_some();
+                let odd = || std::str::from_utf8(passed).is_err_and(no_text);
+                let marks = !passed.is_ascii() && (odd() || passed.units().any(is_mark));
                 Ok(if marks { Some(col..col) } else { hit })
             }
             None => Ok(Some(col..col)),

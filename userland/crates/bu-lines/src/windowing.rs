@@ -108,6 +108,12 @@ impl Editor {
         self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value))
     }
 
+    /// Whether a file shows a list of errors, and whether that is a location list.
+    pub(crate) fn shows_list(&self, file: usize) -> Option<bool> {
+        let list = self.lists.shown_in(file);
+        let shown = list.is_some() || self.kind_of(file, "buftype") == b"quickfix";
+        shown.then(|| list.is_some_and(|key| key != super::lists::QUICKFIX))
+    }
     /// What getwininfo() says of a window.
     fn window_known(&self, shape: &Shape) -> Value {
         dictionary([
@@ -125,8 +131,11 @@ impl Editor {
             ("textoff", number(shape.margin)),
             ("winbar", Number(0)),
             ("terminal", Number(0)),
-            ("quickfix", Number(0)),
-            ("loclist", Number(0)),
+            ("quickfix", self.shows_list(shape.file).is_some().into()),
+            (
+                "loclist",
+                (self.shows_list(shape.file) == Some(true)).into(),
+            ),
             ("variables", Value::Dict(self.scope_of(b'w', shape.id))),
         ])
     }
@@ -225,8 +234,11 @@ impl Editor {
                 let kind = match shape {
                     None => "unknown",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
-                    Some(shape) if self.kind_of(shape.file, "buftype") == b"quickfix" => "quickfix",
-                    Some(_) => "",
+                    Some(shape) => match self.shows_list(shape.file) {
+                        Some(true) => "loclist",
+                        Some(false) => "quickfix",
+                        None => "",
+                    },
                 };
                 Text(kind.into())
             }

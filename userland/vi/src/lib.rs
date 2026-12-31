@@ -86,6 +86,8 @@ view starts read-only. Use :w! for an explicit write.
   -S FILE      run the commands in FILE once the first file is open
   -r, -L       recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
+  -q [FILE]    read the errors in FILE, or in the file that the option errorfile names, and
+               go to the first one
   -e, -E       start in ex, where -s suppresses prompts and notices (vi, view)
   -i FILE      keep histories, registers, and marks for the next session in FILE and not
                in ~/.viminfo, or with NONE not at all
@@ -152,6 +154,7 @@ macro_rules! options {
             Spec::short_only("recover", 'r'),
             Spec::short_only("recover", 'L'),
             Spec::new("tag", Some('t'), Arg::Required),
+            Spec::short_value("errors", 'q'),
             Spec::new("help", Some('h'), Arg::Flag),
             Spec::short_only("help", '?'),
             Spec::new("version", None, Arg::Flag),
@@ -189,7 +192,7 @@ fn has_line_mode(args: &[OsString]) -> bool {
                 b'e' | b'E' => return true,
                 b's' => return false,
                 b'o' | b'O' | b'p' => break,
-                b'W' | b'u' | b'U' | b'c' | b'S' | b'w' | b't' | b'i' => {
+                b'W' | b'u' | b'U' | b'c' | b'S' | b'w' | b't' | b'i' | b'q' => {
                     if at + 1 == letters.len() {
                         args.next();
                     }
@@ -259,9 +262,14 @@ pub fn run_with_args(
     let mut keys = Vec::new();
     let mut record = None;
     let table = if line_mode { EX_OPTIONS } else { VI_OPTIONS };
+    // Without a word after it, -q is about the file that an option names.
+    let default = [&args[..], &[OsString::new()]].concat();
     let (options, files) = match words(table, &args) {
         Ok(words) => words,
-        Err(err) => return diag.usage_os(&err, 1),
+        Err(err) => match words(table, &default) {
+            Ok(words) if words.0.last().is_some_and(|last| last.name == "errors") => words,
+            _ => return diag.usage_os(&err, 1),
+        },
     };
     let mut opts = Options {
         version,
@@ -273,6 +281,7 @@ pub fn run_with_args(
     let mut settings = Vec::new();
     let mut windows = None;
     let mut kept = None;
+    let mut errors = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
         // to one script output: vim refuses the second before opening it.
@@ -309,7 +318,7 @@ pub fn run_with_args(
                     "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-bemMnNrRZ] {flags}[--clean] [--cmd COMMAND] [-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
+                    &format!("Usage: {name} [-bemMnNrRZ] {flags}[--clean] [--cmd COMMAND] [-c COMMAND] [-t TAG|-q [FILE]] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
                     0,
                 );
             }
@@ -395,13 +404,18 @@ pub fn run_with_args(
             }
             "visual" => visual = true,
             "recover" => recover = true,
+            "errors" => errors = opt.value,
             "tag" if tag.is_none() => tag = opt.value,
             "tag" => return diag.error("Only one -t tag is allowed", 1),
             _ => unreachable!(),
         }
     }
 
-    if let Some(file) = files.first().filter(|_| input) {
+    if let Some(file) = files.first().filter(|_| input || errors.is_some()) {
+        if errors.is_some() {
+            let reason = [b"too many files with -q: \"", file.as_bytes(), b"\""].concat();
+            return diag.usage_os(OsStr::from_bytes(&reason), 1);
+        }
         return too_many(&diag, file);
     }
     if ttyfail && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
@@ -462,6 +476,17 @@ pub fn run_with_args(
     }
     if editor.done() {
         return editor.exit.unwrap_or(0).into();
+    }
+    if let Some(file) = errors {
+        let mut said = Vec::new();
+        if let Err(e) = editor.first_errors(file.as_bytes(), &mut said) {
+            if !silent {
+                said.extend([&editor.explain(e)[..], b"\n"].concat());
+                let _ = io::stdout().write_all(&said);
+            }
+            return ExitCode::from(3);
+        }
+        initial.insert(0, b"cc".to_vec());
     }
     editor.opens_nothing = files.is_empty() && tag.is_none();
     if !silent {

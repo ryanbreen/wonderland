@@ -202,13 +202,15 @@ impl Visual {
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
         self.editor.elsewhere = others.chain(pages).collect();
         let windows = &self.windows;
-        self.editor.keep_folds(|id| {
+        let there = |id: usize| {
             let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
             let paged = |page: &tabs::Page| page.has(id);
             id == windows.current
                 || windows.others.contains_key(&id)
                 || windows.pages.iter().any(paged)
-        });
+        };
+        self.editor.keep_folds(there);
+        self.editor.keep_lists(there);
     }
 
     /// The rows and columns that the current window has at least.
@@ -487,6 +489,7 @@ impl Visual {
         self.editor.trails.insert(to, trail);
         let made = crate::scripted::FIRST_WINDOW + self.windows.made + 1;
         self.editor.share_folds(made);
+        self.editor.share_lists(made);
     }
 
     /// Show the text of the window that is current now.
@@ -712,6 +715,12 @@ impl Visual {
                     }
                 }
             }
+            WindowCommand::Before(id) => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                if self.windows.others.contains_key(&id) {
+                    self.windows.before = id;
+                }
+            }
             WindowCommand::Alternate(file) => {
                 let before = self.windows.others.get_mut(&self.windows.before);
                 if let Some(window) = before.filter(|window| window.file != file) {
@@ -898,6 +907,9 @@ impl Visual {
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
         }
+        if key == 13 && self.editor.is_list() {
+            return self.enter_entry(true, out);
+        }
         // The other keys with Ctrl do the same as without it.
         let key = match key {
             8 => b'h',
@@ -996,6 +1008,12 @@ impl Visual {
         Ok(())
     }
 
+    /// Go to the entry of a list in the line of the cursor.
+    pub(crate) fn enter_entry(&mut self, split: bool, out: &mut dyn io::Write) -> Result<()> {
+        self.reset();
+        self.unselect();
+        self.run_unseen(|editor| editor.enter_entry(split, out).map(drop))
+    }
     /// Run a command line that nobody typed, and which the message line does not show.
     pub(crate) fn run_quietly(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         self.run_unseen(|editor| editor.command(line, &mut io::empty(), out))
@@ -1437,6 +1455,7 @@ impl Visual {
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'h' if editor.is_help(editor.number()) => "[Help]".into(),
             b'H' if editor.is_help(editor.number()) => ",HLP".into(),
+            b'q' if editor.is_list() => return Value::Text(name(false)),
             b'w' if editor.flag("previewwindow") => "[Preview]".into(),
             b'W' if editor.flag("previewwindow") => ",PRV".into(),
             b'r' if editor.readonly() => "[RO]".into(),

@@ -654,6 +654,21 @@ impl Editor {
         }
         Ok(())
     }
+    /// Run a program of :make and :grep, whose arguments have their names already.
+    pub(crate) fn run_program(&mut self, program: &[u8], out: &mut dyn Write) -> Result<()> {
+        self.unrestricted()?;
+        self.expect_changes();
+        self.warn_unsaved(out)?;
+        out.flush().map_err(|_| WRITE)?;
+        let mut command = Command::new(OsStr::from_bytes(self.value("shell")));
+        command.arg("-c").arg(OsStr::from_bytes(program));
+        let status = command.stdin(Stdio::inherit()).status();
+        let status = status.map_err(|_| "Cannot execute shell")?;
+        let code = super::value::Value::Number(status.code().unwrap_or(-1).into());
+        self.own_variables.insert(b"shell_error".to_vec(), code);
+        self.tell_here("ShellCmdPost");
+        Ok(())
+    }
     /// What a command gets of the text. Measured: its lines end as those of the file.
     fn for_command(&self, lo: usize, hi: usize) -> Vec<u8> {
         let text = self.buffer.range(lo, hi);
