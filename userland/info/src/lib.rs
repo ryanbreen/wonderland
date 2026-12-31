@@ -7,16 +7,19 @@ mod library;
 mod manual;
 mod pages;
 mod reader;
+mod settings;
 mod view;
 
 use bu_opt::{Arg, Spec};
-use library::{index, matching, split, Library, Place, Source};
+use library::{matching, split, Library, Place, Source};
 use manual::Manual;
+use reader::Habits;
 use std::{
     collections::HashSet,
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Write},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
 };
@@ -42,6 +45,8 @@ Output:
   -k, --apropos=TEXT       print the entries that have TEXT in every index
 Other:
       --vi-keys            use keys like those of vi and less
+  -v, --variable=NAME=VALUE  give a variable of the reader a value
+      --init-file=FILE     read keys and variables from FILE, not ~/.infokey
       --strict-node-location  accepted; pointers are always used as they are
   -h, --help               show this help
       --version            show the version
@@ -61,6 +66,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("where", Some('w'), Arg::Flag),
     Spec::new("location", None, Arg::Flag),
     Spec::new("vi-keys", None, Arg::Flag),
+    Spec::new("variable", Some('v'), Arg::Required),
+    Spec::new("init-file", None, Arg::Required),
     Spec::new("strict-node-location", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
@@ -82,7 +89,6 @@ struct Settings<'a> {
     paths: bool,
     /// Whether a reader shows the nodes. Only it has the manual pages.
     reads: bool,
-    vi: bool,
 }
 
 /// Where to start reading, and what went wrong on the way there.
@@ -121,6 +127,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut settings = Settings::default();
     let mut directories = Vec::new();
     let mut apropos = None;
+    let mut habits = Habits::default();
+    let mut variables = Vec::new();
+    let mut init = None;
     for given in &parsed.options {
         let value = given.value.unwrap_or_default();
         match given.name {
@@ -138,13 +147,29 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             "subnodes" => settings.subnodes = true,
             "show-options" | "usage" => settings.usage = true,
             "where" | "location" => settings.paths = true,
-            "vi-keys" => settings.vi = true,
+            "vi-keys" => habits.vi = true,
+            "variable" => variables.push(word(value)),
+            "init-file" => init = Some(value),
             _ => {}
         }
     }
     let words: Vec<String> = parsed.operands.iter().map(|w| word(w)).collect();
+    customize(&mut habits, init);
+    // The options count more than the file.
+    for variable in variables {
+        if let Err(why) = habits.settings.assign(&variable) {
+            say(why);
+            if settings::Settings::is_needed(&variable) {
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let variable = std::env::var_os("INFOPATH");
-    let library = Library::new(&directories, variable.as_deref());
+    let library = if habits.settings.on("infopath-no-defaults") {
+        Library::with(&directories, variable.as_deref(), &[])
+    } else {
+        Library::new(&directories, variable.as_deref())
+    };
     if let Some(text) = apropos {
         return search_indices(&library, &text);
     }
@@ -169,9 +194,33 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return ExitCode::from(start.status);
         }
         let index = start.index.as_deref();
-        return reader::run(&library, start.places, start.error, settings.vi, index);
+        let all = settings.all;
+        return reader::run(&library, start.places, start.error, habits, index, all);
     }
     print(&library, &settings, start)
+}
+
+/// The most that a file of keys can have. Any file can be named.
+const MOST_KEYS: u64 = 1 << 20;
+
+/// Read the keys and variables of the user: from the file that was named, or else from the one
+/// in the home directory, if it is there.
+fn customize(habits: &mut Habits, named: Option<&OsStr>) {
+    let usual = || std::env::var_os("HOME").map(|home| Path::new(&home).join(".infokey"));
+    let Some(path) = named.map(PathBuf::from).or_else(usual) else {
+        return;
+    };
+    let mut text = Vec::new();
+    let read = File::open(&path).and_then(|file| file.take(MOST_KEYS).read_to_end(&mut text));
+    if read.is_err() {
+        if named.is_some() {
+            say(format_args!("could not open init file {}", path.display()));
+        }
+        return;
+    }
+    for wrong in settings::read(&text, &mut habits.keys, &mut habits.settings) {
+        say(format_args!("\"{}\", {wrong}", path.display()));
+    }
 }
 
 fn finish(result: io::Result<()>, status: u8) -> ExitCode {
@@ -418,19 +467,10 @@ fn paths(library: &Library, settings: &Settings, words: &[String]) -> io::Result
 
 /// --apropos.
 fn search_indices(library: &Library, text: &str) -> ExitCode {
-    let wanted = text.to_lowercase();
-    let mut lines = String::new();
-    for manual in library.manuals() {
-        for (entry, _) in index(&manual) {
-            if entry.label.to_lowercase().contains(&wanted) {
-                let target = match split(&entry.target) {
-                    (Some(_), _) => entry.target.clone(),
-                    (None, node) => format!("({}){node}", manual.short_name()),
-                };
-                lines += &format!("\"{target}\" -- {}\n", entry.label);
-            }
-        }
-    }
+    let found = library.apropos(text).into_iter();
+    let lines: String = found
+        .map(|(target, label)| format!("\"{target}\" -- {label}\n"))
+        .collect();
     if lines.is_empty() {
         say(format_args!(
             "No available info files have '{text}' in their indices"

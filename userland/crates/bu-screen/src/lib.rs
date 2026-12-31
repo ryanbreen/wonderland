@@ -263,7 +263,10 @@ mod tests {
     use super::*;
     #[test]
     fn links_have_the_width_of_their_text() {
-        assert_eq!(columns(b"a \x1b]8;;http://h/1\x1b\\one\x1b]8;;\x07 \x1b[1mb\x1b[m"), 7);
+        assert_eq!(
+            columns(b"a \x1b]8;;http://h/1\x1b\\one\x1b]8;;\x07 \x1b[1mb\x1b[m"),
+            7
+        );
     }
     #[test]
     fn retain_last_frame() {

@@ -190,7 +190,7 @@ fn sequence(bytes: &[u8]) -> Sequence {
                 Some(at) => Sequence::Ended(3 + at),
                 None if rest.len() < 3 => Sequence::Unfinished,
                 None => Sequence::Ended(6),
-            }
+            };
         }
         [27, b'[', body @ ..] => (body, b' '..=b'?'),
         [27, b'O', body @ ..] => (body, b'0'..=b'9'),
@@ -381,14 +381,14 @@ impl Decoder {
                 (Key::Unknown(self.pending[..len].to_vec()), len)
             } else if self.has_begun()
                 || !expired
-                && (matches!(unknown, Sequence::Unfinished)
-                    || START.starts_with(&self.pending)
-                    || self.whole && BACKGROUND.starts_with(&self.pending)
-                    || self
-                        .pending
-                        .strip_prefix(b"\x1b[")
-                        .is_some_and(modified_prefix)
-                    || KEYS.iter().any(|(s, _)| s.starts_with(&self.pending)))
+                    && (matches!(unknown, Sequence::Unfinished)
+                        || START.starts_with(&self.pending)
+                        || self.whole && BACKGROUND.starts_with(&self.pending)
+                        || self
+                            .pending
+                            .strip_prefix(b"\x1b[")
+                            .is_some_and(modified_prefix)
+                        || KEYS.iter().any(|(s, _)| s.starts_with(&self.pending)))
             {
                 return None;
             } else if matches!(unknown, Sequence::Unfinished) && self.pending.len() > 2 {

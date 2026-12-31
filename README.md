@@ -436,7 +436,6 @@ either, it isn't here.
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
-| [`info`](docs/commands/info.md) | More than one window, commands by name (`M-x`), and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |

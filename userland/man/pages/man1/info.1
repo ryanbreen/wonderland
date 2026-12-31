@@ -48,8 +48,7 @@ is then a menu entry.
 \fB\-n\fR, \fB\-\-node=\fInode\fR
 Go to
 .IR node .
-With more than one of these options, each node is printed, or a menu of them is
-shown.
+With more than one of these options, each node is printed, or shown in a window of its own.
 .TP
 .BR \-O ", " \-\-show\-options ", " \-\-usage
 Go to the node on the options of the program that the last
@@ -106,6 +105,15 @@ Use keys like those of
 and
 .BR less (1).
 .TP
+\fB\-v\fR, \fB\-\-variable=\fIname\fB=\fIvalue\fR
+Give a variable a value; see VARIABLES. This counts more than what a file of keys says.
+.TP
+\fB\-\-init\-file=\fIfile\fR
+Read keys and variables from
+.I file
+and not from
+.BR ~/.infokey .
+.TP
 .B \-\-strict\-node\-location
 Accepted. Nodes are always taken from where the manual's table says.
 .TP
@@ -116,9 +124,7 @@ Show usage.
 Show the version.
 .SH KEYS
 .B H
-shows all of the keys, and
-.B l
-goes back from there. The ones for each day are:
+shows all of the keys in a window, and closes it again. The ones for each day are:
 .TP
 .BR SPC ", " DEL
 Forward or back one screen, and on to the next node or the one before.
@@ -148,7 +154,7 @@ Go to the next menu entry or cross reference, and follow it.
 .TP
 .BR m ", " f ", " g
 Follow a menu entry or a cross reference, or go to a node, by name. TAB
-completes the name. No name takes the entry or reference on the line of the cursor,
+completes the name, and TAB again shows all that there are. No name takes the entry or reference on the line of the cursor,
 which the question shows in parentheses.
 .TP
 .BR 1 " to " 9 ", " 0
@@ -171,6 +177,45 @@ Find an entry in the index, and the next one. Entries that are the text come
 first, then those that start with it, and then those that have it in another place
 or with other capital letters. No text opens the index.
 .TP
+.BR M\-/ ", " M\-} ", " M\-{
+Search this node and all that its menus lead to, and go to the next or previous match.
+.TP
+.BR "C\-x 2" ", " "C\-x o" ", " "C\-x 0" ", " "C\-x 1"
+Make two windows of this one, go to the next window, close this one, or close all others. Each
+window has a node of its own, and goes back through its own nodes. C\-x ^ gives this window a line
+of the next one, or as many as the count says, and C\-x t gives each window the same number of lines.
+M\-C\-v moves the next window forward by a screen.
+.TP
+.B M\-C\-f
+Show the footnotes of this node in a window, or close it.
+.TP
+.B C\-x w
+Cut the long lines in this window, or fold them again.
+.TP
+.BR "C\-x C\-b" ", " "C\-x C\-f"
+Show a menu of the nodes that you have seen, or the whole file of a manual.
+.TP
+.B M\-x
+Run a command by its name, with a count too. TAB twice shows all names.
+.B describe\-key
+and
+.B describe\-command
+tell what a key or a command does,
+.B where\-is
+tells the key of a command,
+.B set\-variable
+and
+.B describe\-variable
+are for the variables,
+.B print\-node
+prints this node,
+.B visit\-menu
+shows each node of the menu in a window,
+.B index\-apropos
+looks in the indices of all manuals, and
+.B man
+shows a manual page.
+.TP
 .BI C\-u " number" "\fR, \fP" M\- number
 Do the next move that many times: by a line, a character, a word, a node with ] or [,
 or a link with TAB. The keys that move by a screen move by that many lines, and < and > go to
@@ -185,8 +230,120 @@ goes to the last node that it passed.
 Show the manual's file and the line of the cursor.
 .TP
 .B q
-Quit.
+Close this window, or quit when there is no other. C\-x C\-c quits with all of them.
+.SH VARIABLES
+.BR \-\-variable ,
+a file of keys, or
+.B M\-x set\-variable
+gives them a value. Each is here with what it can be, and what it is at first. A style is a list of
+these, with commas between them: the colors black, red, green, yellow, blue, magenta, cyan, white, and
+nocolor; the same with bg before them for the background; and underline, standout, bold, blink, and
+regular.
+.TP
+\fBactive\-link\-style\fR (style; bold)
+How the entry or reference looks that RET follows.
+.TP
+\fBautomatic\-footnotes\fR (On or Off; Off)
+Show the footnotes of each node in a window of their own.
+.TP
+\fBautomatic\-tiling\fR (On or Off; Off)
+Give all windows the same number of lines when one opens or closes.
+.TP
+\fBcursor\-movement\-scrolls\fR (On or Off; On)
+Go on to other nodes when the cursor moves past an end of this one.
+.TP
+\fBerrors\-ring\-bell\fR (On or Off; On)
+Ring the bell when a key cannot do its work.
+.TP
+\fBfollow\-strategy\fR (remain or path; remain)
+Look for another manual beside the one that names it first, or only in the directories of INFOPATH.
+.TP
+\fBhide\-note\-references\fR (On or Off; Off)
+Leave out the marks of menu entries and references, and the names of their nodes.
+.TP
+\fBhighlight\-searches\fR (On or Off; On)
+Mark the matches of the last search.
+.TP
+\fBinfopath\-no\-defaults\fR (On or Off; Off)
+Never look in the usual directories.
+.TP
+\fBlink\-style\fR (style; underline)
+How entries and references look.
+.TP
+\fBmatch\-style\fR (style; standout)
+How matches look.
+.TP
+\fBmin\-search\-length\fR (number; 1)
+How many characters a search needs.
+.TP
+\fBmouse\fR (Off or normal\-tracking; Off)
+Move the window with the wheel of the mouse.
+.TP
+\fBnodeline\fR (no, pointers, or print; pointers)
+What to show of the first line of a node: nothing, its pointers, or all of it.
+.TP
+\fBscroll\-behavior\fR (Continuous, Next Only, or Page Only; Continuous)
+Where a screen past the end of a node leads: to the next node in the order of the manual, to the one that Next names, or nowhere.
+.TP
+\fBscroll\-last\-node\fR (Stop or Top; Stop)
+What comes after the last node.
+.TP
+\fBscroll\-step\fR (number; 1)
+How many lines the window moves when the cursor leaves it. With 0, the cursor's line is then in the middle.
+.TP
+\fBsearch\-skip\-screen\fR (On or Off; Off)
+Go on with a search behind what is on the screen.
+.TP
+\fBshow\-index\-match\fR (On or Off; On)
+Show in an index entry which part of it was looked for.
+.TP
+\fBvisible\-bell\fR (On or Off; Off)
+Flash the screen in place of the bell.
+.PP
+.BR gc\-compressed\-files ", " ISO\-Latin ", and " key\-time
+are accepted, and change nothing.
+.SH KEY FILES
+.B ~/.infokey
+can have keys and variables of your own. Each line is one key or one variable, and one that starts with
+.B #
+is a comment, but for these, which start a section:
+.B #info
+for the keys while you read, which is also the first section without this line;
+.B #echo\-area
+for those in an answer; and
+.B #var
+for variables, as \fIname\fB=\fIvalue\fR without blanks around the sign.
+.B #stop
+in one of the first two turns the usual keys off, so that only those in the file count.
+.PP
+A key is one or more characters without blanks between them, then a blank, and the name of a command that
+.B M\-x
+knows, or
+.B invalid
+to turn the key off. The first line for a key counts. A control character is \fB^x\fR, and these stand for
+other keys: \fB\ee\fR for ESC, \fB\en\fR for RET, \fB\et\fR for TAB, \fB\eb\fR for backspace,
+\fB\em\fIx\fR for M\-\fIx\fR, and \fB\eku\fR, \fB\ekd\fR, \fB\ekl\fR, \fB\ekr\fR,
+\fB\ekU\fR, \fB\ekD\fR, \fB\ekh\fR, \fB\eke\fR, and \fB\ekx\fR for the arrows up, down, left, and
+right, PageUp, PageDown, Home, End, and Delete. A \e before any other character stands for that character.
+A line that is wrong is reported, and the others count.
+.PP
+.EX
+#info
+^xq    quit
+\emz    history\-node
+\ekr    next\-node
+#var
+link\-style=blue
+scroll\-behavior=Page Only
+.EE
 .SH ENVIRONMENT
+.TP
+.B INFO_PRINT_COMMAND
+The command that
+.B print\-node
+gives a node to,
+.B lpr
+without it. A > and the name of a file writes the node to that file.
 .TP
 .B INFOPATH
 A list of directories with manuals, with colons between them. An empty name in
@@ -200,6 +357,9 @@ without any, a manual that names UTF\-8 as its coding is written in ASCII: curly
 straight ones, some letters and signs in other forms, and each byte of the others as a
 question mark.
 .SH FILES
+.TP
+.B ~/.infokey
+Keys and variables; see KEY FILES.
 .TP
 .I dir
 The menu of manuals in each directory. On a terminal, they are shown as one.
@@ -245,13 +405,9 @@ Look for a subject in the indices of all manuals.
 info \-k "exit status"
 .EE
 .SH NOTES
-Files that set keys and variables, sessions that are saved and restored,
-more than one window, and commands by name (M\-x) are not provided. A count before } or {
-changes nothing. The options \-v, \-x, \-R,
-\-\-raw\-escapes, \-\-no\-raw\-escapes, \-\-show\-malformed\-multibytes, \-\-debug, \-\-dribble,
-\-\-init\-file, and \-\-restore are refused. A manual page is not shown in place of a missing
-manual; use
-.BR man (1).
+A count before } or { changes nothing. These options are refused: \-R, \-\-raw\-escapes,
+\-\-no\-raw\-escapes, \-\-show\-malformed\-multibytes, \-x, \-\-debug, \-\-speech\-friendly, and
+\-\-dribble and \-\-restore, which save the keys of a session and type them again.
 .PP
 The text of a manual is taken as UTF\-8, whatever other coding it names. All files of a
 manual can have 64 MiB together, and a larger one is refused.
