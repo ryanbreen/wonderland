@@ -68,6 +68,7 @@ pub mod privilege;
 pub mod procctl;
 pub mod products;
 pub mod procinfo;
+pub mod quota;
 pub mod real_time;
 pub mod sched;
 mod signal_text;

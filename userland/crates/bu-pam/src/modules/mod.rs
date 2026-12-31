@@ -10,6 +10,7 @@ mod home;
 mod namespace;
 mod oath;
 mod quality;
+mod quota;
 mod secrets;
 mod small;
 mod tell;
@@ -114,6 +115,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_pwquality.so").password(quality::check),
     Module::new("pam_rootok.so").auth(small::rootok, success).account(small::rootok).password(small::rootok),
     Module::new("pam_securetty.so").auth(small::securetty, success).account(small::securetty),
+    Module::new("pam_setquota.so").session(quota::set, success),
     Module::new("pam_shells.so").auth(small::shells, success).account(small::shells),
     Module::new("pam_succeed_if.so").all(small::succeed_if, ignore),
     Module::new("pam_time.so").account(when::time),

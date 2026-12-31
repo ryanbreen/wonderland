@@ -1159,6 +1159,7 @@ dependencies = [
  "bu-diag",
  "bu-hash",
  "bu-mac",
+ "bu-mount",
  "bu-shadow",
  "bu-sqlite",
  "bu-sys",

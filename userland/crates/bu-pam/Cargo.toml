@@ -11,6 +11,7 @@ bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
 bu-hash = { path = "../bu-hash" }
 bu-mac = { path = "../bu-mac" }
+bu-mount = { path = "../bu-mount" }
 bu-shadow = { path = "../bu-shadow" }
 bu-sqlite = { path = "../bu-sqlite" }
 bu-sys = { path = "../bu-sys" }
