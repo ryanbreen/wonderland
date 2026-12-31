@@ -218,6 +218,23 @@ fn a_look_behind_in_a_long_line_takes_no_time_for_each_byte_before_it() {
 }
 
 #[test]
+fn a_sign_moves_with_its_line_and_the_one_with_the_highest_priority_shows() {
+    let mut vi = edit(
+        b"one\ntwo\nthree",
+        b":sign define low text=>\r:sign define high text=!!\r:sign place 1 line=2 name=low\r\
+          :sign place 2 line=2 name=high priority=20\r:1d\r",
+    );
+    let first = |vi: &mut Visual| vi.frame(5, 20).0.swap_remove(0);
+    let holds = |row: Vec<u8>, what: &[u8]| row.windows(what.len()).any(|part| part == what);
+    assert!(holds(first(&mut vi), b"!!"));
+    press(&mut vi, b":sign unplace 2\r");
+    assert!(holds(first(&mut vi), b"> "));
+    press(&mut vi, b"dd");
+    vi.frame(5, 20);
+    assert_eq!(vi.editor.buffer.bytes(), b"three\n");
+}
+
+#[test]
 fn keys_that_ex_types_have_the_width_of_a_terminal() {
     let mut ed = edit(b"some words of a line\nand of another one", b"").editor;
     ed.typist = Some(Box::new(Visual::typist()));

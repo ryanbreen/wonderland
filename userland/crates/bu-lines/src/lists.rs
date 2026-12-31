@@ -163,8 +163,8 @@ pub(crate) struct Lists {
     pub of_window: BTreeMap<usize, usize>,
     last_key: usize,
     last_id: usize,
-    /// The files that entries name, or did.
-    files: HashSet<usize>,
+    /// The files that entries name, or did, and those with signs.
+    pub files: HashSet<usize>,
     /// The command line that runs, which becomes the title of a list.
     pub line: Vec<u8>,
 }
@@ -322,11 +322,12 @@ impl Editor {
             .filter(|entry| entry.file == number);
         let lines = own.flat_map(|entry| [entry.line, entry.end_line]);
         let lines = lines.filter_map(|line| usize::try_from(line).ok().filter(|line| *line > 0));
-        let lines: Vec<usize> = lines.collect();
+        let mut lines: Vec<usize> = lines.collect();
+        lines.extend(self.signs.lines(number));
         self.buffer.lines.follow(lines);
     }
     /// Bring the entries to where their lines are.
-    pub(crate) fn settle_entries(&mut self) {
+    pub fn settle_entries(&mut self) {
         if self.lists.files.is_empty() {
             return;
         }
@@ -342,6 +343,7 @@ impl Editor {
         let Some(moved) = moved.filter(|moved| !moved.is_empty()) else {
             return;
         };
+        self.signs.move_with(file, &moved);
         let lists = self.lists.stacks.values_mut();
         let lists = lists.flat_map(|stack| &mut stack.lists);
         for entry in lists.flat_map(|list| &mut list.entries) {

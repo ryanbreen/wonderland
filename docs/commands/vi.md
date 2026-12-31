@@ -7,7 +7,7 @@ Edit text on a terminal screen.
 Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Vim9 script, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
+> **What's missing:** Vim9 script, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
@@ -793,6 +793,24 @@ Code of about 30 kinds is colored by what its words are, and so are messages, ma
 - **`:NoMatchParen`**, **`:DoMatchParen`**\
   Do not show the bracket that belongs to the one at the cursor, or show it again. `:let` `g:loaded_matchparen` = 1 in a startup file does the first too.
 
+### Signs
+
+A sign is a mark of one or two characters beside a line, with looks for the mark, the line, and its number.
+
+- **`:sig define NAME text=>> texthl=GROUP linehl=GROUP numhl=GROUP culhl=GROUP`**\
+  Describe the sign NAME: its characters, and the groups for them, for the whole line, for the number of the line, and for the characters while the cursor is in the line. `:sig undefine NAME` forgets it.
+
+- **`:sig place ID line=N name=NAME [group=G] [priority=P] [file=FILE | buffer=B]`**\
+  Put it beside a line of a text, under a number that you choose. Without a group it is a global one. Of several beside one line the one with the highest priority shows, which is 10 without a word of yours, and of equal ones the newest. Signs move with their lines as you edit.
+
+- **`:sig unplace ID`**, **`:sig unplace * [group=G] [file=FILE]`**, **`:sig jump ID file=FILE`**\
+  Take one away, or all, and go to one.
+
+- **`:sig list`**, **`:sig place`**\
+  List what signs there are, and where they are.
+
+The option `signcolumn` says where they show. A script has `sign_define()`, `sign_place()`, and others: see [vimscript(5)](vimscript.5.md).
+
 ### Modelines
 
 With the option `modeline`, a line such as `# vim: set ts=4 et:` among the first or the last lines of a file, as many as `modelines` says, sets options for that file. A file can come from anywhere, so only options on a list can be set there: arabic, autoindent, binary, bomb, breakindent, cindent, cinkeys, cinoptions, cinscopedecls, cinwords, colorcolumn, comments, commentstring, concealcursor, conceallevel, copyindent, cursorcolumn, cursorline, cursorlineopt, endoffile, expandtab, fileformat, filetype, fixendofline, foldcolumn, foldenable, foldignore, foldlevel, foldmarker, foldmethod, foldminlines, foldnestmax, formatlistpat, formatoptions, iminsert, imsearch, indentkeys, infercase, iskeyword, linebreak, lisp, lispoptions, list, matchpairs, modifiable, nrformats, number, numberwidth, preserveindent, quoteescape, readonly, relativenumber, rightleft, rightleftcmd, shiftwidth, shortname, signcolumn, smartindent, smoothscroll, softtabstop, spell, spellcapcheck, spelllang, spelloptions, suffixesadd, synmaxcol, syntax, tabstop, textwidth, varsofttabstop, vartabstop, wincolor, wrap, and wrapmargin. The name that syntax, filetype, wincolor, or spelllang gets can have no blank and no sign that means something in a command. Any other one is the error E520, or E992 where its value is an expression, such as foldexpr, and one that has no effect in vi and that all files share is passed over. Vim allows some more, among them `bufhidden`, `buftype`, `swapfile`, `undolevels`, and eventignorewin, with which a file could make vi forget your edits, or keep your autocommands from running.
@@ -853,7 +871,7 @@ Short names are in parentheses.
 - `matchpairs` (mps) has the characters that `%` and `showmatch` go between, as in `(:),<:>`, and `matchtime` (mat) is how many tenths of a second `showmatch` shows one.
 - `scrolljump` is the least number of rows to scroll, or below 0 a percentage of the window.
 - `title` puts the name of the file in the title of the terminal's window, if the terminal is one that can have a title. `titlestring` is what it is then, with the items of `statusline`.
-- `signcolumn=yes` leaves two empty columns at the left.
+- `signcolumn` has the two columns at the left for signs: `auto` only while the text has signs, `yes` always, `no` never, and `number` in place of the number of the line, if numbers show.
 - `visualbell` flashes the screen for a beep, and not even that with an empty `t_vb`.
 - With `nomore`, long output does not stop.
 
@@ -1101,7 +1119,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 ## Limits
 
 - What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
-- A plug-in that needs one of these does not work, or not all of it: Vim9 script, signs, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- A plug-in that needs one of these does not work, or not all of it: Vim9 script, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
 - The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.
@@ -1119,7 +1137,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:arglocal` and `:argglobal`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for a terminal and for the letters of other languages, `:tmap` and `:lmap`, are kept and do nothing.
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:terminal`, encryption, spelling, and signs.
+- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:terminal`, encryption, and spelling.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
@@ -1144,7 +1162,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping that maps to itself stops after 32 steps.
 - The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. `:set all&` is refused, and `:setl ul?` shows the value for all while the file has none of its own, where Vim shows `-123456`.
-- `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
+- `t_vb` can only be empty or what it is. Signs have no icons. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.
 - A count is at most 100000, except before a command that goes to a line or a column or takes whole lines, such as G, j, and dd. A command that would make more than 1 GiB of text is refused.

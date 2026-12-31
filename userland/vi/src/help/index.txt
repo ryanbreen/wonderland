@@ -443,6 +443,8 @@ COMMANDS                                                        *ex-cmd-index*
 |:NoMatchParen| |:DoMatchParen|
         Do not show the bracket that belongs to the one at the cursor, or show
         it again.
+|:sig| |:sign|
+        Describe the sign NAME:
 |:w| |:write|
         Read or write with an encoding, whatever fencs and fenc say.
 |:t|

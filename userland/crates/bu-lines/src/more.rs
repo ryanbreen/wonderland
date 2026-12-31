@@ -160,6 +160,8 @@ pub(crate) enum More {
     Help(Help),
     /// The lists of errors, in errors.rs: the quickfix list, or a location list.
     Errors(Errors, bool),
+    /// Signs beside the lines, in signs.rs.
+    Sign,
     /// Refused, with the reason.
     Refused(&'static str),
 }
@@ -406,6 +408,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("sandbox", 3, More::Before(Modifier::Sandbox)),
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
+    ("sign", 3, More::Sign),
     ("defer", 4, More::Scripted),
     ("def", 3, More::Refused(VIM9)),
     ("vim9cmd", 4, More::Refused(VIM9)),
@@ -1970,6 +1973,7 @@ impl Editor {
                 Colors::Brackets(on) => self.colors.brackets = on,
             },
             More::Help(what) => self.help(what, args, bang, out)?,
+            More::Sign => self.sign(args, out)?,
             More::Errors(what, location) => {
                 return self.errors((what, location), bang, range, args, input, out)
             }

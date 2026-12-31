@@ -1517,6 +1517,10 @@ impl Editor {
     }
 
     pub(crate) fn store_number(&mut self, key: &'static str, n: usize) {
+        if key == "undolevels" {
+            // Vim's reference manual, undo-close-block: also with the value that it has.
+            self.buffer.settle();
+        }
         let all = self.is_for_all(key);
         let own = &mut self.settings.own.numbers;
         match own.get_mut(key) {
@@ -2542,7 +2546,6 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         "breakindentopt" => part.starts_with(b"list:"),
         // One row of a line that has many.
         "cursorlineopt" => part == b"screenline",
-        "signcolumn" => part == b"number",
         // Differences between two texts.
         "foldmethod" => part == b"diff",
         "fillchars" => starts(part, &["stl:", "stlnc:", "diff:"]),
@@ -2633,8 +2636,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             known.contains(&part)
         }),
         "commentstring" => value.is_empty() || value.windows(2).any(|part| part == b"%s"),
-        // The sign column has nothing to show, but it can have its place.
-        "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
+        "signcolumn" => [&b"auto"[..], b"no", b"number", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
         "t_Co" => !value.is_empty() && value.iter().all(u8::is_ascii_digit),
         // What vi sends, and all that is painted here has its own background.

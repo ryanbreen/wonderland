@@ -508,7 +508,9 @@ impl Buffer {
         self.start_change();
         self.alter();
         let count = kept.len();
+        self.lines.singly = true;
         let old = self.lines.splice(at..end, kept);
+        self.lines.singly = false;
         let ends = b"<>".map(|key| self.mark_of(key));
         for (Line { id, .. }, place) in gone {
             let Some(new) = self.lines.get(place).or(self.lines.last()) else {

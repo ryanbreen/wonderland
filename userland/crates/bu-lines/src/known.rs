@@ -311,6 +311,15 @@ const FUNCTIONS: &[Known] = &{
         ("sha256", 1, 1, "s", Nothing),
         ("shellescape", 1, 2, "s", Nothing),
         ("shiftwidth", 0, 1, "n", Nothing),
+        ("sign_define", 1, 2, ".D", Script),
+        ("sign_getdefined", 0, 1, "", Nothing),
+        ("sign_getplaced", 0, 2, ".D", Nothing),
+        ("sign_jump", 3, 3, "ns.", Windows),
+        ("sign_place", 4, 5, "nss.D", Script),
+        ("sign_placelist", 1, 1, "L", Script),
+        ("sign_undefine", 0, 1, "", Script),
+        ("sign_unplace", 1, 2, "SD", Script),
+        ("sign_unplacelist", 1, 1, "L", Script),
         ("simplify", 1, 1, "s", Nothing),
         ("sin", 1, 1, "f", Nothing),
         ("sinh", 1, 1, "f", Nothing),
@@ -536,7 +545,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
-        path_extra persistent_undo quickfix reltime smartindent statusline syntax system termguicolors \
+        path_extra persistent_undo quickfix reltime signs smartindent statusline syntax system termguicolors \
         textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {

@@ -36,12 +36,15 @@ pub(crate) struct Lines {
     /// Rows that lists outside of the text name: each one as they have it, and where it is now.
     anchors: Vec<(usize, usize)>,
     moved: bool,
+    /// The lines that go away do so one after the other, as with :g.
+    pub singly: bool,
 }
 
 /// Lines went away at a row, counted from 0, and others came there. What names a line after
 /// them goes with it. Measured: a line that is gone leaves its number to what named it.
-fn shift(anchors: &mut [(usize, usize)], row: usize, gone: usize, come: usize) -> bool {
-    let after = |now: &usize| *now > row + gone;
+/// So does one after the last line, `len` before that.
+fn shift(anchors: &mut [(usize, usize)], [row, gone, come]: [usize; 3], len: usize) -> bool {
+    let after = |now: &usize| *now > row + gone && *now <= len;
     let mut any = false;
     for (_, now) in anchors.iter_mut().filter(|(_, now)| after(now)) {
         *now = *now - gone + come;
@@ -206,12 +209,13 @@ impl Lines {
     /// Lines came in the place of others. One that has the identity of another is that line with
     /// another text.
     fn move_folds(&mut self, at: usize, old: &[Line], new: usize) {
+        let mut before = self.len + old.len() - new;
         if old.is_empty() {
             for folds in &mut self.folds {
                 folds.insert(at, new);
                 folds.change(at..at + new);
             }
-            self.moved |= shift(&mut self.anchors, at, 0, new);
+            self.moved |= shift(&mut self.anchors, [at, 0, new], before);
             return;
         }
         let ids: Vec<_> = self.range(at..at + new).map(|line| line.id).collect();
@@ -228,7 +232,18 @@ impl Lines {
         // How many of the lines that are here now have their place already.
         let (mut done, mut gone) = (0, 0);
         let mut turn = |row: usize, gone: usize, come: usize| {
-            self.moved |= gone != come && shift(&mut self.anchors, row, gone, come);
+            if self.singly && gone > 1 {
+                // Each one leaves the number of the first of them.
+                let within = self
+                    .anchors
+                    .iter_mut()
+                    .filter(|(_, now)| (row + 2..=row + gone).contains(now));
+                for (_, now) in within {
+                    (*now, self.moved) = (row + 1, true);
+                }
+            }
+            self.moved |= gone != come && shift(&mut self.anchors, [row, gone, come], before);
+            before = before - gone + come;
             for folds in &mut folds {
                 if gone > 0 {
                     folds.remove(row..row + gone);

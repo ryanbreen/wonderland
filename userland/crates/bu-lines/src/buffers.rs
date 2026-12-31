@@ -1825,6 +1825,7 @@ impl Editor {
         self.others[at].local.drop_text("buftype");
         self.others[at].unused = true;
         self.maps.forget(number);
+        self.signs.forget_file(number);
         // The commands for the events that came meanwhile can still look at them.
         if !self
             .events
@@ -1863,6 +1864,7 @@ impl Editor {
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
         self.maps.forget(number);
+        self.signs.forget_file(number);
         let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain(|jump| jump.file != number);

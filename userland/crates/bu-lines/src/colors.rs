@@ -155,10 +155,11 @@ pub enum Part {
     Folded,
     FoldColumn,
     CursorLineFold,
+    CursorLineSign,
     QuickFixLine,
     Conceal,
 }
-const PARTS: [&str; 40] = [
+const PARTS: [&str; 41] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -197,6 +198,7 @@ const PARTS: [&str; 40] = [
     "Folded",
     "FoldColumn",
     "CursorLineFold",
+    "CursorLineSign",
     "QuickFixLine",
     "Conceal",
 ];
@@ -460,7 +462,7 @@ fn word(text: &[u8]) -> (&[u8], &[u8]) {
 }
 
 impl Colors {
-    fn group(&mut self, name: &str) -> usize {
+    pub(crate) fn group(&mut self, name: &str) -> usize {
         let key = name.to_ascii_lowercase();
         if let Some(&at) = self.names.get(&key) {
             return at;

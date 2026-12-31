@@ -937,6 +937,24 @@ and returns the number that matchdelete takes, and clearmatches() takes all away
 .TP
 .B :NoMatchParen, :DoMatchParen
 Do not show the bracket that belongs to the one at the cursor, or show it again. :let g:loaded_matchparen = 1 in a startup file does the first too.
+.SS Signs
+A sign is a mark of one or two characters beside a line, with looks for the mark, the line, and its number.
+.TP
+.B :sig define NAME text=>> texthl=GROUP linehl=GROUP numhl=GROUP culhl=GROUP
+Describe the sign NAME: its characters, and the groups for them, for the whole line, for the number of the line, and for the characters while the cursor is in the line. \fB:sig undefine NAME\fR forgets it.
+.TP
+.B :sig place ID line=N name=NAME [group=G] [priority=P] [file=FILE | buffer=B]
+Put it beside a line of a text, under a number that you choose. Without a group it is a global one. Of several beside one line the one with the highest priority shows, which is 10 without a word of yours, and of equal ones the newest.
+Signs move with their lines as you edit.
+.TP
+.B :sig unplace ID, :sig unplace * [group=G] [file=FILE], :sig jump ID file=FILE
+Take one away, or all, and go to one.
+.TP
+.B :sig list, :sig place
+List what signs there are, and where they are.
+.PP
+The option \fBsigncolumn\fR says where they show. A script has sign_define(), sign_place(), and others: see
+.BR vimscript (5).
 .SS Modelines
 With the option \fBmodeline\fR, a line such as \fB# vim: set ts=4 et:\fR among the first or the last lines of a file, as many as \fBmodelines\fR says, sets
 options for that file. A file can come from anywhere, so only options on a list can be set there:
@@ -1030,7 +1048,7 @@ tenths of a second \fBshowmatch\fR shows one.
 \fBtitle\fR puts the name of the file in the title of the terminal's window, if the terminal is one that can have a title.
 \fBtitlestring\fR is what it is then, with the items of \fBstatusline\fR.
 .IP \(bu 2
-\fBsigncolumn=yes\fR leaves two empty columns at the left.
+\fBsigncolumn\fR has the two columns at the left for signs: \fBauto\fR only while the text has signs, \fByes\fR always, \fBno\fR never, and \fBnumber\fR in place of the number of the line, if numbers show.
 .IP \(bu 2
 \fBvisualbell\fR flashes the screen for a beep, and not even that with an empty \fBt_vb\fR.
 .IP \(bu 2
@@ -1390,7 +1408,7 @@ endif
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, signs, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs one of these does not work, or not all of it: Vim9 script, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
@@ -1442,7 +1460,7 @@ Maps for a terminal and for the letters of other languages, :tmap and :lmap, are
 Of the options of Vim, \-C, \-d, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
 These parts of Vim are not here: the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :mksession and :mkview, :terminal, encryption,
-spelling, and signs.
+and spelling.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.
@@ -1515,7 +1533,7 @@ A mapping that maps to itself stops after 32 steps.
 The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. \fB:set all&\fR is refused, and \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
 .IP \(bu 2
 t_vb can only be empty or what it is.
-signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
+Signs have no icons. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 .IP \(bu 2
 After the answer to a question of confirm, no key has to be pressed to go on. :only does not ask, and :confirm for a text without a name says
 that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also

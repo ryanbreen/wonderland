@@ -923,11 +923,26 @@ impl Visual {
             let holds =
                 |pos: Pos| hidden.map_or(row, |(_, last)| last) >= pos.row && row <= pos.row;
             let current = lined && row == here.row && hidden.is_none();
+            let beside = self.editor.beside(row).filter(|_| hidden.is_none());
+            let of = |group: &[u8]| match group {
+                b"" => None,
+                group => Some(self.editor.colors.named(group)),
+            };
+            let line_look = beside.as_ref().and_then(|beside| of(&beside.line));
             let behind = Behind {
                 line: match entry == Some(row) {
                     true => Some(self.look_of(Part::QuickFixLine)),
-                    false => (current && whole && self.anchor.is_none())
-                        .then(|| self.look_of(Part::CursorLine)),
+                    false => {
+                        let own = current && whole && self.anchor.is_none();
+                        let own = own.then(|| self.look_of(Part::CursorLine));
+                        // Vim's reference manual, sign-priority.
+                        let strong = beside.as_ref().is_some_and(|beside| beside.strong);
+                        match (line_look, own) {
+                            (Some(line), Some(own)) if strong => Some(own.under(line)),
+                            (Some(line), Some(own)) => Some(line.under(own)),
+                            (line, own) => line.or(own),
+                        }
+                    }
                 },
                 columns: match current {
                     // Measured: the column of the cursor shows in the other lines.
@@ -988,6 +1003,22 @@ impl Visual {
                     }
                 }
             }
+            let in_number = self.signs_for_numbers() && beside.is_some();
+            if let (Some(beside), Some(head)) = (&beside, heads.first_mut().filter(|_| skip == 0)) {
+                // Measured: the first row has it, and the number goes also where there is no text.
+                let text = match beside.text.is_empty() {
+                    true => b"  ",
+                    false => &beside.text[..],
+                };
+                if signs == 2 {
+                    head.splice(..signs, text.iter().copied());
+                } else if in_number && number > 2 {
+                    let mut own = vec![b' '; number - 3];
+                    own.extend_from_slice(text);
+                    own.push(b' ');
+                    *head = own;
+                }
+            }
             if signs + number > 0 {
                 let own = self.look_of(match row.cmp(&self.pos.row) {
                     _ if hidden.is_some() => Part::Folded,
@@ -1000,11 +1031,35 @@ impl Visual {
                     true => self.look_of(Part::LineNr),
                     false => own,
                 };
-                for (line, head) in painted.iter_mut().zip(&heads) {
-                    let mut text = dressed(self.look_of(Part::SignColumn), &head[..signs]);
-                    text.extend(dressed(numbers, &head[signs..]));
+                let numbers = beside
+                    .as_ref()
+                    .and_then(|beside| of(&beside.number))
+                    .unwrap_or(numbers);
+                let column = self.look_of(match current {
+                    true => Part::CursorLineSign,
+                    false => Part::SignColumn,
+                });
+                let sign = beside.as_ref().filter(|beside| !beside.text.is_empty());
+                let sign = sign.map(|beside| {
+                    let own = of(&beside.current).filter(|_| current);
+                    own.or_else(|| of(&beside.look)).unwrap_or(column)
+                });
+                for (i, (line, head)) in painted.iter_mut().zip(&heads).enumerate() {
+                    let first = i + skip == 0;
+                    // The text of the sign can have more bytes than cells.
+                    let (width, look) = match sign.filter(|_| first) {
+                        Some(look) => (head.len() - number * usize::from(signs > 0), look),
+                        None => (signs, column),
+                    };
+                    let numbers = match in_number && first {
+                        true => look,
+                        false => numbers,
+                    };
+                    let width = if signs > 0 { width } else { 0 };
+                    let mut text = dressed(look, &head[..width]);
+                    text.extend(dressed(numbers, &head[width..]));
                     line.text.splice(0..0, text);
-                    line.cells += head.len();
+                    line.cells += signs + number;
                 }
                 if aside > 0 {
                     // Measured: they are over the number.
@@ -1346,6 +1401,7 @@ impl Visual {
         self.editor.set_message_rows(below);
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
+        self.editor.settle_entries();
         self.arrange();
         if self.settled_at.is_none() {
             self.settle_folds();

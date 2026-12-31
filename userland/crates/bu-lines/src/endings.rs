@@ -35,6 +35,8 @@ enum Kind {
     Looks,
     /// The groups alone.
     Groups,
+    /// The arguments of `:sign`.
+    Signs,
     /// Another command.
     Command,
 }
@@ -72,6 +74,7 @@ impl Kind {
             "colorscheme" => Self::Schemes,
             "highlight" => Self::Looks,
             "match" | "2match" | "3match" => Self::Groups,
+            "sign" => Self::Signs,
             "tag" | "stag" | "tselect" | "stselect" | "tjump" | "stjump" => Self::Tags,
             "vertical" | "aboveleft" | "leftabove" | "belowright" | "rightbelow" | "topleft"
             | "botright" | "tab" | "windo" | "tabdo" | "bufdo" | "argdo" => Self::Command,
@@ -195,6 +198,11 @@ impl Editor {
             if first(args, b'"').is_some() {
                 return None;
             }
+            if let Kind::Signs = kind {
+                let (at, all) = self.sign_words(words);
+                let from = line.len() - words.len() + at;
+                return Some((from, all.into_iter().map(plain).collect()));
+            }
             let words = words.strip_prefix(b">>").unwrap_or(words);
             let word =
                 last(words, |b| b == b' ' || b == b'\t').map_or(words, |at| &words[at + 1..]);
@@ -257,7 +265,7 @@ impl Editor {
                     all.into_iter().filter(same).map(plain).collect()
                 }
                 Kind::Options => return Some(self.option_endings(line, word)),
-                Kind::Command => return None,
+                Kind::Command | Kind::Signs => return None,
             };
             return Some((line.len() - word.len(), found));
         }

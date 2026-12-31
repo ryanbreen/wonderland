@@ -71,6 +71,7 @@ mod replace;
 mod script;
 mod session;
 pub mod settings;
+pub mod signs;
 mod sources;
 mod startup;
 pub mod status;
@@ -257,6 +258,7 @@ pub struct Editor {
     pub elsewhere: Vec<usize>,
     /// The quickfix list and the location lists.
     pub(crate) lists: lists::Lists,
+    pub(crate) signs: signs::Signs,
     /// The number of the window that has the cursor, how many there are on its tab page, the
     /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,

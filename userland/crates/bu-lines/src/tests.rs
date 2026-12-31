@@ -1650,7 +1650,6 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         "1 1 1 1 ninja -v  inclusive\n"
     );
     // Of a list what is here stays. One value that is not here leaves the option as it is.
-    run(&mut e, "set signcolumn=yes").unwrap();
     for (asked, stays) in [
         ("virtualedit=block,onemore", "onemore"),
         ("virtualedit=all", ""),
@@ -1659,7 +1658,6 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
         ("formatoptions=croqwan", "roqcn"),
         ("belloff=esc,error", ""),
-        ("signcolumn=number", "yes"),
         ("foldmethod=diff", "manual"),
         ("fillchars=stl:-,vert:x", "vert:x"),
     ] {

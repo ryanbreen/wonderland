@@ -36,7 +36,7 @@ pub(crate) struct LaidOut {
     rows: Rc<Rows>,
     /// Whether list marks the ends of the lines.
     ends: bool,
-    basis: (u64, bool, usize, usize, bool),
+    basis: (u64, bool, usize, usize, bool, bool),
 }
 
 /// Where one character is.
@@ -321,21 +321,37 @@ impl Visual {
         self.editor.num("foldcolumn").min(self.width() - 1)
     }
 
-    /// The columns of signcolumn, where nothing shows because nothing here has signs.
+    /// The columns for signs in front of the numbers.
     pub(crate) fn sign_width(&self) -> usize {
-        match self.editor.value("signcolumn") {
-            b"yes" => 2.min(self.width() - 1 - self.fold_width()),
-            _ => 0,
+        let shows = match self.editor.value("signcolumn") {
+            b"yes" => true,
+            b"no" => false,
+            b"number" if self.has_numbers() => false,
+            _ => self.editor.has_signs(),
+        };
+        match shows {
+            true => 2.min(self.width() - 1 - self.fold_width()),
+            false => 0,
         }
+    }
+    fn has_numbers(&self) -> bool {
+        self.editor.numbered() || self.editor.flag("relativenumber")
+    }
+    /// Whether signs take the place of numbers.
+    pub(crate) fn signs_for_numbers(&self) -> bool {
+        self.editor.value("signcolumn") == b"number"
+            && self.has_numbers()
+            && self.editor.has_signs()
     }
 
     pub(crate) fn number_width(&self) -> usize {
-        if !self.editor.numbered() && !self.editor.flag("relativenumber") {
+        if !self.has_numbers() {
             return 0;
         }
         let least = self.editor.num("numberwidth");
         let digits = self.end().to_string().len();
         let room = self.width() - 1 - self.fold_width() - self.sign_width();
+        let digits = digits.max(if self.signs_for_numbers() { 2 } else { 1 });
         (digits + 1).max(least).min(room)
     }
 
@@ -352,6 +368,7 @@ impl Visual {
             self.end().ilog10() as usize,
             self.width(),
             self.line_sign().is_some(),
+            self.editor.has_signs(),
         );
         let mut layout = self.lines_laid.borrow_mut();
         let known = layout.take().filter(|layout| layout.basis == basis);

@@ -324,6 +324,7 @@ impl More {
             | More::Tab(Tabs::List)
             | More::Tag(Tags::List) => Nothing,
             More::Map(_)
+            | More::Sign
             | More::Messages
             | More::Digraphs
             | More::Colors(

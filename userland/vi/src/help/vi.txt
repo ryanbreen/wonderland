@@ -1572,6 +1572,32 @@ conceal, cchar=C, concealends
     Do not show the bracket that belongs to the one at the cursor, or show it
     again. :let g:loaded_matchparen = 1 in a startup file does the first too.
 
+                                                                    *vi-signs*
+Signs ~
+A sign is a mark of one or two characters beside a line, with looks for the
+mark, the line, and its number.
+
+                                                                *:sig* *:sign*
+:sig define NAME text=>> texthl=GROUP linehl=GROUP numhl=GROUP culhl=GROUP
+    Describe the sign NAME: its characters, and the groups for them, for the
+    whole line, for the number of the line, and for the characters while the
+    cursor is in the line. :sig undefine NAME forgets it.
+
+:sig place ID line=N name=NAME [group=G] [priority=P] [file=FILE | buffer=B]
+    Put it beside a line of a text, under a number that you choose. Without a
+    group it is a global one. Of several beside one line the one with the
+    highest priority shows, which is 10 without a word of yours, and of equal
+    ones the newest. Signs move with their lines as you edit.
+
+:sig unplace ID, :sig unplace * [group=G] [file=FILE], :sig jump ID file=FILE
+    Take one away, or all, and go to one.
+
+:sig list, :sig place
+    List what signs there are, and where they are.
+
+The option signcolumn says where they show. A script has sign_define(),
+sign_place(), and others: see |vimscript|.
+
                                                                 *vi-modelines*
 Modelines ~
 With the option modeline, a line such as # vim: set ts=4 et: among the first
@@ -1749,7 +1775,9 @@ t_vb, more, and window.
   with the items of statusline.
 
                                                         *'signcolumn'* *'scl'*
-- signcolumn=yes leaves two empty columns at the left.
+- signcolumn has the two columns at the left for signs: auto only while the
+  text has signs, yes always, no never, and number in place of the number of
+  the line, if numbers show.
 
                                                 *'visualbell'* *'vb'* *'t_vb'*
 - visualbell flashes the screen for a beep, and not even that with an empty
@@ -2476,9 +2504,9 @@ LIMITS                                                             *vi-limits*
   languages.
 
 - A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, signs, sessions, jobs, terminals, and pop-up windows. The plug-ins
-  that come with Vim are not here, among them netrw, which shows folders,
-  matchit, and vimball.
+  script, sessions, jobs, terminals, and pop-up windows. The plug-ins that
+  come with Vim are not here, among them netrw, which shows folders, matchit,
+  and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,
@@ -2588,7 +2616,7 @@ LIMITS                                                             *vi-limits*
 
 - These parts of Vim are not here: the preview window of :ptag and :pedit,
   :diffthis and all others that compare texts, :mksession and :mkview,
-  :terminal, encryption, spelling, and signs.
+  :terminal, encryption, and spelling.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name
@@ -2708,9 +2736,8 @@ LIMITS                                                             *vi-limits*
   refused, and :setl ul? shows the value for all while the file has none of
   its own, where Vim shows -123456.
 
-- t_vb can only be empty or what it is. signcolumn takes auto, no, and yes,
-  and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a
-  second, and not as long as timeoutlen.
+- t_vb can only be empty or what it is. Signs have no icons. With ttimeoutlen
+  below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 
 - After the answer to a question of confirm, no key has to be pressed to go
   on. :only does not ask, and :confirm for a text without a name says that it
