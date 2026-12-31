@@ -82,7 +82,10 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
         .map_err(|endless| io::Error::other(endless.reason()))?;
     let (locale, hyphens) = encoding::language(name).unzip();
     let settings = bu_roff::Settings {
-        overstrike: true,
+        terminal: bu_roff::Terminal {
+            overstrike: true,
+            ..Default::default()
+        },
         man: true,
         mandoc: true,
         tables: true,
