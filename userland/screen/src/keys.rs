@@ -192,7 +192,8 @@ impl Session {
         let bytes = if self.unblank(id) { self.refit(id); bytes.get(1..).unwrap_or_default() } else { bytes };
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.typed_at = std::time::Instant::now();
-        let bytes = &*if display.utf8 { bytes.into() } else { crate::encoding::widened(bytes) };
+        let encoding = display.encoding;
+        let bytes = &*display.reader.read(encoding, bytes);
         // No key does anything else before the password was right.
         if display.pending.is_some() { return self.type_password(id, bytes); }
         let mut typed = std::mem::take(&mut display.keys.pending);

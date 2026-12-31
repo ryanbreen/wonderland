@@ -31,7 +31,7 @@ impl Tried {
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("1.test");
         let listener = UnixListener::bind(&path).unwrap();
-        let start = Start { name: "test".to_owned(), folder: folder.clone(), utf8: true, size: (80, 24), ..Start::default() };
+        let start = Start { name: "test".to_owned(), folder: folder.clone(), size: (80, 24), ..Start::default() };
         let mut session = Session::new(Poller::new().unwrap(), listener, path, start);
         for name in ["SYSSCREENRC", "SCREENRC"] { session.environment.insert(name.to_owned(), "/dev/null".to_owned()); }
         session.settings.hard_always = true;
@@ -60,7 +60,7 @@ impl Tried {
 
     fn attach(&mut self, size: (usize, usize)) -> Id {
         let id = self.visit();
-        self.session.greet(id, hello(front::ATTACH, front::UTF8, size, &[]));
+        self.session.greet(id, hello(front::ATTACH, crate::encoding::Encoding::UTF8.number() << front::ENCODING, size, &[]));
         id
     }
 

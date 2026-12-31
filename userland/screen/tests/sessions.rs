@@ -41,7 +41,7 @@ fn a_client_runs_nothing_that_a_server_names() {
     let server = std::thread::spawn(move || loop {
         // The first ones only look whether someone listens.
         let (stream, _) = listener.accept().unwrap();
-        if wire::send(&stream, Kind::Welcome, b"wonderland screen 2").is_err() { continue; }
+        if wire::send(&stream, Kind::Welcome, b"wonderland screen 3").is_err() { continue; }
         let mut frames = Frames::default();
         while matches!(frames.next(), Ok(None)) && matches!(frames.read(&stream), Ok(1..)) {}
         if wire::send(&stream, Kind::Lock, &body).is_err() { continue; }

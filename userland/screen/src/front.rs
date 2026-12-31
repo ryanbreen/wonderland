@@ -1,5 +1,5 @@
 //! The client: its options, the sockets of sessions, and what it says to the server of one.
-use crate::server::Start;
+use crate::{encoding::Encoding, server::Start};
 use bu_mux::{
     front::{self, Front, Lent},
     text,
@@ -22,7 +22,7 @@ use std::{
 };
 
 /// A server says this first, and a client answers with the same. The number goes up when what they say changes.
-pub const GREETING: &str = "wonderland screen 2";
+pub const GREETING: &str = "wonderland screen 3";
 
 // What a client is there for.
 pub const ATTACH: u32 = 0;
@@ -33,7 +33,8 @@ pub const DETACH: u32 = 3;
 pub const READY: u32 = 4;
 
 // How it attaches or detaches.
-pub const UTF8: u32 = 1;
+/// The number of the encoding of its terminal is above this bit.
+pub const ENCODING: u32 = 24;
 /// The displays that are there go away first, and with `POWER` their parents too.
 pub const ALONE: u32 = 2;
 pub const POWER: u32 = 4;
@@ -510,10 +511,14 @@ fn talk(folder: &Folder, path: &Path, talk: &Talk) -> ExitCode {
     front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames, lent).unwrap_or_else(|_| gone())
 }
 
-fn speaks_utf8() -> bool {
+/// The encoding that is in the flags of a client.
+pub fn spoken(flags: u32) -> Encoding { Encoding::numbered(flags >> ENCODING).unwrap_or(Encoding::LATIN1) }
+
+/// How the terminal here writes, by the locale.
+fn encoding() -> Encoding {
     let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
-    let locale = set("LC_ALL").or_else(|| set("LC_CTYPE")).or_else(|| set("LANG")).unwrap_or_default().to_uppercase();
-    locale.contains("UTF-8") || locale.contains("UTF8")
+    let locale = set("LC_ALL").or_else(|| set("LC_CTYPE")).or_else(|| set("LANG")).unwrap_or_default();
+    Encoding::of_locale(&locale)
 }
 
 /// Whether there is a terminal to attach to.
@@ -529,7 +534,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let folder = match folder(owner.as_deref()) { Ok(folder) => folder, Err(message) => return fail(&message) };
     if own.list { return list(&own, &folder); }
     let named = own.wanted.clone().or_else(|| own.name.clone());
-    let flags = if own.utf8 || speaks_utf8() { UTF8 } else { 0 } | if own.adapt { ADAPT } else { 0 };
+    let flags = if own.utf8 { Encoding::UTF8 } else { encoding() }.number() << ENCODING | if own.adapt { ADAPT } else { 0 };
     let inside = env::var_os("STY").filter(|name| !name.is_empty()).map(|name| text::from_bytes(name.as_bytes()));
     let mut words = std::mem::take(&mut own.start.words);
 
@@ -621,7 +626,7 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
     });
     let detached = own.detach > 0;
     let mut start = own.start;
-    (start.words, start.folder, start.name, start.host, start.utf8, start.detached) = (words, folder.path.clone(), name, host, flags & UTF8 != 0, detached);
+    (start.words, start.folder, start.name, start.host, start.encoding, start.detached) = (words, folder.path.clone(), name, host, spoken(flags), detached);
     start.size = if detached { (80, 24) } else { let [w, h, ..] = front::size(); (w as usize, h as usize) };
     let failed = |error: io::Error| fail(&format!("fork: {}", bu_diag::file_error(&error)));
     let listen = |start: &Start, pid: u32| {

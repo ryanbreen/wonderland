@@ -2433,6 +2433,8 @@
           "terminal_only": true
         }
       ]
-    }
+    },
+    {"id": "encodings", "argv": ["-c", "conf", "-S", "main"], "source": "gnu", "fixture": "encodings", "env": {"SCREENDIR": "s", "SHELL": "/bin/sh", "SYSSCREENRC": "none", "TERM": "xterm-256color"}, "steps": [{"wait": "-- eucJP --", "row": 20, "col": 1}, {"screen": true, "ink": true}, {"send": "日漢字"}, {"wait": "-- SJIS --", "row": 20, "col": 1}, {"send": "日漢字"}, {"wait": "-- KOI8-R --", "row": 20, "col": 1}, {"send": "Привет"}, {"wait": "-- jis --", "row": 20, "col": 1}, {"send": "日"}, {"wait": "-- end --", "row": 20, "col": 1}, {"screen": true, "ink": true}, {"send": "\u0001:quit\r"}, {"exit": true, "terminal_only": true}], "tree": ["typed.eucJP", "typed.SJIS", "typed.KOI8-R", "typed.jis"]},
+    {"id": "line", "argv": ["-c", "conf", "-S", "main"], "source": "gnu", "fixture": "line", "env": {"SCREENDIR": "s", "SHELL": "/bin/sh", "SYSSCREENRC": "none", "TERM": "xterm-256color"}, "steps": [{"wait": "1* line", "row": 24, "any_col": true}, {"send": "to the other end\r\n"}, {"send": "\u00010"}, {"wait": "to the other end", "row": 1, "any_col": true}, {"screen": true, "ink": true}, {"send": "and back\r\n"}, {"send": "\u00011"}, {"wait": "and back", "row": 1, "any_col": true}, {"send": "\u0001:break\r"}, {"send": "\u0001:breaktype\r"}, {"wait": "breaktype is", "row": 24, "any_col": true}, {"send": "\u0001:breaktype TIOCSBRK\r"}, {"wait": "TIOCSBRK", "row": 24, "any_col": true}, {"send": "\u0001:break 2\r"}, {"screen": true, "ink": true}, {"send": "\u0001k"}, {"wait": "Really kill", "row": 23, "any_col": true}, {"send": "y"}, {"wait": "Window 1 (line) killed.", "row": 24, "col": 1}, {"screen": true, "ink": true}, {"send": "\u0001:quit\r"}, {"exit": true, "terminal_only": true}]}
   ]
 }

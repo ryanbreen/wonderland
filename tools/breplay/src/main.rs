@@ -180,6 +180,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     if matches!(program, "screen" | "tmux") {
         // The programs in their windows.
         names.extend(["cat", "seq", "sleep", "stty"]);
+        if program == "screen" {
+            names.extend(["dd", "tty"]);
+        }
     }
     if program == "rsync" && path_shell(program, case) {
         // The script that stands for a daemon.

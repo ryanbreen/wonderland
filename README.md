@@ -449,7 +449,6 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
-| [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, commands by name (`M-x`), and settings files. |

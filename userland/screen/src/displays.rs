@@ -1,5 +1,6 @@
 //! Terminals that come to a session and leave it, and the messages that they show.
 use crate::{
+    encoding::{Encoding, Reader},
     front,
     keys::Keys,
     model::{Context, Display, Id, Message, Pending, Session, Timer},
@@ -117,13 +118,13 @@ impl Session {
 
     /// Give a session a terminal more. The client becomes a display.
     pub fn attach(&mut self, visitor: Id, hello: &Hello, user: usize) -> Result<(), String> {
-        let utf8 = hello.flags & front::UTF8 != 0;
+        let encoding = front::spoken(hello.flags);
         if self.ready && hello.flags & front::ALONE != 0 {
             let leave = if hello.flags & front::POWER != 0 { Leave::RemotePower } else { Leave::Remote };
             let others: Vec<Id> = self.displays.values().filter(|display| display.user == user).map(|display| display.id).collect();
             for other in others { self.detach(other, leave); }
         }
-        let (terminal, hard) = terminal(&hello.term, capabilities(&self.settings.capabilities, &hello.term, false), utf8)?;
+        let (terminal, hard) = terminal(&hello.term, capabilities(&self.settings.capabilities, &hello.term, false), encoding != Encoding::LATIN1)?;
         let Some(visitor) = self.visitors.remove(&visitor) else { return Ok(()) };
         let id = visitor.id;
         let (w, h) = sane(hello.size);
@@ -139,7 +140,7 @@ impl Session {
         };
         let now = Instant::now();
         let mut display = Display {
-            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
+            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, encoding, reader: Reader::default(), w, h,
             shown: None, spare: Vec::new(), seen: None, dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
             mouse_now: 0, ending: false, typed_at: now, pressed: None, scrolled: None, pending: None,
@@ -166,10 +167,19 @@ impl Session {
         Ok(())
     }
 
+    /// Give a display another encoding than that of its locale.
+    pub fn recode_display(&mut self, id: Id, encoding: Encoding) {
+        let Some(display) = self.displays.get_mut(&id) else { return };
+        display.encoding = encoding;
+        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), encoding != Encoding::LATIN1) { (display.terminal, display.hard) = (terminal, hard); }
+        display.shown = None;
+        self.refit(id);
+    }
+
     /// The configuration is read, and it can have changed what the terminal is known to do.
     pub fn first_display(&mut self, id: Id) {
         let Some(display) = self.displays.get_mut(&id) else { return };
-        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), display.utf8) { (display.terminal, display.hard) = (terminal, hard); }
+        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), display.encoding != Encoding::LATIN1) { (display.terminal, display.hard) = (terminal, hard); }
         display.mouse |= self.settings.mouse;
         display.stopped = false;
         display.enter();

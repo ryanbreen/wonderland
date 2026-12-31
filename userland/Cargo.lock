@@ -5725,6 +5725,7 @@ version = "0.1.0"
 dependencies = [
  "bu-crypt",
  "bu-diag",
+ "bu-locale",
  "bu-mux",
  "bu-proc",
  "bu-sys",
