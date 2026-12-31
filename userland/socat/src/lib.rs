@@ -7,6 +7,8 @@ mod lex;
 mod log;
 mod options;
 mod program;
+mod queue;
+mod readline;
 mod relay;
 mod secure;
 mod socket;
@@ -114,6 +116,8 @@ fn waited<T: Send + 'static>(
 struct Context {
     log: Log,
     family: Family,
+    /// The most that is read at once.
+    block: usize,
 
     cleanups: Vec<Cleanup>,
     /// The process that the user started, and the one that has this transfer.
@@ -131,6 +135,7 @@ impl Context {
         Self {
             log: Log::new(),
             family: Family::V4,
+            block: 8192,
 
             cleanups: Vec::new(),
             main_id: id,
@@ -356,7 +361,6 @@ fn append(name: &[u8]) -> Result<File> {
 fn run(ctx: &mut Context, argv: impl Iterator<Item = OsString>) -> Result<()> {
     let mut s = Settings {
         dumps: [None, None],
-        block: 8192,
         idle: None,
         grace: Duration::from_millis(500),
         text: false,
@@ -465,10 +469,10 @@ fn run(ctx: &mut Context, argv: impl Iterator<Item = OsString>) -> Result<()> {
                     |what: &str| fail(format!("parseopts(): {what} of option \"{}\"", show(flag)));
                 match flag {
                     b"-b" => {
-                        s.block = integer(&value)
+                        ctx.block = integer(&value)
                             .and_then(|n| usize::try_from(n).ok())
                             .ok_or_else(|| bad("missing numerical value"))?;
-                        if !(1..=16 * 1024 * 1024).contains(&s.block) {
+                        if !(1..=16 * 1024 * 1024).contains(&ctx.block) {
                             return Err(fail("the block size is not from 1 to 16777216"));
                         }
                     }

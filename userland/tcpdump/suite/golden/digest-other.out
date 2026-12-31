@@ -1,0 +1,6 @@
+22:15:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.1000 > 198.51.100.2.179: Flags [P.], cksum 0xccce (correct), ack 2000, win 500, options [md5  (invalid),eol], length 0
+22:15:49.000000 IP6 (hlim 64, next-header TCP (6) payload length: 47) 2001:db8::1.1000 > 2001:db8::2.179: Flags [P.], cksum 0xeeca (correct), seq 1000:1011, ack 2000, win 500, options [md5[bad opt]
+22:15:50.000000 IP6 (hlim 64, next-header TCP (6) payload length: 51) 2001:db8::1.1000 > 2001:db8::2.179: Flags [P.], cksum 0x69ec (correct), seq 0:11, ack 1, win 500, options [md5 valid,eol], length 11: BGP
+22:15:51.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.1000 > 198.51.100.2.179: Flags [P.], cksum 0xcbcd (correct), ack 1, win 500, options [nop,nop,md5  (invalid)], length 0

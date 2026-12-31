@@ -10,7 +10,7 @@ pub(super) struct Hosts {
     pub last: Address,
     pub fragment: bool,
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Address {
     Four([u8; 4]),
     Six([u8; 16]),
@@ -19,6 +19,19 @@ pub(super) enum Address {
 impl Hosts {
     pub fn is_six(&self) -> bool {
         matches!(self.from, Address::Six(_))
+    }
+    /// What stands in front of a segment of TCP where its digest is made (RFC 2385, section 2.0).
+    pub fn pseudo(&self, protocol: u8, length: usize) -> Vec<u8> {
+        let length = (length as u32).to_be_bytes();
+        match (&self.from, &self.last) {
+            (Address::Four(from), Address::Four(to)) => {
+                [&from[..], to, &[0, protocol], &length[2..]].concat()
+            }
+            (Address::Six(from), Address::Six(to)) => {
+                [&from[..], to, &length, &[0, 0, 0, protocol]].concat()
+            }
+            _ => Vec::new(),
+        }
     }
     /// The checksum of `p` with the addresses in front of it (RFC 768, RFC 8200). It is 0 if
     /// the one in the packet is right.
@@ -583,9 +596,13 @@ impl Show {
             6 => self.tcp(p, h, shown),
             17 => self.udp(p, h, shown),
             33 => self.dccp(p, h, shown),
+            46 => self.rsvp(p),
             47 => self.gre(p),
             50 => self.esp(p, h, hops),
             51 => self.ah(p, h, hops),
+            55 => self.mobile(p),
+            135 if h.is_six() => self.mobility(p),
+            88 => self.eigrp(p),
             89 => self.ospf(p, h.is_six()),
             103 => self.pim(p, h),
             108 => {
@@ -596,6 +613,7 @@ impl Show {
                 Ok(())
             }
             112 => self.vrrp(p, h, hops),
+            113 => self.pgm(p, h),
             132 => self.sctp(p, h, shown),
             58 if h.is_six() => self.icmp6(p, h),
             58 => {

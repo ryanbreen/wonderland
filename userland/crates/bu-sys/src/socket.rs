@@ -257,6 +257,51 @@ pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> i
     checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
 }
 
+/// The longest key of a TCP MD5 signature.
+pub const SIGNATURE_KEY: usize = 80;
+
+/// Sign each segment to PEER with KEY, and take only those of it that are signed so (RFC 2385), for a socket of TCP:
+/// TCP_MD5SIG with the `struct tcp_md5sig` of Linux's published linux/tcp.h. With PREFIX, that many bits of the
+/// address name the peers, by TCP_MD5SIG_EXT. An empty key takes the one of the peer away.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn set_signature(
+    fd: BorrowedFd<'_>, peer: std::net::IpAddr, prefix: Option<u8>, key: &[u8],
+) -> io::Result<()> {
+    const FLAG_PREFIX: u8 = 1;
+    if key.len() > SIGNATURE_KEY {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // The address has 128 bytes. The flags, the length of the prefix, that of the key in two bytes, and the number
+    // of an interface are after it, and then the key.
+    let mut value = crate::accounts::session::Secret(vec![0; 136 + SIGNATURE_KEY]);
+    let bytes = &mut value.0;
+    match peer {
+        std::net::IpAddr::V4(ip) => {
+            bytes[..2].copy_from_slice(&2u16.to_ne_bytes());
+            bytes[4..8].copy_from_slice(&ip.octets());
+        }
+        std::net::IpAddr::V6(ip) => {
+            bytes[..2].copy_from_slice(&10u16.to_ne_bytes());
+            bytes[8..24].copy_from_slice(&ip.octets());
+        }
+    }
+    if let Some(prefix) = prefix {
+        bytes[128..130].copy_from_slice(&[FLAG_PREFIX, prefix]);
+    }
+    bytes[130..132].copy_from_slice(&(key.len() as u16).to_ne_bytes());
+    bytes[136..][..key.len()].copy_from_slice(key);
+    let option = if prefix.is_some() { 32 } else { 14 };
+    // SAFETY: the kernel reads the live value, within its length. It is the record above, which holds an address of
+    // the network and none in memory.
+    checked(unsafe {
+        setsockopt(fd.as_raw_fd(), 6, option, bytes.as_ptr().cast(), bytes.len() as u32)
+    })
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn set_signature(_: BorrowedFd<'_>, _: std::net::IpAddr, _: Option<u8>, _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Send and receive only through the interface NAME: SO_BINDTODEVICE.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn set_interface(fd: BorrowedFd<'_>, name: &[u8]) -> io::Result<()> {

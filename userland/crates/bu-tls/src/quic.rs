@@ -108,7 +108,7 @@ impl Keys {
             Cipher::Aes(aes) => aes.block(&mut block),
             Cipher::Ccm(aes) => aes.block(&mut block),
             // No suite of TLS 1.3 has it.
-            Cipher::Cbc(_) => {}
+            Cipher::Cbc(_) | Cipher::Bare => {}
         }
         out.copy_from_slice(&block[..5]);
         out

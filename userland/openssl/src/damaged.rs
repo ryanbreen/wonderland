@@ -8,7 +8,10 @@ use bu_cipher::{pem, private::Private};
 use bu_damage::run;
 use bu_sys::accounts::session::Secret;
 use bu_tls::x509::{self, Listing, Lists, Question, Request, View};
-use std::fs;
+use std::{
+    fs,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+};
 
 const MEMORY: usize = 1 << 20;
 
@@ -18,10 +21,12 @@ fn files(names: &[&str]) -> Vec<Vec<u8>> {
 /// Files of one of the suite's sets.
 pub fn of(all: &str, names: &[&str]) -> Vec<Vec<u8>> {
     let all = Fixture::parse(all).unwrap();
+    // Tests run at the same time, and two can begin with the same name.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
         "openssl-damaged-{}-{}",
         std::process::id(),
-        names[0]
+        COUNT.fetch_add(1, Relaxed)
     ));
     fs::create_dir(&dir).unwrap();
     all.materialize(&dir).unwrap();

@@ -8,7 +8,7 @@ use bu_inet::{
     Family,
 };
 use bu_sys::{
-    accounts::session::read_password,
+    accounts::session::{read_password, Secret},
     socket::{self, Kind, Setting},
 };
 use options::{limited, usage, Options, Proxy, Request};
@@ -31,10 +31,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: nc [-46bCDdFNnrtuvZz] [-i SECONDS] [-M TTL] [-m MINIMUM] [-T TOS]
+const USAGE: &str = "Usage: nc [-46bCDdFNnrStuvZz] [-i SECONDS] [-M TTL] [-m MINIMUM] [-T TOS]
           [-I SIZE] [-O SIZE] [-p PORT] [-q SECONDS] [-s ADDRESS] [-W PACKETS]
           [-w SECONDS] [-X 4|5|connect] [-x PROXY[:PORT]] [-P USER] HOST PORT...
-       nc -l [-46CDdkNntuvZ] [-s ADDRESS] [-p PORT] [ADDRESS] [PORT]
+       nc -l [-46CDdkNnStuvZ] [-s ADDRESS] [-p PORT] [ADDRESS] [PORT]
        nc -U [-CdklNuvz] [-s PATH] PATH";
 const HELP: &str = "Copy between standard input and output and a TCP connection, UDP (-u), or a
 Unix socket (-U).
@@ -55,6 +55,7 @@ Unix socket (-U).
   -p PORT      use this source port, or listen on it
   -q SECONDS   as -N, and leave UDP this long after the end of standard input
   -r           take the ports in a random order
+  -S           sign what goes over TCP with MD5, with a password that is asked for
   -s ADDRESS   use this source address
   -T TOS       set the type of service, by name or number
   -t           refuse the options that a TELNET server offers
@@ -242,6 +243,34 @@ fn prepare(fd: BorrowedFd<'_>, four: bool, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Have the socket sign what it sends to a peer, and take nothing from it that is not signed, with -S. A listener,
+/// whose address OWN is, does so with every peer.
+fn sign(fd: BorrowedFd<'_>, to: Option<SocketAddr>, own: IpAddr, o: &Options) -> Result<()> {
+    let Some(key) = &o.key else { return Ok(()) };
+    let result = match to {
+        Some(to) => socket::set_signature(fd, to.ip(), None, &key.0),
+        None => {
+            let any = if own.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+            let every = socket::set_signature(fd, any, Some(0), &key.0);
+            // A peer with IPv4 comes to such a listener under a mapped address, whose prefix counts from its IPv4 part.
+            let mapped = Ipv4Addr::UNSPECIFIED.to_ipv6_mapped().into();
+            let both = own.is_ipv6() && own.is_unspecified() && !o.six;
+            every.and_then(|()| if both { socket::set_signature(fd, mapped, Some(0), &key.0) } else { Ok(()) })
+        }
+    };
+    result.map_err(|e| fail(format!("nc: cannot sign with MD5: {}", bu_inet::reason(&e))))
+}
+/// The password of -S, which the terminal gives before anything else happens.
+fn ask_key() -> Result<Secret> {
+    let terminal = File::options().read(true).write(true).open("/dev/tty");
+    let key = terminal.ok().and_then(|terminal| read_password(terminal.as_fd(), "TCP MD5SIG password: ").ok());
+    let key = key.ok_or_else(|| fail("nc: cannot read the password of -S from a terminal"))?;
+    match key.0.len() {
+        1..=socket::SIGNATURE_KEY => Ok(key),
+        _ => Err(fail(format!("nc: the password of -S has 1 to {} bytes", socket::SIGNATURE_KEY))),
+    }
+}
+
 /// The address of -s for a connection to TO. None when it has none of the same
 /// version of IP, so that another address of the host can still fit.
 fn source(host: &[u8], own: u16, to: SocketAddr, o: &Options) -> Result<Option<SocketAddr>> {
@@ -268,6 +297,7 @@ fn create(to: SocketAddr, o: &Options) -> io::Result<OwnedFd> {
 fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>> {
     let fd = create(to, o)?;
     prepare(fd.as_fd(), to.is_ipv4(), o)?;
+    sign(fd.as_fd(), Some(to), to.ip(), o)?;
     if o.source.is_some() || own != 0 {
         let local = match &o.source {
             None if to.is_ipv4() => SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), own),
@@ -615,6 +645,7 @@ fn listen(o: &Options) -> Result<()> {
             socket::set(fd.as_fd(), Setting::OnlySix, 1)?;
         }
         prepare(fd.as_fd(), address.is_ipv4(), o)?;
+        sign(fd.as_fd(), None, address.ip(), o)?;
         match socket::set_local(fd.as_fd(), address) {
             Ok(()) => {
                 bound = Some(fd);
@@ -761,7 +792,7 @@ fn unix(o: &Options) -> Result<()> {
 }
 
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
-    let o = match options::parse(argv.skip(1))? {
+    let mut o = match options::parse(argv.skip(1))? {
         Request::Run(o) => o,
         Request::Help => {
             bu_sys::quiet_sigpipe();
@@ -773,6 +804,9 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
             return Ok(writeln!(bu_sys::stdout(), "{line}")?);
         }
     };
+    if o.signed {
+        o.key = Some(ask_key()?);
+    }
     if o.unix {
         unix(&o)
     } else if o.listen {
