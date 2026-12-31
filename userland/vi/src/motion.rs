@@ -186,7 +186,7 @@ impl Visual {
         }
         let rows = self.rows();
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
-        let line = self.line(row);
+        let (line, rows) = (self.line(row), self.rows_of(row));
         let past = self.anchor.is_some() && rows.place(line, line.len()).start <= goal;
         let col = if past { line.len() } else { rows.at_column(line, goal) };
         self.goal = Some(goal);
@@ -589,7 +589,7 @@ impl Visual {
             }
             (0, b'^') => p.col = first(line),
             (0, b'|') => {
-                p.col = self.rows().at_column(line, n - 1);
+                p.col = self.rows_of(p.row).at_column(line, n - 1);
                 if op.is_none() {
                     self.goal = Some(n - 1);
                 }
@@ -597,7 +597,7 @@ impl Visual {
             (b'g', b'M') => {
                 // The middle of the line, or a percentage of it.
                 let part = if count == 0 { 50 } else { count.min(100) };
-                let rows = self.rows();
+                let rows = self.rows_of(p.row);
                 let width = rows.place(line, line.len()).start;
                 p.col = rows.at_column(line, width.saturating_mul(part) / 100);
             }
@@ -743,7 +743,7 @@ impl Visual {
                 (p.row, beyond) = self.lines_away(up, n)?;
                 let rows = self.rows();
                 let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
-                let line = self.line(p.row);
+                let (line, rows) = (self.line(p.row), self.rows_of(p.row));
                 p.col = rows.at_column(line, goal);
                 let past = self.anchor.is_some() || self.goes_past();
                 if past && rows.place(line, line.len()).start <= goal {

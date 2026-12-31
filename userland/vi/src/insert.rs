@@ -774,7 +774,7 @@ impl Visual {
                 self.goal = None;
             }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
-                let rows = self.rows();
+                let rows = self.rows_of(p.row);
                 let goal = match self.goal {
                     Some(goal) => goal,
                     None => rows.place(line, p.col).start,
@@ -896,10 +896,10 @@ impl Visual {
 
     /// Go on in another line, in the column at which the insertion started.
     fn go_row(&mut self, row: usize) -> Result<()> {
-        let rows = self.rows();
         let start = self.insertion.start;
+        let rows = self.rows_of(start.row);
         let goal = rows.place(self.line(start.row), start.col).start;
-        let line = self.line(row);
+        let (line, rows) = (self.line(row), self.rows_of(row));
         let col = match rows.place(line, line.len()).start > goal {
             true => rows.at_column(line, goal),
             false => line.len(),

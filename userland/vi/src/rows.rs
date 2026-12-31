@@ -1,6 +1,7 @@
 //! Where the characters of a line are on the screen, and which lines the screen shows.
 //! Vim's reference manual, options.txt (wrap, linebreak, showbreak, display, and scrolloff)
 //! and scroll.txt.
+use crate::beyond::Inside;
 use crate::edit::{Result, Text, Visual};
 use crate::motion::{blank, first, next, prev, Pos};
 use bu_bytes::{ByteSlice, Unit};
@@ -21,6 +22,8 @@ pub(crate) struct Rows {
     pub mark: Vec<u8>,
     marked: usize,
     indents: Option<Indents>,
+    /// The texts inside the line that are not a part of it.
+    pub inside: Vec<Inside>,
 }
 
 /// The rows that a line needs in a layout, with or without a mark at its end.
@@ -90,6 +93,7 @@ impl Rows {
             mark: Vec::new(),
             marked: 0,
             indents: None,
+            inside: Vec::new(),
         }
     }
 
@@ -133,7 +137,8 @@ impl Rows {
 
     /// Whether a line has nothing but its characters: no blanks or marks between them.
     fn is_simple(&self, line: &[u8]) -> bool {
-        !self.wrap || self.breaks.is_none() && self.marked(line) == 0
+        let folds = self.wrap && (self.breaks.is_some() || self.marked(line) > 0);
+        !folds && self.inside.is_empty()
     }
 
     /// Whether a line is so short that one row has it, with any mark at its end.
@@ -163,6 +168,10 @@ impl Rows {
         });
         line[from..].unit_indices().map(move |(at, unit)| {
             let at = from + at;
+            if !self.inside.is_empty() {
+                let before = |own: &Inside| own.at == at;
+                col = self.over_inside(col, marked, before);
+            }
             let start = self.start(col, marked);
             // Marks count for the places that a tab goes to, but not the one right before it.
             let first = self.wrap && start > width && start % width == marked;
@@ -193,6 +202,22 @@ impl Rows {
         })
     }
 
+    /// The column after the texts that stand at some place in the line.
+    fn over_inside(&self, col: usize, marked: usize, stands: impl Fn(&Inside) -> bool) -> usize {
+        let width = self.width.max(1);
+        let all = self
+            .inside
+            .iter()
+            .filter(|own| own.cells > 0 && stands(own));
+        all.fold(col, |col, own| {
+            let start = self.start(col, marked);
+            let end = start.saturating_add(own.cells);
+            match self.wrap {
+                true => end + ((end - 1) / width - start / width) * marked,
+                false => end,
+            }
+        })
+    }
     /// Where a character goes after a column: past the mark at the start of a row.
     fn start(&self, col: usize, marked: usize) -> usize {
         let begins = self.wrap && col > 0 && col.is_multiple_of(self.width);
@@ -268,6 +293,7 @@ impl Rows {
             }
             end = place.end;
         }
+        // Measured: the end of a line is before a text that stands there.
         let start = self.start(end, self.marked(line));
         Place {
             at: line.len(),
@@ -300,11 +326,19 @@ impl Rows {
         last
     }
 
+    /// The column after the texts at the end of a line.
+    fn over_end(&self, line: &[u8], end: usize, marked: usize) -> usize {
+        match self.inside.is_empty() {
+            true => end,
+            false => self.over_inside(end, marked, |own| own.at >= line.len()),
+        }
+    }
     /// The column after a line, with the mark that list puts there.
     fn end(&self, line: &[u8], ends: bool) -> usize {
         let start = self.skip(line, usize::MAX, usize::MAX);
         let last = self.places(line, start, start).last();
-        last.map_or(0, |(place, _)| place.end) + usize::from(ends)
+        let end = last.map_or(0, |(place, _)| place.end);
+        self.over_end(line, end, self.marked(line)) + usize::from(ends)
     }
 }
 
@@ -415,6 +449,7 @@ impl Visual {
             indents
         });
         Rows {
+            inside: Vec::new(),
             indents,
             columns: self.columns(),
             width,
@@ -465,10 +500,33 @@ impl Visual {
     fn tall_in(&self, row: usize, laid: &(Rc<Rows>, bool)) -> usize {
         self.text_tall(row, laid) + self.missing_above(row)
     }
+    /// How many times the text of a line goes on in another row.
+    fn folds_of(&self, row: usize) -> usize {
+        let laid = self.laid_out();
+        let tall = self.text_tall(row, &laid);
+        if !self.editor.buffer.has_virtual() || tall == 1 {
+            return tall - 1;
+        }
+        let rows = self.with_inside(&laid.0, row);
+        let end = rows.end(self.line(row), laid.1);
+        (tall - self.texts_above(row) - self.tail(&rows, row, end).1).max(1) - 1
+    }
     /// The same without the rows for lines that only another text has.
     fn text_tall(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
         let ends = *ends;
         let line = self.editor.buffer.shared_line(row);
+        if self.editor.buffer.has_virtual() {
+            let own = line.filter(|line| !line.properties().is_empty());
+            if let Some(line) = own.filter(|_| self.editor.closed_fold(row).is_none()) {
+                let rows = &self.with_inside(rows, row);
+                let end = rows.end(line, ends);
+                let tall = match rows.wrap {
+                    true => end.max(1).div_ceil(rows.width),
+                    false => 1,
+                };
+                return tall + self.tail(rows, row, end).1 + self.texts_above(row);
+            }
+        }
         let Some(line) = line.filter(|line| rows.wrap && !rows.is_short(line)) else {
             return 1;
         };
@@ -494,7 +552,7 @@ impl Visual {
     /// The motions g0, g^, gm, and g$, which go to a place in the cursor's row, and gj and
     /// gk, which go to another row.
     pub(crate) fn move_in_rows(&mut self, key: u8, n: usize, operating: bool) -> Result<Pos> {
-        let rows = self.rows();
+        let mut rows = self.rows_of(self.pos.row);
         let mut p = self.pos;
         let place = rows.place(self.line(p.row), p.col);
         let (width, fold) = match rows.wrap {
@@ -540,7 +598,7 @@ impl Visual {
         };
         let mut fold = fold;
         let mut beyond = false;
-        let mut last = self.tall(p.row) - 1;
+        let mut last = self.folds_of(p.row);
         for step in 0..n {
             if up && fold > 0 {
                 fold -= 1;
@@ -559,7 +617,8 @@ impl Visual {
                     break;
                 }
                 p.row = next;
-                last = self.tall(p.row) - 1;
+                last = self.folds_of(p.row);
+                rows = self.rows_of(p.row);
                 fold = if up { last } else { 0 };
             }
         }
@@ -583,11 +642,12 @@ impl Visual {
 
     /// The row of the screen where the cursor is in its line, from 0.
     pub(crate) fn row_in_line(&self, here: Pos) -> usize {
-        let rows = self.rows();
-        match rows.wrap && self.editor.closed_fold(here.row).is_none() {
+        let rows = self.rows_of(here.row);
+        let down = match rows.wrap && self.editor.closed_fold(here.row).is_none() {
             true => rows.place(self.line(here.row), here.col).start / rows.width,
             false => 0,
-        }
+        };
+        down + self.texts_above(here.row)
     }
 
     /// Go down from a line over whole lines that have at most some rows together. Returns
@@ -1097,9 +1157,9 @@ impl Visual {
             // These keep the column.
             b't' | b'z' | b'b' if row == self.editor.fold_start(self.pos.row) => return Ok(()),
             b't' | b'z' | b'b' => {
-                let rows = self.rows();
-                let goal = self.goal_here(&rows);
-                rows.at_column(line, goal)
+                let goal = self.goal_here(&self.rows());
+                self.rows_of(if row == start { named } else { row })
+                    .at_column(line, goal)
             }
             _ => first(line),
         };
@@ -1115,6 +1175,7 @@ impl Visual {
             return;
         }
         self.scroll_sideways(&rows, self.pos);
+        let rows = self.rows_of(self.pos.row);
         let line = self.line(self.pos.row);
         let place = rows.place(line, self.pos.col);
         let half = rows.width / 2;
@@ -1331,7 +1392,7 @@ impl Visual {
         self.scrolled = Some((self.top, row));
         let mut there = self.pos;
         if row != self.editor.fold_start(there.row) {
-            let line = self.line(row);
+            let (line, rows) = (self.line(row), self.rows_of(row));
             let past = self.anchor.is_some() || self.inserting;
             let past = past && rows.place(line, line.len()).start <= goal;
             let col = if past {

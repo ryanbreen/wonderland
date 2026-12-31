@@ -370,7 +370,7 @@ impl Visual {
                 let there = self.in_window_of(&place, |vi| {
                     let (at, goal) = vi.text_at(down, across);
                     let line = vi.line(at.row);
-                    let cell = vi.rows().place(line, at.col);
+                    let cell = vi.rows_of(at.row).place(line, at.col);
                     Some(match goal >= cell.end {
                         true => [at.row, line.len() + 1, 0],
                         false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
@@ -404,6 +404,9 @@ impl Visual {
             row = self.line_below(row);
         }
         rest = rest.saturating_sub(self.missing_above(row));
+        if rest < self.tall(row) {
+            rest = rest.saturating_sub(self.texts_above(row));
+        }
         if rest >= self.tall(row) {
             // Measured: below the text it is the first row of that line.
             rest = 0;
@@ -413,7 +416,7 @@ impl Visual {
             true => rest * rows.width + across,
             false => self.left + across,
         };
-        let line = self.line(row);
+        let (line, rows) = (self.line(row), self.rows_of(row));
         let past = rows.place(line, line.len()).start <= goal;
         let once = self.insertion.once.is_some();
         let ends = past && (self.inserting || self.anchor.is_some() || once);
@@ -442,7 +445,10 @@ impl Visual {
     /// How a click counts for what goes after the character there: one that is past the end
     /// of the line, or one that is not on the first cell.
     fn is_beyond(&self, at: Pos, goal: usize) -> (bool, bool) {
-        let (line, place) = (self.line(at.row), self.rows().place(self.line(at.row), at.col));
+        let (line, place) = (
+            self.line(at.row),
+            self.rows_of(at.row).place(self.line(at.row), at.col),
+        );
         (line.is_empty() || goal >= place.end, goal > place.start)
     }
 
@@ -893,7 +899,7 @@ impl Visual {
         }
         // Measured: the character there counts where the pointer is not on its first cell, so
         // also past the end of the line.
-        let beyond = goal > self.rows().place(self.line(to.row), to.col).start;
+        let beyond = goal > self.rows_of(to.row).place(self.line(to.row), to.col).start;
         if beyond && self.line(to.row).is_empty() {
             self.goal = Some(usize::MAX);
         }

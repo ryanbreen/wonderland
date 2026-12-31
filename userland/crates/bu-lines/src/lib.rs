@@ -132,7 +132,7 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
-pub use props::Marked;
+pub use props::{Floating, Marked};
 pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};

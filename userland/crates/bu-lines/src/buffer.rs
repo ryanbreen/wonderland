@@ -115,6 +115,8 @@ pub struct Buffer {
     pub(crate) painted: RefCell<Painted>,
     /// Whether a line may have properties, and how often they came or went by themselves.
     propertied: bool,
+    /// Whether one may be a text that is shown and is not a part of the line.
+    floating: bool,
     marked_again: u64,
     /// Where the change that comes next probably is.
     near: Option<(usize, usize)>,

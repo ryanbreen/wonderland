@@ -2410,7 +2410,9 @@ impl Visual {
         let signs = self.sign_width();
         let (folds, goal) = (self.editor.folds_version(), self.goal_here(&self.rows()));
         let column = line.windows(3).any(|part| part == b"ret").then(|| {
-            let place = self.rows().place(self.line(start.row), start.col);
+            let place = self
+                .rows_of(start.row)
+                .place(self.line(start.row), start.col);
             self.goal.unwrap_or(place.end.saturating_sub(1))
         });
         let result = match name.trim_ascii() {
@@ -2469,7 +2471,8 @@ impl Visual {
         }
         if let Some(column) = column.filter(|_| self.editor.refitted) {
             // Measured: the cursor stays in the column of the screen.
-            self.pos.col = self.rows().at_column(self.line(self.pos.row), column);
+            let rows = self.rows_of(self.pos.row);
+            self.pos.col = rows.at_column(self.line(self.pos.row), column);
         }
         let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
         let undone = undone != self.editor.buffer.undone();

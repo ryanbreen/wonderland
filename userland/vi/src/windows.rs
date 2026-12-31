@@ -892,6 +892,16 @@ impl Visual {
             Size::More(by) => own.saturating_add_signed(by),
         };
         if self.windows.are_many() {
+            let whole = self.layout().whole_height();
+            if !across && self.layout().size(id, false) == whole {
+                // Measured: the last line takes the rows of a window that is as high as all, and
+                // gives them back.
+                let most = whole - 1 + self.message_rows() - 1;
+                let size = size.clamp(1, most.max(1));
+                self.editor.set_message_rows(most + 1 - size);
+                self.fit();
+                return;
+            }
             self.layout().resize(id, across, size);
         } else if !across {
             // The rows below a window that is alone stay empty.
@@ -1207,7 +1217,7 @@ impl Visual {
         let (down, col) = self.cell(&self.rows(), self.pos);
         let row = self.editor.fold_start(self.pos.row);
         (
-            self.between(self.top, row) + self.missing_above(row) + down,
+            self.between(self.top, row) + self.missing_above(row) + self.texts_shown(row) + down,
             col,
         )
     }
@@ -1222,12 +1232,13 @@ impl Visual {
         let shows = (self.top..=self.last_shown()).contains(&row);
         self.pos = self.clamp(at, true);
         let cells = shows.then(|| {
-            let rows = self.rows();
+            let rows = self.rows_of(self.pos.row);
             let (line, wide) = (self.line(self.pos.row), rows.width.max(1));
             let end = crate::motion::next(line, self.pos.col).min(line.len());
             let width = self.editor.width_between(line, self.pos.col, end).max(1);
             let start = rows.place(line, self.pos.col).start;
             let skip = if row == self.top { self.skip } else { 0 };
+            let skip = skip.saturating_sub(self.texts_above(row));
             let (down, col) = match rows.wrap {
                 true => ((start / wide).checked_sub(skip)?, start % wide),
                 false => (0, start.checked_sub(self.left).filter(|col| *col < wide)?),
@@ -1235,7 +1246,7 @@ impl Visual {
             let col = self.margin() + col;
             let cursor = self.cursor_column(&rows, self.pos).saturating_sub(start);
             // Measured: a tab that goes on in the next row has its last columns past the screen.
-            let down = down + self.missing_above(row);
+            let down = down + self.missing_above(row) + self.texts_shown(row);
             Some([
                 self.between(self.top, row) + down,
                 col,
@@ -1458,7 +1469,7 @@ impl Visual {
                 if scrolls && across && vi.editor.flag("scrollbind") {
                     vi.left = left;
                     // The cursor stays in view.
-                    let (rows, line) = (vi.rows(), vi.line(vi.pos.row));
+                    let (rows, line) = (vi.rows_of(vi.pos.row), vi.line(vi.pos.row));
                     if !rows.wrap && rows.place(line, vi.pos.col).start < left {
                         let at = rows.at_column(line, left);
                         let hidden = rows.place(line, at).start < left;

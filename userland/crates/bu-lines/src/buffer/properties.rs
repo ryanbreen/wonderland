@@ -311,6 +311,10 @@ impl Buffer {
     pub fn has_properties(&self) -> bool {
         self.propertied
     }
+    /// Whether a line may have a text that is not a part of it.
+    pub fn has_virtual(&self) -> bool {
+        self.floating
+    }
     pub fn properties(&self, row: usize) -> &[Property] {
         match self.propertied {
             true => self.shared_line(row).map_or(&[], Text::properties),
@@ -323,6 +327,7 @@ impl Buffer {
             return;
         }
         self.propertied |= !all.is_empty();
+        self.floating |= all.iter().any(|own| own.shown.is_some());
         let mut text = self.lines[row - 1].text.clone();
         text.set_properties(all);
         self.lines[row - 1].text = text;

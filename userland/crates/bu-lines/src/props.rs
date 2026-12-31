@@ -7,6 +7,7 @@ use super::{
     value::Value,
     Editor, Result,
 };
+use bu_bytes::ByteSlice;
 use std::{cell::RefCell, io::Write, rc::Rc};
 use Value::{List, Number, Text};
 
@@ -38,6 +39,17 @@ pub struct Marked {
     /// It is on top of the look of the syntax, or takes its place.
     pub combine: bool,
     pub over: bool,
+}
+
+/// A text that a line shows and that is not a part of it.
+pub struct Floating {
+    /// The byte that it stands before, where it is inside the line.
+    pub at: usize,
+    pub side: Aligned,
+    pub padding: usize,
+    pub wrap: bool,
+    pub text: Vec<u8>,
+    pub look: Look,
 }
 
 /// Which properties a function is for.
@@ -681,6 +693,64 @@ impl Editor {
             })
         };
         all.into_iter().filter_map(look).collect()
+    }
+    /// The texts that a line shows and that are not a part of it, in their order.
+    pub fn shown_texts(&self, row: usize) -> Vec<Floating> {
+        let all = self.buffer.properties(row).iter();
+        let mut all: Vec<_> = all
+            .filter(|own| own.shown.is_some() && !own.kind.gone.get())
+            .collect();
+        // Measured: of two in the same place the one that was there first comes first.
+        all.sort_by_key(|own| {
+            let part = match own.side() {
+                Aligned::Above => 0,
+                Aligned::Inside => 1,
+                Aligned::After => 2,
+                Aligned::Right => 3,
+                Aligned::Below => 4,
+            };
+            (part, own.from, std::cmp::Reverse(own.id))
+        });
+        all.into_iter()
+            .filter_map(|own| {
+                let shown = own.shown.as_ref()?;
+                let settings = own.kind.settings.borrow();
+                let group = settings.highlight.as_ref();
+                Some(Floating {
+                    at: own.from,
+                    side: shown.side,
+                    padding: shown.padding,
+                    wrap: shown.wrap == Some(true),
+                    text: shown.text.clone(),
+                    look: group.map_or(Look::NONE, |group| self.colors.named(group)),
+                })
+            })
+            .collect()
+    }
+    /// The column of a character, with the texts that a line shows before it.
+    pub(crate) fn shown_column(&self, row: usize, at: usize, columns: crate::Columns) -> usize {
+        let line = self.buffer.line(row).unwrap_or_default();
+        let mut texts = match self.buffer.has_virtual() {
+            true => self.shown_texts(row),
+            false => Vec::new(),
+        };
+        texts.retain(|own| own.side == Aligned::Inside);
+        if texts.is_empty() {
+            return columns.column(line, at);
+        }
+        let (mut col, mut texts) = (0, texts.into_iter().peekable());
+        for (offset, unit) in line.unit_indices() {
+            while let Some(own) = texts.next_if(|own| own.at <= offset) {
+                col += columns.width(&own.text);
+            }
+            let cells = columns.cells(unit, col);
+            if offset >= at {
+                let last = unit == bu_bytes::Unit::Scalar('\t') && !columns.list;
+                return col + if last { cells.max(1) - 1 } else { 0 };
+            }
+            col += cells;
+        }
+        col
     }
     /// A number that is another one when properties may look otherwise.
     pub fn properties_version(&self) -> u64 {

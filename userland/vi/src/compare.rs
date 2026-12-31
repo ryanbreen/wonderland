@@ -39,20 +39,24 @@ impl Visual {
         shown.min(all).min(self.height.saturating_sub(1))
     }
 
+    /// What those rows have in front of the text.
+    pub(crate) fn before_missing(&self) -> Vec<u8> {
+        let (folds, margin) = (self.fold_width(), self.margin());
+        let column = dressed(self.look_of(Part::FoldColumn), &vec![b' '; folds]);
+        let numbers = dressed(self.look_of(Part::LineNr), &vec![b' '; margin - folds]);
+        [column, numbers].concat()
+    }
     /// The rows for such lines.
     pub(crate) fn missing_rows(&self, count: usize) -> Vec<Painted> {
         if count == 0 {
             return Vec::new();
         }
-        let (folds, margin) = (self.fold_width(), self.margin());
-        let width = self.width();
+        let (width, margin) = (self.width(), self.margin());
         let sign = self.fill_chars().diff.to_string();
-        let column = dressed(self.look_of(Part::FoldColumn), &vec![b' '; folds]);
-        let numbers = dressed(self.look_of(Part::LineNr), &vec![b' '; margin - folds]);
         let rest = sign.repeat(width - margin.min(width));
         let rest = dressed(self.look_of(Part::DiffDelete), rest.as_bytes());
         let row = Painted {
-            text: [column, numbers, rest].concat(),
+            text: [self.before_missing(), rest].concat(),
             cells: width,
         };
         vec![row; count]

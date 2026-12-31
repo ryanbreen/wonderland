@@ -4,6 +4,7 @@
 mod again;
 mod ahead;
 mod beside;
+mod beyond;
 mod cindent;
 mod compare;
 mod complete;

@@ -29,6 +29,8 @@ pub(crate) struct Layers {
     pub selected: Look,
     /// How the line looks there, where that is not as the rest of it.
     pub line: Option<Look>,
+    /// What is on top of all that.
+    pub top: Look,
 }
 
 /// The looks of the cells of a line that do not come from its text.
@@ -56,12 +58,13 @@ impl Behind {
             false => own.over.under(own.selected),
         };
         if self.columns.is_empty() {
-            return line.under(over);
+            return line.under(over).under(own.top);
         }
         let columns = self.columns.iter().filter(|(at, _)| *at == column);
         columns
             .fold(line, |look, (_, own)| look.under(*own))
             .under(over)
+            .under(own.top)
     }
     /// Whether blanks after the text look like something, from a column on.
     pub fn goes_on(&self, column: usize) -> bool {

@@ -1190,8 +1190,8 @@ impl Editor {
             },
             b"virtcol" => match self.place_named(&given[0])? {
                 Some((row, col)) => {
-                    let line = self.buffer.line(row).unwrap_or_default();
-                    number(columns.column(line, col.min(line.len())) + 1)
+                    let end = self.buffer.line(row).map_or(0, <[u8]>::len);
+                    number(self.shown_column(row, col.min(end), columns) + 1)
                 }
                 None => Number(0),
             },

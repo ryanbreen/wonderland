@@ -1,5 +1,6 @@
 //! Horizontal scrolling keeps a long line and its cursor together.
 //! Number field and ruler placement follow the vi and view captures.
+use crate::beyond::{layers, Piece};
 use crate::complete::covered as with;
 use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
@@ -54,6 +55,10 @@ struct Painter<'a> {
     /// The column that comes next, and the one after the end of the row.
     col: usize,
     edge: usize,
+    /// The columns of a row where lines do not fold.
+    wide: usize,
+    /// The column that the window starts with.
+    first: usize,
     shown: Look,
     behind: &'a Behind,
     /// The columns where text that is above the screen shows as <.
@@ -81,6 +86,90 @@ impl Painter<'_> {
         }
         self.begin();
         true
+    }
+
+    /// Start one more row below the text of a line.
+    fn go_below(&mut self, marks: bool) -> bool {
+        if self.behind.goes_on(self.col) {
+            while self.col < self.edge && self.put(b" ", 1, Layers::default()) {}
+        }
+        self.turn(Look::NONE);
+        if self.out.len() == self.most {
+            return false;
+        }
+        self.col = self.edge;
+        match marks {
+            true => self.begin(),
+            false => {
+                self.edge += self.wide;
+                self.out.push(Painted::default());
+            }
+        }
+        true
+    }
+    /// Put a text that is not a part of the line, from one of its cells on. Returns whether
+    /// there was room.
+    fn put_text(&mut self, text: &[u8], look: Look, mut skip: usize) -> bool {
+        for (at, unit) in text.unit_indices() {
+            let cells = self.rows.columns.cells(unit, 0);
+            let own = &text[at..at + unit.width()];
+            if skip > 0 {
+                skip = skip.saturating_sub(cells);
+                continue;
+            }
+            if self.col + cells > self.edge && self.col < self.edge {
+                // Half of a wide character.
+                if !self.put(b">", 1, layers(self.behind.nothing)) || !self.rows.wrap {
+                    return false;
+                }
+            }
+            if !self.put(own, cells, layers(look)) {
+                return false;
+            }
+        }
+        true
+    }
+    /// Put the texts that are inside the line before some bytes, which start after a column.
+    /// The first ones can be before what the window shows.
+    fn put_inside(&mut self, from: usize, to: usize, start: usize) -> bool {
+        let rows = self.rows;
+        let mut skip = self.first.saturating_sub(start);
+        if rows.wrap {
+            // The marks at the start of the rows between are no part of the texts.
+            let wide = self.wide.max(1);
+            let marks = (self.first / wide).saturating_sub(start.div_ceil(wide).max(1));
+            skip = skip.saturating_sub(marks * self.lead.1);
+        }
+        for own in rows
+            .inside
+            .iter()
+            .filter(|own| (from..to).contains(&own.at))
+        {
+            if skip < own.cells && !self.put_text(&own.text, own.look, skip) {
+                return false;
+            }
+            skip = skip.saturating_sub(own.cells);
+        }
+        true
+    }
+    /// Put what stands after a line. Lines that do not fold have only the texts below them in
+    /// rows of their own.
+    fn put_tail(&mut self, tail: &[Piece]) {
+        let mut out = false;
+        for piece in tail {
+            match piece.fresh {
+                Some(marks) if self.go_below(marks) => out = false,
+                Some(_) => return,
+                None => {}
+            }
+            let mut blank = piece.blank;
+            while !out && blank > 0 {
+                out = self.col >= self.edge && !self.rows.wrap
+                    || !self.put(b" ", 1, Layers::default());
+                blank -= 1;
+            }
+            out = out || !self.put_text(&piece.text, piece.look, 0);
+        }
     }
 
     /// Start a row, with what showbreak puts there.
@@ -169,6 +258,7 @@ fn render(
     hidden: usize,
     behind: &Behind,
     concealed: &[Concealed],
+    tail: impl Fn(usize) -> Vec<Piece>,
     look: impl Fn(usize, usize, usize) -> Layers,
 ) -> Vec<Painted> {
     let mut paint = Painter {
@@ -181,6 +271,8 @@ fn render(
         most,
         col: from,
         edge: from,
+        wide: rows.width,
+        first: from,
         shown: Look::NONE,
         behind,
         hidden: from + hidden,
@@ -204,10 +296,13 @@ fn render(
         }
     });
     let mut utf8 = [0; 4];
+    // The column after the last character.
+    let mut ended = 0;
     // Whether a mark stands for the last character.
     let mut replaced = false;
     for (place, unit) in rows.from(line, from) {
         if place.end <= from && (place.end < from || place.cells > 0) {
+            ended = place.end;
             continue;
         }
         let text = &line[place.at..place.at + unit.width()];
@@ -224,6 +319,10 @@ fn render(
             return paint.out;
         }
         replaced = false;
+        if !rows.inside.is_empty() && !paint.put_inside(place.at, place.at + 1, ended) {
+            return paint.out;
+        }
+        ended = place.end;
         while paint.col < place.start {
             if paint.col == paint.edge {
                 // The mark at the start of a row comes first.
@@ -354,6 +453,9 @@ fn render(
             paint.put(b" ", 1, wanted);
         }
     }
+    if !rows.inside.is_empty() {
+        paint.put_inside(line.len(), usize::MAX, ended);
+    }
     let chars = list.as_ref().map(|list| list.chars);
     let before = chars.and_then(|chars| chars.precedes);
     let end = chars.and_then(|chars| chars.eol);
@@ -376,6 +478,7 @@ fn render(
             paint.put(b" ", 1, own);
         }
     }
+    paint.put_tail(&tail(paint.col));
     if behind.goes_on(paint.col) {
         while paint.col < paint.edge {
             paint.put(b" ", 1, Layers::default());
@@ -389,9 +492,18 @@ fn render(
 pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
     let rows = Rows::plain(width);
     let plain = Behind::default();
-    let mut painted = render(&rows, None, text, from, 1, 0, &plain, &[], |_, _, _| {
-        Layers::default()
-    });
+    let mut painted = render(
+        &rows,
+        None,
+        text,
+        from,
+        1,
+        0,
+        &plain,
+        &[],
+        |_| Vec::new(),
+        |_, _, _| Layers::default(),
+    );
     painted.pop().unwrap_or_default().text
 }
 
@@ -846,6 +958,7 @@ impl Visual {
             }
             let hidden = self.editor.closed_fold(row);
             let text = self.line(row);
+            let rows = &self.with_inside(&rows, row);
             let skip = if row == self.top { self.skip } else { 0 };
             let mut room = height - out.len();
             let tall = self
@@ -858,6 +971,15 @@ impl Visual {
                 break;
             }
             room -= usize::from(cut && truncated);
+            // The texts above the line are the first ones of its rows.
+            let above = self.texts_above(row);
+            if above > skip {
+                let mut rows = self.text_rows_above(row, skip);
+                rows.truncate(room);
+                room -= rows.len();
+                out.extend(rows);
+            }
+            let skip = skip.saturating_sub(above);
             let selected = |i: usize, col: usize, cells: usize| {
                 selecting
                     && self.anchor.is_some_and(|(a, shape)| {
@@ -917,8 +1039,11 @@ impl Visual {
                 if let Some((_, own)) = written.iter().find(|(end, _)| i < *end) {
                     text = text.under(*own);
                 }
+                let mut top = Look::NONE;
                 for own in &properties {
-                    if (own.from..own.to).contains(&i) {
+                    if own.over && (own.from..own.to).contains(&i) {
+                        top = top.under(own.look);
+                    } else if (own.from..own.to).contains(&i) {
                         text = match own.combine {
                             true => text.under(own.look),
                             false => own.look,
@@ -963,6 +1088,7 @@ impl Visual {
                     line: part
                         .filter(|(from, to, _)| (*from..*to).contains(&i))
                         .map(|own| own.2),
+                    top,
                 }
             };
             // Measured: a closed fold does not show cursorline.
@@ -1013,8 +1139,9 @@ impl Visual {
             let mut painted = match hidden {
                 None => {
                     let above = above - aside;
+                    let tail = |end: usize| self.tail(rows, row, end).0;
                     render(
-                        &rows, list, text, from, room, above, &behind, &concealed, look,
+                        rows, list, text, from, room, above, &behind, &concealed, tail, look,
                     )
                 }
                 Some(lines) => {
@@ -1023,10 +1150,12 @@ impl Visual {
                         Some(block) => block.left..block.right.saturating_add(1),
                         None => 0..if whole { usize::MAX } else { 0 },
                     };
-                    vec![self.fold_row(&rows, row, &behind, |col| match columns.contains(&col) {
-                        true => visual,
-                        false => Look::NONE,
-                    })]
+                    vec![
+                        self.fold_row(rows, row, &behind, |col| match columns.contains(&col) {
+                            true => visual,
+                            false => Look::NONE,
+                        }),
+                    ]
                 }
             };
             // What is in front of the text: columns for signs and numbers.
@@ -1212,11 +1341,22 @@ impl Visual {
         let looks = |_, col, _| Layers {
             text: folded,
             over: Look::NONE,
-            line: None,
             selected: selected(col),
+            ..Layers::default()
         };
         let plain = Rows::plain(rows.width);
-        let mut painted = render(&plain, None, &text, 0, 1, 0, behind, &[], looks);
+        let mut painted = render(
+            &plain,
+            None,
+            &text,
+            0,
+            1,
+            0,
+            behind,
+            &[],
+            |_| Vec::new(),
+            looks,
+        );
         painted.pop().unwrap_or_default()
     }
 
@@ -1244,6 +1384,8 @@ impl Visual {
 
     /// Where the cursor is on the screen, from the row where its line starts.
     pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
+        let own = self.with_inside(&self.rows(), here.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         let col = self.cursor_column(rows, here);
         let number = self.margin();
         let from = match rows.wrap {
@@ -1252,6 +1394,8 @@ impl Visual {
         };
         let gone = self.gone_before(rows, here, from, col);
         let skip = if here.row == self.top { self.skip } else { 0 };
+        let above = self.texts_above(here.row);
+        let skip = skip.saturating_sub(above);
         match rows.wrap {
             true => (
                 (col / rows.width).saturating_sub(skip),
@@ -1313,6 +1457,8 @@ impl Visual {
             return 0;
         }
         let line = self.line(here.row);
+        let own = self.rows_of(here.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
@@ -1326,6 +1472,8 @@ impl Visual {
             return 0;
         }
         let line = self.line(self.pos.row);
+        let own = self.rows_of(self.pos.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         match self.ahead {
             true => rows.place(line, self.pos.col).start,
             false => rows.column(line, self.pos.col),

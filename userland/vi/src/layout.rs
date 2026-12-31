@@ -797,6 +797,10 @@ impl Layout {
         }
     }
 
+    /// The rows of all windows together, with their status lines.
+    pub fn whole_height(&self) -> usize {
+        self.root.size(false)
+    }
     /// Give a window some rows or columns of text, as far as the others can spare them.
     pub fn resize(&mut self, id: usize, across: bool, size: usize) {
         self.root.resize(id, across, size.max(1) + 1);
