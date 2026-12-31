@@ -3,6 +3,7 @@ pub mod aio;
 pub mod bpf;
 pub mod files;
 pub mod ioctls;
+pub mod netlink;
 pub mod perf;
 pub mod process;
 pub mod ring;

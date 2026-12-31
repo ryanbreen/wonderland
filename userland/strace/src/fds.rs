@@ -16,6 +16,8 @@ pub struct Facts {
     connected: HashMap<u64, Vec<u8>>,
     /// Whether a socket is one of netlink, and its protocol if the kernel's table has it.
     netlink: HashMap<u64, Option<Netlink>>,
+    /// The names of the families of generic netlink.
+    families: HashMap<u16, Option<String>>,
     /// The tasks that had a number of a PID namespace, by its inode.
     numbers: HashMap<(u64, Task, i32), i32>,
     /// The names of the commands of threads that have ended.
@@ -117,6 +119,11 @@ impl Show<'_> {
             self.facts.netlink.insert(inode, found);
         }
         found
+    }
+
+    /// The name of a family of generic netlink, whose number the kernel gave it.
+    pub fn generic_family(&mut self, number: u16) -> Option<String> {
+        self.facts.families.entry(number).or_insert_with(|| generic_family(number)).clone()
     }
 
     /// The program calls connect(2), which can end the connection of a TCP socket or give it another peer.
@@ -426,6 +433,24 @@ fn peer(inode: u64) -> Option<u32> {
     let messages = answer.check().ok()?;
     let message = messages.iter().find(|message| word(&message.body, 4).is_some_and(|found| u64::from(found) == inode))?;
     word(Attrs::parse(message.body.get(16..)?).ok()?.get(PEER)?, 0)
+}
+
+fn generic_family(number: u16) -> Option<String> {
+    use bu_netcfg::kernel::{Attrs, Request};
+    const GET_FAMILY: u8 = 3;
+    const FAMILY_ID: u16 = 1;
+    const FAMILY_NAME: u16 = 2;
+    // The family that tells about them has the same number everywhere.
+    if number == crate::decode::netlink::CONTROL {
+        return Some("nlctrl".into());
+    }
+    let mut question = vec![GET_FAMILY, 1, 0, 0, 6, 0];
+    question.extend(FAMILY_ID.to_ne_bytes());
+    question.extend(u32::from(number).to_ne_bytes());
+    let answer = bu_netcfg::Net::open().ok()?.ask(bu_sys::netcfg::Netlink::Generic, Request::new(crate::decode::netlink::CONTROL, 0, &question)).ok()?;
+    let messages = answer.check().ok()?;
+    let name = Attrs::parse(messages.first()?.body.get(4..)?).ok()?.get(FAMILY_NAME)?.to_vec();
+    Some(String::from_utf8_lossy(name.strip_suffix(&[0]).unwrap_or(&name)).into_owned())
 }
 
 /// `ROUTE:42`: the protocol and the ID that the socket is bound to.

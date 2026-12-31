@@ -161,8 +161,8 @@ the one that these cases were run from.
 | [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 94 | `jq` |
-| [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 54 | `screen` |
-| [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 100 | `strace` |
+| [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 55 | `screen` |
+| [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 106 | `strace` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 61 | `tcpdump` |
 | [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 175 | `rsync rsync-ssl` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 107 | `tmux` |
@@ -393,7 +393,7 @@ written by hand.
 | `soelim` | GNU groff 1.23.0 | 16 | `option help version loop` |
 | `ssh-keygen` | OpenSSH 10.0p1 | 49 | `card-library` |
 | `sshd` | OpenSSH 10.0p1 | 44 | `unsupported-keyword` |
-| `strace` | strace 6.13 | 100 | `help version stack-too stack-lines bad-frame-limit tip tip-alone stack` |
+| `strace` | strace 6.13 | 106 | `help version stack stack-too stack-lines bad-frame-limit tip tip-alone` |
 | `su` | util-linux 2.41.5 | 19 | `no-set-id` |
 | `sudo` | sudo 1.9.16p2 | 19 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
