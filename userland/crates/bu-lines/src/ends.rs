@@ -345,6 +345,7 @@ fn takes_bars(command: More) -> bool {
             | More::DoInFolds { .. }
             | More::Placed(_)
             | More::Sign
+            | More::Terminal
             | More::Beside
             | More::Tab(Tabs::Placed | Tabs::Each)
     )

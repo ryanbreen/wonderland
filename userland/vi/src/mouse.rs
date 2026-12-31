@@ -305,6 +305,31 @@ impl Visual {
         key
     }
 
+    /// What a program in the current window is told of the mouse, if it happened there: xterm's
+    /// number for it, whether a button was released, and the row and the column.
+    pub(crate) fn told_of_mouse(&mut self, key: &Key) -> Option<(u8, bool, (usize, usize))> {
+        let event = Event::of(key)?;
+        let Spot::Text(place, down, across) = self.spot() else {
+            return None;
+        };
+        if place.id != self.windows.current {
+            return None;
+        }
+        let number = |button| match button {
+            Button::Left => 0,
+            Button::Middle => 1,
+            Button::Right => 2,
+            Button::Other => 128,
+        };
+        let (number, released) = match event.act {
+            Act::Press(button) => (number(button), false),
+            Act::Drag(button) => (number(button) + 32, false),
+            Act::Release(button) => (number(button), true),
+            Act::Wheel { across, on } => (64 + 2 * u8::from(across) + u8::from(on), false),
+        };
+        Some((number + event.held * 4, released, (down, across)))
+    }
+
     fn spot(&mut self) -> Spot {
         self.spot_at(self.mouse.cell)
     }

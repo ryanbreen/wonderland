@@ -63,6 +63,8 @@ pub struct Buffer {
     saved: u64,
     /// The option buftype says that nobody saves it, so that its changes are no loss.
     pub(crate) passing: bool,
+    /// A program that runs writes the text.
+    pub(crate) busy: bool,
     /// It came from a file, or is in one. Its changes are a loss, whatever buftype says.
     pub(crate) filed: bool,
     /// The form of its file, and what it was when that was read or written.
@@ -143,7 +145,7 @@ impl Buffer {
             form.open = saved.open;
         }
         let same = self.version == self.saved || self.waived.contains(&self.version);
-        (self.filed || !self.passing) && (!same || form != saved)
+        self.busy || (self.filed || !self.passing) && (!same || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
@@ -247,6 +249,25 @@ impl Buffer {
             self.marks.retain(|_, id| *id != lent);
             self.dot = 0;
         }
+    }
+    /// Put lines in and take lines out for a program that writes the text. No undo has that, and
+    /// it is no change.
+    pub(crate) fn put_apart(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        self.end_loan();
+        let count = lines.len();
+        let insert = self.fresh(lines);
+        let old = self.lines.exchange(at..at + remove, insert);
+        let gone: HashSet<_> = old.iter().map(|line| line.id).collect();
+        self.marks.retain(|_, id| !gone.contains(id));
+        for folds in &mut self.lines.folds {
+            if remove > 0 {
+                folds.remove(at..at + remove);
+            }
+        }
+        if self.dot > at + remove {
+            self.dot = self.dot - remove + count;
+        }
+        self.dot = self.dot.clamp(1, self.lines.len().max(1));
     }
     /// The form is the one of the file.
     pub(crate) fn keep_form(&mut self) {

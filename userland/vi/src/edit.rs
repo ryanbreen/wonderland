@@ -15,10 +15,11 @@ use crate::pager::Pager;
 use crate::places::Where;
 use crate::prompt::Prompt;
 use crate::rows::{LaidOut, Measured};
+use crate::terminal::Step;
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Tags, CANNOT_OPEN, UNWRITABLE};
+use bu_lines::{Editor, Phase, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
@@ -40,7 +41,7 @@ pub use bu_lines::classes::is_word as word;
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
 /// The key before the commands of the windows, Ctrl-W.
-const WINDOW: u8 = control(b'W');
+pub(crate) const WINDOW: u8 = control(b'W');
 /// Ctrl-W and g after it, as a prefix.
 const WINDOW_G: u8 = WINDOW | 0x80;
 /// zu, for one more key.
@@ -228,6 +229,8 @@ pub struct Visual {
     pub prompt: Prompt,
     /// What events were told last.
     pub(crate) watch: crate::watch::Watch,
+    /// What the next key is for in a terminal.
+    pub(crate) step: crate::terminal::Step,
     pub asking: Option<u8>,
     pub(crate) line_window: Option<LineWindow>,
     /// The cursor can be after the last character of its line until the next key.
@@ -636,7 +639,7 @@ impl Visual {
     pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
         self.watch_line();
         self.failed = false;
-        if self.command_key(&key, out) {
+        if self.command_key(&key, out) || self.program_key(&key, out) {
             return;
         }
         self.moved = false;
@@ -903,6 +906,7 @@ impl Visual {
             || self.insertion.quoting()
             || self.prompt.quoting()
             || self.commanding.is_some()
+            || !matches!(self.step, Step::Program | Step::Expression)
     }
 
     /// The next command takes this register.
@@ -1795,6 +1799,14 @@ impl Visual {
                 keys,
                 (0, b'i' | b'a' | b'I' | b'A' | b'R') | (b'g', b'i' | b'I')
             );
+            let plain = op.is_none() && self.anchor.is_none();
+            if plain && starts && self.resume_program() {
+                return Ok(());
+            }
+            if plain && keys == (0, b's') && self.editor.swap_dump() {
+                self.stand_where_told();
+                return Ok(());
+            }
             let fixed = match starts && op.is_none() || keys == (0, b'J') {
                 true => self.editor.modifiable(),
                 false => self.changeable(),
@@ -2495,7 +2507,9 @@ impl Visual {
         if self.editor.hushed && result.is_ok() {
             self.message = echo.clone();
         }
-        if let Some((keys, end)) = self.editor.starts.take() {
+        // Vim's reference manual, Terminal-Normal: :startinsert does nothing there.
+        let runs = matches!(self.editor.phase(), Some(Phase::Runs | Phase::Rests));
+        if let Some((keys, end)) = self.editor.starts.take().filter(|_| !runs) {
             self.unsay();
             match keys {
                 (_, 27) => self.insertion.stops = self.insertion.once.take().is_some(),

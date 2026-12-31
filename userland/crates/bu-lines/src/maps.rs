@@ -922,6 +922,13 @@ impl Editor {
         let value = self.value("pastetoggle");
         !value.is_empty() && self.maps.keys(value, 0) == key
     }
+    /// The key that commands for windows start with in a terminal: termwinkey.
+    pub fn terminal_window_key(&self) -> Vec<u8> {
+        match self.value("termwinkey") {
+            b"" => vec![b'W' & 31],
+            value => self.maps.keys(value, 0),
+        }
+    }
     /// The keys that a text stands for.
     pub(crate) fn mapped_keys(&self, text: &[u8]) -> Vec<u8> {
         self.maps.keys(text, self.script)

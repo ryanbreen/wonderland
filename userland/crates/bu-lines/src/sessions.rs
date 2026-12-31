@@ -316,7 +316,7 @@ impl Editor {
         add(&mut script, "set scrolloff=0");
         if opens {
             self.argument_script(self.argument_list(), &Base::Whole, &mut script);
-            self.file_script(&shape, &Base::Whole, &mut script);
+            self.file_script(&shape, &Base::Whole, true, &mut script);
         }
         let place = wants.has("cursor");
         self.window_script(&shape, &wants, place, &mut script);
@@ -338,9 +338,12 @@ impl Editor {
         }
     }
     /// Open the file of the window.
-    fn file_script(&self, shape: &Shape, base: &Base, script: &mut Vec<u8>) {
+    fn file_script(&self, shape: &Shape, base: &Base, terminals: bool, script: &mut Vec<u8>) {
         let name = self.name_of(shape.file).unwrap_or_default();
-        if self.shows_list(shape.file).is_some() {
+        if self.phase_of(shape.file).is_some() {
+            let again = self.terminal_again(shape.file).filter(|_| terminals);
+            line(script, &[&again.unwrap_or_else(|| b"enew".to_vec())]);
+        } else if self.shows_list(shape.file).is_some() {
             add(script, "enew");
             add(script, "setlocal buftype=quickfix filetype=qf");
         } else if self.is_help(shape.file) {
@@ -482,7 +485,8 @@ impl Editor {
         for file in self.listed() {
             let name = files.get(&file).filter(|name| !name.is_empty());
             let shown = shapes.iter().any(|shape| shape.file == file);
-            let Some(name) = name.filter(|_| wants.has("buffers") || shown) else {
+            let kept = (wants.has("buffers") || shown) && self.phase_of(file).is_none();
+            let Some(name) = name.filter(|_| kept) else {
                 continue;
             };
             let row = self.last_row(file).to_string();
@@ -627,7 +631,7 @@ impl Editor {
                     0 => add(script, "argglobal"),
                     list => editor.argument_script(list, base, script),
                 }
-                editor.file_script(shape, base, script);
+                editor.file_script(shape, base, wants.has("terminal"), script);
                 editor.window_script(shape, wants, true, script);
                 Ok(())
             })?;

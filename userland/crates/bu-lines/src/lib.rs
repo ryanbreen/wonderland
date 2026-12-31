@@ -91,6 +91,7 @@ mod fold_tests;
 mod stored_tests;
 mod tabs;
 mod tags;
+mod terminal;
 #[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
@@ -145,6 +146,7 @@ use std::{
     rc::Rc,
 };
 pub use tags::{TagStack, Tags};
+pub use terminal::{Phase, Piece, Shown};
 pub use texts::name_escaped;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -508,6 +510,12 @@ pub struct Editor {
     /// The functions that are called some time later.
     timers: timers::Timers,
     jobs: jobs::Jobs,
+    /// The files that show the screen of a program.
+    terminals: BTreeMap<usize, Box<terminal::Terminal>>,
+    /// The window closes, and its text stays whatever it is.
+    hiding: bool,
+    /// The keys that are typed now are those of feedkeys(), and not of :normal.
+    pub feeding: bool,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()
@@ -998,6 +1006,7 @@ impl Editor {
         let result = run(self);
         self.running = part;
         self.settle_text();
+        self.settle_terminals();
         // On the screen all that a typed command leads to is one change, but each has its marks.
         let joins = part && self.ask && !self.buffer.is_held();
         if joins {

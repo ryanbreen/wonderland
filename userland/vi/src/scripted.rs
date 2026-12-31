@@ -6,6 +6,7 @@ use crate::{
     edit::{Result, Visual, EXPRESSION},
     layout::Place,
     motion::{Pos, Shape},
+    terminal::Step,
     windows::Window,
 };
 use bu_lines::{colors::Look, status::Item, Editor, RegisterShape, Shape as Described};
@@ -61,7 +62,11 @@ impl Visual {
                 () if self.insertion.replacing() => "niR",
                 () => "niI",
             },
-            _ => "n",
+            _ => match self.editor.phase() {
+                Some(bu_lines::Phase::Runs) => "t",
+                Some(bu_lines::Phase::Rests) => "nt",
+                _ => "n",
+            },
         }
     }
 
@@ -186,6 +191,7 @@ impl Visual {
         self.leave_expression();
         self.return_prompt();
         self.watch_mode(out);
+        let types = std::mem::take(&mut self.step) == Step::Expression;
         let (line, boxed) = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
@@ -218,6 +224,10 @@ impl Visual {
         }
         self.take_prompt();
         self.take_offers();
+        if types && self.asking.is_none() {
+            self.paste_to_program(&text);
+            return Ok(());
+        }
         if self.asking.is_some() {
             let mark = |b| if b == b'\n' { b'\r' } else { b };
             self.prompt

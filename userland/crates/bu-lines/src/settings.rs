@@ -2031,6 +2031,9 @@ impl Editor {
             }
             match key {
                 "binary" => self.set_binary(on),
+                "modifiable" if on && self.runs_in(self.number) => {
+                    return Err(super::terminal::NOT_MODIFIABLE);
+                }
                 _ => self.set_flag(key, on),
             }
             return Ok(());
@@ -2441,7 +2444,9 @@ impl Editor {
             "winwidth",
             "scroll",
         ];
-        if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
+        if n == 0
+            && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth" | "termwinscroll"))
+        {
             return Err("Expected positive number");
         }
         // Local resource limit for indentation and display expansion.
@@ -2697,6 +2702,13 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     (new != value).then_some(new)
 }
 
+/// Whether this is a size of a terminal: rows, x or *, and columns. Measured.
+fn is_size(value: &[u8]) -> bool {
+    let rows = value.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (rows, rest) = value.split_at(rows);
+    let cols = matches!(rest, [b'x' | b'*', cols @ ..] if cols.iter().all(u8::is_ascii_digit));
+    value.is_empty() || !rows.is_empty() && cols
+}
 fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
@@ -2710,6 +2722,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "filetype" | "syntax" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
+        "termwinsize" => is_size(value),
         "wincolor" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),

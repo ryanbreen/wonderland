@@ -1361,6 +1361,7 @@ impl Visual {
             ..Default::default()
         };
         self.compare_windows();
+        self.fit_programs(&places);
         self.bind_windows(here, &places);
         for place in &places {
             // Beside a window is a line, up to its last status line.
@@ -1483,7 +1484,16 @@ impl Visual {
     ) -> (usize, usize) {
         self.work_out(if place.status { &[0, 1] } else { &[1] });
         self.tell_folds();
-        let (text, cursor) = self.text_rows(here, current);
+        let screen = self
+            .editor
+            .terminal_screen(self.editor.number(), place.height, place.width);
+        let (text, cursor) = match screen {
+            Some(shown) => {
+                let (row, col) = shown.cursor;
+                (crate::terminal::painted(shown), (row, col))
+            }
+            None => self.text_rows(here, current),
+        };
         let mut text = text.into_iter();
         for line in &mut drawn.lines[place.row..][..place.height] {
             let row = text.next().unwrap_or_default();
@@ -1686,6 +1696,12 @@ impl Visual {
         let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
         let help = self.editor.is_help(self.editor.number());
         let preview = self.editor.flag("previewwindow");
+        if let Some(state) = self.editor.terminal_state(self.editor.number()) {
+            name.extend(b" [");
+            name.extend(state.bytes());
+            name.push(b']');
+            return self.beside_ruler(name, width, ruler);
+        }
         if modified || readonly || help || preview {
             name.push(b' ');
         }
@@ -1701,6 +1717,9 @@ impl Visual {
         if readonly {
             name.extend(b"[RO]");
         }
+        self.beside_ruler(name, width, ruler)
+    }
+    fn beside_ruler(&self, mut name: Vec<u8>, width: usize, ruler: Option<&Ruler>) -> Shown {
         let start = ruler.map_or(0, |ruler| ruler.start(width));
         let room = if ruler.is_some() { start } else { width }.saturating_sub(1);
         let cells = PLAIN.width(&name);

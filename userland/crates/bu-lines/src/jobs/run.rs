@@ -2,7 +2,7 @@
 //! manual, job-start, in_io, and out_io.
 use super::{
     channel::{Channel, Feed, State, Which},
-    options::Wanted,
+    options::{Screen, Wanted},
     Job,
 };
 use crate::{
@@ -73,7 +73,7 @@ fn name_of(terminal: &File) -> Vec<u8> {
 
 /// The words of a command. Measured: blanks are between them, double quotes keep blanks in one,
 /// and a backslash takes the next character as it is.
-pub(super) fn words_of(command: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn words_of(command: &[u8]) -> Vec<Vec<u8>> {
     let (mut words, mut word, mut quoted) = (Vec::new(), None::<Vec<u8>>, false);
     let mut rest = command.iter();
     while let Some(&b) = rest.next() {
@@ -126,7 +126,7 @@ impl Ends {
 
 impl Editor {
     /// The command of job_start(): a text with words, or a list of them.
-    pub(super) fn command_of(&mut self, value: &Value) -> Result<Vec<Vec<u8>>> {
+    pub(crate) fn command_of(&mut self, value: &Value) -> Result<Vec<Vec<u8>>> {
         const WRONG: &str = "E474: Invalid argument";
         let words = match value {
             Value::List(list) => {
@@ -262,7 +262,8 @@ impl Editor {
         }
     }
     /// Start a program.
-    pub(super) fn start_job(
+    /// Without a command there is only a terminal, for others to use.
+    pub(crate) fn start_job(
         &mut self,
         command: Vec<Vec<u8>>,
         wanted: &Wanted,
@@ -284,12 +285,16 @@ impl Editor {
         let mut guard = channel.state.borrow_mut();
         let state = &mut *guard;
         wanted.apply(state);
-        let mut program = Command::new(OsStr::from_bytes(&command[0]));
-        program.args(command[1..].iter().map(|word| OsStr::from_bytes(word)));
+        let first = command.first().map_or(&b""[..], Vec::as_slice);
+        let mut program = Command::new(OsStr::from_bytes(first));
+        program.args(command.iter().skip(1).map(|word| OsStr::from_bytes(word)));
         self.equip(&mut program, wanted);
         let mut tty = Vec::new();
         let mut kept = None;
-        if wanted.pty {
+        if let Some(screen) = &wanted.screen {
+            let (name, slave) = self.connect_terminal(&mut program, screen, wanted, state, out)?;
+            (tty, kept) = (name, Some(slave));
+        } else if wanted.pty {
             let (master, slave) =
                 bu_sys::process::terminal_pair().map_err(|_| "Cannot open a terminal")?;
             tty = name_of(&slave);
@@ -364,8 +369,12 @@ impl Editor {
         }
         bu_sys::launch::usual_signals(&mut program);
         self.tell_pending();
-        let child = program.spawn();
-        drop(kept);
+        let child = match command.is_empty() {
+            true => None,
+            false => Some(program.spawn()),
+        };
+        // Without a program somebody has to keep the terminal open.
+        let kept = kept.filter(|_| child.is_none());
         let used = state
             .parts
             .iter()
@@ -381,17 +390,20 @@ impl Editor {
             stop: RefCell::new(wanted.stop.clone().unwrap_or_else(|| b"term".to_vec())),
             tty,
             told: Cell::new(false),
+            slave: RefCell::new(kept),
         };
         match child {
-            Ok(child) => {
+            None => {}
+            Some(Ok(child)) => {
                 job.pid = child.id().into();
                 job.child = RefCell::new(Some(child));
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 // Measured: that the program is not there comes from the job, and is no error.
                 let text = format!("executing job failed: {}\n", bu_diag::file_error(&error));
                 state.close();
                 state.part(Which::Err).used = true;
+                state.part(Which::Err).screen = wanted.screen.as_ref().map(|screen| screen.file);
                 state.part(Which::Err).take(text.as_bytes());
                 job.ended.set(Some((122, 0)));
             }
@@ -408,6 +420,94 @@ impl Editor {
         self.log_job(format!("job {} started", job.pid).as_bytes());
         Ok(job)
     }
+    /// Connect the parts of a program with a terminal, but for those that go elsewhere. Returns
+    /// its name and the end of the program.
+    fn connect_terminal(
+        &mut self,
+        program: &mut Command,
+        screen: &Screen,
+        wanted: &Wanted,
+        state: &mut State,
+        out: &mut dyn Write,
+    ) -> Result<(Vec<u8>, File)> {
+        const NONE: &str = "Cannot open a terminal";
+        let (master, slave) = bu_sys::process::terminal_pair().map_err(|_| NONE)?;
+        let again = |file: &File| file.try_clone().map(OwnedFd::from).map_err(|_| NONE);
+        let (mut reads, mut on) = (Some(again(&master)?), [false; 4]);
+        for which in [Which::Out, Which::Err, Which::In] {
+            let io = wanted.sides[which as usize].io;
+            if io.is_none_or(|io| io == "pipe") {
+                let theirs = again(&slave)?;
+                on[which as usize] = true;
+                match which {
+                    Which::In => {
+                        program.stdin(theirs);
+                        state.connect(which, None, Some(again(&master)?));
+                    }
+                    // One of them reads for both.
+                    Which::Out => {
+                        program.stdout(theirs);
+                        state.connect(which, reads.take(), None);
+                    }
+                    _ => {
+                        program.stderr(theirs);
+                        match reads.take() {
+                            Some(reads) => state.connect(which, Some(reads), None),
+                            None => state.part(which).used = true,
+                        }
+                    }
+                }
+                state.part(which).screen = Some(screen.file);
+                continue;
+            }
+            if io == Some("out") {
+                let part = state.part(which);
+                (part.io, part.used) = ("out", true);
+                // The output is on the terminal, or this follows it below.
+                if on[Which::Out as usize] {
+                    program.stderr(again(&slave)?);
+                }
+                continue;
+            }
+            let ends = self.ends_for(wanted, which, state, out)?;
+            let both = which == Which::Out && wanted.sides[Which::Err as usize].io == Some("out");
+            let stdio = || match &ends.theirs {
+                Some(fd) => fd
+                    .try_clone()
+                    .map(Stdio::from)
+                    .map_err(|_| "Cannot open a pipe"),
+                None => Ok(Stdio::null()),
+            };
+            if both {
+                program.stderr(stdio()?);
+            }
+            match which {
+                Which::In => program.stdin(stdio()?),
+                Which::Out => program.stdout(stdio()?),
+                _ => program.stderr(stdio()?),
+            };
+            let connected = ends.reads.is_some() || ends.writes.is_some();
+            if connected {
+                state.connect(which, ends.reads, ends.writes);
+            }
+            let part = state.part(which);
+            if which == Which::In && part.io == "buffer" && part.feed.is_none() {
+                let mut lines = self.lines_for(wanted)?;
+                if !screen.eof.is_empty() {
+                    lines.extend([&screen.eof[..], b"\r"].concat());
+                }
+                state.part(which).send(&lines);
+                state.part(which).end();
+            }
+        }
+        state.resize(screen.rows, screen.cols);
+        let of_output = on[Which::Out as usize];
+        bu_sys::launch::new_session(program, !of_output && on[Which::In as usize]);
+        if of_output {
+            bu_sys::launch::controlling_stdout(program);
+        }
+        Ok((name_of(&slave), slave))
+    }
     /// What each program finds in its environment. Measured with env(1).
     pub(super) fn equip(&mut self, program: &mut Command, wanted: &Wanted) {
         let (rows, cols) = (self.window_limit() + 1, self.screen_columns());
@@ -421,6 +521,25 @@ impl Editor {
             "COLORS",
             OsStr::from_bytes(if colors.is_empty() { b"8" } else { &colors }),
         );
+        if let Some(screen) = &wanted.screen {
+            let known = self.value("term").to_vec();
+            let known = if known.starts_with(b"xterm") {
+                &known[..]
+            } else {
+                b"xterm"
+            };
+            program.env("TERM", OsStr::from_bytes(known));
+            let numbers = [
+                ("ROWS", screen.rows),
+                ("LINES", screen.rows),
+                ("COLUMNS", screen.cols),
+            ];
+            for (name, number) in numbers {
+                program.env(name, number.to_string());
+            }
+            program.env("VIM_SERVERNAME", "");
+            program.env("VIM_TERMINAL", crate::script::VERSION.to_string());
+        }
         for (name, value) in &wanted.env {
             let fits = !name.is_empty()
                 && !name.contains(&b'=')

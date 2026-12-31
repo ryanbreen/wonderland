@@ -134,7 +134,7 @@ impl Editor {
             ("leftcol", number(shape.left)),
             ("textoff", number(shape.margin)),
             ("winbar", Number(0)),
-            ("terminal", Number(0)),
+            ("terminal", self.phase_of(shape.file).is_some().into()),
             ("quickfix", self.shows_list(shape.file).is_some().into()),
             (
                 "loclist",

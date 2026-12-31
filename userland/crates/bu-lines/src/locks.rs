@@ -82,6 +82,12 @@ const UNTRUSTED: &[&str] = &[
     "setwinvar",
     "system",
     "systemlist",
+    "term_dumpdiff",
+    "term_dumpload",
+    "term_dumpwrite",
+    "term_sendkeys",
+    "term_setrestore",
+    "term_start",
     "timer_start",
     "writefile",
 ];
@@ -397,6 +403,7 @@ impl More {
             // What the script does asks for itself.
             More::Saved(super::sessions::Saved::Load) => Parts,
             More::Saved(_) => Files,
+            More::Terminal => Windows,
             More::Help(_) => Windows,
             More::Before(_)
             | More::Placed(_)

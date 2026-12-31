@@ -620,8 +620,11 @@ impl Editor {
         if self.before_leaving(false, out)? {
             return Ok(());
         }
-        let force = force && !(saved && self.buffer.modified());
         let shown = self.elsewhere.contains(&self.number);
+        if !shown {
+            self.part_from_program(self.number, force)?;
+        }
+        let force = force && !(saved && self.buffer.modified());
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
         if modified && self.flag("autowriteall") && !self.name.is_empty() {

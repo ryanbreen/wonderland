@@ -11,7 +11,7 @@ use super::{
     outside::Known,
     recovery, seen,
     settings::Local,
-    Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
+    Buffer, Editor, Input, Phase, Result, TagStack, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -323,6 +323,10 @@ impl Editor {
     /// is not saved stays, unless ! said that it can go. One without a file whose buftype says
     /// that nobody saves it never counts as that.
     fn farewell(&self, number: usize) -> Option<Deletion> {
+        if self.phase_of(number) == Some(Phase::Over) {
+            // Measured: the text of a program that ended goes with its last window.
+            return Some(Deletion::Wipe).filter(|_| !self.hiding);
+        }
         if self.is_unsaved(number) && self.given_up != Some(number) {
             return None;
         }
@@ -341,6 +345,12 @@ impl Editor {
             return Some(&self.name);
         }
         self.other_file(number).map(|other| &other.name[..])
+    }
+    /// The text of a file that is not the one that is edited, if it is here.
+    pub(crate) fn text_there(&mut self, number: usize) -> Option<&mut Buffer> {
+        let mut others = self.others.iter_mut();
+        let other = others.find(|other| other.number == number)?;
+        other.text.as_mut()
     }
     fn other_file(&self, number: usize) -> Option<&Other> {
         self.others.iter().find(|other| other.number == number)
@@ -587,8 +597,12 @@ impl Editor {
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
         self.can_leave()?;
-        let goes = self.farewell(self.number).is_some();
         let shown = self.elsewhere.contains(&self.number);
+        if self.runs_in(self.number) && !(shown || how.hide || self.hides(self.number)) {
+            // Measured: the program goes on without a window where a ! is there.
+            self.part_from_program(self.number, how.force)?;
+        }
+        let goes = self.farewell(self.number).is_some();
         if shown || !goes && (how.hide || self.hides(self.number)) {
             return Ok(true);
         }
@@ -600,6 +614,7 @@ impl Editor {
     }
     /// See to it that nothing is lost when the text goes away.
     fn save_or_fail(&mut self, how: Leaving) -> Result<()> {
+        self.part_from_program(self.number, how.force)?;
         if how.force || !self.buffer.modified() {
             return Ok(());
         }
@@ -654,6 +669,7 @@ impl Editor {
         given: Vec<(usize, u64)>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.end_running(out)?;
         let here = given.contains(&(self.number, self.buffer.revision()));
         if self.asks_to_save_all(given, out)? {
             return Ok(());
@@ -689,6 +705,12 @@ impl Editor {
         if known == Some(self.number) {
             // Neither hidden nor another window saves its text from being read again.
             self.save_or_fail(how)?;
+            if self.phase().is_some() {
+                // Measured: a file with that name takes the place of a terminal.
+                let how = Leaving { force: true, ..how };
+                self.new_buffer(how, true, out)?;
+                return self.visit(&name, how, out);
+            }
             self.back = Back::Text;
             if std::mem::take(&mut self.unlisted) {
                 self.tell("BufAdd", &name, self.number);
@@ -1643,6 +1665,8 @@ impl Editor {
         let mut lines = Vec::new();
         let mut line = |number: usize, state: [bool; 7], name: &[u8], row: usize| {
             let [listed, current, loaded, shown, modified, readonly, fixed] = state;
+            let phase = self.phase_of(number);
+            let runs = phase.is_some_and(|phase| phase != super::Phase::Over);
             let wanted = |flag: &u8| match flag {
                 b'+' => modified,
                 b'-' => fixed,
@@ -1652,6 +1676,9 @@ impl Editor {
                 b'u' => !listed,
                 b'%' => current,
                 b'#' => number == self.other,
+                b'R' => runs,
+                b'F' => phase.is_some() && !runs,
+                b'?' => phase.is_some() && !self.has_program_in(number),
                 _ => true,
             };
             if !(all || listed || flags.contains(&b'u')) || !flags.iter().all(wanted) {
@@ -1673,9 +1700,12 @@ impl Editor {
                     (_, true) => 'h',
                     _ => ' ',
                 },
-                match fixed {
-                    true => '-',
-                    false => mark(readonly, '='),
+                match (phase, fixed) {
+                    _ if runs => 'R',
+                    (Some(_), _) if !self.has_program_in(number) => '?',
+                    (Some(_), _) => 'F',
+                    (_, true) => '-',
+                    _ => mark(readonly, '='),
                 },
                 mark(modified, '+'),
             )
@@ -1776,6 +1806,7 @@ impl Editor {
         numbers.sort_by_key(|&n| n == self.number);
         for number in numbers {
             self.not_home(number)?;
+            self.part_from_program(number, force)?;
             let here = number == self.number && self.buffer.modified();
             if !force && self.is_unsaved(number) && !(here && self.asks_to_save(out)?) {
                 let text = number.to_string();
@@ -2224,8 +2255,9 @@ impl Editor {
             self.save_or_fail(how)?;
         }
         self.given_up = force.then_some(self.number);
+        self.hiding = hide;
         let done = self.window_command(WindowCommand::Close { force, hide }, out);
-        self.given_up = None;
+        (self.given_up, self.hiding) = (None, false);
         match done? {
             true => Ok(()),
             false => Err("Another window has this text"),

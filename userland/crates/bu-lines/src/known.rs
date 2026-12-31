@@ -401,6 +401,30 @@ const FUNCTIONS: &[Known] = &{
         ("tan", 1, 1, "f", Nothing),
         ("tanh", 1, 1, "f", Nothing),
         ("tempname", 0, 0, "", Files),
+        ("term_dumpdiff", 2, 3, "ssD", Windows),
+        ("term_dumpload", 1, 2, "sD", Windows),
+        ("term_dumpwrite", 2, 3, ".s", Files),
+        ("term_getaltscreen", 1, 1, "", Nothing),
+        ("term_getansicolors", 1, 1, "", Nothing),
+        ("term_getattr", 2, 2, "ns", Nothing),
+        ("term_getcursor", 1, 1, "", Nothing),
+        ("term_getjob", 1, 1, "", Nothing),
+        ("term_getline", 2, 2, "", Nothing),
+        ("term_getscrolled", 1, 1, "", Nothing),
+        ("term_getsize", 1, 1, "", Nothing),
+        ("term_getstatus", 1, 1, "", Nothing),
+        ("term_gettitle", 1, 1, "", Nothing),
+        ("term_gettty", 1, 2, ".n", Nothing),
+        ("term_list", 0, 0, "", Nothing),
+        ("term_scrape", 2, 2, "", Nothing),
+        ("term_sendkeys", 2, 2, ".s", Script),
+        ("term_setansicolors", 2, 2, "", Script),
+        ("term_setapi", 2, 2, ".s", Script),
+        ("term_setkill", 2, 2, ".s", Script),
+        ("term_setrestore", 2, 2, ".s", Script),
+        ("term_setsize", 3, 3, ".nn", Windows),
+        ("term_start", 1, 2, "", Windows),
+        ("term_wait", 1, 2, ".n", Parts),
         ("timer_info", 0, 1, "N", Nothing),
         ("timer_pause", 2, 2, ".n", Script),
         ("timer_start", 2, 3, "n.D", Script),
@@ -580,7 +604,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     const KNOWN: &str = "autocmd autochdir channel cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand job jumplist \
         lambda linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
-        path_extra persistent_undo quickfix reltime signs smartindent spell statusline syntax system termguicolors \
+        path_extra persistent_undo quickfix reltime signs smartindent spell statusline syntax system terminal termguicolors \
         textobjects timers title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {

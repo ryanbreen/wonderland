@@ -37,6 +37,7 @@ mod select;
 mod spelling;
 mod status;
 mod styles;
+mod terminal;
 #[cfg(test)]
 mod crash;
 #[cfg(test)]
@@ -983,6 +984,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 };
             }
         }
+        // The program in a terminal has a use of its own for Ctrl-Z.
+        let input = match input {
+            Input::Suspend if vi.has_program() => Input::Key(Key::Byte(26)),
+            input => input,
+        };
         match input {
             // Its end can be lost, and then all keys are text of it.
             Input::Timeout if parts.decoder.in_paste() => {

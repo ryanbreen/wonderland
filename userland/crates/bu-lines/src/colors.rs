@@ -1,6 +1,7 @@
 //! Highlight groups, color schemes, and what `:match` marks. Vim's reference manual, syntax.txt.
 //! The colors in schemes.tsv are those that `:highlight` shows in the reference.
 use super::{pattern::Pattern, value::Value, Editor, Result, WRITE};
+use bu_mux::cell::{self, Colour};
 use std::{collections::BTreeMap, io, io::Write, rc::Rc};
 
 const SCHEMES: &str = include_str!("colors/schemes.tsv");
@@ -51,6 +52,18 @@ pub struct Look {
     bg: u32,
 }
 const RGB: u32 = 1 << 24;
+/// The attributes that programs in a terminal have too.
+const SHARED: [(u16, u16); 9] = [
+    (cell::BOLD, BOLD),
+    (cell::UNDERSCORE, UNDERLINE),
+    (cell::CURLY, 1 << 3),
+    (cell::DOUBLE, 1 << 4),
+    (cell::DOTTED, 1 << 5),
+    (cell::DASHED, 1 << 6),
+    (cell::ITALICS, ITALIC),
+    (cell::REVERSE, 1 << 8),
+    (cell::STRIKE, 1 << 10),
+];
 
 mod asked;
 mod rules;
@@ -389,7 +402,7 @@ fn named(on: u16) -> String {
 }
 
 /// A color of RGB by its name or as #rrggbb.
-fn rgb(name: &str) -> Option<u32> {
+pub(crate) fn rgb(name: &str) -> Option<u32> {
     let hex = |digits: &str| u32::from_str_radix(digits, 16).ok();
     if let Some(digits) = name.strip_prefix('#') {
         return hex(digits).filter(|_| digits.len() == 6);
@@ -652,6 +665,40 @@ impl Colors {
     }
     pub fn named(&self, group: &[u8]) -> Look {
         self.find(group).map_or(Look::NONE, |at| self.look_of(at))
+    }
+
+    /// The colors of a group as a program in a terminal has them: that of the text, and the one
+    /// behind it.
+    pub(crate) fn for_program(&self, group: &[u8]) -> [Colour; 2] {
+        let look = self.named(group);
+        [look.fg, look.bg].map(|color| match color {
+            0 => Colour::Default,
+            1..=16 => Colour::Basic(color as u8 - 1),
+            _ if color & RGB != 0 => {
+                let [_, r, g, b] = color.to_be_bytes();
+                Colour::Rgb(r, g, b)
+            }
+            _ => Colour::Indexed((color - 1) as u8),
+        })
+    }
+    /// How what a program in a terminal wrote looks here, with the first 16 colors that this has.
+    pub(crate) fn of_program(&self, look: &cell::Look, palette: &[u32; 16]) -> Look {
+        let paint = |color: Colour| {
+            if self.all {
+                return super::terminal::value_of(color, palette).map_or(0, |value| value | RGB);
+            }
+            match color.within(self.count.max(0) as u32) {
+                _ if self.count <= 0 => 0,
+                Colour::Basic(n) | Colour::Indexed(n) => u32::from(n) + 1,
+                _ => 0,
+            }
+        };
+        let bits = SHARED.iter().filter(|(own, _)| look.attrs & own != 0);
+        Look {
+            on: bits.map(|(_, bit)| bit).sum(),
+            fg: paint(look.fg),
+            bg: paint(look.bg),
+        }
     }
 
     /// The look of User1 to User9 in a line that has another look than the one of the window

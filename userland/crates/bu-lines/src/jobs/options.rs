@@ -39,6 +39,15 @@ pub(crate) struct Side {
     pub modifiable: Option<bool>,
     pub message: Option<bool>,
 }
+/// A terminal for a program: the number of its file, and its size.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Screen {
+    pub file: usize,
+    pub rows: usize,
+    pub cols: usize,
+    /// What the program gets after the lines that it reads.
+    pub eof: Vec<u8>,
+}
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Wanted {
     pub all: Side,
@@ -56,6 +65,8 @@ pub(crate) struct Wanted {
     pub bottom: Option<i64>,
     pub part: Option<Which>,
     pub id: Option<i64>,
+    /// The terminal that a file shows, for all that goes nowhere else.
+    pub screen: Option<Screen>,
     /// Those that only a terminal has.
     pub terminal: Vec<(Vec<u8>, Value)>,
 }
@@ -82,7 +93,7 @@ const OF_TERMINAL: &[&str] = &[
 
 impl Editor {
     /// Read a dictionary with options.
-    pub(super) fn options_of(&mut self, given: Option<&Value>, what: For) -> Result<Wanted> {
+    pub(crate) fn options_of(&mut self, given: Option<&Value>, what: For) -> Result<Wanted> {
         let mut wanted = Wanted::default();
         let dict = match given {
             None => return Ok(wanted),
@@ -106,7 +117,7 @@ impl Editor {
                 None => &mut wanted.all,
             };
             match (side, rest) {
-                (_, "mode") if of_channel => {
+                (_, "mode") if of_channel && what != For::Terminal => {
                     let mode = value.text().ok().and_then(|text| Mode::of(&text));
                     one.mode = Some(mode.ok_or_else(|| bad(&value))?);
                 }
@@ -137,7 +148,7 @@ impl Editor {
                 (Some(Which::In), "top") if starts => wanted.top = Some(value.number()?),
                 (Some(Which::In), "bot") if starts => wanted.bottom = Some(value.number()?),
                 _ => match &name[..] {
-                    "noblock" if of_channel => drop(value.number()?),
+                    "noblock" if of_channel && what != For::Terminal => drop(value.number()?),
                     "block_write" if starts => drop(value.number()?),
                     "waittime" if what == For::Open => wanted.wait = value.number()?,
                     "close_cb" if of_channel => {

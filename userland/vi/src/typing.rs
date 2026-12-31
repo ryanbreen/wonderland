@@ -170,6 +170,7 @@ impl Visual {
             () if self.is_replacing_selection() => b's',
             () if self.anchor.is_some() => b'x',
             () if self.is_operating() => b'o',
+            () if self.has_program() => b't',
             () => b'n',
         })
     }

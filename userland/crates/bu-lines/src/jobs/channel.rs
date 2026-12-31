@@ -124,6 +124,8 @@ pub(crate) struct Part {
     /// Whether something was put into it.
     pub laid: bool,
     pub feed: Option<Feed>,
+    /// It is the terminal that a file shows, which has this number.
+    pub screen: Option<usize>,
 }
 impl Part {
     fn new() -> Self {
@@ -148,6 +150,7 @@ impl Part {
             fixed: false,
             laid: false,
             feed: None,
+            screen: None,
         }
     }
     pub(crate) fn is_open(&self) -> bool {
@@ -215,7 +218,7 @@ impl Part {
                 Ok(_) | Err(_) => {
                     self.reads = None;
                     // What a socket or a terminal took is lost once it is closed.
-                    if self.io == "socket" || self.io == "pty" {
+                    if self.io == "socket" {
                         self.writes = None;
                     }
                     return true;
@@ -528,6 +531,21 @@ impl State {
             Rc::new(File::from(fd))
         };
         (part.reads, part.writes) = (reads.map(ready), writes.map(ready));
+    }
+    /// Tell a program in a terminal how large that is.
+    pub(crate) fn resize(&self, rows: usize, cols: usize) {
+        let ours = |part: &&Part| part.screen.is_some();
+        let all = self.parts.iter().filter(ours);
+        let mut all = all.filter_map(|part| part.reads.as_ref().or(part.writes.as_ref()));
+        if let Some(file) = all.next() {
+            let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+            let size = bu_sys::terminal::Winsize {
+                ws_row: count(rows),
+                ws_col: count(cols),
+                ..Default::default()
+            };
+            let _ = bu_sys::terminal::set_window_size(std::os::fd::AsFd::as_fd(&**file), &size);
+        }
     }
     pub(crate) fn close(&mut self) {
         for part in &mut self.parts {

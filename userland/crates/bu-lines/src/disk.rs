@@ -29,7 +29,8 @@ pub(crate) const NO_FOLDER: &str = "E739: Cannot create directory:";
 const BAD_ARGUMENT: &str = "E475: Invalid argument:";
 const NO_READING: &str = "E484: Can't open file %s";
 const UNREADABLE: &str = "E485: Can't read file %s";
-const NO_CURRENT: &str = "E499: Empty file name for '%' or '#', only works with \":p:h\"";
+pub(crate) const NO_CURRENT: &str =
+    "E499: Empty file name for '%' or '#', only works with \":p:h\"";
 const NO_WRITING: &str = "E482: Can't create file %s";
 const INVALID: &str = "E474: Invalid argument";
 const NOT_FOUND: &str = "E344: Can't find directory \"%s\" in cdpath";

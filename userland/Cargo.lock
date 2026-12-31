@@ -1055,6 +1055,7 @@ dependencies = [
  "bu-diff",
  "bu-hash",
  "bu-locale",
+ "bu-mux",
  "bu-nls",
  "bu-regex",
  "bu-screen",

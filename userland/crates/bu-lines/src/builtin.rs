@@ -162,6 +162,7 @@ impl Editor {
             Self::on_digraphs,
             Self::on_timing,
             Self::on_jobs,
+            Self::on_terminals,
             Self::on_prompts,
             Self::on_completing,
         ] {
@@ -2120,7 +2121,14 @@ impl Editor {
             }
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
-                let mode = match (self.mode, whole) {
+                // A terminal can have come, or have ended, since the last key.
+                let own = match (self.mode, self.phase()) {
+                    ("n" | "nt" | "t", Some(super::Phase::Runs)) => "t",
+                    ("n" | "nt" | "t", Some(super::Phase::Rests)) => "nt",
+                    ("nt" | "t", _) => "n",
+                    (mode, _) => mode,
+                };
+                let mode = match (own, whole) {
                     ("", _) => "c",
                     // One letter says the most of it.
                     (mode, false) => &mode[..1],
@@ -2380,7 +2388,7 @@ impl Editor {
         for file in all {
             let windows: Vec<_> = shapes.iter().filter(|shape| shape.file == file).collect();
             let name = self.name_of(file).unwrap_or_default().to_vec();
-            let name = if name.is_empty() {
+            let name = if name.is_empty() || self.phase_of(file).is_some() {
                 name
             } else {
                 super::absolute(&name)

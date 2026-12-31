@@ -12,10 +12,12 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use channel::Channel;
+pub(crate) use channel::{Channel, Which};
+pub(crate) use options::{For, Screen, Wanted};
+pub(crate) use run::{signal_of, words_of};
 
 use super::{locks::Lock, value::Value, Editor, Input, Result};
-use channel::{text_of, Mode, Which, PARTS};
+use channel::{text_of, Mode, PARTS};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -55,6 +57,8 @@ pub(crate) struct Job {
     pub tty: Vec<u8>,
     /// Whether its end was told.
     told: Cell<bool>,
+    /// The other end of a terminal that has no program, until that is told to end.
+    slave: RefCell<Option<File>>,
 }
 impl Job {
     /// What string() says of it.
@@ -80,6 +84,10 @@ impl Job {
     /// Send it, and what it started, a signal.
     pub(crate) fn signal(&self, signal: i32) -> bool {
         self.look();
+        if self.slave.borrow_mut().take().is_some() {
+            self.ended.set(Some((0, 0)));
+            return true;
+        }
         if self.ended.get().is_some() || self.pid <= 0 {
             return false;
         }
@@ -233,6 +241,7 @@ impl Editor {
                 self.call_back(&callback, vec![Value::Job(Some(job)), Number(status)], out);
             }
         }
+        ran |= self.end_terminals(out);
         self.jobs.runs = false;
         self.forget_jobs();
         ran
@@ -299,6 +308,17 @@ impl Editor {
                 return ran;
             }
             let callback = part.callback.clone().or(usual);
+            if let Some(file) = part.screen {
+                let data = part.all();
+                drop(guard);
+                self.feed_terminal(file, &data, out);
+                if let Some(callback) = callback {
+                    let known = Value::Channel(Some(channel.clone()));
+                    self.call_back(&callback, vec![known, text_of(&data)], out);
+                }
+                ran = true;
+                continue;
+            }
             let buffer = part.buffer;
             let known = Value::Channel(Some(channel.clone()));
             if !part.mode.has_values() {
@@ -523,6 +543,9 @@ impl Editor {
     }
     /// The editor ends: stop what is to be stopped.
     pub fn end_jobs(&mut self) {
+        for file in self.terminals.keys().copied().collect::<Vec<_>>() {
+            self.drop_terminal(file);
+        }
         for job in &self.jobs.list {
             let way = job.stop.borrow().clone();
             if !way.is_empty() {

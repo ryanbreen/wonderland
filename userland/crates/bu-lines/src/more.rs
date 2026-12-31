@@ -166,6 +166,8 @@ pub(crate) enum More {
     Errors(Errors, bool),
     /// Signs beside the lines, in signs.rs.
     Sign,
+    /// A program in a window, in terminal/command.rs.
+    Terminal,
     Spell(Spell),
     /// Texts that are compared, in compare.rs.
     Compare(Compare),
@@ -421,6 +423,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
     ("sign", 3, More::Sign),
+    ("terminal", 3, More::Terminal),
     ("spellgood", 3, More::Spell(Spell::Say(Say::Good))),
     ("spellwrong", 6, More::Spell(Spell::Say(Say::Wrong))),
     ("spellrare", 6, More::Spell(Spell::Say(Say::Rare))),
@@ -428,7 +431,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("spellrepall", 6, More::Spell(Spell::Everywhere)),
     ("spelldump", 6, More::Spell(Spell::Dump)),
     ("spellinfo", 6, More::Spell(Spell::Info)),
-    ("mkspell", 3, More::Spell(Spell::Make)),
+    ("mkspell", 4, More::Spell(Spell::Make)),
     ("diffthis", 5, More::Compare(Compare::This)),
     ("diffoff", 5, More::Compare(Compare::Off)),
     ("diffsplit", 5, More::Compare(Compare::Split)),
@@ -1560,6 +1563,10 @@ impl Editor {
                 let name = self.filename(args)?;
                 self.not_loaded(&name)?;
                 self.file_command(b'S', None, args, bang, out)?;
+                if self.phase().is_some() {
+                    // Measured: it has the name, and no file.
+                    return Err(super::terminal::NO_FILE);
+                }
             }
             More::New => {
                 let how = Leaving {
@@ -1898,6 +1905,7 @@ impl Editor {
             More::Redraw => {
                 (self.redrawn, self.answered) = (true, None);
                 self.say_pending(out)?;
+                self.fit_all_terminals(out)?;
                 if self.ask && self.typist.is_some() && self.aside.is_none() {
                     self.window_command(super::WindowCommand::Redraw, out)?;
                 }
@@ -2025,6 +2033,7 @@ impl Editor {
             },
             More::Help(what) => self.help(what, args, bang, out)?,
             More::Sign => self.sign(args, out)?,
+            More::Terminal => self.terminal_command(range, args, out)?,
             More::Spell(what) => {
                 let count = range.map(|range| range.1);
                 return self.spell_commands(what, bang, count, args, input, out);
@@ -2105,7 +2114,9 @@ impl Editor {
                 keys.extend(self.keys_to_type.remove(0).0);
             }
             let held = self.buffer.hold(true);
+            self.feeding = true;
             self.type_keys(&keys, false, mapped, out);
+            self.feeding = false;
             self.buffer.hold(held);
             self.typed = true;
             self.checkpoint()?;

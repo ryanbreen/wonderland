@@ -892,6 +892,7 @@ impl Visual {
                 _ => 0,
             };
             let kinds = RefCell::new(self.kinds(row));
+            let written = self.editor.terminal_looks(row);
             let differs = self.marked_line(row).filter(|_| hidden.is_none());
             let mistakes = match hidden {
                 None => self.mistakes_shown(row),
@@ -909,6 +910,9 @@ impl Visual {
             };
             let look = |i: usize, col: usize, cells: usize| {
                 let mut text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
+                if let Some((_, own)) = written.iter().find(|(end, _)| i < *end) {
+                    text = text.under(*own);
+                }
                 let wrong = mistakes
                     .iter()
                     .find(|wrong| (wrong.from..wrong.to).contains(&i));

@@ -65,6 +65,17 @@ impl Editor {
         Ok(true)
     }
 
+    /// Ask whether the program in a terminal can end. Returns false if there is nobody to ask.
+    pub(crate) fn asks_to_end(&mut self, file: usize) -> Result<bool> {
+        let name = self.name_of(file).unwrap_or_default();
+        let question = [b"Kill job in \"", name, b"\"?"].concat();
+        match self.choose(&question, "[Y]es, (N)o, (C)ancel: ", b"ync") {
+            None => Ok(false),
+            Some(b'y') => Ok(true),
+            Some(_) => Err(REFUSED),
+        }
+    }
+
     /// The same for all files, before the editor ends, but for those in `given`. A command of an
     /// event can change one that was saved, or that can go, and then it is asked about again.
     pub(crate) fn asks_to_save_all(
