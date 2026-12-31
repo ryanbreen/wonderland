@@ -615,6 +615,7 @@ fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
     let order = Order {
         shape,
         trusted: true,
+        any: false,
         stride,
         time: 1_700_000_000,
         bars: false,
