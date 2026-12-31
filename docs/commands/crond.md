@@ -17,7 +17,9 @@ crond --spool DIR [-f] [--once]
 
 Run `@reboot` entries at startup and check the tables at minute boundaries. The tables are the personal ones in `/var/spool/cron/crontabs`, `/etc/crontab`, and the files in `/etc/cron.d`. Each command runs as the account that its table or its line names. [cron(8)](cron.md) has the details, also of the rules of [pam.d(5)](pam.d.5.md), which are those of the service cron, and of what a full disk changes.
 
-The options and the tables are those of cronie. A line with a mistake is left out, the log names it, and the other lines run. A field can be A\~B, for a value between the two that stays the same while the daemon runs and the line is where it was. `RANDOM_DELAY=N` in a table starts its commands up to N minutes late, by a share that the daemon picks when it begins. A minus sign before a line of root's keeps the command out of the log. PATH is `/usr/bin:/bin:/usr/sbin:/sbin` at first, and USER is set like LOGNAME.
+The options and the tables are those of cronie. A line with a mistake is left out, the log names it, and the other lines run. A field can be A\~B, for a value between the two that stays the same while the daemon runs and the line is where it was, and that differs from table to table. `RANDOM_DELAY=N` in a table starts its commands up to N minutes late, by a share that the daemon picks when it begins. A minus sign before a line of root's keeps the command out of the log. PATH is `/usr/bin:/bin:/usr/sbin:/sbin` at first, and USER is the name of the account, as LOGNAME is, whatever the table says.
+
+In `/etc/cron.d` every name counts but one that starts with a period or a number sign, that ends with a tilde, `.rpmsave`, `.rpmorig`, or `.rpmnew`, or that has `.dpkg-` in it. The log names each file that is left out so, and each that is read although [cron(8)](cron.md) leaves it out, such as one with a dot in its name. It does that once.
 
 What a command prints is mailed through `/usr/sbin/sendmail` to MAILTO, or to the account, and an empty MAILTO sends nothing. MAILTO and MAILFROM can name variables, as in cron-\$USER@example.org. Without sendmail the output goes to the log.
 
@@ -48,7 +50,7 @@ What a command prints is mailed through `/usr/sbin/sendmail` to MAILTO, or to th
   Log the sum of 1 for starts, 2 for completions, 4 for failures, and 8 for process IDs. The default is 3.
 
 - **`-x WORDS`**\
-  Stay in the foreground, and print the messages of the log on standard error too. WORDS is a list with commas. sch adds each minute, proc the workers, load the number of entries of each table that is read, and pars their commands. With test no command runs, and a line that says so stands for its output. ext, misc, and bit add nothing.
+  Stay in the foreground, and print the messages of the log on standard error too. WORDS is a list with commas. sch adds each minute, proc the workers, load the number of entries of each table that is read, and pars their commands. With test the log says which commands would run, and nothing else happens: no command and no mailer runs, no PAM session opens, no `@reboot` entry counts as started, and no file changes. That holds with every other option, and also while another crond runs. ext, misc, and bit add nothing.
 
 - **`--spool DIR`**\
   Read the private file DIR/crontab as the invoking account, and nothing else. In the background, a relative DIR keeps the daemon in the folder it was started in, and an absolute one lets it move to /.

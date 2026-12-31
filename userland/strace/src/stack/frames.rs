@@ -7,6 +7,13 @@ pub const COUNT: usize = 33;
 /// The largest record that is read.
 pub const LARGEST: u64 = 1 << 18;
 
+/// Take some of the steps that are left for a walk, if there are so many.
+pub fn spend(steps: &mut u64, count: u64) -> Option<()> {
+    let left = steps.checked_sub(count);
+    *steps = left.unwrap_or(0);
+    left.map(drop)
+}
+
 /// Bytes with a place in the memory of the file, read from the front.
 #[derive(Clone, Copy)]
 pub struct Reader<'a> {
@@ -40,7 +47,8 @@ impl<'a> Reader<'a> {
     /// The value of LEB128, and how many bits it had.
     fn leb(&mut self) -> Option<(u64, u32)> {
         let (mut value, mut bits) = (0u64, 0u32);
-        loop {
+        // 64 bits have 10 bytes. Some compilers fill a number up, but none so far.
+        for _ in 0..16 {
             let byte = self.number(1)?;
             if bits < 64 {
                 value |= (byte & 0x7f) << bits;
@@ -50,6 +58,7 @@ impl<'a> Reader<'a> {
                 return Some((value, bits.min(64)));
             }
         }
+        None
     }
     /// A pointer in one of the encodings of DW_EH_PE_*. `data` is what the offsets of .eh_frame_hdr count from.
     pub fn pointer(&mut self, encoding: u8, data: u64) -> Option<u64> {
@@ -199,7 +208,7 @@ pub fn start(record: Reader<'_>, common: Reader<'_>) -> Option<u64> {
 }
 
 /// What holds at `target`, if the record is about it.
-pub fn row(record: Reader<'_>, common: Reader<'_>, target: u64) -> Option<Row> {
+pub fn row(record: Reader<'_>, common: Reader<'_>, target: u64, steps: &mut u64) -> Option<Row> {
     let common = Common::read(common)?;
     let (start, length, mut record) = reach(record, common.encoding)?;
     if target.wrapping_sub(start) >= length {
@@ -210,8 +219,8 @@ pub fn row(record: Reader<'_>, common: Reader<'_>, target: u64) -> Option<Row> {
         record.take(length)?;
     }
     let first = State { frame: Frame::Register(COUNT, 0), rules: vec![Rule::Same; COUNT] };
-    let initial = run(&common, common.program, first, None, start, u64::MAX)?;
-    let state = run(&common, record, initial.clone(), Some(&initial), start, target)?;
+    let initial = run(&common, common.program, first, None, start..u64::MAX, steps)?;
+    let state = run(&common, record, initial.clone(), Some(&initial), start..target, steps)?;
     if matches!(state.frame, Frame::Register(register, _) if register >= COUNT) {
         return None;
     }
@@ -232,17 +241,19 @@ impl State {
     }
 }
 
-/// Follow the instructions as far as those that hold at `target`.
+/// Follow the instructions from the start of a range as far as those that hold at its end.
 fn run(
     common: &Common<'_>,
     mut program: Reader<'_>,
     mut state: State,
     initial: Option<&State>,
-    mut at: u64,
-    target: u64,
+    range: std::ops::Range<u64>,
+    steps: &mut u64,
 ) -> Option<State> {
+    let (mut at, target) = (range.start, range.end);
     let mut kept: Vec<State> = Vec::new();
     while !program.bytes.is_empty() {
+        spend(steps, 1)?;
         let code = program.number(1)?;
         let low = code & 0x3f;
         let scaled = |offset: i64| offset.wrapping_mul(common.data);
@@ -251,15 +262,15 @@ fn run(
             Some(usize::try_from(register).ok().and_then(|register| rules.get(register)).cloned().unwrap_or(Rule::Same))
         };
         let register = |number: u64| usize::try_from(number).ok().filter(|&number| number < COUNT);
-        let steps = match code {
+        let advance = match code {
             0x40..=0x7f => Some(low),
             0x02 => Some(program.number(1)?),
             0x03 => Some(program.number(2)?),
             0x04 => Some(program.number(4)?),
             _ => None,
         };
-        if let Some(steps) = steps {
-            at = at.wrapping_add(steps.wrapping_mul(common.code));
+        if let Some(advance) = advance {
+            at = at.wrapping_add(advance.wrapping_mul(common.code));
             if at > target {
                 return Some(state);
             }
@@ -298,6 +309,7 @@ fn run(
                 if kept.len() == 64 {
                     return None;
                 }
+                spend(steps, COUNT as u64)?;
                 kept.push(state.clone());
             }
             0x0b => state = kept.pop()?,
@@ -370,6 +382,7 @@ pub fn evaluate(
     first: Option<u64>,
     registers: &[Option<u64>; COUNT],
     word: &mut dyn FnMut(u64) -> Option<u64>,
+    steps: &mut u64,
 ) -> Option<u64> {
     let mut program = Reader { bytes: expression, address: 0 };
     let mut stack: Vec<u64> = first.into_iter().collect();
@@ -381,11 +394,16 @@ pub fn evaluate(
         if stack.len() > 64 {
             return None;
         }
+        spend(steps, 1)?;
         let code = program.number(1)?;
         let register = |number: u64| *registers.get(usize::try_from(number).ok()?)?;
         let value = match code {
             // DW_OP_deref.
-            0x06 => word(stack.pop()?)?,
+            0x06 => {
+                // The kernel is asked for what is far from the last one.
+                spend(steps, 100)?;
+                word(stack.pop()?)?
+            }
             0x08 => program.number(1)?,
             0x09 => program.signed(1)?,
             0x0a => program.number(2)?,

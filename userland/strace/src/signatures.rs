@@ -448,10 +448,10 @@ pub static TABLE: &[Signature] = &[
     call(
         "io_uring_enter",
         DESC | SIGNALS,
-        &[Fd, UInt, UInt, Flags(IORING_ENTER, "IORING_ENTER_???"), Do(ring_signals), ULong],
+        &[Do(ring::entered), UInt, UInt, Flags(IORING_ENTER, "IORING_ENTER_???"), Do(ring_signals), ULong],
     ),
-    call("io_uring_register", DESC | MEMORY, &[Fd, Rest(ring::register)]).takes(4),
-    call("io_uring_setup", DESC, &[UInt, Rest(ring::setup)]).takes(2).gives(Descriptor),
+    call("io_uring_register", DESC | MEMORY, &[Do(ring::registered), Rest(ring::register)]).takes(4),
+    call("io_uring_setup", DESC, &[UInt, Rest(ring::setup)]).takes(2),
     call("ioctl", DESC, &[Fd, Rest(ioctls::control)]).takes(3),
     call("ioprio_get", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Do(process::disk_priority_who), Rest(system::disk_priority_result)]).takes(2),
     call("ioprio_set", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Do(process::disk_priority_who), Do(system::disk_priority)]),

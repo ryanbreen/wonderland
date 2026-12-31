@@ -35,6 +35,8 @@ const VERSION: [u8; 4] = [12, 7, 5, 0];
 /// How a file that was converted says by which version it was: 12.7.5 has 7 and 5 + 1.
 const CONVERTED: u32 = 0x706;
 pub(super) const COMMENT: usize = 64;
+/// How long the start of a file is that has every report.
+pub(super) const START: u64 = 76 + 336 + 36 * FORMS.len() as u64;
 
 /// The start of a file, before the table of its reports.
 pub(super) struct Start<'a> {
@@ -215,6 +217,20 @@ impl<'a> Sample<'a> {
             partitions,
         }
     }
+    /// Whether the reports with a part for each processor are not far larger than what they
+    /// are from. A small file can say that it has any number of processors.
+    pub fn bounded(&self) -> bool {
+        const ROOM: usize = 1 << 18;
+        let widest = |text: &[u8]| {
+            let tabs = lines(text).map(|row| row.iter().filter(|&&b| b == b'\t').count());
+            tabs.max().unwrap_or(0) / 2
+        };
+        let [table, times] = ["interrupts", "freq"].map(|source| self.get(source));
+        let parts = [(table, lines(table).count()), (times, widest(times))];
+        parts
+            .iter()
+            .all(|(text, parts)| self.cpus.saturating_mul(*parts) <= text.len().max(ROOM))
+    }
     fn get(&self, source: &str) -> &'a [u8] {
         self.record.get(source.as_bytes())
     }
@@ -288,6 +304,14 @@ impl<'a> Sample<'a> {
     fn interrupts(&self) -> Vec<Item<'a>> {
         let mut rows = lines(self.get("interrupts"));
         let head = words(rows.next().unwrap_or_default());
+        if a::together(self.get("interrupts")) {
+            let row = |row: &'a [u8]| {
+                let mut row = words(row);
+                let name = row.next()?.strip_suffix(b":")?;
+                Some(Item::ints(&[whole(row.next().as_ref())]).text(4, 8, name))
+            };
+            return rows.filter_map(row).collect();
+        }
         let cpus: Vec<Option<usize>> = head
             .map(|name| parse(name.strip_prefix(b"CPU")?).ok())
             .collect();
@@ -329,7 +353,11 @@ impl<'a> Sample<'a> {
                 true => self.interrupts(),
                 false => vec![],
             };
-            let parts = (items.len() / self.cpus).max(1);
+            let cpus = match a::together(self.get("interrupts")) {
+                true => 1,
+                false => self.cpus,
+            };
+            let parts = (items.len() / cpus).max(1);
             return (items, parts);
         }
         if kind == "cpu-weighted-frequency" {
@@ -699,11 +727,14 @@ impl Table {
     pub fn kinds(&self) -> BTreeSet<&'static str> {
         self.0.iter().filter_map(Listed::known).collect()
     }
-    /// The start of a file that this record begins.
-    pub fn start(&self, record: &Record, sample: &Record) -> Result<Vec<u8>> {
-        let local = record
-            .time
-            .saturating_add_signed(record.offset().unwrap_or(0));
+    /// The start of a file that this record begins, where `day` is a time of the file's day.
+    /// The file of yesterday can begin after midnight. A reader takes the zone from the time
+    /// and the date together, so then the time is the last of that day.
+    pub fn start(&self, record: &Record, sample: &Record, day: u64) -> Result<Vec<u8>> {
+        let ahead = record.offset().unwrap_or(0);
+        let midnight = day - day % 86400;
+        let local = record.time.saturating_add_signed(ahead);
+        let local = local.clamp(midnight, midnight.saturating_add(86399));
         let date = |form: &str| -> Result<u32> { parse(export::at(local, form)?.as_bytes()) };
         let system = record.system().ok_or_else(invalid)?;
         let zone = record.zone().unwrap_or_default().into_bytes();
@@ -715,7 +746,7 @@ impl Table {
         let start = Start {
             converted: false,
             version: VERSION,
-            time: record.time,
+            time: local.saturating_add_signed(ahead.saturating_neg()),
             hertz: 100,
             numbers,
             date: [date("%d")? as u8, date("%m")?.saturating_sub(1) as u8],
@@ -761,6 +792,10 @@ impl Table {
             };
             if report.counted {
                 out.extend((count as u32).to_le_bytes());
+            }
+            let size = count.saturating_mul(parts);
+            if size.saturating_mul(report.form.2 as usize) > sysstat::LIMIT {
+                return Err(invalid());
             }
             // An item has as many parts as at the start: more interrupts than there were then
             // have no place.

@@ -809,7 +809,11 @@ fn host_policy(pid: u32, tid: Option<u32>) -> [i128; 2] {
         };
         Some([priority.into(), policy.into()])
     };
-    let found = if tid.is_none() && pid != 0 { found() } else { None };
+    let found = if tid.is_none() && pid != 0 {
+        found()
+    } else {
+        None
+    };
     found.unwrap_or([UNKNOWN; 2])
 }
 /// Refuses the reports of what this system does not count.
@@ -928,7 +932,10 @@ pub(super) fn report(view: &View, source: &mut dyn Source, w: &mut impl Write) -
 fn a_policy_that_freebsd_does_not_tell_is_no_news() {
     let report = |args: &[&str]| {
         let mut out = Vec::new();
-        assert_eq!(run(args.iter().map(OsString::from).collect(), &mut out).unwrap(), 0);
+        assert_eq!(
+            run(args.iter().map(OsString::from).collect(), &mut out).unwrap(),
+            0
+        );
         String::from_utf8_lossy(&out).into_owned()
     };
     const NONE: &str = "    -      -  ";

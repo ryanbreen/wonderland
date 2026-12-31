@@ -2,27 +2,23 @@
 //! file is in the form of the System V ABI for 64 bits, with the lowest byte first, as all processors here have it.
 //!
 //! Whoever is traced chose the file, so nothing in it is taken for granted.
-use super::frames::{self, Reader, Row, LARGEST};
+use super::frames::{self, spend, Reader, Row, LARGEST};
+use super::helper::Remote;
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::rc::Rc;
 
 /// Where the bytes of a file are.
 pub enum Source {
-    File(File, u64),
+    File(Remote),
     Memory(Vec<u8>),
 }
 impl Source {
     fn read(&self, offset: u64, length: u64) -> Option<Vec<u8>> {
         let end = offset.checked_add(length)?;
         match self {
-            Self::File(file, size) => {
-                // What is longer than the file would only take memory.
-                let mut bytes = vec![0; usize::try_from(length).ok().filter(|_| end <= *size)?];
-                file.read_exact_at(&mut bytes, offset).ok()?;
-                Some(bytes)
-            }
+            // What is longer than the file would only take memory.
+            Self::File(file) => file.read(offset, usize::try_from(length).ok().filter(|_| end <= file.size)?),
             Self::Memory(bytes) => {
                 bytes.get(usize::try_from(offset).ok()?..usize::try_from(end).ok()?).map(<[u8]>::to_vec)
             }
@@ -30,7 +26,7 @@ impl Source {
     }
     fn size(&self) -> u64 {
         match self {
-            Self::File(_, size) => *size,
+            Self::File(file) => file.size,
             Self::Memory(bytes) => bytes.len() as u64,
         }
     }
@@ -85,15 +81,26 @@ pub struct Image {
     records: Vec<(u64, u64)>,
     /// What was found out already.
     rows: HashMap<u64, Option<Rc<Row>>>,
+    /// How many bytes of tables may still be read, and how many were.
+    left: Cell<u64>,
+    pub used: u64,
 }
 
 /// The number of a kind of processor in an ELF file.
 pub const MACHINE: u64 = if cfg!(target_arch = "x86_64") { 62 } else { 183 };
-/// More bytes for a table of a file are not read.
-const LARGEST_TABLE: u64 = 1 << 29;
+/// More bytes for a table of a file are not read. A table takes about as much memory as it has bytes.
+const LARGEST_TABLE: u64 = 1 << 27;
+/// The same for a file whose records have to be looked at one after the other.
+const LARGEST_LIST: u64 = 1 << 25;
+/// More bytes for the tables of all files are not kept.
+pub const LARGEST_SUM: u64 = 1 << 28;
+/// The size of a segment and of a section in the tables of the file, which are never longer than 65535 of them.
+const SEGMENT: u64 = 56;
+const SECTION: u64 = 64;
 
 impl Image {
-    pub fn new(source: Source, machine: u64) -> Option<Self> {
+    /// `left` is how many bytes its tables may have.
+    pub fn new(source: Source, machine: u64, left: u64) -> Option<Self> {
         let head = source.read(0, 64)?;
         let is_ours = head.starts_with(b"\x7fELF\x02\x01");
         let head = Record(&head);
@@ -102,8 +109,11 @@ impl Image {
         }
         let mut segments = Vec::new();
         let mut frames = None;
-        let entries = source.read(head.u64(32), head.u16(54) * head.u16(56))?;
-        for entry in entries.chunks_exact(usize::try_from(head.u16(54)).ok().filter(|&size| size >= 56)?) {
+        if head.u16(54) != SEGMENT {
+            return None;
+        }
+        let entries = source.read(head.u64(32), SEGMENT * head.u16(56))?;
+        for entry in entries.chunks_exact(SEGMENT as usize) {
             let entry = Record(entry);
             let segment = Segment {
                 is_code: entry.u32(4) & 1 != 0,
@@ -125,6 +135,8 @@ impl Image {
             names: Vec::new(),
             records: Vec::new(),
             rows: HashMap::new(),
+            left: Cell::new(left),
+            used: 0,
         };
         let sections = image.sections(&head).unwrap_or_default();
         // SHT_SYMTAB has all symbols, and SHT_DYNSYM those that other files may use.
@@ -142,13 +154,16 @@ impl Image {
             image.records = image.read_frames(&head, &sections).unwrap_or_default();
         }
         image.records.sort_unstable();
+        image.used = left - image.left.get();
         Some(image)
     }
 
     fn sections(&self, head: &Record<'_>) -> Option<Vec<Section>> {
-        let size = head.u16(58);
-        let entries = self.source.read(head.u64(40), size * head.u16(60))?;
-        let entries = entries.chunks_exact(usize::try_from(size).ok().filter(|&size| size >= 64)?);
+        if head.u16(58) != SECTION {
+            return None;
+        }
+        let entries = self.source.read(head.u64(40), SECTION * head.u16(60))?;
+        let entries = entries.chunks_exact(SECTION as usize);
         let section = |entry: &[u8]| {
             let entry = Record(entry);
             Section {
@@ -163,7 +178,11 @@ impl Image {
         Some(entries.map(section).collect())
     }
     fn table(&self, offset: u64, length: u64) -> Option<Vec<u8>> {
-        self.source.read(offset, length).filter(|_| length <= LARGEST_TABLE)
+        if length > LARGEST_TABLE {
+            return None;
+        }
+        self.left.set(self.left.get().checked_sub(length)?);
+        self.source.read(offset, length)
     }
 
     fn read_symbols(&mut self, table: &Section, names: Option<&Section>) -> Option<()> {
@@ -205,9 +224,12 @@ impl Image {
         }
         reader.pointer(encodings[1], segment.address)?;
         let count = reader.pointer(encodings[2], segment.address)?;
+        // Each has two numbers of 4 bytes, or of 8.
+        if count > segment.length / 8 {
+            return None;
+        }
         let mut records = Vec::new();
         for _ in 0..count {
-            // A count that is too large ends with the bytes.
             let start = reader.pointer(encodings[3], segment.address)?;
             records.push((start, reader.pointer(encodings[3], segment.address)?));
         }
@@ -221,7 +243,7 @@ impl Image {
             let name = usize::try_from(section.name).ok().and_then(|at| names.get(at..));
             section.kind != 8 && name.is_some_and(|name| name.starts_with(b".eh_frame\0"))
         };
-        let section = sections.iter().find(is_wanted)?;
+        let section = sections.iter().find(is_wanted).filter(|section| section.length <= LARGEST_LIST)?;
         let bytes = self.table(section.offset, section.length)?;
         let mut reader = Reader { bytes: &bytes, address: section.address };
         let mut records = Vec::new();
@@ -247,7 +269,8 @@ impl Image {
         let has = |segment: &&Segment| offset.wrapping_sub(segment.offset) < segment.length;
         let mut found = self.segments.iter().filter(has);
         let code = found.clone().find(|segment| segment.is_code);
-        code.or_else(|| found.next()).map(|segment| segment.address.wrapping_add(offset - segment.offset))
+        let found = code.or_else(|| found.next());
+        found.map(|segment| segment.address.wrapping_add(offset.wrapping_sub(segment.offset)))
     }
 
     /// The function at an address, and where it begins.
@@ -258,33 +281,39 @@ impl Image {
             return None;
         }
         let name = self.names.get(symbol.name as usize..)?;
-        let end = name.iter().position(|&byte| byte == 0)?;
+        // Nobody shows more of a name, which may have no end.
+        let name = &name[..name.len().min(super::LONGEST)];
+        let end = name.iter().position(|&byte| byte == 0).unwrap_or(name.len());
         Some((&name[..end], symbol.address))
     }
 
-    /// How the function at an address finds its caller.
-    pub fn row(&mut self, address: u64) -> Option<Rc<Row>> {
+    /// How the function at an address finds its caller. `steps` is what this may still take.
+    pub fn row(&mut self, address: u64, steps: &mut u64) -> Option<Rc<Row>> {
         if let Some(row) = self.rows.get(&address) {
             return row.clone();
         }
-        let row = self.find_row(address).map(Rc::new);
+        let row = self.find_row(address, steps).map(Rc::new);
+        if *steps == 0 {
+            return row;
+        }
         if self.rows.len() >= 1 << 14 {
             self.rows.clear();
         }
         self.rows.insert(address, row.clone());
         row
     }
-    fn find_row(&self, address: u64) -> Option<Row> {
+    fn find_row(&self, address: u64, steps: &mut u64) -> Option<Row> {
         let at = self.records.partition_point(|record| record.0 <= address).checked_sub(1)?;
         let record = self.record(self.records[at].1)?;
         let common = self.record(frames::common_place(reader(&record))?)?;
-        frames::row(reader(&record), reader(&common), address)
+        spend(steps, (record.0.len() + common.0.len()) as u64 / 16)?;
+        frames::row(reader(&record), reader(&common), address, steps)
     }
     /// The record at an address, and the address of what is in it.
     fn record(&self, address: u64) -> Option<(Vec<u8>, u64)> {
         let is_there = |segment: &&Segment| address.wrapping_sub(segment.address) < segment.length;
         let segment = self.segments.iter().find(is_there)?;
-        let offset = segment.offset.checked_add(address - segment.address)?;
+        let offset = segment.offset.checked_add(address.wrapping_sub(segment.address))?;
         let left = self.source.size().checked_sub(offset)?;
         let head = self.source.read(offset, left.min(12))?;
         let head = Record(&head);

@@ -135,7 +135,7 @@ The pictures have the graphs, the titles, and the values of the original, and a 
 
 In JSON and XML the characters of comments and names that have a meaning there are escaped, where the original writes them as they are and the document may not be valid. Bytes that are not UTF-8 become the replacement character. `-d` and `-p` have a ? in place of each control character.
 
-Where a file is damaged or ends within a sample, sadf prints what comes before that, ends the document, and then reports an error.
+Where a file is damaged or ends within a sample, sadf prints what comes before that, ends the document, and then reports an error. The times in the picture of `-g` are those of the clocks at each moment, also after a change to or from summer time.
 
 ## Related
 

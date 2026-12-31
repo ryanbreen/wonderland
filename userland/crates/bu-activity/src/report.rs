@@ -851,7 +851,7 @@ fn about(records: &Records, printer: &mut Printer<'_, impl Write>) -> Result<()>
         write!(printer.w, "Host: ")?;
         let (system, date) = (printer.system(r)?, printer.text.look.date(r.time)?);
         header(printer.w, &date, count(r), &system)?;
-        writeln!(printer.w, "File date: {}", at(r.time, "%Y-%m-%d")?)?;
+        writeln!(printer.w, "File date: {}", printer.local(r, "%Y-%m-%d")?)?;
         writeln!(
             printer.w,
             "File time: {} UTC ({})",
@@ -909,6 +909,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
             "-s, -e, and -i choose from a file: use -f",
         ));
     }
+    let mut known = history::Known::default();
     sar::live(o, w, |r| {
         if !o.has(b'o') {
             return Ok(());
@@ -930,6 +931,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
             day,
             o,
             &history::Wanted::everything(),
+            &mut known,
             |_, _| Ok((r.clone(), None)),
         )
     })

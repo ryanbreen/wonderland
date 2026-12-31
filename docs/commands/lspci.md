@@ -134,7 +134,7 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
   Ask over the network for the names that the list does not have. The keepers of the list answer such questions through DNS, below pci.id.ucw.cz, so they and the name servers on the way learn the codes of those devices, and nothing else. What they answer is kept in a file, which later runs read also without `-q`.
 
 - **`-qq`**\
-  The same, but ask anew also for the names that were kept.
+  The same, but ask anew also for the names that were kept. Those are forgotten, also where no new answer comes.
 
 - **`-Q`**\
   Ask also for the names that the list has, and prefer the answers.

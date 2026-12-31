@@ -1,5 +1,5 @@
 //! The loop that hears of every stop of the traced threads, and writes the trace.
-use crate::decode::signals::signal_info;
+use crate::decode::{ring, signals::signal_info};
 use crate::fds::Task;
 use crate::filter::MACHINE;
 use crate::inject::{Answer, Injection};
@@ -26,6 +26,14 @@ const SIGSTOP: i32 = 19;
 const SIGTSTP: i32 = 20;
 const SIGTTIN: i32 = 21;
 const SIGTTOU: i32 = 22;
+
+/// How long strace waits for its programs to stop when a signal ends it. One that waits for a disk or a server doesn't.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// Whether a signal came that ends strace.
+pub fn is_ending() -> bool {
+    ENDING.into_iter().any(|signal| bu_sys::handlers::caught(signal) > 0)
+}
 
 /// A call that began and hasn't ended.
 struct Call {
@@ -97,6 +105,8 @@ pub struct Tracer<'a> {
     /// The paths of -P, with those that they lead to.
     paths: Vec<Vec<u8>>,
     is_leaving: bool,
+    /// When it goes without those that haven't stopped, because of a signal.
+    leaves_by: Option<Instant>,
     /// Whether it began with more than one process.
     is_group: bool,
     /// The threads that have a file of their own already, for a new thread with the ID of one that ended.
@@ -140,6 +150,7 @@ impl<'a> Tracer<'a> {
             end: End::default(),
             paths,
             is_leaving: false,
+            leaves_by: None,
             is_group: false,
             written: HashSet::new(),
             early: HashSet::new(),
@@ -268,12 +279,27 @@ impl<'a> Tracer<'a> {
             if resumes.is_some() {
                 self.go_on_delayed();
             }
-            if self.config.pids & crate::options::decode::COMMAND != 0 {
-                if let Ok(Some(id)) = tracer::next_ended(resumes.is_none()) {
-                    self.show.keep_command(id);
+            if self.leaves_by.is_some_and(|when| when <= Instant::now()) {
+                // The kernel lets go of these as soon as strace is gone.
+                for id in self.threads.keys().copied().collect::<Vec<_>>() {
+                    self.let_go(id, 0);
                 }
+                break;
             }
-            match tracer::wait(resumes.is_none(), needs_times.then_some(&mut times)) {
+            let looks_again = resumes.or(self.leaves_by);
+            let ended = match self.config.pids & crate::options::decode::COMMAND {
+                0 => Ok(None),
+                _ => tracer::next_ended(looks_again.is_none()),
+            };
+            if let Ok(Some(id)) = ended {
+                self.show.keep_command(id);
+            }
+            let next = match ended {
+                // A signal came first, which may end strace.
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+                _ => tracer::wait(looks_again.is_none(), needs_times.then_some(&mut times)),
+            };
+            match next {
                 Ok(Some((id, event))) => {
                     if self.config.debug {
                         say(format_args!("{id}: {event:?}"));
@@ -281,18 +307,14 @@ impl<'a> Tracer<'a> {
                     self.event(id, event, times)?;
                 }
                 Ok(None) => {
-                    // No event has come yet, and a thread goes on soon.
-                    let left = resumes.map_or(Duration::ZERO, |when| when.saturating_duration_since(Instant::now()));
+                    // No event has come yet, and a thread goes on soon, or strace does not wait for long.
+                    let left = looks_again.map_or(Duration::ZERO, |when| when.saturating_duration_since(Instant::now()));
                     std::thread::sleep(left.min(Duration::from_millis(1)));
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(_) => break,
             }
-            // With nothing left but delays, a signal ends them.
-            if self.is_leaving && !self.threads.values().any(|thread| thread.waits.is_some()) {
-                continue;
-            }
-            if let Some(signal) = self.ending_signal() {
+            if let Some(signal) = self.ending_signal().filter(|_| self.leaves_by.is_none()) {
                 self.end.signal = Some(signal);
                 self.leave();
             }
@@ -322,6 +344,7 @@ impl<'a> Tracer<'a> {
     /// Let go of all threads, each at its next stop.
     fn leave(&mut self) {
         self.is_leaving = true;
+        self.leaves_by = self.end.signal.map(|_| Instant::now() + PATIENCE);
         if self.config.kill && self.end.signal.is_some() {
             // The kernel kills them all as soon as strace is gone.
             for thread in std::mem::take(&mut self.threads).into_values() {
@@ -1070,6 +1093,9 @@ impl<'a> Tracer<'a> {
         }
         match signature.name {
             "perf_event_open" => self.is_wanted(id, arguments[3] as i32),
+            name @ ("io_uring_enter" | "io_uring_register") => {
+                !ring::is_index(name, arguments) && self.is_wanted(id, arguments[0] as i32)
+            }
             "mmap" => arguments[3] & 0x20 == 0 && self.is_wanted(id, arguments[4] as i32),
             "poll" | "ppoll" => (0..arguments[1].min(1 << 20)).any(|index| {
                 let fd = self.show.get_u32(arguments[0].wrapping_add(index * 8));

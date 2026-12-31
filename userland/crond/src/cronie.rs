@@ -37,7 +37,7 @@ pub struct Ways {
     pub permit: bool,
     pub cluster: bool,
     pub test: bool,
-    pub seed: u64,
+    seed: u64,
 }
 
 impl Ways {
@@ -79,6 +79,10 @@ impl Ways {
             cluster: find("cluster").is_some(),
             seed,
         })
+    }
+    /// What picks the values of `A~B` in a table. Each table has values of its own.
+    pub fn seed_of(&self, table: &Path) -> u64 {
+        table.as_os_str().as_bytes().iter().fold(self.seed, |seed, &byte| bu_cron::mixed(seed ^ u64::from(byte)))
     }
     /// The same ways for a worker.
     pub fn pass(&self, worker: &mut Command) {
@@ -221,11 +225,10 @@ pub fn debug(word: &str, text: impl FnOnce() -> String) {
     }
 }
 
-/// With -x the messages of the log are for the standard error too.
-pub fn echo(tag: &str, message: &[u8]) {
-    if ANY.load(Relaxed) != 0 {
-        let _ = io::stderr().write_all(&[tag.as_bytes(), b": ", message, b"\n"].concat());
-    }
+/// With -x the messages of the log are for the standard error too. The answer is whether they were
+/// written there.
+pub fn echo(tag: &str, message: &[u8]) -> bool {
+    ANY.load(Relaxed) != 0 && io::stderr().write_all(&[tag.as_bytes(), b": ", message, b"\n"].concat()).is_ok()
 }
 
 pub fn loaded(path: &Path, jobs: &[Job]) {
@@ -238,6 +241,18 @@ pub fn loaded(path: &Path, jobs: &[Job]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_table_picks_values_of_its_own() {
+        let ways = Ways { output: Output::Log, words: None, permit: false, cluster: false, test: false, seed: 7 };
+        let bits = |table: &str| {
+            let seed = ways.seed_of(Path::new(table));
+            let (jobs, _) = bu_cron::valid_for(b"0~59 0~23 * * * root true\n", true, true, seed).unwrap();
+            (0..1440).find(|minute| jobs[0].due(minute * 60).unwrap()).unwrap()
+        };
+        let times: std::collections::BTreeSet<_> = (0..20).map(|n| bits(&format!("/etc/cron.d/{n}"))).collect();
+        assert!(times.len() > 15, "{times:?}");
+        assert_eq!(bits("/etc/cron.d/1"), bits("/etc/cron.d/1"));
+    }
     #[test]
     fn a_long_line_is_several_messages() {
         let mut found = Vec::new();

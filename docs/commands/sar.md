@@ -187,6 +187,8 @@ A name that a device, a file, or a comment brought has a ? in place of each cont
 
 Where a file is damaged, or ends within a sample because the disk was full, sar shows what comes before that, and then an error. A sample that does not fit on the disk is taken out again, so that later ones can follow. A table of interrupts that names many more processors than it counts is damage too.
 
+A report that `-o` had nothing for in its first sample is not in the file.
+
 ## Where it works
 
 A report that a system has no counters for is an error that names the report. If other reports remain, sar shows those, and `-A` and the keyword ALL leave such reports out. A value that a system does not count is a `-` in its column.

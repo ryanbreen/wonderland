@@ -278,6 +278,8 @@ fn a_memory_node_is_the_sum_of_its_processors() {
     // A number between two nodes is none.
     top.keys(b"31\n");
     assert_eq!(shown(&mut top).len(), 3);
+    // The key 1 leaves the node behind, so that 2 shows them all at once.
+    top.keys(b"1");
     top.keys(b"2");
     assert_eq!(
         shown(&mut top),

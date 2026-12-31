@@ -472,6 +472,7 @@ impl Options {
             b'1' => {
                 self.cores = self.nodes || !self.cores;
                 self.nodes = false;
+                self.node = None;
                 self.adjacent = 1;
             }
             b'2' | b'3' => {
@@ -491,6 +492,7 @@ impl Options {
             b'4' => {
                 self.cores = true;
                 self.nodes = false;
+                self.node = None;
                 let graphs = self.cpu_style != Style::Text || self.memory_style != Style::Text;
                 let most = match (graphs, size.1) {
                     (true, _) => 8,

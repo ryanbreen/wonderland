@@ -132,7 +132,7 @@ fn mapping(start: u64, length: u64, permissions: &[u8], path: &[u8]) -> Mapping 
 fn stack(file: &[u8], processor: Processor, set: &[(usize, u64)], next: u64, memory: Vec<(u64, Vec<u8>)>) -> String {
     let maps = [mapping(BASE, 0x2000, b"r-xp", b"/bin/a\nb"), mapping(TOP, 0x1000, b"rw-p", b"[stack]")];
     let machine = if processor.link.is_some() { 183 } else { 62 };
-    let mut image = Image::new(Source::Memory(file.to_vec()), machine);
+    let mut image = Image::new(Source::Memory(file.to_vec()), machine, LARGEST_SUM);
     let mut find = |_: &Mapping, _: &mut Bytes, use_image: &mut dyn FnMut(&mut Image)| {
         if let Some(image) = &mut image {
             use_image(image);
@@ -142,7 +142,7 @@ fn stack(file: &[u8], processor: Processor, set: &[(usize, u64)], next: u64, mem
     for &(number, value) in set {
         registers[number] = Some(value);
     }
-    let mut walk = Walk { processor, registers, next, is_first: true, is_exact: false };
+    let mut walk = Walk { processor, registers, next, is_first: true, is_exact: false, steps: STEPS };
     let (mut out, mut memory) = (Vec::new(), Bytes(memory));
     for _ in 0..40 {
         if !walk.frame(&maps, &mut memory, &mut find, &mut out) {
@@ -174,8 +174,14 @@ fn a_function_without_a_record_is_left_by_its_return_address() {
     // Without a return address where the stack pointer is, the frame pointer leads on.
     let there = [3, 0, BASE + 0x1038];
     assert_eq!(stack(&file, AMD64, &[(7, TOP), (6, TOP + 8)], BASE + 0x1090, vec![(TOP, words(&there))]), expected);
+    let file = program(183);
     let set = [(31, TOP), (30, BASE + 0x1038)];
-    assert_eq!(stack(&program(183), ARM64, &set, BASE + 0x1090, vec![]), expected);
+    assert_eq!(stack(&file, ARM64, &set, BASE + 0x1090, vec![]), expected);
+    // One that kept both registers, and still has the return address: called by `look` too, which `begin` called.
+    let expected = expected.replacen(" > F(begin", " > F(shop::look(int)+0x20) [0x10a0]\n > F(begin", 1);
+    let there = [TOP + 32, BASE + 0x10a0, 0, 0, 0, BASE + 0x1038];
+    let set = [(31, TOP), (29, TOP), (30, BASE + 0x10a0)];
+    assert_eq!(stack(&file, ARM64, &set, BASE + 0x1090, vec![(TOP, words(&there))]), expected);
 }
 
 #[test]
@@ -200,7 +206,7 @@ fn expressions_are_computed() {
     let mut registers = [None; COUNT];
     (registers[7], registers[16]) = (Some(0x1000), Some(0x2b));
     let mut word = |address: u64| (address == 0x1010).then_some(77);
-    let mut value = |bytes: &[u8]| evaluate(bytes, None, &registers, &mut word);
+    let mut value = |bytes: &[u8]| evaluate(bytes, None, &registers, &mut word, &mut 5000);
     // The frame of a jump table on x86-64: rsp+8, and 8 more behind the first instruction that pushes.
     assert_eq!(value(b"\x77\x08\x80\x00\x3f\x1a\x3b\x2a\x33\x24\x22"), Some(0x1010));
     assert_eq!(value(b"\x77\x10\x06"), Some(77));
@@ -225,6 +231,106 @@ fn damaged_files_and_stacks_end() {
             }
         }
     });
+}
+
+/// The numbers of the headers and of the tables, each with values at the ends of what it can have.
+#[test]
+fn no_number_of_a_file_is_too_large() {
+    let there = words(&[TOP + 16, BASE + 0x1028, 0, BASE + 0x1038, 0, 0, TOP, BASE + 0x1090]);
+    let mut random = bu_damage::Random(7);
+    let values = [0, 1, 0x7f, 0xff, 0xffff, 0x7fff_ffff, 0xffff_ffff, 1 << 40, i64::MAX as u64, 1 << 63, u64::MAX - 8, u64::MAX];
+    let good = [program(183), program(62)];
+    bu_damage::run("headers", 6000, 1 << 22, &good, |changed| {
+        // The changes of that test are for text. Here the good files get others.
+        let mut file = good[usize::from(changed.get(18) == Some(&62))].clone();
+        for _ in 0..1 + random.below(3) {
+            // The file's start with its segments, the sections, the table of the records, and the records.
+            let (start, end) = [(16, 0xb0), (0x600, 0x6c0), (0x300, 0x324), (0x400, 0x480)][random.below(4)];
+            let at = start + random.below((end - start) / 2) * 2;
+            let size = [1, 2, 4, 8][random.below(4)];
+            let value = values[random.below(values.len())].to_le_bytes();
+            file[at..at + size].copy_from_slice(&value[..size]);
+        }
+        for processor in [ARM64, AMD64] {
+            for next in [0x1000, 0x1024, 0x1090] {
+                let set = [(processor.stack, TOP), (processor.frame, TOP), (30, BASE + 0x1014)];
+                let memory = vec![(BASE, file.clone()), (TOP, there.clone())];
+                assert!(stack(&file, processor, &set, BASE + next, memory).lines().count() <= 40);
+            }
+        }
+    });
+}
+
+/// A file of 100 GB without contents, whose tables are as long as the file, takes neither memory nor time.
+#[test]
+fn a_file_with_holes_is_no_burden() {
+    let path = std::env::temp_dir().join(format!("strace-holes-{}", std::process::id()));
+    let size = 100u64 << 30;
+    let start = program(MACHINE as u16);
+    let long = |changes: &[(usize, u64)]| {
+        let mut file = start.clone();
+        for &(at, value) in changes {
+            file[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        file
+    };
+    let entry = 0x4000_4000_0000_ffffu64;
+    let forms = [
+        // The symbols, their names, and the table of the records.
+        long(&[(0x640 + 32, size - 0x240)]),
+        long(&[(0x680 + 32, size - 0x200)]),
+        long(&[(64 + 56 + 32, size - 0x300)]),
+        // Every segment that there can be, of the largest size, and the sections in the holes.
+        long(&[(54, entry)]),
+        long(&[(40, 1 << 36)]),
+        long(&[(0x640 + 32, (1 << 27) - 8), (0x680 + 32, 1 << 27), (64 + 56 + 32, 1 << 27)]),
+    ];
+    for form in forms {
+        std::fs::write(&path, &form).unwrap();
+        let file = std::fs::File::options().read(true).write(true).open(&path).unwrap();
+        file.set_len(size).unwrap();
+        let start = std::time::Instant::now();
+        let remote = Remote { file: file.into(), device: (0, 1), size, helper: Helper::default() };
+        bu_damage::run("holes", 1, 1 << 29, &[vec![0]], |_| {
+            if let Some(image) = Image::new(Source::File(remote.again()), MACHINE, LARGEST_SUM) {
+                assert!(image.used <= LARGEST_SUM);
+            }
+        });
+        assert!(start.elapsed() < std::time::Duration::from_secs(20));
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+/// Frame records of a function that want far more work than one of a compiler.
+#[test]
+fn records_have_an_end() {
+    // Values that are kept and taken back again and again, and an expression that only reads.
+    let kept = b"\x0a\x0b".repeat(100_000);
+    let common = b"\0\0\0\0\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01";
+    let mut record = b"\x1c\0\0\0\0\0\0\0\xff\0\0\0\0".to_vec();
+    record.extend(kept);
+    let reader = |bytes| Reader { bytes, address: 0 };
+    let mut steps = STEPS;
+    assert!(frames::row(reader(&record), reader(common), 8, &mut steps).is_none());
+    assert_eq!(steps, 0);
+    let mut steps = 1000;
+    let mut word = |address: u64| Some(address);
+    let expression = [&b"\x30"[..], &[6; 100]].concat();
+    assert_eq!(evaluate(&expression, None, &[None; COUNT], &mut word, &mut steps), None);
+    // A number that never ends.
+    assert_eq!(reader(&[0x80; 100]).pointer(1, 0), None);
+}
+
+/// Who waits for a file system that does not answer goes on after a while, and does not ask it again.
+#[test]
+fn a_file_system_that_is_silent_is_left_out() {
+    let helper = Helper::default();
+    let start = std::time::Instant::now();
+    let slow = || std::thread::sleep(std::time::Duration::from_secs(60));
+    assert_eq!(helper.run((0, 5), slow), None);
+    assert_eq!(helper.run((0, 5), || 1), None);
+    assert_eq!(helper.run((0, 6), || 2), Some(2));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
 }
 
 #[test]

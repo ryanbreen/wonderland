@@ -74,8 +74,13 @@ impl Lookup {
     /// `ask` has the domain to ask in, and `anew` leaves out what the file has.
     pub fn new(file: PathBuf, ask: Option<String>, anew: bool) -> Self {
         let mut known = BTreeMap::new();
-        if !anew && fs::metadata(&file).is_ok_and(|file| file.is_file() && file.len() <= MOST) {
+        if fs::metadata(&file).is_ok_and(|file| file.is_file() && file.len() <= MOST) {
             read(&file, &mut known);
+        }
+        // What is forgotten goes from the file too, even if nothing new is found.
+        let news = anew && !known.is_empty();
+        if anew {
+            known.clear();
         }
         let net = ask.map(|domain| Net {
             domain,
@@ -84,7 +89,7 @@ impl Lookup {
         Self {
             file,
             known,
-            news: false,
+            news,
             net,
         }
     }
@@ -175,9 +180,13 @@ fn write(file: &Path, text: &[u8]) -> io::Result<()> {
     done
 }
 
-/// Whoever answers chooses the name, which goes to a terminal and into a line.
+/// Whoever answers chooses the name, which goes to a terminal and into a line. The characters
+/// that turn the direction of writing would show the rest of the line in another order.
 fn clean(name: &str) -> String {
-    let safe = |c: char| if c.is_control() { '?' } else { c };
+    let turns = |c| {
+        matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let safe = |c: char| if c.is_control() || turns(c) { '?' } else { c };
     name.trim().chars().map(safe).collect()
 }
 
@@ -285,6 +294,12 @@ mod tests {
         let mut later = Lookup::new(file.clone(), None, false);
         assert_eq!(later.name(&key).as_deref(), Some("Part"));
         assert_eq!(later.name(&Key::Vendor(0x8086)), None);
+        // What is asked for anew is not kept from before, also if nothing is found.
+        let mut anew = Lookup::new(file.clone(), None, true);
+        assert_eq!(anew.name(&key), None);
+        anew.save();
+        let mut later = Lookup::new(file.clone(), None, false);
+        assert_eq!(later.name(&key), None);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -292,6 +307,8 @@ mod tests {
     fn a_text_record_gives_a_name_that_is_safe_to_print() {
         assert_eq!(name_in(b"\x04i=Ab\x02 c").as_deref(), Some("Ab c"));
         assert_eq!(name_in(b"\x06i=A\x1b\nB").as_deref(), Some("A??B"));
+        let turned = "\x0di=A\u{202e}B\u{2066}C\u{fc}";
+        assert_eq!(name_in(turned.as_bytes()).as_deref(), Some("A?B?C\u{fc}"));
         for none in [&b""[..], b"\x02i=", b"\x03x=A", b"\x09i=A"] {
             assert_eq!(name_in(none), None);
         }

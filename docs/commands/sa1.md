@@ -7,9 +7,7 @@ Collect the daily activity log.
 Not compared with an original yet. It has [3 test cases](../../userland/sa1/suite).
 
 > [!NOTE]
-> **Limits:** A daily file that is not a data file, or that has the form of another version of sysstat, is an error, where the original replaces it. Move it away, or replace it with `-F`.
->
-> A folder that does not exist is an error, where the original does nothing and reports success.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
@@ -33,6 +31,12 @@ Without operands sa1 adds one reading. With them it adds COUNT readings, INTERVA
   Add a last reading to the file of yesterday. This is for a timer just after midnight. With the word iso the names of the files have the year and the month too, as with `-D`. With an option of sadc after it, put 1 1 at the end: as above, options alone mark a restart, here in the file of yesterday. The original does the same.
 
 While another collector writes to the file, sa1 leaves its reading out, as with `-L` of sadc.
+
+## Limits
+
+A daily file of today that is not a data file, that has the form of another version of sysstat, or that is of another machine is an error, and stays. Move it away, or replace it with `-F`. One of another month is begun anew, when it says from which month it is.
+
+A folder that does not exist is an error, where the original does nothing and reports success.
 
 ## Environment
 

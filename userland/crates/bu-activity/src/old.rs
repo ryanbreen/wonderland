@@ -138,6 +138,23 @@ pub(super) fn version(start: &[u8]) -> Option<(u16, [u8; 4])> {
     };
     (format != FORMAT).then_some((format, version))
 }
+/// The day of such a file, such as 20261231, if its form is known.
+pub(super) fn date(start: &[u8]) -> Option<String> {
+    let format = u16::from_le_bytes([*start.get(2)?, *start.get(3)?]);
+    if !start.starts_with(&MAGIC) || !FORMATS.contains(&format) {
+        return None;
+    }
+    let at = if format == FORMATS[1] {
+        76 + 20
+    } else {
+        8 + 12
+    };
+    let &[day, month, year] = start.get(at..at + 3)? else {
+        return None;
+    };
+    let known = (1..=31).contains(&day) && month < 12;
+    known.then(|| format!("{}{:02}{day:02}", 1900 + u16::from(year), month + 1))
+}
 /// Writes an old file in the form of now. `hertz` is how many ticks of the processors' clocks a
 /// second of its system had, which it does not say.
 pub(super) fn convert(r: &mut impl Read, hertz: u64, w: &mut impl Write) -> Result<()> {

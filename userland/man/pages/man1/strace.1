@@ -157,6 +157,8 @@ Show after each call the functions that lead to it, the last one first. A line h
 distance from its start, and the address in the file, which addr2line(1) turns into a line of the source when the file has
 debugging information. Names come from the symbols of the file, and the callers from its call frame records.
 A function without a name has only its address. A program without such records is followed by its frame pointers.
+Names come only from the very file that is mapped, and not from another one that has its name now. When a file system
+does not answer for three seconds, strace says so once, and the functions of its files have no names.
 .TP
 .B \-\-stack\-trace\-frame\-limit=NUMBER
 Show at most NUMBER functions for a call, 256 without this option.
@@ -246,6 +248,9 @@ argument of ioctl(2) or prctl(2) that depends on a request that it does not know
 io_uring_enter(2) takes together are shown as an address. Netlink messages have their headers by name, and what follows by name for links, addresses, routes,
 and neighbors. The rest of them is shown in hexadecimal.
 .PP
+What the kernel fills in for BPF_PROG_TEST_RUN of bpf(2) is shown behind =>, after what was there. A ring of io_uring that
+is named by its index among the registered ones is a number, also with \-y, and \-P and \-\-trace\-fds don't count it.
+.PP
 With \-yy, the addresses of a socket are those of the network where strace itself runs. A program in
 another network namespace has the number of the socket, and the interfaces that it names are shown as
 numbers.
@@ -261,6 +266,9 @@ With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of
 \-o names is a child of strace and not of the program, which would wait for it.
 .PP
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1.
+.PP
+When a signal ends strace, it waits up to a second for programs that cannot stop, because they wait for a disk or a server,
+and then leaves them as they are.
 .SH HOSTS
 strace works on Linux and Breenix, for x86\-64 and ARM64. It needs ptrace(2) in the form that Linux has. On macOS,
 FreeBSD, and a Breenix older than its ptrace(2), it reads its options, says that the system cannot trace programs, and

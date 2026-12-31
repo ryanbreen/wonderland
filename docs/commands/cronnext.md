@@ -36,7 +36,7 @@ cronnext [-sa] [-i USERS] [-e USERS] [-t START] [-q END] [-j TEXT] [-lcf]
          [TABLE ...]
 ```
 
-Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Without a TABLE, the installed ones count: `/etc/crontab`, the files in `/etc/cron.d`, and the personal ones in `/var/spool/cron/crontabs` of accounts that exist. Files whose name starts with a period or a number sign, or ends with a tilde, `.rpmorig`, `.rpmnew`, or `.rpmsave`, are left out.
+Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Without a TABLE, the installed ones count: `/etc/crontab`, the files in `/etc/cron.d`, and the personal ones in `/var/spool/cron/crontabs` of accounts that exist. Files whose name starts with a period or a number sign, ends with a tilde, `.rpmorig`, `.rpmnew`, or `.rpmsave`, or has `.dpkg-` in it, are left out, as crond leaves them out.
 
 The owner of an installed personal table is its user. A named TABLE is read as a personal one, wherever it is, and its owner is its name as given.
 

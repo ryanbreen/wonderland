@@ -182,10 +182,22 @@ pub(super) fn numbers([major, minor, patch, more]: [u8; 4]) -> String {
     };
     format!("{major}.{minor}.{patch}{more}")
 }
+/// A record of a file as it is there.
+pub(super) struct Raw {
+    /// Since the system began, and what sort of record it is.
+    hundredths: u64,
+    time: u64,
+    kind: u8,
+    /// The items of each report, with how many there are.
+    reports: Vec<(u32, Vec<u8>)>,
+    /// The processors that a restart has, and the text of a comment.
+    cpus: u32,
+    comment: Vec<u8>,
+}
 /// A file, after its start.
 pub(super) struct Reader {
-    /// Such as 202612.
-    month: String,
+    /// Such as 20261231.
+    pub date: String,
     /// The time of the start of the file.
     time: u64,
     version: [u8; 4],
@@ -279,13 +291,14 @@ impl Reader {
         let zone = after + 3 + 4 * 65;
         let names: Vec<_> = start[after + 3..zone].chunks(65).map(text).collect();
         let time = u64_at(&start, 0);
+        export::at(time, "%T")?;
         // The date of the start is a local one, so a time of day with it says how far ahead
         // of UTC the clock was. The first record gives that time.
         let (day, month) = (start[after], start[after + 1]);
         let year = i64::from(u32_at(&start, 24)) + 1900;
         let date = days(year, i64::from(month) + 1, day.into());
         Ok(Self {
-            month: format!("{year:04}{:02}", u16::from(month) + 1),
+            date: format!("{year:04}{:02}{day:02}", u16::from(month) + 1),
             time,
             version: array::from_fn(|n| head[4 + n]),
             converted: u32_at(&head, 12),
@@ -300,9 +313,19 @@ impl Reader {
             disks: BTreeMap::new(),
         })
     }
-    /// The year and the month of the file, and its reports if a record of now can follow.
-    pub fn reports(self) -> (String, Option<Vec<Listed>>) {
-        (self.month, (self.tail == 12).then_some(self.reports))
+    /// The reports of the file, if a record of now can follow.
+    pub fn reports(self) -> Option<Vec<Listed>> {
+        (self.tail == 12).then_some(self.reports)
+    }
+    /// How long a sample is that has as many items as the start of the file says.
+    pub fn size(&self) -> u64 {
+        let size = |report: &Listed| {
+            let [items, parts] = report.count.map(u64::from);
+            let size = items.saturating_mul(parts);
+            size.saturating_mul(report.form.2.into()).saturating_add(4)
+        };
+        let all = self.reports.iter().map(size).fold(24, u64::saturating_add);
+        all.min(LIMIT as u64)
     }
     /// What sadf -H says of a file, before and after its host and its time.
     pub fn about(&self, path: &Path) -> [String; 2] {
@@ -377,7 +400,8 @@ List of activities:
         });
         unknown.flatten()
     }
-    pub fn read(&mut self, r: &mut impl Read) -> Result<Option<Record>> {
+    /// The next record, if it is one that a report can show.
+    pub fn next(&mut self, r: &mut impl Read) -> Result<Option<Raw>> {
         let mut head = vec![0; 24];
         if r.read(&mut head[..1])? == 0 {
             return Ok(None);
@@ -397,11 +421,16 @@ List of activities:
         if self.tail == 12 && u32_at(&head, 16) != 0 || self.ahead.abs() > 86400 {
             return Err(invalid());
         }
-        let mut cpus = self.cpus;
-        let mut rec = Record::new(time);
-        match head[kind] {
+        let mut raw = Raw {
+            hundredths,
+            time,
+            kind: head[kind],
+            reports: vec![],
+            cpus: self.cpus,
+            comment: vec![],
+        };
+        match raw.kind {
             1 => {
-                let mut fields = Fields::default();
                 for report in &self.reports {
                     let [mut items, parts] = report.count;
                     if report.counted {
@@ -411,12 +440,38 @@ List of activities:
                     let all = (items as usize).checked_mul(parts as usize);
                     let all = all.and_then(|all| all.checked_mul(size));
                     let data = read(r, all.ok_or_else(invalid)?)?;
-                    if let Some((form, kind, _)) = report.form() {
-                        let size = form.2 as usize;
+                    if let Some((form, ..)) = report.form() {
                         let all = (items as usize).saturating_mul(parts as usize);
-                        if all > LIMIT / size {
+                        if all > LIMIT / form.2 as usize {
                             return Err(invalid());
                         }
+                    }
+                    raw.reports.push((items, data));
+                }
+            }
+            2 => raw.cpus = u32_at(&read(r, 4)?, 0),
+            4 => raw.comment = text(&read(r, 64)?).to_vec(),
+            _ => return Err(invalid()),
+        }
+        // A record has a time that a clock can show, and a sample one since the start.
+        export::at(time, "%T")?;
+        if raw.kind == 1 && hundredths == 0 {
+            return Err(invalid());
+        }
+        Ok(Some(raw))
+    }
+    pub fn read(&mut self, r: &mut impl Read) -> Result<Option<Record>> {
+        let Some(raw) = self.next(r)? else {
+            return Ok(None);
+        };
+        let mut rec = Record::new(raw.time);
+        match raw.kind {
+            1 => {
+                let mut fields = Fields::default();
+                for (report, (_, data)) in self.reports.iter().zip(raw.reports) {
+                    let parts = report.count[1];
+                    if let Some((form, kind, _)) = report.form() {
+                        let size = form.2 as usize;
                         let data = report.renew(data, form);
                         let items = data.chunks_exact(size).map(|data| Item {
                             data,
@@ -430,22 +485,15 @@ List of activities:
                         );
                     }
                 }
-                rec.fields = fields.finish(hundredths);
+                rec.fields = fields.finish(raw.hundredths);
             }
-            2 => cpus = u32_at(&read(r, 4)?, 0),
             4 => {
-                let comment = text(&read(r, 64)?).to_vec();
-                rec.fields.insert(b"comment".to_vec(), comment);
+                rec.fields.insert(b"comment".to_vec(), raw.comment);
             }
-            _ => return Err(invalid()),
-        }
-        // A record has a time that a clock can show, and a sample one since the start.
-        export::at(time, "%T")?;
-        if head[kind] == 1 {
-            rec.uptime()?;
+            _ => (),
         }
         // The first is for all of them together.
-        let cpus = cpus.saturating_sub(1);
+        let cpus = raw.cpus.saturating_sub(1);
         rec.is_from(&self.system, self.ahead, &self.zone, cpus);
         Ok(Some(rec))
     }
@@ -460,7 +508,7 @@ File created by sar/sadc from sysstat version {version}
     )
 }
 /// The days from 1970 to a date.
-fn days(year: i64, month: i64, day: i64) -> i64 {
+pub(super) fn days(year: i64, month: i64, day: i64) -> i64 {
     // Years that begin in March end with the day that some of them have more.
     let year = year - i64::from(month < 3);
     let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
@@ -832,14 +880,22 @@ impl Fields {
             .collect();
         let head = on.iter().map(|cpu| format!("CPU{cpu}"));
         let mut table = head.collect::<Vec<_>>().join(" ") + "\n";
+        // A file from before 11.7 has them for all processors together, and a sum of its own.
+        let whole = cpus.is_empty();
+        if whole {
+            table = "all\n".into();
+        }
         // The first is the sum of the others.
-        for (n, item) in all.iter().enumerate().skip(1) {
+        for (n, item) in all.iter().enumerate().skip(usize::from(!whole)) {
             // Eight bytes, all of which a name can fill.
             let name = item.text(4);
             if name.is_empty() {
                 continue;
             }
             let _ = write!(table, "{name}:");
+            if whole {
+                let _ = write!(table, " {}", item.u(0));
+            }
             for &cpu in &on {
                 let _ = write!(table, " {}", cpus[cpu].get(n).map_or(0, |item| item.u(0)));
             }

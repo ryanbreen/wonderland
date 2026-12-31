@@ -563,6 +563,10 @@ pub(super) fn counters(data: &[u8]) -> Map {
         })
         .collect()
 }
+/// Whether a table of interrupts has them for all processors together, and their sum.
+pub(super) fn together(table: &[u8]) -> bool {
+    table.starts_with(b"all\n")
+}
 /// The first number after a name, or for one that ends in * the sum of what starts with it.
 pub(super) fn total(map: &Map, name: &str) -> Option<u64> {
     let first = |values: &Vec<u64>| values.first().copied();
@@ -1092,6 +1096,8 @@ fn interrupts(i: &Interval) -> Vec<Row> {
     let mut sum = vec![0.; columns.len()];
     let mut totals = [0; 2];
     let mut rows = Vec::new();
+    let together = together(i.now.get(b"interrupts"));
+    let mut own = None;
     for name in lines(i.now.get(b"interrupts"))
         .skip(1)
         .filter_map(|line| words(line).next())
@@ -1115,6 +1121,10 @@ fn interrupts(i: &Interval) -> Vec<Row> {
                 Place::All => change(total[0], total[1]),
             })
             .collect();
+        if together && name == b"sum" {
+            own = Some(total);
+            continue;
+        }
         for (sum, n) in totals.iter_mut().zip(total) {
             *sum = n.saturating_add(*sum);
         }
@@ -1123,6 +1133,7 @@ fn interrupts(i: &Interval) -> Vec<Row> {
             rows.push(Row::new(name, values));
         }
     }
+    let totals = own.unwrap_or(totals);
     for (sum, (_, place)) in sum.iter_mut().zip(&columns) {
         // All together have fewer when a processor went.
         if matches!(place, Place::All) {

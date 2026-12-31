@@ -4,6 +4,7 @@
 //! the return address are used as the procedure call standards of the two processors have them: System V Application
 //! Binary Interface, AMD64 Architecture Processor Supplement, and Procedure Call Standard for the Arm 64-bit Architecture.
 mod frames;
+mod helper;
 mod image;
 #[cfg(test)]
 mod tests;
@@ -11,18 +12,22 @@ mod tests;
 use bu_proc::{Mapping, Proc};
 use bu_sys::tracer;
 use frames::{evaluate, Frame, Row, Rule, COUNT};
-use image::{Image, Source, MACHINE};
+use helper::{Helper, Remote};
+use image::{Image, Source, LARGEST_SUM, MACHINE};
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 /// The longest name of a function that is shown.
 const LONGEST: usize = 4096;
 /// Files that are kept in mind.
 const MOST: usize = 256;
+/// What the frames of one call may take: about an instruction of a frame record for each. A large function has some
+/// thousands.
+const STEPS: u64 = 1 << 20;
 
 type Registers = [Option<u64>; COUNT];
 
@@ -94,13 +99,32 @@ trait Memory {
         (self.read(address, &mut bytes) == 8).then(|| u64::from_le_bytes(bytes))
     }
 }
-struct Thread {
+struct Thread<'a> {
     id: i32,
+    maps: &'a [Mapping],
     /// A part of its stack, because many words close to each other are read.
     start: u64,
     window: Vec<u8>,
+    /// What is mapped from a file may first have to be read from there, so the helper does it.
+    helper: &'a Helper,
+    code: &'a mut Code,
 }
-impl Memory for Thread {
+/// Parts of the code of files, by the device, the inode, and the place in the file, because each frame looks at some.
+type Code = HashMap<(helper::Device, u64, u64), Vec<u8>>;
+/// How many are kept in mind.
+const PARTS: usize = 1024;
+
+/// Read the memory of a thread that is of a file.
+fn read_mapped(helper: &Helper, device: helper::Device, id: i32, address: u64, length: usize) -> Vec<u8> {
+    let read = move || {
+        let mut bytes = vec![0; length];
+        let count = tracer::read_memory(id, address, &mut bytes);
+        bytes.truncate(count);
+        bytes
+    };
+    helper.run(device, read).unwrap_or_default()
+}
+impl Memory for Thread<'_> {
     fn read(&mut self, address: u64, bytes: &mut [u8]) -> usize {
         let at = address.wrapping_sub(self.start);
         let end = at.saturating_add(bytes.len() as u64);
@@ -108,14 +132,42 @@ impl Memory for Thread {
             bytes.copy_from_slice(there);
             return bytes.len();
         }
-        let mut window = vec![0; 4096];
-        let count = tracer::read_memory(self.id, address, &mut window);
-        window.truncate(count);
-        (self.start, self.window) = (address, window);
-        let count = count.min(bytes.len());
-        bytes[..count].copy_from_slice(&self.window[..count]);
-        count
+        let Some(mapping) = self.maps.iter().find(|mapping| (mapping.start..mapping.end).contains(&address)) else {
+            return 0;
+        };
+        // What follows can be of a file that is slow.
+        let length = (mapping.end - address).min(4096) as usize;
+        if mapping.path.first() != Some(&b'/') {
+            let mut window = vec![0; length];
+            let count = tracer::read_memory(self.id, address, &mut window);
+            window.truncate(count);
+            (self.start, self.window) = (address, window);
+            return copy(&self.window, bytes);
+        }
+        if mapping.permissions.get(1) == Some(&b'w') || mapping.permissions.get(2) != Some(&b'x') {
+            let window = read_mapped(self.helper, mapping.device, self.id, address, length);
+            (self.start, self.window) = (address, window);
+            return copy(&self.window, bytes);
+        }
+        // A part has a few bytes of the next one, for an instruction that is in both.
+        let start = mapping.start + (address - mapping.start) / 4096 * 4096;
+        let key = (mapping.device, mapping.inode, (start - mapping.start).wrapping_add(mapping.offset));
+        if self.code.len() >= PARTS {
+            self.code.clear();
+        }
+        let part = self.code.entry(key).or_insert_with(|| {
+            let length = (mapping.end - start).min(4096 + 16) as usize;
+            read_mapped(self.helper, mapping.device, self.id, start, length)
+        });
+        copy(part.get((address - start) as usize..).unwrap_or_default(), bytes)
     }
+}
+
+/// Copy as much as there is and as there is room for, and say how much that is.
+fn copy(from: &[u8], to: &mut [u8]) -> usize {
+    let count = from.len().min(to.len());
+    to[..count].copy_from_slice(&from[..count]);
+    count
 }
 
 /// Where a thread stopped.
@@ -133,10 +185,15 @@ pub struct Stacks {
     proc: Proc,
     /// The files by where and what they are.
     images: HashMap<(Vec<u8>, (u64, u64), u64), Option<Image>>,
+    /// How many bytes their tables have.
+    used: u64,
+    code: Code,
+    helper: Helper,
 }
 impl Stacks {
     pub fn new(limit: u64) -> Self {
-        Self { limit, proc: Proc::new("/"), images: HashMap::new() }
+        let (images, code) = (HashMap::new(), Code::new());
+        Self { limit, proc: Proc::new("/"), images, used: 0, code, helper: Helper::default() }
     }
 
     /// Show the frames of a stopped thread, one in each line, with the innermost first.
@@ -152,22 +209,30 @@ impl Stacks {
         let Some(&next) = words.get(HERE.instruction) else {
             return;
         };
-        let mut memory = Thread { id, start: 0, window: Vec::new() };
-        if self.images.len() >= MOST {
+        if self.images.len() >= MOST || self.used > LARGEST_SUM / 2 {
             self.images.clear();
+            self.used = 0;
         }
-        let images = &mut self.images;
-        let mut find = |mapping: &Mapping, memory: &mut Thread, use_image: &mut dyn FnMut(&mut Image)| {
+        let (images, used, helper) = (&mut self.images, &mut self.used, &self.helper);
+        let mut memory = Thread { id, maps: &maps, start: 0, window: Vec::new(), helper, code: &mut self.code };
+        let mut find = |mapping: &Mapping, _: &mut Thread, use_image: &mut dyn FnMut(&mut Image)| {
             let key = (mapping.path.clone(), mapping.device, mapping.inode);
             let image = images.entry(key).or_insert_with(|| {
-                let source = if mapping.path == b"[vdso]" { code_of_kernel(mapping, memory) } else { open(id, mapping) };
-                Image::new(source?, MACHINE)
+                let source = match &mapping.path[..] {
+                    b"[vdso]" => code_of_kernel(id, mapping),
+                    [b'/', ..] => open(id, mapping, &maps, helper),
+                    _ => None,
+                };
+                let image = Image::new(source?, MACHINE, LARGEST_SUM.saturating_sub(*used));
+                *used += image.as_ref().map_or(0, |image| image.used);
+                image
             });
             if let Some(image) = image {
                 use_image(image);
             }
         };
-        let mut walk = Walk { processor: HERE, registers, next, is_first: true, is_exact: stop == Stop::Program };
+        let is_exact = stop == Stop::Program;
+        let mut walk = Walk { processor: HERE, registers, next, is_first: true, is_exact, steps: STEPS };
         for _ in 0..self.limit {
             if !walk.frame(&maps, &mut memory, &mut find, out) {
                 break;
@@ -177,35 +242,54 @@ impl Stacks {
 }
 
 /// The part of the kernel that is in every program: a whole file in memory.
-fn code_of_kernel(mapping: &Mapping, memory: &mut Thread) -> Option<Source> {
+fn code_of_kernel(id: i32, mapping: &Mapping) -> Option<Source> {
     let length = mapping.end.checked_sub(mapping.start).filter(|&length| length <= 1 << 20)?;
     let mut bytes = vec![0; length as usize];
-    let count = tracer::read_memory(memory.id, mapping.start, &mut bytes);
+    let count = tracer::read_memory(id, mapping.start, &mut bytes);
     (count == bytes.len()).then_some(Source::Memory(bytes))
 }
-/// The file of a mapping, also if it has no name any more, or if the thread sees other files than strace does.
-fn open(id: i32, mapping: &Mapping) -> Option<Source> {
-    // O_NONBLOCK, because something else may have the name now.
-    let open = |path: &OsStr| OpenOptions::new().read(true).custom_flags(0o4000).open(path);
-    let own = |file: std::io::Result<File>| {
-        let file = file.ok()?;
-        let known = file.metadata().ok().filter(|known| known.is_file())?;
-        Some((known.ino(), Source::File(file, known.len())))
+/// The numbers of a device as stat(2) has them: the major and the minor one.
+fn device(number: u64) -> (u64, u64) {
+    (number >> 8 & 0xfff | number >> 32 & !0xfff, number & 0xff | number >> 12 & !0xff)
+}
+/// The file of a mapping, also if it has no name any more, or if the thread sees other files than strace does. A file that
+/// is not the mapped one has other functions, so then there is none.
+fn open(id: i32, mapping: &Mapping, maps: &[Mapping], helper: &Helper) -> Option<Source> {
+    // How the file began when it was mapped.
+    let is_start = |other: &&Mapping| {
+        other.offset == 0 && (&other.path, other.device, other.inode) == (&mapping.path, mapping.device, mapping.inode)
     };
-    if !mapping.path.starts_with(b"/") {
-        return None;
-    }
-    let mut other = None;
-    for root in [String::new(), format!("/proc/{id}/root")] {
-        let path = [root.as_bytes(), &mapping.path].concat();
-        match own(open(OsStr::from_bytes(&path))) {
-            Some((inode, source)) if inode == mapping.inode => return Some(source),
-            found => other = other.or(found),
+    let first = maps.iter().find(is_start).map(|first| first.start);
+    let start = first.map_or_else(Vec::new, |first| read_mapped(helper, mapping.device, id, first, 4096));
+    let (path, number, inode) = (mapping.path.clone(), mapping.device, mapping.inode);
+    let very = format!("/proc/{id}/map_files/{:x}-{:x}", mapping.start, mapping.end);
+    let find = move || {
+        // O_NONBLOCK, because something else may have the name now.
+        let open = |path: &OsStr| {
+            let file = OpenOptions::new().read(true).custom_flags(0o4000).open(path).ok()?;
+            let known = file.metadata().ok().filter(|known| known.is_file())?;
+            Some((file, known))
+        };
+        let mut alike = None;
+        for root in [String::new(), format!("/proc/{id}/root")] {
+            let path = [root.as_bytes(), &path].concat();
+            let Some((file, known)) = open(OsStr::from_bytes(&path)).filter(|(_, known)| known.ino() == inode) else {
+                continue;
+            };
+            if device(known.dev()) == number {
+                return Some((file, known.len()));
+            }
+            // Some file systems have a device of their own for stat(2), so what is in the file has to tell.
+            let mut bytes = vec![0; start.len()];
+            if !start.is_empty() && file.read_exact_at(&mut bytes, 0).is_ok() && bytes == start {
+                alike = alike.or(Some((file, known.len())));
+            }
         }
-    }
-    // Only root may ask for the very file. The one with the name is it as well where the file system has its own numbers.
-    let same = own(open(OsStr::new(&format!("/proc/{id}/map_files/{:x}-{:x}", mapping.start, mapping.end))));
-    same.or(other).map(|(_, source)| source)
+        // Only root may ask for the very file.
+        open(OsStr::new(&very)).map(|(file, known)| (file, known.len())).or(alike)
+    };
+    let (file, size) = helper.run(number, find)??;
+    Some(Source::File(Remote { file: file.into(), device: number, size, helper: helper.clone() }))
 }
 
 /// What gives the file of a mapping to its last argument, if it is one that can be read.
@@ -219,6 +303,8 @@ struct Walk {
     is_first: bool,
     /// The frame did not call the one before it, but was interrupted, or it hasn't begun.
     is_exact: bool,
+    /// What the walk may still take.
+    steps: u64,
 }
 impl Walk {
     /// Show one frame, go on to its caller, and say whether there is one.
@@ -238,6 +324,7 @@ impl Walk {
         let mut address = if is_file { offset } else { place };
         let mut name = Vec::new();
         let mut row = None;
+        let steps = &mut self.steps;
         find(mapping, memory, &mut |image| {
             let Some(found) = image.address(offset) else {
                 return;
@@ -247,9 +334,9 @@ impl Walk {
                 let text = bu_demangle::demangle(&text[..text.len().min(LONGEST)], true);
                 clean(&mut name, &text[..text.len().min(LONGEST)]);
                 // Writing to memory does not fail.
-                let _ = write!(name, "+{:#x}", address + back - start);
+                let _ = write!(name, "+{:#x}", (address - start).wrapping_add(back));
             }
-            row = image.row(address);
+            row = image.row(address, steps);
         });
         out.extend(b" > ");
         clean(out, if mapping.path.is_empty() { b"[anonymous]" } else { &mapping.path });
@@ -295,9 +382,10 @@ impl Walk {
     fn caller(&mut self, row: &Row, memory: &mut impl Memory) -> Option<()> {
         let old = self.registers;
         let mut word = |address| memory.word(address);
+        let steps = &mut self.steps;
         let frame = match &row.frame {
             Frame::Register(register, offset) => old[*register]?.wrapping_add(*offset as u64),
-            Frame::Expression(expression) => evaluate(expression, None, &old, &mut word)?,
+            Frame::Expression(expression) => evaluate(expression, None, &old, &mut word, steps)?,
         };
         for (number, rule) in row.rules.iter().enumerate() {
             self.registers[number] = match rule {
@@ -308,9 +396,9 @@ impl Walk {
                 Rule::Is(offset) => Some(frame.wrapping_add(*offset as u64)),
                 Rule::Register(other) => old[*other],
                 Rule::AtExpression(expression) => {
-                    evaluate(expression, Some(frame), &old, &mut word).and_then(&mut word)
+                    evaluate(expression, Some(frame), &old, &mut word, steps).and_then(&mut word)
                 }
-                Rule::IsExpression(expression) => evaluate(expression, Some(frame), &old, &mut word),
+                Rule::IsExpression(expression) => evaluate(expression, Some(frame), &old, &mut word, steps),
             };
         }
         self.next = plain(self.registers[row.back]?)?;
@@ -327,13 +415,18 @@ impl Walk {
         let stack = self.registers[self.processor.stack]?;
         let is_first = self.is_first;
         self.is_exact = false;
+        let frame = self.registers[self.processor.frame].filter(|&frame| frame >= stack && frame % 8 == 0);
+        let back = |memory: &mut _| plain(Memory::word(memory, frame?.wrapping_add(8))?).filter(|&next| is_code(next));
         if is_first {
             // A short function that makes a call for its caller has no frame.
             let next = match self.processor.link {
                 Some(link) => self.registers[link],
                 None => memory.word(stack),
             };
-            if let Some(next) = next.and_then(plain).filter(|&next| is_code(next)) {
+            let next = next.and_then(plain).filter(|&next| is_code(next));
+            // One that has a frame kept the same address there, and its caller has the frame before.
+            let next = next.filter(|_| self.processor.link.is_none() || back(memory) != next);
+            if let Some(next) = next {
                 if self.processor.link.is_none() {
                     self.registers[self.processor.stack] = Some(stack.wrapping_add(8));
                 }
@@ -341,8 +434,8 @@ impl Walk {
                 return Some(());
             }
         }
-        let frame = self.registers[self.processor.frame].filter(|&frame| frame >= stack && frame % 8 == 0)?;
-        self.next = plain(memory.word(frame.wrapping_add(8))?).filter(|&next| is_code(next))?;
+        self.next = back(memory)?;
+        let frame = frame?;
         self.registers[self.processor.frame] = memory.word(frame);
         self.registers[self.processor.stack] = Some(frame.wrapping_add(16));
         Some(())

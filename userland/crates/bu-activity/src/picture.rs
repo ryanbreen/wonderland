@@ -335,8 +335,8 @@ struct Report {
 pub(super) struct Picture {
     /// The start and the end of each interval, and whether it goes on from the one before it.
     intervals: Vec<(u64, u64, bool)>,
-    /// What the clock shows at a time, for the times below the graphs.
-    ahead: i64,
+    /// How far the clock was ahead of UTC from a time on, for the times below the graphs.
+    ahead: Vec<(u64, i64)>,
     reports: Vec<Report>,
     broken: bool,
 }
@@ -347,8 +347,8 @@ impl Picture {
     }
     /// The reports of the interval between two times, where the clock is so far ahead of UTC.
     pub fn reading(&mut self, [from, to]: [u64; 2], ahead: i64, tables: Vec<Table>) {
-        if self.intervals.is_empty() {
-            self.ahead = ahead;
+        if self.ahead.last().is_none_or(|(_, last)| *last != ahead) {
+            self.ahead.push((to, ahead));
         }
         let place = self.intervals.len();
         let goes_on = !std::mem::take(&mut self.broken) && place > 0;
@@ -457,7 +457,7 @@ impl Picture {
                 writeln!(w, "{}", if link.is_some() { "</a>" } else { "" })?;
             }
         }
-        let clock = Clock::new(&self.intervals, self.ahead, o.oneday);
+        let clock = Clock::new(&self.intervals, &self.ahead, o.oneday);
         for (report, n, name, points, views) in &shown {
             let kind = report.views.0;
             if o.debug {
@@ -598,15 +598,15 @@ impl View {
     }
 }
 /// The times below the graphs.
-struct Clock {
+struct Clock<'a> {
     /// The first time, and how many seconds there are.
     from: u64,
     span: u64,
-    ahead: i64,
+    ahead: &'a [(u64, i64)],
     count: u64,
 }
-impl Clock {
-    fn new(intervals: &[(u64, u64, bool)], ahead: i64, day: bool) -> Self {
+impl<'a> Clock<'a> {
+    fn new(intervals: &[(u64, u64, bool)], ahead: &'a [(u64, i64)], day: bool) -> Self {
         let first = intervals.iter().map(|(from, ..)| *from).min().unwrap_or(0);
         let last = intervals.iter().map(|(_, to, _)| *to).max().unwrap_or(0);
         let mut clock = Self {
@@ -617,12 +617,19 @@ impl Clock {
         };
         if day {
             // From midnight on, and for as many days as the readings need.
-            let since = first.saturating_add_signed(ahead) % DAY;
+            let since = clock.shown(first) % DAY;
             clock.from = first.saturating_sub(since);
             clock.span = last.saturating_sub(clock.from).max(1).div_ceil(DAY) * DAY;
             clock.count = 12;
         }
         clock
+    }
+    /// What the clock shows at a time, in seconds that count as those of UTC do.
+    fn shown(&self, time: u64) -> u64 {
+        let mut before = self.ahead.iter().rev();
+        let ahead = before.find(|(from, _)| *from <= time);
+        let ahead = ahead.or(self.ahead.first()).map_or(0, |(_, ahead)| *ahead);
+        time.saturating_add_signed(ahead)
     }
     fn x(&self, time: u64) -> f64 {
         time.saturating_sub(self.from) as f64 / self.span as f64 * GRAPH[0] as f64
@@ -631,7 +638,7 @@ impl Clock {
 /// What all views of a picture share.
 struct Pane<'a> {
     palette: &'a Palette,
-    clock: &'a Clock,
+    clock: &'a Clock<'a>,
     intervals: &'a [(u64, u64, bool)],
     zone: &'a str,
     info: Option<[&'a [u8]; 2]>,
@@ -757,7 +764,7 @@ impl Pane<'_> {
             let time = clock.from
                 + (u128::from(clock.span) * u128::from(n) / u128::from(clock.count)) as u64;
             let x = wide as f64 * n as f64 / clock.count as f64;
-            let text = export::at(time.saturating_add_signed(clock.ahead), "%T")?;
+            let text = export::at(clock.shown(time), "%T")?;
             writeln!(
                 w,
                 "<text transform=\"translate({x:.1},12) rotate(45)\">{text}</text>"

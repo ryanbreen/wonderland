@@ -3,9 +3,39 @@ use super::{files, process};
 use crate::show::{Record, Show};
 use bu_calls::*;
 
+/// The bit of a command of io_uring_register(2) that makes the first argument the index of a ring among those that the
+/// thread registered, and the flag of io_uring_enter(2) for the same.
+const REGISTERED: u64 = 1 << 31;
+const ENTER_REGISTERED: u64 = 1 << 4;
+/// The flag of a new ring that has no descriptor, but only such an index.
+const ONLY_REGISTERED: u32 = 1 << 15;
+
+/// Whether the first argument of io_uring_enter(2) or io_uring_register(2) is an index, and not a descriptor.
+pub fn is_index(name: &str, arguments: &[u64]) -> bool {
+    match (name, arguments) {
+        ("io_uring_enter", [_, _, _, flags, ..]) => flags & ENTER_REGISTERED != 0,
+        ("io_uring_register", [_, command, ..]) => command & REGISTERED != 0,
+        _ => false,
+    }
+}
+fn ring(show: &mut Show<'_>, value: u64, is_index: bool) {
+    match is_index {
+        true => show.number(value & 0xffff_ffff),
+        false => show.fd(value as i32),
+    }
+}
+pub fn entered(show: &mut Show<'_>, value: u64) {
+    ring(show, value, is_index("io_uring_enter", &show.arguments));
+}
+pub fn registered(show: &mut Show<'_>, value: u64) {
+    ring(show, value, is_index("io_uring_register", &show.arguments));
+}
+
 /// The parameters of a new ring. The kernel fills the second half in.
 pub fn setup(show: &mut Show<'_>) -> bool {
     let address = show.arguments[1];
+    let flags = show.get::<12>(address).map_or(0, |bytes| Record(&bytes).u32(8));
+    show.is_descriptor = flags & ONLY_REGISTERED == 0;
     if show.outcome.is_none() {
         show.put(", ");
     }
@@ -73,7 +103,6 @@ pub fn setup(show: &mut Show<'_>) -> bool {
 
 /// The command of io_uring_register(2) and all that follows it.
 pub fn register(show: &mut Show<'_>) -> bool {
-    const REGISTERED: u64 = 1 << 31;
     let [_, command, address, count, ..] = show.arguments;
     let (command, count) = (command & 0xffff_ffff, count & 0xffff_ffff);
     if show.outcome.is_none() {

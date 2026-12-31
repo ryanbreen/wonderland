@@ -41,6 +41,10 @@ pub(super) enum FileError {
     Absent(PathBuf),
     /// Nothing can be added to the file as it is.
     Fixed(PathBuf),
+    /// A daily file that nothing can be added to, and why: it keeps its place from today's.
+    Blocked(PathBuf, Box<io::Error>),
+    /// The file is of another machine, whose name, system, and hardware these are.
+    Elsewhere(PathBuf, String),
     /// The file has the form of another version.
     Old(PathBuf, u16, [u8; 4]),
     /// No program can bring the file into the form of now.
@@ -67,6 +71,29 @@ impl FileError {
             }
             Self::Fixed(path) => ("Cannot append data to that file (", Some(path), ")", 1),
             Self::Strange => ("Cannot convert the format of this file", None, "", 2),
+            Self::Blocked(path, why) => {
+                let status = match Self::of(why) {
+                    Some(why) => why.print(),
+                    None => {
+                        bu_sys::eprintln!("{why}");
+                        ExitCode::from(1)
+                    }
+                };
+                let path = path.display();
+                bu_sys::eprintln!(
+                    "{path}: no sample can go into this file. Move it away, or begin it anew \
+                     with the option -F of sadc, which takes away what is in it."
+                );
+                return status;
+            }
+            Self::Elsewhere(path, system) => {
+                let path = path.display();
+                bu_sys::eprintln!(
+                    "{path}: the file is of another machine ({system}), and takes no sample of \
+                     this one"
+                );
+                return ExitCode::from(1);
+            }
             Self::Old(path, form, version) => {
                 let _ = Self::Invalid(path.clone()).print();
                 let (path, version) = (path.display(), sysstat::numbers(*version));
@@ -88,6 +115,120 @@ fn failure(path: &Path, corrupt: bool) -> io::Error {
         true => FileError::Invalid(path.into()),
         false => FileError::Missing(path.into()),
     })
+}
+/// Keeps how many bytes were read.
+struct Counted<R> {
+    file: R,
+    at: u64,
+}
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let n = self.file.read(buf)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+/// How far a file was read before, so that a collector that adds many samples reads each of
+/// them once.
+#[derive(Default)]
+pub(super) struct Known {
+    /// The device and the number of the file.
+    file: [u64; 2],
+    /// The end of its last whole record.
+    end: u64,
+}
+/// The end of the last whole record of a file. What follows it is a part of a record, as a
+/// system that stopped or a full disk leaves, or room that was never written. Anything else is
+/// an error: whole records may follow the damage.
+fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
+    let len = file.metadata()?.len();
+    file.rewind()?;
+    let mut r = Counted {
+        file: io::BufReader::new(&mut *file),
+        at: 0,
+    };
+    let damaged = |_| failure(path, true);
+    let mut other = None;
+    // More than a record of such a file takes.
+    let mut most = 1 << 20;
+    if sysstat::begins(io::BufRead::fill_buf(&mut r.file)?) {
+        let reader = sysstat::Reader::new(&mut r).map_err(damaged)?;
+        most = reader.size();
+        other = Some(reader);
+    } else {
+        read_header(&mut r).map_err(damaged)?;
+    }
+    let mut at = r.at;
+    if (at..=len).contains(&known) {
+        r.file.seek(io::SeekFrom::Start(known))?;
+        (at, r.at) = (known, known);
+    }
+    loop {
+        let next = match &mut other {
+            Some(reader) => reader.next(&mut r).map(|record| record.is_some()),
+            None => Record::read(&mut r).map(|record| record.is_some()),
+        };
+        let e = match next {
+            Ok(false) => return Ok(at),
+            Ok(true) => {
+                most = most.max(r.at - at);
+                at = r.at;
+                continue;
+            }
+            Err(e) => e,
+        };
+        let torn = e.kind() == io::ErrorKind::UnexpectedEof
+            || matches!(FileError::of(&e), Some(FileError::Torn));
+        if torn && len.saturating_sub(at) <= most.saturating_mul(2) {
+            return Ok(at);
+        }
+        if !torn && e.kind() != io::ErrorKind::InvalidData {
+            return Err(e);
+        }
+        r.file.seek(io::SeekFrom::Start(at))?;
+        let mut rest = io::BufReader::new(r.file);
+        loop {
+            let part = io::BufRead::fill_buf(&mut rest)?;
+            if part.is_empty() {
+                return Ok(at);
+            }
+            if part.iter().any(|&b| b != 0) {
+                return Err(failure(path, true));
+            }
+            let n = part.len();
+            io::BufRead::consume(&mut rest, n);
+        }
+    }
+}
+/// Takes away what stands behind the last whole record of a file, where nothing that follows
+/// could be read. Without the lock another collector may be about to write the rest of it.
+fn mend(file: &mut fs::File, path: &Path, locked: bool, known: &mut Known) -> Result<()> {
+    let about = file.metadata()?;
+    let id = [
+        std::os::unix::fs::MetadataExt::dev(&about),
+        std::os::unix::fs::MetadataExt::ino(&about),
+    ];
+    if known.file != id {
+        *known = Known { file: id, end: 0 };
+    }
+    loop {
+        let len = file.metadata()?.len();
+        known.end = end(file, path, known.end)?;
+        let rest = len.saturating_sub(known.end);
+        if rest == 0 {
+            return Ok(());
+        }
+        if !locked {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if file.metadata()?.len() == len {
+            let path = path.display();
+            bu_sys::eprintln!(
+                "{path}: the last record is not whole: its {rest} bytes are taken away"
+            );
+            return file.set_len(known.end);
+        }
+    }
 }
 /// Whether a table of interrupts has far more places than counters. A line has one for each
 /// processor, but for a few such as ERR, and no system has more than some thousands. The
@@ -331,7 +472,7 @@ impl Record {
             rec.uptime()?;
         }
         export::at(rec.time, "%T")?;
-        if sparse(rec.get(b"interrupts")) {
+        if sparse(rec.get(b"interrupts")) || !store::Sample::new(&rec, false).bounded() {
             return Err(invalid());
         }
         Ok(Some(rec))
@@ -367,6 +508,14 @@ pub(super) fn daily(dir: &Path, local: u64, long: bool) -> Result<PathBuf> {
     let day = export::at(local, if long { "%Y%m%d" } else { "%d" })?;
     Ok(dir.join(format!("sa{day}")))
 }
+/// The seconds from 1970 to the start of a day such as 20261231.
+fn midnight(day: &[u8]) -> Option<u64> {
+    let part = |range: std::ops::Range<usize>| parse::<i64>(day.get(range)?).ok();
+    let (year, month, day) = (part(0..4)?, part(4..6)?, part(6..8)?);
+    let whole = (1..=12).contains(&month) && (1..=31).contains(&day);
+    let days = whole.then(|| sysstat::days(year, month, day))?;
+    u64::try_from(days).ok()?.checked_mul(86400)
+}
 fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     if &take::<8>(r)? != MAGIC {
         return Err(invalid());
@@ -385,6 +534,8 @@ pub(super) struct Samples {
     path: PathBuf,
     /// The sources that the samples of a file of this program are to have.
     pub sources: BTreeSet<&'static str>,
+    /// The day that the start of such a file has, as the seconds to its midnight.
+    day: u64,
 }
 impl Samples {
     pub fn open(path: &Path) -> Result<Self> {
@@ -397,6 +548,7 @@ impl Samples {
             other: None,
             path: path.into(),
             sources: BTreeSet::new(),
+            day: 0,
         };
         let file = &mut samples.file;
         let start = io::BufRead::fill_buf(file)?;
@@ -410,8 +562,9 @@ impl Samples {
                 _ => failure(path, true),
             })?);
         } else {
-            let (_, flags) = read_header(file).map_err(|_| failure(path, true))?;
+            let (day, flags) = read_header(file).map_err(|_| failure(path, true))?;
             samples.sources = Record::sources(flags);
+            samples.day = midnight(&day).ok_or_else(|| failure(path, true))?;
         }
         Ok(samples)
     }
@@ -534,7 +687,7 @@ pub(super) fn convert(path: &Path, hertz: u64, w: &mut impl Write) -> Result<boo
     }
     let partitions = file.sources.contains("filesystems");
     let table = store::Table::new(sample, &every(), partitions);
-    w.write_all(&table.start(before.first().unwrap_or(sample), sample)?)?;
+    w.write_all(&table.start(before.first().unwrap_or(sample), sample, file.day)?)?;
     for rec in &first {
         w.write_all(&table.record(rec, partitions)?)?;
     }
@@ -654,33 +807,61 @@ impl Form {
         rec: &Record,
         sample: Option<&Record>,
         wanted: &Wanted,
-        day: &str,
+        local: u64,
     ) -> Result<(Self, Vec<u8>)> {
         let sample = sample.unwrap_or(rec);
         if !store::fits(sample) {
             let mut start = vec![];
-            write_header(&mut start, day, wanted.flags)?;
+            write_header(&mut start, &export::at(local, "%Y%m%d")?, wanted.flags)?;
             return Ok((Self::Own(wanted.flags), start));
         }
         let table = store::Table::new(sample, &wanted.kinds, wanted.partitions());
-        let start = table.start(rec, sample)?;
+        let start = table.start(rec, sample, local)?;
         Ok((Self::Shared(table), start))
     }
-    /// The form of a file that is there, and the year and the month that it is of.
-    pub fn read(file: &mut impl Read, path: &Path) -> Result<(Self, String)> {
+    /// The form of a file that is there, with the machine that it is of. `daily` is the time of
+    /// a daily file, whose name comes again with another month: there is no form where the file
+    /// is of an older one, whatever its own is.
+    pub fn read(
+        file: &mut impl Read,
+        path: &Path,
+        daily: Option<u64>,
+    ) -> Result<Option<(Self, Option<System>)>> {
         let mut file = io::BufReader::new(file);
         let start = io::BufRead::fill_buf(&mut file)?;
+        // A collector of sysstat gives the file of yesterday the day on which it begins it.
+        let days = daily.map(|local| [local, local.saturating_add(86400)]);
+        let days = days.map(|days| days.map(|local| export::at(local, "%Y%m%d")));
+        let past = |date: &str| {
+            days.as_ref().is_some_and(|[day, next]| {
+                let same = day.as_ref().is_ok_and(|day| day[..6] == date[..6]);
+                !same && next.as_ref().ok().is_none_or(|next| next != date)
+            })
+        };
         if let Some((form, version)) = old::version(start).filter(|_| sysstat::begins(start)) {
+            if old::date(start).is_some_and(|date| past(&date)) {
+                return Ok(None);
+            }
             return Err(io::Error::other(FileError::Old(path.into(), form, version)));
         }
         if !sysstat::begins(start) {
             let (day, flags) = read_header(&mut file)?;
-            return Ok((Self::Own(flags), String::from_utf8_lossy(&day[..6]).into()));
+            if past(&String::from_utf8_lossy(&day)) {
+                return Ok(None);
+            }
+            // Damage is for what follows to tell of.
+            let first = Record::read(&mut file).unwrap_or(None);
+            let system = first.and_then(|record| record.system());
+            return Ok(Some((Self::Own(flags), system)));
         }
-        let (month, reports) = sysstat::Reader::new(&mut file)?.reports();
-        let table = reports.and_then(store::Table::of);
+        let reader = sysstat::Reader::new(&mut file)?;
+        if past(&reader.date) {
+            return Ok(None);
+        }
+        let system = reader.start().system();
+        let table = reader.reports().and_then(store::Table::of);
         let table = table.ok_or_else(|| io::Error::other(FileError::Fixed(path.into())))?;
-        Ok((Self::Shared(table), month))
+        Ok(Some((Self::Shared(table), system)))
     }
     /// The sources that a sample for it needs.
     fn sources(&self) -> BTreeSet<&'static str> {
@@ -707,6 +888,36 @@ impl Form {
         }
     }
 }
+/// Whether a file ends within its own start, so that it has no record.
+fn begun(file: &mut fs::File) -> Result<bool> {
+    file.rewind()?;
+    let mut start = vec![];
+    file.take(store::START).read_to_end(&mut start)?;
+    let form = [&sysstat::MAGIC[..], &sysstat::FORMAT.to_le_bytes()].concat();
+    let same = |form: &[u8]| form.iter().zip(&start).all(|(a, b)| a == b);
+    let short = |whole: u64| (start.len() as u64) < whole;
+    if same(&form) {
+        let whole = |start: &[u8]| {
+            let size = sysstat::u32_at(start, 8).into();
+            let reports = u64::from(sysstat::u32_at(start, 76 + 20));
+            short(76u64.saturating_add(size).saturating_add(36 * reports))
+        };
+        return Ok(short(store::START) && (short(100) || whole(&start)));
+    }
+    Ok(same(MAGIC) && short(17))
+}
+/// Whether a file is of another machine than a record. A new kernel has another release, and
+/// processors come and go.
+fn elsewhere(file: &System, record: &Record) -> bool {
+    // A file of sysstat has room for so much of a name.
+    let short = |name: &[u8]| name[..name.len().min(64)].to_vec();
+    let record = record.system();
+    record.is_some_and(|here| {
+        [0, 1, 3]
+            .iter()
+            .any(|&n| short(&here[n]) != short(&file[n]))
+    })
+}
 /// Adds a record to a file. `build` takes it, with the sources that it is given. For a new
 /// file it also says what the system counts, if the record does not.
 pub(super) fn append(
@@ -715,6 +926,7 @@ pub(super) fn append(
     local: u64,
     o: &Args,
     wanted: &Wanted,
+    known: &mut Known,
     build: impl Fn(&BTreeSet<&'static str>, bool) -> Result<(Record, Option<Record>)>,
 ) -> Result<()> {
     let mut file = OpenOptions::new()
@@ -722,25 +934,29 @@ pub(super) fn append(
         .append(true)
         .read(true)
         .open(path)?;
-    let day = export::at(local, "%Y%m%d")?;
+    // A file that keeps its place from the samples of today, unless it may be taken away.
+    let refused = |e: io::Error| match () {
+        _ if o.has(b'F') => Ok(None),
+        _ if daily => Err(io::Error::other(FileError::Blocked(path.into(), e.into()))),
+        _ => Err(e),
+    };
     // The form of the file, unless it is to begin again.
     let begin = |file: &mut fs::File| {
-        file.rewind()?;
-        if file.metadata()?.len() == 0 {
+        if file.metadata()?.len() == 0 || begun(file)? {
             return Ok(None);
         }
-        match Form::read(file, path) {
-            Ok((_, month)) if daily && month != day[..6] => Ok(None),
-            Ok((form, _)) => Ok(Some(form)),
-            Err(_) if o.has(b'F') => Ok(None),
-            Err(e) if e.kind() == io::ErrorKind::Other => Err(e),
-            Err(_) => Err(failure(path, true)),
+        file.rewind()?;
+        match Form::read(file, path, daily.then_some(local)) {
+            Ok(form) => Ok(form),
+            Err(e) if e.kind() == io::ErrorKind::Other => refused(e),
+            Err(_) => refused(failure(path, true)),
         }
     };
     // Another collector that has the lock may be about to begin the file, which takes away
     // all that is in it. A file that has its start only grows, so after a second a sample
     // can go there without the lock.
     let mut tries = 0;
+    let mut locked = true;
     while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
         let busy = e.kind() == io::ErrorKind::WouldBlock;
         if o.has(b'L') {
@@ -748,6 +964,7 @@ pub(super) fn append(
         }
         // Not every system can lock every file.
         if !busy || tries >= 50 && begin(&mut file)?.is_some() {
+            locked = false;
             break;
         }
         if tries >= WAIT * 50 {
@@ -757,25 +974,51 @@ pub(super) fn append(
         tries += 1;
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    let mut anew = false;
     let (replace, bytes) = loop {
         let before = file.metadata()?.len();
-        if let Some(form) = begin(&mut file)? {
+        let mut there = begin(&mut file)?.filter(|_| !anew);
+        if there.is_some() {
+            if let Err(e) = mend(&mut file, path, locked, known) {
+                match FileError::of(&e) {
+                    Some(FileError::Invalid(_)) => there = refused(e)?,
+                    _ => return Err(e),
+                }
+            }
+        }
+        if let Some((form, system)) = there {
             let (rec, _) = build(&form.sources(), false)?;
-            // Such a file is of one system, and has no way to say that another has no count.
+            if let Some(system) = system.filter(|system| elsewhere(system, &rec)) {
+                let [os, host, _, machine] = system.map(|name| clean(&name));
+                let system = [host, os, machine].map(|s| String::from_utf8_lossy(&s).into_owned());
+                let error = FileError::Elsewhere(path.into(), system.join(", "));
+                refused(io::Error::other(error))?;
+                anew = true;
+                continue;
+            }
+            // Such a file has no way to say that another system has no count.
             if matches!(form, Form::Shared(_)) && !store::fits(&rec) {
                 return Err(io::Error::other(FileError::Fixed(path.into())));
             }
-            break (false, form.record(&rec, wanted)?);
+            let bytes = form.record(&rec, wanted).map_err(|e| match e.kind() {
+                io::ErrorKind::InvalidData => io::Error::other(FileError::Fixed(path.into())),
+                _ => e,
+            })?;
+            break (false, bytes);
         }
         let (rec, sample) = build(&sources(&wanted.kinds), true)?;
         // Without a lock another may have begun the file while this one read the counters.
         if file.metadata()?.len() == before {
-            let (form, mut bytes) = Form::new(&rec, sample.as_ref(), wanted, &day)?;
+            let (form, mut bytes) = Form::new(&rec, sample.as_ref(), wanted, local)?;
             bytes.extend(form.record(&rec, wanted)?);
             break (true, bytes);
         }
     };
     if replace {
+        if file.metadata()?.len() > 0 && begun(&mut file)? {
+            let path = path.display();
+            bu_sys::eprintln!("{path}: the file ends within its start, and begins anew");
+        }
         file.set_len(0)?
     }
     let start = file.metadata()?.len();
@@ -823,6 +1066,7 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
         })
     });
     let marker = o.numbers.is_empty();
+    let mut known = Known::default();
     for i in 0..o.count() {
         if i > 0 {
             wait(o.interval())?
@@ -847,7 +1091,7 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
             } else {
                 dst.clone()
             };
-            if let Err(e) = append(&path, is_daily, day, o, &wanted, build) {
+            if let Err(e) = append(&path, is_daily, day, o, &wanted, &mut known, build) {
                 if !(o.has(b'L')
                     && !marker
                     && e.kind() == io::ErrorKind::WouldBlock
@@ -863,8 +1107,7 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
             };
             let (rec, sample) = build(&need, form.is_none())?;
             if form.is_none() {
-                let day = export::at(day, "%Y%m%d")?;
-                let (new, start) = Form::new(&rec, sample.as_ref(), &wanted, &day)?;
+                let (new, start) = Form::new(&rec, sample.as_ref(), &wanted, day)?;
                 w.write_all(&start)?;
                 form = Some(new);
             }

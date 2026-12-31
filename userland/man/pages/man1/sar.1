@@ -210,6 +210,8 @@ Where a file is damaged, or ends within a sample because the disk was full, sar 
 what comes before that, and then an error. A sample that does not fit on the disk is
 taken out again, so that later ones can follow. A table of interrupts that names many more
 processors than it counts is damage too.
+.PP
+A report that \-o had nothing for in its first sample is not in the file.
 .SH HOSTS
 A report that a system has no counters for is an error that names the report. If other
 reports remain, sar shows those, and \-A and the keyword ALL leave such reports out. A
