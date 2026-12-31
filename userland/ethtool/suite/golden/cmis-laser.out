@@ -1,0 +1,183 @@
+	Identifier                                : 0x18 (QSFP-DD Double Density 8X Pluggable Transceiver (INF-8628))
+	Power class                               : 4
+	Max power                                 : 12.0000W
+	Connector                                 : 0x0c (MPO Parallel Optic)
+	Cable assembly length                     : 3.0000m
+	Tx CDR bypass control                     : No
+	Rx CDR bypass control                     : No
+	Tx CDR                                    : No
+	Rx CDR                                    : No
+	Transmitter technology                    : 0x06 (1310 nm EML)
+	Laser wavelength                          : 1310.0000nm
+	Laser wavelength tolerance                : 6.5000nm
+	Length (SMF)                              : 0.5000km
+	Length (OM5)                              : 8m
+	Length (OM4)                              : 6m
+	Length (OM3)                              : 4m
+	Length (OM2)                              : 0m
+	Vendor name                               : ACME
+	Vendor OUI                                : 00:1b:21
+	Vendor PN                                 : QDD-400G-DR4
+	Vendor rev                                : B1
+	Vendor SN                                 : SN77
+	Date code                                 : 240131
+	CLEI code                                 : CLEI
+	Revision compliance                       : Rev. 5.2
+	Rx loss of signal                         : None
+	Tx loss of signal                         : None
+	Tx loss of lock                           : None
+	Module state                              : 0x03 (ModuleReady)
+	LowPwrAllowRequestHW                      : Off
+	LowPwrRequestSW                           : Off
+	Module temperature                        : 40.50 degrees C / 104.90 degrees F
+	Module voltage                            : 3.3100 V
+	Laser tx bias current (Channel 1)         : 8.000 mA
+	Laser tx bias current (Channel 2)         : 8.200 mA
+	Laser tx bias current (Channel 3)         : 8.400 mA
+	Laser tx bias current (Channel 4)         : 8.600 mA
+	Laser tx bias current (Channel 5)         : 8.800 mA
+	Laser tx bias current (Channel 6)         : 9.000 mA
+	Laser tx bias current (Channel 7)         : 9.200 mA
+	Laser tx bias current (Channel 8)         : 9.400 mA
+	Transmit avg optical power (Channel 1)    : 1.0000 mW / 0.00 dBm
+	Transmit avg optical power (Channel 2)    : 1.0100 mW / 0.04 dBm
+	Transmit avg optical power (Channel 3)    : 1.0200 mW / 0.09 dBm
+	Transmit avg optical power (Channel 4)    : 1.0300 mW / 0.13 dBm
+	Transmit avg optical power (Channel 5)    : 1.0400 mW / 0.17 dBm
+	Transmit avg optical power (Channel 6)    : 1.0500 mW / 0.21 dBm
+	Transmit avg optical power (Channel 7)    : 1.0600 mW / 0.25 dBm
+	Transmit avg optical power (Channel 8)    : 1.0700 mW / 0.29 dBm
+	Receiver signal OMA (Channel 1)           : 0.9000 mW / -0.46 dBm
+	Receiver signal OMA (Channel 2)           : 0.9100 mW / -0.41 dBm
+	Receiver signal OMA (Channel 3)           : 0.9200 mW / -0.36 dBm
+	Receiver signal OMA (Channel 4)           : 0.9300 mW / -0.32 dBm
+	Receiver signal OMA (Channel 5)           : 0.9400 mW / -0.27 dBm
+	Receiver signal OMA (Channel 6)           : 0.9500 mW / -0.22 dBm
+	Receiver signal OMA (Channel 7)           : 0.9600 mW / -0.18 dBm
+	Receiver signal OMA (Channel 8)           : 0.9700 mW / -0.13 dBm
+	Module temperature high alarm             : Off
+	Module temperature low alarm              : Off
+	Module temperature high warning           : Off
+	Module temperature low warning            : Off
+	Module voltage high alarm                 : Off
+	Module voltage low alarm                  : Off
+	Module voltage high warning               : Off
+	Module voltage low warning                : Off
+	Laser bias current high alarm (Chan 1)    : Off
+	Laser bias current high alarm (Chan 2)    : Off
+	Laser bias current high alarm (Chan 3)    : Off
+	Laser bias current high alarm (Chan 4)    : Off
+	Laser bias current high alarm (Chan 5)    : Off
+	Laser bias current high alarm (Chan 6)    : Off
+	Laser bias current high alarm (Chan 7)    : Off
+	Laser bias current high alarm (Chan 8)    : Off
+	Laser bias current low alarm (Chan 1)     : Off
+	Laser bias current low alarm (Chan 2)     : Off
+	Laser bias current low alarm (Chan 3)     : Off
+	Laser bias current low alarm (Chan 4)     : Off
+	Laser bias current low alarm (Chan 5)     : Off
+	Laser bias current low alarm (Chan 6)     : Off
+	Laser bias current low alarm (Chan 7)     : Off
+	Laser bias current low alarm (Chan 8)     : Off
+	Laser bias current high warning (Chan 1)  : Off
+	Laser bias current high warning (Chan 2)  : Off
+	Laser bias current high warning (Chan 3)  : Off
+	Laser bias current high warning (Chan 4)  : Off
+	Laser bias current high warning (Chan 5)  : Off
+	Laser bias current high warning (Chan 6)  : Off
+	Laser bias current high warning (Chan 7)  : Off
+	Laser bias current high warning (Chan 8)  : Off
+	Laser bias current low warning (Chan 1)   : Off
+	Laser bias current low warning (Chan 2)   : Off
+	Laser bias current low warning (Chan 3)   : Off
+	Laser bias current low warning (Chan 4)   : Off
+	Laser bias current low warning (Chan 5)   : Off
+	Laser bias current low warning (Chan 6)   : Off
+	Laser bias current low warning (Chan 7)   : Off
+	Laser bias current low warning (Chan 8)   : Off
+	Laser tx power high alarm (Chan 1)        : Off
+	Laser tx power high alarm (Chan 2)        : Off
+	Laser tx power high alarm (Chan 3)        : Off
+	Laser tx power high alarm (Chan 4)        : Off
+	Laser tx power high alarm (Chan 5)        : Off
+	Laser tx power high alarm (Chan 6)        : Off
+	Laser tx power high alarm (Chan 7)        : Off
+	Laser tx power high alarm (Chan 8)        : Off
+	Laser tx power low alarm (Chan 1)         : Off
+	Laser tx power low alarm (Chan 2)         : Off
+	Laser tx power low alarm (Chan 3)         : Off
+	Laser tx power low alarm (Chan 4)         : Off
+	Laser tx power low alarm (Chan 5)         : Off
+	Laser tx power low alarm (Chan 6)         : Off
+	Laser tx power low alarm (Chan 7)         : Off
+	Laser tx power low alarm (Chan 8)         : Off
+	Laser tx power high warning (Chan 1)      : Off
+	Laser tx power high warning (Chan 2)      : Off
+	Laser tx power high warning (Chan 3)      : Off
+	Laser tx power high warning (Chan 4)      : Off
+	Laser tx power high warning (Chan 5)      : Off
+	Laser tx power high warning (Chan 6)      : Off
+	Laser tx power high warning (Chan 7)      : Off
+	Laser tx power high warning (Chan 8)      : Off
+	Laser tx power low warning (Chan 1)       : Off
+	Laser tx power low warning (Chan 2)       : Off
+	Laser tx power low warning (Chan 3)       : Off
+	Laser tx power low warning (Chan 4)       : Off
+	Laser tx power low warning (Chan 5)       : Off
+	Laser tx power low warning (Chan 6)       : Off
+	Laser tx power low warning (Chan 7)       : Off
+	Laser tx power low warning (Chan 8)       : Off
+	Laser rx power high alarm (Chan 1)        : Off
+	Laser rx power high alarm (Chan 2)        : Off
+	Laser rx power high alarm (Chan 3)        : Off
+	Laser rx power high alarm (Chan 4)        : Off
+	Laser rx power high alarm (Chan 5)        : Off
+	Laser rx power high alarm (Chan 6)        : Off
+	Laser rx power high alarm (Chan 7)        : Off
+	Laser rx power high alarm (Chan 8)        : Off
+	Laser rx power low alarm (Chan 1)         : Off
+	Laser rx power low alarm (Chan 2)         : Off
+	Laser rx power low alarm (Chan 3)         : Off
+	Laser rx power low alarm (Chan 4)         : Off
+	Laser rx power low alarm (Chan 5)         : Off
+	Laser rx power low alarm (Chan 6)         : Off
+	Laser rx power low alarm (Chan 7)         : Off
+	Laser rx power low alarm (Chan 8)         : Off
+	Laser rx power high warning (Chan 1)      : Off
+	Laser rx power high warning (Chan 2)      : Off
+	Laser rx power high warning (Chan 3)      : Off
+	Laser rx power high warning (Chan 4)      : Off
+	Laser rx power high warning (Chan 5)      : Off
+	Laser rx power high warning (Chan 6)      : Off
+	Laser rx power high warning (Chan 7)      : Off
+	Laser rx power high warning (Chan 8)      : Off
+	Laser rx power low warning (Chan 1)       : Off
+	Laser rx power low warning (Chan 2)       : Off
+	Laser rx power low warning (Chan 3)       : Off
+	Laser rx power low warning (Chan 4)       : Off
+	Laser rx power low warning (Chan 5)       : Off
+	Laser rx power low warning (Chan 6)       : Off
+	Laser rx power low warning (Chan 7)       : Off
+	Laser rx power low warning (Chan 8)       : Off
+	Laser bias current high alarm threshold   : 10.000 mA
+	Laser bias current low alarm threshold    : 1.000 mA
+	Laser bias current high warning threshold : 9.000 mA
+	Laser bias current low warning threshold  : 2.000 mA
+	Laser output power high alarm threshold   : 3.0000 mW / 4.77 dBm
+	Laser output power low alarm threshold    : 0.0100 mW / -20.00 dBm
+	Laser output power high warning threshold : 2.0000 mW / 3.01 dBm
+	Laser output power low warning threshold  : 0.0500 mW / -13.01 dBm
+	Module temperature high alarm threshold   : 75.00 degrees C / 167.00 degrees F
+	Module temperature low alarm threshold    : -5.00 degrees C / 23.00 degrees F
+	Module temperature high warning threshold : 70.00 degrees C / 158.00 degrees F
+	Module temperature low warning threshold  : 0.00 degrees C / 32.00 degrees F
+	Module voltage high alarm threshold       : 3.6300 V
+	Module voltage low alarm threshold        : 2.9700 V
+	Module voltage high warning threshold     : 3.4650 V
+	Module voltage low warning threshold      : 3.1350 V
+	Laser rx power high alarm threshold       : 2.0000 mW / 3.01 dBm
+	Laser rx power low alarm threshold        : 0.0200 mW / -16.99 dBm
+	Laser rx power high warning threshold     : 1.7000 mW / 2.30 dBm
+	Laser rx power low warning threshold      : 0.0500 mW / -13.01 dBm
+	Active firmware version                   : 2.6
+	Inactive firmware version                 : 2.6

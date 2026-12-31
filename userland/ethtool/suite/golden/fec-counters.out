@@ -1,0 +1,11 @@
+FEC parameters for eth0:
+Supported/Configured FEC encodings: Auto RS BaseR
+Active FEC encoding: RS
+Statistics:
+  corrected_blocks: 10
+    Lane 0: 1
+    Lane 1: 2
+  uncorrectable_blocks: 5
+  corrected_bits: 7
+    Lane 0: 3
+    Lane 1: 4

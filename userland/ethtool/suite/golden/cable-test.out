@@ -1,0 +1,8 @@
+Cable test started for device eth0.
+Cable test completed for device eth0.
+Pair A code OK
+Pair B code Open Circuit
+Pair C code Short within Pair
+Pair D code Short to another pair
+Pair B, fault length: 23.00m
+Pair C, fault length: 1.50m

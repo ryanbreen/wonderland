@@ -1,0 +1,18 @@
+MAC Merge layer state for eth0:
+pMAC enabled: on
+TX enabled: on
+TX active: on
+TX minimum fragment size: 60
+RX minimum fragment size: 60
+Verify enabled: on
+Verify time: 10
+Max verify time: 128
+Verification status: SUCCEEDED
+Statistics:
+  MACMergeFrameAssErrorCount: 2
+  MACMergeFrameSmdErrorCount: 3
+  MACMergeFrameAssOkCount: 4
+  MACMergeFragCountRx: 5
+  MACMergeFragCountTx: 6
+  MACMergeHoldCount: 7
+

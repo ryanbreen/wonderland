@@ -1,0 +1,8 @@
+[ {
+        "ifname": "eth0",
+        "status": "active",
+        "tx-lpi": 17,
+        "supported-eee-link-modes": [ "100baseT/Full","1000baseT/Full","2500baseT/Full" ],
+        "advertised-eee-link-modes": [ "100baseT/Full","1000baseT/Full" ],
+        "link-partner-advertised-eee-link-modes": [ "100baseT/Full" ]
+    } ]

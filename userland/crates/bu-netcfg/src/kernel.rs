@@ -185,6 +185,8 @@ pub fn word(data: &[u8], at: usize) -> Option<u32> {
 pub struct KernelError {
     pub errno: i32,
     pub text: Option<Vec<u8>>,
+    /// Where in the request the attribute is that it refused.
+    pub offset: Option<u32>,
     /// Whether it ended a dump.
     pub dump: bool,
 }
@@ -212,6 +214,8 @@ impl KernelError {
 pub struct Answer {
     pub messages: Vec<Message>,
     pub error: Option<KernelError>,
+    /// What the kernel said although it did what was asked.
+    pub warning: Option<Vec<u8>>,
 }
 impl Answer {
     pub fn parse(mut data: &[u8]) -> Result<Self> {
@@ -225,18 +229,30 @@ impl Answer {
                 NLMSG_NOOP => (),
                 NLMSG_ERROR | NLMSG_DONE => {
                     let code = word(body, 0).unwrap_or(0) as i32;
+                    let mut warning = None;
                     let error = match code {
-                        0 => None,
-                        -4095..=-1 => Some(KernelError {
-                            errno: -code,
-                            text: explanation(kind, flags, body)?,
-                            dump: kind == NLMSG_DONE,
-                        }),
+                        0 => {
+                            warning = explanation(kind, flags, body)?.0;
+                            None
+                        }
+                        -4095..=-1 => {
+                            let (text, offset) = explanation(kind, flags, body)?;
+                            Some(KernelError {
+                                errno: -code,
+                                text,
+                                offset,
+                                dump: kind == NLMSG_DONE,
+                            })
+                        }
                         // An older kernel ends a dump with its length.
                         _ if kind == NLMSG_DONE => None,
                         _ => return Err(invalid()),
                     };
-                    return Ok(Self { messages, error });
+                    return Ok(Self {
+                        messages,
+                        error,
+                        warning,
+                    });
                 }
                 _ => messages.push(Message {
                     kind,
@@ -320,14 +336,14 @@ impl Events {
         whole.then_some(Some(list)).ok_or_else(invalid)
     }
 }
-/// The message attribute of an extended acknowledgement (netlink(7),
-/// NETLINK_EXT_ACK), which follows the errno and what it returns of the
+/// The message and the offset of an extended acknowledgement (netlink(7),
+/// NETLINK_EXT_ACK), which follow the errno and what it returns of the
 /// request: the header alone when the kernel capped it.
-fn explanation(kind: u16, flags: u16, body: &[u8]) -> Result<Option<Vec<u8>>> {
+fn explanation(kind: u16, flags: u16, body: &[u8]) -> Result<(Option<Vec<u8>>, Option<u32>)> {
     const CAPPED: u16 = 0x100;
     const TLVS: u16 = 0x200;
     if flags & TLVS == 0 {
-        return Ok(None);
+        return Ok((None, None));
     }
     let request = if kind == NLMSG_DONE {
         0
@@ -338,7 +354,8 @@ fn explanation(kind: u16, flags: u16, body: &[u8]) -> Result<Option<Vec<u8>>> {
     };
     let at = 4 + request.next_multiple_of(4);
     let attrs = Attrs::parse(body.get(at..).ok_or_else(invalid)?)?;
-    Ok(attrs.text(1).filter(|t| !t.is_empty()).map(Into::into))
+    let text = attrs.text(1).filter(|t| !t.is_empty());
+    Ok((text.map(Into::into), attrs.u32(2)))
 }
 
 /// strerror(3) as the reference's C library words Linux errors, on any host.
@@ -347,6 +364,7 @@ pub fn strerror(errno: i32) -> String {
         1 => "Operation not permitted",
         2 => "No such file or directory",
         3 => "No such process",
+        5 => "Input/output error",
         6 => "No such device or address",
         7 => "Argument list too long",
         12 => "Cannot allocate memory",
@@ -368,6 +386,7 @@ pub fn strerror(errno: i32) -> String {
         100 => "Network is down",
         101 => "Network is unreachable",
         105 => "No buffer space available",
+        110 => "Connection timed out",
         113 => "No route to host",
         114 => "Operation already in progress",
         n => return format!("Unknown error {n}"),
@@ -376,7 +395,8 @@ pub fn strerror(errno: i32) -> String {
 }
 
 /// The exchanges in a fixture's `kernel` file: a line `> PROTOCOL HEX` for
-/// each request, then a line `< HEX` for each message of its answer.
+/// each request, or `? PROTOCOL HEX` for one that changes nothing, then a line
+/// `< HEX` for each message of its answer.
 /// A line `= ID PATH` names a control group. An interface request of
 /// netdevice(7) has its own number as the PROTOCOL, and its record as both HEX.
 /// The four bytes of an error number stand for a refusal.
@@ -386,6 +406,8 @@ struct Exchange {
     request: Vec<u8>,
     answer: Vec<u8>,
     used: bool,
+    /// Whether the file says that it only asks.
+    asks: bool,
 }
 impl Transcript {
     pub(crate) fn open(path: PathBuf) -> Result<Option<Self>> {
@@ -405,11 +427,12 @@ impl Transcript {
         for line in lines(&data) {
             let f: Vec<_> = fields(line).collect();
             match f[..] {
-                [b">", protocol, hex] => list.push(Exchange {
+                [mark @ (b">" | b"?"), protocol, hex] => list.push(Exchange {
                     protocol: num(protocol)?,
                     request: bytes(hex)?,
                     answer: vec![],
                     used: false,
+                    asks: mark == b"?",
                 }),
                 [b"<", hex] => list
                     .last_mut()
@@ -429,8 +452,8 @@ impl Transcript {
     /// answers in order, then the last one again. A change must be the next
     /// one recorded.
     pub(crate) fn answer(&mut self, protocol: u32, request: &[u8]) -> Result<Vec<u8>> {
-        let ask = question(protocol, request);
         let same = |e: &Exchange| e.protocol == protocol && e.request == request;
+        let ask = question(protocol, request) || self.0.iter().any(|e| e.asks && same(e));
         let at = if ask {
             self.0
                 .iter()
@@ -458,7 +481,9 @@ impl Transcript {
 }
 impl Exchange {
     fn change(&self) -> bool {
-        self.request.len() >= HEADER && !question(self.protocol, &self.request)
+        !self.asks
+            && self.request.len() >= HEADER
+            && !question(self.protocol, &self.request)
     }
 }
 fn request_hex(data: &[u8]) -> String {
@@ -576,15 +601,15 @@ impl Net {
     /// such family.
     pub fn family(&mut self, name: &[u8]) -> Result<Option<u16>> {
         const NUMBER: u16 = 1;
-        let Some(list) = self.about(name)? else {
+        let Some(details) = self.family_details(name)? else {
             return Ok(None);
         };
-        let body = list.first().and_then(|m| m.body.get(4..));
-        let number = Attrs::parse(body.ok_or_else(invalid)?)?.u16(NUMBER);
+        let number = Attrs::parse(&details)?.u16(NUMBER);
         number.ok_or_else(invalid).map(Some)
     }
-    /// What the kernel says of a generic netlink family.
-    fn about(&mut self, name: &[u8]) -> Result<Option<Vec<Message>>> {
+    /// The attributes of a generic netlink family: its number, its requests,
+    /// and its multicast groups. None as for `family`.
+    pub fn family_details(&mut self, name: &[u8]) -> Result<Option<Vec<u8>>> {
         const GET_FAMILY: u8 = 3;
         const NAME: u16 = 2;
         let mut r = Request::new(CONTROL, 0, &[GET_FAMILY, 1, 0, 0]);
@@ -597,7 +622,9 @@ impl Net {
         if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
             return Ok(None);
         }
-        answer.check().map(Some)
+        let list = answer.check()?;
+        let body = list.first().and_then(|m| m.body.get(4..));
+        Ok(Some(body.ok_or_else(invalid)?.into()))
     }
     /// The number of a multicast group of a generic netlink family, for
     /// `listen`.
@@ -605,11 +632,10 @@ impl Net {
         const GROUPS: u16 = 7;
         const NAME: u16 = 1;
         const NUMBER: u16 = 2;
-        let Some(list) = self.about(family)? else {
+        let Some(details) = self.family_details(family)? else {
             return Ok(None);
         };
-        let body = list.first().and_then(|m| m.body.get(4..));
-        for (_, value) in Attrs::parse(body.ok_or_else(invalid)?)?.nest(GROUPS)?.0 {
+        for (_, value) in Attrs::parse(&details)?.nest(GROUPS)?.0 {
             let g = Attrs::parse(value)?;
             if g.text(NAME) == Some(group) {
                 return g.u32(NUMBER).ok_or_else(invalid).map(Some);
@@ -698,6 +724,7 @@ mod tests {
             request: Request::new(kind, flags, &[id; 4]).bytes(),
             answer: [message(16, 0, &[id; 4]), done.clone()].concat(),
             used: false,
+            asks: false,
         };
         let list = vec![
             exchange(18, DUMP, 1),
@@ -728,6 +755,7 @@ mod tests {
                 request: Request::new(20, 0, &[id; 4]).bytes(),
                 answer: vec![id],
                 used: false,
+                asks: false,
             };
             Transcript(vec![exchange(1), exchange(2)], vec![])
         };
