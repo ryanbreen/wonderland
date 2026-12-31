@@ -75,6 +75,7 @@ pub(super) async fn handshake(
     for &(kind, value) in &reply.extensions {
         match kind {
             0 if value.is_empty() => {}
+            1 if settings.fragment().is_some_and(|own| value == [own]) => {}
             5 if value.is_empty() && settings.status => stapled = true,
             11 => {
                 let mut value = value;

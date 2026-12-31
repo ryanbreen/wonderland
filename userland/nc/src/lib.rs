@@ -7,7 +7,10 @@ use bu_inet::{
     socks::{self, Place, Refusal},
     Family,
 };
-use bu_sys::socket::{self, Kind, Setting};
+use bu_sys::{
+    accounts::session::read_password,
+    socket::{self, Kind, Setting},
+};
 use options::{limited, usage, Options, Proxy, Request};
 use relay::Packets;
 use std::{
@@ -28,10 +31,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: nc [-46bCDdNnrtuvz] [-i SECONDS] [-M TTL] [-m MINIMUM] [-T TOS]
+const USAGE: &str = "Usage: nc [-46bCDdFNnrtuvZz] [-i SECONDS] [-M TTL] [-m MINIMUM] [-T TOS]
           [-I SIZE] [-O SIZE] [-p PORT] [-q SECONDS] [-s ADDRESS] [-W PACKETS]
-          [-w SECONDS] [-X 4|5|connect] [-x PROXY[:PORT]] HOST PORT...
-       nc -l [-46CDdkNntuv] [-s ADDRESS] [-p PORT] [ADDRESS] [PORT]
+          [-w SECONDS] [-X 4|5|connect] [-x PROXY[:PORT]] [-P USER] HOST PORT...
+       nc -l [-46CDdkNntuvZ] [-s ADDRESS] [-p PORT] [ADDRESS] [PORT]
        nc -U [-CdklNuvz] [-s PATH] PATH";
 const HELP: &str = "Copy between standard input and output and a TCP connection, UDP (-u), or a
 Unix socket (-U).
@@ -40,6 +43,7 @@ Unix socket (-U).
   -C           send CR LF for each line feed
   -D           turn on debugging of the socket
   -d           do not read standard input
+  -F           hand the connected socket on over standard output, and end
   -I, -O SIZE  set the size of the receive or send buffer
   -i SECONDS   wait this long after each line sent
   -k           with -l, serve one client after another
@@ -47,6 +51,7 @@ Unix socket (-U).
   -M, -m TTL   set the time to live, or the least one to accept
   -N           end the sending side at the end of standard input
   -n           take numeric addresses only
+  -P USER      the user for an HTTP proxy, which asks for the password
   -p PORT      use this source port, or listen on it
   -q SECONDS   as -N, and leave UDP this long after the end of standard input
   -r           take the ports in a random order
@@ -57,6 +62,7 @@ Unix socket (-U).
   -W PACKETS   end after receiving this often
   -w SECONDS   give up after this long without a connection or data
   -X, -x       connect through a SOCKS or HTTP proxy
+  -Z           use DCCP, on a system that has it
   -z           only check which ports are open
 A PORT is a number, a service name, or a range LOW-HIGH.";
 
@@ -247,11 +253,20 @@ fn source(host: &[u8], own: u16, to: SocketAddr, o: &Options) -> Result<Option<S
     Ok(list.into_iter().find(|a| a.is_ipv4() == to.is_ipv4()))
 }
 
+/// A new socket for TO, of the kind that the command line asks for.
+fn create(to: SocketAddr, o: &Options) -> io::Result<OwnedFd> {
+    // The numbers of DCCP are those of socket(2) on Linux and of RFC 4340.
+    const DCCP: (i32, i32) = (6, 33);
+    match (o.dccp, o.udp) {
+        (true, _) => socket::create_for(to, DCCP.0, DCCP.1),
+        (_, true) => socket::create(to, Kind::Datagram),
+        _ => socket::create(to, Kind::Stream),
+    }
+}
 /// Connect to one address. The outer error ends the program, and the inner one
 /// only this attempt.
 fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>> {
-    let kind = if o.udp { Kind::Datagram } else { Kind::Stream };
-    let fd = socket::create(to, kind)?;
+    let fd = create(to, o)?;
     prepare(fd.as_fd(), to.is_ipv4(), o)?;
     if o.source.is_some() || own != 0 {
         let local = match &o.source {
@@ -288,28 +303,36 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
         Some(text) => ports(&[text.to_vec()], &services, b"tcp")?[0],
         None => default,
     };
-    let mut last = Failure::default();
-    let mut found = None;
-    for address in addresses(server, number, o)? {
-        match connect(address, 0, o)? {
-            Ok(fd) => {
-                found = Some(TcpStream::from(fd));
-                break;
+    let reach = || {
+        let mut last = Failure::default();
+        for address in addresses(server, number, o)? {
+            match connect(address, 0, o)? {
+                Ok(fd) => return Ok(TcpStream::from(fd)),
+                Err(e) => last = failed(server, address, &e, o),
             }
-            Err(e) => last = failed(server, address, &e, o),
         }
-    }
-    // -w does not limit the wait for its answer, as with the original.
-    let Some(mut stream) = found else {
-        return Err(last);
+        Err(last)
     };
+    // -w does not limit the wait for its answer, as with the original.
+    let mut stream = reach()?;
     let place = match bu_inet::parse_ip(host) {
         Some(ip) => Place::Address(SocketAddr::new(ip, port)),
         None => Place::Name(host, port),
     };
     let (version, result) = match o.protocol {
         Proxy::Connect => {
-            http(&mut stream, host, port)?;
+            let mut left = TRIES;
+            let mut login = None;
+            while !http(&mut stream, host, port, login.as_deref(), o.user.is_some())? {
+                if login.is_some() {
+                    report(b"Proxy authentication failed");
+                }
+                let user = o.user.as_deref().filter(|_| left > 0);
+                let user = user.ok_or_else(|| fail("nc: Too many authentication failures"))?;
+                left -= 1;
+                login = Some(ask_login(user, server)?);
+                stream = reach()?;
+            }
             return Ok(stream);
         }
         Proxy::Five => (5, socks::five(&mut stream, place, None)),
@@ -352,15 +375,29 @@ fn refused(version: u8, code: u8) -> &'static str {
         _ => "Unknown error",
     }
 }
-/// Ask an HTTP proxy for a tunnel (RFC 9110, section 9.3.6).
-fn http(stream: &mut (impl Read + Write), host: &[u8], port: u16) -> Result<()> {
+/// How often a password is asked for.
+const TRIES: usize = 3;
+/// The header with USER and the password from the terminal (RFC 7617).
+fn ask_login(user: &[u8], server: &[u8]) -> Result<Vec<u8>> {
+    let at = [user, b"@", server].concat();
+    let prompt = format!("Proxy password for {}: ", String::from_utf8_lossy(&at).escape_debug());
+    let terminal = File::options().read(true).write(true).open("/dev/tty");
+    let secret = terminal.ok().and_then(|terminal| read_password(terminal.as_fd(), &prompt).ok());
+    let secret = secret.ok_or_else(|| fail("nc: cannot read the password for the proxy from a terminal"))?;
+    let login = bu_http::auth::base64(&[user, b":", &secret.0[..]].concat());
+    Ok([&b"Proxy-Authorization: Basic "[..], &login, b"\r\n"].concat())
+}
+/// Ask an HTTP proxy for a tunnel (RFC 9110, section 9.3.6), with the header LOGIN. It is false if the proxy
+/// wants a login (section 15.5.8) and this side CAN give one.
+fn http(stream: &mut (impl Read + Write), host: &[u8], port: u16, login: Option<&[u8]>, can: bool) -> Result<bool> {
     let (open, close): (&[u8], &[u8]) = if host.contains(&b':') {
         (b"[", b"]")
     } else {
         (b"", b"")
     };
-    let rest = format!(":{port} HTTP/1.0\r\n\r\n");
-    stream.write_all(&[b"CONNECT ", open, host, close, rest.as_bytes()].concat())?;
+    let rest = format!(":{port} HTTP/1.0\r\n");
+    let login = login.unwrap_or_default();
+    stream.write_all(&[b"CONNECT ", open, host, close, rest.as_bytes(), login, b"\r\n"].concat())?;
     // One byte at a time, for the data of the tunnel follows at once.
     let mut head = Vec::new();
     let mut byte = [0];
@@ -380,7 +417,10 @@ fn http(stream: &mut (impl Read + Write), host: &[u8], port: u16) -> Result<()> 
         .unwrap_or_default()
         .trim_ascii();
     if status.starts_with(b"HTTP/1.0 200") || status.starts_with(b"HTTP/1.1 200") {
-        return Ok(());
+        return Ok(true);
+    }
+    if can && (status.starts_with(b"HTTP/1.0 407") || status.starts_with(b"HTTP/1.1 407")) {
+        return Ok(false);
     }
     Err(fail(format!(
         "nc: Proxy error: \"{}\"",
@@ -393,7 +433,7 @@ fn failed(host: &[u8], to: SocketAddr, e: &io::Error, o: &Options) -> Failure {
     if !o.verbose {
         return Failure::default();
     }
-    let proto = if o.udp { "udp" } else { "tcp" };
+    let proto = o.transport();
     // The time of -w ends a try that is still on its way, and the system's
     // own limit is a failure.
     let why = match (e.kind(), e.raw_os_error()) {
@@ -437,7 +477,7 @@ fn shuffle(list: &mut [u16]) -> io::Result<()> {
 
 fn client(o: &Options) -> Result<()> {
     let services = bu_inet::config("/etc/services").unwrap_or_default();
-    let proto: &[u8] = if o.udp { b"udp" } else { b"tcp" };
+    let proto = o.transport().as_bytes();
     let own = match &o.port {
         Some(text) => own_port(text, &services, proto)?,
         None => 0,
@@ -508,6 +548,11 @@ fn client(o: &Options) -> Result<()> {
                 .concat(),
             );
         }
+        if o.hand_on {
+            let to = UnixStream::from(io::stdout().as_fd().try_clone_to_owned()?);
+            let sent = bu_sys::passing::send_file(&to, 0, fd.as_fd());
+            return sent.map_err(|e| fail(format!("nc: cannot hand the socket on: {}", bu_inet::reason(&e))));
+        }
         if o.zero {
             continue;
         }
@@ -545,7 +590,7 @@ fn serve<S: relay::Stream>(o: &Options, mut accept: impl FnMut() -> io::Result<S
 
 fn listen(o: &Options) -> Result<()> {
     let services = bu_inet::config("/etc/services").unwrap_or_default();
-    let proto: &[u8] = if o.udp { b"udp" } else { b"tcp" };
+    let proto = o.transport().as_bytes();
     let (host, port) = match (&o.source, &o.port, &o.operands[..]) {
         (host, Some(port), []) => (host.as_ref(), port),
         (None, Some(port), [host]) | (None, None, [host, port]) => (Some(host), port),
@@ -558,11 +603,10 @@ fn listen(o: &Options) -> Result<()> {
         None if o.six => vec![SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), port)],
         None => vec![SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port)],
     };
-    let kind = if o.udp { Kind::Datagram } else { Kind::Stream };
     let mut last = Failure::default();
     let mut bound = None;
     for address in list {
-        let fd = socket::create(address, kind)?;
+        let fd = create(address, o)?;
         if !o.udp {
             socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         }

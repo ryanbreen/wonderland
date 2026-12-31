@@ -767,6 +767,17 @@ impl Server {
         }
         Ok(())
     }
+    /// Say that no more data follows, and still take what comes.
+    pub fn farewell(&mut self) {
+        if self.is_open() {
+            let _ = self.alert(1, 0);
+        }
+    }
+    /// End the connection with an alert, for a client that the caller turns away.
+    pub fn refuse(&mut self, code: u8) {
+        let _ = self.alert(2, code);
+        self.end();
+    }
     /// Say that no more data follows (RFC 8446 section 6.1).
     pub fn close(&mut self) {
         if self.is_open() {

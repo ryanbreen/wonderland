@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{Read, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
-    os::unix::net::UnixDatagram,
+    os::unix::net::{UnixDatagram, UnixStream},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     thread::sleep,
@@ -178,12 +178,7 @@ fn a_proxy_opens_the_way_or_refuses() {
         let address = listener.local_addr().unwrap().to_string();
         let server = std::thread::spawn(move || {
             let (mut peer, _) = listener.accept().unwrap();
-            let mut got = Vec::new();
-            while !got.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                peer.read_exact(&mut byte).unwrap();
-                got.push(byte[0]);
-            }
+            let got = request(&mut peer);
             peer.write_all(answer.as_bytes()).unwrap();
             got
         });
@@ -192,10 +187,78 @@ fn a_proxy_opens_the_way_or_refuses() {
         assert_eq!((text(&out.stdout), text(&out.stderr)), (stdout, stderr));
         assert_eq!(out.status.success(), stderr.is_empty());
         assert_eq!(
-            text(&server.join().unwrap()),
+            server.join().unwrap(),
             "CONNECT example.test:99 HTTP/1.0\r\n\r\n"
         );
     }
+}
+
+/// Take a request up to its empty line.
+fn request(peer: &mut TcpStream) -> String {
+    let mut got = Vec::new();
+    while !got.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        peer.read_exact(&mut byte).unwrap();
+        got.push(byte[0]);
+    }
+    String::from_utf8(got).unwrap()
+}
+#[test]
+fn a_proxy_that_wants_a_login_gets_it_from_the_terminal() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let args = ["-dX", "connect", "-P", "me", "-x", &address, "example.test", "99"];
+    let (mut master, slave) = bu_sys::process::terminal_pair().unwrap();
+    let mut client = Command::new(env!("CARGO_BIN_EXE_nc"));
+    client.args(args).stdin(Stdio::null()).stdout(slave).stderr(Stdio::piped());
+    bu_sys::launch::new_session(&mut client, false);
+    bu_sys::launch::controlling_stdout(&mut client);
+    let client = client.spawn().unwrap();
+    let first = "CONNECT example.test:99 HTTP/1.0\r\n";
+    let mut shown = Vec::new();
+    // The logins are me:no and me:yes, and the example of base64 is that of RFC 7617.
+    for (login, answer) in [("", "407 No"), ("bWU6bm8=", "407 No"), ("bWU6eWVz", "200 Yes")] {
+        let (mut peer, _) = listener.accept().unwrap();
+        let header = format!("Proxy-Authorization: Basic {login}\r\n");
+        let header = if login.is_empty() { "" } else { &header };
+        assert_eq!(request(&mut peer), format!("{first}{header}\r\n"));
+        peer.write_all(format!("HTTP/1.1 {answer}\r\n\r\n").as_bytes()).unwrap();
+        if answer.starts_with("200") {
+            peer.write_all(b"hello").unwrap();
+            break;
+        }
+        while !shown.ends_with(b": ") {
+            let mut byte = [0];
+            master.read_exact(&mut byte).unwrap();
+            shown.push(byte[0]);
+        }
+        let password: &[u8] = if login.is_empty() { b"no\n" } else { b"yes\n" };
+        master.write_all(password).unwrap();
+        shown.push(b'|');
+    }
+    let mut end = [0; 7];
+    master.read_exact(&mut end).unwrap();
+    shown.extend(end);
+    let out = client.wait_with_output().unwrap();
+    let prompt = format!("Proxy password for me@{}: ", Ipv4Addr::LOCALHOST);
+    assert_eq!(text(&shown), format!("{prompt}|\r\n{prompt}|\r\nhello"));
+    assert_eq!(text(&out.stderr), "Proxy authentication failed\n");
+    assert!(out.status.success());
+}
+#[test]
+fn a_connected_socket_is_handed_on() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let (near, far) = UnixStream::pair().unwrap();
+    let mut client = command(&["-F", "127.0.0.1", &port]);
+    client.stdout(std::os::fd::OwnedFd::from(far));
+    assert!(client.status().unwrap().success());
+    let (n, file) = bu_sys::passing::receive_file(&near, &mut [1; 9]).unwrap();
+    assert_eq!(n, 1);
+    file.unwrap().write_all(b"by hand").unwrap();
+    let mut got = String::new();
+    listener.accept().unwrap().0.read_to_string(&mut got).unwrap();
+    assert_eq!(got, "by hand");
 }
 
 // -w limits the connection to the proxy, but not the proxy's own work.

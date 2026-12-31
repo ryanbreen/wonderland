@@ -17,7 +17,7 @@ mod show;
 
 use options::{Asked, Settings, Wrong};
 use savefile::{Header, Reader};
-use show::{link_is_known, Lookup, Packet, Show, Stamp};
+use show::{link_is_known, Keys, Lookup, Packet, Show, Stamp};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -178,6 +178,7 @@ impl Sink {
             .write
             .as_ref()
             .map(|name| rotate::Files::new(name, header, s, inputs, talks));
+        let keys = s.keys.as_deref().filter(|_| shown).map(Keys::new).unwrap_or_default();
         give_up_root(s, file.as_mut())?;
         if let Some(file) = &mut file {
             file.open()?;
@@ -190,7 +191,7 @@ impl Sink {
             } else {
                 Lookup::new(bu_dns::names::asker(std::time::Duration::from_secs(5)))
             };
-            Show::new(look, stamp, lookup)
+            Show::new(look, stamp, lookup, keys)
         });
         Ok(Sink {
             show,
@@ -218,6 +219,11 @@ impl Sink {
                     data: record.data,
                 },
             );
+            if let Some((status, text)) = show.fatal.take() {
+                self.flush()?;
+                tell(format_args!("{NAME}: {text}"));
+                return Err(Stop::Quiet(status));
+            }
             if self.each || show.o.0.len() > 1 << 16 {
                 self.flush()?;
             }

@@ -4,7 +4,7 @@
 
 Keep private keys in memory, and sign with them for ssh.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 4 of its [6 test cases](../../userland/ssh-agent/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [6 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
 > **What's missing:** Keys on smart cards. Security keys work on Linux only. [Limits](#limits) has more.

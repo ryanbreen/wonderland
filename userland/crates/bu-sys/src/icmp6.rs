@@ -240,11 +240,11 @@ impl Socket {
         }
     }
 
-    /// A socket for UDP, or a raw one for whole TCP segments. Linux gives the
-    /// second each segment that arrives, and macOS and FreeBSD give it none.
-    pub fn transport(six: bool, tcp: bool) -> io::Result<Self> {
-        let family = if six { IPV6.into() } else { 2 };
-        Self::create(family, if tcp { 6 } else { 17 }, tcp)
+    /// A socket for packets of any PROTOCOL: a raw one, or one of a protocol that has datagrams,
+    /// such as UDP or UDP-Lite. Linux gives a raw one for TCP each segment that arrives, and
+    /// macOS and FreeBSD give it none.
+    pub fn of(six: bool, protocol: u8, raw: bool) -> io::Result<Self> {
+        Self::create(if six { IPV6.into() } else { 2 }, protocol.into(), raw)
     }
 
     fn create(family: i32, protocol: i32, raw: bool) -> io::Result<Self> {

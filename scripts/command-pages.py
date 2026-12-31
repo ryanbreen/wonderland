@@ -3,6 +3,7 @@
 
     python3 scripts/command-pages.py          # write every page and the index
     python3 scripts/command-pages.py ls cp    # write the pages of ls and cp, and the index
+    python3 scripts/command-pages.py --check  # write nothing, and say which pages would change
 
 A page is made from the manual page in userland/man/pages, which is the only place to change
 its text. The facts at its top come from docs/compatibility.tsv, the command's suite, the `apart`
@@ -15,6 +16,7 @@ import json
 import re
 import runpy
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -571,4 +573,12 @@ if __name__ == "__main__":
     if "--help" in sys.argv[1:]:
         print(__doc__)
         sys.exit()
-    main(sys.argv[1:])
+    if sys.argv[1:] != ["--check"]:
+        sys.exit(main(sys.argv[1:]))
+    there = PAGES
+    with tempfile.TemporaryDirectory() as folder:
+        PAGES = Path(folder)
+        main([])
+        texts = [{path.name: path.read_bytes() for path in place.glob("*.md")} for place in (there, PAGES)]
+    if changed := sorted(name for name in texts[0].keys() | texts[1].keys() if texts[0].get(name) != texts[1].get(name)):
+        sys.exit(f"docs/commands differs from userland/man/pages and the records, so run scripts/command-pages.py: {' '.join(changed)}")

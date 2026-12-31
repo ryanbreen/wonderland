@@ -1,6 +1,7 @@
 //! The options of the command line, as the user, or a client, gives them.
 use crate::{
     guest, ids, info,
+    debug::{self, Debug},
     info::Info,
     modes::Modes,
     rules,
@@ -61,6 +62,7 @@ pub struct Options {
     pub verbose: u8,
     pub quiet: bool,
     pub info: Info,
+    pub debug: Debug,
     pub errors: Errors,
     pub progress: bool,
     pub stats: bool,
@@ -224,6 +226,8 @@ pub struct Options {
     /// What only a connection to a daemon uses. The port is 0 for the usual one.
     pub port: u16,
     pub address: Option<Vec<u8>>,
+    /// The user, and the group behind a colon, that the copy itself is made as.
+    pub copy_as: Option<Vec<u8>>,
     pub sockopts: Option<Vec<u8>>,
     pub contimeout: u64,
     pub password_file: Option<Vec<u8>>,
@@ -578,12 +582,13 @@ impl Options {
                 })?;
             }
             "debug" => {
-                if text().eq_ignore_ascii_case("help") {
-                    return Err(Quit::text(info::DEBUG_HELP));
+                let wanted = text();
+                if wanted.split(',').any(|word| word.eq_ignore_ascii_case("help")) {
+                    return Err(Quit::text(&debug::help()));
                 }
-                if !text().split(',').all(|word| word.eq_ignore_ascii_case("none") || word.ends_with('0')) {
-                    return Err(not_here(&named()));
-                }
+                self.debug.read(&wanted).map_err(|item| {
+                    Quit::usage(format!("Unknown --debug item: \"{}\"", Shown(item.as_bytes())), "options.c(487)")
+                })?;
             }
             "stderr" => {
                 let mode = text();
@@ -779,7 +784,7 @@ impl Options {
             "old-args" => (self.old_args, self.old_args_given) = (self.old_args.saturating_add(1), true),
             "secluded-args" | "protect-args" => self.secluded = Some(true),
             "trust-sender" => self.trust = true,
-            "copy-as" => return Err(not_here("--copy-as")),
+            "copy-as" => self.copy_as = Some(value),
             "address" => self.address = Some(value).filter(|value| !value.is_empty()),
             "port" if value.is_empty() => self.port = 0,
             "port" => {
@@ -1027,6 +1032,7 @@ impl Options {
             }
         }
         self.info.settle(self.verbose, self.quiet && !self.server);
+        self.debug.settle(self.verbose);
         if self.stats {
             self.info.at_least(info::STATS, 2);
         }
@@ -1080,7 +1086,7 @@ fn missing(arg: &[u8]) -> Quit {
 const NOT_IN_HELP: &[&str] = &[
     "D", "F", "P", "crtimes", "msgs2stderr", "no-msgs2stderr", "inc-recursive", "i-r", "implied-dirs", "i-d", "old-d",
     "ignore-non-existing", "remove-sent-files", "new-compress", "old-compress", "protect-args", "log-format", "time-limit", "confine-root",
-    "copy-as", "blocking-io", "server", "sender", "daemon", "config", "dparam", "detach", "no-detach", "qsort",
+    "blocking-io", "server", "sender", "daemon", "config", "dparam", "detach", "no-detach", "qsort",
 ];
 
 #[test]

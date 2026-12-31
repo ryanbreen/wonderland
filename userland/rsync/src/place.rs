@@ -1,5 +1,6 @@
 //! The folder that the receiver writes in: what is there, and how it is changed.
 use crate::{
+    debug::tell,
     attrs::{self, Look},
     fake,
     files::{Extra, File},
@@ -481,6 +482,11 @@ impl<'a> Place<'a> {
         let uid = (o.owner && self.root && file.uid != look.uid).then_some(file.uid);
         let gid = (o.group && self.may_give(file.gid) && file.gid != look.gid).then_some(file.gid);
         if uid.is_some() || gid.is_some() {
+            for (what, new, old) in [("uid", uid, look.uid), ("gid", gid, look.gid)] {
+                if let Some(new) = new {
+                    tell!(o, self.say, OWN 1, "set {what} of {} from {old} to {new}", Shown(name));
+                }
+            }
             let to = (uid.unwrap_or(u32::MAX), gid.unwrap_or(u32::MAX));
             if let Err(e) = self.tree_at(name, |entry| entry.set_owner_nofollow(to.0, to.1)) {
                 self.lost(if uid.is_some() { "chown" } else { "chgrp" }, name, &e);
@@ -953,6 +959,7 @@ impl<'a> Place<'a> {
     }
     /// A new file is whole and closed, and goes in the place of the old one.
     pub fn arrive(&mut self, temp: &[u8], name: &[u8]) -> bool {
+        tell!(self.o, self.say, RECV 1, "renaming {} to {}", Shown(temp), Shown(name));
         match self.settle(temp, name) {
             Ok(done) => done,
             Err(e) => {
@@ -1117,6 +1124,7 @@ impl<'a> Place<'a> {
             self.lost("make_backup: rename", name, &e);
             return false;
         }
+        tell!(self.o, self.say, BACKUP 1, "make_backup: {} {} successful.", if keeps { "HLINK" } else { "RENAME" }, Shown(name));
         self.tell_backup(name);
         true
     }
@@ -1201,6 +1209,7 @@ pub fn find(
     o: &Options, say: &Say, dest: &[u8], first: &crate::files::Files, one: bool,
 ) -> Result<(Tree, Option<Vec<u8>>, bool), Quit> {
     const ROLE: &str = "Receiver";
+    tell!(o, say, RECV 1, "get_local_name count={} {}", first.items.len(), Shown(dest));
     let full = absolute(dest);
     let dest = if dest.is_empty() { b"." } else { dest };
     let failed = |code: u8, place: &'static str, what: &str, full: &[u8], e: &io::Error| {
@@ -1211,6 +1220,7 @@ pub fn find(
     let open = |name: &[u8], full: Vec<u8>| -> io::Result<Tree> {
         let mut tree = Tree::trusted(name.to_vec(), o.keep_dirlinks || o.no_implied && o.is_relative())?;
         tree.enter()?;
+        tell!(o, say, CHDIR 1, "[{ROLE}] change_dir({})", Shown(&full));
         crate::say::in_folder(&full);
         tree.path = full;
         Ok(tree)

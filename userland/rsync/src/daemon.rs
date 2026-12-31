@@ -1,6 +1,7 @@
 //! A daemon as the client sees it: how it is reached, and what both sides say ahead of the ordinary protocol
 //! (docs/rsync-protocol.md). All that it says is as little trusted as what comes later.
 use crate::{
+    debug::{self, tell},
     access::SUMS,
     begin, far,
     far::Place,
@@ -82,7 +83,7 @@ pub fn reach(o: &Options, place: &Place, role: &str, say: &Say) -> Result<(Way, 
         (Some(0) | None, 0) => PORT,
         (Some(0) | None, port) | (Some(port), _) => port,
     };
-    let talk = |text: String| if o.verbose > 1 { say.show(format!("{text}\n").as_bytes()) };
+    let talk = |text: String| if o.debug.has(debug::CONNECT, 1) { say.show(format!("{text}\n").as_bytes()) };
     if let Some(program) = variable("RSYNC_CONNECT_PROG") {
         talk(format!("Using RSYNC_CONNECT_PROG instead of opening tcp connection to {} port {port}", Shown(host)));
         let program = command(&program, host)?;
@@ -158,6 +159,7 @@ fn connect(o: &Options, host: &[u8], port: u16, role: &str, say: &Say) -> Result
     for address in addresses {
         match open(address) {
             Ok(fd) => {
+                tell!(o, say, CONNECT 2, "Connected to {} ({})", Shown(host), address.ip());
                 let file = File::from(fd);
                 let from = file.try_clone().map_err(|e| no_socket(reason(&e)))?;
                 return Ok((To::own(file, true).map_err(|e| no_socket(reason(&e)))?, From::File(from)));
@@ -399,7 +401,7 @@ pub fn greet(
     if !secluded {
         args.first.append(&mut args.rest);
     }
-    if o.verbose > 1 {
+    if o.debug.has(debug::CMD, 1) {
         let line = |what: &str, args: &[Vec<u8>]| {
             let count = format!("  ({} args)\n", args.len());
             say.show(&[what.as_bytes(), &far::listed(args, say)[..], count.as_bytes()].concat());
