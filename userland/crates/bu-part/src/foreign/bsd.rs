@@ -245,7 +245,19 @@ impl Table {
     /// The label in a partition of a DOS table, from sector FIRST through LAST. Its partitions
     /// count from the start of the disk or from that of the partition, and the third one says
     /// which: it stands for the disk, or for the partition, whose start is 0 in the second case,
-    /// as FreeBSD's bsdlabel(8) shows it. The partition can have another place or size since.
+    /// as FreeBSD's bsdlabel(8) shows it. The partition can have another place or size since, so
+    /// only these count, with the ends as the disk counts:
+    ///
+    /// | c starts at          | c ends                                     | counts from   |
+    /// |----------------------|--------------------------------------------|---------------|
+    /// | FIRST, which isn't 0 | anywhere                                   | the disk      |
+    /// | 0                    | behind all whole cylinders of the disk     | the disk      |
+    /// | 0                    | before LAST                                | the partition |
+    /// | 0                    | at LAST or later, and before the disk does | can't be told |
+    /// | another sector       | anywhere                                   | can't be told |
+    /// | there is no c        |                                            | can't be told |
+    ///
+    /// Where it can't be told, nothing may change that touches a start or a size.
     pub fn load_nested(f: &mut File, sector: usize, slice: [usize; 2]) -> Result<Option<Self>> {
         let sectors = bu_probe::size(f)? as usize / sector;
         if slice[1] >= sectors || place(f, slice[0], sector, slice[1] + 1)?.is_none() {
@@ -259,14 +271,10 @@ impl Table {
         // All sectors of the disk, but for those behind its last cylinder.
         let cylinder = t.own.cylinder();
         let all = if cylinder < sectors { sectors / cylinder * cylinder } else { sectors };
-        // One that starts at 0 and covers the partition as the disk counts can also be that of a
-        // partition that was larger. The others tell, unless it goes up to the end of the disk.
-        let others = t.parts().filter(|(i, p)| *i != 3 && (p.start > 0 || p.size < all));
-        let is_within = others.map(|(_, p)| p.start).min().is_some_and(|start| start >= first);
         match t.slots[2].as_ref().map(|c| (c.start, c.size)) {
             _ if first == 0 => {}
-            Some((0, size)) if size > last && (size >= all || is_within) => {}
-            Some((start, size)) if start == first || start > 0 && start < first && start + size > last => {}
+            Some((start, _)) if start == first => {}
+            Some((0, size)) if size >= all => {}
             Some((0, size)) if size <= last => {
                 t.own.base = first;
                 t.sectors -= first;
@@ -348,9 +356,9 @@ mod tests {
     #[test]
     fn the_third_partition_says_where_a_label_counts_from() {
         let slice = [100000, 299999];
-        let label_in = |slice: [usize; 2], a: usize, c: (usize, usize)| {
-            let mut f = image("bsd-counts", 409600, |_| ());
-            Table::new_nested(409600, 512, slice).unwrap().save(&mut f).unwrap();
+        let label_on = |sectors: usize, slice: [usize; 2], a: usize, c: (usize, usize)| {
+            let mut f = image("bsd-counts", sectors as u64, |_| ());
+            Table::new_nested(sectors, 512, slice).unwrap().save(&mut f).unwrap();
             let mut m = read(&mut f, (slice[0] + 1) * 512, 512).unwrap();
             m[FIXED..].fill(0);
             for (i, (start, size, kind)) in [(a, 1000, 7), (0, 0, 0), (c.0, c.1, 0)].into_iter().enumerate() {
@@ -365,7 +373,8 @@ mod tests {
             put(&mut f, slice[0] as u64 + 1, 0, &m);
             f
         };
-        let label = |c| label_in(slice, 16, c);
+        let label_in = |slice, c| label_on(409600, slice, 16, c);
+        let label = |c| label_in(slice, c);
         let mut f = label((0, 200000));
         let mut t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
         assert_eq!((t.own.base, t.first, t.last, t.notes.len()), (100000, 0, 199999, 1));
@@ -377,11 +386,42 @@ mod tests {
         t.slots[1].as_mut().unwrap().size += 1;
         assert!(t.save(&mut f).is_err());
         assert!(read(&mut f, 512, 512).unwrap().iter().all(|b| *b == 0));
-        // One for the whole disk, or for the partition as the disk counts.
-        for c in [(0, 409600), (100000, 200000)] {
-            let t = Table::load_nested(&mut label(c), 512, slice).unwrap().unwrap();
-            assert_eq!((t.own.base, t.first, t.changeable().is_ok()), (0, 100000, true), "{c:?}");
+        // Each row of the table at load_nested, and both sides of each end in it. The disk has
+        // 401625 sectors in whole cylinders. Where partition a starts says nothing.
+        let (disk, partition_itself, unknown) = (Some(0), Some(100000), None);
+        for (c, from) in [
+            ((100000, 200000), disk),
+            ((100000, 1000), disk),
+            ((100000, 309600), disk),
+            ((0, 409600), disk),
+            ((0, 401625), disk),
+            ((0, 401624), unknown),
+            ((0, 300001), unknown),
+            ((0, 300000), unknown),
+            ((0, 299999), partition_itself),
+            ((0, 200000), partition_itself),
+            ((0, 1000), partition_itself),
+            ((50000, 250000), unknown),
+            ((99999, 200001), unknown),
+            ((100001, 199999), unknown),
+            ((0, 0), unknown),
+        ] {
+            for a in [16, 2048, 100000, 150000] {
+                let t = Table::load_nested(&mut label_on(409600, slice, a, c), 512, slice).unwrap().unwrap();
+                assert!(t.changeable().is_ok());
+                assert_eq!(t.movable().is_ok().then_some(t.own.base), from, "{c:?}, a at {a}");
+            }
         }
+        // The partition had 60000 sectors, and was made smaller. Partition a counts from it, and
+        // starts behind its first sector as the disk counts, too. A new one at 35000 would be at
+        // 45000 of the disk, and go past the end of the partition.
+        let small = [10000, 49999];
+        let mut f = label_on(100000, small, 20000, (0, 60000));
+        let had = read(&mut f, 10001 * 512, 512).unwrap();
+        let mut t = Table::load_nested(&mut f, 512, small).unwrap().unwrap();
+        t.slots[1] = Some(partition(35000, 10000, "7".into()));
+        assert!(t.save(&mut f).unwrap_err().to_string().contains("cannot be told"));
+        assert!(read(&mut f, 10001 * 512, 512).unwrap() == had);
         // Partitions that had 100000 sectors when the label was made, and became smaller, or
         // larger, or moved. Near the start of the disk, c covers a smaller one as the disk counts.
         for (slice, is_told) in [
@@ -393,7 +433,7 @@ mod tests {
             ([2048, 52047], false),
             ([60000, 79999], false),
         ] {
-            let mut f = label_in(slice, 16, (0, 100000));
+            let mut f = label_in(slice, (0, 100000));
             let mut t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
             assert_eq!((t.movable().is_ok(), t.notes.len()), (is_told, 1), "{slice:?}");
             if is_told {
@@ -403,11 +443,6 @@ mod tests {
                 t.slots[1] = Some(partition(1016, length - 1016, "7".into()));
                 t.save(&mut f).unwrap();
             }
-        }
-        // Of a disk that has grown since, and one that names the partition with what is around it.
-        for (a, c) in [(100000, (0, 300000)), (100000, (50000, 250000)), (2048, (0, 409600))] {
-            let t = Table::load_nested(&mut label_in(slice, a, c), 512, slice).unwrap().unwrap();
-            assert_eq!((t.own.base, t.movable().is_ok()), (0, true), "{c:?}");
         }
         // Where it cannot be told, a partition gets another type, and stays where it is.
         for c in [(0, 0), (0, 300000), (16, 200000), (200000, 1000)] {

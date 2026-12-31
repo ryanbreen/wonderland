@@ -3,7 +3,8 @@
 //! parts that no reader of the old table looks at come first. Then one write leads from the old
 //! table to the new one, and only then goes what is left of the old one. Each step is on the
 //! disk before the next one begins. A write that leads from one table to another is one sector
-//! long, so that it is done or not. When a write fails, what was there comes back.
+//! long, so that it is done or not. When a write fails, what was there comes back, but for the
+//! sectors that somebody else has written since.
 //!
 //! Two sectors cannot change in one write. Where an old and a new DOS table have an extended
 //! partition that starts in the same sector, the disk has for a moment the primary partitions
@@ -172,34 +173,61 @@ fn split(f: &mut File, sector: usize, piece: Option<Piece>) -> Result<Step> {
 }
 
 /// Write the steps, each of them down to the disk before the next.
-fn run(f: &mut File, steps: &[Step]) -> Result<()> {
-    run_by(f, steps, write)
+fn run(f: &mut File, sector: usize, steps: &[Step]) -> Result<()> {
+    run_by(f, sector, steps, write)
 }
 
-/// The same with PUT for each write. When one fails, what was there goes back, the last step
+/// A write that was begun: the byte where its first sector starts, what its sectors had right
+/// before it, and what they have once it is done.
+type Begun = (usize, Vec<u8>, Vec<u8>);
+
+fn begin(f: &mut File, sector: usize, (at, bytes): &Piece) -> Result<Begun> {
+    let from = at / sector * sector;
+    let end = at + bytes.len();
+    // An image can end inside of its last sector.
+    let to = end.next_multiple_of(sector).min(bu_probe::size(f)? as usize).max(end);
+    let had = read(f, from, to - from)?;
+    let mut new = had.clone();
+    new[at - from..end - from].copy_from_slice(bytes);
+    Ok((from, had, new))
+}
+
+/// The same with PUT for each write. When one fails, what was there goes back, the last write
 /// first, for as long as the disk takes it. So the disk has the old table then, or stops at a
 /// moment between two steps.
-fn run_by(f: &mut File, steps: &[Step], mut put: impl FnMut(&mut File, usize, &[u8]) -> Result<()>) -> Result<()> {
+fn run_by(f: &mut File, sector: usize, steps: &[Step], mut put: impl FnMut(&mut File, usize, &[u8]) -> Result<()>) -> Result<()> {
     let mut undo = Vec::new();
-    let Err(e) = steps.iter().try_for_each(|step| {
-        let had: Result<Step> = step.iter().map(|(at, bytes)| Ok((*at, read(f, *at, bytes.len())?))).collect();
-        undo.push(had?);
-        step.iter().try_for_each(|(at, bytes)| put(f, *at, bytes))?;
-        f.sync_all()
-    }) else {
-        return Ok(());
-    };
-    // Whatever is wrong with the way back, the first error is the one to tell.
-    let _ = undo.iter().rev().try_for_each(|step| {
-        for (at, had) in step {
-            // A sector that takes no write can have its bytes still.
-            if read(f, *at, had.len())? != *had {
-                put(f, *at, had)?;
+    for step in steps {
+        let mut begun = Vec::new();
+        let done = step.iter().try_for_each(|piece| {
+            begun.push(begin(f, sector, piece)?);
+            put(f, piece.0, &piece.1)
+        });
+        undo.push(begun);
+        if let Err(e) = done.and_then(|()| f.sync_all()) {
+            // Whatever is wrong with the way back, the first error is the one to tell.
+            let _ = take_back(f, sector, &undo, put);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Give each sector its old bytes that has exactly those of the write. One that has others was
+/// not written, or belongs to somebody who wrote there since, and stays.
+fn take_back(f: &mut File, sector: usize, undo: &[Vec<Begun>], mut put: impl FnMut(&mut File, usize, &[u8]) -> Result<()>) -> Result<()> {
+    for step in undo.iter().rev() {
+        for (from, had, new) in step.iter().rev() {
+            for (i, (had, new)) in had.chunks(sector).zip(new.chunks(sector)).enumerate() {
+                let at = from + i * sector;
+                if had != new && read(f, at, new.len())? == new {
+                    put(f, at, had)?;
+                }
             }
         }
-        f.sync_all()
-    });
-    Err(e)
+        f.sync_all()?;
+    }
+    Ok(())
 }
 
 /// The bytes of the old tables that would still show one of them, outside of what a new table
@@ -254,7 +282,7 @@ impl Table {
     /// from the table, and not from the disk.
     pub fn save_with(&self, f: &mut File, besides: &Besides) -> Result<()> {
         let steps = self.steps(f, besides)?;
-        run(f, &steps)?;
+        run(f, self.sector, &steps)?;
         f.sync_all()
     }
 
@@ -332,7 +360,7 @@ impl Table {
 /// Have a disk without a table, whose first sector has this text instead.
 pub fn no_table(f: &mut File, sector: usize, text: &[u8], besides: &Besides) -> Result<()> {
     let steps = without(f, sector, text, besides)?;
-    run(f, &steps)
+    run(f, sector, &steps)
 }
 
 fn without(f: &mut File, sector: usize, text: &[u8], besides: &Besides) -> Result<Vec<Step>> {
@@ -447,7 +475,7 @@ mod tests {
         let mut undo: Vec<Step> = Vec::new();
         for step in steps {
             undo.push(step.iter().map(|(at, bytes)| (*at, read(f, *at, bytes.len()).unwrap())).collect());
-            run(f, std::slice::from_ref(step)).unwrap();
+            run(f, 512, std::slice::from_ref(step)).unwrap();
         }
         let new = see(f);
         for step in undo.iter().rev() {
@@ -472,7 +500,7 @@ mod tests {
                     write(f, *at, &had.1).unwrap();
                 }
             }
-            run(f, std::slice::from_ref(step)).unwrap();
+            run(f, 512, std::slice::from_ref(step)).unwrap();
         }
         assert!(see(f) == new);
         new
@@ -706,7 +734,7 @@ mod tests {
             for ends in [false, true] {
                 for n in 0..whole(&steps) {
                     let mut count = 0;
-                    let failed = run_by(&mut f, &steps, |f, at, bytes| {
+                    let failed = run_by(&mut f, 512, &steps, |f, at, bytes| {
                         count += 1;
                         if count == n + 1 {
                             write(f, at, &bytes[..bytes.len() / 1024 * 512])?;
@@ -727,6 +755,62 @@ mod tests {
                     write(&mut f, (SECTORS - 64) * 512, &before[64 * 512..]).unwrap();
                 }
             }
+        }
+    }
+
+    /// Somebody else writes a sector before a write fails. It stays, whether it was written
+    /// before or was to be, and all others have their old bytes again.
+    #[test]
+    fn what_somebody_else_wrote_is_not_taken_back() {
+        let mut f = image("save-second", SECTORS as u64, |_| ());
+        let ends = [0, SECTORS - 64];
+        let bytes = |f: &mut File| ends.map(|at| read(f, at * 512, 64 * 512).unwrap()).concat();
+        for (old, new) in [(Scheme::Dos, Scheme::Dos), (Scheme::Dos, Scheme::Gpt), (Scheme::Gpt, Scheme::Gpt), (Scheme::Mac, Scheme::Bsd)] {
+            f.set_len(0).unwrap();
+            f.set_len(SECTORS as u64 * 512).unwrap();
+            table(old, 1).save(&mut f).unwrap();
+            let before = bytes(&mut f);
+            let steps = table(new, 3).steps(&mut f, &Besides::default()).unwrap();
+            let places: Vec<usize> = steps.iter().flatten().map(|piece| piece.0).collect();
+            for n in 0..places.len() {
+                for theirs in &places[..=n] {
+                    // The write that fails has left the disk as it was, or is half done.
+                    for half in [false, true] {
+                        let mut count = 0;
+                        let failed = run_by(&mut f, 512, &steps, |f, at, bytes| {
+                            count += 1;
+                            if count != n + 1 {
+                                return write(f, at, bytes);
+                            }
+                            if half {
+                                write(f, at, &bytes[..bytes.len().div_ceil(1024) * 512])?;
+                            }
+                            write(f, *theirs, &[0x5a; 512])?;
+                            Err(Error::other("the write failed"))
+                        });
+                        assert_eq!(failed.unwrap_err().to_string(), "the write failed");
+                        let mut hoped = before.clone();
+                        let at = if *theirs < 64 * 512 { *theirs } else { theirs - (SECTORS - 128) * 512 };
+                        hoped[at..at + 512].fill(0x5a);
+                        assert!(bytes(&mut f) == hoped, "{new:?} over {old:?}, write {n}, theirs at {theirs}, {half}");
+                        write(&mut f, 0, &before[..64 * 512]).unwrap();
+                        write(&mut f, ends[1] * 512, &before[64 * 512..]).unwrap();
+                    }
+                }
+            }
+        }
+        // Two marks in one sector, with a byte of somebody else beside them.
+        let steps = [vec![(9000, vec![0; 4]), (9100, vec![0; 4])], vec![(0, vec![1; 512])]];
+        for is_shared in [false, true] {
+            write(&mut f, 9000, &[7; 104]).unwrap();
+            let failed = run_by(&mut f, 512, &steps, |f, at, bytes| match at {
+                0 if is_shared => write(f, 9050, &[8]).and(Err(Error::other("the write failed"))),
+                0 => Err(Error::other("the write failed")),
+                _ => write(f, at, bytes),
+            });
+            assert!(failed.is_err());
+            let marks = [9000, 9100].map(|at| read(&mut f, at, 4).unwrap());
+            assert_eq!((marks, read(&mut f, 9050, 1).unwrap()), if is_shared { ([vec![0; 4], vec![0; 4]], vec![8]) } else { ([vec![7; 4], vec![7; 4]], vec![7]) });
         }
     }
 
@@ -846,7 +930,7 @@ mod tests {
         let steps = t.steps(&mut f, &besides).unwrap();
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[0].iter().map(|piece| piece.0).collect::<Vec<_>>(), [0]);
-        run(&mut f, &steps).unwrap();
+        run(&mut f, 512, &steps).unwrap();
         assert_eq!(rows(&Table::load(&mut f).unwrap().unwrap()), rows(&t));
         assert_eq!(read(&mut f, 0, ROOM).unwrap(), [0; ROOM]);
         assert_eq!(read(&mut f, 9000, 4).unwrap(), [0; 4]);

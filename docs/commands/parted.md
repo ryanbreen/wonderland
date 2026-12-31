@@ -180,7 +180,7 @@ A bsd label has no place for flags, so setting one changes nothing, and parted s
 
 ## Safety
 
-The second copy of a GPT is written first, and the first one once the disk has it, so that a disk always has a whole table, the old or the new one, also when the power fails. The other kinds have an order for that too. When both tables have to be read from the same sectors, as with a new mac table on a disk with a pc98 one, mklabel takes the old one away first. When the disk refuses a write, parted puts back what was there. The kernel gets the new partitions afterward. If it can't take one because it is in use, parted says so.
+The second copy of a GPT is written first, and the first one once the disk has it, so that a disk always has a whole table, the old or the new one, also when the power fails. The other kinds have an order for that too. When both tables have to be read from the same sectors, as with a new mac table on a disk with a pc98 one, mklabel takes the old one away first. When the disk refuses a write, parted puts back what was there, but for a sector that another program has written since. The kernel gets the new partitions afterward. If it can't take one because it is in use, parted says so.
 
 Before it writes, parted reads the table again. When another program has changed it since you saw it, nothing is written, parted shows the new table, and the command is an error. For the time of the write, parted claims a disk and locks an image file, and waits up to 5 seconds for another program that has it. An image file that stays locked is an error.
 
