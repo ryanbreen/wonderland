@@ -183,9 +183,7 @@ impl Compiler<'_> {
                 _ => matches!(parent.shape.get(), Shape::Class | Shape::Abstract),
             };
             if let Some(parent) = parent.as_ref().filter(|parent| fits(parent)) {
-                class
-                    .fields
-                    .borrow_mut()
+                Rc::make_mut(&mut class.fields.borrow_mut())
                     .extend(parent.fields.borrow().iter().cloned());
                 class
                     .methods
@@ -197,7 +195,7 @@ impl Compiler<'_> {
         let mut values = Vec::new();
         if shape == Shape::Enum {
             for (name, kind) in [(&b"name"[..], Type::Text), (b"ordinal", Type::Number)] {
-                class.fields.borrow_mut().push(Field {
+                Rc::make_mut(&mut class.fields.borrow_mut()).push(Field {
                     name: name.to_vec(),
                     kind,
                     access: Access::Read,
@@ -272,7 +270,7 @@ impl Compiler<'_> {
                         late.get_or_insert(text);
                     }
                     if !one.shared {
-                        class.fields.borrow_mut().push(Field {
+                        Rc::make_mut(&mut class.fields.borrow_mut()).push(Field {
                             name: one.name.clone(),
                             kind: one.kind.clone().unwrap_or(Type::Any),
                             access: one.access,
@@ -581,9 +579,7 @@ impl Compiler<'_> {
                 continue;
             }
             let (first, kind) = self.first_of(place, one)?;
-            if let Some(field) = class
-                .fields
-                .borrow_mut()
+            if let Some(field) = Rc::make_mut(&mut class.fields.borrow_mut())
                 .iter_mut()
                 .find(|field| field.name == one.name)
             {
@@ -622,7 +618,7 @@ impl Compiler<'_> {
             all.extend(interface.parent.get().cloned());
             let whose = shown(&interface.name);
             let fields = interface.fields.borrow().clone();
-            for want in fields {
+            for want in fields.iter() {
                 let name = shown(&want.name);
                 let missing = format!(
                     "E1348: Variable \"{name}\" of interface \"{whose}\" is not implemented"
@@ -826,7 +822,8 @@ impl Compiler<'_> {
                 }
             }
             let mut machine = Machine::loose(self.editor, self.out, &self.scope);
-            let made = machine.made_of(class, maker.as_ref().map(|maker| &maker.def), given);
+            let maker = maker.as_ref().map(|maker| &maker.def);
+            let made = machine.made_of(class, maker, given, false);
             machine.end();
             let value = made?;
             if let Value::Object(Some(object)) = &value {

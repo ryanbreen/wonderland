@@ -148,7 +148,7 @@ impl Writer<'_> {
             Expr::Local(at) | Expr::Cell(at) | Expr::Outer(at) => {
                 format!("{} {at}", named(&format!("{value:?}")))
             }
-            Expr::Builtin(name, _) => format!("Builtin {name}()"),
+            Expr::Builtin(name, ..) => format!("Builtin {name}()"),
             Expr::Call(def, _) => format!("Call {}()", String::from_utf8_lossy(&def.name)),
             Expr::Check(_, kind, _) => format!("Check {}", kind.name()),
             other => named(&format!("{other:?}")),
@@ -178,7 +178,7 @@ impl Writer<'_> {
                 self.expression(&three.1, deeper);
                 self.expression(&three.2, deeper);
             }
-            Expr::Join(all) | Expr::List(all, _) | Expr::Call(_, all) | Expr::Builtin(_, all) => {
+            Expr::Join(all) | Expr::List(all, _) | Expr::Call(_, all) | Expr::Builtin(_, _, all) => {
                 self.all(all, deeper);
             }
             Expr::CallNamed(_, all) | Expr::New(_, _, all) | Expr::Closure(_, all) => {

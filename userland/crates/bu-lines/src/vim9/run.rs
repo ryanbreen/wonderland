@@ -3,7 +3,9 @@
 use super::{
     builtins,
     classes::First,
-    code::{Closure, Code, Def, Expr, Goal, Order, Part, Says, State, Step, Target, Try, What},
+    code::{
+        Closure, Code, Def, Expr, Found, Goal, Order, Part, Says, State, Step, Target, Try, What,
+    },
     scopes::Scope,
     types::Type,
     Slot, ALREADY,
@@ -41,7 +43,7 @@ pub(crate) struct Held {
     base: usize,
     cells: Vec<Slot>,
     cell_base: usize,
-    outer: Rc<[Slot]>,
+    outer: Option<Rc<[Slot]>>,
     given: Option<Value>,
     deferred: Vec<(Value, Vec<Value>)>,
     pub scope: Rc<Scope>,
@@ -166,13 +168,20 @@ impl<'a> Machine<'a> {
     fn cell(&self, at: usize) -> &Slot {
         &self.own.cells[self.own.cell_base + at]
     }
+    /// A variable of the function around this one.
+    fn outer(&self, at: usize) -> &Slot {
+        match &self.own.outer {
+            Some(outer) => &outer[at],
+            None => unreachable!("only a closure has variables around it"),
+        }
+    }
     /// Look at a value without a copy of it where it has a place.
     fn look<T>(&mut self, code: &Expr, see: impl FnOnce(&Value) -> T) -> Result<T> {
         Ok(match code {
             Expr::Local(at) => see(self.local(*at)),
             Expr::Value(value) => see(value),
             Expr::Cell(at) => see(&self.cell(*at).borrow()),
-            Expr::Outer(at) => see(&self.own.outer[*at].borrow()),
+            Expr::Outer(at) => see(&self.outer(*at).borrow()),
             Expr::Shared(slot) => see(&slot.borrow()),
             code => see(&self.value(code)?),
         })
@@ -222,6 +231,20 @@ impl<'a> Machine<'a> {
                 return self.texts_compared(*order, *folds, pair)
             }
             Expr::AnyCompare(order, folds, pair) => {
+                if let (Order::Equal | Order::Differs, Expr::Value(Value::Object(None))) =
+                    (order, &pair.1)
+                {
+                    let there = |value: &Value| match value {
+                        Value::Object(object) => Some(object.is_some()),
+                        _ => None,
+                    };
+                    // Only one that has a place, so that nothing runs twice.
+                    if let Expr::Local(_) | Expr::Cell(_) | Expr::Outer(_) = pair.0 {
+                        if let Some(there) = self.look(&pair.0, there)? {
+                            return Ok(there == (*order == Order::Differs));
+                        }
+                    }
+                }
                 let (a, b) = (self.value(&pair.0)?, self.value(&pair.1)?);
                 self.compared(&a, *order, *folds, &b)?
             }
@@ -447,7 +470,7 @@ impl<'a> Machine<'a> {
             Expr::Value(value) => again(value),
             Expr::Local(at) => self.local(*at).clone(),
             Expr::Cell(at) => self.cell(*at).borrow().clone(),
-            Expr::Outer(at) => self.own.outer[*at].borrow().clone(),
+            Expr::Outer(at) => self.outer(*at).borrow().clone(),
             Expr::Shared(slot) => slot.borrow().clone(),
             Expr::Math(..) | Expr::Length(_) => Number(self.number(code)?),
             Expr::Compare(..)
@@ -653,7 +676,7 @@ impl<'a> Machine<'a> {
                 let def = object.class.methods.borrow()[*place].def.clone();
                 super::value_of(&def, Rc::default(), Some(Value::Object(Some(object))))
             }
-            Expr::Builtin(name, given) => return self.builtin(name, given),
+            Expr::Builtin(name, found, given) => return self.builtin(name, *found, given),
             Expr::CallNamed(name, given) => {
                 let given = self.all(given)?;
                 self.called(name, given)?
@@ -710,7 +733,7 @@ impl<'a> Machine<'a> {
     fn slot(&self, code: &Expr) -> Slot {
         match code {
             Expr::Cell(at) => self.cell(*at).clone(),
-            Expr::Outer(at) => self.own.outer[*at].clone(),
+            Expr::Outer(at) => self.outer(*at).clone(),
             // This is made again with a place of its own for it.
             _ => Rc::new(RefCell::new(Number(0))),
         }
@@ -956,22 +979,28 @@ impl<'a> Machine<'a> {
         given: &[Expr],
     ) -> Result<Value> {
         let given = self.all(given)?;
-        self.made_of(class, maker, given)
+        self.made_of(class, maker, given, true)
     }
+    /// The same with values, and whether the compiler checked those that a method gets.
     pub fn made_of(
         &mut self,
         class: &Rc<super::Class>,
         maker: Option<&Rc<Def>>,
         given: Vec<Value>,
+        checked: bool,
     ) -> Result<Value> {
         let fields = class.fields.borrow().clone();
         let firsts = fields.iter().map(|field| field.kind.first());
         let object = super::Object::new(class, firsts.collect());
-        object.watch();
+
         let value = Value::Object(Some(object.clone()));
-        let mut given = given.into_iter();
+        let (mut values, given) = match maker {
+            Some(_) => (Vec::new(), given),
+            None => (given, Vec::new()),
+        };
+        let mut values = values.drain(..);
         for (place, field) in fields.iter().enumerate() {
-            let own = if maker.is_none() { given.next() } else { None };
+            let own = values.next();
             let own = own.filter(|own| !matches!(own, Value::Special(Special::None)));
             // The first value is worked out though a call gives another one.
             let first = match &field.first {
@@ -985,36 +1014,38 @@ impl<'a> Machine<'a> {
                 continue;
             };
             let new = self.checked(new, &field.kind, 0)?;
-            object.fields.borrow_mut()[place] = new;
+            // This function has it twice.
+            drop(object.put(place, new, 2));
         }
         if let Some(maker) = maker {
             self.call_def(
                 maker,
                 None,
                 Some(value.clone()),
-                Given::Values(given.collect()),
+                match checked {
+                    true => Given::Ready(given),
+                    false => Given::Values(given),
+                },
             )?;
         }
+        object.young.set(false);
         Ok(value)
     }
 
     /// A function of the editor.
-    fn builtin(&mut self, name: &'static str, given: &[Expr]) -> Result<Value> {
+    fn builtin(&mut self, name: &'static str, found: Found, given: &[Expr]) -> Result<Value> {
         // The most common ones need nothing of the editor.
         match (name, given) {
             ("get", [of, key, ..]) => {
                 let of = self.value(of)?;
                 let found = match &of {
-                    Value::Dict(dict) => {
-                        let key = self.value(key)?;
-                        match &key {
-                            Text(key) => dict.items.borrow().get(key).cloned(),
-                            key => {
-                                let key = key.text()?;
-                                dict.items.borrow().get(&key).cloned()
-                            }
+                    Value::Dict(dict) => self.look(key, |key| match key {
+                        Text(key) => Ok(dict.items.borrow().get(key).cloned()),
+                        key => {
+                            let key = key.text()?;
+                            Ok(dict.items.borrow().get(&key).cloned())
                         }
-                    }
+                    })??,
                     Value::List(list) => {
                         let n = self.number(key)?;
                         let items = list.items.borrow();
@@ -1023,7 +1054,7 @@ impl<'a> Machine<'a> {
                     _ => {
                         let mut all = vec![of];
                         all.extend(self.all(&given[1..])?);
-                        return self.call_builtin(name, all);
+                        return self.call_builtin(name, found, all);
                     }
                 };
                 return match (found, given.get(2)) {
@@ -1053,7 +1084,7 @@ impl<'a> Machine<'a> {
                 }
                 if name == "string" {
                     let given = vec![value.clone()];
-                    return self.written(&value, |own| own.call_builtin(name, given));
+                    return self.written(&value, |own| own.call_builtin(name, found, given));
                 }
                 let none = matches!(value, Value::Object(_)) || !value.is_something();
                 return Ok(Number(none.into()));
@@ -1079,16 +1110,24 @@ impl<'a> Machine<'a> {
                     list.items.borrow_mut().push(item);
                     return Ok(of);
                 }
-                return self.call_builtin(name, vec![of, item]);
+                return self.call_builtin(name, found, vec![of, item]);
             }
             _ => {}
         }
         let given = self.all(given)?;
-        self.call_builtin(name, given)
+        self.call_builtin(name, found, given)
     }
-    fn call_builtin(&mut self, name: &'static str, given: Vec<Value>) -> Result<Value> {
-        builtins::fits(self.editor, name, &given)?;
-        let value = self.outside(|editor, out| editor.builtin(name.as_bytes(), given, out))?;
+    fn call_builtin(
+        &mut self,
+        name: &'static str,
+        found: Found,
+        given: Vec<Value>,
+    ) -> Result<Value> {
+        builtins::fits(self.editor, name, found.kinds, &given)?;
+        let value = self.outside(|editor, out| match found.known {
+            Some(known) => editor.builtin_known(known, given, out),
+            None => editor.builtin(name.as_bytes(), given, out),
+        })?;
         builtins::fits_after(self.editor, name, &value)?;
         Ok(value)
     }
@@ -1111,6 +1150,8 @@ pub(super) enum Given<'e> {
     Codes(&'e [Expr]),
     Checked(&'e [Expr]),
     Values(Vec<Value>),
+    /// Values that the compiler checked.
+    Ready(Vec<Value>),
 }
 
 /// What a call found, for the way back.
@@ -1118,7 +1159,7 @@ struct Around {
     base: usize,
     cell_base: usize,
     cells: usize,
-    outer: Rc<[Slot]>,
+    outer: Option<Rc<[Slot]>>,
     given: Option<Value>,
     loose: bool,
     deferred: Vec<(Value, Vec<Value>)>,
@@ -1203,16 +1244,20 @@ impl Machine<'_> {
         self.own
             .stack
             .resize(base + code.slots.max(first + count), Number(0));
+        let mut name = self.editor.nine.names.pop().unwrap_or_default();
+        name.extend_from_slice(&def.name);
         self.editor.sources.push(Source {
+            name,
+            file: None,
+            row: 0,
             function: true,
-            ..Source::other(&def.name)
         });
         self.editor.nine.depth += 1;
         let around = Around {
             base: std::mem::replace(&mut self.own.base, base),
             cell_base: std::mem::replace(&mut self.own.cell_base, self.own.cells.len()),
             cells: self.own.cells.len(),
-            outer: std::mem::replace(&mut self.own.outer, outer.unwrap_or_default()),
+            outer: std::mem::replace(&mut self.own.outer, outer),
             given: self.own.given.take(),
             loose: std::mem::replace(&mut self.own.loose, false),
             deferred: std::mem::take(&mut self.own.deferred),
@@ -1235,7 +1280,10 @@ impl Machine<'_> {
         (self.own.outer, self.own.given) = (around.outer, around.given);
         (self.own.loose, self.own.deferred) = (around.loose, around.deferred);
         self.editor.nine.depth -= 1;
-        self.editor.sources.pop();
+        if let Some(Source { mut name, .. }) = self.editor.sources.pop() {
+            name.clear();
+            self.editor.nine.names.push(name);
+        }
         result?;
         Ok(value.unwrap_or(Number(0)))
     }
@@ -1251,6 +1299,7 @@ impl Machine<'_> {
             Given::Codes(codes) => (false, codes.len()),
             Given::Checked(codes) => (true, codes.len()),
             Given::Values(values) => (true, values.len()),
+            Given::Ready(values) => (false, values.len()),
         };
         if count < signature.least || count > most && !signature.rest {
             return self.count(def, count, signature.least, most).map(|()| 0);
@@ -1262,7 +1311,7 @@ impl Machine<'_> {
                     self.own.stack.push(value);
                 }
             }
-            Given::Values(values) => self.own.stack.extend(values),
+            Given::Values(values) | Given::Ready(values) => self.own.stack.extend(values),
         }
         if checks {
             for place in 0..count {
@@ -1596,7 +1645,7 @@ impl Machine<'_> {
                 }
             };
         }
-        if let (Expr::Builtin("range", given), false) = (code, many) {
+        if let (Expr::Builtin("range", _, given), false) = (code, many) {
             let from = self.number(&given[0])?;
             let to = given.get(1).map(|code| self.number(code)).transpose()?;
             let step = given.get(2).map_or(Ok(1), |code| self.number(code))?;
@@ -1769,7 +1818,7 @@ impl Machine<'_> {
         Ok(match target {
             Target::Local(at) => Place::Local(self.own.base + at),
             Target::Cell(at) => Place::Slot(self.cell(*at).clone()),
-            Target::Outer(at) => Place::Slot(self.own.outer[*at].clone()),
+            Target::Outer(at) => Place::Slot(self.outer(*at).clone()),
             Target::Shared(slot) => Place::Slot(slot.clone()),
             Target::Named(name) => Place::Named(name.clone()),
             Target::Older(name) => Place::Older(name.clone()),
@@ -1923,26 +1972,27 @@ impl Machine<'_> {
                     let have = Type::of(&value);
                     return self.fail(super::expressions::mismatch(&kind, &have, 0));
                 }
-                let there = dict.items.borrow().contains_key(&key);
-                let change = if there {
-                    Change::Key(&key)
+                let mut items = dict.items.borrow_mut();
+                if let Some(item) = items.get_mut(&key) {
+                    dict.allows(Change::Key(&key)).or_else(|error| {
+                        self.locked(error, "E1121: Cannot change locked dict item", b"")
+                    })?;
+                    dict.takes([&value]);
+                    let old = std::mem::replace(item, value);
+                    drop(items);
+                    old
                 } else {
-                    Change::Items
-                };
-                let own = match there {
-                    true => "E1121: Cannot change locked dict item",
-                    false => "E1120: Cannot change locked dict",
-                };
-                dict.allows(change)
-                    .or_else(|error| self.locked(error, own, b""))?;
-                dict.takes([&value]);
-                match dict.items.borrow_mut().insert(key, value) {
-                    Some(old) => old,
-                    None => return Ok(()),
+                    dict.allows(Change::Items).or_else(|error| {
+                        self.locked(error, "E1120: Cannot change locked dict", b"")
+                    })?;
+                    dict.takes([&value]);
+                    items.insert(key, value);
+                    return Ok(());
                 }
             }
             Place::Field(object, at) => {
-                std::mem::replace(&mut object.fields.borrow_mut()[at], value)
+                // Those that make it have it twice, the method has it, and so does this place.
+                object.put(at, value, 4)
             }
             Place::Nowhere => value,
         };
@@ -2169,7 +2219,7 @@ impl Machine<'_> {
         own.cells.clear();
         (own.base, own.cell_base) = (0, 0);
         own.scope = Rc::default();
-        own.outer = Rc::default();
+        own.outer = None;
         if self.editor.nine.spare.len() < 8 {
             self.editor.nine.spare.push(own);
         }

@@ -1275,7 +1275,7 @@ impl Compiler<'_> {
         let kind = self.seen(kind);
         let code = match (known, codes.len()) {
             ("len", 1) => Expr::Length(Box::new(codes.remove(0))),
-            _ => Expr::Builtin(known, codes),
+            _ => Expr::Builtin(known, builtins::found(known), codes),
         };
         Ok(Typed::new(code, kind))
     }
@@ -1303,7 +1303,7 @@ impl Compiler<'_> {
         if let (Expr::Value(Value::Number(n @ (0 | 1))), Type::Bool) = (&code, want) {
             return Ok(Expr::Value(Value::from_truth(*n == 1)));
         }
-        if let (Expr::Builtin(name, _), Type::Bool) = (&code, want) {
+        if let (Expr::Builtin(name, ..), Type::Bool) = (&code, want) {
             if builtins::is_truth(name) {
                 return Ok(Expr::Truth(Box::new(code)));
             }

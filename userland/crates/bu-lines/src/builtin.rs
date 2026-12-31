@@ -16,6 +16,7 @@ use super::{
     script::THROWN,
     texts::{self, cells_alone, number_at, text_at, Order},
     value::{counted, fits, Change, Held, List, Still, Value},
+    vim9::is_alone,
     Coming, Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
@@ -120,6 +121,25 @@ pub(crate) fn one_line(text: Vec<u8>) -> Line {
     Line::from(text)
 }
 
+/// Items of a list that filter() takes out all at once, also where it ends with an error.
+struct Gap<'a> {
+    list: &'a super::value::List,
+    /// How many items in front of `at` stay, if some do not.
+    kept: Option<usize>,
+    at: usize,
+}
+impl Drop for Gap<'_> {
+    fn drop(&mut self) {
+        if let Some(kept) = self.kept {
+            let mut items = self.list.items.borrow_mut();
+            let end = self.at.min(items.len());
+            let gone: Vec<Value> = items.drain(kept.min(end)..end).collect();
+            drop(items);
+            drop(gone);
+        }
+    }
+}
+
 impl Editor {
     /// Call a function that Vim has. What it prints goes to `out`.
     pub(crate) fn builtin(
@@ -128,9 +148,19 @@ impl Editor {
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
-        let Some(&(_, least, most, kinds, changes)) = known(name) else {
-            return Err(self.blame(name, UNKNOWN));
-        };
+        match known(name) {
+            Some(known) => self.builtin_known(known, given, out),
+            None => Err(self.blame(name, UNKNOWN)),
+        }
+    }
+    /// The same for one that was found before.
+    pub(crate) fn builtin_known(
+        &mut self,
+        &(name, least, most, kinds, changes): &'static super::known::Known,
+        given: Vec<Value>,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
+        let name = name.as_bytes();
         if given.len() < least {
             return Err(self.blame(name, FEW));
         }
@@ -457,7 +487,12 @@ impl Editor {
                 let _held = Held::new(&**list, false);
                 let mut at = 0;
                 let mut key = 0;
+                // Where nobody can look at the list meanwhile, the items that stay move once:
+                // up to here are those, and then comes what goes at the end.
+                let mut gap = Gap { list, kept: None, at };
+                let mut alone = None;
                 loop {
+                    gap.at = at;
                     let item = list.items.borrow().get(at).cloned();
                     let Some(item) = item else { break };
                     self.checkpoint()?;
@@ -479,7 +514,18 @@ impl Editor {
                             drop(old);
                             at += 1;
                         }
-                        _ if made.is_true()? => at += 1,
+                        _ if made.is_true()? => {
+                            if let Some(kept) = &mut gap.kept {
+                                list.items.borrow_mut().swap(*kept, at);
+                                *kept += 1;
+                            }
+                            at += 1;
+                        }
+                        // The list is that of `given` and of `whole`.
+                        _ if *alone.get_or_insert_with(|| is_alone(list, 2, &how)) => {
+                            list.moved(*gap.kept.get_or_insert(at), 1, 0);
+                            at += 1;
+                        }
                         _ if at < list.items.borrow().len() => {
                             list.moved(at, 1, 0);
                             let gone = list.items.borrow_mut().remove(at);

@@ -1,7 +1,7 @@
 //! What the functions of the editor take and give, as Vim9 script checks it: Vim's reference
 //! manual, vim9.txt, "Type checking", and builtin.txt.
 use super::{
-    code::Expr,
+    code::{Expr, Found},
     compile::Compiler,
     expressions::{mismatch, Typed},
     table::FUNCTIONS,
@@ -21,6 +21,13 @@ fn row(name: &str) -> Option<(&'static str, &'static str)> {
 /// Whether a function gives a number that may go where a bool is wanted.
 pub(super) fn is_truth(name: &str) -> bool {
     row(name).is_some_and(|(_, back)| back == "truth")
+}
+/// What a call of a function needs to know of it.
+pub(super) fn found(name: &str) -> Found {
+    Found {
+        kinds: row(name).map(|(kinds, _)| kinds),
+        known: crate::known::known(name.as_bytes()),
+    }
 }
 fn named(back: &str) -> Type {
     match back {
@@ -203,7 +210,7 @@ pub(super) fn check(own: &mut Compiler, name: &'static str, given: &[Typed]) -> 
         let truth = letter == b'B'
             && (number(0)
                 || number(1)
-                || matches!(one.code, Expr::Builtin(name, _) if is_truth(name)));
+                || matches!(one.code, Expr::Builtin(name, ..) if is_truth(name)));
         // A null is not one of these, though it fits a variable for them.
         let null = matches!(one.kind, Type::Null);
         if let (Some(first), true) = (wanted.first(), null || !wanted.iter().any(takes) && !truth) {
@@ -372,8 +379,13 @@ pub(super) fn type_of_variable(own: &[u8]) -> Type {
 }
 
 /// Check the arguments of a call that runs.
-pub(super) fn fits(editor: &mut Editor, name: &'static str, given: &[Value]) -> Result<()> {
-    let Some((kinds, _)) = row(name) else {
+pub(super) fn fits(
+    editor: &mut Editor,
+    name: &'static str,
+    kinds: Option<&'static str>,
+    given: &[Value],
+) -> Result<()> {
+    let Some(kinds) = kinds else {
         return Ok(());
     };
     if name == "flatten" {

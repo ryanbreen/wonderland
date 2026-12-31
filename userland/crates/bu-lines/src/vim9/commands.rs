@@ -1861,7 +1861,7 @@ impl Compiler<'_> {
         let value = self.expression()?;
         Ok(match value.code {
             Expr::Call(def, given) => What::Defer(Expr::Function(def), given),
-            Expr::Builtin(name, given) => {
+            Expr::Builtin(name, _, given) => {
                 let callee = self
                     .editor
                     .callee(&[Value::Text(name.into())], false, self.out)?;

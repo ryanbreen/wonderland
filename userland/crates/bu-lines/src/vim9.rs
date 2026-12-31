@@ -5,6 +5,7 @@
 //! machine in `run` runs that. The commands of a script outside of functions are read one by one
 //! as they run, with the same code, and there only the values say what their types are
 //! (`script`).
+mod alone;
 mod builtins;
 mod classes;
 mod code;
@@ -31,6 +32,7 @@ use crate::{
     value::{Callee, Value},
     Editor, REFUSED,
 };
+pub(crate) use alone::is_alone;
 pub(crate) use classes::{Class, Object};
 use code::Def;
 pub(crate) use code::{Closure, Slot};
@@ -57,6 +59,8 @@ pub(crate) struct Nine {
     parked: Option<run::Parked>,
     /// The room of functions that ended, for the next ones.
     spare: Vec<run::Held>,
+    /// The room of the names of such functions.
+    names: Vec<Vec<u8>>,
     /// How deep functions call each other, and how deep they did without a look at the option.
     depth: usize,
     deepest: usize,

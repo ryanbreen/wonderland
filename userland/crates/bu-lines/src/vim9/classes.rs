@@ -66,7 +66,8 @@ pub(crate) struct Class {
     pub parent: OnceCell<Rc<Class>>,
     pub interfaces: RefCell<Vec<Rc<Class>>>,
     /// Those of the class above come first, so that each has the same place in both.
-    pub fields: RefCell<Vec<Field>>,
+    /// Each new object looks at them while methods run.
+    pub fields: RefCell<Rc<Vec<Field>>>,
     pub methods: RefCell<Vec<Method>>,
     pub statics: RefCell<Vec<Static>>,
     pub functions: RefCell<Vec<Method>>,
@@ -147,6 +148,8 @@ pub(crate) struct Object {
     pub fields: RefCell<Vec<Value>>,
     /// Whether `cycles` looks after it.
     pub known: Cell<bool>,
+    /// Whether the method that makes it still runs.
+    pub young: Cell<bool>,
 }
 impl Object {
     pub fn new(class: &Rc<Class>, fields: Vec<Value>) -> Rc<Self> {
@@ -154,20 +157,18 @@ impl Object {
             class: class.clone(),
             fields: RefCell::new(fields),
             known: Cell::new(false),
+            young: Cell::new(true),
         })
     }
-    /// Let `cycles` look after it if it can hold itself.
-    pub fn watch(self: &Rc<Self>) {
-        if self
-            .class
-            .fields
-            .borrow()
-            .iter()
-            .any(|field| field.kind.can_hold())
-            && !self.known.replace(true)
-        {
+    /// Give a variable another value, and let `cycles` look after the object if it can hold
+    /// itself now. A new one can't, as long as nothing has it but the `own` holders of those
+    /// that make it: no value has the object in it then.
+    pub fn put(self: &Rc<Self>, at: usize, value: Value, own: usize) -> Value {
+        let alone = self.young.get() && Rc::strong_count(self) <= own;
+        if value.holds() && !alone && !self.known.replace(true) {
             crate::cycles::know(crate::cycles::Known::Object(Rc::downgrade(self)));
         }
+        std::mem::replace(&mut self.fields.borrow_mut()[at], value)
     }
 }
 /// One can hold the next a million deep, which `Shared` lets go one by one.

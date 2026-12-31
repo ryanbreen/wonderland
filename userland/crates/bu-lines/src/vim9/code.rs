@@ -105,7 +105,7 @@ pub(crate) enum Expr {
 
     Call(Rc<Def>, Vec<Expr>),
     /// A function of the editor, with what its arguments have to be.
-    Builtin(&'static str, Vec<Expr>),
+    Builtin(&'static str, Found, Vec<Expr>),
     Length(Box<Expr>),
     CallNamed(Vec<u8>, Vec<Expr>),
     CallValue(Box<Expr>, Vec<Expr>),
@@ -133,6 +133,14 @@ pub(crate) enum Expr {
     Kept(Box<Expr>),
     /// What fails only if it runs.
     Fail(&'static str, Vec<u8>),
+}
+
+/// What is known of a function of the editor, so that a call looks for nothing: the letters of
+/// its arguments in this language, and the row that it has in `known`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Found {
+    pub kinds: Option<&'static str>,
+    pub known: Option<&'static crate::known::Known>,
 }
 
 /// Where a command puts a value.

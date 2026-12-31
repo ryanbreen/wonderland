@@ -17,7 +17,7 @@ use Value::{Float, Number, Text};
 ///   a blob, M a floating-point number or a number, and I a text, a list, or a dictionary
 /// - y is an n that is 0 or 1, and l and d are L and D with messages of their own
 /// - . is anything, as are those without a letter: the function looks at them itself
-type Known = (&'static str, usize, usize, &'static str, Changes);
+pub(crate) type Known = (&'static str, usize, usize, &'static str, Changes);
 #[rustfmt::skip]
 const FUNCTIONS: &[Known] = &{
     use Changes::*;
