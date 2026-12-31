@@ -152,3 +152,33 @@ connect-again	macos-unsupported	host lacks the facility
 connect-again	freebsd-unsupported	host lacks the facility
 limits	golden	breenix
 signals-masked	golden	breenix
+bpf	macos-unsupported	host lacks the facility
+bpf	freebsd-unsupported	host lacks the facility
+bpf-whole	macos-unsupported	host lacks the facility
+bpf-whole	freebsd-unsupported	host lacks the facility
+performance	macos-unsupported	host lacks the facility
+performance	freebsd-unsupported	host lacks the facility
+performance-whole	macos-unsupported	host lacks the facility
+performance-whole	freebsd-unsupported	host lacks the facility
+rings	macos-unsupported	host lacks the facility
+rings	freebsd-unsupported	host lacks the facility
+requests	macos-unsupported	host lacks the facility
+requests	freebsd-unsupported	host lacks the facility
+signal-events	macos-unsupported	host lacks the facility
+signal-events	freebsd-unsupported	host lacks the facility
+disk-priority	macos-unsupported	host lacks the facility
+disk-priority	freebsd-unsupported	host lacks the facility
+own-names	macos-unsupported	host lacks the facility
+own-names	freebsd-unsupported	host lacks the facility
+descriptors-of-others	macos-unsupported	host lacks the facility
+descriptors-of-others	freebsd-unsupported	host lacks the facility
+processors	macos-unsupported	host lacks the facility
+processors	freebsd-unsupported	host lacks the facility
+tip-none	macos-unsupported	host lacks the facility
+tip-none	freebsd-unsupported	host lacks the facility
+stack	macos-unsupported	host lacks the facility
+stack	freebsd-unsupported	host lacks the facility
+stack-too	macos-unsupported	host lacks the facility
+stack-too	freebsd-unsupported	host lacks the facility
+tip	macos-unsupported	host lacks the facility
+tip	freebsd-unsupported	host lacks the facility

@@ -1,0 +1,5 @@
+timer_create(CLOCK_MONOTONIC, {sigev_value={sival_int=5, sival_ptr=0x5}, sigev_signo=SIGUSR1, sigev_notify=SIGEV_SIGNAL}, 0x700000000020) = -1 EINVAL (Invalid argument) (INJECTED)
+timer_create(CLOCK_REALTIME, {sigev_signo=0, sigev_notify=SIGEV_NONE}, 0x700000000050) = -1 EINVAL (Invalid argument) (INJECTED)
+timer_create(CLOCK_REALTIME, {sigev_value={sival_int=7, sival_ptr=0x7}, sigev_signo=SIGUSR2, sigev_notify=SIGEV_THREAD_ID, sigev_notify_thread_id=0}, 0x700000000080) = -1 EINVAL (Invalid argument) (INJECTED)
+timer_create(0x63 /* CLOCK_??? */, NULL, NULL) = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

@@ -129,6 +129,9 @@ and the numbers of a device. SET has path, socket, dev, eventfd, pidfd, and sign
 .B \-Y, \-\-decode\-pids=comm
 Show after each process ID the name of its program.
 .TP
+.B \-\-pidns\-translation, \-\-decode\-pids=pidns
+Show after each process ID that a program in another PID namespace sees the one that strace itself sees.
+.TP
 .B \-e abbrev=SET, \-e verbose=SET, \-e raw=SET
 Shorten the structures of these calls, show the structures of these calls instead of their addresses, or show
 all arguments of these calls as numbers. \-\-abbrev, \-\-verbose, and \-\-raw are the same.
@@ -148,6 +151,15 @@ Show at the end of a line how long the call took.
 .TP
 .B \-i, \-\-instruction\-pointer, \-n, \-\-syscall\-number
 Show where in the program a call is, or the number of the call.
+.TP
+.B \-k, \-\-stack\-trace
+Show after each call the functions that lead to it, the last one first. A line has the file, the function and the
+distance from its start, and the address in the file, which addr2line(1) turns into a line of the source when the file has
+debugging information. Names come from the symbols of the file, and the callers from its call frame records.
+A function without a name has only its address. A program without such records is followed by its frame pointers.
+.TP
+.B \-\-stack\-trace\-frame\-limit=NUMBER
+Show at most NUMBER functions for a call, 256 without this option.
 .TP
 .B \-\-always\-show\-pid
 Show the process ID in each line, even of a single process.
@@ -197,6 +209,9 @@ with commas. when=FIRST[..LAST][+STEP] says which of the calls are changed, coun
 .B \-d, \-\-debug
 Say on standard error what strace hears from the kernel.
 .TP
+.B \-\-tips[=[NUMBER|random][,compact|full|none]]
+End with a tip about strace, one of twelve. full adds a command to try. Without a program, only the tip is shown.
+.TP
 .B \-h, \-\-help, \-V, \-\-version
 Show a summary of the options, or the version, and exit.
 .SH EXIT STATUS
@@ -218,29 +233,27 @@ it to anybody.
 Write a trace into a folder where only you can make files. \-o and \-ff follow a symbolic link that has the name of
 the file, and in a folder such as /tmp somebody else can put one there, because FILE.PID is easy to guess.
 .SH LIMITS
-These are refused with a message: \-k, which shows the functions that lead to a call, \-\-secontext,
-\-\-pidns\-translation and \-\-decode\-pids=pidns, \-e kvm=vcpu, and \-\-tips.
+These are refused with a message: \-\-secontext, \-\-stack\-trace=source, which shows the lines of the source, and
+\-e kvm=vcpu, which says why a virtual processor stopped.
 .PP
 A 32\-bit program on a 64\-bit system is followed, and its calls have their names, but their arguments are shown
 as six hexadecimal numbers. In the tables of \-c and \-C their names end with @32. \-P, \-\-trace\-fds, \-e read, and
 \-e write leave these calls out, and \-e inject and \-e fault don't change them: @32 is refused there. The calls of
-x32 programs on x86\-64 cannot be chosen: @x32 is refused.
+x32 programs on x86\-64 cannot be chosen: @x32 is refused. \-k shows no functions for programs of either kind.
 .PP
 A call that strace does not know in detail has its arguments as hexadecimal numbers, and so has an
-argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The structures of
-bpf(2), io_uring_enter(2) and io_uring_register(2), perf_event_open(2), and io_submit(2) are shown as addresses.
-Netlink messages have their headers by name, and what follows by name for links, addresses, routes,
+argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The time and the signals that
+io_uring_enter(2) takes together are shown as an address. Netlink messages have their headers by name, and what follows by name for links, addresses, routes,
 and neighbors. The rest of them is shown in hexadecimal.
 .PP
 With \-yy, the addresses of a socket are those of the network where strace itself runs. A program in
 another network namespace has the number of the socket, and the interfaces that it names are shown as
-numbers. A program in another PID namespace has no names after its process IDs with \-Y.
+numbers.
 .PP
 A list in a call ends with ... after 1048576 elements, and in a line of more than 64 MB, also with \-v. Netlink
 errors inside of errors are shown to a depth of 32, and then in hexadecimal.
 .PP
-Some things are not as in the original on purpose. \-e read and \-e write show no more than the call had room for,
-where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP
+\-e read and \-e write show no more than the call had room for, and all parts of a vector, also those after an empty one. A UDP
 socket is shown with the peer that it has now, and not with its first one, and so is a TCP socket that was
 disconnected and connected again. \-c counts calls whose numbers have no
 names, as syscall_0x1f4. After 4096 different ones the others are counted together, as syscall_0xffffffff.
@@ -248,7 +261,6 @@ With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of
 \-o names is a child of strace and not of the program, which would wait for it.
 .PP
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1.
-The original says it for each write, and its status is that of the program.
 .SH HOSTS
 strace works on Linux and Breenix, for x86\-64 and ARM64. It needs ptrace(2) in the form that Linux has. On macOS,
 FreeBSD, and a Breenix older than its ptrace(2), it reads its options, says that the system cannot trace programs, and
@@ -288,5 +300,10 @@ See how a program copes with a full disk, from its third write on.
 .EX
 strace \-e inject=write:error=ENOSPC:when=3+ cp big.txt copy.txt
 .EE
+.PP
+Find out which part of a program opens a file.
+.EX
+strace \-k \-P /etc/passwd id
+.EE
 .SH SEE ALSO
-lsof(8), enosys(1), htop(1), time(1), kill(1), ptrace(2), syscalls(2), signal(7)
+lsof(8), addr2line(1), enosys(1), htop(1), time(1), kill(1), ptrace(2), syscalls(2), signal(7)

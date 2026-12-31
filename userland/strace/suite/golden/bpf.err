@@ -1,0 +1,7 @@
+bpf(BPF_MAP_CREATE, {map_type=BPF_MAP_TYPE_ARRAY, key_size=4, value_size=8, max_entries=16, map_flags=BPF_F_STACK_BUILD_ID, inner_map_fd=0, map_name="cases", map_ifindex=0}, 48) = -1 EINVAL (Invalid argument) (INJECTED)
+bpf(BPF_MAP_LOOKUP_ELEM, {map_fd=3, key=0x700000000030, value=0x700000000040, flags=0x2 /* BPF_??? */}, 32) = -1 EINVAL (Invalid argument) (INJECTED)
+bpf(BPF_PROG_LOAD, {prog_type=BPF_PROG_TYPE_SOCKET_FILTER, insn_cnt=2, insns=0x700000000070, license="MIT", log_level=1, log_size=16, log_buf="", kern_version=KERNEL_VERSION(6, 13, 0), prog_flags=0, prog_name="seven"}, 64) = -1 EINVAL (Invalid argument) (INJECTED)
+bpf(BPF_OBJ_PIN, {pathname="/sys/fs/bpf/x", bpf_fd=3, file_flags=0}, 16) = -1 EINVAL (Invalid argument) (INJECTED)
+bpf(BPF_PROG_ATTACH, {target_fd=5, attach_bpf_fd=6, attach_type=BPF_CGROUP_INET_INGRESS, attach_flags=BPF_F_ALLOW_OVERRIDE}, 16) = -1 EINVAL (Invalid argument) (INJECTED)
+bpf(0x63 /* BPF_??? */, 0x700000000110, 4) = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

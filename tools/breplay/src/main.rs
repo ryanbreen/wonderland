@@ -381,6 +381,8 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "lint-files" | "left-open-at-end" | "module-revoutput"
                     | "module-revtwoway" | "debug-restart"
             ),
+            // A command that takes the trace.
+            "strace" => case.argv.iter().any(|a| a.as_bytes().starts_with(b"|")),
             "top" => case.id == "inspect-shell",
             // The man of the fixture.
             "info" => case.id.starts_with("pages"),

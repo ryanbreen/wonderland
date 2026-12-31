@@ -17,6 +17,7 @@ mod signatures;
 mod stack;
 mod start;
 mod summary;
+mod tips;
 
 use bu_diag::Diagnostics;
 use bu_sys::signal::{sigaction, Sigaction};
@@ -58,10 +59,22 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     match request {
         Request::Help => Diagnostics(NAME).help(HELP, 0),
         Request::Version => Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0),
+        Request::Trace(config) if operands.is_empty() && config.attach.is_empty() => {
+            show_tip(&config);
+            ExitCode::SUCCESS
+        }
         Request::Trace(config) => match trace(&config, &operands) {
             Ok(status) => status,
             Err(refusal) => refused(&refusal, &name),
         },
+    }
+}
+
+fn show_tip(config: &Config) {
+    if let Some(tip) = config.tip {
+        // Any will do, and the clock is another one each time.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        bu_sys::eprint!("{}", tips::text(tip, now.subsec_micros() as usize));
     }
 }
 
@@ -95,6 +108,7 @@ fn trace(config: &Config, operands: &[&OsStr]) -> Result<ExitCode, Refusal> {
         tracer.attach()?;
     }
     let end = tracer.run()?;
+    show_tip(config);
     if let Some(error) = end.failure.filter(|error| error.kind() != std::io::ErrorKind::BrokenPipe) {
         let name = config.output.as_deref().unwrap_or(b"standard error");
         return options::refuse(options::about("", name, &format!(": {}", bu_diag::file_error(&error))));

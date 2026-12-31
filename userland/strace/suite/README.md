@@ -21,6 +21,8 @@ sixth digit on, each one takes a space from those before the result, as strace k
 | --- | --- |
 | `reads`, `string-*`, `escapes`, `hex-*`, `errors` | Strings, where they are cut, and the errors |
 | `open-flags`, `file-status`, `directory-calls`, `descriptors`, `vectors`, `arrays-cut`, `attribute-size`, `ioctls` | Files |
+| `bpf*`, `performance*`, `rings`, `requests`, `processors`, `signal-events`, `disk-priority` | Structures of calls that most systems keep for root. Their results are injected, so none is really made |
+| `own-names`, `descriptors-of-others` | Processes and descriptors that belong to others |
 | `times`, `memory`, `limits`, `signals-masked`, `select`, `epoll` | Structures and sets |
 | `addresses`, `socket-options`, `sockets`, `connect-again`, `netlink`, `netlink-errors` | Sockets. Results are injected or loopback is used, so that no case needs a network |
 | `exec-*`, `raw`, `constants-verbose`, `structures-off`, `column`, `paths`, `devices`, `dumps`, `dumps-messages`, `times-*` | The options for how a value or a line looks |
@@ -29,7 +31,8 @@ sixth digit on, each one takes a space from those before the result, as strace k
 | `children*`, `child-ends`, `threads`, `unfinished`, `filter` | Children, threads, calls that end later, and `--seccomp-bpf` |
 | `counts*`, `output-*` | The tables, and where the trace goes |
 | `exit-status`, `nothing-to-do`, `no-*`, `bad-*`, `both-tables`, `separate-without-file` | The exit status, and what is refused |
-| `help`, `version` | Our own words, written by hand |
+| `stack*`, `bad-frame-limit` | `-k`, which strace of Debian has only on other processors. Where a function is differs with every build, so `sed` takes the places out |
+| `tip*`, `help`, `version` | Our own words, written by hand |
 
 On Breenix, a program's start asks for the limit of its stack and for its signal mask. So
 the first line of `limits` and `signals-masked` is another one there, in `hosts/breenix/golden`.

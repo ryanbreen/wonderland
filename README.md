@@ -492,7 +492,6 @@ either, it isn't here.
 | [`systemctl`](docs/commands/systemctl.md) | With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. |
 | [`journalctl`](docs/commands/journalctl.md) | With systemd, containers and disk images (`-M` and `--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`). On Breenix, cursors, and cleaning up (`--vacuum-size`, `--rotate`), because its logs have none and are rotated by themselves. |
 | [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | With systemd, containers (`-M`). On Breenix, the names, keyboards, and time servers that only systemd's services keep. |
-| [`strace`](docs/commands/strace.md) | The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. |
 
 ### Where a command works
 
@@ -761,13 +760,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,119 cases. bcapture records the 19,023 marked
-`"source":"gnu"`, and the 2,096 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,437 rows, for 642 commands: 20,295 name a pinned reference
+The suites' manifests hold 21,139 cases. bcapture records the 19,037 marked
+`"source":"gnu"`, and the 2,102 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,457 rows, for 642 commands: 20,315 name a pinned reference
 program (1,317 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,119
-cases have no ORACLE row (718 of the 2,096 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,139
+cases have no ORACLE row (718 of the 2,102 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

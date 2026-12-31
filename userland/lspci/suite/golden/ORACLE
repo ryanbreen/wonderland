@@ -82,9 +82,9 @@ kept-names	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a867
 newer-registers	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci manual: lspci -vvv -i names -F newer; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
 newer-short	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci manual: lspci -v -i names -F newer; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
 older-registers	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci manual: lspci -vvv -i names -O hwdb.disable=1 -F older; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
-ways	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A help	our own list of ways
-parameters	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -O net.domain=example.org -O help	our own list of parameters
-past-the-kernel	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -H1	our program never reads past the kernel
-way-proc	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A linux-proc -k	our program, on the made-up functions of the fixture
-module-table	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -k -p modules -O proc.path=proc/bus/pci	our program, on the made-up functions of the fixture
-way-sys	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A linux-sysfs -v -i names	our program, on the made-up functions of the fixture
+ways	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A help	pciutils 1:3.13.0-2; manual: our own list of ways
+parameters	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -O net.domain=example.org -O help	pciutils 1:3.13.0-2; manual: our own list of parameters
+past-the-kernel	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -H1	pciutils 1:3.13.0-2; manual: our program never reads past the kernel
+way-proc	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A linux-proc -k	pciutils 1:3.13.0-2; manual: our program, on the made-up functions of the fixture
+module-table	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -k -p modules -O proc.path=proc/bus/pci	pciutils 1:3.13.0-2; manual: our program, on the made-up functions of the fixture
+way-sys	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c lspci -A linux-sysfs -v -i names	pciutils 1:3.13.0-2; manual: our program, on the made-up functions of the fixture

@@ -195,6 +195,8 @@ pub struct Config {
     pub limit: Option<u64>,
     /// The most frames of a stack that are shown after each call.
     pub frames: Option<u64>,
+    /// Shown at the end.
+    pub tip: crate::tips::Chosen,
     pub summary: Option<Summary>,
     pub attach: Vec<i32>,
     pub user: Option<OsString>,
@@ -567,7 +569,10 @@ impl Reading {
             "always-show-pid" => config.show_pid = true,
             "quiet" | "silent" | "silence" if option.value.is_none() => self.quiet_count += 1,
             "secontext" => return refuse("SELinux context printing (--secontext option) is not supported by this build of strace"),
-            "tips" => return refuse("--tips is not supported"),
+            "tips" => match crate::tips::read(option.value.map_or(b"", OsStr::as_bytes)) {
+                Some(tip) => config.tip = tip,
+                None => return bad("--tips"),
+            },
             qualifier => return self.qualify(qualifier, bytes),
         }
         Ok(())
@@ -624,6 +629,7 @@ pub fn read<'a>(
             leave_at_exec: false,
             limit: None,
             frames: None,
+            tip: None,
             summary: None,
             attach: Vec::new(),
             user: None,
@@ -704,7 +710,8 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
         if reading.tracer_count > 0 {
             return misused("PROG [ARGS] must be specified with -D/--daemonize");
         }
-        if config.attach.is_empty() {
+        // A tip can be all that somebody wants.
+        if config.attach.is_empty() && config.tip.is_none() {
             return misused("must have PROG [ARGS] or -p PID");
         }
     }

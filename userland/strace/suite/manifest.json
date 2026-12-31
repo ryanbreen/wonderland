@@ -1230,15 +1230,6 @@
       "fixture": "files"
     },
     {
-      "id": "no-stack",
-      "argv": [
-        "-k",
-        "calls"
-      ],
-      "source": "gnu",
-      "fixture": "files"
-    },
-    {
       "id": "help",
       "argv": [
         "-h"
@@ -1252,6 +1243,312 @@
         "-V"
       ],
       "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "bpf",
+      "argv": [
+        "-e",
+        "inject=bpf:error=EINVAL",
+        "-e",
+        "trace=bpf",
+        "calls",
+        "bpf 0 {4:2 4:4 4:8 4:16 4:0x20 4:0 4:0 0:\"cases\" 8:0 2:0 1:0} 48",
+        "bpf 1 {4:3 4:0 8:{4:1} 8:*8 8:2} 32",
+        "bpf 5 {4:1 4:2 8:{1:0xb7 1:0 2:0 4:7 1:0x95 1:0 2:0 4:0} 8:\"MIT\" 4:1 4:16 8:*16 4:0x60d00 4:0 0:\"seven\" 8:0 2:0 1:0} 64",
+        "bpf 6 {8:\"/sys/fs/bpf/x\" 4:3 4:0} 16",
+        "bpf 8 {4:5 4:6 4:0 4:1} 16",
+        "bpf 99 {4:1} 4"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bpf-whole",
+      "argv": [
+        "-v",
+        "-e",
+        "inject=bpf:error=EINVAL",
+        "-e",
+        "trace=bpf",
+        "calls",
+        "bpf 0 {4:1 4:4 4:8 4:16 4:0 4:0 4:0 0:\"cases\" 8:0 2:0 1:0} 48",
+        "bpf 5 {4:1 4:3 8:{1:0xb7 1:1 2:0 4:-1 1:0x0f 1:0x10 2:0 4:0 1:0x95 1:0 2:0 4:0} 8:\"MIT\" 4:0 4:0 8:0 4:0 4:0} 48",
+        "bpf 13 {4:7 4:0 4:0} 12"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "performance",
+      "argv": [
+        "-e",
+        "inject=perf_event_open:error=EINVAL",
+        "-e",
+        "trace=perf_event_open",
+        "calls",
+        "perf_event_open {4:0 4:112 8:0 8:1000 8:7 8:3 8:0x161 4:1 4:0 8:0 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 -1 -1 8",
+        "perf_event_open {4:1 4:112 8:4 8:99 8:0x107 8:0 8:0x400 4:0 4:0 8:0 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 0 -1 1",
+        "perf_event_open {4:5 4:112 8:0 8:1 8:1 8:0 8:1 4:0 4:3 8:0x400000 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 -1 5 0",
+        "perf_event_open {4:3 4:1} 0 0 -1 0",
+        "perf_event_open 0 0 0 -1 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "performance-whole",
+      "argv": [
+        "-v",
+        "-e",
+        "inject=perf_event_open:error=EINVAL",
+        "-e",
+        "trace=perf_event_open",
+        "calls",
+        "perf_event_open {4:0 4:112 8:0 8:1000 8:7 8:3 8:0x161 4:1 4:0 8:0 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 -1 -1 8",
+        "perf_event_open {4:1 4:112 8:4 8:99 8:0x107 8:0 8:0x400 4:0 4:0 8:0 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 0 -1 1",
+        "perf_event_open {4:5 4:112 8:0 8:1 8:1 8:0 8:1 4:0 4:3 8:0x400000 8:0 8:0 8:0 8:0 4:0 4:-1 8:0 4:0 4:0} 0 -1 5 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "rings",
+      "argv": [
+        "-e",
+        "inject=io_uring_setup,io_uring_enter,io_uring_register:error=EINVAL",
+        "-e",
+        "trace=io_uring_setup,io_uring_enter,io_uring_register",
+        "calls",
+        "io_uring_setup 8 {4:0 4:0 4:0x1002 4:1 4:2000 4:0 4:0 4:0 4:0 4:0 8:0 8:0 8:0 8:0 8:0 8:0 8:0 8:0 8:0 8:0}",
+        "io_uring_enter 5 1 1 1 0 8",
+        "io_uring_register 5 0 {8:*16 8:16 8:0x1000 8:4096} 2",
+        "io_uring_register 5 2 {4:1 4:-1} 2",
+        "io_uring_register 5 6 {4:2 4:0 8:{4:1 4:-1}} 1",
+        "io_uring_register 5 9 0 0",
+        "io_uring_register 5 99 {4:1} 1"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "requests",
+      "argv": [
+        "-e",
+        "inject=io_setup,io_submit,io_cancel,io_getevents:error=EINVAL",
+        "-e",
+        "trace=io_setup,io_submit,io_cancel,io_getevents",
+        "calls",
+        "io_setup 8 *8",
+        "io_submit 0x1000 3 {8:{8:1 4:0 4:0 2:0 2:0 4:5 8:*16 8:16 8:4096 8:0 4:0 4:0} 8:{8:2 4:0 4:0 2:1 2:0 4:1 8:\"text\" 8:4 8:0 8:0 4:1 4:9} 8:{8:3 4:0 4:0 2:8 2:0 4:1 8:{8:\"ab\" 8:2} 8:1 8:0 8:0 4:0 4:0}}",
+        "io_cancel 0x1000 {8:1 4:0 4:0 2:0 2:0 4:5 8:0 8:16 8:0 8:0 4:0 4:0} *32",
+        "io_getevents 0x1000 1 4 *128 {8:1 8:5}"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "signal-events",
+      "argv": [
+        "-e",
+        "inject=timer_create:error=EINVAL",
+        "-e",
+        "trace=timer_create",
+        "calls",
+        "timer_create 1 {8:5 4:10 4:0 8:0 8:0} *4",
+        "timer_create 0 {8:0 4:0 4:1 8:0 8:0} *4",
+        "timer_create 0 {8:7 4:12 4:4 4:0 4:0 8:0} *4",
+        "timer_create 99 0 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "disk-priority",
+      "argv": [
+        "-e",
+        "inject=ioprio_set,ioprio_get:retval=16388",
+        "-e",
+        "trace=ioprio_set,ioprio_get",
+        "calls",
+        "ioprio_set 1 0 0x4005",
+        "ioprio_set 1 0 0x6000",
+        "ioprio_set 1 0 0xe001",
+        "ioprio_get 1 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "own-names",
+      "argv": [
+        "-a",
+        "1",
+        "-Y",
+        "-qq",
+        "-e",
+        "trace=kill,kcmp",
+        "-e",
+        "inject=kcmp:retval=0",
+        "calls",
+        "getpid",
+        "kill $0 0",
+        "kill -99999999 0",
+        "kcmp 99999999 99999999 0 1 2",
+        "kcmp 99999999 99999999 3 0 0"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "descriptors-of-others",
+      "argv": [
+        "-a",
+        "1",
+        "-e",
+        "trace=pidfd_open,pidfd_getfd,close",
+        "-e",
+        "inject=pidfd_getfd:error=EINVAL",
+        "calls",
+        "getpid",
+        "pidfd_open $0 0",
+        "pidfd_getfd $1 99 0",
+        "close $1"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "processors",
+      "argv": [
+        "-e",
+        "inject=sched_setaffinity,sched_getaffinity:error=EINVAL",
+        "-e",
+        "trace=sched_setaffinity,sched_getaffinity",
+        "calls",
+        "sched_setaffinity 0 8 {8:5}",
+        "sched_setaffinity 0 4 {4:0}",
+        "sched_getaffinity 0 8 *8"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "stack",
+      "argv": [
+        "-k",
+        "--stack-trace-frame-limit=1",
+        "-o",
+        "|while read -r a b; do case $a in \\>) echo '> ...';; *) echo \"$a $b\";; esac; done",
+        "-e",
+        "trace=close,dup",
+        "calls",
+        "close 99",
+        "dup 99"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "stack-too",
+      "argv": [
+        "--stack-trace",
+        "-e",
+        "trace=close",
+        "-e",
+        "signal=none",
+        "-c",
+        "-U",
+        "name,calls",
+        "calls",
+        "close 99"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "stack-lines",
+      "argv": [
+        "--stack-trace=source",
+        "calls"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-frame-limit",
+      "argv": [
+        "-k",
+        "--stack-trace-frame-limit=0",
+        "calls"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "tip",
+      "argv": [
+        "--tips=1,full",
+        "-qq",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "tip-alone",
+      "argv": [
+        "--tips=id:14"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "tip-none",
+      "argv": [
+        "--tips=none",
+        "-e",
+        "trace=none",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-tip",
+      "argv": [
+        "--tips=x",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-virtual",
+      "argv": [
+        "-e",
+        "kvm=x",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "no-contexts",
+      "argv": [
+        "--secontext",
+        "calls"
+      ],
+      "source": "gnu",
       "fixture": "files"
     }
   ]

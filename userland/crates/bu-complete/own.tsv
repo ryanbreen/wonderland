@@ -296,6 +296,7 @@ command	timedatectl	status,show,set-time,set-timezone,list-timezones,set-local-r
 command	timedatectl set-local-rtc,timedatectl set-ntp	yes,no
 command	timedatectl ntp-servers,timedatectl revert	interface
 command	timedatectl status,timedatectl show,timedatectl set-time,timedatectl set-timezone,timedatectl list-timezones,timedatectl timesync-status,timedatectl show-timesync	-
+without	strace	--kvm --secontext
 without	hostnamectl,localectl,timedatectl	-M --machine
 command	make	target|file	-B --always-make -C:dir --directory=dir -d --debug? -e --environment-overrides -f:file --file=file --makefile=file -h --help -i --ignore-errors -I:dir --include-dir=dir -j? --jobs? -k --keep-going -l? --load-average? -L
 command	make		--check-symlink-times -n --just-print --dry-run --recon -o:file --old-file=file --assume-old=file -O?none,line,target,recurse --output-sync?none,line,target,recurse -p --print-data-base -q --question -r --no-builtin-rules

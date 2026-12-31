@@ -205,6 +205,7 @@ own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
+own	lspci	ways parameters past-the-kernel way-proc module-table way-sys
 own	mail	control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version
 own	man	page-ps page-html page-commands device-unknown preprocessor-unknown
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
@@ -228,11 +229,13 @@ own	preconv	option help version encoding-unknown tells found-without-a-word
 own	reboot	invalid
 own	rg	help version says-no-pattern says-none-searched refuses-debug refuses-generate
 own	sa1	usage
+own	sadf	old-refused own-convert picture picture-words picture-gray picture-colors
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
 own	setkeycodes	extended fixed overflow
 own	showkey	keys scan
 own	soelim	option help version loop
 own	sshd	unsupported-keyword
+own	strace	help version stack stack-too stack-lines bad-frame-limit tip tip-alone
 own	su	no-set-id
 own	sudo	no-set-id
 own	sysctl	roundtrip quiet config help
