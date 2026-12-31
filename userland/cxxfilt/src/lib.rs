@@ -40,22 +40,27 @@ An operand @FILE is replaced with the words in FILE.
 fn filter(mut input: impl BufRead, out: &mut impl Write, opts: &Options) -> io::Result<()> {
     let mut word = vec![];
     loop {
+        // Whoever waits for these names sees them before the next ones are read.
+        out.flush()?;
         let chunk = input.fill_buf()?;
         if chunk.is_empty() {
             break;
         }
-        for &byte in chunk {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$') {
-                word.push(byte)
-            } else {
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let end = rest
+                .iter()
+                .position(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'.' | b'$'));
+            let (name, more) = rest.split_at(end.unwrap_or(rest.len()));
+            word.extend(name);
+            rest = more;
+            if let Some((&byte, more)) = rest.split_first() {
+                rest = more;
                 if !word.is_empty() {
                     out.write_all(&opts.decode(&word))?;
                     word.clear()
                 }
                 out.write_all(&[byte])?;
-                if byte == b'\n' {
-                    out.flush()?
-                }
             }
         }
         let count = chunk.len();
@@ -70,7 +75,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
         Err(e) => {
             bu_sys::messages()
                 .lock()
-                .write_all(&[b"c++filt: ".as_slice(), e.as_bytes(), b"\n"].concat())?;
+                .write_all(&[name.as_bytes(), b": ", e.as_bytes(), b"\n"].concat())?;
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -89,7 +94,8 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
                 let Some(style) = Style::named(style) else {
                     bu_sys::messages().lock().write_all(
                         &[
-                            b"c++filt: unknown demangling style \x60".as_slice(),
+                            name.as_bytes(),
+                            b": unknown demangling style \x60",
                             style,
                             b"'\n",
                         ]
@@ -144,7 +150,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     {
         Ok(status) => status,
         Err(e) => {
-            bu_sys::eprintln!("c++filt: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

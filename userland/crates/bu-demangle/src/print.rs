@@ -22,6 +22,8 @@ pub struct Printer<'a, 'n> {
     at: Option<usize>,
     /// In the parameters of a lambda: the names of its own template parameters.
     lambda: Option<Vec<String>>,
+    /// The last list ended in packs without a part.
+    cut: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,10 @@ impl Declared {
     fn append(&mut self, word: &[u8]) {
         self.reference = None;
         let qualifier = [&b" const"[..], b" volatile", b" restrict"].contains(&word);
+        // An argument can be constant already.
+        if qualifier && self.left.ends_with(word) {
+            return;
+        }
         if self.shape == Shape::Array && qualifier || self.shape == Shape::Plain {
             self.left.extend(word);
             return;
@@ -84,18 +90,20 @@ impl Declared {
 pub fn print(symbol: &Symbol, verbose: bool, params: bool, depth: usize) -> Option<Vec<u8>> {
     let mut p = Printer {
         nodes: &symbol.nodes,
-        out: vec![],
+        out: Vec::with_capacity(4 * symbol.nodes.len()),
         left: MOST,
         depth,
         verbose,
-        params,
+        // Only the symbol's own parameters can be left out.
+        params: params || !matches!(symbol.nodes[symbol.root], Node::Function { .. }),
         templates: vec![],
         template: None,
         at: None,
         lambda: None,
+        cut: false,
     };
     p.node(symbol.root)?;
-    for mark in &symbol.clones {
+    for mark in symbol.clones.iter().filter(|_| params) {
         p.put(b" [clone ")?;
         p.put(mark)?;
         p.put(b"]")?;
@@ -276,17 +284,21 @@ impl<'n> Printer<'_, 'n> {
         mut print: impl FnMut(&mut Self, usize) -> Option<()>,
     ) -> Option<()> {
         let mut end = self.out.len();
+        let mut cut = false;
         for i in 0..many {
             if i > 0 {
                 self.put(b", ")?;
             }
             let start = self.out.len();
             self.spend(1)?;
+            self.cut = false;
             print(self, i)?;
             if self.out.len() > start {
-                end = self.out.len()
+                end = self.out.len();
+                cut = self.cut
             }
         }
+        self.cut = cut || self.out.len() > end;
         self.out.truncate(end);
         Some(())
     }
@@ -572,9 +584,10 @@ impl<'n> Printer<'_, 'n> {
     }
     /// The end of the arguments of a template, which is not to become `>>`.
     fn close(&mut self) -> Option<()> {
-        if self.out.ends_with(b">") {
+        if self.out.ends_with(b">") && !self.cut {
             self.put(b" ")?;
         }
+        self.cut = false;
         self.put(b">")
     }
 
@@ -600,9 +613,20 @@ impl<'n> Printer<'_, 'n> {
                 _ => b"std::iostream",
             }),
             Node::Scope(scope, name) => {
+                let verbose = self.verbose;
+                let mut inner = &nodes[*name];
+                while let Node::Tagged(name, _) = inner {
+                    inner = &nodes[*name]
+                }
+                // The constructor of a template goes by the template's name.
+                if matches!(inner, Node::Constructor(_) | Node::Destructor(_)) {
+                    self.verbose |= matches!(nodes[*scope], Node::Standard(_))
+                }
                 self.node(*scope)?;
                 self.put(b"::")?;
-                self.node(*name)
+                self.node(*name)?;
+                self.verbose = verbose;
+                Some(())
             }
             Node::Template(name, args) => {
                 self.node(*name)?;
@@ -798,6 +822,7 @@ impl<'n> Printer<'_, 'n> {
             self.template = Some(self.templates.len() - 1);
         }
         if !self.params {
+            self.params = true;
             self.node(*name)?;
             self.template = around;
             return Some(());
@@ -808,7 +833,9 @@ impl<'n> Printer<'_, 'n> {
             if declared.shape == Shape::Function {
                 declared = Declared::plain(declared.whole())
             }
-            declared.space();
+            if !(declared.open && declared.left.ends_with(b"&")) {
+                declared.space()
+            }
             self.out.extend(declared.left);
             behind = declared.right;
         }
@@ -919,6 +946,8 @@ impl<'n> Printer<'_, 'n> {
                 word.extend(b"::*");
                 if ty.shape == Shape::Plain {
                     word.insert(0, b' ')
+                } else if ty.shape == Shape::Function && ty.open && ty.left.ends_with(b"*") {
+                    ty.open = false
                 }
                 ty.append(&word);
                 ty
@@ -973,10 +1002,6 @@ impl<'n> Printer<'_, 'n> {
                 }
                 let mut right = self.aside(|p| {
                     p.arguments(params)?;
-                    p.qualifiers(*cv)?;
-                    if *transaction {
-                        p.put(b" transaction_safe")?;
-                    }
                     match throws {
                         Throws::None => (),
                         Throws::Never => p.put(b" noexcept")?,
@@ -990,6 +1015,10 @@ impl<'n> Printer<'_, 'n> {
                             p.arguments(types)?;
                         }
                     }
+                    if *transaction {
+                        p.put(b" transaction_safe")?;
+                    }
+                    p.qualifiers(*cv)?;
                     p.ampersand(*reference)
                 })?;
                 self.spend(ty.right.len())?;

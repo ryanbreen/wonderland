@@ -161,7 +161,16 @@ pub struct Symbol<'a> {
 }
 
 pub fn symbol(input: &[u8], depth: usize) -> Option<Symbol<'_>> {
+    read(input, depth, true).or_else(|| {
+        let scope = input
+            .windows(3)
+            .any(|w| w.starts_with(b"sr") && w[2].is_ascii_digit());
+        scope.then(|| read(input, depth, false))?
+    })
+}
+fn read(input: &[u8], depth: usize, words: bool) -> Option<Symbol<'_>> {
     let mut p = Parser::new(input, depth);
+    p.words = words;
     let root = p.encoding()?;
     let mut clones = vec![];
     while p.input.first() == Some(&b'.') {
@@ -191,6 +200,10 @@ struct Parser<'a> {
     depth: usize,
     /// In the type of a conversion operator, where `I` starts the operator's own arguments.
     conversion: bool,
+    /// How many more parts can be read a second time.
+    tries: usize,
+    /// Whether the words of a scope can end in an `E`, which can also end what is around them.
+    words: bool,
 }
 
 type Got<T> = Option<T>;
@@ -314,10 +327,12 @@ impl<'a> Parser<'a> {
     fn new(input: &'a [u8], depth: usize) -> Self {
         Self {
             input,
-            nodes: vec![],
-            seen: vec![],
+            nodes: Vec::with_capacity(input.len() / 2),
+            seen: Vec::with_capacity(32),
             depth,
             conversion: false,
+            tries: 64,
+            words: true,
         }
     }
     fn add(&mut self, node: Node<'a>) -> Id {
@@ -931,7 +946,9 @@ impl<'a> Parser<'a> {
     }
     fn type_here(&mut self) -> Got<Id> {
         let first = self.peek();
-        let found = BUILTIN.iter().find(|b| self.input.starts_with(b.0));
+        let letter = first.is_ascii_lowercase() || first == b'D';
+        let mut all = BUILTIN.iter().filter(|_| letter);
+        let found = all.find(|b| self.input.starts_with(b.0));
         if let Some((code, name, value)) = found {
             self.input = &self.input[code.len()..];
             return Some(self.add(Node::Builtin(name, *value)));
@@ -1354,27 +1371,32 @@ impl<'a> Parser<'a> {
             let name = self.unresolved_word()?;
             return Some(self.join(ty, name));
         }
-        let mut scope = self.ty()?;
-        loop {
-            let rest = self.input;
-            if let Some(after) = rest.strip_prefix(b"E") {
-                if after.first().is_some_and(u8::is_ascii_digit) || after.starts_with(b"on") {
-                    self.input = after;
-                    let name = self.unresolved_word()?;
-                    return Some(self.join(scope, name));
-                }
+        if self.words {
+            let (start, seen) = (self.input, self.seen.len());
+            if let Some(id) = self.unresolved_words() {
+                return Some(id);
             }
-            let name = self.unresolved_word()?;
-            let more = match self.input {
-                [b'0'..=b'9', ..] => true,
-                [b'E', b'0'..=b'9', ..] | [b'E', b'o', b'n', ..] => true,
-                _ => false,
-            };
-            scope = self.join(scope, name);
-            if !more {
-                return Some(scope);
-            }
+            self.tries = self.tries.checked_sub(1)?;
+            self.input = start;
+            self.seen.truncate(seen);
         }
+        let ty = self.ty()?;
+        let name = self.unresolved_word()?;
+        Some(self.join(ty, name))
+    }
+    /// Words up to an `E`, and one after it. Such a scope is no type, so nothing refers back
+    /// to it.
+    fn unresolved_words(&mut self) -> Got<Id> {
+        let mut scope = self.unresolved_word()?;
+        while self.peek().is_ascii_digit() {
+            let name = self.unresolved_word()?;
+            scope = self.join(scope, name)
+        }
+        if !self.eat(b"E") || !(self.peek().is_ascii_digit() || self.input.starts_with(b"on")) {
+            return None;
+        }
+        let name = self.unresolved_word()?;
+        Some(self.join(scope, name))
     }
     /// `A` and `b<int>` are the template `A::b` with an argument.
     fn join(&mut self, scope: Id, name: Id) -> Id {

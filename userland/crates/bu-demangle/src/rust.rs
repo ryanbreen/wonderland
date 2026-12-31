@@ -518,14 +518,23 @@ impl<'a> Printer<'a> {
             u64::from_str_radix(digits, 16).ok()
         };
         match tag {
-            b'b' => self.put(match value? {
-                0 => b"false",
-                1 => b"true",
-                _ => return None,
-            }),
+            b'b' => {
+                self.put(match value? {
+                    0 => b"false",
+                    1 => b"true",
+                    _ => return None,
+                })?;
+                self.of(tag)
+            }
             b'c' => {
                 let c = char::from_u32(u32::try_from(value?).ok()?)?;
-                self.put(format!("{c:?}").as_bytes())
+                self.put(b"'")?;
+                match c {
+                    '\'' | '"' => self.put(&[c as u8])?,
+                    _ => self.put(c.escape_default().to_string().as_bytes())?,
+                }
+                self.put(b"'")?;
+                self.of(tag)
             }
             b'h' | b't' | b'm' | b'y' | b'o' | b'j' | b'a' | b's' | b'l' | b'x' | b'n' | b'i' => {
                 if negative {
@@ -535,14 +544,18 @@ impl<'a> Printer<'a> {
                     Some(n) => self.put(n.to_string().as_bytes())?,
                     None => self.put(format!("0x{digits}").as_bytes())?,
                 }
-                if self.verbose {
-                    self.put(b": ")?;
-                    self.put(basic(tag)?.as_bytes())?;
-                }
-                Some(())
+                self.of(tag)
             }
             _ => None,
         }
+    }
+    /// The type of a constant.
+    fn of(&mut self, tag: u8) -> Option<()> {
+        if self.verbose {
+            self.put(b": ")?;
+            self.put(basic(tag)?.as_bytes())?;
+        }
+        Some(())
     }
 }
 

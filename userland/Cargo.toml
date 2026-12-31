@@ -80,6 +80,9 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.bu-demangle]
+opt-level = 3
+
 [profile.release.package.bu-fmt]
 opt-level = 3
 strip = "symbols"
@@ -392,6 +395,10 @@ opt-level = 3
 strip = "symbols"
 
 [profile.release.package.b2sum]
+opt-level = 3
+strip = "symbols"
+
+[profile.release.package.cxxfilt]
 opt-level = 3
 strip = "symbols"
 
