@@ -316,6 +316,7 @@ impl Visual {
             after,
             size,
             equal: self.editor.flag("equalalways"),
+            bar: usize::from(!across && self.has_bar(old)),
             least: self.least(),
         };
         let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
@@ -811,6 +812,7 @@ impl Visual {
                     after,
                     size,
                     equal: self.editor.flag("equalalways"),
+                    bar: 0,
                     least: self.least(),
                 };
                 let sides = self.after();
@@ -989,14 +991,16 @@ impl Visual {
     }
 
     fn resize(&mut self, id: usize, across: bool, size: Size) {
+        let bar = usize::from(!across && self.has_bar(id));
         let own = match !across && id == self.windows.current {
             true => self.height,
-            false => self.layout().size(id, across).saturating_sub(1),
+            false => self.layout().size(id, across).saturating_sub(1 + bar),
         };
         let size = match size {
             Size::Most => usize::MAX / 4,
-            Size::Exactly(size) => size,
-            Size::More(by) => own.saturating_add_signed(by),
+            // Measured: a window with menus keeps a row of its text.
+            Size::Exactly(size) => size.max(bar).saturating_add(bar),
+            Size::More(by) => own.saturating_add_signed(by).saturating_add(bar),
         };
         if self.windows.are_many() {
             let whole = self.layout().whole_height();
@@ -1430,10 +1434,20 @@ impl Visual {
         let last = self.editor.num("laststatus");
         let current = self.windows.current;
         let layout = self.layout();
-        match layout.fit(rows, cols) {
+        let mut all = match layout.fit(rows, cols) {
             true => layout.places(last),
             false => Layout::new(current, rows, cols).places(last),
+        };
+        for place in &mut all {
+            place.bar = place.height > 0 && self.has_bar(place.id);
+            place.row += usize::from(place.bar);
+            place.height -= usize::from(place.bar);
         }
+        all
+    }
+    /// Whether a window has menus in its first row.
+    fn has_bar(&self, id: usize) -> bool {
+        self.editor.has_bar(crate::scripted::FIRST_WINDOW + id)
     }
 
     /// The files that the other windows show.
@@ -1650,6 +1664,14 @@ impl Visual {
                 cells: place.width,
             },
         };
+        if place.bar {
+            let line = &mut drawn.lines[place.row - 1];
+            line.extend(self.bar_row(place));
+            if beside.is_some() {
+                let vert = self.fill_chars().vert.to_string();
+                line.extend(dressed(self.look_of(Part::VertSplit), vert.as_bytes()));
+            }
+        }
         let mut text = text.into_iter().map(tint);
         for line in &mut drawn.lines[place.row..][..place.height] {
             let row = text.next().unwrap_or_default();

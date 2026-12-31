@@ -304,6 +304,7 @@ const FUNCTIONS: &[Known] = &{
         ("matchstrlist", 2, 3, "LSD", Nothing),
         ("matchstrpos", 2, 4, ".snn", Nothing),
         ("max", 1, 1, "", Nothing),
+        ("menu_info", 1, 2, "ss", Nothing),
         ("min", 1, 1, "", Nothing),
         ("mkdir", 1, 3, "ssn", Files),
         ("mode", 0, 1, "", Nothing),

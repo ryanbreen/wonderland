@@ -11,6 +11,7 @@ use super::{
     help::Help,
     includes::Matches,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
+    menus::{self, Menus},
     modifiers::Modifier,
     pattern::Pattern,
     picks::{Picking, Shows},
@@ -150,9 +151,7 @@ pub(crate) enum More {
     Memory {
         write: bool,
     },
-    /// Menus, which no terminal shows here, and a command that needs one of them.
-    Menu,
-    PickMenu,
+    Menu(Menus),
     OldFiles,
     CopyName,
     /// Run another command in some other way.
@@ -379,6 +378,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("python3", 3, More::Refused(LANGUAGE)),
     ("perl", 2, More::Refused(LANGUAGE)),
     ("lua", 3, More::Refused(LANGUAGE)),
+    ("tearoff", 2, More::Refused(LANGUAGE)),
     ("help", 1, More::Help(Help::Show)),
     ("helptags", 5, More::Help(Help::Tags)),
     ("exusage", 3, More::Help(Help::About("ex-cmd-index"))),
@@ -392,41 +392,125 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("undojoin", 5, More::JoinChanges),
     ("rviminfo", 2, More::Memory { write: false }),
     ("wviminfo", 2, More::Memory { write: true }),
-    ("emenu", 2, More::PickMenu),
-    ("popup", 4, More::PickMenu),
-    ("menu", 2, More::Menu),
-    ("noremenu", 6, More::Menu),
-    ("nmenu", 3, More::Menu),
-    ("nnoremenu", 7, More::Menu),
-    ("amenu", 2, More::Menu),
-    ("anoremenu", 2, More::Menu),
-    ("aunmenu", 3, More::Menu),
-    ("cmenu", 3, More::Menu),
-    ("cnoremenu", 7, More::Menu),
-    ("cunmenu", 5, More::Menu),
-    ("imenu", 3, More::Menu),
-    ("inoremenu", 7, More::Menu),
-    ("iunmenu", 5, More::Menu),
-    ("nunmenu", 5, More::Menu),
-    ("omenu", 3, More::Menu),
-    ("onoremenu", 7, More::Menu),
-    ("ounmenu", 5, More::Menu),
-    ("smenu", 3, More::Menu),
-    ("snoremenu", 7, More::Menu),
-    ("sunmenu", 5, More::Menu),
-    ("tlmenu", 3, More::Menu),
-    ("tlnoremenu", 3, More::Menu),
-    ("tlunmenu", 3, More::Menu),
-    ("tmenu", 2, More::Menu),
-    ("tunmenu", 2, More::Menu),
-    ("unmenu", 4, More::Menu),
-    ("vmenu", 3, More::Menu),
-    ("vnoremenu", 7, More::Menu),
-    ("vunmenu", 5, More::Menu),
-    ("xmenu", 3, More::Menu),
-    ("xnoremenu", 7, More::Menu),
-    ("xunmenu", 5, More::Menu),
-    ("menutranslate", 5, More::Menu),
+    ("emenu", 2, More::Menu(Menus::Pick)),
+    ("popup", 4, More::Menu(Menus::Pop)),
+    ("menu", 2, More::Menu(menus::PLAIN_MENU)),
+    ("noremenu", 6, More::Menu(menus::PLAIN_NOREMENU)),
+    ("nmenu", 3, More::Menu(menus::make(menus::NORMAL, true))),
+    (
+        "nnoremenu",
+        7,
+        More::Menu(menus::make(menus::NORMAL, false)),
+    ),
+    ("amenu", 2, More::Menu(menus::EVERY_MENU)),
+    ("anoremenu", 2, More::Menu(menus::EVERY_NOREMENU)),
+    ("aunmenu", 3, More::Menu(menus::EVERY_UNMENU)),
+    ("cmenu", 3, More::Menu(menus::make(menus::COMMAND, true))),
+    (
+        "cnoremenu",
+        7,
+        More::Menu(menus::make(menus::COMMAND, false)),
+    ),
+    (
+        "cunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::COMMAND,
+        }),
+    ),
+    ("imenu", 3, More::Menu(menus::make(menus::INSERT, true))),
+    (
+        "inoremenu",
+        7,
+        More::Menu(menus::make(menus::INSERT, false)),
+    ),
+    (
+        "iunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::INSERT,
+        }),
+    ),
+    (
+        "nunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::NORMAL,
+        }),
+    ),
+    ("omenu", 3, More::Menu(menus::make(menus::OPERATOR, true))),
+    (
+        "onoremenu",
+        7,
+        More::Menu(menus::make(menus::OPERATOR, false)),
+    ),
+    (
+        "ounmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::OPERATOR,
+        }),
+    ),
+    ("smenu", 3, More::Menu(menus::make(menus::SELECT, true))),
+    (
+        "snoremenu",
+        7,
+        More::Menu(menus::make(menus::SELECT, false)),
+    ),
+    (
+        "sunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::SELECT,
+        }),
+    ),
+    ("tlmenu", 3, More::Menu(menus::make(menus::PROGRAM, true))),
+    (
+        "tlnoremenu",
+        3,
+        More::Menu(menus::make(menus::PROGRAM, false)),
+    ),
+    (
+        "tlunmenu",
+        3,
+        More::Menu(Menus::Remove {
+            modes: menus::PROGRAM,
+        }),
+    ),
+    ("tmenu", 2, More::Menu(menus::make(menus::TIPS, true))),
+    (
+        "tunmenu",
+        2,
+        More::Menu(Menus::Remove { modes: menus::TIPS }),
+    ),
+    ("unmenu", 4, More::Menu(menus::PLAIN_UNMENU)),
+    ("vmenu", 3, More::Menu(menus::make(menus::VISUALS, true))),
+    (
+        "vnoremenu",
+        7,
+        More::Menu(menus::make(menus::VISUALS, false)),
+    ),
+    (
+        "vunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::VISUALS,
+        }),
+    ),
+    ("xmenu", 3, More::Menu(menus::make(menus::VISUAL, true))),
+    (
+        "xnoremenu",
+        7,
+        More::Menu(menus::make(menus::VISUAL, false)),
+    ),
+    (
+        "xunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::VISUAL,
+        }),
+    ),
+    ("menutranslate", 5, More::Menu(Menus::Translate)),
     ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Before(Modifier::Sandbox)),
     ("scriptversion", 7, More::Nothing),
@@ -885,6 +969,15 @@ const CHAINS: ([usize; 256], [usize; NONE]) = {
     (firsts, nexts)
 };
 
+/// The arguments of a mapping or a menu, where a bar in the keys has a backslash before it.
+fn barred(args: &[u8]) -> Vec<u8> {
+    let mut args = args.to_vec();
+    while let Some(at) = args.windows(2).position(|w| w == b"\\|") {
+        args[at..at + 2].copy_from_slice(&[22, b'|']);
+    }
+    args
+}
+
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn is_whole(name: &[u8]) -> bool {
     let mut names = COMMANDS.iter().map(|(full, ..)| *full).chain(maps::NAMES);
@@ -1195,7 +1288,7 @@ impl More {
             | More::Sleep
             | More::Colors(Colors::Match)
             | More::GoTo
-            | More::Menu
+            | More::Menu(Menus::Make { .. })
             | More::Spell(Spell::Say(_))
             | More::WindowKey => Some(Unit::Count),
             _ => None,
@@ -1302,6 +1395,7 @@ impl More {
             self,
             More::Errors(Errors::List | Errors::History, _)
                 | More::Map(_)
+                | More::Menu(_)
                 | More::Registers
                 | More::Marks
                 | More::Buffers
@@ -1529,7 +1623,7 @@ impl Editor {
         let mut args = match what {
             More::Normal => args,
             // The blanks and the newlines at the end belong to a mapping.
-            More::Map(_) => {
+            More::Map(_) | More::Menu(_) => {
                 let args = args.strip_suffix(b"\n").unwrap_or(args);
                 args.trim_ascii_start()
             }
@@ -1553,12 +1647,7 @@ impl Editor {
         };
         match what {
             More::Map(how) => {
-                // A bar in the keys has a backslash before it.
-                let mut args = args.to_vec();
-                while let Some(at) = args.windows(2).position(|w| w == b"\\|") {
-                    args[at..at + 2].copy_from_slice(&[22, b'|']);
-                }
-                return self.map_command(how, &args, out);
+                return self.map_command(how, &barred(args), out);
             }
             More::Normal => return self.normal(range, args, bang, out),
             More::Sort => {
@@ -2069,8 +2158,7 @@ impl Editor {
                 }
             }
             More::Memory { write } => return self.use_session_file(write, bang, args),
-            More::Menu => {}
-            More::PickMenu => return Err(self.blame(args, "E334: Menu not found:")),
+            More::Menu(what) => return self.menu_command(what, bang, range, &barred(args), out),
             More::OldFiles => {
                 let mut list = Vec::new();
                 for (at, name) in self.old_files().enumerate() {
@@ -2184,7 +2272,13 @@ impl Editor {
     }
     /// Type keys as a person would. These are commands of their own, and what they do to an
     /// empty text is for the screen editor to say, as it is for the keys of a person.
-    fn type_keys(&mut self, keys: &[u8], whole: bool, mapped: bool, out: &mut dyn Write) {
+    pub(crate) fn type_keys(
+        &mut self,
+        keys: &[u8],
+        whole: bool,
+        mapped: bool,
+        out: &mut dyn Write,
+    ) {
         let Some(mut typist) = self.typist.take() else {
             return;
         };
@@ -2199,13 +2293,15 @@ impl Editor {
         let mut left = 1000;
         while !self.keys_to_type.is_empty() && left > 0 && self.typist.is_some() {
             left -= 1;
-            let (mut keys, mapped, _) = self.keys_to_type.remove(0);
+            let super::Feed {
+                mut keys, mapped, ..
+            } = self.keys_to_type.remove(0);
             while self
                 .keys_to_type
                 .first()
-                .is_some_and(|next| next.1 == mapped)
+                .is_some_and(|next| next.mapped == mapped)
             {
-                keys.extend(self.keys_to_type.remove(0).0);
+                keys.extend(self.keys_to_type.remove(0).keys);
             }
             let held = self.buffer.hold(true);
             self.feeding = true;

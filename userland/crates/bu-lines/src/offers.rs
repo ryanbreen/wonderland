@@ -24,7 +24,6 @@ const WORDS: &[(&[u8], &[&str])] = &[
     (b"diff_buffer", &[]),
     (b"keymap", &[]),
     (b"locale", &[]),
-    (b"menu", &[]),
     (b"syntime", &[]),
 ];
 /// What can stand in front of the keys of a mapping.
@@ -72,6 +71,10 @@ impl Editor {
             return Some(some(texts(words), false));
         }
         Some(match kind {
+            b"menu" => {
+                let found = self.menu_endings("menu", word)?.1.into_iter();
+                found.map(|ending| ending.text).collect()
+            }
             b"sign" => self.sign_words(word).1,
             b"arglist" => some(self.arguments.clone(), false),
             b"augroup" => some(self.group_names(), false),

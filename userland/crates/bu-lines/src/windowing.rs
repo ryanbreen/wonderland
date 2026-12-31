@@ -130,7 +130,10 @@ impl Editor {
             ("winnr", number(shape.number)),
             ("tabnr", number(shape.page)),
             ("bufnr", number(shape.file)),
-            ("winrow", number(shape.corner.0 + 1)),
+            (
+                "winrow",
+                number(shape.corner.0 + 1 - usize::from(shape.bar)),
+            ),
             ("wincol", number(shape.corner.1 + 1)),
             ("height", number(shape.height)),
             ("width", number(shape.width)),
@@ -138,7 +141,7 @@ impl Editor {
             ("botline", number(shape.bottom)),
             ("leftcol", number(shape.left)),
             ("textoff", number(shape.margin)),
-            ("winbar", Number(0)),
+            ("winbar", number(usize::from(shape.bar))),
             ("terminal", self.phase_of(shape.file).is_some().into()),
             ("quickfix", self.shows_list(shape.file).is_some().into()),
             (

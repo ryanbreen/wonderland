@@ -372,8 +372,7 @@ impl More {
             | More::OldFiles
             | More::CopyName
             | More::Places { .. }
-            | More::Menu
-            | More::PickMenu
+            | More::Menu(_)
             | More::Encoding
             | More::Redraw
             | More::History

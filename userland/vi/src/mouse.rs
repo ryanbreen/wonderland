@@ -265,7 +265,12 @@ impl Drop for Reports {
 enum Spot {
     Nothing,
     Tabs,
-    Edge { id: usize, across: bool },
+    Edge {
+        id: usize,
+        across: bool,
+    },
+    /// The row with the menus of a window, and the column there.
+    Bar(Place, usize),
     /// The text of a window, and the row and the column in it.
     Text(Place, usize, usize),
 }
@@ -302,7 +307,14 @@ impl Visual {
             other.map_or(here, |window| (place.id, window.place().0))
         });
         self.mouse = mouse;
-        key
+        // Moves count while there is a menu, also without a button.
+        let moves = || {
+            self.editor
+                .pulled
+                .is_some()
+                .then(|| Key::Function(FIRST + 1))
+        };
+        key.or_else(moves)
     }
 
     /// What a program in the current window is told of the mouse, if it happened there: xterm's
@@ -343,6 +355,11 @@ impl Visual {
         };
         for place in self.places() {
             let (down, across) = (row.checked_sub(place.row), col.checked_sub(place.col));
+            if let Some(across) =
+                across.filter(|at| place.bar && row + 1 == place.row && *at < place.width)
+            {
+                return Spot::Bar(place, across);
+            }
             let (Some(down), Some(across)) = (down, across) else {
                 continue;
             };
@@ -368,7 +385,7 @@ impl Visual {
         }
         let mut all = vec![row + 1, col + 1, 0, 0, 0, 0, 0, 0];
         let (id, down, across, there) = match self.spot() {
-            Spot::Nothing | Spot::Tabs => return all,
+            Spot::Nothing | Spot::Tabs | Spot::Bar(..) => return all,
             Spot::Text(place, down, across) => {
                 let there = self.in_window_of(&place, |vi| Some(vi.column_at(down, across)));
                 (place.id, down, across, there)
@@ -482,7 +499,7 @@ impl Visual {
         }
         Ok(())
     }
-    fn enter_from(&mut self, id: usize, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn enter_from(&mut self, id: usize, out: &mut dyn Write) -> Result<()> {
         if id == self.windows.current {
             return Ok(());
         }
@@ -610,7 +627,8 @@ impl Visual {
             }
             Act::Press(button @ (Button::Left | Button::Right)) => {
                 let spot = self.spot();
-                let extends = button == Button::Right && self.selects();
+                let model = self.editor.value("mousemodel");
+                let extends = button == Button::Right && self.selects() && model == b"extend";
                 let commands = match button {
                     Button::Left => event.held & CONTROL != 0 && matches!(spot, Spot::Text(..)),
                     _ => event.held & (SHIFT | CONTROL) != 0,
@@ -712,6 +730,24 @@ impl Visual {
         if button == Button::Left && self.press_on_fold(&spot, out)? {
             return Ok(());
         }
+        let pops = self.editor.value("mousemodel").starts_with(b"popup");
+        let beside = matches!(spot, Spot::Edge { .. } | Spot::Nothing | Spot::Bar(..));
+        if self.is_operating() && button == Button::Right && event.held == 0 && pops {
+            let result = self.open_menu(out);
+            self.reset();
+            return result;
+        }
+        if button == Button::Right && event.held & (SHIFT | CONTROL) == 0 && pops && beside {
+            self.take_back();
+            return self.open_menu(out);
+        }
+        if let Spot::Bar(place, across) = &spot {
+            self.take_back();
+            return match button {
+                Button::Left => self.press_bar(place, *across, out),
+                _ => Ok(()),
+            };
+        }
         let labels = button == Button::Left || button == Button::Right && event.held & CONTROL == 0;
         if self.is_operating() && !(matches!(spot, Spot::Tabs) && labels) {
             return self.press_as_motion(button, event, spot, out);
@@ -773,7 +809,7 @@ impl Visual {
                 }
                 return Ok(());
             }
-            Spot::Nothing => {
+            Spot::Bar(..) | Spot::Nothing => {
                 if button == Button::Left && event.held == 0 {
                     self.mouse.grip = self.below();
                     self.mouse.enters = self.window_above().map(|place| place.id);
@@ -832,7 +868,6 @@ impl Visual {
             }
             Button::Right => match self.editor.value("mousemodel") {
                 b"extend" => self.extend(event.held & ALT != 0, event.clicks),
-                // There is no menu, but the cursor goes to where it would be.
                 b"popup_setpos" => {
                     self.take_back();
                     self.follow(self.pos);
@@ -841,11 +876,11 @@ impl Visual {
                         self.unselect();
                         self.point(&place, down, across, out)?;
                     }
-                    Ok(())
+                    self.open_menu(out)
                 }
                 _ => {
                     self.take_back();
-                    Ok(())
+                    self.open_menu(out)
                 }
             },
             Button::Middle if event.held == 0 => {
@@ -1460,7 +1495,7 @@ impl Visual {
     /// The window that the pointer is on or below, where another one has the cursor.
     fn above_other(&mut self) -> Option<Place> {
         let place = match self.spot() {
-            Spot::Text(place, ..) => Some(place),
+            Spot::Text(place, ..) | Spot::Bar(place, _) => Some(place),
             Spot::Edge { id, .. } => self.places().into_iter().find(|place| place.id == id),
             Spot::Nothing => self.window_above(),
             Spot::Tabs => None,

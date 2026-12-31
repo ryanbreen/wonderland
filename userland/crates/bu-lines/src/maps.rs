@@ -287,6 +287,8 @@ mod listed;
 #[derive(Clone, Debug)]
 pub struct Mapping {
     pub keys: Vec<u8>,
+    /// The same as the command that made this has them.
+    pub text: Vec<u8>,
     /// Whether they can be mapped again.
     pub again: bool,
     /// Whether only mappings of a script's own can come in them.
@@ -308,19 +310,33 @@ pub struct Mapping {
 impl Mapping {
     /// The keys as a listing shows them, where a space has a name only at an end.
     pub(crate) fn shown(&self) -> Vec<u8> {
-        let (start, end) = match &self.keys[..] {
-            [] | [b' '] => return shown(&self.keys),
-            keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
-        };
-        let name = |is: bool| if is { &b"<Space>"[..] } else { b"" };
-        let inner = &self.keys[usize::from(start)..self.keys.len() - usize::from(end)];
-        let parts = inner.split(|&b| b == b' ').map(|part| match part {
-            [] => Vec::new(),
-            _ => shown(part),
-        });
-        let inner = parts.collect::<Vec<_>>().join(&b' ');
-        [name(start), &inner, name(end)].concat()
+        shown_keys(&self.keys)
     }
+}
+/// The keys as functions of a script show them, where no space has a name.
+pub(crate) fn plain_keys(keys: &[u8]) -> Vec<u8> {
+    let parts = keys.split(|&b| b == b' ').map(|part| match part {
+        [] => Vec::new(),
+        _ => shown(part),
+    });
+    match keys {
+        [] => shown(keys),
+        _ => parts.collect::<Vec<_>>().join(&b' '),
+    }
+}
+pub(crate) fn shown_keys(keys: &[u8]) -> Vec<u8> {
+    let (start, end) = match keys {
+        [] | [b' '] => return shown(keys),
+        keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
+    };
+    let name = |is: bool| if is { &b"<Space>"[..] } else { b"" };
+    let inner = &keys[usize::from(start)..keys.len() - usize::from(end)];
+    let parts = inner.split(|&b| b == b' ').map(|part| match part {
+        [] => Vec::new(),
+        _ => shown(part),
+    });
+    let inner = parts.collect::<Vec<_>>().join(&b' ');
+    [name(start), &inner, name(end)].concat()
 }
 
 type Table = BTreeMap<Vec<u8>, Mapping>;
@@ -385,6 +401,13 @@ impl Editor {
 }
 
 impl Maps {
+    /// The keys that a mapping types. Vim's reference manual, <Nop>: that alone is none.
+    fn typed_keys(&self, text: &[u8], script: usize) -> Vec<u8> {
+        match text.eq_ignore_ascii_case(b"<nop>") {
+            true => Vec::new(),
+            false => self.keys(text, script),
+        }
+    }
     /// What <Leader> or <LocalLeader> stands for.
     pub(crate) fn set_leader(&mut self, which: usize, keys: Option<Vec<u8>>) {
         self.leaders[which] = keys;
@@ -472,6 +495,8 @@ fn special(name: &str) -> Option<[u8; 2]> {
 
 /// What <Plug>, <SNR>, and <Cmd> are among the keys. No key of a terminal sends one of them.
 pub const PLUG: &[u8; 3] = b"\x80\xfdS";
+/// A key that does nothing: Vim's reference manual, <Ignore>.
+pub const IGNORED_KEY: &[u8; 3] = b"\x80\xfd5";
 pub const SCRIPT_KEY: &[u8; 3] = b"\x80\xfdR";
 pub const COMMAND_KEY: &[u8; 3] = b"\x80\xfdC";
 
@@ -524,7 +549,7 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
         "bar" => b'|',
         "bslash" => b'\\',
         "lt" => b'<',
-        "nop" => return Some(Vec::new()),
+        "ignore" => return Some(IGNORED_KEY.to_vec()),
         "plug" => return Some(PLUG.to_vec()),
         "snr" => return Some(SCRIPT_KEY.to_vec()),
         "cmd" => return Some(COMMAND_KEY.to_vec()),
@@ -617,6 +642,7 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
         }
         let names = [
             (PLUG, "<Plug>"),
+            (IGNORED_KEY, "<Ignore>"),
             (SCRIPT_KEY, "<SNR>"),
             (COMMAND_KEY, "<Cmd>"),
         ];
@@ -973,6 +999,10 @@ impl Editor {
     pub(crate) fn mapped_keys(&self, text: &[u8]) -> Vec<u8> {
         self.maps.keys(text, self.script)
     }
+    /// The keys that a mapping or a menu types.
+    pub(crate) fn typed_keys(&self, text: &[u8]) -> Vec<u8> {
+        self.maps.typed_keys(text, self.script)
+    }
     /// The keys and the mapping of a mode that starts with some keys, or that is for them alone.
     pub(crate) fn map_of(&self, mode: u8, keys: &[u8], exact: bool) -> Option<(Vec<u8>, &Mapping)> {
         let table = MODES.iter().position(|&m| m == mode)?;
@@ -1087,7 +1117,8 @@ impl Editor {
         let script = self.script;
         let (from, to) = (self.maps.keys(from, script), to.trim_ascii_start());
         let keys = Mapping {
-            keys: self.maps.keys(to, script),
+            keys: self.maps.typed_keys(to, script),
+            text: to.to_vec(),
             again: how.again,
             local,
             silent,

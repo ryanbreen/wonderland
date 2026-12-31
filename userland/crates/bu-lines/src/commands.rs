@@ -459,7 +459,7 @@ impl Editor {
     /// Whether the commands that come next wait for the answers to a substitution, or for the
     /// number of a line in a list.
     pub fn waits(&self) -> bool {
-        self.asking.is_some() || self.picks()
+        self.asking.is_some() || self.picks() || self.pulled.is_some()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {

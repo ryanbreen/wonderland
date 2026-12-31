@@ -199,6 +199,8 @@ pub struct Visual {
     pub said: bool,
     /// The number that was typed so far for a list that asks for one.
     pub(crate) picked: String,
+    /// The menu that Editor::pulled shows.
+    pub(crate) pulled: crate::menus::Pulled,
     /// The message comes after what the command printed.
     pub(crate) noted: bool,
     /// Ctrl-C ended the last command, and its own message is on the message line.
@@ -314,6 +316,8 @@ pub struct Visual {
     /// and the command line that it was typed for: its kind, its text, and the place in it.
     pub(crate) expression: (Vec<u8>, bool),
     pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
+    /// The value of the expression that is typed takes the place of that line.
+    pub(crate) rewrites: bool,
     /// What the options with formats make for the window that is drawn now.
     pub(crate) formats: [Vec<bu_lines::status::Item>; 4],
     /// The mode while the windows are drawn, whichever of them is current then.
@@ -706,7 +710,9 @@ impl Visual {
             self.sized = None;
         }
         // A selection can reach the end of its line, past the last character.
-        let past = self.inserting || self.anchor.is_some() || self.beyond || kept;
+        // Vim's reference manual, selection: with "old" a selection does not go past the line.
+        let selects = self.anchor.is_some() && self.editor.value("selection") != b"old";
+        let past = self.inserting || selects || self.beyond || kept;
         self.pos = self.clamp(self.pos, past);
         self.mouse.pulled &= mouse || self.anchor.is_some();
         if self.pos != from || self.anchor.is_none() {
@@ -979,6 +985,7 @@ impl Visual {
             && self.asking.is_none()
             && self.editor.question().is_none()
             && !self.editor.picks()
+            && self.editor.pulled.is_none()
             && self.op.is_none()
             && self.prefix.is_none()
             && self.count == 0
@@ -1031,6 +1038,9 @@ impl Visual {
     }
 
     fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        if self.editor.pulled.is_some() {
+            return self.menu_key(&key, out);
+        }
         if let Some(event) = Event::of(&key) {
             return self.mouse_event(event, out);
         }

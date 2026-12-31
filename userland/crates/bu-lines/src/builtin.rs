@@ -2295,6 +2295,10 @@ impl Editor {
                 Text(kind.into_iter().collect())
             }
             b"maparg" | b"mapcheck" | b"hasmapto" => self.about_maps(name, given)?,
+            b"menu_info" => {
+                let modes = given.get(1).map_or(Ok(Vec::new()), Value::text)?;
+                self.menu_info(&given[0].text()?, &modes)
+            }
             b"maplist" => self.maps_known(number_at(given, 0, 0)? != 0),
             b"mapset" => self.set_map(given)?,
             b"getcompletion" => self.completions(given, out)?,
@@ -2311,7 +2315,15 @@ impl Editor {
                 let keys = given[0].text()?;
                 let (mapped, first) = (!how.contains(&b'n'), how.contains(&b'i'));
                 let at = if first { 0 } else { self.keys_to_type.len() };
-                self.keys_to_type.insert(at, (keys, mapped, first));
+                self.keys_to_type.insert(
+                    at,
+                    super::Feed {
+                        keys,
+                        mapped,
+                        first,
+                        ..Default::default()
+                    },
+                );
                 if how.contains(&b'x') {
                     self.type_now(out)?;
                 }
@@ -2393,10 +2405,16 @@ impl Editor {
             end @ (Coming::End | Coming::Nothing) if !self.keys_to_type.is_empty() => end,
             coming => return coming,
         };
-        let (keys, mapped, _) = self.keys_to_type.remove(0);
-        let (first, rest) = ahead.split(&keys);
+        let feed = self.keys_to_type.remove(0);
+        let (first, rest) = ahead.split(&[&feed.before[..], &feed.keys].concat());
         if !rest.is_empty() {
-            self.keys_to_type.insert(0, (rest, mapped, true));
+            let rest = super::Feed {
+                before: Vec::new(),
+                keys: rest,
+                first: true,
+                ..feed
+            };
+            self.keys_to_type.insert(0, rest);
         }
         match first.is_empty() {
             true => end,
@@ -2668,14 +2686,14 @@ impl Editor {
                     .abbreviation(mode == b'c', &keys)
                     .filter(|_| mode != b'n')
                 {
-                    Some(own) => return Ok(Text(own.shown())),
+                    Some(own) => return Ok(Text(super::maps::plain_keys(&own.keys))),
                     None => continue,
                 }
             }
             let Some((_, mapping)) = self.map_of(mode, &keys, exact) else {
                 continue;
             };
-            return Ok(Text(mapping.shown()));
+            return Ok(Text(super::maps::plain_keys(&mapping.keys)));
         }
         Ok(match number_at(given, 3, 0)? {
             0 => Text(Vec::new()),
@@ -2741,6 +2759,8 @@ pub struct Shape {
     pub cell: (usize, usize),
     /// Where it is on the screen, from 0, and how many columns are left of its text.
     pub corner: (usize, usize),
+    /// Whether the row above that has its menus.
+    pub bar: bool,
     pub margin: usize,
     /// The number of its argument list, and which file of it this is.
     pub arguments: (usize, usize),

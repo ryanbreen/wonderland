@@ -37,6 +37,8 @@ enum Kind {
     Groups,
     /// The arguments of `:sign`.
     Signs,
+    /// The paths of menus.
+    Menus,
     /// Another command.
     Command,
 }
@@ -79,6 +81,8 @@ impl Kind {
             "match" | "2match" | "3match" => Self::Groups,
             "sign" => Self::Signs,
             "tag" | "stag" | "tselect" | "stselect" | "tjump" | "stjump" => Self::Tags,
+            "emenu" | "popup" => Self::Menus,
+            name if name.ends_with("menu") => Self::Menus,
             "vertical" | "aboveleft" | "leftabove" | "belowright" | "rightbelow" | "topleft"
             | "botright" | "tab" | "windo" | "tabdo" | "bufdo" | "argdo" => Self::Command,
             _ => return None,
@@ -222,6 +226,10 @@ impl Editor {
                 let from = line.len() - words.len() + at;
                 return Some((from, all.into_iter().map(plain).collect()));
             }
+            if let Kind::Menus = kind {
+                let (at, all) = self.menu_endings(name, args)?;
+                return Some((line.len() - args.len() + at, all));
+            }
             let words = words.strip_prefix(b">>").unwrap_or(words);
             let word =
                 last(words, |b| b == b' ' || b == b'\t').map_or(words, |at| &words[at + 1..]);
@@ -284,7 +292,7 @@ impl Editor {
                     all.into_iter().filter(same).map(plain).collect()
                 }
                 Kind::Options => return Some(self.option_endings(line, word)),
-                Kind::Command | Kind::Signs => return None,
+                Kind::Command | Kind::Signs | Kind::Menus => return None,
             };
             return Some((line.len() - word.len(), found));
         }

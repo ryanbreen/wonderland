@@ -161,7 +161,8 @@ impl Visual {
         if !always && (self.literal || self.expansion > 0 && !self.editor.flag("remap")) {
             return None;
         }
-        let asks = self.editor.question().is_some() || self.editor.picks();
+        let asks =
+            self.editor.question().is_some() || self.editor.picks() || self.editor.pulled.is_some();
         let filtered = self.editor.has_filters() == Some(false);
         if asks || filtered || self.is_taking_a_character() {
             return None;
@@ -391,6 +392,18 @@ impl Visual {
         self.failed = false;
     }
 
+    /// Type the keys of feedkeys() or of a menu.
+    pub(crate) fn type_fed(&mut self, feed: bu_lines::Feed, out: &mut dyn io::Write) {
+        if !feed.before.is_empty() {
+            self.expand(&feed.before, 1, false, false, out);
+        }
+        let silent = self.silent;
+        self.silent |= feed.silent;
+        self.local = feed.local;
+        self.expand(&feed.keys, 1, feed.mapped, false, out);
+        self.silent = silent;
+    }
+
     /// Type the keys of a mapping or a register, until one of them fails. The first is
     /// itself with `skip`.
     pub(crate) fn expand(
@@ -431,10 +444,16 @@ impl Visual {
                 let other = local && self.waiting.is_empty() && key != SCRIPT;
                 self.literal = !mapped || std::mem::take(&mut first) && skip || other;
                 self.key(key, out);
-                while self.editor.keys_to_type.first().is_some_and(|keys| keys.2) && !self.failed {
+                while self
+                    .editor
+                    .keys_to_type
+                    .first()
+                    .is_some_and(|keys| keys.first)
+                    && !self.failed
+                {
                     // Vim's reference manual, feedkeys(): these come before the rest.
-                    let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
-                    self.expand(&keys, 1, mapped, false, out);
+                    let feed = self.editor.keys_to_type.remove(0);
+                    self.type_fed(feed, out);
                 }
                 // Measured: here a selection takes closed folds at each key, not under :normal.
                 if !self.normal {
@@ -477,7 +496,7 @@ impl Typist for Visual {
         // A command since the last keys can have left a shorter line.
         let kept = self.keep_places();
         self.find_places(&kept);
-        self.pos = self.clamp(Pos::new(row, col), false);
+        self.pos = self.clamp(Pos::new(row, col), self.anchor.is_some());
         // Measured: a timer or a mapping with <Cmd> types these for a command of their own, and what
         // the user was typing goes on after them.
         let held = self.is_within().then(|| self.hold_mode(false));
@@ -489,6 +508,7 @@ impl Typist for Visual {
         let again = std::mem::take(&mut self.repeating);
         let said = std::mem::take(&mut self.said);
         self.failed = false;
+        self.local = std::mem::take(&mut self.editor.own_keys);
         let end = self.coming.open(Vec::new(), End::Escape);
         self.expand(keys, 1, mapped, false, out);
         self.coming.close(end);
@@ -733,6 +753,10 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
 pub(crate) fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
     let mut keys = Vec::new();
     while let Some(unit) = bytes.units().next() {
+        if let Some(rest) = bytes.strip_prefix(bu_lines::IGNORED_KEY) {
+            bytes = rest;
+            continue;
+        }
         // The bytes of a character are its own, also where they look like a key.
         match unit.width() {
             1 => keys.extend(decode(&mut bytes)),

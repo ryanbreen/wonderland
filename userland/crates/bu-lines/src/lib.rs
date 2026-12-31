@@ -59,6 +59,7 @@ mod lists;
 mod locks;
 mod maps;
 mod memory;
+pub mod menus;
 mod messages;
 mod modelines;
 mod modifiers;
@@ -134,7 +135,7 @@ pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
     modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
-    WindowCommand, CLICK, MOUSE, SPECIAL,
+    WindowCommand, CLICK, IGNORED_KEY, MOUSE, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
@@ -250,6 +251,21 @@ pub struct Options {
 
 /// Stands where :redraw came in what commands print for a screen.
 pub const REDRAWN: &[u8] = b"\x1b[2J";
+
+/// Keys that a command types when it is done.
+#[derive(Clone, Debug, Default)]
+pub struct Feed {
+    /// Keys before the others that are never mapped.
+    pub before: Vec<u8>,
+    pub keys: Vec<u8>,
+    pub mapped: bool,
+    /// Whether they come before the rest of a mapping.
+    pub first: bool,
+    /// Whether only mappings of a script's own can come in them.
+    pub local: bool,
+    /// Whether the message line shows no command that they type.
+    pub silent: bool,
+}
 
 #[derive(Default)]
 pub struct Editor {
@@ -533,9 +549,10 @@ pub struct Editor {
     counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
     pub view: Option<(usize, usize, usize)>,
-    /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
-    /// a mapping.
-    pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,
+    /// Keys of feedkeys() and of menus.
+    pub keys_to_type: Vec<Feed>,
+    /// Only the mappings of a script itself count for the keys that come next.
+    pub own_keys: bool,
     /// The command line that is typed: its kind, its text, and the place in it.
     pub typing: Option<(u8, Vec<u8>, usize)>,
     /// Whether a function changed that.
@@ -553,6 +570,9 @@ pub struct Editor {
     hiding: bool,
     /// The keys that are typed now are those of feedkeys(), and not of :normal.
     pub feeding: bool,
+    menus: menus::AllMenus,
+    /// The menu that waits for a key or the mouse.
+    pub pulled: Option<menus::Shown>,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()

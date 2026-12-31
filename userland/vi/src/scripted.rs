@@ -118,8 +118,8 @@ impl Visual {
         let mut left = 1000;
         while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
             left -= 1;
-            let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
-            self.expand(&keys, 1, mapped, false, out);
+            let feed = self.editor.keys_to_type.remove(0);
+            self.type_fed(feed, out);
         }
         self.editor.keys_to_type.clear();
     }
@@ -193,6 +193,7 @@ impl Visual {
             self.expression = (line, self.editor.is_boxed());
         }
         self.leave_prompt(EXPRESSION, Some(&line_typed), out);
+        let rewrites = self.rewrites;
         self.leave_expression();
         self.return_prompt();
         self.watch_mode(out);
@@ -225,6 +226,14 @@ impl Visual {
             }
             // What was typed so far stays.
             self.complain(error);
+            return Ok(());
+        }
+        if rewrites && self.asking.is_some() {
+            let at = self.editor.typing.as_ref().filter(|_| self.editor.retyped);
+            let at = at.map_or(text.len(), |(_, _, at)| *at);
+            self.editor.retyped = false;
+            self.take_offers();
+            self.prompt.start(text, at);
             return Ok(());
         }
         self.take_prompt();
@@ -265,7 +274,7 @@ impl Visual {
     }
     /// Go back to the command line that an expression was typed for, if there was one.
     pub(crate) fn leave_expression(&mut self) {
-        self.asking = None;
+        (self.asking, self.rewrites) = (None, false);
         if let Some((kind, line, col)) = self.outer.take() {
             self.asking = Some(kind);
             self.prompt.start(line, col);
@@ -371,6 +380,7 @@ impl Visual {
             place: (self.pos.row, self.pos.col),
             cell: self.cursor_cell(),
             corner: (place.row + self.tab_rows(), place.col),
+            bar: place.bar,
             margin: self.margin(),
             arguments: self.editor.argument_at(),
             folder: self.editor.folder.clone(),

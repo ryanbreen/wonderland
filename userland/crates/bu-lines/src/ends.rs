@@ -219,7 +219,7 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             _ => end(editor, args, 0, Ends::Comment),
         },
         // The keys can have a bar with Ctrl-V in front of it.
-        More::Map(_) => {
+        More::Map(_) | More::Menu(_) => {
             let mut at = 0;
             while at < args.len() && args[at] != b'|' && !(editor.executes && args[at] == b'\n') {
                 at += match args[at..] {

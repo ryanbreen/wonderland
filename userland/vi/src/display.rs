@@ -1575,10 +1575,20 @@ impl Visual {
         let own = command.starts_with(b"com");
         let places = [&b"marks"[..], b"ju", b"changes"];
         let places = places.iter().any(|name| command.starts_with(name));
+        let menus = self.editor.lists_menus();
         pager.screen(&self.drawn, rows, cols, |line| {
             let title = TITLES.iter().any(|title| line.starts_with(title));
             if let Some(part) = title.then_some(Part::Title).or(part_of(line)) {
                 return dressed(self.look_of(part), line);
+            }
+            if menus {
+                let start = line.trim_ascii_start();
+                if start.first().is_some_and(u8::is_ascii_digit) {
+                    let at = line.len() - start.len();
+                    let at = at + start.iter().position(|b| *b == b' ').map_or(0, |at| at + 1);
+                    let name = dressed(self.look_of(Part::Directory), &line[at..]);
+                    return [&line[..at], &name].concat();
+                }
             }
             if let Some(at) = places.then(|| self.own_text(line)).flatten() {
                 let text = dressed(self.look_of(Part::Directory), &line[at..]);
@@ -1660,6 +1670,7 @@ impl Visual {
         let mut drawn = self.draw(here);
         self.draw_popups(&mut drawn.lines, 0..rows - below, true);
         self.draw_matches(&mut drawn);
+        self.draw_pulled(&mut drawn);
         if self.inserting && self.completing().is_some() {
             drawn.ruler = None;
         }

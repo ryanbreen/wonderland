@@ -48,7 +48,7 @@ fn set_widths(all: Vec<[i64; 3]>) -> Vec<[i64; 3]> {
 
 /// Where the word starts that a command line ends with, and what kind of name it is.
 /// Vim's reference manual, cmdline-completion and :command-completion.
-fn kind_of_word(editor: &Editor, line: &[u8]) -> (usize, Vec<u8>) {
+pub(crate) fn kind_of_word(editor: &Editor, line: &[u8]) -> (usize, Vec<u8>) {
     let mut rest = line;
     loop {
         let Some(after) = after_address(rest) else {
@@ -130,6 +130,8 @@ fn kind_of_word(editor: &Editor, line: &[u8]) -> (usize, Vec<u8>) {
                 rest = &words[bar.unwrap_or(0) + 1..];
                 continue;
             }
+            "emenu" | "popup" => return (last, b"menu".to_vec()),
+            name if name.ends_with("menu") => return (last, b"menu".to_vec()),
             "set" | "setlocal" | "setglobal" => {
                 let word = &line[last..];
                 return match word.iter().position(|b| *b == b'=') {

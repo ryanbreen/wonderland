@@ -22,6 +22,7 @@ mod infos;
 mod insert;
 mod layout;
 mod line_window;
+mod menus;
 mod motion;
 mod mouse;
 mod nesting;
