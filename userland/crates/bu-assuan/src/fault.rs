@@ -96,7 +96,8 @@ faults! {
     NO_INQUIRY = 281, "Unknown IPC inquire";
     BAD_RESET_CODE = 322, "Bad reset code";
     NO_PERMISSION = 32769, "Permission denied";
-    BUSY = 32780, "Address already in use";
+    IN_USE = 32770, "Address already in use";
+    BUSY = 32787, "Device or resource busy";
     NO_DEVICE = 32848, "No such device";
     NO_FILE = 32849, "No such file or directory";
     NO_TERMINAL = 32870, "Inappropriate ioctl for device";
@@ -159,7 +160,7 @@ impl Fault {
             io::ErrorKind::NotFound => NO_FILE,
             io::ErrorKind::PermissionDenied => NO_PERMISSION,
             io::ErrorKind::AlreadyExists => EXISTS,
-            io::ErrorKind::AddrInUse => BUSY,
+            io::ErrorKind::AddrInUse => IN_USE,
             _ => return Self::new(source, GENERAL).with(e.to_string()),
         };
         Self::new(source, own)

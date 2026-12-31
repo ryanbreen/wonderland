@@ -46,7 +46,7 @@ impl Place {
         Self(path)
     }
     fn open(&self) -> Card {
-        device::open(self.0.to_str()).unwrap()
+        open(&self.0).unwrap()
     }
     fn openpgp(&self) -> OpenPgp {
         OpenPgp::choose(self.open()).map_err(|own| own.1).unwrap()
@@ -54,6 +54,9 @@ impl Place {
     fn piv(&self) -> Piv {
         Piv::choose(self.open()).map_err(|own| own.1).unwrap()
     }
+}
+fn open(place: &std::path::Path) -> super::Result<Card> {
+    device::named(place.to_str())[0].open()
 }
 fn usual() -> Place {
     Place::new(StandIn::new(), || Reader::new(Level::Long, 3072))
@@ -295,12 +298,9 @@ fn a_touch_and_a_reader_without_a_card() {
         own
     };
     let place = Place::new(StandIn::new(), empty);
-    let own = device::open(place.0.to_str());
+    let own = open(&place.0);
     assert!(matches!(own, Err(Fault::Empty)));
-    assert!(matches!(
-        device::open(Some("/no/such/reader")),
-        Err(Fault::NoReader)
-    ));
+    assert_eq!(device::named(Some("/no/such/reader")), []);
 }
 #[test]
 fn keys_for_an_identity() {

@@ -14,13 +14,14 @@ pub mod ccid;
 pub mod command;
 pub mod device;
 pub mod openpgp;
+mod pcsc;
 pub mod piv;
 #[cfg(test)]
 mod tests;
 pub mod tlv;
 
 pub use command::Card;
-pub use device::{open, readers, Reader};
+pub use device::{named, readers, Reader};
 
 use std::{fmt, io};
 

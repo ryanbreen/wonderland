@@ -2,7 +2,7 @@
 use super::{
     ccid::{Ccid, Pipe, Shape},
     command::{Card, Link},
-    Fault, Result,
+    pcsc, Fault, Result,
 };
 use bu_sys::usb;
 use std::{
@@ -19,7 +19,8 @@ use std::{
 /// A reader that is plugged in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reader {
-    /// Vendor, product, serial number, and which of several slots, or the path of a socket.
+    /// Vendor, product, serial number, and which of several slots, or the path of a socket, or what
+    /// the service of the system calls it.
     pub name: String,
     place: Place,
 }
@@ -28,6 +29,8 @@ enum Place {
     /// The file of a device, and the interface that is the reader.
     Usb(PathBuf, Interface),
     Socket(PathBuf),
+    /// One that the system's own service has, which `name` is its name for.
+    Service,
 }
 /// An interface for smart cards of a device on USB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +88,18 @@ pub fn interfaces(raw: &[u8]) -> Vec<Interface> {
     out
 }
 
-/// The readers of USB that this system lists. Only Linux lets a program have a device.
+/// The readers that are plugged in. One that a program can have by itself comes first, and can be
+/// there a second time as one of the service.
 pub fn readers() -> Vec<Reader> {
+    let mut all = devices();
+    all.extend(pcsc::readers().into_iter().map(|name| Reader {
+        name,
+        place: Place::Service,
+    }));
+    all
+}
+/// The readers of USB that this system lists. Only Linux lets a program have a device.
+fn devices() -> Vec<Reader> {
     let list = fs::read_dir("/sys/bus/usb/devices").into_iter().flatten();
     let mut out = Vec::new();
     for entry in list.flatten() {
@@ -117,33 +130,28 @@ pub fn readers() -> Vec<Reader> {
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
-/// The reader of a name: the path of a socket, the name that `readers` gives, the beginning of one,
-/// or any if there is no name.
-pub fn reader(name: Option<&str>) -> Result<Reader> {
+/// The readers of a name, which is the path of a socket, the name that `readers` gives, or the
+/// beginning of one. Without a name these are all.
+pub fn named(name: Option<&str>) -> Vec<Reader> {
     if let Some(path) = name.filter(|own| own.starts_with('/')) {
         let kind = fs::metadata(path).map(|own| own.file_type());
-        if !kind.is_ok_and(|own| own.is_socket()) {
-            return Err(Fault::NoReader);
-        }
-        return Ok(Reader {
+        let there = kind.is_ok_and(|own| own.is_socket());
+        let own = there.then(|| Reader {
             name: path.into(),
             place: Place::Socket(path.into()),
         });
+        return own.into_iter().collect();
     }
     let wanted = name.unwrap_or_default().to_uppercase();
-    let mut all = readers().into_iter();
-    all.find(|own| own.name.starts_with(&wanted))
-        .ok_or(Fault::NoReader)
-}
-/// The card in the reader of this name.
-pub fn open(name: Option<&str>) -> Result<Card> {
-    let own = reader(name)?;
-    own.open()
+    let mut all = readers();
+    all.retain(|own| own.name.to_uppercase().starts_with(&wanted));
+    all
 }
 impl Reader {
     pub fn open(&self) -> Result<Card> {
         let (pipe, shape): (Box<dyn Pipe>, Shape) = match &self.place {
             Place::Usb(file, own) => (Box::new(Usb::open(file, *own)?), own.shape),
+            Place::Service => return Card::start(pcsc::link(&self.name)?, self.name.clone()),
             Place::Socket(path) => {
                 let mut stream = UnixStream::connect(path)?;
                 // A reader that serves someone else says nothing.

@@ -472,8 +472,9 @@ impl Agent {
         let life = u64::from(set.number("card-timeout", 0));
         held.life = (life > 0).then(|| Duration::from_secs(life));
         // An empty reader is passed over for one with a card.
-        let mut why = not(fault::NO_DEVICE);
-        for reader in Self::readers(name.as_deref()) {
+        use bu_card::Fault as Own;
+        let mut why = Own::NoReader;
+        for reader in bu_card::named(name.as_deref()) {
             match reader.open().and_then(|own| OpenPgp::choose(own).map_err(|own| own.1)) {
                 Ok(own) => {
                     held.card = Some(own);
@@ -481,16 +482,11 @@ impl Agent {
                     self.wake();
                     return Ok(());
                 }
-                Err(e) => why = said(e),
+                Err(own) if matches!(why, Own::NoReader | Own::Empty) => why = own,
+                Err(_) => {}
             }
         }
-        Err(why)
-    }
-    fn readers(name: Option<&str>) -> Vec<bu_card::Reader> {
-        match name {
-            None => bu_card::readers(),
-            Some(_) => bu_card::device::reader(name).into_iter().collect(),
-        }
+        Err(said(why))
     }
     fn count_card(&self) {
         self.card.fetch_add(1, Ordering::Relaxed);

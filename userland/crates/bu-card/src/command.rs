@@ -10,6 +10,10 @@ pub trait Link: Send {
     fn holds(&mut self) -> Result<bool>;
     /// Whether commands with lengths of two bytes get through.
     fn long(&self) -> bool;
+    /// Whether that is not sure, so that parts are better where the card takes them.
+    fn doubts(&self) -> bool {
+        false
+    }
     fn exchange(&mut self, command: &[u8]) -> Result<Vec<u8>>;
 }
 
@@ -97,7 +101,9 @@ impl Card {
         let fits = data.len() <= 255 && most <= 256;
         // An answer that is longer than a short command can have comes in several.
         match long {
-            Some([command, answer]) if !fits && data.len() + 9 <= command => {
+            Some([command, answer])
+                if !fits && data.len() + 9 <= command && !(self.parts && self.link.doubts()) =>
+            {
                 self.whole(head, data, most.min(answer), true)
             }
             _ if data.len() <= 255 => self.whole(head, data, most.min(256), false),

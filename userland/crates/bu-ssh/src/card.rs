@@ -53,8 +53,16 @@ impl Place {
             Self::Any => None,
             Self::In(name) => Some(&name[..]),
         };
-        let card = bu_card::open(name)?;
-        Piv::choose(card).map_err(|(_, fault)| fault.into())
+        // An empty reader is passed over for one with a card.
+        let mut why = Fault::NoReader;
+        for reader in bu_card::named(name) {
+            match reader.open().and_then(|own| Piv::choose(own).map_err(|own| own.1)) {
+                Ok(own) => return Ok(own),
+                Err(own) if matches!(why, Fault::NoReader | Fault::Empty) => why = own,
+                Err(_) => {}
+            }
+        }
+        Err(why.into())
     }
 }
 
