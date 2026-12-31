@@ -1,4 +1,5 @@
-//! OPENSSL and OPENSSL-LISTEN: a TCP connection with TLS (RFC 8446 and RFC 5246).
+//! OPENSSL and OPENSSL-LISTEN: a TCP connection with TLS (RFC 8446 and RFC 5246), and the same
+//! over UDP with DTLS (RFC 6347).
 use super::{
     address::{path, Address, Kind},
     log::*,
@@ -8,6 +9,7 @@ use super::{
 use bu_cipher::der::Der;
 use bu_sys::accounts::session::{read_password, wait_ready, Ready};
 use bu_tls::{
+    dtls::{self, Carrier, Link, Stream},
     names,
     server::{Agreed, Callers, Failure as Refusal, Keeps, Server, Site, Sites},
     x509::{self, View},
@@ -16,10 +18,10 @@ use bu_tls::{
 use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
-    net::{Shutdown, TcpStream},
-    os::fd::AsFd,
+    net::{Shutdown, SocketAddr, TcpStream, UdpSocket},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The most that waits for a peer that does not read. What TLS itself answers comes to no more
@@ -32,36 +34,69 @@ const RECORD: usize = 16384;
 /// How many authorities may come between a client and one that is trusted.
 const DEPTH: usize = 100;
 
+/// Wait until a socket can be read, or written, for as long as the limit says, and tell whether it
+/// can. A signal that stops socat ends the wait.
+fn wait(socket: BorrowedFd<'_>, read: bool, limit: Option<Duration>) -> io::Result<bool> {
+    let end = limit.map(|limit| Instant::now() + limit);
+    loop {
+        if stopping().is_some() {
+            return Err(io::Error::other("a signal came"));
+        }
+        let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+        let step = Duration::from_millis(500);
+        let mut fds = [Ready::new(socket, read, !read)];
+        match wait_ready(&mut fds, Some(left.map_or(step, |left| left.min(step)))) {
+            Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
+            _ if fds[0].ready => return Ok(true),
+            _ if left.is_some_and(|left| left.is_zero()) => return Ok(false),
+            _ => {}
+        }
+    }
+}
+
+/// A UDP socket with a peer.
+struct Udp(UdpSocket, SocketAddr);
+impl Carrier for Udp {
+    fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
+        loop {
+            match self.0.send(datagram) {
+                Ok(_) => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    wait(self.0.as_fd(), false, None)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    fn receive(&mut self, buffer: &mut [u8], limit: Option<Duration>) -> io::Result<usize> {
+        loop {
+            match self.0.recv_from(buffer) {
+                Ok((size, from)) if from == self.1 => return Ok(size),
+                // It came before the socket had a peer.
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    if limit == Some(Duration::ZERO) || !wait(self.0.as_fd(), true, limit)? {
+                        return Err(e);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
 /// The connection under TLS. The handshake waits for the peer, and nothing after it does.
-struct Wire {
+struct Flow {
     stream: TcpStream,
     /// What is still to go out.
     out: Vec<u8>,
     waits: bool,
+    /// Whether nothing more goes out.
+    is_mute: bool,
 }
-impl Wire {
-    fn new(stream: TcpStream) -> io::Result<Self> {
-        stream.set_nonblocking(true)?;
-        Ok(Self {
-            stream,
-            out: Vec::new(),
-            waits: true,
-        })
-    }
-    /// Wait until the socket can be read, or written. A signal that stops socat ends the wait.
-    fn wait(&self, read: bool) -> io::Result<()> {
-        loop {
-            if stopping().is_some() {
-                return Err(io::Error::other("a signal came"));
-            }
-            let mut fds = [Ready::new(self.stream.as_fd(), read, !read)];
-            match wait_ready(&mut fds, Some(Duration::from_millis(500))) {
-                Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
-                _ if fds[0].ready => return Ok(()),
-                _ => {}
-            }
-        }
-    }
+impl Flow {
     /// Send what waits, as far as the peer takes it.
     fn push(&mut self) -> io::Result<()> {
         let mut at = 0;
@@ -73,7 +108,7 @@ impl Wire {
                 Ok(size) => at += size,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => match self.waits {
-                    true => self.wait(false)?,
+                    true => drop(wait(self.stream.as_fd(), false, None)?),
                     false => break Ok(()),
                 },
                 Err(e) => break Err(e),
@@ -96,7 +131,7 @@ impl Wire {
         Ok(())
     }
 }
-impl Drop for Wire {
+impl Drop for Flow {
     /// The alert about a failed handshake still goes out. After the handshake the connection can
     /// belong to another process, which goes on with it.
     fn drop(&mut self) {
@@ -105,30 +140,120 @@ impl Drop for Wire {
         }
     }
 }
-impl Read for Wire {
+impl Read for Flow {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.waits {
             self.push()?;
         }
         loop {
             match self.stream.read(buffer) {
-                Err(e) if e.kind() == ErrorKind::WouldBlock && self.waits => self.wait(true)?,
+                Err(e) if e.kind() == ErrorKind::WouldBlock && self.waits => {
+                    wait(self.stream.as_fd(), true, None)?;
+                }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 result => return result,
             }
         }
     }
 }
-impl Write for Wire {
+impl Write for Flow {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if self.out.len() > ROOM {
             return Err(io::Error::other("the peer does not read"));
         }
-        self.out.extend(data);
+        if !self.is_mute {
+            self.out.extend(data);
+        }
         Ok(data.len())
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// What carries the records of TLS: TCP, or DTLS over UDP, whose datagrams go out at once.
+enum Wire {
+    Tcp(Flow),
+    Datagrams {
+        stream: Box<Stream<Udp>>,
+        is_mute: bool,
+    },
+}
+impl Wire {
+    fn new(stream: TcpStream) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self::Tcp(Flow {
+            stream,
+            out: Vec::new(),
+            waits: true,
+            is_mute: false,
+        }))
+    }
+    fn datagrams(stream: Stream<Udp>) -> Self {
+        Self::Datagrams {
+            stream: Box::new(stream),
+            is_mute: false,
+        }
+    }
+    fn socket(&self) -> io::Result<OwnedFd> {
+        match self {
+            Self::Tcp(own) => own.stream.as_fd().try_clone_to_owned(),
+            Self::Datagrams { stream, .. } => stream.get_ref().0.as_fd().try_clone_to_owned(),
+        }
+    }
+    fn push(&mut self) -> io::Result<()> {
+        match self {
+            Self::Tcp(own) => own.push(),
+            Self::Datagrams { .. } => Ok(()),
+        }
+    }
+    fn put(&mut self, data: &mut Vec<u8>) -> io::Result<()> {
+        if let Self::Tcp(own) = self {
+            return own.put(data);
+        }
+        self.write_all(data)?;
+        data.clear();
+        self.flush()
+    }
+    fn is_waiting(&self) -> bool {
+        matches!(self, Self::Tcp(own) if !own.out.is_empty())
+    }
+    /// The handshake is over.
+    fn go_on(&mut self) {
+        match self {
+            Self::Tcp(own) => own.waits = false,
+            Self::Datagrams { stream, .. } => stream.go_on(),
+        }
+    }
+    /// Send nothing any more but what waits already.
+    fn mute(&mut self) {
+        match self {
+            Self::Tcp(own) => own.is_mute = true,
+            Self::Datagrams { is_mute, .. } => *is_mute = true,
+        }
+    }
+}
+impl Read for Wire {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(own) => own.read(buffer),
+            Self::Datagrams { stream, .. } => stream.read(buffer),
+        }
+    }
+}
+impl Write for Wire {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(own) => own.write(data),
+            Self::Datagrams { is_mute: true, .. } => Ok(data.len()),
+            Self::Datagrams { stream, .. } => stream.write(data),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Tcp(own) => own.flush(),
+            Self::Datagrams { stream, .. } => stream.flush(),
+        }
     }
 }
 
@@ -208,14 +333,14 @@ impl Secure {
             Side::Server(own) => &mut own.wire,
         }
     }
-    pub fn socket(&mut self) -> io::Result<TcpStream> {
-        self.wire().stream.try_clone()
+    pub fn socket(&mut self) -> io::Result<OwnedFd> {
+        self.wire().socket()
     }
     /// Whether something still has to go out.
     pub fn is_waiting(&self) -> bool {
         match &self.side {
-            Side::Client(own) => !own.get_ref().out.is_empty(),
-            Side::Server(own) => !own.wire.out.is_empty(),
+            Side::Client(own) => own.get_ref().is_waiting(),
+            Side::Server(own) => own.wire.is_waiting(),
         }
     }
     pub fn is_ready(&self) -> bool {
@@ -266,11 +391,10 @@ impl Secure {
         match &mut self.side {
             Side::Client(own) => {
                 // It would say its end at the latest when it goes, so it always believes that it has.
-                let said = own.get_ref().out.len();
-                let _ = own.finish();
                 if !ordinary {
-                    own.get_mut().out.truncate(said);
+                    own.get_mut().mute();
                 }
+                let _ = own.finish();
             }
             Side::Server(_) if !ordinary => {}
             Side::Server(own) => {
@@ -281,18 +405,18 @@ impl Secure {
         }
         let wire = self.wire();
         let _ = wire.push();
-        if !ordinary {
-            let _ = wire.stream.shutdown(Shutdown::Write);
+        if let (Wire::Tcp(own), false) = (wire, ordinary) {
+            let _ = own.stream.shutdown(Shutdown::Write);
         }
     }
     /// End the connection. What has come and nobody reads, such as a ticket for a next session,
     /// would make the system take back what the peer has not read yet.
     pub fn hang_up(&mut self, ordinary: bool) {
         self.end(ordinary);
-        let wire = self.wire();
+        let Wire::Tcp(own) = self.wire() else { return };
         let mut rest = [0; 4096];
         let mut most = 64;
-        while most > 0 && matches!(wire.stream.read(&mut rest), Ok(1..)) {
+        while most > 0 && matches!(own.stream.read(&mut rest), Ok(1..)) {
             most -= 1;
         }
     }
@@ -309,6 +433,8 @@ pub(super) struct Terms {
     site: Option<Rc<Site>>,
     size: usize,
     fragment: Option<u16>,
+    /// How long the handshake over datagrams may take.
+    limit: Option<Duration>,
 }
 
 fn unread(what: &str, name: &[u8], e: &io::Error) -> Failure {
@@ -317,8 +443,11 @@ fn unread(what: &str, name: &[u8], e: &io::Error) -> Failure {
 fn load(what: &str, name: &[u8]) -> Result<Vec<u8>> {
     std::fs::read(path(name)).map_err(|e| unread(what, name, &e))
 }
-fn version(text: &[u8], newest: bool) -> Result<Version> {
+fn version(text: &[u8], newest: bool, datagrams: bool) -> Result<Version> {
     Ok(match &text.to_ascii_uppercase()[..] {
+        // The first DTLS came from TLS 1.1 (RFC 4347), and nothing here speaks it.
+        b"DTLS1" | b"DTLS1.0" if datagrams => Version::Tls11,
+        b"DTLS1.2" if datagrams => Version::Tls12,
         b"SSL3" | b"SSLV3" if !newest => Version::Tls10,
         b"TLS1" | b"TLS1.0" => Version::Tls10,
         b"TLS1.1" => Version::Tls11,
@@ -371,13 +500,21 @@ fn all_in(name: &[u8]) -> Vec<u8> {
 impl Terms {
     pub fn new(ctx: &mut Context, a: &Address) -> Result<Self> {
         let o = &a.options;
-        let serves = a.kind == Kind::SecureListen;
-        let bound = |name: &str, newest| o.text(name).map(|text| version(text, newest)).transpose();
+        let serves = matches!(a.kind, Kind::SecureListen | Kind::DatagramListen);
+        let datagrams = matches!(a.kind, Kind::Datagram | Kind::DatagramListen);
+        let bound = |name: &str, newest| {
+            let text = o.text(name);
+            text.map(|text| version(text, newest, datagrams))
+                .transpose()
+        };
         let oldest = bound("openssl-min-proto-version", false)?.unwrap_or(Version::Tls12);
         let newest = bound("openssl-max-proto-version", true)?.unwrap_or(Version::Tls13);
-        let too_old = serves && newest < Version::Tls12;
+        let too_old = (serves || datagrams) && newest < Version::Tls12;
         if oldest > newest && o.text("openssl-min-proto-version").is_some() || too_old {
             return Err(fail("no version of TLS is left"));
+        }
+        if datagrams && oldest > Version::Tls12 {
+            return Err(fail("no version of DTLS is left"));
         }
         if let Some(text) = o.text("openssl-compress") {
             if !matches!(text, b"none" | b"auto") {
@@ -448,7 +585,11 @@ impl Terms {
             site: None,
             size: fragment.map_or(size, |most| size.min(most.into())),
             fragment,
+            limit: o.time("rcvtimeo").filter(|limit| !limit.is_zero()),
         };
+        if datagrams {
+            own.versions = (Version::Tls12, Version::Tls12);
+        }
         if serves {
             let shown = [
                 file.unwrap_or_default(),
@@ -494,12 +635,38 @@ impl Terms {
         Ok(site)
     }
 
+    /// A socket that has this peer, for DTLS.
+    fn carrier(socket: UdpSocket, peer: SocketAddr) -> io::Result<Udp> {
+        socket.set_nonblocking(true)?;
+        Ok(Udp(socket, peer))
+    }
+    /// Begin DTLS with HOST.
+    pub fn connect_datagrams(
+        &self,
+        ctx: &mut Context,
+        o: &Options,
+        (socket, peer): (UdpSocket, SocketAddr),
+        place: (&[u8], &[u8]),
+    ) -> Result<Secure> {
+        let (stream, link) = dtls::client(Self::carrier(socket, peer)?, self.limit);
+        self.begin(ctx, o, Wire::datagrams(stream), Some(link), place)
+    }
     /// Begin TLS on a connection to HOST.
     pub fn connect(
         &self,
         ctx: &mut Context,
         o: &Options,
         stream: TcpStream,
+        place: (&[u8], &[u8]),
+    ) -> Result<Secure> {
+        self.begin(ctx, o, Wire::new(stream)?, None, place)
+    }
+    fn begin(
+        &self,
+        ctx: &mut Context,
+        o: &Options,
+        wire: Wire,
+        link: Option<Link>,
         (host, port): (&[u8], &[u8]),
     ) -> Result<Secure> {
         let bare = host
@@ -525,7 +692,10 @@ impl Terms {
             fragment: self.fragment,
             ..Settings::default()
         };
-        let made = Client::connect(Wire::new(stream)?, named, &settings);
+        let made = match link {
+            Some(link) => dtls::connect(wire, link, named, &settings),
+            None => Client::connect(wire, named, &settings),
+        };
         ctx.check()?;
         let mut client = made.map_err(|e| Failure {
             text: format!("SSL_connect(): {}", reason(&e)).into_bytes(),
@@ -534,7 +704,7 @@ impl Terms {
         let wire = client.get_mut();
         wire.push()
             .map_err(|e| fail(format!("SSL_connect(): {}", bu_inet::reason(&e))))?;
-        wire.waits = false;
+        wire.go_on();
         let certificate = client.certificates().first().cloned();
         if !self.verifies {
             let text = "option openssl-verify disabled, no check of certificate";
@@ -557,10 +727,23 @@ impl Terms {
     }
     /// Answer a client.
     pub fn accept(&self, ctx: &mut Context, o: &Options, stream: TcpStream) -> Result<Secure> {
+        self.answer(ctx, o, Wire::new(stream)?, Server::default())
+    }
+    /// Answer one whose first datagram the socket still has, and whose cookie is good.
+    pub fn accept_datagrams(
+        &self,
+        ctx: &mut Context,
+        o: &Options,
+        (socket, peer): (UdpSocket, SocketAddr),
+    ) -> Result<Secure> {
+        let (stream, server) = dtls::accept(Self::carrier(socket, peer)?, self.limit);
+        self.answer(ctx, o, Wire::datagrams(stream), server)
+    }
+    fn answer(&self, ctx: &mut Context, o: &Options, wire: Wire, server: Server) -> Result<Secure> {
         let site = self.site.clone().ok_or_else(|| fail("no certificate"))?;
         let mut own = Served {
-            wire: Wire::new(stream)?,
-            server: Server::default(),
+            wire,
+            server,
             site: One(site),
             read: 0,
             buffer: vec![0; BLOCK],
@@ -581,7 +764,9 @@ impl Terms {
             if own.server.plain.is_empty() {
                 return Err(failed(bu_inet::reason(&e)));
             }
-            own.wire.out.clear();
+            if let Wire::Tcp(own) = &mut own.wire {
+                own.out.clear();
+            }
         }
         if self.verifies {
             if let Err(why) = judge(&own.server.agreed, o.text("openssl-commonname")) {
@@ -606,7 +791,7 @@ impl Terms {
         } else {
             ctx.log.say(Notice, "no peer certificate and no check");
         }
-        own.wire.waits = false;
+        own.wire.go_on();
         let agreed = &own.server.agreed;
         let version = agreed.version.unwrap_or_default();
         let certificate = agreed.caller.as_ref().map(|own| own.certificate.clone());
@@ -720,11 +905,13 @@ mod tests {
 
     #[test]
     fn versions_have_the_names_of_the_manual() {
-        assert_eq!(version(b"TLS1.3", true).unwrap(), Version::Tls13);
-        assert_eq!(version(b"SSL3", false).unwrap(), Version::Tls10);
+        assert_eq!(version(b"TLS1.3", true, false).unwrap(), Version::Tls13);
+        assert_eq!(version(b"SSL3", false, false).unwrap(), Version::Tls10);
         // Nothing is left of what ends with SSL 3.
-        assert!(version(b"SSL3", true).is_err());
-        assert!(version(b"DTLS1.2", false).is_err());
+        assert!(version(b"SSL3", true, false).is_err());
+        assert!(version(b"DTLS1.2", false, false).is_err());
+        assert_eq!(version(b"DTLS1.2", false, true).unwrap(), Version::Tls12);
+        assert!(version(b"DTLS1.3", false, true).is_err());
     }
 
     /// What a stranger sends in place of TLS ends in an error, and in nothing else.

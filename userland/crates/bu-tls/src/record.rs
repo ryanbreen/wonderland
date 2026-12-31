@@ -249,6 +249,8 @@ pub(super) enum Cipher {
     ChaCha([u8; 32]),
     /// This makes and reads whole records of TLS up to 1.2, and has no tags.
     Cbc(Cbc),
+    /// Nothing at all, for the side of a handshake whose records DTLS seals.
+    Bare,
 }
 impl Cipher {
     pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
@@ -264,7 +266,7 @@ impl Cipher {
             Self::ChaCha(key) => chacha::seal(key, nonce, aad, data),
             Self::Aes(gcm) => gcm.seal(nonce, aad, data),
             Self::Ccm(ccm) => ccm.seal(nonce, aad, data),
-            Self::Cbc(_) => [0; 16],
+            Self::Cbc(_) | Self::Bare => [0; 16],
         }
     }
     /// Check the tag that follows the data, and decrypt what is before it. The
@@ -281,7 +283,7 @@ impl Cipher {
             Self::ChaCha(key) => chacha::open(key, nonce, aad, data, tag),
             Self::Aes(gcm) => gcm.open(nonce, aad, data, tag),
             Self::Ccm(ccm) => ccm.open(nonce, aad, data, tag),
-            Self::Cbc(_) => false,
+            Self::Cbc(_) | Self::Bare => false,
         };
         match good {
             true => Ok(data.len()),
@@ -290,6 +292,8 @@ impl Cipher {
     }
 }
 
+/// The version of DTLS 1.2 (RFC 6347 section 4.1).
+pub(super) const DATAGRAMS: [u8; 2] = [0xfe, 0xfd];
 /// RFC 8446 section 5.5 limits AES-GCM to 2^24.5 full records.
 const WORN: u64 = 1 << 24;
 
@@ -300,6 +304,8 @@ pub(super) struct Traffic {
     pub(super) secret: Option<Vec<u8>>,
     iv: Vec<u8>,
     cipher: Cipher,
+    /// The version in the header of a record up to TLS 1.2.
+    wire: [u8; 2],
     seq: u64,
     /// The memory of the last record that went out, for the next one.
     spare: Vec<u8>,
@@ -334,6 +340,7 @@ impl Traffic {
             suite,
             iv: label(bits, &secret, b"iv", &[], 12),
             cipher: Cipher::new(suite.kind, &key),
+            wire: [3, 3],
             secret: Some(secret),
             seq: 0,
             spare: Vec::new(),
@@ -382,12 +389,56 @@ impl Traffic {
                     Vec::new()
                 },
                 cipher,
+                wire: [3, suite.version.minor()],
                 seq: 0,
                 spare: Vec::new(),
                 watch: None,
             }
         };
         (side(0), side(1))
+    }
+    /// The same keys for DTLS 1.2, whose records have a version of their own (RFC 6347 section 4.1).
+    pub(super) fn over_datagrams(mut self) -> Self {
+        self.wire = DATAGRAMS;
+        if let Cipher::Cbc(cbc) = &mut self.cipher {
+            cbc.wire = DATAGRAMS;
+        }
+        self
+    }
+    /// What stands in for the keys of a side whose records DTLS seals and opens.
+    pub(super) fn bare(suite: Suite) -> Self {
+        Self {
+            suite,
+            secret: None,
+            iv: Vec::new(),
+            cipher: Cipher::Bare,
+            wire: [3, 3],
+            seq: 0,
+            spare: Vec::new(),
+            watch: None,
+        }
+    }
+    /// Seal a record that goes into a datagram. COUNT is its epoch and its number (RFC 6347
+    /// section 4.1.2.1).
+    pub(super) fn datagram(&mut self, count: u64, kind: u8, plain: &[u8]) -> io::Result<Vec<u8>> {
+        ensure(plain.len() <= 16384)?;
+        self.seq = count;
+        let mut out = Vec::new();
+        self.one(&mut out, kind, plain)?;
+        out.splice(3..3, count.to_be_bytes());
+        Ok(out)
+    }
+    /// Open a record of a datagram, without its header, and tell where its data is.
+    pub(super) fn undone(
+        &mut self,
+        count: u64,
+        kind: u8,
+        data: &mut [u8],
+    ) -> io::Result<Range<usize>> {
+        self.seq = count;
+        let [high, low] = (data.len() as u16).to_be_bytes();
+        let header = [kind, self.wire[0], self.wire[1], high, low];
+        self.opened(header, data).map(|(_, own)| own)
     }
     pub(super) fn secret(&self) -> &[u8] {
         self.secret.as_deref().unwrap_or_default()
@@ -420,9 +471,11 @@ impl Traffic {
         if self.secret.is_some() {
             return header[..3] == [23, 3, 3] && (1 + tag..=16385 + tag).contains(&size);
         }
-        let same = header[1..3] == [3, self.suite.version.minor()];
-        if let Cipher::Cbc(cbc) = &self.cipher {
-            return same && cbc.fits(size);
+        let same = header[1..3] == self.wire;
+        match &self.cipher {
+            Cipher::Cbc(cbc) => return same && cbc.fits(size),
+            Cipher::Bare => return same && (1..=16384).contains(&size),
+            _ => {}
         }
         let least = self.explicit() + tag;
         same && (least..=least + 16384).contains(&size)
@@ -485,8 +538,13 @@ impl Traffic {
     }
     /// The same for what goes into a single record.
     fn one(&mut self, out: &mut Vec<u8>, kind: u8, plain: &[u8]) -> io::Result<()> {
+        if let Cipher::Bare = self.cipher {
+            out.extend([kind, 3, 3]);
+            out.extend(sized(2, plain));
+            return Ok(());
+        }
         let (nonce, count) = self.nonce()?;
-        let minor = self.suite.version.minor();
+        let [major, minor] = self.wire;
         let tag = self.suite.kind.tag();
         let start = out.len();
         // Moving to a larger buffer later would leave the plain bytes in the old one.
@@ -501,15 +559,15 @@ impl Traffic {
             out.extend(&own[..tag]);
         } else if let Cipher::Cbc(cbc) = &mut self.cipher {
             let data = cbc.seal(count, kind, plain)?;
-            out.extend([kind, 3, minor]);
+            out.extend([kind, major, minor]);
             out.extend(sized(2, &data));
         } else {
             let front = &count[..self.explicit()];
-            out.extend([kind, 3, minor]);
+            out.extend([kind, major, minor]);
             out.extend(((front.len() + plain.len() + tag) as u16).to_be_bytes());
             out.extend(front);
             out.extend(plain);
-            let aad = associated(count, [kind, 3, minor], plain.len());
+            let aad = associated(count, [kind, major, minor], plain.len());
             let data = &mut out[start + 5 + front.len()..];
             let own = self.cipher.seal(&nonce, &aad, data);
             out.extend(&own[..tag]);
@@ -560,6 +618,9 @@ impl Traffic {
         data: &mut [u8],
     ) -> io::Result<(u8, Range<usize>)> {
         ensure(self.fits(&hdr) && usize::from(u16::from_be_bytes([hdr[3], hdr[4]])) == data.len())?;
+        if let Cipher::Bare = self.cipher {
+            return Ok((hdr[0], 0..data.len()));
+        }
         let front = self.explicit();
         let (mut nonce, count) = self.nonce()?;
         if self.secret.is_some() {

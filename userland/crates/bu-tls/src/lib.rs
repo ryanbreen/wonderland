@@ -7,6 +7,7 @@ mod damaged;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ use bu_cipher::{mlkem, pads, random, x25519, x448, PAIR};
 mod cbc;
 mod cert;
 mod client;
+pub mod dtls;
 mod exchange;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
@@ -299,6 +301,8 @@ struct Handshake {
     /// How many bytes of the caller went out before the server said anything.
     ahead: usize,
     watch: Option<Arc<dyn Watch>>,
+    /// What DTLS has to know of it, and it of DTLS.
+    link: Option<dtls::Link>,
 }
 impl Handshake {
     fn tell(&self, out: bool, piece: Piece, data: &[u8]) {
@@ -306,9 +310,18 @@ impl Handshake {
             watch.piece(out, self.version, piece, data);
         }
     }
-    /// Keys whose records the same one hears of.
-    fn keys(&self, keys: Traffic) -> Traffic {
-        keys.heard(&self.watch)
+    /// The keys of TLS up to 1.2 for each direction, whose records the same one hears of. Over
+    /// datagrams they are somebody else's.
+    fn keys(&self, (tx, rx): (Traffic, Traffic)) -> (Traffic, Traffic) {
+        let (tx, rx) = match &self.link {
+            Some(link) => link.exchange(tx, rx),
+            None => (tx, rx),
+        };
+        (tx.heard(&self.watch), rx.heard(&self.watch))
+    }
+    /// The messages so far, as hashes and signatures of TLS up to 1.2 have them.
+    fn past(&self) -> Cow<'_, [u8]> {
+        dtls::past(self.link.as_ref(), &self.log)
     }
     /// Send a message in the clear, in records of its own. A first ClientHello
     /// has 1 as the last part of its version (RFC 8446 section 5.1).

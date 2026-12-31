@@ -81,6 +81,9 @@ pub(super) enum Kind {
     Proxy,
     Secure,
     SecureListen,
+    /// The same two over UDP.
+    Datagram,
+    DatagramListen,
     AcceptFd,
     AnyConnect,
     AnyListen,
@@ -138,6 +141,8 @@ pub(super) const TYPES: &[&str] = &[
     "IP-SENDTO:<host>:<protocol>",
     "OPEN:<filename>",
     "OPENSSL:<host>:<port>",
+    "OPENSSL-DTLS-CLIENT:<host>:<port>, and DTLS",
+    "OPENSSL-DTLS-SERVER:<port>, and DTLS-LISTEN",
     "OPENSSL-LISTEN:<port>",
     "PIPE[:<filename>]",
     "PROXY:<proxy-server>:<host>:<port>",
@@ -304,6 +309,31 @@ fn named(word: &[u8]) -> Option<Type> {
             let groups = OPENSSL | LISTEN | RANGE;
             far("OPENSSL-LISTEN", Kind::SecureListen, "<port>", groups, 1, 1)
         }
+        "OPENSSL-DTLS-CLIENT"
+        | "OPENSSL-DTLS-CONNECT"
+        | "DTLS"
+        | "DTLS-C"
+        | "DTLS-CLIENT"
+        | "DTLS-CONNECT" => Type {
+            least: 2,
+            most: 2,
+            ..plain(
+                "OPENSSL-DTLS-CLIENT",
+                Kind::Datagram,
+                "<host>:<port>",
+                NETWORK | UDP | CHILD | RETRY | OPENSSL,
+            )
+        },
+        "OPENSSL-DTLS-SERVER"
+        | "OPENSSL-DTLS-LISTEN"
+        | "DTLS-L"
+        | "DTLS-LISTEN"
+        | "DTLS-SERVER" => plain(
+            "OPENSSL-DTLS-SERVER",
+            Kind::DatagramListen,
+            "<port>",
+            NETWORK | UDP | LISTEN | CHILD | RETRY | RANGE | OPENSSL,
+        ),
         "PROXY" | "PROXY-CONNECT" => far(
             "PROXY",
             Kind::Proxy,
@@ -600,8 +630,10 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         | Kind::Socks5
         | Kind::Proxy
         | Kind::Secure
-        | Kind::SecureListen => socket::stream(ctx, a, way),
-        Kind::UdpConnect
+        | Kind::SecureListen
+        | Kind::Datagram => socket::stream(ctx, a, way),
+        Kind::DatagramListen
+        | Kind::UdpConnect
         | Kind::UdpListen
         | Kind::Send
         | Kind::Exchange

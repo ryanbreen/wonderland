@@ -14,6 +14,7 @@ use bu_inet::{
     Cidr,
 };
 use bu_sys::socket::{self as sys, Setting};
+use bu_tls::dtls::{Cookies, Greeting};
 use std::{
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
@@ -213,6 +214,19 @@ pub(super) fn set_options(fd: BorrowedFd<'_>, o: &Options, stage: Stage) -> Resu
         }
     }
     generic_options(fd, o, stage)?;
+    for (name, set) in [
+        (
+            "rcvtimeo",
+            UdpSocket::set_read_timeout as fn(&UdpSocket, _) -> _,
+        ),
+        ("sndtimeo", UdpSocket::set_write_timeout),
+    ] {
+        if let Some(time) = o.time(name).filter(|time| !time.is_zero()) {
+            // Std does this alike for each kind of socket.
+            let copy = UdpSocket::from(fd.try_clone_to_owned()?);
+            check(name, set(&copy, Some(time)))?;
+        }
+    }
     if connected {
         return Ok(());
     }
@@ -393,6 +407,14 @@ pub(super) fn stream(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
             let terms = Terms::new(ctx, a)?;
             let stream = TcpStream::from(listen(ctx, a)?);
             return Ok(End::secure(terms.accept(ctx, &a.options, stream)?, way)?);
+        }
+        Kind::Datagram => {
+            let terms = Terms::new(ctx, a)?;
+            let own = retrying(ctx, a, |ctx| {
+                let near = connected(ctx, a)?;
+                terms.connect_datagrams(ctx, &a.options, near, (&a.words[0], &a.words[1]))
+            })?;
+            return Ok(End::secure(own, way)?);
         }
         Kind::Listen => listen(ctx, a)?,
         _ => retrying(ctx, a, |ctx| connect(ctx, a))?,
@@ -807,15 +829,18 @@ pub(super) fn listening(
     o: &Options,
     bound: impl Fn() -> Result<OwnedFd>,
 ) -> Result<OwnedFd> {
-    let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
-    let mut left = o.number("retry").unwrap_or(0);
-    let open = || {
+    trying(ctx, o, || {
         let fd = bound()?;
         sys::set_listening(fd.as_fd(), o.number("backlog").unwrap_or(5) as i32)?;
         Ok(fd)
-    };
+    })
+}
+/// Do this again as often as retry and forever ask.
+fn trying<T>(ctx: &mut Context, o: &Options, act: impl Fn() -> Result<T>) -> Result<T> {
+    let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
+    let mut left = o.number("retry").unwrap_or(0);
     loop {
-        match open() {
+        match act() {
             Err::<_, Failure>(e) if left > 0 || o.on("forever") => {
                 ctx.log.say(Notice, &e.text);
                 left -= 1;
@@ -920,45 +945,62 @@ fn multicast(socket: &UdpSocket, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// A socket for datagrams, which can share its address, or serve both versions of IP.
+fn unbound(a: &Address, address: SocketAddr, shared: bool, both: bool) -> Result<UdpSocket> {
+    let o = &a.options;
+    let fd = create(a, address, sys::Kind::Datagram)?;
+    if shared || o.on("reuseaddr") {
+        sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
+        if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+            sys::set(fd.as_fd(), Setting::ReusePort, 1)?;
+        }
+    }
+    if both {
+        // An option can still say otherwise.
+        sys::set(fd.as_fd(), Setting::OnlySix, 0)?;
+    }
+    set_options(fd.as_fd(), o, Stage::Client)?;
+    Ok(UdpSocket::from(fd))
+}
+/// A socket whose own address is as the options say, for the peer that the address names.
+fn toward(ctx: &mut Context, a: &Address) -> Result<(UdpSocket, SocketAddr)> {
+    let number = match a.transport {
+        Transport::Raw => 0,
+        _ => port(a.transport, &a.words[1], b"udp")?,
+    };
+    let list = resolve(&versions(ctx, a)?, &a.words[0], number)?;
+    // The first that the local address, if there is one, can reach.
+    let fits = |peer: &&SocketAddr| local_address(a, **peer, b"udp").is_ok();
+    let peer = *list.iter().find(fits).unwrap_or(&list[0]);
+    ctx.log
+        .say(Notice, format!("opening connection to {}", shown(peer)));
+    let socket = unbound(a, peer, false, false)?;
+    bind_client(socket.as_fd(), a, peer, b"udp")?;
+    multicast(&socket, &a.options)?;
+    Ok((socket, peer))
+}
+/// The same, with that peer and no other.
+fn connected(ctx: &mut Context, a: &Address) -> Result<(UdpSocket, SocketAddr)> {
+    let (socket, peer) = toward(ctx, a)?;
+    sys::set_remote(socket.as_fd(), peer, None)
+        .map_err(|e| fail(format!("connect({}): {}", shown(peer), bu_inet::reason(&e))))?;
+    set_options(socket.as_fd(), &a.options, Stage::Connected)?;
+    Ok((socket, peer))
+}
+
 pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
-    let make = |address: SocketAddr, shared: bool, both: bool| -> Result<UdpSocket> {
-        let fd = create(a, address, sys::Kind::Datagram)?;
-        if shared || o.on("reuseaddr") {
-            sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
-            if !cfg!(any(target_os = "linux", target_os = "breenix")) {
-                sys::set(fd.as_fd(), Setting::ReusePort, 1)?;
-            }
-        }
-        if both {
-            // An option can still say otherwise.
-            sys::set(fd.as_fd(), Setting::OnlySix, 0)?;
-        }
-        set_options(fd.as_fd(), o, Stage::Client)?;
-        Ok(UdpSocket::from(fd))
-    };
     let raw = a.transport == Transport::Raw;
     let wrapped = |socket| match raw {
         true => Datagram::Raw(socket),
         false => Datagram::Udp(socket),
     };
-    if matches!(a.kind, Kind::UdpConnect | Kind::Send | Kind::Exchange) {
-        let number = if raw { 0 } else { port(a.transport, &a.words[1], b"udp")? };
-        let list = resolve(&versions(ctx, a)?, &a.words[0], number)?;
-        // The first that the local address, if there is one, can reach.
-        let fits = |peer: &&SocketAddr| local_address(a, **peer, b"udp").is_ok();
-        let peer = *list.iter().find(fits).unwrap_or(&list[0]);
-        ctx.log
-            .say(Notice, format!("opening connection to {}", shown(peer)));
-        let socket = make(peer, false, false)?;
-        bind_client(socket.as_fd(), a, peer, b"udp")?;
-        multicast(&socket, o)?;
-        if a.kind == Kind::UdpConnect {
-            sys::set_remote(socket.as_fd(), peer, None)
-                .map_err(|e| fail(format!("connect({}): {}", shown(peer), bu_inet::reason(&e))))?;
-            set_options(socket.as_fd(), o, Stage::Connected)?;
-            return Ok(packets(Datagram::Udp(socket), None, Filter::Any, None, way));
-        }
+    if a.kind == Kind::UdpConnect {
+        let (socket, _) = connected(ctx, a)?;
+        return Ok(packets(Datagram::Udp(socket), None, Filter::Any, None, way));
+    }
+    if matches!(a.kind, Kind::Send | Kind::Exchange) {
+        let (socket, peer) = toward(ctx, a)?;
         let from = if a.kind == Kind::Send {
             Filter::Only(peer)
         } else {
@@ -973,14 +1015,20 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         ));
     }
     let guard = Guard::new(o)?;
+    // DTLS has a listener that knows who can be reached at its address before anything else.
+    let secure = match a.kind {
+        Kind::DatagramListen => Some((Terms::new(ctx, a)?, Cookies::new()?)),
+        _ => None,
+    };
+    let listens = matches!(a.kind, Kind::UdpListen | Kind::DatagramListen);
     let (address, both) = passive(ctx, a, b"udp")?;
     let bound = || -> Result<UdpSocket> {
-        let socket = make(address, a.kind == Kind::UdpListen && o.on("fork"), both)?;
+        let socket = unbound(a, address, listens && o.on("fork"), both)?;
         bind(socket.as_fd(), address)?;
         multicast(&socket, o)?;
         Ok(socket)
     };
-    let mut socket = bound()?;
+    let mut socket = trying(ctx, o, bound)?;
     if a.kind == Kind::Receive {
         if way.writing {
             ctx.log.say(
@@ -1001,20 +1049,23 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
     if o.on("fork") {
         ctx.log.settle();
     }
-    let listens = a.kind == Kind::UdpListen;
     let mut buf = vec![0; 65536];
+    // Whoever only gets a cookie is worth no message.
+    let mut is_quiet = false;
     loop {
         ctx.wait_for_room(o)?;
         let own = socket.local_addr()?;
-        ctx.log.say(
-            Notice,
-            match (listens, a.transport) {
-                (true, Transport::UdpLite) => format!("listening on PROTO136 {}", shown(own)),
-                (true, _) => format!("listening on UDP {}", shown(own)),
-                (_, Transport::Raw) => format!("receiving IP protocol {}", protocol(a)?),
-                _ => format!("receiving on {}", shown(own)),
-            },
-        );
+        if !std::mem::take(&mut is_quiet) {
+            ctx.log.say(
+                Notice,
+                match (listens, a.transport) {
+                    (true, Transport::UdpLite) => format!("listening on PROTO136 {}", shown(own)),
+                    (true, _) => format!("listening on UDP {}", shown(own)),
+                    (_, Transport::Raw) => format!("receiving IP protocol {}", protocol(a)?),
+                    _ => format!("receiving on {}", shown(own)),
+                },
+            );
+        }
         if !ctx.readable(socket.as_fd(), limit)? {
             ctx.log.say(Warning, "accept: Connection timed out");
             return Err(Failure {
@@ -1038,6 +1089,18 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
                 socket.recv_from(&mut buf)?;
             }
             continue;
+        }
+        if let Some((_, cookies)) = &secure {
+            let greeting = cookies.judge(peer, &buf[..size]);
+            if greeting != Greeting::Known {
+                is_quiet = true;
+                // The same one again, which only had a look so far.
+                let _ = socket.recv_from(&mut buf);
+                if let Greeting::Ask(answer) = greeting {
+                    let _ = socket.send_to(&answer, peer);
+                }
+                continue;
+            }
         }
         ctx.log.say(
             Notice,
@@ -1071,6 +1134,10 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             continue;
         }
         describe(ctx, Some(peer), socket.local_addr().ok());
+        if let Some((terms, _)) = &secure {
+            let own = terms.accept_datagrams(ctx, o, (socket, peer))?;
+            return Ok(End::secure(own, way)?);
+        }
         return Ok(if listens {
             // Packets of others can have come before the socket had a peer.
             packets(Datagram::Udp(socket), None, Filter::Only(peer), None, way)

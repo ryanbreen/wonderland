@@ -470,6 +470,54 @@ class Relay(unittest.TestCase):
                     for file in (proc.stdin, proc.stdout, proc.stderr):
                         file.close()
 
+    def test_dtls_on_a_bad_path(self):
+        """Both ends, with one datagram of each way lost, and every other one there twice."""
+        port = free_port(socket.SOCK_DGRAM)
+        self.server(
+            f"OPENSSL-DTLS-SERVER:{port},bind={HOST},fork,cert={KEYS}/one.pem,key={KEYS}/one.key"
+            f",cafile={KEYS}/two.pem",
+            "SYSTEM:echo $SOCAT_OPENSSL_X509_SUBJECT; cat",
+        )
+        near = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        far = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(near.close)
+        self.addCleanup(far.close)
+        near.bind((HOST, 0))
+        far.connect((HOST, port))
+        proc = subprocess.Popen(
+            [SOCAT, "-t2", "-", f"OPENSSL-DTLS-CLIENT:{HOST}:{near.getsockname()[1]},cn=one.test"
+             f",cafile={KEYS}/one.pem,cert={KEYS}/two.pem,key={KEYS}/two.key"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(proc.communicate)
+        proc.stdin.write(b"hello")
+        proc.stdin.flush()
+        peer, seen, got = None, {near: 0, far: 0}, b""
+        wanted = b"CN = *.two.test\nhello"
+        limit = time.monotonic() + 15
+        # The path stays until the client has said the end, and the server has heard it.
+        while proc.poll() is None and time.monotonic() < limit:
+            for source in select.select([near, far, proc.stdout], [], [], 0.1)[0]:
+                if source is proc.stdout:
+                    got += os.read(proc.stdout.fileno(), 99)
+                    if got == wanted and not proc.stdin.closed:
+                        proc.stdin.close()
+                    continue
+                try:
+                    data, sender = source.recvfrom(65536)
+                except ConnectionRefusedError:
+                    # The server does not listen yet, and the client asks again.
+                    seen[near] = 0
+                    continue
+                peer = sender if source is near else peer
+                seen[source] += 1
+                for _ in range(0 if seen[source] == 3 else 2):
+                    far.send(data) if source is near else near.sendto(data, peer)
+        proc.kill()
+        proc.stdin = None
+        self.assertEqual((got, proc.communicate()[1]), (wanted, b""))
+        self.assertGreater(min(seen.values()), 3)
+
     def say(self, plain, tls, data, whole, stays=False):
         """Shake hands, and send with the last message of that DATA and, for a WHOLE one, the end.
         Then close this way of the connection, unless it STAYS."""

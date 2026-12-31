@@ -104,6 +104,8 @@ const TABLE: &[(&str, Kind, u32)] = &[
     ("broadcast so-broadcast", Number, SOCKET),
     ("sndbuf so-sndbuf", Count, SOCKET),
     ("rcvbuf so-rcvbuf", Count, SOCKET),
+    ("rcvtimeo so-rcvtimeo", Seconds, SOCKET),
+    ("sndtimeo so-sndtimeo", Seconds, SOCKET),
     ("bindtodevice if interface so-bindtodevice", Text, SOCKET),
     ("type socktype so-type", Count, SOCKET),
     ("protocol prototype so-protocol so-prototype", Count, SOCKET),

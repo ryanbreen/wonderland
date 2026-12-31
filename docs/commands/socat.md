@@ -126,6 +126,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 - **`OPENSSL:host:port`**, **`OPENSSL-LISTEN:port`**\
   Connect or accept with TLS, version 1.2 or 1.3. A client checks the certificate of the server and its name, and a server the certificate of the client, against `cafile` or `capath`. `verify=0` takes any, or none. A listener needs a `cert`.
 
+- **`OPENSSL-DTLS-CLIENT:host:port`**, **`OPENSSL-DTLS-SERVER:port`**\
+  The same over UDP, with DTLS 1.2, and with the same options. Packets that get lost while the two sides greet each other are sent again; what gets lost later is gone, as with UDP. A listener first asks a client to prove its address, and keeps nothing for one that does not.
+
 - **`IP-SENDTO:host:protocol`**, **`IP-DATAGRAM`**, **`IP-RECVFROM:protocol`**, **`IP-RECV`**\
   Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
 
@@ -218,9 +221,9 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 ## Notes
 
-DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
+POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
-TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
+TLS and DTLS have no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
 
 The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, the number of an option into 32 bits, unless it counts bytes, and a tun-name into 15 characters.
 

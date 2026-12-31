@@ -120,7 +120,7 @@ pub(super) enum Way {
         from: Filter,
     },
     /// TLS, with its socket to wait for.
-    Secure(TcpStream, Rc<RefCell<Secure>>),
+    Secure(OwnedFd, Rc<RefCell<Secure>>),
 }
 impl Way {
     pub fn fd(&self) -> BorrowedFd<'_> {

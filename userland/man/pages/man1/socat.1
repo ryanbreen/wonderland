@@ -143,6 +143,12 @@ client, against
 takes any, or none. A listener needs a
 .BR cert .
 .TP
+.BR OPENSSL-DTLS-CLIENT:\fIhost\fR:\fIport\fR ", " OPENSSL-DTLS-SERVER:\fIport\fR
+The same over UDP, with DTLS 1.2, and with the same options. Packets that get
+lost while the two sides greet each other are sent again; what gets lost later
+is gone, as with UDP. A listener first asks a client to prove its address, and
+keeps nothing for one that does not.
+.TP
 .BR IP-SENDTO:\fIhost\fR:\fIprotocol\fR ", " IP-DATAGRAM ", " IP-RECVFROM:\fIprotocol\fR ", " IP-RECV
 Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and
 IP6 choose the version. A packet arrives without its header, and is sent
@@ -286,15 +292,14 @@ as SOCAT_OPENSSL_X509_COMMONNAME.
 0 after a transfer, 1 after an error, and 128 plus its number after a
 signal. A program that fails gives 1, or its own status with nofork.
 .SH NOTES
-DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a
-SOCKS5 listener are not supported. Neither are \-g, \-s, a
+POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are \-g, \-s, a
 mask after \-S, bind with UNIX-CONNECT, and the options for file locks,
 TCP wrappers, network namespaces, name servers, and other terminal
 settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for
 Linux.
 .PP
-TLS has no versions before 1.2, and no ciphers without encryption or without a
-certificate. A certificate that has a list of names is not also known by its
+TLS and DTLS have no versions before 1.2, and no ciphers without encryption or
+without a certificate. A certificate that has a list of names is not also known by its
 common name. When the other side closes the connection before it ends TLS,
 which someone in between can also do, what came is handed on, and the status is
 1 with a message. A peer behind TLS
