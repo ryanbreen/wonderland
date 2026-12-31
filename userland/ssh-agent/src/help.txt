@@ -20,7 +20,9 @@ background, and prints the lines that tell a shell where it is: eval "$(ssh-agen
   -O websafe-allow=LIST
                 the applications for which that is no matter, in place of ssh:*
   -O allow-remote-pkcs11
-                let users of the agent on other hosts name a security key by its path
-  -P LIST       the paths of security keys that ssh-add -S can give, with * and ?
+                let users of the agent on other hosts give it a smart card, or name a
+                security key by its path
+  -P LIST       the paths of security keys and readers that ssh-add -S and -s can give,
+                with * and ?
       --help     display this help and exit
       --version  output version information and exit

@@ -1,0 +1,19 @@
+pub   ed25519 2026-01-05 [SC]
+      3DD60FFD23349335D7402CCA85BD0C15C13BDE59
+uid           [  full  ] Ada <ada@mail.other.net>
+uid           [  full  ] Ada <ada@example.org>
+
+pub   ed25519 2026-01-05 [SC]
+      DF5FC2AAAA753240C10AA00ED9A7BF401FBC8D79
+uid           [  full  ] Bea <bea@mail.other.net>
+uid           [ unknown] Bea <bea@example.org>
+uid           [  full  ] bea@OTHER.net
+uid           [ unknown] Bea <b@badother.net>
+uid           [ unknown] Bea <b@other.net> (old)
+uid           [ unknown] Bea at other.net
+
+pub   ed25519 2026-01-05 [SC]
+      A53221061B9F11ADC63A1CB607FCA519FFDCE9B6
+uid           [  full  ] Cleo <cleo@mail.other.net>
+uid           [  full  ] Cleo <cleo@example.org>
+

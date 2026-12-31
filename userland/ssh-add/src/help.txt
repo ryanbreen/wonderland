@@ -1,4 +1,5 @@
 Usage: ssh-add [OPTION...] [FILE...]
+  or:  ssh-add -s READER [CERTIFICATE...]
   or:  ssh-add -T PUBLIC-KEY...
 Give private keys to ssh-agent(1), or show or remove the keys that it has. Without FILE,
 this takes ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, ~/.ssh/id_ecdsa_sk, ~/.ssh/id_ed25519, and
@@ -14,6 +15,9 @@ FILE can be - for standard input. A certificate in FILE-cert.pub goes along with
   -H FILE       the known hosts that have the keys of these hosts; usually those of ssh
   -K            the keys that a security key keeps, in place of files
   -S PATH       the security key: the path of a device, and not of a library
+  -s READER     the keys of the smart card in this reader, with the certificates in the
+                files: internal for the one that is plugged in, or a name of a reader
+  -e READER     forget them
   -C            only the certificates, for adding or removing
   -k            only the keys, and no certificates
   -d            remove the keys of the files

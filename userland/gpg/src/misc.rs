@@ -2,6 +2,7 @@
 use crate::{stop, Gpg};
 use bu_pgp::{
     algorithm::{Curve, Hash},
+    cipher::Cipher,
     armor::{Armor, Note, Notes, Writer},
     files::{self, Target},
     say::{hex, percent, shown, Failure, Result},
@@ -300,6 +301,27 @@ impl Gpg {
         }
         Ok(())
     }
+    /// What the code for ciphers and digests has, as the library of others tells it of itself.
+    pub fn algorithms(&self) -> Result<()> {
+        let list = |own: &mut dyn Iterator<Item = &'static str>| {
+            own.fold(String::new(), |all, own| all + &own.to_ascii_lowercase() + ":")
+        };
+        let ciphers = (1..=13).map(Cipher).filter(|own| own.key().is_some());
+        let ciphers = list(&mut ciphers.map(|own| own.name()));
+        let hashes = list(&mut Hash::all().map(|own| own.name()));
+        let version = env!("CARGO_PKG_VERSION");
+        for own in [
+            format!("version:{version}:"),
+            format!("ciphers:{ciphers}"),
+            "pubkeys:dsa:elgamal:rsa:ecc:".to_owned(),
+            format!("digests:{hashes}"),
+            format!("cpu-arch:{}:", std::env::consts::ARCH),
+            "fips-mode:n:::".to_owned(),
+        ] {
+            self.con.line(own);
+        }
+        Ok(())
+    }
     /// The end of a command that needs one operand at least.
     pub fn needs(&self, operands: &[OsString], text: &str) -> Result<()> {
         match operands.is_empty() {
@@ -311,7 +333,7 @@ impl Gpg {
         stop(&self.con, text)
     }
 }
-fn random(count: usize) -> Result<Vec<u8>> {
+pub fn random(count: usize) -> Result<Vec<u8>> {
     let mut own = vec![0; count];
     let mut at = 0;
     while at < count {

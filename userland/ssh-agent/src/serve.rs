@@ -1,6 +1,6 @@
 //! Whoever knocks at the socket, and what ends the agent.
-use crate::store::{now, Job, Reply, Store, MOST};
-use bu_ssh::{agent::message::FAILURE, ask::Question, bound::Path, door::Door, hard::Problem, log};
+use crate::store::{now, Done, Job, Reply, Store, MOST};
+use bu_ssh::{agent::message::FAILURE, ask::Question, bound::Path, door::Door, log};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     shell::{self, Limit},
@@ -25,30 +25,28 @@ enum Wait {
     Nothing,
     /// The user has to say something. One question is on the screen at a time.
     User(String, Option<Question>),
-    /// The same for a security key, which wants a touch or a PIN from the user.
-    Hard(Box<Job>),
+    /// The same for a security key or a smart card, which wants a touch or a PIN from the user.
+    Job(Box<Job>),
     Works(Work),
     /// The answer goes out at this time. Without one, the message is looked at again then.
     Until(Duration, Option<Vec<u8>>),
 }
 
-/// A security key at work.
+/// A security key or a smart card at work.
 struct Work {
-    shown: Vec<u8>,
     /// This ends when there is a result.
     end: UnixStream,
-    result: Receiver<Result<Vec<u8>, Problem>>,
+    result: Receiver<Done>,
 }
 impl Work {
     fn new(job: Job) -> io::Result<Self> {
-        let shown = job.shown.clone();
         let (end, other) = UnixStream::pair()?;
         let (tell, result) = channel();
         thread::Builder::new().spawn(move || {
             let _ = tell.send(job.work());
             drop(other);
         })?;
-        Ok(Self { shown, end, result })
+        Ok(Self { end, result })
     }
 }
 
@@ -92,7 +90,7 @@ impl Caller {
     fn take(&mut self, reply: Reply) {
         self.wait = match reply {
             Reply::Ask(prompt) => Wait::User(prompt, None),
-            Reply::Hard(job) => Wait::Hard(job),
+            Reply::Work(job) => Wait::Job(job),
             Reply::Late(time, answer) if time > now() => Wait::Until(time, answer),
             Reply::Late(time, None) => Wait::Until(time, None),
             Reply::Now(answer) | Reply::Late(_, Some(answer)) => {
@@ -108,18 +106,17 @@ impl Caller {
     fn outlives(&mut self, store: &mut Store) -> bool {
         let mut allowed = None;
         if let Wait::Works(work) = &self.wait {
-            let done = match work.result.try_recv() {
+            let reply = match work.result.try_recv() {
                 Err(TryRecvError::Empty) => return true,
-                Err(TryRecvError::Disconnected) => Err(Problem::Missing),
-                Ok(done) => done,
+                Err(TryRecvError::Disconnected) => Reply::Now(vec![FAILURE]),
+                Ok(done) => store.finish(done),
             };
-            let reply = store.signed(&work.shown, done);
             self.take(reply);
             return self.stays(store);
         }
         match &mut self.wait {
             Wait::Until(time, _) if *time > now() => return true,
-            Wait::User(_, None) | Wait::Hard(_) | Wait::Works(_) | Wait::Nothing => return true,
+            Wait::User(_, None) | Wait::Job(_) | Wait::Works(_) | Wait::Nothing => return true,
             Wait::User(_, Some(question)) => match question.allowed() {
                 None => return true,
                 answer => allowed = answer,
@@ -175,13 +172,13 @@ impl Caller {
 fn ask(callers: &mut Vec<Caller>, store: &mut Store) {
     while !callers.iter().any(Caller::is_asked) {
         let mut asks = callers.iter();
-        let Some(at) = asks.position(|one| matches!(one.wait, Wait::User(_, None) | Wait::Hard(_)))
+        let Some(at) = asks.position(|one| matches!(one.wait, Wait::User(_, None) | Wait::Job(_)))
         else {
             return;
         };
         let caller = &mut callers[at];
         let reply = match std::mem::replace(&mut caller.wait, Wait::Nothing) {
-            Wait::Hard(job) => match Work::new(*job) {
+            Wait::Job(job) => match Work::new(*job) {
                 Ok(work) => {
                     caller.wait = Wait::Works(work);
                     return;
@@ -256,7 +253,7 @@ pub fn serve(door: &Door, store: &mut Store, parent: Option<u32>) -> io::Result<
         }));
         for caller in &callers {
             match &caller.wait {
-                Wait::Nothing | Wait::User(_, None) | Wait::Hard(_) => {}
+                Wait::Nothing | Wait::User(_, None) | Wait::Job(_) => {}
                 Wait::Works(work) => ready.push(Ready::new(work.end.as_fd(), true, false)),
                 Wait::User(_, Some(question)) => match question.input() {
                     Some(input) => ready.push(Ready::new(input, true, false)),

@@ -695,9 +695,6 @@ impl Plan {
                 return no(shown, why);
             }
         }
-        if settings.some("pkcs11provider").is_some() {
-            return no("PKCS11Provider", "use an agent for the keys of a token");
-        }
         None
     }
 }

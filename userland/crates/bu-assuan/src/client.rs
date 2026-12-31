@@ -113,7 +113,7 @@ impl<R: Read, W: Write> Client<R, W> {
                 }
                 b"S" | b"INQUIRE" => {
                     let is_status = word == b"S";
-                    let rest = String::from_utf8_lossy(rest).into_owned();
+                    let rest = readable(rest);
                     let (word, rest) = rest.split_once(' ').unwrap_or((&rest, ""));
                     let heard = match is_status {
                         true => Heard::Status(word, rest),
@@ -144,6 +144,18 @@ impl<R: Read, W: Write> Client<R, W> {
             }
         }
     }
+}
+
+/// A line as a text. What is none in it is written with a percent sign, so that nothing is lost.
+fn readable(raw: &[u8]) -> String {
+    let mut own = String::with_capacity(raw.len());
+    for part in raw.utf8_chunks() {
+        own.push_str(part.valid());
+        for byte in part.invalid() {
+            own.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    own
 }
 
 #[cfg(test)]

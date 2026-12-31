@@ -24,6 +24,16 @@ name = "bu-bytes"
 version = "0.1.0"
 
 [[package]]
+name = "bu-card"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-hash",
+ "bu-secret",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-case"
 version = "0.1.0"
 dependencies = [
@@ -265,6 +275,7 @@ dependencies = [
 name = "bu-ssh"
 version = "0.1.0"
 dependencies = [
+ "bu-card",
  "bu-cipher",
  "bu-diag",
  "bu-fido",

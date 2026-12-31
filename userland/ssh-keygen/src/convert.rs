@@ -30,7 +30,7 @@ pub fn public(options: &Options) -> Result<()> {
     print("\n")
 }
 /// A public key as the line of a file has it, without a comment.
-fn plain(key: &[u8]) -> String {
+pub fn plain(key: &[u8]) -> String {
     let name = Fields(key).string().unwrap_or_default();
     String::from_utf8_lossy(&[name, b" ", &encode(key)].concat()).into_owned()
 }
