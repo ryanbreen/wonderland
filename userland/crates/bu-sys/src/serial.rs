@@ -9,7 +9,7 @@ use std::os::fd::{AsRawFd, BorrowedFd};
 /// The bits of the control modes.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub mod flag {
-    pub const SIZE: u32 = 0x30;
+    pub const WORD_SIZE: u32 = 0x30;
     pub const SEVEN: u32 = 0x20;
     pub const EIGHT: u32 = 0x30;
     pub const TWO_STOPS: u32 = 0x40;
@@ -21,7 +21,7 @@ pub mod flag {
 }
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub mod flag {
-    pub const SIZE: u32 = 0x300;
+    pub const WORD_SIZE: u32 = 0x300;
     pub const SEVEN: u32 = 0x200;
     pub const EIGHT: u32 = 0x300;
     pub const TWO_STOPS: u32 = 0x400;

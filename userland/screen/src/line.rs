@@ -47,8 +47,8 @@ fn settle(modes: &mut Termios, words: &str) {
             "ixon" => put(true, serial::STOPS_OUTPUT),
             "ixoff" => put(true, serial::STOPS_INPUT),
             "istrip" => put(true, serial::SEVEN_BITS),
-            "cs7" if on => modes.c_cflag = modes.c_cflag & !flag::SIZE | flag::SEVEN,
-            "cs8" if on => modes.c_cflag = modes.c_cflag & !flag::SIZE | flag::EIGHT,
+            "cs7" if on => modes.c_cflag = modes.c_cflag & !flag::WORD_SIZE | flag::SEVEN,
+            "cs8" if on => modes.c_cflag = modes.c_cflag & !flag::WORD_SIZE | flag::EIGHT,
             _ => if let Some(rate) = word.parse().ok().filter(|_| on) { serial::set_rate(modes, rate); },
         }
     }
