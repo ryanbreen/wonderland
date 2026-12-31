@@ -697,6 +697,8 @@ fn enabled(name: &str) -> bu_dbus::Result<String> {
     }
     match own.get("UnitFileState") {
         "" => Err(missing()),
+        // A link to one of init's own targets, which have no file.
+        _ if own.get("Id") != name && !own.get("Id").is_empty() => Ok("alias".into()),
         state => Ok(state.into()),
     }
 }
