@@ -120,6 +120,12 @@ impl Part<'_> {
         }
         (kind, self.piece(address, next))
     }
+    /// Where the contents at an address start.
+    fn start(&self, address: u64) -> u64 {
+        let next = self.map.partition_point(|(a, _)| *a <= address);
+        next.checked_sub(1)
+            .map_or(self.base, |n| self.map[n].0.max(self.base))
+    }
     /// The size of the data at an address, up to the next mapping symbol.
     fn piece(&self, address: u64, next: usize) -> usize {
         let room = self
@@ -152,7 +158,7 @@ fn machine(v: &View) -> Result<Machine> {
         let at = word.as_ptr() as usize - text.as_ptr() as usize;
         bu_sys::eprintln!("objdump: unrecognised disassembler option: {}", &text[at..])
     };
-    match v.e.machine {
+    match v.machine {
         183 => {
             let mut options = bu_a64::Options {
                 aliases: true,
@@ -293,10 +299,15 @@ impl<'a, 'v> Code<'a, 'v> {
             wide: a.has("wide"),
             big: match a.last(&["endian", "E"]) {
                 Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
-                None => v.e.machine == 40 && !v.e.layout.little,
+                None => v.machine == 40 && !v.e.layout.little,
             },
             // EF_ARM_BE8 says that instructions are stored low byte first all the same.
-            big_code: v.e.machine == 40 && !v.e.layout.little && v.e.flags & 0x0080_0000 == 0,
+            big_code: v.machine == 40
+                && match a.last(&["endian", "E"]) {
+                    Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
+                    None => !v.e.layout.little,
+                }
+                && v.e.flags & 0x0080_0000 == 0,
             fixes: a.has("reloc") || a.has("dynamic-reloc"),
             width: width(a)?.unwrap_or(match machine {
                 Machine::A64(_) | Machine::A32 { .. } => 4,
@@ -753,10 +764,14 @@ impl<'a, 'v> Code<'a, 'v> {
                 let long = bu_a32::is_long(first);
                 let second = half(at + 2).filter(|_| long);
                 let size = if long { 4 } else { 2 };
-                // An IT block reaches four instructions.
-                let from = ((at - 16.min(at - part.base)) & !1..at).step_by(2);
-                let before: Vec<u16> = from.filter_map(half).collect();
-                let block = bu_a32::block(&before);
+                // An IT block reaches four instructions, and what is before those tells
+                // where they start.
+                let back = at - part.start(at);
+                let before = |n| ((at - back.min(n)) & !1..at).step_by(2).filter_map(half);
+                let block = before(16)
+                    .any(|half| half >> 8 == 0xbf)
+                    .then(|| before(64).collect::<Vec<u16>>())
+                    .and_then(|before| bu_a32::block(&before));
                 match bu_a32::thumb(first, second.unwrap_or(0), at, block, names) {
                     Some(inst) => (size, 2, inst.tokens, inst.branch),
                     None => {
@@ -900,7 +915,7 @@ impl<'a, 'v> Code<'a, 'v> {
         };
         if self.v.e.kind == 1 {
             // The relocation of an x86 instruction is somewhere within it.
-            match find(at).filter(|_| matches!(self.v.e.machine, 40 | 183)) {
+            match find(at).filter(|_| matches!(self.v.machine, 40 | 183)) {
                 Some(f) => match f.value {
                     Some(value) => (value, None),
                     None => (0, Some((&f.name, None))),

@@ -268,6 +268,8 @@
     {"id": "archive-names", "argv": ["-j", "pair.a", "pair.a"], "fixture": "archive", "source": "gnu"},
     {"id": "other-symbols", "source": "gnu", "argv": ["-S", "-l", "-n", "i386.o", "x64.so"], "fixture": "other-code"},
     {"id": "other-dynamic", "source": "gnu", "argv": ["-D", "-f", "posix", "i386.so", "x64.so"], "fixture": "other-code"},
-    {"id": "other-big-endian", "source": "gnu", "argv": ["-f", "sysv", "big.so", "other.a"], "fixture": "other-big"}
+    {"id": "other-big-endian", "source": "gnu", "argv": ["-f", "sysv", "big.so", "other.a"], "fixture": "other-big"},
+    {"id": "other-debug-only", "source": "gnu", "argv": ["-a", "-C", "inline.debug"], "fixture": "other-debug"},
+    {"id": "other-inline", "source": "gnu", "argv": ["-C", "-l", "inline.so"], "fixture": "other-debug"}
   ]
 }

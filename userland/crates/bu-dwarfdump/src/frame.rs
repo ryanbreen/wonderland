@@ -88,6 +88,8 @@ fn header(obj: &Object, sec: &Section, out: Out) -> Res {
 struct State {
     cfa: u64,
     offset: i64,
+    /// An expression gives the address of the frame.
+    computed: bool,
     rules: BTreeMap<u64, String>,
 }
 struct Cie {
@@ -168,17 +170,32 @@ impl Cie {
     fn name(&self, n: u64) -> String {
         let short = reg(self.m, n);
         let num = format!("r{n}");
-        if short == num {
+        // The reference repeats the names of r8 to r15 on x86-64.
+        if short == num && !(self.m == 62 && (8..16).contains(&n)) {
             num
         } else {
             format!("{num} ({short})")
         }
     }
+    /// The bytes of an expression, after their number, and the end of the parentheses.
+    fn expression(&self, r: &mut Reader, out: Out) -> Res {
+        let size = r.u()?;
+        let bytes = r.take(usize::try_from(size).map_err(|_| Bad)?)?;
+        let mut unit = info::Unit::default();
+        (unit.addr, unit.w, unit.big) = (self.addr, 4, r.big);
+        expr::dump(bytes, &unit, self.m, out, 0)?;
+        write!(out, ")")?;
+        Ok(())
+    }
     fn row(&self, pc: u64, s: &State, cols: &BTreeSet<u64>, out: Out) -> Res {
-        let cfa = format!("{}{:+}", reg(self.m, s.cfa), s.offset);
+        let cfa = if s.computed {
+            "exp".into()
+        } else {
+            format!("{}{:+}", reg(self.m, s.cfa), s.offset)
+        };
         write!(out, "{pc:0width$x} {cfa:<9}", width = self.addr * 2)?;
         for n in cols {
-            write!(out, "{:<6}", s.rules.get(n).map_or("u", String::as_str))?
+            write!(out, "{:<5} ", s.rules.get(n).map_or("u", String::as_str))?
         }
         writeln!(out)?;
         Ok(())
@@ -199,7 +216,7 @@ impl Cie {
             for &n in &cols {
                 write!(
                     out,
-                    "{:<6}",
+                    "{:<5} ",
                     if n == self.ra {
                         "ra".into()
                     } else {
@@ -266,7 +283,7 @@ impl Cie {
                         )?
                     }
                 }
-                5..=9 | 17 | 20 | 21 => {
+                5..=9 | 17 | 20 | 21 | 47 => {
                     let n = if high == 0 { r.u()? } else { low };
                     cols.insert(n);
                     if cols.len() > 256 {
@@ -300,7 +317,7 @@ impl Cie {
                         9 => {
                             let other = r.u()?;
                             write!(raw, "register: {name} in {}", self.name(other))?;
-                            s.rules.insert(n, reg(self.m, other));
+                            s.rules.insert(n, self.name(other));
                         }
                         _ => {
                             let v = if tag == 17 || tag == 21 {
@@ -308,18 +325,23 @@ impl Cie {
                             } else {
                                 r.u()? as i64
                             };
+                            let v = if tag == 47 { v.wrapping_neg() } else { v };
                             let offset = v.wrapping_mul(self.data);
                             let op = match tag {
                                 17 => "offset_extended_sf",
                                 20 => "val_offset",
                                 21 => "val_offset_sf",
+                                47 => "GNU_negative_offset_extended",
                                 5 if high == 0 => "offset_extended",
                                 _ => "offset",
                             };
                             write!(raw, "{op}: {name} at cfa{offset:+}")?;
                             s.rules.insert(
                                 n,
-                                format!("{}{offset:+}", if tag >= 20 { "v" } else { "c" }),
+                                format!(
+                                    "{}{offset:+}",
+                                    if matches!(tag, 20 | 21) { "v" } else { "c" }
+                                ),
                             );
                         }
                     }
@@ -336,7 +358,7 @@ impl Cie {
                     write!(raw, "restore_state")?
                 }
                 12 | 18 => {
-                    s.cfa = r.u()?;
+                    (s.cfa, s.computed) = (r.u()?, false);
                     s.offset = if tag == 12 {
                         r.u()? as i64
                     } else {
@@ -351,7 +373,7 @@ impl Cie {
                     )?
                 }
                 13 => {
-                    s.cfa = r.u()?;
+                    (s.cfa, s.computed) = (r.u()?, false);
                     write!(raw, "def_cfa_register: {}", self.name(s.cfa))?
                 }
                 14 | 19 => {
@@ -366,6 +388,20 @@ impl Cie {
                         if tag == 19 { "_sf" } else { "" },
                         s.offset
                     )?
+                }
+                15 => {
+                    write!(raw, "def_cfa_expression (")?;
+                    self.expression(&mut r, raw)?;
+                    (s.computed, s.offset) = (true, 0);
+                }
+                16 | 22 => {
+                    let n = r.u()?;
+                    cols.insert(n);
+                    let value = if tag == 22 { "val_" } else { "" };
+                    write!(raw, "{value}expression: {} (", self.name(n))?;
+                    self.expression(&mut r, raw)?;
+                    s.rules
+                        .insert(n, if tag == 22 { "vexp" } else { "exp" }.into());
                 }
                 45 if self.m == 183 => write!(raw, "AARCH64_negate_ra_state")?,
                 46 => write!(raw, "GNU_args_size: {}", r.u()?)?,

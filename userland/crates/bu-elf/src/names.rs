@@ -66,6 +66,7 @@ impl Names {
             readelf,
             terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
             decoder: (style != Style::None).then(|| bu_demangle::Options {
+                verbose: false,
                 extended,
                 style,
                 ..Default::default()
@@ -76,7 +77,16 @@ impl Names {
     /// The name as the command prints it.
     pub fn show<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
         match &self.decoder {
-            Some(decoder) => Cow::Owned(self.encode(&decoder.decode(raw)).into_owned()),
+            Some(decoder) => {
+                // What follows an @, a version or the word plt, is no part of the name.
+                let at = raw
+                    .iter()
+                    .position(|b| *b == b'@')
+                    .filter(|_| !self.readelf);
+                let (name, rest) = raw.split_at(at.unwrap_or(raw.len()));
+                let name = [&decoder.decode(name), rest].concat();
+                Cow::Owned(self.encode(&name).into_owned())
+            }
             None => self.encode(raw),
         }
     }

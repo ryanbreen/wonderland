@@ -11,3 +11,5 @@ wrong-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 other-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 size	binutils 2.44-3
 other-sizes	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd size	binutils 2.44-3
 other-sections	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd size	binutils 2.44-3
+other-bytes	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd size	binutils 2.44-3
+other-debug-only	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd size	binutils 2.44-3

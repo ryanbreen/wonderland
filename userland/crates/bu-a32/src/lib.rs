@@ -372,7 +372,9 @@ pub fn block(before: &[u16]) -> Option<u8> {
         if it & 0xff00 != 0xbf00 || it & 15 == 0 {
             continue;
         }
-        if i > 0 && is_long(before[i - 1]) && !(i > 1 && is_long(before[i - 2])) {
+        // After a halfword that starts no long instruction, an instruction starts.
+        let long = before[..i].iter().rev().take_while(|half| is_long(**half));
+        if long.count() % 2 == 1 {
             // This is the second half of an instruction.
             continue;
         }

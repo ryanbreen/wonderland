@@ -64,3 +64,13 @@ other-arm-big-endian	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e96
 other-arm-instructions	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
 other-arm-registers	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
 other-arm-thumb	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-inline-lines	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-inline-source	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-debug-only	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-bytes-a64	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-bytes-a32	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-bytes-x86	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-bytes-headers	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-bytes-no-machine	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-machine	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-machine-unknown	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3

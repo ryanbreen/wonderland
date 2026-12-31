@@ -233,6 +233,8 @@ struct Function<'a> {
     /// The parts of a function that is not in one piece.
     parts: Vec<(u64, u64)>,
     name: &'a [u8],
+    /// The name is that of the source, and not that of a symbol.
+    plain: bool,
     call_file: usize,
     call_line: u64,
     file: usize,
@@ -483,6 +485,7 @@ fn info_unit<'a>(
     let mut variables = vec![];
     let mut line_table = None;
     let mut base = b"".as_slice();
+    let mut simple = false;
     // The tables that the first entry names serve its own attributes too.
     let mut strings = *strings;
     let (mut first_range, mut low) = (0, 0);
@@ -518,8 +521,15 @@ fn info_unit<'a>(
                 data.value(form, width, address, &strings)?
             };
             match key {
-                3 if function.name.is_empty() => function.name = text,
-                110 | 0x2007 => function.name = text,
+                3 if function.name.is_empty() => (function.name, function.plain) = (text, !simple),
+                110 | 0x2007 => (function.name, function.plain) = (text, false),
+                // The names of C, Cobol, Fortran, Pascal, PL/I, and UPC are those of symbols.
+                0x13 if matches!(tag, 17 | 0x4a) => {
+                    simple = matches!(
+                        value,
+                        1 | 2 | 5 | 6 | 7 | 9 | 12 | 15 | 18 | 29 | 44 | 45 | 49 | 62 | 63
+                    )
+                }
                 16 if matches!(tag, 17 | 0x4a) => line_table = Some(value as usize),
                 17 => {
                     function.lo = value;
@@ -573,8 +583,12 @@ fn info_unit<'a>(
         }
         if matches!(tag, 29 | 46 | 52) {
             let position = (size - cursor) as u64;
-            if !function.name.is_empty() {
-                names.insert(position, (function.name, function.file, function.line));
+            if !function.name.is_empty() || function.origin != 0 {
+                let place = (function.file, function.line);
+                names.insert(
+                    position,
+                    (function.name, function.plain, place, function.origin),
+                );
             }
             if fixed {
                 variables.push(function);
@@ -593,10 +607,19 @@ fn info_unit<'a>(
     }
     let unit = units.get_mut(&line_table?)?;
     for function in functions.iter_mut().chain(&mut variables) {
-        if let Some(&(name, file, line)) = names.get(&function.origin) {
-            function.name = name;
+        // A call may lead to a function, and the function to its declaration.
+        let mut origin = function.origin;
+        for _ in 0..8 {
+            let Some(&(name, plain, place, next)) = names.get(&origin) else {
+                break;
+            };
             if function.line == 0 {
-                (function.file, function.line) = (file, line)
+                (function.file, function.line) = place
+            }
+            origin = next;
+            if !name.is_empty() {
+                (function.name, function.plain) = (name, plain);
+                break;
             }
         }
     }
@@ -611,6 +634,9 @@ pub struct Frame<'a> {
     pub file: Vec<u8>,
     pub line: u64,
     pub function: &'a [u8],
+    /// The function has a name of the source only, as one of C++ without a linkage name.
+    /// The reference then takes the symbol around the place, if there is one.
+    pub plain: bool,
     pub discriminator: u64,
 }
 
@@ -683,10 +709,12 @@ impl<'a> Debug<'a> {
                 .iter()
                 .filter(|f| f.holds(pc))
                 .collect::<Vec<_>>();
+            // Of two calls with the same instructions, the later entry is within the other.
+            functions.reverse();
             functions.sort_by_key(|f| f.size());
             let mut output = vec![];
-            let (mut file, mut line, mut disc) =
-                (row.file, row.line.max(0) as u64, row.discriminator);
+            // The reference gives the callers the discriminator of the place itself.
+            let (mut file, mut line, disc) = (row.file, row.line.max(0) as u64, row.discriminator);
             for func in functions {
                 let name = if func.inline && func.origin == 0 {
                     b"".as_slice()
@@ -697,6 +725,7 @@ impl<'a> Debug<'a> {
                     file: unit.path(file),
                     line,
                     function: name,
+                    plain: func.plain,
                     discriminator: disc,
                 });
                 if !func.inline {
@@ -704,12 +733,12 @@ impl<'a> Debug<'a> {
                 }
                 file = func.call_file;
                 line = func.call_line;
-                disc = 0;
             }
             output.push(Frame {
                 file: unit.path(file),
                 line,
                 function: b"",
+                plain: false,
                 discriminator: disc,
             });
             return output;

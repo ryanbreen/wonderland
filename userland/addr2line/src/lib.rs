@@ -7,6 +7,7 @@ use bu_elf::{
         Args, Spec,
     },
     contents::Debugging,
+    functions::Functions,
     Elf, Section, Symbol,
 };
 use std::{
@@ -160,8 +161,10 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
             Some("no-recurse-limit" | "no-recursion-limit")
         ),
         style,
+        verbose: false,
         ..Options::default()
     };
+    let mut functions = Functions::new(&symbols, source.elf.machine);
     let mut show = |word: &[u8]| -> io::Result<()> {
         let n = address(word, &symbols, &decoder).unwrap_or(0);
         if a.has("addresses") {
@@ -178,22 +181,12 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
         };
         let inside = !places.is_empty();
         let pc = pc.wrapping_sub(source.elf.spread(index));
-        let relocatable = source.elf.kind == 1;
         // Without a line, the symbol table still tells the function, and the file of a local one.
-        let symbol = inside.then(|| {
-            symbols
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| {
-                    s.shndx != 0
-                        && (!relocatable || usize::from(s.shndx) == index)
-                        && s.info & 15 == 2
-                        && pc >= s.value
-                        && (s.size == 0 || pc - s.value < s.size)
-                })
-                .max_by_key(|(_, s)| s.value)
-        });
-        let symbol = symbol.flatten();
+        let symbol = functions
+            .find(index, pc)
+            .filter(|_| inside)
+            .map(|i| (i, &symbols[i]));
+        let nowhere = frames.is_empty() && symbol.is_none();
         let mut line_known = true;
         if frames.is_empty() {
             line_known = symbol.is_none();
@@ -207,6 +200,7 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
                 file: file.map_or(b"??".to_vec(), |s| s.name.to_vec()),
                 line: 0,
                 function: b"",
+                plain: false,
                 discriminator: 0,
             })
         }
@@ -221,8 +215,8 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
             }
             if a.has("functions") {
                 let mut name = frame.function;
-                if name.is_empty() {
-                    name = symbol.map_or(b"", |(_, s)| s.name)
+                if name.is_empty() || depth == 0 && frame.plain {
+                    name = symbol.map_or(name, |(_, s)| s.name)
                 }
                 if name.is_empty() {
                     out.write_all(b"??")?
@@ -231,7 +225,12 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
                 } else {
                     out.write_all(name)?
                 }
-                out.write_all(if pretty { b" at " } else { b"\n" })?;
+                let nothing = depth == 0 && nowhere;
+                out.write_all(match pretty {
+                    true if nothing => b" ",
+                    true => b" at ",
+                    false => b"\n",
+                })?;
             }
             let mut file = frame.file.as_slice();
             if a.has("basenames") {

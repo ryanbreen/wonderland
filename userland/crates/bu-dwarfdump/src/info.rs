@@ -299,6 +299,11 @@ fn description(attribute: u64, value: u64) -> Option<Cow<'static, str>> {
             ],
             "unrecognised",
         ),
+        0x8b => (
+            0,
+            &["no", "in class", "out of class"],
+            "unknown defaulted value",
+        ),
         0x65 => (0, &["default", "big", "little"], "unknown endianity"),
         _ => return None,
     };
@@ -498,6 +503,17 @@ impl Context<'_> {
         }
         if self.opt.wide && a == 0x49 && matches!(f, 17..=21) {
             types.names(unit, unit.offset.checked_add(v).ok_or(Bad)?, 0, out)?
+        }
+        // What an import brings in.
+        if a == 0x18 && matches!(f, 17..=19 | 21) {
+            let target = Reader::at(types.data, v.wrapping_add(unit.offset), unit.big);
+            let entry = target
+                .and_then(|mut r| r.u())
+                .ok()
+                .and_then(|number| types.table.get(&number).map(|entry| (number, entry.tag)));
+            if let Some((number, tag)) = entry {
+                write!(out, "\t[Abbrev Number: {number} ({})]", names::tag(tag))?
+            }
         }
         if a == 0x8c && f == 23 {
             write!(out, " (location list)")?

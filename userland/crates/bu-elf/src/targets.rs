@@ -38,8 +38,30 @@ pub const ALL: [Target; 14] = [
 pub fn named(name: &[u8]) -> Option<Target> {
     ALL.into_iter().find(|t| t.name.as_bytes() == name)
 }
+/// The machine that a name of `objdump -m` means, and whether it has 64 bits.
+pub fn machine(name: &[u8]) -> Option<(u16, bool)> {
+    let name = name.to_ascii_lowercase();
+    let more = [
+        "armv2", "armv2a", "armv3", "armv3m", "armv5", "xscale", "ep9312", "iwmmxt", "iwmmxt2",
+    ];
+    Some(match &name[..] {
+        b"aarch64" | b"aarch64:ilp32" | b"aarch64:llp64" | b"aarch64:armv8-r" => (183, true),
+        b"i386" | b"i386:intel" | b"i8086" => (3, false),
+        b"iamcu" | b"iamcu:intel" => (6, false),
+        b"i386:x86-64" | b"i386:x86-64:intel" | b"i386:x64-32" | b"i386:x64-32:intel" => (62, true),
+        name if ARM.iter().chain(&more).any(|a| a.as_bytes() == name) => (40, false),
+        _ => return None,
+    })
+}
 /// The format of a file.
 pub fn of(e: &Elf) -> Target {
+    if e.is_raw() {
+        return Target {
+            name: "binary",
+            layout: e.layout,
+            machine: 0,
+        };
+    }
     let find = |machine| {
         ALL.into_iter()
             .find(|t| t.machine == machine && t.layout == e.layout)

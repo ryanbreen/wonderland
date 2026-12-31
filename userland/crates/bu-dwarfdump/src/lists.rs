@@ -58,7 +58,8 @@ fn header<'a>(r: &mut Reader<'a>, loc: bool, out: Out) -> Res<(Reader<'a>, usize
     if count > 0 {
         writeln!(
             out,
-            "\n   Offset Entries starting at {}:",
+            "\n   Offset{} starting at {}:",
+            if loc { " Entries" } else { "s" },
             hex(u.pos as u64)
         )?;
         for i in 0..count {
@@ -82,7 +83,8 @@ fn ranges(
     out: Out,
     warn: &mut dyn FnMut(&str),
 ) -> Res {
-    let big = r.big;
+    let (all, big) = (r.data, r.big);
+    let mut spare = all.len().saturating_mul(4);
     writeln!(out)?;
     if !modern {
         writeln!(out, "{RANGE}")?;
@@ -93,10 +95,14 @@ fn ranges(
         lists.sort_by_key(|x| x.0);
         lists.dedup_by_key(|x| x.0);
         for (off, cu) in lists {
-            if off < r.pos as u64 {
+            // A list may start within the one before, but not so often that a damaged
+            // file writes without end.
+            let again = r.pos.saturating_sub(off as usize);
+            if again > spare {
                 continue;
             }
-            r.take(off as usize - r.pos)?;
+            spare -= again;
+            r = Reader::at(all, off, big)?;
             let mut base = cu.low;
             let n = cu.addr;
             let digits = 2 * n;
@@ -141,12 +147,28 @@ fn ranges(
                 0
             })
         };
+        let mut inner: Vec<u64> = cu.map_or(vec![], |u| u.ranges.clone());
+        inner.sort_unstable();
+        inner.dedup();
+        let mut start = p.pos as u64;
         while !p.data.is_empty() {
             write!(out, "    {:08x} ", p.pos)?;
             let op = p.byte()?;
             let (a, b) = match op {
                 0 => {
                     writeln!(out, "<End of list>")?;
+                    // A list that starts within this one comes again by itself.
+                    let next = inner.partition_point(|&at| at <= start);
+                    let within = inner.get(next).filter(|&&at| at < p.pos as u64);
+                    start = p.pos as u64;
+                    if let Some(&at) = within {
+                        let again = p.pos - at as usize;
+                        if again <= spare {
+                            spare -= again;
+                            start = at;
+                            p = Reader::at(&all[..r.pos], at, big)?;
+                        }
+                    }
                     continue;
                 }
                 1 | 5 => {

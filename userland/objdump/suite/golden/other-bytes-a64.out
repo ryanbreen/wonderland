@@ -1,0 +1,41 @@
+
+inline.bin:     file format binary
+
+
+Disassembly of section .data:
+
+0000000000000400 <.data>:
+ 400:	52800000 	mov	w0, #0x0                   	// #0
+ 404:	d65f03c0 	ret
+ 408:	d65f03c0 	ret
+ 40c:	11000801 	add	w1, w0, #0x2
+ 410:	1b007c20 	mul	w0, w1, w0
+ 414:	531f7800 	lsl	w0, w0, #1
+ 418:	d65f03c0 	ret
+ 41c:	d503201f 	nop
+ 420:	d10043ff 	sub	sp, sp, #0x10
+ 424:	12001c63 	and	w3, w3, #0xff
+ 428:	910003e5 	mov	x5, sp
+ 42c:	52800006 	mov	w6, #0x0                   	// #0
+ 430:	d2800064 	mov	x4, #0x3                   	// #3
+ 434:	29000be1 	stp	w1, w2, [sp]
+ 438:	b9000be3 	str	w3, [sp, #8]
+ 43c:	b94000a1 	ldr	w1, [x5]
+ 440:	910010a5 	add	x5, x5, #0x4
+ 444:	71000c3f 	cmp	w1, #0x3
+ 448:	5400008d 	b.le	0x458
+ 44c:	29400801 	ldp	w1, w2, [x0]
+ 450:	1b027c21 	mul	w1, w1, w2
+ 454:	531f7821 	lsl	w1, w1, #1
+ 458:	0b0100c6 	add	w6, w6, w1
+ 45c:	f1000484 	subs	x4, x4, #0x1
+ 460:	54fffee1 	b.ne	0x43c  // b.any
+ 464:	2a0603e0 	mov	w0, w6
+ 468:	910043ff 	add	sp, sp, #0x10
+ 46c:	d65f03c0 	ret
+ 470:	d503201f 	nop
+ 474:	d503201f 	nop
+ 478:	d503201f 	nop
+ 47c:	d503201f 	nop
+ 480:	8b20c020 	add	x0, x1, w0, sxtw
+ 484:	d65f03c0 	ret

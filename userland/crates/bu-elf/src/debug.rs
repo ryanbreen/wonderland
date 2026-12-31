@@ -212,7 +212,8 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
             b".gdb_index",
             b".trace_",
         ];
-        if s.kind == 8 || !named.iter().any(|prefix| s.name.starts_with(prefix)) {
+        let missing = s.kind == 8;
+        if missing && s.size == 0 || !named.iter().any(|prefix| s.name.starts_with(prefix)) {
             continue;
         }
         let relocated = e
@@ -221,7 +222,12 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
             .any(|r| matches!(r.kind, 4 | 9) && r.info as usize == i);
         sections.push(dwarf::Section {
             name: s.name,
-            data: e.relocated(i, |_| 0).map_err(bad)?,
+            data: if missing {
+                b"".into()
+            } else {
+                e.relocated(i, |_| 0).map_err(bad)?
+            },
+            missing,
             addr: s.addr,
             relocated: relocated && e.kind == 1,
         });
@@ -231,26 +237,36 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
         sections,
         machine: e.machine,
         relocatable: e.kind == 1,
+        addresses: b"".into(),
         big: !e.layout.little,
         addr: e.layout.address_size(),
     })
 }
 
 /// Write the DWARF reports of one file. `origin` is its name when other files take
-/// part in the report.
+/// part in the report, and `parent` the file that names this one.
 pub fn report(
     request: &Request,
-    e: &Elf,
+    (e, parent): (&Elf, Option<&Elf>),
     origin: Option<&[u8]>,
     tool: Tool,
     w: &mut dyn Write,
-) -> Result {
+) -> Result<bool> {
     if !request.options.any() {
-        return Ok(());
+        return Ok(true);
     }
     let mut warnings = Vec::new();
-    let object = object(e, origin)?;
-    dwarf::report(&object, &request.options, tool, w, &mut |text| {
+    let mut object = object(e, origin)?;
+    if let Some(parent) = parent {
+        let table = parent
+            .sections
+            .iter()
+            .position(|s| s.name == b".debug_addr");
+        if let Some(index) = table {
+            object.addresses = parent.relocated(index, |_| 0).map_err(bad)?
+        }
+    }
+    let whole = dwarf::report(&object, &request.options, tool, w, &mut |text| {
         warnings.push(text.to_owned())
     })?;
     let name = if tool == Tool::Readelf {
@@ -261,7 +277,7 @@ pub fn report(
     for text in warnings {
         warn(name, w, text)?;
     }
-    Ok(())
+    Ok(whole)
 }
 
 /// Write the report of a CTF section.

@@ -54,6 +54,7 @@ pub mod cli;
 pub mod contents;
 pub mod debug;
 pub mod edit;
+pub mod functions;
 pub mod kinds;
 pub mod layout;
 pub mod names;
@@ -85,6 +86,37 @@ impl<'a> Elf<'a> {
             4 if elf.programs.is_empty() => Err(FORMAT),
             _ => Ok(elf),
         }
+    }
+    /// Any bytes as one section of data, in what the reference calls the binary format.
+    pub fn raw(bytes: &'a [u8], wide: bool) -> Self {
+        let size = bytes.len() as u64;
+        let data = Section {
+            name: b".data",
+            kind: 1,
+            flags: 3,
+            size,
+            align: 1,
+            data: bytes,
+            ..Section::default()
+        };
+        Self {
+            bytes,
+            layout: Layout { wide, little: true },
+            kind: 0,
+            machine: 0,
+            flags: 0,
+            entry: 0,
+            shoff: 0,
+            phoff: 0,
+            shstrndx: 0,
+            sections: vec![Section::default(), data],
+            programs: vec![],
+            bases: vec![],
+        }
+    }
+    /// Whether this is what `raw` made. A file has no sections without a place for them.
+    pub fn is_raw(&self) -> bool {
+        self.kind == 0 && self.shoff == 0 && !self.sections.is_empty()
     }
     pub fn parse(b: &'a [u8]) -> Result<Self> {
         let l = Layout::of(b).ok_or(FORMAT)?;

@@ -791,8 +791,7 @@ impl Decoder<'_> {
             return "";
         }
         let memory = self.modrm.is_none_or(|m| m < 0xc0);
-        let conditional =
-            matches!(self.opcode, 0x70..=0x7f | 0x80..=0x8f) && matches!(first, "Jb" | "Jz");
+        let conditional = matches!(self.opcode, 0x70..=0x8f) && matches!(first, "Jb" | "Jz");
         let jump = conditional
             || matches!(first, "Jb" | "Jz") && matches!(self.opcode, 0xe8 | 0xe9 | 0xeb)
             || row.names[0].starts_with("ret")

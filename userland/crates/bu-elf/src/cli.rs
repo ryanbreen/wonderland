@@ -187,11 +187,15 @@ pub fn run(
         }
     }
 }
+/// Whether --target says to take any file as plain bytes.
+fn raw(a: &Args) -> bool {
+    a.1 != "readelf" && a.get("target") == Some(b"binary")
+}
 /// Check the value of --target. Any known name finds the file's own format, so only an
 /// unknown one matters.
 pub fn target(a: &Args) -> Result {
     match a.get("target") {
-        Some(name) if name != b"default" && crate::targets::named(name).is_none() => {
+        Some(name) if name != b"default" && !raw(a) && crate::targets::named(name).is_none() => {
             Err(bad("invalid bfd target"))
         }
         _ => Ok(()),
@@ -218,6 +222,17 @@ pub fn objects(
     files(a, |file| {
         let input = open(file)?;
         target(a)?;
+        if raw(a) {
+            let mut bytes = Vec::new();
+            { input }.read_to_end(&mut bytes)?;
+            // There is no word about an empty file, but the exit status tells.
+            if bytes.is_empty() {
+                return Err(bad(""));
+            }
+            let machine = a.get("architecture").and_then(crate::targets::machine);
+            let wide = a.has("disassemble-all") && machine.is_some_and(|m| m.1);
+            return show(&Elf::raw(&bytes, wide), file.as_bytes(), None, w);
+        }
         match bu_ar::Archive::detect(input, Path::new(file))? {
             bu_ar::Input::Object(mut f) => {
                 let mut bytes = Vec::new();

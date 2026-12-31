@@ -19,6 +19,8 @@ pub struct Section<'a> {
     pub data: Cow<'a, [u8]>,
     pub addr: u64,
     pub relocated: bool,
+    /// The file has no data for it: another file does.
+    pub missing: bool,
 }
 /// The name that a section has when it is not compressed. GNU's older form of
 /// compression renames .debug_info to .zdebug_info. The titles keep the file's name.
@@ -34,6 +36,8 @@ pub struct Object<'a> {
     pub sections: Vec<Section<'a>>,
     pub machine: u16,
     pub relocatable: bool,
+    /// The address table of the file that names this one for its split units.
+    pub addresses: Cow<'a, [u8]>,
     /// The numbers start with their high byte.
     pub big: bool,
     /// The size of an address, where the section does not say it.
@@ -134,6 +138,8 @@ impl Options {
 
 enum Error {
     Bad,
+    /// The file keeps the header of the section without its bytes.
+    Missing,
     Io(io::Error),
 }
 use Error::Bad;
@@ -285,7 +291,14 @@ impl Object<'_> {
         self.sections
             .iter()
             .find(|s| *plain(s.name) == *name.as_bytes())
-            .map_or(&[], |s| &s.data)
+            .map_or(
+                if name == ".debug_addr" {
+                    &self.addresses
+                } else {
+                    &[]
+                },
+                |s| &s.data,
+            )
     }
 }
 fn title(obj: &Object, out: Out, name: &str) -> Res {
@@ -328,7 +341,7 @@ fn dump(
         ".debug_str_offsets" => b'O',
         ".debug_line" => {
             for c in [b'l', b'L'] {
-                if opt.has(c) {
+                if opt.has(c) && !sec.missing {
                     line::dump(obj, sec, c == b'L', opt.wide, out)?;
                     if c == b'L'
                         && sec.name.ends_with(b".dwo")
@@ -357,6 +370,16 @@ fn dump(
     };
     if !(opt.has(code) || tool == Tool::Readelf && code == b'O' && opt.has(b's')) {
         return Ok(());
+    }
+    if sec.missing {
+        match tool {
+            Tool::Objdump => writeln!(out, "\nCan't get contents for section '{name}'."),
+            Tool::Readelf => writeln!(
+                out,
+                "section '{name}' has the NOBITS type - its contents are unreliable."
+            ),
+        }?;
+        return Err(Error::Missing);
     }
     if code == b'c' {
         return index::package(obj, sec, out, warn);
@@ -409,15 +432,17 @@ pub fn links(object: &Object, out: &mut dyn Write) -> io::Result<()> {
     }
     Ok(())
 }
+/// Write what the options ask for. False if the bytes of a section are not in the file.
 pub fn report(
     object: &Object,
     options: &Options,
     tool: Tool,
     out: &mut dyn Write,
     warn: &mut dyn FnMut(&str),
-) -> io::Result<()> {
+) -> io::Result<bool> {
+    let mut whole = true;
     for sec in &object.sections {
-        if sec.data.is_empty() {
+        if sec.data.is_empty() && !sec.missing {
             continue;
         }
         match dump(object, options, tool, sec, out, warn) {
@@ -426,8 +451,9 @@ pub fn report(
                 "Invalid or unsupported data in {}",
                 text(sec.name)
             )),
+            Err(Error::Missing) => whole = false,
             Err(Error::Io(e)) => return Err(e),
         }
     }
-    Ok(())
+    Ok(whole)
 }

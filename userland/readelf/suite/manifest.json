@@ -473,6 +473,9 @@
     {"id": "other-unwind", "source": "gnu", "argv": ["-u", "-A", "arm.so"], "fixture": "other-arm"},
     {"id": "other-big-endian", "source": "gnu", "argv": ["-a", "-w", "big.o"], "fixture": "other-big"},
     {"id": "other-big-endian-linked", "source": "gnu", "argv": ["-a", "-W", "-x", ".data", "big.so"], "fixture": "other-big"},
-    {"id": "other-archive", "source": "gnu", "argv": ["-h", "-s", "other.a"], "fixture": "other-big"}
+    {"id": "other-archive", "source": "gnu", "argv": ["-h", "-s", "other.a"], "fixture": "other-big"},
+    {"id": "other-frames", "source": "gnu", "argv": ["-wfF", "frame64.o", "frame32.o"], "fixture": "other-frames"},
+    {"id": "other-debug-only", "source": "gnu", "argv": ["-a", "-W", "inline.debug"], "fixture": "other-debug"},
+    {"id": "other-debug-only-dwarf", "source": "gnu", "argv": ["-w", "inline.debug"], "fixture": "other-debug"}
   ]
 }

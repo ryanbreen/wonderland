@@ -488,6 +488,16 @@
     {"id": "other-arm-big-endian", "source": "gnu", "argv": ["-d", "-r", "-t", "bigarm.o", "bigarm.so"], "fixture": "other-arm"},
     {"id": "other-arm-instructions", "source": "gnu", "argv": ["-d", "isaarm.o"], "fixture": "other-arm"},
     {"id": "other-arm-registers", "source": "gnu", "argv": ["-d", "-M", "reg-names-atpcs", "--no-show-raw-insn", "--no-addresses", "isaarm.o"], "fixture": "other-arm"},
-    {"id": "other-arm-thumb", "source": "gnu", "argv": ["-d", "-M", "force-thumb,reg-names-std", "--visualize-jumps", "arm.so"], "fixture": "other-arm"}
+    {"id": "other-arm-thumb", "source": "gnu", "argv": ["-d", "-M", "force-thumb,reg-names-std", "--visualize-jumps", "arm.so"], "fixture": "other-arm"},
+    {"id": "other-inline-lines", "source": "gnu", "argv": ["-d", "-l", "-C", "--inlines", "inline.so"], "fixture": "other-inline"},
+    {"id": "other-inline-source", "source": "gnu", "argv": ["-d", "-S", "--inlines", "--no-show-raw-insn", "inline.so"], "fixture": "other-inline"},
+    {"id": "other-debug-only", "source": "gnu", "argv": ["-x", "-W", "inline.debug"], "fixture": "other-inline"},
+    {"id": "other-bytes-a64", "source": "gnu", "argv": ["-D", "-b", "binary", "-m", "aarch64", "--adjust-vma=0x400", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-bytes-a32", "source": "gnu", "argv": ["-D", "-b", "binary", "-marm", "-Mforce-thumb", "--stop-address=0x20", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-bytes-x86", "source": "gnu", "argv": ["-D", "--target=binary", "-mi386:intel", "--stop-address=0x20", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-bytes-headers", "source": "gnu", "argv": ["-x", "-s", "-b", "binary", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-bytes-no-machine", "source": "gnu", "argv": ["-D", "-b", "binary", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-machine", "source": "gnu", "argv": ["-d", "-m", "i8086", "x64.o"], "fixture": "other-bytes"},
+    {"id": "other-machine-unknown", "source": "gnu", "argv": ["-D", "-b", "binary", "-m", "pdp7", "inline.bin"], "fixture": "other-bytes"}
   ]
 }

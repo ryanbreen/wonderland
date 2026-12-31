@@ -714,7 +714,7 @@ impl Decoder<'_> {
                     };
                 let power = sib >> 6;
                 if let Some(size) = vector {
-                    let i = i | (self.e.vector & 16) * u8::from(self.kind == Kind::Evex);
+                    let i = i | ((self.e.vector & 16) * u8::from(self.kind == Kind::Evex));
                     index = Some(self.vector(i, size));
                     shift = Some(power);
                 } else if i != 4 {

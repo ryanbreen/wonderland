@@ -104,6 +104,10 @@ impl<'a> Elf<'a> {
         else {
             return Ok(vec![]);
         };
+        // A file with the debug information alone has the header without the table.
+        if data.is_empty() {
+            return Ok(vec![]);
+        }
         let mut entries = vec![];
         let l = self.layout;
         for d in data.chunks_exact(l.dynamic()) {

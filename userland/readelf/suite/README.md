@@ -19,4 +19,5 @@ In a UTF-8 locale the reference cuts a symbol name inside a character that is no
 readelf keeps the name whole, so the cases that print every name use `plain.o`.
 
 The cases whose names start with `other` read files of other machines: x86 of 64 and 32
-bits, big-endian A64, and 32-bit Arm. The README of objdump's suite tells how they were built.
+bits, big-endian A64, and 32-bit Arm, a file with the debugging data alone, and call frame
+information of every kind. The README of objdump's suite tells how they were built.

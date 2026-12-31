@@ -176,7 +176,7 @@ pub fn write(at: &At, word: &str, out: &mut Out) -> Option<()> {
         }
         "memp" => {
             let (pre, back) = (at.is("p"), at.is("w"));
-            if !pre && !back || pre && up && !back {
+            if !back && (up || !pre) {
                 return None;
             }
             match (pre, up, i) {
@@ -652,7 +652,7 @@ fn constant(at: &At, out: &mut Out) -> Option<()> {
         }
         64 => {
             let mask = (0..8).fold(0u64, |mask, bit| {
-                mask | u64::from(a >> bit & 1) * 0xff << (bit * 8)
+                mask | (u64::from(a >> bit & 1) * 0xff) << (bit * 8)
             });
             write!(out.text, "#0x{mask:016x}").ok()?
         }

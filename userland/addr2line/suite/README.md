@@ -8,4 +8,5 @@ and 7 define the debug records. See the man7.org addr2line(1) page
 for the interface. The pinned Linux bcapture oracle supplies the outputs.
 
 The cases whose names start with `other` read files of other machines: x86 of 64 and 32
-bits, and big-endian A64. The README of objdump's suite tells how they were built.
+bits, and big-endian A64, or `inline.so`, which has C++ functions within functions. The
+README of objdump's suite tells how they were built.

@@ -243,13 +243,6 @@ fn condition(i: u32) -> String {
 // Arm ARM, top-level encoding groups.
 fn classify(w: Word, pc: u64, o: Options) -> Option<Option<Inst>> {
     Some(match w.bits(25, 4) {
-        _ if matches!(
-            w.0,
-            0xd503427f | 0xd503437f | 0xd503447f | 0xd503457f | 0xd503467f | 0xd503477f
-        ) =>
-        {
-            return None
-        }
         0 if !w.wide() && w.bits(21, 11) == 1 => Some(unallocated(w.0, " ; NYI")),
         0 if w.0 < 65536 => op("udf", format!("#{}", w.0)),
         0 if w.wide() => sve::decode(w, o.aliases),

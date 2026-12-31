@@ -180,6 +180,8 @@ fn blocks() {
     assert_eq!(block(&[0x4770, 0x4770]), None);
     // The second half of a long instruction only looks like one.
     assert_eq!(block(&[0xf8c0, it]), None);
+    assert_eq!(block(&[0xf01b, 0xfa3b, 0xf7fe, it]), None);
+    assert_eq!(block(&[0xf01b, 0xfa3b, it]), Some(0));
     let text = |block| show(&thumb(0x1840, 0, 0, block, Names::Gcc).unwrap());
     assert_eq!(text(None), "adds\tr0, r0, r1");
     assert_eq!(text(Some(1)), "addne\tr0, r0, r1");

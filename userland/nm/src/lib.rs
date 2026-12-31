@@ -127,10 +127,10 @@ fn section_class(s: &Section) -> u8 {
     let debugging = [&b".debug"[..], b".zdebug", b".gnu.debug"];
     if debugging.iter().any(|n| s.name.starts_with(n)) {
         b'N'
-    } else if s.kind == 8 {
-        b'b'
     } else if s.flags & 4 != 0 {
         b't'
+    } else if s.kind == 8 {
+        b'b'
     } else if s.flags & 2 == 0 {
         if s.flags & 1 == 0 {
             b'n'

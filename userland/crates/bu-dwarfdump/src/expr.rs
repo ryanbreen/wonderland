@@ -74,11 +74,11 @@ pub(super) fn dump(b: &[u8], cu: &info::Unit, m: u16, out: Out, depth: u8) -> Re
         let op = r.byte()?;
         // DWARF 5 defines the operations 3 to 0xa9 less a few; the rest belong to vendors.
         if matches!(op, 0..=2 | 4 | 5 | 7 | 0xa2 | 0xa7 | 0xaa..=0xdf) {
-            write!(out, "(Unknown location op {})", hex(op.into()))?;
+            write!(out, "(Unknown location op {})", hex(op))?;
             break;
         }
         if matches!(op, 0xe7..=0xef | 0xfe | 0xff) {
-            write!(out, "(User defined location op {})", hex(op.into()))?;
+            write!(out, "(User defined location op {})", hex(op))?;
             break;
         }
         write!(out, "DW_OP_")?;

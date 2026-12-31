@@ -192,10 +192,13 @@ impl Labels {
         section: usize,
         heading: bool,
     ) -> Option<Place<'a>> {
-        let base = |s: &Section| if v.e.kind == 1 { v.base(s) } else { s.addr };
+        let base = |s: &Section| match v.e.kind {
+            0 | 1 => v.base(s),
+            _ => s.addr,
+        };
         let inside = |s: &Section| address.wrapping_sub(base(s)) < whole(v.e, s);
         // The reference passes over the sections for a place that an x86 instruction names.
-        let any = v.e.kind != 1 && !matches!(v.e.machine, 40 | 183) && !heading;
+        let any = v.e.kind != 1 && !matches!(v.machine, 40 | 183) && !heading;
         if any && !self.all.is_empty() {
             return self.nearest(&self.every, address);
         }
@@ -221,11 +224,18 @@ impl Labels {
             }
         }
         // With mapping symbols alone, the section itself names any address.
-        if let Some(home) = home.or(self.all.is_empty().then_some(section)) {
+        // On 32-bit Arm, a place in a section without a symbol takes the nearest one before.
+        let bare = |home: &usize| {
+            v.machine == 40 && !heading && self.home(*home).is_empty() && !self.all.is_empty()
+        };
+        if let Some(home) = home
+            .filter(|home| !bare(home))
+            .or(self.all.is_empty().then_some(section))
+        {
             let s = &v.e.sections[home];
             let place = self.nearest(self.home(home), address);
             // The start of the procedure linkage table has no entry to go by.
-            let arm = matches!(v.e.machine, 40 | 183);
+            let arm = matches!(v.machine, 40 | 183);
             let entry = |p: &Place| arm && p.label.is_some_and(|l| l.synthetic);
             if let Some(place) = place.filter(|p| !(p.before && entry(p))) {
                 return Some(place);
@@ -240,23 +250,6 @@ impl Labels {
             }
         }
         self.nearest(&self.every, address)
-    }
-
-    /// The function around an address, without the help of debugging data.
-    pub fn function(&self, address: u64, section: usize) -> Option<&Label> {
-        let list = self.home(section);
-        let end = list.partition_point(|i| self.all[*i as usize].value <= address);
-        let mut best: Option<&Label> = None;
-        for i in list[..end].iter().rev() {
-            let l = &self.all[*i as usize];
-            if best.is_some_and(|b| b.value != l.value) {
-                break;
-            }
-            if l.class != Class::Object && !l.synthetic {
-                best = Some(l)
-            }
-        }
-        best
     }
 }
 

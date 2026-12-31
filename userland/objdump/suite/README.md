@@ -25,12 +25,17 @@ in `dated.a`.
   programs name. The same bytes are also read as 16-bit code.
 - `isaarm.s` has the 32-bit Arm instructions of both sets, A32 and T32: one or two words
   for each form, picked at random from those that both programs name.
+- `inline.cc` has C++ functions within functions, some with a name of the source only, and
+  names with parameter packs, `decltype`, and the short forms of the standard library.
+- `frame.s` has call frame instructions that a compiler seldom writes.
 
 The files of the `other-code`, `other-big`, `other-arm`, and `other-isa` fixtures are for x86
 of 64 and 32 bits, for big-endian A64, and for 32-bit Arm of both byte orders.
 `sources/other.sh` built them from `lines.c` and the assembler files with the compilers in
 the image of `tools/bcapture/binutils.Dockerfile`, which also has the programs of Debian's
-binutils-multiarch that read them. The suites of nm, size, strip, objcopy, addr2line,
+binutils-multiarch that read them. It also built the files of the `other-inline` and
+`other-bytes` fixtures: `inline.debug` has the debugging data alone, and `inline.bin` has the
+bytes of the code without any headers. The suites of nm, size, strip, objcopy, addr2line,
 elfedit, and readelf use the same results.
 
 The `sources` in `lines.json` are older than the objects, because the reference warns

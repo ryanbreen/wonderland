@@ -55,7 +55,8 @@ pub(super) fn segments(v: &View, headers: bool, w: &mut dyn Write) -> Result {
         } else {
             writeln!(w,"  {t:14} {:#018x} {:#018x} {:#018x}\n                 {:#018x} {:#018x}  {flags}    {:#x}",p.offset,p.addr,p.paddr,p.filesz,p.memsz,p.align)?
         }
-        if p.kind == 3 {
+        // A file of debugging data alone has none.
+        if p.kind == 3 && !p.data.is_empty() {
             write!(w, "      [Requesting program interpreter: ")?;
             w.write_all(string(p.data, 0).map_err(bad)?)?;
             writeln!(w, "]")?

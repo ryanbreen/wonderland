@@ -1,0 +1,76 @@
+
+inline.so:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+00000000000003e0 <_ZN6shapes4takeENS_5TupleIJiNS_3BoxENS0_IJEEEEEEONS0_IJPKcEEEPFvzE>:
+
+template auto add(int, long) -> decltype(0 + 0L);
+
+int take(Tuple<int, Box, Tuple<>>, Tuple<const char *> &&, void (*)(...)) {
+    return 0;
+}
+ 3e0:	mov	w0, #0x0                   	// #0
+ 3e4:	ret
+
+00000000000003e8 <_ZNSs6appendEPKcm>:
+} // namespace shapes
+
+// Names of the standard library, without its headers.
+extern "C" int library(int) __asm__("_ZNSs6appendEPKcm");
+int library(int n) { return n; }
+ 3e8:	ret
+
+00000000000003ec <_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c>:
+extern "C" int stream(int) __asm__("_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c");
+int stream(int n) {
+    auto more = [n](int m) { return n + m; };
+ 3ec:	add	w1, w0, #0x2
+    return more(2) * more(n);
+ 3f0:	mul	w0, w1, w0
+}
+ 3f4:	lsl	w0, w0, #1
+ 3f8:	ret
+ 3fc:	nop
+
+0000000000000400 <_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_>:
+template <typename... T> __attribute__((noinline)) int measure(const Box &box, T... more) {
+ 400:	sub	sp, sp, #0x10
+ 404:	and	w3, w3, #0xff
+ 408:	mov	x5, sp
+    int total = 0;
+ 40c:	mov	w6, #0x0                   	// #0
+    const int all[] = {int(more)...};
+ 410:	mov	x4, #0x3                   	// #3
+ 414:	stp	w1, w2, [sp]
+ 418:	str	w3, [sp, #8]
+    for (int n : all)
+ 41c:	ldr	w1, [x5]
+ 420:	add	x5, x5, #0x4
+        total += n > 3 ? twice(box) : n;
+ 424:	cmp	w1, #0x3
+ 428:	b.le	438 <_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_+0x38>
+    __attribute__((always_inline)) int area() const { return width * height; }
+ 42c:	ldp	w1, w2, [x0]
+ 430:	mul	w1, w1, w2
+    return box.area() * 2;
+ 434:	lsl	w1, w1, #1
+        total += n > 3 ? twice(box) : n;
+ 438:	add	w6, w6, w1
+    for (int n : all)
+ 43c:	subs	x4, x4, #0x1
+ 440:	b.ne	41c <_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_+0x1c>  // b.any
+}
+ 444:	mov	w0, w6
+ 448:	add	sp, sp, #0x10
+ 44c:	ret
+ 450:	nop
+ 454:	nop
+ 458:	nop
+ 45c:	nop
+
+0000000000000460 <_ZN6shapes3addIilEEDTplfp_fp0_ET_T0_>:
+}
+ 460:	add	x0, x1, w0, sxtw
+ 464:	ret

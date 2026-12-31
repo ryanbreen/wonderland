@@ -257,7 +257,7 @@ fn object(
         Vec::new()
     };
     let origin = (!links.is_empty()).then_some(path);
-    debug::report(request, e, origin, Tool::Readelf, w)?;
+    done &= debug::report(request, (e, None), origin, Tool::Readelf, w)?;
     for link in &links {
         let linked = Elf::parse(&link.bytes).map_err(bad)?;
         if a.has("process-links") {
@@ -269,7 +269,13 @@ fn object(
                 notes::report(&view, w)?;
             }
         }
-        debug::report(request, &linked, Some(link.name()), Tool::Readelf, w)?;
+        done &= debug::report(
+            request,
+            (&linked, Some(e)),
+            Some(link.name()),
+            Tool::Readelf,
+            w,
+        )?;
     }
     if all || a.has("notes") {
         notes::report(&main, w)?;

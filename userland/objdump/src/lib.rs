@@ -139,6 +139,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 struct View<'a, 'e> {
     a: &'e Args<'a>,
     e: &'e Elf<'a>,
+    /// The machine that the code is read for.
+    machine: u16,
     names: &'e Names,
     adjust: u64,
     lo: u64,
@@ -219,6 +221,10 @@ impl Setup {
         View {
             a,
             e,
+            machine: a
+                .get("architecture")
+                .and_then(targets::machine)
+                .map_or(e.machine, |(machine, _)| machine),
             names: &self.names,
             adjust: self.adjust,
             lo: self.lo,
@@ -241,12 +247,6 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     }
     if a.has("E") && !matches!(a.get("E"), Some(b"B" | b"L")) {
         return Err(refused(a, "E", "unrecognized type"));
-    }
-    // ELF names its own machine, so another one changes nothing.
-    let foreign = a.get("architecture").filter(|m| !m.starts_with(b"aarch64"));
-    if let Some(name) = foreign {
-        let name = String::from_utf8_lossy(name);
-        bu_sys::eprintln!("objdump: can't use supplied machine {name}")
     }
     if let Some(color) = a.get("disassembler-color") {
         code::colors(a, "disassembler-color", Some(color))?;
@@ -282,7 +282,13 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
                 let v = setup.view(a, &linked);
                 failed |= !object(&v, &setup.request, link.name(), None, true, w)?
             } else {
-                debug::report(&setup.request, &linked, Some(link.name()), Tool::Objdump, w)?
+                debug::report(
+                    &setup.request,
+                    (&linked, Some(e)),
+                    Some(link.name()),
+                    Tool::Objdump,
+                    w,
+                )?;
             }
         }
         let v = setup.view(a, e);
@@ -308,7 +314,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         missing = true;
     }
     match result {
-        Ok(()) if missing || foreign.is_some() => Err(bad("")),
+        Ok(()) if missing => Err(bad("")),
         other => other,
     }
 }
@@ -378,7 +384,14 @@ fn object(
         writeln!(w, "\n")?
     }
     let origin = titled.then_some(file);
-    debug::report(request, e, origin, Tool::Objdump, w)?;
+    debug::report(request, (e, None), origin, Tool::Objdump, w)?;
+    if e.is_raw() && request.any {
+        w.flush()?;
+        let file = String::from_utf8_lossy(file);
+        bu_sys::eprintln!(
+            "objdump: Warning: File {file} does not contain any dwarf debug information"
+        );
+    }
     if a.has("ctf") {
         done &= section(v, file, a.get("ctf").unwrap_or(b".ctf"), Kind::Ctf, w)?
     }
@@ -420,7 +433,7 @@ fn object(
             return Ok(None);
         };
         let debug = bu_dwarf::Debug::parse(!e.layout.little, |name| data.get(name));
-        source::Source::new(a, debug, age).map(Some)
+        source::Source::new(a, e, debug, age).map(Some)
     };
     let disassembly = ["disassemble", "disassemble-all", "source", "source-comment"];
     let disassembly = a.last(&disassembly).is_some();
@@ -444,6 +457,19 @@ fn object(
         tables::contents(v, w)?
     }
     if disassembly {
+        // The code is that of the machine of -m, or of the file's own one without it.
+        let name = a.get("architecture");
+        if let Some(name) = name.filter(|name| targets::machine(name).is_none()) {
+            w.flush()?;
+            let name = String::from_utf8_lossy(name);
+            bu_sys::eprintln!("objdump: can't use supplied machine {name}");
+            done = false
+        }
+        if v.machine == 0 {
+            w.flush()?;
+            bu_sys::eprintln!("objdump: can't disassemble for architecture UNKNOWN!\n");
+            return Ok(false);
+        }
         code::Code::new(v, source()?)?.run(w)?
     }
     Ok(done)
