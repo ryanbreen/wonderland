@@ -232,7 +232,7 @@ impl Volume<'_> {
         let bytes = pieces.concat();
         let count = bytes.len().div_ceil(size);
         // Some more lead to them.
-        let need = count + count / 64 + 8;
+        let need = self.needed(count, count / 64 + 8);
         let inode = self.inode(n)?;
         let mut old = Vec::new();
         if mode(&inode) >> 12 == 8 && word(&inode, 26) != 0 {

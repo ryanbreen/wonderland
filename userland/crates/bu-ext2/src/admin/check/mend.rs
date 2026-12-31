@@ -7,7 +7,7 @@ use super::super::header::date;
 use super::super::layout::SHARED_BLOCKS;
 
 use super::super::*;
-use super::maps::{seek, Blocks, KIND, USED};
+use super::maps::{Blocks, KIND, USED};
 use super::volume::Volume;
 use super::{Halt, Mode, Problem};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,10 +29,44 @@ pub(super) struct Part {
     /// block of the file is the first behind it.
     pub leads: Option<(usize, usize)>,
 }
+/// The last cluster of a file, and the part of the disk where that is. Blocks of a file
+/// have the same place in their cluster as in the file, so that one cluster holds what
+/// follows as well.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Last(Option<(usize, usize)>);
+impl Last {
+    /// Go on with blocks of the file. The answer is what they take that the ones before
+    /// them did not have, with all of the clusters, and whether they lie as they should.
+    pub fn lead(
+        &mut self,
+        disk: &Disk,
+        first: usize,
+        block: usize,
+        count: usize,
+    ) -> (Range<usize>, bool) {
+        let ratio = disk.ratio;
+        if ratio == 1 {
+            return (block..block + count, true);
+        }
+        let at = block - disk.first;
+        let (part, cluster) = (first / ratio, at / ratio);
+        let (same, fits) = match self.0 {
+            Some((before, there)) if before == part => (there == cluster, there == cluster),
+            _ => (false, true),
+        };
+        self.0 = Some(((first + count - 1) / ratio, (at + count - 1) / ratio));
+        let start = (cluster + usize::from(same)) * ratio;
+        let end = (at + count).next_multiple_of(ratio).max(start);
+        let fits = fits && first % ratio == at % ratio;
+        (disk.first + start..disk.first + end, fits)
+    }
+}
 /// An inode with blocks that something else uses too.
 struct Claimant {
     n: usize,
     shared: Vec<Range<usize>>,
+    /// How many of its clusters have such blocks.
+    count: usize,
     /// How it is called in a question.
     name: String,
 }
@@ -135,6 +169,11 @@ impl Volume<'_> {
             }
             self.redo = true;
         }
+        for n in std::mem::take(&mut self.mapped) {
+            if !self.tally.hidden && self.convert_file(n)? {
+                self.redo = true;
+            }
+        }
         if self.tally.hidden && !self.looks() {
             self.redo = false;
             return Ok(());
@@ -188,9 +227,12 @@ impl Volume<'_> {
             self.taken.claim(found.start, found.len(), |_| {});
             return Ok(found);
         }
-        let mut found = self.unspared_gap(end, want);
-        if found.is_none() {
-            found = self.blocks.gap(self.near, end, want);
+        // What a list of blocks had on the disk that is made again counts until the inode
+        // leads to the new one.
+        let spared = Some(&self.spared).filter(|spared| spared.len() > 0);
+        let mut found = self.blocks.gap(spared, self.near, end, want);
+        if found.is_none() && spared.is_some() {
+            found = self.blocks.gap(None, self.near, end, want);
         }
         let Some(found) = found else {
             return Err(self.no_room(want)?);
@@ -203,30 +245,30 @@ impl Volume<'_> {
         self.enter(found.clone(), true)?;
         Ok(found)
     }
-    /// The next blocks that nothing uses, and that no list of blocks had on the disk
-    /// which is made again: it counts until the inode leads to the new one.
-    fn unspared_gap(&self, end: usize, want: usize) -> Option<Range<usize>> {
-        if self.spared.len() == 0 {
-            return self.blocks.gap(self.near, end, want);
-        }
-        let (first, per, count) = (self.disk.first, self.disk.per, self.count());
-        let (start, i) = ((self.near - first) / per % count, (self.near - first) % per);
-        (0..=count).find_map(|k| {
-            let g = (start + k) % count;
-            let base = first + g * per;
-            let mut map = self.blocks.map(g, per.div_ceil(8));
-            let spared = self.spared.map(g, map.len());
-            map.iter_mut()
-                .zip(spared)
-                .for_each(|(b, other)| *b |= other);
-            let end = per.min(end.saturating_sub(base));
-            let at = seek(&map, if k == 0 { i } else { 0 }, end, false);
-            let last = seek(&map, at, end, true).min(at.saturating_add(want));
-            (at < end).then_some(base + at..base + last)
-        })
+    /// The blocks that each part of a file takes, with all of its clusters. Those of a
+    /// cluster that the one before it has as well are there once.
+    pub fn spans(&self, parts: &[Part]) -> Vec<Range<usize>> {
+        let mut last = Last::default();
+        let span = |part: &Part| match part.first {
+            Some(first) => last.lead(&self.disk, first, part.block, part.count).0,
+            None => Last::default().lead(&self.disk, 0, part.block, 1).0,
+        };
+        parts.iter().map(span).collect()
     }
-    /// Give back a block that nothing uses any more.
+    /// How many blocks parts of a file take, with all of their clusters.
+    pub fn taken_by(&self, parts: impl IntoIterator<Item = Part>) -> usize {
+        let parts: Vec<_> = parts.into_iter().collect();
+        self.spans(&parts).iter().map(Range::len).sum()
+    }
+    /// How many blocks are needed for so many of data, and so many that lead to them.
+    pub fn needed(&self, data: usize, lists: usize) -> usize {
+        data.next_multiple_of(self.disk.ratio) + lists * self.disk.ratio
+    }
+    /// Give back a block that nothing uses any more, with its cluster.
     pub fn release(&mut self, at: usize) -> Result<()> {
+        if self.disk.ratio > 1 && !self.blocks.has(at) {
+            return Ok(());
+        }
         self.blocks.release(at);
         self.enter(at..at + 1, false)
     }
@@ -264,7 +306,7 @@ impl Volume<'_> {
     fn claimed_twice(&mut self) -> Result<()> {
         if self.disk.restrict() & SHARED_BLOCKS != 0 && !self.unshare {
             // Files may share theirs, but not those of the filesystem.
-            let mut wrong = Blocks::new(self.disk.first, self.disk.per, self.disk.count);
+            let mut wrong = Blocks::none(&self.disk);
             for run in self.twice.within(self.disk.first..self.disk.blocks) {
                 for own in self.fixed.within(run) {
                     wrong.claim(own.start, own.len(), |_| {});
@@ -287,28 +329,44 @@ impl Volume<'_> {
                     continue;
                 }
                 let inode = self.inode(n)?;
-                let mut shared = Vec::new();
+                // What is said of it, and the clusters which that is about.
+                let (mut shared, mut whole) = (Vec::new(), Vec::new());
                 // A pipe or a device can have attributes as well.
                 if let Some(at) = self.attributes_at(&inode) {
                     shared.extend(self.twice.within(at..at + 1));
+                    let at = self.cluster(at);
+                    whole.extend(self.twice.within(at..at + self.disk.ratio));
                 }
-                let mut fixed = shared.len();
-                for part in self.lead(n, &inode)? {
+                let mut fixed = whole.len();
+                let parts = self.lead(n, &inode)?;
+                for (part, span) in parts.iter().zip(self.spans(&parts)) {
                     shared.extend(self.twice.within(part.block..part.block + part.count));
+                    whole.extend(self.twice.within(span));
                 }
                 if shared.is_empty() {
                     continue;
                 }
                 let user = claimants.len();
-                claims.extend(shared.iter().map(|range| (user, range.clone())));
-                if is_kept(n) {
-                    fixed = shared.len();
+                if self.disk.ratio > 1 {
+                    // Each cluster stays or goes on its own.
+                    let ratio = self.disk.ratio;
+                    fixed = whole[..fixed].iter().map(|r| r.len() / ratio).sum();
+                    whole = whole
+                        .into_iter()
+                        .flat_map(|r| r.step_by(ratio))
+                        .map(|at| at..at + ratio)
+                        .collect();
                 }
-                kept.extend(shared[..fixed].iter().cloned());
-                loose.extend(shared[fixed..].iter().cloned());
+                claims.extend(whole.iter().map(|range| (user, range.clone())));
+                if is_kept(n) {
+                    fixed = whole.len();
+                }
+                kept.extend(whole[..fixed].iter().cloned());
+                loose.extend(whole[fixed..].iter().cloned());
                 claimants.push(Claimant {
                     n,
                     shared,
+                    count: whole.iter().map(Range::len).sum::<usize>() / self.disk.ratio,
                     name: String::new(),
                 });
             }
@@ -325,7 +383,7 @@ impl Volume<'_> {
             }
         }
         // A list of blocks that was made again may have left the only other user.
-        if !segments.iter().any(Segment::is_shared) {
+        if !segments.iter().any(Segment::is_shared) && self.crooked.is_empty() {
             return Ok(());
         }
         let quiet = self.mode == Mode::Preen;
@@ -362,6 +420,7 @@ impl Volume<'_> {
             .iter()
             .filter(|s| s.is_shared())
             .map(|s| s.range.len() * (s.left - usize::from(!s.fixed)))
+            .chain(self.crooked.values().copied())
             .sum();
         if need > self.room() && !self.looks() && !quiet {
             return Err(self.no_room(need)?);
@@ -386,11 +445,15 @@ impl Volume<'_> {
         user: usize,
         segments: &mut [Segment],
     ) -> Result<()> {
-        let Claimant { n, shared, name } = &claimants[user];
+        let Claimant {
+            n,
+            shared,
+            count,
+            name,
+        } = &claimants[user];
         if is_kept(*n) {
             return Ok(());
         }
-        let count: usize = shared.iter().map(Range::len).sum();
         let (mut others, mut own) = (BTreeSet::<usize>::new(), false);
         for range in shared {
             for segment in &segments[overlaps(segments, range)] {
@@ -418,6 +481,7 @@ impl Volume<'_> {
                 .iter()
                 .any(Segment::is_shared)
         });
+        open |= self.crooked.contains_key(n);
         if !open {
             return self.told("Multiply-claimed blocks already reassigned or cloned.\n");
         }
@@ -432,8 +496,8 @@ impl Volume<'_> {
             self.edit_inode(*n, |inode| put(inode, 26, 0))?;
             let time = self.time;
             self.edit_inode(*n, |inode| put32(inode, 20, time))?;
-            for part in parts {
-                for i in overlaps(segments, &(part.block..part.block + part.count)) {
+            for span in self.spans(&parts) {
+                for i in overlaps(segments, &span) {
                     segments[i].left -= 1;
                 }
             }
@@ -495,6 +559,19 @@ impl Volume<'_> {
         let extents = has_extents(&self.inode(n)?);
         let g = (n - 1) / self.disk.ipg;
         self.near = self.disk.span(g).start;
+        if self.disk.ratio > 1 {
+            let ratio = self.disk.ratio;
+            let (data, pool) = self.relocate(extents, &parts, lost, |at| {
+                let found = overlaps(segments, &(at..at + ratio));
+                let next = segments
+                    .get(found.end)
+                    .map_or(usize::MAX, |s| s.range.start);
+                let shared = segments[found.clone()].iter().any(Segment::is_shared);
+                segments[found].iter_mut().for_each(|s| s.left -= 1);
+                (shared, next)
+            })?;
+            return self.lead_to(n, &data, pool);
+        }
         let (mut pool, mut data) = (Vec::new(), Vec::new());
         for part in parts {
             let end = part.block + part.count;
@@ -538,17 +615,7 @@ impl Volume<'_> {
                     };
                     self.owed = self.owed.saturating_sub(copy.len());
                     if !part.unwritten {
-                        let mut from = at;
-                        for &gone in lost.range(at..at + copy.len()).chain([&(at + copy.len())]) {
-                            if from < gone {
-                                self.copy(from, copy.start + from - at, gone - from);
-                            }
-                            if gone < at + copy.len() {
-                                let zeros = vec![0; self.disk.size];
-                                self.stage(copy.start + gone - at, zeros);
-                            }
-                            from = gone + 1;
-                        }
+                        self.copy_most(at, copy.start, copy.len(), lost);
                     }
                     keep(at, copy.start, copy.len());
                     at += copy.len();
@@ -556,10 +623,99 @@ impl Volume<'_> {
             }
             keep(at, at, end - at);
         }
-        self.remake(n, &data, pool, true)?;
+        self.lead_to(n, &data, pool)
+    }
+    fn lead_to(&mut self, n: usize, data: &[Part], pool: Vec<Part>) -> Result<()> {
+        self.remake(n, data, pool, true)?;
         self.redo = true;
         self.in_pieces.get_or_insert(self.fragmented);
         Ok(())
+    }
+    /// Copy blocks, with zeros for those that are lost.
+    fn copy_most(&mut self, at: usize, to: usize, count: usize, lost: &BTreeSet<usize>) {
+        let mut from = at;
+        for &gone in lost.range(at..at + count).chain([&(at + count)]) {
+            if from < gone {
+                self.copy(from, to + from - at, gone - from);
+            }
+            if gone < at + count {
+                let zeros = vec![0; self.disk.size];
+                self.stage(to + gone - at, zeros);
+            }
+            from = gone + 1;
+        }
+    }
+    /// The first block of the cluster that has a block.
+    pub fn cluster(&self, at: usize) -> usize {
+        at - (at - self.disk.first) % self.disk.ratio
+    }
+    /// Lead a file to other clusters, for the parts of it that `moves` says that of: the
+    /// part of a file that is as long as a cluster has one of the disk, and its blocks have
+    /// the same places in both. `moves` is given the first block of each cluster that the
+    /// file has, and says as well before which block it has to be asked again. The answer is
+    /// where the file lies then, with the blocks that led to it and can still do so.
+    pub fn relocate(
+        &mut self,
+        extents: bool,
+        parts: &[Part],
+        lost: &BTreeSet<usize>,
+        mut moves: impl FnMut(usize) -> (bool, usize),
+    ) -> Result<(Vec<Part>, Vec<Part>)> {
+        let ratio = self.disk.ratio;
+        let (mut pool, mut data) = (Vec::new(), Vec::new());
+        // Which part of the file the last blocks are of, and the first blocks of the
+        // clusters that it had and has.
+        let mut last: Option<(usize, usize, usize)> = None;
+        for part in parts {
+            let Some(first) = part.first else {
+                if !moves(self.cluster(part.block)).0 {
+                    pool.push(*part);
+                }
+                continue;
+            };
+            let mut done = 0;
+            while done < part.count {
+                let (place, block) = (first + done, part.block + done);
+                let (step, off) = (place / ratio, place % ratio);
+                let from = self.cluster(block);
+                let known = last.filter(|last| last.0 == step);
+                let mut count = ratio - off.max(block - from);
+                let asked = known.is_none_or(|(_, before, _)| before != from);
+                let (shared, end) = if asked { moves(from) } else { (false, 0) };
+                let to = match known {
+                    Some((_, _, to)) => to,
+                    None if !shared && block - from == off => {
+                        // As many as nothing else has can stay.
+                        count = count.max(end.saturating_sub(block));
+                        from
+                    }
+                    None => {
+                        let new = if extents {
+                            self.fresh(ratio)?
+                        } else {
+                            self.fresh_low(ratio)?
+                        };
+                        self.owed = self.owed.saturating_sub(ratio);
+                        new.start
+                    }
+                };
+                let count = count.min(part.count - done);
+                if to + off != block && !part.unwritten {
+                    self.copy_most(block, to + off, count, lost);
+                }
+                data.push(Part {
+                    first: Some(place),
+                    block: to + off,
+                    count,
+                    ..*part
+                });
+                done += count;
+                // The last of more than one cluster are those that stay.
+                let end = (off + count - 1) / ratio;
+                last = Some((step + end, from + end * ratio, to + end * ratio));
+            }
+        }
+        Ok((data, pool))
     }
 
     /// Make the list of the blocks of a file again. What leads to them goes to free
@@ -575,8 +731,9 @@ impl Volume<'_> {
         more: bool,
     ) -> Result<Vec<usize>> {
         let mut inode = self.inode(n)?;
-        let blocks: usize = data.iter().map(|part| part.count).sum();
-        let own = usize::from(self.attributes_at(&inode).is_some()) + self.values_of(&inode).1;
+        let blocks = self.taken_by(data.iter().copied());
+        let own = usize::from(self.attributes_at(&inode).is_some()) * self.disk.ratio
+            + self.values_of(&inode).1;
         let mut pool = Pool {
             rest: pool
                 .iter()
@@ -646,7 +803,7 @@ impl Volume<'_> {
                 put32(&mut inode, 40 + 4 * i, at);
             }
         }
-        self.hold(&mut inode, blocks + taken + own);
+        self.hold(&mut inode, blocks + taken * self.disk.ratio + own);
         if n == 8 && self.disk.sb[0xfd] == 1 {
             // The superblock knows where the journal lies as well.
             self.disk.sb[0x10c..0x10c + 60].copy_from_slice(&inode[40..100]);
@@ -897,7 +1054,7 @@ fn runs_become_extents() {
 }
 #[test]
 fn shared_blocks_are_cut_where_their_users_change() {
-    let mut own = super::maps::Blocks::new(1, 1000, 1);
+    let mut own = super::maps::Blocks::new(1, 1000, 1, 1);
     own.claim(12, 1, |_| {});
     let segments = cut(&[(0, 10..14), (1, 12..20), (1, 13..14)], &own);
     let found: Vec<_> = segments

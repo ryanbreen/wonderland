@@ -71,7 +71,7 @@ impl Volume<'_> {
         if !self.has_values() {
             return found;
         }
-        let size = self.disk.size;
+        let (size, ratio) = (self.disk.size, self.disk.ratio);
         let mut add = |data: &[u8], at: usize| {
             if data
                 .get(at..at + 4)
@@ -82,7 +82,7 @@ impl Volume<'_> {
             for at in entries(data, if at == 0 { 32 } else { at + 4 }) {
                 if long(data, at + 4) != 0 {
                     found.0.push(long(data, at + 4));
-                    found.1 += long(data, at + 8).min(LONGEST).div_ceil(size);
+                    found.1 += long(data, at + 8).min(LONGEST).div_ceil(size * ratio) * ratio;
                 }
             }
         };
@@ -98,9 +98,13 @@ impl Volume<'_> {
         }
         found
     }
+    /// How many blocks an inode has beside those of its data.
+    pub fn beside(&mut self, inode: &[u8]) -> usize {
+        usize::from(attribute_block(inode) != 0) * self.disk.ratio + self.values_of(inode).1
+    }
     /// Whether an inode has no other blocks than those of its attributes.
     pub fn is_bare(&mut self, inode: &[u8]) -> bool {
-        let block = usize::from(attribute_block(inode) != 0);
+        let block = usize::from(attribute_block(inode) != 0) * self.disk.ratio;
         let held = self.held(inode);
         held == block || self.has_values() && held == block + self.values_of(inode).1
     }
@@ -140,6 +144,7 @@ impl Volume<'_> {
         sure: bool,
     ) -> Result<(Vec<usize>, usize, bool)> {
         let (mut found, mut blocks, mut changed) = (Vec::new(), 0, false);
+        let ratio = self.disk.ratio;
         // A block without one right hash can be one of a file.
         let sure = sure
             || entries(data, at)
@@ -174,7 +179,7 @@ impl Volume<'_> {
                     put32(data, at + 8, size);
                     put32(data, at + 12, hash);
                     found.push(to);
-                    blocks += size.min(LONGEST).div_ceil(self.disk.size);
+                    blocks += size.min(LONGEST).div_ceil(self.disk.size * ratio) * ratio;
                 }
                 None => gone.push(at),
             }

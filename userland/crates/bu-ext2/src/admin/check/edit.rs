@@ -132,16 +132,18 @@ impl<'a> Editor<'a> {
                 "the file system was not closed cleanly, and its bitmaps may be wrong: run e2fsck first",
             );
         }
-        v.blocks = Blocks::new(v.disk.first, v.disk.per, v.disk.count);
+        v.blocks = Blocks::none(&v.disk);
         for g in 0..v.disk.count {
             let group = v.group(g);
             let map = v.disk.block_map(v.f, g, &group)?;
             let span = v.disk.span(g);
-            let mut at = seek(&map, 0, span.len(), true);
-            while at < span.len() {
-                let end = seek(&map, at, span.len(), false);
-                v.blocks.claim(span.start + at, end - at, |_| {});
-                at = seek(&map, end, span.len(), true);
+            let (count, ratio) = (v.clusters(g), v.disk.ratio);
+            let mut at = seek(&map, 0, count, true);
+            while at < count {
+                let end = seek(&map, at, count, false);
+                let blocks = (end * ratio).min(span.len()) - at * ratio;
+                v.blocks.claim(span.start + at * ratio, blocks, |_| {});
+                at = seek(&map, end, count, true);
             }
             for own in v.own(g) {
                 v.blocks.claim(own.start, own.len(), |_| {});
@@ -352,11 +354,7 @@ impl<'a> Editor<'a> {
                     continue;
                 }
                 let end = (i + 1..count).find(|&i| !holds(i)).unwrap_or(count);
-                let blocks = if extents {
-                    self.v.fresh(end - i)?
-                } else {
-                    self.v.fresh_low(end - i)?
-                };
+                let blocks = self.place(parts.last(), first + i, end - i, extents)?;
                 self.put(blocks.start, &buffer[i * size..(i + blocks.len()) * size])?;
                 parts.push(Part {
                     first: Some(first + i),
@@ -382,6 +380,36 @@ impl<'a> Editor<'a> {
             put32(&mut self.v.disk.sb, 100, features);
         }
         Ok(())
+    }
+    /// Blocks for what follows the last blocks of a file, or a part of it. In a cluster they
+    /// have the same place as in the file.
+    fn place(
+        &mut self,
+        last: Option<&Part>,
+        first: usize,
+        want: usize,
+        extents: bool,
+    ) -> Result<Range<usize>> {
+        let ratio = self.v.disk.ratio;
+        let off = first % ratio;
+        if let Some(Part {
+            first: Some(before),
+            block,
+            count,
+            ..
+        }) = last
+        {
+            if (before + count - 1) / ratio == first / ratio {
+                let at = self.v.cluster(block + count - 1) + off;
+                return Ok(at..at + want.min(ratio - off));
+            }
+        }
+        let found = if extents {
+            self.v.fresh(off + want)?
+        } else {
+            self.v.fresh_low(off + want)?
+        };
+        Ok(found.start + off..found.end)
     }
     /// Write the contents of a file to blocks that were free, unless a file that is
     /// still on the disk had one of them.

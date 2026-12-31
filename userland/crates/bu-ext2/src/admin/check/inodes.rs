@@ -6,8 +6,8 @@ use super::super::files::{
 use super::super::layout::*;
 use super::super::*;
 use super::inline::{add_rest, has_rest, APART, SMALL};
-use super::maps::{HOLLOW, KIND, ODD, USED};
-use super::mend::Part;
+use super::maps::{Blocks, HOLLOW, KIND, ODD, USED};
+use super::mend::{Last, Part};
 use super::values::{entries, wrong};
 use super::volume::{Folder, Page, Shared, Volume};
 use super::{Halt, Problem};
@@ -37,8 +37,9 @@ pub fn kind(inode: &[u8]) -> u8 {
 /// What the way through the blocks of one inode has found.
 #[derive(Default)]
 struct Walk {
-    /// All blocks, with those that lead to others.
+    /// All blocks, with those that lead to others, and all of their clusters.
     count: usize,
+    last: Last,
     /// The blocks of the file itself.
     held: usize,
     /// The place after the last block of the file.
@@ -75,10 +76,10 @@ struct Walk {
     parts: Vec<Part>,
 }
 impl Walk {
-    fn run(&mut self, block: usize, count: usize) {
+    fn run(&mut self, block: usize, count: usize, held: usize) {
         self.scattered |= self.next.is_some_and(|next| next != block);
         self.next = Some(block + count);
-        self.count += count;
+        self.count += held;
     }
 }
 /// What is wrong with a list of attributes.
@@ -315,6 +316,8 @@ impl Volume<'_> {
     }
     /// The blocks that the volume needs for itself.
     fn own_blocks(&mut self) -> Result<()> {
+        let disk = &self.disk;
+        let mut each = (disk.ratio > 1).then(|| Blocks::new(disk.first, disk.per, disk.count, 1));
         for g in 0..self.count() {
             let group = self.group(g);
             let table = self.disk.table;
@@ -336,6 +339,20 @@ impl Volume<'_> {
             let (first, count) = copies.descriptors.unwrap_or_default();
             let span = self.disk.span(g);
             let mut twice = None;
+            // What the filesystem needs can share its clusters.
+            let mut claim = |v: &mut Self, at, count| {
+                let mut note = |run: std::ops::Range<usize>| {
+                    twice.get_or_insert(run.start);
+                };
+                match &mut each {
+                    None => v.blocks.claim(at, count, note),
+                    Some(each) => {
+                        each.claim(at, count, &mut note);
+                        v.blocks.claim(at, count, |_| {});
+                    }
+                }
+                v.fixed.claim(at, count, |_| {});
+            };
             for (at, count) in [
                 (
                     copies.superblock.unwrap_or(span.start),
@@ -349,22 +366,20 @@ impl Volume<'_> {
                 if at + count > self.disk.blocks {
                     return Err(CORRUPT.into());
                 }
-                self.blocks.claim(at, count, |run| {
-                    twice.get_or_insert(run.start);
-                });
-                self.fixed.claim(at, count, |_| {});
+                claim(self, at, count);
             }
             let sign = self.disk.protected();
             if let Some(at) = sign.filter(|at| span.contains(at)) {
-                self.blocks.claim(at, 1, |run| {
-                    twice.get_or_insert(run.start);
-                });
-                self.fixed.claim(at, 1, |_| {});
+                claim(self, at, 1);
             }
             // The room for more groups is no file's either.
             let room = first + count..(first + count + copies.reserved).min(span.end);
             if count > 0 && !room.is_empty() {
                 self.fixed.claim(room.start, room.len(), |_| {});
+                if self.disk.ratio > 1 {
+                    // The inode that leads to them does not have their clusters.
+                    self.blocks.claim(room.start, room.len(), |_| {});
+                }
             }
             if let Some(b) = twice {
                 let text = format!(
@@ -373,6 +388,7 @@ impl Volume<'_> {
                 self.hide(Problem::new(text).line().relocate())?;
             }
         }
+        self.exact = each;
         Ok(())
     }
     /// Whether the inode that holds the room for the group table to grow is as it
@@ -394,7 +410,8 @@ impl Volume<'_> {
         }
         let reserved = word(&self.disk.sb, 206);
         let places = self.places_of_room();
-        let Some((&first, copies)) = places.split_first() else {
+        let copies = self.copies_of_room();
+        let Some(&first) = places.first() else {
             // Each meta group keeps its own table, which cannot grow.
             let problem = Problem::new("Resize inode not valid.").recreate();
             self.hide(problem)?;
@@ -414,12 +431,12 @@ impl Volume<'_> {
             for (i, pointer) in table.chunks_exact(4).enumerate() {
                 let pointer = long(pointer, 0);
                 let place =
-                    (first..first + reserved).find(|b| (b - self.disk.first - 1) % per == i);
+                    (first..first + reserved).find(|b| (b - 1024 / self.disk.size - 1) % per == i);
                 sound &= pointer == place.unwrap_or(0);
                 if let Some(at) = place.filter(|_| sound) {
                     let list = self.block(at)?;
                     sound &= list.chunks_exact(4).enumerate().all(|(k, b)| {
-                        long(b, 0) == copies.get(k).map_or(0, |copy| copy + at - first)
+                        long(b, 0) == copies.get(k).map_or(0, |further| at + further)
                     });
                 }
             }
@@ -664,8 +681,8 @@ impl Volume<'_> {
             let Ok(map) = self.disk.block_map(self.f, g, &group) else {
                 continue;
             };
-            let span = self.disk.span(g);
-            for at in span.clone().filter(|b| bit(&map, b - span.start)) {
+            let (span, ratio) = (self.disk.span(g), self.disk.ratio);
+            for at in span.clone().filter(|b| bit(&map, (b - span.start) / ratio)) {
                 if self.blocks.has(at) || left == 0 {
                     continue;
                 }
@@ -765,7 +782,8 @@ impl Volume<'_> {
             return Ok(false);
         };
         for run in runs {
-            let twice = self.blocks.within(run.block..run.block + run.count);
+            let needed = self.exact.as_ref().unwrap_or(&self.blocks);
+            let twice = needed.within(run.block..run.block + run.count);
             self.blocks.claim(run.block, run.count, |_| {});
             if matches!(run.place, super::super::files::Use::Data(_)) {
                 self.census.bad += run.count;
@@ -976,6 +994,12 @@ impl Volume<'_> {
         }
         if walk.mended && !walk.broken {
             self.mend.push(n);
+        }
+        if self.disk.ratio > 1 && walk.count > 0 && !has_extents(&inode) && !matches!(n, 1 | 7) {
+            let text = format!("Inode {n} on bigalloc filesystem cannot be block mapped.");
+            if self.ask(Problem::new(text).stop())? && !walk.broken {
+                self.mapped.push(n);
+            }
         }
         // One as long as a group has to be in pieces.
         walk.scattered &= walk.count < self.disk.per;
@@ -1423,6 +1447,16 @@ impl Volume<'_> {
         Ok(())
     }
 
+    /// Say that blocks do not lie in their clusters as in the file. They get others.
+    fn crooked(&mut self, n: usize, (first, block, count): (usize, usize, usize)) -> Result<()> {
+        self.told(&format!(
+            "Inode {n} logical block {first} (physical block {block}) violates cluster allocation rules.\nWill fix in pass 1B."
+        ))?;
+        self.twice.claim(block, count, |_| {});
+        let need = (first % self.disk.ratio + count).next_multiple_of(self.disk.ratio);
+        *self.crooked.entry(n).or_default() += need;
+        Ok(())
+    }
     /// Note blocks that an inode uses, unless they cannot be its own.
     fn claim(&mut self, block: usize, count: usize) {
         let twice = &mut self.twice;
@@ -1444,7 +1478,7 @@ impl Volume<'_> {
             ..Walk::default()
         };
         let link = kind(inode) == 7 && {
-            let own = usize::from(attribute_block(inode) != 0);
+            let own = usize::from(attribute_block(inode) != 0) * self.disk.ratio;
             self.disk.fast_link(inode).is_some() || !has_extents(inode) && self.held(inode) == own
         };
         if n != 1 && (link || is_inline(inode) || !matches!(kind(inode), 1 | 2 | 7)) {
@@ -1501,9 +1535,12 @@ impl Volume<'_> {
         Ok(yes)
     }
     /// Note a block that leads to others.
-    fn leads(&mut self, block: usize, place: (usize, usize), walk: &mut Walk) {
+    fn leads(&mut self, n: usize, block: usize, place: (usize, usize), walk: &mut Walk) {
         if !walk.quiet {
-            return self.claim(block, 1);
+            if n != 7 || self.disk.ratio == 1 || !self.fixed.has(block) {
+                self.claim(block, 1);
+            }
+            return;
         }
         walk.parts.push(Part {
             first: None,
@@ -1577,8 +1614,8 @@ impl Volume<'_> {
         for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
             self.follow(n, pointer, depth - 1, 0, &mut own)?;
         }
-        let attributes = usize::from(attribute_block(&inode) != 0) + self.values_of(&inode).1;
-        if others + 1 + own.count + attributes != self.held(&inode) {
+        let attributes = self.beside(&inode);
+        if others + self.disk.ratio + own.count + attributes != self.held(&inode) {
             return Ok(false);
         }
         let mut some = false;
@@ -1587,7 +1624,7 @@ impl Volume<'_> {
                 some = true;
                 let g = (pointer - self.disk.first) / self.disk.per;
                 let group = self.group(g);
-                let at = pointer - self.disk.span(g).start;
+                let at = (pointer - self.disk.span(g).start) / self.disk.ratio;
                 let map = self.disk.block_map(self.f, g, &group);
                 if !map.is_ok_and(|map| bit(&map, at)) {
                     return Ok(false);
@@ -1652,11 +1689,11 @@ impl Volume<'_> {
                 unwritten: false,
                 leads: None,
             };
-            self.data(n, part, walk);
+            self.data(n, part, walk)?;
             return Ok(());
         }
-        self.leads(block, (depth, first), walk);
-        walk.run(block, 1);
+        self.leads(n, block, (depth, first), walk);
+        walk.run(block, 1, self.disk.ratio);
         let span = (self.disk.size / 4).pow(depth as u32 - 1);
         for (i, pointer) in list.chunks_exact(4).enumerate() {
             let pointer = long(pointer, 0);
@@ -1667,7 +1704,7 @@ impl Volume<'_> {
         Ok(())
     }
     /// Note blocks of the file itself, which for a directory are looked at later.
-    fn data(&mut self, n: usize, part: Part, walk: &mut Walk) {
+    fn data(&mut self, n: usize, part: Part, walk: &mut Walk) -> Result<()> {
         let Part {
             first: Some(first),
             block,
@@ -1676,14 +1713,23 @@ impl Volume<'_> {
             ..
         } = part
         else {
-            return;
+            return Ok(());
+        };
+        // Each block of the room for more groups counts as a cluster.
+        let (held, fits) = if n == 7 {
+            (block..block + count * self.disk.ratio, true)
+        } else {
+            walk.last.lead(&self.disk, first, block, count)
         };
         if walk.quiet {
             walk.parts.push(part);
-        } else {
-            self.claim(block, count);
+        } else if n != 7 || self.disk.ratio == 1 {
+            self.claim(held.start, held.len());
         }
-        walk.run(block, count);
+        if !fits && !walk.quiet {
+            self.crooked(n, (first, block, count))?;
+        }
+        walk.run(block, count, held.len());
         if first > walk.end {
             walk.gap.get_or_insert((first, walk.end));
         }
@@ -1715,6 +1761,7 @@ impl Volume<'_> {
                 }
             }
         }
+        Ok(())
     }
     fn extent_blocks(&mut self, n: usize, inode: &[u8], walk: &mut Walk) -> Result<()> {
         let mut root = [0; 60];
@@ -1862,8 +1909,8 @@ impl Volume<'_> {
                 child = other;
             }
             let end = 12 + 12 * word(&child, 4);
-            self.leads(at, (depth, first), walk);
-            walk.count += 1;
+            self.leads(n, at, (depth, first), walk);
+            walk.count += self.disk.ratio;
             let below = long(&child, 12);
             if below != first && !walk.quiet {
                 let text = format!(
@@ -1931,7 +1978,7 @@ impl Volume<'_> {
         if most < count && first == 0 && later.is_empty() {
             // The count of blocks can still say how long the only one was.
             let inode = self.inode(n)?;
-            let own = usize::from(attribute_block(&inode) != 0) + self.values_of(&inode).1;
+            let own = self.beside(&inode);
             let held = self.held(&inode).saturating_sub(own);
             if word(&inode, 46) == 0 && (1..most).contains(&held) {
                 most = held;
@@ -1981,7 +2028,7 @@ impl Volume<'_> {
                         unwritten,
                         leads: None,
                     };
-                    self.data(n, part, walk);
+                    self.data(n, part, walk)?;
                 }
                 return Ok(());
             }
@@ -2012,7 +2059,7 @@ impl Volume<'_> {
             unwritten,
             leads: None,
         };
-        self.data(n, part, walk);
+        self.data(n, part, walk)?;
         Ok(())
     }
 
@@ -2100,7 +2147,7 @@ impl Volume<'_> {
             shared.found += 1;
             let (values, blocks) = (shared.values.clone(), shared.blocks);
             self.uses(&values);
-            return Ok(1 + blocks);
+            return Ok(self.disk.ratio + blocks);
         }
         let block = self.block(at)?;
         let mut new = block.clone();
@@ -2133,13 +2180,13 @@ impl Volume<'_> {
         if let Some(text) = problem {
             if !self.ask(Problem::new(text).sift(left).stop())? {
                 self.claim(at, 1);
-                return Ok(1);
+                return Ok(self.disk.ratio);
             }
             self.redo |= long(inode, 32) & ENCRYPTED != 0;
             if !left {
                 put32(inode, 104, 0);
                 put(inode, 118, 0);
-                let held = self.held(inode).saturating_sub(1);
+                let held = self.held(inode).saturating_sub(self.disk.ratio);
                 self.hold(inode, held);
                 return Ok(0);
             }
@@ -2181,7 +2228,7 @@ impl Volume<'_> {
                 blocks,
             },
         );
-        Ok(1 + blocks)
+        Ok(self.disk.ratio + blocks)
     }
     /// Compare how many inodes share each block of attributes with what it says.
     fn shared_attributes(&mut self) -> Result<()> {

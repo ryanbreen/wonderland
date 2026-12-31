@@ -332,6 +332,7 @@ const INCOMPAT: usize = FILETYPE
     | ENCRYPT
     | CASEFOLD;
 const RESTRICT: usize = SPARSE
+    | BIGALLOC
     | LARGE_FILE
     | HUGE_FILE
     | GROUP_SUMS
@@ -626,7 +627,7 @@ impl<'a> Volume<'a> {
         self.unfeatured()?;
         let sb = &self.disk.sb;
         let reserved = self.disk.wide(8, 0x154);
-        let start = usize::from(self.disk.size == 1024);
+        let start = usize::from(self.disk.size == 1024 && self.disk.ratio == 1);
         let room = word(sb, 206);
         let desc = word(sb, 254);
         let text = if self.disk.first != start {
@@ -1015,7 +1016,10 @@ impl<'a> Volume<'a> {
     fn sums(&self) -> (usize, usize) {
         (0..self.count()).fold((0, 0), |(blocks, inodes), g| {
             let group = self.group(g);
-            (blocks + group.free_blocks, inodes + group.free_inodes)
+            (
+                blocks + group.free_blocks * self.disk.ratio,
+                inodes + group.free_inodes,
+            )
         })
     }
     /// Why a volume needs a check that nobody asked for.

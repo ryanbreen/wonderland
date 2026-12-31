@@ -225,7 +225,8 @@ pub(super) fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Res
 }
 /// The blocks for the superblock, the descriptors, and their copies.
 pub(super) fn needs(disk: &Disk) -> Blocks {
-    let mut used = Blocks::new(disk.first, disk.per, disk.count);
+    // Several of them can lie in one cluster.
+    let mut used = Blocks::new(disk.first, disk.per, disk.count, 1);
     for g in 0..disk.count {
         let copies = disk.copies(g);
         let span = disk.span(g);

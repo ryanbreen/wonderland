@@ -149,6 +149,13 @@ pub(super) struct Volume<'a> {
     pub fixed: Blocks,
     /// The inodes whose lists of blocks are made again, without what was damaged.
     pub mend: Vec<usize>,
+    /// Inodes with pointers, where only extents can say which clusters a file has.
+    pub mapped: Vec<usize>,
+    /// What the filesystem needs, where files get clusters: it can share those.
+    pub exact: Option<Blocks>,
+    /// Inodes whose blocks do not lie in their clusters as they should, and how many
+    /// blocks they get instead.
+    pub crooked: BTreeMap<usize, usize>,
     /// Blocks moved, so that the check goes back to the first pass.
     pub redo: bool,
     /// The bitmaps and the counts of the groups are those of a sound volume.
@@ -258,20 +265,23 @@ impl<'a> Volume<'a> {
             .unwrap()
             .to_vec();
         Self {
-            blocks: Blocks::new(disk.first, disk.per, disk.count),
-            twice: Blocks::new(disk.first, disk.per, disk.count),
-            fixed: Blocks::new(disk.first, disk.per, disk.count),
+            blocks: Blocks::none(&disk),
+            twice: Blocks::none(&disk),
+            fixed: Blocks::none(&disk),
             mend: Vec::new(),
+            crooked: BTreeMap::new(),
+            mapped: Vec::new(),
+            exact: None,
             redo: false,
             counted: false,
             shown: 0,
             now: 0,
             near: disk.first,
-            taken: Blocks::new(disk.first, disk.per, disk.count),
+            taken: Blocks::none(&disk),
             doubtful: false,
             owed: 0,
             free: None,
-            spared: Blocks::new(disk.first, disk.per, disk.count),
+            spared: Blocks::none(&disk),
             learned: Vec::new(),
             blank: Vec::new(),
             remake_journal: false,
@@ -377,8 +387,8 @@ impl<'a> Volume<'a> {
     }
     fn forget_taken(&mut self) {
         let disk = &self.disk;
-        self.taken = Blocks::new(disk.first, disk.per, disk.count);
-        self.spared = Blocks::new(disk.first, disk.per, disk.count);
+        self.taken = Blocks::none(&disk);
+        self.spared = Blocks::none(&disk);
         self.doubtful = false;
     }
     /// The repairs so far.
@@ -444,10 +454,12 @@ impl<'a> Volume<'a> {
     /// Forget what was found, to check again from the start.
     pub fn restart(&mut self) {
         let disk = &self.disk;
-        self.blocks = Blocks::new(disk.first, disk.per, disk.count);
-        self.twice = Blocks::new(disk.first, disk.per, disk.count);
-        self.fixed = Blocks::new(disk.first, disk.per, disk.count);
+        self.blocks = Blocks::none(&disk);
+        self.twice = Blocks::none(&disk);
+        self.fixed = Blocks::none(&disk);
         self.mend.clear();
+        self.crooked.clear();
+        self.mapped.clear();
         self.nodes = Inodes::new(disk.ipg, disk.count);
         self.folders.clear();
         self.pages.clear();
@@ -856,7 +868,7 @@ impl<'a> Volume<'a> {
         }
         let size = self.disk.size;
         let mut at = self.disk.first;
-        while let Some(run) = self.blocks.gap(at, self.disk.blocks, usize::MAX) {
+        while let Some(run) = self.blocks.gap(None, at, self.disk.blocks, usize::MAX) {
             if run.start < at || !crate::make::discard(self.f, run.start * size, run.len() * size) {
                 break;
             }

@@ -106,7 +106,7 @@ impl Editor<'_> {
             }
             if let Some(count) = work.journal {
                 // Some more lead to them.
-                if ed.v.room() < count + count / 64 + 8 {
+                if ed.v.room() < ed.v.needed(count, count / 64 + 8) {
                     return refuse(FULL);
                 }
                 ed.v.make_journal(count)?;
@@ -259,7 +259,7 @@ impl Editor<'_> {
     fn make_orphan_file(&mut self) -> Result<()> {
         let n = self.take(2, false)?;
         let count = orphan_blocks(self.v.disk.blocks);
-        if self.v.room() < count + 8 {
+        if self.v.room() < self.v.needed(count, 8) {
             return refuse(FULL);
         }
         let inode = self.v.new_inode(0o100600, 1, count * self.v.disk.size);

@@ -54,14 +54,15 @@ impl Volume<'_> {
         let size = self.disk.size;
         let per = size / 4;
         let reserved = word(&self.disk.sb, 206);
-        let copies = self.places_of_room();
+        let start = self.places_of_room()[0];
+        let copies = self.copies_of_room();
         let mut double = vec![0; size];
         for i in 0..reserved {
-            let first = copies[0] + i;
-            put32(&mut double, (first - self.disk.first - 1) % per * 4, first);
+            let first = start + i;
+            put32(&mut double, (first - 1024 / size - 1) % per * 4, first);
             let mut list = vec![0; size];
-            for (k, copy) in copies[1..].iter().take(per).enumerate() {
-                put32(&mut list, k * 4, copy + i);
+            for (k, copy) in copies.iter().take(per).enumerate() {
+                put32(&mut list, k * 4, first + copy);
             }
             self.stage(first, list);
         }
@@ -72,8 +73,22 @@ impl Volume<'_> {
         put32(&mut inode, 32, 0);
         inode[40..100].fill(0);
         put32(&mut inode, 40 + 13 * 4, at);
-        self.hold(&mut inode, 1 + reserved * copies.len());
+        self.hold(
+            &mut inode,
+            self.needed(0, 1 + reserved * (1 + copies.len())),
+        );
         self.stage_inode(ROOM, inode)
+    }
+    /// How many blocks after those of the first group the inode has the copies of that
+    /// room, in each other group with one.
+    pub fn copies_of_room(&self) -> Vec<usize> {
+        (1..self.count())
+            .filter(|&g| {
+                let copies = self.disk.copies(g);
+                copies.descriptors.is_some() && !copies.single
+            })
+            .map(|g| g * self.disk.per)
+            .collect()
     }
     /// Where the room for the group table to grow begins, in the first group and
     /// in each with a copy.
@@ -120,7 +135,16 @@ impl Volume<'_> {
         // Only this one keeps the number that its checksums count with.
         inode[100..104].copy_from_slice(&now[100..104]);
         let count = self.disk.map(self.f, n, &inode).unwrap_or_default();
-        let count = count.iter().map(|run| run.count).sum();
+        let count = self.taken_by(count.iter().map(|run| Part {
+            first: match run.place {
+                Use::Data(first) => Some(first),
+                _ => None,
+            },
+            block: run.block,
+            count: run.count,
+            unwritten: run.unwritten,
+            leads: None,
+        }));
         self.hold(&mut inode, count);
         let before = self.disk.staged.clone();
         self.stage_inode(n, inode)?;
@@ -192,7 +216,7 @@ impl Volume<'_> {
             return self.drop_orphan_file();
         }
         // Some more lead to them.
-        if self.room() < count + count / 64 + 8 {
+        if self.room() < self.needed(count, count / 64 + 8) {
             self.say(&format!(
                 "There is no room for a journal of {count} blocks, and the volume has none."
             ))?;
@@ -235,14 +259,15 @@ impl Volume<'_> {
     pub fn largest(&mut self, count: usize) -> Result<Vec<Part>> {
         let mut free = Vec::new();
         for g in 0..self.count() {
-            let span = self.disk.span(g);
+            let (span, ratio) = (self.disk.span(g), self.disk.ratio);
             let map = self.blocks.map(g, self.disk.size);
-            let mut at = 0;
-            while at < span.len() {
-                let start = seek(&map, at, span.len(), false);
-                at = seek(&map, start, span.len(), true);
+            // The last cluster of all has to be whole.
+            let (mut at, end) = (0, span.len() / ratio);
+            while at < end {
+                let start = seek(&map, at, end, false);
+                at = seek(&map, start, end, true);
                 if start < at {
-                    free.push(span.start + start..span.start + at);
+                    free.push(span.start + start * ratio..span.start + at * ratio);
                 }
             }
         }
@@ -308,7 +333,7 @@ impl Volume<'_> {
                 self.release(at)?;
             }
         }
-        if self.room() < count + 8 {
+        if self.room() < self.needed(count, 8) {
             self.say(&format!(
                 "There is no room for a list of orphans of {count} blocks, and the volume has none."
             ))?;

@@ -191,7 +191,7 @@ impl Volume<'_> {
             return Ok(());
         }
         // Up to four blocks can lead to the new ones for every one of pointers.
-        if self.spare_room() < pages.len() + pages.len() / (self.disk.size / 4) + 5 {
+        if self.spare_room() < self.needed(pages.len(), pages.len() / (self.disk.size / 4) + 5) {
             return Ok(());
         }
         let (data, pool): (Vec<_>, Vec<_>) = self
@@ -469,18 +469,19 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    fn convert_file(&mut self, n: usize) -> Result<()> {
+    /// The answer says whether it was done.
+    pub fn convert_file(&mut self, n: usize) -> Result<bool> {
         let mut inode = self.inode(n)?;
         if has_extents(&inode) || is_inline(&inode) || self.disk.fast_link(&inode).is_some() {
-            return Ok(());
+            return Ok(false);
         }
         let (data, mut pool): (Vec<_>, Vec<_>) = self
             .lead(n, &inode)?
             .into_iter()
             .partition(|part| part.first.is_some());
         // Every node of the tree leads to more than eighty others.
-        if data.is_empty() || self.spare_room() < data.len() / 40 + 5 {
-            return Ok(());
+        if data.is_empty() || self.spare_room() < self.needed(0, data.len() / 40 + 5) {
+            return Ok(false);
         }
         // The old inode leads to these until the new one is written.
         pool.iter_mut().for_each(|part| part.leads = None);
@@ -495,7 +496,7 @@ impl Volume<'_> {
         let features = self.disk.incompat() | EXTENTS;
         put32(&mut self.disk.sb, 96, features);
         self.tally.modified = true;
-        Ok(())
+        Ok(true)
     }
 }
 

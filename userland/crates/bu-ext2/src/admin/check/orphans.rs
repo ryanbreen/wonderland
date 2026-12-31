@@ -209,10 +209,22 @@ impl Volume<'_> {
             true => length(&inode).div_ceil(size),
         };
         let runs = self.disk.map(self.f, n, &inode)?;
+        // Blocks past the end stay with a cluster that has others before it.
+        let ratio = self.disk.ratio;
+        let half = keep / ratio * ratio..keep;
+        let shared = runs.iter().any(|run| match run.place {
+            Use::Data(first) => first < half.end && first + run.count > half.start,
+            _ => false,
+        });
+        let stays = if shared {
+            keep.next_multiple_of(ratio)
+        } else {
+            keep
+        };
         let mut free = Vec::new();
         for run in &runs {
             let gone = match run.place {
-                Use::Data(first) => keep.saturating_sub(first).min(run.count)..run.count,
+                Use::Data(first) => stays.saturating_sub(first).min(run.count)..run.count,
                 Use::Pointers(_) | Use::Node(_) if named => 0..0,
                 Use::Pointers(_) | Use::Node(_) => 0..run.count,
             };
@@ -258,7 +270,8 @@ impl Volume<'_> {
             return Ok(false);
         }
         if named {
-            let blocks = self.held(&inode).saturating_sub(free.len());
+            free.dedup_by_key(|at| *at / ratio);
+            let blocks = self.held(&inode).saturating_sub(free.len() * ratio);
             self.hold(&mut inode, blocks);
             return self.unchain(n, inode).map(|_| true);
         }

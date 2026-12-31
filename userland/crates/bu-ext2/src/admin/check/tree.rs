@@ -347,11 +347,16 @@ impl Volume<'_> {
             }
         }
         // One for the entries, and the most that can lead to it.
-        if self.room() < 5 {
+        if self.room() < self.needed(0, 5) {
             return Ok(None);
         }
         self.near = self.disk.span((dir - 1) / self.disk.ipg).start;
-        let at = self.fresh(1)?.start;
+        let ratio = self.disk.ratio;
+        let at = match data.last() {
+            // The cluster of the last block has room for this one.
+            Some(last) if count % ratio != 0 => last.block + last.count,
+            _ => self.fresh(1)?.start,
+        };
         data.push(Part {
             first: Some(count),
             block: at,
@@ -397,7 +402,7 @@ impl Volume<'_> {
             .stop();
         let free = (self.first_inode()..=self.inodes())
             .find(|&n| self.nodes.state(n) & USED == 0 && !self.is_kept(n));
-        let Some(n) = free.filter(|_| self.room() > 5) else {
+        let Some(n) = free.filter(|_| self.room() > self.needed(0, 5)) else {
             self.leave(room)?;
             return Ok(None);
         };
@@ -433,7 +438,7 @@ impl Volume<'_> {
         } else {
             put32(&mut inode, 40, at);
         }
-        self.hold(&mut inode, 1);
+        self.hold(&mut inode, self.disk.ratio);
         inode
     }
     /// Stage the block of a directory that holds nothing.
