@@ -96,9 +96,12 @@ def rules(text, service="other"):
 
 # A module that finds out whether the caller can send signals to the program that asks it.
 ASKS = """#!/bin/sh
+as=; [ $(id -u) = 0 ] && as="setpriv --reuid $1 --regid $1 --clear-groups"
+$as true && $as sh -c 'kill -0 $$' || { echo "$PAM_SERVICE: this test cannot be the caller, and can say nothing" >> /t/seen; exit 0; }
 for signal in 0 STOP; do
     [ $signal = STOP ] && [ "$PAM_TYPE" != auth ] && continue
-    if setpriv --reuid $1 --regid $1 --clear-groups kill -$signal $PPID 2>/dev/null; then can=can; else can=cannot; fi
+    if $as kill -$signal $PPID 2>/dev/null; then can=can; else can=cannot; fi
+    $as kill -CONT $PPID 2>/dev/null
     echo "$PAM_SERVICE $PAM_TYPE $signal $can ruser=$PAM_RUSER uid=$(id -ru)" >> /t/seen
 done
 """
