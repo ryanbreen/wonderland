@@ -1,0 +1,301 @@
+//! What a program or a library tells about its code: the functions by name, and how each of them finds its caller. The
+//! file is in the form of the System V ABI for 64 bits, with the lowest byte first, as all processors here have it.
+//!
+//! Whoever is traced chose the file, so nothing in it is taken for granted.
+use super::frames::{self, Reader, Row, LARGEST};
+use std::collections::HashMap;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::rc::Rc;
+
+/// Where the bytes of a file are.
+pub enum Source {
+    File(File, u64),
+    Memory(Vec<u8>),
+}
+impl Source {
+    fn read(&self, offset: u64, length: u64) -> Option<Vec<u8>> {
+        let end = offset.checked_add(length)?;
+        match self {
+            Self::File(file, size) => {
+                // What is longer than the file would only take memory.
+                let mut bytes = vec![0; usize::try_from(length).ok().filter(|_| end <= *size)?];
+                file.read_exact_at(&mut bytes, offset).ok()?;
+                Some(bytes)
+            }
+            Self::Memory(bytes) => {
+                bytes.get(usize::try_from(offset).ok()?..usize::try_from(end).ok()?).map(<[u8]>::to_vec)
+            }
+        }
+    }
+    fn size(&self) -> u64 {
+        match self {
+            Self::File(_, size) => *size,
+            Self::Memory(bytes) => bytes.len() as u64,
+        }
+    }
+}
+
+/// The numbers of a record in the file.
+struct Record<'a>(&'a [u8]);
+impl Record<'_> {
+    fn number(&self, at: usize, size: u64) -> u64 {
+        let mut reader = Reader { bytes: self.0.get(at..).unwrap_or_default(), address: 0 };
+        reader.number(size).unwrap_or(0)
+    }
+    fn u16(&self, at: usize) -> u64 {
+        self.number(at, 2)
+    }
+    fn u32(&self, at: usize) -> u64 {
+        self.number(at, 4)
+    }
+    fn u64(&self, at: usize) -> u64 {
+        self.number(at, 8)
+    }
+}
+
+struct Segment {
+    is_code: bool,
+    offset: u64,
+    address: u64,
+    length: u64,
+}
+struct Section {
+    name: u64,
+    kind: u64,
+    address: u64,
+    offset: u64,
+    length: u64,
+    link: usize,
+}
+struct Symbol {
+    address: u64,
+    length: u64,
+    /// Where its name begins among the names.
+    name: u32,
+}
+
+pub struct Image {
+    source: Source,
+    segments: Vec<Segment>,
+    /// The functions in the order of their addresses, with one name for each address.
+    symbols: Vec<Symbol>,
+    names: Vec<u8>,
+    /// Where the record of each function is, by its first instruction.
+    records: Vec<(u64, u64)>,
+    /// What was found out already.
+    rows: HashMap<u64, Option<Rc<Row>>>,
+}
+
+/// The number of a kind of processor in an ELF file.
+pub const MACHINE: u64 = if cfg!(target_arch = "x86_64") { 62 } else { 183 };
+/// More bytes for a table of a file are not read.
+const LARGEST_TABLE: u64 = 1 << 29;
+
+impl Image {
+    pub fn new(source: Source, machine: u64) -> Option<Self> {
+        let head = source.read(0, 64)?;
+        let is_ours = head.starts_with(b"\x7fELF\x02\x01");
+        let head = Record(&head);
+        if !is_ours || head.u16(18) != machine {
+            return None;
+        }
+        let mut segments = Vec::new();
+        let mut frames = None;
+        let entries = source.read(head.u64(32), head.u16(54) * head.u16(56))?;
+        for entry in entries.chunks_exact(usize::try_from(head.u16(54)).ok().filter(|&size| size >= 56)?) {
+            let entry = Record(entry);
+            let segment = Segment {
+                is_code: entry.u32(4) & 1 != 0,
+                offset: entry.u64(8),
+                address: entry.u64(16),
+                length: entry.u64(32),
+            };
+            match entry.u32(0) {
+                1 => segments.push(segment),
+                // PT_GNU_EH_FRAME: a table of the records.
+                0x6474_e550 => frames = Some(segment),
+                _ => {}
+            }
+        }
+        let mut image = Self {
+            source,
+            segments,
+            symbols: Vec::new(),
+            names: Vec::new(),
+            records: Vec::new(),
+            rows: HashMap::new(),
+        };
+        let sections = image.sections(&head).unwrap_or_default();
+        // SHT_SYMTAB has all symbols, and SHT_DYNSYM those that other files may use.
+        for kind in [2, 11] {
+            if image.symbols.is_empty() {
+                if let Some(table) = sections.iter().find(|section| section.kind == kind) {
+                    let _ = image.read_symbols(table, sections.get(table.link));
+                }
+            }
+        }
+        if let Some(frames) = frames {
+            image.records = image.read_table(&frames).unwrap_or_default();
+        }
+        if image.records.is_empty() {
+            image.records = image.read_frames(&head, &sections).unwrap_or_default();
+        }
+        image.records.sort_unstable();
+        Some(image)
+    }
+
+    fn sections(&self, head: &Record<'_>) -> Option<Vec<Section>> {
+        let size = head.u16(58);
+        let entries = self.source.read(head.u64(40), size * head.u16(60))?;
+        let entries = entries.chunks_exact(usize::try_from(size).ok().filter(|&size| size >= 64)?);
+        let section = |entry: &[u8]| {
+            let entry = Record(entry);
+            Section {
+                name: entry.u32(0),
+                kind: entry.u32(4),
+                address: entry.u64(16),
+                offset: entry.u64(24),
+                length: entry.u64(32),
+                link: entry.u32(40) as usize,
+            }
+        };
+        Some(entries.map(section).collect())
+    }
+    fn table(&self, offset: u64, length: u64) -> Option<Vec<u8>> {
+        self.source.read(offset, length).filter(|_| length <= LARGEST_TABLE)
+    }
+
+    fn read_symbols(&mut self, table: &Section, names: Option<&Section>) -> Option<()> {
+        let names = names?;
+        self.names = self.table(names.offset, names.length)?;
+        let entries = self.table(table.offset, table.length)?;
+        let mut symbols = Vec::new();
+        for entry in entries.chunks_exact(24) {
+            let entry = Record(entry);
+            let (info, section) = (entry.number(4, 1), entry.u16(6));
+            // STT_FUNC, STT_GNU_IFUNC, and STT_NOTYPE for functions in assembly that say no more.
+            let rank = match (info & 15, info >> 4) {
+                _ if section == 0 || section >= 0xff00 => continue,
+                (2 | 10, 1) => 0,
+                (2 | 10, 2) => 1,
+                (2 | 10, _) => 2,
+                (0, 1 | 2) => 3,
+                _ => continue,
+            };
+            let name = entry.u32(0) as u32;
+            if self.names.get(name as usize).is_some_and(|&first| first != 0) {
+                symbols.push((rank, Symbol { address: entry.u64(8), length: entry.u64(16), name }));
+            }
+        }
+        // Of several names for one function, a global one comes first, then as the file has them.
+        symbols.sort_by_key(|(rank, symbol)| (symbol.address, *rank));
+        symbols.dedup_by_key(|(_, symbol)| symbol.address);
+        self.symbols = symbols.into_iter().map(|(_, symbol)| symbol).collect();
+        Some(())
+    }
+
+    /// .eh_frame_hdr: the records in the order of their functions.
+    fn read_table(&self, segment: &Segment) -> Option<Vec<(u64, u64)>> {
+        let bytes = self.table(segment.offset, segment.length)?;
+        let mut reader = Reader { bytes: &bytes, address: segment.address };
+        let encodings = reader.take(4)?;
+        if encodings[0] != 1 || encodings[2] == 0xff || encodings[3] == 0xff {
+            return None;
+        }
+        reader.pointer(encodings[1], segment.address)?;
+        let count = reader.pointer(encodings[2], segment.address)?;
+        let mut records = Vec::new();
+        for _ in 0..count {
+            // A count that is too large ends with the bytes.
+            let start = reader.pointer(encodings[3], segment.address)?;
+            records.push((start, reader.pointer(encodings[3], segment.address)?));
+        }
+        Some(records)
+    }
+    /// .eh_frame itself, in a file without a table.
+    fn read_frames(&self, head: &Record<'_>, sections: &[Section]) -> Option<Vec<(u64, u64)>> {
+        let names = sections.get(head.u16(62) as usize)?;
+        let names = self.table(names.offset, names.length)?;
+        let is_wanted = |section: &&Section| {
+            let name = usize::try_from(section.name).ok().and_then(|at| names.get(at..));
+            section.kind != 8 && name.is_some_and(|name| name.starts_with(b".eh_frame\0"))
+        };
+        let section = sections.iter().find(is_wanted)?;
+        let bytes = self.table(section.offset, section.length)?;
+        let mut reader = Reader { bytes: &bytes, address: section.address };
+        let mut records = Vec::new();
+        loop {
+            let place = reader.address;
+            let Some(record) = reader.record() else {
+                return Some(records);
+            };
+            let common = frames::common_place(record).map(|place| place.wrapping_sub(section.address));
+            let common = common.and_then(|at| bytes.get(usize::try_from(at).ok()?..));
+            let Some(common) = common else {
+                continue;
+            };
+            let common = Reader { bytes: common, address: 0 }.record();
+            if let Some(start) = common.and_then(|common| frames::start(record, common)) {
+                records.push((start, place));
+            }
+        }
+    }
+
+    /// The address that the file gives to what is at this offset in it.
+    pub fn address(&self, offset: u64) -> Option<u64> {
+        let has = |segment: &&Segment| offset.wrapping_sub(segment.offset) < segment.length;
+        let mut found = self.segments.iter().filter(has);
+        let code = found.clone().find(|segment| segment.is_code);
+        code.or_else(|| found.next()).map(|segment| segment.address.wrapping_add(offset - segment.offset))
+    }
+
+    /// The function at an address, and where it begins.
+    pub fn function(&self, address: u64) -> Option<(&[u8], u64)> {
+        let at = self.symbols.partition_point(|symbol| symbol.address <= address).checked_sub(1)?;
+        let symbol = &self.symbols[at];
+        if symbol.length != 0 && address - symbol.address >= symbol.length {
+            return None;
+        }
+        let name = self.names.get(symbol.name as usize..)?;
+        let end = name.iter().position(|&byte| byte == 0)?;
+        Some((&name[..end], symbol.address))
+    }
+
+    /// How the function at an address finds its caller.
+    pub fn row(&mut self, address: u64) -> Option<Rc<Row>> {
+        if let Some(row) = self.rows.get(&address) {
+            return row.clone();
+        }
+        let row = self.find_row(address).map(Rc::new);
+        if self.rows.len() >= 1 << 14 {
+            self.rows.clear();
+        }
+        self.rows.insert(address, row.clone());
+        row
+    }
+    fn find_row(&self, address: u64) -> Option<Row> {
+        let at = self.records.partition_point(|record| record.0 <= address).checked_sub(1)?;
+        let record = self.record(self.records[at].1)?;
+        let common = self.record(frames::common_place(reader(&record))?)?;
+        frames::row(reader(&record), reader(&common), address)
+    }
+    /// The record at an address, and the address of what is in it.
+    fn record(&self, address: u64) -> Option<(Vec<u8>, u64)> {
+        let is_there = |segment: &&Segment| address.wrapping_sub(segment.address) < segment.length;
+        let segment = self.segments.iter().find(is_there)?;
+        let offset = segment.offset.checked_add(address - segment.address)?;
+        let left = self.source.size().checked_sub(offset)?;
+        let head = self.source.read(offset, left.min(12))?;
+        let head = Record(&head);
+        let (skipped, length) = match head.u32(0) {
+            0xffff_ffff => (12, head.u64(4)),
+            length => (4, length),
+        };
+        let bytes = self.source.read(offset.checked_add(skipped)?, Some(length).filter(|&length| length <= LARGEST)?)?;
+        Some((bytes, address.wrapping_add(skipped)))
+    }
+}
+fn reader((bytes, address): &(Vec<u8>, u64)) -> Reader<'_> {
+    Reader { bytes, address: *address }
+}

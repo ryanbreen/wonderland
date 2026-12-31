@@ -6445,6 +6445,8 @@ name = "strace"
 version = "0.1.0"
 dependencies = [
  "bu-calls",
+ "bu-damage",
+ "bu-demangle",
  "bu-diag",
  "bu-holds",
  "bu-netcfg",

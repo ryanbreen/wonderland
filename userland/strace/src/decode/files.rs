@@ -1,4 +1,5 @@
 //! Files, directories, descriptors, mounts, and memory maps.
+use crate::fds::Task;
 use crate::show::{Record, Show};
 use bu_calls::*;
 
@@ -508,7 +509,7 @@ pub fn control(show: &mut Show<'_>) -> bool {
     match name {
         "F_SETFD" => show.flags(FD_FLAGS, argument & 0xffff_ffff, "FD_???"),
         "F_SETFL" => open_flags(show, argument),
-        "F_SETOWN" => show.pid(argument as i32),
+        "F_SETOWN" => show.process_or_group(argument as i32),
         "F_SETSIG" => show.signal(argument),
         "F_DUPFD" | "F_DUPFD_CLOEXEC" => {
             show.number(argument & 0xffff_ffff);
@@ -524,7 +525,12 @@ pub fn control(show: &mut Show<'_>) -> bool {
             show.field("type");
             show.choice(OWNER, u64::from(owner.u32(0)), "F_OWNER_???");
             show.field("pid");
-            show.pid(owner.i32(4));
+            let kind = match owner.u32(0) {
+                0 => Task::Thread,
+                2 => Task::Group,
+                _ => Task::Process,
+            };
+            show.task(kind, owner.i32(4));
         }),
         "F_SET_RW_HINT" | "F_SET_FILE_RW_HINT" | "F_GET_RW_HINT" | "F_GET_FILE_RW_HINT" if !show.failed() => {
             show.pointed::<8>(argument, |show, hint| show.choice(RWH, hint.u64(0), "RWH_WRITE_LIFE_???"));

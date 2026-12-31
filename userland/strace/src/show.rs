@@ -2,6 +2,7 @@
 //!
 //! Nothing that the traced program says is trusted. An address is only ever given to the kernel, which checks it, and
 //! what can't be read is shown as its address.
+use crate::fds::Task;
 use crate::options::{Config, Hex, Names};
 use bu_calls::{self as names, Set};
 use std::io::Write as _;
@@ -59,6 +60,8 @@ pub struct Show<'a> {
     pub hex_result: bool,
     /// The result is a descriptor, where that depends on the arguments.
     pub is_descriptor: bool,
+    /// The result is the number of a task, for the same reason.
+    pub result_task: Option<Task>,
     /// What the call began with, for structures that are shown before and after.
     pub kept: Vec<u8>,
     /// The size of a structure that the caller gave before the call.
@@ -122,6 +125,7 @@ impl<'a> Show<'a> {
             note: Vec::new(),
             hex_result: false,
             is_descriptor: false,
+            result_task: None,
             kept: Vec::new(),
             given: 0,
             netlink: None,
@@ -138,6 +142,7 @@ impl<'a> Show<'a> {
         self.note.clear();
         self.hex_result = false;
         self.is_descriptor = false;
+        self.result_task = None;
         self.netlink = None;
     }
 

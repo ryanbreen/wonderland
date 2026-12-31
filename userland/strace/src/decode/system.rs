@@ -1,5 +1,6 @@
 //! What tells of the system and its users, queues and memory that programs share, keys, and the memory of several nodes.
 use super::files::open_flags;
+use crate::options::Names;
 use crate::show::{Record, Show};
 use bu_calls::*;
 
@@ -429,23 +430,32 @@ pub fn new_kernel_flags(show: &mut Show<'_>, value: u64) {
 /// The class and the level of a process for its reads and writes.
 pub fn disk_priority(show: &mut Show<'_>, value: u64) {
     let value = value & 0xffff_ffff;
-    show.kinds(value, |show, value| {
-        show.put("IOPRIO_PRIO_VALUE(");
-        show.choice(IOPRIO_CLASS, value >> 13, "IOPRIO_CLASS_???");
-        show.write(format_args!(", {})", value & 0x1fff));
-    });
+    match show.names {
+        Names::Raw => show.signed(i64::from(value as i32)),
+        Names::Abbreviated => class_and_level(show, value),
+        Names::Verbose => {
+            show.signed(i64::from(value as i32));
+            show.put(" /* ");
+            class_and_level(show, value);
+            show.put(" */");
+        }
+    }
+}
+fn class_and_level(show: &mut Show<'_>, value: u64) {
+    show.put("IOPRIO_PRIO_VALUE(");
+    show.choice(IOPRIO_CLASS, value >> 13, "IOPRIO_CLASS_???");
+    show.write(format_args!(", {})", value & 0x1fff));
 }
 pub fn disk_priority_result(show: &mut Show<'_>) -> bool {
     if show.outcome.is_none() {
         return false;
     }
-    if !show.failed() {
+    if !show.failed() && show.names != Names::Raw {
         let result = show.result() as u64;
-        let note = show.aside(|show| disk_priority(show, result));
+        let note = show.aside(|show| class_and_level(show, result));
         show.say(" (");
         show.note.extend(note);
         show.say(")");
-        show.hex_result = true;
     }
     true
 }

@@ -155,7 +155,7 @@ pub fn address_of(show: &mut Show<'_>, bytes: &[u8]) {
         }
         16 if length >= 12 => {
             show.field("nl_pid");
-            show.signed(i64::from(address.i32(4)));
+            show.pid(address.i32(4));
             show.field("nl_groups");
             match address.u32(8) {
                 0 => show.put("00000000"),

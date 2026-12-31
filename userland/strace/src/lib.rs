@@ -14,6 +14,7 @@ mod output;
 mod sets;
 mod show;
 mod signatures;
+mod stack;
 mod start;
 mod summary;
 

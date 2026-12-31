@@ -1,5 +1,6 @@
 //! Programs, processes, threads, and what limits them.
 use super::signals::signal_info_or_empty;
+use crate::fds::Task;
 use crate::show::{Record, Show, MOST_ELEMENTS};
 use bu_calls::*;
 
@@ -136,7 +137,7 @@ pub fn clone3(show: &mut Show<'_>) -> bool {
         }
         if new.u64(64) != 0 || new.u64(72) != 0 {
             show.field("set_tid");
-            show.array::<4>(new.u64(64), new.u64(72), |show, id, _| show.pid(id.i32(0)));
+            show.array::<4>(new.u64(64), new.u64(72), |show, id, _| show.signed(i64::from(id.i32(0))));
             show.field("set_tid_size");
             show.number(new.u64(72));
         }
@@ -233,7 +234,23 @@ pub fn wait_who(show: &mut Show<'_>, id: u64) {
     if show.arguments[0] as u32 == 3 {
         show.fd(id as i32);
     } else {
-        show.pid(id as i32);
+        show.task(if show.arguments[0] as u32 == 2 { Task::Group } else { Task::Process }, id as i32);
+    }
+}
+
+/// Whose priority it is: a process, a group, or a user.
+pub fn priority_who(show: &mut Show<'_>, id: u64) {
+    whose(show, show.arguments[0], id);
+}
+pub fn disk_priority_who(show: &mut Show<'_>, id: u64) {
+    // IOPRIO_WHO_PROCESS is 1, and PRIO_PROCESS is 0.
+    whose(show, show.arguments[0].wrapping_sub(1), id);
+}
+fn whose(show: &mut Show<'_>, kind: u64, id: u64) {
+    match kind as u32 {
+        0 => show.pid(id as i32),
+        1 => show.task(Task::Group, id as i32),
+        _ => show.signed(i64::from(id as i32)),
     }
 }
 
@@ -749,19 +766,15 @@ pub fn seccomp(show: &mut Show<'_>) -> bool {
     true
 }
 
+/// The descriptor of another process that pidfd_getfd(2) takes.
+pub fn descriptor_of_other(show: &mut Show<'_>, fd: u64) {
+    show.fd_of_pidfd(show.arguments[0] as i32, fd as i32);
+}
+
 /// What kcmp(2) compares.
 pub fn compare(show: &mut Show<'_>) -> bool {
     let [one, other, kind, first, second, _] = show.arguments;
-    // The descriptors are those of the two processes.
-    let is_known = show.shares("pid");
-    let fd_of = |show: &mut Show<'_>, process: u64, fd: u64| {
-        if !is_known {
-            return show.signed(i64::from(fd as i32));
-        }
-        let caller = std::mem::replace(&mut show.thread, process as i32);
-        show.fd(fd as i32);
-        show.thread = caller;
-    };
+    let fd_of = |show: &mut Show<'_>, process: u64, fd: u64| show.fd_of(process as i32, fd as i32);
     show.next();
     show.choice32(KCMP, kind, "KCMP_???");
     match kind as u32 {

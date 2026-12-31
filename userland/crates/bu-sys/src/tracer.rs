@@ -204,9 +204,16 @@ fn register_set(thread: i32, write: bool, kind: usize, bytes: *mut u8, length: u
     let piece = Piece { address: bytes as usize, length };
     let request = if write { 0x4205 } else { 0x4204 };
     let args = [request, thread as usize, kind, &raw const piece as usize, 0, 0];
-    // SAFETY: both callers below give a live array of `length` bytes. The kernel reads or writes at most
+    // SAFETY: the callers below give a live array of `length` bytes. The kernel reads or writes at most
     // that much of it, and then the length in the live record.
     unsafe { call(number::PTRACE, args) }.map(drop)
+}
+
+/// The registers of a stopped thread, in the order of struct user_regs_struct.
+pub fn registers(thread: i32) -> io::Result<Vec<u64>> {
+    let mut registers: Registers = [0; size_of::<Registers>() / 8];
+    register_set(thread, false, NT_PRSTATUS, registers.as_mut_ptr().cast(), size_of::<Registers>())?;
+    Ok(registers.to_vec())
 }
 
 fn change(thread: i32, change: impl FnOnce(&mut Registers)) -> io::Result<()> {
@@ -304,6 +311,19 @@ pub fn wait(hang: bool, times: Option<&mut Times>) -> io::Result<Option<(i32, Ev
         *times = Times { user: time(0), system: time(2) };
     }
     Ok((thread != 0).then(|| (thread as i32, event(status))))
+}
+
+/// Wait like [`wait`], but only look. If the thread that comes next has ended, its ID is the result: the kernel still tells
+/// of it until `wait` returns it.
+pub fn next_ended(hang: bool) -> io::Result<Option<i32>> {
+    // WNOWAIT, WEXITED, and WSTOPPED, with __WALL and WNOHANG as above.
+    let options = 0x4100_0006 | usize::from(!hang);
+    // siginfo_t: the reason is in the third number, and the ID in the fifth.
+    let mut info = [0i32; 32];
+    // SAFETY: waitid(2) writes one siginfo_t, which is 128 bytes, to the live array.
+    unsafe { call(number::WAITID, [0, 0, info.as_mut_ptr() as usize, options, 0, 0]) }?;
+    // CLD_EXITED, CLD_KILLED, and CLD_DUMPED.
+    Ok(matches!(info[2], 1..=3).then_some(info[4]))
 }
 
 #[cfg(test)]

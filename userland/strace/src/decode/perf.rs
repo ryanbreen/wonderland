@@ -97,7 +97,7 @@ pub fn open(show: &mut Show<'_>) -> bool {
     let [_, process, processor, group, flags, _] = show.arguments;
     attributes(show, address);
     show.next();
-    show.pid(process as i32);
+    show.signed(i64::from(process as i32));
     show.next();
     show.signed(i64::from(processor as i32));
     show.next();

@@ -1,5 +1,6 @@
 //! The loop that hears of every stop of the traced threads, and writes the trace.
 use crate::decode::signals::signal_info;
+use crate::fds::Task;
 use crate::filter::MACHINE;
 use crate::inject::{Answer, Injection};
 use crate::names::KERNEL_ERRORS;
@@ -7,6 +8,7 @@ use crate::options::{error_words, quiet, refuse, status, Config, Refusal};
 use crate::output::{self, Output};
 use crate::show::{local_zone, signal_name, Outcome, Record, Show};
 use crate::signatures::{Arg, Returns, Signature};
+use crate::stack::{Stacks, Stop};
 use crate::start::Program;
 use crate::summary::Counts;
 use bu_sys::tracer::{self, Event, Follow, Place, Point, Times, Until};
@@ -43,6 +45,8 @@ struct Call {
     is_delayed: bool,
     /// Whether an injection wrote into the memory of the program.
     is_poked: bool,
+    /// For -k: the functions that led to it, if they are gone when it ends.
+    stack: Vec<u8>,
     /// For -r: the time of the line before, and that of this one, which counts only if it is shown.
     times: (Option<Instant>, Option<Instant>),
 }
@@ -99,6 +103,7 @@ pub struct Tracer<'a> {
     written: HashSet<i32>,
     /// The children that stopped before their parents said that they are there.
     early: HashSet<i32>,
+    stacks: Option<Stacks>,
 }
 
 fn say(message: std::fmt::Arguments<'_>) {
@@ -138,6 +143,7 @@ impl<'a> Tracer<'a> {
             is_group: false,
             written: HashSet::new(),
             early: HashSet::new(),
+            stacks: config.frames.map(Stacks::new),
         }
     }
 
@@ -261,6 +267,11 @@ impl<'a> Tracer<'a> {
             let resumes = self.threads.values().filter_map(|thread| thread.waits).map(|(when, _)| when).min();
             if resumes.is_some() {
                 self.go_on_delayed();
+            }
+            if self.config.pids & crate::options::decode::COMMAND != 0 {
+                if let Ok(Some(id)) = tracer::next_ended(resumes.is_none()) {
+                    self.show.keep_command(id);
+                }
             }
             match tracer::wait(resumes.is_none(), needs_times.then_some(&mut times)) {
                 Ok(Some((id, event))) => {
@@ -578,6 +589,7 @@ impl<'a> Tracer<'a> {
         if let Some(thread) = self.threads.remove(&id) {
             self.close(thread.own);
         }
+        self.show.forget_command(id);
         if self.started == Some(id) {
             // A later process may get the same ID.
             self.end.program.get_or_insert(event);
@@ -602,6 +614,7 @@ impl<'a> Tracer<'a> {
         self.show.put(")");
         self.align(id);
         self.show.put("= ?\n");
+        self.show.text.extend(call.stack);
         self.put(id);
     }
 
@@ -784,8 +797,13 @@ impl<'a> Tracer<'a> {
             is_delayed: false,
             // The arguments are shown as the program's call will find them.
             is_poked: injection.is_some_and(|index| poke(id, &self.config.injections[index].poke_enter, &arguments)),
+            stack: Vec::new(),
             times: (self.last_line, None),
         };
+        let leaves = |name: &str| matches!(name, "execve" | "execveat" | "exit" | "exit_group" | "rt_sigreturn");
+        if let Some(stacks) = self.stacks.as_mut().filter(|_| !is_starting && signature.is_some_and(|it| leaves(it.name))) {
+            stacks.show(id, Stop::Call, &mut call.stack);
+        }
         if !self.is_only_counted() {
             let show = &mut self.show;
             show.turn_to(id);
@@ -965,6 +983,12 @@ impl<'a> Tracer<'a> {
         }
         show.put("\n");
         self.dump(id, &call, outcome);
+        if !call.stack.is_empty() {
+            self.show.text.append(&mut call.stack);
+        } else if let Some(stacks) = self.stacks.as_mut().filter(|_| call.is_native) {
+            let is_new = !outcome.failed && signature.is_some_and(|signature| signature.name.starts_with("execve"));
+            stacks.show(id, if is_new { Stop::Program } else { Stop::Call }, &mut self.show.text);
+        }
         self.put(id);
     }
 
@@ -1014,8 +1038,14 @@ impl<'a> Tracer<'a> {
                 Returns::Permissions => show.octal(result as u32),
                 Returns::Descriptor => show.fd(result as i32),
                 Returns::Process => show.pid(result as i32),
+                Returns::Thread => show.task(Task::Thread, result as i32),
+                Returns::ProcessGroup => show.task(Task::Group, result as i32),
+                Returns::Session => show.task(Task::Session, result as i32),
                 Returns::Number if show.is_descriptor => show.fd(result as i32),
-                Returns::Number => show.signed(result),
+                Returns::Number => match show.result_task {
+                    Some(kind) => show.task(kind, result as i32),
+                    None => show.signed(result),
+                },
             }
         }
         let note = std::mem::take(&mut show.note);
