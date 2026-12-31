@@ -4,7 +4,7 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in all of its [107 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in all of its [108 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -778,6 +778,8 @@ TERM in a pane is tmux-256color, and what that entry of terminfo promises works:
 
 What scrolls off the top goes to the history of the pane. It is wrapped again when the pane gets another width.
 
+A program can show a picture as sixels. It lies on the cells where it was drawn, scrolls with them, and is cut to the pane; of a picture that is higher than the pane, the end is shown. What is written over it hides those rows of the picture that it touches. The history, copy mode, and a pane that got another size do not have it. A client whose terminal says that it has sixels, or whose terminal-features have sixel, draws the picture in the size of its own cells. Others show SIXEL IMAGE with the columns and rows that it takes.
+
 ## Files
 
 - **`/etc/tmux.conf`**, **`~/.tmux.conf`**, **`~/.config/tmux/tmux.conf`**\
@@ -835,8 +837,6 @@ A user with `-r` at server-access sees the session and can leave it, switch to a
 `Unchanged.` The option xterm-keys and the flag `-q` are taken and do nothing, as in the original. The features margins and rectfill say what this tmux has no use for.
 
 ## Limits
-
-Pictures as sixels are not shown.
 
 A user with `-r` at server-access can do less than in the original. The commands are attach-session, detach-client, switch-client, and list-clients, for the client of that user alone, in control mode too. They cannot move the current window or pane of the owner, have no use for the mouse in menus and popups, and get no variables of the environment, options, buffers, or output of programs from a format, but only the names, numbers, and sizes of clients, sessions, windows, and panes.
 
