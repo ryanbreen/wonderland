@@ -29,6 +29,7 @@ mod ptp;
 mod radius;
 mod resp;
 mod route;
+mod rsvp;
 mod sctp;
 mod sflow;
 mod snmp;

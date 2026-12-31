@@ -583,6 +583,7 @@ impl Show {
             6 => self.tcp(p, h, shown),
             17 => self.udp(p, h, shown),
             33 => self.dccp(p, h, shown),
+            46 => self.rsvp(p),
             47 => self.gre(p),
             50 => self.esp(p, h, hops),
             51 => self.ah(p, h, hops),
