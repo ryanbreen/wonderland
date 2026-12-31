@@ -1,0 +1,31 @@
+sendmail -i -t
+To: =?UTF-8?Q?Zo=C3=AB=2C_A?= <zoe@example.org>
+Subject: =?UTF-8?B?R3LDvMOfZQ==?= an alle
+X-Note: =?UTF-8?Q?f=C3=BCr?= dich
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="...
+
+This is a message with several parts in MIME format.
+
+--BOUNDARY
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+See the files.
+
+--BOUNDARY
+Content-Type: text/plain
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="note.txt"
+
+Zm9yIHlvdQo=
+
+--BOUNDARY
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="plan b.pdf"
+
+bm90IHJlYWxseSBhIHBsYW4sIGJ1dCBsb25nIGVub3VnaCB0byB0YWtlIG1vcmUgdGhhbiBvbmUg
+bGluZSBvZiBiYXNlNjQK
+
+--END--

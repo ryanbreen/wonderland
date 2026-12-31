@@ -1,0 +1,16 @@
+"box": 3 messages 3 new
+To: ann@example.org zoe@example.org
+Subject: Re: Grüße aus Köln and more
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+sendmail -i -t
+To: ann@example.org, zoe@example.org
+Subject: Re: =?UTF-8?Q?Gr=C3=BC=C3=9Fe_aus_K=C3=B6ln?= and more
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+x
+"box" complete

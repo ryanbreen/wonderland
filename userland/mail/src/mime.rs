@@ -145,7 +145,7 @@ impl<'a> Part<'a> {
     /// A name for the file that has nothing in it but a name.
     pub fn file_name(&self) -> String {
         let name = self.name.as_deref().unwrap_or_default();
-        let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let last = name.rsplit(['/', '\\']).next().unwrap_or_default().trim();
         let mut name: String = last.chars().map(|c| if c.is_control() { '_' } else { c }).collect();
         if name.starts_with(['.', '-']) {
             name.replace_range(..1, "_");
@@ -362,21 +362,27 @@ fn hex(text: &[u8], sign: u8, out: &mut Vec<u8>) {
 /// Whatever is no digit does not count, as RFC 2045 has it.
 pub fn from_base64(text: &[u8]) -> Vec<u8> {
     let (mut bits, mut count) = (0u32, 0);
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    for c in text {
-        let digit = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            // Several encodings can follow each other.
-            b'=' => {
-                (bits, count) = (0, 0);
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
+    let mut rest = text;
+    while let [c, more @ ..] = rest {
+        // Four digits are three bytes.
+        if let (0, Some(four)) = (count, rest.first_chunk::<4>()) {
+            let [a, b, c, d] = four.map(|c| VALUES[usize::from(c)]);
+            if a | b | c | d < 64 {
+                out.extend([a << 2 | b >> 4, b << 4 | c >> 2, c << 6 | d]);
+                rest = &rest[4..];
                 continue;
             }
-            _ => continue,
-        };
+        }
+        rest = more;
+        let digit = VALUES[usize::from(*c)];
+        if *c == b'=' {
+            // Several encodings can follow each other.
+            (bits, count) = (0, 0);
+        }
+        if digit == NONE {
+            continue;
+        }
         bits = bits << 6 | u32::from(digit);
         count += 6;
         if count >= 8 {
@@ -386,17 +392,31 @@ pub fn from_base64(text: &[u8]) -> Vec<u8> {
     }
     out
 }
-pub fn to_base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len() / 3 * 4 + 4);
-    for part in bytes.chunks(3) {
-        let bits = part.iter().chain(&[0, 0]).take(3).fold(0u32, |bits, c| bits << 8 | u32::from(*c));
-        for place in 0..4 {
-            let digit = DIGITS[(bits >> (18 - 6 * place) & 63) as usize];
-            out.push(if place > part.len() { '=' } else { char::from(digit) });
-        }
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// The value of each digit, and `NONE` for what is none.
+const VALUES: [u8; 256] = {
+    let mut values = [NONE; 256];
+    let mut at = 0;
+    while at < DIGITS.len() {
+        values[DIGITS[at] as usize] = at as u8;
+        at += 1;
     }
-    out
+    values
+};
+const NONE: u8 = 0xff;
+pub fn to_base64(bytes: &[u8], out: &mut Vec<u8>) {
+    let digits = |a: u8, b: u8, c: u8| {
+        let bits = u32::from_be_bytes([0, a, b, c]);
+        [18, 12, 6, 0].map(|place| DIGITS[(bits >> place & 63) as usize])
+    };
+    let whole = bytes.chunks_exact(3);
+    let rest = whole.remainder();
+    whole.for_each(|part| out.extend(digits(part[0], part[1], part[2])));
+    match *rest {
+        [a] => out.extend([&digits(a, 0, 0)[..2], b"=="].concat()),
+        [a, b] => out.extend([&digits(a, b, 0)[..3], b"="].concat()),
+        _ => (),
+    }
 }
 fn from_quoted(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
@@ -556,7 +576,11 @@ fn coded(text: &[u8], set: &str) -> String {
     }
     let word = |(word, _): &(Vec<u8>, usize)| {
         let word = match is_quoted {
-            false => to_base64(word),
+            false => {
+                let mut out = Vec::new();
+                to_base64(word, &mut out);
+                out.into_iter().map(char::from).collect::<String>()
+            }
             true => word.iter().map(|c| match c {
                 b' ' => "_".into(),
                 c if is_plain(c) => char::from(*c).to_string(),
@@ -756,7 +780,10 @@ deep text
         assert_eq!(decoded(b"=?utf-8?X?a?= =?none?Q?a?= =?utf-8?Q?a b?="), None);
         for size in 0..5 {
             let bytes = &b"\xff\0abc"[..size];
-            assert_eq!(from_base64(to_base64(bytes).as_bytes()), bytes);
+            let mut coded = b"  ".to_vec();
+            to_base64(bytes, &mut coded);
+            coded.insert(4.min(coded.len()), b'\n');
+            assert_eq!(from_base64(&coded), bytes);
         }
     }
     /// Whatever a message has in it, reading it ends soon, with a bounded memory.

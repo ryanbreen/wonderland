@@ -234,7 +234,7 @@ const HELP: &str = "Commands for messages. Without a LIST they are for the curre
   p LIST        print, with P also the header fields that are ignored (t, T)
   Show LIST     print as it came, with nothing decoded
   parts LIST    list the parts, such as files that are attached
-  detach LIST DIR    save the attached files in the folder DIR
+  detach LIST DIR  save the attached files in the folder DIR
   n, + or -     go to the next message or the one before, and print it (or its number)
   f LIST, h, z  show the lines of the list: these, a screen of them, or the next one (z-)
   top LIST      print the first lines

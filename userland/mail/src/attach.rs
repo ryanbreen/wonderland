@@ -112,7 +112,7 @@ impl Attachment {
         out.extend(head.bytes());
         // A line of 76 characters has 57 bytes.
         for line in self.content.chunks(57) {
-            out.extend(to_base64(line).bytes());
+            to_base64(line, out);
             out.push(b'\n');
         }
     }

@@ -3,7 +3,7 @@
 mail \- send messages, and read the ones that came
 .SH SYNOPSIS
 .B mail
-[\-dEIinv] [\-a FIELD] [\-b NAMES] [\-c NAMES] [\-r FROM] [\-s SUBJECT] NAME...
+[\-dEIinv] [\-A FILE] [\-a FIELD] [\-b NAMES] [\-c NAMES] [\-r FROM] [\-s SUBJECT] NAME...
 .br
 .B mail
 [\-deHIiNnv] [\-u USER]
@@ -44,6 +44,9 @@ Put in a file, or dead.letter.
 Put in messages that you read, with ~m behind the text of indentprefix. ~F and ~M put them in with
 every header field.
 .TP
+.B ~@ FILE...
+Attach files. Without a name, list the files that are attached.
+.TP
 .B ~e, ~v
 Change the message with EDITOR, or with VISUAL.
 .TP
@@ -71,6 +74,15 @@ several, and without it the command is for the current one.
 .B NUMBER, p LIST, P LIST
 Print messages. P shows the header fields too that ignore hides. type is the same.
 .TP
+.B Show LIST
+Print messages as they came, with nothing decoded.
+.TP
+.B parts LIST
+List the parts of messages: the number of each, the name of its file, its type, and its size.
+.TP
+.B detach LIST FOLDER
+Save the files that are attached to messages in a folder. See FILES AND OTHER PARTS.
+.TP
 .B n, +, \-
 Go to the next message, or to the one before, and print it.
 .TP
@@ -84,7 +96,8 @@ List the screen of the current message, the next one, or the one before, or list
 Delete messages, delete one and print the next, or take that back.
 .TP
 .B s LIST FILE, c LIST FILE, w LIST FILE
-Add messages to a file. s marks them as saved, so they leave your mailbox at the end, and c does not. w writes only their text.
+Add messages to a file. s marks them as saved, so they leave your mailbox at the end, and c does not. w writes only their text, decoded as p
+shows it.
 .TP
 .B r LIST, R LIST
 Reply to the sender and all recipients, or only to the sender.
@@ -125,6 +138,29 @@ Show the commands, their names, or the version.
 A LIST has numbers, ranges such as 2\-5, * for all, $ for the last, ^ for the first, . for the current one, the
 sender's address, /TEXT for a part of the subject, and :n, :o, :r, :u, or :d for new, old, read, unread, or deleted
 messages.
+.SH FILES AND OTHER PARTS
+mail knows MIME, which messages use for files, for pictures, and for text that is more than ASCII. p, more, ~f, and ~m
+show the text of every part, decoded and in the character set of your terminal. A character that this set does not have
+becomes a question mark. Subjects and names in the header are decoded as well, in the list of messages too, and /TEXT
+looks in the decoded subject.
+.PP
+When a message has the same text in several forms, mail shows the plain one. HTML alone is shown as text, with the address of
+each link behind it. A message in the message is shown with its own header. Everything else is one line,
+such as [Part 2: plan.pdf, application/pdf, 1234 bytes].
+.PP
+detach saves these files byte for byte as they were sent. It never writes over a file: a second plan.pdf becomes
+plan\-1.pdf. Folders in the name of a file do not count, and a dot or a hyphen at its start becomes an underscore. A
+part without a name is called part\-2 or message\-2.eml, with its number.
+.PP
+.B \-A
+and
+.B ~@
+send files as attachments, with a type that comes from the end of their names. What is more than ASCII in a subject, in
+the names of people, or in a field of
+.B \-a
+is encoded on its way out.
+.PP
+The character set is the one that the locale names (LC_ALL, LC_CTYPE, or LANG), or else UTF\-8.
 .SH SETTINGS
 mail reads the commands in /etc/mail.rc and then those in ~/.mailrc, or in the file that MAILRC names. Without
 /etc/mail.rc, it asks for the subject, appends to mbox, and hides fields such as Received, Message\-Id, and
@@ -175,6 +211,9 @@ Give the subject.
 .TP
 .B \-c NAMES, \-b NAMES
 Send copies, or blind copies, to these names, with commas or blanks between them.
+.TP
+.B \-A FILE
+Attach a file. Give the option again for each other one.
 .TP
 .B \-a FIELD
 Add a line to the header, such as "X\-Loop: yes".
@@ -237,8 +276,13 @@ from this file and says so.
 .I ~/mail\-saved\-NAME\-N
 The same, when the mailbox has changed in the meantime so that it does not fit any more. mail names the file and leaves it to you.
 .SH LIMITS
-A message is shown as it came. The parts of a MIME message, quoted\-printable, and base64 are not decoded, and
-attachments cannot be added.
+Signatures are not verified, and encrypted parts are not decrypted. They can be saved with detach.
+HTML is shown without its layout: the cells of a table follow each other. ~f puts the text of a message into a
+letter, and not its files. No part is opened with another program.
+.PP
+A message can have 1000 parts, up to 20 deep in one another. What holds more than that is one part, which can be saved.
+.PP
+top, |, e, and v take a message as it came.
 .PP
 A file name can have ~, $NAME, and + for the folder of folders. Patterns such as *.txt are not expanded.
 .PP

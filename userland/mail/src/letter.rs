@@ -156,7 +156,6 @@ impl Letter {
             self.keep(settings, settings.file(me, name), 0o600, me)
                 .map_err(|e| format!("cannot keep a copy in {}: {}", shown(name), bu_diag::file_error(&e)))?;
         }
-        let text = self.text().map_err(|e| format!("cannot write the message: {}", bu_diag::file_error(&e)))?;
         let mut posted = Self { files: Vec::new(), ..self.clone() };
         let mut trouble = None;
         if settings.has("expandaddr") {
@@ -164,7 +163,10 @@ impl Letter {
                 list.retain(|name| {
                     let done = match kind(name) {
                         Kind::Address => return true,
-                        Kind::Command => pipe(settings, &name.text[1..], &text),
+                        Kind::Command => self
+                            .text()
+                            .map_err(|e| format!("cannot write the message: {}", bu_diag::file_error(&e)))
+                            .and_then(|text| pipe(settings, &name.text[1..], &text)),
                         Kind::Folder => self
                             .keep(settings, settings.file(me, &name.text), 0o666, me)
                             .map_err(|e| format!("{}: {}", shown(&name.text), bu_diag::file_error(&e))),
@@ -282,13 +284,17 @@ pub fn separate(message: &[u8]) -> Vec<u8> {
     out
 }
 pub fn quoted(body: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(body.len());
+    let mut out = Vec::with_capacity(body.len() + 1);
+    let (mut at, mut done) = (0, 0);
     for line in text::lines(body) {
         if line.starts_with(b"From ") {
+            out.extend_from_slice(&body[done..at]);
             out.push(b'>');
+            done = at;
         }
-        out.extend_from_slice(line);
+        at += line.len();
     }
+    out.extend_from_slice(&body[done..]);
     out
 }
 enum Kind {

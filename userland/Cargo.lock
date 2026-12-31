@@ -4218,6 +4218,7 @@ dependencies = [
 name = "mail"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-damage",
  "bu-diag",
  "bu-locale",
