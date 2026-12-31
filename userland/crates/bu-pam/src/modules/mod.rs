@@ -7,6 +7,7 @@ mod authenticator;
 mod exec;
 mod faillock;
 mod home;
+mod namespace;
 mod oath;
 mod quality;
 mod secrets;
@@ -105,6 +106,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_mail.so").auth(ignore, tell::mail).session(tell::mail, tell::mail),
     Module::new("pam_mkhomedir.so").session(home::make, success),
     Module::new("pam_motd.so").session(tell::motd, ignore),
+    Module::new("pam_namespace.so").session(namespace::open, namespace::close),
     Module::new("pam_nologin.so").auth(small::nologin, ignore).account(small::nologin),
     Module::new("pam_oath.so").auth(oath::authenticate, success),
     Module::new("pam_permit.so").auth(small::permit, success).account(success).session(success, success).password(success),

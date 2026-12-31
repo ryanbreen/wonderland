@@ -9,7 +9,6 @@
 use super::root;
 use bu_accounts::Account;
 use bu_sys::process::flock;
-use rm::removal::{Host, Problem, Remover};
 use std::{
     cell::Cell,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -46,16 +45,6 @@ pub struct Runtime {
     holders: File,
     /// The process that began the session, and nothing in a child, ends it.
     owner: Cell<Option<u32>>,
-}
-
-/// What removes the folder. It stays within the time, and what stays does no harm.
-struct Quietly(Instant);
-impl Host for Quietly {
-    type End = ();
-    fn goes_on(&mut self) -> Result<(), ()> {
-        if Instant::now() < self.0 { Ok(()) } else { Err(()) }
-    }
-    fn failed(&mut self, _: &Path, _: &Problem) {}
 }
 
 /// Whether logind makes the folders here: that of a systemd that started the system, as
@@ -182,24 +171,10 @@ impl Runtime {
         if !is_ours || is_elsewhere(&self.run, &self.name) {
             return Ok(());
         }
-        // Links lead nowhere, and what the user mounted there stays as it is.
-        let host = Quietly(Instant::now() + REMOVAL);
-        let mut remover = Remover {
-            host,
-            ask: "force",
-            guard: false,
-            recursive: true,
-            dir: true,
-            one_file_system: true,
-            keeps_mounts: true,
-            through_links: false,
-            root: None,
-        };
-        let _ = remover.operand(self.path.as_os_str());
-        match self.path.symlink_metadata() {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => self.note(b""),
-            // The next session tries again.
-            _ => Ok(()),
+        // If something is left, the next session tries again.
+        match rm::removal::within(REMOVAL, &self.path) {
+            true => self.note(b""),
+            false => Ok(()),
         }
     }
     /// End the session, once.

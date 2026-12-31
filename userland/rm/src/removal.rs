@@ -7,6 +7,7 @@ use std::{
     io,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
+    time::{Duration, Instant},
 };
 
 /// Why something stays.
@@ -117,6 +118,32 @@ fn special(mode: u32) -> Option<&'static str> {
         bu_sys::S_IFCHR => Some("character special file"),
         _ => None,
     }
+}
+
+/// Remove a tree without a word, and without what is mounted in it. A program that goes on making
+/// files does not hold this up for longer than `time`. The answer is whether nothing is left.
+pub fn within(time: Duration, path: &Path) -> bool {
+    struct Quietly(Instant);
+    impl Host for Quietly {
+        type End = ();
+        fn goes_on(&mut self) -> Result<(), ()> {
+            if Instant::now() < self.0 { Ok(()) } else { Err(()) }
+        }
+        fn failed(&mut self, _: &Path, _: &Problem) {}
+    }
+    let mut remover = Remover {
+        host: Quietly(Instant::now() + time),
+        ask: "force",
+        guard: false,
+        recursive: true,
+        dir: true,
+        one_file_system: true,
+        keeps_mounts: true,
+        through_links: false,
+        root: None,
+    };
+    let _ = remover.operand(path.as_os_str());
+    path.symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 fn quote(p: &Path) -> String {

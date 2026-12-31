@@ -1157,6 +1157,7 @@ dependencies = [
  "bu-crypt",
  "bu-damage",
  "bu-diag",
+ "bu-hash",
  "bu-mac",
  "bu-shadow",
  "bu-sqlite",
@@ -1165,6 +1166,7 @@ dependencies = [
  "bu-time",
  "bu-utmp",
  "bu-walk",
+ "rm",
 ]
 
 [[package]]
