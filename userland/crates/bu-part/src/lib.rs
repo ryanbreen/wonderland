@@ -197,6 +197,8 @@ pub struct Table {
     /// The boot records of the logical partitions hold something that a new
     /// chain of them would lose.
     odd: bool,
+    /// They do not lead to the end of their chain.
+    torn: bool,
     /// The second copy of a GPT is not at the end of the disk, which has grown.
     pub displaced: bool,
     /// The protective entry in front of a GPT is marked as the one to boot from, which some
@@ -278,6 +280,7 @@ impl Table {
             spare: false,
             loaded: false,
             odd: false,
+            torn: false,
             displaced: false,
             pmbr_boot: false,
             geometry: dos::GEOMETRY,
@@ -343,6 +346,16 @@ impl Table {
             None => Ok(()),
         }
     }
+    /// Whether the table does not hold together, so that partitions of it can be missing here,
+    /// or be somewhere else. The label of an old SunOS is whole, and only cannot be changed.
+    pub fn is_damaged(&self) -> bool {
+        let is_foreign = !matches!(self.scheme, Scheme::Dos | Scheme::Gpt);
+        self.torn || is_foreign && self.hidden.is_some_and(|why| why != foreign::OLD)
+    }
+    /// Whether these are all partitions of the disk.
+    pub fn is_whole(&self) -> bool {
+        !self.odd && !self.is_damaged()
+    }
     /// Refuse to change a table whose logical partitions could not all be read,
     /// or one that stands in the way of a GPT.
     pub fn changeable(&self) -> Result<()> {
@@ -360,7 +373,7 @@ impl Table {
     pub fn clear(&mut self) {
         self.slots = vec![None; if self.is_dos() { 4 } else { self.slots.len() }];
         self.records.clear();
-        self.odd = false;
+        (self.odd, self.torn) = (false, false);
     }
     /// The first sector that the table leaves free.
     pub fn low(&self) -> usize {

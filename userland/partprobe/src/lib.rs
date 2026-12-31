@@ -83,10 +83,17 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         }));
     }
     let other = reading.other;
+    let bad = |kind, why| io::Error::other(format!("the disk has a partition table of the kind {kind}, which {why}"));
     let unread = |kind| {
         let why = if matches!(kind, "aix" | "pc98") { "is not supported" } else { "does not hold together" };
-        io::Error::other(format!("the disk has a partition table of the kind {kind}, which {why}"))
+        bad(kind, why)
     };
+    // The kernel keeps what it has, as nothing better is known.
+    match (&reading.table, other) {
+        (Some(table), None) if table.is_damaged() => return Err(bad(table.scheme.parted_name(), "does not hold together")),
+        (None, Some(kind)) if !matches!(kind, "aix" | "pc98") => return Err(unread(kind)),
+        _ => {}
+    }
     // A file system over the whole disk is one partition, whatever its kind.
     let is_loop = reading.is_marked || reading.found.iter().any(|s| !s.partition);
     let table = reading.table.filter(|_| other.is_none());
@@ -121,6 +128,9 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         let one_by_one = [io::ErrorKind::ResourceBusy, io::ErrorKind::InvalidInput];
         let mut refused = match Block::Reread.apply(f.as_fd()) {
             Err(e) if one_by_one.contains(&e.kind()) => match &table {
+                Some(table) if !table.is_whole() => {
+                    return Err(bad(table.scheme.parted_name(), "has partitions that cannot all be read here"));
+                }
                 Some(table) => table.inform(&f)?,
                 // Its partitions are not known, and those that the kernel has can be good.
                 None => match other {

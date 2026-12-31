@@ -29,6 +29,7 @@ pub use bsd::Drive;
 pub use mac::{BOOTSTRAP, MAP};
 pub use pc98::HIDDEN;
 pub use sgi::{BOOT_FILE, HEADER, LENGTH as HEADER_LENGTH, ROOT, SWAP, VOLUME};
+pub(super) use sun::OLD;
 pub use sun::{READ_ONLY, UNMOUNTABLE};
 
 /// The heads of a disk and the sectors of a track, as fdisk gives them to every disk.

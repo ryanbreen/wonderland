@@ -86,7 +86,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
     loop {
         // A chain that leaves the disk ends there.
         if at >= t.sectors {
-            t.odd = true;
+            (t.odd, t.torn) = (true, true);
             return Ok(seen);
         }
         let record = read(f, at * t.sector, 512)?;
@@ -97,7 +97,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
             if at == base && !used {
                 return Ok(seen);
             }
-            t.odd = true;
+            (t.odd, t.torn) = (true, true);
             let note = format!("The boot record of partition {number} has no signature.");
             t.notes.push(note);
         }
@@ -134,7 +134,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
         if seen.contains(&next) {
             let note = "The logical partitions are linked in a circle, and end here.";
             t.notes.push(note.into());
-            t.odd = true;
+            (t.odd, t.torn) = (true, true);
             return Ok(seen);
         }
         if t.slots.len() >= MOST || seen.len() >= 256 {

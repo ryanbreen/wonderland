@@ -6,6 +6,9 @@ use super::*;
 pub const UNMOUNTABLE: usize = 1;
 pub const READ_ONLY: usize = 0x10;
 
+/// Why a label that has no types cannot be changed.
+pub const OLD: &str = "the Sun disk label is an old one without types; it can only be replaced by a new table, not changed";
+
 const MAGIC: usize = 0xdabe;
 const SANITY: usize = 0x600d_deee;
 
@@ -59,7 +62,7 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
         t.hidden = Some("the Sun disk label has a version that is not known; it can only be replaced by a new table, not changed");
         t.notes.push("The Sun disk label has a version that is not known.".into());
     } else if !has_types {
-        t.hidden = Some("the Sun disk label is an old one without types; it can only be replaced by a new table, not changed");
+        t.hidden = Some(OLD);
     }
     for i in 0..8 {
         let (start, size) = (be32(&m, 444 + 8 * i), be32(&m, 448 + 8 * i));
