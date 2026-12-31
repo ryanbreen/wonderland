@@ -1408,27 +1408,100 @@ mod tests {
         std::fs::write(home.join("scdaemon.conf"), set).unwrap();
         own
     }
+    /// What comes back up to the end of the last command. An answer that it did not want is a
+    /// command of its own, and no part of this.
+    fn of_card(own: &Agent, raw: &str) -> String {
+        let count = raw.matches("SCD ").count() + raw.matches("LEARN --f").count();
+        let raw = format!("OPTION pinentry-mode=loopback\n{raw}");
+        let all = String::from_utf8_lossy(&told(own, raw.as_bytes())).into_owned();
+        let mut left = 2 + count - raw.matches("SCD LEARN").count();
+        let mut out = String::new();
+        for own in all.lines() {
+            out = format!("{out}{own}\n");
+            left -= usize::from(own.starts_with("OK") || own.starts_with("ERR"));
+            if left == 0 {
+                break;
+            }
+        }
+        out
+    }
+    #[test]
+    fn a_refused_pin_counts_again() {
+        use bu_card::openpgp::{OpenPgp, Pin};
+        let home = std::env::temp_dir().join(format!("gpg-agent-again-{}", std::process::id()));
+        let own = with_card(&home);
+        let say = |raw: &str| of_card(&own, raw);
+        let good = |raw: &str| {
+            let all = say(raw);
+            assert!(!all.contains("ERR"), "{raw}: {all}");
+        };
+        // The place of the counter, the end of the name for CHECKPIN, the number for PASSWD, the
+        // PIN of a new card, and another one.
+        let holder = (5, "", 1, "123456", "234567");
+        let admin = (7, "[CHV3]", 3, "12345678", "23456789");
+        for (at, end, number, new, other) in [holder, admin] {
+            let left = || {
+                let all = say("SCD GETATTR CHV-STATUS\n");
+                let own = all.split("CHV-STATUS ").nth(1).unwrap().lines().next();
+                own.unwrap().split('+').nth(at).unwrap().to_owned()
+            };
+            let check = |word: &str| {
+                let name = "D276000124010304FFFE000004710000";
+                let line = format!("SCD CHECKPIN {name}{end}\nD {word}\nEND\n");
+                say(&format!("SCD PASSWD --clear {number}\n{line}"))
+            };
+            // It goes to the card once, and the answer to the second time says what helps.
+            let is_refused = |tries: &str| {
+                assert!(check(new).contains("Bad PIN") && left() == tries);
+                assert!(check(new).contains("gpgconf --reload gpg-agent") && left() == tries);
+            };
+            let change = |old: &str, new: &str| {
+                let all = format!("D {old}\nEND\nD {new}\nEND\nD {new}\nEND\n");
+                good(&format!("SCD PASSWD {number}\n{all}"));
+            };
+            change(new, other);
+            is_refused("2");
+            // Every PIN is as in a new card after this.
+            for line in ["00A4040006D27600012401", "00200081", "00200083", "00E60000", "00440000"] {
+                let is_pin = line.starts_with("0020");
+                let more = if is_pin { "084040404040404040" } else { "" };
+                for _ in 0..if is_pin { 3 } else { 1 } {
+                    good(&format!("SCD APDU {line}{more}\n"));
+                }
+            }
+            assert!(!check(new).contains("ERR"));
+
+            // Another program sets the PIN.
+            change(new, other);
+            is_refused("2");
+            good("SCD DISCONNECT\n");
+            let place = home.join("card");
+            let card = bu_card::named(place.to_str())[0].open().unwrap();
+            let mut card = OpenPgp::choose(card).map_err(|own| own.1).unwrap();
+            let pin = if at == 5 { Pin::Sign } else { Pin::Admin };
+            card.change(pin, other.as_bytes(), new.as_bytes()).unwrap();
+            drop(card);
+            assert!(!check(new).contains("ERR"));
+
+            // A person can say so as well.
+            change(new, other);
+            is_refused("2");
+            good("SCD DISCONNECT\n");
+            assert!(check(new).contains("refused it before") && left() == "2");
+            match at {
+                5 => good("SCD KILLSCD\n"),
+                _ => own.reload(),
+            }
+            is_refused("1");
+            assert!(!check(other).contains("ERR") && left() == "3");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
     #[test]
     fn a_card_loses_no_key_and_no_pin() {
         let home = std::env::temp_dir().join(format!("gpg-agent-card-{}", std::process::id()));
         let own = with_card(&home);
-        // What comes back up to the end of the last command. An answer that it did not want is a
-        // command of its own, and no part of this.
-        let say = |raw: &str| {
-            let count = raw.matches("SCD ").count() + raw.matches("LEARN --f").count();
-            let raw = format!("OPTION pinentry-mode=loopback\n{raw}");
-            let all = String::from_utf8_lossy(&told(&own, raw.as_bytes())).into_owned();
-            let mut left = 2 + count - raw.matches("SCD LEARN").count();
-            let mut out = String::new();
-            for own in all.lines() {
-                out = format!("{out}{own}\n");
-                left -= usize::from(own.starts_with("OK") || own.starts_with("ERR"));
-                if left == 0 {
-                    break;
-                }
-            }
-            out
-        };
+        let say = |raw: &str| of_card(&own, raw);
         let admin = "D 12345678\nEND\n";
         let has = |place: u8| {
             let all = say("SCD GETATTR KEY-FPR\n");

@@ -82,7 +82,7 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk
   The security key for the keys: the path of a device, or the socket of a program that acts as one. Without it, `SSH_SK_PROVIDER` names one, or else it is the one that is plugged in. The agent takes only a path that its option `-P` allows.
 
 - **`-s READER`**\
-  Give the agent the keys of a smart card for identities (PIV), and the CERTIFICATEs in the files for them. READER is internal for the card that is in a reader, the beginning of the name of a reader, or the socket of a program that acts as one, which the option `-P` of the agent has to allow. ssh-add asks for the PIN, and the agent keeps that as long as the keys. With an empty answer, the agent asks each time. With `-C`, it takes the CERTIFICATEs alone.
+  Give the agent the keys of a smart card for identities (PIV), and the CERTIFICATEs in the files for them. READER is internal for the card that is in a reader, the beginning of the name of a reader, or the socket of a program that acts as one, which the option `-P` of the agent has to allow. ssh-add asks for the PIN, and the agent keeps that as long as the keys. With an empty answer, the agent asks each time. Do that for a card that has no number: nobody can tell it from another one, so the agent does not send it a PIN that it keeps. With `-C`, it takes the CERTIFICATEs alone.
 
 - **`-e READER`**\
   Remove the keys of that card.

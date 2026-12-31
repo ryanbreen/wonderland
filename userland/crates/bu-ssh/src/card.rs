@@ -3,7 +3,7 @@
 use super::{Key, Kind, host::rsa_hash, wire::Put};
 use bu_card::{
     Fault,
-    piv::{Piv, Public, Slot},
+    piv::{Piv, Public, Slot, Which},
 };
 use bu_cipher::{
     hash,
@@ -121,12 +121,11 @@ pub struct Held {
 }
 
 /// A PIN that somebody keeps for later. It is for one card, the first one that is there when it is
-/// needed. Once that says that it is wrong, it does not get it again, because a card that hears a
+/// needed, and one without a number is that only until it starts again. Once that says that it is wrong, it does not get it again, because a card that hears a
 /// few wrong ones takes none any more.
 pub struct Pin {
     own: Secret,
-    /// The number of the card.
-    card: OnceLock<Vec<u8>>,
+    card: OnceLock<Which>,
     wrong: AtomicBool,
 }
 impl Pin {
@@ -142,7 +141,7 @@ impl Pin {
         self.own.is_empty()
     }
     fn is_for(&self, card: &Piv) -> bool {
-        *self.card.get_or_init(|| card.number.clone()) == card.number
+        *self.card.get_or_init(|| card.which.clone()) == card.which
     }
     /// The PIN, if there is one that this card can hear.
     fn say(&self, card: &Piv) -> Option<&[u8]> {
@@ -341,6 +340,44 @@ mod tests {
         }
         assert_eq!(asked, [2, 3], "once for each card, whatever it said");
         fs::remove_file(&path).unwrap();
+    }
+    #[test]
+    fn a_pin_for_a_card_without_a_number_is_for_one_start() {
+        for zeros in [false, true] {
+            let mut card = Card::new();
+            card.openpgp = None;
+            card.piv = piv(&[(0x9a, "p384")]);
+            let own = card.piv.as_mut().unwrap();
+            match zeros {
+                true => own.number(&[0; 16]),
+                false => own.nameless(),
+            }
+            let card = Arc::new(Mutex::new(card));
+            let (path, place) = reader("nameless", &card);
+            let kept = Pin::new(b"123456".to_vec());
+            let all = checked(&place, &kept).unwrap();
+            let key = &all[0].0;
+            // Another card with the same key has another PIN.
+            let other = |digits| card.lock().unwrap().piv.as_mut().unwrap().pin(digits);
+            let left = || card.lock().unwrap().piv.as_ref().unwrap().left();
+            other(b"654321");
+            let why = signs(key, P384, Knows::Kept(&kept));
+            assert!(matches!(why, Err(Problem::Pin)));
+            let (mut pin, mut count) = (None, 0);
+            for word in ["654321", "654321", "123456"] {
+                if word == "123456" {
+                    other(b"123456");
+                }
+                let mut ask = || {
+                    count += 1;
+                    Some(Secret(word.into()))
+                };
+                signs(key, P384, Knows::Asked(&mut pin, &mut ask)).unwrap();
+                assert_eq!(left(), 3);
+            }
+            assert_eq!(count, 3, "nobody knows whether it is the same card");
+            fs::remove_file(&path).unwrap();
+        }
     }
     #[test]
     fn two_programs_and_one_card() {

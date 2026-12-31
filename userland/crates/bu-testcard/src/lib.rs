@@ -167,6 +167,8 @@ pub struct Card {
     pub loud: bool,
     /// Whether someone touches it when it waits for that.
     pub touched: bool,
+    /// Whether somebody took it out of its reader.
+    pub out: bool,
     chosen: Chosen,
     chain: Option<([u8; 3], Vec<u8>)>,
     rest: Vec<u8>,
@@ -180,6 +182,7 @@ impl Card {
             plain: false,
             loud: false,
             touched: true,
+            out: false,
             chosen: Chosen::None,
             chain: None,
             rest: Vec::new(),
