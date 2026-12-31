@@ -9,7 +9,7 @@ use crate::{
 };
 use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Arg::*, OptionValue, Parsed, Spec};
-use bu_roff::Device;
+use bu_roff::{Device, Messages, Reach};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -188,9 +188,13 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
     if has("j") {
         stage("chem", vec![]);
     }
+    let leave = if source::is_unsafer(&options.parsed.options) {
+        vec!["-U".to_owned()]
+    } else {
+        vec![]
+    };
     if has("pGj") {
-        let leave = if has("U") { vec!["-U".into()] } else { vec![] };
-        stage("pic", [old(), leave].concat());
+        stage("pic", [old(), leave.clone()].concat());
     }
     if has("t") {
         stage("tbl", old());
@@ -203,10 +207,7 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
             [packages.clone(), single, old(), vec![name]].concat(),
         );
     }
-    let mut words = Vec::new();
-    if has("U") {
-        words.push("-U".to_owned());
-    }
+    let mut words = leave;
     for option in &options.parsed.options {
         let value = option.value.unwrap_or_default().to_string_lossy();
         if matches!(
@@ -264,13 +265,13 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
 
 /// Give the output of the formatter to the device's driver.
 fn drive(
-    device: Device,
+    context: &Context,
     output: Vec<u8>,
     arguments: &[OsString],
     send: impl FnOnce(&[u8]) -> ExitCode,
 ) -> ExitCode {
-    let name = driver(device);
-    let (options, synopsis) = match device {
+    let name = driver(context.device);
+    let (options, synopsis) = match context.device {
         Device::Ps => (grops::OPTIONS, grops::SYNOPSIS),
         Device::Pdf => (gropdf::OPTIONS, gropdf::SYNOPSIS),
         Device::Html => (grohtml::OPTIONS, grohtml::SYNOPSIS),
@@ -284,28 +285,51 @@ fn drive(
     if output.is_empty() {
         return send(&output);
     }
-    output::finish(name, convert(device, &parsed.options, output), send)
+    output::finish(name, convert(context, &parsed.options, output), send)
 }
 
 /// What the device's driver makes of the output of the formatter.
 pub fn convert(
-    device: Device,
+    context: &Context,
     options: &[OptionValue<'_>],
     output: Vec<u8>,
 ) -> Result<Converted, String> {
     let input = [("<standard input>".to_owned(), output)];
-    match device {
-        Device::Ps => grops::plan(options).and_then(|plan| grops::convert(plan, &input)),
-        Device::Pdf => gropdf::plan(options).and_then(|plan| gropdf::convert(plan, &input)),
-        Device::Html => grohtml::plan(options).and_then(|plan| grohtml::convert(plan, &input)),
+    match context.device {
+        Device::Ps => {
+            let mut plan = grops::plan(options)?;
+            plan.reach = context.reach.clone();
+            grops::convert(plan, &input)
+        }
+        Device::Pdf => {
+            let mut plan = gropdf::plan(options)?;
+            plan.reach = context.reach.clone();
+            plan.unsafer = context.unsafer;
+            gropdf::convert(plan, &input)
+        }
+        Device::Html => {
+            let mut plan = grohtml::plan(options)?;
+            plan.stranger = context.reach.is_strict();
+            grohtml::convert(plan, &input)
+        }
         _ => grotty::convert(grotty::plan(options), &input),
     }
 }
 
 /// The same for man(1): a document for the device that -T calls `name`, or nothing after
 /// an error, which `err` gets.
-pub fn document(name: &str, output: Vec<u8>, err: &mut dyn Write) -> Option<Vec<u8>> {
+pub fn document(
+    name: &str,
+    output: Vec<u8>,
+    reach: &Reach,
+    err: &mut dyn Write,
+) -> Option<Vec<u8>> {
     let device = Device::named(name)?;
+    let context = Context {
+        device,
+        reach: reach.clone(),
+        ..Context::default()
+    };
     let strict = || OptionValue {
         name: "x",
         value: None,
@@ -315,12 +339,12 @@ pub fn document(name: &str, output: Vec<u8>, err: &mut dyn Write) -> Option<Vec<
     } else {
         Vec::new()
     };
-    let (document, errors) = match convert(device, &options, output) {
+    let (document, errors) = match convert(&context, &options, output) {
         Ok((document, errors)) => (Some(document), errors),
         Err(reason) => (None, vec![reason]),
     };
     for error in errors {
-        let _ = writeln!(err, "{}:{error}", driver(device));
+        let _ = writeln!(Messages(&mut *err), "{}:{error}", driver(device));
     }
     document
 }
@@ -419,9 +443,10 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         folders: plan.folders.clone(),
         single: options.has("N"),
         old: options.has("C"),
-        unsafer: options.has("U"),
+        unsafer: plan.settings.unsafer,
         encoding: options.texts("K").pop(),
         fallback: options.texts("D").pop(),
+        reach: Reach::Any,
     };
     // The formatter sets the tables of a terminal itself, but not from before their equations.
     plan.settings.tables = options.has("t") && device.is_terminal() && !options.has("e");
@@ -431,7 +456,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         .filter(|(letters, _)| options.has(letters) && !(tables && *letters == "t"));
     let mut complete = true;
     for (_, filter) in stages {
-        complete &= filter(&context, &mut documents, &mut io::stderr());
+        complete &= filter(&context, &mut documents, &mut Messages(&mut io::stderr()));
     }
     plan.settings.truncated = missing.is_some();
     let documents: Vec<(String, String)> = documents
@@ -467,7 +492,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             )
             .chain(options.values("P").map(OsStr::to_owned))
             .collect();
-        drive(device, output, &arguments, |document| {
+        drive(&context, output, &arguments, |document| {
             let sent = if options.has("l") {
                 give("lpr", document, &options.values("L").collect::<Vec<_>>())
             } else {

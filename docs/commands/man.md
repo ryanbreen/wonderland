@@ -234,7 +234,7 @@ A page in a folder of its language, such as man/fr/man1, is set by the rules of 
 
 ## Exit status
 
-0 when each page was shown, 1 for a usage or configuration error, 2 for a file that could not be read or a wrong expression, 3 when the formatter or the pager failed, and 16 when nothing matched. When some pages are missing and others fail, the status is that of the failure. With `-l`, the status is that of the last file.
+0 when each page was shown, 1 for a usage or configuration error, 2 for a file that could not be read or a wrong expression, 3 when the formatter or the pager failed, and 16 when nothing matched. It is also 3 when a picture had a mistake and was left out, and the rest of the page is shown. When some pages are missing and others fail, the status is that of the failure. With `-l`, the status is that of the last file.
 
 ## Limits
 
@@ -246,7 +246,15 @@ Graphs, bibliographies, and program listings, which other systems prepare with g
 
 A page that starts with a `.so` request is another name for the page in the request. man shows only that page, and `-w` names it, even when the first one has text of its own after the request. That is the original's way too. Use `-l` with the file to see all of it. When the page in the request is missing, man says so and treats the first one as missing.
 
-Any other `.so` request puts a file in the page. Its name is one such as man1/ls.1 in the hierarchy of the page or in another one of the search path, or one such as ls.1, which is found in the directory of its section. With `-l`, and for a PAGE with a slash in it, the current directory comes first. A request whose file is missing is reported, and the rest of the page is shown. The file has to be a regular one, not a device or a pipe.
+Any other `.so` request puts a file in the page. Its name is one such as man1/ls.1 in the hierarchy of the page or in another one of the search path, or one such as ls.1, which is found in the directory of its section. With `-l`, and for a PAGE with a slash in it, the current directory comes first. A request whose file is missing is reported, and the rest of the page is shown.
+
+Somebody else can have written a page, so what it names must be a regular file below the hierarchy of the page, or, for `.so`, below another one of the search path. This holds for the requests `.so`, `.cf`, and `.trf`, for include of eqn, for copy of pic, and for pictures. An absolute name, a name with .. in it, and a link that lead elsewhere are errors, and the rest of the page is shown.
+
+With `-T` and `-H`, a page has no HTML, PostScript, or marks for pdf of its own, but for a place, an entry of the outline, and a link to an address of http, https, ftp, or mailto. The rest is left out with a warning.
+
+A loop in a page, or a macro that calls itself, ends with an error after some 20 million steps, and such a page is not shown. That takes a few seconds, and no real page comes near.
+
+A page may begin with a byte order mark. In the original, the line behind one does not name the programs that prepare the page, so its tables and pictures stay as they are written.
 
 The text of a compressed page, and of a page with the files that it includes, may be 64 MiB at most, so that a small file cannot use up the memory. Text past column 32,766 is left out, as the original does.
 

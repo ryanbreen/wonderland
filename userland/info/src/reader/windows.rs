@@ -203,7 +203,7 @@ impl Reader<'_> {
 
     /// A window for each subject, below this one if it `stays`. As many as there is room for.
     pub(super) fn open_all(&mut self, subjects: Vec<Subject>, stays: bool) {
-        let most = self.room() / (LEAST + 1);
+        let most = (self.room() / (LEAST + 1)).max(1);
         let wanted = subjects.len() + usize::from(stays);
         if wanted > most {
             self.fail("There is no room for a window for each of them");
@@ -226,7 +226,8 @@ impl Reader<'_> {
         }
         self.tile();
         // The last one of a menu, and the one before the last of the nodes that --node names.
-        self.enter(self.count() - if stays { 1 } else { 2 });
+        let behind = if stays { 1 } else { 2 };
+        self.enter(self.count().saturating_sub(behind));
     }
 
     /// Show the footnotes of this node in a window as large as they are, or close it.

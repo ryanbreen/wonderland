@@ -125,14 +125,48 @@ pub(crate) struct Frame {
 /// groff(1)'s fatal error for input that never ends its nesting.
 const DEPTH: usize = 1000;
 
-impl Frame {
-    /// Read the text again from its start.
-    pub fn rewind(&mut self) {
-        self.pos = 0;
+/// What the macros, strings, and loops of a stranger's page may cost together. The longest
+/// pages that there are take a hundredth of it.
+pub(crate) const MOST: usize = 20_000_000;
+
+impl Source {
+    fn len(&self) -> usize {
+        match self {
+            Self::Stored(items) => items.len(),
+            Self::Plain(characters) => characters.len(),
+        }
     }
 }
 
 impl Troff<'_> {
+    /// Read the innermost loop again from its start. False means that it has gone on for
+    /// too long.
+    pub(crate) fn rewind(&mut self) -> bool {
+        let Some(frame) = self.frames.last_mut() else {
+            return false;
+        };
+        frame.pos = 0;
+        let length = frame.items.len();
+        self.pay(length)
+    }
+
+    /// Count text that a macro, a string, or a loop puts into the input.
+    fn pay(&mut self, length: usize) -> bool {
+        if !self.settings.reach.is_strict() {
+            return true;
+        }
+        let cost = 1 + length / 4;
+        if cost <= self.left {
+            self.left -= cost;
+            return true;
+        }
+        if self.fault.is_none() {
+            self.say("fatal error: a loop runs too long, or the macros make too much text");
+            self.fault = Some(Fault::Failed);
+        }
+        false
+    }
+
     pub(crate) fn push(
         &mut self,
         items: impl Into<Source>,
@@ -145,8 +179,14 @@ impl Troff<'_> {
             self.fault = Some(Fault::Failed);
             return;
         }
+        let items = items.into();
+        // How much files hold has a limit of its own.
+        let length = if kind == Kind::File { 0 } else { items.len() };
+        if !self.pay(length) {
+            return;
+        }
         self.frames.push(Frame {
-            items: items.into(),
+            items,
             pos: 0,
             kind,
             name: name.to_owned(),
@@ -182,7 +222,9 @@ impl Troff<'_> {
                 return Some(item);
             }
             if frame.kind == Kind::Loop {
-                frame.pos = 0;
+                if !self.rewind() {
+                    return None;
+                }
             } else {
                 self.frames.pop();
             }

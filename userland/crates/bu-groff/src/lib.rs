@@ -10,6 +10,7 @@ pub mod gropdf;
 pub mod grops;
 pub mod grotty;
 pub mod macros;
+mod markup;
 pub mod names;
 pub mod output;
 pub mod pic;

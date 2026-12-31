@@ -1,8 +1,11 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
-use bu_groff::{filters, groff, macros};
-use bu_man::{encoding, soelim::Expander};
-use bu_roff::{Device, Settings, Terminal, Warnings};
+use bu_groff::{
+    filters::{self, Context},
+    groff, macros,
+};
+use bu_man::{encoding, page, soelim::Expander};
+use bu_roff::{Device, Reach, Settings, Terminal, Warnings};
 use std::{
     fs,
     io::{self, Write},
@@ -122,6 +125,7 @@ fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Tro
         command: "man",
         // A file that was given itself has names that work where it was given.
         here: page.extension.is_empty(),
+        reach: page::reach(&page.file, &[slice::from_ref(&page.root), roots].concat()),
         hierarchies: [slice::from_ref(&page.root), roots].concat(),
         root: Some(page.root.clone()),
     };
@@ -139,7 +143,13 @@ pub fn source(
     text: io::Result<Vec<u8>>,
     roots: &[PathBuf],
 ) -> Result<Vec<u8>, Trouble> {
-    include(found, text.map_err(Trouble::Read)?, roots)
+    let mut text = text.map_err(Trouble::Read)?;
+    // The mark of an editor says only that the text is in UTF-8, which is tried first anyway.
+    // Before the first line, it would hide what that one asks for.
+    if text.starts_with(b"\xef\xbb\xbf") {
+        text.drain(..3);
+    }
+    include(found, text, roots)
 }
 
 /// The preprocessors that a page asks for with a first line such as `'\" te`.
@@ -165,13 +175,15 @@ pub fn missing(letters: &str) -> Option<&'static str> {
 }
 
 /// The formatted text of a page, which is in the set `assumed` if it is not in UTF-8
-/// and does not say what it is in. `language` is that of its folder.
+/// and does not say what it is in. `language` is that of its folder. The second value is
+/// false when a preprocessor has failed.
 pub fn format(
     source: &[u8],
     assumed: &str,
     language: Option<(String, String)>,
+    reach: Reach,
     how: &Format,
-) -> Result<Vec<u8>, Trouble> {
+) -> Result<(Vec<u8>, bool), Trouble> {
     let device = how.encoding.device;
     let asked = how.filters.clone().unwrap_or_else(|| requested(source));
     let mut letters: String = asked.chars().filter(|c| matches!(c, 'e' | 'p')).collect();
@@ -190,6 +202,7 @@ pub fn format(
         },
         man: true,
         mandoc: true,
+        reach: reach.clone(),
         // Those of the other devices, and those with equations, are from tbl.
         tables: device.is_terminal() && !letters.contains('e'),
         warnings: how.warnings.clone().unwrap_or_default(),
@@ -219,8 +232,14 @@ pub fn format(
     // The formatter has the page from man, and its messages say so.
     let name = "<standard input>";
     let mut text = encoding::detect(source, assumed);
+    let mut fine = true;
     if !letters.is_empty() {
-        text = filters::apply(&letters, device, name, &text, &mut problems);
+        let context = Context {
+            device,
+            reach: reach.clone(),
+            ..Context::default()
+        };
+        (text, fine) = filters::apply(&letters, &context, name, &text, &mut problems);
     }
     let (text, complete) = bu_roff::nroff(&settings, &[(name.into(), text)], &mut problems);
     if !complete {
@@ -230,11 +249,12 @@ pub fn format(
         return Err(Trouble::Page("this page has no text to show"));
     }
     if let Some(name) = how.device.as_deref().filter(|_| !how.intermediate) {
-        return groff::document(name, text, &mut problems)
+        return groff::document(name, text, &reach, &mut problems)
+            .map(|text| (text, fine))
             .ok_or(Trouble::Page("it cannot be turned into a document"));
     }
     match &how.encoding.convert {
-        None => Ok(text),
+        None => Ok((text, fine)),
         Some(set) => encoding::convert(
             &text,
             &["UTF-8"],
@@ -242,6 +262,7 @@ pub fn format(
             encoding::Missing::Approximate,
             |_| (),
         )
+        .map(|text| (text, fine))
         .map_err(|_| Trouble::Page("its text cannot be converted to that character set")),
     }
 }

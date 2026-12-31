@@ -267,6 +267,10 @@ Mark the matches of the last search.
 \fBinfopath\-no\-defaults\fR (On or Off; Off)
 Never look in the usual directories.
 .TP
+\fBkey\-time\fR (number; 100)
+How many thousandths of a second the parts of a key can be apart, which is also how long
+ESC waits to be a key of its own.
+.TP
 \fBlink\-style\fR (style; underline)
 How entries and references look.
 .TP
@@ -300,7 +304,7 @@ Show in an index entry which part of it was looked for.
 \fBvisible\-bell\fR (On or Off; Off)
 Flash the screen in place of the bell.
 .PP
-.BR gc\-compressed\-files ", " ISO\-Latin ", and " key\-time
+.BR gc\-compressed\-files " and " ISO\-Latin
 are accepted, and change nothing.
 .SH KEY FILES
 .B ~/.infokey

@@ -30,8 +30,14 @@ impl Position {
     }
 }
 
+/// A row of text: the byte that its line starts at, and the byte that it starts at.
+pub(crate) type Place = (usize, usize);
+
 pub(crate) struct Page {
     pub offsets: Vec<usize>,
+    /// What each row of the screen has, for the mouse and for links. An empty row
+    /// above the text has nothing.
+    pub places: Vec<Option<Place>>,
     /// The byte that each row starts at, which can be inside a line.
     pub starts: Vec<usize>,
     pub rows: Vec<Vec<u8>>,
@@ -47,6 +53,13 @@ pub(crate) struct Page {
     pub header: usize,
 }
 impl Page {
+    /// Put the text at the bottom of the screen, as a short file is shown.
+    pub fn lower(&mut self, height: usize) {
+        let above = height.saturating_sub(self.places.len());
+        let empty = std::iter::repeat_n(None, above);
+        self.places.splice(0..0, empty);
+    }
+
     /// The first line of text below the header, and the last one, where the
     /// top and the bottom row have text.
     pub fn edges(&self, header: usize, height: usize) -> (Option<usize>, Option<usize>) {
@@ -73,6 +86,12 @@ pub(crate) struct Layout<'a, 'query> {
     pub marks: &'a BTreeMap<u8, (usize, bool)>,
     /// The link that is selected: its line, and where its text starts and ends there.
     pub link: Option<(usize, usize, usize)>,
+}
+
+/// Whether a terminal would act on any character.
+pub fn unprintable_in(s: &[u8]) -> bool {
+    let acts = |unit| matches!(unit, Unit::Scalar(c) if c.is_control());
+    s.unit_indices().any(|(_, unit)| acts(unit))
 }
 
 pub fn printable(s: &[u8]) -> Vec<u8> {
@@ -649,6 +668,7 @@ impl Layout<'_, '_> {
             };
             let mut head = head.head(src)?;
             page.header = head.rows.len();
+            page.places.splice(0..0, head.places);
             if top.lead == 0 {
                 // A prompt counts from the rows that the header covers.
                 let whole = self.whole();
@@ -866,6 +886,10 @@ impl Layout<'_, '_> {
         }
         Ok(Page {
             below: below.unwrap_or(next.byte),
+            places: std::iter::zip(&offsets, &row_starts)
+                .enumerate()
+                .map(|(row, (&line, &start))| (row >= top.lead).then_some((line, start)))
+                .collect(),
             offsets,
             starts: row_starts,
             rows,

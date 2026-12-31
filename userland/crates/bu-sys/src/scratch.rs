@@ -165,9 +165,45 @@ fn edit<T>(action: impl FnOnce(&mut Vec<Held>) -> io::Result<T>) -> io::Result<T
     action(unsafe { &mut *PATHS.0.get() })
 }
 
+/// Write a file under a name that nobody can guess, and then put it at `path`, so that no
+/// half of it is ever there.
+pub fn replace_file(
+    path: &Path,
+    mode: u32,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut start = path.file_name().unwrap_or_default().to_owned();
+    start.push(".");
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let (scratch, mut file) = ScratchFile::random(folder, &start, "", mode)?;
+    write(&mut file)?;
+    std::fs::rename(scratch.path(), path)?;
+    // Nothing of ours is at the old name.
+    scratch.keep()
+}
+
 pub struct ScratchFile(PathBuf);
 
 impl ScratchFile {
+    /// Create a file in `folder` whose name has 16 random digits between `start` and `end`.
+    pub fn random(
+        folder: &Path,
+        start: &std::ffi::OsStr,
+        end: &str,
+        mode: u32,
+    ) -> io::Result<(Self, File)> {
+        loop {
+            let mut random = [0; 8];
+            crate::random_bytes(&mut random)?;
+            let mut name = start.to_owned();
+            name.push(format!("{:016x}{end}", u64::from_ne_bytes(random)));
+            match Self::create_with_mode(folder.join(name), mode) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                result => return result,
+            }
+        }
+    }
+
     /// Install process-wide termination cleanup on first use. Only the
     /// creating process should own the guard or drop it after a fork.
     pub fn create(path: PathBuf) -> io::Result<(Self, File)> {

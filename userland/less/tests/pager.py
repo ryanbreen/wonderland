@@ -294,6 +294,59 @@ class Pager(unittest.TestCase):
                 self.quit()
             self.assertFalse((Path(root) / "y").exists())
 
+    @staticmethod
+    def link(address, text="link"):
+        return f"\x1b]8;;{address}\x1b\\{text}\x1b]8;;\x1b\\"
+
+    def test_address_is_no_command(self):
+        # The handler's shell reads the form, and a second shell what the handler writes.
+        handlers = ("echo echo %o", "echo \"echo '%o'\"", "echo 'echo \"%o\"'", "x=%o; echo echo $x")
+        with tempfile.TemporaryDirectory() as root:
+            for address in ("h://x/$(touch${IFS}y)", "h://x/`touch y`", "h:;touch y;echo"):
+                (Path(root) / "text").write_text(self.link(address) + "\n")
+                for handler in handlers:
+                    with self.subTest(address=address, handler=handler):
+                        self.launch("-R", "text", folder=root, LESS_OSC8_h=handler)
+                        self.until(b"text")
+                        os.write(self.master, b"\x0f\x0e")
+                        self.until(b"Link: ")
+                        os.write(self.master, b"\x0f\x0f")
+                        shown = b">" + address.encode() + b"\r\n"
+                        self.assertIn(shown, self.until(b"done"))
+                        os.write(self.master, b"\r")
+                        self.quit()
+            (Path(root) / "text").write_text(self.link("h:\\0047;touch y;") + "\n")
+            self.launch("-R", "text", folder=root, LESS_OSC8_h=handlers[1])
+            self.until(b"text")
+            os.write(self.master, b"\x0f\x0e")
+            self.until(b"Link: ")
+            os.write(self.master, b"\x0f\x0f")
+            self.until(b"dangerous characters")
+            self.quit()
+            self.assertFalse((Path(root) / "y").exists())
+
+    def test_link_on_the_screen(self):
+        with tempfile.TemporaryDirectory() as root:
+            # The link is in the sixth row of a line, which comes to the top.
+            text = "word " * 85 + self.link("h:long", "far away") + " word" * 200 + "\n"
+            (Path(root) / "text").write_text(text)
+            self.launch("-R", "text", folder=root)
+            self.shows(lambda rows: rows[-1] == b"text")
+            os.write(self.master, b"\x0f\x0e")
+            self.shows(lambda rows: b"far away" in rows[0])
+            os.write(self.master, b"g")
+            self.shows(lambda rows: b"far away" not in b"".join(rows))
+            os.write(self.master, b"\x0f\x0c")
+            self.shows(lambda rows: b"far away" in rows[0])
+            self.quit()
+            # A short text is at the bottom of the screen, and the click counts there.
+            (Path(root) / "text").write_text("one\n" + self.link("h:short") + "\n")
+            self.launch("-R", "--mouse", "text", folder=root)
+            self.shows(lambda rows: b"link" in rows[4] and rows[5].startswith(b"text"))
+            os.write(self.master, b"\x1b[<0;2;2M\x1b[<0;2;2m\x1b[<0;2;5M\x1b[<0;2;5m")
+            self.shows(lambda rows: rows[5].startswith(b"Link: h:short"))
+            self.quit()
+
     def test_signal_during_a_command(self):
         self.launch(PAGES)
         self.until(b"pipe.in")

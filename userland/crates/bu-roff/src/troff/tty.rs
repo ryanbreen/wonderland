@@ -459,7 +459,7 @@ impl Line {
                 self.column -= 1;
                 continue;
             }
-            let columns = i64::from(bu_locale::wcwidth(c).max(0));
+            let columns = crate::character_columns(c);
             if self.terminal.overstrike && columns > 0 {
                 let back = std::iter::repeat_n('\x08', columns as usize);
                 if italic {
@@ -480,7 +480,7 @@ impl Line {
 fn is_mark(text: &str) -> bool {
     let mut chars = text.chars();
     let first = chars.next();
-    chars.next().is_none() && first.is_some_and(|c| c != '\x08' && bu_locale::wcwidth(c) <= 0)
+    chars.next().is_none() && first.is_some_and(|c| c != '\x08' && crate::character_columns(c) == 0)
 }
 
 /// A row without fonts. Text printed over other text replaces it, as col(1)
@@ -500,7 +500,7 @@ fn plain(cells: &[Cell]) -> String {
             continue;
         }
         for c in cell.text.chars() {
-            match (c, i64::from(bu_locale::wcwidth(c).max(0))) {
+            match (c, crate::character_columns(c)) {
                 ('\x08', _) => column = (column - 1).max(0),
                 (_, 0) => marks.push((column - 1, c)),
                 // These come out as blanks, as many as they are wide.
@@ -522,7 +522,7 @@ fn plain(cells: &[Cell]) -> String {
         }
         out.extend(std::iter::repeat_n(' ', (column - at) as usize));
         out.push(c);
-        at = column + i64::from(bu_locale::wcwidth(c).max(1));
+        at = column + crate::character_columns(c).max(1);
         out.extend(marks.iter().filter(|m| m.0 == column).map(|m| m.1));
     }
     out.truncate(out.trim_end_matches(' ').len());

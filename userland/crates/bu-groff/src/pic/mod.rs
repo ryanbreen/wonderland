@@ -44,6 +44,8 @@ pub struct Pic {
     /// Whether the next statement may follow without a separator.
     free: bool,
     unsafer: bool,
+    /// The files that the document may name.
+    reach: bu_roff::Reach,
     old: bool,
     plain: bool,
     /// For a web page.
@@ -86,6 +88,7 @@ impl Pic {
             messages: Vec::new(),
             free: false,
             unsafer: false,
+            reach: bu_roff::Reach::Any,
             old: false,
             plain: false,
             web: false,
@@ -111,7 +114,7 @@ impl Pic {
         let shown = String::from_utf8_lossy(name);
         let cannot =
             |e: std::io::Error| format!("can't open '{shown}': {}", bu_diag::file_error(&e));
-        let text = bu_roff::read_named(path.as_ref()).map_err(cannot)?;
+        let text = self.reach.read(path.as_ref(), &[]).map_err(cannot)?;
         match text.len() > LARGEST {
             true => Err(format!("'{shown}' is too large").into()),
             false => Ok(text),
@@ -348,6 +351,7 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
     let mut pic = Pic::new();
     pic.old = context.old;
     pic.unsafer = context.unsafer;
+    pic.reach = context.reach.clone();
     pic.web = context.device == bu_roff::Device::Html;
     run_all(pic, documents, err) == 0
 }
@@ -419,15 +423,15 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             let mut pic = Pic::new();
             pic.old = has("C");
             pic.plain = has("n");
-            let mut last = parsed.options.iter().rev().map(|o| o.name);
-            pic.unsafer = last.find(|n| *n == "S" || *n == "U") == Some("U");
+            pic.unsafer = crate::source::is_unsafer(&parsed.options);
             if has("t") || has("c") {
                 pic.tex = Some(Tex {
                     compatible: has("c"),
                     zero: has("z"),
                 });
             }
-            Ok(run_all(pic, documents, &mut std::io::stderr()))
+            let mut err = std::io::stderr();
+            Ok(run_all(pic, documents, &mut bu_roff::Messages(&mut err)))
         },
     )
 }

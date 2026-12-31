@@ -7,7 +7,7 @@ Format manual pages ahead of time.
 Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [8 test cases](../../userland/catman/suite).
 
 > [!NOTE]
-> **Limits:** A file that a page includes may be in any of the hierarchies in the list, as [man(1)](man.md) has it. The original looks only in the page's own, and leaves out the rest. The text of a page may be 64 MiB at most, expanded and with the files that it includes.
+> **Limits:** A file that a page includes may be in any of the hierarchies in the list, as [man(1)](man.md) has it, but nowhere else. The original looks only in the page's own, and leaves out the rest. The text of a page may be 64 MiB at most, expanded and with the files that it includes.
 
 ## Examples
 

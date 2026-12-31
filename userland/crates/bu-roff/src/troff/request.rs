@@ -1567,7 +1567,7 @@ impl Troff<'_> {
                 if all {
                     self.frames.pop();
                 } else {
-                    self.frames.last_mut().unwrap().rewind();
+                    self.rewind();
                 }
                 break;
             }
@@ -1607,14 +1607,13 @@ impl Troff<'_> {
     }
 
     /// A file that the document names. For a manual page, which may be anyone's,
-    /// it has to be a regular file: reading /dev/zero would never end.
+    /// it has to be a regular file.
     fn read_file(&self, file: &str) -> std::io::Result<Vec<u8>> {
-        let manual = self.settings.man || self.settings.mandoc;
-        if manual && !std::fs::metadata(file)?.is_file() {
-            let kind = std::io::ErrorKind::InvalidInput;
-            return Err(std::io::Error::new(kind, "not a regular file"));
+        let found = self.found(file);
+        if self.settings.man || self.settings.mandoc {
+            crate::regular(&found)?;
         }
-        crate::read_named(&self.found(file))
+        self.settings.reach.read(&found, &[])
     }
 
     fn cannot_open(&mut self, file: &str, error: &std::io::Error) {

@@ -81,6 +81,8 @@ This program works with the output of [troff(1)](troff.md) here, which says in i
 
 A drawing outside of a picture for [pic(1)](pic.md) is left out with a warning, but a line across the page becomes a rule.
 
+A link to an address of javascript, vbscript, or data becomes text without a link.
+
 ## What becomes of a document
 
 Paragraphs, headings, lists, tables, and text in lines that are not filled become the marks that HTML has for them. Equations become MathML, and pictures of [pic(1)](pic.md) become SVG inside of the page, so there are no other files. A picture that .PSPIC or groff\_www(7)'s .IMG names is a link to its file.

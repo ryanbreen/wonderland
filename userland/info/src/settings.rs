@@ -249,6 +249,11 @@ impl Settings {
         self.number(name) != 0
     }
 
+    /// Whether the directories alone say which manual another one names.
+    pub fn by_path(&self) -> bool {
+        self.number("follow-strategy") == 1
+    }
+
     /// The codes of a style.
     pub fn style(&self, name: &str) -> &str {
         variable(name).map_or("", |place| &self.styles[place].0)

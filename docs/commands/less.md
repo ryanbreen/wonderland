@@ -416,7 +416,7 @@ A key file can set these as well. Those of the user's file come before the envir
   A command that prepares each file, with %s for its name. It writes the name of a file to show in its place. After a | it writes the text itself, as in "|filter %s", and after || a status of 0 without any text means that the file is empty. A `-` in front of the command prepares standard input, too. `Ctrl-C` ends the command, and the file is shown with what came until then, or as it is.
 
 - **`LESS_OSC8_xxx`**, **`LESS_OSC8_ANY`**\
-  A command for links whose address starts with xxx: (such as http), and one for all links without a variable of their own. It is in the form of a prompt, where %o is the address. What it writes is the command that opens the link, or \\:e and the name of a file to show in less. An address has no quotes in it, but can have other characters that are special to the shell, so let quotes come out around it:
+  A command for links whose address starts with xxx: (such as http), and one for all links without a variable of their own. It is in the form of a prompt, where %o is the address. What it writes is the command that opens the link, or \\:e and the name of a file to show in less. An address is one word for both shells, with or without quotes, and no character of it is special:
 
   ```
   LESS_OSC8_http="echo \"firefox '%o'\""
@@ -473,6 +473,8 @@ A key file can set these as well. Those of the user's file come before the envir
 - In the commands of !, #, |, and v, the original runs what a ; or a \$ in the name of a file starts, and an editor gets a name such as +x as a command. Here a name that has such a character is in a variable of the command, as in `"$less_name_1"`. Inside sh `-c` '...', which runs a line of its own, use %g and not % or %f. Tab leaves out names with a line break in these commands.
 - The original writes its history over any file that LESSHISTFILE names, and over a link. Here a file that is no history stays, and no history is kept, and a link stays a link to the history. Marks in a file with a line break in its name are not kept either.
 - A link with one of the control characters U+0080 to U+009F in its address is left out, because some terminals act on them. The original sends it.
+- In a handler of `LESS_OSC8_xxx`, the address is in a variable, as the name of a file is, and so is what the handler writes of it. A handler that has a third shell read the address, as sh `-c` '... %o' does, has to quote it. A link with a quote or a control character is not opened, and a handler gets none with a backslash, or with a `-` at its start.
+- Under `-X`, a click finds nothing while the text does not fill the screen, as only the terminal knows where it is.
 - Several backspaces in a row are shown as `^H`, and do not go back several characters.
 - While long lines are shifted, the original loses text of a line that starts above the screen. Here all of it shows.
 - The original can write marks to the history file without `--save-marks`. Here only that option does.

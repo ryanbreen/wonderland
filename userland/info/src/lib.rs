@@ -170,6 +170,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     } else {
         Library::new(&directories, variable.as_deref())
     };
+    // The first node counts, too.
+    library.by_path.set(habits.settings.by_path());
     if let Some(text) = apropos {
         return search_indices(&library, &text);
     }
@@ -366,7 +368,9 @@ fn proceed(
     if !settings.nodes.is_empty() {
         let mut places = Vec::new();
         for name in &settings.nodes {
-            match library.go(name, first.manual()) {
+            // No node refers to it, so another manual is one in the directories first.
+            let other = split(name).0.and_then(|_| library.go(name, None));
+            match other.or_else(|| library.go(name, first.manual())) {
                 Some(place) => places.push(place),
                 None => {
                     return Start {

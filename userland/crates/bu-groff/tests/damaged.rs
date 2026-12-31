@@ -166,7 +166,7 @@ fn check(option: &str, text: &str, seed: u64) {
         };
         let (output, _) = nroff(&settings, &documents, &mut Vec::new());
         if device != Device::Utf8 && !output.is_empty() {
-            groff::convert(device, &[], output).unwrap();
+            groff::convert(&context, &[], output).unwrap();
         }
         let took = began.elapsed();
         let shown = String::from_utf8_lossy(&damaged);

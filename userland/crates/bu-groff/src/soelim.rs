@@ -6,6 +6,7 @@ use crate::{
 };
 use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Arg::*, Spec};
+use bu_roff::{Messages, Reach};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -53,6 +54,7 @@ enum Marks {
 
 struct Soelim<'a> {
     folders: &'a [PathBuf],
+    reach: &'a Reach,
     old: bool,
     marks: Marks,
     out: Vec<u8>,
@@ -106,13 +108,13 @@ impl Soelim<'_> {
     fn open(&self, name: &OsStr) -> io::Result<(Vec<u8>, Vec<u8>)> {
         let path = Path::new(name);
         if path.is_absolute() {
-            return Ok((name.as_bytes().to_owned(), source::named(name, &[])?));
+            return Ok((name.as_bytes().to_owned(), self.reach.read(path, &[])?));
         }
         let folders = self.folders.iter().map(PathBuf::as_path);
         let mut problem = None;
         for folder in folders.chain([Path::new(".")]) {
             let found = folder.join(path);
-            match source::named(found.as_os_str(), &[]) {
+            match self.reach.read(&found, &[]) {
                 Ok(text) => return Ok((found.into_os_string().into_vec(), text)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => problem = problem.or(Some(e)),
                 Err(e) => return Err(e),
@@ -197,6 +199,7 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
         }
         let mut soelim = Soelim {
             folders: &context.folders,
+            reach: &context.reach,
             old: context.old,
             marks: Marks::Requests,
             out: Vec::new(),
@@ -237,8 +240,10 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         files => files,
     };
     let mut err = io::stderr();
+    let mut err = Messages(&mut err);
     let mut soelim = Soelim {
         folders: &folders,
+        reach: &Reach::Any,
         old,
         marks,
         out: Vec::new(),

@@ -197,10 +197,10 @@ gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shado
 gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	422	https://gnupg.org/	unknown	91	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
 gpgv	GnuPG	2.4.7	gpgv 2.4.7-21+deb13u1+b5	274	https://gnupg.org/	unknown	35	none	2.4.7	gpgv 2.4.7-21+deb13u1+b5	same
 grep	GNU Grep	3.11	grep 3.11-4+b1	213	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
-groff	GNU groff	1.23.0	groff-base 1.23.0-9	75	https://ftp.gnu.org/gnu/groff/	unknown	17	none	1.23.0	groff-base 1.23.0-9	same
+groff	GNU groff	1.23.0	groff-base 1.23.0-9	78	https://ftp.gnu.org/gnu/groff/	1.23.0	17	none	1.23.0	groff-base 1.23.0-9	same
 gropdf	GNU groff	none	none	0	https://ftp.gnu.org/gnu/groff/	unknown	7	none	1.23.0	groff 1.23.0-9	not compared
-grops	GNU groff	1.23.0	groff-base 1.23.0-9	1	https://ftp.gnu.org/gnu/groff/	unknown	9	none	1.23.0	groff-base 1.23.0-9	same
-grotty	GNU groff	1.23.0	groff-base 1.23.0-9	28	https://ftp.gnu.org/gnu/groff/	unknown	3	none	1.23.0	groff-base 1.23.0-9	same
+grops	GNU groff	1.23.0	groff-base 1.23.0-9	1	https://ftp.gnu.org/gnu/groff/	1.23.0	9	none	1.23.0	groff-base 1.23.0-9	same
+grotty	GNU groff	1.23.0	groff-base 1.23.0-9	28	https://ftp.gnu.org/gnu/groff/	1.23.0	3	none	1.23.0	groff-base 1.23.0-9	same
 groupadd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groupdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groupmems	shadow-utils	4.13.1	passwd 1:4.13.1+dfsg1-0+deb12u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
@@ -233,7 +233,7 @@ ifdown	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	24	https://tracker.debian.org/pkg
 ifquery	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	23	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
 ifup	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	35	https://tracker.debian.org/pkg/ifupdown	unknown	0	breenix 5 (Breenix 0.1)	0.8.44	ifupdown 0.8.44+deb13u1	same
 inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-inetd 2:2.6-3+deb13u3	same
-info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	96	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 35 (unknown); macos 35 (unknown)	7.1.1	info 7.1.1-1+b1	same
+info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	97	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 37 (unknown); macos 37 (unknown)	7.1.1	info 7.1.1-1+b1	same
 infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	25	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 install	GNU Coreutils	9.7	coreutils 9.7-3	36	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
@@ -398,7 +398,7 @@ patch	GNU patch	2.8	patch 2.8-2+deb13u1	179	https://ftp.gnu.org/gnu/patch/	unkno
 pathchk	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 peekfd	psmisc	23.7	psmisc 23.7-2	6	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 pgrep	procps	4.0.4	procps 2:4.0.4-9	26	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
-pic	GNU groff	1.23.0	groff-base 1.23.0-9	1	https://ftp.gnu.org/gnu/groff/	unknown	14	none	1.23.0	groff-base 1.23.0-9	same
+pic	GNU groff	1.23.0	groff-base 1.23.0-9	1	https://ftp.gnu.org/gnu/groff/	1.23.0	14	none	1.23.0	groff-base 1.23.0-9	same
 pidof	sysvinit	3.14	sysvinit-utils 3.14-4	10	https://github.com/slicer69/sysvinit/releases	unknown	1	none	3.14	sysvinit-utils 3.14-4	same
 pidstat	sysstat	12.7.5	sysstat 12.7.5-2+b2	5	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
 pidwait	procps	4.0.4	procps 2:4.0.4-9	14	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
@@ -411,7 +411,7 @@ pmap	procps	4.0.4	procps 2:4.0.4-9	5	https://gitlab.com/procps-ng/procps/-/tags	
 post-grohtml	GNU groff	none	none	0	https://ftp.gnu.org/gnu/groff/	unknown	8	none	1.23.0	groff 1.23.0-9	not compared
 poweroff	sysvinit	3.14	sysvinit-core 3.14-4	1	https://github.com/slicer69/sysvinit/releases	unknown	1	none	3.14	sysvinit-core 3.14-4	same
 pr	GNU Coreutils	9.7	coreutils 9.7-3	55	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-preconv	GNU groff	1.23.0	groff-base 1.23.0-9	21	https://ftp.gnu.org/gnu/groff/	unknown	6	none	1.23.0	groff-base 1.23.0-9	same
+preconv	GNU groff	1.23.0	groff-base 1.23.0-9	21	https://ftp.gnu.org/gnu/groff/	1.23.0	6	none	1.23.0	groff-base 1.23.0-9	same
 printenv	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 printf	GNU Coreutils	9.7	coreutils 9.7-3	34	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 prlimit	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -508,7 +508,7 @@ slabtop	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/ta
 sleep	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 snice	procps	4.0.4	procps 2:4.0.4-9	9	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	freebsd 2 (unknown); macos 2 (unknown)	4.0.4	procps 2:4.0.4-9	same
 socat	socat	1.8.0.3	socat 1.8.0.3-1+deb13u1	36	http://www.dest-unreach.org/socat/	unknown	0	none	1.8.0.3	socat 1.8.0.3-1+deb13u1	same
-soelim	GNU groff	1.23.0	groff-base 1.23.0-9	16	https://ftp.gnu.org/gnu/groff/	unknown	4	none	1.23.0	groff-base 1.23.0-9	same
+soelim	GNU groff	1.23.0	groff-base 1.23.0-9	16	https://ftp.gnu.org/gnu/groff/	1.23.0	4	none	1.23.0	groff-base 1.23.0-9	same
 sort	GNU Coreutils	9.7	coreutils 9.7-3	119	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 split	GNU Coreutils	9.7	coreutils 9.7-3	37	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ss	iproute2	6.15.0	iproute2 6.15.0-1	58	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
@@ -570,7 +570,7 @@ tr	GNU Coreutils	9.7	coreutils 9.7-3	28	https://ftp.gnu.org/gnu/coreutils/	unkno
 tracepath	iputils	20240905	iputils-tracepath 3:20240905-3	8	https://github.com/iputils/iputils/releases	unknown	0	none	20240905	iputils-tracepath 3:20240905-3	same
 traceroute	traceroute	2.1.6	traceroute 1:2.1.6-1	10	https://sourceforge.net/projects/traceroute/files/traceroute/	unknown	0	breenix 1 (unknown)	2.1.6	traceroute 1:2.1.6-1	same
 tree	tree	2.2.1	tree 2.2.1-1	64	https://gitlab.com/OldManProgrammer/unix-tree/-/tags	unknown	0	none	2.2.1	tree 2.2.1-1	same
-troff	GNU groff	1.23.0	groff-base 1.23.0-9	29	https://ftp.gnu.org/gnu/groff/	unknown	4	none	1.23.0	groff-base 1.23.0-9	same
+troff	GNU groff	1.23.0	groff-base 1.23.0-9	29	https://ftp.gnu.org/gnu/groff/	1.23.0	4	none	1.23.0	groff-base 1.23.0-9	same
 true	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 truncate	GNU Coreutils	9.7	coreutils 9.7-3	17	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ts	moreutils	0.69	moreutils 0.69-1+b1	5	https://tracker.debian.org/pkg/moreutils	unknown	0	none	0.69	moreutils 0.69-1+b1	same

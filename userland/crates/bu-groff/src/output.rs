@@ -1,6 +1,7 @@
 //! The formatter's output, groff_out(5), as the drivers of the devices read it.
 use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Parsed, Spec};
+use bu_roff::Messages;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
@@ -551,12 +552,12 @@ pub fn finish(
     match converted {
         Ok((document, errors)) => {
             for error in errors {
-                let _ = writeln!(io::stderr(), "{name}:{error}");
+                let _ = writeln!(Messages(&mut io::stderr()), "{name}:{error}");
             }
             send(&document)
         }
         Err(reason) => {
-            let _ = writeln!(io::stderr(), "{name}:{reason}");
+            let _ = writeln!(Messages(&mut io::stderr()), "{name}:{reason}");
             FATAL.into()
         }
     }

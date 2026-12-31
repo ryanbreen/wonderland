@@ -18,13 +18,15 @@ only a manual page has the message and status 1.
 
 `keys` has files of keys, written for the suite. Of the cases with several windows, commands by name,
 and variables, each starts with the first page and compares the screens after it, because that one has
-the reference's welcome line.
+the reference's welcome line. `strategy` has two manuals with the same name.
 
 Observed, and followed:
 
 - A window that is split leaves the cursor in the upper half, and the lower one gets half of its lines
   less one. A window that closes gives its lines to the next one, or to the one before when it is
   the last. C-x ^ does all that the count says, or nothing when a window would have less than two lines.
+- A `(manual)node` of `--node` is looked for in the directories of INFOPATH, and beside the manual of
+  `--file` only when it is in none of them, whatever `follow-strategy` is.
 - TAB writes what all names share, and shows the names when there is nothing to add. They stand below
   the window, or in its place when there is no room. C-g takes the answer back first, and then ends it.
 - Of several lines in a file of keys for the same key, the first one counts.

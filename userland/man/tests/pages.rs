@@ -265,6 +265,92 @@ fn a_page_cannot_name_a_file_without_an_end() {
     assert_eq!(tree.man(&["b"]).status.code(), Some(3));
 }
 
+/// Somebody else wrote the page, and to read it must do no more than show it.
+#[test]
+fn a_page_reaches_nothing_outside_of_its_folders() {
+    let outside = Tree::new(
+        "outside",
+        &[
+            ("text", "SECRET\n"),
+            ("eqn", "SECRET\n"),
+            ("pic", "box \"SECRET\"\n"),
+        ],
+    );
+    let from = outside.0.canonicalize().unwrap();
+    let from = from.display();
+    let page = format!(
+        "'\\\" ep\n.TH A 1\n.SH NAME\na \\- b\n.SH TEXT\n.cf {from}/text\n.trf {from}/text\n\
+         .so {from}/text\n.so man1/link\n.so man1/../../{}/text\n.de X\n.so {from}/text\n..\n.X\n\
+         .EQ\ninclude \"{from}/eqn\"\n.EN\n.PS\ncopy \"{from}/pic\"\nbox \"inside\"\n.PE\n\
+         .so man1/part\nlast\n",
+        outside.0.file_name().unwrap().display()
+    );
+    let tree = Tree::new("inside", &[("man1/a.1", &page), ("man1/part", "a part\n")]);
+    std::os::unix::fs::symlink(outside.0.join("text"), tree.0.join("man1/link")).unwrap();
+    let out = tree.man(&["a"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!text.contains("SECRET"), "{text}");
+    assert!(
+        text.contains("inside") && text.contains("a part last"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_page_does_nothing_in_another_program() {
+    let page = ".TH A 1\n.SH NAME\na \\- b\n.SH TEXT\n\\X'html:<script>evil()</script>'one\n\
+                \\X'ps: exec (evil) run'two\n\\X'ps: import /etc/evil 0 0 9 9 9'three\n\
+                \\X'ps:exec [/OpenAction << /S /JavaScript /JS (evil) >> /DOCVIEW pdfmark'four\n\
+                \\X'ps:exec [/Rect [0 0 9 9] /Action << /Subtype /Launch /File (evil) >> /ANN pdfmark'\n\
+                \\X'ps:exec [/Rect [0 0 9 9] /Action << /Subtype /URI /URI (https://good.example/) \
+                >> /ANN pdfmark'\
+                five\n.UR javascript:evil()\nsix\n.UE\n.UR https://good.example/\nseven\n.UE\n";
+    let tree = Tree::new("drivers", &[("man1/a.1", page)]);
+    for device in ["-Thtml", "-Tps", "-Tpdf"] {
+        let out = tree.man(&[device, "a"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.is_empty() && !text.contains("evil"), "{device}");
+        assert!(device == "-Tps" || text.contains("https://good.example/"));
+    }
+}
+
+#[test]
+fn a_loop_in_a_page_ends() {
+    let page = ".TH A 1\n.SH NAME\na \\- b\n.while 1 x\n";
+    let recursive =
+        ".TH B 1\n.SH NAME\nb \\- c\n.de X\n.nr n +1\n.X\\\\$1\\\\$1\n..\n.de Y\n.Y\n..\n.Y\n";
+    let tree = Tree::new("loop", &[("man1/a.1", page), ("man1/b.1", recursive)]);
+    for name in ["a", "b"] {
+        let out = tree.man(&[name]);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("fatal error"), "{err}");
+    }
+}
+
+/// The reference ends with this status, too, and shows the text without the picture. It takes
+/// the first line for the program that the page needs only without a byte order mark.
+#[test]
+fn a_picture_that_fails_is_in_the_status() {
+    let page = |first: &str, size| {
+        format!(
+            "{first}'\\\" p\n.TH A 1\n.SH NAME\na \\- b\n.PP\nbefore\n.PS\nbox wid 1/{size} \"in\"\n\
+             .PE\nbehind\n"
+        )
+    };
+    let (wrong, marked) = (page("", 0), page("\u{feff}", 1));
+    let tree = Tree::new("picture", &[("man1/a.1", &wrong), ("man1/b.1", &marked)]);
+    let out = tree.man(&["a"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(text.contains("before") && text.contains("behind"), "{text}");
+    let out = tree.man(&["b"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        out.status.success() && text.contains("│   in    │"),
+        "{text}"
+    );
+}
+
 /// The index of the reference is not a file that a suite can have.
 #[test]
 fn patterns_match_every_name_of_a_page() {

@@ -145,21 +145,26 @@ impl Driver for Grotty {
             Some(text)
         });
         match text {
-            Some(text) => self.put(state, fonts, &text),
-            None => self
-                .errors
-                .push(format!("error: the device has no '{name}'")),
+            Some(text) => {
+                self.put(state, fonts, &text);
+                bu_roff::glyph_columns(&text) * self.inch / 10
+            }
+            None => {
+                self.errors
+                    .push(format!("error: the device has no '{name}'"));
+                self.inch / 10
+            }
         }
-        // Every character is as wide.
-        self.inch / 10
     }
 
     fn numbered(&mut self, state: &State, fonts: &Fonts, code: i64) -> i64 {
         let c = u32::try_from(code).ok().and_then(char::from_u32);
-        if let Some(c) = c {
-            self.put(state, fonts, &Rc::from(&*c.encode_utf8(&mut [0; 4])));
-        }
-        self.inch / 10
+        let Some(c) = c else {
+            return self.inch / 10;
+        };
+        let text = Rc::from(&*c.encode_utf8(&mut [0; 4]));
+        self.put(state, fonts, &text);
+        bu_roff::glyph_columns(&text) * self.inch / 10
     }
 
     fn figure(&mut self, state: &State, _fonts: &Fonts, figure: &Figure) {

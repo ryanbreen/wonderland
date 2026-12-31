@@ -125,6 +125,9 @@ pub struct Settings {
     pub intermediate: bool,
     /// Allow the requests that run commands and write files.
     pub unsafer: bool,
+    /// The files that the documents may read. A page that can be a stranger's also has to
+    /// end some time.
+    pub reach: crate::Reach,
     /// Write the pages' text without their layout, as troff's -a does.
     pub approximate: bool,
     /// Start without colors.
@@ -244,7 +247,7 @@ enum Name {
 
 /// Messages, in which a document can put text of its own. A terminal must not
 /// get control characters from it.
-struct Messages<'a>(&'a mut dyn Write);
+pub struct Messages<'a>(pub &'a mut dyn Write);
 
 impl Write for Messages<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -284,6 +287,8 @@ struct Troff<'a> {
     level: usize,
     line: usize,
     fault: Option<Fault>,
+    /// What macros, strings, and loops still may cost, in a page that can be a stranger's.
+    left: usize,
 
     names: HashMap<String, Name>,
     objects: Vec<Text>,
@@ -494,6 +499,7 @@ impl<'a> Troff<'a> {
             level: 0,
             line: 0,
             fault: None,
+            left: input::MOST,
             names: requests
                 .chain(ignored)
                 .chain(macros.filter(|m| settings.man && (!settings.mandoc || m.0 == "TH")))
@@ -795,24 +801,10 @@ impl<'a> Troff<'a> {
 
     fn glyph(&mut self, text: &str, code: char) -> Node {
         self.characters_read += 1;
-        // A backspace takes back the column before it, and a mark on its own
-        // counts as a column.
-        let columns: i64 = text
-            .chars()
-            .map(|c| match c {
-                '\x08' => -1,
-                c => i64::from(bu_locale::wcwidth(c).max(0)),
-            })
-            .sum();
-        let columns = if text.chars().count() == 1 {
-            columns.max(1)
-        } else {
-            columns
-        };
         Node::Glyph(Glyph {
             text: text.into(),
             id: faces::NAMELESS,
-            width: columns * HORIZONTAL,
+            width: crate::glyph_columns(text) * HORIZONTAL,
             style: self.env.style(),
             code,
             linked: false,
@@ -847,7 +839,8 @@ impl<'a> Troff<'a> {
             node => return node,
         };
         let device = self.settings.device;
-        if glyph.width <= HORIZONTAL && printed(device, name).as_deref() == Some(&*glyph.text) {
+        let whole = glyph.width <= HORIZONTAL || glyph.text.chars().nth(1).is_none();
+        if whole && printed(device, name).as_deref() == Some(&*glyph.text) {
             let known = name.len() == 1 || row_of(name).is_some();
             glyph.text = match name {
                 _ if known => name.into(),
@@ -863,10 +856,9 @@ impl<'a> Troff<'a> {
             if printed(device, &name).as_ref() != Some(&name) {
                 name = format!("\0{}", u32::from(c));
             }
-            let (text, width) = (name.into(), HORIZONTAL);
             Node::Glyph(Glyph {
-                text,
-                width,
+                text: name.into(),
+                width: crate::glyph_columns(c.encode_utf8(&mut [0; 4])) * HORIZONTAL,
                 ..glyph.clone()
             })
         };

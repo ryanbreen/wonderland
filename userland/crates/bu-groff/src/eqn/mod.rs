@@ -127,6 +127,8 @@ pub struct State {
     web: bool,
     single: bool,
     old: bool,
+    /// The files that the document may name.
+    reach: bu_roff::Reach,
 }
 
 impl State {
@@ -197,6 +199,7 @@ impl State {
             web: false,
             single: false,
             old: false,
+            reach: bu_roff::Reach::Any,
         }
     }
 
@@ -441,8 +444,10 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
     state.web = state.markup;
     state.single = context.single;
     state.old = context.old;
-    let (fine, _) = run(state, documents, err);
-    fine
+    state.reach = context.reach.clone();
+    // As for the command, an equation that is only wrong is no failure.
+    let (_, ended) = run(state, documents, err);
+    ended
 }
 
 /// Whether all was well, and whether each equation had an end.

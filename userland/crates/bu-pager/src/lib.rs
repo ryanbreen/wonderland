@@ -584,6 +584,8 @@ fn view(
     let mut covered = None;
     // What an option became is told under the screen as it was before.
     let mut painted = Vec::new();
+    // What each row of the screen has, as it was drawn last.
+    let mut drawn: Vec<Option<layout::Place>> = Vec::new();
     let mut still = false;
     // The width of the screen, and the byte where a top row inside a line starts.
     let mut folded = None;
@@ -898,15 +900,18 @@ fn view(
                 if display.drawn {
                     // The file from before stays on the screen.
                     display.notice(opt, &label)?;
+                    drawn.clear();
                     first = false;
                     changed = false;
                     continue;
                 }
                 page.rows = vec![Vec::new(); full];
+                page.places.clear();
                 still = false;
             }
             page.short = bottom_align && page.rows.len() < full && display.inline();
             if bottom_align && page.rows.len() < full && !page.short {
+                page.lower(full);
                 page.rows.splice(
                     0..0,
                     std::iter::repeat_n(Vec::new(), full - page.rows.len()),
@@ -916,7 +921,12 @@ fn view(
             if still {
                 page.rows.clone_from(&painted)
             } else {
-                painted.clone_from(&page.rows)
+                painted.clone_from(&page.rows);
+                drawn.clone_from(&page.places);
+                if page.short {
+                    // Only the terminal knows which rows these are.
+                    drawn.clear()
+                }
             }
             let bottom = if edit {
                 let after = if part { b"" } else { editor.after_cursor() };
@@ -1507,6 +1517,11 @@ fn view(
                 }
                 (Wait::Mouse(event), _) => {
                     let down = matches!(event, mouse::Event::Down) ^ (opt.mouse == 2);
+                    // The file can be shorter by now.
+                    let place = |row: usize, src: &Source| {
+                        let place = drawn.get(row + display.raised).copied().flatten();
+                        place.filter(|place| place.0 < src.len)
+                    };
                     match event {
                         mouse::Event::Up | mouse::Event::Down => {
                             number = opt.wheel.to_string().into_bytes();
@@ -1514,17 +1529,16 @@ fn view(
                             pending_input = Some(Input::Key(Key::Byte(key)));
                         }
                         mouse::Event::Press(0, row) => {
-                            let at = page.offsets.get(row).filter(|_| page.lead == 0);
-                            if let Some(&at) = at {
+                            if let Some((at, _)) = place(row, src) {
                                 clicked = Some(row);
                                 visit.marks.insert(b'#', (here.clone(), at, false));
                                 marks = visit.marks_in(&here);
                             }
                         }
                         mouse::Event::Release(0, row, column) => {
-                            let link = match page.lead {
-                                0 => links::at(&layout, src, &page, row, column)?,
-                                _ => None,
+                            let link = match place(row, src) {
+                                Some(place) => links::at(&layout, src, place, column)?,
+                                None => None,
                             };
                             if let Some(link) = link {
                                 let same = |old: &Selected| old.place() == link.place();
@@ -2266,18 +2280,15 @@ fn view(
                         height: full,
                         uri: Some(&link.uri),
                     };
-                    let handler = info.expand(src, form)?;
+                    let handler = info.parts(src, form)?;
                     opener = links::ask(display, opt, &handler)?;
                 }
                 match opener {
                     Opener::Refused(why) => message = say(why),
                     // A handler writes no other handler.
                     Opener::Ask(_) => (),
-                    Opener::Run(line) => {
-                        let command = command::Command {
-                            line,
-                            ..command::Command::default()
-                        };
+                    Opener::Run(form) => {
+                        let command = command::Command::new(&form);
                         shell::run(display, opt, &command, b"", None)?;
                         filename = true;
                         pending_input = shell::done(display, ahead.decoder, b"link ")?;
@@ -2324,14 +2335,19 @@ fn view(
                 link: None,
             };
             let before = top;
-            top = layout.place(src, link.line)?;
+            // The row that has the link, which can be inside a long line.
+            let mut at = layout.visible(src, Position::at(link.line.max(body)))?;
+            if at.byte == link.line {
+                at = layout.locate(src, link.place())?
+            }
+            top = layout.target(src, at)?;
             if opt.chops() || shift > 0 {
                 let end = src.next(link.line, false)?;
                 let text = src.text(link.line, end)?;
                 let ruler = Ruler { opt, tabs: &tabs };
                 shift = search::shift_for(&text, link.text.clone(), ruler, width, shift);
             }
-            if !near(&layout, src, &page, before, Position::at(link.line))? {
+            if !near(&layout, src, &page, before, at)? {
                 last = before
             }
             unread = None;

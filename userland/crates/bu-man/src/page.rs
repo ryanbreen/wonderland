@@ -1,4 +1,5 @@
 //! Page files: their names, and their contents when compressed.
+use bu_roff::Reach;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -57,7 +58,11 @@ fn compression(data: &[u8]) -> Option<&'static str> {
 /// link, which says nothing about the file it leads to, so how the file starts
 /// decides, and then the file's own suffix: a start of LZMA is no sure sign.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    let mut file = File::open(path)?;
+    read_open(File::open(path)?, path)
+}
+
+/// The same for a file that is open already.
+pub fn read_open(mut file: File, path: &Path) -> io::Result<Vec<u8>> {
     if file.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -212,16 +217,12 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
     (!name.is_empty() && !name.starts_with(b"/")).then_some(name)
 }
 
-/// Refuse a file that a page names when it is not a regular one: reading a
-/// terminal, a pipe, or a device such as /dev/zero may never end.
-pub fn regular(path: &Path) -> io::Result<()> {
-    if std::fs::metadata(path)?.is_file() {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "not a regular file",
-    ))
+/// What a page may read, which can be a stranger's: the files in the hierarchies in `roots`,
+/// and those in its own, which is another one when `file` is a link, as those of a package
+/// manager are.
+pub fn reach(file: &Path, roots: &[PathBuf]) -> Reach {
+    let own = file.canonicalize().ok().map(|own| hierarchy(&own));
+    Reach::Below(roots.iter().cloned().chain(own).collect())
 }
 
 /// The hierarchy a page file belongs to: the directory above its section.
@@ -250,11 +251,13 @@ pub fn follow(
     root: &Path,
 ) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
+    let mut allowed = None;
     // groff_man(7) pages chain once or twice; a longer chain is a loop.
     for _ in 0..10 {
         let Some(name) = alias(&text) else {
             return Ok(Ok((path, text)));
         };
+        let reach = allowed.get_or_insert_with(|| reach(file, &[root.to_owned()]));
         let name = OsStr::from_bytes(name);
         let beside = || {
             // A name such as man1/ls.1 is only one from the top.
@@ -264,15 +267,15 @@ pub fn follow(
             near.then(|| directory.join(name))
         };
         let next = find(&root.join(name)).ok();
-        match next.or_else(|| find(&beside()?).ok()) {
-            Some(next) if regular(&next).is_ok() => {
-                // Without the dots of ../man3/x.3 in it.
-                let dots = name.as_bytes().starts_with(b".");
-                path = next.canonicalize().ok().filter(|_| dots).unwrap_or(next);
-            }
-            _ => return Ok(Err(name.to_owned())),
-        }
-        text = read(&path)?;
+        let next = next.or_else(|| find(&beside()?).ok());
+        let opened = next.and_then(|next| Some((reach.open(&next).ok()?, next)));
+        let Some((open, next)) = opened else {
+            return Ok(Err(name.to_owned()));
+        };
+        // Without the dots of ../man3/x.3 in it.
+        let dots = name.as_bytes().starts_with(b".");
+        path = next.canonicalize().ok().filter(|_| dots).unwrap_or(next);
+        text = read_open(open, &path)?;
     }
     Ok(Err(OsString::from_vec(file.as_os_str().as_bytes().into())))
 }

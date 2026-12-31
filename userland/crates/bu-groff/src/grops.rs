@@ -9,13 +9,8 @@ use crate::{
 };
 
 use bu_opt::{Arg::*, Spec};
-use bu_roff::{clock::Clock, fonts, paper};
-use std::{
-    ffi::{OsStr, OsString},
-    fmt::Write as _,
-    path::PathBuf,
-    process::ExitCode,
-};
+use bu_roff::{clock::Clock, fonts, paper, Reach};
+use std::{ffi::OsString, fmt::Write as _, path::PathBuf, process::ExitCode};
 
 const NAME: &str = "grops";
 pub(crate) const SYNOPSIS: &str = "\
@@ -70,6 +65,8 @@ pub struct Plan {
     pub prologue: Option<String>,
     pub rule: i64,
     pub folders: Vec<PathBuf>,
+    /// The files that the document may name. One of a stranger's has no code of its own.
+    pub reach: Reach,
     /// When the document is made.
     pub now: String,
 }
@@ -86,6 +83,7 @@ impl Default for Plan {
             prologue: None,
             rule: 40,
             folders: vec![],
+            reach: Reach::Any,
             now: String::new(),
         }
     }
@@ -395,7 +393,7 @@ impl Grops {
     }
 
     fn included(&mut self, name: &str) -> Option<Vec<u8>> {
-        match source::named(OsStr::new(name), &self.plan.folders) {
+        match self.plan.reach.read(name.as_ref(), &self.plan.folders) {
             Ok(data) => Some(data),
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
@@ -480,11 +478,27 @@ impl Grops {
             decimal(high)
         ));
         self.command("BI");
-        let _ = writeln!(self.pages, "%%BeginDocument: {name}");
+        let _ = writeln!(self.pages, "%%BeginDocument: {}", quoted(name.as_bytes()));
         self.insert(&data);
         self.pages += "%%EndDocument\n";
         self.command("EI grestore");
-        self.supplied.push(format!("file {name}"));
+        self.supplied
+            .push(format!("file {}", quoted(name.as_bytes())));
+    }
+
+    /// Whether a command holds PostScript that a stranger's page may not have. Of
+    /// that, only what turns the text of a picture is known.
+    fn is_strange(name: &str, body: &str) -> bool {
+        let words: Vec<&str> = body.split_whitespace().collect();
+        match (name, &words[..]) {
+            ("exec", ["grestore"]) => false,
+            ("exec", ["gsave", "currentpoint", "currentpoint", "translate", turn, rest @ ..]) => {
+                let rest = rest.join(" ");
+                turn.parse::<f64>().is_err() || rest != "rotate neg exch neg exch translate"
+            }
+            ("exec" | "file" | "def" | "mdef" | "import", _) => true,
+            _ => false,
+        }
     }
 
     /// The whole document.
@@ -752,6 +766,10 @@ impl Driver for Grops {
         let end = command.find(char::is_whitespace).unwrap_or(command.len());
         let (name, rest) = command.split_at(end);
         let body = rest.get(1..).unwrap_or("");
+        if self.plan.reach.is_strict() && Self::is_strange(name, body) {
+            let what = format!("warning: 'ps: {name}' is left out: the page may be a stranger's");
+            return self.errors.push(what);
+        }
         match name {
             "invis" => {
                 self.flush();

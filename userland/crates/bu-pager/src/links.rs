@@ -1,10 +1,11 @@
 //! less(1) ^O: the links in a text (OSC 8), how to go from one to the next, and
 //! what opens one.
 use super::{
+    command::{self, Part},
     display::Display,
     filter,
     input::Source,
-    layout::{Layout, Page},
+    layout::{unprintable_in, Layout, Page},
     options::Options,
     plain,
 };
@@ -177,8 +178,9 @@ impl Hunt<'_> {
                 return Ok(Some(Selected::new(selected.line, link)));
             }
         }
-        let row = self.opt.target(page.rows.len());
-        let from = *page.offsets.get(row).unwrap_or(last);
+        let row = self.opt.target(page.places.len());
+        let mut below = page.places.iter().skip(row).flatten();
+        let from = below.next().map_or(*last, |place| place.0);
         let found = |line: usize, link: &Link| line != selected.line && found(line, link);
         if forward {
             let from = self.src.next(from, false)?;
@@ -205,17 +207,13 @@ impl Hunt<'_> {
     }
 }
 
-/// The link at a place on the screen.
+/// The link in a column of a row, which starts at a byte of a line.
 pub(crate) fn at(
     layout: &Layout<'_, '_>,
     src: &mut Source,
-    page: &Page,
-    row: usize,
+    (line, start): (usize, usize),
     column: usize,
 ) -> io::Result<Option<Selected>> {
-    let (Some(&line), Some(&start)) = (page.offsets.get(row), page.starts.get(row)) else {
-        return Ok(None);
-    };
     let end = src.next(line, false)?;
     let text = src.text(line, end)?;
     let place = layout.byte_at(&text, start.saturating_sub(line), column);
@@ -229,7 +227,7 @@ pub(crate) fn at(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Opener {
     /// A command for the shell.
-    Run(Vec<u8>),
+    Run(Vec<Part>),
     /// The text of a command for less itself: a file to show.
     File(Vec<u8>),
     /// A handler, which writes the opener.
@@ -246,10 +244,18 @@ fn scheme(uri: &[u8]) -> &[u8] {
 /// What the variables say about a link, or what less does by itself with one to a
 /// file or a manual page.
 pub(crate) fn opener(opt: &Options, uri: &[u8]) -> Opener {
-    if uri.iter().any(|c| b"'\"".contains(c)) {
-        let why = b"Cannot open link containing dangerous characters";
-        return Opener::Refused(why.to_vec());
+    let refused = || Opener::Refused(b"Cannot open link containing dangerous characters".to_vec());
+    if uri.iter().any(|c| b"'\"".contains(c)) || unprintable_in(uri) {
+        return refused();
     }
+    // The echo of some shells makes other characters of what follows a backslash,
+    // and a program can take a hyphen for an option. No address has either there.
+    let ask = |handler| {
+        if uri.contains(&b'\\') || uri.starts_with(b"-") {
+            return refused();
+        }
+        Opener::Ask(handler)
+    };
     let scheme = scheme(uri);
     let variable = |name: &[u8]| {
         let name = [b"LESS_OSC8_", name].concat();
@@ -260,13 +266,13 @@ pub(crate) fn opener(opt: &Options, uri: &[u8]) -> Opener {
     let off = own.as_deref() == Some(b"-");
     let rest = uri.get(scheme.len() + 1..).unwrap_or_default();
     match (own, scheme) {
-        (Some(handler), _) if !off => return Opener::Ask(handler),
+        (Some(handler), _) if !off => return ask(handler),
         (_, b"man") if !off => return manual(rest),
         (_, b"file") if !off => return file(rest),
         _ => (),
     }
     match variable(b"ANY").filter(|handler| handler != b"-") {
-        Some(handler) => Opener::Ask(handler),
+        Some(handler) => ask(handler),
         None => {
             let scheme = super::layout::printable(scheme);
             Opener::Refused([b"No handler for \"", scheme.as_slice(), b"\" link type"].concat())
@@ -289,20 +295,32 @@ fn manual(rest: &[u8]) -> Opener {
         .iter()
         .any(|part| part.is_empty() || part[0] == b'-')
     {
-        return Opener::Run(b"echo Invalid man link".to_vec());
+        return says(b"echo Invalid man link");
     }
-    Opener::Run([b"man '", section, b"' '", name, b"'"].concat())
+    Opener::Run(vec![
+        Part::Text(b"man ".to_vec()),
+        Part::Word(section.to_vec()),
+        Part::Text(b" ".to_vec()),
+        Part::Word(name.to_vec()),
+    ])
+}
+
+fn says(command: &[u8]) -> Opener {
+    Opener::Run(vec![Part::Text(command.to_vec())])
 }
 
 /// `file://HOST/PATH`, for this host
 fn file(rest: &[u8]) -> Opener {
     let place = rest.strip_prefix(b"//").unwrap_or_default();
     let Some(slash) = place.iter().position(|&c| c == b'/') else {
-        return Opener::Run(b"echo Invalid file link".to_vec());
+        return says(b"echo Invalid file link");
     };
     let (host, path) = place.split_at(slash);
     if !(host.is_empty() || host == b"localhost") {
-        return Opener::Run([b"echo 'Cannot open remote file on ", host, b"'"].concat());
+        return Opener::Run(vec![
+            Part::Text(b"echo Cannot open remote file on ".to_vec()),
+            Part::Word(host.to_vec()),
+        ]);
     }
     // An address has codes for some characters. A name can look like one that has.
     let there = OsStr::from_bytes(path);
@@ -339,11 +357,14 @@ fn decoded(text: &[u8]) -> Vec<u8> {
 }
 
 /// Run a handler and read the first line that it writes: what opens the link.
-pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[u8]) -> io::Result<Opener> {
+pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[Part]) -> io::Result<Opener> {
     let shell = opt.env("SHELL").filter(|shell| !shell.is_empty());
     let mut command = Command::new(shell.unwrap_or_else(|| "/bin/sh".into()));
-    command.arg("-c").arg(OsStr::from_bytes(handler));
+    let form = command::Command::new(handler);
     command
+        .arg("-c")
+        .arg(OsStr::from_bytes(&form.line))
+        .envs(form.variables)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -364,7 +385,7 @@ pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[u8]) -> io::R
         .filter(|name| name.starts_with(b" ") || name.starts_with(b"\t"));
     Ok(match name.map(<[u8]>::trim_ascii) {
         Some(name) if !name.is_empty() => Opener::File(name.to_vec()),
-        _ => Opener::Run(line.to_vec()),
+        _ => Opener::Run(command::answer(line, handler)),
     })
 }
 
@@ -395,12 +416,14 @@ mod tests {
 
     #[test]
     fn what_opens_a_link_is_no_command_of_its_own() {
-        assert_eq!(manual(b"ls (1p)"), Opener::Run(b"man '1p' 'ls'".to_vec()));
-        assert_eq!(
-            manual(b"-Psh(1)"),
-            Opener::Run(b"echo Invalid man link".to_vec())
-        );
+        let line = |opener| match opener {
+            Opener::Run(form) => command::Command::new(&form).line,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(line(manual(b"ls (1p)")), b"man 1p ls");
+        assert_eq!(line(manual(b"x;ls(1)")), b"man 1 \"$less_name_1\"");
+        assert_eq!(line(manual(b"-Psh(1)")), b"echo Invalid man link");
         assert_eq!(file(b"///no/a%20b%2"), Opener::File(b"/no/a b%2".to_vec()));
-        assert_eq!(file(b"no"), Opener::Run(b"echo Invalid file link".to_vec()));
+        assert_eq!(line(file(b"no")), b"echo Invalid file link");
     }
 }

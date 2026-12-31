@@ -13,16 +13,10 @@ use crate::{
     source,
 };
 use bu_opt::{Arg::*, Spec};
-use bu_roff::{clock::Clock, fonts, paper};
+use bu_roff::{clock::Clock, fonts, paper, Reach};
 use file::Objects;
 use mark::{Entries, Value};
-use std::{
-    env,
-    ffi::{OsStr, OsString},
-    fmt::Write as _,
-    path::PathBuf,
-    process::ExitCode,
-};
+use std::{env, ffi::OsString, fmt::Write as _, path::PathBuf, process::ExitCode};
 
 const NAME: &str = "gropdf";
 pub(crate) const SYNOPSIS: &str = "\
@@ -78,6 +72,10 @@ pub struct Plan {
     pub paper: [f64; 2],
     pub characters: Characters,
     pub folders: Vec<PathBuf>,
+    /// The files that the document may name. One of a stranger's has few marks.
+    pub reach: Reach,
+    /// A mark may start a program.
+    pub unsafer: bool,
     /// Make one page of each, and not a slide of each of its parts.
     pub whole: bool,
 }
@@ -91,6 +89,8 @@ impl Default for Plan {
             paper: paper::usual(),
             characters: Characters::Ours,
             folders: vec![],
+            reach: Reach::Any,
+            unsafer: false,
             whole: false,
         }
     }
@@ -580,14 +580,14 @@ impl Gropdf {
         if let Some(action) = mark::get(entries, "Action") {
             let kept = |key: &str| {
                 let value = mark::get(entries, key);
-                value.map_or(String::new(), |v| format!("/{key} {}", v.written()))
+                value.map_or(String::new(), |v| mark::entry(key, v))
             };
             let action = match action {
                 Value::Book(book) => {
                     let mut out = String::from("<<");
                     for (key, value) in book {
                         let key = if key == "Subtype" { "S" } else { key };
-                        out += &format!("/{key} {}", value.written());
+                        out += &mark::entry(key, value);
                     }
                     out + ">>"
                 }
@@ -595,7 +595,9 @@ impl Gropdf {
                     let file = mark::get(entries, "File").map_or("()".into(), Value::written);
                     format!("<</S/Launch/F {file}>>")
                 }
-                Value::Name(name) => format!("<</S/{name}{}{}>>", kept("URI"), kept("N")),
+                Value::Name(name) => {
+                    format!("<</S{}{}{}>>", file::name(name), kept("URI"), kept("N"))
+                }
                 other => other.written(),
             };
             out += &format!("/A {action}");
@@ -635,7 +637,7 @@ impl Gropdf {
                 "Title" => "T",
                 key => key,
             };
-            body += &format!("/{key} {}", value.written());
+            body += &mark::entry(key, value);
         }
         if mark::get(entries, "Subtype").is_none() {
             body += "/Subtype/Text";
@@ -645,9 +647,29 @@ impl Gropdf {
         self.page.notes.push(note);
     }
 
+    /// What a mark may say here, or none after a warning.
+    fn allowed(&mut self, kind: &str, entries: Entries) -> Option<Entries> {
+        let (allowed, why) = if self.plan.reach.is_strict() {
+            let why = "the page may be a stranger's";
+            (mark::harmless(kind, &entries), why)
+        } else if !self.plan.unsafer && mark::is_active(&entries) {
+            (None, "it can start a program, which needs groff's -U")
+        } else {
+            (Some(entries), "")
+        };
+        if allowed.is_none() {
+            self.errors
+                .push(format!("warning: a mark is left out: {why}"));
+        }
+        allowed
+    }
+
     /// Do what a `pdfmark` says.
     fn mark(&mut self, text: &str) -> Result<(), String> {
         let (kind, entries) = mark::read(text)?;
+        let Some(entries) = self.allowed(&kind, entries) else {
+            return Ok(());
+        };
         let number = |key: &str| mark::get(&entries, key).and_then(Value::number);
         match kind.as_str() {
             "OUT" => {
@@ -659,7 +681,7 @@ impl Gropdf {
                         "F" => "F",
                         _ => continue,
                     };
-                    body += &format!("/{key} {}", value.written());
+                    body += &mark::entry(key, value);
                 }
                 body += &self.target(&entries);
                 let (level, below) = (number("Level"), number("Count"));
@@ -687,13 +709,13 @@ impl Gropdf {
                 }
                 for (key, value) in &entries {
                     if !matches!(key.as_str(), "Action" | "Dest" | "View" | "Page" | "URI") {
-                        self.catalog += &format!("/{key} {}", value.written());
+                        self.catalog += &mark::entry(key, value);
                     }
                 }
             }
             "PAGE" => {
                 for (key, value) in &entries {
-                    self.page.more += &format!("/{key} {}", value.written());
+                    self.page.more += &mark::entry(key, value);
                 }
             }
             _ => return Err(format!("'{kind}' is not known")),
@@ -933,8 +955,8 @@ impl Gropdf {
 
     /// The number of a picture in a file, which is kept once, and its size in points.
     fn picture(&mut self, name: &str) -> Result<(usize, [f64; 2]), String> {
-        let data = source::named(OsStr::new(name), &self.plan.folders)
-            .map_err(|e| format!("can't open '{name}': {}", bu_diag::file_error(&e)))?;
+        let data = self.plan.reach.read(name.as_ref(), &self.plan.folders);
+        let data = data.map_err(|e| format!("can't open '{name}': {}", bu_diag::file_error(&e)))?;
         let what = |what: &str| format!("can't use '{name}': {what}");
         let source = import::Source::read(&data).map_err(what)?;
         let size = source.size();
@@ -1000,6 +1022,10 @@ impl Gropdf {
                 }
                 match mark::entries(text) {
                     Ok(entries) => {
+                        self.spot = None;
+                        let Some(entries) = self.allowed("ANN", entries) else {
+                            return;
+                        };
                         let lead = sizes[2];
                         self.spot = Some(Spot {
                             top: sizes[0] + lead,
@@ -1280,7 +1306,7 @@ impl Gropdf {
         if !self.places.is_empty() {
             let mut places = String::from("<<");
             for (name, place) in &self.places {
-                places += &format!("/{name} {place}\n");
+                places += &format!("{} {place}\n", file::name(name));
             }
             let places = self.objects.add(places + ">>");
             root += &format!("/Dests {places} 0 R");
@@ -1296,7 +1322,7 @@ impl Gropdf {
                 .format("%Y%m%d%H%M%S")
         );
         for (key, value) in &self.info {
-            info += &format!("/{key} {}", value.written());
+            info += &mark::entry(key, value);
         }
         let info = self.objects.add(info + ">>");
         let mut out = self.objects.file(root, info);

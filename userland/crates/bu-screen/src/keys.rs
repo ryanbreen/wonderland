@@ -235,6 +235,8 @@ pub struct Decoder {
     keypad: bool,
     /// Whether a long paste stays one key, and a report waits for its end however long it takes.
     joins: bool,
+    /// How long the parts of a key can be apart, if not as long as usual.
+    pub key_time: Option<Duration>,
 }
 impl Decoder {
     /// A decoder that gives a key that it does not know as `Key::Unknown`, and not as Escape
@@ -417,13 +419,13 @@ impl Decoder {
     }
     pub fn read_distinct_lf(&mut self, tty: &mut Terminal, timeout: Duration) -> io::Result<Input> {
         // Local policy: allow 50 ms between Escape and the completed key.
+        let key_time = self.key_time.unwrap_or(Duration::from_millis(50));
         let start = Instant::now();
         loop {
             // A report that has begun is waited for, but no longer than the caller has time.
             let is_key = !self.in_paste() && !self.has_begun();
             let escape = if self.pending.first() == Some(&27) && is_key {
-                Duration::from_millis(50)
-                    .saturating_sub(self.since.get_or_insert_with(Instant::now).elapsed())
+                key_time.saturating_sub(self.since.get_or_insert_with(Instant::now).elapsed())
             } else {
                 Duration::MAX
             };
@@ -450,6 +452,7 @@ impl Decoder {
                             whole: self.whole,
                             keypad: self.keypad,
                             joins: self.joins,
+                            key_time: self.key_time,
                             ..Self::default()
                         };
                     }

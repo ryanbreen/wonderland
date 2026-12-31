@@ -23,7 +23,7 @@ impl Value {
                 let n = if *units { n / 1000.0 } else { *n };
                 crate::output::decimal(n)
             }
-            Self::Name(name) => format!("/{name}"),
+            Self::Name(name) => file::name(name),
             Self::Text(text) => file::text(text),
             Self::List(list) => {
                 let list: Vec<_> = list.iter().map(Self::written).collect();
@@ -32,11 +32,24 @@ impl Value {
             Self::Book(entries) => {
                 let mut out = String::from("<<");
                 for (key, value) in entries {
-                    out += &format!("/{key} {}", value.written());
+                    out += &entry(key, value);
                 }
                 out + ">>"
             }
-            Self::Other(word) => word.clone(),
+            // No other word means anything here.
+            Self::Other(word) => match word.as_str() {
+                "true" | "false" => word.clone(),
+                _ => "null".into(),
+            },
+        }
+    }
+
+    /// Whether `of` is true of a key or a value in it, at any depth.
+    fn has(&self, of: &dyn Fn(&str, &Value) -> bool) -> bool {
+        match self {
+            Self::List(list) => list.iter().any(|value| of("", value) || value.has(of)),
+            Self::Book(entries) => any(entries, of),
+            _ => false,
         }
     }
 
@@ -46,6 +59,75 @@ impl Value {
             Self::Number(n, true) => Some(n / 1000.0),
             _ => None,
         }
+    }
+}
+
+/// A key and its value, as a dictionary has them.
+pub(super) fn entry(key: &str, value: &Value) -> String {
+    format!("{} {}", file::name(key), value.written())
+}
+
+/// Whether `of` is true of one of the entries, or of what is in them.
+fn any(entries: &Entries, of: &dyn Fn(&str, &Value) -> bool) -> bool {
+    entries
+        .iter()
+        .any(|(key, value)| of(key, value) || value.has(of))
+}
+
+/// What a reader may take as a call to run a program, or to send or fetch something.
+const ACTIONS: &str = "Launch JavaScript JS ImportData SubmitForm Rendition RichMedia \
+    RichMediaExecute Movie Sound Screen GoToE EmbeddedFile EmbeddedFiles FileAttachment XFA";
+
+/// Whether a mark, or a link in it, can start a program.
+pub(super) fn is_active(entries: &Entries) -> bool {
+    let known = |name: &str| ACTIONS.split_whitespace().any(|action| action == name);
+    any(entries, &|key, value| {
+        let scheme = match value {
+            Value::Text(address) if key == "URI" => crate::source::scheme(address),
+            Value::Name(name) if known(name) => return true,
+            _ => None,
+        };
+        let schemes = ["file", "javascript", "vbscript", "data"];
+        known(key) || scheme.is_some_and(|scheme| schemes.contains(&&*scheme))
+    })
+}
+
+/// What stays of a mark in a page that can be a stranger's: places, an outline, and links
+/// into the network.
+pub(super) fn harmless(kind: &str, entries: &Entries) -> Option<Entries> {
+    let kept = |keys: &[&str]| {
+        let kept = entries.iter().filter(|(key, _)| keys.contains(&&**key));
+        kept.cloned().collect::<Entries>()
+    };
+    match kind {
+        "DEST" => Some(kept(&["Dest", "View", "Page"])),
+        "OUT" if get(entries, "Action").is_none() => Some(kept(&[
+            "Title", "Level", "Count", "Dest", "View", "Page", "Color", "C", "F",
+        ])),
+        "ANN" => {
+            let Some(Value::Book(action)) = get(entries, "Action") else {
+                return None;
+            };
+            let kind = get(action, "Subtype").or(get(action, "S"));
+            let (Some(Value::Name(kind)), Some(Value::Text(address))) = (kind, get(action, "URI"))
+            else {
+                return None;
+            };
+            let scheme = crate::source::scheme(address)?;
+            let known = matches!(scheme.as_str(), "http" | "https" | "ftp" | "mailto");
+            if kind != "URI" || !known {
+                return None;
+            }
+            let action = vec![
+                ("Subtype".to_owned(), Value::Name("URI".into())),
+                ("URI".to_owned(), Value::Text(address.clone())),
+            ];
+            let mut entries = kept(&["Rect", "Border", "Color", "C"]);
+            entries.push(("Subtype".into(), Value::Name("Link".into())));
+            entries.push(("Action".into(), Value::Book(action)));
+            Some(entries)
+        }
+        _ => None,
     }
 }
 

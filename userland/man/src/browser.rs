@@ -2,43 +2,15 @@
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs::{self, DirBuilder},
-    io,
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::DirBuilderExt,
-    },
-    path::{Path, PathBuf},
+    io::{self, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::Path,
     process::Command,
 };
 
 /// What to try when nothing names a browser: what Debian calls the one that is chosen,
 /// and man(1)'s own.
 const USUAL: &str = "www-browser:lynx";
-
-/// A folder that only its owner can look into, which goes away with the page.
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new() -> io::Result<Self> {
-        loop {
-            let mut random = [0; 8];
-            bu_sys::random_bytes(&mut random)?;
-            let name = format!("man{:016x}", u64::from_ne_bytes(random));
-            let path = env::temp_dir().join(name);
-            match DirBuilder::new().mode(0o700).create(&path) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-                result => return result.map(|()| Self(path)),
-            }
-        }
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Put `file` for `%s`, a colon for `%c`, and a percent sign for `%%` in a word. The
 /// second value tells whether the file is in it.
@@ -83,11 +55,14 @@ pub fn display(document: &[u8], own: Option<&OsStr>, title: &OsStr) -> io::Resul
     let browsers = given
         .or_else(|| env::var_os("BROWSER").filter(|list| !list.is_empty()))
         .unwrap_or_else(|| USUAL.into());
-    let folder = Folder::new()?;
-    let mut name = title.to_owned();
-    name.push(".html");
-    let file = folder.0.join(name);
-    fs::write(&file, document)?;
+    // Only its owner can read the file, which goes away with the browser or this command.
+    let mut start = title.to_owned();
+    start.push("-");
+    let (scratch, mut whole) =
+        bu_sys::ScratchFile::random(&env::temp_dir(), &start, ".html", 0o600)?;
+    whole.write_all(document)?;
+    drop(whole);
+    let file = scratch.path();
     let mut last = io::Error::other("BROWSER names no browser");
     for browser in browsers
         .as_bytes()
@@ -95,7 +70,7 @@ pub fn display(document: &[u8], own: Option<&OsStr>, title: &OsStr) -> io::Resul
         .filter(|b| !b.is_empty())
     {
         let browser = OsStr::from_bytes(browser);
-        let shown = command(browser, &file).and_then(|mut command| {
+        let shown = command(browser, file).and_then(|mut command| {
             bu_sys::launch::with_pager_signals(|| match command.status()? {
                 status if status.success() => Ok(()),
                 status => Err(io::Error::other(status.to_string())),

@@ -13,11 +13,12 @@ use bu_opt::{Arg::*, Spec};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs::{self, File},
+    fs,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     process::ExitCode,
+    time::{Duration, UNIX_EPOCH},
 };
 
 const NAME: &str = "catman";
@@ -75,6 +76,7 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
         here: false,
         hierarchies: roots.to_vec(),
         root: roots.first().cloned(),
+        reach: page::reach(name, roots),
     };
     let mut whole = Vec::new();
     expander
@@ -92,6 +94,7 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
         registers: vec![("LL".into(), WIDTH.into())],
         locales: locale.into_iter().collect(),
         hyphens,
+        reach: page::reach(name, &roots[..1]),
         ..Default::default()
     };
     let document = (
@@ -131,23 +134,16 @@ fn update(entry: &Entry, roots: &[PathBuf], cats: &Path) -> io::Result<()> {
     let mut packed = Vec::new();
     bu_flate::encode(&mut &text[..], &mut packed, Format::Gzip, 9, None, 0)?;
     // A reader sees the old page or the new one whole.
-    let temporary = cats.join(format!(".{NAME}.{}", std::process::id()));
-    let result = File::create(&temporary)
-        .and_then(|mut file| file.write_all(&packed))
-        .and_then(|()| bu_sys::set_file_times(&temporary, (modified, 0), (modified, 0), false))
-        .and_then(|()| fs::rename(&temporary, &target));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    bu_sys::replace_file(&target, 0o666, |file| {
+        file.write_all(&packed)?;
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(modified.max(0) as u64))
+    })
 }
 
 /// Whether files can be made in a directory, which is made if need be.
 fn writable(directory: &Path) -> io::Result<()> {
     fs::create_dir_all(directory)?;
-    let trial = directory.join(format!(".{NAME}.{}", std::process::id()));
-    File::create(&trial)?;
-    fs::remove_file(trial)
+    bu_sys::ScratchFile::random(directory, OsStr::new(".trial."), "", 0o600).map(drop)
 }
 
 /// Format one section of the first of `roots`, and return the status it calls

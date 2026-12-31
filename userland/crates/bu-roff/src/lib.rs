@@ -8,14 +8,16 @@ mod glyphs;
 mod hyphen;
 pub mod paper;
 mod quick;
+mod reach;
 pub mod tables;
 mod troff;
 
 use bu_bytes::ByteSlice;
+pub use reach::{regular, Reach};
 pub use troff::{
     has_locale, nroff,
     tty::{Attributes, Outside, Sheet, Terminal},
-    Device, Settings, Warnings,
+    Device, Messages, Settings, Warnings,
 };
 
 /// What a terminal shows for a character that the formatter's output names.
@@ -51,25 +53,33 @@ pub fn character(name: &str) -> Option<String> {
 /// The columns that text takes on a terminal.
 pub fn columns(text: &[u8]) -> usize {
     text.units()
-        .map(|unit| {
-            unit.scalar()
-                .map_or(1, |c| bu_locale::wcwidth(c).max(0) as usize)
-        })
+        .map(|unit| unit.scalar().map_or(1, |c| character_columns(c) as usize))
         .sum()
 }
 
-/// A file that a document names, and not the user. What has no length of its own, such as
-/// a pipe or a device, may give 64 MiB, so that /dev/zero does not fill the memory.
-pub fn read_named(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
-
-    const MOST: u64 = 64 << 20;
-    let mut file = std::fs::File::open(path)?;
-    let mut text = Vec::new();
-    if file.metadata()?.is_file() {
-        file.read_to_end(&mut text)?;
-    } else if file.take(MOST + 1).read_to_end(&mut text)? as u64 > MOST {
-        return Err(std::io::Error::other("it is too long"));
+/// The columns that a character takes on a terminal.
+pub(crate) fn character_columns(c: char) -> i64 {
+    match c {
+        ' '..='~' => 1,
+        c => i64::from(bu_locale::wcwidth(c).max(0)),
     }
-    Ok(text)
+}
+
+/// The columns that the formatter and the drivers give to a glyph. A backspace takes back
+/// the column before it, and a mark on its own counts as a column.
+pub fn glyph_columns(glyph: &str) -> i64 {
+    let mut chars = glyph.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c != '\x08' => character_columns(c).max(1),
+        _ => glyph
+            .chars()
+            .map(|c| {
+                if c == '\x08' {
+                    -1
+                } else {
+                    character_columns(c)
+                }
+            })
+            .sum(),
+    }
 }

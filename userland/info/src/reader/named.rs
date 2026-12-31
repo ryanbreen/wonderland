@@ -260,9 +260,7 @@ impl Reader<'_> {
             },
             bare: self.settings.on("hide-note-references"),
         };
-        self.library
-            .by_path
-            .set(self.settings.number("follow-strategy") == 1);
+        self.library.by_path.set(self.settings.by_path());
         let old = self.library.shape.replace(shape);
         if old != shape {
             self.read_again();

@@ -22,6 +22,7 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{self, Path, PathBuf},
     process::ExitCode,
+    slice,
 };
 use view::{Encoding, Format, Trouble};
 
@@ -290,8 +291,18 @@ impl Session {
                     return Ok(());
                 }
             },
-            None => match view::format(source, assumed, encoding::language(&file), &self.format) {
-                Ok(text) => {
+            None => match view::format(
+                source,
+                assumed,
+                encoding::language(&file),
+                page::reach(&page.file, slice::from_ref(&page.root)),
+                &self.format,
+            ) {
+                Ok((text, fine)) => {
+                    if !fine {
+                        complain(name, "a preprocessor failed: some of it may be missing");
+                        self.fail(CHILD);
+                    }
                     let asked = view::requested(source);
                     let asked = self.format.filters.as_ref().unwrap_or(&asked);
                     if let Some(program) = view::missing(asked) {

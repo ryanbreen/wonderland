@@ -1,7 +1,10 @@
 //! nroff(1): format documents for a terminal.
 #![forbid(unsafe_code)]
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
-use bu_groff::{filters, source};
+use bu_groff::{
+    filters::{self, Context},
+    source,
+};
 use bu_opt::{Arg::*, Parsed, Spec};
 use bu_roff::{Device, Settings, Terminal};
 use std::{
@@ -220,9 +223,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ..Terminal::default()
         },
         tables: has("t"),
-        unsafer: has("U"),
+        unsafer: source::is_unsafer(&parsed.options),
         ..Settings::default()
     };
+    let context = Context {
+        device,
+        unsafer: settings.unsafer,
+        ..Context::default()
+    };
+    let mut fine = true;
     let given = parsed.options.iter().filter(|o| o.name == "M");
     let given = given.map(|o| o.value.unwrap_or_default().into());
     let packages = source::macro_folders(given.collect());
@@ -293,7 +302,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let name = source::name_of(file);
         let mut text = decode(&text, detect, fallback.as_deref());
         if has("p") {
-            text = filters::apply("p", device, &name, &text, &mut io::stderr());
+            let (made, all) = filters::apply("p", &context, &name, &text, &mut io::stderr());
+            text = made;
+            fine &= all;
         }
         documents.push((name, text));
     }
@@ -313,7 +324,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(reason) = missing {
         return source::fatal(&reason);
     }
-    if complete {
+    if complete && fine {
         ExitCode::SUCCESS
     } else {
         FAILURE.into()

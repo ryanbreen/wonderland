@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [96 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [97 test cases](../../userland/info/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Variables](#variables) · [Key files](#key-files) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -202,6 +202,9 @@ On a terminal, a first *word* that is no manual shows the manual pages with that
 - **`infopath-no-defaults (On or Off; Off)`**\
   Never look in the usual directories.
 
+- **`key-time (number; 100)`**\
+  How many thousandths of a second the parts of a key can be apart, which is also how long ESC waits to be a key of its own.
+
 - **`link-style (style; underline)`**\
   How entries and references look.
 
@@ -235,7 +238,7 @@ On a terminal, a first *word* that is no manual shows the manual pages with that
 - **`visible-bell (On or Off; Off)`**\
   Flash the screen in place of the bell.
 
-`gc-compressed-files`, `ISO-Latin`, and `key-time` are accepted, and change nothing.
+`gc-compressed-files` and `ISO-Latin` are accepted, and change nothing.
 
 ## Key files
 

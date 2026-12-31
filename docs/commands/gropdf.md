@@ -57,6 +57,8 @@ Read the output of troff `-Tpdf` from each FILE, or from standard input, and wri
 
 The PDF names its fonts and does not hold them. Every viewer has the 14 that PDF itself names: those of Times, Helvetica, and Courier, the symbols, and the dingbats. For another one, such as Palatino, a viewer without it takes one that is like it.
 
+A mark that lets a viewer run a program or a script, or open a file, is left out with a warning. For a document that you trust, groff `-U` keeps it. This program alone never does.
+
 `.pdfhref` does not know the options `-X` and `-F`, and there are no tags or maps of references for other documents. A title in the outline keeps its letters as they are.
 
 ## Macros for pdf

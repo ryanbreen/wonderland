@@ -101,6 +101,21 @@ pub(super) fn quoted(text: &[u8]) -> String {
     out
 }
 
+/// A name. What would end one, or stand for another character in it, has a number.
+pub(super) fn name(text: &str) -> String {
+    let mut out = String::from("/");
+    for &byte in text.as_bytes() {
+        match byte {
+            b'!'..=b'~' if !b"#()<>[]{}/%".contains(&byte) => out.push(char::from(byte)),
+            0 => (),
+            _ => {
+                let _ = write!(out, "#{byte:02X}");
+            }
+        }
+    }
+    out
+}
+
 /// A string for people to read.
 pub(super) fn text(text: &str) -> String {
     let latin = |c: char| matches!(c, ' '..='~' | '\u{a1}'..='\u{ff}');

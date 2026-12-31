@@ -162,6 +162,9 @@ impl PromptInfo<'_> {
                             if b"fFgx".contains(&k) {
                                 done.push(Part::Text(std::mem::take(&mut out)));
                                 done.push(Part::Name(value, k == b'g'));
+                            } else if k == b'o' {
+                                done.push(Part::Text(std::mem::take(&mut out)));
+                                done.push(Part::Word(value));
                             } else {
                                 out.extend(value)
                             }

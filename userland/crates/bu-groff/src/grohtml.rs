@@ -6,7 +6,9 @@
 use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
 use bu_opt::{Arg::*, OptionValue, Spec};
 use bu_roff::{clock::Clock, Device};
-use std::{collections::HashSet, ffi::OsString, fmt::Write as _, process::ExitCode};
+use std::{
+    collections::HashSet, ffi::OsString, fmt::Write as _, io::Write as _, process::ExitCode,
+};
 
 const NAME: &str = "post-grohtml";
 pub(crate) const SYNOPSIS: &str = "\
@@ -83,6 +85,8 @@ pub(crate) struct Plan {
     size: i64,
     level: i64,
     now: String,
+    /// The page can be a stranger's, and has no markup of its own.
+    pub stranger: bool,
 }
 
 pub(crate) fn plan(options: &[OptionValue<'_>]) -> Result<Plan, String> {
@@ -103,6 +107,7 @@ pub(crate) fn plan(options: &[OptionValue<'_>]) -> Result<Plan, String> {
         now: Clock::read()
             .map_err(|why| format!(" fatal error: {why}"))?
             .told(),
+        stranger: false,
     };
     for option in options {
         let value = option.value.unwrap_or_default().to_string_lossy();
@@ -256,14 +261,13 @@ fn hex(color: Color) -> String {
 }
 
 /// An address that a browser may follow. A page must not run a program in it.
-fn safe(target: &str) -> bool {
-    let scheme: String = target
-        .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
-        .take_while(|c| *c != ':')
-        .collect::<String>()
-        .to_ascii_lowercase();
-    !matches!(scheme.as_str(), "javascript" | "vbscript" | "data")
+fn safe(target: &str, stranger: bool) -> bool {
+    let scheme = crate::source::scheme(target).unwrap_or_default();
+    match scheme.as_str() {
+        "javascript" | "vbscript" | "data" => false,
+        "file" => !stranger,
+        _ => true,
+    }
 }
 
 impl Line {
@@ -389,7 +393,7 @@ impl Page {
     fn put(&mut self, state: &State, fonts: &Fonts, text: &str) -> i64 {
         // The same character twice in one place is a bold one of a printer.
         let twice = state.h < self.line.end && self.line.plain.ends_with(text);
-        let width = bu_roff::columns(text.as_bytes()) as i64 * COLUMN;
+        let width = bu_roff::glyph_columns(text) * COLUMN;
         if twice && !text.is_empty() {
             return width;
         }
@@ -737,10 +741,33 @@ impl Page {
         }
     }
 
+    /// Leave markup out that the preprocessors did not write.
+    fn refuse(&mut self, what: &str) {
+        self.errors
+            .push(format!("warning: markup is left out: '{what}'"));
+    }
+
     /// What the formatter and the preprocessors of this project say.
     fn tag(&mut self, state: &State, tag: &str) {
         let (name, value) = tag.split_once(' ').unwrap_or((tag, ""));
         let number = value.trim().parse().unwrap_or(0);
+        // What goes into the page as it is, and the element that it is in.
+        let word = |value: &str| {
+            let known = |c: char| c.is_ascii_alphanumeric() || "#.".contains(c);
+            value.chars().all(known)
+        };
+        let written = match (name, value.split_once(' ')) {
+            ("table", Some((_, style))) => format!("<div style=\"{style}\">"),
+            ("draw", Some((how, element))) if word(how) => format!("<{element}>"),
+            ("draw", _) => "<".into(),
+            ("label", _) => format!("<text {value}>"),
+            ("td", _) if !value.starts_with("<td") => "<".into(),
+            ("td" | "block" | "picture", _) => value.to_owned(),
+            _ => String::new(),
+        };
+        if !crate::markup::is_known(&written, self.plan.stranger) {
+            return self.refuse(name);
+        }
         match name {
             "fi" => self.fill = number != 0,
             "ce" | "rj" => {
@@ -982,12 +1009,13 @@ impl Page {
                 let ways = format!("<p>[ {} ]</p>\n", ways.join(" | "));
                 let page = self.head(&title) + &ways + &rule + part + &rule + &ways + &self.foot();
                 let path = format!("{stem}-{n}.html");
-                write_beside(&path, page.as_bytes()).map_err(|e| {
-                    format!(
-                        " fatal error: can't write '{path}': {}",
-                        bu_diag::file_error(&e)
-                    )
-                })?;
+                bu_sys::replace_file(path.as_ref(), 0o666, |file| file.write_all(page.as_bytes()))
+                    .map_err(|e| {
+                        format!(
+                            " fatal error: can't write '{path}': {}",
+                            bu_diag::file_error(&e)
+                        )
+                    })?;
             }
         }
         let document = first + &rule + &self.foot();
@@ -998,16 +1026,6 @@ impl Page {
 /// A file's name without its folder, for a link to one in the same folder.
 fn file_name(stem: &str) -> String {
     stem.rsplit('/').next().unwrap_or(stem).to_owned()
-}
-
-/// Write a file under another name first, so that no half of it is ever there.
-fn write_beside(path: &str, text: &[u8]) -> std::io::Result<()> {
-    let beside = format!("{path}.{}", std::process::id());
-    let written = std::fs::write(&beside, text).and_then(|()| std::fs::rename(&beside, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&beside);
-    }
-    written
 }
 
 impl Driver for Page {
@@ -1069,10 +1087,14 @@ impl Driver for Page {
         if let Some(tag) = command.strip_prefix("devtag:.") {
             self.tag(state, tag);
         } else if let Some(text) = command.strip_prefix("html:") {
+            if self.plan.stranger && !crate::markup::is_known(text, true) {
+                return self.refuse("html:");
+            }
             self.raw(state, text.strip_prefix(' ').unwrap_or(text));
         } else if let Some(target) = command.strip_prefix("tty: link") {
             let target = target.trim();
-            self.link = (!target.is_empty() && safe(target)).then(|| target.to_owned());
+            let safe = !target.is_empty() && safe(target, self.plan.stranger);
+            self.link = safe.then(|| target.to_owned());
         }
     }
 

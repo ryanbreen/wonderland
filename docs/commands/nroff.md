@@ -99,8 +99,11 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 - **`-z`**\
   Print only the diagnostics.
 
-- **`-b`**, **`-C`**, **`-e`**, **`-q`**, **`-s`**, **`-S`**\
-  Accepted for compatibility. Without `-U` the formatter always works as with `-S`: a document cannot run programs or write files. For equations, use [neqn(1)](neqn.md) before nroff, or groff `-e` `-Tutf8`.
+- **`-S`**\
+  Let the document run no commands and write no files. That is the usual way. Of `-S` and `-U`, the last one counts.
+
+- **`-b`**, **`-C`**, **`-e`**, **`-q`**, **`-s`**\
+  Accepted for compatibility. For equations, use [neqn(1)](neqn.md) before nroff, or groff `-e` `-Tutf8`.
 
 - **`-E`**\
   Print no warnings.
@@ -127,7 +130,7 @@ With `-mdoc`, .Nm without a name shows the first one that the page gave, in any 
 
 ## Exit status
 
-0 on success, 1 when a file could not be read or formatted, and 2 for a usage error. Warnings do not change the status.
+0 on success, 1 when a file could not be read or formatted, or a picture had a mistake and was left out, and 2 for a usage error. Warnings do not change the status.
 
 ## Environment
 

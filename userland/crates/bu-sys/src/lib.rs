@@ -161,7 +161,7 @@ pub use trust::system_trusts;
 #[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
 pub mod watch;
-pub use scratch::ScratchFile;
+pub use scratch::{replace_file, ScratchFile};
 use std::io::{self, Write};
 use std::process::ExitCode;
 pub use stdio::{

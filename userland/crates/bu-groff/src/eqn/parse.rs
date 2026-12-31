@@ -499,7 +499,10 @@ impl<'a> Parser<'a> {
             }
             "include" | "copy" => {
                 let name = self.name(word)?;
-                let text = crate::source::named(name.as_ref(), &[])
+                let text = self
+                    .state
+                    .reach
+                    .read(name.as_ref(), &[])
                     .map_err(|e| format!("can't open '{name}': {}", bu_diag::file_error(&e)))?;
                 let text = crate::source::characters(&text);
                 let lines = text

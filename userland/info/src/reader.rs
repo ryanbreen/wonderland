@@ -218,6 +218,9 @@ fn go(
         if std::mem::take(&mut reader.redraw) {
             screen.invalidate();
         }
+        // With no time at all, no key that sends more than one byte would come through.
+        let key_time = reader.settings.number("key-time").max(1);
+        decoder.key_time = Some(Duration::from_millis(key_time as u64));
         if *mouse != reader.settings.on("mouse") {
             *mouse = !*mouse;
             track(*mouse)?;
@@ -2322,6 +2325,19 @@ mod tests {
             assert!(row < rows && column < width);
             let used: usize = windows(&reader).0.iter().map(|tall| tall + 1).sum();
             assert_eq!(used, rows.saturating_sub(1).max(2));
+        }
+    }
+
+    #[test]
+    fn windows_for_several_nodes_fit_any_screen() {
+        let desk = Desk::new("several", THREE);
+        for (rows, stays) in (1..14).flat_map(|rows| [(rows, false), (rows, true)]) {
+            let mut reader = desk.open("One", rows, false);
+            let places = ["One", "Two"].map(|node| desk.library.go(&format!("(m){node}"), None));
+            let subjects = places.map(|place| Subject::Place(place.unwrap().source));
+            reader.open_all(subjects.into(), stays);
+            let used: usize = windows(&reader).0.iter().map(|tall| tall + 1).sum();
+            assert_eq!(used, rows.saturating_sub(1).max(2), "{rows} {stays}");
         }
     }
 

@@ -166,20 +166,15 @@ impl Troff<'_> {
 
     /// A file that a request names, in the folders of -I or the current one.
     pub(crate) fn found(&self, file: &str) -> std::path::PathBuf {
-        let path = Path::new(file);
-        let folders = self.settings.folders.iter();
-        let found = folders
-            .filter(|_| path.is_relative())
-            .map(|folder| folder.join(path))
-            .find(|path| path.exists());
-        found.unwrap_or_else(|| path.to_owned())
+        let folders = &self.settings.folders;
+        self.settings.reach.find(Path::new(file), folders)
     }
 
     /// `.psbb`: the corners of the picture in a PostScript file.
     pub(crate) fn bounding_box(&mut self) {
         let file = self.rest_text();
         let mut corners = [0; 4];
-        match File::open(self.found(&file)) {
+        match self.settings.reach.open(&self.found(&file)) {
             Ok(open) => {
                 let mut data = Vec::new();
                 let _ = open.take(COMMENTS).read_to_end(&mut data);

@@ -4,7 +4,7 @@
 
 Format documents for a printer, a terminal, or a browser.
 
-Compared with **GNU groff 1.23.0**, the version in Debian 13, in 75 of its [92 test cases](../../userland/groff/suite).
+Compared with **GNU groff 1.23.0**, the version in Debian 13, in 78 of its [95 test cases](../../userland/groff/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -47,6 +47,10 @@ groff stands for a row of programs, each of which is a command too. The preproce
 The packages ms, me, mm, and mom are not here. Their files work when a folder of `-M` has them.
 
 The devices are those above. There are none for TeX's dvi, for particular printers of Canon and HP, or for the X Window System, and no other fonts can be added. A preprocessor for bibliographies, refer, is not here either.
+
+A character of East Asia is two columns wide on a terminal, and here the text after it begins there. The original counts one column.
+
+Without `-U`, a mark that lets a viewer of pdf run a program or open a file is left out with a warning.
 
 Line and page breaks come out where the original has them, for the same measures of the same fonts. What these requests ask for is left out: `.backtrace`, `.brnl`, `.brpnl`, `.cp`, `.hpf`, `.hpfa`, `.hpfcode`, `.pev`, `.pm`, `.pnr`, `.ptr`, `.spreadwarn`, `.troff`, and `.warnscale`.
 
@@ -121,7 +125,7 @@ Line and page breaks come out where the original has them, for the same measures
   Set a register. Without =, the name is the first letter. [nroff(1)](nroff.md) names those of manual pages.
 
 - **`-S`**\
-  Let the document run no commands and write no files. That is the usual way.
+  Let the document run no commands and write no files. That is the usual way. Of `-S` and `-U`, the last one counts, and those of `GROFF_OPTIONS` come before those of the command line.
 
 - **`-U`**\
   Allow a document to run commands and write files. Use it only for a document that you trust.
@@ -185,7 +189,7 @@ For pdf there are the macros that [gropdf(1)](gropdf.md) describes, for bookmark
 
 ## Exit status
 
-0 on success, 1 when a file could not be read or formatted, or after a usage error, and 3 when the device is not known or its driver could not go on. Warnings do not change the status.
+0 on success, 1 when a file could not be read or formatted, when a picture had a mistake and was left out, or after a usage error, and 3 when the device is not known or its driver could not go on. Warnings do not change the status.
 
 ## Environment
 

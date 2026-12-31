@@ -105,7 +105,6 @@ impl Plan {
                 "c" | "C" => settings.colorless = true,
                 "E" => plan.quiet = true,
                 "i" => plan.stdin_last = true,
-                "U" => settings.unsafer = true,
                 "z" => plan.silent = true,
                 "f" => settings.family = Some(value.into_owned()),
                 "m" => source::package(settings, &value, &packages)
@@ -128,6 +127,7 @@ impl Plan {
                 _ => (),
             }
         }
+        plan.settings.unsafer = source::is_unsafer(&parsed.options);
         plan.settings.folders.clone_from(&plan.folders);
         Ok(plan)
     }

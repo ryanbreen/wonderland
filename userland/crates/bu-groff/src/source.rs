@@ -7,7 +7,24 @@ use std::{
     process::ExitCode,
 };
 
-use bu_roff::Settings;
+use bu_opt::OptionValue;
+use bu_roff::{Reach, Settings};
+
+/// Whether documents may run commands and write files: the last of -S and -U says so.
+pub fn is_unsafer(options: &[OptionValue<'_>]) -> bool {
+    let mut names = options.iter().rev().map(|o| o.name);
+    names.find(|name| matches!(*name, "S" | "U")) == Some("U")
+}
+
+/// What an address begins with, such as `https`, as a browser reads it.
+pub fn scheme(address: &str) -> Option<String> {
+    let read = |c: &char| !c.is_whitespace() && !c.is_control();
+    let address: String = address.chars().filter(read).collect();
+    let end = address.find([':', '/', '?', '#'])?;
+    address[end..]
+        .starts_with(':')
+        .then(|| address[..end].to_ascii_lowercase())
+}
 
 /// `NAME=VALUE`, or a one-letter name with its value after it.
 pub fn assignment(text: &str) -> (String, String) {
@@ -80,23 +97,9 @@ pub fn read(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
         io::stdin().lock().read_to_end(&mut text)?;
         return Ok(text);
     }
-    File::open(found(file, folders))?.read_to_end(&mut text)?;
+    let path = Reach::Any.find(Path::new(file), folders);
+    File::open(path)?.read_to_end(&mut text)?;
     Ok(text)
-}
-
-/// A file that a document names.
-pub fn named(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
-    bu_roff::read_named(&found(file, folders))
-}
-
-fn found(file: &OsStr, folders: &[PathBuf]) -> PathBuf {
-    let path = Path::new(file);
-    folders
-        .iter()
-        .filter(|_| path.is_relative())
-        .map(|folder| folder.join(path))
-        .find(|path| path.exists())
-        .unwrap_or_else(|| path.to_owned())
 }
 
 /// What a `.lf` request says of the next line: its number, and the name of its file.

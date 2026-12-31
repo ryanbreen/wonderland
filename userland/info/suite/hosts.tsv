@@ -20,6 +20,10 @@ files	stdout	freebsd
 files	stdout	macos
 find-menu	stdout	freebsd
 find-menu	stdout	macos
+first-node	stdout	freebsd
+first-node	stdout	macos
+first-node-by-path	stdout	freebsd
+first-node-by-path	stdout	macos
 index	stdout	freebsd
 index	stdout	macos
 index-order	stdout	freebsd
