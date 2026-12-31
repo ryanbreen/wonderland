@@ -121,7 +121,7 @@ From the weakest to the strongest:
   Run lines for each item of a list or a blob, for each character of a text, or as long as something holds. `:continue` goes on with the next round, and `:break` leaves the loop. `:for [a, b] in LIST` takes items that are lists apart.
 
 - **`:try`**, **`:cat[ch] /PATTERN/`**, **`:fina[lly]`**, **`:endt[ry]`**, **`:th[row] EXPRESSION`**\
-  Run lines, and after an error, `Ctrl-C`, or a `:throw` those after the first `:catch` whose pattern fits. `v:exception` says what it was, and `v:throwpoint` where. An error of a command reads as `Vim(COMMAND):E121:` and so on, and `Ctrl-C` as `Vim:Interrupt`. The lines after `:finally` always run. A `:break`, a `:continue`, or a `:throw` among them takes the place of a `:return` or an error that waits for them.
+  Run lines, and after an error, `Ctrl-C`, or a `:throw` those after the first `:catch` whose pattern fits. `v:exception` says what it was, and `v:throwpoint` where. An error of a command reads as `Vim(COMMAND):E121:` and so on, and `Ctrl-C` as `Vim:Interrupt`. One `:catch` runs at most, and an error in it goes on to what is around the `:try`. The lines after `:finally` always run. A `:break`, a `:continue`, or a `:throw` among them takes the place of a `:return` or an error that waits for them.
 
 - **`:fu[nction][!] NAME(ARGUMENTS) [range] [abort] [dict] [closure]`**, **`:retu[rn] EXPRESSION`**, **`:endf[unction]`**, **`:delf[unction] NAME`**\
   Make a function, and with ! in the place of another. Its name starts with a capital letter or `s:`, or is `dict.NAME` or `file#NAME`, for which vi reads autoload/file.vim below the folders of runtimepath and in packages. `NAME = VALUE` gives an argument a usual value, and `...` takes any number more. With abort it ends at its first error, with range it runs once for all lines, from a:firstline to a:lastline, with dict it has `self`, and with closure the variables of the function around it. `:function` alone, or with a name, lists them.
@@ -139,7 +139,7 @@ From the weakest to the strongest:
   Read a file of commands, read the first one of that name below the folders of runtimepath, or each one with !, read no more of this one, and list those that were read. WHERE is `start`, `opt`, `pack`, or `all`, for the folders of packages.
 
 - **`:sil[ent][!] COMMAND`**, **`:san[dbox] COMMAND`**, **`:norm[al][!] KEYS`**\
-  Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
+  Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
 
 `<sfile>`, `<script>`, `<stack>`, `<slnum>`, and `<sflnum>` in `expand()` and in a command stand for the place that runs now, and `<SID>` in a mapping for the `s:` of its file.
 
@@ -173,13 +173,13 @@ echo Count(['a', 'b', 'a'], 2) Point.new(12).Far()
 ```
 
 - **`:vim9s[cript] [noclear]`**, **`:vim9[cmd] COMMAND`**, **`:leg[acy] COMMAND`**\
-  Start a file of this language, run one command in it from elsewhere, and run one in the older language. With noclear a file that is read again keeps its names.
+  Start a file of this language, run one command in it from elsewhere, and run one in the older language. A file that is read again starts anew: its variables, their types, and their locks are new ones, and a function from before that wants an old variable gets the error E1149. With noclear the file keeps its names.
 
 - **`:var NAME: TYPE = VALUE`**, **`:final NAME = VALUE`**, **`:cons[t] NAME = VALUE`**\
   Make a variable, one that always has the same list or other value, and one whose value cannot change either. Without a type it gets that of its value. After that `NAME = VALUE` changes it, without `:let`. `[a, b; rest] = LIST` takes a list apart, and `+=` and the like work as with `:let`. A name ends with the block in `{ }`, the loop, or the function that has it.
 
 - **`bool`**, **`number`**, **`float`**, **`string`**, **`blob`**, **`any`**, **`func`**, **`job`**, **`channel`**, **`list<TYPE>`**, **`dict<TYPE>`**, **`func(TYPE, ?TYPE, ...list<TYPE>): TYPE`**, **`object<NAME>`**\
-  The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. What a script puts into a dictionary through a name of the type any is not checked. true, false, null, `null_list`, and the like are values.
+  The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. What a script puts into a dictionary through a name of the type any is not checked. A list or a dictionary that was in a variable with a type keeps to that in both languages: `add()`, `insert()`, `extend()`, and `+=` ask it. In the older language, `map()` and a value for one item do not, and a copy has no type. true, false, null, `null_list`, and the like are values.
 
 - **`:def[!] NAME(NAME: TYPE, NAME = VALUE, ...NAME: list<TYPE>): TYPE`**, **`:enddef`**\
   Make a function. An argument with a value can be left out, or given as v:none. A function in a function sees the variables around it, also after that one ended. `:function` makes one of the older language.

@@ -313,13 +313,17 @@ impl<T: Default + Items> Shared<T> {
     pub fn item(&self) -> Option<Rc<vim9::Type>> {
         self.item.borrow().clone()
     }
-    /// Say what the items are. That they can be anything says nothing.
-    pub fn declare(&self, item: &Rc<vim9::Type>) {
+    /// Say what the items are, and find out if that is new. That they can be anything says
+    /// nothing.
+    pub fn declare(&self, item: &Rc<vim9::Type>) -> bool {
         let mut own = self.item.borrow_mut();
         let free = own.as_ref().is_none_or(|own| own.is_open());
-        if free && !(own.is_some() && item.is_open()) && !matches!(**item, vim9::Type::Unknown) {
+        let new = free && !(own.is_some() && item.is_open());
+        let new = new && !matches!(**item, vim9::Type::Unknown);
+        if new {
             *own = Some(item.clone());
         }
+        new
     }
     /// The type of the items and that of the first of some new ones that can't be one. Whatever
     /// puts a value into a list or a dictionary asks this before it does, unless the compiler

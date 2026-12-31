@@ -712,7 +712,7 @@ impl<'a> Compiler<'a> {
                 let value = compiler.expression()?;
                 let value = match &returns {
                     Some(want) if !matches!(want, Type::Void) => {
-                        compiler.fitting(value, want, 0)?
+                        compiler.wanted(value, want, 0)?
                     }
                     _ => {
                         if let Some(making) = compiler.makings.last_mut() {
@@ -829,6 +829,10 @@ impl Editor {
                 self.detail = format!("E1091: Function is not compiled: {name}").into_bytes();
                 return Err(crate::functions::WHOLE);
             }
+            State::Gone => {
+                self.detail = def.name.to_vec();
+                return Err("E933: Function was deleted:");
+            }
             State::Starts => {
                 self.detail = b"E1271: Compiling closure without context: ".to_vec();
                 return Err(crate::functions::WHOLE);
@@ -845,22 +849,20 @@ impl Editor {
         let before = self.speak(Some(def.scope.clone()));
         // It can read files, which have to stay in the sandbox as the function does.
         self.sandboxes += usize::from(def.boxed);
+        let refusals = self.nine.refusals;
         let made = self.code_of(def, out);
         self.sandboxes -= usize::from(def.boxed);
         self.speak(before);
         self.script = script;
         self.sources.pop();
-        match made {
-            Ok(code) => {
-                let code = Rc::new(code);
-                def.state.replace(State::Made(code.clone()));
-                Ok(code)
-            }
-            Err(error) => {
-                def.state.replace(State::Wrong);
-                Err(error)
-            }
-        }
+        let made = made.map(Rc::new);
+        def.state.replace(match &made {
+            // A script that only the sandbox refused can be there the next time.
+            _ if refusals != self.nine.refusals => State::Waits,
+            Ok(code) => State::Made(code.clone()),
+            Err(_) => State::Wrong,
+        });
+        made
     }
     fn code_of(&mut self, def: &Rc<Def>, out: &mut dyn Write) -> Result<Code> {
         let mut boxes = HashSet::new();

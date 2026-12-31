@@ -79,9 +79,6 @@ pub(crate) struct Scope {
     pub wrong: Cell<bool>,
     /// What stands in front of the names that others use, if the file is one of autoload.
     pub prefix: RefCell<Option<Vec<u8>>>,
-    /// The variables that it had when it was read the last time, for the functions that have
-    /// them.
-    pub before: RefCell<HashMap<Vec<u8>, Slot>>,
 }
 impl Scope {
     pub fn within(around: &Rc<Scope>) -> Rc<Self> {
@@ -117,25 +114,15 @@ impl Scope {
     pub fn add(&self, name: &[u8], entry: Entry) {
         self.names.borrow_mut().insert(name.to_vec(), entry);
     }
-    /// A place for a new variable: the one that it had before the script was read again.
-    pub fn slot(&self, name: &[u8], value: Value) -> Slot {
-        match self.before.borrow_mut().remove(name) {
-            Some(slot) => {
-                let old = slot.replace(value);
-                drop(old);
-                slot
-            }
-            None => Rc::new(RefCell::new(value)),
-        }
-    }
-    /// Forget all names, because the script is read again.
-    pub fn clear(&self) {
+    /// Forget all names, because the script is read again, and give back the variables. No new
+    /// one gets the place of an old one: a function from before was made for the type of what
+    /// was there, and a lock, :const, and a type belong to the variable that had them.
+    pub fn clear(&self) -> Vec<Rc<Var>> {
         let names = std::mem::take(&mut *self.names.borrow_mut());
-        let mut before = self.before.borrow_mut();
-        for (name, entry) in names {
-            if let Entry::Var(var) = entry {
-                before.insert(name, var.slot.clone());
-            }
-        }
+        let vars = names.into_values().filter_map(|entry| match entry {
+            Entry::Var(var) => Some(var),
+            _ => None,
+        });
+        vars.collect()
     }
 }

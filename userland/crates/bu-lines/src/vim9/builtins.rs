@@ -487,6 +487,16 @@ pub(super) fn item_of_map(given: &[Value], free: Free) -> Option<Rc<Type>> {
         _ => None,
     }
 }
+/// The same where map() is called by its name or by a value that has it.
+pub(super) fn item_of_called(callee: &Value, given: &[Value]) -> Option<Rc<Type>> {
+    let (name, first) = match callee {
+        Value::Function(callee) if callee.function.is_none() => (&callee.name, callee.given.first()),
+        Value::Text(name) => (name, None),
+        _ => return None,
+    };
+    let first = first.or_else(|| given.first()).filter(|_| name == b"map")?;
+    item_of_map(std::slice::from_ref(first), Free::Never)
+}
 impl Editor {
     /// Fail if what a function made for map() can't be an item. This comes before it is one.
     pub(crate) fn may_map(&mut self, item: Option<&Rc<Type>>, made: &Value) -> Result<()> {

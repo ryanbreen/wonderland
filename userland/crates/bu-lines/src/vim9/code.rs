@@ -271,6 +271,8 @@ pub(crate) enum State {
     Starts,
     Made(Rc<Code>),
     Wrong,
+    /// Its script was read again, and this is no function of it any more.
+    Gone,
 }
 
 /// A function of Vim9 script.

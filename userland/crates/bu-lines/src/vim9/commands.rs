@@ -859,15 +859,16 @@ impl Compiler<'_> {
     }
     fn gives(&mut self, mut goal: Goal, kind: &Type, value: Typed) -> Result<What> {
         let value = self.wanted(value, kind, 0)?;
-        let value = match value {
+        let value = match (value, &goal.target) {
             // The check is made once, where the value goes.
-            Expr::Check(value, kind, 0)
-                if matches!(goal.target, Target::Shared(_)) && self.loose() =>
-            {
+            (Expr::Check(value, kind, 0), Target::Shared(_)) if self.loose() => {
                 goal.check = Some(kind);
                 *value
             }
-            value => value,
+            (value, Target::Local(_) | Target::Cell(_) | Target::Outer(_) | Target::Shared(_)) => {
+                marked(value, kind)
+            }
+            (value, _) => value,
         };
         Ok(What::Set(goal, value))
     }
@@ -1123,7 +1124,9 @@ impl Compiler<'_> {
             }
         }
         let goals = goals.into_iter().map(|(mut goal, kind)| {
-            if kind.takes(&item) != Fit::Yes || item.is_open() && !kind.is_open() {
+            // A list or a dictionary gets to know there what its items are.
+            let holds = matches!(kind, Type::List(_) | Type::Dict(_));
+            if holds || kind.takes(&item) != Fit::Yes || item.is_open() && !kind.is_open() {
                 goal.check = Some(Rc::new(kind));
             }
             goal
@@ -1432,7 +1435,7 @@ impl Compiler<'_> {
         let is_function = matches!(value.kind, Type::Function(_));
         let (kind, code) = match kind {
             Some(kind) => {
-                let code = self.wanted(value, &kind, 0)?;
+                let code = marked(self.wanted(value, &kind, 0)?, &kind);
                 (kind, code)
             }
             None => {
@@ -1474,7 +1477,7 @@ impl Compiler<'_> {
             return Ok(What::Nothing);
         }
         if self.loose() {
-            let var = super::scopes::Var::new(self.scope.slot(name, first), kind, hold);
+            let var = super::scopes::Var::new(Rc::new(first.into()), kind, hold);
             self.scope.add(name, Entry::Var(var));
             return Ok(What::Nothing);
         }
@@ -2133,7 +2136,7 @@ impl Compiler<'_> {
                 self.fail("E1096: Returning a value in a function without a return type")
             }
             Some(kind) => {
-                let code = self.fitting(value, &kind, 0)?;
+                let code = self.wanted(value, &kind, 0)?;
                 Ok(What::Return(Some(code)))
             }
             None => {

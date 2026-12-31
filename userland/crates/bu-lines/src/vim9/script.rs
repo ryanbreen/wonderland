@@ -13,7 +13,7 @@ use super::{
     ALREADY,
 };
 use crate::{
-    functions::{Body, Function, Lines},
+    functions::{Function, Lines},
     script::{ends_there, full_name, marker_of, THROWN},
     value::Value,
     Editor, Input, Result,
@@ -566,8 +566,8 @@ impl Compiler<'_> {
         let mut thrown = None;
         let mut here = body;
         let mut last = false;
-        // What ends the script after :finally, and whether a :catch with a wrong pattern makes
-        // those after it go by. Measured.
+        // What ends the script after :finally, and whether the parts with :catch go by: one had
+        // its turn, or one had a wrong pattern. Measured.
         let (mut stops, mut goes_by) = (None, false);
         loop {
             match result {
@@ -657,6 +657,8 @@ impl Compiler<'_> {
                 false
             });
             if caught {
+                // No other :catch gets what this one throws.
+                goes_by = true;
                 self.editor.caught = thrown.take();
                 result = self.block_now(ends);
             } else {
@@ -744,9 +746,7 @@ impl Compiler<'_> {
         if name == b"_" {
             return Ok(());
         }
-        let slot = slot.unwrap_or_else(|| self.scope.slot(name, value));
-        // One that was there before the script was read again is a new one now.
-        self.editor.nine.locked.remove(&Rc::as_ptr(&slot));
+        let slot = slot.unwrap_or_else(|| Rc::new(value.into()));
         self.scope.add(name, Entry::Var(Var::new(slot, kind, hold)));
         Ok(())
     }
@@ -987,10 +987,16 @@ impl Compiler<'_> {
             return self.fail_here("E1173: Text found after enddef: ");
         }
         self.ends()?;
-        let function = super::function_of(self.editor, &def, Rc::default(), None);
+        let function = super::function_of(self.editor, &def, Rc::default(), None, true);
         let mut function = (*function).clone();
         function.read = self.editor.reading;
-        self.editor.functions.insert(whole, Rc::new(function));
+        let old = self.editor.functions.insert(whole, Rc::new(function));
+        if let Some(old) = old.as_ref().and_then(|old| super::def_of(old)) {
+            // The one that a file of autoload had before, for those who know it.
+            if prefix.is_some() && !global {
+                old.state.replace(State::Gone);
+            }
+        }
         if !global && self.scope.new {
             self.scope.add(&short, Entry::Function(def));
         }
@@ -1175,6 +1181,10 @@ impl Compiler<'_> {
         self.scope.add(&name, Entry::Import(import.clone()));
         if !late {
             let script = self.editor.load_import(&import, self.out)?;
+            if self.editor.nine.refused.contains(&script) {
+                self.scope.names.borrow_mut().remove(&name);
+                return Err(ALREADY);
+            }
             let scope = self.editor.nine.scripts.get(&script);
             if scope.is_some_and(|scope| scope.wrong.get()) {
                 // The error was said, and what needs that script does not run either.
@@ -1251,7 +1261,10 @@ impl Editor {
             .position(|script| *script == import.file);
         let known = known
             .map(|at| at + 1)
-            .filter(|script| self.nine.scripts.contains_key(script));
+            .filter(|script| match self.nine.refused.contains(script) {
+                true => self.is_boxed(),
+                false => self.nine.scripts.contains_key(script),
+            });
         let script = match known {
             Some(script) => script,
             None => {
@@ -1260,7 +1273,11 @@ impl Editor {
                 self.number_of_script(&import.file)
             }
         };
-        import.script.set(script);
+        match self.nine.refused.contains(&script) {
+            // Who asks again outside gets it.
+            true => self.nine.refusals += 1,
+            false => import.script.set(script),
+        }
         Ok(script)
     }
     /// What a script exports with a name.
@@ -1385,6 +1402,12 @@ impl Editor {
             *next = None;
             if self.is_boxed() {
                 // Measured: a script of this language is not read in the sandbox.
+                // One that nothing read before counts as not read then, for who needs it outside.
+                let known = self.nine.scripts.get(&self.script);
+                if !known.is_some_and(|scope| scope.new) {
+                    self.nine.refused.insert(self.script);
+                }
+                self.nine.refusals += 1;
                 self.detail = b"vim9script".to_vec();
                 let error = self.caught_error("E48: Not allowed in sandbox:", b"vim9script");
                 return Some(Err(error));
@@ -1530,17 +1553,12 @@ impl Editor {
             })
         });
         if !keeps {
-            scope.clear();
-            let own = format!("<SNR>{script}_").into_bytes();
-            self.functions.retain(|name, function| {
-                !(function.script == script
-                    && matches!(function.body, Body::Nine(_))
-                    && name.starts_with(&own))
-            });
+            self.forget_names(&scope);
         }
         let file = self.sources.last().and_then(|source| source.file.clone());
         scope.prefix.replace(file.as_deref().and_then(prefix_of));
         self.nine.scripts.insert(script, scope.clone());
+        self.nine.refused.remove(&script);
         let before = self.speak(Some(scope.clone()));
         let place = Place {
             row: at + 1,

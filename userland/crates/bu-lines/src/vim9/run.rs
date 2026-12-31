@@ -206,7 +206,10 @@ impl<'a> Machine<'a> {
             Expr::Value(value) => see(value),
             Expr::Cell(at) => see(&self.cell(*at).borrow()),
             Expr::Outer(at) => see(&self.outer(*at).borrow()),
-            Expr::Shared(slot) => see(&slot.borrow()),
+            Expr::Shared(slot) => match &*slot.borrow() {
+                Value::Alias(_) => return self.gone(),
+                value => see(value),
+            },
             code => see(&self.value(code)?),
         })
     }
@@ -495,6 +498,16 @@ impl<'a> Machine<'a> {
             .map(|n| n as i64)
             .ok_or("E701: Invalid type for len()")
     }
+    /// A variable of a script is wanted that was read again since the function was made. There
+    /// is `Value::Alias` in its place, which no variable has.
+    #[cold]
+    fn gone<T>(&mut self) -> Result<T> {
+        let function = self.editor.sources.iter().rev().find(|one| one.function);
+        let name = function.map_or(String::new(), |one| shown(&one.name));
+        self.fail(format!(
+            "E1149: Script variable is invalid after reload in function {name}"
+        ))
+    }
     fn all(&mut self, codes: &[Expr]) -> Result<Vec<Value>> {
         codes.iter().map(|code| self.value(code)).collect()
     }
@@ -505,7 +518,10 @@ impl<'a> Machine<'a> {
             Expr::Local(at) => self.local(*at).clone(),
             Expr::Cell(at) => self.cell(*at).borrow().clone(),
             Expr::Outer(at) => self.outer(*at).borrow().clone(),
-            Expr::Shared(slot) => slot.borrow().clone(),
+            Expr::Shared(slot) => match &*slot.borrow() {
+                Value::Alias(_) => return self.gone(),
+                value => value.clone(),
+            },
             Expr::Math(..) | Expr::Length(_) => Number(self.number(code)?),
             Expr::Compare(..)
             | Expr::TextCompare(..)
@@ -636,11 +652,8 @@ impl<'a> Machine<'a> {
                 match &value {
                     Value::List(list) => {
                         let items = list.items.borrow();
-                        let part = List::new(items[between(from, to, items.len())].to_vec());
-                        if let Some(item) = list.item() {
-                            part.declare(&item);
-                        }
-                        Value::List(part)
+                        // Measured: a part of a list is a new one, which can take anything.
+                        Value::from(items[between(from, to, items.len())].to_vec())
                     }
                     Value::Blob(bytes) => {
                         let bytes = bytes.items.borrow();
@@ -708,12 +721,8 @@ impl<'a> Machine<'a> {
                 let object = self.value(object)?;
                 let object = self.object(object)?;
                 let def = object.class.methods.borrow()[*place].def.clone();
-                super::value_of(
-                    self.editor,
-                    &def,
-                    Rc::default(),
-                    Some(Value::Object(Some(object))),
-                )
+                let object = Some(Value::Object(Some(object)));
+                super::new_def(self.editor, &def, Rc::default(), object)
             }
             Expr::Builtin(name, found, given) => return self.builtin(name, *found, given),
             Expr::CallNamed(name, given) => {
@@ -742,16 +751,16 @@ impl<'a> Machine<'a> {
                     }
                 }
                 let given = self.all(given)?;
-                self.outside(|editor, out| editor.call_value(&callee, given, out))?
+                self.call_other(&callee, given)?
             }
             Expr::Closure(def, outer) => {
                 let outer: Vec<Slot> = outer.iter().map(|code| self.slot(code)).collect();
                 for slot in &outer {
                     crate::cycles::know_slot(slot);
                 }
-                super::value_of(self.editor, def, outer.into(), None)
+                super::new_def(self.editor, def, outer.into(), None)
             }
-            Expr::Function(def) => super::value_of(self.editor, def, Rc::default(), None),
+            Expr::Function(def) => super::named_def(self.editor, def),
             Expr::Check(of, kind, argument) => {
                 let value = self.value(of)?;
                 self.checked(value, kind, *argument)?
@@ -770,6 +779,14 @@ impl<'a> Machine<'a> {
             Expr::Fail(error, about) => return self.blame(about, error),
         })
     }
+    /// Call what is no function of this language. One is map(), which has to know the type.
+    #[inline(never)]
+    fn call_other(&mut self, callee: &Value, given: Vec<Value>) -> Result<Value> {
+        self.editor.nine.maps = builtins::item_of_called(callee, &given);
+        let value = self.outside(|editor, out| editor.call_value(callee, given, out));
+        self.editor.nine.maps = None;
+        value
+    }
     /// A function of a script that is read now.
     fn called_there(&mut self, import: &Import, name: &[u8]) -> Result<Value> {
         let entry = self.outside(|editor, out| editor.exported_by(import, name, out));
@@ -783,7 +800,7 @@ impl<'a> Machine<'a> {
         match (known, entry) {
             // Measured: whether the script exports a function is not asked.
             (Some(Entry::Function(def)), _) => {
-                Ok(super::value_of(self.editor, &def, Rc::default(), None))
+                Ok(super::named_def(self.editor, &def))
             }
             (Some(Entry::Var(var)), Ok(_)) => Ok(var.slot.borrow().clone()),
             (_, Err(error)) if !self.editor.detail.starts_with(b"E104") => Err(error),
@@ -811,7 +828,6 @@ impl<'a> Machine<'a> {
             let have = Type::exactly(&value);
             return self.fail(super::expressions::mismatch(kind, &have, argument));
         }
-        kind.mark(&value);
         Ok(value)
     }
     /// Run a part of the editor that can call functions of a script again.
@@ -900,12 +916,8 @@ impl<'a> Machine<'a> {
                 }
                 if let Some((_, method)) = object.class.method(name) {
                     let object = Value::Object(Some(object.clone()));
-                    return Ok(super::value_of(
-                        self.editor,
-                        &method.def,
-                        Rc::default(),
-                        Some(object),
-                    ));
+                    let own = Rc::default();
+                    return Ok(super::new_def(self.editor, &method.def, own, Some(object)));
                 }
                 let class = shown(&object.class.name);
                 if self.own.loose && object.class.shared(name).is_some() {
@@ -1207,14 +1219,20 @@ impl<'a> Machine<'a> {
                 _ => {}
             }
         }
-        if name == "map" {
-            self.editor.nine.maps = builtins::item_of_map(&given, found.free);
+        let maps = matches!(name, "map" | "call");
+        if maps {
+            self.editor.nine.maps = match &given[..] {
+                [callee, Value::List(all), ..] if name == "call" => {
+                    builtins::item_of_called(callee, &all.items.borrow())
+                }
+                given => builtins::item_of_map(given, found.free),
+            };
         }
         let value = self.outside(|editor, out| match found.known {
             Some(known) => editor.builtin_known(known, given, out),
             None => editor.builtin(name.as_bytes(), given, out),
         });
-        if name == "map" {
+        if maps {
             self.editor.nine.maps = None;
         }
         value
@@ -1301,6 +1319,9 @@ impl Machine<'_> {
         };
         let code = match made {
             Some(code) => code,
+            None if matches!(*def.state.borrow(), State::Gone) => {
+                return self.call_gone(def, closure, given);
+            }
             None => self.editor.make_def(def, self.out)?,
         };
         let deepest = self.editor.nine.depth + self.editor.frames.len();
@@ -1387,6 +1408,32 @@ impl Machine<'_> {
         self.editor.sources.pop();
         result
     }
+    /// Call a function of a script that was read again since then. Measured: who has it as a
+    /// value or from an import calls what has the name now, and only the script itself does not.
+    /// What it takes and what it gives can be something else, so that both are looked at.
+    #[cold]
+    fn call_gone(
+        &mut self,
+        def: &Rc<Def>,
+        closure: Option<&Closure>,
+        given: Given,
+    ) -> Result<Value> {
+        if closure.is_none() && def.scope.script == self.own.scope.script {
+            return self.blame(&def.name, "E933: Function was deleted:");
+        }
+        let given = match given {
+            Given::Codes(codes) | Given::Checked(codes) => self.all(codes)?,
+            Given::Values(values) | Given::Ready(values) => values,
+        };
+        let boxed = usize::from(closure.map_or(def.boxed, |closure| closure.boxed));
+        self.editor.sandboxes += boxed;
+        let result = self.called(&def.name, given);
+        self.editor.sandboxes -= boxed;
+        match &def.signature().returns {
+            Type::Void => result,
+            kind => self.checked(result?, kind, 0),
+        }
+    }
     /// Put the arguments of a call on the stack, behind the object that it is for.
     fn push_all(&mut self, def: &Rc<Def>, this: Option<Value>, given: Given) -> Result<()> {
         if super::members::has_object(def) {
@@ -1449,11 +1496,7 @@ impl Machine<'_> {
             self.own
                 .stack
                 .resize(first + fixed, Value::Special(Special::None));
-            let list = List::new(rest);
-            if let Some(Type::List(item)) = signature.params.last() {
-                list.declare(item);
-            }
-            self.own.stack.push(Value::List(list));
+            self.own.stack.push(Value::List(List::new(rest)));
         }
         Ok(())
     }
@@ -1985,7 +2028,10 @@ impl Machine<'_> {
             Target::Local(at) => Place::Local(self.own.base + at),
             Target::Cell(at) => Place::Slot(self.cell(*at).clone()),
             Target::Outer(at) => Place::Slot(self.outer(*at).clone()),
-            Target::Shared(slot) => Place::Slot(slot.clone()),
+            Target::Shared(slot) => match &*slot.borrow() {
+                Value::Alias(_) => return self.gone(),
+                _ => Place::Slot(slot.clone()),
+            },
             Target::Named(name) => Place::Named(name.clone()),
             Target::Older(name) => Place::Older(name.clone()),
             Target::Nowhere => Place::Nowhere,
@@ -2214,7 +2260,13 @@ impl Machine<'_> {
     /// Give a target its value.
     pub fn set(&mut self, goal: &Goal, value: Value) -> Result<()> {
         let value = match &goal.check {
-            Some(kind) => self.checked(value, kind, 0)?,
+            Some(kind) => {
+                let value = self.checked(value, kind, 0)?;
+                if let Target::Shared(_) = goal.target {
+                    kind.mark(&value);
+                }
+                value
+            }
             None => value,
         };
         if let Target::Items(parts) = &goal.target {
@@ -2241,12 +2293,24 @@ impl Machine<'_> {
         let old = self.get(&place)?;
         let more = self.value(code)?;
         if let (b'+', Value::List(_) | Value::Blob(_) | Value::Dict(_)) = (sign, &old) {
+            let both = matches!(
+                (&old, &more),
+                (Value::List(_), Value::List(_)) | (Value::Blob(_), Value::Blob(_))
+            );
+            if both && goal.check.is_none() && !self.own.loose {
+                // Measured: a function makes a new one for a name that says nothing of its value.
+                let new = self.math(sign, &old, &more)?;
+                return self.put(place, new);
+            }
             // The value itself grows.
             if let (Value::List(list), Value::List(new)) = (&old, &more) {
                 if let Some(kind) = list
                     .item()
                     .filter(|kind| new.items.borrow().iter().any(|one| !kind.admits(one)))
                 {
+                    if self.own.loose {
+                        return self.accepts(&**list, &*new.items.borrow());
+                    }
                     let have = Type::of(&more);
                     return self.fail(super::expressions::mismatch(&Type::List(kind), &have, 0));
                 }
@@ -2361,6 +2425,11 @@ impl Machine<'_> {
                     "E1163: Variable {place}: type mismatch, expected {want} but got {have}"
                 ));
             }
+            if let (Some(kind), Target::Local(_) | Target::Cell(_) | Target::Outer(_)) =
+                (&goal.check, &goal.target)
+            {
+                kind.mark(&value);
+            }
             if !matches!(goal.target, Target::Nowhere) {
                 self.set(goal, value)?;
             }
@@ -2426,16 +2495,18 @@ impl Machine<'_> {
         Ok(())
     }
     /// Give the room that it has back, for the next one.
-    pub fn end(mut self) -> Option<Value> {
-        let given = self.own.given.take();
-        let mut own = std::mem::take(&mut self.own);
+    pub fn end(self) -> Option<Value> {
+        let Self {
+            editor, mut own, ..
+        } = self;
+        let given = own.given.take();
         own.stack.clear();
         own.cells.clear();
         (own.base, own.cell_base) = (0, 0);
-        own.scope = Rc::default();
+        own.scope.clone_from(&editor.nine.nowhere);
         own.outer = None;
-        if self.editor.nine.spare.len() < 8 {
-            self.editor.nine.spare.push(own);
+        if editor.nine.spare.len() < 8 {
+            editor.nine.spare.push(own);
         }
         given
     }

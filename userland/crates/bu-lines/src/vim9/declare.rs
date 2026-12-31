@@ -757,14 +757,17 @@ impl Compiler<'_> {
                         );
                         Ok((Expr::Fail(WHOLE, text.into_bytes()), kind.clone()))
                     }
-                    _ => self.wanted(value, kind, 0).map(|code| (code, kind.clone())),
+                    _ => {
+                        let code = self.wanted(value, kind, 0);
+                        code.map(|code| (super::expressions::marked(code, kind), kind.clone()))
+                    }
                 },
                 (Ok((have, value)), None) => {
                     let kind = match have {
                         Type::Null | Type::Unknown => Type::Any,
                         kind => kind,
                     };
-                    Ok((value.code, kind))
+                    Ok((super::expressions::marked(value.code, &kind), kind))
                 }
                 (Err(WHOLE), kind) => {
                     // Measured: only who makes an object hears of this too.

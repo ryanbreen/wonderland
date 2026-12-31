@@ -195,9 +195,10 @@ COMMANDS                                                  *vimscript-commands*
     Run lines, and after an error, Ctrl-C, or a :throw those after the first
     :catch whose pattern fits. v:exception says what it was, and v:throwpoint
     where. An error of a command reads as Vim(COMMAND):E121: and so on, and
-    Ctrl-C as Vim:Interrupt. The lines after :finally always run. A :break, a
-    :continue, or a :throw among them takes the place of a :return or an error
-    that waits for them.
+    Ctrl-C as Vim:Interrupt. One :catch runs at most, and an error in it goes
+    on to what is around the :try. The lines after :finally always run. A
+    :break, a :continue, or a :throw among them takes the place of a :return
+    or an error that waits for them.
 
                                                         *:delf* *:delfunction*
 :fu[nction][!] NAME(ARGUMENTS) [range] [abort] [dict] [closure], :retu[rn] EXPRESSION, :endf[unction], :delf[unction] NAME
@@ -237,8 +238,11 @@ COMMANDS                                                  *vimscript-commands*
     program, and type keys. What :sandbox makes or sets stays under its rules
     when it runs later: functions, lambdas, calls that :defer keeps, and the
     expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and
-    titlestring. Mappings, abbreviations, :autocmd, and :command are the error
-    E48 there.
+    titlestring. A function from outside that is only named there stays what
+    it was, and one that gets arguments, a dictionary, or its object there is
+    one of the sandbox. A file of Vim9 script is refused there, and is read
+    when something outside needs it. Mappings, abbreviations, :autocmd, and
+    :command are the error E48 there.
 
 <sfile>, <script>, <stack>, <slnum>, and <sflnum> in expand() and in a command
 stand for the place that runs now, and <SID> in a mapping for the s: of its
@@ -280,8 +284,10 @@ file and across files.
                                      *:vim9s* *:vim9script* *:vim9* *:vim9cmd*
 :vim9s[cript] [noclear], :vim9[cmd] COMMAND, :leg[acy] COMMAND
     Start a file of this language, run one command in it from elsewhere, and
-    run one in the older language. With noclear a file that is read again
-    keeps its names.
+    run one in the older language. A file that is read again starts anew: its
+    variables, their types, and their locks are new ones, and a function from
+    before that wants an old variable gets the error E1149. With noclear the
+    file keeps its names.
 
                                                                *:var* *:final*
 :var NAME: TYPE = VALUE, :final NAME = VALUE, :cons[t] NAME = VALUE
@@ -298,7 +304,10 @@ bool, number, float, string, blob, any, func, job, channel, list<TYPE>, dict<TYP
     The types, and those of classes, interfaces, enums, and type aliases by
     their names. A value of another type is an error, in a function when it is
     made. What a script puts into a dictionary through a name of the type any
-    is not checked. true, false, null, null_list, and the like are values.
+    is not checked. A list or a dictionary that was in a variable with a type
+    keeps to that in both languages: add(), insert(), extend(), and += ask it.
+    In the older language, map() and a value for one item do not, and a copy
+    has no type. true, false, null, null_list, and the like are values.
 
                                 *:def* *NAME=VALUE* *...NAME:list<TYPE>):TYPE*
                                                                      *:enddef*

@@ -415,6 +415,104 @@ fn what_the_sandbox_makes_stays_in_it() {
     });
 }
 
+/// What outside made is the same as before when the sandbox names it, and is of the sandbox when
+/// that gives it an argument, a dictionary, or an object.
+#[test]
+fn what_the_sandbox_names_is_what_it_was() {
+    with_file("vim9-named", b"one\n", |e, dir| {
+        let outside = "vim9script\n\
+            class A\n\
+            def Get(): string\n\
+            return system('echo out')\n\
+            enddef\n\
+            static def Own(): string\n\
+            return system('echo out')\n\
+            enddef\n\
+            endclass\n\
+            var a = A.new()\n\
+            def Mine(): string\n\
+            return system('echo out')\n\
+            enddef\n\
+            def g:Run(more = ''): string\n\
+            return system('echo out')\n\
+            enddef\n\
+            function g:Old(...)\n\
+            return system('echo out')\n\
+            endfunction\n\
+            g:dict = {F: function('g:Old')}\n\
+            def g:Names(which: string)\n\
+            if which == 'def'\n\
+            g:L = Mine\n\
+            elseif which == 'class'\n\
+            g:L = A.Own\n\
+            elseif which == 'object'\n\
+            g:L = a.Get\n\
+            elseif which == 'inner'\n\
+            g:L = () => Mine()\n\
+            endif\n\
+            enddef\n";
+        assert_eq!(says(e, dir, "outside", outside, ""), "");
+        for (make, want) in [
+            ("call g:Names('def')", "out"),
+            ("call g:Names('class')", "out"),
+            ("let g:L = function('g:Run')", "out"),
+            ("let g:L = funcref('g:Run')", "out"),
+            ("let g:L = function('g:Old')", "out"),
+            ("let g:L = funcref('g:Old')", "out"),
+            ("let g:L = function(function('g:Old'))", "out"),
+            ("call g:Names('object')", "kept"),
+            ("call g:Names('inner')", "kept"),
+            ("let g:L = function('g:Run', ['x'])", "kept"),
+            ("let g:L = function('g:Old', ['x'])", "kept"),
+            ("let g:L = function('g:Old', {'x': 1})", "kept"),
+            ("let g:L = {-> g:Run()}", "kept"),
+            ("let g:L = function({-> g:Run()})", "kept"),
+        ] {
+            let lines = format!(
+                "sandbox {make}\ntry\nlet g:said = g:L()\ncatch /E48/\nlet g:said = 'kept'\nendtry\n"
+            );
+            assert_eq!(says(e, dir, "names", &lines, "echo g:said").trim(), want, "{make}");
+        }
+    });
+}
+
+/// A script that the sandbox refused is read when something outside needs it, and what could not
+/// be made without it is made then. One with a mistake of its own stays wrong.
+#[test]
+fn a_script_that_the_sandbox_refused_is_read_outside() {
+    with_file("vim9-refused", b"one\n", |e, dir| {
+        fs::create_dir_all(dir.join("autoload")).unwrap();
+        let proj = "vim9script\n\
+            export var name = 'here'\n\
+            export def Get(): string\n\
+            return 'got'\n\
+            enddef\n";
+        fs::write(dir.join("autoload/proj.vim"), proj).unwrap();
+        run(e, format!("set rtp={}", dir.display())).unwrap();
+        let user = "vim9script\n\
+            import autoload 'proj.vim'\n\
+            def Inner(): string\n\
+            return proj.name .. proj.Get()\n\
+            enddef\n\
+            def g:Use(): string\n\
+            return Inner()\n\
+            enddef\n\
+            def g:Wrong()\n\
+            echo proj.name\n\
+            var x: number = 'a'\n\
+            enddef\n";
+        assert_eq!(says(e, dir, "user", user, ""), "");
+        for name in ["proj#Get()", "g:Use()", "g:Wrong()", "proj#name"] {
+            let _ = says(e, dir, "boxed", &format!("silent! sandbox echo {name}\n"), "");
+        }
+        assert_eq!(printed(e, "echo g:Use()").trim(), "heregot");
+        assert_eq!(printed(e, "echo proj#name proj#Get()").trim(), "here got");
+        let wrong = "try\ncall g:Wrong()\ncatch\nlet g:said = v:exception\nendtry\n";
+        assert!(says(e, dir, "wrong", wrong, "echo g:said").contains("E1012"));
+        assert!(says(e, dir, "wrong", wrong, "echo g:said").contains("E1091"));
+    });
+}
+
 /// All loops and calls have one count, so that none goes on without a look for Ctrl-C.
 #[test]
 fn calls_and_loops_in_loops_are_counted() {

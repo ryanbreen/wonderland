@@ -1124,7 +1124,7 @@ impl Editor {
         for file in self.files_for(place, false) {
             use std::os::unix::ffi::OsStrExt;
             let name = file.as_os_str().as_bytes();
-            if self.scripts.iter().any(|script| script == name) {
+            if self.is_read(name) {
                 continue;
             }
             let mut nobody = io::empty();
@@ -1781,11 +1781,13 @@ impl Editor {
                     given: Vec::new(),
                     own: None,
                     loose: false,
-                    boxed: false,
+                    // eval() and the like run what they get, and nobody made them outside.
+                    boxed: plain && self.sandboxes > 0,
                 }
             }
         };
-        callee.boxed |= self.sandboxes > 0;
+        // What the sandbox only names is what it was, and what it gives arguments to is its own.
+        callee.boxed |= given.len() > 1 && self.sandboxes > 0;
         if !matches!(given.get(2), None | Some(Value::Dict(_))) {
             return Err("E1206: Dictionary required for argument 3");
         }

@@ -9,7 +9,6 @@ use crate::{
     value::{Dict, Value},
     Editor, Result,
 };
-use std::rc::Rc;
 
 impl Editor {
     /// The value of a variable that has the name `s:name` or `file#name`, if a script of this
@@ -54,7 +53,7 @@ impl Editor {
             let value = match entry {
                 Entry::Var(var) if var.exported.get() => var.value(),
                 Entry::Function(def) if def.exported.get() => {
-                    super::value_of(self, def, Rc::default(), None)
+                    super::named_def(self, def)
                 }
                 Entry::Class(class, true) => Value::Class(Some(class.clone())),
                 _ => continue,
@@ -92,7 +91,9 @@ impl Editor {
         if var.hold.get() != Hold::Free {
             return Some(Err(self.blame(name, crate::value::FIXED)));
         }
-        if let Err(error) = self.slot_is_free(&var.slot, true, Some(name)) {
+        let kind = var.kind.borrow().clone();
+        let may = self.slot_is_free(&var.slot, true, Some(name));
+        if let Err(error) = may.and_then(|()| self.fits_type(&kind, value)) {
             return Some(Err(error));
         }
         if writes {

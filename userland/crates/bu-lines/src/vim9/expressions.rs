@@ -1418,17 +1418,9 @@ impl Compiler<'_> {
             "E1403: Type alias \"{name}\" cannot be used as a value"
         ))
     }
-    /// Make a value fit where a type is wanted. The number is that of an argument, or 0. A list
-    /// that comes there knows what its items are from then on.
+    /// Make a value fit where a type is wanted. The number is that of an argument, or 0. That
+    /// says nothing to a list of what its items are: only a variable does (`marked`).
     pub(super) fn wanted(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
-        let code = self.fitting(value, want, argument);
-        match want {
-            Type::List(_) | Type::Dict(_) => code.map(|code| marked(code, want)),
-            _ => code,
-        }
-    }
-    /// The same for what a function gives back, which can be anything where it goes.
-    pub(super) fn fitting(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
         let Typed { code, kind, truth } = value;
         if self.skips {
             return Ok(code);
@@ -1464,7 +1456,9 @@ impl Compiler<'_> {
 }
 
 /// The code of a value for a variable of a type. Measured: a list or a dictionary can take
-/// anything until it has been in a variable that says what its items are, or in such a list.
+/// anything until it has been in a variable that says what its items are, and so can those in
+/// it. A parameter, the variable of an object, a <type> in front of a value, and a function that
+/// gives the list back tell it nothing.
 pub(super) fn marked(code: Expr, kind: &Type) -> Expr {
     match (code, kind) {
         (code, Type::List(item) | Type::Dict(item)) if matches!(**item, Type::Unknown) => code,
@@ -1477,9 +1471,7 @@ pub(super) fn marked(code: Expr, kind: &Type) -> Expr {
             Expr::Dict(items.collect(), Some(item.clone()))
         }
         (code, Type::List(item) | Type::Dict(item)) if !item.is_open() => match code {
-            // These have been in one, or say it themselves.
-            Expr::Local(_) | Expr::Cell(_) | Expr::Outer(_) | Expr::Shared(_) => code,
-            Expr::Value(_) | Expr::Check(..) | Expr::Marked(..) | Expr::Fail(..) => code,
+            Expr::Value(_) | Expr::Marked(..) | Expr::Fail(..) => code,
             _ => Expr::Marked(Box::new(code), Rc::new(kind.clone())),
         },
         (code, _) => code,

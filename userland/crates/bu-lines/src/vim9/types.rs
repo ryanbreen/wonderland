@@ -428,11 +428,17 @@ impl Type {
             _ => Value::Number(0),
         }
     }
-    /// Let a list or a dictionary know what its items are, if nothing told it before.
+    /// Let a list or a dictionary know what its items are, and those in it too, if nothing told
+    /// it before.
     pub fn mark(&self, value: &Value) {
+        let holds = |item: &Type| matches!(item, Type::List(_) | Type::Dict(_));
         match (self, value) {
-            (Type::List(item), Value::List(list)) => list.declare(item),
-            (Type::Dict(item), Value::Dict(dict)) => dict.declare(item),
+            (Type::List(item), Value::List(list)) if list.declare(item) && holds(item) => {
+                list.items.borrow().iter().for_each(|one| item.mark(one));
+            }
+            (Type::Dict(item), Value::Dict(dict)) if dict.declare(item) && holds(item) => {
+                dict.items.borrow().values().for_each(|one| item.mark(one));
+            }
             _ => {}
         }
     }

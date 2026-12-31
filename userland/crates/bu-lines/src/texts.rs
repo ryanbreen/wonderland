@@ -1371,7 +1371,11 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         }
                         // It can be the same dictionary.
                         let more = more.items.borrow().clone();
-                        accepts(&**dict, more.values())?;
+                        if let Some((want, have)) = dict.refuses(more.values()) {
+                            let (want, have) = (want.name(), have.name());
+                            let text = format!("expected {want} but got {have} in extend()");
+                            return Err(about(text, MISTYPED));
+                        }
                         for (key, value) in more {
                             let there = dict.items.borrow().contains_key(&key);
                             match &how[..] {

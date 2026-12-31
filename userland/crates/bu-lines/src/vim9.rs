@@ -35,10 +35,15 @@ use crate::{
 };
 pub(crate) use alone::is_alone;
 pub(crate) use classes::{Class, Object};
-use code::Def;
+use code::{Def, State};
 pub(crate) use code::{Closure, Slot};
 use scopes::{Entry, Scope};
-use std::{cell::RefCell, collections::HashMap, io::Write, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    io::Write,
+    rc::Rc,
+};
 use types::Signature;
 pub(crate) use types::{Alias, Type};
 
@@ -64,6 +69,8 @@ pub(crate) struct Nine {
     parked: Option<run::Parked>,
     /// The room of functions that ended, for the next ones.
     spare: Vec<run::Held>,
+    /// The names that it has meanwhile: none.
+    nowhere: Rc<Scope>,
     /// Where the room for calls starts.
     floor: Floor,
     /// How deep functions call each other, and how deep they did without a look at the option.
@@ -77,6 +84,10 @@ pub(crate) struct Nine {
     pub compiling: bool,
     /// Whether a class says what the text of its objects is.
     pub texts: bool,
+    /// The scripts of this language that the sandbox refused, which count as not read, and how
+    /// often it did that.
+    refused: HashSet<usize>,
+    refusals: usize,
     /// Where :redir went before a function had it go to a variable of its own.
     pub redirected: Option<crate::redirect::Redirect>,
 }
@@ -138,15 +149,18 @@ pub(crate) fn def_of(function: &Function) -> Option<&Rc<Def>> {
     }
 }
 /// A function as the editor keeps it. All that can run later is made here, and has the mark of
-/// the sandbox if that is around it now, or if what it is made of has it. `call_def` puts the
-/// mark back in force before the function takes its first step, whoever calls it.
+/// the sandbox if what it is made of has it, or if it is `new` in there: a function that starts
+/// to exist, or one that gets its object or the variables around it. One from outside that the
+/// sandbox only names is the same as before. `call_def` puts the mark back in force before the
+/// function takes its first step, whoever calls it.
 fn function_of(
     editor: &Editor,
     def: &Rc<Def>,
     outer: Rc<[Slot]>,
     this: Option<Value>,
+    new: bool,
 ) -> Rc<Function> {
-    let boxed = def.boxed || editor.is_boxed();
+    let boxed = def.boxed || new && editor.is_boxed();
     Rc::new(Function {
         script: def.scope.script,
         more: true,
@@ -160,9 +174,15 @@ fn function_of(
         ..Function::named(&def.name)
     })
 }
-/// The same as a value.
-fn value_of(editor: &Editor, def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
-    let function = function_of(editor, def, outer, this);
+/// The value that names a function of a script.
+fn named_def(editor: &Editor, def: &Rc<Def>) -> Value {
+    callee_of(def, function_of(editor, def, Rc::default(), None, false))
+}
+/// The value of a function that starts to exist now, with the variables around it or its object.
+fn new_def(editor: &Editor, def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
+    callee_of(def, function_of(editor, def, outer, this, true))
+}
+fn callee_of(def: &Def, function: Rc<Function>) -> Value {
     Value::Function(Rc::new(Callee {
         boxed: function.boxed,
         name: def.name.to_vec(),
@@ -262,6 +282,12 @@ impl Editor {
         self.speak(before);
         self.script = own;
         result
+    }
+    /// Whether a file was read. One that the sandbox refused counts as read only in there, where
+    /// another try ends the same way.
+    pub(crate) fn is_read(&self, file: &[u8]) -> bool {
+        let at = self.scripts.iter().position(|script| script == file);
+        at.is_some_and(|at| self.is_boxed() || !self.nine.refused.contains(&(at + 1)))
     }
     /// Whether the commands that run now see a variable of their script by a name.
     pub(crate) fn is_own_name(&self, name: &[u8]) -> bool {
@@ -382,6 +408,37 @@ impl Editor {
             Some(Entry::Var(var)) => Some(var),
             _ => None,
         }
+    }
+    /// Forget the names of a script that is read again. Its variables are gone for the functions
+    /// from before, which say so when they need one, and those functions are gone from the names.
+    /// What a file of autoload exports stays until the file gives it again.
+    fn forget_names(&mut self, scope: &Scope) {
+        let gone = Rc::new(Alias {
+            name: Vec::new(),
+            kind: Type::Unknown,
+        });
+        for var in scope.clear() {
+            let place = Rc::as_ptr(&var.slot);
+            self.nine.locked.remove(&place);
+            let old = var.slot.replace(Value::Alias(gone.clone()));
+            let mut exports = self.nine.exports.values_mut();
+            if let Some(export) = exports.find(|one| Rc::ptr_eq(&one.slot, &var.slot)) {
+                let slot = Rc::new(RefCell::new(old));
+                *export = scopes::Var::new(slot, var.kind.borrow().clone(), var.hold.get());
+            }
+        }
+        let script = scope.script;
+        let own = format!("<SNR>{script}_").into_bytes();
+        self.functions.retain(|name, function| {
+            let goes = function.script == script && name.starts_with(&own);
+            match def_of(function).filter(|_| goes) {
+                Some(def) => {
+                    def.state.replace(State::Gone);
+                    false
+                }
+                None => true,
+            }
+        });
     }
     /// The variable of a file of autoload that has a whole name.
     pub(crate) fn exported_var(&self, name: &[u8]) -> Option<Rc<scopes::Var>> {
