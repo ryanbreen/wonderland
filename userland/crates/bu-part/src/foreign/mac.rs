@@ -1,6 +1,5 @@
 //! The Apple partition map: a sector that names the size of the blocks, then a sector for each
-//! partition, the map and the free space among them (Inside Macintosh: Devices, "The Structure
-//! of Block Devices").
+//! partition, the map and the free space among them.
 use super::*;
 
 /// The type of the partition that the map is in, and that of free space.
