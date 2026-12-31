@@ -314,7 +314,7 @@ fn known(
     let own = match place::reach(home, kind, starts, &tell) {
         Ok(own) => own,
         Err(_) if starts.is_none() => {
-            con.info(format_args!("no {name} running in this session"));
+            con.log(format_args!("no {name} running in this session"));
             return Ok(None);
         }
         Err(e) => {

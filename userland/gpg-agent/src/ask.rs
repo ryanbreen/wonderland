@@ -145,17 +145,24 @@ impl Read for Watched {
         self.from.read(buf)
     }
 }
+/// A program that is waited for.
+struct Started(Child);
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.wait();
+    }
+}
 struct Pin {
     to: Asked<Watched, ChildStdin>,
-    child: Child,
+    /// Behind `to`, so that its input has ended before it is waited for: not every program ends at BYE.
+    child: Started,
 }
 impl Drop for Pin {
     fn drop(&mut self) {
         // One that is left alone has a question on the screen still.
         if self.to.ask("BYE").is_err() {
-            let _ = self.child.kill();
+            let _ = self.child.0.kill();
         }
-        let _ = self.child.wait();
     }
 }
 /// A text that fits into a line behind a command.
@@ -242,6 +249,7 @@ impl Agent {
                 return Err(none());
             }
         };
+        let child = Started(child);
         let mut pin = Pin { to, child };
         pin.may(if set.switch("grab", "no-grab", false) {
             "OPTION grab"
@@ -298,7 +306,7 @@ impl Agent {
         if client.notify {
             let [flavor, version, place] =
                 ["flavor", "version", "ttyinfo"].map(|own| pin.info(own));
-            let id = pin.child.id();
+            let id = pin.child.0.id();
             if let Some(talk) = &mut client.talk {
                 let line = format!("PINENTRY_LAUNCHED {id} {flavor} {version} {place}");
                 talk.inquire(line.trim_end(), 100)?;

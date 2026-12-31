@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gpg, gpg-agent, gpg-connect-agent, and gpgconf: ours among Debian's, and Debian's among ours.
 
-    python3 side_by_side.py FOLDER-OF-OURS
+    python3 side_by_side.py FOLDER-OF-OURS [SCENE...]
 
 Run this in a container that you can throw away, with Debian's gpg, gpg-agent, gpgconf, and
 openssh-client. It goes through its scenes with Debian's four programs, then with each of ours in the
@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HOME = Path("/tmp/agent-side-by-side")
@@ -61,16 +62,20 @@ class Lab:
         Path("asked").write_text("")
         argv = [self.programs.get(words[0], words[0]), *map(str, words[1:])]
         if words[0] == "gpg":
-            argv[1:1] = ["--status-fd", "1"]
+            argv[1:1] = ["--batch", "--status-fd", "1"]
         if words[0] == "gpg-connect-agent":
             argv[1:1] = ["--agent-program", self.programs["gpg-agent"]]
-        done = subprocess.run(argv, capture_output=True, env=self.env, timeout=120, stdin=subprocess.DEVNULL)
-        text = re.sub(r"[0-9A-Fa-f]{40}|\b[0-9A-F]{16}\b", self.name, done.stdout.decode(errors="replace"))
+        started = time.monotonic()
+        done = subprocess.run(argv, capture_output=True, env=self.env, timeout=60, stdin=subprocess.DEVNULL)
+        if time.monotonic() - started > 5:
+            print(f"slow: {' '.join(argv)}: {time.monotonic() - started:.0f} s, {done.stderr.decode(errors='replace')}", file=sys.stderr, flush=True)
+        number = re.compile(r"[0-9A-Fa-f]{40}|\b[0-9A-F]{16}\b")
+        text = number.sub(self.name, done.stdout.decode(errors="replace"))
         text = re.sub(r"\b1[78]\d{8}\b|\d{4}-\d\d-\d\d", "TIME", text)
         text = re.sub(r"SHA256:\S{43}|AAAA\S{20,}", "KEY", text)
         text = re.sub(r"(SIG_ID|PROGRESS|PINENTRY_LAUNCHED|CACHE_NONCE|PASSWD_NONCE).*", r"\1", text)
         text = "\n".join(own for own in text.splitlines() if "PROGRESS" not in own and "PINENTRY_LAUNCHED" not in own)
-        self.lines += ["$ " + " ".join(map(str, words)), *(text.splitlines() if shows else []), f"[{done.returncode}]", *Path("asked").read_text().splitlines()]
+        self.lines += ["$ " + number.sub(self.name, " ".join(map(str, words))), *(text.splitlines() if shows else []), f"[{done.returncode}]", *Path("asked").read_text().splitlines()]
         return done.stdout.decode(errors="replace")
 
     def end(self):
@@ -89,6 +94,8 @@ def keys(lab):
     prints = [line.split(":")[9] for line in lab.run("gpg", "--with-colons", "-k").splitlines() if line.startswith("fpr")]
 
     lab.run("gpg", "--quick-add-key", prints[0], "cv25519", "encr", "never", answers=[WORD])
+    # Of two keys of one second, either is the newer one.
+    lab.run("sleep", 2)
     lab.run("gpg", "--quick-add-key", prints[0], "rsa2048", "encr", "never", answers=[WORD])
     lab.run("gpg-connect-agent", "RELOADAGENT", "/bye")
     lab.run("gpg", "-o", "signed", "-s", "text", answers=["wrong", WORD])
@@ -104,7 +111,7 @@ def keys(lab):
     lab.run("gpg-connect-agent", "RELOADAGENT", "/bye")
     lab.run("gpg", "-d", "sealed", answers=["third horse 3"])
     lab.run("gpg", "-o", "secret", "--export-secret-keys", prints[0], answers=["third horse 3"] * 3)
-    lab.run("gpg", "--batch", "--yes", "--delete-secret-keys", prints[0])
+    lab.run("gpg", "--yes", "--delete-secret-keys", prints[0])
     lab.run("gpg", "-K")
     lab.run("gpg", "--import", "secret", answers=["third horse 3"])
     lab.run("gpg-connect-agent", "RELOADAGENT", "/bye")
@@ -131,9 +138,10 @@ def logins(lab):
             done = subprocess.run(["ssh-keygen", "-Y", "verify", "-n", "file", "-f", "allowed", "-I", "una", "-s", "text.sig"], stdin=text, capture_output=True)
         lab.lines.append(f"{kind}: {done.returncode}")
         Path("text.sig").unlink(missing_ok=True)
+    lab.run("gpg-connect-agent", "KEYINFO --ssh-list", "/bye")
+    # Ours forgets the passphrase of this key as well, and the page says so.
     lab.run("ssh-add", "-d", "rsa.pub")
     lab.run("ssh-add", "-l")
-    lab.run("gpg-connect-agent", "KEYINFO --ssh-list", "/bye")
 
 
 def settings(lab):
@@ -166,10 +174,10 @@ if __name__ == "__main__":
     OURS = {name: f"{Path(sys.argv[1]).resolve()}/{name}" for name in NAMES}
     mixes = [(f"our {name}", {**THEIRS, name: OURS[name]}) for name in NAMES] + [("ours alone", OURS)]
     bad = 0
-    for scene in SCENES:
+    for scene in [own for own in SCENES if own.__name__ in sys.argv[2:] or not sys.argv[2:]]:
         first = transcript(THEIRS, scene)
         for title, programs in mixes:
             rows = list(difflib.unified_diff(first, transcript(programs, scene), "Debian's", title, lineterm="", n=2))
             bad += bool(rows)
-            print(f"{scene.__name__}, {title}: {'differs' if rows else 'the same'} ({len(first)} lines)", *rows, sep="\n")
+            print(f"{scene.__name__}, {title}: {'differs' if rows else 'the same'} ({len(first)} lines)", *rows, sep="\n", flush=True)
     sys.exit(bool(bad))

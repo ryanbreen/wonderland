@@ -38,7 +38,7 @@ use std::{
     io::{self, ErrorKind, Write},
     os::{
         fd::AsFd,
-        unix::{fs::DirBuilderExt, fs::OpenOptionsExt, process::CommandExt},
+        unix::{fs::DirBuilderExt, fs::OpenOptionsExt, net::UnixStream, process::CommandExt},
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
@@ -443,21 +443,38 @@ fn daemon(start: Start, set: Settings) -> Done<()> {
     ));
     Err(Exit(1))
 }
-/// Answer whoever is at standard input.
+/// The socket that whoever started this left open, by its number. Debian's gpg-connect-agent names it
+/// in this variable, and gives nothing on standard input.
+fn left() -> Option<UnixStream> {
+    let number = env::var("_assuan_connection_fd").ok()?;
+    let number = number.parse().ok().filter(|own| *own > 2)?;
+    let own = shell::duplicate_number(number).ok()?;
+    shell::close(number);
+    let own = UnixStream::from(own);
+    own.local_addr().is_ok().then_some(own)
+}
+/// Answer whoever is at standard input, or at such a socket.
 fn server(start: Start, set: Settings) -> Done<()> {
     let sockets = Sockets::of(&start.home, false);
     let own = Agent::new(start, set, sockets, false);
     let front = own.front();
-    let (from, to) = (Box::new(io::stdin()), Box::new(bu_sys::Stdout));
+    let lost = |e| failed(bu_diag::file_error(&e));
+    let socket = left();
+    let two = |own: &UnixStream| Ok((own.try_clone()?, own.try_clone()?));
+    let (from, to): (Box<dyn io::Read + Send>, Box<dyn Write + Send>) =
+        match socket.as_ref().map(two).transpose().map_err(lost)? {
+            Some((from, to)) => (Box::new(from), Box::new(to)),
+            None => (Box::new(io::stdin()), Box::new(bu_sys::Stdout)),
+        };
     let mut client = Client {
         talk: Some(Talk::new(from, to, AGENT)),
-        socket: None,
+        socket,
         front,
         mode: Mode::Ask,
         notify: false,
         far: false,
     };
-    session::serve(&own, &mut client).map_err(|e| failed(bu_diag::file_error(&e)))
+    session::serve(&own, &mut client).map_err(lost)
 }
 
 fn run(args: impl Iterator<Item = OsString>) -> Done<()> {

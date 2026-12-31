@@ -433,7 +433,7 @@ fn seconds(raw: &[u8]) -> Option<Duration> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let words: Vec<OsString> = argv.skip(1).collect();
-    let version = || Diagnostics("pinentry").version(env!("CARGO_PKG_VERSION"), 1);
+    let version = || Diagnostics("pinentry").version(env!("CARGO_PKG_VERSION"), 0);
     let mut asks = Asks {
         usual_ok: "OK".into(),
         usual_prompt: "PIN:".into(),

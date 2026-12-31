@@ -7,7 +7,7 @@ Encrypt, sign, and check files with OpenPGP keys.
 Compared with **GnuPG 2.4.7**, the version in Debian 13, in 422 of its [513 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
-> **What's missing:** An agent that remembers passphrases, smartcards, and keyservers. [Limits](#limits) has more.
+> **What's missing:** Smartcards, and key servers that speak LDAP. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Filters](#filters) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
@@ -44,6 +44,27 @@ Turn the key of a software source into the form that apt(8) wants.
 
 ```sh
 curl -fsSL https://packages.example.org/key.asc | gpg --dearmor -o /etc/apt/keyrings/example.gpg
+```
+
+Get the key of an address from its mail domain, and look at its fingerprint.
+
+```sh
+gpg --locate-keys una@example.org
+gpg --fingerprint una@example.org
+```
+
+Get a key by its fingerprint, and what is new of all others.
+
+```sh
+gpg --receive-keys 12B8B959A0BF51311A5859978708C95D1069F331
+gpg --refresh-keys
+```
+
+Use a key for logins with ssh.
+
+```sh
+gpg --quick-add-key "$fingerprint" ed25519 auth
+gpg --export-ssh-key una@example.org >> authorized_keys
 ```
 
 See whose key is in a file before you use it.
@@ -100,7 +121,19 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
 
 ### Passphrases
 
-A passphrase is asked for on the terminal, with nothing shown as you type, and twice where it is a new one. Each run of the program asks again, since there is no agent that remembers it. With `--batch`, it comes from `--passphrase-fd` or `--passphrase-file`, together with `--pinentry-mode loopback`. An empty one leaves a private key without a lock, so that whoever reads its file has the key.
+Private keys are in the care of [gpg-agent(1)](gpg-agent.md), which `gpg` starts when it needs it. The agent asks for a passphrase with [pinentry(1)](pinentry.md), on the terminal, and twice where it is a new one. It remembers it for 10 minutes after its last use, and 2 hours at most, so that the next command does not ask again. For questions on the right terminal, set this in the start file of your shell:
+
+```
+export GPG_TTY=$(tty)
+```
+
+With `--batch`, it comes from `--passphrase-fd` or `--passphrase-file`, together with `--pinentry-mode loopback`. An empty one leaves a private key without a lock, so that whoever reads its file has the key.
+
+### Keys from others
+
+`gpg` can look for the key of an address itself. If you encrypt to an address that the keyring does not have, it asks the server of its mail domain (a Web Key Directory), over HTTPS. That server is told the name in front of the @. A key from there is as good as the word of whoever runs that server.
+
+Key servers hold keys that anybody can send, so what comes from one says nothing about its owner: compare the fingerprint. They are asked only by the commands for them, and by options that say so. Without a setting that is `hkps://keys.openpgp.org`. Of what a server sends, only the keys that were asked for are taken. `--disable-dirmngr` asks nobody at all.
 
 ### Kinds of keys, uses, and ends
 
@@ -292,6 +325,12 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 - **`--list-only`**\
   Say whom a message is for, and do not open it.
 
+- **`--agent-program file`**, **`--no-autostart`**\
+  Start this agent, or none. A command that needs one fails then if none runs.
+
+- **`--no-symkey-cache`**\
+  Do not let the agent remember the passphrase of a message.
+
 - **`--default-new-key-algo kinds`**, **`--default-preference-list list`**, **`--default-keyserver-url address`**, **`--cert-digest-algo name`**\
   What a new key is, what is written into it, and the hash of signatures over keys.
 
@@ -345,6 +384,29 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 - **`--skip-verify`**\
   Do not check the signature of a message that is written out.
 
+### Servers and other places
+
+- **`--keyserver server`**\
+  Ask this one, such as `hkps://keys.example.org`, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four speak the protocol of key servers.
+
+- **`--keyserver-options list`**\
+  What is taken from a server and what is given to it, with the words of `--import-options` and `--export-options`, and honor-keyserver-url. The word help lists them. Without a setting, signatures by others are left out of what a server sends (`self-sigs-only`), if it is not a key for an address that was looked for.
+
+- **`--auto-key-locate list`**, **`--no-auto-key-locate`**\
+  The ways to the key of an address, one after the other: `local` (the keyring), `wkd` (the directory of the mail domain), `keyserver` or the address of one, `dane` and `cert` (records of the domain), `nodefault` (not the keyring first), and `clear` (none of those before it). `local,wkd` is usual.
+
+- **`--auto-key-retrieve`**, **`--no-auto-key-retrieve`**\
+  Get the key that a signature needs. The server then learns when you read a message, so this is off.
+
+- **`--include-key-block`**, **`--no-include-key-block`**\
+  Put the public key into each signature, so that a reader has it.
+
+- **`--auto-key-import`**, **`--no-auto-key-import`**\
+  Take a missing key out of such a signature. The signature says nothing about whose key it is then.
+
+- **`--disable-dirmngr`**\
+  Ask nobody.
+
 ### Scripts and messages
 
 - **`--batch`**, **`--no-batch`**\
@@ -389,7 +451,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 - **`--multifile`**\
   Let a command take several files.
 
-Options that only matter for agents, smartcards, and servers are accepted and do nothing, so an existing gpg.conf works. So does `--include-key-block`.
+Options that only matter for smartcards and for other programs are accepted and do nothing, so an existing gpg.conf works.
 
 ## Commands
 
@@ -477,6 +539,9 @@ Options that only matter for agents, smartcards, and servers are accepted and do
 - **`--export-secret-keys`**, **`--export-secret-subkeys [name...]`**\
   Write them with their private parts, or with those of the subkeys alone. They are locked with the passphrase that they have, which has to be entered for it.
 
+- **`--export-ssh-key key`**\
+  Write the subkey that is for logins as a line for the file `authorized_keys` of ssh. With an exclamation mark behind a fingerprint, it is this key.
+
 - **`--delete-keys name...`**\
   Take keys out of the keyring, after a question for each. With `--batch`, this needs `--yes` or a fingerprint.
 
@@ -532,6 +597,29 @@ Options that only matter for agents, smartcards, and servers are accepted and do
 - **`--quick-revoke-sig key signer [name...]`**\
   Take back what *signer* said of a key.
 
+### Servers
+
+- **`--receive-keys`**, **`--recv-keys key...`**\
+  Get keys from a key server by their fingerprints, or by IDs of 16 or 8 digits, which are less safe.
+
+- **`--search-keys word...`**\
+  Search a key server for a name or an address, show what it has, and get those that you choose. With `--with-colons`, list them for a program.
+
+- **`--send-keys key...`**\
+  Give public keys to a key server. Nobody can take a key back from most of them.
+
+- **`--refresh-keys [key...]`**\
+  Get what is new of these keys, or of all: new ends, and revocations. A key that names its own server is asked for there only with `--keyserver-options honor-keyserver-url`.
+
+- **`--fetch-keys address...`**\
+  Get keys from web pages with http:// or https:// in front.
+
+- **`--locate-keys name...`**\
+  Show keys, and get those of mail addresses that are not here in the ways that `--auto-key-locate` names.
+
+- **`--locate-external-keys name...`**\
+  The same, but look for them outside even if they are here.
+
 ### Trust
 
 - **`--edit-key name [word...]`**\
@@ -581,6 +669,12 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
 - **`GNUPGHOME`**\
   The folder with the keys, in place of `~/.gnupg`.
 
+- **`GPG_TTY`**, **`TERM`**, **`DISPLAY`**\
+  Where the agent asks questions.
+
+- **`http_proxy`**\
+  A proxy for web pages and servers, if `dirmngr.conf` has honor-http-proxy.
+
 - **`TZ`**\
   The time zone of the times that are shown.
 
@@ -607,18 +701,24 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
 - **`~/.gnupg/gpg.conf`**\
   Options without their two hyphens, one on each line. A number sign begins a comment.
 
+- **`~/.gnupg/dirmngr.conf`**\
+  Options for servers in the same form: `keyserver` *server* (several are asked one after the other), `hkp-cacert` *file* (the authorities that count for key servers with hkps), `http-proxy` *address*, `honor-http-proxy`, `use-tor`, `no-use-tor`, `disable-ipv4`, `disable-ipv6`, and `connect-timeout` *seconds*. If Tor runs on this machine, everything goes through it without a setting.
+
+- **`~/.gnupg/gpg-agent.conf`**\
+  Options for [gpg-agent(1)](gpg-agent.md), such as the time for which it remembers a passphrase.
+
 Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that takes the place of the old one when it is complete, with the same owner, group, and mode.
 
 ## Limits
 
-- There is no `gpg-agent`: `gpg` reads the private keys itself, and remembers no passphrase from one run to the next. An agent of Debian that runs is not asked, and no window opens for a passphrase. There are no smartcards and no keys for ssh (`--card-status`, `--export-secret-ssh-key`), and no keys that can revoke others (`--generate-designated-revocation`, `--quick-add-adsk`).
+- There are no smartcards (`--card-status` and its kind), no private keys in the form of ssh (`--export-secret-ssh-key`), and no keys that can revoke others (`--generate-designated-revocation`, `--quick-add-adsk`).
 - New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
-- A private key that is locked in another way than Debian's agent uses today is refused by name. The rules that this agent has for new passphrases, such as a least length, are not applied here.
+- With a passphrase from `--passphrase-file`, `--passphrase-fd`, or `--passphrase`, `gpg` works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg-agent is missing. Then it asks for each passphrase on the terminal, and remembers none.
 - Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes, `--not-dash-escaped` with a line that begins with five hyphens, a signature that would end before it is made, and `-b` together with `-e`.
-- No key is looked up in the web for an address that the keyring does not have.
-- There are no keyservers: `--receive-keys`, `--search-keys`, `--refresh-keys`, `--locate-keys`, `--fetch-keys`, and `--send-keys` are refused. Fetch a key with [curl(1)](curl.md).
+- `gpg` asks servers itself, without a program dirmngr. Those that speak LDAP are not asked.
+- Where a key came from is not kept, so `--with-key-origin` and two fields of `--with-colons` are empty.
 - Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448. Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
-- The `tofu` models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an ordinary one. Also missing are `--list-trustdb`, `--export-ssh-key`, `--server`, photo IDs in a viewer, and commands in gpg.conf.
+- The `tofu` models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an ordinary one. Also missing are `--list-trustdb`, `--server`, photo IDs in a viewer, and commands in gpg.conf.
 - `--edit-key` changes trust alone. For the rest there are `--sign-key` and the commands that begin with `--quick`.
 - An import leaves out signatures that are wrong, also those of others, and counts what is left.
 - Control characters in a name, bytes that are no text, and characters that turn the direction of a line around are shown as \\x and digits. Other names are shown in UTF-8 in every locale.
@@ -626,6 +726,6 @@ Several programs can change a keyring at the same time. Each waits for the other
 
 ## Related
 
-[gpgv(1)](gpgv.md), [curl(1)](curl.md), [sha256sum(1)](sha256sum.md), [openssl(1)](openssl.md), [ssh-keygen(1)](ssh-keygen.md)
+[gpg-agent(1)](gpg-agent.md), [gpgconf(1)](gpgconf.md), [pinentry(1)](pinentry.md), [gpgv(1)](gpgv.md), [curl(1)](curl.md), [sha256sum(1)](sha256sum.md), [openssl(1)](openssl.md), [ssh-keygen(1)](ssh-keygen.md)
 
 [Manual page](../../userland/man/pages/man1/gpg.1) · [All commands](README.md)

@@ -99,15 +99,23 @@ fn a_server_gives_what_was_asked_for_and_no_more() {
     server.says(200, &raw);
 
     // One key was asked for, and the server sends two.
-    home.good(&server.args(&format!("--receive-keys {una}")), b"");
-    assert_eq!(keys(&home), [id.clone()]);
+    let (code, _, err) = home.run(&server.args(&format!("--receive-keys {una}")), b"");
+    assert!(
+        code == 2 && err.contains("rejected by import screener"),
+        "{err}"
+    );
+    assert_eq!(keys(&home), [id]);
     let target = format!("GET /pks/lookup?op=get&options=mr&search=0x{una}");
     assert_eq!(server.heard()[0].0, target);
-    // The same for an address that a message is for.
+    // An address that a message is for, whose key comes alone.
+    server.says(
+        200,
+        &others.raw(&format!("--batch -a --export {eve}"), b"").1,
+    );
     let args = "--auto-key-locate local,keyserver --trust-model always -e -r";
     let (code, _, err) = home.raw(&server.args(&format!("{args} eve@example.org")), b"x");
     assert_eq!(code, 0, "{err}");
-    assert!(server.heard()[0].0.contains("eve%40example.org"));
+    assert!(server.heard()[0].0.contains("search=eve@example.org"));
     assert_eq!(keys(&home).len(), 2);
     assert!(keys(&home).contains(&eve[24..].to_owned()));
 
@@ -123,7 +131,10 @@ fn a_server_gives_what_was_asked_for_and_no_more() {
         let (code, _, err) = home.run(&server.args(&format!("--recv-keys {una}")), b"");
         assert_eq!(code, 2, "{status}: {err}");
     }
-    server.says(200, b"info:1:1\npub:A1B2C3D4E5F60718:22:256:1700000000::\nuid:Una%20%1b[2J:1::\n");
+    server.says(
+        200,
+        b"info:1:1\npub:A1B2C3D4E5F60718:22:256:1700000000::\nuid:Una%20%1b[2J:1::\n",
+    );
     let (code, out, err) = home.run(&server.args("--search-keys una"), b"");
     assert!(!out.contains('\x1b'), "{code}: {out}{err}");
 }
@@ -164,17 +175,24 @@ fn a_bad_server_does_no_harm() {
     let mut random = Random(11);
     for (good, args) in [
         (key.clone(), format!("--receive-keys {una}")),
-        (key, "--locate-external-keys --auto-key-locate keyserver una@example.org".into()),
+        (
+            key,
+            "--locate-external-keys --auto-key-locate keyserver una@example.org".into(),
+        ),
         (index.into_bytes(), "--with-colons --search-keys una".into()),
     ] {
         let good = [good];
         for _ in 0..40 {
             server.says(200, &changed(&good, &mut random));
-            let (code, _, err) = home.run(&server.args(&args), b"");
+            let (code, _, err) = home.raw(&server.args(&args), b"");
             assert!([0, 2].contains(&code), "{code}: {err}");
         }
     }
-    let all = keys(&home);
-    assert!(all.contains(&mine[24..].to_owned()));
-    assert!(all.len() <= 2, "{all:?}");
+    assert!(keys(&home).contains(&mine[24..].to_owned()));
+    // What came for the key that was asked for, and is another one, was not taken.
+    let first = Home::new("asked");
+    server.says(200, &home.raw("--batch --export", b"").1);
+    let args = format!("--receive-keys {una}");
+    first.run(&server.args(&args), b"");
+    assert!(keys(&first).iter().all(|own| **own == una[24..]));
 }

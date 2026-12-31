@@ -1,1 +1,1 @@
-gpg-agent: invalid option "--bogus"
+{prog}: invalid option "--bogus"

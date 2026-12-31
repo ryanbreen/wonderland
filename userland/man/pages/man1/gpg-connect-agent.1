@@ -68,7 +68,7 @@ Print data without its escapes, and without the D in front, or not.
 .BI "/datafile " file
 Write data to
 .IR file ,
-or for a hyphen to standard output, without its escapes. Without a name, it is printed again.
+or for a hyphen to standard output, without its escapes. Then nothing else is written there, and a line with ERR goes to standard error. Without a name, everything is printed again.
 .TP
 .BI "/definq " "name variable"
 Answer the question
@@ -178,7 +178,9 @@ The folder with the keys.
 .I ~/.gnupg/.gpg\-connect_history
 The lines that were typed at a terminal. Only you can read it.
 .SH "EXIT STATUS"
-0 when the lines were done, also if the server answered some of them with ERR, 1 when no server can be reached or a file cannot be read, 2 for a wrong option, and 130 after an interrupt.
+0 when the lines were done, also if the server answered some of them with ERR, and when
+.B \-\-no\-autostart
+finds no server, 1 when no server can be reached or a file cannot be read, 2 for a wrong option, and 130 after an interrupt.
 .SH EXAMPLES
 Start the agent if none runs.
 .EX

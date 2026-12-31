@@ -77,8 +77,10 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(()) if con.is_lost() => 2,
             Ok(()) => 0,
             Err((why, code)) => {
-                if !why.is_empty() {
-                    con.log(why);
+                match &why[..] {
+                    "" => {}
+                    "Component not found" => con.plain(why),
+                    _ => con.log(why),
                 }
                 code
             }
@@ -185,6 +187,8 @@ fn run(con: &Console, given: &[Given], operands: &[OsString]) -> Result<()> {
             // Never the home itself.
             if !own.flaws.no_base && own.wanted != home {
                 gone(fs::remove_dir(&own.wanted), &own.wanted)?;
+            } else {
+                con.info("ignoring request to remove non /run/user socket dir");
             }
         }
         "show-versions" => {
@@ -253,10 +257,7 @@ fn run(con: &Console, given: &[Given], operands: &[OsString]) -> Result<()> {
 /// The program with a name.
 fn part(name: &OsStr) -> Result<&'static Part> {
     let own = PARTS.iter().find(|own| own.name == name);
-    own.ok_or_else(|| {
-        let name = shown(name.as_encoded_bytes());
-        (format!("there is no program '{name}' here"), 1)
-    })
+    own.ok_or_else(|| ("Component not found".into(), 1))
 }
 fn failed(path: &Path, e: &io::Error) -> Fault {
     let name = shown(path.as_os_str().as_bytes());

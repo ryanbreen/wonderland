@@ -9,7 +9,7 @@ use bu_pgp::{
     ring::Who,
     say::{between, day, hex, shown, Console, Failure, Result},
     signature::{mailbox, sub, Signature},
-    trust::{counts, letter, level, name_hash, signer},
+    trust::{counts, letter, level, name_hash, signer, Model},
 };
 use std::ffi::OsString;
 
@@ -107,8 +107,10 @@ impl Gpg {
             } else {
                 ""
             };
+            // It was made by another model than the one that is asked for.
+            let other = if trust.model == Model::Pgp { "" } else { "t" };
             self.con.line(format!(
-                "tru:{old}:1:{}:{}:{}:{}:{}",
+                "tru:{old}{other}:1:{}:{}:{}:{}:{}",
                 trust.created, trust.next, trust.marginals, trust.completes, trust.depth
             ));
         }

@@ -1,7 +1,11 @@
+help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
+version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	manual: the version is our own	gpgconf 2.4.7-21+deb13u1+b5
 bogus	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
 no-program	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
+no-name	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
 kill-nobody	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
+kill-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
+options	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	manual: the descriptions are our own	gpgconf 2.4.7-21+deb13u1+b5
 folder-zero	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
-dry	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
 locks	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5
 no-sockets	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgconf	gpgconf 2.4.7-21+deb13u1+b5

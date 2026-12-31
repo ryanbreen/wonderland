@@ -5,8 +5,8 @@ has descriptions, which are our own. Those cases are written by hand, and `golde
 
 | Cases | What they hold |
 | --- | --- |
-| `programs`, `folders`, `folder*`, `no-sockets` | The programs, their folders, and their sockets |
-| `dry`, `locks` | A change that is only tried, and a lock that is not there |
+| `options` | The options of the agent, with those of its file |
+| `folder-zero`, `no-sockets`, `locks` | A folder, and sockets and locks that are not there |
 | `kill-*`, `no-*`, `bogus` | What goes wrong |
 
 That a change keeps the other lines of a file, and that a file which a program refuses is never put in place, is in

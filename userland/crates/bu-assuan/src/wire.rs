@@ -1,10 +1,14 @@
 //! Lines on their way: at most 1000 bytes with their end, and bytes that a line cannot have as they
 //! are stand there as `%` and two digits.
+//! gpg-agent of Debian takes lines of 1002 bytes with their end, and so does this. It also has a zero
+//! in front of some answers at a socket.
 use bu_secret::Secret;
 use std::io::{self, ErrorKind, Read, Write};
 
-/// The longest line, with its end.
+/// The longest line that we send, with its end.
 pub const LINE: usize = 1000;
+/// The longest one that we take.
+pub const LONGEST: usize = LINE + 2;
 /// How much data an answer may have.
 pub const MOST: usize = 1 << 20;
 
@@ -41,7 +45,7 @@ impl<R: Read> Lines<R> {
             if let Some(at) = new.iter().position(|b| *b == b'\n') {
                 break looked + at;
             }
-            if self.end - self.start >= LINE {
+            if self.end - self.start >= LONGEST {
                 return Err(io::Error::new(ErrorKind::InvalidData, "line too long"));
             }
             self.room.0.copy_within(self.start..self.end, 0);
@@ -58,10 +62,12 @@ impl<R: Read> Lines<R> {
         };
         let line = self.start..end;
         self.start = end + 1;
-        if line.len() >= LINE {
+        if line.len() >= LONGEST {
             return Err(io::Error::new(ErrorKind::InvalidData, "line too long"));
         }
         let line = &self.room[line];
+        let front = line.iter().take_while(|b| **b == 0).count();
+        let line = &line[front..];
         Ok(Some(line.strip_suffix(b"\r").unwrap_or(line)))
     }
 }
@@ -156,13 +162,13 @@ mod tests {
     }
     #[test]
     fn a_line_has_an_end() {
-        let long = [b'x'; LINE];
+        let long = [b'x'; LONGEST];
         assert!(Lines::new(&long[..]).next().is_err());
         assert!(Lines::new(&[&long[..], b"\n"].concat()[..]).next().is_err());
         assert!(Lines::new(&b"half"[..]).next().is_err());
-        let whole = [&long[1..], b"\nnext\r\n"].concat();
+        let whole = [&long[1..], b"\n\0next\r\n"].concat();
         let mut lines = Lines::new(&whole[..]);
-        assert_eq!(lines.next().unwrap().unwrap().len(), LINE - 1);
+        assert_eq!(lines.next().unwrap().unwrap().len(), LONGEST - 1);
         assert_eq!(lines.next().unwrap(), Some(&b"next"[..]));
         assert!(lines.next().unwrap().is_none());
     }

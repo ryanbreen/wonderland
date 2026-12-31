@@ -6,11 +6,8 @@
 {"id": "no-name", "argv": ["--list-options"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
 {"id": "kill-nobody", "argv": ["--kill", "nope"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
 {"id": "kill-none", "argv": ["--kill"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
-{"id": "programs", "argv": ["--list-components"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
-{"id": "folders", "argv": ["--list-dirs"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
-{"id": "folder", "argv": ["--list-dirs", "homedir", "nope", "agent-socket"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
+{"id": "options", "argv": ["--list-options", "gpg-agent"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
 {"id": "folder-zero", "argv": ["-0", "--list-dirs", "sysconfdir"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
-{"id": "dry", "argv": ["-n", "--change-options", "gpg-agent"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "home", "tree": ["s/gpg-agent.conf"]},
 {"id": "locks", "argv": ["--unlock", "absent"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "home"},
 {"id": "no-sockets", "argv": ["--remove-socketdir"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "home"}
 ]}

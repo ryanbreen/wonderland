@@ -3085,6 +3085,7 @@ version = "0.1.0"
 dependencies = [
  "bu-assuan",
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-http",
@@ -3094,6 +3095,7 @@ dependencies = [
  "bu-secret",
  "bu-sys",
  "bu-tls",
+ "gpg-agent",
  "libbreenix",
 ]
 

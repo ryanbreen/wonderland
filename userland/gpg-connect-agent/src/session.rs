@@ -190,6 +190,10 @@ impl<'a> Session<'a> {
 
     /// Send a line, and show what comes back.
     fn send(&mut self, line: &[u8]) {
+        if line.len() >= wire::LONGEST {
+            self.con.log("the line is too long, and was not sent");
+            return;
+        }
         let whole = [line, b"\n"].concat();
         let done = self.server.to.write_all(&whole);
         if let Err(e) = done.and_then(|()| self.server.to.flush()) {
@@ -217,6 +221,10 @@ impl<'a> Session<'a> {
     }
     /// The answer to a command, or only its data into `into`.
     fn hear(&mut self, mut into: Option<&mut Vec<u8>>) -> Result<(), String> {
+        // Whether the last data has no end of a line.
+        let mut is_open = false;
+        // Whoever has the data on standard output wants nothing else there.
+        let shows = !matches!(self.data, Data::Output);
         loop {
             let line = match self.server.lines.next() {
                 Ok(Some(own)) => own,
@@ -240,6 +248,9 @@ impl<'a> Session<'a> {
                     false => continue,
                 }
             }
+            if word != b"D" && std::mem::take(&mut is_open) {
+                self.con.out("\n");
+            }
             match word {
                 b"D" => {
                     let raw = line.get(2..).unwrap_or_default();
@@ -254,6 +265,7 @@ impl<'a> Session<'a> {
                                 own.extend(&b"D "[..if at > 0 { 2 } else { 0 }]);
                                 own.extend(part);
                             }
+                            is_open = !own.ends_with(b"\n");
                         }
                         Data::Shown => {
                             own.extend(line);
@@ -270,18 +282,23 @@ impl<'a> Session<'a> {
                 }
                 b"INQUIRE" => {
                     let question = line[b"INQUIRE".len()..].trim_ascii_start().to_vec();
-                    self.con.line(line);
+                    if shows {
+                        self.con.line(line);
+                    }
                     self.answer(&question)?;
                 }
                 b"S" | b"OK" | b"ERR" => {
-                    // Data without a newline at its end is no reason to hide what follows it.
-                    self.con.line(line);
+                    if shows {
+                        self.con.line(line);
+                    } else if word == b"ERR" {
+                        self.con.log(String::from_utf8_lossy(line));
+                    }
                     if is_end {
                         return Ok(());
                     }
                 }
                 own if own.first() == Some(&b'#') => {
-                    if self.remarks || self.con.verbose.get() > 0 {
+                    if shows && (self.remarks || self.con.verbose.get() > 0) {
                         self.con.line(line);
                     }
                 }
@@ -316,7 +333,7 @@ impl<'a> Session<'a> {
             },
             Some((Kind::Program, own)) => {
                 self.con.flush();
-                let mut command = Command::new("sh");
+                let mut command = Command::new("/bin/sh");
                 command.arg("-c").arg(OsStr::from_bytes(&own)).arg("sh");
                 let words = question.split(u8::is_ascii_whitespace);
                 command.args(words.filter(|own| !own.is_empty()).map(OsStr::from_bytes));
@@ -364,7 +381,6 @@ impl<'a> Session<'a> {
     }
 
     fn command(&mut self, line: &[u8]) -> io::Result<Next> {
-        let con = self.con;
         let (name, raw) = first(line);
         if !matches!(name, b"let" | b"while") {
             let rest = self.replaced(raw);
@@ -383,7 +399,6 @@ impl<'a> Session<'a> {
         }
         let (name, value) = first(raw);
         if name.is_empty() {
-            con.log("/let needs a name");
             return Ok(Next::More);
         }
         let value = self.replaced(value);

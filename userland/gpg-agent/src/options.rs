@@ -153,10 +153,20 @@ pub struct Start {
 impl Start {
     pub fn read(args: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let (given, operands) = parse(TABLE, args)?;
-        let is_command = |own: &&Given| TABLE.iter().any(|one| one.name == own.name && one.is_command);
-        let commands: Vec<_> = given.iter().filter(is_command).map(|own| own.name).collect();
+        let is_command = |own: &&Given| {
+            TABLE
+                .iter()
+                .any(|one| one.name == own.name && one.is_command)
+        };
+        let commands: Vec<_> = given
+            .iter()
+            .filter(is_command)
+            .map(|own| own.name)
+            .collect();
         // Whoever asks for help gets it, whatever else is there.
-        let about = commands.iter().find(|own| ["help", "version"].contains(own));
+        let about = commands
+            .iter()
+            .find(|own| ["help", "version"].contains(own));
         let command = about.or(commands.last()).copied();
         let home = given.iter().rev().find(|own| own.name == "homedir");
         let home = Home::find(home.map(|own| &*own.value));

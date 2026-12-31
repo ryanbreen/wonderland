@@ -281,9 +281,10 @@ impl Words {
                 None => {
                     let what = shown(what);
                     self.faults.push(format!(
-                        "'get' knows no '{what}', only cwd, homedir, sysconfdir, bindir, libdir, \
-                         libexecdir, datadir, and serverpid"
+                        "invalid argument '{what}' for variable function 'get'"
                     ));
+                    let all = "valid are: cwd, {home,bin,lib,libexec,data}dir, serverpid";
+                    self.faults.push(all.into());
                     Vec::new()
                 }
             },

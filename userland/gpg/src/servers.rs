@@ -225,6 +225,10 @@ impl Gpg {
     }
 
     pub fn send(&mut self, operands: &[OsString]) -> Result<()> {
+        if self.set.no_servers {
+            self.con.log("no keyserver known");
+            return Err(Failure::new("No keyserver available", OWN + 186));
+        }
         let mut worst = Ok(());
         for who in self.numbers(operands) {
             let Some((block, _)) = self.rings.find(&who) else {

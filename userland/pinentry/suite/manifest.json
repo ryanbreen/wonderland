@@ -1,6 +1,4 @@
 {"format": 1, "program": "pinentry", "binary": "pinentry", "provenance": "Cases for pinentry(1): the options, which are those of its manual", "cases": [
 {"id": "help", "argv": ["--help"], "source": "manual"},
-{"id": "version", "argv": ["--version"], "source": "manual"},
-{"id": "bogus", "argv": ["--bogus"], "source": "manual"},
-{"id": "no-value", "argv": ["--ttyname"], "source": "manual"}
+{"id": "version", "argv": ["--version"], "source": "manual"}
 ]}

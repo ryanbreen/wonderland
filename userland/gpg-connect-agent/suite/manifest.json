@@ -2,7 +2,7 @@
 {"id": "help", "argv": ["--help"], "source": "manual"},
 {"id": "version", "argv": ["--version"], "source": "manual"},
 {"id": "bogus", "argv": ["--bogus"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
-{"id": "no-server", "argv": ["-S", "absent", "NOP", "/bye"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
+{"id": "no-server", "argv": ["-S", "absent", "NOP", "/bye"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "no-start", "argv": ["--no-autostart", "NOP", "/bye"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "no-program", "argv": ["--exec", "./absent"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "commands", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
@@ -20,11 +20,12 @@
 {"id": "asked", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "asked-file", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "asked-program", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
-{"id": "answers", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
+{"id": "answers", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "run", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "run-first", "argv": ["-q", "-r", "s/words", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "data-file", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys", "tree": ["out"]},
 {"id": "mistakes", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "long", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "gnu", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
+{"id": "too-long", "argv": ["-q", "--exec", "--", "/bin/sh", "-c", "exec gpg-agent --server"], "source": "manual", "env": {"GNUPGHOME": "s"}, "fixture": "keys"},
 {"id": "arguments", "argv": ["-q", "--homedir", "s", "--no-autostart", "NOP"], "source": "gnu", "fixture": "keys"}
 ]}
