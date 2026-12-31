@@ -75,7 +75,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Try each message in the queue once. With a time, such as 15m or 1h30m, do so again and again in the background. A number alone counts minutes. When root does it, that is the queue of the mail server as well. `-qp` is the same as `-q`, with five seconds when no time follows. There is one process for it in any case.
 
 - **`-qI ID`**, **`-qR PART`**, **`-qS PART`**\
-  Try only the messages with this in their ID, in a recipient, or in the sender. The text follows the letter without a space. With ! before the letter, try only the others.
+  Try only the messages with this in their ID, in a recipient, or in the sender. The text follows the letter without a space. With ! before the letter, try only the others. When everybody has the message and only a report about it is left, `-qR` looks at the sender, who gets the report.
 
 - **`-qf`**\
   Stay in the foreground.
@@ -224,7 +224,7 @@ These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
 - **`PidFile=FILE`**\
   Where the number of the server's process is, `/run/sendmail.pid` by default.
 
-Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go to the next one at once, and what no host takes is tried again later. What a host refuses for good goes back to the sender. When a connection breaks after the end of the message, the host may have it, so it waits, and no other host gets it at once. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer gets it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
+Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go to the next one at once, and what no host takes is tried again later. What a host refuses for good goes back to the sender. One that refuses at the greeting or at EHLO takes no mail at all, so the next one gets it, and it goes back when all of them do. When a connection breaks after the end of the message, the host may have it, so it waits, and no other host gets it at once. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer gets it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
 
 ## Aliases
 
@@ -295,7 +295,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
   The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail. So is a queue that `-oQ` names. The server does not start with a queue that this user cannot write.
 
 - **`/var/spool/mqueue-client`**\
-  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. A message that all have stays while its sender is still to hear of that, and the next run makes the report. A report can come twice when a run is ended in between. Their format is that of this command, and files of the original are refused.
+  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. A message that all have stays while its sender is still to hear of that, and the next run makes the report. A report can come twice when a run is ended in between. Their format is that of this command. Files of the original are refused, and so are those of a newer version with lines that this one does not know: they stay as they are, and the log names them.
 
 ## Limits
 

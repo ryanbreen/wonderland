@@ -5,6 +5,7 @@ use std::{
     io::{self, BufRead, BufReader, BufWriter, Seek, Write},
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
+    sync::atomic::{AtomicU32, Ordering},
     time::SystemTime,
 };
 
@@ -29,7 +30,10 @@ impl Saved {
         } else {
             PathBuf::from("/tmp")
         };
-        let path = folder.join(format!("sendmail.{}.{stamp:x}", std::process::id()));
+        // Not every clock moves on between two of them.
+        static GIVEN: AtomicU32 = AtomicU32::new(0);
+        let count = GIVEN.fetch_add(1, Ordering::Relaxed);
+        let path = folder.join(format!("sendmail.{}.{stamp:x}.{count}", std::process::id()));
         let file = OpenOptions::new()
             .read(true)
             .write(true)

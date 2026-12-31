@@ -153,6 +153,9 @@ fn a_backup_takes_what_the_first_server_puts_off() {
         ("220", "451 4.3.2 busy", true),
         ("220", "", true),
         ("EHLO", "451 4.3.2 busy", true),
+        // These say that the host takes no mail at all.
+        ("220", "554 5.3.2 no", true),
+        ("EHLO", "550 5.7.1 no", true),
         ("STARTTLS", "421 4.7.0 busy", true),
         ("STARTTLS", "", true),
         ("MAIL", "451 4.3.0 later", true),
@@ -182,8 +185,6 @@ fn a_backup_gets_nothing_that_the_first_server_refused_or_may_have() {
     let folder = Folder::new("final");
     let service = folder.service(9);
     for (place, reply, code) in [
-        ("220", "554 5.3.2 no", 554),
-        ("EHLO", "550 5.7.1 no", 550),
         ("MAIL", "550 5.7.1 no", 550),
         ("RCPT", "550 5.1.1 no", 550),
         ("DATA", "554 5.6.0 no", 554),
@@ -212,6 +213,21 @@ fn a_backup_gets_nothing_that_the_first_server_refused_or_may_have() {
     let (sent, refused) = pass_on(&service, [first.port, second.port]);
     assert_eq!((sent.as_str(), refused.len(), refused[0].1.code), ("two", 1, 550));
     assert_eq!(second.count("RCPT TO:<one@"), 0);
+}
+
+/// What no host of a domain wants goes back at once, and waits while one of them is only busy.
+#[test]
+fn hosts_that_take_no_mail() {
+    let folder = Folder::new("nowhere");
+    let service = folder.service(9);
+    let no = "554 5.3.2 no";
+    for (replies, code) in [([no, no], 554), ([no, "421 4.3.2 busy"], 421), (["421 4.3.2 busy", no], 421)] {
+        let [first, second] = replies.map(|reply| Stand::new(move |line| (line == "220").then_some(reply)));
+        service.lost.borrow_mut().clear();
+        let (sent, refused) = pass_on(&service, [first.port, second.port]);
+        let codes: Vec<_> = refused.iter().map(|(_, reply)| reply.code).collect();
+        assert_eq!((sent.as_str(), &codes[..]), ("", &[code, code][..]), "{replies:?}");
+    }
 }
 
 /// The next message goes to the best server first again, and one that gives no service is not asked

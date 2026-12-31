@@ -79,6 +79,8 @@ impl Run {
             let found = match letter {
                 b'I' => queue::has(envelope.id.as_bytes(), part),
                 b'S' => queue::has(&envelope.sender, part),
+                // Only a report is left then, and it is for the sender.
+                _ if envelope.recipients.is_empty() => queue::has(&envelope.sender, part),
                 _ => envelope
                     .recipients
                     .iter()

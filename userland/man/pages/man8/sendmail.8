@@ -106,7 +106,8 @@ is one process for it in any case.
 .TP
 .B \-qI ID, \-qR PART, \-qS PART
 Try only the messages with this in their ID, in a recipient, or in the sender. The text
-follows the letter without a space. With ! before the letter, try only the others.
+follows the letter without a space. With ! before the letter, try only the others. When everybody has the
+message and only a report about it is left, \-qR looks at the sender, who gets the report.
 .TP
 .B \-qf
 Stay in the foreground.
@@ -302,7 +303,8 @@ Where the number of the server's process is, /run/sendmail.pid by default.
 Mail for another domain goes to the hosts that its MX records name, the best first, or else to the
 host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go
 to the next one at once, and what no host takes is tried again later. What a host refuses for good goes
-back to the sender. When a connection breaks after the end of the message, the host may have it, so it
+back to the sender. One that refuses at the greeting or at EHLO takes no mail at all, so the next one gets it,
+and it goes back when all of them do. When a connection breaks after the end of the message, the host may have it, so it
 waits, and no other host gets it at once. A host that offers TLS gets
 the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without
 a name server's answer gets it later. A domain that is
@@ -426,8 +428,9 @@ The queue of the users. It must exist, and its user must have the right to write
 files, with the text and with the envelope. When there is no room for a new envelope, the
 queue is not run, since nobody could note who has a message by then. That error is in the
 system log. A message that all have stays while its sender is still to hear of that, and the next run makes
-the report. A report can come twice when a run is ended in between. Their format is that of this command, and files
-of the original are refused.
+the report. A report can come twice when a run is ended in between. Their format is that of this command. Files
+of the original are refused, and so are those of a newer version with lines that this one does not know: they stay as they are,
+and the log names them.
 .SH LIMITS
 Refused with an error: the modes \-ba, \-bP, and \-bt, \-qG, \-qQ, the options \-c, \-d, \-D,
 \-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and \-X, and all other names and letters of \-O and \-o.

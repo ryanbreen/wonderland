@@ -27,7 +27,10 @@ use std::{
 pub const DIRECTORY: &str = "/var/spool/mqueue-client";
 /// The queue of the mail server. Only root and the user that receives mail have it.
 pub const SERVER: &str = "/var/spool/mqueue";
+/// The first line, and that of an envelope with lines that the first version of this command does
+/// not know. What a later one writes stays as it is.
 const FIRST: &[u8] = b"Wonderland sendmail 1";
+const SECOND: &[u8] = b"Wonderland sendmail 2";
 /// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
 /// lists that an alias includes can have more.
 pub const LIMIT: u64 = 8 << 20;
@@ -130,7 +133,13 @@ impl Envelope {
             out.extend_from_slice(value);
             out.push(b'\n');
         };
-        line(FIRST[0], &FIRST[1..]);
+        // The wishes of a mail server's client about one recipient, and the reports that are owed.
+        let wishes = |to: &Recipient| to.notify.is_some() || to.original.is_some();
+        let first = match self.owed.is_empty() && !self.recipients.iter().any(wishes) {
+            true => FIRST,
+            false => SECOND,
+        };
+        line(first[0], &first[1..]);
         line(b'T', self.created.to_string().as_bytes());
         line(b'S', &self.sender);
         for recipient in &self.recipients {
@@ -189,8 +198,12 @@ impl Envelope {
 
     fn decode(id: &str, text: &[u8]) -> io::Result<Self> {
         let mut lines = text.split(|&b| b == b'\n');
-        if lines.next() != Some(FIRST) {
-            return Err(wrong("the file of another mail program"));
+        match lines.next() {
+            Some(FIRST | SECOND) => {}
+            Some(line) if line.starts_with(b"Wonderland sendmail ") => {
+                return Err(wrong("the file of a newer sendmail, which this one leaves alone"));
+            }
+            _ => return Err(wrong("the file of another mail program")),
         }
         let mut envelope = Self {
             id: id.into(),
@@ -579,6 +592,14 @@ mod tests {
         queue.replace(file, &read).unwrap();
         assert_eq!(queue.envelope(&envelope.id).unwrap(), read);
         drop((saved, held));
+
+        let first = |envelope: &Envelope| envelope.encode()[..FIRST.len()].to_vec();
+        assert_eq!(first(&envelope), SECOND);
+        // The first version reads what has nothing new.
+        read.owed.clear();
+        assert_eq!(first(&read), FIRST);
+        let newer = Envelope::decode("X", b"Wonderland sendmail 3\nT1\n.\n").unwrap_err();
+        assert!(newer.to_string().contains("newer"));
 
         fs::write(directory.join("qfX1"), "V8\nT1\n").unwrap();
         fs::write(directory.join("dfX1"), "").unwrap();

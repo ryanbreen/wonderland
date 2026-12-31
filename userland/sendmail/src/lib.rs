@@ -400,8 +400,14 @@ impl Service {
                     }
                 }
                 Err(reply) => {
-                    left.iter_mut().for_each(|one| one.1 = reply.clone());
-                    if !reply.later() {
+                    // A host that refuses before the first message takes no mail at all, and the
+                    // next one can. When all of them do, the message goes back, and it waits when
+                    // one of them may still take it.
+                    let away = reply.remote && !reply.later();
+                    let known = |one: &Reply| away && one.later() && *one != nobody;
+                    let others = left.iter_mut().filter(|one| !known(&one.1));
+                    others.for_each(|one| one.1 = reply.clone());
+                    if !reply.later() && !away {
                         break;
                     }
                 }
