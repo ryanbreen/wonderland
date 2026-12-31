@@ -6,9 +6,6 @@ Relay bytes between two addresses.
 
 Compared with **socat 1.8.0.3**, the version in Debian 13, in all of its [36 test cases](../../userland/socat/suite).
 
-> [!NOTE]
-> **What's missing:** DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener.
-
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Address options](#address-options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
 ## Examples
