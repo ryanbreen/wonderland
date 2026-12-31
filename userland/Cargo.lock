@@ -1496,6 +1496,7 @@ version = "0.1.0"
 name = "bu-ssh"
 version = "0.1.0"
 dependencies = [
+ "bu-card",
  "bu-cipher",
  "bu-damage",
  "bu-diag",
@@ -1507,6 +1508,7 @@ dependencies = [
  "bu-secret",
  "bu-sys",
  "bu-syslog",
+ "bu-testcard",
 ]
 
 [[package]]
@@ -6365,6 +6367,7 @@ dependencies = [
  "bu-diag",
  "bu-ssh",
  "bu-sys",
+ "bu-testcard",
 ]
 
 [[package]]

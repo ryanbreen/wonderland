@@ -17,9 +17,12 @@ pub mod message {
     pub const ADD_IDENTITY: u8 = 17;
     pub const REMOVE_IDENTITY: u8 = 18;
     pub const REMOVE_ALL_IDENTITIES: u8 = 19;
+    pub const ADD_CARD: u8 = 20;
+    pub const REMOVE_CARD: u8 = 21;
     pub const LOCK: u8 = 22;
     pub const UNLOCK: u8 = 23;
     pub const ADD_ID_CONSTRAINED: u8 = 25;
+    pub const ADD_CARD_CONSTRAINED: u8 = 26;
     pub const EXTENSION: u8 = 27;
 }
 use message::*;
@@ -39,9 +42,13 @@ pub struct Limits {
     pub routes: Vec<Route>,
     /// How to reach the security key that has it.
     pub provider: Option<Vec<u8>>,
+    /// Certificates for the keys of a card, and whether the agent takes them alone.
+    pub certificates: Vec<Vec<u8>>,
+    pub certified: bool,
 }
-/// The name of the limit that says that.
+/// The names of the limits that say that.
 const PROVIDER: &[u8] = b"sk-provider@openssh.com";
+const CERTIFICATES: &[u8] = b"associated-certs-v00@openssh.com";
 impl Limits {
     const LIFETIME: u8 = 1;
     const CONFIRM: u8 = 2;
@@ -61,6 +68,13 @@ impl Limits {
                     }
                     PROVIDER if limits.provider.is_none() => {
                         limits.provider = Some(fields.string()?.to_vec());
+                    }
+                    CERTIFICATES if limits.certificates.is_empty() => {
+                        limits.certified = fields.byte()? != 0;
+                        let mut all = Fields(fields.string()?);
+                        while !all.0.is_empty() {
+                            limits.certificates.push(all.string()?.to_vec());
+                        }
                     }
                     _ => return Err(Error::Wrong("a limit that is not known here")),
                 },
@@ -84,6 +98,14 @@ impl Limits {
             out.push(Self::EXTENSION);
             out.string(LIMIT);
             out.string(&Route::write(&self.routes));
+        }
+        if !self.certificates.is_empty() {
+            let mut all = Vec::new();
+            self.certificates.iter().for_each(|own| all.string(own));
+            out.push(Self::EXTENSION);
+            out.string(CERTIFICATES);
+            out.push(u8::from(self.certified));
+            out.string(&all);
         }
     }
 }
@@ -166,6 +188,27 @@ impl<S: Read + Write> Agent<S> {
         bu_sys::wipe(&mut fields);
         message.string(comment);
         message.extend(own);
+        self.tell(message)
+    }
+    /// Give the agent the keys of a smart card, with its PIN.
+    pub fn add_card(&mut self, provider: &[u8], pin: &[u8], limits: &Limits) -> Result<bool> {
+        let mut own = Vec::new();
+        limits.put(&mut own);
+        let mut message = Vec::with_capacity(provider.len() + pin.len() + own.len() + 9);
+        message.push(match own.is_empty() {
+            true => ADD_CARD,
+            false => ADD_CARD_CONSTRAINED,
+        });
+        message.string(provider);
+        message.string(pin);
+        message.extend(own);
+        self.tell(message)
+    }
+    /// Let the agent forget them.
+    pub fn remove_card(&mut self, provider: &[u8]) -> Result<bool> {
+        let mut message = vec![REMOVE_CARD];
+        message.string(provider);
+        message.string(b"");
         self.tell(message)
     }
     /// Tell the agent which server this connection leads to, so that it can use keys that are for

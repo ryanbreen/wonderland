@@ -1,14 +1,17 @@
 //! The keys, and what the agent answers (RFC 9987).
 use bu_ssh::{
     agent::{message::*, Limits, SHA_256, SHA_512},
+    ask::{ask_apart, Secret},
     bound::{self, Path, Route},
-    hard::{self, Person, Place, Problem, TOUCH, VERIFY},
+    card::{self, Knows, Pin},
+    certificate::Certificate,
+    hard::{self, Person, Place, TOUCH, VERIFY},
     key::{title, Print},
     log, patterns,
     wire::{Fields, Put},
     Error, Key, Kind, Result,
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 /// The time since the machine started. It goes on while the machine sleeps, so that no key lives
 /// longer than its owner wants.
@@ -35,6 +38,8 @@ struct Entry {
     routes: Vec<Route>,
     /// Where the security key is that has it.
     place: Place,
+    /// What the request called the smart card that has it, and the PIN.
+    card: Option<(Vec<u8>, Arc<Pin>)>,
 }
 impl Entry {
     /// What it takes in a list of the keys.
@@ -48,19 +53,69 @@ impl Entry {
 /// A password as this keeps it: 32 random bytes, and the hash of them and the password.
 type Lock = ([u8; 32], Vec<u8>);
 
-/// The work of a security key, which waits for the user while the agent goes on.
-pub struct Job {
-    /// What the agent shows of the key.
-    pub shown: Vec<u8>,
+/// What a key signs, and what the agent shows of the key.
+pub struct Task {
+    shown: Vec<u8>,
     key: Key,
-    place: Place,
     message: Vec<u8>,
-    person: Person,
+}
+/// The work of a security key or of a smart card, which waits for the user while the agent goes on.
+pub enum Job {
+    Hard {
+        task: Task,
+        place: Place,
+        person: Person,
+    },
+    Card {
+        task: Task,
+        algorithm: &'static str,
+        pin: Arc<Pin>,
+        prompt: String,
+    },
+    /// Look which keys a card has, and whether its PIN is right.
+    Fetch(Fetch),
+}
+pub struct Fetch {
+    place: card::Place,
+    provider: Vec<u8>,
+    pin: Arc<Pin>,
+    limits: Limits,
+}
+/// What came of it.
+pub enum Done {
+    Signed(Vec<u8>, std::result::Result<Vec<u8>, String>),
+    Fetched(Fetch, std::result::Result<Vec<(Key, String)>, String>),
 }
 impl Job {
-    /// Make the signature.
-    pub fn work(mut self) -> std::result::Result<Vec<u8>, Problem> {
-        hard::sign(&self.key, &self.place, &self.message, &mut self.person)
+    pub fn work(self) -> Done {
+        match self {
+            Self::Hard {
+                task,
+                place,
+                mut person,
+            } => {
+                let made = hard::sign(&task.key, &place, &task.message, &mut person);
+                Done::Signed(task.shown, made.map_err(|why| why.to_string()))
+            }
+            Self::Card {
+                task,
+                algorithm,
+                pin,
+                prompt,
+            } => {
+                let mut ask = || -> Option<Secret> { ask_apart(&prompt) };
+                let pin = match pin.is_empty() {
+                    true => Knows::Asked(&mut ask),
+                    false => Knows::Kept(&pin),
+                };
+                let made = card::sign(&task.key, algorithm, &task.message, pin);
+                Done::Signed(task.shown, made.map_err(|why| why.to_string()))
+            }
+            Self::Fetch(own) => {
+                let all = card::check(&own.place, &own.pin).and_then(|()| card::keys(&own.place));
+                Done::Fetched(own, all.map_err(|why| why.to_string()))
+            }
+        }
     }
 }
 /// What the user lets others do with the agent, beside the limits of each key.
@@ -95,8 +150,8 @@ pub enum Reply {
     Late(Duration, Option<Vec<u8>>),
     /// The user has to answer this first. The message is to come again with that.
     Ask(String),
-    /// A security key has to sign this first.
-    Hard(Box<Job>),
+    /// A security key or a smart card has to do this first.
+    Work(Box<Job>),
 }
 
 pub struct Store {
@@ -164,6 +219,11 @@ impl Store {
             },
             (ADD_IDENTITY | ADD_ID_CONSTRAINED, None) => self.add(path, rest, number),
             (REMOVE_IDENTITY, None) => self.remove(path, rest),
+            (ADD_CARD | ADD_CARD_CONSTRAINED, None) => match self.fetch(path, rest, number) {
+                Ok(job) => return Reply::Work(Box::new(job)),
+                Err(why) => Err(why),
+            },
+            (REMOVE_CARD, None) => self.remove_card(path, rest),
             (REMOVE_ALL_IDENTITIES, None) => {
                 self.clear();
                 Ok(())
@@ -184,8 +244,22 @@ impl Store {
             }
         }
     }
-    /// The answer once a security key is done with its part. The key can be gone meanwhile.
-    pub fn signed(&mut self, shown: &[u8], done: std::result::Result<Vec<u8>, Problem>) -> Reply {
+    /// The answer once a security key or a smart card is done with its part.
+    pub fn finish(&mut self, done: Done) -> Reply {
+        match done {
+            Done::Signed(shown, done) => self.signed(&shown, done),
+            Done::Fetched(own, done) => {
+                let done = done.and_then(|all| match self.lock {
+                    None => self.add_card(own, all).map_err(|why| why.to_string()),
+                    Some(_) => Err("the agent is locked".into()),
+                });
+                let own = done.map_err(|why| log::error(&format!("add: {why}")));
+                Reply::Now(vec![if own.is_ok() { SUCCESS } else { FAILURE }])
+            }
+        }
+    }
+    /// The key can be gone meanwhile.
+    fn signed(&mut self, shown: &[u8], done: std::result::Result<Vec<u8>, String>) -> Reply {
         self.expire();
         let there = self.lock.is_none() && self.entries.iter().any(|own| own.shown == shown);
         Reply::Now(match done {
@@ -221,6 +295,9 @@ impl Store {
             _ if fields.0.is_empty() => Limits::default(),
             _ => return Err(Error::Wrong("more than a key")),
         };
+        if !limits.certificates.is_empty() {
+            return Err(Error::Wrong("certificates beside a key"));
+        }
         let life = limits.life.filter(|life| *life > 0).or(self.life);
         log::debug(&format!(
             "add {} \"{}\" (life: {}) (confirm: {})",
@@ -236,16 +313,18 @@ impl Store {
             }
             Some(own) => self.place(path, own)?,
         };
-        let until = life.map(|life| now().saturating_add(Duration::from_secs(life.into())));
-        let entry = Entry {
-            until,
+        self.put(Entry {
+            until: until(life),
             confirm: limits.confirm,
             routes: limits.routes,
             place,
             key,
             shown,
             comment,
-        };
+            card: None,
+        })
+    }
+    fn put(&mut self, entry: Entry) -> Result<()> {
         let at = self.entries.iter().position(|old| old.shown == entry.shown);
         let others = self.entries.iter().enumerate();
         let others = others.filter(|(place, _)| Some(*place) != at);
@@ -257,6 +336,83 @@ impl Store {
             Some(old) => *old = entry,
             None => self.entries.push(entry),
         }
+        Ok(())
+    }
+    /// The smart card that a request names.
+    fn card(&self, path: &Path, provider: &[u8]) -> Result<card::Place> {
+        if path.is_far() && !self.trust.far {
+            return Err(Error::Refused("a smart card from another host"));
+        }
+        let place = card::Place::named(provider).map_err(|why| {
+            log::error(&format!("add: {why}"));
+            Error::Refused("a smart card that it cannot reach")
+        })?;
+        match &place {
+            card::Place::In(own)
+                if own.contains('/') && !patterns::list(&self.trust.providers, own.as_bytes()) =>
+            {
+                log::error(&format!("add: {own} is not among the providers of -P"));
+                Err(Error::Refused("the path of a reader"))
+            }
+            _ => Ok(place),
+        }
+    }
+    fn fetch(&self, path: &Path, fields: &[u8], number: u8) -> Result<Job> {
+        let mut fields = Fields(fields);
+        let provider = fields.string()?.to_vec();
+        let pin = Pin::new(fields.string()?.to_vec());
+        let limits = match number {
+            ADD_CARD_CONSTRAINED => Limits::read(&mut fields)?,
+            _ if fields.0.is_empty() => Limits::default(),
+            _ => return Err(Error::Wrong("more than a smart card")),
+        };
+        if limits.provider.is_some() {
+            return Err(Error::Wrong("a security key for a smart card"));
+        }
+        Ok(Job::Fetch(Fetch {
+            place: self.card(path, &provider)?,
+            provider,
+            pin: Arc::new(pin),
+            limits,
+        }))
+    }
+    fn add_card(&mut self, own: Fetch, keys: Vec<(Key, String)>) -> Result<()> {
+        let limits = own.limits;
+        let until = until(limits.life.filter(|life| *life > 0).or(self.life));
+        let mut count = 0;
+        for (key, name) in keys {
+            let fits = |own: &&Vec<u8>| Certificate::read(own).is_ok_and(|own| own.key == key.public());
+            let mut all: Vec<Vec<u8>> = limits.certificates.iter().filter(fits).cloned().collect();
+            if !limits.certified {
+                all.push(key.public().to_vec());
+            }
+            for shown in all {
+                let Some(key) = key.twin() else { continue };
+                self.put(Entry {
+                    until,
+                    confirm: limits.confirm,
+                    routes: limits.routes.clone(),
+                    place: Place::Any,
+                    key,
+                    shown,
+                    comment: name.clone().into_bytes(),
+                    card: Some((own.provider.clone(), own.pin.clone())),
+                })?;
+                count += 1;
+            }
+        }
+        match count {
+            0 => Err(Error::Refused("a smart card without a key for it")),
+            _ => Ok(()),
+        }
+    }
+    fn remove_card(&mut self, path: &Path, fields: &[u8]) -> Result<()> {
+        let provider = Fields(fields).string()?;
+        if path.is_far() && !self.trust.far {
+            return Err(Error::Refused("a smart card from another host"));
+        }
+        self.entries
+            .retain(|own| own.card.as_ref().is_none_or(|(name, _)| name != provider));
         Ok(())
     }
     /// The security key that a request names.
@@ -331,8 +487,29 @@ impl Store {
             }
             _ => {}
         }
-        if let Some((key, own)) = entry.key.twin().zip(entry.key.hard()) {
-            let (kind, print) = (title(key.public()), self.print.text(key.public()));
+        // What is in a card or in a security key is work for another thread.
+        let task = entry.key.twin().map(|key| Task {
+            shown: entry.shown.clone(),
+            key,
+            message: message.to_vec(),
+        });
+        let Some(task) = task else {
+            let mut answer = vec![SIGN_RESPONSE];
+            answer.string(&entry.key.sign(algorithm, message)?);
+            return Ok(Reply::Now(answer));
+        };
+        let job = if let Some((_, pin)) = &entry.card {
+            let comment = String::from_utf8_lossy(&entry.comment);
+            Job::Card {
+                task,
+                algorithm,
+                pin: pin.clone(),
+                prompt: format!("Enter PIN for '{}': ", log::shown(&comment)),
+            }
+        } else {
+            let own = entry.key.hard().ok_or(UNKNOWN)?;
+            let public = entry.key.public();
+            let (kind, print) = (title(public), self.print.text(public));
             let more = if own.flags & TOUCH != 0 {
                 " and confirm user presence"
             } else {
@@ -342,17 +519,13 @@ impl Store {
             // After the PIN, the user knows what to touch already.
             let touch = Some(touch).filter(|_| own.flags & VERIFY == 0);
             let prompt = format!("Enter PIN{more} for {kind} key {print}: ");
-            return Ok(Reply::Hard(Box::new(Job {
-                shown: entry.shown.clone(),
-                key,
+            Job::Hard {
+                task,
                 place: entry.place.clone(),
-                message: message.to_vec(),
                 person: Person::new(prompt, touch).apart(),
-            })));
-        }
-        let mut answer = vec![SIGN_RESPONSE];
-        answer.string(&entry.key.sign(algorithm, message)?);
-        Ok(Reply::Now(answer))
+            }
+        };
+        Ok(Reply::Work(Box::new(job)))
     }
     fn lock(&mut self, fields: &[u8]) -> Result<()> {
         let password = Fields(fields).string()?;
@@ -381,6 +554,10 @@ impl Store {
         Err(Error::Refused("a wrong password"))
     }
 }
+/// When a key goes that stays for so many seconds.
+fn until(life: Option<u32>) -> Option<Duration> {
+    life.map(|life| now().saturating_add(Duration::from_secs(life.into())))
+}
 /// What is not in the RFC, but in what OpenSSH's programs say.
 fn extend(path: &mut Path, fields: &[u8]) -> Result<()> {
     let mut fields = Fields(fields);
@@ -403,7 +580,13 @@ fn hash(salt: &[u8; 32], password: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread::sleep;
+    use bu_ssh::is_signed_by;
+    use bu_testcard::{Card, Level, Reader};
+    use std::{
+        os::unix::{ffi::OsStringExt, net::UnixListener},
+        sync::Mutex,
+        thread::sleep,
+    };
 
     fn message(number: u8, fields: &[&[u8]]) -> Vec<u8> {
         let mut message = vec![number];
@@ -439,6 +622,77 @@ mod tests {
             now(store.answer(&mut Path::default(), &[REQUEST_IDENTITIES], None)).len(),
             MOST
         );
+    }
+    /// The answer once the card did its part.
+    fn worked(store: &mut Store, path: &mut Path, message: &[u8]) -> Vec<u8> {
+        match store.answer(path, message, None) {
+            Reply::Work(job) => now(store.finish(job.work())),
+            other => now(other),
+        }
+    }
+    #[test]
+    fn the_keys_of_a_card_come_and_go() {
+        let path = std::env::temp_dir().join(format!("ssh-agent-card-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let door = UnixListener::bind(&path).unwrap();
+        let mut own = bu_testcard::Piv::new();
+        own.add(0x9a, "p256", "Test").unwrap();
+        own.add(0x9c, "rsa2048", "Test").unwrap();
+        std::thread::spawn(move || {
+            let mut card = Card::new();
+            (card.openpgp, card.piv) = (None, Some(own));
+            let card = Mutex::new(card);
+            loop {
+                let host = door.accept().unwrap().0;
+                let _ = Reader::new(Level::Long, 3072).serve(host, &card);
+            }
+        });
+        let provider = path.canonicalize().unwrap().into_os_string().into_vec();
+        let usual = Trust::default();
+        let mut store = Store::new(None, Print::USUAL, usual);
+        let client = &mut Path::default();
+        let good = message(ADD_CARD, &[&provider, b"123456"]);
+        // -P does not have this place.
+        assert_eq!(worked(&mut store, client, &good), [FAILURE]);
+        store.trust.providers = provider.clone();
+        // A wrong PIN brings no key.
+        let bad = message(ADD_CARD, &[&provider, b"654321"]);
+        assert_eq!(worked(&mut store, client, &bad), [FAILURE]);
+        assert!(store.entries.is_empty());
+        for _ in 0..2 {
+            assert_eq!(worked(&mut store, client, &good), [SUCCESS]);
+            assert_eq!(store.entries.len(), 2);
+        }
+        let keys: Vec<_> = store.entries.iter().map(|own| own.shown.clone()).collect();
+        for key in &keys {
+            let mut sign = message(SIGN_REQUEST, &[key, b"text"]);
+            sign.number(2);
+            let answer = worked(&mut store, client, &sign);
+            assert_eq!(answer[0], SIGN_RESPONSE);
+            let made = Fields(&answer[1..]).string().unwrap();
+            let name = Fields(made).string().unwrap();
+            assert!(is_signed_by(key, name, b"text", made));
+        }
+
+        // A key that went while the card worked signs nothing.
+        let mut sign = message(SIGN_REQUEST, &[&keys[0], b"text"]);
+        sign.number(0);
+        let Reply::Work(job) = store.answer(client, &sign, None) else {
+            panic!("no work");
+        };
+        let gone = message(REMOVE_CARD, &[&provider, b""]);
+        assert_eq!(now(store.answer(client, &gone, None)), [SUCCESS]);
+        assert!(store.entries.is_empty());
+        assert_eq!(now(store.finish(job.work())), [FAILURE]);
+
+        // With limits: what can only be a certificate has none here, and what is unknown is refused.
+        let mut own = message(ADD_CARD_CONSTRAINED, &[&provider, b"123456"]);
+        own.extend([1, 0, 0, 0, 9]);
+        assert_eq!(worked(&mut store, client, &own), [SUCCESS]);
+        assert!(store.entries.iter().all(|own| own.until.is_some()));
+        own.push(9);
+        assert_eq!(worked(&mut store, client, &own), [FAILURE]);
+        std::fs::remove_file(&path).unwrap();
     }
     #[test]
     fn limits_and_the_lock_hold() {
