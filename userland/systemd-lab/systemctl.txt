@@ -1,0 +1,150 @@
+systemctl status lab-simple lab-forking --no-pager
+cd /srv && systemctl status lab-simple --no-pager
+systemctl status lab-notify --no-pager -n 0
+systemctl status lab-fail lab-signal --no-pager -n 2
+systemctl status lab-oneshot lab-once --no-pager
+systemctl status lab-timed.timer lab-sock.socket lab-path.path lab.target --no-pager -n0
+systemctl status lab-bad lab-t@1 nosuch lab-signal.timer --no-pager -n0
+systemctl status -- -.mount tmp.mount system.slice init.scope --no-pager -n0
+systemctl status --no-pager
+systemctl list-timers --no-pager
+systemctl list-timers --no-pager --all
+systemctl list-sockets --no-pager
+systemctl list-sockets --no-pager --show-types
+systemctl list-paths --no-pager
+systemctl list-automounts --no-pager
+systemctl list-jobs --no-pager
+systemctl list-unit-files 'lab*' --no-pager
+systemctl list-dependencies lab.target --no-pager
+systemctl list-dependencies --no-pager
+systemctl list-dependencies multi-user.target --no-pager --plain
+systemctl list-dependencies --reverse lab-simple --no-pager
+systemctl list-dependencies --after lab-forking --no-pager
+systemctl list-units --failed --no-pager
+systemctl list-units --state=nonsense --no-pager
+systemctl is-active lab-simple lab-fail nosuch
+systemctl is-failed lab-simple lab-fail
+systemctl is-failed
+systemctl is-enabled lab-simple lab-forking lab-static lab-also lab-t@.service lab-t@7 lab-t@1 nosuch lab-signal.timer
+systemctl is-enabled --full lab-forking
+systemctl is-system-running
+systemctl cat lab-simple lab-timed.timer nosuch --no-pager
+systemctl get-default
+systemctl whoami
+systemctl whoami 1
+systemctl show-environment
+systemctl log-level
+systemctl log-target
+systemctl service-watchdogs
+systemctl show lab-sock.socket -p Listen,BindIPv6Only,Triggers,SocketMode
+systemctl show lab-timed.timer | grep -v '^\(After\|Before\)='
+systemctl show lab-path.path -p Paths,Unit,Triggers
+systemctl show nosuch | head -200 | grep -i "load\|id=\|names"
+systemctl show lab-oneshot -p ConditionResult,Conditions,Asserts,ExecStart,ConditionTimestamp
+systemctl show | cut -c1-200
+systemctl show lab-forking lab-once -p Id,ActiveState
+systemctl show lab-forking -P Id -P ActiveState
+systemctl show lab-forking --value -p Id
+systemctl show -p Nonsense lab-forking
+systemctl show 'lab-t@*' -p Id
+systemctl start nosuch
+systemctl stop nosuch
+systemctl restart nosuch lab-once
+systemctl start lab-bad
+systemctl start lab-signal.timer
+systemctl reload lab-once
+systemctl reload lab-forking
+systemctl reload lab-simple
+systemctl start lab-fail
+systemctl start lab-oneshot
+systemctl stop lab-sock.service
+systemctl stop lab-timed.service
+systemctl try-restart lab-t@1
+systemctl reload-or-restart lab-t@1
+systemctl kill lab-t@2 -s NOTASIG
+systemctl kill lab-t@2 -s HUP
+systemctl kill nosuch
+systemctl kill --kill-whom=nobody lab-t@1
+systemctl reset-failed nosuch
+systemctl reset-failed lab-signal
+systemctl is-failed
+systemctl isolate lab-once
+systemctl clean lab-once
+systemctl enable nosuch
+systemctl enable lab-static
+systemctl enable lab-simple
+systemctl enable lab-simple
+systemctl disable lab-simple
+systemctl enable lab-also
+systemctl disable lab-also
+systemctl reenable lab-forking
+systemctl mask lab-once
+systemctl start lab-once
+systemctl unmask lab-once
+systemctl unmask lab-once
+systemctl mask nosuch
+systemctl unmask nosuch
+systemctl mask --runtime lab-once
+systemctl is-enabled lab-once
+systemctl unmask --runtime lab-once
+systemctl set-default lab.target
+systemctl get-default
+systemctl set-default nosuch.target
+systemctl set-default graphical.target
+systemctl preset lab-simple
+systemctl disable lab-simple
+systemctl revert lab-simple
+systemctl enable lab-t@
+systemctl enable lab-t@9
+systemctl disable lab-t@9 lab-t@1
+systemctl enable --now lab-fail
+systemctl disable --now lab-fail
+systemctl add-wants lab.target lab-once
+systemctl disable lab-once
+systemctl edit
+systemctl edit nosuch
+systemctl set-property lab-forking CPUWeight=200
+systemctl set-property lab-forking Bogus=200
+systemctl show lab-forking -p CPUWeight,DropInPaths
+systemctl daemon-reload extra
+systemctl nonsense
+systemctl start
+systemctl cancel
+systemctl cancel 99999
+systemctl set-environment A
+systemctl set-environment FOO="a b"
+systemctl show-environment
+systemctl unset-environment FOO
+systemctl log-level bogus
+systemctl help lab-notify
+systemctl list-units --type=nonsense
+systemctl list-units --type=help
+systemctl list-units --state=help
+systemctl is-active -q lab-simple
+systemctl freeze lab-t@1
+systemctl show lab-t@1 -p FreezerState
+systemctl status lab-t@1 -n0 | head -5
+systemctl thaw lab-t@1
+systemctl start 'lab-t@*'
+systemctl start -T lab-t@3
+systemctl stop lab-t@3
+systemctl list-unit-files 'zz*'
+systemctl list-units 'zz*'
+systemctl list-units 'lab-t*' --no-legend --plain
+systemctl list-units 'lab-t*' --type=service --full
+systemctl reboot --dry-run
+systemctl reboot --when=show
+systemctl poweroff --when=+2h
+systemctl poweroff --when=show
+systemctl poweroff --when=cancel
+systemctl suspend
+systemctl list-unit-files --state=enabled --no-legend
+systemctl --root=/nowhere is-enabled cron
+systemctl status 78 -n0
+systemctl status 99999999
+systemctl status lab-notify -n0 -o nonsense
+systemctl status /tmp -n0
+systemctl show --timestamp=unix lab-forking -p ActiveEnterTimestamp
+systemctl show --timestamp=us lab-forking -p ActiveEnterTimestamp
+systemctl show --timestamp=utc lab-forking -p ActiveEnterTimestamp
+systemctl show --timestamp=bogus lab-forking -p ActiveEnterTimestamp

@@ -32,6 +32,8 @@ pub(crate) mod number {
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
+    pub const INOTIFY_ADD_WATCH: usize = 254;
+    pub const INOTIFY_INIT1: usize = 294;
     pub const EPOLL_CTL: usize = 233;
     pub const KEYCTL: usize = 250;
     pub const MQ_OPEN: usize = 240;
@@ -70,6 +72,10 @@ pub(crate) mod number {
     pub const EPOLL_CTL: usize = 21;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const EPOLL_PWAIT: usize = 22;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const INOTIFY_INIT1: usize = 26;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const INOTIFY_ADD_WATCH: usize = 27;
     #[cfg(target_os = "breenix")]
     pub const PPOLL: usize = 73;
     pub const IOCTL: usize = 29;

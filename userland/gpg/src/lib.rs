@@ -1,9 +1,10 @@
 //! gpg(1): encrypt, sign, and check, keep public and private keys, and turn armor into bytes and
-//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It reads the
-//! private keys itself, without an agent. What needs an agent, a card, or a server is refused by
-//! name.
+//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It uses a
+//! private key without a passphrase itself, and asks the agent for the others. It speaks with key
+//! servers itself. What needs a card is refused by name.
 #![forbid(unsafe_code)]
 
+mod agent;
 mod ask;
 mod certify;
 mod change;
@@ -17,16 +18,19 @@ mod home;
 mod import;
 mod list;
 mod misc;
+mod net;
 mod options;
 mod owner;
 mod packets;
 mod pass;
 mod people;
 mod read;
+mod servers;
 mod signing;
 mod unlock;
 mod vouch;
 
+use agent::Link;
 use bu_pgp::{
     keyblock::Rules,
     ring::Rings,
@@ -37,13 +41,24 @@ use bu_pgp::{
 };
 use bu_secret::Secret;
 use bu_sys::shell::{set_limit, Limit};
+use import::Taking;
+use net::Net;
 use options::Settings;
-use std::{cell::RefCell, ffi::OsString, process::ExitCode};
+use std::{cell::RefCell, ffi::OsString, process::ExitCode, rc::Rc};
 
-/// What the program has at hand while it runs.
-struct Gpg {
+/// Where the program speaks with its user.
+struct Desk {
     con: Console,
     set: Settings,
+    /// Where the answers to questions come from, once there was one.
+    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+    /// Who asks others, once there was a question.
+    net: RefCell<Option<Rc<Net>>>,
+}
+/// What the program has at hand while it runs.
+struct Gpg {
+    desk: Rc<Desk>,
+    link: Rc<Link>,
     rules: Rules,
     rings: Rings,
     /// The keyring that takes new keys, by its place.
@@ -52,8 +67,13 @@ struct Gpg {
     /// The private keys, and the passphrases that opened some of them in this run.
     store: Store,
     words: RefCell<Vec<Secret>>,
-    /// Where the answers to questions come from, once there was one.
-    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+    taking: Taking,
+}
+impl std::ops::Deref for Gpg {
+    type Target = Desk;
+    fn deref(&self) -> &Desk {
+        &self.desk
+    }
 }
 /// The code of a failure that was told already, and that ends the program at once.
 const STOPPED: u32 = u32::MAX - 1;
@@ -93,7 +113,7 @@ pub fn main(args: std::env::ArgsOs) -> ExitCode {
     }
     ExitCode::from(run(con, set, &operands))
 }
-fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
+fn run(con: Console, mut set: Settings, operands: &[OsString]) -> u8 {
     for own in operands
         .iter()
         .filter(|own| own.as_encoded_bytes().starts_with(b"--"))
@@ -116,16 +136,23 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
     };
     trust.look_for_foreign(&rings, &rules);
     let store = Store::new(&set.home);
-    let mut gpg = Gpg {
+    set.imports.only_show |= set.command == "show-keys";
+    let desk = Rc::new(Desk {
         con,
         set,
+        answers: RefCell::new(None),
+        net: RefCell::new(None),
+    });
+    let mut gpg = Gpg {
+        link: Rc::new(Link::new(desk.clone())),
+        taking: Taking::all(&desk.set.imports),
+        desk,
         rules,
         rings,
         takes,
         trust: RefCell::new(trust),
         store,
         words: RefCell::new(Vec::new()),
-        answers: RefCell::new(None),
     };
     let done = gpg.command(operands);
     gpg.con.flush();
@@ -182,13 +209,22 @@ impl Gpg {
             "clear-sign" => ("sign", "clear-sign"),
             "sign-encrypt" | "sign-encrypt-symmetric" => ("sign-encrypt", "sign+encrypt"),
             "sign-symmetric" => ("sign-symencrypt", "sign+symmetric"),
+            "recv-keys" => ("recv-keys", "keyserver receive failed"),
+            "send-keys" => ("send-keys", "keyserver send failed"),
+            "search-keys" => ("search-keys", "keyserver search failed"),
+            "refresh-keys" => ("refresh-keys", "keyserver refresh failed"),
+            "fetch-keys" => ("fetch-keys", "key fetch failed"),
+            "export-ssh-key" => ("export-ssh-key", "export as ssh key failed"),
             _ => return None,
         };
         // These tell which file it was.
         Some(match self.set.command {
             "symmetric" => (word, format!("{text} of '{name}' failed")),
             "store" => (word, format!("{text} '{name}' failed")),
-            own if own.starts_with("encrypt") || own.starts_with("sign-") || own == "clear-sign" => {
+            own if own.starts_with("encrypt")
+                || own.starts_with("sign-")
+                || own == "clear-sign" =>
+            {
                 (word, format!("{name}: {text} failed"))
             }
             _ => (word, text.into()),
@@ -202,7 +238,14 @@ impl Gpg {
             "enarmor" => self.enarmor(operands),
             "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
             "show-keys" | "import" => self.import(operands),
+            "recv-keys" => self.receive(operands),
+            "send-keys" => self.send(operands),
+            "search-keys" => self.search(operands),
+            "refresh-keys" => self.refresh(operands),
+            "fetch-keys" => self.fetch(operands),
+            "locate-keys" | "locate-external-keys" => self.locate(operands),
             "export" | "export-secret-keys" | "export-secret-subkeys" => self.export(operands),
+            "export-ssh-key" => self.export_for_ssh(operands),
             "generate-key" | "full-generate-key" => self.generate(operands),
             "quick-generate-key" => self.quick_generate(operands),
             "quick-add-key" => self.quick_add_key(operands),
@@ -260,6 +303,7 @@ impl Gpg {
             kinds: self.set.kinds.clone(),
             most: self.set.most,
             secrets: Some(self),
+            finds: (self.set.key_import || self.set.key_retrieve).then_some(self),
         }
     }
 }

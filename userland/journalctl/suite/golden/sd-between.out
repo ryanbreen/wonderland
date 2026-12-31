@@ -1,0 +1,34 @@
+Sep 21 14:15:53 here prog[123]: boot two again
+Sep 21 14:15:51 here prog[123]: boot two
+-- Boot 11111111111111111111111111111111 --
+Sep 21 14:14:21 here kernel[123]: kernel like
+Sep 21 14:14:20 here prog[123]: doc
+Sep 21 14:14:18 here prog[123]: [12B blob data]
+Sep 21 14:14:17 here prog[123]: run a
+Sep 21 14:14:15 here systemd[1]: Started prog.service.
+Sep 21 14:14:14 here prog[123]: of a user unit
+Sep 21 14:14:12 here unknown[123]: odd name
+Sep 21 14:14:11 here prog[123]: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx end
+Sep 21 14:14:09 here prog[123]: many
+                                line 0
+                                line 1
+                                line 2
+                                line 3
+                                line 4
+                                line 5
+                                line 6
+                                line 7
+                                line 8
+                                line 9
+                                line 10
+                                line 11
+Sep 21 14:14:08 here prog[123]: 
+                                
+                                begins with newlines
+                                
+                                and has an empty one
+Sep 21 14:14:06 here prog[123]: quote " back \ slash / <>&
+Sep 21 14:13:40 here prog[123]: has a source time
+Sep 21 14:14:03 here prog[123]: second message
+Sep 21 14:14:02 here prog[123]: [11B blob data]
+Sep 21 14:14:00 here prog[123]: grüße 日本 😀

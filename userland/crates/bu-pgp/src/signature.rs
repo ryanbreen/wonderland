@@ -27,6 +27,7 @@ pub mod sub {
     pub const REASON: u8 = 29;
     pub const EMBEDDED: u8 = 32;
     pub const FINGERPRINT: u8 = 33;
+    pub const KEY_BLOCK: u8 = 38;
 }
 
 #[derive(Clone, Debug, PartialEq)]

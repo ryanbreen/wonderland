@@ -1,0 +1,7 @@
+{"entries": [
+  {"path": "s", "kind": "directory", "mode": "0700"},
+  {"path": "s/private-keys-v1.d", "kind": "directory", "mode": "0700"},
+  {"path": "s/private-keys-v1.d/348D0B41DBD7368475D5458C96B0566B85741705.key", "kind": "file", "text": "Created: 20260110T000000\nKey: (private-key (ecc (curve Ed25519)(flags eddsa)(q\n  #401EF25DFEE77BD23BA7A12A51C42716EE3F32A37AAF14724E3F6C9D8761EC9DE4#)\n (d #D9A86F8BA42102421CFD1AA5264E477F4E0029FAC32670AF60733109718C2378#)\n ))\n", "mode": "0600"},
+  {"path": "s/words", "kind": "file", "mode": "0600", "text": "/echo from a file\nGETINFO version\n"},
+  {"path": "own.txt", "kind": "file", "mode": "0600", "text": "a%b\nc"}
+]}

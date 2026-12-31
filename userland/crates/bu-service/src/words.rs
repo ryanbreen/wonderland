@@ -45,7 +45,18 @@ impl Program {
             bu_sys::eprintln!("{text}");
             Err(ExitCode::FAILURE)
         };
-        let foreign = || self.foreign.iter().chain(ELSEWHERE);
+        // One that a program takes itself, or has its own reason for, is none of these.
+        let own = |name| {
+            let mut specs = self
+                .options
+                .iter()
+                .chain(self.foreign.iter().map(|(spec, _)| spec));
+            specs.any(|spec| spec.name() == name)
+        };
+        let foreign = || {
+            let others = ELSEWHERE.iter().filter(|(spec, _)| !own(spec.name()));
+            self.foreign.iter().chain(others)
+        };
         let table: Vec<_> = self
             .options
             .iter()

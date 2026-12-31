@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/system/linked.service' → '/srv/linked.service'.
+Created symlink '/work/etc/systemd/system/multi-user.target.wants/linked.service' → '/srv/linked.service'.

@@ -28,7 +28,7 @@ these cases alone, by Debian's program: they are no secrets, and the passphrase 
 | `seal*` | What a script is told when a message is encrypted, and for whom it is refused |
 | `open-*`, `decrypt-sealed` | Messages to a key, to several, to one that is not named, damaged, and for somebody else |
 | `sign-*` | Signatures at a time that stands still, byte for byte, and keys that may not sign |
-| `refused-*` | What needs a server or a smartcard |
+| `refused-*` | What needs a smartcard, and what needs a server where none may be asked |
 
 A new key and a message have random numbers in them, so that no two are the same. The cases hold what
 is said about these. What they are is checked by `tests/keys.rs`, `tests/message.rs`, and `tests/signatures.rs`.

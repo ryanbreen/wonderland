@@ -1,9 +1,11 @@
-Usage: service NAME COMMAND
+Usage: service NAME COMMAND [WORD]...
        service NAME --full-restart
        service --status-all
-Control a service of Breenix's init, as systemctl(1) does.
+Control a service of Breenix's init or of systemd, as systemctl(1) does, or run a
+script in /etc/init.d.
 
 COMMAND is start, stop, restart, status, reload, force-reload, or try-restart.
+A script may know more, and gets every WORD.
 
       --full-restart  stop the service, and then start it
       --status-all    every service, with + for those that run

@@ -1,6 +1,7 @@
 //! journalctl(1) over the logs of Breenix: /var/log has the kernel's messages, the output of each
 //! service, and what programs sent to syslogd, and this shows them as one journal, with the options
-//! and the layout of systemd's command.
+//! and the layout of systemd's command. Where systemd runs, or a folder has files of its journal, it
+//! reads those.
 #![forbid(unsafe_code)]
 use bu_journal::{Entry, Format, Journal};
 use bu_opt::{Arg, Spec};
@@ -14,6 +15,7 @@ use std::{
 };
 
 mod output;
+mod systemd;
 
 const NAME: &str = "journalctl";
 const HELP: &str = "\
@@ -287,7 +289,7 @@ fn is_lines(word: &str) -> bool {
 /// The value of -n and -b may be the next word, if it can be one.
 fn joined(args: Vec<OsString>) -> Vec<OsString> {
     // The letters that take no value, and so can stand before one that does.
-    let flags = |word: &str| word.chars().all(|c| "krfealqN".contains(c));
+    let flags = |word: &str| word.chars().all(|c| "krfealqNxmI".contains(c));
     let mut out: Vec<OsString> = Vec::new();
     let mut words = args.into_iter().peekable();
     while let Some(mut word) = words.next() {
@@ -333,6 +335,30 @@ fn level(name: &str) -> Result<u8, Wrong> {
     number
         .map(|n| n as u8)
         .ok_or_else(|| Wrong::Says(format!("Unknown log level {}", safe(name))))
+}
+
+fn lines(value: &str) -> Result<Lines, Wrong> {
+    let digits = value.strip_prefix('+').unwrap_or(value);
+    match digits.parse() {
+        _ if value.is_empty() => Ok(Lines::Last(10)),
+        _ if value == "all" => Ok(Lines::All),
+        Ok(count) if value.starts_with('+') => Ok(Lines::First(count)),
+        Ok(count) => Ok(Lines::Last(count)),
+        Err(_) => Err(Wrong::Says(format!(
+            "Failed to parse --lines='{}'.",
+            safe(value)
+        ))),
+    }
+}
+
+fn regex(pattern: &str, icase: bool) -> Result<Regex, Wrong> {
+    let options = bu_pcre::Options {
+        charset: bu_glob::Charset::Utf8,
+        icase,
+        whole: false,
+    };
+    Regex::with_options(pattern.as_bytes(), options)
+        .map_err(|e| Wrong::Says(format!("Bad pattern \"{}\": {e}", safe(pattern))))
 }
 
 fn options(args: &[OsString]) -> Result<Options, Wrong> {
@@ -449,16 +475,7 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
                     _ => return says("Failed to parse argument to --case-sensitive=.".into()),
                 }
             }
-            "lines" => {
-                let digits = value.strip_prefix('+').unwrap_or(&value);
-                o.lines = Some(match digits.parse() {
-                    _ if value.is_empty() => Lines::Last(10),
-                    _ if value == "all" => Lines::All,
-                    Ok(count) if value.starts_with('+') => Lines::First(count),
-                    Ok(count) => Lines::Last(count),
-                    Err(_) => return says(format!("Failed to parse --lines='{}'.", safe(&value))),
-                });
-            }
+            "lines" => o.lines = Some(lines(&value)?),
             "output" if value == "help" => {
                 bu_journal::FORMATS
                     .iter()
@@ -510,18 +527,7 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
     }
     if let Some(pattern) = pattern {
         let icase = !sensitive.unwrap_or_else(|| pattern.chars().any(char::is_uppercase));
-        let charset = bu_glob::Charset::Utf8;
-        let regex = Regex::with_options(
-            pattern.as_bytes(),
-            bu_pcre::Options {
-                charset,
-                icase,
-                whole: false,
-            },
-        );
-        o.pattern = Some(
-            regex.map_err(|e| Wrong::Says(format!("Bad pattern \"{}\": {e}", safe(&pattern))))?,
-        );
+        o.pattern = Some(regex(&pattern, icase)?);
     }
     if o.follow && o.lines.is_none() && tail {
         o.lines = Some(Lines::Last(10));
@@ -593,12 +599,16 @@ fn told(code: ExitCode) -> u8 {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args = joined(argv.skip(1).collect());
-    let result = options(&args).and_then(|options| {
-        run(options).or_else(|e| match e.kind() {
-            io::ErrorKind::BrokenPipe => Ok(0),
-            _ => Err(Wrong::Said(told(bu_sys::finish(NAME, Err(e))))),
+    let result = if systemd::speaks(&args) {
+        systemd::main(&args)
+    } else {
+        options(&args).and_then(|options| {
+            run(options).or_else(|e| match e.kind() {
+                io::ErrorKind::BrokenPipe => Ok(0),
+                _ => Err(Wrong::Said(told(bu_sys::finish(NAME, Err(e))))),
+            })
         })
-    });
+    };
     match result {
         Ok(status) | Err(Wrong::Said(status)) => ExitCode::from(status),
         Err(Wrong::Says(text)) => {

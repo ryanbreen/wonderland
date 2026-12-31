@@ -151,6 +151,7 @@ fn each_record_about_the_kind_of_a_key_has_to_be_its_own() {
             ty: SSHFP,
             ttl: 0,
             data: line.as_bytes().to_vec(),
+            raw: Vec::new(),
             section: 0,
         });
         let records: Vec<_> = records.collect();

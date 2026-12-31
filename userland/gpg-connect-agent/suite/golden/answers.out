@@ -1,0 +1,11 @@
+OK
+S INQUIRE_MAXLEN 255
+INQUIRE PASSPHRASE
+ERR 67109141 IPC call has been cancelled <GPG Agent>
+ERR 67109139 Unknown IPC command <GPG Agent>
+ERR 67108933 Not implemented <GPG Agent>
+S INQUIRE_MAXLEN 255
+INQUIRE PASSPHRASE
+ERR 67109141 IPC call has been cancelled <GPG Agent>
+ERR 67109139 Unknown IPC command <GPG Agent>
+OK

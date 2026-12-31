@@ -2,16 +2,18 @@
 .SH NAME
 service \- control a service with the older words
 .SH SYNOPSIS
-.B service NAME COMMAND
+.B service NAME COMMAND [WORD]...
 .br
 .B service NAME \-\-full\-restart
 .br
 .B service \-\-status\-all
 .SH DESCRIPTION
-Control a service of Breenix's init. NAME is as in systemctl(1), which does the work and says who may do it.
+Control a service. NAME is as in systemctl(1), or a script in /etc/init.d on Linux. It is a name, and no path.
+.PP
+Where systemd or the init of Breenix runs, the commands below go to systemctl(1), which says who may do it. With systemd, a script also gets reload if its unit cannot do that, and every other command. Without either, as in a container, a script gets all commands. It starts in the root directory, with nothing of the environment but LANG, LANGUAGE, the LC_ variables, PATH, and TERM.
 .TP
 .B start, stop, restart, status, reload, try\-restart
-As the commands of systemctl(1).
+As the commands of systemctl(1). On Linux, reload does not wait for the result while the system starts or has failed units.
 .TP
 .B force\-reload
 Reload the service if it can, and else restart it.
@@ -20,19 +22,19 @@ Reload the service if it can, and else restart it.
 Stop the service, and then start it.
 .TP
 .B \-\-status\-all
-List the services that init has, with + for those that run and \- for the others.
+On Linux, ask every script in /etc/init.d for its status, and print + if it runs, \- if not, and, on standard error, ? if the script does not know that command. On Breenix, list the services that init has, with + for those that run and \- for the others.
 .TP
 .B \-h, \-\-help, \-\-version
 Show the commands, or the version.
 .PP
-NAME takes one command and nothing after it. Debian passes more words on to a script in /etc/init.d, and Breenix has none, so they are an error.
+Every WORD goes to the script as it is. A service of systemd or Breenix takes none: systemd's leaves them out, and Breenix refuses them.
 .SH EXIT STATUS
-That of systemctl(1), 2 for a wrong command, and 1 for a wrong command to a service that is not there.
+That of systemctl(1) or of the script, 1 for a service that is not there, and on Breenix 2 for a wrong command.
 .SH HOSTS
-On a system without the init of Breenix the command says so and ends with status 1.
+On macOS and FreeBSD the command says that it has nothing to control, and ends with status 1.
 .SH EXAMPLES
 .EX
-service sshd status
+service ssh status
 sudo service cron restart
 service \-\-status\-all
 .EE

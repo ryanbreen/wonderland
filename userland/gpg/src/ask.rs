@@ -1,5 +1,5 @@
 //! Questions, which a person answers on the terminal, and a script through a descriptor.
-use crate::{stop, Gpg};
+use crate::{stop, Desk, Gpg};
 use bu_pgp::{
     files::{self, Target},
     say::{shown, Failure, Result},
@@ -13,7 +13,7 @@ use std::{
     path::Path,
 };
 
-impl Gpg {
+impl Desk {
     /// The answer to a question, without the end of its line. None where there is no more input.
     pub fn ask(&self, kind: &str, word: &str, text: &str) -> Result<Option<OsString>> {
         let con = &self.con;
@@ -43,16 +43,6 @@ impl Gpg {
         terminal.write_all(text.as_bytes())?;
         Ok(line(&mut terminal)?.map(trimmed))
     }
-    /// The next line of the script that answers. The one after that is for the next question.
-    pub fn answer(&self) -> Result<Option<Secret>> {
-        let mut answers = self.answers.borrow_mut();
-        let from = match (&mut *answers, &self.set.commands) {
-            (Some(own), _) => own,
-            (None, Some(name)) => answers.insert(files::input(name, true)?),
-            _ => return Ok(None),
-        };
-        line(&mut **from)
-    }
     /// A question that yes or no answers. No answer is no. Where --yes may answer it, whoever asks
     /// looks for that.
     pub fn agrees(&self, word: &str, text: &str) -> Result<bool> {
@@ -63,6 +53,14 @@ impl Gpg {
         let own = own.map(OsString::into_vec).unwrap_or_default();
         Ok(own.eq_ignore_ascii_case(b"y") || own.eq_ignore_ascii_case(b"yes"))
     }
+    /// Whether the user allows the use of a key that wants to be asked for. Only a person can, or a
+    /// script that answers in the place of one.
+    pub fn allows(&self, text: &str) -> Result<bool> {
+        let can = self.set.commands.is_some() || !(self.con.batch.get() || self.set.no_tty);
+        Ok(can && self.agrees("keyuse.okay", text)?)
+    }
+}
+impl Gpg {
     /// The file that a result goes to: the one that was asked for, or else this one. Nothing is
     /// written over without a yes.
     pub fn place(&self, usual: Option<OsString>) -> Result<OsString> {
@@ -109,6 +107,18 @@ impl Gpg {
             self.con.verbose("writing to stdout");
         }
         self.target(&own)
+    }
+}
+impl Desk {
+    /// The next line of the script that answers. The one after that is for the next question.
+    pub fn answer(&self) -> Result<Option<Secret>> {
+        let mut answers = self.answers.borrow_mut();
+        let from = match (&mut *answers, &self.set.commands) {
+            (Some(own), _) => own,
+            (None, Some(name)) => answers.insert(files::input(name, true)?),
+            _ => return Ok(None),
+        };
+        line(&mut **from)
     }
 }
 /// A line, byte by byte, so that whoever reads next finds the rest.
