@@ -101,7 +101,7 @@ pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
-pub use recovery::save_at_panic;
+pub use recovery::{save_at_panic, Copied};
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};

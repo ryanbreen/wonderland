@@ -1251,11 +1251,14 @@ explains with its expressions and functions.
     BufWritePre and BufWritePost come only for a write of the whole text to a
     file. When a command for BufWritePre ends with :throw, nothing is written,
     and :wq and :x stay in vi. What a command for BufWritePost or BufReadPost
-    changes counts as not saved. A file that is left for another runs
-    BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and
-    BufWinEnter come, but for the first file BufWinEnter is before BufEnter.
-    The options eventignore (ei) and, for one window, eventignorewin (eiw)
-    name events whose commands do not run, and all stands for each of them.
+    changes counts as not saved. So vi stays when such a command changes a
+    text that :wq, :wn, :wqall, or autowriteall just saved, or goes to another
+    file or window, also after a !, which was for the text before that. A file
+    that is left for another runs BufLeave, and with its window WinLeave. Then
+    WinEnter, BufEnter, and BufWinEnter come, but for the first file
+    BufWinEnter is before BufEnter. The options eventignore (ei) and, for one
+    window, eventignorewin (eiw) name events whose commands do not run, and
+    all stands for each of them.
 
                                *:com* *:command* *:delc* *:delcommand* *:comc*
                                                                    *:comclear*
@@ -1458,11 +1461,13 @@ quoteescape, readonly, relativenumber, rightleft, rightleftcmd, shiftwidth,
 shortname, signcolumn, smartindent, smoothscroll, softtabstop, spell,
 spellcapcheck, spelllang, spelloptions, suffixesadd, synmaxcol, syntax,
 tabstop, textwidth, varsofttabstop, vartabstop, wincolor, wrap, and
-wrapmargin. Any other one is the error E520, or E992 where its value is an
-expression, such as foldexpr, and one that has no effect in vi and that all
-files share is passed over. Vim allows some more, among them bufhidden,
-buftype, swapfile, undolevels, and eventignorewin, with which a file could
-make vi forget your edits, or keep your autocommands from running.
+wrapmargin. The name that syntax, filetype, wincolor, or spelllang gets can
+have no blank and no sign that means something in a command. Any other one is
+the error E520, or E992 where its value is an expression, such as foldexpr,
+and one that has no effect in vi and that all files share is passed over. Vim
+allows some more, among them bufhidden, buftype, swapfile, undolevels, and
+eventignorewin, with which a file could make vi forget your edits, or keep
+your autocommands from running.
 
 ==============================================================================
 LINE ENDS                                                       *vi-line-ends*
@@ -1675,7 +1680,7 @@ Saving ~
 - confirm (cf) asks what to do about a text with changes where a command would
   fail, and whether to replace a file, as :confirm does for one command.
 
-                                 *'autowrite'* *'aw'* *'autowriteall'* *'awa'*
+                                 *'autowriteall'* *'awa'* *'autowrite'* *'aw'*
 - autowrite (aw) saves a text with changes when :n, Ctrl-^, a tag, or :!
   leaves it, and autowriteall (awa) when any command does, such as :e and :q.
 
@@ -1919,7 +1924,8 @@ Files and commands ~
                           *'modifiable'* *'ma'* *'path'* *'pa'* *'keywordprg'*
                                  *'kp'* *'autoread'* *'ar'* *'tagcase'* *'tc'*
                             *'directory'* *'dir'* *'filetype'* *'ft'* *'term'*
-                        *'modeline'* *'ml'* *'modelines'* *'mls'* *'swapfile'*
+                                     *'modeline'* *'ml'* *'modelines'* *'mls'*
+                          *'bufhidden'* *'bh'* *'buftype'* *'bt'* *'swapfile'*
                                *'swf'* *'autoprint'* *'ap'* *'belloff'* *'bo'*
                            *'bomb'* *'buflisted'* *'bl'* *'endofline'* *'eol'*
                                *'errorbells'* *'eb'* *'exrc'* *'fileencoding'*
@@ -1947,15 +1953,14 @@ ignore, match, smart, or followscs and says when the case of a tag's name
 counts, taglength (tl), tags (tag), term, terse, updatecount (uc), updatetime
 (ut), viminfo (vi), viminfofile (vif), warn, and writeany (wa)
 
-                                       *'bufhidden'* *'bh'* *'buftype'* *'bt'*
 - buftype says that a text belongs to no file: with nofile and nowrite nobody
   is asked to save it and :w refuses it, and with acwrite a command for
   BufWriteCmd saves it. bufhidden says what becomes of a text that no window
   shows any more: hide, unload, delete, or wipe. Neither of them drops your
   edits: a text that came from a file, or was saved to one, is asked about
-  whatever buftype says, and an edited text with a name stays hidden after
-  :hide whatever bufhidden says, until you save it or give it up with !. Vim
-  drops both without a word.
+  whatever buftype says, and an edited text stays hidden after :hide whatever
+  bufhidden says, until you save it or give it up with !. Only a text in no
+  file goes at once, where buftype says that nobody saves it.
 
                                                               *'tags'* *'tag'*
 - tags has names of files with commas between them. One that starts with ./ is
@@ -2262,8 +2267,9 @@ also in the text of :append. With -u it does not, until :set nocompatible.
 
     If an error in vi itself ends it, the copies of all texts are completed
     first, also with such changes. Then the terminal is as it was before, and
-    vi names the error and the texts that have a copy. Only what the last key
-    or command did can be missing.
+    vi names the error, the texts that have a copy, and those whose changes,
+    or the last of them, could not be copied, as on a full disk. In a copy
+    only what the last key or command did can be missing.
 
     The copy of a file over 1 MB has only the edits, and needs the file as it
     was. If another program changed it and vi stopped before the next key, -r
@@ -2327,7 +2333,9 @@ BETWEEN SESSIONS                                         *vi-between-sessions*
     Make the folder yourself, or in the startup file:
 
         set undodir=~/.vim/undo undofile
-        if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
+        if !isdirectory(&undodir)
+          call mkdir(&undodir, "p", 0700)
+        endif
 
 ==============================================================================
 LIMITS                                                             *vi-limits*
@@ -2685,7 +2693,8 @@ in front of lines or takes it away.
     function! s:Comment() range abort
       for row in range(a:firstline, a:lastline)
         let text = getline(row)
-        call setline(row, text =~# "^#" ? substitute(text, "^# \\?", "", "") : "# " . text)
+        let bare = substitute(text, "^# \\?", "", "")
+        call setline(row, text =~# "^#" ? bare : "# " . text)
       endfor
     endfunction
     set laststatus=2 statusline=%f\ %{Kind()}%=%l

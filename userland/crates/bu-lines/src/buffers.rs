@@ -294,11 +294,10 @@ impl Editor {
         }
     }
     /// What bufhidden wants of a text that no window shows any more, also after :hide. Text that
-    /// is not saved stays if it has a name, where Vim drops it without a word, unless ! said that
-    /// it can go.
+    /// is not saved stays, unless ! said that it can go. One without a file whose buftype says
+    /// that nobody saves it never counts as that.
     fn farewell(&self, number: usize) -> Option<Deletion> {
-        let named = self.name_of(number).is_some_and(|name| !name.is_empty());
-        if named && self.is_unsaved(number) && self.given_up != Some(number) {
+        if self.is_unsaved(number) && self.given_up != Some(number) {
             return None;
         }
         match self.kind_of(number, "bufhidden") {
@@ -552,22 +551,71 @@ impl Editor {
         }
         let writes = how.write && self.flag("autowrite") || self.flag("autowriteall");
         if writes && !self.name.is_empty() {
-            return self.save_to_leave(&mut std::io::sink());
+            return self.save_and_part(&mut std::io::sink());
         }
         match self.asks_to_save(&mut std::io::sink())? {
             true => Ok(()),
             false => Err(MODIFIED),
         }
     }
-    /// Save the text that is about to go. A command of an event can change it again, or go to
-    /// another file, about which nobody was asked.
-    pub(crate) fn save_to_leave(&mut self, out: &mut dyn Write) -> Result<()> {
-        let number = self.number;
-        self.save(out)?;
-        match self.number == number {
-            true if self.buffer.modified() => Err(MODIFIED),
-            true => Ok(()),
-            false => Err("A command of an event went to another file"),
+    /// Save before a command leaves, closes, or replaces the text that is edited, or `all` of them
+    /// because the editor ends. Every command that does both comes here, because a command of an
+    /// event can change a text again, close the window, or go to another one. Nobody was asked
+    /// about that, and a ! was not for it. So all is looked at again: with one text the command
+    /// stops, and with all it goes on as :qall does. What `write` did not save, as :wq! with
+    /// another name, is for the caller to judge.
+    pub(crate) fn save_to_leave(
+        &mut self,
+        all: bool,
+        out: &mut dyn Write,
+        write: impl FnOnce(&mut Self, &mut dyn Write) -> Result<()>,
+    ) -> Result<()> {
+        let place = |editor: &Self| (editor.number, editor.window_id);
+        let text = |editor: &Self| (editor.buffer.revision(), editor.buffer.what_is_saved());
+        let before = (place(self), text(self));
+        write(self, out)?;
+        if all {
+            return self.settle_all(Vec::new(), out);
+        }
+        if place(self) != before.0 {
+            return Err("A command of an event went to another file or window");
+        }
+        match self.buffer.modified() && text(self) != before.1 {
+            true => Err(MODIFIED),
+            false => Ok(()),
+        }
+    }
+    /// Save the text that is edited to its file, and leave it only if that has all of it.
+    pub(crate) fn save_and_part(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.save_to_leave(false, out, |editor, out| editor.save(out))?;
+        match self.buffer.modified() {
+            true => Err(MODIFIED),
+            false => Ok(()),
+        }
+    }
+    /// See to it that no text is lost when the editor ends, or fail. The texts in `given`, each in
+    /// the version that it had then, can go.
+    pub(crate) fn settle_all(
+        &mut self,
+        given: Vec<(usize, u64)>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let here = given.contains(&(self.number, self.buffer.revision()));
+        if self.asks_to_save_all(given, out)? {
+            return Ok(());
+        }
+        if self.buffer.modified() && !here {
+            let name = self.name.clone();
+            return Err(self.blame_file(&name));
+        }
+        self.check_others(out)
+    }
+    /// The version of a text that is here.
+    pub(crate) fn version_of(&self, number: usize) -> u64 {
+        let other = || self.other_file(number)?.text.as_ref();
+        match number == self.number {
+            true => self.buffer.revision(),
+            false => other().map_or(0, Buffer::revision),
         }
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
@@ -2370,6 +2418,14 @@ impl Editor {
     pub(crate) fn unsaved(&self) -> Vec<usize> {
         let others = self.others.iter().filter(|other| other.is_modified());
         others.map(|other| other.number).collect()
+    }
+    /// The files with unsaved text whose copy is as `like` says.
+    pub(crate) fn unsaved_without(&self, like: impl Fn(&recovery::Recovery) -> bool) -> Vec<usize> {
+        let others = self.others.iter();
+        let others = others.filter(|other| other.is_modified() && like(&other.recovery));
+        let own = self.buffer.modified() && like(&self.recovery);
+        let own = own.then_some(self.number);
+        own.into_iter().chain(others.map(|other| other.number)).collect()
     }
     /// Whether any file has unsaved text.
     pub fn any_modified(&self) -> bool {

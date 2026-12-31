@@ -602,16 +602,18 @@ impl Editor {
         }
         Ok(here(self, out) != before && !all)
     }
-    /// End the editor, unless there is text to save. ed says so once.
-    fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
+    /// End the editor, unless there is text to save. ed says so once. What changes a text that is
+    /// `saved` came after the !, which is not for that.
+    fn leave_text(&mut self, force: bool, saved: bool, out: &mut dyn Write) -> Result<()> {
         if self.before_leaving(false, out)? {
             return Ok(());
         }
+        let force = force && !(saved && self.buffer.modified());
         let shown = self.elsewhere.contains(&self.number);
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
         if modified && self.flag("autowriteall") && !self.name.is_empty() {
-            self.save_to_leave(out)?;
+            self.save_and_part(out)?;
             settled = true;
         } else if modified && !self.hides(self.number) && (!self.warned || self.options.ex) {
             settled = self.asks_to_save(out)?;
@@ -634,9 +636,7 @@ impl Editor {
             return Err(self.blame_file(&name));
         }
         // Text that is not to be saved does not go with the text of other files.
-        if self.unsaved().is_empty() || !self.asks_to_save_all(false, out)? {
-            self.check_others(out)?;
-        }
+        self.settle_all(vec![(self.number, self.buffer.revision())], out)?;
         self.quit = true;
         Ok(())
     }
@@ -1921,7 +1921,13 @@ impl Editor {
                     true => first_command(&mut s)?,
                     false => None,
                 };
-                let written = self.file_command(cmd, range, s, force, out);
+                let write = |editor: &mut Self, out: &mut dyn Write| {
+                    editor.file_command(cmd, range, s, force, out)
+                };
+                let written = match cmd {
+                    b'X' => self.save_to_leave(false, out, write),
+                    _ => write(self, out),
+                };
                 if std::mem::take(&mut self.declined) && (cmd != b'X' || !self.ask) {
                     // Measured: the commands after it on the line run all the same.
                     return Ok(());
@@ -1931,7 +1937,7 @@ impl Editor {
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
                     // and in ex.
-                    self.leave_text(force, out)?;
+                    self.leave_text(force, !self.buffer.modified(), out)?;
                 }
             }
             b'!' => self.escape(range, s, out)?,
@@ -2057,7 +2063,7 @@ impl Editor {
                 if !ex {
                     self.print_suffix(s)?;
                 }
-                self.leave_text(force || cmd == b'Q', out)?;
+                self.leave_text(force || cmd == b'Q', false, out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
             b'@' if ex => self.source(&self.filename(trimmed(s))?, false, input, out)?,

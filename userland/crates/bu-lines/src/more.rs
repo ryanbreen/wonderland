@@ -1208,21 +1208,15 @@ impl Editor {
             More::WriteAll => return self.write_all(bang, out),
             More::WriteQuitAll => {
                 self.before_leaving(true, out)?;
-                self.write_all(bang, out)?;
+                self.save_to_leave(true, out, |editor, out| editor.write_all(bang, out))?;
                 self.quit = true;
             }
             More::QuitAll => {
                 self.before_leaving(true, out)?;
                 if !bang && self.flag("autowriteall") {
-                    self.write_all(false, out)?;
-                }
-                let bang = bang || self.asks_to_save_all(true, out)?;
-                if !bang && self.buffer.modified() {
-                    let name = self.name.clone();
-                    return Err(self.blame_file(&name));
-                }
-                if !bang {
-                    self.check_others(out)?;
+                    self.save_to_leave(true, out, |editor, out| editor.write_all(false, out))?;
+                } else if !bang {
+                    self.settle_all(Vec::new(), out)?;
                 }
                 self.quit = true;
             }
@@ -1532,12 +1526,16 @@ impl Editor {
                 return self.go_to_argument(self.arguments.len().saturating_sub(1), bang, out)
             }
             More::WriteNext => {
-                self.file_command(b'X', None, args, bang, out)?;
+                self.save_to_leave(false, out, |editor, out| {
+                    editor.file_command(b'X', None, args, bang, out)
+                })?;
                 let count = range.map_or(1, |r| r.1);
                 return self.go_to_argument(self.index.saturating_add(count), bang, out);
             }
             More::WritePrevious => {
-                self.file_command(b'X', None, args, bang, out)?;
+                self.save_to_leave(false, out, |editor, out| {
+                    editor.file_command(b'X', None, args, bang, out)
+                })?;
                 let to = self.argument_before(range.map_or(1, |r| r.1))?;
                 return self.go_to_argument(to, bang, out);
             }

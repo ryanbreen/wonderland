@@ -1808,7 +1808,9 @@ fn a_text_that_is_no_file_goes_as_its_options_say() {
         said(b"setl bt=nofile bh=delete|hide", state),
         b"1\n0\n0\n1\n"
     );
-    assert_eq!(said(b"setl bh=unload|hide", state), b"1\n0\n0\n1\n");
+    assert_eq!(said(b"setl bt=nowrite bh=unload|hide", state), b"1\n0\n0\n1\n");
+    // Without such a kind a changed text stays, where Vim lets it go.
+    assert_eq!(said(b"setl bh=unload|hide", state), b"1\n1\n1\n1\n");
     // Text that would be lost keeps its window, and so does the kind of the text.
     assert_eq!(said(b"setl bh=wipe|q", b"[&bh, winnr('$')]"), b"wipe\n1\n");
     let error = b"setl bt=nofile|try|w|catch|let g:e = v:exception|endtry";
@@ -1968,7 +1970,67 @@ fn a_question_ends_when_the_text_is_another_one() {
     assert_eq!(vi.editor.buffer.bytes(), b"hree two\n");
 }
 
-/// Vim drops such a text without a word when bufhidden says so.
+/// What a command of an event does while a text is saved to be left is in the editor or in a file
+/// afterward, also after a !, which was given before that.
+#[test]
+fn a_command_that_saves_and_leaves_looks_at_the_texts_again() {
+    let folder = std::env::temp_dir().join(format!("vi-saves-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let show = folder.display().to_string();
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+    let leaves = [
+        "wq", "wq!", "x", "x!", "normal! ZZ", "wn", "wn!", "wN", "wN!", "wqall", "wqall!", "xall",
+        "xall!", "set awa | q", "set awa | qall", "set awa | n", "set aw | n", "set awa | e DIR/c",
+        "set awa | close",
+    ];
+    // What the event does, and what the texts a and b are then.
+    let events = [
+        ("call setbufline('DIR/a', 1, 'late')", "late", "more b"),
+        ("call setbufline('DIR/b', 1, 'late')", "more a", "late"),
+        ("wincmd p", "more a", "more b"),
+        ("if tabpagenr('$') > 1 | tabnext | endif", "more a", "more b"),
+        ("close", "more a", "more b"),
+        ("wincmd p | close!", "more a", "more b"),
+    ];
+    for (leave, event) in leaves.iter().flat_map(|leave| events.map(|event| (leave, event))) {
+        for (when, opens) in [("Pre", "sp"), ("Post", "sp"), ("Post", "tab sp")] {
+            for name in ["a", "b", "c"] {
+                std::fs::write(folder.join(name), name).unwrap();
+            }
+            let mut vi = edit(b"", b":set noswapfile nohidden\r");
+            let mut run = |line: &str| vi.run_quietly(line.as_bytes(), &mut io::sink());
+            let (does, a, b) = event;
+            for line in [
+                "args! DIR/c DIR/a DIR/c",
+                "n",
+                "s/^/more /",
+                &format!("{opens} DIR/b"),
+                "s/^/more /",
+                "wincmd p | if tabpagenr('$') > 1 | tabprevious | endif",
+                &format!("au BufWrite{when} a {does}"),
+            ] {
+                run(&line.replace("DIR", &show)).unwrap();
+            }
+            let _ = run(&leave.replace("DIR", &show));
+            let what = format!("{opens}, {leave}, {when}, {does}");
+            let ends = vi.editor.done();
+            let mut run = |line: &str| vi.run_quietly(line.as_bytes(), &mut io::sink());
+            let line = |name| format!("getbufline('{show}/{name}', 1)");
+            let all = format!("{} + ['-'] + {}", line("a"), line("b"));
+            run("au!").unwrap();
+            run(&format!("call writefile({all}, '{show}/held')")).unwrap();
+            let held = read("held");
+            let (here, there) = held.split_once("-\n").unwrap();
+            for (name, text, held) in [("a", a, here), ("b", b, there)] {
+                let saved = read(name).trim_end() == text;
+                assert!(saved || !ends && held.trim_end() == text, "{what}: {name} is {held:?}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
     let folder = std::env::temp_dir().join(format!("vi-hidden-{}", std::process::id()));
@@ -1996,6 +2058,29 @@ fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
             run(&format!("exe 'sp | ene! | set bh= bt=nofile' | {text}")).unwrap();
             let line = vi.editor.buffer.line(1).unwrap();
             assert_eq!(line, if stays { &b"changed"[..] } else { b"gone" }, "{kind} {leave}");
+        }
+        // The same without a name, unless buftype says that nobody saves it.
+        for (new, leave, stays) in [
+            ("new", "hide", true),
+            ("new", "hide enew", true),
+            ("new", "only", true),
+            ("new", "close", true),
+            ("new", "close!", false),
+            ("new | set bt=nofile", "hide", false),
+            ("new | set bt=nowrite", "hide", false),
+        ] {
+            let mut vi = edit(b"other", b":set noswapfile\r");
+            let mut run = |line: &str| vi.run_quietly(line.as_bytes(), &mut io::sink());
+            run(&format!("{new} | set bufhidden={kind} | let g:n = bufnr()")).unwrap();
+            run("call setline(1, 'changed')").unwrap();
+            if leave == "only" {
+                run("wincmd w").unwrap();
+            }
+            let _ = run(leave);
+            run("let g:held = getbufline(g:n, 1) == ['changed']").unwrap();
+            run("exe 'sp | ene! | set bh= bt=nofile' | call setline(1, g:held)").unwrap();
+            let line = vi.editor.buffer.line(1).unwrap();
+            assert_eq!(line, if stays { b"1" } else { b"0" }, "{new} {kind} {leave}");
         }
     }
     std::fs::remove_dir_all(folder).unwrap();

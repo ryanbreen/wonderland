@@ -139,40 +139,69 @@ pub(crate) struct Recovery {
 }
 
 /// What a copy lacks, so that it can still be written when there is no editor any more to ask.
-struct Owed {
-    /// The size of the copy.
-    size: u64,
-    form: Form,
-    hunks: Vec<(usize, usize, Vec<Text>)>,
+enum Owed {
+    Nothing,
+    Lines {
+        /// The size of the copy.
+        size: u64,
+        form: Form,
+        hunks: Vec<(usize, usize, Vec<Text>)>,
+    },
+    /// Something that could not be written.
+    Unknown,
 }
 /// A copy, the name of its text, and what it lacks.
-type Live = (Rc<File>, Vec<u8>, Option<Owed>);
+type Live = (Rc<File>, Vec<u8>, Owed);
 
 thread_local! {
     /// The copies that the editor has now.
     static LIVE: RefCell<Vec<Live>> = const { RefCell::new(Vec::new()) };
+    /// The names of the texts that are not saved and have no copy.
+    static BARE: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How much of what was not saved is in a copy.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Copied {
+    All,
+    /// The last changes are missing.
+    Most,
+    Nothing,
 }
 
 /// Complete the copies as far as the text is known without the editor, which a panic has just
-/// ended. Returns the names of the texts that have one.
-pub fn save_at_panic() -> Vec<Vec<u8>> {
-    let copies = LIVE.try_with(|live| live.try_borrow_mut().map(|mut live| std::mem::take(&mut *live)));
-    let copies = copies.ok().and_then(|copies| copies.ok()).unwrap_or_default();
+/// ended. Returns the names of the texts that were not saved.
+pub fn save_at_panic() -> Vec<(Vec<u8>, Copied)> {
+    fn taken<T: Default>(all: &RefCell<T>) -> T {
+        all.try_borrow_mut().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default()
+    }
+    let copies = LIVE.try_with(taken).unwrap_or_default();
     let done = copies.into_iter().map(|(file, name, owed)| {
-        if let Some(owed) = owed {
-            let hunks = owed.hunks.iter();
-            let part = journal::replaced(
-                owed.form,
-                hunks.map(|(at, old, new)| (*at, *old, new.iter().map(|line| &line[..]))),
-            );
-            // A part that is not complete does not count.
-            let _ = (&*file).seek(SeekFrom::Start(owed.size));
-            let _ = (&*file).write_all(&part);
-        }
-        let _ = file.sync_all();
-        name
+        let whole = match owed {
+            Owed::Nothing => true,
+            Owed::Lines { size, form, hunks } => {
+                let hunks = hunks.iter();
+                let part = journal::replaced(
+                    form,
+                    hunks.map(|(at, old, new)| (*at, *old, new.iter().map(|line| &line[..]))),
+                );
+                // A part that is not complete does not count.
+                let there = (&*file).seek(SeekFrom::Start(size));
+                there.and_then(|_| (&*file).write_all(&part)).is_ok()
+            }
+            Owed::Unknown => false,
+        };
+        let synced = file.sync_all().is_ok();
+        let named = file.metadata().is_ok_and(|data| data.nlink() > 0);
+        let copied = match named {
+            true if whole && synced => Copied::All,
+            true => Copied::Most,
+            false => Copied::Nothing,
+        };
+        (name, copied)
     });
-    done.collect()
+    let bare = BARE.try_with(taken).unwrap_or_default();
+    done.chain(bare.into_iter().map(|name| (name, Copied::Nothing))).collect()
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -194,17 +223,18 @@ struct Snapshot {
 impl Snapshot {
     /// Add a part. If there is no room for it, the copy stays as it was.
     fn add(&mut self, part: &[u8]) -> io::Result<()> {
-        self.hold(None);
-        (&*self.file).seek(SeekFrom::Start(self.size))?;
-        if let Err(error) = (&*self.file).write_all(part) {
+        let there = (&*self.file).seek(SeekFrom::Start(self.size));
+        if let Err(error) = there.and_then(|_| (&*self.file).write_all(part)) {
+            self.hold(Owed::Unknown);
             let _ = self.file.set_len(self.size);
             return Err(error);
         }
+        self.hold(Owed::Nothing);
         self.size += part.len() as u64;
         Ok(())
     }
     /// Say what it lacks.
-    fn hold(&self, owed: Option<Owed>) {
+    fn hold(&self, owed: Owed) {
         let _ = LIVE.try_with(|live| {
             let mut live = live.borrow_mut();
             match live.iter_mut().find(|copy| Rc::ptr_eq(&copy.0, &self.file)) {
@@ -539,6 +569,13 @@ impl Editor {
 
     /// Write what changed to the copy, and with `now` make sure that it is on the disk.
     fn checkpoint_recovery(&mut self, now: bool) -> Result<()> {
+        let result = self.write_copy(now);
+        if let Some(copy) = self.recovery.automatic.as_ref().filter(|_| result.is_err()) {
+            copy.hold(Owed::Unknown);
+        }
+        result
+    }
+    fn write_copy(&mut self, now: bool) -> Result<()> {
         if !self.options.ex
             || !self.buffer.modified()
             || !self.flag("swapfile")
@@ -650,16 +687,20 @@ impl Editor {
     fn hold_changes(&self) {
         let lines = &self.buffer.lines;
         let copy = self.recovery.automatic.as_ref();
-        let Some((copy, hunks)) = copy.zip(lines.since_copy.get()) else {
-            return;
+        let Some(copy) = copy else { return };
+        let Some(hunks) = lines.since_copy.get() else {
+            return copy.hold(Owed::Unknown);
         };
         let new = |hunk: &Hunk| lines.range(hunk.rows()).map(|line| line.text.clone()).collect();
         let hunks: Vec<_> = hunks.iter().map(|hunk| (hunk.at, hunk.old, new(hunk))).collect();
-        copy.hold((!hunks.is_empty()).then_some(Owed {
-            size: copy.size,
-            form: self.buffer.form,
-            hunks,
-        }));
+        copy.hold(match hunks.is_empty() {
+            true => Owed::Nothing,
+            false => Owed::Lines {
+                size: copy.size,
+                form: self.buffer.form,
+                hunks,
+            },
+        });
     }
     /// The same because nothing was typed for a while: what the copy has is on the disk then.
     pub fn settle_copy(&mut self) -> Option<&'static str> {
@@ -688,8 +729,21 @@ impl Editor {
             self.within(number, |editor| editor.checkpoint_recovery(now));
         }
         let copied = self.checkpoint_recovery(now);
+        let bare = self.without_copy();
+        let _ = BARE.try_with(|names| names.replace(bare));
         let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
         copied.err().filter(|_| !known)
+    }
+    /// The names of the texts that are not saved, and that have no copy either, because no folder
+    /// takes one or an option says so.
+    fn without_copy(&self) -> Vec<Vec<u8>> {
+        let mut numbers = self.unsaved_without(|recovery| recovery.automatic.is_none());
+        numbers.retain(|_| self.options.ex);
+        let name = |number| match self.name_of(number) {
+            Some(name) if !name.is_empty() => key(name).unwrap_or_else(|_| name.to_vec()),
+            _ => self.called(number).to_vec(),
+        };
+        numbers.into_iter().map(name).collect()
     }
     /// How long nothing has to be typed until `settle_copy` has something to do: Vim's
     /// reference manual, updatetime.

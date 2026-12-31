@@ -244,6 +244,29 @@ fn a_modeline_sets_only_what_is_on_the_list() {
     });
 }
 
+/// Each value that a command of an event gets as <amatch> can be put into a command there.
+#[test]
+fn a_name_in_a_modeline_is_no_command() {
+    with_file("modeline-names", b"one\n", |e, dir| {
+        run(e, "set modeline | let g:ran = 0").unwrap();
+        run(e, "au Syntax,FileType * exe 'let g:kind = 1 \" ' . expand('<amatch>')").unwrap();
+        for name in ["syntax", "syn", "filetype", "ft", "wincolor", "spelllang"] {
+            for value in ["x\\|let\\ g:ran=1", "x/../y", "a\\ b", "$HOME", "`x`"] {
+                fs::write(dir.join("b"), format!("# vim: {name}={value} ts=3\n")).unwrap();
+                run(e, format!("set ts=5 | e! {}", dir.join("b").display())).unwrap();
+                let held = (e.num("tabstop"), printed(e, "echo g:ran"));
+                assert_eq!(held, (5, "0\n".into()), "{name}={value}");
+            }
+        }
+        fs::write(dir.join("b"), "# vim: syn=c.doxygen ft=c++ ts=3\n").unwrap();
+        run(e, format!("e! {}", dir.join("b").display())).unwrap();
+        assert_eq!(e.value("syntax"), b"c.doxygen");
+        fs::write(dir.join("b"), "# vim: spl=en_us,de@x wcr=Normal ts=3\n").unwrap();
+        run(e, format!("e! {}", dir.join("b").display())).unwrap();
+        assert_eq!(e.num("tabstop"), 3);
+    });
+}
+
 #[test]
 fn a_changed_text_of_a_file_is_a_loss_whatever_buftype_says() {
     for kind in ["nofile", "nowrite", "popup"] {
@@ -1332,6 +1355,89 @@ fn a_question_decides_what_happens_to_unsaved_text() {
             );
         });
     }
+}
+
+/// The answers are about the texts as they are then. What a command of an event changes after
+/// that is asked about again.
+#[test]
+fn a_question_comes_again_for_a_text_that_an_event_changes() {
+    // A command, the texts whose write changes one, the answers, and what is saved at the end or
+    // - if vi goes on. The text a is the one that is edited, and b is hidden.
+    for (command, writes, answers, ends) in [
+        ("confirm qa", ("a", "a"), "yc", false),
+        ("confirm qa", ("a", "a"), "ynn", true),
+        ("confirm qa", ("a", "a"), "ac", false),
+        ("confirm qa", ("a", "b"), "yy", true),
+        ("confirm qa", ("a", "b"), "yc", false),
+        ("confirm qa", ("b", "a"), "ac", false),
+        ("confirm qa", ("b", "a"), "ay", true),
+        // A no was for the text as it was then.
+        ("confirm qa", ("b", "a"), "nyc", false),
+        ("confirm qa", ("b", "a"), "nyy", true),
+        ("confirm q", ("a", "a"), "y", false),
+        ("confirm e c", ("a", "a"), "y", false),
+        ("confirm wqa", ("b", "a"), "c", false),
+        ("wqa!", ("b", "a"), "", false),
+        ("set awa | qa", ("b", "a"), "", false),
+        ("wqa", ("a", "b"), "", true),
+    ] {
+        with_file("asks-again", b"", |e, dir| {
+            for name in ["a", "b", "c"] {
+                fs::write(dir.join(name), name).unwrap();
+            }
+            let script = std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answers.as_bytes().to_vec()),
+                asked: Default::default(),
+            });
+            e.asker = Some(script.clone());
+            e.ask = true;
+            let at = dir.display();
+            for line in ["set hidden", "e @/a", "s/^/more /", "e @/b", "s/^/more /", "e @/a"] {
+                run(e, line.replace('@', dir.to_str().unwrap())).unwrap();
+            }
+            run(e, "set nohidden").unwrap();
+            let (event, changed) = writes;
+            let late = format!("call setbufline('{at}/{changed}', 1, 'late')");
+            run(e, format!("au BufWritePost {event} {late}")).unwrap();
+            let result = run(e, command.replace("e c", &format!("e {at}/c")));
+            let asked = String::from_utf8_lossy(&script.asked.borrow()).into_owned();
+            let what = format!("{command} {writes:?} {answers}: {asked} {result:?}");
+            assert_eq!(e.done(), ends, "{what}");
+            assert!(script.answers.borrow().is_empty(), "{what}");
+            let held = printed(e, &format!("echo getbufline('{at}/{changed}', 1)"));
+            let saved = fs::read(dir.join(changed)).unwrap() == b"late\n";
+            assert!(saved || held == "['late']\n", "{what}: {held}");
+        });
+    }
+}
+
+/// Only a copy that has the changes, and that -r finds, is one.
+#[test]
+fn a_panic_names_the_texts_that_have_no_copy() {
+    with_file("panic", b"one\n", |e, dir| {
+        run(e, format!("set hidden directory={}", dir.display())).unwrap();
+        for name in ["kept", "gone", "bare"] {
+            run(e, format!("e {}/{name}", dir.display())).unwrap();
+            run(e, format!("call setline(1, '{name}')")).unwrap();
+            if name == "bare" {
+                run(e, "setlocal noswapfile").unwrap();
+            }
+            e.keep_copy(1);
+        }
+        for copy in copies(e, dir.join("gone").as_os_str().as_bytes()) {
+            fs::remove_file(copy.path).unwrap();
+        }
+        let named = |name: &str| dir.join(name).as_os_str().as_bytes().to_vec();
+        let mut said = super::save_at_panic();
+        said.sort();
+        let (all, nothing) = (super::Copied::All, super::Copied::Nothing);
+        let want = [("bare", nothing), ("gone", nothing), ("kept", all)];
+        assert_eq!(said, want.map(|(name, copied)| (named(name), copied)));
+        // What was saved since then is no loss.
+        run(e, "w").unwrap();
+        e.keep_copy(1);
+        assert_eq!(super::save_at_panic(), []);
+    });
 }
 
 #[test]

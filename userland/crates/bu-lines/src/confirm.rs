@@ -58,20 +58,30 @@ impl Editor {
         let question = [b"Save changes to \"", name, b"\"?"].concat();
         match self.choose(&question, "[Y]es, (N)o, (C)ancel: ", b"ync") {
             None => return Ok(false),
-            Some(b'y') => self.save_to_leave(out)?,
+            Some(b'y') => self.save_and_part(out)?,
             Some(b'n') => {}
             Some(_) => return Err(REFUSED),
         }
         Ok(true)
     }
 
-    /// The same for all files, before the editor ends, or for all but the one that is edited.
-    pub(crate) fn asks_to_save_all(&mut self, own: bool, out: &mut dyn Write) -> Result<bool> {
-        let mut left = self.unsaved();
-        if own && self.buffer.modified() {
-            left.insert(0, self.number);
-        }
-        while let Some(&number) = left.first() {
+    /// The same for all files, before the editor ends, but for those in `given`. A command of an
+    /// event can change one that was saved, or that can go, and then it is asked about again.
+    pub(crate) fn asks_to_save_all(
+        &mut self,
+        mut given: Vec<(usize, u64)>,
+        out: &mut dyn Write,
+    ) -> Result<bool> {
+        loop {
+            let mut left = self.unsaved();
+            if self.buffer.modified() {
+                left.insert(0, self.number);
+            }
+            let mut left: Vec<_> = left.into_iter().map(|n| (n, self.version_of(n))).collect();
+            left.retain(|text| !given.contains(text));
+            let Some(&(number, version)) = left.first() else {
+                return Ok(true);
+            };
             let name = match self.name_of(number) {
                 None | Some(b"") => b"Untitled",
                 Some(name) => name,
@@ -86,26 +96,24 @@ impl Editor {
             };
             match self.choose(&question, keys, letters) {
                 None => return Ok(false),
-                Some(b'y') if number == self.number => self.save_to_leave(out)?,
+                Some(b'y') if number == self.number => self.save(out)?,
                 Some(b'y') => {
                     let saved = self.within(number, |editor| editor.save(&mut io::sink()));
                     saved.unwrap_or(Ok(()))?;
                 }
-                Some(b'n') => {}
+                Some(b'n') => given.push((number, version)),
                 Some(b'a') => {
-                    self.write_files(left, false, out)?;
-                    break;
+                    let numbers = left.into_iter().map(|text| text.0).collect();
+                    self.write_files(numbers, false, out)?;
                 }
-                Some(b'd') => break,
+                Some(b'd') => return Ok(true),
                 Some(_) => {
                     let name = self.name_of(number).unwrap_or_default().to_vec();
                     self.go_to_unsaved(number, &name, out)?;
                     return Err(REFUSED);
                 }
             }
-            left.remove(0);
         }
-        Ok(true)
     }
 
     /// Ask something with yes or no, where no is what a plain Enter says unless `yes`.

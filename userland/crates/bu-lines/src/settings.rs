@@ -2574,9 +2574,16 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             let own: [&[u8]; 4] = [b"", b"acwrite", b"help", b"quickfix"];
             super::buffers::is_passing(value) || value == b"prompt" || own.contains(&value)
         }
-        "filetype" => value
+        // A name, which commands of events and other scripts put into a command.
+        "filetype" | "syntax" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
+        "wincolor" => value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),
+        "spelllang" => value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.,@".contains(b)),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
