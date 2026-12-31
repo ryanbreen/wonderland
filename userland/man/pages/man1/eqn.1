@@ -13,7 +13,7 @@ An equation in the text of a line stands between two characters that a line such
 delim $$ inside of .EQ and .EN names, or \-d. The word off after delim turns them off,
 and on turns them on again.
 .PP
-.EQ I puts an equation to the left, .EQ L does too, and .EQ C puts it in the middle, when
+\&.EQ I puts an equation to the left, .EQ L does too, and .EQ C puts it in the middle, when
 a package of macros has these requests. A word after that is the equation's number.
 .SH OPTIONS
 .TP
@@ -95,7 +95,8 @@ The Greek letters have their names, and those in capitals are capital letters. O
 approx, cdot, cdots, del, dollar, grad, half, inf, ldots, nothing, partial, prime, and
 times, and there are signs such as >=, !=, +-, ->, <<, and ... as well.
 .SH "EXIT STATUS"
-0 on success, and 1 when a file could not be read, an equation had a mistake, or the command line did.
+0 on success, also when an equation had a mistake, 1 when the command line had one, and 3 when a
+file could not be read or an equation had no end.
 .SH EXAMPLES
 .EX
 \&.EQ

@@ -87,7 +87,8 @@ print \fIx\fR        command "\fIrequest\fR"        sh { ... }
 .PP
 A line that begins with a period goes to troff.
 .SH "EXIT STATUS"
-0 on success, and 1 when a file could not be read, a picture had a mistake, or the command line did.
+0 on success, 1 when a picture or the command line had a mistake, and 3 when a file
+could not be read.
 .SH EXAMPLES
 .EX
 \&.PS

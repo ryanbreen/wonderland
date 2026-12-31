@@ -1355,7 +1355,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         |parsed, documents| {
             let old = parsed.options.iter().any(|o| o.name == "C");
             run(old, false, documents, &mut std::io::stderr());
-            Ok(true)
+            Ok(0)
         },
     )
 }

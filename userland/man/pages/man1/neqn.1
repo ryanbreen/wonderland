@@ -12,7 +12,8 @@ options. Another \-T counts more than that one.
 A terminal has one size of type, so scripts, limits, and the parts of a fraction are on
 lines of their own. Where such a thing needs half a line, it gets one or none.
 .SH "EXIT STATUS"
-0 on success, and 1 when a file could not be read, an equation had a mistake, or the command line did.
+0 on success, also when an equation had a mistake, 1 when the command line had one, and 3 when a
+file could not be read or an equation had no end.
 .SH EXAMPLES
 .EX
 neqn notes.roff | nroff | less

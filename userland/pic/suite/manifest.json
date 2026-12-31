@@ -13,6 +13,7 @@
     {"id": "refuses", "argv": ["-t"], "source": "manual"},
     {"id": "endless", "argv": ["-t"], "source": "manual"},
     {"id": "not-ended", "argv": ["-t"], "source": "manual"},
+    {"id": "text", "argv": ["-t", "plain"], "source": "gnu", "fixture": "files"},
     {"id": "missing", "argv": ["-t", "main", "none"], "source": "manual", "fixture": "files"},
     {"id": "option", "argv": ["-q"], "source": "manual"},
     {"id": "help", "argv": ["--help"], "source": "manual"},

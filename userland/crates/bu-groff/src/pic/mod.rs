@@ -50,6 +50,8 @@ pub struct Pic {
     web: bool,
     tex: Option<Tex>,
     failed: bool,
+    /// Whether a file of `.PS <` is missing.
+    missing: bool,
     /// The file that the messages name.
     shown: String,
     /// How many files of `.PS <` are open.
@@ -89,6 +91,7 @@ impl Pic {
             web: false,
             tex: None,
             failed: false,
+            missing: false,
             shown: String::new(),
             files: 0,
         }
@@ -182,7 +185,10 @@ impl Pic {
                             format!(".lf {} {}\n", number + 1, self.name()).as_bytes(),
                         );
                     }
-                    Err(failure) => self.complain(err, number, &failure),
+                    Err(failure) => {
+                        self.complain(err, number, &failure);
+                        self.missing = true;
+                    }
                 }
                 continue;
             }
@@ -195,7 +201,9 @@ impl Pic {
             let (length, end) = match lines[at..].iter().position(ends) {
                 Some(length) => (length, lines[at + length]),
                 None => {
+                    let failed = self.failed;
                     self.complain(err, number, &"end of file before .PE, .PF, or .PY".into());
+                    self.failed = failed;
                     (lines.len() - at, (whole.len(), whole.len()))
                 }
             };
@@ -341,10 +349,11 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
     pic.old = context.old;
     pic.unsafer = context.unsafer;
     pic.web = context.device == bu_roff::Device::Html;
-    run_all(pic, documents, err)
+    run_all(pic, documents, err) == 0
 }
 
-fn run_all(mut pic: Pic, documents: &mut [Document], err: &mut dyn Write) -> bool {
+/// Draw the pictures of documents, and say what the status is.
+fn run_all(mut pic: Pic, documents: &mut [Document], err: &mut dyn Write) -> u8 {
     for document in documents {
         let has = document
             .text
@@ -357,7 +366,10 @@ fn run_all(mut pic: Pic, documents: &mut [Document], err: &mut dyn Write) -> boo
             document.name.clear();
         }
     }
-    !pic.failed
+    match (pic.missing, pic.failed) {
+        (true, _) => crate::filters::FATAL,
+        (_, failed) => u8::from(failed),
+    }
 }
 
 const SYNOPSIS: &str = "\

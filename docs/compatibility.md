@@ -9,27 +9,27 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 661 installed names stand like this:
+Debian's package can differ. The 673 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 633 | Debian stable's version, in every recorded case |
+| 640 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
-| 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
+| 11 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 3 | nothing to match: `bsh`, `psh`, and `tones` are Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 661 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 652 of them have such records,
-from 115 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 673 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 659 of them have such records,
+from 115 projects, and 11 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 386 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 488 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -76,8 +76,8 @@ the one that these cases were run from.
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 193 | `less lessecho lesskey` |
-| [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 339 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
-| [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
+| [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 334 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
+| [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 302 | `groff grops grotty nroff pic preconv soelim troff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 96 | `info` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,940 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 28 | `lastb mesg utmpdump write` |
@@ -285,7 +285,7 @@ runs.
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
-| `sshd` | FreeBSD | 6 | unknown | No record says. |
+| `sshd` | FreeBSD | 5 | unknown | No record says. |
 | `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |
@@ -337,12 +337,17 @@ written by hand.
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 79 | `cve-2008-3916-long-name` |
+| `eqn` | GNU groff 1.23.0 | 0 | `marks delimiters-given over-lines one-line old-names mistake not-ended missing option help version` |
 | `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
 | `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
 | `gpg` | GnuPG 2.4.7 | 422 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody` |
 | `gpgv` | GnuPG 2.4.7 | 274 | `key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before clear-mess packets-compafter packets-nosig packets-wrongid help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg said-lent-id said-two-ids said-zipped-zero-after said-no-sig said-last-missing said-other-signer said-one-too-many said-zipped-more-after said-c-empty-block` |
+| `groff` | GNU groff 1.23.0 | 75 | `equation-fences equation-matrix picture-boxes picture-down picture-labels picture-loop picture-macros picture-blocks picture-if picture-text equation-places table-places picture-places option help version device-missing` |
+| `gropdf` | GNU groff 1.23.0 | 0 | `page drawings compressed no-output option help version` |
+| `grops` | GNU groff 1.23.0 | 1 | `before-a-page other-device page drawings paper missing option help version` |
+| `grotty` | GNU groff 1.23.0 | 28 | `option help version` |
 | `halt` | sysvinit 3.14 | 2 | `operand` |
 | `hexedit` | hexedit 1.6 | 15 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 3 | `usage` |
@@ -352,8 +357,10 @@ written by hand.
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
 | `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
+| `man` | man-db 2.13.1 | 106 | `page-ps page-html page-commands device-unknown preprocessor-unknown` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
+| `neqn` | GNU groff 1.23.0 | 0 | `marks mistake option help version` |
 | `nft` | nftables 1.1.3 | 486 | `change-reset-after-list change-reset-beside change-reset-counters change-reset-monitor change-reset-range change-reset-rules help monitor-xml optimize option-wrong own-bits own-dscp own-families own-get-absent own-get-mistake own-interface own-kept own-knows own-listed-json own-listed-numbers own-listed-text own-longer own-lost own-messages own-name own-names own-narrow own-protocols own-reset-counters own-reset-rules own-times version version-build` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
@@ -361,22 +368,28 @@ written by hand.
 | `partprobe` | GNU Parted 3.6 | 6 | `whole-disk` |
 | `patch` | GNU patch 2.8 | 179 | `ed` |
 | `pgrep` | procps 4.0.4 | 26 | `environment` |
+| `pic` | GNU groff 1.23.0 | 1 | `tex tex-tpic tex-dots prints macros copies mistake refuses endless not-ended missing option help version` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 5 | `usage` |
 | `pkill` | procps 4.0.4 | 13 | `release` |
+| `post-grohtml` | GNU groff 1.23.0 | 0 | `page page-plain page-old drawings no-output option help version` |
 | `poweroff` | sysvinit 3.14 | 1 | `invalid` |
+| `preconv` | GNU groff 1.23.0 | 21 | `option help version encoding-unknown tells found-without-a-word` |
 | `reboot` | sysvinit 3.14 | 2 | `invalid` |
 | `rg` | ripgrep 14.1.1 | 191 | `help version says-no-pattern refuses-debug refuses-generate says-none-searched` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
 | `showkey` | kbd 2.7.1 | 4 | `keys scan` |
+| `soelim` | GNU groff 1.23.0 | 16 | `option help version loop` |
 | `sshd` | OpenSSH 10.0p1 | 44 | `unsupported-keyword` |
 | `su` | util-linux 2.41.5 | 19 | `no-set-id` |
 | `sudo` | sudo 1.9.16p2 | 19 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 7 | `inet` |
+| `tbl` | GNU groff 1.23.0 | 0 | `nothing table mistake not-ended old-names missing option help version` |
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
+| `troff` | GNU groff 1.23.0 | 29 | `device-missing option help version` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 218 | `recover-edit term hangup window-long scriptout-joined` |
@@ -399,10 +412,15 @@ version. Their cases were written by hand.
 
 | Program | Project | Debian 13 | Cases | Note |
 |---|---|---|---|---|
+| `eqn` | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | 11 |  |
+| `gropdf` | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | 7 |  |
 | `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it. |
+| `neqn` | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | 5 |  |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
+| `post-grohtml` | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | 8 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |
 | `setpgid` | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | no package | 2 | Debian 13's util-linux packages do not have it. |
+| `tbl` | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | 9 |  |
 | `vigr` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | 10 | Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts. |
 | `vipw` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | 10 | Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts. |
 
@@ -411,7 +429,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 600 names the
+own manuals' options, and `psh` has no original manual. For the other 612 names the
 version is unknown.
 
 | Project | Manual | Commands |

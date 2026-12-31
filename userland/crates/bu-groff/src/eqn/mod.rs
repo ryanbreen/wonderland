@@ -246,6 +246,8 @@ struct Eqn<'a> {
     err: &'a mut dyn Write,
     /// Whether an equation was wrong.
     failed: bool,
+    /// Whether one had no end.
+    open: bool,
 }
 
 impl Eqn<'_> {
@@ -335,6 +337,7 @@ impl Eqn<'_> {
                 }
                 if end.is_none() {
                     self.complain(&name, here, "the equation has no '.EN'");
+                    self.open = true;
                 }
                 if let Some(equation) = self.equation(&body, &name, here + 1, 0) {
                     set = true;
@@ -384,6 +387,7 @@ impl Eqn<'_> {
                 }
                 let Some(close) = close.map(|i| i + start) else {
                     self.complain(&name, here, &format!("'{left}' has no '{right}' after it"));
+                    self.open = true;
                     rest = open;
                     break;
                 };
@@ -433,14 +437,17 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
     state.web = state.markup;
     state.single = context.single;
     state.old = context.old;
-    run(state, documents, err)
+    let (fine, _) = run(state, documents, err);
+    fine
 }
 
-fn run(state: State, documents: &mut [Document], err: &mut dyn Write) -> bool {
+/// Whether all was well, and whether each equation had an end.
+fn run(state: State, documents: &mut [Document], err: &mut dyn Write) -> (bool, bool) {
     let mut eqn = Eqn {
         state,
         err,
         failed: false,
+        open: false,
     };
     for document in documents {
         let text = crate::source::characters(&document.text);
@@ -451,7 +458,7 @@ fn run(state: State, documents: &mut [Document], err: &mut dyn Write) -> bool {
             document.text = crate::source::bytes(&eqn.document(&document.name, &text));
         }
     }
-    !eqn.failed
+    (!eqn.failed, !eqn.open)
 }
 
 mod command {
@@ -560,7 +567,9 @@ Set the equations between .EQ and .EN in each FILE, or standard input, as roff.
                 }
                 state.script_change = number("p")?;
                 state.size = number("s")?.map(|size| size.to_string());
-                Ok(run(state, documents, &mut std::io::stderr()))
+                // An equation that is only wrong is left out, and the others go on.
+                let (_, closed) = run(state, documents, &mut std::io::stderr());
+                Ok(if closed { 0 } else { crate::filters::FATAL })
             },
         )
     }

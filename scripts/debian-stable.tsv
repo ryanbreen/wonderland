@@ -46,7 +46,8 @@ package	GNU which	gnu-which	2.21+dfsg-5+b1	which
 package	GnuPG	gpg	2.4.7-21+deb13u1+b5	gpg
 package	GnuPG	gpgv	2.4.7-21+deb13u1+b5	gpgv
 package	GNU Grep	grep	3.11-4+b1	egrep fgrep grep
-package	GNU groff	groff-base	1.23.0-9	nroff
+package	GNU groff	groff	1.23.0-9	gropdf post-grohtml
+package	GNU groff	groff-base	1.23.0-9	eqn groff grops grotty neqn nroff pic preconv soelim tbl troff
 package	GNU Gzip	gzip	1.13-1+deb13u1	gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
 package	hexedit	hexedit	1.6-2	hexedit
 package	hostname	hostname	3.25	dnsdomainname domainname hostname nisdomainname ypdomainname

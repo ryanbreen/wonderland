@@ -673,6 +673,18 @@ manconv	-f -t	-f:,--from-code: -t:,--to-code: -d,--debug -q,--quiet --help --usa
 manpath	-C -m	-c,--catpath -C:,--config-file: -d,--debug -g,--global -m:,--systems: -q,--quiet --help --usage -V,--version
 zsoelim	@file	@file -C,--compatible -d,--debug -h,--help --usage -V,--version
 nroff	-m -c -T -r -t	-b -c -C -d: -e -E -h -i -k -K: -m: -M: -n: -o: -p -P: -q -r: -R -s -S -t -T: -U -v,--version -V -w: -W: -z --help
+groff	-T -m -t -e -p -k -P -l	-a -b -c -C -d: -D: -e -E -f: -F: -g -G -i -I: -j -k -K: -l -L: -m: -M: -n: -N -o: -p -P: -r: -R -s -S -t -T: -U -V -w: -W: -X -z -Z -v,--version -h,--help
+troff	-T -m	-a -b -c -C -d: -E -f: -F: -i -I: -m: -M: -n: -o: -r: -R -T: -U -w: -W: -z -v,--version -h,--help
+eqn	-T -d	-C -d: -f: -m: -M: -N -p: -r -R -s: -T: -v,--version --help
+neqn	-d	-C -d: -f: -m: -M: -N -p: -r -R -s: -T: -v,--version --help
+pic	-t	-c -C -n -S -t -U -z -v,--version --help
+tbl		-C -v,--version --help
+grops	-p -l	-b: -c: -F: -g -I: -l -m -p: -P: -w: -v,--version --help
+gropdf	-p -l	-d -e -F: -I: -l -p: -s -u? -y: -v,--version --help
+post-grohtml	-l -r	-b -C -F: -G -h -j: -l -n -r -s: -S: -V -x: -y -v,--version --help
+grotty	-c -i	-b -B -c -d -f -F: -h -i -o -r -u -U -v,--version --help
+preconv	-e -D	-d -D: -e: -r -v,--version -h,--help
+soelim	-I	-C -I: -r -t -v,--version --help
 psfaddtable	@input	@input -h,--help -V,--version
 psfgettable	@file	@file @source-dest -h,--help -V,--version
 psfstriptable	@source-dest	@source-dest -h,--help -V,--version

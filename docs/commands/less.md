@@ -4,7 +4,7 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 166 of its [185 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 179 of its [185 test cases](../../userland/less/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

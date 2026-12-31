@@ -77,8 +77,11 @@ pub fn apply(letters: &str, device: Device, name: &str, text: &str, err: &mut dy
     documents.iter().map(|d| source::latin1(&d.text)).collect()
 }
 
+/// The status when a preprocessor cannot go on, as the reference has it.
+pub const FATAL: u8 = 3;
+
 /// Run a preprocessor as a command. `change` gets the options and the documents, and
-/// says whether they were free of errors, or why nothing can be done.
+/// says what its status is, or why nothing can be done.
 pub fn command(
     name: &'static str,
     synopsis: &str,
@@ -86,7 +89,7 @@ pub fn command(
     options: &[Spec],
     argv: impl Iterator<Item = OsString>,
     version: &str,
-    change: impl FnOnce(&Parsed<'_>, &mut Vec<Document>) -> Result<bool, String>,
+    change: impl FnOnce(&Parsed<'_>, &mut Vec<Document>) -> Result<u8, String>,
 ) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
@@ -127,8 +130,8 @@ pub fn command(
             }
         }
     }
-    let fine = match change(&parsed, &mut documents) {
-        Ok(fine) => fine,
+    let status = match change(&parsed, &mut documents) {
+        Ok(status) => status,
         Err(reason) => {
             let _ = writeln!(io::stderr(), "{name}: error: {reason}");
             return FAILURE.into();
@@ -145,7 +148,7 @@ pub fn command(
     let sent = crate::output::send(&out);
     if let Some(reason) = missing {
         let _ = writeln!(io::stderr(), "{name}: fatal error: {reason}");
-        return FAILURE.into();
+        return FATAL.into();
     }
-    diag.finish(sent, if fine { 0 } else { FAILURE })
+    diag.finish(sent, status)
 }

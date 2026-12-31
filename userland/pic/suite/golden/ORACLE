@@ -8,6 +8,7 @@ mistake	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 
 refuses	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
 endless	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
 not-ended	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
+text	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic	groff-base 1.23.0-9
 missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t main none	groff-base 1.23.0-9; manual: the messages are worded in another way
 option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
 help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases

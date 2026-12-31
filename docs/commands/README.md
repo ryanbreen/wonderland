@@ -1115,7 +1115,19 @@ Commands of our own, with no counterpart package.
 ## Wonderland's own tools
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
+- [`eqn`](eqn.md): Set equations for troff, or as MathML
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
+- [`groff`](groff.md): Format documents for a printer, a terminal, or a browser
+- [`gropdf`](gropdf.md): Turn the output of troff into a PDF
+- [`grops`](grops.md): Turn the output of troff into PostScript
+- [`grotty`](grotty.md): Print the output of troff on a terminal
+- [`neqn`](neqn.md): Set equations for a terminal
+- [`pic`](pic.md): Draw pictures for troff or TeX
+- [`post-grohtml`](post-grohtml.md): Turn the output of troff into a page of the web
+- [`preconv`](preconv.md): Make documents in any character set ready for troff
+- [`soelim`](soelim.md): Put the files that a document names into it
+- [`tbl`](tbl.md): Lay out tables for troff
+- [`troff`](troff.md): Format documents for the driver of a device
 - [`pam_modules`](pam_modules.md): The modules that the rules in `/etc/pam.d` can name
 
 ## Files that the commands read

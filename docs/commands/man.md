@@ -4,7 +4,7 @@
 
 Read manual pages or search their summaries.
 
-Compared with **man-db 2.13.1**, the version in Debian 13, in 99 of its [114 test cases](../../userland/man/suite).
+Compared with **man-db 2.13.1**, the version in Debian 13, in 106 of its [119 test cases](../../userland/man/suite).
 
 > [!NOTE]
 > **What's missing:** Equations, pictures, and graphs. Output for a printer, or as HTML. [Limits](#limits) has more.
@@ -19,6 +19,8 @@ man -a printf
 man -K -w 5 passwd
 man -l ./draft.1
 man --nh --nj ls | head
+man -Tpdf ls >ls.pdf
+man -H 7 signal
 ```
 
 Make the index of a hierarchy of your own, and search the summaries in it. Without an index `-k` and `-f` find nothing.
@@ -51,7 +53,7 @@ A PAGE with a slash in it is a file.
 
 Options may also follow a PAGE. The original takes them for the names of pages there.
 
-Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be compressed with [gzip(1)](gzip.md), [bzip2(1)](bzip2.md), [xz(1)](xz.md), [zstd(1)](zstd.md), or compress, which their names end with, as in ls.1.gz. A link to a page may have a name without that end, or with another one: what is in the file counts.
+Pages may use the macros of man(7) or mdoc(7), tables of [tbl(1)](tbl.md), equations of [eqn(1)](eqn.md), and pictures of [pic(1)](pic.md). They may be compressed with [gzip(1)](gzip.md), [bzip2(1)](bzip2.md), [xz(1)](xz.md), [zstd(1)](zstd.md), or compress, which their names end with, as in ls.1.gz. A link to a page may have a name without that end, or with another one: what is in the file counts.
 
 ## Options that find pages
 
@@ -128,14 +130,26 @@ Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
 - **`-P`**, **`--pager=PAGER`**\
   Show the text with this program, whose options may follow its name.
 
-- **`-T`**, **`--troff-device=NAME`**\
-  Write the page as nroff `-T` *NAME* formats it, with the sequences for bold and underlined text, 80 columns to a line, and without a pager. *NAME* is ascii, latin1, or utf8; no other device is available, nor is `-T` without a name.
+- **`-H`**, **`--html[=BROWSER]`**\
+  Show the page in a web browser: BROWSER, or else the commands in the variable BROWSER. In one of these, %s stands for the name of the file with the page, which goes away when the browser ends, %c for a colon, and %% for a percent sign.
+
+- **`-t`**, **`--troff`**\
+  Write the page for a printer, in PostScript, or for the device of `-T`.
+
+- **`-T`**, **`--troff-device[=NAME]`**\
+  Write the page for a device of [groff(1)](groff.md), without a pager: ps, pdf, html, xhtml, utf8, latin1, or ascii. Without NAME it is ps.
+
+- **`-X`**, **`--gxditview[=DPI]`**\
+  Show the page in a window with gxditview, which has to be in PATH.
+
+- **`-Z`**, **`--ditroff`**\
+  Write what [troff(1)](troff.md) writes for the driver of a device, which is ps without `-T`.
 
 - **`--warnings[=KIND,...]`**\
   Report problems of these kinds in the page, as `-w` of nroff does, and with a ! before a kind not those. Without a list the kind is mac. Problems are shown on standard error when the text does not go to a terminal, or when `MAN_KEEP_STDERR` is set.
 
 - **`-p`**, **`--preprocessor=LIST`**\
-  Only t, for tables, is available, and it is always used.
+  Prepare the page as these letters say, whatever its first line says: e is for [eqn(1)](eqn.md), p for [pic(1)](pic.md), and t for [tbl(1)](tbl.md), which is always used. The letters g, r, and v, for grap, refer, and vgrind, name programs that are not here.
 
 - **`-r`**, **`--prompt=PROMPT`**\
   Set the prompt of [less(1)](less.md).
@@ -158,6 +172,9 @@ Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
   Show the version and exit.
 
 ## Environment
+
+- **`BROWSER`**\
+  Commands for `-H`, separated by colons. The first one that works shows the page.
 
 - **`GROFF_NO_SGR`**\
   When set, show bold and underlined text by overstriking, for a pager that gives them colors.
@@ -221,9 +238,11 @@ A page in a folder of its language, such as man/fr/man1, is set by the rules of 
 
 ## Limits
 
-These options are refused with an error: `-c`, `-d`, `-H`, `-t`, `-u`, `-W`, `-X`, `-Z`, and `--location-cat`. Text for a terminal is the only output. Pages that [catman(8)](catman.md) has formatted ahead of time are not used.
+These options are refused with an error: `-c`, `-d`, `-u`, `-W`, and `--location-cat`. Pages that [catman(8)](catman.md) has formatted ahead of time are not used.
 
-Equations, pictures, graphs, bibliographies, and program listings, which other systems prepare with eqn, pic, grap, refer, and vgrind, are not formatted. man shows the rest of the page, with their source in it, and names the program on standard error.
+There is no device for TeX's dvi, and `-X` gives gxditview the page as it is for paper.
+
+Graphs, bibliographies, and program listings, which other systems prepare with grap, refer, and vgrind, are not formatted. man shows the rest of the page, with their source in it, and names the program on standard error.
 
 A page that starts with a `.so` request is another name for the page in the request. man shows only that page, and `-w` names it, even when the first one has text of its own after the request. That is the original's way too. Use `-l` with the file to see all of it. When the page in the request is missing, man says so and treats the first one as missing.
 
@@ -235,6 +254,6 @@ Control characters in a page are left out of the text, so a page cannot send com
 
 ## Related
 
-[apropos(1)](apropos.md), [less(1)](less.md), [manpath(1)](manpath.md), [nroff(1)](nroff.md), [whatis(1)](whatis.md), [manpath(5)](manpath.5.md), [mandb(8)](mandb.md)
+[apropos(1)](apropos.md), [groff(1)](groff.md), [less(1)](less.md), [manpath(1)](manpath.md), [nroff(1)](nroff.md), [whatis(1)](whatis.md), [manpath(5)](manpath.5.md), [mandb(8)](mandb.md)
 
 [Manual page](../../userland/man/pages/man1/man.1) · [All commands](README.md)

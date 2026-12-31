@@ -61,7 +61,10 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
   Like `-k`, with CODE for a file that declares no set and is not UTF-8.
 
 - **`-m NAME`**\
-  Use a macro package. The names an and man mean the macros of man(7), doc and mdoc those of mdoc(7), and andoc and mandoc whichever of them a page uses. The usual spellings are `-man`, `-mdoc`, and `-mandoc`. The names cs, de, den, en, fr, it, ja, sv, and zh mean the settings for Czech, German in its traditional and in its new spelling, English, French, Italian, Japanese, Swedish, and Chinese: the titles of the sections that .TH adds, the space after a sentence, and where a line may end. A document asks for them with `.mso`, as in `.mso` fr.tmac. There are no other packages.
+  Use a macro package. The names an and man mean the macros of man(7), doc and mdoc those of mdoc(7), and andoc and mandoc whichever of them a page uses. The usual spellings are `-man`, `-mdoc`, and `-mandoc`. The names cs, de, den, en, fr, it, ja, sv, and zh mean the settings for Czech, German in its traditional and in its new spelling, English, French, Italian, Japanese, Swedish, and Chinese: the titles of the sections that .TH adds, the space after a sentence, and where a line may end. A document asks for them with `.mso`, as in `.mso` fr.tmac. Any other one is a file NAME.tmac or tmac.NAME in a FOLDER of `-M` or of `GROFF_TMAC_PATH`.
+
+- **`-M FOLDER`**\
+  Look for packages of macros in FOLDER. This option can be repeated.
 
 - **`-n NUMBER`**\
   Number the first page NUMBER.
@@ -72,8 +75,11 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 - **`-P OPTION`**\
   Pass an option to the output stage: `-c` and `-h` as here, and `-i` for slanted rather than underlined text.
 
-- **`-p`**, **`-R`**\
-  Run pic or refer on a file that has requests for it. The program must be in PATH.
+- **`-p`**\
+  Draw the pictures between .PS and .PE, as [pic(1)](pic.md) does. No other program is needed.
+
+- **`-R`**\
+  Run refer on a file that has requests for it. That program must be in PATH.
 
 - **`-r NAME=NUMBER`**\
   Set a register. Without =, the name is the first letter. For manual pages, LL is the line length, LT the title length, IN the indentation, HY the hyphenation, and `cR=0` makes pages.
@@ -82,7 +88,10 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
   Write utf8, latin1, or ascii text. Other devices are ignored.
 
 - **`-t`**\
-  Set the tables between .TS and .TE, as tbl(1) does. No other program is needed.
+  Set the tables between .TS and .TE, as [tbl(1)](tbl.md) does. No other program is needed.
+
+- **`-U`**\
+  Allow a document to run commands and write files. Use it only for a document that you trust.
 
 - **`-V`**\
   Print the groff command that would do the same, and exit.
@@ -93,8 +102,8 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 - **`-z`**\
   Print only the diagnostics.
 
-- **`-b`**, **`-C`**, **`-e`**, **`-M DIRECTORY`**, **`-q`**, **`-s`**, **`-S`**, **`-U`**\
-  Accepted for compatibility. The formatter always works as with `-S`: a document cannot run programs or write files.
+- **`-b`**, **`-C`**, **`-e`**, **`-q`**, **`-s`**, **`-S`**\
+  Accepted for compatibility. Without `-U` the formatter always works as with `-S`: a document cannot run programs or write files. For equations, use [neqn(1)](neqn.md) before nroff, or groff `-e` `-Tutf8`.
 
 - **`-E`**\
   Print no warnings.
@@ -107,9 +116,9 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 
 ## Language
 
-The requests and escapes of roff that matter on a terminal work: filling, adjustment, hyphenation in English, French, and German, indentation, tabs, fields, fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles. Typesetter requests, such as those for kerning and point sizes, are accepted and have no effect. The requests that run programs or write files (`.pso`, `.sy`, `.open`, `.opena`, and `.pi`) are refused.
+The requests and escapes of roff that matter on a terminal work: filling, adjustment, hyphenation in English, French, and German, indentation, tabs, fields, fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles. Typesetter requests, such as those for kerning and point sizes, are accepted and have no effect on a terminal; [groff(1)](groff.md) and [troff(1)](troff.md) have them for paper. The requests that run programs or write files (`.pso`, `.sy`, `.open`, `.opena`, and `.pi`) are refused without `-U`.
 
-Lines drawn straight across or down, as tbl(1) draws the boxes around its tables, come out in characters, with joints where two of them meet. Other shapes leave their room blank.
+Lines drawn straight across or down, as [tbl(1)](tbl.md) draws the boxes around its tables, come out in characters, with joints where two of them meet. Other shapes leave their room blank.
 
 Control characters in the input are left out on every device, those that are valid input with a warning. A backspace moves back one column. A message shows a control character from the input as its code, such as \\\[u009B].
 
@@ -125,6 +134,9 @@ With `-mdoc`, .Nm without a name shows the first one that the page gave, in any 
 
 ## Environment
 
+- **`GROFF_TMAC_PATH`**\
+  Folders of packages, separated by colons, after those of `-M`.
+
 - **`GROFF_TYPESETTER`**\
   The device when there is no `-T`.
 
@@ -136,6 +148,6 @@ With `-mdoc`, .Nm without a name shows the first one that the page gave, in any 
 
 ## Related
 
-[man(1)](man.md), [zsoelim(1)](zsoelim.md), [catman(8)](catman.md)
+[groff(1)](groff.md), [grotty(1)](grotty.md), [man(1)](man.md), [neqn(1)](neqn.md), [pic(1)](pic.md), [tbl(1)](tbl.md), [zsoelim(1)](zsoelim.md), [catman(8)](catman.md)
 
 [Manual page](../../userland/man/pages/man1/nroff.1) · [All commands](README.md)
