@@ -265,7 +265,7 @@
     "-b",
     "eve",
     "ben",
-    "gus"
+    "gil"
    ],
    "source": "gnu",
    "fixture": "box",
@@ -819,7 +819,7 @@
     "team,dan",
     "-b",
     "ann eve",
-    "gus"
+    "gil"
    ],
    "source": "manual",
    "fixture": "settings",
