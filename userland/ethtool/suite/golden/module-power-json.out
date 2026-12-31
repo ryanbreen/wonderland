@@ -1,0 +1,5 @@
+[ {
+        "ifname": "eth0",
+        "power-mode-policy": "auto",
+        "power-mode": "high"
+    } ]

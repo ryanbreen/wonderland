@@ -1,0 +1,70 @@
+MAC Registers
+-------------
+0x00000: CTRL (Device control register)  0x48100E08
+      Endian mode (buffers):             little
+      Link reset:                        reset
+      Set link up:                       0
+      Invert Loss-Of-Signal:             no
+      Receive flow control:              enabled
+      Transmit flow control:             disabled
+      VLAN mode:                         enabled
+      Auto speed detect:                 disabled
+      Speed select:                      1000Mb/s
+      Force speed:                       yes
+      Force duplex:                      no
+0x00008: STATUS (Device status register) 0x00080083
+      Duplex:                            full
+      Link up:                           link config
+      TBI mode:                          disabled
+      Link speed:                        1000Mb/s
+      Bus type:                          PCI Express
+      Port number:                       0
+0x00100: RCTL (Receive control register) 0x00008002
+      Receiver:                          enabled
+      Store bad packets:                 disabled
+      Unicast promiscuous:               disabled
+      Multicast promiscuous:             disabled
+      Long packet:                       disabled
+      Descriptor minimum threshold size: 1/2
+      Broadcast accept mode:             accept
+      VLAN filter:                       disabled
+      Canonical form indicator:          disabled
+      Discard pause frames:              filtered
+      Pass MAC control frames:           don't pass
+      Receive buffer size:               2048
+0x02808: RDLEN (Receive desc length)     0x00000000
+0x02810: RDH   (Receive desc head)       0x00000200
+0x02818: RDT   (Receive desc tail)       0x00000000
+0x02820: RDTR  (Receive delay timer)     0x00000000
+0x00400: TCTL (Transmit ctrl register)   0x0103F0FA
+      Transmitter:                       enabled
+      Pad short packets:                 enabled
+      Software XOFF Transmission:        disabled
+      Re-transmit on late collision:     enabled
+0x03808: TDLEN (Transmit desc length)    0x00000000
+0x03810: TDH   (Transmit desc head)      0x00000100
+0x03818: TDT   (Transmit desc tail)      0x00000000
+0x03820: TIDV  (Transmit delay timer)    0x00000000
+PHY type:                                M88
+M88 PHY STATUS REGISTER:                 0x00000000
+      Jabber:                            no
+      Polarity:                          normal
+      Downshifted:                       no
+      MDI/MDIX:                          MDI
+      Cable Length Estimate:             0-50 meters
+      Link State:                        Down
+      Speed & Duplex Resolved:           No
+      Page Received:                     No
+      Duplex:                            Half
+      Speed:                             10 mbps
+M88 PHY CONTROL REGISTER:                0x00000000
+      Jabber function:                   enabled
+      Auto-polarity:                     disabled
+      SQE Test:                          disabled
+      CLK125:                            enabled
+      Auto-MDIX:                         force MDI
+      Extended 10Base-T Distance:        disabled
+      100Base-TX Interface:              MII
+      Scrambler:                         enabled
+      Force Link Good:                   disabled
+      Assert CRS on Transmit:            disabled

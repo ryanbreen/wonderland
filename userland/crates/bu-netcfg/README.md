@@ -27,9 +27,13 @@ even on missing files and malformed replies. Paths below are relative to the roo
   changes them, or the IPv6 routes: `> OP HEX` is an
   interface request with its number and its bytes, and `< HEX` what the kernel
   wrote over them, or the four bytes of its errno.
-  A question may repeat, and a change must come in its recorded turn. Without
+  A request of SIOCETHTOOL has the port's name, in 16 bytes, before its record.
+  A question may repeat, and a change must come in its recorded turn. A line
+  `? PROTOCOL HEX` is a question whose form does not say that it is one, as those
+  of ethtool's calls and of generic netlink families do not. Without
   this file, ip and ss read the tables and ioctl replies, as they do on an older Breenix.
-- events holds what a command hears while it waits, as `ss -E` and `ip monitor` do: each line
+- events holds what a command hears while it waits, as `ss -E`, `ip monitor`, and
+  `ethtool --monitor` do: each line
   is a datagram in hexadecimal, and the end of the file ends the command.
 
 A mismatch fails immediately. A successful command must also have consumed

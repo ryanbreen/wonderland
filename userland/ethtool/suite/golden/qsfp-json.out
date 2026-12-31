@@ -1,0 +1,93 @@
+[ {
+        "identifier": 17,
+        "identifier_description": "QSFP28",
+        "extended_identifier": {
+            "value": 204,
+            "description": [ "3.5W max. Power consumption","CDR present in TX, CDR present in RX"," High Power Class (> 3.5 W) not enabled" ]
+        },
+        "power_set": false,
+        "power_override": false,
+        "connector": 12,
+        "connector_description": "MPO Parallel Optic",
+        "transceiver_codes": [ 128,0,0,0,0,0,0,0 ],
+        "transceiver_type": "100G Ethernet: 100G Base-SR4 or 25GBase-SR",
+        "encoding": 5,
+        "encoding_description": "64B/66B",
+        "br_nominal": 10300,
+        "rate_identifier": 0,
+        "length_(smf)": 2,
+        "length_(om3)": 0,
+        "length_(om2)": 0,
+        "length_(om1)": 0,
+        "length_(copper_or_active_cable)": 10,
+        "transmitter_technology": 0,
+        "transmitter_technology_description": "850 nm VCSEL",
+        "laser_wavelength": 850,
+        "laser_wavelength_tolerance": 0,
+        "vendor_name": "ACME",
+        "vendor_oui": [ 0,27,33 ],
+        "vendor_pn": "QSFP28-SR4",
+        "vendor_rev": "A0",
+        "vendor_sn": "SN9",
+        "date_code": "240131",
+        "revision_compliance": "Unallocated",
+        "module_temperature": 30.25,
+        "module_voltage": 3.3,
+        "alarm/warning_flags_implemented": true,
+        "laser_tx_bias_current": [ 6,6.2,6.4,6.6 ],
+        "transmit_avg_optical_power": [ 0.8,0.81,0.82,0.83 ],
+        "rx_power": {
+            "values": [ 0.5,0.6,0.7,0.8 ],
+            "type": "Rcvr signal avg optical power"
+        },
+        "laser_bias_current_high_alarm": [ false,false,false,false ],
+        "laser_bias_current_low_alarm": [ false,false,false,false ],
+        "laser_bias_current_high_warning": [ false,false,false,false ],
+        "laser_bias_current_low_warning": [ false,false,false,false ],
+        "laser_tx_power_high_alarm": [ false,false,false,false ],
+        "laser_tx_power_low_alarm": [ false,false,false,false ],
+        "laser_tx_power_high_warning": [ false,false,false,false ],
+        "laser_tx_power_low_warning": [ false,false,false,false ],
+        "laser_rx_power_high_alarm": [ false,false,false,false ],
+        "laser_rx_power_low_alarm": [ false,false,false,false ],
+        "laser_rx_power_high_warning": [ false,false,false,false ],
+        "laser_rx_power_low_warning": [ false,false,false,false ],
+        "module_temperature_high_alarm": false,
+        "module_temperature_low_alarm": false,
+        "module_temperature_high_warning": false,
+        "module_temperature_low_warning": false,
+        "module_voltage_high_alarm": false,
+        "module_voltage_low_alarm": false,
+        "module_voltage_high_warning": false,
+        "module_voltage_low_warning": false,
+        "laser_bias_current": {
+            "high_alarm_threshold": 10,
+            "low_alarm_threshold": 1,
+            "high_warning_threshold": 9,
+            "low_warning_threshold": 2
+        },
+        "laser_output_power": {
+            "high_alarm_threshold": 2,
+            "low_alarm_threshold": 0.02,
+            "high_warning_threshold": 1.7,
+            "low_warning_threshold": 0.05
+        },
+        "module_temperature": {
+            "high_alarm_threshold": 75,
+            "low_alarm_threshold": -5,
+            "high_warning_threshold": 70,
+            "low_warning_threshold": 0
+        },
+        "module_voltage": {
+            "high_alarm_threshold": 3.63,
+            "low_alarm_threshold": 2.97,
+            "high_warning_threshold": 3.465,
+            "low_warning_threshold": 3.135
+        },
+        "laser_rx_power": {
+            "high_alarm_threshold": 3,
+            "low_alarm_threshold": 0.01,
+            "high_warning_threshold": 2,
+            "low_warning_threshold": 0.05
+        }
+    } ]

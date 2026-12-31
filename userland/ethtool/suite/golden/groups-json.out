@@ -1,0 +1,36 @@
+[ {
+        "ifname": "eth0",
+        "eth-phy": {
+            "SymbolErrorDuringCarrier": 5
+        },
+        "eth-mac": {
+            "FramesTransmittedOK": 1,
+            "FramesReceivedOK": 4,
+            "OctetsTransmittedOK": 1099511627776
+        },
+        "eth-ctrl": {
+            "MACControlFramesTransmitted": 7
+        },
+        "rmon": {
+            "etherStatsUndersizePkts": 1,
+            "etherStatsOversizePkts": 2,
+            "rx-pktsNtoM": [ {
+                    "low": 0,
+                    "high": 64,
+                    "val": 3
+                },{
+                    "low": 65,
+                    "high": 127,
+                    "val": 4
+                },{
+                    "low": 1024,
+                    "high": 0,
+                    "val": 2
+                } ],
+            "tx-pktsNtoM": [ {
+                    "low": 0,
+                    "high": 64,
+                    "val": 9
+                } ]
+        }
+    } ]

@@ -1,0 +1,7 @@
+PLCA settings for eth0:
+	Enabled: Yes
+	local node ID: 2 (follower)
+	Node count: 8 (ignored)
+	TO timer: 32 BT
+	Burst count: 3 (enabled)
+	Burst timer: 128 BT

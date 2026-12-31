@@ -1,0 +1,5 @@
+[ {
+        "ifname": "eth0",
+        "config": [ "Auto","RS","BaseR" ],
+        "active": [ "RS" ]
+    } ]
