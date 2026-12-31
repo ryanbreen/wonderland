@@ -33,7 +33,9 @@ TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 
 ### The folder of a session
 
-On Linux and Breenix the user gets the folder `/run/user/UID` with the first session, which `XDG_RUNTIME_DIR` names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and it is gone after the last session, whether that came from login or from [sshd(8)](sshd.md). For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.
+On Linux and Breenix the user gets the folder `/run/user/UID` with the first session, which `XDG_RUNTIME_DIR` names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and it is gone after the last session, whether that came from login or from [sshd(8)](sshd.md). It is a file system of its own in memory, with room for a tenth of the memory and a file for each 4096 bytes of that, so no user can fill `/run` for the others. No file in it is a device or has the rights of its owner. For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.
+
+Where login may not mount, as in many containers, it is a plain folder in `/run`, and shares the room there. What somebody has mounted in such a folder stays, with its files, and the folder too until that is gone.
 
 ### With the rules of PAM
 

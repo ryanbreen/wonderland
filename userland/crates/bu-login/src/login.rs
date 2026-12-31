@@ -182,7 +182,7 @@ impl Login<'_> {
             match answer {
                 Ok(status) => {
                     drop((ignored, ending));
-                    return Ok(self.start(&status.entry.account, None));
+                    return Ok(self.start(&status.entry.account, None, None));
                 }
                 Err(Refused::Closed) => {
                     input.print(b"\nAuthentication failure\n");
@@ -381,8 +381,10 @@ impl Login<'_> {
         let mut umask = bu_sys::replace_umask(0o077);
         let mut limits = launch::Limits::new();
         drop(held);
+        // A module can give this process mounts of its own, and all sessions share the folder.
+        let folder = self.folder(&account);
         match Opened::begin(handle, talk, Way::Login, &mut account, &mut umask, &mut limits) {
-            Ok(opened) => Ok(Ok(self.start(&account, Some((&opened, umask, &limits))))),
+            Ok(opened) => Ok(Ok(self.start(&account, Some((&opened, umask, &limits)), folder))),
             Err(NotOpened::Credentials(code) | NotOpened::Session(code)) => {
                 self.refuse(&shown, true, code.word());
                 input.print(format!("\n{}\n", code.text()).as_bytes());
@@ -424,9 +426,14 @@ impl Login<'_> {
         Ok(())
     }
 
+    fn folder(&self, account: &Account) -> Option<Runtime> {
+        self.warn("XDG_RUNTIME_DIR", Runtime::begin(account)).flatten()
+    }
+
     /// Start the shell, in the session that the modules have opened, if they have, with its
-    /// umask and the limits that it has in place of those of this process.
-    fn start(&self, account: &Account, opened: Option<(&Opened<'_>, u32, &launch::Limits)>) -> u8 {
+    /// umask and the limits that it has in place of those of this process, and with the folder that
+    /// was made before.
+    fn start(&self, account: &Account, opened: Option<(&Opened<'_>, u32, &launch::Limits)>, folder: Option<Runtime>) -> u8 {
         let fail = |why: String| {
             complain(NAME, &[why.as_bytes()]);
             1
@@ -498,13 +505,10 @@ impl Login<'_> {
             },
             |(_, umask, _)| umask,
         );
-        // A module that names the folder made it too.
-        let folder = match env.contains_key(OsStr::new(runtime::VARIABLE)) {
-            true => None,
-            false => self.warn("XDG_RUNTIME_DIR", Runtime::begin(account)).flatten(),
-        };
+        let folder = if opened.is_none() { self.folder(account) } else { folder };
         if let Some(folder) = &folder {
-            env.insert(runtime::VARIABLE.into(), folder.path().into());
+            // A module can name another one.
+            env.entry(runtime::VARIABLE.into()).or_insert_with(|| folder.path().into());
         }
         let kept = match Kept::new(opened.map(|(opened, ..)| opened as _), folder) {
             Ok(kept) => kept,

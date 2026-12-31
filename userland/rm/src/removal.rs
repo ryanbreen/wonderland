@@ -43,6 +43,10 @@ pub trait Host {
     /// A directory stays because of something in it, of which `failed` told.
     fn stays(&mut self, _path: &Path, _why: &Problem) {}
     fn removed(&mut self, _path: &Path, _directory: bool) {}
+    /// Whether what is in a directory, which is open now, may go too.
+    fn enters(&mut self, _directory: &File) -> io::Result<bool> {
+        Ok(true)
+    }
     fn confirms(&mut self, _question: String) -> bool {
         true
     }
@@ -120,19 +124,32 @@ fn special(mode: u32) -> Option<&'static str> {
     }
 }
 
-/// Remove a tree without a word, and without what is mounted in it. A program that goes on making
-/// files does not hold this up for longer than `time`. The answer is whether nothing is left.
-pub fn within(time: Duration, path: &Path) -> bool {
-    struct Quietly(Instant);
+/// Remove a name in an open directory, and the tree below it, without a word. Nothing that is
+/// mounted there loses a file, also not when it is mounted from the same device: a directory is
+/// left alone unless it is reached by the mount of `parent`. A program that goes on making files
+/// does not hold this up for longer than `time`. The answer is whether nothing is left.
+pub fn within(time: Duration, parent: &File, name: &OsStr) -> bool {
+    struct Quietly {
+        end: Instant,
+        mount: Option<u64>,
+    }
     impl Host for Quietly {
         type End = ();
         fn goes_on(&mut self) -> Result<(), ()> {
-            if Instant::now() < self.0 { Ok(()) } else { Err(()) }
+            if Instant::now() < self.end { Ok(()) } else { Err(()) }
         }
         fn failed(&mut self, _: &Path, _: &Problem) {}
+        fn enters(&mut self, directory: &File) -> io::Result<bool> {
+            Ok(bu_sys::mount_of(directory)? == self.mount)
+        }
+    }
+    // These systems tell the mount. Without an answer nothing goes.
+    let mount = bu_sys::mount_of(parent).unwrap_or(None);
+    if mount.is_none() && cfg!(any(target_os = "linux", target_os = "breenix")) {
+        return false;
     }
     let mut remover = Remover {
-        host: Quietly(Instant::now() + time),
+        host: Quietly { end: Instant::now() + time, mount },
         ask: "force",
         guard: false,
         recursive: true,
@@ -142,8 +159,9 @@ pub fn within(time: Duration, path: &Path) -> bool {
         through_links: false,
         root: None,
     };
-    let _ = remover.operand(path.as_os_str());
-    path.symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    let name = Path::new(name);
+    let _ = remover.tree(name, Some(parent), name, false);
+    Entry { parent: Some(parent), name }.status().is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 fn quote(p: &Path) -> String {
@@ -207,7 +225,7 @@ impl<H: Host> Remover<H> {
                 }
             }
         }
-        self.tree(shown, through.as_deref().unwrap_or(path), through.is_some())
+        self.tree(shown, None, through.as_deref().unwrap_or(path), through.is_some())
     }
 
     fn asks(&self) -> bool {
@@ -218,9 +236,10 @@ impl<H: Host> Remover<H> {
     /// open. Its parent is reached through dot-dot and must be the directory
     /// that was read before, or the rest of the operand is left alone.
     ///
-    /// `shown` is the operand's name in messages, and `operand` the one for the system.
+    /// `shown` is the operand's name in messages, and `operand` the one for the system, or
+    /// both are a name in `base`.
     /// The directory that a link leads to loses its contents, and stays.
-    fn tree(&mut self, shown: &Path, operand: &Path, through_link: bool) -> Result<(), H::End> {
+    fn tree(&mut self, shown: &Path, base: Option<&File>, operand: &Path, through_link: bool) -> Result<(), H::End> {
         let mut ancestors = HashSet::new();
         let mut levels: Vec<Level> = Vec::new();
         let mut open = None;
@@ -228,7 +247,7 @@ impl<H: Host> Remover<H> {
         let mut kind = 0;
         loop {
             self.host.goes_on()?;
-            let at = entry(open.as_ref(), &path, operand);
+            let at = entry(open.as_ref().or(base), &path, operand);
             let stays = through_link && levels.is_empty();
             // To look at each file takes longer than to read the directory.
             // Only questions and the check of the device need more than its kind.
@@ -300,7 +319,7 @@ impl<H: Host> Remover<H> {
                     open = None;
                 }
                 let stays = through_link && levels.is_empty();
-                let at = entry(open.as_ref(), &path, operand);
+                let at = entry(open.as_ref().or(base), &path, operand);
                 kept = match done.kept {
                     Some(why) => {
                         self.host.stays(&path, &why);
@@ -374,6 +393,9 @@ impl<H: Host> Remover<H> {
                     Err(e) => return Err(e.into()),
                 };
                 bu_walk::verify_directory(&dir, id(&status))?;
+                if !self.host.enters(&dir)? {
+                    return Err(Problem::Device);
+                }
                 let children = bu_sys::children(&dir)?;
                 if !self.recursive && !children.is_empty() {
                     return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty).into());

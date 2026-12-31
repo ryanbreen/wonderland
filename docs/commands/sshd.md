@@ -94,7 +94,7 @@ The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some cli
 
 A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. With the client's display it has DISPLAY, and with ExposeAuthInfo yes `SSH_USER_AUTH`. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
 
-On Linux and Breenix, a server that runs as root makes the folder `/run/user/UID` for the user, which `XDG_RUNTIME_DIR` names, and takes it away after the last session. [login(1)](login.md) says more. Below a ChrootDirectory a session has none.
+On Linux and Breenix, a server that runs as root makes the folder `/run/user/UID` for the user, which `XDG_RUNTIME_DIR` names, and takes it away after the last session. [login(1)](login.md) says more, also about how much goes in. Below a ChrootDirectory a session has none.
 
 With PermitUserEnvironment, the lines `NAME=VALUE` in `~/.ssh/environment` are in it as well. Blank lines and lines that start with # do not count.
 

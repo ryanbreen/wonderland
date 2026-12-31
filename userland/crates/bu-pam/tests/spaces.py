@@ -67,6 +67,7 @@ case("tmpfs, no parent", "/p/tmp /none/none tmpfs")
 case("tmpfs, mode of the dir", "/p/tmp x tmpfs", before="chmod 2750 /p/tmp; chown ann:dev /p/tmp")
 case("tmpdir, parent 755", P + "tmpdir", before="chmod 755 /p/inst")
 case("tmpdir, prefix", "/p/tmp /p/inst/of- tmpdir")
+case("tmpdir, inside the folder", "/p/tmp /p/tmp/.of/ tmpdir", before="mkdir -m 0 /p/tmp/.of")
 case("tmpdir, files left", P + "tmpdir", more="session optional pam_exec.so /bin/touch /p/tmp/x\n")
 case("user, files left", P + "user", more="session optional pam_exec.so /bin/touch /p/tmp/x\n")
 case("home", "$HOME $HOME/$USER.inst/inst- user", before="mkdir -p /home/ann/ann.inst; chmod 0 /home/ann/ann.inst; chown -R ann /home/ann; chown root /home/ann/ann.inst")
@@ -175,7 +176,7 @@ case("silent", P + "user", steps="call o silent;call x silent")
 # Where ours differs on purpose: the cases, the lines that may differ then, and why.
 MEANT = [
     (r"make create=(\d{3,5}|\d+,.*|9|-1)$", ".*", "a mode is in octal digits, with a 0 before it or without"),
-    (r"(method|option|script|tmpdir).*(tmpdir|prefix|left)", r"^(x|outside): .*(RANDOM|/p/tmp/x)|^x=|bin/touch", "the folder for the time of a session goes with it"),
+    (r"(method|option|script|tmpdir).*(tmpdir|prefix|left|inside)", r"^(x|outside): .*(RANDOM|/p/tmp/x)|^x=|bin/touch", "the folder for the time of a session goes with it"),
     (r"one in the other$|the second fails|script, (killed|not a program|its own is no program)", r"mount /p/inst|/p/tmp", "a session that does not begin leaves no mounts"),
     (r"shared", r"mount ", "no mount of a session shows up outside, whatever is shared"),
     (r"instances of the second inside", r"mount /p/inst/ann/inst /p/tmp/inst", "an open folder is what is mounted, so its path needs no mount of its own"),
@@ -215,7 +216,7 @@ def play(player, one, log):
     # A folder below one of somebody else is mounted on itself by Debian's, which holds its path.
     found = [line for line in found if not re.search(r"mount (/(?:p|home)/\S+) \1 ", line)]
     # A folder that is there for the time of a session has a random name.
-    return [re.sub(r"(/p/inst/(?:of-)?)(?!ann|root|two|bob)[A-Za-z0-9]{6,12}(?=[ /])", r"\1RANDOM", line) for line in found]
+    return [re.sub(r"(/p/inst/(?:of-)?|/p/tmp/\.of/)(?!ann|root|two|bob)[A-Za-z0-9]{6,12}(?=[ /])", r"\1RANDOM", line) for line in found]
 
 
 def main():

@@ -13,6 +13,11 @@ const HOSTS: usize = 10;
 
 /// The lines of the file. What is not known stays as it is.
 struct Lines(Secret);
+impl Clone for Lines {
+    fn clone(&self) -> Self {
+        Self(Secret(self.0 .0.clone()))
+    }
+}
 /// Where the line of an option is, and its value.
 type Named<'a> = (std::ops::Range<usize>, &'a str);
 impl Lines {
@@ -111,7 +116,15 @@ impl Lines {
         }
     }
 
-    /// Whether a code is right, and take it out of use. An error says why not.
+    /// The number of the next code, where codes are counted.
+    fn counter(&self) -> Option<Result<i64, String>> {
+        // The last bit is kept free, so that the next number is always one.
+        let number = |text: &str| text.trim_end().parse().ok().filter(|count| (1..i64::MAX - 200).contains(count));
+        self.value("HOTP_COUNTER").map(|text| number(text).ok_or("HOTP_COUNTER is damaged".into()))
+    }
+
+    /// Whether a code is right, and take it out of use. An error says why not. Every code that could
+    /// be right is computed, also behind one that is, so that the time does not tell.
     fn take(&mut self, code: &[u8], how: &How, now: i64) -> Result<(), String> {
         const WRONG: &str = "the code is wrong";
         let key = from_letters(self.first()).filter(|_| !self.0 .0.contains(&0)).ok_or("the secret is damaged")?;
@@ -122,15 +135,15 @@ impl Lines {
                 line.strip_suffix(b"\r").unwrap_or(line) == code
             };
             let place = self.each().skip(1).find(|(_, line)| code[0] != b'0' && spare(line)).map(|(at, line)| at..at + line.len());
+
             self.put(place.ok_or(WRONG)?, b"");
             return Ok(());
         }
         let is_code = |count: i64| u64::try_from(count).is_ok_and(|count| bu_mac::same(hotp(&key.0, count, 6).as_bytes(), code));
-        if let Some(count) = self.value("HOTP_COUNTER") {
-            // The last bit is kept free, so that the next number is always one.
-            let count = count.trim_end().parse().ok().filter(|count| (1..i64::MAX - 200).contains(count)).ok_or("HOTP_COUNTER is damaged")?;
+        if let Some(count) = self.counter() {
+            let count = count?;
             let window = self.number("WINDOW_SIZE", 3, 100)?;
-            let found = (count..count + window).find(|&count| is_code(count));
+            let found = (count..count + window).rev().filter(|&count| is_code(count)).last();
             if let Some(next) = found.or((how.counts_wrong && code.len() == 6).then_some(count)) {
                 self.set("HOTP_COUNTER", &(next + 1).to_string());
             }
@@ -150,36 +163,34 @@ impl Lines {
         let used = self.value(list).unwrap_or_default();
         let used = used.split(' ').filter(|word| !word.is_empty()).map(str::parse).collect::<Result<Vec<i64>, _>>();
         let mut used = used.map_err(|_| format!("{list} is damaged"))?;
-        let mut again = false;
-        let mut found = (middle - (window - 1) / 2..=middle + window / 2).find(|step| {
-            let is_right = is_code(*step);
-            again |= is_right && used.contains(step);
-            is_right && !used.contains(step)
-        });
-        if found.is_none() && again {
-            return Err("the code was used before".into());
+        // The clock can go back, and codes that somebody saw in use must not be good again. So one
+        // has to be newer than all that were used. The list has every code that was used since its
+        // oldest one, so another one between them was not.
+        let (oldest, newest) = (used.iter().min().copied(), used.iter().max().copied());
+        let is_new = |step: &i64| newest.is_none_or(|newest| *step > newest) || oldest.is_some_and(|oldest| *step > oldest) && !used.contains(step);
+        let right: Vec<i64> = (middle - (window - 1) / 2..=middle + window / 2).filter(|&step| is_code(step)).collect();
+        let far = if how.adjusts && code.len() == 6 { 0..=FAR } else { 0..=-1 };
+        let far: Vec<i64> = far.flat_map(|far| [step + far, step - far]).filter(|&step| is_code(step)).collect();
+        let mut found = right.iter().copied().find(is_new);
+        if found.is_none() && !right.is_empty() {
+            return Err("the code was used before, or one after it".into());
         }
-        let mut middle = middle;
-        if found.is_none() && how.adjusts && code.len() == 6 {
-            // Codes that somebody saw in use must not turn the clock back to them.
-            let newest = used.iter().max().copied().unwrap_or(i64::MIN);
-            let is_new = |other: &i64| *other > newest && is_code(*other);
-            let other = (0..=FAR).flat_map(|far| [step + far, step - far]).find(is_new);
-            if let Some(skew) = other.and_then(|other| self.adjust(step, other - step)) {
-                (found, middle) = (other, step + skew);
-            }
+        if found.is_none() {
+            let other = far.into_iter().find(|step| newest.is_none_or(|newest| *step > newest));
+            found = other.filter(|other| self.adjust(step, other - step));
         }
         let found = found.ok_or(WRONG)?;
-        used.retain(|step| step.abs_diff(middle) < window as u64);
         used.push(found);
+        let newest = used.iter().max().copied().unwrap_or(found);
+        used.retain(|step| newest.abs_diff(*step) < window as u64);
         let used: Vec<_> = used.iter().map(i64::to_string).collect();
         self.set(list, &used.join(" "));
         Ok(())
     }
 
     /// Note how far a code is from the clock. Three of them, one soon after the other and as far
-    /// from it, are from the user, whose clock is wrong: the answer is by how much.
-    fn adjust(&mut self, step: i64, skew: i64) -> Option<i64> {
+    /// from it, are from the user, whose clock is wrong: the answer is whether this is the third.
+    fn adjust(&mut self, step: i64, skew: i64) -> bool {
         let parse = |word: &str| -> Option<(i64, i64)> {
             let sign = word.rfind(['+', '-'])?;
             let number = |text: &str| text.parse().ok().filter(|number: &i64| number.unsigned_abs() < 1 << 40);
@@ -188,7 +199,7 @@ impl Lines {
         let known = self.value("RESETTING_TIME_SKEW").unwrap_or_default();
         let mut known: Vec<(i64, i64)> = known.split_whitespace().map_while(parse).collect();
         if known.last().is_some_and(|(then, skew_then)| then + skew_then == step + skew) {
-            return None;
+            return false;
         }
         known.push((step, skew));
         known.drain(..known.len().saturating_sub(3));
@@ -197,11 +208,11 @@ impl Lines {
             let skew = known.iter().map(|(_, skew)| skew).sum::<i64>() / 3;
             self.set("RESETTING_TIME_SKEW", "");
             self.set("TIME_SKEW", &skew.to_string());
-            return Some(skew);
+            return true;
         }
         let known: Vec<_> = known.iter().map(|(step, skew)| format!("{step}{skew:+}")).collect();
         self.set("RESETTING_TIME_SKEW", &known.join(" "));
-        None
+        false
     }
 }
 /// The codes that were used, where the user has not asked for DISALLOW_REUSE.
@@ -279,9 +290,9 @@ impl Own {
             how: How { counts_wrong: !call.has("no_increment_hotp"), adjusts: !call.has("noskewadj") },
         })
     }
-    /// Read the file. Nobody else changes it before `what` is done, and what `what` changes is
-    /// written before anybody hears the answer.
-    fn with<T>(&self, what: impl FnOnce(&mut Lines) -> T) -> io::Result<Option<T>> {
+    /// Read the file. Nobody else changes it before `what` is done, which writes what it changes
+    /// before anybody hears the answer.
+    fn with<T>(&self, what: impl FnOnce(&mut Disk) -> io::Result<T>) -> io::Result<Option<T>> {
         let is_good = |about: &std::fs::Metadata| match about.mode() & 0o1777 & !self.allowed {
             0 if self.any_owner || about.uid() == self.reader.uid => Ok(()),
             0 => Err(format!("it has to be owned by {}", self.reader.name.escape_ascii())),
@@ -294,15 +305,89 @@ impl Own {
             let Some(held) = secrets::hold(&self.path, is_good)? else {
                 return Ok(None);
             };
-            let mut lines = Lines(Secret(held.text.0.clone()));
-            let answer = what(&mut lines);
-            if lines.0 .0 != held.text.0 {
-                let owner = (self.reader.uid, self.reader.gid);
-                let written = secrets::replace(&self.path, &lines.0 .0, 0o400, owner);
-                written.or_else(|error| if self.read_only { Ok(()) } else { Err(error) })?;
-            }
-            Ok(Some(answer))
+            what(&mut Disk { own: self, lines: Lines(Secret(held.text.0.clone())) }).map(Some)
         })
+    }
+}
+/// The file as it is on the disk, while it is held.
+struct Disk<'a> {
+    own: &'a Own,
+    lines: Lines,
+}
+impl Disk<'_> {
+    /// Whether this was another text, which is on the disk now.
+    fn write(&mut self, lines: &Lines) -> io::Result<bool> {
+        if self.lines.0 .0 == lines.0 .0 {
+            return Ok(false);
+        }
+        let owner = (self.own.reader.uid, self.own.reader.gid);
+        match secrets::replace(&self.own.path, &lines.0 .0, 0o400, owner) {
+            Err(error) if !self.own.read_only => return Err(error),
+            _ => self.lines = lines.clone(),
+        }
+        Ok(true)
+    }
+}
+
+/// The attempts of one login, which count as one: the word that was there already, and an answer.
+#[derive(Default)]
+struct Login {
+    is_counted: bool,
+    /// The counts before and after the attempt was noted.
+    counts: Option<(i64, i64)>,
+}
+impl Login {
+    /// Look for a code in what somebody typed, or at its end behind a password. The answer is the
+    /// length of the password.
+    ///
+    /// The attempt is on the disk before the code is looked at. Whoever ends the program after that
+    /// has used it up. A right code is out of use on the disk before anybody hears of it, and with a
+    /// wrong one there is as much to write.
+    fn attempt(&mut self, disk: &mut Disk, given: &[u8], is_tail: bool, host: Option<&str>, now: i64) -> io::Result<Result<usize, String>> {
+        let how = &disk.own.how;
+        let mut lines = disk.lines.clone();
+        if !std::mem::replace(&mut self.is_counted, true) {
+            if let Err(why) = is_counted(&mut lines, now) {
+                disk.write(&lines)?;
+                return Ok(Err(why));
+            }
+        }
+        let parts = [8, 6].map(|digits| secrets::tail(given, digits).filter(|(before, _)| is_tail || before.is_empty()));
+        let (mut noted, mut after) = (lines.clone(), None);
+        if let (Some(_), true, Some(Ok(count))) = (parts[1], how.counts_wrong, lines.counter()) {
+            // Only this login has counted from the one to the other.
+            let count = self.counts.filter(|(_, after)| *after == count).map_or(count, |(before, _)| before);
+            self.counts = Some((count, count + 1));
+            lines.set("HOTP_COUNTER", &count.to_string());
+            noted.set("HOTP_COUNTER", &(count + 1).to_string());
+            after = Some(count + 1);
+        }
+        disk.write(&noted)?;
+        let mut done = (noted, Err("this is no code".to_owned()));
+        for (before, code) in parts.into_iter().flatten() {
+            let mut lines = lines.clone();
+            let result = lines.take(code, how, now).map(|()| before.len());
+            if done.1.is_err() {
+                done = (lines, result);
+            }
+        }
+        let (mut lines, result) = done;
+        match (&result, host, after) {
+            (Ok(_), Some(host), _) => lines.give_grace(host, now),
+            // What was counted stays so, whatever is wrong with the file.
+            (Err(_), _, Some(after)) => lines.set("HOTP_COUNTER", &after.to_string()),
+            _ => {}
+        }
+        if !disk.write(&lines)? {
+            secrets::pretend(&disk.own.path, lines.0 .0.len());
+        }
+        Ok(result)
+    }
+}
+fn is_counted(lines: &mut Lines, now: i64) -> Result<(), String> {
+    match lines.is_too_many(now)? {
+        true => Err("there were too many attempts in a short time".into()),
+        false => Ok(()),
     }
 }
 /// Where some bytes are in others.
@@ -319,7 +404,18 @@ pub fn authenticate(call: &mut Call) -> Code {
         return Code::AuthErr;
     };
     let shown = name.escape_ascii().to_string();
+    let is_first = call.has("use_first_pass");
+    let ask = |call: &mut Call| {
+        let usual: &[u8] = if call.has("forward_pass") { b"Password & verification code: " } else { b"Verification code: " };
+        let is_shown = call.has("echo_verification_code") || call.has("echo-verification-code");
+        call.talk.ask(!is_shown, call.value("authtok_prompt=").unwrap_or(usual))
+    };
     let Some(user) = account(call, &name) else {
+        // Whoever asks for a name must not hear before the question that nobody has it. With
+        // nullok there is no question for an account without a secret either.
+        if !is_first && !call.has("nullok") {
+            let _ = ask(call);
+        }
         return refuse(call, &format!("there is no user {shown}"));
     };
     let own = match Own::read(call, &user) {
@@ -334,23 +430,16 @@ pub fn authenticate(call: &mut Call) -> Code {
         Grace,
         No(String),
     }
-    let is_counted = |lines: &mut Lines| match lines.is_too_many(bu_utmp::now()) {
-        Ok(false) => Ok(()),
-        Ok(true) => Err("there were too many attempts in a short time".to_owned()),
-        Err(why) => Err(why),
-    };
-    let first = own.with(|lines| {
-        if host.as_ref().is_some_and(|host| lines.has_grace(host, own.grace, bu_utmp::now())) {
-            return Now::Grace;
+    let first = own.with(|disk| {
+        let now = bu_utmp::now();
+        if host.as_ref().is_some_and(|host| disk.lines.has_grace(host, own.grace, now)) {
+            return Ok(Now::Grace);
         }
-        let before = Secret(lines.0 .0.clone());
-        match is_counted(lines) {
-            Err(why) => Now::No(why),
-            Ok(()) => {
-                // The attempt counts when there is an answer.
-                lines.0 = before;
-                Now::Ask
-            }
+        // The attempt counts when there is an answer.
+        let mut lines = disk.lines.clone();
+        match is_counted(&mut lines, now) {
+            Ok(()) => Ok(Now::Ask),
+            Err(why) => disk.write(&lines).map(|_| Now::No(why)),
         }
     });
     let path = own.path.display().to_string();
@@ -371,39 +460,19 @@ pub fn authenticate(call: &mut Call) -> Code {
             false
         }
     };
-    let mut counted = false;
-    let mut attempt = |call: &mut Call, given: &Secret, is_tail: bool| {
+    let mut login = Login::default();
+    let mut attempt = |call: &mut Call, given: &Secret, is_tail: bool, is_last: bool| {
         if !is_there {
             return false;
         }
-        // A password can stand before the code.
-        let mut length = 0;
-        let taken = own.with(|lines| {
-            if !std::mem::replace(&mut counted, true) {
-                is_counted(lines)?;
-            }
-            let mut result = Err("this is no code".to_owned());
-            for digits in [8, 6] {
-                if let Some((before, code)) = secrets::tail(&given.0, digits).filter(|(before, _)| is_tail || before.is_empty()) {
-                    length = before.len();
-                    result = lines.take(code, &own.how, bu_utmp::now());
-                    if result.is_ok() {
-                        break;
-                    }
-                }
-            }
-            if let (Ok(()), Some(host)) = (&result, &host) {
-                lines.give_grace(host, bu_utmp::now());
-            }
-            result
-        });
+        let taken = own.with(|disk| login.attempt(disk, &given.0, is_tail, host.as_deref(), bu_utmp::now()));
         let taken = match taken {
             Ok(Some(taken)) => taken,
             Ok(None) => Err("the file is gone".into()),
             Err(error) => Err(bu_diag::file_error(&error).to_string()),
         };
         match taken {
-            Ok(()) => {
+            Ok(length) => {
                 call.log(if call.has("debug") { DEBUG } else { INFO }, &format!("the code of {shown} is right"));
                 if call.has("forward_pass") {
                     call.pam.token = Some(Secret(given.0[..length].to_vec()));
@@ -412,15 +481,15 @@ pub fn authenticate(call: &mut Call) -> Code {
                 true
             }
             Err(why) => {
-                call.log(WARNING, &format!("no code of {shown} is accepted: {why}"));
+                // The word that was there can be the password alone, which is no news.
+                call.log(if is_last { WARNING } else { DEBUG }, &format!("no code of {shown} is accepted: {why}"));
                 false
             }
         }
     };
-    let is_first = call.has("use_first_pass");
     if is_first || call.has("try_first_pass") {
         let typed = call.pam.token.as_ref().map(|typed| Secret(typed.0.clone()));
-        if typed.is_some_and(|typed| attempt(call, &typed, true)) {
+        if typed.is_some_and(|typed| attempt(call, &typed, true, is_first)) {
             return Code::Success;
         }
         if is_first {
@@ -428,11 +497,8 @@ pub fn authenticate(call: &mut Call) -> Code {
         }
     }
     let is_both = call.has("forward_pass");
-    let usual: &[u8] = if is_both { b"Password & verification code: " } else { b"Verification code: " };
-    let prompt = call.value("authtok_prompt=").unwrap_or(usual);
-    let is_shown = call.has("echo_verification_code") || call.has("echo-verification-code");
-    match call.talk.ask(!is_shown, prompt) {
-        Ok(given) if attempt(call, &given, is_both) => Code::Success,
+    match ask(call) {
+        Ok(given) if attempt(call, &given, is_both, true) => Code::Success,
         _ => Code::AuthErr,
     }
 }
@@ -454,7 +520,7 @@ mod tests {
     fn a_code_is_good_once() {
         for list in ["", "\" DISALLOW_REUSE\n"] {
             let mut own = lines(&format!("{list}\" TOTP_AUTH\n12345678\n"));
-            for (step, is_good) in [(100, true), (100, false), (101, true), (99, true), (99, false), (100, false), (98, false)] {
+            for (step, is_good) in [(99, true), (99, false), (101, true), (100, true), (100, false), (101, false), (98, false)] {
                 assert_eq!(own.take(&code(step), &How { adjusts: false, ..HOW }, 3000).is_ok(), is_good, "{list} {step}");
             }
             assert!(own.take(b"12345678", &HOW, 3000).is_ok() && own.take(b"12345678", &HOW, 3000).is_err());
@@ -472,6 +538,84 @@ mod tests {
         // Whoever saw the codes of 140 to 142 has nothing from them an hour later.
         let tries = [200, 201, 202].map(|step| own.take(&code(step - 60), &HOW, step * 30).is_ok());
         assert_eq!((tries, own.value("TIME_SKEW")), ([false; 3], Some("40")));
+    }
+
+    #[test]
+    fn a_code_stays_used_when_the_clock_goes_back() {
+        for list in ["", "\" DISALLOW_REUSE\n"] {
+            let mut own = lines(&format!("{list}\" WINDOW_SIZE 5\n\" TOTP_AUTH\n12345678\n"));
+            let how = How { adjusts: false, ..HOW };
+            for step in [100, 102, 105, 111, 112] {
+                assert!(own.take(&code(step), &how, step * 30).is_ok());
+            }
+            for step in (0..=112).rev() {
+                assert!(own.take(&code(step), &how, step * 30).is_err(), "{step}");
+                assert!(own.take(&code(step), &HOW, step * 30).is_err(), "{step}, also not to set the clock right");
+            }
+            assert_eq!(own.value("TIME_SKEW"), None);
+            // The clock was a year ahead once.
+            assert!(own.take(&code(1_051_200), &how, 1_051_200 * 30).is_ok());
+            assert!(own.take(&code(113), &how, 113 * 30).is_err());
+            assert!(own.take(b"12345678", &how, 113 * 30).is_ok(), "an emergency code is good");
+            let list = if list.is_empty() { USED } else { "DISALLOW_REUSE" };
+            own.set(list, "");
+            assert!(own.take(&code(113), &how, 113 * 30).is_ok(), "so is any code after root has emptied the list");
+        }
+    }
+
+    /// A folder with a file for one account, which is that of the test.
+    fn on_disk(name: &str, rest: &str, test: impl FnOnce(&Own, &dyn Fn() -> String)) {
+        let folder = std::env::temp_dir().join(format!("bu-pam-{name}-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("codes");
+        std::fs::write(&path, &lines(rest).0 .0).unwrap();
+        let about = path.metadata().unwrap();
+        let reader = User { uid: about.uid(), gid: about.gid(), ..database::user_by_id(0).unwrap() };
+        let own = Own { path: path.clone(), reader, allowed: 0o777, any_owner: false, read_only: false, grace: 0, how: HOW };
+        test(&own, &|| std::fs::read_to_string(&path).unwrap());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_attempt_is_noted_before_the_code_is_looked_at() {
+        // A secret that is damaged ends the look at the code at once, so what is in the file then is
+        // what a program that is killed there leaves.
+        for given in [&b"000000"[..], b"99999999"] {
+            on_disk("noted", "\" RATE_LIMIT 2 30\n\" HOTP_COUNTER 5\n", |own, now| {
+                std::fs::write(&own.path, now().replacen('G', "!", 1)).unwrap();
+                let tries = [100, 101, 102].map(|time| own.with(|disk| Login::default().attempt(disk, given, false, None, time)).unwrap().unwrap().unwrap_err());
+                assert!(tries[1].contains("damaged") && tries[2].contains("too many"), "{tries:?}");
+                assert!(now().contains("RATE_LIMIT 2 30 101 102"), "{}", now());
+                assert_eq!(now().contains("HOTP_COUNTER 7"), given.len() == 6);
+            });
+        }
+    }
+
+    #[test]
+    fn a_login_is_one_attempt() {
+        on_disk("one", "\" RATE_LIMIT 3 30\n\" HOTP_COUNTER 5\n", |own, now| {
+            let mut login = Login::default();
+            let mut attempt = |given: &[u8]| own.with(|disk| login.attempt(disk, given, true, None, 100)).unwrap().unwrap().is_ok();
+            // The end of the password looks like a code, and the phone shows the next one.
+            assert!(!attempt(b"secret000000") && now().contains("RATE_LIMIT 3 30 100\n") && now().contains("HOTP_COUNTER 6"));
+            assert!(attempt(&code(5)) && now().contains("RATE_LIMIT 3 30 100\n") && now().contains("HOTP_COUNTER 6"));
+            // Another login does not get back what this one counted.
+            assert!(own.with(|disk| Login::default().attempt(disk, &code(5), true, None, 101)).unwrap().unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn two_logins_do_not_have_the_same_code() {
+        for kind in ["\" HOTP_COUNTER 5\n", "\" TOTP_AUTH\n"] {
+            on_disk(if kind.contains("HOTP") { "count" } else { "time" }, kind, |own, _| {
+                let login = || own.with(|disk| Login::default().attempt(disk, &code(5), false, None, 150)).unwrap().unwrap().is_ok();
+                let good = std::thread::scope(|scope| {
+                    let all = [(); 4].map(|()| scope.spawn(login));
+                    all.into_iter().map(|one| one.join().unwrap()).filter(|is_good| *is_good).count()
+                });
+                assert_eq!(good, 1, "{kind}");
+            });
+        }
     }
 
     #[test]

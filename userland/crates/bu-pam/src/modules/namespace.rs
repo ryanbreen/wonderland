@@ -279,8 +279,9 @@ fn split(path: &[u8]) -> (&Path, &OsStr) {
 #[derive(Default)]
 struct Undo {
     mounted: Vec<PathBuf>,
-    /// Folders for the time of the session.
-    fresh: Vec<PathBuf>,
+    /// Folders for the time of the session. The folder that has one is open since then, because a
+    /// mount of the session can lie over its path.
+    fresh: Vec<(Place, OsString)>,
 }
 impl Undo {
     fn unmount(&mut self, call: &Call) {
@@ -291,9 +292,9 @@ impl Undo {
         }
     }
     fn remove(&mut self, call: &Call) {
-        while let Some(path) = self.fresh.pop() {
-            if !rm::removal::within(REMOVAL, &path) {
-                call.log(ERROR, &format!("{}: something is left of it", path.display()));
+        while let Some((parent, name)) = self.fresh.pop() {
+            if !rm::removal::within(REMOVAL, &parent.dir, &name) {
+                call.log(ERROR, &format!("{}: something is left of it", parent.path.join(name).display()));
             }
         }
     }
@@ -335,15 +336,19 @@ impl Setup<'_, '_> {
     /// The folder that gets another one in its place, which is made if the rule says so.
     fn folder(&self, rule: &Rule) -> io::Result<Place> {
         let found = Place::find(&rule.folder);
-        let Some((mode, uid, gid)) = rule.makes.filter(|_| matches!(&found, Err(e) if e.kind() == io::ErrorKind::NotFound)) else {
+        let is_missing = match &found {
+            Ok(place) => is_bare(&place.dir.metadata()?, &[0]),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        };
+        let Some((mode, uid, gid)) = rule.makes.filter(|_| is_missing) else {
             return found;
         };
         let above = Place::find(rule.folder.parent().unwrap_or(Path::new("/")))?;
         let name = rule.folder.file_name().unwrap_or_default();
         let mask = bu_sys::replace_umask(0o077);
         bu_sys::replace_umask(mask);
-        make(&above.entry(name), mode.unwrap_or(0o777 & !mask), uid, gid)?;
-        Place::find(&rule.folder)
+        let (dir, _) = make(&above.entry(name), mode.unwrap_or(0o777 & !mask), uid, gid)?;
+        Ok(Place { dir, path: above.path.join(name) })
     }
     /// The folder of the user, or a new one, and whether it was made just now.
     fn instance(&mut self, rule: &Rule, place: &Place) -> Result<(PathBuf, File, bool), String> {
@@ -383,18 +388,15 @@ impl Setup<'_, '_> {
             return Err("the name of the user is no name of a folder".into());
         }
         let name = OsString::from_vec(name);
-        let entry = parent.entry(&name);
         let path = above.join(&name);
         let failed = |error: io::Error| why(&path.display().to_string(), &error);
-        let is_new = match make(&entry, own.0, own.1, own.2) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && rule.method != Method::Fresh => false,
-            Err(error) => return Err(failed(error)),
-        };
+        let (dir, is_new) = make(&parent.entry(&name), own.0, own.1, own.2).map_err(failed)?;
         if rule.method == Method::Fresh {
-            self.undo.fresh.push(parent.path.join(&name));
+            if !is_new {
+                return Err(failed(io::ErrorKind::AlreadyExists.into()));
+            }
+            self.undo.fresh.push((parent, name));
         }
-        let dir = entry.pin_directory_nofollow().map_err(failed)?;
         Ok((path, dir, is_new))
     }
     /// Run the script for a folder, if there is one.
@@ -424,14 +426,40 @@ impl Setup<'_, '_> {
     }
 }
 
-/// Make a folder that nobody but root gets into before it has its owner and mode.
-fn make(entry: &Entry, mode: u32, uid: u32, gid: u32) -> io::Result<()> {
-    entry.create_directory(0)?;
+/// Whether a folder is as `make` has it first: nobody can use it, and it is root's or already that of
+/// the user it is for. The bit for the group comes from the folder above.
+fn is_bare(about: &std::fs::Metadata, owners: &[u32]) -> bool {
+    about.is_dir() && about.mode() & 0o5777 == 0 && owners.contains(&about.uid())
+}
+/// Make a folder that nobody but root gets into before it has its owner and mode, or finish one that
+/// a session has only begun to make. The answer is the folder, and whether it is new. One that is
+/// there already stays as it is.
+///
+/// The folder above it can be somebody's who puts another one in its place meanwhile. So only one
+/// that is open, bare, and empty is given away.
+fn make(entry: &Entry, mode: u32, uid: u32, gid: u32) -> io::Result<(File, bool)> {
+    let is_made = match entry.create_directory(0) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+        made => made.map(|()| true)?,
+    };
+    if !is_made {
+        let dir = entry.pin_directory_nofollow()?;
+        if !is_bare(&dir.metadata()?, &[bu_sys::user_ids().1, uid]) {
+            return Ok((dir, false));
+        }
+    }
     let done = entry.open_directory().and_then(|dir| {
-        std::os::unix::fs::fchown(&dir, Some(uid), Some(gid))?;
-        dir.set_permissions(std::fs::Permissions::from_mode(mode))
+        let is_ours = is_bare(&dir.metadata()?, &[bu_sys::user_ids().1, uid]) && bu_sys::children(&dir)?.is_empty();
+        if !is_ours && is_made {
+            return Err(io::Error::other("another folder has come in its place"));
+        }
+        if is_ours {
+            std::os::unix::fs::fchown(&dir, Some(uid), Some(gid))?;
+            dir.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
+        Ok((dir, is_ours))
     });
-    if done.is_err() {
+    if done.is_err() && is_made {
         let _ = entry.remove(true);
     }
     done
@@ -589,6 +617,31 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn only_a_folder_that_is_ours_is_given_away() {
+        // Nobody else opens a folder without a mode.
+        if bu_sys::user_ids().1 != 0 {
+            return;
+        }
+        let top = std::env::temp_dir().canonicalize().unwrap().join(format!("namespace-made-{}", std::process::id()));
+        std::fs::create_dir(&top).unwrap();
+        let place = Place::find(&top).unwrap();
+        let own = top.metadata().unwrap();
+        let mode = |name: &str| top.join(name).metadata().unwrap().mode() & 0o7777;
+        let make = |name: &str| super::make(&place.entry(OsStr::new(name)), 0o751, own.uid(), own.gid()).map(|(_, is_new)| is_new);
+        assert!(make("new").unwrap() && mode("new") == 0o751);
+        assert!(!make("new").unwrap(), "it is there");
+        // A session that was killed after its first step has left this.
+        place.entry(OsStr::new("half")).create_directory(0).unwrap();
+        assert!(make("half").unwrap() && mode("half") == 0o751);
+        std::fs::create_dir(top.join("other")).unwrap();
+        std::fs::set_permissions(top.join("other"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!make("other").unwrap() && mode("other") == 0o700, "somebody uses it");
+        std::os::unix::fs::symlink("other", top.join("link")).unwrap();
+        assert!(make("link").is_err() && mode("other") == 0o700);
+        std::fs::remove_dir_all(top).unwrap();
     }
 
     #[test]

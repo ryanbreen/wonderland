@@ -37,7 +37,7 @@ Names with commas between them, for whom the line does not count. With ~ in fron
 Flags can stand behind METHOD, each with a colon in front:
 .TP
 .B create=MODE,OWNER,GROUP
-Make FOLDER if it is not there. Without MODE it gets what the umask leaves of 0777, and without OWNER and GROUP it is the user's.
+Make FOLDER if it is not there. One that is there stays as it is, whoever has it, unless it is an empty one of root's with mode 000, which a session that did not get further has left. Without MODE it gets what the umask leaves of 0777, and without OWNER and GROUP it is the user's.
 .TP
 .B iscript=NAME
 Run the program NAME in /etc/security/namespace.d, and not /etc/security/namespace.init.
@@ -52,7 +52,9 @@ With level and context, one folder for all users of a context, which leaves the 
 Options for a tmpfs, with commas between them, such as size=100M,nosuid.
 .SH WHAT FILLS A FOLDER
 If /etc/security/namespace.init is there, root runs it for each folder, with four words: FOLDER, the one in its place, 1 if that is new and otherwise 0, and the name of the user. It
-gets no variables of the session. If it fails, the session does not begin. A program that others than root can change is not run.
+gets no variables of the session. If its status is not 0, the log says so, and the session begins all the same. If nobody may run it, if a signal ends it, or if others than root can change it, the session does not begin.
+.PP
+If the system stops while the program runs, the folder is there already, so the next session gives it 0.
 .PP
 A new folder has the owner and the mode of FOLDER.
 .SH ARGUMENTS OF THE MODULE

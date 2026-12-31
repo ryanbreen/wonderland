@@ -647,6 +647,11 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     if limit > 0 {
         line.limit(limit);
     }
+    // A module can give this process mounts of its own, and all sessions of the user share the folder.
+    let folder = Runtime::begin(&account).unwrap_or_else(|error| {
+        fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
+        None
+    });
     let (pam, opened) = pam.map(|pam| pam.open(&mut account)).unzip();
     let (rules, barred) = match (&opened, &pam) {
         (None, _) => session::rules(&account),
@@ -654,17 +659,11 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
     };
     let named = |entry: &Vec<u8>| entry.starts_with(b"XDG_RUNTIME_DIR=");
-    // A module that names the folder made it too, and who gets no session needs none.
+    // A module can name another folder, and who gets no session needs none.
     let is_named = opened.as_ref().is_some_and(|opened| opened.variables.iter().any(named));
-    let folder = match barred.is_some() || is_named {
-        true => None,
-        false => Runtime::begin(&account).unwrap_or_else(|error| {
-            fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
-            None
-        }),
-    };
+    let folder = folder.filter(|_| barred.is_none());
     let visit = Visit {
-        folder: folder.as_ref().map(|folder| folder.path().to_owned()),
+        folder: folder.as_ref().filter(|_| !is_named).map(|folder| folder.path().to_owned()),
         config,
         to,
         ends,

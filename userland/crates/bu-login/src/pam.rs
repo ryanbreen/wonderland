@@ -6,6 +6,7 @@ use super::{
     launch::{self, Env, Limits},
     root,
     runtime::Runtime,
+    session,
     su::MAX_ANSWER,
 };
 use bu_accounts::Account;
@@ -131,7 +132,7 @@ pub fn answer(question: Question) -> Option<Result<(), String>> {
         Question::MayUse { tool, caller: Some(caller) } => may_use(tool, caller, &mut talk),
         Question::NewPassword { user, expired_only, silent, .. } => {
             let flags = Flags { expired_only, silent, ..Flags::default() };
-            new_password(user, bu_sys::user_ids().0, flags, &mut talk)
+            new_password(user, session::caller_uid(), flags, &mut talk)
         }
     };
     let code = match said {

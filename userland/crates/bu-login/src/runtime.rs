@@ -2,17 +2,26 @@
 //! session of the user makes it, and the last one takes it away with all that is in it. Where
 //! logind runs, it does so, and this stays out of its way.
 //!
+//! It is a file system of its own in memory, with the limits that logind(8) has for it, so that no
+//! user can fill /run for all others. Then the end is one unmount. A session without the right to
+//! mount gets a plain folder.
+//!
+//! All sessions have to see it, so it is made before a module can give a session mounts of its own,
+//! and taken away among the mounts that there were before.
+//!
 //! /run/user-sessions, where only root can look, has two files for each user. `UID.lock` is held
 //! while a session begins or ends. `UID` is held, together with the others, by the process that
-//! stays behind each session, so the system lets go of it however that process ends, and it says
-//! whether the folder was made here: what another program made is for that program to remove.
+//! stays behind each session, so the system lets go of it however that process ends. Its mode says
+//! whether the folder was made here: what another program made is for that program to remove. The
+//! mode is there before the folder, and takes no room when /run is full.
 use super::root;
 use bu_accounts::Account;
-use bu_sys::process::flock;
+use bu_sys::{disk::attach, mount_of, namespace, process::flock, unmount, Entry};
 use std::{
     cell::Cell,
+    ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
-    io::{self, Read, Seek, Write},
+    io,
     os::{
         fd::AsFd,
         unix::fs::{lchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -34,6 +43,19 @@ const SHARED: i32 = 1;
 const EXCLUSIVE: i32 = 2;
 const AT_ONCE: i32 = 4;
 
+/// The modes of the file of the holders, which nobody runs.
+const NOT_MADE: u32 = 0o600;
+const MADE_HERE: u32 = 0o700;
+
+/// Flags of mount(2): no program gets rights from its file, and no file is a device.
+const NO_SUID: u64 = 2;
+const NO_DEVICES: u64 = 4;
+/// Flags of umount2(2): take it out of sight at once, also while a program uses it, and follow no link.
+const DETACH: u32 = 2;
+const NO_FOLLOW: u32 = 8;
+/// The most mounts that are taken off one folder, which another program can go on making.
+const MOUNTS: usize = 32;
+
 /// The folder of a user, for one session.
 pub struct Runtime {
     path: PathBuf,
@@ -43,6 +65,8 @@ pub struct Runtime {
     uid: u32,
     name: String,
     holders: File,
+    /// The mounts among which the session began.
+    mounts: Option<File>,
     /// The process that began the session, and nothing in a child, ends it.
     owner: Cell<Option<u32>>,
 }
@@ -73,6 +97,20 @@ fn own_folder(path: &Path, mode: u32) -> io::Result<()> {
         true => Ok(()),
         false => Err(io::Error::other(format!("{} is not root's own", path.display()))),
     }
+}
+
+/// The size of the file system of a user: a tenth of the memory, and a file for each 4096 bytes, as
+/// logind.conf(5) has it.
+fn room(meminfo: &str) -> String {
+    let total = meminfo.lines().find_map(|line| line.strip_prefix("MemTotal:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
+    match total.map(|total| total / 10 / 4) {
+        Some(pages @ 1..) => format!("size={},nr_inodes={pages}", pages * 4096),
+        _ => "size=10%".into(),
+    }
+}
+
+fn current_mounts() -> io::Result<File> {
+    File::open("/proc/self/ns/mnt")
 }
 
 /// Open a file of /run/user-sessions.
@@ -131,51 +169,102 @@ impl Runtime {
         let path = run.join(format!("user/{}", account.uid));
         // Until the session has begun there is none to end.
         let owner = Cell::new(None);
-        let own = Self { path, run, uid: account.uid, name: account.name.clone(), holders, owner };
+        let mounts = current_mounts().ok();
+        let own = Self { path, run, uid: account.uid, name: account.name.clone(), holders, mounts, owner };
         // The one before had no end, as when somebody kills what stays behind a session. A file
         // does not outlive the last session.
-        if takes(&own.holders, EXCLUSIVE)? {
+        let is_first = takes(&own.holders, EXCLUSIVE)?;
+        if is_first {
             own.remove()?;
         }
-        match DirBuilder::new().mode(0o700).create(&own.path) {
-            Ok(()) => {
-                own.note(b"made here\n")?;
-                lchown(&own.path, Some(account.uid), Some(account.gid))?;
+        if let Err(error) = own.make(account) {
+            // Nobody has it, and the next session finds nothing in its way.
+            if is_first {
+                let _ = own.remove();
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let about = own.path.symlink_metadata()?;
-                if !about.is_dir() || about.uid() != account.uid || about.mode() & 0o077 != 0 {
-                    return Err(io::Error::other("it is there, and is not a folder for this user alone"));
-                }
-            }
-            Err(error) => return Err(error),
+            return Err(error);
         }
         flock(own.holders.as_fd(), SHARED | AT_ONCE)?;
         own.owner.set(Some(std::process::id()));
         Ok(own)
     }
+    /// Make the folder, or finish one that a session has only begun to make, unless there is one for
+    /// this user alone. It is the user's in its last step.
+    fn make(&self, account: &Account) -> io::Result<()> {
+        let about = match self.path.symlink_metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.note(MADE_HERE)?;
+                if let Err(error) = DirBuilder::new().mode(0o700).create(&self.path) {
+                    self.note(NOT_MADE)?;
+                    return Err(error);
+                }
+                return self.furnish(account);
+            }
+            about => about?,
+        };
+        let is_private = about.is_dir() && about.mode() & 0o077 == 0;
+        if is_private && self.is_made_here()? && about.uid() == bu_sys::user_ids().1 && about.uid() != account.uid {
+            return self.furnish(account);
+        }
+        match is_private && about.uid() == account.uid {
+            true => Ok(()),
+            false => Err(io::Error::other("it is there, and is not a folder for this user alone")),
+        }
+    }
+    /// Give the user what is root's yet: a file system on the folder, or else the folder.
+    fn furnish(&self, account: &Account) -> io::Result<()> {
+        let room = room(&fs::read_to_string("/proc/meminfo").unwrap_or_default());
+        let options = format!("mode=0700,uid={},gid={},{room}", account.uid, account.gid);
+        let kind = OsStr::new("tmpfs");
+        let mounted = attach(kind, self.path.as_os_str(), kind, NO_SUID | NO_DEVICES, OsStr::new(&options));
+        mounted.or_else(|_| {
+            // This process may not mount, as in most containers.
+            fs::set_permissions(&self.path, Permissions::from_mode(0o700))?;
+            lchown(&self.path, Some(account.uid), Some(account.gid))
+        })
+    }
     pub fn path(&self) -> &Path {
         &self.path
     }
-    fn note(&self, text: &[u8]) -> io::Result<()> {
-        let mut file = &self.holders;
-        file.set_len(0)?;
-        file.rewind()?;
-        file.write_all(text)
+    fn is_made_here(&self) -> io::Result<bool> {
+        Ok(self.holders.metadata()?.mode() & 0o777 == MADE_HERE)
+    }
+    fn note(&self, mode: u32) -> io::Result<()> {
+        self.holders.set_permissions(Permissions::from_mode(mode))
     }
     /// Take the folder away, if it was made here, and no session is left that needs it.
     fn remove(&self) -> io::Result<()> {
-        let mut file = &self.holders;
-        file.rewind()?;
-        let is_ours = file.take(1).read(&mut [0])? == 1;
-        if !is_ours || is_elsewhere(&self.run, &self.name) {
+        if !self.is_made_here()? || is_elsewhere(&self.run, &self.name) {
             return Ok(());
         }
+        let parent = File::open(self.run.join("user"))?;
+        let name = self.path.file_name().unwrap_or_default();
+        let folder = Entry { parent: Some(&parent), name: Path::new(name) };
+        // The open folder is only pinned, so that no file system of a user has to answer.
+        let is_mounted = || io::Result::Ok(folder.pin_directory_nofollow().and_then(|folder| mount_of(&folder))? != mount_of(&parent)?);
+        for _ in 0..MOUNTS {
+            match is_mounted() {
+                Ok(true) => unmount(self.path.as_os_str(), DETACH | NO_FOLLOW)?,
+                Err(error) if ![io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&error.kind()) => return Err(error),
+                _ => break,
+            }
+        }
         // If something is left, the next session tries again.
-        match rm::removal::within(REMOVAL, &self.path) {
-            true => self.note(b""),
+        match rm::removal::within(REMOVAL, &parent, name) {
+            true => self.note(NOT_MADE),
             false => Ok(()),
         }
+    }
+    /// Go back to the mounts that there were before a module made others for the session, in which
+    /// the folder is mounted too.
+    fn go_back(&self) -> io::Result<()> {
+        let Some(before) = &self.mounts else {
+            return Ok(());
+        };
+        if before.metadata()?.ino() == current_mounts()?.metadata()?.ino() {
+            return Ok(());
+        }
+        namespace::setns(before.as_fd(), namespace::NEWNS)
     }
     /// End the session, once.
     pub fn end(&self) -> io::Result<()> {
@@ -183,6 +272,7 @@ impl Runtime {
             return Ok(());
         }
         self.owner.set(None);
+        self.go_back()?;
         let _guard = guard(&self.run, self.uid)?;
         if takes(&self.holders, EXCLUSIVE)? {
             self.remove()?;
@@ -250,10 +340,40 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_half_made_is_in_nobodys_way() {
+        within("half", |run, account| {
+            drop(Runtime::begin_in(run.clone(), &account).unwrap());
+            let (folder, holders) = (run.join(format!("user/{}", account.uid)), run.join(format!("user-sessions/{}", account.uid)));
+            let mode = || holders.metadata().unwrap().mode() & 0o777;
+            assert_eq!(mode(), NOT_MADE);
+            // A session was killed after each step.
+            for has_folder in [false, true] {
+                fs::set_permissions(&holders, Permissions::from_mode(MADE_HERE)).unwrap();
+                if has_folder {
+                    DirBuilder::new().mode(0o700).create(&folder).unwrap();
+                }
+                let next = Runtime::begin_in(run.clone(), &account).unwrap();
+                assert!(folder.is_dir() && mode() == MADE_HERE);
+                drop(next);
+                assert!(!folder.exists() && mode() == NOT_MADE);
+            }
+            // The file has no text, so a /run that is full takes the note too.
+            assert_eq!(holders.metadata().unwrap().len(), 0);
+        });
+    }
+
+    #[test]
+    fn the_room_is_a_tenth_of_the_memory() {
+        assert_eq!(room("MemTotal:        8000000 kB\nMemFree: 1 kB\n"), "size=819200000,nr_inodes=200000");
+        assert_eq!(room(""), "size=10%");
+    }
+
+    #[test]
     fn a_folder_of_another_program_stays() {
         within("other", |run, account| {
             let folder = run.join(format!("user/{}", account.uid));
             fs::create_dir_all(&folder).unwrap();
+            fs::set_permissions(run.join("user"), Permissions::from_mode(0o755)).unwrap();
             fs::set_permissions(&folder, Permissions::from_mode(0o755)).unwrap();
             assert!(Runtime::begin_in(run.clone(), &account).is_err());
             fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();

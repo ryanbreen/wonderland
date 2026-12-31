@@ -55,7 +55,7 @@ A # starts a comment. A word with blanks stands in "quotes", or has a backslash 
 Flags can stand behind METHOD, each with a colon in front:
 
 - **`create=MODE,OWNER,GROUP`**\
-  Make FOLDER if it is not there. Without MODE it gets what the umask leaves of 0777, and without OWNER and GROUP it is the user's.
+  Make FOLDER if it is not there. One that is there stays as it is, whoever has it, unless it is an empty one of root's with mode 000, which a session that did not get further has left. Without MODE it gets what the umask leaves of 0777, and without OWNER and GROUP it is the user's.
 
 - **`iscript=NAME`**\
   Run the program NAME in `/etc/security/namespace.d`, and not `/etc/security/namespace.init`.
@@ -77,7 +77,9 @@ On the way to a folder, a link counts only where nobody but root can put one. A 
 
 ## What fills a folder
 
-If `/etc/security/namespace.init` is there, root runs it for each folder, with four words: FOLDER, the one in its place, 1 if that is new and otherwise 0, and the name of the user. It gets no variables of the session. If it fails, the session does not begin. A program that others than root can change is not run.
+If `/etc/security/namespace.init` is there, root runs it for each folder, with four words: FOLDER, the one in its place, 1 if that is new and otherwise 0, and the name of the user. It gets no variables of the session. If its status is not 0, the log says so, and the session begins all the same. If nobody may run it, if a signal ends it, or if others than root can change it, the session does not begin.
+
+If the system stops while the program runs, the folder is there already, so the next session gives it 0.
 
 A new folder has the owner and the mode of FOLDER.
 

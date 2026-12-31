@@ -258,7 +258,27 @@ MEANT = {
     "ga clock with a skew": (ONCE, "DISALLOW_REUSE <step-9>"), "ga again is allowed": (ONCE, "USED_CODES <step+0>"),
     "ga grace from tomorrow": ("a time that has not come gives nothing", "a=7 "),
     "oath a folder": ("what cannot be read lets nobody in", "a=7 "),
+    "ga unknown user": ("nobody hears before the question that there is no such user", "a=7 [] 1<Verification code: >"),
+    **{f"ga {name}": ("a code before the newest used one is good only if the list shows that it was not used", "a=7 ") for name in ("full, older", "used {s+3}", "used {s+30}", "used {s+1} {s+2}")},
+    **{f"ga count, window {window}, 1": ("the count goes on before the code is looked at, and stays so", "HOTP_COUNTER 2") for window in (0, 101)},
 }
+# How many digits each sort of code of the cases has.
+LONG = {**dict.fromkeys("ctmx", 6), "d": 7, "e": 8, "u": 8}
+
+
+def is_meant(name, theirs, ours):
+    """Whether two answers of pam_oath differ on purpose."""
+    question = re.compile(r" 1<One-time password \(OATH\) for `[^>]*>")
+    their, our = "\n".join(theirs), "\n".join(ours)
+    # Who has no line is asked too, and so is who has typed a password that is no code.
+    if question.sub("", their) == question.sub("", our) and len(question.findall(our)) == 1 + len(question.findall(their)):
+        return True
+    # The file says how long a code is, and not the one who types.
+    kind = re.fullmatch(r"oath type HOTP(?:/E|/T30|/T60)?(?:/([678]))? (\w)", name)
+    if kind and int(kind[1] or 6) != LONG[kind[2]]:
+        return "a=0 " in their and "a=7 " in our
+    # The question comes after a password that is no code, and the code that is typed then is good.
+    return name.startswith("oath after unix [try_first_pass") and "a=7 " in their and ("a=0 " in our if name.endswith("['good-secret', '{c0}']") else "a=19 " in our)
 
 
 def written(program, kind):
@@ -344,7 +364,7 @@ def main():
         if theirs == ours:
             continue
         why = next((MEANT[name] for name in MEANT if one["name"].startswith(name)), None)
-        if why and why[1] in "\n".join(ours):
+        if why and why[1] in "\n".join(ours) or one["name"].startswith("oath ") and is_meant(one["name"], theirs, ours):
             meant += 1
             continue
         wrong += 1

@@ -204,13 +204,11 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
         }
     }
     let user_name = std::str::from_utf8(&user[0]).map_err(|_| "invalid login")?;
-    {
-        let _lock = ac::Lock::acquire(root)?;
-        if Db::load(root)? != db {
-            return Err("account database changed".into());
-        }
-        session::take_identity(user_name, uid, gid, &groups)?;
+    if snapshot(root)? != db {
+        return Err("account database changed".into());
     }
+    // The lock is free again: with the caller's identity this process can be stopped.
+    session::take_identity(user_name, uid, gid, &groups)?;
     // The identity change checks all saved IDs. No program lookup, home
     // traversal, or interpretation of the command happens before that point.
     let command = sg.map_or_else(|| a.get("command"), |(_, cmd)| cmd);

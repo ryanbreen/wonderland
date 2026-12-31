@@ -8,7 +8,7 @@ use bu_sys::{
     quota::{limit, limits, Limits},
     Entry,
 };
-use std::{ffi::OsStr, fs::File, os::fd::AsFd};
+use std::{ffi::OsStr, fs::File, os::fd::AsFd, os::unix::fs::FileTypeExt};
 
 /// The words of a rule.
 struct Wanted {
@@ -64,10 +64,16 @@ fn mounted(name: &Path) -> io::Result<File> {
     if rows.iter().any(|row| Path::new(&row.target) == name) {
         return open_folder(&name);
     }
+    // A device has more names than the one that the table shows, such as those in /dev/mapper of
+    // LVM and LUKS, but one number.
+    let about = name.metadata()?;
+    if !about.file_type().is_block_device() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let device = bu_mount::device(about.rdev());
+    let mut folders = rows.iter().filter(|row| row.device == Some(device)).filter_map(|row| open_folder(Path::new(&row.target)).ok());
     // Another file system can lie over the folder of the device.
-    let device = name.metadata()?.rdev();
-    let mut folders = rows.iter().filter(|row| Path::new(&row.source) == name).filter_map(|row| open_folder(Path::new(&row.target)).ok());
-    folders.find(|folder| folder.metadata().is_ok_and(|found| found.dev() == device)).ok_or_else(|| io::ErrorKind::NotFound.into())
+    folders.find(|folder| folder.metadata().is_ok_and(|found| found.dev() == about.rdev())).ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
 pub fn set(call: &mut Call) -> Code {

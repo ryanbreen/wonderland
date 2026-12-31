@@ -73,9 +73,11 @@ fn target<'a>(db: &'a Db, tool: &str, a: &Args, uid: u32) -> Result<&'a [u8]> {
 }
 
 pub(super) fn snapshot(root: &Path) -> Result<Db> {
-    let _lock = ac::Lock::acquire_prefix(root)?;
-    let db = Db::load(root)?;
-    Ok(db)
+    // Nor does the terminal stop this while it has the lock.
+    let waiting = deferred()?;
+    let db = ac::Lock::acquire_prefix(root).map_err(Failure::from).and_then(|_lock| Db::load(root));
+    waiting.restore().map_err(ioerr)?;
+    db
 }
 
 /// Whether the accounts of the running system are in files at all.
@@ -158,11 +160,16 @@ pub(super) fn execute(tool: &str, a: &Args, rules: Rules) -> Result<()> {
         "pwconv" | "pwunconv" | "grpconv" | "grpunconv" => return convert::run(&root, tool, live),
         _ => {}
     }
-    if tool == "newgrp" {
-        return groups::enter(a, uid, None);
-    }
     if tool == "chsh" && a.has("list-shells") {
         return profile::list(&root, a);
+    }
+    // From here on the caller has no signals for a set-user-ID program, which would let anybody
+    // stop it while it has the lock of all accounts, or while a module looks at a secret.
+    if live && real != 0 && matches!(tool, "passwd" | "chfn" | "chsh" | "gpasswd" | "newgrp") {
+        bu_sys::accounts::session::become_root().map_err(ioerr)?;
+    }
+    if tool == "newgrp" {
+        return groups::enter(a, uid, None);
     }
     bu_sys::replace_umask(0o077);
     // groupmems can supply a missing protected row for its target. Keep the

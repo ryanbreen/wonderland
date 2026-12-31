@@ -17,6 +17,8 @@ su checks passwords hashed with SHA512 ($6$), SHA256, bcrypt, scrypt, MD5, DES, 
 An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due, on standard output as in Debian.
 .PP
 A refusal is recorded before the delay, so ending su does not hide it.
+.PP
+Only root, and the keys of the terminal, can stop or end su with a signal. The shell that su started can be stopped like any other, with "suspend" or as a job.
 .SS With the rules of PAM
 Where a Linux or Breenix system has the folder /etc/pam.d or /usr/lib/pam.d, or the file /etc/pam.conf, the rules in
 .BR pam.d (5)
