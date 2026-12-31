@@ -110,7 +110,7 @@ Without `-4` and `-6`, the first address of the name decides.
   The port of the host. For the default kind, it is the first one, and for `-I` the first sequence number.
 
 - **`--sport number`**\
-  The port to send from. Only one packet is on the way at once then, and traceroute waits up to 5 seconds for it.
+  The port to send from. Only one packet is on the way at once then, and traceroute waits up to 5 seconds for it. A later `-N` allows more again, but not with `-D`, whose packets a router's answer may not tell apart.
 
 - **`-F`**, **`--dont-fragment`**\
   Do not let routers cut packets up. One that is too big for a link ends the trace with !F and the size that fits.

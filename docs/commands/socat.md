@@ -130,7 +130,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
 
 - **`INTERFACE:name`**\
-  Exchange whole frames of a network interface, with the headers of its link. Frames that this machine sends do not show. With `type=2` they come and go without the header, and `retrieve-vlan` puts the tag of a VLAN back into a frame. `promisc` and `allmulti` hold until socat ends. The other flags of netdevice(7), such as `up` or `up=0`, are set for good, and need the right to do so.
+  Exchange whole frames of a network interface, with the headers of its link. Frames that this machine sends do not show. With `type=2` they come and go without the header, and `retrieve-vlan` puts the tag of a VLAN back into a frame. `promisc` and `allmulti` hold until socat ends, and `promisc=0` leaves the interface as it is. The other flags of netdevice(7), such as `up` or `up=0`, are set for good, and need the right to do so.
 
 - **`TUN`**, **`TUN:address/bits`**\
   Make a network interface whose packets are the data of this address. Options: `iff-up`, without which it carries nothing, `tun-name`, `tun-type=tap` for whole frames, `iff-no-pi`, `tun-device`, and the flags of netdevice(7), such as `iff-promisc`.
@@ -220,7 +220,7 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
-TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS gets such a cut from socat, too.
+TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
 
 The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, the number of an option into 32 bits, unless it counts bytes, and a tun-name into 15 characters.
 

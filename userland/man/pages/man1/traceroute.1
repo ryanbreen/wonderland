@@ -112,7 +112,8 @@ first sequence number.
 .TP
 .BI \-\-sport " number"
 The port to send from. Only one packet is on the way at once then, and
-traceroute waits up to 5 seconds for it.
+traceroute waits up to 5 seconds for it. A later \-N allows more again, but not
+with \-D, whose packets a router's answer may not tell apart.
 .TP
 .BR \-F ", " \-\-dont\-fragment
 Do not let routers cut packets up. One that is too big for a link ends the trace

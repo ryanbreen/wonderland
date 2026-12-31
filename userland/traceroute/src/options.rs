@@ -471,8 +471,10 @@ pub fn parse(args: &[OsString]) -> Result<Request, OsString> {
     if o.method == Method::Raw && !parsed.options.iter().any(|option| option.name == "wait") {
         (o.wait, o.here, o.near) = alone;
     }
-    // Nothing tells the answers to raw packets apart, so there is one on the way at a time.
-    if o.mtu || o.method == Method::Raw {
+    // Nothing tells the answers to raw packets apart, and not always those to requests of DCCP from
+    // one port, so there is one on the way at a time.
+    let alike = o.method == Method::Raw || o.method == Method::Dccp && o.from_port != 0;
+    if o.mtu || alike {
         // One size at a time, whatever -N says.
         o.window = 1;
     }

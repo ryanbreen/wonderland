@@ -1,5 +1,6 @@
 """Drive only private, pre-bound sockets and a newly allocated PTY."""
 
+import itertools
 import os
 from pathlib import Path
 import re
@@ -7,6 +8,7 @@ import select
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -468,8 +470,9 @@ class Relay(unittest.TestCase):
                     for file in (proc.stdin, proc.stdout, proc.stderr):
                         file.close()
 
-    def say(self, plain, tls, data, whole):
-        """Shake hands, and send with the last message of that DATA and, for a WHOLE one, the end."""
+    def say(self, plain, tls, data, whole, stays=False):
+        """Shake hands, and send with the last message of that DATA and, for a WHOLE one, the end.
+        Then close this way of the connection, unless it STAYS."""
         incoming, outgoing, sock = tls
         plain.settimeout(5)
         while True:
@@ -484,7 +487,8 @@ class Relay(unittest.TestCase):
             with self.assertRaises(ssl.SSLWantReadError):
                 sock.unwrap()
         plain.sendall(outgoing.read())
-        plain.shutdown(socket.SHUT_WR)
+        if not stays:
+            plain.shutdown(socket.SHUT_WR)
 
     def sides(self, version):
         """Both sides of TLS, with what they read and write in memory."""
@@ -540,31 +544,42 @@ class Relay(unittest.TestCase):
         )
 
     def test_tls_passes_a_cut_on(self):
-        # A peer behind TLS that gets what someone cut has to see that, too.
+        # A peer behind TLS that gets what someone cut has to see that, too, whatever the options
+        # say of an ordinary end.
         server, client = self.sides(ssl.TLSVersion.TLSv1_3)
-        for serves in (True, False):
-            with self.subTest(serves=serves):
+        for serves, resets, option in itertools.product(
+            (True, False), (False, True), ("", ",shut-none")
+        ):
+            with self.subTest(serves=serves, resets=resets, option=option):
                 port = free_port()
                 with listener(socket.AF_INET, (HOST, 0)) as own:
                     far = f"OPENSSL:{HOST}:{own.getsockname()[1]},verify=0"
-                    addresses = (far, self.listens(port)) if serves else (self.listens(port), far)
+                    addresses = [far, self.listens(port)] if serves else [self.listens(port), far]
+                    addresses[1] += option
                     proc = subprocess.Popen([SOCAT, "-u", *addresses], stderr=subprocess.PIPE)
                     if serves:
-                        with own.accept()[0] as plain:
-                            self.say(plain, self.in_memory(server, True), b"data", False)
-                            last = connect(socket.AF_INET, (HOST, port))
-                            context, names = client, {}
+                        plain = own.accept()[0]
+                        self.say(plain, self.in_memory(server, True), b"data", False, resets)
+                        last = connect(socket.AF_INET, (HOST, port))
+                        context, names = client, {}
                     else:
-                        with connect(socket.AF_INET, (HOST, port)) as plain:
-                            self.say(plain, self.in_memory(client, False), b"data", False)
-                            last = own.accept()[0]
-                            context, names = server, {"server_side": True}
+                        plain = connect(socket.AF_INET, (HOST, port))
+                        self.say(plain, self.in_memory(client, False), b"data", False, resets)
+                        last = own.accept()[0]
+                        context, names = server, {"server_side": True}
                     last.settimeout(5)
-                    with context.wrap_socket(last, suppress_ragged_eofs=False, **names) as sock:
+                    with plain, context.wrap_socket(
+                        last, suppress_ragged_eofs=False, **names
+                    ) as sock:
                         self.assertEqual(sock.recv(9), b"data")
+                        if resets:
+                            linger = struct.pack("ii", 1, 0)
+                            plain.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+                            plain.close()
                         with self.assertRaises((ssl.SSLEOFError, ConnectionError)):
                             sock.recv(9)
-                    self.assertIn(CUT, proc.communicate(timeout=5)[1])
+                    wanted = b"Connection reset" if resets else CUT
+                    self.assertIn(wanted, proc.communicate(timeout=5)[1])
                     self.assertEqual(proc.returncode, 1)
 
     def test_numbers_that_do_not_fit(self):
@@ -667,6 +682,11 @@ class Relay(unittest.TestCase):
         got = run("-u", "-T.1", "INTERFACE:wltest0,up=0", "-")
         self.assertIn("Network is down", got[2][0])
         self.assertEqual(int(flags.read_text(), 16) & both, 0)
+        # What someone else has set stays.
+        link = ["ip", "link", "set", "wltest0", "up", "promisc", "on", "allmulticast", "on"]
+        subprocess.run(link, check=True)
+        got = run("-u", "-T.1", "INTERFACE:wltest0,promisc=0,allmulti=0", "-")
+        self.assertEqual((got[0], int(flags.read_text(), 16) & both), (0, both))
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

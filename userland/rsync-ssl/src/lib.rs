@@ -10,7 +10,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, ErrorKind, Read, Write},
-    net::TcpStream,
+    net::{Shutdown, TcpStream},
     os::{
         fd::AsFd,
         unix::{ffi::OsStrExt, process::CommandExt},
@@ -25,6 +25,8 @@ const PORT: u16 = 874;
 /// How much one read takes, and how much waits at most for a side that does not read.
 const BLOCK: usize = 1 << 16;
 const ROOM: usize = 1 << 18;
+/// How long the server may do nothing at all once rsync has gone.
+const LAST: Duration = Duration::from_secs(60);
 const HELP: &str = "\
 Usage: rsync-ssl [--type=TYPE] ARGUMENT...
 Run rsync with a daemon behind TLS. One of the arguments is HOST::MODULE or rsync://HOST/MODULE.
@@ -71,17 +73,9 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     let status = if error.kind() == ErrorKind::NotFound { 127 } else { 126 };
     diag.error(format!("cannot start rsync: {}", bu_inet::reason(&error)), status)
 }
-/// As rsync reads its arguments: two colons behind a host, and a slash ahead of them makes it the name of a file here.
+/// Whether rsync takes this argument for the place of a daemon.
 fn names_daemon(arg: &[u8]) -> bool {
-    if arg.starts_with(b"-") {
-        return false;
-    }
-    let user = arg.iter().position(|b| *b == b'@').map_or(0, |at| at + 1);
-    // The address of a host can have colons of its own.
-    let last = if arg.get(user) == Some(&b'[') { b']' } else { b':' };
-    let end = arg.iter().skip(user).position(|b| *b == last).map(|at| user + at + usize::from(last == b']'));
-    let named = end.is_some_and(|end| arg[end..].starts_with(b"::") && !arg[..end].contains(&b'/'));
-    named || arg.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"rsync://"))
+    !arg.starts_with(b"-") && bu_rsync::place::host(arg).is_some_and(|place| place.daemon)
 }
 /// The option that makes OWN the remote shell. rsync parts it at spaces, and knows quotes, which stand
 /// for themselves when they are doubled.
@@ -192,13 +186,17 @@ struct Wire {
     out: Waiting,
     /// The server takes nothing more. What it said before that can still be read.
     shut: bool,
+    /// Something that rsync wrote did not get to it.
+    lost: bool,
 }
 impl Wire {
     fn new(stream: TcpStream) -> Self {
-        Self { stream, out: Waiting::default(), shut: false }
+        Self { stream, out: Waiting::default(), shut: false, lost: false }
     }
     fn push(&mut self) {
-        self.shut |= self.out.send(&mut self.stream).is_err();
+        if !self.shut && self.out.send(&mut self.stream).is_err() {
+            (self.shut, self.lost) = (true, true);
+        }
         if self.shut {
             self.out = Waiting::default();
         }
@@ -262,45 +260,64 @@ fn carry(host: &[u8]) -> Result<()> {
     client.get_ref().stream.set_nonblocking(true).map_err(failed)?;
     relay(&mut client).map_err(failed)
 }
+/// Carry the bytes both ways until it is over. Only the wait for all sides at once ever waits: each side may write while
+/// the other one does, and may take nothing until it has written all.
 fn relay(client: &mut Client<Wire>) -> io::Result<()> {
     let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     let mut output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-    // Both sides may write at once, and each may wait for the other to read.
+    bu_sys::nonblocking(input.as_fd())?;
     bu_sys::nonblocking(output.as_fd())?;
     let mut back = Waiting::default();
     let mut buffer = vec![0; BLOCK];
     // How the server ended, whether rsync has ended what it says, and whether it reads nothing more.
     let (mut end, mut said, mut deaf) = (None, false, false);
     loop {
-        let mut more = false;
-        while end.is_none() && back.len() < ROOM && !more {
+        // Whether the server has said nothing more for now, and how much of it came in this round, which has to end.
+        let (mut dry, mut came) = (false, 0);
+        while end.is_none() && !dry && back.len() < ROOM && came < ROOM {
             match client.read(&mut buffer) {
                 Ok(0) => end = Some(Ok(())),
-                // A server that goes on for ever may not keep it from what rsync still says.
-                Ok(_) if deaf => more = true,
-                Ok(size) => back.data.extend(&buffer[..size]),
-                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Ok(size) => {
+                    came += size;
+                    back.data.extend(&buffer[..size]);
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => dry = true,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => end = Some(Err(e)),
             }
+            if deaf {
+                back = Waiting::default();
+            }
         }
         match back.send(&mut output) {
-            Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) => deaf = true,
+            Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) => {
+                deaf = true;
+                back = Waiting::default();
+            }
             result => result?,
-        }
-        if deaf {
-            back = Waiting::default();
         }
         let wire = client.get_mut();
         wire.push();
+        let gone = said && deaf;
+        let handed = gone && wire.out.len() == 0 && !wire.lost;
         // What came ahead of an error is still for rsync.
         if let Some(end) = end.take_if(|_| back.len() == 0) {
-            return end;
+            return match end {
+                // Nobody is left who could miss anything.
+                Err(e) if handed && matches!(Fault::of(&e), Some(Fault::Cut)) => Ok(()),
+                end => end,
+            };
         }
-        if said && deaf {
-            return farewell(wire);
+        if handed && !wire.shut {
+            // This waits for the server's end all the same, since the system would take back what the server has not
+            // read yet if this end went first.
+            let _ = wire.stream.shutdown(Shutdown::Write);
+            wire.shut = true;
         }
-        let takes = end.is_none() && !said && !wire.shut && wire.out.len() < ROOM;
+        // Once the server takes nothing more, what rsync says is read all the same, since rsync may read nothing before
+        // it has said it.
+        let ends = end.is_some() || wire.shut;
+        let takes = !said && (ends || wire.out.len() < ROOM);
         let hears = end.is_none() && back.len() < ROOM;
         // A side that has ended is told of even if nobody asks, so only those that count are looked at.
         let mut fds = Vec::with_capacity(3);
@@ -313,9 +330,15 @@ fn relay(client: &mut Client<Wire>) -> io::Result<()> {
         if hears || wire.out.len() > 0 {
             fds.push(Ready::new(wire.stream.as_fd(), hears, wire.out.len() > 0));
         }
-        match wait_ready(&mut fds, more.then_some(Duration::ZERO)) {
+        let more = hears && !dry;
+        let wait = if more { Some(Duration::ZERO) } else { gone.then_some(LAST) };
+        match wait_ready(&mut fds, wait) {
             Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
             Err(_) => continue,
+            Ok(0) if !more => {
+                end = Some(Err(io::Error::new(ErrorKind::TimedOut, "the server does not end the connection")));
+                continue;
+            }
             Ok(_) => {}
         }
         let asks = takes && fds[usize::from(!deaf)].ready;
@@ -323,32 +346,24 @@ fn relay(client: &mut Client<Wire>) -> io::Result<()> {
         if !asks {
             continue;
         }
-        match input.read(&mut buffer) {
+        let told = match input.read(&mut buffer) {
             Ok(0) => {
                 // The server hears that this was all, and may still say how it went.
                 said = true;
-                client.finish()?;
+                if ends { Ok(()) } else { client.finish() }
             }
-            Ok(size) => client.write_all(&buffer[..size])?,
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Ok(_) if ends => {
+                client.get_mut().lost = true;
+                Ok(())
+            }
+            Ok(size) => client.write_all(&buffer[..size]),
+            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => Ok(()),
             Err(e) => return Err(e),
+        };
+        if let Err(e) = told {
+            end.get_or_insert(Err(e));
         }
     }
-}
-/// rsync has gone, so what it wrote is the last that the server gets. What the server still sends is read,
-/// since the system would otherwise take back what the server has not read yet.
-fn farewell(wire: &mut Wire) -> io::Result<()> {
-    wire.stream.set_nonblocking(false)?;
-    wire.push();
-    let _ = wire.stream.shutdown(std::net::Shutdown::Write);
-    wire.stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-    let mut rest = [0; 4096];
-    for _ in 0..64 {
-        if !matches!(wire.stream.read(&mut rest), Ok(1..)) {
-            break;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -357,7 +372,7 @@ mod tests {
 
     #[test]
     fn arguments_that_name_a_daemon() {
-        for arg in ["rsync://host/m", "RSYNC://host/m", "host::m", "me@[::1]::m", "[::1]::m/a::b", "::1::m"] {
+        for arg in ["rsync://host/m", "RSYNC://host/m", "host::m", "me@[::1]::m", "[::1]::m/a::b", "host::m/a@2026", "me@host::m/a@b:c"] {
             assert!(names_daemon(arg.as_bytes()), "{arg}");
         }
         for arg in ["host:m", "dir/", "--exclude=a::b", "-a", "./old::tree/", "/a/old::tree", "host:a::b", "[::1]:m", "[::1"] {

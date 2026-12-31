@@ -130,10 +130,10 @@ impl Way {
             Self::Secure(socket, _) => socket.as_fd(),
         }
     }
-    /// End TLS, also on an endpoint that is only read, and after a failure elsewhere.
-    pub fn leave(&self) {
+    /// End TLS as `Secure::end` does, also on an endpoint that is only read.
+    pub fn leave(&self, ordinary: bool) {
         if let Self::Secure(_, own) = self {
-            own.borrow_mut().hang_up();
+            own.borrow_mut().hang_up(ordinary);
         }
     }
 }
@@ -387,19 +387,14 @@ impl Writer {
             }
         }
     }
-    /// The data ended where someone may have cut the rest off. A peer behind TLS does not hear
-    /// that this was all.
-    pub fn cut(&mut self) {
-        match (self.shut, &self.way) {
-            (Shut::Down | Shut::Close(_), Some(Way::Secure(_, own))) => own.borrow_mut().cut(),
-            _ => self.finish(),
-        }
-    }
-    /// The data has ended.
-    pub fn finish(&mut self) {
-        if let (Shut::Down | Shut::Close(_), Some(Way::Secure(_, own))) = (self.shut, &self.way) {
-            // The end of TLS says it, and answers can still come.
-            own.borrow_mut().finish();
+    /// The data has ended, in an ORDINARY way or where someone may have cut the rest off.
+    pub fn finish(&mut self, ordinary: bool) {
+        if let Some(Way::Secure(_, own)) = &self.way {
+            // An option can keep the end back until the transfer is over, but nothing makes a cut
+            // look whole.
+            if !ordinary || matches!(self.shut, Shut::Down | Shut::Close(_)) {
+                own.borrow_mut().end(ordinary);
+            }
             return;
         }
         match self.shut {

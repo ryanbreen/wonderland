@@ -5,8 +5,9 @@ use bu_tls::{
 };
 use std::{
     io::{Read, Write},
-    net::{TcpListener, TcpStream},
-    process::{Command, Output, Stdio},
+    net::{Shutdown, TcpListener, TcpStream},
+    os::fd::AsFd,
+    process::{Child, Command, Output, Stdio},
     rc::Rc,
     thread,
     time::Duration,
@@ -29,11 +30,14 @@ enum End {
     /// The same, but the connection ends without the end of TLS.
     Cut,
 }
-/// Say a greeting, and send back all that comes.
-fn echo(mut stream: TcpStream, end: End) -> std::io::Result<()> {
+fn site() -> One {
     let file = |name: &str| std::fs::read(format!("{FILES}/{name}")).unwrap();
     let identity = Identity::open(&file("one.pem"), &file("one.key"), &mut || None).unwrap();
-    let site = One(Rc::new(Site::new(vec![(Rc::new(identity), None)])));
+    One(Rc::new(Site::new(vec![(Rc::new(identity), None)])))
+}
+/// Say a greeting, and send back all that comes.
+fn echo(mut stream: TcpStream, end: End) -> std::io::Result<()> {
+    let site = site();
     let mut server = Server::default();
     let mut buffer = vec![0; 1 << 16];
     let mut greeted = false;
@@ -131,4 +135,88 @@ fn nobody_waits_for_an_rsync_that_has_gone() {
     drop(input);
     let got = child.wait_with_output().unwrap();
     assert_eq!((got.status.code(), &got.stderr[..]), (Some(0), &b""[..]), "{got:?}");
+}
+
+/// The helper alone, with no name to check, and the connection that it makes.
+fn alone() -> (Child, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rsync-ssl"));
+    command.args(["--HELPER", "127.0.0.1"]).env("RSYNC_PORT", port.to_string()).env("RSYNC_SSL_CA_CERT", "");
+    let child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    (child, listener.accept().unwrap().0)
+}
+/// Shake hands, and say so many bytes without a look at what comes.
+fn talk(stream: &mut TcpStream, size: usize) -> Server {
+    let (site, mut server) = (site(), Server::default());
+    let mut buffer = vec![0; 1 << 16];
+    while !server.is_open() {
+        let size = stream.read(&mut buffer).unwrap();
+        server.take(&buffer[..size], &site).unwrap();
+        stream.write_all(&std::mem::take(&mut server.out)).unwrap();
+    }
+    server.send(&vec![b's'; size], 16384).unwrap();
+    stream.write_all(&std::mem::take(&mut server.out)).unwrap();
+    server
+}
+/// rsync can write a long request before it reads. By then the server has said more than a pipe holds, and was cut off.
+#[test]
+fn a_cut_answer_does_not_hold_up_a_request() {
+    let (mut child, mut stream) = alone();
+    let far = thread::spawn(move || {
+        talk(&mut stream, 150_000);
+        stream.shutdown(Shutdown::Write).unwrap();
+        stream
+    });
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&vec![b'r'; 8_000_000]).unwrap();
+    let got = child.wait_with_output().unwrap();
+    assert_eq!((got.stdout.len(), got.status.code()), (150_000, Some(1)));
+    assert!(String::from_utf8_lossy(&got.stderr).contains("the connection ended before TLS did"), "{got:?}");
+    drop(far.join().unwrap());
+}
+/// rsync goes while the server cannot get its answer out, and so reads nothing. All that rsync said still gets there, and
+/// only if it does not is that an error.
+#[test]
+fn what_rsync_said_arrives_after_it_has_gone() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Then {
+        Ends,
+        Closes,
+        Leaves,
+    }
+    for (then, status) in [(Then::Ends, 0), (Then::Closes, 0), (Then::Leaves, 1)] {
+        let (mut child, mut stream) = alone();
+        let far = thread::spawn(move || {
+            let mut server = talk(&mut stream, 16_000_000);
+            let (site, mut buffer, mut heard) = (site(), vec![0; 1 << 16], 0);
+            while then != Then::Leaves && !server.is_over() {
+                let size = stream.read(&mut buffer).unwrap();
+                assert!(size > 0 && server.take(&buffer[..size], &site).is_ok());
+                heard += std::mem::take(&mut server.plain).len();
+            }
+            if then == Then::Ends {
+                server.close();
+                stream.write_all(&server.out).unwrap();
+            }
+            heard
+        });
+        let mut input = child.stdin.take().unwrap();
+        bu_sys::nonblocking(input.as_fd()).unwrap();
+        let (mut said, mut full) = (0, 0);
+        while full < 30 {
+            match input.write(&[b'r'; 4096]) {
+                Ok(size) => (said, full) = (said + size, 0),
+                Err(_) => full += 1,
+            }
+            if full > 0 {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        drop((child.stdout.take(), input));
+        let got = child.wait_with_output().unwrap();
+        assert_eq!((got.status.code(), got.stderr.is_empty()), (Some(status), status == 0), "{then:?} {got:?}");
+        let heard = far.join().unwrap();
+        assert!(heard == said || then == Then::Leaves, "{then:?}: {heard} of {said}");
+    }
 }

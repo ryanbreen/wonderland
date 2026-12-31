@@ -4,7 +4,7 @@
 
 Log in on another computer, and run commands there.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 21 of its [24 test cases](../../userland/ssh/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
 > **What's missing:** Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.

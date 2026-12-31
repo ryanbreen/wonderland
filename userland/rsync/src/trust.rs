@@ -198,7 +198,15 @@ impl Fresh {
     fn take_name(mut self, new: bool) -> io::Result<()> {
         let to = Entry { parent: Some(&self.dir), name: path(&self.name) };
         let from = Entry { parent: Some(&self.dir), name: path(&self.temp) };
-        if new { from.rename_new(&to) } else { from.rename(&to) }?;
+        if new {
+            match from.rename_new(&to) {
+                // Not every system, and not every kind of disk, has that. A second name for a file replaces nothing either.
+                Err(e) if matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) => from.publish(&to, false),
+                result => result,
+            }
+        } else {
+            from.rename(&to)
+        }?;
         self.temp.clear();
         Ok(())
     }

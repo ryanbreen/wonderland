@@ -158,7 +158,9 @@ puts the tag of a VLAN back into a frame.
 .B promisc
 and
 .B allmulti
-hold until socat ends. The other flags of
+hold until socat ends, and
+.B promisc=0
+leaves the interface as it is. The other flags of
 .BR netdevice (7),
 such as
 .B up
@@ -295,7 +297,8 @@ TLS has no versions before 1.2, and no ciphers without encryption or without a
 certificate. A certificate that has a list of names is not also known by its
 common name. When the other side closes the connection before it ends TLS,
 which someone in between can also do, what came is handed on, and the status is
-1 with a message. A peer behind TLS gets such a cut from socat, too.
+1 with a message. A peer behind TLS
+then gets no clean end from socat, and neither does it after any other error of the source.
 .PP
 The value of a socket option that is set by number has at most four bytes, but
 for the few whose longer value is known to be plain data. A number in data has

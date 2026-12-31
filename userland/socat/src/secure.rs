@@ -256,42 +256,39 @@ impl Secure {
         self.wire().push()?;
         Ok(data.len())
     }
-    /// Say that no more data follows. What the peer still sends can be read after this.
-    pub fn finish(&mut self) {
+    /// Say that no more data follows. What the peer still sends can be read after this. If the
+    /// data ended in no ORDINARY way, this ends what goes out as a connection ends that someone
+    /// cut: without a word of TLS. The first call decides.
+    pub fn end(&mut self, ordinary: bool) {
         if std::mem::replace(&mut self.finished, true) {
             return;
         }
         match &mut self.side {
             Side::Client(own) => {
+                // It would say its end at the latest when it goes, so it always believes that it has.
+                let said = own.get_ref().out.len();
                 let _ = own.finish();
+                if !ordinary {
+                    own.get_mut().out.truncate(said);
+                }
             }
+            Side::Server(_) if !ordinary => {}
             Side::Server(own) => {
                 // The server's own way to close would end what comes in, too.
                 own.server.farewell();
                 let _ = own.wire.put(&mut own.server.out);
             }
         }
-        let _ = self.wire().push();
-    }
-    /// End what goes out as a connection ends that someone cut: without a word of TLS.
-    pub fn cut(&mut self) {
-        if std::mem::replace(&mut self.finished, true) {
-            return;
-        }
-        if let Side::Client(own) = &mut self.side {
-            // It would say its end at the latest when it goes, so it believes that it has.
-            let said = own.get_ref().out.len();
-            let _ = own.finish();
-            own.get_mut().out.truncate(said);
-        }
         let wire = self.wire();
         let _ = wire.push();
-        let _ = wire.stream.shutdown(Shutdown::Write);
+        if !ordinary {
+            let _ = wire.stream.shutdown(Shutdown::Write);
+        }
     }
     /// End the connection. What has come and nobody reads, such as a ticket for a next session,
     /// would make the system take back what the peer has not read yet.
-    pub fn hang_up(&mut self) {
-        self.finish();
+    pub fn hang_up(&mut self, ordinary: bool) {
+        self.end(ordinary);
         let wire = self.wire();
         let mut rest = [0; 4096];
         let mut most = 64;

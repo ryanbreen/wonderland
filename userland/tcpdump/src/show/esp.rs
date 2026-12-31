@@ -84,6 +84,7 @@ impl Keys {
         }
     }
 
+    /// The parts go in their order, whether they are keys or name a file.
     /// What it says about wrong keys never has a word of them in it. An error ends the program.
     fn read(&mut self) -> Result<(), (u8, String)> {
         let mut text = std::mem::take(&mut self.text);
@@ -91,7 +92,7 @@ impl Keys {
         let mut done = Ok(());
         for (number, part) in parts(&text).enumerate() {
             let where_ = format!("-E, key {}", number + 1);
-            if let Some((name, all)) = file(part).zip(files.next()) {
+            if let Some((name, all)) = file(part).and_then(|name| Some((name, files.next()?))) {
                 let shown = bu_diag::option_value(name);
                 match all {
                     Err(e) => {
@@ -285,5 +286,28 @@ impl Show {
             len: size,
         };
         self.deeper(|show| show.inside(*next, inner, h, true, hops))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_and_files_go_in_their_order() {
+        let path = std::env::temp_dir().join(format!("tcpdump-keys-{}", std::process::id()));
+        std::fs::write(&path, "5@192.0.2.5 none:\n6@192.0.2.6 none:\n").unwrap();
+        let (one, file) = ("1@192.0.2.1 none:", format!("file {}", path.display()));
+        for (text, wanted) in [
+            (format!("{one},{file}"), &[1, 5, 6][..]),
+            (format!("{file},{one}"), &[5, 6, 1]),
+            (format!("{file},{one},{file}"), &[5, 6, 1, 5, 6]),
+        ] {
+            let mut keys = Keys::new(OsStr::new(&text));
+            keys.read().unwrap();
+            let found: Vec<u32> = keys.list.iter().map(|key| key.whose.unwrap().0).collect();
+            assert_eq!(found, wanted, "{text}");
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }

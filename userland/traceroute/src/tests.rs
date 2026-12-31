@@ -25,6 +25,8 @@ fn one_wait_leaves_out_what_other_answers_say() {
     assert_eq!((o.wait, o.here, o.near), (Duration::from_millis(500), 2., 10.));
     assert_eq!(o.length, Some(64));
     assert_eq!(options(&["--mtu", "-N4", "host"]).unwrap().window, 1);
+    assert_eq!(options(&["-D", "--sport=40000", "-N2", "host"]).unwrap().window, 1);
+    assert_eq!(options(&["-T", "--sport=40000", "-N2", "host"]).unwrap().window, 2);
     for bad in ["-w-1", "-wx", "-w1,2,3,4", "-q0", "-q11", "-f0", "-m256", "-L", "-l0x100000", "-Mx"] {
         assert!(options(&[bad, "host"]).is_err(), "{bad}");
     }

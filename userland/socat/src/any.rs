@@ -499,12 +499,11 @@ pub(super) fn interface(ctx: &mut Context, a: &Address, way: Use) -> Result<End>
     let failed = |e: io::Error| {
         fail(format!("interface \"{}\": {}", show(name), bu_inet::reason(&e)))
     };
-    let mut others = FLAGS.to_vec();
     // PACKET_MR_PROMISC and PACKET_MR_ALLMULTI of packet(7) end with the socket, so an interface
-    // that others use does not stay that way.
-    for (option, kind) in [("iff-promisc", 1u16), ("iff-allmulti", 2)] {
+    // that others use does not stay that way. Its own flags are left alone, also with `promisc=0`.
+    let members = [("iff-promisc", 1u16), ("iff-allmulti", 2)];
+    for (option, kind) in members {
         if o.on(option) {
-            others.retain(|(name, _)| *name != option);
             let mut wish = [0; 16];
             wish[..4].copy_from_slice(&index.to_ne_bytes());
             wish[4..6].copy_from_slice(&kind.to_ne_bytes());
@@ -512,6 +511,8 @@ pub(super) fn interface(ctx: &mut Context, a: &Address, way: Use) -> Result<End>
             bu_sys::socket::set_bytes(fd.as_fd(), 263, 1, &wish).map_err(failed)?;
         }
     }
+    let mut others = FLAGS.to_vec();
+    others.retain(|(name, _)| members.iter().all(|(option, _)| name != option));
     if others.iter().any(|(option, _)| o.number(option).is_some()) {
         let mut net = Net::open().map_err(failed)?;
         set_flags(&mut net, name, o, &others).map_err(failed)?;

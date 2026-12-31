@@ -1,6 +1,6 @@
 //! The transfer: both ways at once until the data ends.
 use super::{
-    channel::{End, Input, Line, Reader, Way, Writer},
+    channel::{End, Input, Line, Reader, Writer},
     log::*,
     Context,
 };
@@ -32,7 +32,7 @@ struct Lane {
     held: Vec<u8>,
     sent: usize,
     ended: bool,
-    /// TLS did not say that this was the end.
+    /// An error ended the data, or TLS did not say that this was the end.
     cut: bool,
     /// A program that only takes data and has all of it, and the end of the
     /// time for its work.
@@ -47,6 +47,12 @@ struct Lane {
 impl Lane {
     fn pending(&self) -> bool {
         self.sent < self.held.len() || self.writer.is_waiting()
+    }
+    /// Whether the data ended in an ordinary way and all of it was handed on, so that a peer behind
+    /// TLS may hear that this was all. A transfer that went WELL can end by a limit of time, too,
+    /// which is what the user asked for.
+    fn is_whole(&self, well: bool) -> bool {
+        !self.cut && !self.pending() && (self.ended || well)
     }
 }
 
@@ -160,9 +166,15 @@ pub(super) fn transfer(
         result = ctx.check();
     }
     ctx.programs.stop_all(&mut ctx.log);
+    // What goes out decides how a connection ends, and only on one that is just read, what comes in.
+    let whole = |lane: &Lane| lane.is_whole(result.is_ok());
     for lane in lanes.iter().flatten() {
-        let ways = [Some(&lane.reader.way), lane.writer.way.as_ref()];
-        ways.into_iter().flatten().for_each(Way::leave);
+        if let Some(way) = &lane.writer.way {
+            way.leave(whole(lane));
+        }
+    }
+    for lane in lanes.iter().flatten() {
+        lane.reader.way.leave(whole(lane));
         if result.is_ok() {
             lane.writer.hang_up();
         }
@@ -312,10 +324,8 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 }
             }
             if lane.ended && !lane.pending() {
-                match lane.cut {
-                    true => lane.writer.cut(),
-                    false => lane.writer.finish(),
-                }
+                let whole = lane.is_whole(true);
+                lane.writer.finish(whole);
                 lane.work = lane.writer.program.map(|id| (id, Instant::now() + WORK));
             }
         }
@@ -369,6 +379,7 @@ fn take(
             return Ok(true);
         }
         Err(e) => {
+            lane.cut = true;
             return Err(fail(format!(
                 "read({}, {}): {}",
                 lane.reader.way.fd().as_raw_fd(),
