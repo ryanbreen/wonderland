@@ -1,0 +1,57 @@
+Merging:
+join-sets.nft:5:3-27: 		ip saddr 192.0.2.1 accept
+join-sets.nft:6:3-27: 		ip saddr 192.0.2.2 accept
+join-sets.nft:7:3-33: 		ip saddr 198.51.100.0/24 accept
+into:
+	
+Merging:
+join-sets.nft:8:3-29: 		udp dport 53 counter accept
+join-sets.nft:9:3-32: 		udp dport 67-68 counter accept
+into:
+	
+Merging:
+join-sets.nft:10:3-37: 		tcp dport 9 log prefix "old: " drop
+join-sets.nft:11:3-38: 		tcp dport 13 log prefix "old: " drop
+into:
+	
+Merging:
+join-sets.nft:12:3-20: 		meta mark 5 accept
+join-sets.nft:13:3-20: 		meta mark 6 accept
+into:
+	
+Merging:
+join-sets.nft:14:3-37: 		tcp dport 113 reject with tcp reset
+join-sets.nft:15:3-37: 		tcp dport 139 reject with tcp reset
+into:
+	
+Merging:
+join-sets.nft:16:3-36: 		ether saddr 00:00:5e:00:53:01 drop
+join-sets.nft:17:3-36: 		ether saddr 00:00:5e:00:53:02 drop
+into:
+	
+Merging:
+join-sets.nft:18:3-29: 		meta pkttype broadcast drop
+join-sets.nft:19:3-29: 		meta pkttype multicast drop
+into:
+	
+Merging:
+join-sets.nft:20:3-40: 		icmpv6 type nd-neighbor-solicit accept
+join-sets.nft:21:3-37: 		icmpv6 type nd-router-advert accept
+into:
+	
+Merging:
+join-sets.nft:24:3-59: 		iifname eth1 ip saddr 192.0.2.1 ip daddr 192.0.2.3 accept
+join-sets.nft:25:3-59: 		iifname eth1 ip saddr 192.0.2.2 ip daddr 192.0.2.5 accept
+join-sets.nft:26:3-59: 		iifname eth2 ip saddr 192.0.2.3 ip daddr 192.0.2.6 accept
+into:
+	
+Merging:
+join-sets.nft:27:3-36: 		meta l4proto tcp th dport 5 accept
+join-sets.nft:28:3-36: 		meta l4proto udp th dport 6 accept
+into:
+	
+Merging:
+join-sets.nft:29:3-55: 		ip saddr { 192.0.2.1, 192.0.2.2 } tcp dport 22 accept
+join-sets.nft:30:3-48: 		ip saddr 192.0.2.3 tcp dport { 23, 24 } accept
+into:
+	

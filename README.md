@@ -329,8 +329,8 @@ Some of these commands are big programs in their own right:
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
-  the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
-  doing.
+  the limits you set, protects both with Network Time Security (NTS) or shared keys, reads GPS
+  receivers and radio clocks, and tells Debian's `ntpq` how it is doing.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
   follows aliases and `.forward` files, and sends the rest to a relay, which it signs in to
   over TLS, or straight to the mail servers of each domain. It is a mail server too, with TLS,
@@ -467,14 +467,9 @@ either, it isn't here.
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
-| [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
-| [`nft`](docs/commands/nft.md) | Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. |
-| [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener. |
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
-| **Accounts** | |
-| [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, VMFS, and the arrays of those RAID controllers that have a format of their own, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
@@ -749,13 +744,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,260 cases. bcapture records the 19,149 marked
-`"source":"gnu"`, and the 2,111 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,573 rows, for 642 commands: 20,431 name a pinned reference
-program (1,333 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,304 cases. bcapture records the 19,155 marked
+`"source":"gnu"`, and the 2,149 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,617 rows, for 642 commands: 20,475 name a pinned reference
+program (1,371 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,260
-cases have no ORACLE row (723 of the 2,111 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,304
+cases have no ORACLE row (723 of the 2,149 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

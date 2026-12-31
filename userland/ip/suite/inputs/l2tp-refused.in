@@ -1,0 +1,4 @@
+l2tp add tunnel tunnel_id 1 peer_tunnel_id 2 remote 10.1.0.9
+l2tp add tunnel remote 10.1.0.9 local 10.1.0.2 tunnel_id 1 peer_tunnel_id 2 encap x
+l2tp add session tunnel_id 1
+l2tp add session tunnel_id 1 session_id 10 peer_session_id 20 cookie 0102

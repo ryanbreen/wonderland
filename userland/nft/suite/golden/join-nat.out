@@ -1,0 +1,1 @@
+dnat to tcp dport map { 80 : 10.0.0.1 . 8080, 443 : 10.0.0.2 . 8443 }dnat ip to ip daddr map { 192.0.2.3 : 10.0.0.3, 192.0.2.4 : 10.0.0.4 }redirect to :udp dport map { 53 : 5353, 69 : 6969 }snat ip to ip saddr map { 10.0.0.1 : 192.0.2.1, 10.0.0.2 : 192.0.2.2 } randomip saddr { 10.0.1.0/24, 10.0.2.0/24 } masquerade

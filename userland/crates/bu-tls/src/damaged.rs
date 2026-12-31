@@ -287,6 +287,7 @@ fn damaged_records() {
                 asked: None,
                 field: 0,
                 short: false,
+                exporter: None,
             };
             let mut own = Client::new(Script(bytes), tx, rx, met);
             let mut out = [0; 100];

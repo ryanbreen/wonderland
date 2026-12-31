@@ -9,6 +9,7 @@ What to do:
   -i, --interactive        read commands from the terminal
   -I, --includepath DIR    look for included files in DIR too
   -c, --check              check the commands, and change nothing
+  -o, --optimize           join rules that ask for the same things
 
 What to print:
   -a, --handle             the handle of each thing

@@ -1,0 +1,34 @@
+[ {
+        "ifindex": 50,
+        "ifname": "g0",
+        "flags": [ "BROADCAST","MULTICAST" ],
+        "mtu": 1500,
+        "operstate": "DOWN",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:32",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "linkinfo": {
+            "info_kind": "gre",
+            "info_data": {
+                "remote": "10.1.0.9",
+                "local": "10.1.0.2",
+                "link": "d0",
+                "ttl": 7,
+                "tos": "0x10",
+                "pmtudisc": true,
+                "ikey": "0.0.0.5",
+                "okey": "0.0.0.6",
+                "oseq": true,
+                "fwmark": "0x9",
+                "encap": {
+                    "type": "fou",
+                    "sport": 7,
+                    "dport": 5555,
+                    "csum": true,
+                    "csum6": false,
+                    "remcsum": false
+                }
+            }
+        }
+    } ]

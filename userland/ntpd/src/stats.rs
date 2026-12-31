@@ -30,13 +30,15 @@ pub(super) struct Statistics {
     pub guarded: bool,
 }
 
-const NAMES: [(Statistic, &str); 6] = [
+const NAMES: [(Statistic, &str); 8] = [
     (Statistic::Loop, "loopstats"),
     (Statistic::Peer, "peerstats"),
     (Statistic::Raw, "rawstats"),
     (Statistic::System, "sysstats"),
     (Statistic::Protocol, "protostats"),
     (Statistic::Clock, "clockstats"),
+    (Statistic::Nts, "ntsstats"),
+    (Statistic::NtsKeys, "ntskestats"),
 ];
 
 /// Seconds since 1970 as a modified Julian day, whose day 0 was 1858-11-17.

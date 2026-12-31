@@ -174,6 +174,10 @@ pub struct Settings<'a> {
     /// How many certificates may come between that of the server and its authority, for one
     /// that these settings trust.
     pub depth: Option<usize>,
+    /// The time that it is at least, in seconds since 1970, for a host whose clock can be lost
+    /// (RFC 8915 section 8.5). It is tried when a certificate is not valid yet by the clock, and
+    /// never ends one. It is not for `Trust::System` of macOS, which has its own.
+    pub since: i64,
     /// Ask for the status of the server's certificate, which `status` tells.
     pub status: bool,
     /// Take this up again if the server still knows it.
@@ -241,6 +245,7 @@ impl Default for Settings<'_> {
             silent: false,
             fragment: None,
             depth: None,
+            since: i64::MIN,
             status: false,
             session: None,
             tickets: false,
@@ -597,6 +602,7 @@ impl<S: Read + Write> Client<S> {
         hs.log.extend(finished);
         let (tx, rx) = keys.application(&hs.log);
         diary.application(&keys, &tx, &rx, &hs.log);
+        let exporter = Some(Exporter::new(&keys, &hs.log));
 
         let mut out = Vec::new();
         if promised.is_none() && early.is_none() {
@@ -646,6 +652,7 @@ impl<S: Read + Write> Client<S> {
                 asked: requested,
                 field: 0,
                 short: settings.short,
+                exporter,
             },
             early: if taken { ahead } else { 0 },
         })

@@ -1,0 +1,18 @@
+[ {
+        "ifindex": 61,
+        "ifname": "gt1",
+        "flags": [ "BROADCAST","MULTICAST" ],
+        "mtu": 1500,
+        "operstate": "DOWN",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:3d",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "linkinfo": {
+            "info_kind": "gtp",
+            "info_data": {
+                "role": "sgsn",
+                "hsize": 64
+            }
+        }
+    } ]
