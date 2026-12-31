@@ -93,12 +93,15 @@ its logs on devices of their own (xfs_external_log), btrfs, f2fs, erofs, squashf
 cramfs, romfs, ubi, ubifs, iso9660, udf, hfs, hfsplus, apfs, ufs, zfs_member, jfs, reiserfs,
 nilfs2, minix, bfs, gfs2, ocfs2, ReFS, breenfs, swap areas, bcache, bcachefs, drbd, vdo,
 crypto_LUKS, DM_verity_hash, linux_raid_member, ddf_raid_member (the arrays of RAID controllers
-that keep to the format of SNIA), LVM2_member, and the partition tables gpt, dos, and mac.
+that keep to the format of SNIA), isw_raid_member (Intel), promise_fasttrack_raid_member,
+LVM2_member, DM_snapshot_cow, BitLocker, ceph_bluestore, oracleasm, reiser4, swsuspend (a swap area
+with the memory of a system that sleeps), and the partition tables gpt, dos, mac, sun, sgi, atari,
+aix, and ultrix.
 .PP
-Other types are not. Those are BitLocker, VMFS, VMFS_volume_member, the arrays of RAID controllers
-that have a format of their own (Intel, NVIDIA, Silicon Image, Promise, LSI MegaRAID, HighPoint,
-Adaptec, JMicron, and VIA), DM_integrity, DM_snapshot_cow, LVM1_member, stratis, ceph_bluestore,
-and older or rarer ones, such as reiser4, zonefs, befs, hpfs, vxfs, gfs, and ocfs. Of drbd only
+Other types are not, because we found no description of them that is open to all. Those are VMFS,
+VMFS_volume_member, the arrays of other RAID controllers that have a format of their own (NVIDIA,
+Silicon Image, LSI MegaRAID, HighPoint, Adaptec, JMicron, and VIA), DM_integrity, LVM1_member,
+stratis, and older or rarer ones, such as zonefs, befs, hpfs, vxfs, gfs, and ocfs. Of drbd only
 version 9 is known. Of the checksums of btrfs only CRC\-32C is verified. What a partition says of
 itself, such as its name, is shown for the tables gpt and dos.
 .PP

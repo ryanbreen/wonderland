@@ -117,5 +117,5 @@ others-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 dump-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
 dump-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
 delete-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
-script-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk manual: sfdisk -q sgi; the reference counts 255 heads and 63 sectors for a new SGI label and wants a disk of a whole cylinder of these, and ours takes the geometry of the label that was there	util-linux 2.41.5-0+deb13u1
+script-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk manual: sfdisk -q sgi; the reference counts 255 heads and 63 sectors for a new SGI label and wants a disk of a whole cylinder of these, and ours takes the geometry of the label that was there	fdisk 2.41.5-0+deb13u1
 type-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1

@@ -4,12 +4,12 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [115 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 115 of its [121 test cases](../../userland/sfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
@@ -20,7 +20,7 @@ sfdisk COMMAND DISK [PARTITION [VALUE]]
 
 Read a partition script from standard input and write the table that it describes to DISK, a block device or an image file.
 
-Use label: dos or label: gpt before the partition lines. Each line gives a start, a size, a type, and an optional \* for a bootable partition, separated by commas or blanks, or names them, as in `size=1G`, `type=L`, `name="data"`, and `uuid=UUID`. A value with a comma or a blank in it goes in quotes. An omitted start or size takes the first free area, or the largest one on a GPT disk. With a size and no start, a DOS partition takes the first free area that holds it.
+Use label: with dos, gpt, sun, sgi, or bsd before the partition lines. Each line gives a start, a size, a type, and an optional \* for a bootable partition, separated by commas or blanks, or names them, as in `size=1G`, `type=L`, `name="data"`, and `uuid=UUID`. A value with a comma or a blank in it goes in quotes. An omitted start or size takes the first free area, or the largest one on a GPT disk. With a size and no start, a DOS partition takes the first free area that holds it.
 
 A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or E, or in KB, MB, and so on for units of 1000. It may have a fraction, as in 1.5G. A size with a unit is rounded to a multiple of 1 MiB where that leaves something. A size of + takes all that is free. A number is hexadecimal after 0x, binary after 0b, and octal after 0, so 010M is 8 MiB, and 08 is refused.
 
@@ -28,11 +28,13 @@ In a script with label: dos, a partition whose start lies in the extended one is
 
 With `--partno`, a start or a size after + or `-` counts from the one that the partition has: a size of +2M makes it 2 MiB larger, and a start of `-1M` moves it 1 MiB down. A partition that would then overlap another one, leave the disk, or have no sectors stays as it was. For a new partition the sign says nothing, as in the reference.
 
-A type is a code, a GPT type UUID, a name that `--list-types` shows, of which only the letters and digits count and not their case, or one of these letters: L for Linux, S for swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
+A type is a code, a GPT type UUID, a name that `--list-types` shows, of which only the letters and digits count and not their case, or one of these letters: L for Linux, S for swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM. Sun and SGI tables have L, S, R, and V, and a BSD label has S.
 
 The output of `--dump` is a script. In a name, \\x and two hexadecimal digits stand for a byte. A list and a dump show each control character in this way, so that the name of a partition cannot change the terminal. So do `--part-label` and the messages, where the reference prints it as it is.
 
 Lines before the first partition can also say what the table is like: label-id: gives its identifier, and for a GPT, first-lba: and last-lba: give the first and the last sector for partitions, and table-length: the number of entries, 128 if it is not there.
+
+In a script with label: sun or label: sgi, attrs= gives the flags of a partition. On a Sun disk they are u for one that is not mounted and r for one that is read-only. On an SGI disk they are boot for the partition to start from and swap for the one with swap space. By custom, partition 3 of a Sun disk is all of the disk, with the type 5. On an SGI disk that is partition 11, with the type 6, and partition 9 is the volume header, with the type 0.
 
 A line that says nothing ends the script: sfdisk shows what the table would have become, and the disk stays as it was. A user at a terminal can go on with another line.
 
@@ -115,7 +117,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Erase the signatures in a partition that the script makes. auto, the default, asks a user at a terminal, and otherwise leaves them. A partition that `--partno` changes keeps what it holds, and an old partition table inside a new partition is not named and stays, as in the reference
 
 - **`-X`**, **`--label TYPE`**\
-  Create a dos or gpt table when the script names none
+  Create a dos, gpt, sun, sgi, or bsd table when the script names none
 
 - **`-L`**, **`--Linux`**\
   Say that this option is deprecated, and do nothing else
@@ -159,7 +161,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Show sizes in units of 1024 bytes, by default of every disk and of all together
 
 - **`-T`**, **`--list-types`**\
-  List the partition types, of GPT with `-X` gpt
+  List the partition types of a DOS table, or of another one with `-X`
 
 - **`-V`**, **`--verify [DISK...]`**\
   Check the table, of every disk by default. A disk without one is no error
@@ -168,7 +170,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Print or change the disk identifier
 
 - **`--part-attrs DISK N [LIST]`**\
-  Print or change the attributes of a GPT partition
+  Print or change the attributes of a GPT partition, or the flags of one in a Sun or SGI table
 
 - **`--part-label DISK N [NAME]`**\
   Print or change the name of a GPT partition
@@ -207,6 +209,8 @@ A partition with data in its first sector does not become an extended one, whose
 
 `--list-free` counts the boot record of a logical partition as used, where the reference counts it, and one more sector, as free. `--verify` also reports a primary partition that overlaps an extended one without logical partitions, which the reference passes.
 
+A Sun table has 8 partitions, each of which starts on a cylinder, an SGI one 16, and a BSD label up to 16. Sizes in them are exact, and a type, a flag, or a name that such a table can't have is refused. A Sun or SGI label with a wrong checksum is no label. A Sun disk with more cylinders than its label can count gets more sectors for each track. A BSD label inside a DOS partition is shown and edited by [fdisk(1)](fdisk.md).
+
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of 0 and a type that is not known are refused before anything is written, where the reference makes a partition of one sector, or of type 0. The GPT commands refuse a DOS table.
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
@@ -215,7 +219,7 @@ These options are not supported: `-Y` or `--label-nested`, and `--move-use-fsync
 
 ## Where it works
 
-On FreeBSD and macOS the disks cannot be listed, so `-l` needs the name of an image file.
+On FreeBSD and macOS the disks cannot be listed, so `-l` needs the name of an image file. The kernel of Breenix reads only DOS tables and GPTs, so there the partitions of the others are no devices.
 
 ## Related
 

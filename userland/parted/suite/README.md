@@ -9,7 +9,8 @@ The disks are images of 256 KiB, or of 3 MiB where a partition has to be aligned
 larger than its table says, and in `gpt-grown-torn` a write to it was cut off. `gpt-early` also keeps partitions away from the
 end of its table, the copies in `gpt-differs` are not the same, the MBR of `gpt-hidden` has no entry, and `gpt-name` has
 control characters in a name. In `msdos-circle`, the last boot record leads back to the first. `fat` is a file system
-without a table, and `bsd` has a table that parted does not read here.
+without a table, and `bsd` has a BSD label that is cut short. `others` has a disk with each table of a computer that is
+no PC, and `amiga` and `pc98` are two of them alone.
 
 These cases were written by hand, and `golden/ORACLE` says why for each:
 
@@ -23,7 +24,7 @@ These cases were written by hand, and `golden/ORACLE` says why for each:
 | `name-escaped`, `name-escaped-machine`, `name-escaped-json` | Ours escapes control characters |
 | `machine-input` | With `-m`, ours writes the prompts to standard error |
 | `free-early` | Ours shows as free only what the table can use |
-| `fat-mkpart`, `other-table` | Ours only shows a disk that is one file system, and does not read a BSD disk label |
+| `fat-mkpart`, `other-table` | Ours only shows a disk that is one file system, and names a label that does not hold together |
 
 `tests/damage.rs` damages ten thousand tables, some of them on disks that have grown, and has every command work on them.
 `tests/change.rs` changes a disk while parted has it open, and has questions that name the whole path of the disk.

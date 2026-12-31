@@ -155,6 +155,7 @@
     {"id": "make-atari", "argv": ["-s", "-a", "none", "disk", "mklabel", "atari", "mkpart", "primary", "ext2", "128s", "255s", "mkpart", "primary", "fat16", "256s", "383s", "set", "1", "boot", "on", "unit", "s", "print"], "source": "gnu", "fixture": "blank"},
     {"id": "change-amiga", "argv": ["-s", "-a", "none", "amiga", "rm", "2", "mkpart", "three", "ext2", "512s", "639s", "set", "2", "boot", "on", "unit", "s", "print"], "source": "gnu", "fixture": "amiga"},
     {"id": "change-pc98", "argv": ["-s", "-a", "none", "pc98", "rm", "1", "name", "2", "second", "mkpart", "three", "fat16", "128s", "255s", "unit", "s", "print"], "source": "gnu", "fixture": "pc98", "tree": ["pc98"]},
-    {"id": "mklabel-loop", "argv": ["-s", "disk", "mklabel", "loop", "print"], "source": "gnu", "fixture": "gpt"}
+    {"id": "mklabel-loop", "argv": ["-s", "disk", "mklabel", "loop", "print"], "source": "gnu", "fixture": "gpt"},
+    {"id": "make-pc98-amiga", "argv": ["-s", "-a", "none", "amiga", "mklabel", "pc98", "mkpart", "one", "fat16", "128s", "255s", "unit", "s", "print", "mklabel", "amiga", "mkpart", "two", "ext2", "512s", "639s", "print"], "source": "gnu", "fixture": "amiga"}
   ]
 }

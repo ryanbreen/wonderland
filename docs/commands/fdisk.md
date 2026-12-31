@@ -4,12 +4,12 @@
 
 Show or edit the partition table of a disk.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32 test cases](../../userland/fdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 32 of its [36 test cases](../../userland/fdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -29,7 +29,7 @@ fdisk -l [OPTIONS] [DISK...]
 fdisk -s DISK...
 ```
 
-Edit the partition table of DISK, a block device or an image file, by commands of one letter. The changes stay in memory: w writes them and leaves, and q leaves without writing. A disk without a table starts with a new, empty DOS one.
+Edit the partition table of DISK, a block device or an image file, by commands of one letter. The changes stay in memory: w writes them and leaves, and q leaves without writing. A disk without a table starts with a new, empty DOS one. The tables are DOS, GPT, Sun, SGI (IRIX), and BSD, also a BSD label in a partition of a DOS disk.
 
 `Ctrl-C` and `Ctrl-D` end a question, and the command that asked it changes nothing. This is so as well when n asks whether to remove a signature, where the original keeps the new partition. At the prompt for a command they leave the editor, which asks first if there are changes that were not written: an answer that starts with n goes back to them. When the editor is on a terminal and nobody reads its output any more, it ends with an error, writes nothing, and leaves the terminal as it was. The original leaves it changed. When the caller of fdisk ignores SIGPIPE, the editor goes on without its output: it still takes commands, w still writes the table, and the exit status is the usual one. The original goes on too, and reports a write error with status 1 at the end.
 
@@ -66,8 +66,8 @@ A disk may hold a file system or something else of its own beside its table, and
 - **`-s`**, **`--getsz`**\
   Show the size of each DISK in units of 1024 bytes
 
-- **`-t`**, **`--type dos|gpt`**\
-  Recognize only this kind of table. The editor refuses a disk with the other kind
+- **`-t`**, **`--type dos|gpt|sun|sgi|bsd`**\
+  Recognize only this kind of table. The editor refuses a disk with another kind
 
 - **`-u`**, **`--units[=sectors|cylinders]`**\
   List positions in sectors, the default, or in cylinders of 255 heads and 63 sectors
@@ -87,24 +87,30 @@ A disk may hold a file system or something else of its own beside its table, and
 - **`-V`**, **`--version`**\
   Show the version
 
-The columns of a GPT are Device, Start, End, Sectors, Size, Type, Type-UUID, Attrs, Name, and UUID. Those of a DOS table are Device, Boot, Start, End, Sectors, Cylinders, Size, Id, Type, Start-C/H/S, End-C/H/S, and Attrs.
+The columns of a GPT are Device, Start, End, Sectors, Size, Type, Type-UUID, Attrs, Name, and UUID. Those of a DOS table are Device, Boot, Start, End, Sectors, Cylinders, Size, Id, Type, Start-C/H/S, End-C/H/S, and Attrs. A Sun table has Flags, and an SGI one Attrs, in place of Boot. Those of a BSD label are Slice, Start, End, Sectors, Cylinders, Size, Type, Fsize, Bsize, and Cpg.
 
 ## Commands
 
 - **`a`**\
-  Turn the bootable flag of a partition on or off (DOS)
+  Turn the bootable flag of a partition on or off (DOS), or the read-only one (Sun), or choose the partition to start from (SGI)
+
+- **`b`**\
+  Edit the BSD label in a partition of a DOS disk, or make one there. r goes back to the DOS table. On an SGI disk, b sets the name of the file that the computer starts
+
+- **`c`**\
+  Turn the flag on or off that a partition can be mounted (Sun), or choose the one for swap space (SGI)
 
 - **`d`**\
   Delete a partition
 
 - **`e`**\
-  Resize a partition. The size is in bytes, or ends in K, M, G, T, or P, or in S for sectors. The data in the partition is not moved, and what lies past a smaller size is no longer in it
+  Resize a partition. The size is in bytes, or ends in K, M, G, T, or P, or in S for sectors. The data in the partition is not moved, and what lies past a smaller size is no longer in it. In a BSD label, e edits what it says of the drive
 
 - **`F`**\
   Show the free areas
 
-- **`g`**, **`o`**\
-  Start a new, empty GPT or DOS table
+- **`g`**, **`G`**, **`o`**, **`s`**\
+  Start a new GPT, SGI, DOS, or Sun table. An SGI disk gets its volume header as partition 9 and all of the disk as partition 11, and a Sun disk gets one partition for the system, one for swap space, and all of the disk as partition 3. In a BSD label, s shows all that it says
 
 - **`i`**\
   Show everything about a partition
@@ -131,19 +137,21 @@ The columns of a GPT are Device, Start, End, Sectors, Size, Type, Type-UUID, Att
   Check the table
 
 - **`x`**\
-  Open the expert menu, which r leaves
+  Open the expert menu, which r leaves. In the BSD label of a DOS disk, x puts another partition of the disk into the label
 
-The expert menu has i for the disk identifier, f to number the partitions in disk order, and p, which shows more columns. For a GPT it also has n for the name of a partition, u for its UUID, and A, B, R, and S for its attributes.
+The expert menu has i for the disk identifier, f to number the partitions in disk order, and p, which shows more columns. For a GPT it also has n for the name of a partition, u for its UUID, and A, B, R, and S for its attributes. For Sun and SGI tables it has c, h, and s for the cylinders, heads, and sectors of a track, the last two of which can change only while there is no partition. For a Sun table it also has a, e, i, o, and y for the alternate cylinders, extra sectors, interleave, rotation speed, and physical cylinders.
 
 ## Limits
 
-A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. Each of these needs a free sector before it for its boot record. An extended partition can't move, lose its type, or end before its last logical partition, and there is no second one: the reference allows all of this, and loses the logical partitions. When a boot record is damaged, the commands a, d, e, n, t, and w, and f and i of the expert menu, are refused, and the disk stays as it was. The commands g, o, and I replace the whole table, and w then writes the new one. A new GPT has 128 entries; one that is there can have up to 131072, and their number stays. When one of its copies is damaged, the other one is used, and w writes both. When its protective DOS table is damaged so that it looks like another one, the same commands are refused as for a damaged boot record, where the reference makes the changes. The same is so for a disk that ends before its GPT does, such as a copy that was cut short. When a partition reaches past the end of the disk, w is refused until it is deleted or made smaller; the reference writes such a table. SGI, Sun, and BSD labels, hybrid tables, the editing of positions in cylinders, and the discarding of sectors are not supported, and neither are `--noauto-pt`, `--cylinders`, `--heads`, and `--sectors`.
+A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. Each of these needs a free sector before it for its boot record. An extended partition can't move, lose its type, or end before its last logical partition, and there is no second one: the reference allows all of this, and loses the logical partitions. When a boot record is damaged, the commands a, d, e, n, t, and w, and f and i of the expert menu, are refused, and the disk stays as it was. The commands g, o, and I replace the whole table, and w then writes the new one. A new GPT has 128 entries; one that is there can have up to 131072, and their number stays. When one of its copies is damaged, the other one is used, and w writes both. When its protective DOS table is damaged so that it looks like another one, the same commands are refused as for a damaged boot record, where the reference makes the changes. The same is so for a disk that ends before its GPT does, such as a copy that was cut short. When a partition reaches past the end of the disk, w is refused until it is deleted or made smaller; the reference writes such a table. Hybrid tables, the editing of positions in cylinders, and the discarding of sectors are not supported, and neither are `--noauto-pt`, `--cylinders`, `--heads`, and `--sectors`.
+
+A Sun table has 8 partitions, an SGI one 16, and a BSD label up to 16, by letters. A partition of a Sun table starts on a cylinder. A Sun or SGI label with a wrong checksum is no label. A size is exact in all of them: +10M makes a partition of 10 MiB, where the reference makes some a sector larger. A new SGI partition starts behind the volume header. A Sun disk with more cylinders than its label can count gets more sectors for each track. A type, a flag, or a name that such a table can't have is refused. In an SGI volume header, the file sgilabel is not written, and in a BSD label, i shows a partition and does not install the code that starts the system, which needs the files of a BSD system.
 
 A type that is not known leaves the partition as it was, where the reference may set type 0, which stands for no partition. A UUID that another partition has is refused. A control character in the name of a partition shows as \\x and two hexadecimal digits for each byte, also in i, where the reference prints it as it is. An old partition table inside a new partition is not named and stays, as in the reference. `--list` without a DISK leaves out RAM disks. The free areas that F shows inside an extended partition end before the boot record of the next logical partition, where the reference counts it, and one more sector, as free. The check of v also reports a primary partition that overlaps an extended one without logical partitions, which the reference passes. A line of input may have 4096 bytes.
 
 ## Where it works
 
-On FreeBSD and macOS the disks cannot be listed, so `-l` needs the name of an image file.
+On FreeBSD and macOS the disks cannot be listed, so `-l` needs the name of an image file. The kernel of Breenix reads only DOS tables and GPTs, so there the partitions of the others are no devices.
 
 ## Related
 

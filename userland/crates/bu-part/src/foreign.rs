@@ -28,7 +28,7 @@ pub use sgi::{BOOT_FILE, HEADER, LENGTH as HEADER_LENGTH, ROOT, SWAP, VOLUME};
 pub use sun::{READ_ONLY, UNMOUNTABLE};
 
 /// The heads of a disk and the sectors of a track, as fdisk gives them to every disk.
-const GEOMETRY: [usize; 2] = [255, 63];
+pub(crate) const GEOMETRY: [usize; 2] = [255, 63];
 
 /// What a table has that is neither DOS nor GPT.
 #[derive(Clone, Default)]
@@ -157,14 +157,9 @@ fn clear(f: &mut File, m: &mut [u8], sector: usize) -> Result<()> {
 }
 
 impl Table {
-    /// Give a new table its sectors.
-    pub(super) fn begin_foreign(&mut self) -> Result<()> {
-        self.shape_near(GEOMETRY)
-    }
-
     /// Make a new table as `shape` does, but for a Sun label, which counts cylinders with 16
     /// bits, with larger ones if the disk needs them.
-    pub fn shape_near(&mut self, [mut heads, mut track]: [usize; 2]) -> Result<()> {
+    pub(super) fn shape_near(&mut self, [mut heads, mut track]: [usize; 2]) -> Result<()> {
         while self.scheme == Scheme::Sun && self.sectors / (heads * track) > 65535 {
             match track {
                 0..32768 => track *= 2,

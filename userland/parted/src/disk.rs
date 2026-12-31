@@ -180,12 +180,12 @@ impl Disk {
 
     /// A new table without partitions. One that counts cylinders has those of this disk.
     pub fn new_table(&self, scheme: Scheme) -> io::Result<Table> {
-        let mut table = Table::new(self.shape.sectors as usize, scheme, self.shape.sector as usize)?;
+        let own = self.own.map(|n| n as usize);
+        let mut table = Table::shaped(self.shape.sectors as usize, scheme, self.shape.sector as usize, own)?;
         if matches!(scheme, Scheme::Dos | Scheme::Gpt) {
             table.first = table.low();
             return Ok(table);
         }
-        table.shape_near(self.own.map(|n| n as usize))?;
         match scheme {
             Scheme::Sun => table.add_sun_whole(),
             Scheme::Sgi => {

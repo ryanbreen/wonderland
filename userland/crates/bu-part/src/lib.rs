@@ -231,11 +231,16 @@ impl Table {
     }
     /// A new table for a disk with this many sectors of SECTOR bytes.
     pub fn new(sectors: usize, scheme: Scheme, sector: usize) -> Result<Self> {
+        Self::shaped(sectors, scheme, sector, foreign::GEOMETRY)
+    }
+    /// The same for a disk with this many heads, and sectors of a track, which a table that
+    /// counts cylinders keeps.
+    pub fn shaped(sectors: usize, scheme: Scheme, sector: usize, shape: [usize; 2]) -> Result<Self> {
         let mut table = Self::empty(sectors, scheme, sector)?;
         match scheme {
             Scheme::Dos => table.id = format!("0x{:08x}", long(&random()?.0, 0)),
             Scheme::Gpt => table.id = random()?.to_string().to_ascii_uppercase(),
-            _ => table.begin_foreign()?,
+            _ => table.shape_near(shape)?,
         }
         Ok(table)
     }

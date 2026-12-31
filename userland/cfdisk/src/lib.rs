@@ -24,7 +24,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 const HELP: &str = "Usage: cfdisk [OPTIONS] [IMAGE]
-Wonderland editor for MBR or GPT. A disk that is in use opens for reading alone.
+Edit gpt, dos, sgi, sun, and bsd tables. A disk in use opens for reading alone.
   -r, --read-only    prohibit saving the table
   -z, --zero         begin with a blank table in memory
   -b, --sector-size SIZE   take sectors of SIZE bytes, whatever the disk says
