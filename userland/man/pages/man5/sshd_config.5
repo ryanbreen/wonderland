@@ -368,7 +368,9 @@ Refuse the keys in FILE, and the certificates that authorities among them signed
 (default none). FILE has one key on each line, where a certificate stands for its key,
 or is a key revocation list as ssh\-keygen \-k makes it, which can also name
 certificates by serial number and by name, and keys by their hashes. When FILE cannot
-be read, a line is not a key, or a list is damaged, every key is refused.
+be read, a line is not a key, or a list is damaged, every key is refused. An empty text
+file, or one with comments alone, revokes nothing, while a revocation list that is cut
+off, even after its first bytes, is damaged.
 .TP
 .B SetEnv NAME=VALUE ... *
 Variables for the sessions. They take the place of others with

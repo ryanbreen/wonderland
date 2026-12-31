@@ -22,6 +22,18 @@ fn an_unknown_option_takes_no_long_value() {
     reset_on_close(one.as_fd()).unwrap();
 }
 
+/// The kernel answers for a routing header (RFC 3542) itself, whatever it says of this one.
+#[test]
+fn a_routing_header_reaches_the_kernel() {
+    let Ok(one) = UdpSocket::bind("[::1]:0") else { return };
+    let number = if cfg!(target_os = "linux") { 57 } else { 51 };
+    let mut header = [0; 24];
+    (header[1], header[3]) = (2, 1);
+    if let Err(e) = set_bytes(one.as_fd(), 41, number, &header) {
+        assert!(e.raw_os_error().is_some(), "{e}");
+    }
+}
+
 /// select(2) of Linux writes the time that is left into the time that it was given.
 #[test]
 fn a_read_can_be_ahead_of_urgent_data() {

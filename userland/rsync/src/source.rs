@@ -1,5 +1,6 @@
 //! What the sender has: the files that were named and those below them, and the lists that tell of them.
 use crate::{
+    debug::{self, tell},
     attrs::{self, Look},
     convert,
     files::{mark, Files},
@@ -268,6 +269,7 @@ impl<'a> Source<'a> {
         };
         let tree = match made.and_then(|tree| tree.enter().map(|()| tree)) {
             Ok(mut tree) => {
+                tell!(o, self.say, CHDIR 1, "[sender] change_dir({})", Shown(&full));
                 crate::say::in_folder(&full);
                 tree.path = full;
                 tree
@@ -326,6 +328,7 @@ impl<'a> Source<'a> {
             self.told_all = true;
             self.tell_ids();
         }
+        tell!(self.o, self.say, FLIST 2, "send_file_list done");
         self.out.flush()
     }
     /// Whether PATH, which the other side has named, passes through a link. The user has named only the folder that it
@@ -472,9 +475,9 @@ impl<'a> Source<'a> {
         let rooted = self.roots[usize::from(root)].rooted;
         let root = &self.roots[usize::from(root)].tree.path;
         let ask = Ask { side: Side::Sender, root, scope, dying: false, excluded: false };
-        match self.o.verbose {
-            0 | 1 => self.o.rules.takes(&ask, name, folder),
-            _ => {
+        match self.o.debug.has(debug::FILTER, 1) {
+            false => self.o.rules.takes(&ask, name, folder),
+            true => {
                 let shown = if rooted { [b"/", name].concat() } else { name.to_vec() };
                 self.o.rules.takes_shown(&ask, name, &shown, folder, self.say, "sender")
             }
@@ -581,6 +584,7 @@ impl<'a> Source<'a> {
             root = self.next_root()?;
             self.roots.push(at);
         }
+        tell!(self.o, self.say, FLIST 2, "[sender] make_file({},*,0)", Shown(&name));
         let Some(entry) = self.entry(root, &name, &look, flags, files)? else { return Ok(()) };
         self.write(&entry, root, files)?;
         self.stamp(&look, files);
@@ -592,6 +596,10 @@ impl<'a> Source<'a> {
         Ok(())
     }
     fn enter(&self, root: u16, name: &[u8], scope: Option<Arc<Scope>>) -> Result<Option<Arc<Scope>>, Quit> {
+        if self.o.debug.has(debug::FILTER, 2) {
+            let path = self.roots[usize::from(root)].tree.full(name);
+            self.say.line(format_args!("[sender] pushing local filters for {}/", Shown(&path)));
+        }
         if !self.o.rules.has_files() {
             return Ok(None);
         }
@@ -672,6 +680,7 @@ impl<'a> Source<'a> {
                 continue;
             }
             let flags = if other || look.is_folder() && !self.o.recursive { flag::SAME_MAJOR } else { 0 };
+            tell!(self.o, self.say, FLIST 2, "[sender] make_file({},*,2)", Shown(&path));
             let Some(entry) = self.entry(root, &path, &look, flags, files)? else { continue };
             self.write(&entry, root, files)?;
             self.stamp(&look, files);
@@ -890,6 +899,9 @@ impl<'a> Source<'a> {
             }
         }
         self.say.count(files.items.len());
+        if let (true, Some((_, first))) = (e.flags & (flag::FIRST_LINK | flag::LINKED) == flag::LINKED, e.link) {
+            tell!(self.o, self.say, HLINK 1, "[sender] #{} hard-links #{first}", files.end());
+        }
         let text = "rsync: a list with more names than can be counted";
         files.add(e).ok_or_else(|| Quit::saying(22, "flist.c(2905)", text))?.root = root;
         Ok(())
@@ -911,6 +923,7 @@ impl<'a> Source<'a> {
             self.out.message(kind::IO_ERROR, &error.to_le_bytes());
         }
         files.sort(a.protocol, self.o.convert.is_some());
+        files.tell(self.o, self.say, "sender", |file, _| Shown(&self.roots[usize::from(file.root)].shown).to_string());
         self.last_end = files.end();
         files.ahead = self.count;
         self.count += files.items.len();
@@ -964,6 +977,7 @@ impl<'a> Source<'a> {
         while !self.told_all && (self.count - self.at < ENOUGH || self.pending.is_empty()) {
             let Some(next) = self.pending.pop() else {
                 self.told_all = true;
+                tell!(self.o, self.say, FLIST 3, "[sender] flist_eof=1");
                 let sent = &mut self.sent;
                 self.out.put(|w| sent.write(w, NO_MORE_LISTS));
                 break;

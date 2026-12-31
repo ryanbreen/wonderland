@@ -101,6 +101,9 @@ impl Offer<'_> {
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
         }
+        if let Some(size) = self.settings.fragment() {
+            ext.extend(extension(1, &[size]));
+        }
         if let Some((name, _)) = self.settings.login.filter(|_| self.older) {
             // Section 2.3 of RFC 5054.
             ensure((1..256).contains(&name.len()))?;

@@ -1,6 +1,7 @@
 //! traceroute, as Debian's package of that name has it: many probes at once, and a line for each
 //! router that answers them.
 #![forbid(unsafe_code)]
+mod extensions;
 mod options;
 mod packets;
 mod systems;
@@ -39,6 +40,7 @@ fn run(args: &[OsString]) -> Result<(), Stop> {
     let mut out = bu_sys::stdout();
     match options::parse(args)? {
         Request::Help => bu_sys::println!("{}", options::HELP),
+        Request::Details(text) => bu_sys::println!("{text}"),
         Request::Version => {
             bu_sys::println!("{}", bu_diag::version_line("traceroute", env!("CARGO_PKG_VERSION")))
         }

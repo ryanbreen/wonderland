@@ -317,7 +317,6 @@ without	socat	--experimental -s -g
 without	ss	--tipc --xdp
 without	strings	--octal
 without	strip	--plugin
-without	traceroute	-D --dccp -e --extensions --fwmark -l --flowlabel -O --options -P --protocol -UL
 without	uptime	-c --container -r --raw
 without	useradd	--btrfs-subvolume-home --selinux-range
 without	usermod	--selinux-range

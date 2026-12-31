@@ -4,10 +4,10 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 168 of its [204 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 173 of its [209 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
-> **What's missing:** `rsync-ssl`, `--copy-as`, and the flags of `--debug`. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Filter rules](#filter-rules) · [Daemons](#daemons) · [Batch files](#batch-files-1) · [Output](#output) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
@@ -248,6 +248,9 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 - **`--chown=user:group`**\
   Give all files to this user, group, or both.
 
+- **`--copy-as=user[:group]`**\
+  As root, become this user, and the group or the user's own groups, before any file is read or written. It holds for this computer, and `-M--copy-as=user` does the same on the other one. In a copy on one computer it holds for both sides. A batch that is written stays one of root.
+
 - **`--devices`**\
   As root, make devices.
 
@@ -393,6 +396,9 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 
 - **`--info=flags`**\
   Choose what is said: names with commas between them, each with a level behind it or 0 for nothing, as in `--info=progress2,stats`. `progress2` is one line for the whole copy. `--info=help` lists the names.
+
+- **`--debug=flags`**\
+  Say what this side does, step by step, as in `--debug=del2,filter`. It takes names and levels as `--info` does, and `-vv` and more turn some of them on. `--debug=none` keeps them out of what `-vv` says. The other computer hears of `-vv`, and not of this option, which `-M` can tell it. `--debug=help` lists the names.
 
 - **`--stderr=errors`**, **`--stderr=all`**, **`--stderr=client`**\
   What goes to standard error: the errors, all messages, or the errors after they have gone through the connection to this side.
@@ -700,8 +706,8 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Limits
 
-- `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug` are refused.
-- There is no encryption to a daemon but that of `-e`, and no rsync-ssl.
+- `--confine-root` and `--crtimes` are refused.
+- The flags ACL, BIND, HASH, and IO of `--debug` are taken and say nothing.
 - Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
 - The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.
 - In 27 and 28 a batch is refused with filter rules that its script cannot have: merge files, rules with the modifiers /, !, x, and p, and P and R with `--delete-excluded`.
@@ -731,6 +737,6 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Related
 
-[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md), [rsyncd.conf(5)](rsyncd.conf.5.md)
+[cp(1)](cp.md), [rsync-ssl(1)](rsync-ssl.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md), [rsyncd.conf(5)](rsyncd.conf.5.md)
 
 [Manual page](../../userland/man/pages/man1/rsync.1) · [All commands](README.md)

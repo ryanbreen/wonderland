@@ -36,6 +36,13 @@ Turn on debugging of the socket, which Linux allows only to root.
 .B \-d
 Do not read standard input.
 .TP
+.B \-F
+Hand the connected socket on, and end without copying anything. It goes with
+one zero byte to standard output, which has to be a Unix socket. OpenSSH takes
+it so with its setting ProxyUseFdpass. With
+.B \-l
+it changes nothing.
+.TP
 .BI \-I " size\fR, " \-O " size"
 Set the size of the receive or send buffer of the socket.
 .TP
@@ -66,6 +73,10 @@ only then.
 .TP
 .B \-n
 Take numeric addresses only, and show no names.
+.TP
+.BI \-P " user"
+The user for an HTTP proxy that wants a login. The password is asked for on the
+terminal, up to three times, and only if the proxy wants it.
 .TP
 .BI \-p " port"
 Send from this port.
@@ -121,6 +132,9 @@ default), or HTTP CONNECT.
 Connect through this proxy. The port is 1080, or 3128 for HTTP. Put an
 IPv6 address in brackets.
 .TP
+.B \-Z
+Use DCCP, on a system that has it.
+.TP
 .B \-z
 Only check which ports are open. Over UDP this sends a byte each second,
 for three seconds or as long as
@@ -134,16 +148,10 @@ before the peer has taken all of the input. With
 the last port decides.
 .SH NOTES
 Not supported:
-.B \-F
-(pass the socket on),
-.B \-P
-(a user name for the proxy),
 .B \-S
-(TCP MD5 signatures),
+(TCP MD5 signatures).
 .B \-V
-(routing tables), and
-.B \-Z
-(DCCP).
+(routing tables) is refused, as on every Linux.
 .PP
 Over TCP,
 .B \-q

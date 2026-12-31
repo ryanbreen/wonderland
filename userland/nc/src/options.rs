@@ -41,8 +41,24 @@ pub struct Options {
     pub least_ttl: Option<i32>,
     pub service: Option<i32>,
     pub proxy: Option<Vec<u8>>,
+    /// Who asks an HTTP proxy that wants to know.
+    pub user: Option<Vec<u8>>,
+    /// Hand the socket on to the reader of standard output.
+    pub hand_on: bool,
+    pub dccp: bool,
     pub protocol: Proxy,
     pub operands: Vec<Vec<u8>>,
+}
+
+impl Options {
+    /// The protocol, as a services file and the lines of -v name it.
+    pub fn transport(&self) -> &'static str {
+        match (self.dccp, self.udp) {
+            (true, _) => "dccp",
+            (_, true) => "udp",
+            _ => "tcp",
+        }
+    }
 }
 
 /// What the command line asks for.
@@ -170,10 +186,12 @@ pub fn parse(argv: impl Iterator<Item = OsString>) -> Result<Request, Failure> {
                 b'v' => o.verbose = true,
                 b'z' => o.zero = true,
                 b'V' => return Err(complain("no alternate routing table support available")),
-                b'F' | b'P' | b'S' | b'Z' => {
+                b'F' => o.hand_on = true,
+                b'Z' => o.dccp = true,
+                b'S' => {
                     return Err(usage(&format!("option -{} is not supported", c as char)))
                 }
-                b'I' | b'i' | b'M' | b'm' | b'O' | b'p' | b'q' | b's' | b'T' | b'W' | b'w'
+                b'I' | b'i' | b'M' | b'm' | b'O' | b'P' | b'p' | b'q' | b's' | b'T' | b'W' | b'w'
                 | b'X' | b'x' => {
                     let tail = &flags[i + 1..];
                     let value = if tail.is_empty() {
@@ -230,6 +248,7 @@ fn set(o: &mut Options, flag: u8, value: Vec<u8>) -> Result<(), Failure> {
                 _ => return Err(complain("unsupported proxy protocol")),
             }
         }
+        b'P' => o.user = Some(value),
         b'p' => o.port = Some(value),
         b's' => o.source = Some(value),
         _ => o.proxy = Some(value),
@@ -251,6 +270,12 @@ fn check(o: &Options) -> Result<(), Failure> {
         "no proxy support for unix sockets"
     } else if o.proxy.is_some() && o.source.is_some() {
         "no proxy support for local source address"
+    } else if o.unix && o.dccp {
+        "cannot use -Z and -U"
+    } else if o.udp && o.dccp {
+        "cannot use -Z and -u"
+    } else if o.unix && o.hand_on {
+        "cannot use -F and -U"
     } else if o.unix && o.operands.len() > 1 {
         "cannot use port with -U"
     } else {
@@ -318,6 +343,9 @@ mod tests {
             ("-m x a 1", "nc: minttl is invalid"),
             ("-T af44 a 1", "nc: illegal tos value af44"),
             ("-X 6 a 1", "nc: unsupported proxy protocol"),
+            ("-FU a", "nc: cannot use -F and -U"),
+            ("-ZU a", "nc: cannot use -Z and -U"),
+            ("-P me a 1", ""),
             ("-y", "nc: invalid option -- 'y'"),
             ("-w", "nc: option requires an argument -- 'w'"),
             ("-l -s a 1", USAGE.lines().next().unwrap()),

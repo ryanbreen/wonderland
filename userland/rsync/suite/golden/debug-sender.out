@@ -1,0 +1,64 @@
+(Client) Protocol versions: remote=32, negotiated=32
+Client negotiated checksum: xxh128
+send_files starting
+[sender] hiding directory docs/old because of pattern old
+send_files(0, src/.)
+send_files(3, src/build.sh)
+send_files(4, src/data.txt)
+send_files mapped src/data.txt of size 23490
+calling match_sums src/data.txt
+built hash table
+hash search b=700 len=23490
+match at 700 last_match=0 j=1 len=700 n=700
+match at 1400 last_match=1400 j=2 len=700 n=0
+match at 2100 last_match=2100 j=3 len=700 n=0
+match at 2800 last_match=2800 j=4 len=700 n=0
+match at 3500 last_match=3500 j=5 len=700 n=0
+match at 4200 last_match=4200 j=6 len=700 n=0
+match at 4900 last_match=4900 j=7 len=700 n=0
+match at 6300 last_match=5600 j=9 len=700 n=700
+match at 7000 last_match=7000 j=10 len=700 n=0
+match at 7700 last_match=7700 j=11 len=700 n=0
+match at 8400 last_match=8400 j=12 len=700 n=0
+match at 9100 last_match=9100 j=13 len=700 n=0
+match at 9800 last_match=9800 j=14 len=700 n=0
+match at 10500 last_match=10500 j=15 len=700 n=0
+match at 11900 last_match=11200 j=17 len=700 n=700
+match at 12600 last_match=12600 j=18 len=700 n=0
+match at 13300 last_match=13300 j=19 len=700 n=0
+match at 14000 last_match=14000 j=20 len=700 n=0
+match at 14700 last_match=14700 j=21 len=700 n=0
+match at 15400 last_match=15400 j=22 len=700 n=0
+match at 16100 last_match=16100 j=23 len=700 n=0
+match at 16800 last_match=16800 j=24 len=700 n=0
+match at 18200 last_match=17500 j=26 len=700 n=700
+match at 18900 last_match=18900 j=27 len=700 n=0
+match at 19600 last_match=19600 j=28 len=700 n=0
+match at 20300 last_match=20300 j=29 len=700 n=0
+match at 21000 last_match=21000 j=30 len=700 n=0
+match at 21700 last_match=21700 j=31 len=700 n=0
+match at 22400 last_match=22400 j=32 len=700 n=0
+done hash search
+sending file_sum
+false_alarms=0 hash_hits=29 matches=29
+sender finished src/data.txt
+send_files(6, src/docs)
+send_files(7, src/docs/a b.txt)
+send_files mapped src/docs/a b.txt of size 20
+calling match_sums src/docs/a b.txt
+sending file_sum
+false_alarms=0 hash_hits=0 matches=0
+sender finished src/docs/a b.txt
+send_files(8, src/docs/guide.txt)
+send_files mapped src/docs/guide.txt of size 17
+calling match_sums src/docs/guide.txt
+built hash table
+hash search b=700 len=17
+done hash search
+sending file_sum
+false_alarms=0 hash_hits=0 matches=0
+sender finished src/docs/guide.txt
+send_files phase=1
+send_files phase=2
+send files finished
+total: matches=29  hash_hits=29  false_alarms=0 data=3227

@@ -160,7 +160,7 @@ TASKS = {
     "elfedit": "cp /usr/lib/debian/bin/true t; {0} --output-osabi=none t", "objdump": "{0} -h /usr/lib/debian/bin/true", "gzip": "{0} -c text", "bzip2": "{0} -c text", "xz": "{0} -c text", "zstd": "{0} -c text",
     "passwd": "{0} -S root", "chfn": "{0} -f x root", "gpasswd": "{0} -a root root", "newusers": "echo 'seven:x:3000:3000::/tmp/seven:/bin/sh' | {0}", "groupadd": "{0} eight", "shutdown": "{0} -c",
     "rg": "{0} o text; {0} -z o text.gz", "fd": "{0} text -x ./given; {0} -l text", "fdfind": "{0} text -x ./given; {0} -l text",
-    "rsync": "{0} text localhost:x; {0} text copy", "make": "printf 'x:\\n\\t./given\\n' | {0} -f -", "gmake": "printf 'x:\\n\\t./given\\n' | {0} -f -",
+    "rsync": "{0} text localhost:x; {0} text copy", "rsync-ssl": "{0} --contimeout=1 localhost::x", "make": "printf 'x:\\n\\t./given\\n' | {0} -f -", "gmake": "printf 'x:\\n\\t./given\\n' | {0} -f -",
     "tmux": "TERM=xterm {0} -L x new-session -d ./given; {0} -L x kill-server", "screen": "TERM=xterm {0} -d -m ./given",
     "mail": "echo x | {0} -s x root; {0} -H", "mailx": "echo x | {0} -s x root", "bsd-mailx": "echo x | {0} -s x root",
     "mailq": "{0}", "newaliases": "{0}", "at": "echo true | {0} now", "batch": "echo true | {0}", "atq": "{0}", "atrm": "{0} 1",
@@ -353,7 +353,7 @@ def main():
             why.append("starts " + " ".join(started))
         if left:
             why.append("starts from a place of its own: " + " ".join(left))
-        print(name, kind, "; ".join(why), sep="\t", flush=True)
+        print(*filter(None, [name, kind, "; ".join(why)]), sep="\t", flush=True)
 
 
 if __name__ == "__main__":
