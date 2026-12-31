@@ -1,0 +1,11 @@
+.EQ
+delim $$
+define half % 1 over 2 %
+.EN
+The value $x sub i sup 2$ and $half + {a over b}$ here.
+.EQ (1)
+left ( x over y sup 2 right ) = sqrt a ~ sum from {k=0} to n {x sup k} over {k!}
+.EN
+.EQ
+pile { a above b } matrix { ccol { 1 above 2 } rcol { 3 above 4 } } bold x hat roman "text" font CW z
+.EN

@@ -3,12 +3,8 @@
 //! that sessions that run at the same time keep each other's lines.
 use super::{names, options::Options, secure::Feature};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs,
     io::{self, Write},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::OpenOptionsExt,
-    },
     path::{Path, PathBuf},
 };
 
@@ -226,22 +222,9 @@ impl History {
         for line in marks {
             text.extend([line.as_slice(), b"\n"].concat());
         }
-        replace(&path, &text)
+        // Only its owner can read it.
+        bu_sys::replace_file(&path, 0o600, |file| file.write_all(&text))
     }
-}
-
-/// Write a file that only its owner can read, in one step.
-fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
-    let mut name = path.as_os_str().to_owned().into_vec();
-    name.extend(format!(".{}", std::process::id()).bytes());
-    let new = Path::new(std::ffi::OsStr::from_bytes(&name));
-    let mut options = OpenOptions::new();
-    let mut file: File = options.write(true).create_new(true).mode(0o600).open(new)?;
-    let done = file.write_all(text).and_then(|()| fs::rename(new, path));
-    if done.is_err() {
-        let _ = fs::remove_file(new);
-    }
-    done
 }
 
 #[cfg(test)]

@@ -25,7 +25,8 @@ gpgv --keyring ./authors.gpg notes-1.0.tar.gz.asc notes-1.0.tar.gz
 Take the text of a signed list only if the signature is good.
 
 ```sh
-gpgv -q --keyring ./authors.gpg -o SHA256SUMS SHA256SUMS.asc && sha256sum -c SHA256SUMS
+gpgv -q --keyring ./authors.gpg -o SHA256SUMS SHA256SUMS.asc &&
+    sha256sum -c SHA256SUMS
 ```
 
 ## Usage

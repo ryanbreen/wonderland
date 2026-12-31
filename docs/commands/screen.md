@@ -65,7 +65,7 @@ defscrollback 10000
 altscreen on
 vbell off
 hardstatus alwayslastline
-hardstatus string "%{= kw}%H %{= kG}%-w%{= Gk}%n %t%{-}%+w %=%{= kw}%Y-%m-%d %0c"
+hardstatus string "%{= kw}%H %{= kG}%-w%{= Gk}%n %t%{-}%+w %=%m-%d %0c"
 bind ^r source ~/.screenrc
 screen -t shell 1
 screen -t log 2 tail -f /var/log/syslog

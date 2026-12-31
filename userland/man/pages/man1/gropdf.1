@@ -1,0 +1,102 @@
+.TH GROPDF 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+gropdf \- turn the output of troff into a PDF
+.SH SYNOPSIS
+\fBgropdf\fR [\fB\-dels\fR] [\fB\-I\fR \fIFOLDER\fR] [\fB\-p\fR \fIPAPER\fR] [\fB\-u\fR[\fIMAP\fR]] [\fIFILE\fR...]
+.SH DESCRIPTION
+Read the output of troff \-Tpdf from each FILE, or from standard input, and write a PDF
+to standard output. groff(1) does this by itself. Options for this program go through
+its \-P.
+.SH OPTIONS
+.TP
+\fB\-d\fR
+Leave the PDF uncompressed, so that it can be read.
+.TP
+\fB\-I\fR \fIFOLDER\fR
+Look for pictures in FOLDER before the current one. This option can be repeated.
+.TP
+\fB\-l\fR
+Make the pages wider than high.
+.TP
+\fB\-p\fR \fIPAPER\fR
+Use this paper, by a name or a height and a width, as grops(1) does.
+.TP
+\fB\-s\fR
+Say in a comment at the end how many pages there are.
+.TP
+\fB\-u\fR[\fIMAP\fR]
+Take the characters that the glyphs stand for from the CMap in the file MAP, or say
+nothing about them without MAP. They are for those who copy or search the text.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.PP
+\fB\-e\fR, \fB\-F\fR \fIFOLDER\fR, and \fB\-y\fR \fIFOUNDRY\fR are accepted and have no effect.
+.SH "MACROS FOR PDF"
+With \-Tpdf, a document has these macros:
+.TP
+\fB.pdfbookmark\fR [\fB\-T\fR \fITAG\fR] \fILEVEL TITLE\fR
+Add TITLE to the outline, at LEVEL, for this place.
+.TP
+\fB.pdfhref L\fR [\fB\-D\fR \fIPLACE\fR] [\fB\-F\fR \fIFILE\fR] [\fB\-P\fR \fIBEFORE\fR] [\fB\-A\fR \fIAFTER\fR] \fITEXT\fR
+Set TEXT as a link to PLACE in the document, or in the PDF with the name FILE.
+.TP
+\fB.pdfhref M\fR [\fB\-N\fR] \fIPLACE\fR
+Give this place a name.
+.TP
+\fB.pdfhref W\fR [\fB\-D\fR \fIADDRESS\fR] \fITEXT\fR
+Set TEXT as a link to an address of the web.
+.TP
+\fB.pdfinfo /\fIKEY VALUE\fR
+Say something of the document, such as its /Title or /Author.
+.TP
+\fB.pdfview\fR \fIWORDS\fR
+Say how a viewer opens the document, as in /PageMode /FullScreen.
+.TP
+\fB.pdfnote\fR [\fB\-T\fR \fITITLE\fR] \fITEXT\fR
+Leave a note in the page.
+.TP
+\fB.PDFPIC\fR [\fB\-L\fR|\fB\-C\fR|\fB\-R\fR|\fB\-I\fR \fIINDENT\fR] \fIFILE\fR [\fIWIDTH\fR [\fIHEIGHT\fR]]
+Put the first page of the PDF in FILE in the text.
+.TP
+\fB.pdfpagename\fR \fINAME\fR
+Name this page.
+.TP
+\fB.pdfswitchtopage\fR \fBbefore\fR|\fBafter\fR|\fBtop\fR|\fBbottom\fR [\fINAME\fR]
+Put the pages from here on in another place of the document.
+.TP
+\fB.pdfbackground\fR \fBpage\fR|\fBfill\fR|\fBbox\fR ...
+Color the pages, or draw a box behind the text.
+.TP
+\fB.pdftransition\fR ..., \fB.pdfpause\fR
+Say how the viewer goes to the next page, and where a presentation stops.
+.TP
+\fB.pdfmarksuspend\fR, \fB.pdfmarkrestart\fR
+Let a link stop at the end of a column, and go on at the top of the next one.
+.SH "EXIT STATUS"
+0 on success, 1 after a usage error, and 3 when the input is no output of troff.
+.SH ENVIRONMENT
+.TP
+.B GROPDF_NOSLIDE
+When set, make one page of each page, whatever .pdfpause says.
+.PP
+PAPERCONF and SOURCE_DATE_EPOCH mean what groff(1) says.
+.SH EXAMPLES
+.EX
+groff \-Tpdf \-P\-pa4 \-man draft.1 >draft.pdf
+.EE
+.SH LIMITS
+The PDF names its fonts and does not hold them. Every viewer has the 14 that PDF itself
+names: those of Times, Helvetica, and Courier, the symbols, and the dingbats. For
+another one, such as Palatino, a viewer without it takes one that is like it.
+.PP
+A mark that lets a viewer run a program or a script, or open a file, is left out with a
+warning. For a document that you trust, groff \-U keeps it. This program alone never does.
+.PP
+\&.pdfhref does not know the options \-X and \-F, and there are no tags or maps of
+references for other documents. A title in the outline keeps its letters as they are.
+.SH "SEE ALSO"
+groff(1), grops(1), troff(1)

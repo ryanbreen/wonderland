@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+a up 40 b down 40 c fwd 100 d back 50 e
+.EN
+holds.

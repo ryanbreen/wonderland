@@ -133,6 +133,7 @@ elfedit	link
 enosys	link
 env	link
 envsubst	link
+eqn	link
 ex	name	ex: another status
 exch	link
 expand	link
@@ -195,6 +196,10 @@ gpg-connect-agent	link
 gpgconf	fixed	starts from a place of its own: gpg gpg-agent pinentry
 gpgv	link
 grep	link
+groff	link
+gropdf	link
+grops	link
+grotty	link
 groupadd	link
 groupdel	link
 groupmems	none	no package of Debian 13 has it
@@ -349,6 +354,7 @@ nameif	link
 nano	link
 nc	link
 ncdu	link
+neqn	fixed	starts from a place of its own: eqn
 netstat	link
 newaliases	name	newaliases: as debian-newaliases it is sendmail
 newgidmap	link
@@ -365,7 +371,7 @@ nm	link
 nohup	link
 nologin	link
 nproc	link
-nroff	path	starts locale
+nroff	path	starts groff grotty locale troff; starts from a place of its own: groff grotty troff
 nsenter	link
 nslookup	link
 ntpd	link
@@ -384,6 +390,7 @@ patch	path	starts ed
 pathchk	link
 peekfd	link
 pgrep	link
+pic	link
 pidof	name	pidof: as debian-pidof it is killall5, which ends every process
 pidstat	link
 pidwait	name	pidwait --help: another output
@@ -394,8 +401,10 @@ pinky	link
 pipesz	link
 pkill	name	pkill --help: another output
 pmap	link
+post-grohtml	link
 poweroff	link
 pr	link
+preconv	link
 printenv	link
 printf	link
 prlimit	link
@@ -492,6 +501,7 @@ slabtop	link
 sleep	link
 snice	name	snice --version: another status
 socat	link
+soelim	link
 sort	link
 split	link
 ss	link
@@ -528,6 +538,7 @@ tac	link
 tail	link
 tar	path	starts bzip2 gzip lzop xz zstd
 taskset	link
+tbl	link
 tcpdump	link
 tee	link
 telinit	link
@@ -550,6 +561,7 @@ tr	link
 tracepath	link
 traceroute	link
 tree	link
+troff	link
 true	link
 truncate	link
 ts	link

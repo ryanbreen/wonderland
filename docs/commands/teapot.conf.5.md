@@ -406,7 +406,8 @@ location /drop/ {
 A location that keeps the answers of its server, and still has them for a day while the server is gone:
 
 ```
-proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m inactive=1d max_size=1g;
+proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m
+    inactive=1d max_size=1g;
 server {
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -468,7 +469,8 @@ A page there, index.html, can then have:
 ```
 <!--# block name="none" -->No news.<!--# endblock -->
 <!--# include virtual="/parts/news?user=$cookie_user" stub="none" -->
-<!--# if expr="$arg_lang = /^de/" -->Hallo<!--# else -->Hello<!--# endif -->
+<!--# if expr="$arg_lang = /^de/" -->Hallo
+<!--# else -->Hello<!--# endif -->
 ```
 
 Films that a player can begin anywhere, with at most 500 KB a second behind the first megabyte, and another page for old browsers:
@@ -522,8 +524,8 @@ Mail for users whose mailboxes are on several servers, where only clients with T
 mail {
     server_name mail.example.org;
     auth_http 127.0.0.1:9000/auth;
-    ssl_certificate /etc/letsencrypt/live/mail.example.org/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/mail.example.org/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
     server { listen 143; protocol imap; starttls only; }
     server { listen 993 ssl; protocol imap; }
     server { listen 587; protocol smtp; starttls only; }

@@ -1,0 +1,5 @@
+Before.
+.PS
+down; box "top"; arrow; box "end"
+.PE
+After.

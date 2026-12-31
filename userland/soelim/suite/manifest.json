@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "program": "soelim",
+  "binary": "soelim",
+  "provenance": "groff 1.23.0 soelim in the pinned Debian image",
+  "cases": [
+    {"id": "one", "argv": ["main"], "source": "gnu", "fixture": "files"},
+    {"id": "standard-input", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "input-between", "argv": ["part", "-", "open"], "source": "gnu", "fixture": "files"},
+    {"id": "nested", "argv": ["deep"], "source": "gnu", "fixture": "files"},
+    {"id": "no-end-of-line", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "names", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "forms", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "old-forms", "argv": ["-C"], "source": "gnu", "fixture": "files"},
+    {"id": "no-name", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "lines", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "folders", "argv": ["-I", "sub", "-I", "."], "source": "gnu", "fixture": "files"},
+    {"id": "quiet", "argv": ["-r", "main"], "source": "gnu", "fixture": "files"},
+    {"id": "tex", "argv": ["-t", "main"], "source": "gnu", "fixture": "files"},
+    {"id": "bytes", "argv": ["codes"], "source": "gnu", "fixture": "files"},
+    {"id": "missing-inside", "argv": [], "source": "gnu", "fixture": "files"},
+    {"id": "missing", "argv": ["none", "main"], "source": "gnu", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"},
+    {"id": "loop", "argv": ["-r", "loop"], "source": "manual", "fixture": "files"}
+  ]
+}

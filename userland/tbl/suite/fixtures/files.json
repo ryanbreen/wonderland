@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "main",
+      "text": "Text\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "table",
+      "text": ".TS\nl l.\na\tb\n.TE\n",
+      "mtime": 1700000000
+    }
+  ]
+}

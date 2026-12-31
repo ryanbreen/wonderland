@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+sum from {i = 0} to n x sub i = prod from 1 to n y
+.EN
+holds.

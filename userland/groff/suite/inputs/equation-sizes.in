@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+x + size +4 y + size 6 z + size 10 w
+.EN
+holds.

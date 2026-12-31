@@ -1,0 +1,9 @@
+usage: tbl [-C] [FILE...]
+usage: tbl {-v | --version}
+usage: tbl --help
+
+Turn the tables between .TS and .TE in each FILE, or standard input, into roff.
+
+  -C                  know .TS and .TE whatever character follows them
+  -v, --version       show the version and exit
+      --help          show this help and exit

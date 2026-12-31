@@ -1,0 +1,130 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 5 23 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 5 44 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 1 1 visible true
+2|3 Pot
+3|*****
+5|Warm the pot.
+7|Step 1.
+8|Step 2.
+9|Step 3.
+10|Step 4.
+11|Step 5.
+12|Step 6.
+13|-----Info: (tea)Pot, 27 lines --Top-------------------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 5 44 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 15 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+14|Set variable:
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 26 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+14|Set variable: scroll-step
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 31 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+14|Set scroll-step to value (1):
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 5 44 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 15 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+14|Set variable:
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 14 40 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+14|Set follow-strategy to value (remain):
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 5 44 visible true
+2|Tea
+3|***
+5|How to make tea.  See Water, for heat, and the pot.
+7|* Leaves          What to buy.
+8|* Water           How hot.
+9|* Pot             What to brew in.
+10|* Biscuits                    Another manual.
+11|* Index           Where things are.
+13|-----Info: (tea)Top, 12 lines --All-------------------------
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

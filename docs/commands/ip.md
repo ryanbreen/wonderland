@@ -44,8 +44,10 @@ Protect all that goes between two hosts, seen from the first one, with keys from
 
 ```sh
 ip -batch /etc/ipsec.keys
-ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out tmpl proto esp reqid 1 mode transport
-ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out \
+    tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in \
+    tmpl proto esp reqid 1 mode transport
 ```
 
 ## Usage

@@ -1,0 +1,12 @@
+.PS
+define twice { print $1 * 2; print "$2" }
+twice(4, five)
+undef twice
+x = 1
+{ x := 2 }
+print x
+[ x = 7 ]
+print x
+if x > 1 then { print "more" } else { print "less" }
+for i = 2 to 9 by *2 do { print i }
+.PE

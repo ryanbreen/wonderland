@@ -129,6 +129,7 @@ elfedit
 enosys
 env
 envsubst
+eqn
 ex
 exch
 expand
@@ -189,6 +190,10 @@ gpg-connect-agent
 gpgconf
 gpgv
 grep
+groff
+gropdf
+grops
+grotty
 groupadd
 groupdel
 groupmems
@@ -337,6 +342,7 @@ nameif
 nano
 nc
 ncdu
+neqn
 netstat
 newgidmap
 newgrp
@@ -370,6 +376,7 @@ patch
 pathchk
 peekfd
 pgrep
+pic
 pidof
 pidstat
 pidwait
@@ -380,8 +387,10 @@ pinky
 pipesz
 pkill
 pmap
+post-grohtml
 poweroff
 pr
+preconv
 printenv
 printf
 prlimit
@@ -477,6 +486,7 @@ slabtop
 sleep
 snice
 socat
+soelim
 sort
 split
 ss
@@ -513,6 +523,7 @@ tac
 tail
 tar
 taskset
+tbl
 tcpdump
 teapot
 tee
@@ -537,6 +548,7 @@ tr
 tracepath
 traceroute
 tree
+troff
 true
 truncate
 ts

@@ -1,0 +1,24 @@
+.lf 1 -
+a
+.if !d TS \{\
+.de TS
+..
+.\}
+.if !d T& \{\
+.de T&
+..
+.\}
+.if !d TE \{\
+.de TE
+..
+.\}
+.TS
+.lf 6
+.TE
+.TS
+.lf 10
+.TE
+.TS
+.lf 14
+.TE
+b

@@ -1,0 +1,8 @@
+Before.
+.TS
+allbox;
+c c c.
+a	bb	ccc
+dddd	e	f
+.TE
+After.

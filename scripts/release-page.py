@@ -218,9 +218,7 @@ class Core:
                     suite.missing_modes.add(match[1])
         # Only the refused switch is a tested refusal, even in a cluster.
         declared = {
-            "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z",
-                    "refuse-c": "-c", "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u",
-                    "refuse-w": "-W"},
+            "man": {"refuse-c": "-c", "refuse-d": "-d", "refuse-u": "-u", "refuse-w": "-W"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},
             "xz": {c: "--" + c for c in ("x86", "arm", "arm64", "armthumb", "ia64",
@@ -230,7 +228,7 @@ class Core:
             if (case in (self.cases[command] or [])
                     and suite.cases.get(case, ("",))[0] == "pass"
                     and (root / f"golden/{case}.status").read_text().strip() in ("1", "2")
-                    and re.search(rb"not supported|unsupported output device|unknown option",
+                    and re.search(rb"not supported|unknown option",
                                   (root / f"golden/{case}.err").read_bytes())):
                 suite.refusals.add(name)
 

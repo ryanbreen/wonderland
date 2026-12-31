@@ -49,6 +49,21 @@ fn documented_format() {
     );
 }
 
+/// A home folder is a hierarchy when the user names it, also for one page.
+#[test]
+fn one_page_of_a_home_folder() {
+    let host = sample("mandb-home");
+    let file = host.path("m/man1/z.1");
+    let home = host.path("m");
+    let variables = [("HOME", &*home)];
+    assert_eq!(host.with(BIN, &["-cq", "m"], &variables, b"").0, 0);
+    host.file("m/man1/a.1", page("a, b", "two"));
+    let args = ["-f", &*file];
+    let variables = [("HOME", &*home), ("MANPATH", &*home)];
+    assert_eq!(host.with(BIN, &args, &variables, b"").0, 0);
+    assert_eq!(names(&host, "m/index.db"), ["a|A|one", "b|C|", "z|B|two"]);
+}
+
 /// A file name need not be UTF-8. macOS has no such names.
 #[cfg(not(target_os = "macos"))]
 #[test]

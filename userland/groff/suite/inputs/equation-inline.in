@@ -1,0 +1,9 @@
+.EQ
+delim $$
+.EN
+The value $x sup 2$ and $a over b$ here, and
+$c$.
+.EQ
+delim off
+.EN
+It costs $5.

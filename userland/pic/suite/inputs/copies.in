@@ -1,0 +1,9 @@
+.PS
+copy "part"
+print last circle.x
+copy thru { print $1 + $2 } until "end"
+1 2
+3 4
+end
+print "done"
+.PE

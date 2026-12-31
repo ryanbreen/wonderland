@@ -1,0 +1,4 @@
+.sy echo no
+.pso echo no
+.open x y
+text

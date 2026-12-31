@@ -7,6 +7,7 @@ use bu_man::{
     search::{glob, load},
 };
 use bu_regex::Regex;
+use bu_roff::Named;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -49,6 +50,14 @@ impl Page {
         }
         let parts = [self.name.as_bytes(), b"(", self.extension.as_bytes(), b")"];
         OsString::from_vec(parts.concat())
+    }
+
+    /// Its name without the section, which the name of a file can end in.
+    pub fn base(&self) -> &OsStr {
+        match self.extension.is_empty() {
+            true => Path::new(&self.name).file_stem().unwrap_or(&self.name),
+            false => &self.name,
+        }
     }
 
     fn at(root: &Path, file: PathBuf) -> Option<Self> {
@@ -304,7 +313,11 @@ fn from_index(root: &Path, entry: &Entry) -> Option<Page> {
 /// that lead to another, or `None` after saying why it leads nowhere: the reference
 /// passes over such a page as if it were missing. Nothing reads the file again,
 /// since it may be a pipe.
-pub fn resolve(command: &str, found: &Page) -> Option<(PathBuf, io::Result<Vec<u8>>)> {
+pub fn resolve(
+    command: &str,
+    found: &Page,
+    named: &Named,
+) -> Option<(PathBuf, io::Result<Vec<u8>>)> {
     let mut file = found.file.clone();
     let mut text = match page::read(&file) {
         Ok(text) => text,
@@ -313,7 +326,7 @@ pub fn resolve(command: &str, found: &Page) -> Option<(PathBuf, io::Result<Vec<u
         Err(e) => return Some((file, Err(e))),
     };
     if page::alias(&text).is_some() {
-        match page::follow(&found.file, text.clone(), &found.root) {
+        match page::follow(&found.file, text.clone(), &found.root, named) {
             Ok(Ok(target)) => (file, text) = target,
             Ok(Err(name)) => {
                 let name = name.as_bytes();

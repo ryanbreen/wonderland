@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "main",
+      "text": "The rule\n.EQ\nx = 1\n.EN\nholds.\n",
+      "mtime": 1700000000
+    }
+  ]
+}

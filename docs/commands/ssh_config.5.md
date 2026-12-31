@@ -438,7 +438,7 @@ KnownHostsCommand has all of these, and:
 ```
     %H   the name or the address to look for, as in a line of known_hosts
     %I   why it runs: ORDER before the server shows a key, HOSTNAME for
-         the name of the host, or ADDRESS for its address with CheckHostIP
+         its name, or ADDRESS for its address with CheckHostIP
     %f   the fingerprint of the key, or NONE with ORDER
     %K   the key in base64, or NONE
     %t   the kind of the key, such as ssh-ed25519, or NONE

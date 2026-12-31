@@ -1,0 +1,5 @@
+marks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 neqn -TMathML	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+mistake	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 neqn -TMathML	groff-base 1.23.0-9; manual: the messages are worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 neqn -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 neqn --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 neqn --version	groff-base 1.23.0-9; manual: the version is our own

@@ -19,13 +19,15 @@ rsync-ssl files.example.com::
 Copy a module from a server with an authority of its own:
 
 ```
-RSYNC_SSL_CA_CERT=ours.pem rsync-ssl -a files.example.com::photos/ photos/
+RSYNC_SSL_CA_CERT=ours.pem \
+    rsync-ssl -a files.example.com::photos/ photos/
 ```
 
 Answer for a daemon on the same computer:
 
 ```sh
-socat OPENSSL-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 TCP:127.0.0.1:873
+socat OPENSSL-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 \
+    TCP:127.0.0.1:873
 ```
 
 ## Usage

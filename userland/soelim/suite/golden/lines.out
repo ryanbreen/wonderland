@@ -1,0 +1,8 @@
+.lf 1 stdin
+.lf 50 other
+a
+.lf 1 ./part
+inside one
+inside two
+.lf 52 other
+b

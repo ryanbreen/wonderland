@@ -431,6 +431,8 @@ fn shell(program: &str, case: &Case) -> bool {
                             | "history-file"
                             | "secure-allow"
                     )
+                    // What says how to open a link.
+                    || case.env.keys().any(|name| name.starts_with("LESS_OSC8_"))
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
             "zip" => case.argv.iter().any(|a| a == "-TT"),

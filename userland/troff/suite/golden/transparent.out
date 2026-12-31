@@ -1,0 +1,30 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+x X here
+x font 5 TR
+f5
+s10000
+V12000
+H72000
+md
+DFd
+tte
+H79070
+txt
+n12000 0
+x X there
+V24000
+H72000
+V24000
+H72000
+x X ps: exec x
+V24000
+H72000
+x X ps: exec y
+tz
+n12000 0
+x trailer
+V792000
+x stop

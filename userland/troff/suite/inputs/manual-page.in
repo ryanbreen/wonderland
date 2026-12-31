@@ -1,0 +1,12 @@
+.TH LAMP 1 "2026-01-02" "lamp 1.2" "User Commands"
+.PP
+.B lamp
+[\fB\-b\fR \fILEVEL\fR] \fIROOM\fR...
+.PP
+Turn on the light in each
+.IR ROOM .
+.in +2n
+A paragraph further in, with words to spare for a second line too.
+.EX
+lamp \-b 3 hall
+.EE

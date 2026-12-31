@@ -1,0 +1,10 @@
+one \fBtwo\fP \f[CR]three\fP \fHfour\fP
+.fam H
+five \fIsix\fP
+.fam C
+seven
+.ps 14
+.vs 18
+eight
+.br
+nine

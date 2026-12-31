@@ -1,0 +1,11 @@
+.ce
+A Title in the Middle
+.sp
+.PP
+This paragraph has enough words to fill more than one line of the page, so that the
+formatter has to break it, to hyphenate an unquestionably long word, and to adjust
+the spaces between the words on each of its lines until the right margin is even.
+.ti +2m
+AVAST, \fIfirst office\fP and \fBsecond flight\fP: kerning, ligatures, and fonts.
+.br
+\s+4large\s0 and \s-2small\s0, up and \v'2p'down\v'-2p', \(em \(co \(bu \['e].

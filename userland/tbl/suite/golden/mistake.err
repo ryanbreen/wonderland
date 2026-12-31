@@ -1,0 +1,3 @@
+{prog}:<standard input>:6: error: unrecognized global option 'boxx'; giving up on this table
+{prog}:<standard input>:10: error: unrecognized column classifier 'q'; giving up on this table
+{prog}:<standard input>:14: error: end of input while processing table format; giving up on this table

@@ -1,0 +1,8 @@
+Before.
+.TS
+n n a.
+1.5	1,234.5	x
+22.25	(12)	yy
+abc	.5	zzz
+.TE
+After.

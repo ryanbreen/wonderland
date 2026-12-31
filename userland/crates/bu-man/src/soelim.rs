@@ -1,6 +1,7 @@
 //! Replacing `.so` requests with the files they name (zsoelim(1)). A `.lf`
 //! request before and after each file keeps a formatter's messages right.
 use crate::{command, page};
+use bu_roff::Reach;
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -37,6 +38,8 @@ pub struct Expander<'a> {
     pub hierarchies: Vec<PathBuf>,
     /// The directory in which any name is looked up last.
     pub root: Option<PathBuf>,
+    /// The files that the text may name.
+    pub reach: Reach,
 }
 
 fn control<'a>(line: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
@@ -177,11 +180,12 @@ impl Expander<'_> {
         let last = self.root.iter().map(|root| page::find(&root.join(path)));
         let mut problem = io::Error::from(io::ErrorKind::NotFound);
         for found in here.into_iter().chain(hierarchies).chain(last) {
-            match found {
-                Ok(file) => {
-                    page::regular(&file)?;
-                    return page::read(&file);
-                }
+            let opened = found.and_then(|file| {
+                bu_roff::regular(&file)?;
+                Ok((self.reach.open(&file)?, file))
+            });
+            match opened {
+                Ok((open, file)) => return page::read_open(open, &file),
                 // One that cannot be read says more than one that is missing.
                 Err(e) if problem.kind() == io::ErrorKind::NotFound => problem = e,
                 Err(_) => (),

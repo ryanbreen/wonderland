@@ -1,0 +1,6 @@
+Before.
+.TS
+lb li lfB.
+bold	slanted	also bold
+.TE
+After.

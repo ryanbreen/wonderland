@@ -1,0 +1,7 @@
+page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf -d	groff 1.23.0-9; manual: the reference puts fonts into its documents, and the pages were compared as images and as text
+drawings	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf -d	groff 1.23.0-9; manual: the reference puts fonts into its documents, and the pages were compared as images and as text
+compressed	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf -pa4 -l	groff 1.23.0-9; manual: the reference puts fonts into its documents, and the pages were compared as images and as text
+no-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf text	groff 1.23.0-9; manual: the message is worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf -q	groff 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf --help	groff 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 gropdf --version	groff 1.23.0-9; manual: the version is our own

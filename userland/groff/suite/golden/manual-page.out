@@ -1,0 +1,13 @@
+[4mLAMP[24m(1)                          User Commands                         [4mLAMP[24m(1)
+
+[1mNAME[0m
+       lamp - turn a light on
+
+[1mSYNOPSIS[0m
+       [1mlamp [22m[[1m-b [4m[22mLEVEL[24m] [4mROOM[24m...
+
+[1mOPTIONS[0m
+       [1m-b [4m[22mLEVEL[0m
+              How bright it is, from 1 to 9.
+
+lamp 1.2                          2026-01-02                           [4mLAMP[24m(1)

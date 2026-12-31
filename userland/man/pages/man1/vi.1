@@ -1315,7 +1315,9 @@ Make the folder yourself, or in the startup file:
 .IP
 .EX
 set undodir=~/.vim/undo undofile
-if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
+if !isdirectory(&undodir)
+  call mkdir(&undodir, "p", 0700)
+endif
 .EE
 .SH LIMITS
 .IP \(bu 2
@@ -1546,7 +1548,8 @@ endfunction
 function! s:Comment() range abort
   for row in range(a:firstline, a:lastline)
     let text = getline(row)
-    call setline(row, text =~# "^#" ? substitute(text, "^# \e\e?", "", "") : "# " . text)
+    let bare = substitute(text, "^# \e\e?", "", "")
+    call setline(row, text =~# "^#" ? bare : "# " . text)
   endfor
 endfunction
 set laststatus=2 statusline=%f\e %{Kind()}%=%l
