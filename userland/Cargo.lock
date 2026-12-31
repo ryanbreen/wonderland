@@ -524,6 +524,18 @@ name = "bu-calls"
 version = "0.1.0"
 
 [[package]]
+name = "bu-card"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-damage",
+ "bu-hash",
+ "bu-secret",
+ "bu-sys",
+ "bu-testcard",
+]
+
+[[package]]
 name = "bu-case"
 version = "0.1.0"
 dependencies = [
