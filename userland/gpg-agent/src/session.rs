@@ -44,18 +44,19 @@ const HELP: &[&str] = &[
     "PKSIGN [NONCE]",
     "PKDECRYPT",
     "GENKEY [--no-protection] [--preset] [--inq-passwd] [--passwd-nonce=N] [--timestamp=TIME] [NONCE]",
-    "READKEY [--no-data] [--format=ssh] GRIP",
+    "READKEY [--no-data] [--format=ssh] GRIP | --card KEY",
     "GET_PASSPHRASE [--data] [--check] [--no-ask] [--repeat[=N]] [--newsymkey] ID [ERROR PROMPT TEXT]",
     "PRESET_PASSPHRASE [--inquire] [--restricted] GRIP SECONDS [PASSPHRASE]",
     "CLEAR_PASSPHRASE [--mode=normal|ssh] ID",
     "GET_CONFIRMATION TEXT",
     "LISTTRUSTED",
     "MARKTRUSTED FINGERPRINT S|P NAME",
-    "LEARN",
+    "LEARN [--send] [--sendinfo] [--force]",
     "PASSWD [--cache-nonce=N] [--passwd-nonce=N] [--preset] [--verify] GRIP",
     "INPUT",
     "OUTPUT",
     "SCD COMMAND",
+    "KEYTOCARD [--force] GRIP SERIAL KEY [TIME [WRAPS]]",
     "KEYWRAP_KEY [--clear] --import|--export",
     "IMPORT_KEY [--unattended] [--force] [--timestamp=TIME] [NONCE]",
     "EXPORT_KEY [--cache-nonce=N] [--openpgp | --mode1003] GRIP",
@@ -96,7 +97,7 @@ fn bad(extra: &'static str) -> Fault {
 fn gone(_: std::io::Error) -> Fault {
     Fault::new(AGENT, fault::WRITE)
 }
-fn text(raw: &[u8]) -> String {
+pub fn text(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw).into_owned()
 }
 /// A keygrip, or the digits of a fingerprint.
@@ -108,7 +109,7 @@ fn digits(raw: &[u8], sizes: &[usize], extra: &'static str) -> Result<Vec<u8>> {
     let own = unhex(own).filter(|own| sizes.contains(&own.len()));
     own.ok_or_else(|| bad(extra))
 }
-fn grip(raw: &[u8]) -> Result<Vec<u8>> {
+pub fn grip(raw: &[u8]) -> Result<Vec<u8>> {
     digits(raw, &[20], "invalid length of keygrip")
 }
 fn number(raw: &[u8]) -> Option<i64> {
@@ -125,7 +126,7 @@ fn filled(raw: &[u8], size: usize) -> Vec<u8> {
     own.extend(raw);
     own
 }
-fn canonical(own: &Item) -> Secret {
+pub fn canonical(own: &Item) -> Secret {
     let mut out = Secret(Vec::with_capacity(own.size()));
     own.canonical(&mut out.0);
     out
@@ -142,6 +143,7 @@ pub struct Session {
     preset: Option<u32>,
     skips_cache: bool,
     ephemeral: bool,
+    card: crate::card::Talk,
 }
 /// What becomes of the talk after a command.
 enum Next {
@@ -157,10 +159,10 @@ impl From<()> for Next {
 /// The words of a command, once its options are taken.
 pub struct Words<'a> {
     given: Vec<(String, Option<String>)>,
-    rest: &'a [u8],
+    pub rest: &'a [u8],
 }
 impl<'a> Words<'a> {
-    fn new(line: &'a [u8]) -> Self {
+    pub fn new(line: &'a [u8]) -> Self {
         let (given, rest) = options(line);
         Self { given, rest }
     }
@@ -175,7 +177,7 @@ impl<'a> Words<'a> {
     pub fn grip(&self) -> Result<Vec<u8>> {
         grip(self.rest)
     }
-    fn next(&mut self) -> Option<&'a [u8]> {
+    pub fn next(&mut self) -> Option<&'a [u8]> {
         let end = self.rest.iter().position(|b| *b == b' ');
         let (own, rest) = self.rest.split_at(end.unwrap_or(self.rest.len()));
         self.rest = rest.trim_ascii_start();
@@ -247,8 +249,9 @@ impl Session {
             "OPTION" => self.option(agent, client, rest)?.into(),
             "GETINFO" => self.info(agent, client, rest)?.into(),
             "GETEVENTCOUNTER" => {
-                let [any, key] = [&agent.any, &agent.key].map(|own| own.load(Ordering::Relaxed));
-                status(client, "EVENTCOUNTER", &format!("{any} {key} 0"))?.into()
+                let all = [&agent.any, &agent.key, &agent.card];
+                let [any, key, card] = all.map(|own| own.load(Ordering::Relaxed));
+                status(client, "EVENTCOUNTER", &format!("{any} {key} {card}"))?.into()
             }
             "ISTRUSTED" => {
                 let own = agent.trusts(&digits(rest, &[20, 32], "invalid fingerprint")?)?;
@@ -333,8 +336,12 @@ impl Session {
             }
             "RELOADAGENT" => agent.reload().into(),
             "KEYATTR" => self.attribute(agent, client, rest)?.into(),
-            // There is no program for cards.
-            "SCD" | "LEARN" => return Err(Fault::new(AGENT, fault::NO_CARDS)),
+            "SCD" => self.card.command(agent, client, rest)?.into(),
+            "LEARN" => agent.learn(client, &Words::new(rest))?.into(),
+            "KEYTOCARD" => {
+                let about = std::mem::take(&mut self.about);
+                agent.to_card(client, &about, Words::new(rest))?.into()
+            }
             _ => return Err(Fault::new(AGENT, fault::UNKNOWN)),
         })
     }
@@ -444,7 +451,7 @@ impl Session {
             "pid" => std::process::id().to_string(),
             "socket_name" => socket(bu_assuan::place::AGENT)?,
             "ssh_socket_name" => socket(bu_assuan::place::SSH)?,
-            "scd_running" => return yes(false),
+            "scd_running" => return yes(true),
             "s2k_count" => store::effort().to_string(),
             "s2k_count_cal" => store::measured().to_string(),
             "s2k_time" => {
@@ -510,6 +517,11 @@ impl Session {
                 return Err(Fault::new(AGENT, fault::FORBIDDEN));
             }
             let mut all = agent.store.grips();
+            for (_, _, own) in agent.card_keys().map(|own| own.1).unwrap_or_default() {
+                if !all.contains(&own) {
+                    all.push(own);
+                }
+            }
             let most = number(words.value("list").as_bytes()).filter(|own| *own > 0);
             let most = most.unwrap_or(i64::MAX) as usize;
             let is_short = all.len() > most;
@@ -528,7 +540,7 @@ impl Session {
             };
             let own = match kept.form {
                 Form::Open(_) => "clear",
-                Form::Card => "shadowed",
+                Form::Card(_) => "shadowed",
                 _ => "protected",
             };
             return status(client, "KEYFILEINFO", own);
@@ -539,6 +551,14 @@ impl Session {
         while let Some(own) = next {
             is_there |= agent.store.path(&own).exists();
             next = words.next().map(grip).transpose()?;
+        }
+        let all = [text(rest)];
+        if !is_there {
+            // The card in the reader may have what no file knows of.
+            let all = all[0].split_ascii_whitespace().filter_map(|own| unhex(own.as_bytes()));
+            let known = agent.card_keys().map(|own| own.1).unwrap_or_default();
+            let mut all = all.filter(|own| known.iter().any(|key| key.2 == *own));
+            is_there = all.next().is_some();
         }
         if is_there {
             Ok(())
@@ -573,25 +593,23 @@ impl Session {
         let grip = self.grip.clone().ok_or(none)?;
         let about = std::mem::take(&mut self.about);
         // A key that is not there says more than a digest that is not.
-        agent.found(&grip)?;
+        if agent.found(&grip).is_err() && !agent.has_card_with(&grip) {
+            return Err(Fault::new(AGENT, fault::NO_SECRET));
+        }
         let Some((hash, digest)) = &self.hash else {
             return Err(Fault::new(1, fault::NO_HASH));
         };
         let mut words = Words::new(rest);
         let nonce = text(words.next().unwrap_or_default());
-        let own = agent.open(
-            client,
-            &Wish {
-                nonce: &nonce,
-                about: &about,
-                uses: true,
-                signs: true,
-                skips_cache: self.skips_cache,
-                ..Wish::of(&grip)
-            },
-        )?;
-        let key = &own.key.key;
-        let made = own.key.sign(*hash, digest).map_err(failed)?;
+        let wish = Wish {
+            nonce: &nonce,
+            about: &about,
+            uses: true,
+            signs: true,
+            skips_cache: self.skips_cache,
+            ..Wish::of(&grip)
+        };
+        let (key, made) = agent.signature(client, &wish, *hash, digest)?;
         let modulus = algorithm::plain(key.numbers.first().map_or(&[][..], |own| own)).len();
         let (name, all) = match (key.algorithm, &made[..]) {
             (algorithm::EDDSA, [r, s]) => {
@@ -623,14 +641,18 @@ impl Session {
         let list = list.ok_or(Fault::new(1, fault::INVALID_OBJECT))?;
         let mut inner = list.list().unwrap_or_default().iter().skip(1);
         let inner = inner.find(|own| own.name() != b"flags").ok_or_else(wrong)?;
-        let own = agent.open(
-            client,
-            &Wish {
-                about: &about,
-                uses: true,
-                ..Wish::of(&grip)
-            },
-        )?;
+        let wish = Wish {
+            about: &about,
+            uses: true,
+            ..Wish::of(&grip)
+        };
+        if let Some((_, shadow)) = agent.in_card(client, &wish)? {
+            let made = agent.card_open(client, &shadow, inner)?;
+            // The card took the padding away.
+            status(client, "PADDING", "0")?;
+            return value(client, &made);
+        }
+        let own = agent.open(client, &wish)?;
         let of = |name: &str| inner.value(name).map(<[u8]>::to_vec).ok_or_else(wrong);
         let not = || Fault::new(AGENT, fault::BAD_KEY);
         let made = match (inner.name(), own.key.key.algorithm) {
@@ -653,11 +675,7 @@ impl Session {
             b"ecdh" => made,
             _ => Secret(signed(&made)),
         };
-        let mut all = Secret(Vec::with_capacity(made.len() + 32));
-        all.0.extend(format!("(5:value{}:", made.len()).bytes());
-        all.0.extend(&made[..]);
-        all.0.push(b')');
-        data(client, &all)
+        value(client, &made)
     }
     /// The passphrase for a new key, and whether it came from somewhere else than its user.
     fn fresh(agent: &Agent, client: &mut Client, words: &Words<'_>, nonce: &str) -> Result<Typed> {
@@ -722,9 +740,9 @@ impl Session {
         data(client, &canonical(&own))
     }
     fn read(&self, agent: &Agent, client: &mut Client, rest: &[u8]) -> Result<()> {
-        let words = Words::new(rest);
+        let mut words = Words::new(rest);
         if words.has("card") {
-            return Err(Fault::new(AGENT, fault::NO_CARDS));
+            return agent.card_key(client, &mut words);
         }
         let grip = grip(words.rest)?;
         let Ok((key, _)) = agent.found(&grip) else {
@@ -735,10 +753,8 @@ impl Session {
         }
         let not = || Fault::new(AGENT, fault::NO_ALGORITHM);
         if words.value("format") == "ssh" {
-            let own = key.ssh().ok_or_else(not)?;
-            let name = bu_ssh::wire::Fields(&own).string().map_err(|_| not())?;
-            let own = text(&bu_ssh::key::encode(&own));
-            return data(client, format!("{} {own} (none)", text(name)).as_bytes());
+            let own = for_ssh(&key, "(none)").ok_or_else(not)?;
+            return data(client, own.as_bytes());
         }
         let own = public(&key).ok_or_else(not)?;
         data(client, &canonical(&own))
@@ -1001,7 +1017,7 @@ impl Session {
         let grip = grip(words.rest)?;
         let about = std::mem::take(&mut self.about);
         let (_, kept) = agent.found(&grip)?;
-        let is_card = matches!(kept.form, Form::Card);
+        let is_card = matches!(kept.form, Form::Card(_));
         if words.has("stub-only") && !is_card {
             return Err(Fault::new(AGENT, fault::FORBIDDEN));
         }
@@ -1091,8 +1107,23 @@ impl Session {
     }
 }
 
+/// The line of a public key for ssh.
+pub fn for_ssh(key: &PublicKey, comment: &str) -> Option<String> {
+    let own = key.ssh()?;
+    let name = bu_ssh::wire::Fields(&own).string().ok()?;
+    let own = text(&bu_ssh::key::encode(&own));
+    Some(format!("{} {own} {comment}", text(name)))
+}
+/// What came out of a message, as a program gets it.
+fn value(client: &mut Client, own: &[u8]) -> Result<()> {
+    let mut all = Secret(Vec::with_capacity(own.len() + 32));
+    all.0.extend(format!("(5:value{}:", own.len()).bytes());
+    all.0.extend(own);
+    all.0.push(b')');
+    data(client, &all)
+}
 /// A public key as other programs get it.
-fn public(key: &PublicKey) -> Option<Item> {
+pub fn public(key: &PublicKey) -> Option<Item> {
     let own = vec![atom("public-key"), Item::List(store::public(key)?)];
     Some(Item::List(own))
 }
@@ -1126,7 +1157,7 @@ fn made_of(raw: &[u8]) -> Result<Make> {
     }
 }
 /// The time of a new key, in the form 20260101T000000.
-fn time(own: &str) -> Result<u32> {
+pub fn time(own: &str) -> Result<u32> {
     let own = match own.split_once('T') {
         Some((day, clock)) => seconds(day, clock).ok_or_else(|| bad("invalid time value"))?,
         None if own.is_empty() => bu_pgp::say::now(),
@@ -1183,7 +1214,7 @@ fn flags(client: &mut Client, all: &[String]) -> Result<()> {
         .try_for_each(|own| status(client, "TRUSTLISTFLAG", own))
 }
 /// Ask the program for something, and say how much of it there can be.
-fn inquire(client: &mut Client, what: &str, most: usize, says: bool) -> Result<Secret> {
+pub fn inquire(client: &mut Client, what: &str, most: usize, says: bool) -> Result<Secret> {
     if says {
         status(client, "INQUIRE_MAXLEN", &most.to_string())?;
     }

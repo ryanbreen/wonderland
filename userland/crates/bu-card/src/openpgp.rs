@@ -516,8 +516,19 @@ impl OpenPgp {
     }
     /// Take PINs as they are, or as what becomes of them. Both PINs are as in a new card then.
     pub fn derive(&mut self, how: Option<[[u8; 8]; 3]>) -> Result<()> {
-        let mut own = None;
-        let raw = match how {
+        self.derive_raw(&Self::derivation(how))
+    }
+    /// The same with the value of the object as someone else made it.
+    pub fn derive_raw(&mut self, raw: &[u8]) -> Result<()> {
+        let own = Derived::read(raw)?;
+        self.put(0xf9, raw)?;
+        self.derived = own;
+        self.forget();
+        Ok(())
+    }
+    /// What a card is told for this, with the two PINs of a new card in it.
+    pub fn derivation(how: Option<[[u8; 8]; 3]>) -> Vec<u8> {
+        match how {
             None => value(0x81, &[0]),
             Some(salts) => {
                 let new = Derived {
@@ -532,14 +543,9 @@ impl OpenPgp {
                 }
                 parts.push(value(0x87, &new.word(0, b"123456")));
                 parts.push(value(0x88, &new.word(2, b"12345678")));
-                own = Some(new);
                 parts.concat()
             }
-        };
-        self.put(0xf9, &raw)?;
-        self.derived = own;
-        self.forget();
-        Ok(())
+        }
     }
 
     /// The public key of a slot, if it has one (section 7.2.14).

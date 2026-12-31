@@ -159,7 +159,34 @@ pub enum Form {
     /// As an agent guards it.
     Sealed(Sealed),
     /// The file says that the key is in a card.
-    Card,
+    Card(Shadow),
+}
+/// Which card has a key: its serial number, and the name of the place there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shadow {
+    pub serial: Vec<u8>,
+    pub place: String,
+}
+impl Shadow {
+    fn read(inner: &Item) -> Option<Self> {
+        let own = inner.find("shadowed")?.list()?;
+        // The word in front says how the list behind it is made.
+        let own = own.get(2).filter(|_| own[1].bytes() == Some(b"t1-v1"))?;
+        Some(Self {
+            serial: own.list()?.first()?.bytes()?.to_vec(),
+            place: own.list()?.get(1)?.text()?.into(),
+        })
+    }
+    /// The text of a file for a key that is there.
+    pub fn told(&self, key: &PublicKey) -> Result<Secret> {
+        let mut all = public(key).ok_or_else(|| not("Unsupported algorithm"))?;
+        all.push(Item::List(vec![
+            atom("shadowed"),
+            atom("t1-v1"),
+            Item::List(vec![atom(&self.serial), atom(&self.place)]),
+        ]));
+        Ok(form(&told("shadowed-private-key", all)))
+    }
 }
 /// The numbers of a key under AES-128 in the mode OCB, with a passphrase that is hashed many times.
 pub struct Sealed {
@@ -190,7 +217,7 @@ fn names(algorithm: u8) -> (&'static str, &'static str, &'static str) {
 fn curve(key: &PublicKey) -> Option<&'static str> {
     key.curve().map(list_name)
 }
-fn list_name(own: &Curve) -> &'static str {
+pub fn list_name(own: &Curve) -> &'static str {
     match own.name {
         "ed25519" => "Ed25519",
         "ed448" => "Ed448",
@@ -572,7 +599,7 @@ impl Form {
                     ))),
                 }
             }
-            b"shadowed-private-key" => Ok(Self::Card),
+            b"shadowed-private-key" => Ok(Self::Card(Shadow::read(inner).unwrap_or_default())),
             _ => Err(broken()),
         }
     }

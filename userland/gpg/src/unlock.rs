@@ -105,7 +105,8 @@ impl Gpg {
             Ok(Some(kept)) => match kept.form {
                 Form::Open(_) if self.is_asked_for(key, &kept).0 => self.agent_opens(key),
                 Form::Open(own) => return Ok(Box::new(own)),
-                Form::Card => return Err(in_card()),
+                Form::Card(_) if self.link.is_there(true) => true,
+                Form::Card(_) => return Err(in_card()),
                 _ => self.agent_opens(key),
             },
             Ok(None) if self.link.has(key) => true,
@@ -136,7 +137,7 @@ impl Gpg {
     ) -> Result<(Private, Secret)> {
         let form = match form {
             Form::Open(own) => return Ok((own, Secret(Vec::new()))),
-            Form::Card => return Err(in_card()),
+            Form::Card(_) => return Err(in_card()),
             own => own,
         };
         for word in self.words.borrow().iter() {

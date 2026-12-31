@@ -3219,6 +3219,7 @@ name = "gpg-agent"
 version = "0.1.0"
 dependencies = [
  "bu-assuan",
+ "bu-card",
  "bu-cipher",
  "bu-damage",
  "bu-diag",
@@ -3227,6 +3228,7 @@ dependencies = [
  "bu-secret",
  "bu-ssh",
  "bu-sys",
+ "bu-testcard",
 ]
 
 [[package]]
