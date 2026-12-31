@@ -1,0 +1,6 @@
+version:0.1.0:
+ciphers:3des:cast5:aes:aes192:aes256:camellia128:camellia192:camellia256:
+pubkeys:dsa:elgamal:rsa:ecc:
+digests:md5:sha1:ripemd160:sha256:sha384:sha512:sha224:
+cpu-arch:aarch64:
+fips-mode:n:::

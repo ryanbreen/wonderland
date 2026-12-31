@@ -14,10 +14,9 @@ use bu_pgp::{
     say::{quoted, shown, Console, Failure, Result},
     signature::{mailbox, Signature},
     store,
-    trust::Model,
 };
 use bu_secret::Secret;
-use std::{ffi::OsString, os::unix::ffi::OsStrExt};
+use std::{ffi::OsString, io::Read, os::unix::ffi::OsStrExt};
 
 /// What became of all the keys.
 #[derive(Clone, Copy, Default)]
@@ -186,8 +185,7 @@ impl Gpg {
         self.totals(count);
         let renews = !self.taking.imports.fast && self.set.checks_trust && !self.set.dry_run;
         let trust = self.trust.borrow();
-        let builds = matches!(trust.model, Model::Pgp | Model::Classic);
-        let stale = builds && trust.is_there && trust.is_stale(self.rules.now);
+        let stale = trust.builds() && trust.is_there && trust.is_stale(self.rules.now);
         drop(trust);
         if renews && stale {
             self.checker().find_out();
@@ -238,11 +236,19 @@ impl Gpg {
     /// All keys of one file. Nothing is said of a change before the keyring has it.
     fn file(
         &mut self,
-        from: Box<dyn std::io::Read + Send>,
+        mut from: Box<dyn std::io::Read + Send>,
         filters: &[Option<Filter>; 2],
         count: &mut Count,
         through: &mut Vec<Keyblock>,
     ) -> Result<()> {
+        let mut first = Vec::new();
+        from.by_ref().take(1).read_to_end(&mut first)?;
+        if first.is_empty() {
+            self.con.error("no valid OpenPGP data found.");
+            self.con.status("NODATA 1");
+            return Ok(());
+        }
+        let from = Box::new(std::io::Cursor::new(first).chain(from));
         let mut blocks = Blocks::new(Packets::new(from, true));
         if self.taking.imports.only_show {
             return self.shown(&mut blocks, count);
@@ -591,7 +597,7 @@ impl Gpg {
     ) -> Result<()> {
         let Some(secret) = secret else { return Ok(()) };
         let id = block.primary.long_id();
-        let (mut new, mut old) = (false, false);
+        let (mut new, mut old, mut carded) = (false, false, false);
         for own in &secret {
             // A subkey that its key does not answer for is not there any more.
             let key = &own.key;
@@ -602,7 +608,10 @@ impl Gpg {
                 private::Part::Open(own) => store::guarded(&own, b"").map(Some),
                 private::Part::Locked(own) => store::kept(key, &own).map(Some),
                 private::Part::Missing => Ok(None),
-                private::Part::Card => Err(Failure::new("the key is in a card", 84)),
+                private::Part::Card => {
+                    carded = true;
+                    Ok(None)
+                }
             });
             let done = raw.and_then(|raw| {
                 let put = |raw: Secret| self.store.put(key, &raw, store::Over::Nothing);
@@ -619,13 +628,20 @@ impl Gpg {
                 )),
             }
         }
+        if carded {
+            self.con.info(format_args!(
+                "key {id}: its private part is in a card, and --card-status makes that card known"
+            ));
+        }
         let count = &mut batch.rings[ring].count;
         count.new_private += usize::from(new);
         count.old_private += usize::from(old);
-        if new || old {
+        if new || old || carded {
             self.checker().look(&block, 0);
             self.con.claim(Some(ring));
-            self.con.info(format_args!("key {id}: secret key imported"));
+            if new || old {
+                self.con.info(format_args!("key {id}: secret key imported"));
+            }
             let flags = 16 + usize::from(new);
             let hex = block.primary.hex();
             self.con.status(format!("IMPORT_OK {flags} {hex}"));

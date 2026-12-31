@@ -36,7 +36,7 @@ ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
 ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
 ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
 ERR 67109144 IPC parameter error <GPG Agent> - unknown value for MODE
-ERR 67108983 No SmartCard daemon <GPG Agent>
-ERR 67108983 No SmartCard daemon <GPG Agent>
+ERR 100696144 No such device <SCD>
+ERR 100696144 No such device <SCD>
 ERR 67108992 Missing value <GPG Agent>
 ERR 67108954 Invalid parameter <GPG Agent>

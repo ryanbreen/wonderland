@@ -1,9 +1,10 @@
 //! Public keys as people compare them: fingerprints, their pictures, words, and records of DNS.
-use crate::{beside, fatal, options::Options, print, shown, wanted, why, Result};
+use crate::{beside, convert, fatal, options::Options, print, shown, wanted, why, Result};
 use bu_ssh::{
+    card::{self, Place},
     file,
     key::{self, title},
-    log, sshfp,
+    log, sshfp, Key,
 };
 use std::{
     fs,
@@ -57,8 +58,28 @@ fn read(file: &Path) -> io::Result<Vec<u8>> {
     }
     fs::read(file)
 }
-/// All public keys of a file.
+/// The keys of the smart card that -D names.
+pub fn carded(name: &[u8]) -> Result<Vec<(Key, String)>> {
+    let all = Place::named(name).and_then(|place| card::keys(&place));
+    all.map_err(|why| fatal(&format!("cannot read public key from {}: {why}", shown(name))))
+}
+/// Print the keys of a smart card as a file of public keys has them.
+pub fn cards(options: &Options) -> Result<()> {
+    for Found { key, note } in all(options)? {
+        print(&format!("{} {note}\n", convert::plain(&key)))?;
+    }
+    Ok(())
+}
+/// All public keys of a file, or of a smart card.
 fn all(options: &Options) -> Result<Vec<Found>> {
+    if let Some(name) = &options.card {
+        let all = carded(name)?.into_iter();
+        let all = all.map(|(key, note)| Found {
+            key: key.public().to_vec(),
+            note,
+        });
+        return Ok(all.collect());
+    }
     let path = wanted(options)?;
     let name = match path.as_os_str() == "-" {
         true => "(stdin)".to_owned(),

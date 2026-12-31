@@ -5,6 +5,7 @@
 
 mod ask;
 mod cache;
+mod card;
 mod keys;
 mod limits;
 mod list;
@@ -71,6 +72,7 @@ struct Agent {
     set: RwLock<Arc<Settings>>,
     cache: Mutex<Cache>,
     screen: Screen,
+    cards: card::Cards,
     /// The terminal of whoever started the agent, or said that it is this one now.
     front: Mutex<Front>,
     /// Whoever has this changes a file with a list.
@@ -82,9 +84,10 @@ struct Agent {
     console: Mutex<Console>,
     bell: Mutex<Option<Bell>>,
     is_daemon: bool,
-    /// How often something changed, and how often a key did.
+    /// How often something changed, how often a key did, and how often a card did.
     any: AtomicU32,
     key: AtomicU32,
+    card: AtomicU32,
     clients: AtomicUsize,
     /// The commands in progress.
     works: AtomicUsize,
@@ -106,6 +109,7 @@ impl Agent {
             set: RwLock::default(),
             cache: Mutex::default(),
             screen: Screen::default(),
+            cards: card::Cards::default(),
             front: Mutex::new(Front::here()),
             lists: Mutex::default(),
             lock: Mutex::default(),
@@ -116,6 +120,7 @@ impl Agent {
             is_daemon,
             any: AtomicU32::new(0),
             key: AtomicU32::new(0),
+            card: AtomicU32::new(0),
             clients: AtomicUsize::new(0),
             works: AtomicUsize::new(0),
         };
@@ -212,6 +217,8 @@ impl Agent {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.clear();
         drop(cache);
+        self.cards.forget();
+        self.cards.forgive_all();
         match self.start.settings() {
             Ok(set) => self.take(set),
             Err(why) => self.log(why),

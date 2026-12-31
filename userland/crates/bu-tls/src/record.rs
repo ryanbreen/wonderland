@@ -489,6 +489,8 @@ impl Traffic {
         let minor = self.suite.version.minor();
         let tag = self.suite.kind.tag();
         let start = out.len();
+        // Moving to a larger buffer later would leave the plain bytes in the old one.
+        out.reserve(plain.len() + 64);
         if self.secret.is_some() {
             out.extend([23, 3, 3]);
             out.extend(((plain.len() + 1 + tag) as u16).to_be_bytes());

@@ -201,8 +201,12 @@ impl Signature {
     pub fn subs(&self) -> impl Iterator<Item = Sub<'_>> {
         subs(&self.hashed)
     }
+    /// Those that no digest is over.
+    pub fn outer_subs(&self) -> impl Iterator<Item = Sub<'_>> {
+        subs(&self.unhashed)
+    }
     pub fn all_subs(&self) -> impl Iterator<Item = Sub<'_>> {
-        self.subs().chain(subs(&self.unhashed))
+        self.subs().chain(self.outer_subs())
     }
     pub fn sub(&self, kind: u8) -> Option<&[u8]> {
         self.subs().find(|own| own.kind == kind).map(|own| own.body)

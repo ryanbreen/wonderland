@@ -47,3 +47,4 @@ public-security-key	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 verify-security-key	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
 verify-security-key-ec	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
 certificate-security-key	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+card-library	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4; manual: no library is loaded here

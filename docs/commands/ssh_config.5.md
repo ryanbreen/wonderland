@@ -279,6 +279,9 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 - **`SecurityKeyProvider`**\
   Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment. Without this line, `SSH_SK_PROVIDER` does so.
 
+- **`PKCS11Provider`**\
+  The smart card with keys for the login: internal, which takes the one in the reader, the beginning of the name of a reader, or the socket of a program that acts as one. It is none otherwise. The card has to be one for identities (PIV), and no library is loaded.
+
 - **`KbdInteractiveDevices`**\
   What to name to the server as the way in which it should ask.
 
@@ -450,7 +453,7 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, and ProxyUseFdpass
+- GSSAPIKeyExchange, HostbasedAuthentication, and ProxyUseFdpass
 
 These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start with GSSAPI, and HostbasedAcceptedAlgorithms. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
 

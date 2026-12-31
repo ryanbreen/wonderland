@@ -3,7 +3,7 @@
 use crate::{
     home,
     import::{bears, Count, Taking},
-    net::{is_nothing, no_data, Cert, Mail, Net},
+    net::{is_nothing, no_data, told, Cert, Mail, Net, Question},
     options::{Imports, Way},
     Gpg,
 };
@@ -38,10 +38,10 @@ pub fn address(name: &[u8]) -> Option<Vec<u8>> {
     let is_name = !matches!(name.first(), None | Some(b'=' | b'*' | b'@'));
     mailbox(name).filter(|_| is_bare && is_name)
 }
-/// A key ID as a server wants to have it.
-fn asked(who: &Who) -> Option<String> {
+/// The number of a key, if this is one.
+fn number(who: &Who) -> Option<&[u8]> {
     match who {
-        Who::Id(own) | Who::Exactly(own) => Some(format!("0x{}", hex(own))),
+        Who::Id(own) | Who::Exactly(own) => Some(own),
         _ => None,
     }
 }
@@ -185,11 +185,10 @@ impl Gpg {
         let job = |gpg: &mut Self| {
             let (mut count, mut any) = (Count::default(), false);
             let mut worst = None;
-            for own in ids.iter().filter_map(asked) {
-                let target = format!("/pks/lookup?op=get&options=mr&search={own}");
-                match net.ask(&gpg.con, servers, &target, None) {
+            for own in ids.iter().filter_map(number) {
+                match net.ask(&gpg.con, servers, Question::Key(own)) {
                     Ok((raw, server)) => {
-                        let page = server.page();
+                        let page = server.page;
                         gpg.con.verbose(format_args!("data source: {page}"));
                         gpg.take_in(raw, &mut count)?;
                         any = true;
@@ -233,22 +232,21 @@ impl Gpg {
         for who in self.numbers(operands) {
             let Some((block, _)) = self.rings.find(&who) else {
                 self.con.log("WARNING: nothing exported");
-                let own = asked(&who).unwrap_or_default();
-                let own = own.trim_start_matches("0x");
+                let own = hex(number(&who).unwrap_or_default());
                 self.con.log(format_args!("skipped \"{own}\": Not found"));
                 worst = Err(not_found());
                 continue;
             };
-            let block = block.clone();
+            let (block, state) = (block.clone(), self.state(block));
             let id = block.primary.long_id();
             let print = block.primary.hex();
-            let raw = self.for_others(block)?;
+            let raw = self.for_others(block.clone())?;
             let net = self.net()?;
             self.con.status(format!("EXPORTED {print}"));
-            let first = net.servers.first().map_or("none", |own| own);
+            let first = net.servers.first().map_or("none".to_owned(), |own| told(own));
             self.con.info(format_args!("sending key {id} to {first}"));
-            let body = [b"keytext=", bu_http::url::encode(&raw).as_slice()].concat();
-            let done = net.ask(&self.con, &net.servers, "/pks/add", Some(&body));
+            let own = Question::Take(&block, &state, &raw);
+            let done = net.ask(&self.con, &net.servers, own);
             if let Err(e) = done {
                 self.con.status(format!("ERROR keyserver_send {}", e.code));
                 self.con
@@ -297,7 +295,7 @@ impl Gpg {
         if ids.is_empty() {
             return Ok(());
         }
-        let first = net.servers.first().map_or("none", |own| own);
+        let first = net.servers.first().map_or("none".to_owned(), |own| told(own));
         let (count, s) = (ids.len(), if ids.len() == 1 { "" } else { "s" });
         self.con
             .info(format_args!("refreshing {count} key{s} from {first}"));
@@ -374,28 +372,32 @@ impl Gpg {
             let raw = own.as_encoded_bytes();
             match Who::read(raw) {
                 Ok(Who::Name(own)) => own,
-                Ok(who) => asked(&who).map_or_else(|| raw.to_vec(), String::into_bytes),
+                Ok(who) => number(&who).map_or(raw.to_vec(), |own| format!("0x{}", hex(own)).into()),
                 Err(_) => raw.to_vec(),
             }
         });
         let words = words.collect::<Vec<_>>().join(&b' ');
-        let told = quoted(&words);
+        let wanted = quoted(&words);
         let fails = |e: Failure| {
             self.con
                 .log(format_args!("error searching keyserver: {}", e.text));
             e
         };
         let net = self.net().map_err(fails)?;
-        let word = crate::net::escaped(&words);
-        let target = format!("/pks/lookup?op=index&options=mr&fingerprint=on&search={word}");
+        let whole = operands.iter().map(|own| own.as_encoded_bytes());
+        let whole = whole.collect::<Vec<_>>().join(&b' ');
         let con = &self.con;
-        let raw = match net.ask(con, &net.servers, &target, None) {
+        let tells;
+        let raw = match net.ask(con, &net.servers, Question::Index(&words, &whole)) {
             Ok((raw, server)) => {
-                con.info(format_args!("data source: {}", server.page()));
+                tells = server.is_ldap();
+                if !tells {
+                    con.info(format_args!("data source: {}", server.page));
+                }
                 raw
             }
             Err(e) if is_nothing(&e) => {
-                con.log(format_args!("key \"{told}\" not found on keyserver"));
+                con.log(format_args!("key \"{wanted}\" not found on keyserver"));
                 return Err(not_found());
             }
             Err(e) => return Err(fails(e)),
@@ -419,12 +421,12 @@ impl Gpg {
         })?;
         if self.set.colons {
             con.out(&raw);
-            if con.batch.get() {
+            if con.batch.get() && !(tells && index.keys.is_empty()) {
                 return Ok(());
             }
         }
         if index.keys.is_empty() {
-            con.log(format_args!("key \"{told}\" not found on keyserver"));
+            con.log(format_args!("key \"{wanted}\" not found on keyserver"));
             return Ok(());
         }
         let all = index.count.unwrap_or(index.keys.len());
@@ -439,7 +441,7 @@ impl Gpg {
             }
             let last = first + rows.len();
             let text = format!(
-                "Keys {}-{last} of {all} for \"{told}\". Numbers to get, N for more, or Q to end: ",
+                "Keys {}-{last} of {all} for \"{wanted}\". Numbers to get, N for more, or Q to end: ",
                 first + 1
             );
             let answer = self.ask("GET_LINE", "keysearch.prompt", &text)?;
@@ -461,7 +463,7 @@ impl Gpg {
                     return e;
                 }
                 self.con
-                    .log(format_args!("key \"{told}\" not found on keyserver"));
+                    .log(format_args!("key \"{wanted}\" not found on keyserver"));
                 not_found()
             });
         }
@@ -492,12 +494,8 @@ impl Gpg {
             mail: Some(raw.to_vec()),
             ..Taking::all(&Imports::default())
         };
-        let target = || {
-            let own = crate::net::escaped(raw);
-            format!("/pks/lookup?op=get&options=mr&search={own}&exact=on")
-        };
         let con = &self.con;
-        let from_server = |servers: &[String]| net.ask(con, servers, &target(), None);
+        let from_server = |servers: &[String]| net.ask(con, servers, Question::Mail(raw));
         let address = raw;
         let raw = match way {
             Way::Local | Way::NoLocal => return Err(Failure::no_key()),
@@ -514,15 +512,14 @@ impl Gpg {
                     let is_id = matches!(&who, Who::Id(own) if matches!(own.len(), 20 | 32));
                     taking.wanted = is_id.then(|| vec![who.clone()]);
                     let page = String::from_utf8_lossy(&page).into_owned();
-                    match (page.is_empty(), asked(&who).filter(|_| is_id)) {
+                    match (page.is_empty(), number(&who).filter(|_| is_id)) {
                         (true, Some(id)) => {
-                            let target = format!("/pks/lookup?op=get&options=mr&search={id}");
-                            net.ask(con, &net.servers, &target, None)?.0
+                            net.ask(con, &net.servers, Question::Key(id))?.0
                         }
                         (true, None) => return Err(no_data()),
                         (false, id) => {
+                            let id = id.map(|own| hex(&own[own.len().saturating_sub(8)..]));
                             let id = id.unwrap_or_default();
-                            let id = &id[id.len().saturating_sub(16)..];
                             let page_told = shown(page.as_bytes());
                             con.info(format_args!("requesting key {id} from {page_told}"));
                             net.page(con, &page)?
@@ -538,7 +535,12 @@ impl Gpg {
                 taking.imports = self.set.net_imports.clone();
                 from_server(&[own.clone()])?.0
             }
-            Way::Ldap(_) => return Err(Failure::new("LDAP is not here", 1)),
+            Way::Ldap => {
+                taking.imports = self.set.net_imports.clone();
+                from_server(&net.directory_servers(&mail.domain))?.0
+            }
+            // Only one system has such a directory.
+            Way::Ntds => return Err(Failure::no_key()),
         };
         let (done, mut prints) = self.taking(taking, |gpg| gpg.answered(raw, true));
         done?;
@@ -565,7 +567,8 @@ impl Gpg {
                 Way::Directory => "WKD",
                 Way::Servers => "keyserver",
                 Way::Server(own) => own,
-                Way::Ldap(own) => own,
+                Way::Ldap => "LDAP",
+                Way::Ntds => "NTDS",
                 Way::Local | Way::NoLocal => "Local",
             };
             let done = self.by_way(way, mail).and_then(|prints| match &prints[..] {
@@ -723,7 +726,7 @@ impl Gpg {
             }
         }
         if let Some(own) = &self.set.keyserver {
-            let own = shown(own.as_bytes());
+            let own = shown(told(own).as_bytes());
             self.con
                 .info(format_args!("requesting key {id} from {own}"));
         }
@@ -731,13 +734,10 @@ impl Gpg {
             quiet: true,
             ..self.from_server(vec![who.clone()])
         };
-        let target = format!(
-            "/pks/lookup?op=get&options=mr&search={}",
-            asked(&who).unwrap_or_default()
-        );
-        let (raw, server) = net.ask(&self.con, &net.servers, &target, None)?;
+        let own = Question::Key(number(&who).unwrap_or_default());
+        let (raw, server) = net.ask(&self.con, &net.servers, own)?;
         self.con
-            .verbose(format_args!("data source: {}", server.page()));
+            .verbose(format_args!("data source: {}", server.page));
         self.taking(taking, |gpg| gpg.answered(raw, true)).0
     }
 }

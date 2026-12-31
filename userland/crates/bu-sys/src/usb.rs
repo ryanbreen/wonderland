@@ -57,6 +57,54 @@ pub fn claim_interface(fd: BorrowedFd<'_>, interface: u8, claim: bool) -> io::Re
     unsafe { crate::calls::ioctl(fd, request, &raw const number as usize) }.map(drop)
 }
 
+/// The longest transfer that usbfs takes at once.
+pub const BULK: usize = 16384;
+
+/// Move data through a bulk pipe of an interface that this file has reserved,
+/// and return how many bytes went. The highest bit of `endpoint` says which
+/// way: with it the device fills `data`, and without it gets them.
+#[cfg(target_os = "linux")]
+pub fn bulk(
+    fd: BorrowedFd<'_>,
+    endpoint: u8,
+    data: &mut [u8],
+    wait: std::time::Duration,
+) -> io::Result<usize> {
+    #[repr(C)]
+    struct Transfer {
+        endpoint: u32,
+        length: u32,
+        timeout: u32,
+        data: *mut u8,
+    }
+    let mut transfer = Transfer {
+        endpoint: endpoint.into(),
+        length: data.len().min(BULK) as u32,
+        // 0 would wait without an end.
+        timeout: wait.as_millis().clamp(1, 1 << 30) as u32,
+        data: data.as_mut_ptr(),
+    };
+    // USBDEVFS_BULK, _IOWR('U', 2, struct usbdevfs_bulktransfer)
+    let request = 0xc000_5502 | std::mem::size_of::<Transfer>() << 16;
+    // SAFETY: the structure has the layout of usbdevfs_bulktransfer. Its data
+    // pointer is live, readable, and writable for `length` bytes, which is at
+    // most the length of `data`, and the call ends before either borrow does.
+    unsafe { crate::calls::ioctl(fd, request, &raw mut transfer as usize) }
+}
+
+/// Whether this system has such nodes.
+pub const HERE: bool = cfg!(target_os = "linux");
+
+#[cfg(not(target_os = "linux"))]
+pub fn bulk(
+    _: BorrowedFd<'_>,
+    _: u8,
+    _: &mut [u8],
+    _: std::time::Duration,
+) -> io::Result<usize> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn control_read(_: BorrowedFd<'_>, _: Setup, _: &mut [u8]) -> io::Result<usize> {
     Err(io::ErrorKind::Unsupported.into())

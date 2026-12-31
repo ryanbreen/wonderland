@@ -344,7 +344,8 @@ mod tests {
         }
         assert!(own.faults.is_empty());
         assert_eq!(own.replaced(b"${foo 1}|${get x}|"), b"||");
-        assert_eq!(own.faults.len(), 2);
+        // The second one comes with a line about what is valid, as Debian's program has it.
+        assert_eq!(own.faults.len(), 3);
         assert_eq!(number(b" -0x1fz"), -31);
         assert_eq!(number(b"99999999999999999999"), i64::MAX);
         assert!(is_so(b"2x") && is_so(b"yes") && !is_so(b"foo") && !is_so(b"0"));

@@ -677,6 +677,11 @@ impl Packets {
         let own = input.some(rest).unwrap_or(&[]);
         &own[..own.len().min(most)]
     }
+    /// Give all that comes away as it is, without a look at the packets.
+    pub fn rest(&mut self, to: &mut dyn Write) -> Result<()> {
+        io::copy(self.input()?.below.reader(), to)?;
+        Ok(())
+    }
     /// Read the input to its end, whatever is in it.
     pub fn drain(&mut self) {
         self.held = None;
@@ -776,7 +781,7 @@ impl OnePass {
     }
 }
 /// What a literal packet says about its data (RFC 9580, 5.9).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Literal {
     pub mode: u8,
     pub name: Vec<u8>,

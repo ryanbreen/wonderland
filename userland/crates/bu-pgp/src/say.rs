@@ -162,10 +162,12 @@ pub fn hex(raw: &[u8]) -> String {
 /// The number that hexadecimal digits give, each of them.
 pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
     let digit = |b: &u8| (*b as char).to_digit(16).map(|own| own as u8);
-    let pairs = text.chunks(2);
-    pairs
-        .map(|own| Some(digit(own.first()?)? << 4 | digit(own.get(1)?)?))
-        .collect()
+    // It can be a secret, so nothing of it stays in a buffer that was too small.
+    let mut out = Vec::with_capacity(text.len().div_ceil(2));
+    for own in text.chunks(2) {
+        out.push(digit(own.first()?)? << 4 | digit(own.get(1)?)?);
+    }
+    Some(out)
 }
 /// A time that stands for the one of the system, and since when, unless it stands still.
 static FAKE: OnceLock<(u64, Option<Instant>)> = OnceLock::new();
