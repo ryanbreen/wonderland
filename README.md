@@ -468,7 +468,7 @@ either, it isn't here.
 | [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. |
 | [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. |
 | [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |

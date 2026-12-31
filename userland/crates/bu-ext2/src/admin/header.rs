@@ -59,7 +59,11 @@ pub fn unwritten(f: &File) -> Result<(Vec<String>, bool, bool)> {
     let ext4 = needed & !old[0] != 0 || written & !old[1] != 0;
     let orphans = if kept & JOURNAL != 0 { ORPHANS } else { 0 };
     let more = names([
-        if ext4 { kept & (FAST_COMMIT | SNAPSHOTS) } else { 0 },
+        if ext4 {
+            kept & (FAST_COMMIT | SNAPSHOTS)
+        } else {
+            0
+        },
         needed & !(old[0] | new[0]),
         written & !(old[1] | new[1] | orphans),
     ]);

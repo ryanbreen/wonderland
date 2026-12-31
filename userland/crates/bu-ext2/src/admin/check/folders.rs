@@ -7,7 +7,7 @@ use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
 use super::pages::name_by_room;
 use super::types::begins;
-use super::volume::{Learned, Volume};
+use super::volume::{Hashes, Learned, Volume};
 use super::{visible, Halt, Problem};
 use crate::crc::crc32c;
 use std::ops::Range;
@@ -106,8 +106,8 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    /// Check the way that the index of a large directory leads to its blocks. The
-    /// names behind it are not hashed again.
+    /// Check the way that the index of a large directory leads to its blocks, and that the
+    /// hash of each name is one of those that lead to it.
     fn index(&mut self, n: usize, inode: &[u8]) -> Result<()> {
         let Some(blocks) = self.blocks_of(n, inode) else {
             return Ok(());
@@ -131,6 +131,20 @@ impl Volume<'_> {
         }
         if let Some(text) = flaw {
             self.unindex(n, text)?;
+        } else {
+            let wrong = self.misplaced(n, &blocks)?;
+            if wrong.is_empty() {
+                return Ok(());
+            }
+            for (block, what) in wrong {
+                self.told(&format!(
+                    "Problem in HTREE directory inode {n}: block #{block} has bad {what} hash"
+                ))?;
+            }
+            let text = format!("Invalid HTREE directory inode {n} ({}).", self.path(n));
+            if self.ask(Problem::new(text).index().stop())? {
+                self.drop_index(n)?;
+            }
         }
         Ok(())
     }
@@ -153,13 +167,94 @@ impl Volume<'_> {
     /// Ask whether a directory should do without its index.
     pub fn unindex(&mut self, n: usize, text: String) -> Result<()> {
         if self.ask(Problem::new(text).line().index())? {
-            self.edit_inode(n, |inode| {
-                let flags = long(inode, 32) & !0x1000;
-                put32(inode, 32, flags);
-            })?;
-            self.flatten(n)?;
+            self.drop_index(n)?;
         }
         Ok(())
+    }
+    /// Take the index of a directory away. A new one is made when all names are known.
+    fn drop_index(&mut self, n: usize) -> Result<()> {
+        self.edit_inode(n, |inode| {
+            let flags = long(inode, 32) & !0x1000;
+            put32(inode, 32, flags);
+        })?;
+        self.flatten(n)?;
+        self.rebuild.insert(n);
+        Ok(())
+    }
+    /// The blocks of an index without a flaw that have a name whose hash does not lead there.
+    fn misplaced(&mut self, n: usize, blocks: &[usize]) -> Result<Vec<(usize, &'static str)>> {
+        let Some(hashes) = self.hashes.remove(&n) else {
+            return Ok(Vec::new());
+        };
+        let mut wrong = Vec::new();
+        let root = self.block(blocks[0])?;
+        // The nodes that are left to read, and the first hash that is not in each.
+        let mut nodes = vec![(root[30], root, 32, 0, u32::MAX as usize)];
+        while let Some((below, b, at, least, most)) = nodes.pop() {
+            let count = word(&b, at + 2);
+            for i in 0..count {
+                let from = if i == 0 { least } else { long(&b, at + 8 * i) };
+                let to = if i + 1 < count {
+                    long(&b, at + 8 * (i + 1))
+                } else {
+                    most
+                };
+                let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
+                if below > 0 {
+                    nodes.push((below - 1, self.block(blocks[next])?, 8, from, to));
+                    continue;
+                }
+                let Some(&(low, high)) = hashes.spans.get(next).filter(|(low, high)| low <= high)
+                else {
+                    continue;
+                };
+                // The lowest bit of a hash says that the block before ends with it as well.
+                for (what, bad) in [
+                    ("min", (low as usize) < from & !1),
+                    ("max", high as usize >= to),
+                ] {
+                    if bad {
+                        wrong.push((next, what));
+                    }
+                }
+            }
+        }
+        wrong.sort_by_key(|&(block, _)| block);
+        Ok(wrong)
+    }
+    /// Remember the hashes of the names in a block of an indexed directory. The first block says
+    /// how they are made, and comes before the others.
+    fn hashes_in(&mut self, n: usize, inode: &[u8], index: usize, b: &[u8]) {
+        if index == 0 {
+            if let Some(kind) = b.get(28).and_then(|&said| self.hash_kind(inode, said)) {
+                self.hashes.insert(
+                    n,
+                    Hashes {
+                        kind,
+                        spans: vec![(1, 0)],
+                    },
+                );
+            }
+            return;
+        }
+        let Some(kind) = self.hashes.get(&n).map(|hashes| hashes.kind) else {
+            return;
+        };
+        let (mut at, mut span) = (0, (u32::MAX, 0));
+        while let Some((node, length, len)) = entry(b, at) {
+            let name = &b[at + 8..at + 8 + len];
+            if let Some((major, _)) = self.hash_of(kind, name).filter(|_| node != 0) {
+                span = (span.0.min(major), span.1.max(major));
+            }
+            at += length;
+        }
+        if let Some(hashes) = self.hashes.get_mut(&n) {
+            // The blocks of a directory can lie on the disk in another order.
+            if hashes.spans.len() <= index {
+                hashes.spans.resize(index + 1, (1, 0));
+            }
+            hashes.spans[index] = span;
+        }
     }
     /// Why the first block of a directory cannot be the root of an index.
     pub fn root_flaw(&self, n: usize, root: &[u8]) -> Option<String> {
@@ -441,6 +536,9 @@ impl Volume<'_> {
             at += length;
         }
         self.compare_names(n, &b[..end])?;
+        if self.is_indexed(&inode) {
+            self.hashes_in(n, &inode, index, &b[..end]);
+        }
         if !sound && !changed {
             let text = format!(
                 "Directory inode {n}, block #{index}: directory passes checks but fails checksum."

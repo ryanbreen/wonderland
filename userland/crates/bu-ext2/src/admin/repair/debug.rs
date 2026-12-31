@@ -128,6 +128,11 @@ const REQUESTS: &[(&str, &str, &str)] = &[
         "Show the index of a directory",
     ),
     (
+        "dx_hash, hash",
+        "dx_hash [-v] [-h half_md4|tea] [-s SEED] NAME",
+        "Show the hash of a name, by which an index is in order",
+    ),
+    (
         "bmap",
         "bmap FILE NUMBER",
         "Find where a block of a file is stored",
@@ -144,7 +149,7 @@ const MISSING: &str = "show_debugfs_params params open_filesys open close_filesy
      copy_inode freei seti freeb setb modify_inode mi \
      find_free_block ffb find_free_inode ffi expand_dir expand \
      lcd set_block_group set_bg \
-     dx_hash hash dirsearch fallocate punch truncate dump_unused set_current_time \
+     dirsearch fallocate punch truncate dump_unused set_current_time \
      supported_features dump_mmp set_mmp_value smmp extent_open eo zap_block zap \
      block_dump bdump bd ea_list ea_get ea_set ea_rm list_quota lq get_quota gq \
      inode_dump idump id journal_open jo journal_close jc journal_write jw journal_run jr \
@@ -1411,6 +1416,7 @@ impl Session {
             "testb" => self.blocks_in_use(d, f, rest, out)?,
             "list_deleted_inodes" => self.deleted(d, f, rest, out)?,
             "logdump" => self.dump_log(d, f, rest, out)?,
+            "dx_hash" => self.hash(d, cmd, rest, out)?,
             "htree_dump" => self.dump_index(d, f, one()?, out)?,
             _ => return refuse("not a request"),
         }

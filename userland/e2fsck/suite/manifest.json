@@ -290,6 +290,8 @@
     {"id": "undo", "argv": ["-fy", "-z", "log", "disk"], "source": "gnu", "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000"}},
     {"id": "quota-read", "argv": ["-fn", "disk"], "fixture": "quota", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "quota-repair", "argv": ["-fy", "disk"], "fixture": "quota", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "another-volume", "argv": ["-fp", "disk"], "fixture": "luks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+    {"id": "another-volume", "argv": ["-fp", "disk"], "fixture": "luks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "indexed-preen", "argv": ["-fp", "disk"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "fixture": "indexed"},
+    {"id": "indexed-repair", "argv": ["-fy", "disk"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "fixture": "indexed"}
   ]
 }

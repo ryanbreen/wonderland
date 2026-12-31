@@ -10,6 +10,7 @@ use super::resize::Room;
 use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
+use crate::hash;
 use crate::make::quota::FILES;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +31,14 @@ pub(super) struct Page {
 pub(super) struct Shared {
     pub said: usize,
     pub found: usize,
+}
+/// The hashes in an indexed directory.
+pub(super) struct Hashes {
+    /// How names are hashed there.
+    pub kind: u8,
+    /// The least and the greatest one in each of its blocks. A block without names has a
+    /// least one above the greatest.
+    pub spans: Vec<(u32, u32)>,
 }
 #[derive(Default)]
 pub(super) struct Tally {
@@ -157,6 +166,10 @@ pub(super) struct Volume<'a> {
     pub unsure: BTreeSet<usize>,
     /// The hashes in indexes may be of another seed than the superblock has.
     pub reseeded: bool,
+    /// The hashes of the names of directories with an index.
+    pub hashes: BTreeMap<usize, Hashes>,
+    /// Directories whose index was taken away, and is made again.
+    pub rebuild: BTreeSet<usize>,
     /// Directories with a name that stands twice in one block.
     pub again: BTreeSet<usize>,
     /// The directory /lost+found.
@@ -226,6 +239,8 @@ impl<'a> Volume<'a> {
             named: None,
             unsure: BTreeSet::new(),
             reseeded: false,
+            hashes: BTreeMap::new(),
+            rebuild: BTreeSet::new(),
             again: BTreeSet::new(),
             lost: None,
             given: None,
@@ -382,6 +397,8 @@ impl<'a> Volume<'a> {
         self.shared.clear();
         self.named = None;
         self.unsure.clear();
+        self.hashes.clear();
+        self.rebuild.clear();
         self.again.clear();
         self.lost = None;
         self.given = None;
@@ -519,6 +536,18 @@ impl<'a> Volume<'a> {
         let mut inode = self.inode(n)?;
         change(&mut inode);
         self.stage_inode(n, inode)
+    }
+    /// How the names of a directory are hashed whose index says this, if that is known. The
+    /// superblock says whether bytes above 127 were taken for negative ones.
+    pub fn hash_kind(&self, inode: &[u8], said: u8) -> Option<u8> {
+        let unsigned = long(&self.disk.sb, 0x160) & 2 != 0 && said < hash::UNSIGNED;
+        let kind = said + if unsigned { hash::UNSIGNED } else { 0 };
+        // Names without a difference between capitals and small letters are changed first.
+        let plain = long(inode, 32) & FOLDS_CASE == 0;
+        (plain && self.hash_of(kind, b"").is_some()).then_some(kind)
+    }
+    pub fn hash_of(&self, kind: u8, name: &[u8]) -> Option<(u32, u32)> {
+        hash::hash(kind, self.disk.sb[0xec..0xfc].try_into().ok()?, name)
     }
     pub fn folder(&self, n: usize) -> Option<usize> {
         self.folders.binary_search_by_key(&n, |d| d.node).ok()

@@ -4,10 +4,10 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 53 of its [54 test cases](../../userland/e2fsck/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 53 of its [56 test cases](../../userland/e2fsck/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
+> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Journal](#journal) · [Repairs](#repairs) · [Copies](#copies) · [Shared blocks](#shared-blocks) · [Doubtful types](#doubtful-types) · [Link counts of zero](#link-counts-of-zero) · [Exit status](#exit-status) · [Signals](#signals) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
@@ -65,7 +65,7 @@ The repairs are written together at the end of the check. If the image has been 
   Write how far the check is to this descriptor, in lines with the number of the pass, what is done, how much there is, and the device. For 0 show a bar on the terminal instead. A minus sign before the number shows nothing until SIGUSR1 comes.
 
 - **`-D`**\
-  Make each directory as short as its names allow. The names in a directory without an index are put in the order of their inodes, and in one with an index, neighboring blocks become one where their names fit. A directory whose index is damaged stays as it is when that is not repaired.
+  Make each directory as short as its names allow. The names in a directory without an index are put in the order of their inodes, and a directory of more than one block gets a new index, where the volume has indexes. A directory whose index is damaged stays as it is when that is not repaired.
 
 - **`-E WORDS`**\
   Take these words, separated by commas:
@@ -158,7 +158,7 @@ These are found and repaired:
 - a damaged block of a directory: each entry that can be read in it stays
 - a directory with a hole, and one without its "." or ".." entry, or with a wrong one
 - a name that stands twice in a block of a directory: one of the two gets a \~ and a number at its end
-- a damaged index of a directory: the index is taken away, and the names stay
+- a damaged index of a directory, also one that leads to the wrong block for a name: a new one is made, and the names stay. A directory of more than two blocks without an index gets one.
 - a damaged or missing root directory, journal, resize inode, or list of orphans, which are made again
 - garbage in an inode among the first 10 that the volume does not use, also a type alone: the inode is cleared wherever the original clears it. The one for a boot loader may have blocks.
 - files and directories that no directory names, which go to *lost+found* with # and their number as the name, a missing *lost+found*, and one that is no directory. When a file there has the name already, \~ and a number follow. The original makes a second entry with the same name.
@@ -254,11 +254,11 @@ An inode above 10 that has blocks, although the superblock counts it among the r
 
 When the directories in the only table of inodes say that they have other numbers, the descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It ends in the same way when no directory shows that the table is in its place, and a reserved inode looks like a file. The original clears the reserved inodes there, which can be files. When the root is the only directory, a wrong number in it is repaired, unless the root is found where that number says that it is.
 
-A damaged block that the volume needs for itself, such as one of its maps, is told and not listed. The original lists it, and does not move what is in it either. When such a block, or a block of pointers or extents, cannot be read at all, the check ends with status 8, and nothing is changed. The original also packs directories and trees of extents without being asked, when it finds a long directory without an index or a tree with more levels than it needs. This check leaves them, and `-D` gives no index to a directory that has none.
+A damaged block that the volume needs for itself, such as one of its maps, is told and not listed. The original lists it, and does not move what is in it either. When such a block, or a block of pointers or extents, cannot be read at all, the check ends with status 8, and nothing is changed. The original also packs trees of extents without being asked, when it finds one with more levels than it needs. This check leaves it.
 
 The original counts its memory in another way, so the figures of `-t` are not to be compared.
 
-Whether a name lies in the right part of a directory's index is not checked, only the structure of the index, because the published format does not define the hash. So a damaged hash in an index can hide names, and stays unseen. The seed of the hashes is compared with the copy of the superblock, where there is one. The hash of an attribute is not defined either, and is not checked: a damaged one stays. The original makes a damaged index again, and here the directory works without one.
+Names are in order in an index by a hash, `half_md4` or tea. The oldest kind, legacy, is published nowhere: an index of that kind is checked without the hashes, and becomes one of `half_md4` when it is made again. The hash of an attribute is not checked: a damaged one stays.
 
 A journal with a damaged superblock is emptied by the original's `-p`, where this one stops. After a damaged journal its next transaction can have a higher number than the original gives it, and the count of KiB written that the superblock keeps can differ by a few. A volume that the Hurd made is checked by the rules of Linux.
 

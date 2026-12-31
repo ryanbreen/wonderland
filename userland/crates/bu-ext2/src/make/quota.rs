@@ -57,7 +57,11 @@ pub(crate) struct Found {
 impl Found {
     /// How many numbers have a limit.
     pub fn limited(&self) -> usize {
-        self.limits.records.values().filter(|record| limited(record)).count()
+        self.limits
+            .records
+            .values()
+            .filter(|record| limited(record))
+            .count()
     }
 }
 /// Whether a record has more than its number and what is counted.
@@ -104,7 +108,10 @@ pub(crate) fn read_file(
         found.damaged |= count != long(&head, 20);
     } else {
         found.damaged = true;
-        if FILES.iter().any(|&(_, known, _)| long(&head, 0) == known as usize) {
+        if FILES
+            .iter()
+            .any(|&(_, known, _)| long(&head, 0) == known as usize)
+        {
             // It is a file of another kind, or of a version with other records.
             return found;
         }
@@ -330,7 +337,11 @@ fn every_owner_is_found_by_its_number() {
     let usage: Usage = owners.collect();
     let all = pieces(1, &usage, &Limits::default());
     assert_eq!(long(&all[0], 20), all.len());
-    let Found { order, mut limits, damaged } = read(&all);
+    let Found {
+        order,
+        mut limits,
+        damaged,
+    } = read(&all);
     assert!(order.iter().eq(usage.keys()) && !damaged);
     // One with a limit stays when it has nothing, and one without goes.
     limits.records.get_mut(&70_001).unwrap()[40] = 9;
@@ -379,7 +390,11 @@ fn a_bad_tree_costs_no_limits() {
     let kept = |all: &[Vec<u8>], what: &str| {
         let found = read(all);
         assert!(found.damaged, "{what}");
-        assert!(found.limits.records.iter().all(|(n, r)| r[40] == 9 && numbers().any(|m| m == *n)));
+        assert!(found
+            .limits
+            .records
+            .iter()
+            .all(|(n, r)| r[40] == 9 && numbers().any(|m| m == *n)));
         (found.limited(), found.limits.words[0])
     };
     let is_tree = |n: usize| all[n][16..].chunks(RECORD).all(|r| r.get(49) != Some(&16));

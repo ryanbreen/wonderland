@@ -53,8 +53,8 @@ instead. A minus sign before the number shows nothing until SIGUSR1 comes.
 .TP
 .B \-D
 Make each directory as short as its names allow. The names in a directory without an
-index are put in the order of their inodes, and in one with an index, neighboring
-blocks become one where their names fit. A directory whose index is damaged stays as it
+index are put in the order of their inodes, and a directory of more than one block gets
+a new index, where the volume has indexes. A directory whose index is damaged stays as it
 is when that is not repaired.
 .TP
 .BI \-E " WORDS"
@@ -208,7 +208,9 @@ a directory with a hole, and one without its "." or ".." entry, or with a wrong 
 a name that stands twice in a block of a directory: one of the two gets a ~ and a
 number at its end
 .IP \(bu 2
-a damaged index of a directory: the index is taken away, and the names stay
+a damaged index of a directory, also one that leads to the wrong block for a name: a new
+one is made, and the names stay. A directory of more than two blocks without an index gets
+one.
 .IP \(bu 2
 a damaged or missing root directory, journal, resize inode, or list of orphans, which
 are made again
@@ -425,21 +427,17 @@ A damaged block that the volume needs for itself, such as one of its maps, is to
 listed. The original lists it, and does not move what is in it either. When such a block,
 or a block of pointers or extents, cannot be read at all, the check ends with status 8, and
 nothing is changed. The original also
-packs directories and trees of extents without being asked, when it finds a long directory
-without an index or a tree with more levels than it needs. This check leaves them, and
-.B \-D
-gives no index to a directory that has none.
+packs trees of extents without being asked, when it finds one with more levels than it
+needs. This check leaves it.
 .PP
 The original counts its memory in another way, so the figures of
 .B \-t
 are not to be compared.
 .PP
-Whether a name lies in the right part of a directory's index is not checked, only
-the structure of the index, because the published format does not define the hash. So a
-damaged hash in an index can hide names, and stays unseen. The seed of the hashes is
-compared with the copy of the superblock, where there is one. The hash of an attribute
-is not defined either, and is not checked: a damaged one stays. The original makes a
-damaged index again, and here the directory works without one.
+Names are in order in an index by a hash, half_md4 or tea. The oldest kind, legacy, is
+published nowhere: an index of that kind is checked without the hashes, and becomes one of
+half_md4 when it is made again. The hash of an attribute is not checked: a damaged one
+stays.
 .PP
 A journal with a damaged superblock is emptied by the original's
 .BR \-p ,

@@ -1141,7 +1141,11 @@ pub(super) mod tests {
         }
         // Room for groups without their feature is taken away, and where a journal
         // is named, there is one in the end. A file of quota is not, without the feature.
-        let wrong = [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8), (1024 + 576, 12, 0)];
+        let wrong = [
+            (1024 + 206, 0x0101u16, 0),
+            (1024 + 224, 12, 8),
+            (1024 + 576, 12, 0),
+        ];
         for (at, value, right) in wrong {
             write(&mut f, at, &value.to_le_bytes()).unwrap();
             assert!(repair(&mut f).unwrap().repaired);

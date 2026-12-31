@@ -147,7 +147,10 @@ impl Volume<'_> {
             }
             // Without any record, it is no news that one is missing.
             let some = !found.order.is_empty() || !found.damaged;
-            for owner in usage.keys().filter(|&n| some && !limits.records.contains_key(n)) {
+            for owner in usage
+                .keys()
+                .filter(|&n| some && !limits.records.contains_key(n))
+            {
                 wrong = true;
                 self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
             }
@@ -155,7 +158,9 @@ impl Volume<'_> {
                 continue;
             }
             let problem = match stays.filter(|_| preen) {
-                Some(what) => Problem::new(format!("{what}, and stays as it is.")).after("").stop(),
+                Some(what) => Problem::new(format!("{what}, and stays as it is."))
+                    .after("")
+                    .stop(),
                 None if preen => Problem::new(UPDATE[kind]).after("").verb("", ""),
                 None => Problem::new("").after("").verb(UPDATE[kind], ""),
             };
@@ -198,7 +203,9 @@ impl Volume<'_> {
         // Pieces that follow each other are often in one block.
         let mut last: Option<(usize, Vec<u8>)> = None;
         let piece = |n: usize| {
-            let run = runs.partition_point(|run| run.0 <= n / per).checked_sub(1)?;
+            let run = runs
+                .partition_point(|run| run.0 <= n / per)
+                .checked_sub(1)?;
             let (first, block, count) = runs[run];
             let at = Some(n / per - first).filter(|&at| at < count)? + block;
             if last.as_ref().is_none_or(|(known, _)| *known != at) {
@@ -291,11 +298,16 @@ fn a_damaged_file_waits_for_an_answer() {
     let node = table + 2 * word(&read(&mut f, 1024, 1024).unwrap(), 88);
     let places = read(&mut f, node + 40, 24).unwrap();
     let place = |n: usize| long(&places, n * 4) * 1024;
-    let leaf = (2..6).find(|&n| word(&read(&mut f, place(n), 1024).unwrap(), 8) == 1).unwrap();
+    let leaf = (2..6)
+        .find(|&n| word(&read(&mut f, place(n), 1024).unwrap(), 8) == 1)
+        .unwrap();
     let count = |f: &mut File| {
         let inode = read(f, node, 128).unwrap();
         let blocks = (0..6).map(|n| long(&inode, 40 + n * 4) * 1024);
-        let leaf = blocks.map(|at| read(f, at, 1024).unwrap()).nth(leaf).unwrap();
+        let leaf = blocks
+            .map(|at| read(f, at, 1024).unwrap())
+            .nth(leaf)
+            .unwrap();
         (counted(&leaf[16..]), leaf[16 + 40])
     };
     let right = count(&mut f).0;
@@ -313,7 +325,10 @@ fn a_damaged_file_waits_for_an_answer() {
     assert_eq!(count(&mut f), ((right.0 - 1, right.1 - 2048), 9));
     let all = read(&mut f, node, 128).unwrap();
     let blocks = (0..6).map(|n| long(&all, 40 + n * 4) * 1024);
-    let records = blocks.map(|at| read(&mut f, at, 1024).unwrap()).nth(leaf).unwrap();
+    let records = blocks
+        .map(|at| read(&mut f, at, 1024).unwrap())
+        .nth(leaf)
+        .unwrap();
     assert_eq!((word(&records, 8), long(&records, 16 + 72)), (2, 5));
     assert_eq!(counted(&records[16 + 72..]), (1, 2048));
     // Nothing leads to the record now, or it is not that of root.
@@ -336,7 +351,10 @@ fn a_damaged_file_waits_for_an_answer() {
             }
             Ok(true)
         });
-        assert!(report.unwrap().repaired && said.contains("Limits were found for 1 ID,"), "{said}");
+        assert!(
+            report.unwrap().repaired && said.contains("Limits were found for 1 ID,"),
+            "{said}"
+        );
         assert!(wrong == 7 || count(&mut f) == (right, 9));
         let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
         assert!(!report.repaired && !report.errors);

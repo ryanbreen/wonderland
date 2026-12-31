@@ -60,7 +60,12 @@ impl Volume<'_> {
     pub fn names_pass(&mut self) -> Result<()> {
         let again = std::mem::take(&mut self.again);
         let pack = self.pack && !self.looks();
-        if (pack || !again.is_empty()) && self.mode != Mode::Preen {
+        let bare = if pack {
+            Vec::new()
+        } else {
+            self.without_index()?
+        };
+        if (pack || !bare.is_empty() || !again.is_empty()) && self.mode != Mode::Preen {
             self.say("Pass 3A: Optimizing directories")?;
         }
         for n in again {
@@ -68,6 +73,10 @@ impl Volume<'_> {
         }
         if pack {
             self.pack_folders()?;
+        }
+        for n in bare {
+            self.tell_apart(n)?;
+            self.pack_folder(n)?;
         }
         if self.convert && !self.looks() {
             self.convert_files()?;

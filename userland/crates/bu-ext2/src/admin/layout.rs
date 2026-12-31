@@ -137,6 +137,12 @@ pub(super) const INODES_UNUSED: usize = 1;
 pub(super) const BLOCKS_UNUSED: usize = 2;
 pub(super) const TABLE_ZEROED: usize = 4;
 
+// Flags of an inode.
+/// A directory whose names are the same in capitals and small letters.
+pub(super) const FOLDS_CASE: usize = 1 << 30;
+/// What it holds is encrypted, or its names are.
+pub(super) const ENCRYPTED: usize = 1 << 11;
+
 /// What a node of a tree of extents begins with.
 pub(super) const EXTENT_NODE: usize = 0xf30a;
 
