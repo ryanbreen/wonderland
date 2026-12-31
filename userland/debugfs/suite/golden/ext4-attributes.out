@@ -1,0 +1,30 @@
+debugfs: ea_set note user.a hello
+debugfs: ea_set note user.long "a value that has more than a few characters, so that it is shown in lines of sixteen"
+debugfs: ea_list note
+Extended attributes:
+  user.a (5) = "hello"
+  user.long (84)
+debugfs: ea_get note user.a
+user.a (5) = "hello"
+
+debugfs: ea_get -x note user.a
+user.a (5) = 68 65 6c 6c 6f 
+
+debugfs: ea_get -C note user.long
+user.long (84) = "a value that has more than a few characters, so that it is shown in lines of sixteen"
+
+debugfs: ea_get -V note user.a
+hello
+debugfs: ea_get -r note user.a
+user.a (5) = "hello"
+
+debugfs: ea_set note trusted.t y
+debugfs: ea_set note user. b
+debugfs: ea_rm note user.a user.none
+debugfs: ea_get note user.a
+debugfs: ea_list note
+Extended attributes:
+  trusted.t (1) = "y"
+  user. (1) = "b"
+  user.long (84)
+debugfs: ea_set none user.a b

@@ -63,7 +63,7 @@ impl Volume<'_> {
                 || flags & HOLDS_VALUE != 0 && !self.has_values()
                 || flags & VERIFIED != 0 && self.disk.restrict() & VERITY == 0,
             long(inode, 20) != 0,
-            self.held(inode) > blocks,
+            self.disk.held(inode) > blocks,
             size > self.disk.size << 32,
             long(inode, 112) != 0,
             match kind(inode) {

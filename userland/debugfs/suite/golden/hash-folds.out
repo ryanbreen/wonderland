@@ -1,0 +1,9 @@
+debugfs: dx_hash -h half_md4 Name
+Hash of Name is 0x4fe73792 (minor 0x10354965)
+debugfs: dx_hash -h half_md4 -c -e utf8 Name
+Hash of Name is 0x8124552 (minor 0xfad41e19)
+debugfs: dx_hash -h half_md4 name
+Hash of name is 0x8124552 (minor 0xfad41e19)
+debugfs: dx_hash -h tea -c -e utf8 -v NAME
+Hash of NAME is 0xd909e39e (minor 0xd1b5ba33)
+  using hash algorithm 2 and hash_seed 00000000-0000-0000-0000-000000000000

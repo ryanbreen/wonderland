@@ -22,7 +22,7 @@ pub(super) fn run(
         _ => {}
     }
     let (usage,flags,values)=match name {
-        "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
+        "debugfs"=>("[-cinwD] [-b BYTES] [-s SUPERBLOCK] [-d DEVICE] [-R REQUEST | -f SCRIPT] [-z LOG] [IMAGE]\nInspect inodes and directories, or edit image metadata with -w.","VwcniD","bsdRfz"),
         "e2undo"=>("[-fhnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only, and -h to show the header.","fhnv","oz"),
         _=>return Err(bad())
     };
@@ -53,44 +53,7 @@ pub(super) fn run(
     if name == "e2undo" {
         return undo::replay(&p, out);
     }
-    let path = *p
-        .operands
-        .first()
-        .ok_or_else(|| Error::other("expected an image"))?;
-    let modify = flag(&p, "w") && !flag(&p, "c");
-    let opened = if modify {
-        bu_probe::image(Path::new(path), true).and_then(crate::writable)
-    } else {
-        File::open(path)
-    };
-    let mut f = opened.map_err(|e| open_failure(name, (path, None), e, out))?;
-    let disk = debug::open(&mut f, &p, path, out)?;
-    if value(&p, "b")
-        .map(number)
-        .transpose()?
-        .is_some_and(|n| n != disk.size)
-    {
-        return Err(bad());
-    }
-    if p.operands.len() != 1 {
-        return Err(Error::other("wrong number of operands"));
-    }
-    let held = modify
-        && sign::take(&mut f, &disk, path).map_err(|e| open_failure(name, (path, None), e, out))?;
-    let mut disk = disk;
-    if held {
-        // Another host can have changed it until now.
-        disk = match debug::open(&mut f, &p, path, out) {
-            Ok(disk) => disk,
-            Err(e) => return sign::release(&mut f, path).and(Err(e)),
-        };
-    }
-    let mut done = debug::run(disk, &mut f, &p, out);
-    if held {
-        let released = sign::release(&mut f, path);
-        done = done.and_then(|status| released.map(|()| status));
-    }
-    match done? {
+    match debug::run(&p, out)? {
         0 => Ok(()),
         status => Err(reported(Vec::new(), status)),
     }

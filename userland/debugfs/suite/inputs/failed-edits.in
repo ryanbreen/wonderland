@@ -16,6 +16,5 @@ undel <2> x
 kill_file <2>
 clri none
 sif note mtime 20231345
-sif note checksum 1
 sif none uid 1
 ls

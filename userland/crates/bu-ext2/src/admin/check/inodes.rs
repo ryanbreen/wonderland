@@ -932,7 +932,7 @@ impl Volume<'_> {
             self.inline_size(n, &mut inode)?;
         }
         let link = kind == 7 && self.disk.fast_link(&inode).is_some();
-        let short = kind == 7 && !has_extents(&inode) && self.held(&inode) == own;
+        let short = kind == 7 && !has_extents(&inode) && self.disk.held(&inode) == own;
         let mut walk = Walk {
             limit: if link || short || inline {
                 None
@@ -1231,8 +1231,8 @@ impl Volume<'_> {
             _ => special && said != 0,
         };
         let count = walk.count + own;
-        let blocks = self.held(inode) != count
-            || !self.whole_blocks(inode) && !long(inode, 28).is_multiple_of(size / 512);
+        let blocks = self.disk.held(inode) != count
+            || !self.disk.whole_blocks(inode) && !long(inode, 28).is_multiple_of(size / 512);
         if n == 7 && !resize {
             return Ok(());
         }
@@ -1270,7 +1270,7 @@ impl Volume<'_> {
         Ok(())
     }
     fn said_blocks(&mut self, n: usize, inode: &mut [u8], count: usize) -> Result<()> {
-        let unit = if self.whole_blocks(inode) {
+        let unit = if self.disk.whole_blocks(inode) {
             1
         } else {
             self.disk.size / 512
@@ -1483,7 +1483,8 @@ impl Volume<'_> {
         };
         let link = kind(inode) == 7 && {
             let own = usize::from(attribute_block(inode) != 0) * self.disk.ratio;
-            self.disk.fast_link(inode).is_some() || !has_extents(inode) && self.held(inode) == own
+            self.disk.fast_link(inode).is_some()
+                || !has_extents(inode) && self.disk.held(inode) == own
         };
         if n != 1 && (link || is_inline(inode) || !matches!(kind(inode), 1 | 2 | 7)) {
             return Ok(Vec::new());
@@ -1619,7 +1620,7 @@ impl Volume<'_> {
             self.follow(n, pointer, depth - 1, 0, &mut own)?;
         }
         let attributes = self.beside(&inode);
-        if others + self.disk.ratio + own.count + attributes != self.held(&inode) {
+        if others + self.disk.ratio + own.count + attributes != self.disk.held(&inode) {
             return Ok(false);
         }
         let mut some = false;
@@ -1983,7 +1984,7 @@ impl Volume<'_> {
             // The count of blocks can still say how long the only one was.
             let inode = self.inode(n)?;
             let own = self.beside(&inode);
-            let held = self.held(&inode).saturating_sub(own);
+            let held = self.disk.held(&inode).saturating_sub(own);
             if word(&inode, 46) == 0 && (1..most).contains(&held) {
                 most = held;
             }
@@ -2192,7 +2193,7 @@ impl Volume<'_> {
             if !left {
                 put32(inode, 104, 0);
                 put(inode, 118, 0);
-                let held = self.held(inode).saturating_sub(self.disk.ratio);
+                let held = self.disk.held(inode).saturating_sub(self.disk.ratio);
                 self.hold(inode, held);
                 return Ok(0);
             }

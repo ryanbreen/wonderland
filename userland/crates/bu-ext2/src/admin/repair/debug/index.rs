@@ -103,15 +103,17 @@ fn kind(d: &Disk, said: u8) -> u8 {
     said + if unsigned { hash::UNSIGNED } else { 0 }
 }
 impl Session {
-    /// The hash of a name, of the kind and with the seed that the options give.
+    /// The hash of a name, of the kind and with the seed that the options give, or else those of
+    /// the volume.
     pub(super) fn hash(
         &self,
-        d: &Disk,
+        d: Option<&Disk>,
         cmd: &str,
         rest: &[&[u8]],
         out: &mut impl Write,
     ) -> Result<()> {
-        let (mut kind, mut seed, mut wordy) = (kind(d, d.sb[0xfc]), seed(d), false);
+        let (mut kind, mut seed) = d.map_or((0, [0; 16]), |d| (kind(d, d.sb[0xfc]), seed(d)));
+        let (mut wordy, mut folds, mut encoded) = (false, false, false);
         let mut operands = Vec::new();
         let mut words = rest.iter();
         while let Some(&word) = words.next() {
@@ -124,15 +126,19 @@ impl Session {
             };
             while let Some((&c, more)) = letters.split_first() {
                 letters = more;
-                if c == b'v' {
-                    wordy = true;
-                    continue;
-                }
-                if !matches!(c, b'h' | b's') {
-                    if matches!(c, b'c' | b'e') {
-                        return refuse("names with capitals folded are not supported");
+                match c {
+                    b'v' => {
+                        wordy = true;
+                        continue;
                     }
-                    options(cmd, "", &[&[b'-', c]])?;
+                    b'c' => {
+                        folds = true;
+                        continue;
+                    }
+                    b'h' | b's' | b'e' => {}
+                    _ => {
+                        options(cmd, "", &[&[b'-', c]])?;
+                    }
                 }
                 let value = match std::mem::take(&mut letters) {
                     b"" => *words.next().ok_or_else(usage)?,
@@ -142,6 +148,14 @@ impl Session {
                     seed = Uuid::parse(value).map(|id| id.0).ok_or_else(|| {
                         Error::other(Plain(format!("Invalid UUID format: {}", show(value))))
                     })?;
+                    continue;
+                }
+                if c == b'e' {
+                    if !matches!(value, b"utf8" | b"utf8-12.1") {
+                        let text = format!("Invalid encoding: {}", show(value));
+                        return Err(Error::other(Plain(text)));
+                    }
+                    encoded = true;
                     continue;
                 }
                 kind = match value {
@@ -155,7 +169,17 @@ impl Session {
         let &[name] = operands.as_slice() else {
             return Err(usage());
         };
-        let Some((high, low)) = hash::hash(kind, &seed, name) else {
+        // Capitals are folded only by an encoding that was named, as in the original.
+        let folds = folds && encoded;
+        if folds && !name.is_ascii() {
+            return refuse("capitals are folded only in names of ASCII letters");
+        }
+        let hashed = if folds {
+            name.to_ascii_lowercase()
+        } else {
+            name.to_vec()
+        };
+        let Some((high, low)) = hash::hash(kind, &seed, &hashed) else {
             return refuse("only the hashes half_md4 and tea are supported");
         };
         out.write_all(b"Hash of ")?;
@@ -177,7 +201,7 @@ impl Session {
         path: &[u8],
         out: &mut impl Write,
     ) -> Result<()> {
-        let n = d.resolve(f, self.cwd, path)?;
+        let n = d.resolve(f, self.here, path)?;
         let inode = d.load_inode(f, n)?;
         if !is_directory(&inode) {
             return refuse("Not a directory");

@@ -2,15 +2,19 @@
 //! left to do for deleted files, then five passes over the inodes, the entries
 //! of directories, the way to each directory, the links, and the bitmaps. The
 //! format is from the kernel.org ext4 documentation.
+#[cfg(test)]
+mod commits;
 mod copies;
 #[cfg(test)]
 mod cuts;
 #[cfg(test)]
 mod damage;
 mod edit;
+pub(super) mod fast;
 mod features;
 mod folders;
 mod groups;
+mod hand;
 mod inline;
 mod inodes;
 mod journal;
@@ -25,6 +29,8 @@ mod quota;
 #[cfg(test)]
 mod refused;
 mod remade;
+#[cfg(test)]
+mod requests;
 mod resize;
 mod sums;
 mod switch;
@@ -41,8 +47,9 @@ use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
 pub(super) use features::{rework, NewJournal, Work};
+pub(super) use hand::Zap;
 pub(super) use inodes::kind as kind_of;
-pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
+pub(super) use journal::{high, put_high, Log, Pen, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
 pub(super) use resize::{
     resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
@@ -517,13 +524,16 @@ enum Word {
 impl<'a> Volume<'a> {
     /// The whole check. The answer says whether the volume was clean and nothing
     /// asked for more.
-    fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
+    fn whole(&mut self, asked: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
         if let Some(moved) = self.switch.take() {
             self.end_switch(&moved)?;
         }
+        // Nothing mounts the volume as it is.
+        self.tally.errors |= self.given_up && self.looks();
+        self.tally.modified |= self.given_up && !self.looks();
         let lent = self.lend()?;
-        let mut force = self.journal()? || force;
+        let mut force = self.journal()? || asked;
         self.take_back(lent);
         if self.replay && !force {
             return Ok(true);
@@ -558,6 +568,12 @@ impl<'a> Volume<'a> {
             }
         }
         self.tally.repaired |= !self.looks() && (self.old || word(&self.disk.sb, 58) & 1 == 0);
+        // What was noted until now is no reason to say more of a volume that is clean.
+        let quiet = self.followed && !asked && self.mode == Mode::Preen && !self.tally.repaired;
+        if quiet {
+            self.totals()?;
+        }
+        let noted = quiet && std::mem::take(&mut self.tally.modified);
         let before = self.before();
         while let Err(e) = self.passes() {
             if Halt::of(&e) != Some(Halt::Restart) {
@@ -582,7 +598,9 @@ impl<'a> Volume<'a> {
         } else {
             End::Done
         })?;
-        Ok(false)
+        let found = self.tally.modified || self.tally.repaired || self.tally.errors;
+        self.tally.modified |= noted;
+        Ok(quiet && !found)
     }
     fn passes(&mut self) -> Result<()> {
         let passes: [fn(&mut Self) -> Result<()>; 7] = [
@@ -898,11 +916,14 @@ impl<'a> Volume<'a> {
         let group = self.group(g);
         let mut other = false;
         for at in groups {
-            let copies = self.disk.copies(at);
-            let first = copies.descriptors.filter(|_| copies.single == single);
+            let backups = self.disk.copies(at);
+            let first = backups.descriptors.filter(|_| backups.single == single);
             let Some((first, _)) = first else {
                 continue;
             };
+            if !copies::is_alike(self.f, &self.disk, at) {
+                continue;
+            }
             let Ok(block) = self.block(if single { first } else { first + i }) else {
                 continue;
             };
