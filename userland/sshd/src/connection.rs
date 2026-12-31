@@ -13,6 +13,7 @@ use bu_ssh::{
         WINDOW, YES,
     },
     serve::Server,
+    tunnel::{self, Tunnel},
     wire::{Fields, Put},
     Beat, Error, Line, Pulse, Result,
 };
@@ -99,6 +100,8 @@ struct Channel {
     outputs: [Option<File>; 2],
     /// Whether both of these are one socket, and no program.
     socket: bool,
+    /// The device of a tunnel, in place of the files.
+    tunnel: Option<Tunnel>,
     session: Option<Session>,
     /// Whether the client sends no more, and whether it closed the channel.
     ended: bool,
@@ -123,6 +126,7 @@ impl Channel {
             input: None,
             outputs: [None, None],
             socket: false,
+            tunnel: None,
             session: None,
             ended: false,
             left_alone: false,
@@ -185,6 +189,10 @@ impl Channel {
             && self.room > 0
             && self.most > 0
     }
+    /// Whether the client can take a packet of any length.
+    fn carries(&self) -> bool {
+        self.runs() && self.tunnel.is_some() && self.room as usize >= self.most && self.most > 0
+    }
     /// Whether it can be silent for too long. One that the other side has yet to agree to, or that
     /// is closed here, cannot.
     fn runs(&self) -> bool {
@@ -203,6 +211,7 @@ impl Channel {
     /// is the display of the session.
     fn hang_up(&mut self) {
         self.outputs = [None, None];
+        self.tunnel = None;
         let typed = self.session.as_mut().is_some_and(|session| {
             session.display = None;
             session.terminal.take().is_some()
@@ -226,7 +235,7 @@ impl Channel {
     /// Let go of everything on this side.
     fn drop_all(&mut self) {
         (self.input, self.outputs) = (None, [None, None]);
-        self.session = None;
+        (self.session, self.tunnel) = (None, None);
         self.waiting.clear();
         self.state = State::Open;
     }
@@ -240,6 +249,7 @@ enum Token {
     Dial(u32),
     Input(u32),
     Output(u32, usize),
+    Tunnel(u32),
 }
 
 /// A connection with a user.
@@ -341,6 +351,9 @@ impl<'a> Connection<'a> {
         let ended = signal::Sigaction::counted();
         signal::sigaction(signal::SIGCHLD, Some(&ended), None)?;
         loop {
+            if self.visit.opened.as_ref().is_some_and(|opened| opened.is_over()) {
+                return self.leave("a signal ends it");
+            }
             // What has come counts before the time that a channel had for it.
             let all = self.messages()?;
             self.time(all)?;
@@ -425,6 +438,13 @@ impl<'a> Connection<'a> {
                 let left = channel.left.checked_sub(size);
                 channel.left = left.ok_or(Error::Wrong("more than the window allows"))?;
                 match message[0] {
+                    DATA if channel.tunnel.is_some() => {
+                        if let Some(tunnel) = &channel.tunnel {
+                            tunnel.write(bytes);
+                        }
+                        channel.used += size;
+                        channel.at = Instant::now();
+                    }
                     DATA if !channel.ended && !channel.closed => channel.give(bytes),
                     _ => channel.used += size,
                 }
@@ -499,7 +519,11 @@ impl<'a> Connection<'a> {
         let kind = fields.string()?;
         let (theirs, room, most) = (fields.number()?, fields.number()?, fields.number()?);
         let name = String::from_utf8_lossy(kind);
-        let mut channel = Channel::new(theirs, room, most, self.timeout(Some(&name)));
+        let limit = match &*name {
+            tunnel::KIND => tunnel::TIMEOUT,
+            name => name,
+        };
+        let mut channel = Channel::new(theirs, room, most, self.timeout(Some(limit)));
         if let Err(error) = self.room() {
             return self.refuse(theirs, (SHORT, error_text(&error)));
         }
@@ -519,6 +543,15 @@ impl<'a> Connection<'a> {
                 let own = self.add(channel);
                 return self.opened(own);
             }
+            tunnel::KIND => match forward::tunnel(self.visit, fields)? {
+                Ok(tunnel) => {
+                    channel.tunnel = Some(tunnel);
+                    channel.most = channel.most.min(room as usize);
+                    let own = self.add(channel);
+                    return self.opened(own);
+                }
+                Err(why) => return self.refuse(theirs, why),
+            },
             forward::TO_TCP => forward::to_tcp(self.visit, fields)?,
             forward::TO_UNIX => forward::to_unix(self.visit, fields)?,
             _ => return self.refuse(theirs, (UNKNOWN, "unknown channel type".into())),
@@ -583,6 +616,8 @@ impl<'a> Connection<'a> {
             return Ok(false);
         }
         let others = self.channels.values().filter_map(|c| c.session.as_ref()?.pid).collect();
+        let mut tunnels = self.channels.values().filter_map(|c| c.tunnel.as_ref());
+        let tunnel = tunnels.next().map(|tunnel| tunnel.name.clone());
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
         let Some(session) = &mut channel.session else {
             return Ok(false);
@@ -686,6 +721,7 @@ impl<'a> Connection<'a> {
             agent: self.agent.as_deref().filter(|_| session.agent),
             display: session.display.as_ref(),
             steps: self.steps.get(&own).map(|steps| &*steps.path),
+            tunnel,
             others,
         };
         match session::start(visit, asked, setting) {
@@ -767,7 +803,10 @@ impl<'a> Connection<'a> {
                     let _ = TcpStream::from(input).shutdown(Shutdown::Write);
                 }
             }
-            let silent = channel.outputs.iter().all(Option::is_none);
+            if channel.ended {
+                channel.tunnel = None;
+            }
+            let silent = channel.outputs.iter().all(Option::is_none) && channel.tunnel.is_none();
             let begun = session
                 .as_ref()
                 .is_none_or(|s| s.pid.is_some() || s.status.is_some());
@@ -901,6 +940,8 @@ impl<'a> Connection<'a> {
                 all.push(Some(if soon { SOON } else { LATER }));
             }
         }
+        // A signal that ends the connection can come just before the wait too.
+        all.push(self.visit.opened.as_ref().map(|_| LATER));
         all.into_iter().flatten().min()
     }
 
@@ -934,6 +975,9 @@ impl<'a> Connection<'a> {
                 .filter(|_| !channel.waiting.is_empty())
             {
                 add(Ready::new(input.as_fd(), false, true), Token::Input(*own));
+            }
+            if let Some(tunnel) = channel.tunnel.as_ref().filter(|_| room && channel.carries()) {
+                add(Ready::new(tunnel.as_fd(), true, false), Token::Tunnel(*own));
             }
             for (at, output) in channel.outputs.iter().enumerate() {
                 if let Some(output) = output.as_ref().filter(|_| room && channel.speaks(at)) {
@@ -978,6 +1022,7 @@ impl<'a> Connection<'a> {
                     }
                 }
                 Token::Output(own, at) => self.carry(own, at)?,
+                Token::Tunnel(own) => self.carry_packets(own)?,
             }
         }
         if heard {
@@ -1022,6 +1067,37 @@ impl<'a> Connection<'a> {
         message.number(PIECE as u32);
         message.extend(more);
         self.line.say(&message)
+    }
+
+    /// Bring what the network has for a tunnel to the client.
+    fn carry_packets(&mut self, own: u32) -> Result<()> {
+        let Some(channel) = self.channels.get_mut(&own) else {
+            return Ok(());
+        };
+        while channel.carries() && self.line.waiting() < CROWDED {
+            let Some(tunnel) = &channel.tunnel else { break };
+            // A byte more than one message can have shows that a packet is too long.
+            let size = match tunnel.read(&mut self.piece[9..channel.most + 10]) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                // Somebody took the device away.
+                Err(_) => {
+                    channel.tunnel = None;
+                    break;
+                }
+                Ok(size) => size,
+            };
+            if size == 0 {
+                continue;
+            }
+            self.piece[0] = DATA;
+            self.piece[1..5].copy_from_slice(&channel.theirs.to_be_bytes());
+            self.piece[5..9].copy_from_slice(&(size as u32).to_be_bytes());
+            self.line.say(&self.piece[..9 + size])?;
+            channel.room -= size as u32;
+            channel.at = Instant::now();
+        }
+        Ok(())
     }
 
     /// Bring what a program or a socket has to the client.

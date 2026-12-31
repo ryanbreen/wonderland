@@ -21,9 +21,12 @@ Log in on another computer, or run a command there.
   -L [ADDRESS:]PORT:HOST:HOSTPORT
                       listen here, and connect from there
   -l USER             log in as USER
+  -M                  let others share this connection, by the socket of -S
   -m MACS             the message authentication codes, the best one first
   -N                  run no command, only forward
   -n                  read nothing from the standard input
+  -O REQUEST          ask the master at the socket: check, forward, cancel, stop,
+                      or exit
   -o KEYWORD=VALUE    set what a line of the configuration file sets
   -P TAG              a name for Match tagged in the configuration file
   -p PORT             the port of the server
@@ -31,11 +34,14 @@ Log in on another computer, or run a command there.
   -q                  show no messages
   -R [ADDRESS:]PORT:HOST:HOSTPORT
                       listen there, and connect from here
+  -S PATH             the socket of a shared connection
   -s                  the command names a subsystem
   -T, -t              have no terminal there, or have one; -tt always
   -V, --version       show the version
   -v                  show what happens; more with -vv and -vvv
   -W HOST:PORT        connect the standard input and output with HOST from there
+  -w LOCAL[:REMOTE]   make a tunnel between the network devices with these
+                      numbers, or any
   -X, -Y              let programs there use your display, or trust them too
   -x                  forward no windows of X
   -y                  write messages to the log of the system

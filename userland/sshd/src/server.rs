@@ -101,10 +101,12 @@ fn record_login(user: &str, refused: Option<&str>) {
 /// Why there is a penalty for a connection, as the end of its process tells. One that an
 /// administrator ends is no crash.
 fn cause(status: ExitStatus) -> Option<Cause> {
-    use signal::{SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV};
+    use signal::{SIGABRT, SIGALRM, SIGBUS, SIGFPE, SIGILL, SIGSEGV};
     // Of a panic too.
     let crashed = [SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV];
     match (status.signal(), status.code()) {
+        // A module of a login took too long (`pam.rs`).
+        (Some(SIGALRM), _) => Some(Cause::Late),
         (Some(signal), _) => crashed.contains(&signal).then_some(Cause::Crash),
         (_, Some(101)) => Some(Cause::Crash),
         (_, code) => code.and_then(Cause::of),
@@ -604,11 +606,12 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     };
     let mut gate = Gate::new(config, ends, end);
     let Login {
-        account,
+        mut account,
         to,
         grant,
         stale,
         steps,
+        pam,
     } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
@@ -643,7 +646,12 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     if limit > 0 {
         line.limit(limit);
     }
-    let (rules, barred) = session::rules(&account);
+    let (pam, opened) = pam.map(|pam| pam.open(&mut account)).unzip();
+    let (rules, barred) = match (&opened, &pam) {
+        (None, _) => session::rules(&account),
+        (_, Some(Some(_))) => (None, None),
+        (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
+    };
     let visit = Visit {
         config,
         to,
@@ -656,9 +664,12 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         stale,
         steps,
         width: house.width,
+        opened,
     };
-    let mut connection = Connection::new(line, &visit);
-    match connection.run() {
+    let served = Connection::new(line, &visit).run();
+    // Every program has lost its terminal and its client by now.
+    drop(pam);
+    match served {
         Err(Error::Cut | Error::Left(..)) | Ok(()) => 0,
         // The client went away without a word.
         Err(Error::Io(error))

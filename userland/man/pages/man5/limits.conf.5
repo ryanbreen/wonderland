@@ -9,7 +9,7 @@ session starts. What counts is the user that the session is for, not the one who
 .PP
 Where a system has rules in
 .BR pam.d (5),
-su, runuser, login, and sudo read these files only for a rule with pam_limits, which Debian's own rules have.
+su, runuser, login, sudo, cron, atd, and sshd with UsePAM yes read these files only for a rule with pam_limits, which Debian's own rules have.
 .PP
 A line has four fields with blanks between them:
 .PP

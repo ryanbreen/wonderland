@@ -376,3 +376,20 @@ fn a_batch_and_its_script_give_the_same_files() {
         assert_eq!(["f", "gone", "x.sh", "more"].map(|name| lab.read(&format!("{copy}/{name}"))), ["new", "kept", "-", "-"], "{copy}");
     }
 }
+
+/// --copy-as gives up root ahead of the first file, on both sides of a copy on one computer.
+#[test]
+fn another_user_copies() {
+    if !root() {
+        return;
+    }
+    let lab = Lab::new("as");
+    lab.write("src/open", b"o", 0);
+    lab.write("src/mine", b"m", 0);
+    lab.mode("src/mine", 0o600);
+    lab.mode("", 0o777);
+    lab.mode("dst", 0o777);
+    let (status, said) = lab.rsync(&["-a", "--copy-as=daemon", "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/open"), lab.exists("dst/mine")), (23, "o", false), "{said}");
+    assert_eq!(fs::metadata(lab.0.join("dst/open")).unwrap().uid(), 1);
+}

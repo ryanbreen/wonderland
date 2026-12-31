@@ -250,6 +250,51 @@
         "kex"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "settings-tunnel",
+      "argv": [
+        "-G",
+        "-F",
+        "plain",
+        "-o",
+        "PermitLocalCommand=yes",
+        "-w",
+        "3:any",
+        "-l",
+        "una",
+        "web"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-frames",
+      "argv": [
+        "-G",
+        "-F",
+        "plain",
+        "-o",
+        "Tunnel=ethernet",
+        "-o",
+        "ChannelTimeout=tun-connection=9",
+        "-w",
+        "7",
+        "-l",
+        "una",
+        "web"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-tunnel",
+      "argv": [
+        "-w",
+        "1:x",
+        "web"
+      ],
+      "source": "manual"
     }
   ]
 }

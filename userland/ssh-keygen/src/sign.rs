@@ -225,8 +225,7 @@ fn signer(options: &Options, path: &Path) -> Result<(Authority, Vec<u8>)> {
         let text = format!("Public key {name} doesn't match private {own}");
         return Err(fatal(&text));
     }
-    let by = By::Key(Box::new(key));
-    Ok((Authority { public, by }, shown))
+    Ok((Authority::with(options, key)?, shown))
 }
 
 /// Sign each file, and put its signature beside it, or sign standard input.

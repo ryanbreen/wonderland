@@ -42,6 +42,30 @@
         "./absent"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "limits",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "for to in h1 una@h2 'h1>h2' 'h1>una@h2' www.example h3 'h3>h1' 'h1>' '>h1' 'h1>h2>h1'; do ssh-add -H known -h \"$to\" ed; echo \"$to = $?\"; ssh-add -l; ssh-add -q -D; done; ssh-add -H absent -h h1 ed; echo \"= $?\"; ssh-add -H known ed; echo \"= $?\"; ssh-add -l"
+      ],
+      "source": "gnu",
+      "fixture": "limits"
+    },
+    {
+      "id": "security-keys",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "ssh-add sk ec ed; ssh-add -l; ssh-add -L; ssh-add -d sk; ssh-add -T ed.pub; ssh-add -l"
+      ],
+      "source": "gnu",
+      "fixture": "limits"
     }
   ]
 }

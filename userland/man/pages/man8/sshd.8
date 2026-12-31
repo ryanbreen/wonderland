@@ -29,7 +29,7 @@ devices. root logs in with a key and not with a password, unless PermitRootLogin
 something else.
 .PP
 The client can send a password, or with UsePAM yes be asked for it by the method
-keyboard\-interactive, and sshd holds it against the hash in shadow(5), as login(1) does. There is no PAM. A wrong password
+keyboard\-interactive, and sshd holds it against the hash in shadow(5), as login(1) does. A wrong password
 takes FAIL_DELAY seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when
 there is no such user, when the user may not log in, or when the account is locked or has no
 password. An account without a password is open only with PermitEmptyPasswords yes. An account
@@ -46,6 +46,19 @@ matter. While /etc/nologin exists, only root logs in, and the clients of others 
 .B To take no passwords,
 as before a machine is open to the Internet, write PasswordAuthentication no in the configuration,
 and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
+.SS With the rules of PAM
+With UsePAM yes, on a Linux or Breenix system that has rules, those in /etc/pam.d/sshd count too. See
+.BR pam.d (5).
+PAMServiceName names the file of another service. The modules check a password in place of what the text above says, and with keyboard\-interactive they
+ask their own questions, such as for a new password. They say whether the account may be used, also when a key logged in. They
+open a session, as root and before anything runs for the user, and it is closed after the last channel, also when the client goes away.
+The groups, the limits, the umask, and the variables that they set are those of the session.
+.PP
+sshd's own checks stay. A user whom it refuses does not get in, whatever the modules say, so /etc/nologin, a shell that is no program, an expired account, and DenyUsers
+hold as before. The modules are asked all the same, and get a password that is nobody's, so that the client cannot tell why.
+.PP
+If the file of rules is damaged, or asks for a module that is not here, nobody logs in, with a key either. So keep a session open while you change it. pam.d(5) names the ways back.
+Without UsePAM yes, and on a system without rules, no module is asked.
 .PP
 A command request runs as the account's shell with \-c and the client's
 command string, byte for byte; a command containing a NUL byte is refused
@@ -154,7 +167,11 @@ sshd connects to hosts, ports, and Unix sockets for the client (ssh \-L, \-D, an
 \-W), listens on ports and Unix sockets for it (ssh \-R), and leads programs to
 its agent (ssh \-A) and to its display (ssh \-X). It does all of that as the account. sshd_config(5) and the
 options of a key say what is allowed. The file of a Unix socket stays when its
-forwarding ends, as with OpenSSH. sshd makes no tunnels.
+forwarding ends, as with OpenSSH.
+.PP
+On Linux, and only when PermitTunnel in sshd_config(5) says so, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
+between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before.
+Programs find the name of the device in SSH_TUNNEL.
 .PP
 For a client's display, sshd listens at port 6010, or at the next one that is free, and gives
 the programs DISPLAY and a cookie in ~/.Xauthority that is good for this one session. Other users of
@@ -189,7 +206,11 @@ Only for clients whose address the list has, or whose name with UseDNS yes.
 Only before this time, YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z].
 .TP
 .BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding ", " no\-X11\-forwarding ", " no\-user\-rc
-No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no ~/.ssh/rc.
+No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no ~/.ssh/rc. A key without the
+forwarding of ports gets no tunnel either, unless it has tunnel.
+.TP
+.B tunnel="N"
+The number of the only device that a tunnel can have, or any. A client that asks for another one gets none. PermitTunnel has to allow the tunnel all the same.
 .TP
 .B restrict
 All five of them. pty, port\-forwarding, agent\-forwarding, X11\-forwarding, and user\-rc after it allow one
@@ -213,9 +234,12 @@ The only places that a forwarding may lead to, or listen on. Each can be
 there several times. They count beside PermitOpen and PermitListen. A key with
 permitopen connects to no Unix socket, and one with permitlisten listens on none.
 OpenSSH does the same for permitopen only.
+.TP
+.BR no\-touch\-required ", " verify\-required
+For a key in a security key: take a signature for which nobody touched the device, or only one for which the user gave the PIN. Without them, somebody has to touch it. What a
+certificate says counts too: both the line and the certificate must do without the touch, and either can ask for the PIN. PubkeyAuthOptions can ask for more of all keys.
 .PP
-no\-touch\-required, verify\-required, and tunnel change nothing, because sshd has neither the keys nor the
-tunnels that they are about. A line with an unknown option is left
+A line with an unknown option is left
 out. What a certificate limits counts beside the options of its line, and ~/.ssh/rc runs only
 when it has permit\-user\-rc. When both name a command, it must be the same, or nobody logs in.
 .SH OPTIONS
@@ -323,10 +347,10 @@ address, and end after 45 seconds. Logins need a key as always.
 With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
 sshd_config(5) describes the file. sshd reads all that OpenSSH's sshd does. It
-warns about a line that asks for a comfort that it lacks, such as PermitTunnel,
+warns about a line that asks for a comfort that it lacks, such as IPQoS,
 and goes on. It does not start with a line that restricts or protects something
-in a way that it cannot, such as HostKeyAlgorithms with only keys of security
-devices. The page lists the lines of both kinds.
+in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it
+has. The page lists the lines of both kinds.
 .SH EXAMPLES
 See on another port why a login fails, while the server of the system goes on:
 .IP
@@ -365,18 +389,21 @@ A server that runs with \-D ends with 0 at SIGTERM, and with 255 at SIGQUIT.
 /etc/passwd, /etc/shadow, /etc/login.defs, /etc/nologin, /etc/environment, /etc/default/locale,
 /var/log/auth.log
 .TP
+.I /etc/pam.d/sshd
+The rules, with UsePAM yes. See pam.d(5).
+.TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
 The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session
 ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are
 those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory.
-Only a server that runs as root reads the files. See limits.conf(5).
+Only a server that runs as root reads the files, and with the rules of PAM only pam_limits does. See limits.conf(5).
 .SH HOSTS
 On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in /etc/master.passwd, as login(1) says under
 HOSTS. An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets
 the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 .PP
 .B sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.
-This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or
+This sshd does not ask PAM there. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or
 another rule that is set in /etc/pam.d, or in /etc/login.access, and that keeps somebody out there, does not hold for this server. With UsePAM yes,
 without the line, and without a configuration, sshd does not start, and \-t, \-T, and \-G fail with the same message and the status 255. Write
 UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same
@@ -391,7 +418,7 @@ ListenAddress line in the configuration has a port. Put
 it into /usr/local/etc/rc.d, and set wonderland_sshd_enable to YES and wonderland_sshd_flags to "\-o UsePAM=no" with sysrc(8). The lines at its top say which other
 settings there are. "service wonderland_sshd configtest" says whether sshd can start. A restart asks the same before it stops the server that runs.
 .SH LIMITS
-sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512
+The modules of pam.d(5) are those of pam_modules(8), and no others. Without them sshd has no other way to check a password than shadow(5). It checks hashes of SHA512
 ($6$), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt ($y$) that Debian's passwd
 writes, it needs another program, /usr/libexec/yescrypt\-hash. With any other hash, the
 login is refused and the log says why. passwd(5) says more.
@@ -404,13 +431,19 @@ The checks of an account are the same with and without UsePAM. OpenSSH's sshd wi
 account whose password is too old. This one refuses the login when the password has been too old for longer than
 shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or
 /etc/nologin keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method
-password, but keyboard\-interactive asks again there.
+password, but keyboard\-interactive asks again there. The same goes for an account that a module refuses.
+.PP
+With UsePAM yes, a client has as many tries with keyboard\-interactive as MaxAuthTries and the modules leave it. When a module says that there were
+too many, no method takes a password any more. Where limits.conf(5) names another root directory for a user, the SFTP server inside sshd does not start with these rules, but
+sftp\-server(8) does.
 .PP
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.
 .PP
-There is no tunnel, no key of a security device, and no login by host or with
-GSSAPI or Kerberos.
+There is no login by host or with GSSAPI or Kerberos, and the key of the server cannot be in a security key. Tunnels are for Linux alone.
+.PP
+A user with a root directory, by ChrootDirectory or limits.conf(5), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel
+in a Match block and tunnel="N" are about the others.
 .PP
 OpenSSH's sshd runs /etc/ssh/sshrc for its internal SFTP server too. This one does not: what the file prints would
 break the transfer.

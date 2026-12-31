@@ -140,6 +140,4 @@ Without -v: NONREG
 With -v:    COPY,DEL,FLIST,MISC,NAME,STATS,SYMSAFE
 With -vv:   BACKUP,MISC2,MOUNT,NAME2,REMOVE,SKIP
 ";
-pub const DEBUG_HELP: &str = "\
-This rsync has no messages for debugging. It takes --debug=NONE, and refuses other items.
-";
+

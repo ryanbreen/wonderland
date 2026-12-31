@@ -1,0 +1,1629 @@
+22:13:20.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xcb29), seq 1000:1148, ack 1, win 500, length 148: BGP
+	Open Message (1), length: 148
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 119
+	    Option Capabilities Advertisement (2), length: 6
+	      Multiprotocol Extensions (1), length: 4
+		AFI IPv4 (1), SAFI Unicast (1)
+		0x0000:  0001 0001
+	    Option Capabilities Advertisement (2), length: 2
+	      Route Refresh (2), length: 0
+	    Option Capabilities Advertisement (2), length: 2
+	      Route Refresh (Cisco) (128), length: 0
+	    Option Capabilities Advertisement (2), length: 6
+	      32-Bit AS Number (65), length: 4
+		 4 Byte AS 70000
+		0x0000:  0001 1170
+	    Option Capabilities Advertisement (2), length: 8
+	      Graceful Restart (64), length: 6
+		Restart Flags: [R], Restart Time 120s
+		  AFI IPv4 (1), SAFI Unicast (1), Forwarding state preserved: yes
+		0x0000:  8078 0001 0180
+	    Option Capabilities Advertisement (2), length: 6
+	      Multiple Paths (69), length: 4
+		AFI IPv4 (1), SAFI Unicast (1), Send/Receive: Both
+		0x0000:  0001 0103
+	    Option Capabilities Advertisement (2), length: 2
+	      Unknown (6), length: 0
+		no decoder for Capability 6
+	    Option Capabilities Advertisement (2), length: 2
+	      Enhanced Route Refresh (70), length: 0
+		no decoder for Capability 70
+	    Option Capabilities Advertisement (2), length: 9
+	      Long-lived Graceful Restart (71), length: 7
+		0x0000:  0001 0180 0001 2c
+	    Option Capabilities Advertisement (2), length: 11
+	      Unknown (73), length: 9
+		no decoder for Capability 73
+		0x0000:  0468 6f73 7403 646f 6d
+	    Option Capabilities Advertisement (2), length: 9
+	      Cooperative Route Filtering (3), length: 7
+		no decoder for Capability 3
+		0x0000:  0001 0001 0140 03
+	    Option Capabilities Advertisement (2), length: 2
+	      Multiple Routes to a Destination (4), length: 0
+		no decoder for Capability 4
+	    Option Capabilities Advertisement (2), length: 8
+	      Extended Next Hop Encoding (5), length: 6
+		no decoder for Capability 5
+		0x0000:  0001 0001 0002
+	    Option Capabilities Advertisement (2), length: 2
+	      Dynamic Capability (67), length: 0
+		no decoder for Capability 67
+	    Option Capabilities Advertisement (2), length: 7
+	      Unknown (130), length: 5
+		no decoder for Capability 130
+		0x0000:  0001 0101 02
+	    Option Capabilities Advertisement (2), length: 5
+	      Unknown (200), length: 3
+		no decoder for Capability 200
+		0x0000:  6162 63
+22:13:21.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 185)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xa2a9), seq 0:145, ack 1, win 500, length 145: BGP
+	Update Message (2), length: 145
+	  Withdrawn routes:
+	    10.0.0.0/8
+	  Origin (1), length: 1, Flags [T]: Incomplete
+	    0x0000:  02
+	  AS Path (2), length: 24, Flags [TE]: 65001 70000 4200000000 { 1 2 }
+	    0x0000:  0203 0000 fde9 0001 1170 fa56 ea00 0102
+	    0x0010:  0000 0001 0000 0002
+	  Next Hop (3), length: 4, Flags [T]: 10.0.0.1
+	    0x0000:  0a00 0001
+	  Multi Exit Discriminator (4), length: 4, Flags [O]: 50
+	    0x0000:  0000 0032
+	  Local Preference (5), length: 4, Flags [T]: 100
+	    0x0000:  0000 0064
+	  Atomic Aggregate (6), length: 0, Flags [T]: 
+	  Aggregator (7), length: 6, Flags [OT]:  AS #65001, origin 10.0.0.3
+	    0x0000:  fde9 0a00 0003
+	  Aggregator (7), length: 8, Flags [OT]:  AS #70001, origin 10.0.0.3
+	    0x0000:  0001 1171 0a00 0003
+	  Community (8), length: 20, Flags [OTP]: 65000:1, 0:0,  NO_EXPORT NO_ADVERTISE NO_EXPORT_SUBCONFED
+	    0x0000:  fde8 0001 0000 0000 ffff ff01 ffff ff02
+	    0x0010:  ffff ff03
+	  Originator ID (9), length: 4, Flags [O]: 10.9.9.9
+	    0x0000:  0a09 0909
+	  Cluster List (10), length: 8, Flags [O]: 10.1.1.1, 10.1.1.2
+	    0x0000:  0a01 0101 0a01 0102
+	  Updated routes:
+	    10.2.0.0/15
+22:13:22.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 128)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xd4b1), seq 0:88, ack 1, win 500, length 88: BGP
+	Update Message (2), length: 88
+	  Origin (1), length: 1, Flags [T]: IGP
+	    0x0000:  00
+	  AS Path (2), length: 6, Flags [T]: 65001 65002 
+	    0x0000:  0202 fde9 fdea
+	  Next Hop (3), length: 4, Flags [T]: 10.0.0.1
+	    0x0000:  0a00 0001
+	  Extended Community (16), length: 40, Flags [OT]: 
+	    layer2-info (0x800a), Flags [vendor-specific]: Ethernet (VLAN) Tagged Mode Control Flags [0x02]:MTU 1500
+	    ospf-route-type (0x8000), Flags [vendor-specific]: area:0.0.0.1, router-type:Router, metric-type:E2
+	    ospf-router-id (0x8001), Flags [vendor-specific]: 10.0.0.1
+	    ospf-router-id (0x0107), Flags [none]: 10.0.0.1
+	    unknown extd community typecode (0x010a), Flags [none]: 0a0000010005
+	    0x0000:  800a 0402 05dc 0000 8000 0000 0001 0101
+	    0x0010:  8001 0a00 0001 0000 0107 0a00 0001 0000
+	    0x0020:  010a 0a00 0001 0005
+	  Updated routes:
+	    10.0.0.0/8
+22:13:23.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 126)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xc93f), seq 0:86, ack 1, win 500, length 86: BGP
+	Update Message (2), length: 86
+	  Multi-Protocol Unreach NLRI (15), length: 5, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: Unicast (1)
+	      10.0.0.0/8
+	    0x0000:  0001 0108 0a
+	  Multi-Protocol Unreach NLRI (15), length: 8, Flags [OE]: 
+	    AFI: IPv6 (2), SAFI: Unicast (1)
+	      2001:db8::/32
+	    0x0000:  0002 0120 2001 0db8
+	  Multi-Protocol Unreach NLRI (15), length: 3, Flags [OE]: 
+	    AFI: IPv6 (2), SAFI: Unicast (1)
+	      End-of-Rib Marker (empty NLRI)
+	    0x0000:  0002 01
+	  Multi-Protocol Unreach NLRI (15), length: 17, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: labeled VPN Unicast (128)
+	      RD: 65001:100 (= 0.0.0.100), 10.1.0.0/16, label:524288 (BOGUS: Bottom of Stack NOT set!)
+	    0x0000:  0001 8068 8000 0000 00fd e900 0000 640a
+	    0x0010:  01
+	  Multi-Protocol Unreach NLRI (15), length: 10, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: labeled Unicast (4)
+	      10.1.2.0/24, label:524288 (BOGUS: Bottom of Stack NOT set!)
+	    0x0000:  0001 0430 8000 000a 0102
+22:13:24.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0b97), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI E.164 with NSAP subaddress (15), SAFI Unicast (1)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0f00 01
+22:13:25.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0f97), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI Novell IPX (11), SAFI Unicast (1)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0b00 01
+22:13:26.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0d97), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI Decnet IV (13), SAFI Unicast (1)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0d00 01
+22:13:27.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0c97), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI Banyan Vines (14), SAFI Unicast (1)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0e00 01
+22:13:28.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x9896), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI IPv4 (1), SAFI labeled VPN Unicast+Multicast (130)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0100 82
+22:13:29.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x9696), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI IPv4 (1), SAFI Route Target Routing Information (132)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0100 84
+22:13:30.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xff96), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI IPv4 (1), SAFI Unknown (27)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0100 1b
+22:13:31.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xda96), seq 0:23, ack 1, win 500, length 23: BGP
+	Route Refresh Message (5), length: 23
+	  AFI IPv4 (1), SAFI Tunnel (64)
+	  0x0000:  ffff ffff ffff ffff ffff ffff ffff ffff
+	  0x0010:  0017 0500 0100 40
+22:13:32.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 66)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0e84), seq 0:26, ack 1, win 500, length 26: BGP
+	Update Message (2), length: 26
+	  RCID Path / Cluster ID (13), length: 0, Flags [+d]: 
+	    no Attribute 13 decoder
+22:13:33.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 66)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x178d), seq 0:26, ack 1, win 500, length 26: BGP
+	Update Message (2), length: 26
+	  Multi Exit Discriminator (4), length: 0, Flags [+4]: invalid len
+22:13:34.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 66)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x0d83), seq 0:26, ack 1, win 500, length 26: BGP
+	Update Message (2), length: 26
+	  Multi-Protocol Reach NLRI (14), length: 0, Flags [+e]:  [|bgp]
+22:13:35.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 67)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xff73), seq 0:27, ack 1, win 500, length 27: BGP
+	Update Message (2), length: 27
+	  PE Distinguisher Label (27), length: 0, Flags [E+b]: 
+	    no Attribute 27 decoder
+22:13:36.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 73)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x10da), seq 0:33, ack 1, win 500, length 33: BGP
+	Open Message (1), length: 33
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 4
+	    Option Capabilities Advertisement (2), length: 2
+	      Multiple Routes to a Destination (4), length: 0
+		no decoder for Capability 4
+22:13:37.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 73)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x10dd), seq 0:33, ack 1, win 500, length 33: BGP
+	Open Message (1), length: 33
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 4
+	    Option Capabilities Advertisement (2), length: 2
+	      Multiprotocol Extensions (1), length: 0 (too short, < 4)
+22:13:38.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 73)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x10db), seq 0:33, ack 1, win 500, length 33: BGP
+	Open Message (1), length: 33
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 4
+	    Option Capabilities Advertisement (2), length: 2
+	      Cooperative Route Filtering (3), length: 0
+		no decoder for Capability 3
+22:13:39.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 73)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x10d9), seq 0:33, ack 1, win 500, length 33: BGP
+	Open Message (1), length: 33
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 4
+	    Option Capabilities Advertisement (2), length: 2
+	      Extended Next Hop Encoding (5), length: 0
+		no decoder for Capability 5
+22:13:40.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 755)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xfc40), seq 0:715, ack 1, win 500, length 715: BGP
+	Update Message (2), length: 715
+	  Extended Community (16), length: 688, Flags [OTE]: 
+	    unknown extd community typecode (0x00ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x03ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x06ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x09ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0cab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0fab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x12ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x15ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x18ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1bab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1eab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x21ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x24ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x27ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2aab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2dab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x30ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x33ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x36ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x39ab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3cab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3fab), Flags [none]: 010203040506
+	    unknown extd community typecode (0x42ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x45ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x48ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4bab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4eab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x51ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x54ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x57ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5aab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5dab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x60ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x63ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x66ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x69ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6cab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6fab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x72ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x75ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x78ab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7bab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7eab), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x81ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x84ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x87ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8aab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8dab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x90ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x93ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x96ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x99ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9cab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9fab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa2ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa5ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa8ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xabab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xaeab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb1ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb4ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb7ab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbaab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbdab), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xc0ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc3ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc6ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc9ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xccab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xcfab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd2ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd5ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd8ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdbab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdeab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe1ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe4ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe7ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xeaab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xedab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf0ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf3ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf6ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf9ab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xfcab), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xffab), Flags [vendor-specific, non-transitive]: 010203040506
+	    0x0000:  00ab 0102 0304 0506 03ab 0102 0304 0506
+	    0x0010:  06ab 0102 0304 0506 09ab 0102 0304 0506
+	    0x0020:  0cab 0102 0304 0506 0fab 0102 0304 0506
+	    0x0030:  12ab 0102 0304 0506 15ab 0102 0304 0506
+	    0x0040:  18ab 0102 0304 0506 1bab 0102 0304 0506
+	    0x0050:  1eab 0102 0304 0506 21ab 0102 0304 0506
+	    0x0060:  24ab 0102 0304 0506 27ab 0102 0304 0506
+	    0x0070:  2aab 0102 0304 0506 2dab 0102 0304 0506
+	    0x0080:  30ab 0102 0304 0506 33ab 0102 0304 0506
+	    0x0090:  36ab 0102 0304 0506 39ab 0102 0304 0506
+	    0x00a0:  3cab 0102 0304 0506 3fab 0102 0304 0506
+	    0x00b0:  42ab 0102 0304 0506 45ab 0102 0304 0506
+	    0x00c0:  48ab 0102 0304 0506 4bab 0102 0304 0506
+	    0x00d0:  4eab 0102 0304 0506 51ab 0102 0304 0506
+	    0x00e0:  54ab 0102 0304 0506 57ab 0102 0304 0506
+	    0x00f0:  5aab 0102 0304 0506 5dab 0102 0304 0506
+	    0x0100:  60ab 0102 0304 0506 63ab 0102 0304 0506
+	    0x0110:  66ab 0102 0304 0506 69ab 0102 0304 0506
+	    0x0120:  6cab 0102 0304 0506 6fab 0102 0304 0506
+	    0x0130:  72ab 0102 0304 0506 75ab 0102 0304 0506
+	    0x0140:  78ab 0102 0304 0506 7bab 0102 0304 0506
+	    0x0150:  7eab 0102 0304 0506 81ab 0102 0304 0506
+	    0x0160:  84ab 0102 0304 0506 87ab 0102 0304 0506
+	    0x0170:  8aab 0102 0304 0506 8dab 0102 0304 0506
+	    0x0180:  90ab 0102 0304 0506 93ab 0102 0304 0506
+	    0x0190:  96ab 0102 0304 0506 99ab 0102 0304 0506
+	    0x01a0:  9cab 0102 0304 0506 9fab 0102 0304 0506
+	    0x01b0:  a2ab 0102 0304 0506 a5ab 0102 0304 0506
+	    0x01c0:  a8ab 0102 0304 0506 abab 0102 0304 0506
+	    0x01d0:  aeab 0102 0304 0506 b1ab 0102 0304 0506
+	    0x01e0:  b4ab 0102 0304 0506 b7ab 0102 0304 0506
+	    0x01f0:  baab 0102 0304 0506 bdab 0102 0304 0506
+	    0x0200:  c0ab 0102 0304 0506 c3ab 0102 0304 0506
+	    0x0210:  c6ab 0102 0304 0506 c9ab 0102 0304 0506
+	    0x0220:  ccab 0102 0304 0506 cfab 0102 0304 0506
+	    0x0230:  d2ab 0102 0304 0506 d5ab 0102 0304 0506
+	    0x0240:  d8ab 0102 0304 0506 dbab 0102 0304 0506
+	    0x0250:  deab 0102 0304 0506 e1ab 0102 0304 0506
+	    0x0260:  e4ab 0102 0304 0506 e7ab 0102 0304 0506
+	    0x0270:  eaab 0102 0304 0506 edab 0102 0304 0506
+	    0x0280:  f0ab 0102 0304 0506 f3ab 0102 0304 0506
+	    0x0290:  f6ab 0102 0304 0506 f9ab 0102 0304 0506
+	    0x02a0:  fcab 0102 0304 0506 ffab 0102 0304 0506
+22:13:41.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 755)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xfa3f), seq 0:715, ack 1, win 500, length 715: BGP
+	Update Message (2), length: 715
+	  Extended Community (16), length: 688, Flags [OTE]: 
+	    unknown extd community typecode (0x00ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x03ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x06ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x09ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0cae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0fae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x12ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x15ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x18ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1bae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1eae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x21ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x24ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x27ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2aae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2dae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x30ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x33ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x36ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x39ae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3cae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3fae), Flags [none]: 010203040506
+	    unknown extd community typecode (0x42ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x45ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x48ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4bae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4eae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x51ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x54ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x57ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5aae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5dae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x60ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x63ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x66ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x69ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6cae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6fae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x72ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x75ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x78ae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7bae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7eae), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x81ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x84ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x87ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8aae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8dae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x90ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x93ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x96ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x99ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9cae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9fae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa2ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa5ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa8ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xabae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xaeae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb1ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb4ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb7ae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbaae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbdae), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xc0ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc3ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc6ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc9ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xccae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xcfae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd2ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd5ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd8ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdbae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdeae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe1ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe4ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe7ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xeaae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xedae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf0ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf3ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf6ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf9ae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xfcae), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xffae), Flags [vendor-specific, non-transitive]: 010203040506
+	    0x0000:  00ae 0102 0304 0506 03ae 0102 0304 0506
+	    0x0010:  06ae 0102 0304 0506 09ae 0102 0304 0506
+	    0x0020:  0cae 0102 0304 0506 0fae 0102 0304 0506
+	    0x0030:  12ae 0102 0304 0506 15ae 0102 0304 0506
+	    0x0040:  18ae 0102 0304 0506 1bae 0102 0304 0506
+	    0x0050:  1eae 0102 0304 0506 21ae 0102 0304 0506
+	    0x0060:  24ae 0102 0304 0506 27ae 0102 0304 0506
+	    0x0070:  2aae 0102 0304 0506 2dae 0102 0304 0506
+	    0x0080:  30ae 0102 0304 0506 33ae 0102 0304 0506
+	    0x0090:  36ae 0102 0304 0506 39ae 0102 0304 0506
+	    0x00a0:  3cae 0102 0304 0506 3fae 0102 0304 0506
+	    0x00b0:  42ae 0102 0304 0506 45ae 0102 0304 0506
+	    0x00c0:  48ae 0102 0304 0506 4bae 0102 0304 0506
+	    0x00d0:  4eae 0102 0304 0506 51ae 0102 0304 0506
+	    0x00e0:  54ae 0102 0304 0506 57ae 0102 0304 0506
+	    0x00f0:  5aae 0102 0304 0506 5dae 0102 0304 0506
+	    0x0100:  60ae 0102 0304 0506 63ae 0102 0304 0506
+	    0x0110:  66ae 0102 0304 0506 69ae 0102 0304 0506
+	    0x0120:  6cae 0102 0304 0506 6fae 0102 0304 0506
+	    0x0130:  72ae 0102 0304 0506 75ae 0102 0304 0506
+	    0x0140:  78ae 0102 0304 0506 7bae 0102 0304 0506
+	    0x0150:  7eae 0102 0304 0506 81ae 0102 0304 0506
+	    0x0160:  84ae 0102 0304 0506 87ae 0102 0304 0506
+	    0x0170:  8aae 0102 0304 0506 8dae 0102 0304 0506
+	    0x0180:  90ae 0102 0304 0506 93ae 0102 0304 0506
+	    0x0190:  96ae 0102 0304 0506 99ae 0102 0304 0506
+	    0x01a0:  9cae 0102 0304 0506 9fae 0102 0304 0506
+	    0x01b0:  a2ae 0102 0304 0506 a5ae 0102 0304 0506
+	    0x01c0:  a8ae 0102 0304 0506 abae 0102 0304 0506
+	    0x01d0:  aeae 0102 0304 0506 b1ae 0102 0304 0506
+	    0x01e0:  b4ae 0102 0304 0506 b7ae 0102 0304 0506
+	    0x01f0:  baae 0102 0304 0506 bdae 0102 0304 0506
+	    0x0200:  c0ae 0102 0304 0506 c3ae 0102 0304 0506
+	    0x0210:  c6ae 0102 0304 0506 c9ae 0102 0304 0506
+	    0x0220:  ccae 0102 0304 0506 cfae 0102 0304 0506
+	    0x0230:  d2ae 0102 0304 0506 d5ae 0102 0304 0506
+	    0x0240:  d8ae 0102 0304 0506 dbae 0102 0304 0506
+	    0x0250:  deae 0102 0304 0506 e1ae 0102 0304 0506
+	    0x0260:  e4ae 0102 0304 0506 e7ae 0102 0304 0506
+	    0x0270:  eaae 0102 0304 0506 edae 0102 0304 0506
+	    0x0280:  f0ae 0102 0304 0506 f3ae 0102 0304 0506
+	    0x0290:  f6ae 0102 0304 0506 f9ae 0102 0304 0506
+	    0x02a0:  fcae 0102 0304 0506 ffae 0102 0304 0506
+22:13:42.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 755)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xdc30), seq 0:715, ack 1, win 500, length 715: BGP
+	Update Message (2), length: 715
+	  Extended Community (16), length: 688, Flags [OTE]: 
+	    unknown extd community typecode (0x00db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x03db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x06db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x09db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0cdb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0fdb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x12db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x15db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x18db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1bdb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1edb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x21db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x24db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x27db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2adb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2ddb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x30db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x33db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x36db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x39db), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3cdb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3fdb), Flags [none]: 010203040506
+	    unknown extd community typecode (0x42db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x45db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x48db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4bdb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4edb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x51db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x54db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x57db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5adb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5ddb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x60db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x63db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x66db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x69db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6cdb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6fdb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x72db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x75db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x78db), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7bdb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7edb), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x81db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x84db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x87db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8adb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8ddb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x90db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x93db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x96db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x99db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9cdb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9fdb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa2db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa5db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa8db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xabdb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xaedb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb1db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb4db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb7db), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbadb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbddb), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xc0db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc3db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc6db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc9db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xccdb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xcfdb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd2db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd5db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd8db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdbdb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdedb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe1db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe4db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe7db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xeadb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xeddb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf0db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf3db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf6db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf9db), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xfcdb), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xffdb), Flags [vendor-specific, non-transitive]: 010203040506
+	    0x0000:  00db 0102 0304 0506 03db 0102 0304 0506
+	    0x0010:  06db 0102 0304 0506 09db 0102 0304 0506
+	    0x0020:  0cdb 0102 0304 0506 0fdb 0102 0304 0506
+	    0x0030:  12db 0102 0304 0506 15db 0102 0304 0506
+	    0x0040:  18db 0102 0304 0506 1bdb 0102 0304 0506
+	    0x0050:  1edb 0102 0304 0506 21db 0102 0304 0506
+	    0x0060:  24db 0102 0304 0506 27db 0102 0304 0506
+	    0x0070:  2adb 0102 0304 0506 2ddb 0102 0304 0506
+	    0x0080:  30db 0102 0304 0506 33db 0102 0304 0506
+	    0x0090:  36db 0102 0304 0506 39db 0102 0304 0506
+	    0x00a0:  3cdb 0102 0304 0506 3fdb 0102 0304 0506
+	    0x00b0:  42db 0102 0304 0506 45db 0102 0304 0506
+	    0x00c0:  48db 0102 0304 0506 4bdb 0102 0304 0506
+	    0x00d0:  4edb 0102 0304 0506 51db 0102 0304 0506
+	    0x00e0:  54db 0102 0304 0506 57db 0102 0304 0506
+	    0x00f0:  5adb 0102 0304 0506 5ddb 0102 0304 0506
+	    0x0100:  60db 0102 0304 0506 63db 0102 0304 0506
+	    0x0110:  66db 0102 0304 0506 69db 0102 0304 0506
+	    0x0120:  6cdb 0102 0304 0506 6fdb 0102 0304 0506
+	    0x0130:  72db 0102 0304 0506 75db 0102 0304 0506
+	    0x0140:  78db 0102 0304 0506 7bdb 0102 0304 0506
+	    0x0150:  7edb 0102 0304 0506 81db 0102 0304 0506
+	    0x0160:  84db 0102 0304 0506 87db 0102 0304 0506
+	    0x0170:  8adb 0102 0304 0506 8ddb 0102 0304 0506
+	    0x0180:  90db 0102 0304 0506 93db 0102 0304 0506
+	    0x0190:  96db 0102 0304 0506 99db 0102 0304 0506
+	    0x01a0:  9cdb 0102 0304 0506 9fdb 0102 0304 0506
+	    0x01b0:  a2db 0102 0304 0506 a5db 0102 0304 0506
+	    0x01c0:  a8db 0102 0304 0506 abdb 0102 0304 0506
+	    0x01d0:  aedb 0102 0304 0506 b1db 0102 0304 0506
+	    0x01e0:  b4db 0102 0304 0506 b7db 0102 0304 0506
+	    0x01f0:  badb 0102 0304 0506 bddb 0102 0304 0506
+	    0x0200:  c0db 0102 0304 0506 c3db 0102 0304 0506
+	    0x0210:  c6db 0102 0304 0506 c9db 0102 0304 0506
+	    0x0220:  ccdb 0102 0304 0506 cfdb 0102 0304 0506
+	    0x0230:  d2db 0102 0304 0506 d5db 0102 0304 0506
+	    0x0240:  d8db 0102 0304 0506 dbdb 0102 0304 0506
+	    0x0250:  dedb 0102 0304 0506 e1db 0102 0304 0506
+	    0x0260:  e4db 0102 0304 0506 e7db 0102 0304 0506
+	    0x0270:  eadb 0102 0304 0506 eddb 0102 0304 0506
+	    0x0280:  f0db 0102 0304 0506 f3db 0102 0304 0506
+	    0x0290:  f6db 0102 0304 0506 f9db 0102 0304 0506
+	    0x02a0:  fcdb 0102 0304 0506 ffdb 0102 0304 0506
+22:13:43.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 755)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xda2f), seq 0:715, ack 1, win 500, length 715: BGP
+	Update Message (2), length: 715
+	  Extended Community (16), length: 688, Flags [OTE]: 
+	    unknown extd community typecode (0x00de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x03de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x06de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x09de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0cde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x0fde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x12de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x15de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x18de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1bde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x1ede), Flags [none]: 010203040506
+	    unknown extd community typecode (0x21de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x24de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x27de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2ade), Flags [none]: 010203040506
+	    unknown extd community typecode (0x2dde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x30de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x33de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x36de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x39de), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3cde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x3fde), Flags [none]: 010203040506
+	    unknown extd community typecode (0x42de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x45de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x48de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4bde), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x4ede), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x51de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x54de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x57de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5ade), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x5dde), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x60de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x63de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x66de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x69de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6cde), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x6fde), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x72de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x75de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x78de), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7bde), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x7ede), Flags [non-transitive]: 010203040506
+	    unknown extd community typecode (0x81de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x84de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x87de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8ade), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x8dde), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x90de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x93de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x96de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x99de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9cde), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0x9fde), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa2de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa5de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xa8de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xabde), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xaede), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb1de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb4de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xb7de), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbade), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xbdde), Flags [vendor-specific]: 010203040506
+	    unknown extd community typecode (0xc0de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc3de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc6de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xc9de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xccde), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xcfde), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd2de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd5de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xd8de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdbde), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xdede), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe1de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe4de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xe7de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xeade), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xedde), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf0de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf3de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf6de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xf9de), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xfcde), Flags [vendor-specific, non-transitive]: 010203040506
+	    unknown extd community typecode (0xffde), Flags [vendor-specific, non-transitive]: 010203040506
+	    0x0000:  00de 0102 0304 0506 03de 0102 0304 0506
+	    0x0010:  06de 0102 0304 0506 09de 0102 0304 0506
+	    0x0020:  0cde 0102 0304 0506 0fde 0102 0304 0506
+	    0x0030:  12de 0102 0304 0506 15de 0102 0304 0506
+	    0x0040:  18de 0102 0304 0506 1bde 0102 0304 0506
+	    0x0050:  1ede 0102 0304 0506 21de 0102 0304 0506
+	    0x0060:  24de 0102 0304 0506 27de 0102 0304 0506
+	    0x0070:  2ade 0102 0304 0506 2dde 0102 0304 0506
+	    0x0080:  30de 0102 0304 0506 33de 0102 0304 0506
+	    0x0090:  36de 0102 0304 0506 39de 0102 0304 0506
+	    0x00a0:  3cde 0102 0304 0506 3fde 0102 0304 0506
+	    0x00b0:  42de 0102 0304 0506 45de 0102 0304 0506
+	    0x00c0:  48de 0102 0304 0506 4bde 0102 0304 0506
+	    0x00d0:  4ede 0102 0304 0506 51de 0102 0304 0506
+	    0x00e0:  54de 0102 0304 0506 57de 0102 0304 0506
+	    0x00f0:  5ade 0102 0304 0506 5dde 0102 0304 0506
+	    0x0100:  60de 0102 0304 0506 63de 0102 0304 0506
+	    0x0110:  66de 0102 0304 0506 69de 0102 0304 0506
+	    0x0120:  6cde 0102 0304 0506 6fde 0102 0304 0506
+	    0x0130:  72de 0102 0304 0506 75de 0102 0304 0506
+	    0x0140:  78de 0102 0304 0506 7bde 0102 0304 0506
+	    0x0150:  7ede 0102 0304 0506 81de 0102 0304 0506
+	    0x0160:  84de 0102 0304 0506 87de 0102 0304 0506
+	    0x0170:  8ade 0102 0304 0506 8dde 0102 0304 0506
+	    0x0180:  90de 0102 0304 0506 93de 0102 0304 0506
+	    0x0190:  96de 0102 0304 0506 99de 0102 0304 0506
+	    0x01a0:  9cde 0102 0304 0506 9fde 0102 0304 0506
+	    0x01b0:  a2de 0102 0304 0506 a5de 0102 0304 0506
+	    0x01c0:  a8de 0102 0304 0506 abde 0102 0304 0506
+	    0x01d0:  aede 0102 0304 0506 b1de 0102 0304 0506
+	    0x01e0:  b4de 0102 0304 0506 b7de 0102 0304 0506
+	    0x01f0:  bade 0102 0304 0506 bdde 0102 0304 0506
+	    0x0200:  c0de 0102 0304 0506 c3de 0102 0304 0506
+	    0x0210:  c6de 0102 0304 0506 c9de 0102 0304 0506
+	    0x0220:  ccde 0102 0304 0506 cfde 0102 0304 0506
+	    0x0230:  d2de 0102 0304 0506 d5de 0102 0304 0506
+	    0x0240:  d8de 0102 0304 0506 dbde 0102 0304 0506
+	    0x0250:  dede 0102 0304 0506 e1de 0102 0304 0506
+	    0x0260:  e4de 0102 0304 0506 e7de 0102 0304 0506
+	    0x0270:  eade 0102 0304 0506 edde 0102 0304 0506
+	    0x0280:  f0de 0102 0304 0506 f3de 0102 0304 0506
+	    0x0290:  f6de 0102 0304 0506 f9de 0102 0304 0506
+	    0x02a0:  fcde 0102 0304 0506 ffde 0102 0304 0506
+22:13:44.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 85)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xd7fe), seq 0:45, ack 1, win 500, length 45: BGP
+	Open Message (1), length: 45
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 16
+	    Option Capabilities Advertisement (2), length: 14
+	      Multiple Paths (69), length: 4
+		AFI IPv4 (1), SAFI Unicast (1), Send/Receive: Bogus (0x04)
+		0x0000:  0001 0104
+	      Graceful Restart (64), length: 6
+		Restart Flags: [none], Restart Time 0s
+		  AFI IPv4 (1), SAFI Unicast (1), Forwarding state preserved: no
+		0x0000:  4000 0001 0110
+22:13:45.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 91)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xc8d7), seq 0:51, ack 1, win 500, length 51: BGP
+	Update Message (2), length: 51
+	  Extended Community (16), length: 24, Flags [OTE]: 
+	    encapsulation (0x030c), Flags [none]: Tunnel type: unknown encaps
+	    layer2-info (0x800a), Flags [vendor-specific]: Nx64kbit/s Basic Service using Structure-aware Control Flags [0xea]:MTU 1500
+	    ospf-route-type (0x0306), Flags [none]: area:0.0.0.1, router-type:unknown (0x15), metric-type:E2
+	    0x0000:  030c 0000 0000 0015 800a 15ea 05dc 0003
+	    0x0010:  0306 0000 0001 1515
+22:13:46.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 102)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xb32c), seq 0:62, ack 1, win 500, length 62: BGP
+	Update Message (2), length: 62
+	  Multi-Protocol Reach NLRI (14), length: 35, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: Multicast VPN (5)
+	    nexthop: 10.0.0.1, nh-length: 4, no SNPA
+	      Route-Type: Shared Tree Join (6), length: 24, RD: 65001:100 (= 0.0.0.100), Source-AS 65001, Source 10.0.0.1, Group 232.1.1.1
+	    0x0000:  0001 0504 0a00 0001 0006 1800 00fd e900
+	    0x0010:  0000 6400 00fd e920 0a00 0001 20e8 0101
+	    0x0020:  0100 00
+22:13:47.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 83)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x9b7e), seq 0:43, ack 1, win 500, length 43: BGP
+	Update Message (2), length: 43
+	  PMSI Tunnel (22), length: 17, Flags [OT]: 
+	    Tunnel-type RSVP-TE P2MP LSP (1), Flags [Leaf Information required], MPLS Label 5
+	      Extended-Tunnel-ID 10.0.0.1, P2MP-ID 0x0a000002
+	    0x0000:  0101 0000 510a 0000 010a 0000 020a 0000
+	    0x0010:  03
+22:13:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 97)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x2e8d), seq 0:57, ack 1, win 500, length 57: BGP
+	Update Message (2), length: 57
+	  Multi-Protocol Unreach NLRI (15), length: 30, Flags [OE]: 
+	    AFI: NSAP (3), vendor specific SAFI: labeled VPN Unicast+Multicast (130)
+	      RD: 65001:100 (= 0.0.0.100), 0a.0102/24, label:16 (bottom)
+	      RD: 10.0.0.9:7, isonsap_string: illegal length/0, label:17 (BOGUS: Bottom of Stack NOT set!)
+	    0x0000:  0003 8270 0001 0100 00fd e900 0000 640a
+	    0x0010:  0102 5800 0110 0001 0a00 0009 0007
+22:13:49.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 82)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xdc54), seq 0:42, ack 1, win 500, length 42: BGP
+	Update Message (2), length: 42
+	  Multi-Protocol Reach NLRI (14), length: 15, Flags [OE]: 
+	    AFI: IPv4 (1), vendor specific SAFI: Route Target Routing Information (132)
+	    nexthop: 10.0.0.1, nh-length: 4, no SNPA
+	      origin AS: 65001, route-target: partial-type: (00/1)
+	    0x0000:  0001 8404 0a00 0001 0021 0000 fde9 00
+22:13:50.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 93)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xff85), seq 0:53, ack 1, win 500, length 53: BGP
+	Update Message (2), length: 53
+	  Multi-Protocol Reach NLRI (14), length: 26, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: MDT (66)
+	    nexthop: 10.0.0.1, nh-length: 4, no SNPA
+	      RD: 65001:100 (= 0.0.0.100), VPN IP Address: 10.0.0.1, MC Group Address: 239.1.1.1
+	    0x0000:  0001 4204 0a00 0001 0080 0000 fde9 0000
+	    0x0010:  0064 0a00 0001 ef01 0101
+22:13:51.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 70)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xebb7), seq 0:30, ack 1, win 500, length 30: BGP
+	Update Message (2), length: 30
+	  Multi-Protocol Unreach NLRI (15), length: 3, Flags [OE]: 
+	    AFI: VPLS (25), SAFI: VPLS (65)
+	      End-of-Rib Marker (empty NLRI)
+	    0x0000:  0019 41
+22:13:52.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 81)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xf0bd), seq 0:41, ack 1, win 500, length 41: BGP
+	Open Message (1), length: 41
+	  Version 4, my AS 65001, Holdtime 180s, ID 10.0.0.1
+	  Optional parameters, length: 12
+	    Option Capabilities Advertisement (2), length: 10
+	      Multiple Labels (8), length: 8
+		AFI IPv4 (1), SAFI labeled Unicast (4), Count: 2
+		AFI IPv6 (2), SAFI labeled Unicast (4), Count: 3
+		0x0000:  0001 0402 0002 0403
+22:13:53.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 129)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xceb1), seq 0:89, ack 1, win 500, length 89: BGP
+	Update Message (2), length: 89
+	  Multi-Protocol Reach NLRI (14), length: 32, Flags [OE]: 
+	    AFI: IPv4 (1), vendor specific SAFI: Route Target Routing Information (132)
+	    nexthop: 10.0.0.1, nh-length: 4, no SNPA
+	      default route target
+	      default route target
+	      default route target
+	      (illegal prefix length)
+	    0x0000:  0001 8404 0a00 0001 0000 0000 0108 0a00
+	    0x0010:  0111 7018 0a01 0200 0000 0320 0a01 0203
+	  Multi-Protocol Unreach NLRI (15), length: 26, Flags [OE]: 
+	    AFI: IPv4 (1), vendor specific SAFI: Route Target Routing Information (132)
+	      default route target
+	      default route target
+	      default route target
+	      (illegal prefix length)
+	    0x0000:  0001 8400 0000 0108 0a00 0111 7018 0a01
+	    0x0010:  0200 0000 0320 0a01 0203
+22:13:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 90)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x2f05), seq 0:50, ack 1, win 500, length 50: BGP
+	Update Message (2), length: 50
+	  Withdrawn routes:
+	    10.0.0.0/8   Path Id: 1
+	    10.1.2.0/24   Path Id: 70000
+	    10.1.2.3/32   Path Id: 3
+	  Origin (1), length: 1, Flags [T]: IGP
+	    0x0000:  00
+22:13:55.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 129)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xceb9), seq 0:89, ack 1, win 500, length 89: BGP
+	Update Message (2), length: 89
+	  Multi-Protocol Reach NLRI (14), length: 32, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: labeled VPN Unicast (128)
+	    nexthop: invalid len, nh-length: 4, no SNPA
+	    (illegal prefix length)
+	    0x0000:  0001 8004 0a00 0001 0000 0000 0108 0a00
+	    0x0010:  0111 7018 0a01 0200 0000 0320 0a01 0203
+	  Multi-Protocol Unreach NLRI (15), length: 26, Flags [OE]: 
+	    AFI: IPv4 (1), SAFI: labeled VPN Unicast (128)
+	    (illegal prefix length)
+	    0x0000:  0001 8000 0000 0108 0a00 0111 7018 0a01
+	    0x0010:  0200 0000 0320 0a01 0203
+22:13:56.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 108)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xe463), seq 0:68, ack 1, win 500, length 68: BGP
+	Update Message (2), length: 68
+	  Multi-Protocol Reach NLRI (14), length: 41, Flags [OE]: 
+	    AFI: IPv6 (2), SAFI: Multicast (2)
+	    nexthop: 2001:db8::1, nh-length: 16, no SNPA
+	      2001:db8::/32   Path Id: 1
+	      2001:db8:1::/48   Path Id: 2
+	    0x0000:  0002 0210 2001 0db8 0000 0000 0000 0000
+	    0x0010:  0000 0001 0000 0000 0120 2001 0db8 0000
+	    0x0020:  0002 3020 010d b800 01
+22:13:57.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 196)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 00000000 cookie 0102030405060708->1112131415161718: phase 1 ? ident:
+    (sa: doi=ipsec situation=identity
+        (p: #1 protoid=isakmp transform=2
+            (t: #1 id=ike (type=enc value=aes)(type=keylen value=0080)(type=hash value=sha1)(type=group desc value=modp2048)(type=auth value=preshared)(type=lifetype value=sec)(type=lifeduration value=0e10))
+            (t: #2 id=ike (type=enc value=aes)(type=keylen value=0080)(type=hash value=sha1)(type=group desc value=modp2048)(type=auth value=preshared)(type=lifetype value=sec)(type=lifeduration value=0e10)))
+        (p: #2 protoid=ipsec-esp transform=1 spi=61626364
+            (t: #1 id=3des (type=lifetype value=0007)(type=#14 value=0080)(type=life value=0002)(type=enc mode value=000e)(type=group desc value=modp768)(type=#11 value=0001)(type=#12 value=0e10))))
+22:13:58.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 148)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 0000004d cookie 0102030405060708->1112131415161718: phase 2/others ? oakley-quick:
+    (hash: len=20 6868686868686868686868686868686868686868)
+    (sa: doi=ipsec situation=identity
+        (p: #1 protoid=ipsec-ah transform=1 spi=01020304
+            (t: #1 id=(reserved) (type=lifetype value=sec)(type=life value=0e10)(type=enc mode value=tunnel)(type=auth value=hmac-sha1))))
+    (nonce: n len=16 6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e)
+22:13:59.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 75)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 00000000 cookie 0102030405060708->1112131415161718: phase 1 ? ident:
+    (id: idtype=user FQDN protoid=17 port=500 len=11 example.net)
+22:14:00.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 00000000 cookie 0102030405060708->1112131415161718: phase 1 ? inf:
+    (n: doi=ipsec proto=isakmp type=REPLAY-STATUS spi=73706931 status=(replay detection enabled))
+22:14:01.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 108)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa ikev2_init[I]:
+    (sa: len=48
+        (p: #1 protoid=ipsec-ah transform=4 len=48 spi=01020304
+            (t: #1 type=encr id=aes (type=keylen value=0100))
+            (t: #2 type=prf id=#5 )
+            (t: #3 type=integ id=#12 )
+            (t: #4 type=dh id=modp2048 )))
+22:14:02.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa inf2[I]:
+    (n: prot_id=#0 type=16388(nat_detection_source_ip))
+22:14:03.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa ikev2_init[I]:
+    (v2auth: len=16 method=rsasig authdata=(050607086162636465666768) )
+22:14:04.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa inf2[I]:
+    (n: prot_id=#0 type=16392(http_cert_lookup_supported))
+22:14:05.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 00000000 cookie 0102030405060708->1112131415161718: phase 1 ? inf:
+    (n: doi=ipsec proto=ipsec-esp type=REPLAY-STATUS spi=73706931 status=(replay detection disabled))
+22:14:06.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 90)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa ikev2_init:
+    (v2auth: len=30 method=#65 authdata=(45464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e) )
+22:14:07.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 68)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 1.0 msgid 00000000 cookie 0102030405060708->1112131415161718: phase 1 ? ident:
+    (id: idtype=IPv4 protoid=17 port=500 len=4 192.0.2.1)
+22:14:08.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 68)
+    192.0.2.1.500 > 198.51.100.2.500: [no cksum] isakmp 2.0 msgid 00000000 cookie 0102030405060708->1112131415161718: parent_sa inf2:
+    (v2vid: len=8 vid=ABCDEFGH 4142434445464748)
+22:14:09.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 129)
+    192.0.2.1.1701 > 198.51.100.2.1701: [no cksum]  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(SCCRQ) *PROTO_VER(1.0) *FRAMING_CAP(AS) *BEARER_CAP(AD) *HOST_NAME(lac.example) *ASSND_TUN_ID(5) *RECV_WIN_SIZE(8) *VENDOR_NAME(vendor) *FIRM_VER(1680)
+22:14:10.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.1701 > 198.51.100.2.1701: [no cksum]  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(CDN) *CALL_ERRORS(CRCErr=1 FrameErr=2 HardOver=3 BufOver=4 Timeout=5 AlignErr=6 )
+22:14:11.000000 IP6 (hlim 64, next-header UDP (17) payload length: 28) 2001:db8::1.1701 > 2001:db8::2.1701: [bad udp cksum 0x0000 -> 0x4eca!]  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(HELLO)
+22:14:12.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 56)
+    192.0.2.1.1701 > 198.51.100.2.1701: [no cksum]  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(ICRQ) *TX_CONN_SPEED(AVP too short)
+22:14:13.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 90)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 58
+	  Label Mapping Message (0x0400), length: 48, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    FEC TLV (0x0100), length: 32, Flags: [ignore and don't forward if unknown]
+	      Martini VC FEC (0x80): Ethernet, no control word, group-ID 1, VC-ID 9, VC-info-length: 24
+		Interface Parameter: MTU (0x01), len 4: 1500
+		Interface Parameter: Description (0x03), len 8: descri
+		Interface Parameter: VCCV (0x0c), len 4
+		  Control Channels (0x01) = [PWE3 control word]
+		  CV Types (0x02) = [LSP Ping]
+		Interface Parameter: Unknown (0x02), len 4
+		  0x0000:  001e
+	    Generic Label TLV (0x0200), length: 4, Flags: [ignore and don't forward if unknown]
+	      Label: 16
+	  0x0000:  0100 0020 8000 0518 0000 0001 0000 0009
+	  0x0010:  0104 05dc 0308 6465 7363 7269 0c04 0102
+	  0x0020:  0204 001e 0200 0004 0000 0010
+22:14:14.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 85)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 53
+	  Initialization Message (0x0200), length: 43, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Common Session Parameters TLV (0x0500), length: 14, Flags: [ignore and don't forward if unknown]
+	      Version: 1, Keepalive: 180s, Flags: [Downstream On Demand, Loop Detection Enabled]
+	      Path Vector Limit 5, Max-PDU length: 0, Receiver Label-Space-ID 10.0.0.2:3
+	    Fault-Tolerant Session Parameters TLV (0x0503), length: 2, Flags: [continue processing and don't forward if unknown] [tlv length 2 < 12] (invalid)
+	    Unknown TLV (0x0506), length: 1, Flags: [continue processing and don't forward if unknown]
+	    Unknown TLV (0x050b), length: 1, Flags: [continue processing and don't forward if unknown]
+	    Unknown TLV (0x0603), length: 1, Flags: [continue processing and don't forward if unknown]
+	  0x0000:  0500 000e 0001 00b4 c005 0000 0a00 0002
+	  0x0010:  0003 8503 0002 0078 8506 0001 8085 0b00
+	  0x0020:  0180 8603 0001 80
+22:14:15.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 74)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 42
+	  Hello Message (0x0100), length: 32, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Common Hello Parameters TLV (0x0400), length: 4, Flags: [ignore and don't forward if unknown]
+	      Hold Time: 45s, Flags: [Link Hello, Request for targeted Hellos]
+	    IPv6 Transport Address TLV (0x0403), length: 16, Flags: [ignore and don't forward if unknown]
+	      IPv6 Transport Address: 2001:db8::1
+	  0x0000:  0400 0004 002d 4000 0403 0010 2001 0db8
+	  0x0010:  0000 0000 0000 0000 0000 0001
+22:14:16.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 82)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 50
+	  Notification Message (0x0001), length: 40, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Status TLV (0x0300), length: 10, Flags: [ignore and don't forward if unknown]
+	      Status: 0x0a, Flags: [Fatal error and do forward], causing Message ID: 0x00000003
+	    Extended Status TLV (0x0301), length: 4, Flags: [ignore and don't forward if unknown]
+	    Returned PDU TLV (0x0302), length: 3, Flags: [ignore and don't forward if unknown]
+	    Returned Message TLV (0x0303), length: 3, Flags: [ignore and don't forward if unknown]
+	  0x0000:  0300 000a c000 000a 0000 0003 0400 0301
+	  0x0010:  0004 0000 0001 0302 0003 7064 7503 0300
+	  0x0020:  036d 7367
+22:14:17.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 66)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 34
+	  Label Mapping Message (0x0400), length: 24, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    FEC TLV (0x0100), length: 16, Flags: [ignore and don't forward if unknown]
+	      Martini VC FEC (0x80): Ethernet, no control word, group-ID 1, VC-ID 9, VC-info-length: 8
+		Interface Parameter: VCCV (0x0c), len 4
+		  Control Channels (0xff) = [PWE3 control word, MPLS Router Alert Label, MPLS inner label TTL = 1]
+		  CV Types (0xff) = [ICMP Ping, LSP Ping, BFD]
+	  0x0000:  0100 0010 8000 0508 0000 0001 0000 0009
+	  0x0010:  0c04 ffff
+22:14:18.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 62)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 30
+	  Initialization Message (0x0200), length: 20, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Fault-Tolerant Session Parameters TLV (0x0503), length: 12, Flags: [continue processing and don't forward if unknown]
+	      Flags: [No Reconnect, Don't Save State, No All-Label Protection, All Labels Checkpoint, Don't Re-Learn State], Reconnect Timeout: 120000ms, Recovery Time: 5000ms
+	  0x0000:  8503 000c 0000 0000 0001 d4c0 0000 1388
+22:14:19.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 40
+	  Address Message (0x0300), length: 30, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Address List TLV (0x0101), length: 22, Flags: [ignore and don't forward if unknown]
+	      Address Family: IPv6, addresses 2001:db8::1
+	  0x0000:  0101 0016 0002 2001 0db8 0000 0000 0000
+	  0x0010:  0000 0000 0001 6162 6364
+22:14:20.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 51)
+    192.0.2.1.646 > 198.51.100.2.646: [no cksum] 
+	LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 19
+	  Label Mapping Message (0x0400), length: 9, Message ID: 0x00000007, Flags: [ignore if unknown]
+	    Configuration Sequence Number TLV (0x0402), length: 1, Flags: [ignore and don't forward if unknown] [tlv length 1 < 4] (invalid)
+	  0x0000:  0402 0001 00
+22:14:21.000000 LACPv1, length 110
+	Actor Information TLV (0x01), length 20
+	  System 02:00:00:00:00:01, System Priority 32768, Key 13, Port 1, Port Priority 128
+	  State Flags [Activity, Aggregation, Synchronization, Collecting, Distributing]
+	  0x0000:  8000 0200 0000 0001 000d 0080 0001 3d00
+	  0x0010:  0000
+	Partner Information TLV (0x02), length 20
+	  System 02:00:00:00:00:01, System Priority 32768, Key 13, Port 2, Port Priority 128
+	  State Flags [none]
+	  0x0000:  8000 0200 0000 0001 000d 0080 0002 0000
+	  0x0010:  0000
+	Collector Information TLV (0x03), length 16
+	  Max Delay 32768
+	  0x0000:  8000 0000 0000 0000 0000 0000 0000
+	Terminator TLV (0x00), length 0
+22:14:22.000000 MARKERv1, length 7
+	Marker Information TLV (0x01), length 5
+	    ERROR: illegal length - should be 16
+	  0x0000:  6162 63
+22:14:23.000000 LACP version 2 packet not supported
+22:14:24.000000 
+		 packet is too short
+22:14:25.000000 CDPv2, ttl: 180s, checksum: 0x3342 (unverified), length 361
+	Device-ID (0x01), value length: 6 bytes: 'R1.lab'
+	Address (0x02), value length: 13 bytes: IPv4 (1) 192.0.2.1
+	Port-ID (0x03), value length: 18 bytes: 'GigabitEthernet0/1'
+	Capability (0x04), value length: 4 bytes: (0x00000029): Router, L2 Switch, IGMP snooping
+	Version String (0x05), value length: 33 bytes: 
+	  Software 1.2
+	  Copyright
+	  line three
+	Platform (0x06), value length: 14 bytes: 'cisco WS-C2960'
+	Prefixes (0x07), value length: 10 bytes:  IPv4 Prefixes (2): 192.0.2.0/24 10.0.0.0/8
+	Protocol-Hello option (0x08), value length: 32 bytes: 
+	VTP Management Domain (0x09), value length: 3 bytes: 'lab'
+	Native VLAN ID (0x0a), value length: 2 bytes: 7
+	Duplex (0x0b), value length: 1 byte: full
+	ATA-186 VoIP VLAN assignment (0x0e), value length: 3 bytes: app 1, vlan 20
+	ATA-186 VoIP VLAN request (0x0f), value length: 3 bytes: app 1, vlan 20
+	power consumption (0x10), value length: 2 bytes: 6.30W
+	MTU (0x11), value length: 4 bytes: 1500 bytes
+	AVVID trust bitmap (0x12), value length: 1 byte: 0x00
+	AVVID untrusted ports CoS (0x13), value length: 1 byte: 0x00
+	System Name (0x14), value length: 2 bytes: 'R1'
+	System Object ID (not decoded) (0x15), value length: 3 bytes: 
+	Management Addresses (0x16), value length: 22 bytes: IPv4 (2) 192.0.2.1 IPv4 (1) 192.0.2.9
+	Physical Location (0x17), value length: 7 bytes: 0x00/room 5
+	unknown field type (0x18), value length: 3 bytes: 
+	  0x0000:  6578 74
+	unknown field type (0x19), value length: 8 bytes: 
+	  0x0000:  0001 0002 0000 0003
+	unknown field type (0x1a), value length: 12 bytes: 
+	  0x0000:  0001 0002 0000 0003 0000 0004
+	unknown field type (0x1b), value length: 4 bytes: 
+	  0x0000:  6162 6364
+	unknown field type (0x1c), value length: 4 bytes: 
+	  0x0000:  6162 6364
+	unknown field type (0x1d), value length: 4 bytes: 
+	  0x0000:  6162 6364
+	unknown field type (0x1e), value length: 2 bytes: 
+	  0x0000:  7a7a
+	unknown field type (0x1f), value length: 2 bytes: 
+	  0x0000:  7a7a
+	unknown field type (0x1000), value length: 2 bytes: 
+	  0x0000:  7a7a
+	unknown field type (0x1001), value length: 2 bytes: 
+	  0x0000:  7a7a
+	unknown field type (0x1003), value length: 2 bytes: 
+	  0x0000:  7a7a
+22:14:26.000000 CDPv2, ttl: 180s, checksum: 0xfd45 (unverified), length 8
+	Address (0x02), value length: 0 bytes:  (not enough space for num)
+22:14:27.000000 CDPv2, ttl: 180s, checksum: 0xb9de (unverified), length 16
+	Device-ID (0x01), value length: 6 bytes: 'R1.lab' (remaining packet length 2 < 4) (invalid)
+22:14:28.000000 CDPv2, ttl: 180s, checksum: 0x0a02 (unverified), length 57
+	Address (0x02), value length: 49 bytes: IPv4 (3) 192.0.2.1 IPv6 (2) 2001:db8::1 pt=0x01, pl=1, pb= 81, al=3, a= 61 62 63
+22:14:29.000000 UDLDv1, Code Probe message (1), Flags [none] (0x00), length 75
+	Checksum 0x0000 (unverified)
+	Device-ID TLV (0x0001) TLV, length 8, FOC1
+	Port-ID TLV (0x0002) TLV, length 9, Gi0/1
+	Echo TLV (0x0003) TLV, length 21, ^@^@^@^A^@^DFOC2^@^EGi0/2
+	Message Interval TLV (0x0004) TLV, length 5, 15s
+	Timeout Interval TLV (0x0005) TLV, length 5, 5s
+	Device Name TLV (0x0006) TLV, length 10, switch
+	Sequence Number TLV (0x0007) TLV, length 8, 42
+	Unknown (0x0008) TLV, length 5
+22:14:30.000000 UDLDv1, Code Probe message (1), Flags [RT, RSY] (0x03), length 12
+	Checksum 0x0000 (unverified)
+	Device-ID TLV (0x0001) TLV, length 8, FOC1
+22:14:31.000000 : IPCP, Conf-Request (0x01), id 1, length 26
+	encoded length 24 (=Option(s) length 20)
+	0x0000:  8021 0101 0018
+	  IP-Comp Option (0x02), length 14: IP Header Compression (0x61):
+	    TCP Space 1, non-TCP Space 2, maxPeriod 3, maxTime 4, maxHdr 5
+	    0x0000:  0061 0001 0002 0003 0004 0005
+	  IP-Addr Option (0x03), length 6: 10.0.0.1
+	    0x0000:  0a00 0001
+22:14:32.000000 : CCP, Conf-Request (0x01), id 1, length 10
+	encoded length 8 (=Option(s) length 4)
+	0x0000:  80fd 0101 0008
+	  MVRCA Option (0x18), length 4: Features: 0, PxP: Disabled, History: 0, #CTX-ID: 1
+	    0x0000:  0001
+22:14:33.000000 : IP6CP, Prot-Reject (0x08), id 1, length 16
+	encoded length 14 (=Option(s) length 10)
+	0x0000:  8057 0801 000e
+	  Rejected unknown Protocol (0x010a)
+	  Rejected Packet
+	    0x0000:  0200 00ff fe00 0001
+22:14:34.000000 : BACP, Conf-Ack (0x02), id 1, length 10
+	encoded length 8 (=Option(s) length 4)
+	0x0000:  c02b 0201 0008
+	  Favored-Peer Option (0x01), length 4 (length bogus, should be = 6)
+22:14:35.000000 : CCP, Conf-Request (0x01), id 1, length 10
+	encoded length 8 (=Option(s) length 4)
+	0x0000:  80fd 0101 0008
+	  Deflate Option (0x1a), length 4: Window: 4K, Method: unknown (0xa), MBZ: 18, CHK: 2
+	    0x0000:  4a4a
+22:14:36.000000 : CCP, Conf-Request (0x01), id 1, length 10
+	encoded length 8 (=Option(s) length 4)
+	0x0000:  80fd 0101 0008
+	  MVRCA Option (0x18), length 4: Features: 3, PxP: Disabled, History: 30, #CTX-ID: 3
+	    0x0000:  de03
+22:14:37.000000 : IP6CP, Conf-Request (0x01), id 1, length 10
+	encoded length 8 (=Option(s) length 4)
+	0x0000:  8057 0101 0008
+	  Interface-ID Option (0x01), length 4 (length bogus, should be = 10)
+22:14:38.000000 : LCP, Conf-Request (0x01), id 1, length 11
+	encoded length 9 (=Option(s) length 5)
+	0x0000:  c021 0101 0009
+	  Auth-Prot Option (0x03), length 5: CHAP, Unknown Auth Alg 0
+	    0x0000:  c223 00
+22:14:39.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 124)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 104
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 56
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	    Link TLV (2), length: 52
+	      Link Type subTLV (1), length: 1, Multi-Access (2)
+	      Interface Switching Capability subTLV (15), length: 40
+		Interface Switching Capability: Time-Division-Multiplex
+		LSP Encoding: Ethernet V2/DIX
+		Max LSP Bandwidth:
+		  priority level 0: 8000.000 Mbps
+		  priority level 1: 8000.000 Mbps
+		  priority level 2: 8000.000 Mbps
+		  priority level 3: 8000.000 Mbps
+		  priority level 4: 8000.000 Mbps
+		  priority level 5: 8000.000 Mbps
+		  priority level 6: 8000.000 Mbps
+		  priority level 7: 8000.000 Mbps
+22:14:40.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 92)
+    192.0.2.1 > 224.0.0.5: OSPFv2, Hello, length 72 [len 52]
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0)
+	Options [LLS]
+	  Hello Timer 10s, Dead Timer 40s, Mask 255.255.255.0, Priority 1
+	  Designated Router 10.0.0.1, Backup Designated Router 10.0.0.2
+	  Neighbor List:
+	    10.0.0.2
+	    10.0.0.3
+	  LLS: checksum: 0xffec, length: 5
+	    Extended Options (1), length: 4
+	      Options: 0x00000003 [LSDB resync, Restart]
+	    MD5 Authentication (2), length: 4 [should be 20]
+	      Sequence number: 0x00000000
+22:14:41.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 624)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Ack, length 604
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0)
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 72
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    Network LSA (2), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    Summary LSA (3), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 12
+	    Summary LSA (3), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    ASBR Summary LSA (4), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    External LSA (5), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    External LSA (5), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    NSSA LSA (7), LSA-ID: 10.0.0.1
+	    Options: [NSSA]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 28
+	    External LSA (5), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 20
+	    Multicast Group LSA (6), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    unknown LSA (8), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    unknown LSA (12), LSA-ID: 10.0.0.1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 240
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 56
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 24
+	    Link Local Opaque LSA (9), Opaque-Type Graceful restart LSA (3), Opaque-ID 0
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    Link Local Opaque LSA (9), Opaque-Type Graceful restart LSA (3), Opaque-ID 0
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    Area Local Opaque LSA (10), Opaque-Type Router Information LSA (4), Opaque-ID 0
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 24
+	    Domain Wide Opaque LSA (11), Opaque-Type Router Information LSA (4), Opaque-ID 0
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    Area Local Opaque LSA (10), Opaque-Type unknown LSA (7), Opaque-ID 1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Area Local Opaque LSA (10), Opaque-Type unknown LSA (0), Opaque-ID 1
+	    Options: [External]
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    Link Local Opaque LSA (9), Opaque-Type unknown LSA (2), Opaque-ID 1
+	    Options: [External]
+22:14:42.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 140)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 120
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 72
+	    Router LSA (1), LSA-ID: 10.0.0.1
+	    Options: [External]
+	    Router LSA Options: [ABR, ASBR, Virtual]
+	      Neighbor Router-ID: 10.0.0.2, Interface Address: 10.0.0.1
+		topology default (0), metric 10
+	      Stub Network: 192.0.2.0, Mask: 255.255.255.0
+		topology default (0), metric 1
+	      Neighbor Network-ID: 10.0.0.1, Interface Address: 10.0.0.1
+		topology default (0), metric 5
+	      Virtual Link: Neighbor Router-ID: 10.0.0.9, Interface Address: 10.0.0.8
+		topology default (0), metric 7
+		topology Unknown (8), metric 3
+		topology Unknown (16), metric 4
+	      Unknown Router Link Type (9)
+22:14:43.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 120)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 100
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 52
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	    Link TLV (2), length: 48
+	      Interface Switching Capability subTLV (15), length: 44
+		Interface Switching Capability: Packet-Switch Capable-3
+		LSP Encoding: ANSI/ETSI PDH
+		Max LSP Bandwidth:
+		  priority level 0: 0.000 Mbps
+		  priority level 1: 0.000 Mbps
+		  priority level 2: 0.000 Mbps
+		  priority level 3: 0.000 Mbps
+		  priority level 4: 0.000 Mbps
+		  priority level 5: 0.000 Mbps
+		  priority level 6: 0.000 Mbps
+		  priority level 7: 0.000 Mbps
+22:14:44.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 84)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 64
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    Link Local Opaque LSA (9), Opaque-Type Graceful restart LSA (3), Opaque-ID 5
+	    Options: [External]
+	    Grace Period TLV (1), length 4, value: 5s
+	    Graceful restart Reason TLV (2), length 1, value: Software Reload/Upgrade (2)
+	    0x0000:  0001 0004 0000 0005 0002 0001 0200 0000
+22:14:45.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 80)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 60
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 12
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	    Link TLV (2), length: 8
+	      Shared Risk Link Group subTLV (16), length: 4
+		  Shared risk group: 1
+22:14:46.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto OSPF (89), length 80)
+    192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 60
+	Router-ID 10.0.0.1, Backbone Area, Authentication Type: none (0), 1 LSA
+	  LSA #1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 12
+	    Area Local Opaque LSA (10), Opaque-Type Traffic Engineering LSA (1), Opaque-ID 5
+	    Options: [External]
+	    Link TLV (2), length: 8
+	      Bandwidth Constraints subTLV (17), length: 4
+		Bandwidth Constraints Model ID: Russian dolls (0)
+22:14:47.000000 IP6 (hlim 64, next-header OSPF (89) payload length: 488) fe80::1 > ff02::5: OSPFv3, Database Description, length 488
+	Router-ID 10.0.0.1, Backbone Area
+	Options [V6, External, Router], DD Flags [More], MTU 1500, DD-Sequence 0x0000004d
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 36
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 36
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 12
+	    Network LSA (2), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 16
+	    Inter-Area Prefix LSA (3), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 12
+	    Inter-Area Router LSA (4), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 36
+	    External LSA (5), Domain Wide Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 8
+	    External LSA (5), Domain Wide Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 24
+	    NSSA LSA (7), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 48
+	    Link LSA (8), Link Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 44
+	    Intra-Area Prefix LSA (9), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 24
+	    Intra-Area Prefix LSA (9), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Deprecated LSA (6), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Intra-Area TE LSA (10), Area Local Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Grace LSA (11), Link Local Scope, transitive, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, transitive, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Unknown Scope, LSA-ID 0.0.0.1
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router Information LSA (12), Link Local Scope, LSA-ID 0.0.0.1
+22:14:48.000000 IP6 (hlim 64, next-header OSPF (89) payload length: 100) fe80::1 > ff02::5: OSPFv3, LS-Update, length 100
+	Router-ID 10.0.0.1, Backbone Area
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 36
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	      Options [V6, External, Router], RLA-Flags [ABR, External, Virtual-Link Endpoint]
+	      Neighbor Router-ID 0.0.0.3
+	      Neighbor Interface-ID 0.0.0.2, Interface 0.0.0.1, metric 10
+	      Neighbor Network-ID 10.0.0.3
+	      Neighbor Interface-ID 0.0.0.5, Interface 0.0.0.4, metric 5
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 4
+	    Router LSA (1), Area Local Scope, LSA-ID 0.0.0.1
+	      Options [V6, External, Deprecated, NSSA, Router, Demand Circuit], RLA-Flags [none]
+22:14:49.000000 IP6 (hlim 64, next-header OSPF (89) payload length: 36) fe80::1 > ff02::5: OSPFv3, Hello, length 36
+	Router-ID 10.0.0.1, Backbone Area
+	Options [AFs Support]
+	  Hello Timer 10s, Dead Timer 40s, Interface-ID 0.0.0.3, Priority 1
+	  Designated Router 10.0.0.1, Backup Designated Router 10.0.0.2
+	  Neighbor List:
+22:14:50.000000 IP6 (hlim 64, next-header OSPF (89) payload length: 76) fe80::1 > ff02::5: OSPFv3, LS-Update, length 76
+	Router-ID 10.0.0.1, Backbone Area
+	  Advertising Router 10.0.0.1, seq 0x80000003, age 5s, length 36
+	    External LSA (5), Domain Wide Scope, LSA-ID 0.0.0.1
+	     Flags [Forwarding, Tag] metric 20
+		2001:db8:2::/64, Options [No Unicast, Local address, Deprecated, Propagate], metric 0 forward 2001:db8::9 tag 0.0.0.5
+22:14:51.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 90)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 70
+	Join / Prune, cksum 0xe961 (correct), upstream-neighbor: 192.0.2.9
+	  2 group(s), holdtime: 3m30s
+	    group #1: 239.1.1.1, joined sources: 2, pruned sources: 1
+	      joined source #1: 10.1.1.1(S)
+	      joined source #2: 10.9.9.9(SWR)
+	      pruned source #1: 10.1.1.2(SR)
+	    group #2: 239.0.0.0/8, joined sources: 0, pruned sources: 1
+	      pruned source #1: 10.1.1.0/24(SW)
+22:14:52.000000 IP6 (hlim 64, next-header PIM (103) payload length: 72) 2001:db8::1 > ff02::d: PIMv2, length 72
+	Bootstrap, cksum 0x695e (correct) tag=4d2 hashmlen=30 BSRprio=64 BSR=2001:db8::1 (group0: ff00::/8 RPcnt=1 FRPcnt=1 RP0=2001:db8::2,holdtime=2m30s,prio=192)
+22:14:53.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 38)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 18
+	DF Election, cksum 0xca4c (correct)
+	  Pass, rpa=10.0.0.2 sender pref=110 sender metric=65538
+	  new winner addr= [|pimv2]
+22:14:54.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 32)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 12
+	Hello, cksum 0xde8e (correct)
+	  LAN Prune Delay Option (2), length 4, Value: 
+	    T-bit=0, LAN delay 105ms, Override interval 258ms
+	    0x0000:  0069 0102
+22:14:55.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 54)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 34
+	DF Election, cksum 0xbafc (correct)
+	  Backoff, rpa=10.0.0.2 sender pref=110 sender metric=20
+	  offer addr=10.0.0.3 offer pref=90 offer metric=10 interval 1000ms
+22:14:56.000000 IP6 (hlim 64, next-header PIM (103) payload length: 10) 2001:db8::1 > ff02::d: PIMv2, length 10
+	Hello, cksum 0x1234 (incorrect)
+	  Hold Time Option (1), length 2, Value: 1m45s
+	    0x0000:  0069
+22:14:57.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 38)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 18
+	Register Stop, cksum 0xe0d2 (correct) group=239.1.1.1/40 source=10.1.1.1
+22:14:58.000000 IP (tos 0x0, ttl 1, id 7, offset 0, flags [none], proto PIM (103), length 44)
+    192.0.2.1 > 224.0.0.13: PIMv2, length 24
+	Join / Prune, cksum 0xe1f7 (correct), upstream-neighbor:  [|pimv2]
+22:14:59.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 64)
+    192.0.2.1.5000 > 198.51.100.2.80: sctp
+	1) [SACK] [cum ack 1000] [a_rwnd 65535] [#gap acks 2] [#dup tsns 2] 
+		[gap ack block #1: start = 1002, end = 1003] 
+		[gap ack block #2: start = 1005, end = 1006] 
+		[dup TSN #1: 1000] 
+		[dup TSN #2: 1001] 
+22:15:00.000000 IP6 (hlim 64, next-header SCTP (132) payload length: 32) 2001:db8::1.5000 > 2001:db8::2.80: sctp
+	1) [INIT] [init tag: 7] [rwnd: 65535] [OS: 10] [MIS: 2048] [init TSN: 1000] 
+22:15:01.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 60)
+    192.0.2.1.5000 > 198.51.100.2.80: sctp
+	1) [COOKIE ACK] 
+	2) [DATA] (B)(E) [TSN: 1000] [SID: 0] [SSEQ 0] [PPID 0x0] [Payload:
+	0x0000:  6865 6c6c 6f                             hello]
+22:15:02.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 36)
+    192.0.2.1.5000 > 198.51.100.2.80: sctp
+	1) [Bad chunk length 2, < size of chunk descriptor]
+22:15:03.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 64)
+    192.0.2.1.2904 > 198.51.100.2.2905: sctp
+	1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+		Transfer Data Message
+			Originating Point Code List: (length 8)
+22:15:04.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 56)
+    192.0.2.1.2904 > 198.51.100.2.2905: sctp
+	1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+		SS7 Destination User Part Unavailable Message
+22:15:05.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 56)
+    192.0.2.1.2904 > 198.51.100.2.2905: sctp
+	1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+		Routing Key Management Registration Request Message
+22:15:06.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto SCTP (132), length 64)
+    192.0.2.1.2904 > 198.51.100.2.2905: sctp
+	1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+		ASP Up Message
+			@@@@@@ Corrupted length 99 of message @@@@@@
+22:15:07.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 176)
+    192.0.2.1.40000 > 198.51.100.2.88: Flags [P.], cksum 0x0000 (incorrect -> 0xa907), seq 1000:1136, ack 1, win 500, length 136
+22:15:08.000000 IP6 (hlim 64, next-header UDP (17) payload length: 107) 2001:db8::1.88 > 2001:db8::2.40000: [bad udp cksum 0x0000 -> 0xaf3c!] kerberos
+22:15:09.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto ESP (50), length 32)
+    192.0.2.1 > 198.51.100.2: ESP(spi=0x00001234,seq=0x1), length 12
+22:15:10.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 92)
+    192.0.2.1.520 > 198.51.100.2.520: [no cksum] 
+	RIPv2, Response, length: 64, routes: 3 or less
+	  Auth header: Packet Len 44, Key-ID 1, Auth Data Len 16, SeqNo 99, MBZ 0, MBZ 0
+	  AFI IPv4,        10.0.0.0/8 , tag 0x0000, metric: 1, next-hop: self
+	  Auth trailer:
+	  0x0000:  0001 0203 0405 0607 0809 0a0b 0c0d 0e0f
+	0x0000:  0202 0000 ffff 0003 002c 0110 0000 0063
+	0x0010:  0000 0000 0000 0000 0002 0000 0a00 0000
+	0x0020:  ff00 0000 0000 0000 0000 0001 ffff 0001
+	0x0030:  0001 0203 0405 0607 0809 0a0b 0c0d 0e0f
+22:15:11.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.520 > 198.51.100.2.520: [no cksum] 
+	RIPv2, Response, length: 44, routes: 2 or less
+	  Simple Text Authentication data: password
+	  AFI IPv4,        10.0.0.0/8 , tag 0x0000, metric: 1, next-hop: self
+	0x0000:  0202 0000 ffff 0002 7061 7373 776f 7264
+	0x0010:  0000 0000 0000 0000 0002 0000 0a00 0000
+	0x0020:  ff00 0000 0000 0000 0000 0001
+22:15:12.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 62)
+    192.0.2.1.520 > 198.51.100.2.520: [no cksum] 
+	RIPv2, Response, length: 34, routes: 1 or less
+	  AFI Unknown (30840)
+	  0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+	  AFI Unknown (30840)
+	  0x0000:  7878 7878 7878 [remaining entries length 10 < 20] (invalid)
+	0x0000:  0202 0000 7878 7878 7878 7878 7878 7878
+	0x0010:  7878 7878 7878 7878 7878 7878 7878 7878
+	0x0020:  7878
+22:15:13.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.520 > 198.51.100.2.520: [no cksum] 
+	RIPv0, Request, length: 24, unknown version
+	0x0000:  0100 0000 0002 0000 0a00 0000 ff00 0000
+	0x0010:  0000 0000 0000 0001
+22:15:14.000000 IP6 (hlim 64, next-header UDP (17) payload length: 32) 2001:db8::1.521 > 2001:db8::2.521: [bad udp cksum 0x0000 -> 0x526d!] ripng [version 0, must be 1] (invalid)
+22:15:15.000000 IP6 (hlim 64, next-header UDP (17) payload length: 92) 2001:db8::1.521 > 2001:db8::2.521: [bad udp cksum 0x0000 -> 0xf28e!]  ripng-resp 4:
+	2001:db8::/32 [9] (1)
+	fe80::1/0 (255)
+	::/0 (16)
+	2001:db8:1::/48 (17)
+22:15:16.000000 IP6 (hlim 64, next-header UDP (17) payload length: 32) 2001:db8::1.521 > 2001:db8::2.521: [bad udp cksum 0x0000 -> 0x9f16!]  ripng-req dump
+22:15:17.000000 IP6 (hlim 64, next-header UDP (17) payload length: 32) 2001:db8::1.521 > 2001:db8::2.521: [bad udp cksum 0x0000 -> 0xe271!]  ripng-9 ?? 24 (invalid)
+22:15:18.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 51)
+    192.0.2.1.1985 > 198.51.100.2.1985: [no cksum] HSRPv0-hello 23: state=active group=1 [reserved=5!] addr=192.0.2.254 hellotime=3s holdtime=10s priority=100 auth="cisco"
+22:15:19.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto VRRP (112), length 34)
+    192.0.2.1 > 198.51.100.2: VRRPv2, Advertisement, (ttl 64), vrid 5, prio 100, authtype none, intvl 1s, length 14, (bad vrrp cksum f4fa), addrs(2): 192.0.2.254 [|vrrp]
+22:15:20.000000 IP6 (hlim 64, next-header VRRP (112) payload length: 24) 2001:db8::1 > 2001:db8::2: VRRPv3, Advertisement, (ttl 64), vrid 5, prio 100, intvl 100cs, length 24, addrs: fe80::1
+22:15:21.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto VRRP (112), length 40)
+    192.0.2.1 > 198.51.100.2: VRRPv2, Advertisement, (ttl 64), vrid 5, prio 100, authtype simple, intvl 1s, length 20, addrs: 192.0.2.254 auth "secret"
+22:15:22.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto VRRP (112), length 40)
+    192.0.2.1 > 198.51.100.2: VRRPv2, unknown type (0), (ttl 64)
+22:15:23.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto Compressed IP (108), length 24)
+    192.0.2.1 > 198.51.100.2: IPComp(cpi=0x1234)
+22:15:24.000000 IP6 (hlim 64, next-header Compressed IP (108) payload length: 13) 2001:db8::1 > 2001:db8::2: IPComp(cpi=0x0003)
+22:15:25.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 136)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xabbd)) DCCP-Request (service=42) seq 4294968296 <nop, mandatory, slowreceiver, change_l reserved 0 0 9, confirm_l ccid 2, change_r ccid 2, confirm_r ccid 2, initcookie 0x616263, ndp_count 0 0 0 9, ack_vector0 0xc34102, ack_vector1 0xc34102, data_dropped 0x0009, timestamp 5, timestamp_echo 5, elapsed_time 5, data_checksum 00000005, Option 45, CCID option 128, CCID option 192 1, CCID option 193 258, CCID option 194 1, Option 3, nop, nop, nop>
+22:15:26.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 48)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xd1f3)) DCCP-Reset (code=bad_init_cookie) (ack=8589936592) seq 4294968296
+22:15:27.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 48)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xbfee)) DCCP-DataAck (ack=8589936592) seq 4294968296 <confirm_r optlen goes past header length>
+22:15:28.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 45)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xa701)) DCCP-Data seq 1000 <nop, nop, Option 7, CCID option 208 optlen too short>
+22:15:29.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 52)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xb4ec)) DCCP-DataAck (ack=8589936592) seq 4294968296 <timestamp_echo [optlen != 6 or 8 or 10], nop, nop, nop>
+22:15:30.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 48)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xc1f1)) DCCP-DataAck (ack=8589936592) seq 4294968296 <change_l allow_short_seqno 2>
+22:15:31.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 48)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xbcf1)) DCCP-DataAck (ack=8589936592) seq 4294968296 <change_l send_ndp_count 2>
+22:15:32.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto DCCP (33), length 48)
+    192.0.2.1.5000 > 198.51.100.2.80: DCCP (CCVal 0, CsCov 0, cksum 0x0000 (incorrect -> 0xbbf1)) DCCP-DataAck (ack=8589936592) seq 4294968296 <change_l minimum checksum coverage 2>
+22:15:33.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 94)
+    192.0.2.1.40000 > 198.51.100.2.6081: [no cksum] Geneve, Flags [none], vni 0x64, options [class Open Virtual Networking (OVN) (0x102) type 0x81(C) len 8 data 61626364, class Unknown (0x180) type 0xc2(C) len 4]
+	00:01:08:00:45:00 IP > 00:02:02:00:00:00 Null Information, send seq 0, rcv seq 0, Flags [Response], length 32
+	0x0000:  0007 0000 4001 8e9b c000 0201 c633 6402  ....@........3d.
+	0x0010:  0800 0000 0001 0001 6162 6364 6566 6768  ........abcdefgh
+22:15:34.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 94)
+    192.0.2.1.40000 > 198.51.100.2.6081: [no cksum] Geneve, Flags [none], vni 0x64, options [class In-band Network Telemetry (INT) (0x103) type 0x1 len 8 data 01020304]
+	IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto ICMP (1), length 36)
+    192.0.2.1 > 198.51.100.2: ICMP echo request, id 1, seq 1, length 16 (wrong icmp cksum 0 (->6668)!)
+22:15:35.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 84)
+    192.0.2.1.40000 > 198.51.100.2.6081: [no cksum] Geneve, Flags [none], vni 0x64
+	IP6 (hlim 64, next-header UDP (17) payload length: 8) 2001:db8::1.1 > 2001:db8::2.2: [bad udp cksum 0x0000 -> 0xa466!] UDP, length 0
+22:15:36.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 43)
+    192.0.2.1.40000 > 198.51.100.2.6081: [no cksum] Geneve, Flags [none], vni 0x64
+	MPLS (label 398886, tc 1, [S], ttl 100)
+	IP6  [length 3 < 40] (invalid)
+22:15:37.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 45)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xa84d), seq 1000:1005, ack 1, win 500, length 5: RESP length negative and not -1
+22:15:38.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 59)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xeaa8), seq 0:19, ack 1, win 500, length 19: RESP length too large "abc"
+22:15:39.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 75)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xdb78), seq 0:35, ack 1, win 500, length 35: RESP "SET" "a b" "c^M^Jd^@eM-^?"
+22:15:40.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0x68db), seq 0:8, ack 1, win 500, length 8: RESP "ab^M" [|resp]
+22:15:41.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], cksum 0x0000 (incorrect -> 0x0b3a), seq 1000:1012, ack 1, win 500, length 12 [telnet WILL ECHO, DO SUPPRESS GO AHEAD, WONT TERMINAL TYPE, DONT NAWS]
+22:15:42.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 50)
+    192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], cksum 0x0000 (incorrect -> 0xe9ef), seq 0:10, ack 1, win 500, length 10 [telnet SB AUTHENTICATION IS KEA_SJ_INTEG 0x3 0x5 0x78 SE]
+22:15:43.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 47)
+    192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], cksum 0x0000 (incorrect -> 0x0958), seq 0:7, ack 1, win 500, length 7 [telnet SB ENCRYPT END_KEYID DES_CFB64 SE]
+22:15:44.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 50)
+    192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], cksum 0x0000 (incorrect -> 0xf6ee), seq 0:10, ack 1, win 500, length 10 [telnet SB AUTHENTICATION SEND NULL 0x3 0x5 0x78 SE]
+22:15:45.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 50)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0x377a), seq 0:10, ack 1, win 500, length 10: RESP length negative and not -1 "abc"
+22:15:46.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 44)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xd74e), seq 0:4, ack 1, win 500, length 4: RESP empty [|resp]
+22:15:47.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 49)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xb2d2), seq 0:9, ack 1, win 500, length 9: RESP invalid "bcd"
+22:15:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 46)
+    192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], cksum 0x0000 (incorrect -> 0xc2b9), seq 0:6, ack 1, win 500, length 6: RESP "a^Mb"

@@ -70,6 +70,21 @@ End the agent whose process ID is in SSH_AGENT_PID, and print the lines that uns
 Forget each key after this time, if ssh\-add gives no other one with \-t, or gives 0. LIFE is a number of seconds, or numbers with
 s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
 .TP
+.B \-O no\-restrict\-websafe
+Let security keys sign everything. Without this, a security key whose application does not begin with ssh: signs only what is for SSH, so that nobody can use the agent to log in to a website as you.
+.TP
+.BI "\-O websafe\-allow=" LIST
+The applications for which that does not matter, in place of ssh:*, with commas between them.
+.TP
+.B \-O allow\-remote\-pkcs11
+Let programs on other computers, which reach the agent by its forwarding, give it a security key by a path. Without this, only those of this computer can.
+.TP
+.BI \-P " LIST"
+The paths of security keys that
+.B ssh\-add \-S
+can give, with commas between them. * and ? stand for any text and any one character. Without this, they are those in /usr/lib and /usr/local/lib,
+and so none, because devices are in /dev. The security key that is plugged in needs no path.
+.TP
 .B \-\-help
 Show a summary of the options.
 .TP
@@ -112,12 +127,13 @@ ssh\-agent sh \-c 'ssh\-add ~/.ssh/backup && ./backup\-all'
 .SH LIMITS
 This is missing:
 .IP \(bu 2
-Keys in hardware: security keys, tokens, and smart cards. \-O and \-P, which are about them, end ssh\-agent with an error.
-.IP \(bu 2
-Limits of where a key can be used (\-h of the original ssh\-add). The agent refuses a key that comes with a limit that it does not
-know, so that no such limit is lost.
+Tokens and smart cards. A security key signs on Linux only.
 .PP
 These differ from the original on purpose:
+.IP \(bu 2
+The agent refuses a key that comes with a limit that it does not know, or with an empty list of hosts, so that no limit is lost.
+.IP \(bu 2
+A security key is a device or a socket, and never a library, which would run in the agent and see its keys.
 .IP \(bu 2
 The agent refuses a key when a list of all its keys would be longer than 256 KiB with it, which is room for hundreds of keys. That is the longest message
 that ssh and ssh\-add read, theirs and these. The original has no limit, and with one key too many none of its keys can be used or listed.

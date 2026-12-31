@@ -6,9 +6,11 @@
 mod certify;
 mod change;
 mod convert;
+mod hard;
 mod hosts;
 mod make;
 mod options;
+mod revoke;
 mod show;
 mod sign;
 
@@ -72,6 +74,22 @@ fn new_passphrase(prompt: &str, bare: bool) -> Result<Option<Secret>> {
     }
 }
 
+/// Ask twice for the passphrase of a new key, until both answers are the same.
+fn asked_for(file: &Path) -> Result<Secret> {
+    let prompt = format!(
+        "Enter passphrase for \"{}\" (empty for no passphrase): ",
+        file.display()
+    );
+    let mut bare = true;
+    loop {
+        if let Some(secret) = new_passphrase(&prompt, bare)? {
+            return Ok(secret);
+        }
+        bare = false;
+        print("Passphrases do not match.  Try again.\n")?;
+    }
+}
+
 /// The private key's file that a task is about, which is there.
 fn there(options: &Options) -> Result<PathBuf> {
     let file = wanted(options)?;
@@ -93,6 +111,8 @@ fn named(options: &Options, prompt: &str) -> Result<PathBuf> {
         Some(Kind::Rsa) => "id_rsa",
         Some(Kind::P256 | Kind::P384 | Kind::P521) => "id_ecdsa",
         Some(Kind::Ed25519) | None => "id_ed25519",
+        Some(Kind::SkEd25519) => "id_ed25519_sk",
+        Some(Kind::SkP256) => "id_ecdsa_sk",
     };
     let usual = options.who.folder().join(name);
     print(&format!("{prompt} ({}): ", usual.display()))?;
@@ -159,9 +179,12 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
             bu_diag::version_line("ssh-keygen", env!("CARGO_PKG_VERSION"))
         )),
         Task::Make => make::one(&options),
+        Task::Download => hard::download(&options),
         Task::Hosts => make::missing(&options),
         Task::Certify => certify::sign(&options),
         Task::Show => certify::show(&options),
+        Task::Revoke => revoke::make(&options),
+        Task::Ask => revoke::ask(&options),
         Task::Signature(what) => sign::run(&options, *what),
         Task::Find(name) => hosts::find(&options, name),
         Task::Remove(name) => hosts::remove(&options, name),

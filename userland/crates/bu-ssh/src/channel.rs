@@ -3,9 +3,8 @@
 use super::{
     transport::Transport,
     wire::{Fields, Put},
-    Error, Result,
+    Error, Result, Stream,
 };
-use std::io::{Read, Write};
 
 pub const GLOBAL: u8 = 80;
 pub const GLOBAL_YES: u8 = 81;
@@ -55,7 +54,7 @@ pub struct Session<S> {
     status: Option<u32>,
 }
 
-impl<S: Read + Write> Session<S> {
+impl<S: Stream> Session<S> {
     pub(crate) fn new(line: Transport<S>) -> Self {
         Self {
             line,

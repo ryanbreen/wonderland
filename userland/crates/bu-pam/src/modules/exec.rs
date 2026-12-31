@@ -64,7 +64,7 @@ pub fn run(call: &mut Call) -> Code {
     let shown = program.escape_ascii().to_string();
     let mut command = Command::new(OsStr::from_bytes(program));
     command.args(args.map(|arg| OsStr::from_bytes(arg))).env_clear();
-    command.envs(call.pam.variables().iter().map(|(key, value)| (OsStr::from_bytes(key), OsStr::from_bytes(value))));
+    command.envs(call.pam.variables_of_programs().map(|(key, value)| (OsStr::from_bytes(key), OsStr::from_bytes(value))));
     let items = [("PAM_RHOST", Item::RemoteHost), ("PAM_RUSER", Item::RemoteUser), ("PAM_TTY", Item::Terminal)];
     for (key, item) in items {
         match call.item(item) {

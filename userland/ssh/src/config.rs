@@ -24,6 +24,7 @@ use std::{
 };
 
 /// What the lines can ask about, beside the values that are set.
+#[derive(Clone)]
 pub struct Facts {
     /// The host as the command line has it.
     pub host: Vec<u8>,

@@ -4,15 +4,15 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [41 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [49 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Lines of revoked keys](#lines-of-revoked-keys) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -75,11 +75,19 @@ git commit -S -m 'Say more'
 git log --show-signature
 ```
 
+Take back the certificates 7 to 9 and a lost key, for a server with `"RevokedKeys /etc/ssh/revoked"` in [sshd\_config(5)](sshd_config.5.md).
+
+```sh
+echo 'serial: 7-9' | ssh-keygen -k -f revoked -s ca.pub - lost.pub
+ssh-keygen -Q -f revoked id_ed25519-cert.pub
+```
+
 ## Usage
 
 ```
 ssh-keygen [-q] [-t KIND] [-b BITS] [-C COMMENT] [-f FILE] [-N PASSPHRASE] [-m FORM]
-           [-a ROUNDS] [-Z CIPHER]
+           [-a ROUNDS] [-Z CIPHER] [-O OPTION] [-w PATH]
+ssh-keygen -K [-w PATH]
 ssh-keygen -A [-f FOLDER]
 ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT] [-a ROUNDS] [-Z CIPHER]
@@ -88,6 +96,8 @@ ssh-keygen -e | -i [-m FORM] [-f FILE]
 ssh-keygen -s KEY -I ID [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER] [-O LIMIT] [-t ALGORITHM]
            [-P PASSPHRASE] FILE...
 ssh-keygen -L [-E HASH] [-f FILE]
+ssh-keygen -k -f LIST [-u] [-s KEY] [-z NUMBER] [-C COMMENT] FILE...
+ssh-keygen -Q -f LIST [-l] [FILE...]
 ssh-keygen -F HOST [-l] [-f FILE]
 ssh-keygen -R HOST [-f FILE]
 ssh-keygen -H [-f FILE]
@@ -109,7 +119,7 @@ The other options look at a key that is there, change it, sign with it, or look 
 ### New keys
 
 - **`-t KIND`**\
-  ed25519, which is usual, ecdsa, or rsa. rsa-sha2-256 and rsa-sha2-512 are the same as rsa.
+  ed25519, which is usual, ecdsa, or rsa, or ed25519-sk or ecdsa-sk for a key in a security key. rsa-sha2-256 and rsa-sha2-512 are the same as rsa.
 
 - **`-b BITS`**\
   The size. For ecdsa it chooses the curve: 256, which is usual, 384, or 521. For rsa it is from 1024 to 8192, and 3072 is usual. A key of ed25519 has only one size.
@@ -137,6 +147,45 @@ The other options look at a key that is there, change it, sign with it, or look 
 
 - **`-q`**\
   Say nothing.
+
+### Keys in security keys
+
+A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519-sk or ecdsa-sk has its private half in the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an authority, as each other key. This works on Linux with devices for FIDO2 on USB. Your user has to be able to write to the `/dev/hidraw` file of the device, as systemd arranges it for whoever sits at the computer.
+
+A new key can take the place of one that the security key keeps. So ssh-keygen asks about its files and their passphrase first, and sees whether it can write there, before the device hears of the new key. Then comes the question about the key in the device. If the file cannot be written after all, the new key goes into FILE.new beside it, and ssh-keygen names that file and ends with status 1.
+
+- **`-K`**\
+  Save the keys that the security key keeps for SSH into files in this folder, such as `id_ed25519_sk_rk`. It asks for the PIN.
+
+- **`-w PATH`**\
+  The security key, if it is not the one that is plugged in: the path of a device, or the socket of a program that acts as one. `SSH_SK_PROVIDER` can name it too.
+
+- **`-O OPTION`**\
+  For a new key of these kinds:
+
+  - **`resident`**\
+    Let the security key keep the key, so that `-K` of this program and of [ssh-add(1)](ssh-add.md) find it on another computer. Whoever has the device and its PIN can do that too.
+
+  - **`verify-required`**\
+    Ask for the PIN for each signature.
+
+  - **`no-touch-required`**\
+    Sign without a touch. Servers refuse such a signature, except where a line of `authorized_keys` has no-touch-required.
+
+  - **`application=NAME`**\
+    What the key is for. It begins with ssh:, which is also the usual one. A security key keeps one key of each kind for an application and a user.
+
+  - **`user=NAME`**\
+    The user that a resident key belongs to, for several of them.
+
+  - **`device=PATH`**\
+    The same as `-w`.
+
+  - **`challenge=FILE`**\
+    What the maker's certificate of the device is to sign: the bytes of FILE, and not a number by chance.
+
+  - **`write-attestation=FILE`**\
+    Save what the device says about itself, for those who want to check which device made the key. FILE cannot be one of the two files of the key.
 
 ### Keys that are there
 
@@ -223,7 +272,7 @@ A certificate is a public key that an authority has signed, which is a key itsel
     Take the certificate only from these addresses and networks, such as 192.0.2.7,2001:db8::/32.
 
   - **`verify-required`**, **`no-touch-required`**\
-    For security keys, which this ssh does not have.
+    For a key in a security key: servers want its PIN for each login, or let it log in without a touch.
 
   - **`critical:NAME=VALUE`**, **`extension:NAME=VALUE`**\
     Something else, with or without a value. A server that does not know NAME refuses the certificate for critical, and ignores extension.
@@ -236,6 +285,25 @@ A certificate is a public key that an authority has signed, which is a key itsel
 
 - **`-L`**\
   Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
+
+### Lists of revoked keys
+
+Such a list takes keys and certificates away before their time, for example after somebody lost a laptop. [sshd(8)](sshd.md) reads one with RevokedKeys, [ssh(1)](ssh.md) with RevokedHostKeys, and `-Y` verify with `-r`.
+
+- **`-k -f LIST FILE...`**\
+  Make LIST. Each FILE has public keys and certificates, one on each line, as a `.pub` file does, or lines that say more, which [Lines of revoked keys](#lines-of-revoked-keys) describes. `-` is the standard input. A list is replaced as a whole, and has to be wherever you copy it, because the format has no end mark: one that is cut off between two of its parts reads as a whole list. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
+
+- **`-u`**\
+  With `-k`, add to the LIST that is there.
+
+- **`-s KEY`**\
+  The public key of the authority whose certificates the serial numbers and the IDs in FILE are about. none stands for every authority.
+
+- **`-z NUMBER`**\
+  The version of LIST, which is for you alone. `-C` puts a comment into it.
+
+- **`-Q -f LIST [FILE...]`**\
+  Tell whether the first public key or certificate in each FILE is on LIST. The status is 0 only when none is. With `-l`, print what is on LIST first.
 
 ### Signatures of files
 
@@ -298,6 +366,25 @@ These take `~/.ssh/known_hosts`, or the file of `-f`.
 
 OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that locks the key out of the passphrase. ssh-keygen looks for it in the folders of PATH, as [ssh(1)](ssh.md) does. Without it, ssh-keygen says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of PKCS8 instead, which needs no other program.
 
+## Lines of revoked keys
+
+A FILE of `-k` can have these lines beside plain keys. What follows a # does not count, and a word can have capital letters.
+
+- **`serial: NUMBER[-NUMBER]`**\
+  The certificates with this serial number, or with the numbers from the first to the last. It is decimal, octal after 0, or hexadecimal after 0x.
+
+- **`id: ID`**\
+  The certificates with this ID.
+
+- **`key: KEY`**\
+  A public key. If KEY is a certificate, the key in it.
+
+- **`sha1: KEY`**, **`sha256: KEY`**\
+  The same, but the list gets only the hash of the key, which is shorter.
+
+- **`hash: FINGERPRINT`**\
+  The key with this fingerprint, as `-l` and the logs of [sshd(8)](sshd.md) print it: SHA256: and the letters after it.
+
 ## Allowed signers
 
 The file for `-Y` has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
@@ -329,6 +416,9 @@ The options are these:
 - **`PATH`**\
   The folders where ssh-keygen looks for bcrypt-pbkdf.
 
+- **`SSH_SK_PROVIDER`**\
+  The security key, as with `-w`.
+
 ## Files
 
 - **`~/.ssh/id_ed25519`**, **`~/.ssh/id_ecdsa`**, **`~/.ssh/id_rsa`**\
@@ -344,12 +434,11 @@ The options are these:
 
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
-- Lists of revoked keys (`-k`, `-u`, and `-Q`).
 - Primes for a key exchange (`-M`).
-- Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
-- `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
-- Signatures of files by security keys. `-Y` does not check them either.
-- Certificates of security keys. `-L` does not show them either.
+- Keys of tokens and smart cards (`-D`).
+- `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
+
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` takes no library, which would run in ssh-keygen and see the keys. The signatures and certificates of such keys are checked and shown on all systems.
 
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 
@@ -378,6 +467,7 @@ It differs from the original here too:
 - `-Y` sign takes a locked key of PEM or PKCS8 without its `.pub` file. The original ends with an error.
 - `-Y` find-principals leaves out a name of a certificate that the line takes out with !, as `-Y` verify does. The original prints it.
 - `-Y` prints control characters in names as octal numbers, and tells why the list of `-r` cannot be read. The original refuses the signer then without a word.
+- `-k` takes no serial number with a minus sign in front, and names the file and the line of each mistake. A large list has several maps of numbers, so that OpenSSH reads it too.
 - A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 
 ## Related

@@ -7,7 +7,7 @@ The modules that the rules in `/etc/pam.d` can name.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Description](#description) · [Limits](#limits) · [Passwords and accounts](#passwords-and-accounts) · [Who may](#who-may) · [What a session gets](#what-a-session-gets) · [Others](#others) · [Files](#files) · [Related](#related)
+**On this page:** [Description](#description) · [Passwords and accounts](#passwords-and-accounts) · [Who may](#who-may) · [What a session gets](#what-a-session-gets) · [Others](#others) · [Limits](#limits) · [Files](#files) · [Related](#related)
 
 ## Description
 
@@ -21,14 +21,6 @@ Wherever a rule names a group, its members are the users that the group lists an
 
 If a source of groups that nsswitch.conf(5) names cannot be asked, it is not known whether a user is in a group in which no other source has them. A rule that lets in, or gives something, then takes them for no member. A rule that refuses, and a limit, takes them for one. For root only the sources that answer count, so root is not locked out.
 
-## Limits
-
-These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace`, `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota`, `pam_stress`, `pam_timestamp`, `pam_tty_audit`, `pam_userdb`, and `pam_xauth`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_pwquality`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor.
-
-In Debian's own files, `pam_systemd` is optional and `pam_selinux` may be missing, so su, sudo, and login work with these files. Without `pam_systemd`, logind(8) does not hear of a session.
-
-Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf counts as the one that lets in fewer, and in `pam_succeed_if` the condition does not hold. A new password is not held against a dictionary.
-
 ## Passwords and accounts
 
 - **`pam_unix.so (all)`**\
@@ -36,6 +28,9 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 
 - **`pam_pwhistory.so (password)`**\
   Keeps a user from taking one of the last 10 passwords again. The hashes are in `/etc/security/opasswd`. It takes `remember=NUMBER`, `retry=NUMBER` (1), `use_authtok`, `authtok_type=WORD`, `enforce_for_root`, `file=FILE`, and `conf=FILE`. The same words are in `/etc/security/pwhistory.conf`, a line for each.
+
+- **`pam_pwquality.so (password)`**\
+  Holds a new password against the old one, the name of the user, and a dictionary. [pwquality.conf(5)](pwquality.conf.5.md) describes its settings and its rules.
 
 - **`pam_faillock.so (auth, account)`**\
   Locks an account for a while after failed attempts. [faillock.conf(5)](faillock.conf.5.md) describes its settings and its rules, and [faillock(8)](faillock.md) shows what it counted.
@@ -61,16 +56,16 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
   No if the caller is not in the group wheel, or in the group with the number 0 where there is no wheel. Arguments: `group=NAME`, `root_only` (only root is protected), trust (a member needs no password if the rule is sufficient), deny (the other way around), and `use_uid`, which is so in any case. The caller is the one who started the program.
 
 - **`pam_succeed_if.so (all)`**\
-  Yes if all conditions hold. Each is three words: user, uid, gid, shell, home, ruser, rhost, tty, or service, then an operator, and then a value. The operators are =, !=, =\~ and !\~ for a pattern, eq, ne, lt, le, gt, and ge for numbers, in and notin for a list with colons, and with user also ingroup and notingroup. `use_uid` asks about the caller, and quiet, `quiet_fail`, `quiet_success`, and audit say what goes to the log.
+  Yes if all conditions hold. Each is three words: user, uid, gid, shell, home, ruser, rhost, tty, or service, then an operator, and then a value. The operators are =, !=, =\~ and !\~ for a pattern, eq, ne, lt, le, gt, and ge for numbers, in and notin for a list with colons, and with user also ingroup and notingroup. innetgr and notinnetgr ask whether the user, with the host of rhost, is in a netgroup. `use_uid` asks about the caller, and quiet, `quiet_fail`, `quiet_success`, and audit say what goes to the log.
 
 - **`pam_listfile.so (all)`**\
   Yes or no for what a file lists, a line for each: `item=user`, tty, rhost, ruser, group, or shell, `sense=allow` or deny, `file=FILE`, `onerr=succeed` or fail, for a file that is not there, `apply=USER` or `apply=@GROUP`, and quiet.
 
 - **`pam_access.so (all)`**\
-  Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
+  Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. `@NETGROUP` stands for the users of a netgroup, or as an origin for its hosts, and @@NETGROUP for its users on this host. Nobody is in a netgroup that `/etc/netgroup` does not define, but while that file cannot be read or is damaged, a line that refuses one holds for everybody. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
 
 - **`pam_time.so (account)`**\
-  When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. SERVICES are in small letters. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file.
+  When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. SERVICES are in small letters. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file. The USERS here and in group.conf can also be one netgroup, as `@NETGROUP`.
 
 - **`pam_nologin.so (auth, account)`**\
   While `/run/nologin` or `/etc/nologin` exists, everybody gets its text, and only root gets in. Arguments: `file=FILE`, and successok, which makes a yes of an answer that would not count.
@@ -84,7 +79,7 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 ## What a session gets
 
 - **`pam_env.so (auth, session)`**\
-  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user.
+  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user, and what it says goes only into a session of that same user: no program that a rule starts gets it, and no command that [sudo(8)](sudo.md) starts as another user or with other groups.
 
 - **`pam_limits.so (session)`**\
   The limits of [limits.conf(5)](limits.conf.5.md), and how many sessions there can be. `conf=FILE` names another file. A line that is wrong is left out, but a file that cannot be read ends the session.
@@ -113,10 +108,13 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 - **`pam_keyinit.so (auth, session)`**\
   A session keyring of its own. force makes one even if there is one already, and revoke takes it away at the end.
 
+- **`pam_xauth.so (session)`**\
+  Gives the session of another user the key of the display in DISPLAY, in a file of its own in that user's home, which is gone at the end. XAUTHORITY names it. xauth(1) reads the key with the rights of the caller, and writes it with those of the other user. The file `.xauth/export` in the caller's home lists those who may get a key, a name or a pattern on each line, and `.xauth/import` in the home of the other user those from whom one is taken. Without the files anybody may, but root gives none. Users up to the number 499 get none either, except root. Arguments: `xauthpath=FILE`, `systemuser=NUMBER`, and `targetuser=NUMBER`, for one user who gets it all the same.
+
 ## Others
 
 - **`pam_exec.so (all)`**\
-  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, and `PAM_TYPE`, and nothing of the caller's environment. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
+  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, `PAM_TYPE`, and the variables that the rules have set. It gets nothing of the caller's environment, nothing from a user's own file, and no variable that changes how a program is loaded, such as `LD_PRELOAD`. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
 
 - **`pam_echo.so (all)`**\
   Shows a text, in which %u is the user, %U the caller, %s the service, %t the terminal, %h this host, and %H the other one. `file=FILE` takes it from a file. sudo shows it only with the setting `!pam_silent`.
@@ -127,13 +125,21 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 - **`pam_debug.so (all)`**\
   Gives the answer that an argument names, to try rules: auth=, cred=, acct=, `open_session=`, `close_session=`, prechauthtok=, and chauthtok=, with a name of [pam.d(5)](pam.d.5.md).
 
+## Limits
+
+These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace` (a `/tmp` of its own for each user), `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota` (disk quotas for a new user), `pam_stress`, `pam_timestamp`, `pam_tty_audit`, and `pam_userdb`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor. `pam_exec` can run a program of your own in the place of one.
+
+In Debian's own files, `pam_systemd` is optional and `pam_selinux` may be missing, so all programs work with these files. Without `pam_systemd`, logind(8) does not hear of a session.
+
+Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, or the file cannot be read or is damaged, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in `pam_succeed_if` the condition does not hold. Nobody is in a netgroup that the file does not define, or if there is no file, and the log names the rule.
+
 ## Files
 
 - **`/etc/security`**\
-  access.conf, faillock.conf, group.conf, limits.conf, `pam_env.conf`, pwhistory.conf, time.conf, and opasswd.
+  access.conf, faillock.conf, group.conf, limits.conf, `pam_env.conf`, pwhistory.conf, pwquality.conf, time.conf, and opasswd.
 
 ## Related
 
-[pam.d(5)](pam.d.5.md), [faillock.conf(5)](faillock.conf.5.md), [faillock(8)](faillock.md), [limits.conf(5)](limits.conf.5.md), [passwd(5)](passwd.5.md), [su(1)](su.md), [login(1)](login.md), [sudo(8)](sudo.md)
+[pam.d(5)](pam.d.5.md), [faillock.conf(5)](faillock.conf.5.md), [faillock(8)](faillock.md), [pwquality.conf(5)](pwquality.conf.5.md), [limits.conf(5)](limits.conf.5.md), [passwd(5)](passwd.5.md), [passwd(1)](passwd.md), [su(1)](su.md), [login(1)](login.md), [sudo(8)](sudo.md), [sshd(8)](sshd.md), [cron(8)](cron.md), [atd(8)](atd.md)
 
 [Manual page](../../userland/man/pages/man8/pam_modules.8) · [All commands](README.md)

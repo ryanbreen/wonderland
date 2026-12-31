@@ -22,20 +22,19 @@ const QUESTION: u8 = 60;
 const ANSWER: u8 = 61;
 
 /// What the client did instead of an answer.
-enum Gone {
+pub(crate) enum Gone {
     /// It asks for something else.
     Asks(Vec<u8>),
     Lost(Error),
 }
 
-/// Ask for one secret.
-fn ask(line: &mut Server<Line>, prompt: &str) -> Result<Secret, Gone> {
+/// Ask for one answer, which does not show while it is typed if it is hidden.
+pub(crate) fn ask(line: &mut Server<Line>, hidden: bool, prompt: &str) -> Result<Secret, Gone> {
     // No name, no instruction, and no language.
     let mut question = message(QUESTION, &[b"", b"", b""]);
     question.number(1);
     question.string(prompt.as_bytes());
-    // The answer does not show.
-    question.push(0);
+    question.push((!hidden).into());
     let read = |line: &mut Server<Line>| {
         line.say(&question)?;
         line.recv()
@@ -68,7 +67,7 @@ impl Gate<'_> {
     fn open(&self, asker: &Asker, status: &Status) -> bool {
         status.entry.empty() && self.config.says_yes("permitemptypasswords", Some(&asker.to))
     }
-    fn good(status: Status) -> Answer {
+    pub(crate) fn good(status: Status) -> Answer {
         Answer::Good {
             status,
             grant: None,
@@ -77,11 +76,14 @@ impl Gate<'_> {
     }
 
     /// The method `none`, which lets a client into an account without a password.
-    pub fn nothing(&self, asker: &Asker) -> Answer {
+    pub fn nothing(&mut self, asker: &Asker) -> Answer {
         if Method::Password.enabled(self.config, Some(&asker.to)) {
             if let Ok(status) = self.may(asker, Method::Nothing) {
                 if self.open(asker, &status) {
-                    return Self::good(status);
+                    return match self.pam {
+                        Some(_) => self.ask_modules(asker, Ok(status), &Secret(Vec::new())),
+                        None => Self::good(status),
+                    };
                 }
             }
         }
@@ -117,6 +119,9 @@ impl Gate<'_> {
             true => Err("a new password came with the old one".into()),
             false => self.may(asker, Method::Password),
         };
+        if self.pam.is_some() {
+            return Ok(self.ask_modules(asker, found, &secret));
+        }
         Ok(match self.prove(asker, found, &secret) {
             Ok(status) => Self::good(status),
             Err(why) => Answer::Bad(why),
@@ -126,12 +131,15 @@ impl Gate<'_> {
     /// Ask for the password, and for a new one when it has to be changed.
     pub fn interactive(&mut self, line: &mut Server<Line>, asker: &Asker) -> Result<Answer, Error> {
         let found = self.may(asker, Method::Interactive);
+        if self.pam.is_some() {
+            return self.ask_with_modules(line, asker, found);
+        }
         if let Ok(status) = &found {
             if self.open(asker, status) {
                 return Ok(found.map_or_else(Answer::Bad, Self::good));
             }
         }
-        let typed = match ask(line, "Password: ") {
+        let typed = match ask(line, true, "Password: ") {
             Ok(typed) => typed,
             Err(Gone::Asks(request)) => return Ok(Answer::Left(request)),
             Err(Gone::Lost(error)) => return Err(error),
@@ -156,7 +164,7 @@ impl Gate<'_> {
                 _ => "",
             };
             asked += 1;
-            ask(line, &format!("{before}{prompt}")).map_err(|why| gone = Some(why))
+            ask(line, true, &format!("{before}{prompt}")).map_err(|why| gone = Some(why))
         });
         match (gone, renewed) {
             (Some(Gone::Asks(request)), _) => return Ok(Answer::Left(request)),

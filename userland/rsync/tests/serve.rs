@@ -285,6 +285,28 @@ fn a_side_that_computes_is_alive() {
     }
 }
 
+/// The pid file of a daemon that is gone stays until the new one is whole.
+#[test]
+fn an_old_pid_file_stays_until_there_is_a_new_one() {
+    let lab = Lab::new("old-pid");
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let here = lab.0.display().to_string();
+    lab.write("conf", format!("pid file = {here}/pid\n[m]\npath = {here}/dst\n").as_bytes(), 0);
+    lab.write("pid", b"the old one\n", 0);
+    // Nothing can be written to a file.
+    let start = format!("ulimit -f 0; trap '' XFSZ; exec {} --daemon --config=conf --address=127.0.0.1 --port={port}", lab::RSYNC);
+    let out = std::process::Command::new("sh").args(["-c", &start]).current_dir(&lab.0).output().unwrap();
+    assert_eq!((out.status.code(), &*lab.read("pid")), (Some(11), "the old one\n"), "{}", String::from_utf8_lossy(&out.stderr));
+    let rest = |lab: &Lab| fs::read_dir(&lab.0).unwrap().filter(|it| it.as_ref().unwrap().file_name().as_encoded_bytes().starts_with(b".pid")).count();
+    assert_eq!(rest(&lab), 0);
+    fs::hard_link(lab.0.join("pid"), lab.0.join("link")).unwrap();
+    let (status, said) = lab.rsync(&["--daemon", "--config=conf", "--address=127.0.0.1", &format!("--port={port}")]);
+    assert_eq!((status, &said[..]), (0, ""));
+    let it = Daemon { lab, port };
+    assert!(it.lab.read("pid").trim().parse::<u32>().is_ok(), "{}", it.lab.read("pid"));
+    assert_eq!((&*it.lab.read("link"), rest(&it.lab)), ("the old one\n", 0));
+}
+
 /// Another program has the port for IPv4. The daemon says so, and does not start if nothing is left.
 #[test]
 fn a_port_that_is_taken_is_told() {

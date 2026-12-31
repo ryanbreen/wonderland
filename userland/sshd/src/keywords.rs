@@ -4,6 +4,7 @@
 //! The table is in the order of `-T`. The diagnostics are the original's,
 //! except for the values that it can carry out and this server cannot.
 use crate::{config::Startups, patterns};
+use bu_login::pam::governs;
 use bu_ssh::{
     algorithms::Family,
     config::{port_number, seconds, shown, timeout},
@@ -141,7 +142,6 @@ const KEX_SPEC: Shown = ("SSH2 KexAlgorithms", "{k} missing argument.");
 const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
-const TUNNELS: &str = "this server makes no tunnels";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 
@@ -158,12 +158,13 @@ const EXCHANGES: &str = "mlkem768x25519-sha256,\
     ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521";
 pub const KEYS: &str = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,\
     ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,\
+    sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,\
     rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,\
     ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
-    rsa-sha2-512,rsa-sha2-256";
+    sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256";
 /// Those for the signature of an authority.
 const PLAIN: &str = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
-    rsa-sha2-512,rsa-sha2-256";
+    sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256";
 
 const fn global(name: &'static str, form: Form, usual: &'static str, able: Able) -> Keyword {
     Keyword {
@@ -215,8 +216,8 @@ pub const TABLE: &[Keyword] = &[
     matched(
         "pamservicename",
         Word("missing argument."),
-        "",
-        Only(&[], "there is no PAM"),
+        "sshd",
+        Judge(service),
     ),
     global("logingracetime", Time, "120", Every),
     matched("x11displayoffset", Number(0), "10", Every),
@@ -385,7 +386,7 @@ pub const TABLE: &[Keyword] = &[
         "securitykeyprovider",
         File,
         "",
-        Only(&[], "this server has no security keys"),
+        Only(&[], "the key of the server cannot be in a security key"),
     ),
     matched(
         "authorizedprincipalsfile",
@@ -497,7 +498,7 @@ pub const TABLE: &[Keyword] = &[
             ("bad {k} argument {v}", "{k} missing argument."),
         ),
         "no",
-        Only(&["no"], TUNNELS),
+        Every,
     ),
     matched(
         "ipqos",
@@ -723,10 +724,10 @@ impl Keyword {
     }
 }
 
-/// Debian's configuration has the line, where it changes little. On FreeBSD, whose own sshd asks
-/// PAM without it, whoever writes it counts on the rules there.
+/// It takes rules, which not every system has. On FreeBSD, whose own sshd asks PAM without the line,
+/// whoever writes it counts on the rules and modules there, which are not ours.
 fn pam(values: &[Vec<u8>]) -> Verdict {
-    if values[0] == b"no" {
+    if values[0] == b"no" || governs() {
         Verdict::Done
     } else if cfg!(target_os = "freebsd") {
         Verdict::Stop(
@@ -735,7 +736,13 @@ fn pam(values: &[Vec<u8>]) -> Verdict {
                 .into(),
         )
     } else {
-        Verdict::Lacking("there is no PAM, and sshd makes its own account checks")
+        Verdict::Lacking("the system has no rules of pam.d(5), and sshd makes its own account checks")
+    }
+}
+fn service(_: &[Vec<u8>]) -> Verdict {
+    match governs() {
+        true => Verdict::Done,
+        false => Verdict::Lacking("the system has no rules of pam.d(5)"),
     }
 }
 

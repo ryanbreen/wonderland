@@ -151,6 +151,7 @@ version = "0.1.0"
 dependencies = [
  "bu-at",
  "bu-diag",
+ "bu-login",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -708,6 +709,15 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "bu-fido"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-damage",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1406,6 +1416,7 @@ dependencies = [
  "bu-cipher",
  "bu-damage",
  "bu-diag",
+ "bu-fido",
  "bu-flate",
  "bu-hash",
  "bu-inet",
@@ -1428,6 +1439,7 @@ dependencies = [
 name = "bu-sudoers"
 version = "0.1.0"
 dependencies = [
+ "bu-accounts",
  "bu-bytes",
  "bu-hash",
  "bu-regex",
@@ -1771,6 +1783,7 @@ dependencies = [
 name = "chfn"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -1859,6 +1872,7 @@ dependencies = [
 name = "chsh"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -2019,6 +2033,7 @@ version = "0.1.1"
 dependencies = [
  "bu-cron",
  "bu-diag",
+ "bu-login",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -4561,6 +4576,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-dns",
+ "bu-http",
  "bu-inet",
  "bu-sys",
  "libbreenix",
@@ -4879,6 +4895,7 @@ dependencies = [
 name = "passwd"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -5456,6 +5473,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsync-ssl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-inet",
+ "bu-rsync",
+ "bu-sys",
+ "bu-tls",
+]
+
+[[package]]
 name = "rtcwake"
 version = "0.1.0"
 dependencies = [
@@ -5979,11 +6007,14 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-netcfg",
  "bu-sys",
  "bu-syslog",
  "bu-time",
+ "bu-tls",
 ]
 
 [[package]]
@@ -6035,6 +6066,7 @@ name = "ssh"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-inet",
@@ -6079,6 +6111,7 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-fido",
  "bu-hash",
  "bu-ssh",
  "bu-sys",
@@ -6107,6 +6140,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-login",
+ "bu-pam",
  "bu-shadow",
  "bu-ssh",
  "bu-sys",
@@ -6419,6 +6453,7 @@ dependencies = [
 name = "tcpdump"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-dns",
  "bu-inet",

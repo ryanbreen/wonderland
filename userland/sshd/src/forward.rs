@@ -5,10 +5,13 @@ use crate::{
     door::{hold, listen},
     grant,
     journal::{fault, note},
-    session::{self, Visit},
+    session::Visit,
 };
 use bu_accounts::Account;
-use bu_ssh::wire::{Fields, Put};
+use bu_ssh::{
+    tunnel::{Layer, Tunnel},
+    wire::{Fields, Put},
+};
 use bu_sys::{
     privilege,
     process::{setgroups, setresgid, setresuid, take_account_groups},
@@ -119,7 +122,7 @@ pub fn apart(
 ) -> io::Result<()> {
     let pid = match shell::fork()? {
         Fork::Parent(pid) => pid,
-        Fork::Child => exit(match session::enter(&visit.account, root, visit.rules.as_ref()) {
+        Fork::Child => exit(match visit.enter(root) {
             Ok(_) => match what() {
                 Ok(()) => 0,
                 Err(error) => error.raw_os_error().unwrap_or(FAULT),
@@ -175,6 +178,34 @@ fn unreached(error: &io::Error) -> No {
 }
 pub fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
+}
+
+/// The device for a tunnel that the client wants. The user has to be one who may have it.
+pub fn tunnel(visit: &Visit, mut fields: Fields) -> bu_ssh::Result<Result<Tunnel, No>> {
+    let (layer, wanted) = (Layer::of(fields.number()?), fields.number()?);
+    let user = &visit.account.name;
+    let permitted = visit.barred.is_none() && !visit.says_yes("disableforwarding");
+    let layer = layer.filter(|layer| permitted && layer.is_allowed(visit.word("permittunnel")));
+    let failed = || (UNREACHED, "open failed".into());
+    let (Some(layer), Some(unit)) = (layer, visit.grant.tunnel(wanted)) else {
+        note!("sshd: no tunnel for '{user}': it is not allowed");
+        return Ok(Err(failed()));
+    };
+    // Nobody leaves the root directory that is for the user by way of a device.
+    if visit.jail().is_some() || !matches!(visit.confinement(), Ok(None)) {
+        note!("sshd: no tunnel for '{user}': the user has a root directory");
+        return Ok(Err(failed()));
+    }
+    Ok(match as_user(&visit.account, || Tunnel::open(layer, unit)) {
+        Ok(tunnel) => {
+            note!("sshd: tunnel for '{user}' at {}", tunnel.name);
+            Ok(tunnel)
+        }
+        Err(error) => {
+            note!("sshd: no tunnel for '{user}': {}", error_text(&error));
+            Err(failed())
+        }
+    })
 }
 
 /// A connection that is under way, and the addresses to try after it.

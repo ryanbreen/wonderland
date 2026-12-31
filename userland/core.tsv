@@ -418,6 +418,7 @@ rmdir
 rnano
 route
 rsync
+rsync-ssl
 rtcwake
 run-parts
 runcon

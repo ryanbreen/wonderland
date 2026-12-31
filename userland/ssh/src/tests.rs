@@ -382,7 +382,7 @@ fn a_program_without_the_lock_loses_no_host_to_one_that_is_added() {
     assert!(lines == all, "{} lines of {}", lines.len(), all.len());
 }
 #[test]
-fn a_user_has_the_name_of_this_computer_and_a_login_is_not_bound() {
+fn a_user_has_the_name_of_this_computer_and_each_login_is_known() {
     let user = |value: &str| {
         let plan = planned(["-q", "-F", "none", "-o", &format!("User={value}"), "web"]);
         plan.map(|plan| (plan.settings.text("user").into_owned(), plan))
@@ -394,10 +394,10 @@ fn a_user_has_the_name_of_this_computer_and_a_login_is_not_bound() {
     let jumps = ["-J", "ben@one:22,una@[::1]:23", "-o", "User=x%j", "web"];
     let plan = planned(["-q", "-F", "none"].into_iter().chain(jumps)).unwrap();
     assert_eq!(plan.settings.text("user"), "x::1");
-    for (value, fine) in [("yes", true), ("unbound", true), ("host-bound", false)] {
+    for value in ["yes", "unbound", "host-bound"] {
         let option = format!("PubkeyAuthentication={value}");
         let plan = planned(["-q", "-F", "none", "-o", &option, "web"]).unwrap();
-        assert_eq!(plan.refused().is_none(), fine, "{value}");
+        assert_eq!(plan.refused(), None, "{value}");
     }
 }
 #[test]
