@@ -1,0 +1,2 @@
+{prog}: [emerg] no port in upstream "127.0.0.1" in ./stream-to-no-port:7
+{prog}: configuration file ./stream-to-no-port test failed

@@ -412,8 +412,10 @@ fn shell(program: &str, case: &Case) -> bool {
             "dialog" => case.argv.iter().any(|a| a == "--prgbox"),
             // The scripts of a configuration file.
             "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
-            // The hooks of a renewal, and those in its folders.
-            "waxseal" => case.id.starts_with("acme-renew-hook"),
+            // Hooks, and programs that stand for a web server.
+            "waxseal" => ["acme-renew-hook", "acme-manual", "acme-nginx", "acme-apache"]
+                .iter()
+                .any(|own| case.id.starts_with(own)),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "logsave" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),

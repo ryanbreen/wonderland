@@ -249,9 +249,12 @@ impl Talk {
         self.put(&format!("{RULE}\n"));
         let last = choices.len();
         loop {
-            self.put(&format!(
-                "Select the appropriate number [1-{last}] then [enter] (press 'c' to cancel): "
-            ));
+            self.put(&match last {
+                1 => "Press 1 [enter] to confirm the selection (press 'c' to cancel): ".into(),
+                _ => format!(
+                    "Select the appropriate number [1-{last}] then [enter] (press 'c' to cancel): "
+                ),
+            });
             let answer = self.answer()?.ok_or_else(|| self.ended())?;
             if answer.eq_ignore_ascii_case("c") {
                 return Ok(None);
@@ -265,7 +268,7 @@ impl Talk {
     /// Ask for any of several. None if the user cancels.
     pub fn list(&self, question: &str, choices: &[String]) -> Result<Option<Vec<usize>>, Failure> {
         loop {
-            self.put(&format!("\n{}\n{RULE}\n", wrap(question)));
+            self.put(&format!("\n{question}\n{RULE}\n"));
             for (index, choice) in choices.iter().enumerate() {
                 self.put(&format!("{}: {choice}\n", index + 1));
             }

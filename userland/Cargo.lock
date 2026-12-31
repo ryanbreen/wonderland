@@ -667,6 +667,7 @@ dependencies = [
  "bu-diag",
  "bu-idn",
  "bu-inet",
+ "bu-mac",
  "bu-sys",
  "bu-time",
 ]
@@ -761,6 +762,7 @@ name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-dns",
  "bu-hash",
  "bu-http",
  "bu-http3",
@@ -985,6 +987,7 @@ name = "bu-krb5"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-dns",
  "bu-inet",
  "bu-mac",
@@ -2330,7 +2333,6 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-dns",
- "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-sys",
@@ -7372,13 +7374,18 @@ dependencies = [
 name = "waxseal"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
  "bu-fixture",
+ "bu-glob",
  "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-json",
+ "bu-pcre",
  "bu-sys",
  "bu-time",
  "bu-tls",

@@ -1,5 +1,5 @@
 //! Text with variables in it, and patterns that set variables.
-use crate::{callers::Detail, proxied, tally::Doing, tls::Fact};
+use crate::{callers::Detail, conf::World, proxied, tally::Doing, tls::Fact};
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::HashMap, rc::Rc};
 
@@ -91,6 +91,11 @@ pub enum Var {
     ProxyPort,
     /// What there is to say of the servers that had the request.
     Upstream(Tell),
+    /// TCP or UDP.
+    Transport,
+    /// What the beginning of the client says of its TLS: the newest version, the name of the
+    /// server, or the protocols that it speaks within.
+    Preread(Hint),
     /// One that is empty without HTTP/2 and HTTP/3.
     Empty,
     /// The first argument of this name.
@@ -108,6 +113,12 @@ pub enum Var {
     Own(usize),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hint {
+    Version,
+    Name,
+    Protocols,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tell {
     Address,
@@ -253,11 +264,70 @@ const FIXED: &[(&str, Var)] = &[
     ("upstream_status", Var::Upstream(Tell::Status)),
 ];
 
+/// The variables of a stream block that http does not have, or has for something else.
+const OF_STREAMS: &[(&str, Var)] = &[
+    ("bytes_received", Var::RequestLength),
+    ("protocol", Var::Transport),
+    ("session_time", Var::ConnectionTime),
+    ("ssl_preread_alpn_protocols", Var::Preread(Hint::Protocols)),
+    ("ssl_preread_protocol", Var::Preread(Hint::Version)),
+    ("ssl_preread_server_name", Var::Preread(Hint::Name)),
+    ("upstream_first_byte_time", Var::Upstream(Tell::Answered)),
+    ("upstream_session_time", Var::Upstream(Tell::Ended)),
+];
+/// Those that mean the same in both.
+fn is_of_both(name: &str) -> bool {
+    matches!(
+        name,
+        "binary_remote_addr"
+            | "bytes_sent"
+            | "connection"
+            | "hostname"
+            | "limit_conn_status"
+            | "msec"
+            | "nginx_version"
+            | "pid"
+            | "proxy_protocol_addr"
+            | "proxy_protocol_port"
+            | "proxy_protocol_server_addr"
+            | "proxy_protocol_server_port"
+            | "realip_remote_addr"
+            | "realip_remote_port"
+            | "remote_addr"
+            | "remote_port"
+            | "server_addr"
+            | "server_port"
+            | "status"
+            | "time_iso8601"
+            | "time_local"
+            | "upstream_addr"
+            | "upstream_bytes_received"
+            | "upstream_bytes_sent"
+            | "upstream_connect_time"
+    ) || name.starts_with("ssl_") && name != "ssl_early_data"
+}
+/// The variable of a name that the server has a value for in one of the blocks.
+fn fixed(world: World, name: &str) -> Option<Var> {
+    let find = |table: &[(&str, Var)]| {
+        let found = table.iter().find(|(known, _)| *known == name);
+        found.map(|(_, var)| var.clone())
+    };
+    match world {
+        World::Http => find(FIXED),
+        World::Stream => find(OF_STREAMS).or_else(|| find(FIXED).filter(|_| is_of_both(name))),
+        World::Mail => None,
+    }
+}
+
 fn origin_fact(name: Vec<u8>) -> Var {
     let name = String::from_utf8_lossy(&name).into_owned();
     Var::OriginFact(proxied::Fact::named(&name).map_err(|what| (what, name)))
 }
-fn by_prefix(name: &str) -> Option<Var> {
+fn by_prefix(world: World, name: &str) -> Option<Var> {
+    if world != World::Http {
+        let rest = name.strip_prefix("proxy_protocol_tlv_")?;
+        return (world == World::Stream && !rest.is_empty()).then(|| origin_fact(rest.into()));
+    }
     // One that the configuration may give a value, and need not.
     if name == "uid_reset" {
         return Some(Var::Empty);
@@ -295,11 +365,18 @@ pub enum Source {
 /// The variables that a configuration speaks of.
 #[derive(Default)]
 pub struct Names {
+    world: World,
     pub names: Vec<String>,
     pub sources: Vec<Source>,
     numbers: HashMap<String, usize>,
 }
 impl Names {
+    pub fn new(world: World) -> Self {
+        Self {
+            world,
+            ..Self::default()
+        }
+    }
     fn number(&mut self, name: &str) -> usize {
         *self.numbers.entry(name.into()).or_insert_with(|| {
             self.names.push(name.into());
@@ -309,18 +386,18 @@ impl Names {
     }
     fn find(&mut self, name: &[u8]) -> Var {
         let name = String::from_utf8_lossy(name).to_ascii_lowercase();
-        match FIXED.iter().find(|(known, _)| *known == name) {
-            Some((_, var)) => var.clone(),
+        match fixed(self.world, &name) {
+            Some(var) => var,
             None => Var::Own(self.number(&name)),
         }
     }
     /// The variable of a name in small letters that comes with a request, if there is one.
     pub fn known(&self, name: &[u8]) -> Option<Var> {
         let name = std::str::from_utf8(name).ok()?;
-        let fixed = FIXED.iter().find(|(known, _)| *known == name);
-        let fixed = fixed.map(|(_, var)| var.clone());
         let own = || self.numbers.get(name).map(|number| Var::Own(*number));
-        fixed.or_else(own).or_else(|| by_prefix(name))
+        fixed(self.world, name)
+            .or_else(own)
+            .or_else(|| by_prefix(self.world, name))
     }
     /// Give a variable a source. The error is for one whose value is the server's own.
     pub fn define(&mut self, name: &[u8], source: Source) -> Result<Var, String> {
@@ -338,20 +415,22 @@ impl Names {
     }
     /// The first name that nothing gives a value to.
     pub fn unknown(&self) -> Option<&str> {
-        let number = (0..self.names.len())
-            .find(|&n| self.sources[n] == Source::Unknown && by_prefix(&self.names[n]).is_none())?;
+        let number = (0..self.names.len()).find(|&n| {
+            self.sources[n] == Source::Unknown && by_prefix(self.world, &self.names[n]).is_none()
+        })?;
         Some(&self.names[number])
     }
     /// What each variable stands for as long as nothing gives it a value: one by a prefix.
     pub fn stands(&self) -> Vec<Option<Var>> {
-        self.names.iter().map(|name| by_prefix(name)).collect()
+        let own = self.names.iter();
+        own.map(|name| by_prefix(self.world, name)).collect()
     }
 }
 
 /// The variable that set changes.
 pub fn target(name: &[u8], names: &mut Names) -> Result<Var, String> {
     match names.find(name) {
-        var @ (Var::Args | Var::LimitRate) => Ok(var),
+        var @ (Var::Args | Var::LimitRate) if names.world == World::Http => Ok(var),
         _ => names.define(name, Source::Given),
     }
 }

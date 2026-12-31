@@ -16,5 +16,8 @@ bu-inet = { path = "../bu-inet" }
 bu-mac = { path = "../bu-mac" }
 bu-sys = { path = "../bu-sys" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true

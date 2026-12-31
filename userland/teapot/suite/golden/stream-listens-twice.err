@@ -1,0 +1,2 @@
+{prog}: [emerg] a duplicate listen 127.0.0.1:18099 in ./stream-listens-twice:7
+{prog}: configuration file ./stream-listens-twice test failed

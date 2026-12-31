@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown "http_host" variable
+{prog}: configuration file ./stream-unknown-variable test failed

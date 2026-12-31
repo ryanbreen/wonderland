@@ -52,10 +52,8 @@ impl From<&str> for Fault {
     }
 }
 pub type Outcome = Result<(), Fault>;
-/// What the servers share, whether there are keys, and what authorities say of certificates.
-type Furnished = (Memory, bool, Staplers);
-/// The same, and the groups of other servers.
-type Finished = (Furnished, Vec<Rc<Group>>);
+/// What the servers share, and whether there are keys.
+type Furnished = (Memory, bool);
 
 /// What there is to tell once every line of a configuration was read, and none is wrong.
 pub const HOLDS: &str = "syntax is ok";
@@ -91,8 +89,40 @@ pub struct ServerName {
     pub pattern: Option<Rc<Pattern>>,
 }
 
+/// What one of the three blocks with servers has of its own while a configuration is read.
+#[derive(Default)]
+pub struct Part {
+    pub world: World,
+    nodes: Vec<Node>,
+    servers: Vec<Server>,
+    server_names: Vec<Vec<ServerName>>,
+    maps: Vec<Lookup>,
+    names: Names,
+    formats: Vec<Rc<Format>>,
+    sites: Vec<Site>,
+    groups: Vec<Wanted>,
+    idle: Vec<(usize, &'static str)>,
+    end: String,
+    /// The groups that came of what was asked for.
+    found: Vec<Rc<Group>>,
+    staplers: Staplers,
+}
+impl Part {
+    fn new(world: World) -> Self {
+        Self {
+            world,
+            nodes: vec![Node::new(Kind::Block, None, 0)],
+            names: Names::new(world),
+            ..Self::default()
+        }
+    }
+}
+
 pub struct Reader<'a> {
     pub main: Main,
+    /// Which of the blocks the fields below are for now, and those of the others.
+    pub world: World,
+    parts: Vec<Part>,
     pub nodes: Vec<Node>,
     pub servers: Vec<Server>,
     /// The names of each server, with their patterns.
@@ -123,10 +153,12 @@ pub struct Reader<'a> {
     /// The servers that proxy_pass asks for, and the block of some of them.
     pub groups: Vec<Wanted>,
     pub draft: Option<Draft>,
+    found: Vec<Rc<Group>>,
+    staplers: Staplers,
     has_events: bool,
     has_http: bool,
-    /// The end of its block, for messages.
-    http_end: String,
+    /// The end of the block, for messages.
+    end: String,
     depth: usize,
     tell: &'a dyn Fn(Level, &str),
 }
@@ -254,7 +286,54 @@ impl Reader<'_> {
             return Err(duplicate("http").into());
         }
         self.enter(source, 0, place::HTTP)?;
-        self.http_end = source.place();
+        self.end = source.place();
+        Ok(())
+    }
+    /// Exchange what a block has of its own with that of another.
+    fn swap(&mut self, part: &mut Part) {
+        use std::mem::swap;
+        swap(&mut self.world, &mut part.world);
+        swap(&mut self.nodes, &mut part.nodes);
+        swap(&mut self.servers, &mut part.servers);
+        swap(&mut self.server_names, &mut part.server_names);
+        swap(&mut self.maps, &mut part.maps);
+        swap(&mut self.names, &mut part.names);
+        swap(&mut self.formats, &mut part.formats);
+        swap(&mut self.sites, &mut part.sites);
+        swap(&mut self.groups, &mut part.groups);
+        swap(&mut self.idle, &mut part.idle);
+        swap(&mut self.end, &mut part.end);
+        swap(&mut self.found, &mut part.found);
+        swap(&mut self.staplers, &mut part.staplers);
+    }
+    /// Read stream or mail.
+    pub fn other_world(&mut self, source: &mut Source, world: World) -> Outcome {
+        let (name, place) = match world {
+            World::Mail => ("mail", place::MAIL),
+            _ => ("stream", place::STREAM),
+        };
+        if self.parts.iter().any(|part| part.world == world) {
+            return Err(duplicate(name).into());
+        }
+        let mut part = Part::new(world);
+        self.swap(&mut part);
+        let result = self.enter(source, 0, place);
+        self.end = source.place();
+        self.swap(&mut part);
+        self.parts.push(part);
+        result
+    }
+    /// Do something for each of the blocks, that of http first.
+    fn each(&mut self, mut act: impl FnMut(&mut Self) -> Outcome) -> Outcome {
+        act(self)?;
+        for number in 0..self.parts.len() {
+            let mut part = std::mem::take(&mut self.parts[number]);
+            self.swap(&mut part);
+            let result = act(self);
+            self.swap(&mut part);
+            self.parts[number] = part;
+            result?;
+        }
         Ok(())
     }
     pub fn server(&mut self, source: &mut Source) -> Outcome {
@@ -267,7 +346,13 @@ impl Reader<'_> {
             place: source.place(),
         });
         self.server_names.push(Vec::new());
-        self.enter(source, node, place::SERVER)?;
+        let [place, _] = self.world.places();
+        self.enter(source, node, place)?;
+        match self.world {
+            World::Http => (),
+            World::Stream => return self.end_stream_server(node, number),
+            World::Mail => return self.end_mail_server(node, number),
+        }
         if !self.sites.iter().any(|site| site.servers.contains(&number)) {
             let port = if bu_sys::user_ids().1 == 0 { 80 } else { 8000 };
             self.listen(Listen {
@@ -277,21 +362,31 @@ impl Reader<'_> {
                 has_tls: false,
                 has_h2: false,
                 is_quic: false,
+                is_datagram: false,
                 is_proxied: false,
             })?;
         }
         Ok(())
     }
+    /// Whether the last server says where it listens.
+    pub fn listens(&self, number: usize) -> bool {
+        self.sites.iter().any(|site| site.servers.contains(&number))
+    }
+    /// Where a server listens.
+    pub fn addresses(&self, number: usize) -> impl Iterator<Item = &Address> {
+        let own = move |site: &&Site| site.servers.contains(&number);
+        self.sites.iter().filter(own).map(|site| &site.address)
+    }
     /// The last server listens here too.
     pub fn listen(&mut self, listen: Listen) -> Outcome {
         let server = self.servers.len() - 1;
         for address in listen.addresses {
-            let Some(site) = self
-                .sites
-                .iter_mut()
-                .find(|site| site.address == address && site.is_quic == listen.is_quic)
-            else {
+            let Some(site) = self.sites.iter_mut().find(|site| {
+                let kinds = (site.is_quic, site.is_datagram);
+                site.address == address && kinds == (listen.is_quic, listen.is_datagram)
+            }) else {
                 self.sites.push(Site {
+                    world: self.world,
                     address,
                     options: listen.options.clone(),
                     servers: vec![server],
@@ -301,15 +396,20 @@ impl Reader<'_> {
                     tls: None,
                     has_h2: listen.has_h2,
                     is_quic: listen.is_quic,
+                    is_datagram: listen.is_datagram,
                     is_proxied: listen.is_proxied,
                 });
                 continue;
             };
+            if self.world == World::Mail {
+                let text = format!("duplicate \"{address}\" address and port pair");
+                return Err(text.into());
+            }
             if site.servers.contains(&server) {
                 return Err(format!("a duplicate listen {address}").into());
             }
             if listen.options.own {
-                if site.options.own && site.options != listen.options {
+                if site.options.own {
                     return Err(format!("duplicate listen options for {address}").into());
                 }
                 site.options = listen.options.clone();
@@ -327,16 +427,38 @@ impl Reader<'_> {
 
     /// Read what TLS needs.
     fn furnish(&mut self, before: Option<&Memory>) -> Result<Furnished, Fault> {
-        let named = |server: &Server| tls::Named {
-            settings: Rc::clone(&self.nodes[server.node].settings),
-            names: server.names.clone(),
-            place: server.place.clone(),
+        let mut all: Vec<Vec<tls::Named>> = Vec::new();
+        // The kinds of servers that speak TLS here, by the block that names them.
+        let outward = |node: &Node| {
+            if matches!(node.content, Some(Content::Proxy(_))) {
+                return node.settings.stream.has_tls.then_some(Protocol::Http);
+            }
+            let pass = node.pass.as_ref()?;
+            let has_tls = pass.protocol.schemes().1.is_some();
+            let is_used = has_tls && (pass.is_safe || matches!(pass.to, To::Open(_)));
+            is_used.then_some(pass.protocol)
         };
-        let servers: Vec<_> = self.servers.iter().map(named).collect();
+        let mut shows = false;
+        self.each(|own| {
+            let named = |server: &Server| tls::Named {
+                settings: Rc::clone(&own.nodes[server.node].settings),
+                names: server.names.clone(),
+                place: server.place.clone(),
+            };
+            all.push(own.servers.iter().map(named).collect());
+            shows |= own.nodes.iter().any(|node| {
+                let settings = outward(node).map(|protocol| node.settings.onward(protocol));
+                settings.is_some_and(|settings| settings.ssl_certificate.is_some())
+            });
+            Ok(())
+        })?;
         let is_used = |server: &tls::Named| !server.settings.ssl_certificate.is_empty();
-        let has_keys = servers.iter().any(is_used);
-        let life = has_keys.then(|| tls::longest(servers.iter().map(|server| &server.settings)));
-        let has_early = servers.iter().any(|server| server.settings.ssl_early_data);
+        let has_keys = all.iter().flatten().any(is_used);
+        let life = has_keys.then(|| tls::longest(all.iter().flatten().map(|own| &own.settings)));
+        let has_early = all
+            .iter()
+            .flatten()
+            .any(|server| server.settings.ssl_early_data);
         let memory = Memory::new(
             &self.zones,
             self.caches.iter().map(|(plan, _)| plan),
@@ -344,18 +466,7 @@ impl Reader<'_> {
             before,
         );
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
-        // The kinds of servers that speak TLS here, by the block that names them.
-        let outward = |node: &Node| {
-            let pass = node.pass.as_ref()?;
-            let has_tls = pass.protocol.schemes().1.is_some();
-            let is_used = has_tls && (pass.is_safe || matches!(pass.to, To::Open(_)));
-            is_used.then_some(pass.protocol)
-        };
-        let has_keys = has_keys
-            || self.nodes.iter().any(|node| {
-                let settings = outward(node).map(|protocol| node.settings.onward(protocol));
-                settings.is_some_and(|settings| settings.ssl_certificate.is_some())
-            });
+        let has_keys = has_keys || shows;
         if has_keys {
             if let Err(error) = tls::guard() {
                 let text = format!("prctl(PR_SET_DUMPABLE) failed ({})", log::cause(&error));
@@ -372,44 +483,62 @@ impl Reader<'_> {
             callers: Default::default(),
             outward: Default::default(),
             staplers: Staplers::default(),
+            world: World::Http,
             tell: self.tell,
         };
-        maker.furnish(&mut self.sites, &servers)?;
-        for node in &mut self.nodes {
-            let Some(protocol) = outward(node) else {
-                continue;
-            };
-            let made = maker.outward(node.settings.onward(protocol), protocol)?;
-            // Nothing but the block has the settings of a location yet.
-            let settings = Rc::get_mut(&mut node.settings);
-            if let Some(settings) = settings.and_then(|own| own.onward_mut(protocol)) {
-                settings.tls = Some(made);
+        let mut servers = all.into_iter();
+        self.each(|own| {
+            maker.world = own.world;
+            maker.furnish(&mut own.sites, &servers.next().unwrap_or_default())?;
+            for node in &mut own.nodes {
+                let Some(protocol) = outward(node) else {
+                    continue;
+                };
+                let made = maker.outward(node.settings.onward(protocol), protocol)?;
+                // Nothing but the block has the settings of a location yet.
+                let settings = Rc::get_mut(&mut node.settings);
+                if let Some(settings) = settings.and_then(|own| own.onward_mut(protocol)) {
+                    settings.tls = Some(made);
+                }
             }
-        }
-        let staplers = maker.staplers;
-        Ok((memory, has_keys, staplers))
+            own.staplers = std::mem::take(&mut maker.staplers);
+            Ok(())
+        })?;
+        Ok((memory, has_keys))
     }
 
-    fn finish(&mut self, before: Option<&Memory>) -> Result<Finished, Fault> {
+    fn finish(&mut self, before: Option<&Memory>) -> Result<Furnished, Fault> {
         let fail = |text: &str| Err(Fault::Placed(Level::Emerg, text.into()));
-        self.settle();
-        self.check_referers()?;
-        directives::check_charsets(self).map_err(|text| Fault::Placed(Level::Emerg, text))?;
-        let groups = self.gather_groups()?;
-        if let Some(name) = self.names.unknown() {
-            return fail(&format!("unknown \"{name}\" variable"));
-        }
+        self.each(|own| {
+            own.settle();
+            if own.world == World::Http {
+                own.check_referers()?;
+                directives::check_charsets(own)
+                    .map_err(|text| Fault::Placed(Level::Emerg, text))?;
+            }
+            if own.world == World::Mail {
+                own.check_mail()?;
+            }
+            own.found = own.gather_groups()?;
+            match own.names.unknown() {
+                Some(name) => {
+                    let text = format!("unknown \"{name}\" variable");
+                    Err(Fault::Placed(Level::Emerg, text))
+                }
+                None => Ok(()),
+            }
+        })?;
         for node in self.nodes.iter().filter(|node| node.is_place) {
             let settings = &node.settings;
             for protocol in Protocol::KEEPING {
                 let own = settings.onward(protocol);
-                proxy::check_buffers(own, protocol.prefix(), &self.http_end)?;
+                proxy::check_buffers(own, protocol.prefix(), &self.end)?;
             }
         }
         let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
         let missing = |zone: &&Declared| matches!(zone.kind, Use::Cache(_)) && !is_made(&zone.name);
         if let Some(zone) = self.zones.iter().find(missing) {
-            let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
+            let (name, place) = (crate::log::shown(&zone.name), &self.end);
             let own = match zone.kind {
                 Use::Cache(protocol) => protocol.prefix(),
                 _ => "proxy",
@@ -427,11 +556,14 @@ impl Reader<'_> {
                 if onward.has_cache() && onward.cache_key.is_none() {
                     let own = protocol.prefix();
                     let text = format!("no \"{own}_cache_key\" for \"{own}_cache\"");
-                    (self.tell)(Level::Warn, &(text + &self.http_end));
+                    (self.tell)(Level::Warn, &(text + &self.end));
                 }
             }
         }
-        self.name_sites();
+        self.each(|own| {
+            own.name_sites();
+            Ok(())
+        })?;
         let furnished = self.furnish(before)?;
         (self.tell)(Level::Notice, HOLDS);
         if !self.has_events {
@@ -449,7 +581,7 @@ impl Reader<'_> {
             return fail(&format!("zero size shared memory zone \"{name}\""));
         }
         self.make_folders()?;
-        Ok((furnished, groups))
+        Ok(furnished)
     }
     /// Make the folders for the bodies that are too large for memory. Those that no directive
     /// names are only there where proxying can write to them.
@@ -521,7 +653,7 @@ impl Reader<'_> {
             }
             let mut settings = said.clone();
             // Only what a request can reach writes to the log that needs no directive.
-            if settings.access_log.is_none() && number != 0 {
+            if self.world == World::Http && settings.access_log.is_none() && number != 0 {
                 let log = access_log.get_or_insert_with(|| {
                     Rc::new(vec![AccessLog {
                         file: LogTarget::File(self.logs.add(crate::ACCESS_LOG.as_bytes())),
@@ -610,7 +742,11 @@ fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], en
         return Err(format!("unknown directive \"{name}\"").into());
     }
     // The same name can mean something else in another place.
-    let is_here = |(known, _): &(&directives::Directive, _)| known.places & reader.place != 0;
+    let is_other = !matches!(reader.world, World::Http);
+    let is_here = |(known, protocol): &(&directives::Directive, Protocol)| {
+        // Only the servers of http have other kinds of servers behind them.
+        known.places & reader.place != 0 && (!is_other || *protocol == Protocol::Http)
+    };
     let Some((first, protocol)) = directives::named(&name).find(is_here) else {
         return Err(format!("\"{name}\" directive is not allowed here").into());
     };
@@ -713,16 +849,18 @@ fn fits(pattern: &[u8], name: &[u8]) -> bool {
 pub fn configuration(
     ways: &Ways,
     zone: Zone,
-    before: Option<&Memory>,
+    (before, master): (Option<&Memory>, Option<Option<bool>>),
     tell: &dyn Fn(Level, &str),
 ) -> Result<(Config, Vec<(String, Vec<u8>)>), Fault> {
-    let mut names = Names::default();
+    let mut names = Names::new(World::Http);
     let combined = Rc::new(log::Format::combined(&mut names));
     let hostname = bu_sys::system_fields()
         .map(|[_, name, ..]| name.into_vec())
         .unwrap_or_default();
     let mut reader = Reader {
         main: Main::default(),
+        world: World::Http,
+        parts: Vec::new(),
         nodes: vec![Node::new(Kind::Block, None, 0)],
         servers: Vec::new(),
         server_names: Vec::new(),
@@ -746,7 +884,9 @@ pub fn configuration(
         draft: None,
         has_events: false,
         has_http: false,
-        http_end: String::new(),
+        end: String::new(),
+        found: Vec::new(),
+        staplers: Staplers::default(),
         depth: 0,
         tell,
     };
@@ -757,25 +897,52 @@ pub fn configuration(
         Fault::Here(text) => Fault::Placed(Level::Emerg, text),
         placed => placed,
     })?;
-    let ((memory, has_keys, staplers), groups) = reader.finish(before)?;
-    let config = Config {
-        main: reader.main,
-        nodes: reader.nodes,
-        servers: reader.servers,
-        maps: reader.maps,
-        charsets: Rc::new(reader.charsets),
-        stands: reader.names.stands(),
-        names: reader.names,
-        listeners: listen::gather(reader.sites),
-        groups,
-        memory,
-        staplers,
+    let (memory, has_keys) = reader.finish(before)?;
+    let mut parts = std::mem::take(&mut reader.parts);
+    let mut own = Part::new(World::Http);
+    reader.swap(&mut own);
+    let mut listeners = listen::gather(std::mem::take(&mut own.sites));
+    for part in &mut parts {
+        let more = listen::gather(std::mem::take(&mut part.sites));
+        // The system would let both have the address of a datagram, and one of them all of those.
+        for listener in &more {
+            if let Some(other) = listeners.iter().find(|other| other.is_in_way(listener)) {
+                let (address, other) = (listener.address(), other.address());
+                let text = format!("{address} cannot be had, as another block listens at {other}");
+                return Err(Fault::Placed(Level::Emerg, text));
+            }
+        }
+        listeners.extend(more);
+    }
+    let mut main = reader.main;
+    main.master = master.unwrap_or(main.master);
+    let main = Rc::new(main);
+    let (listeners, memory) = (Rc::new(listeners), Rc::new(memory));
+    let (logs, charsets) = (Rc::new(reader.logs), Rc::new(reader.charsets));
+    let config = |part: Part, others: Vec<Rc<Config>>| Config {
+        world: part.world,
+        others,
+        main: Rc::clone(&main),
+        nodes: part.nodes,
+        servers: part.servers,
+        maps: part.maps,
+        charsets: Rc::clone(&charsets),
+        stands: part.names.stands(),
+        names: part.names,
+        listeners: Rc::clone(&listeners),
+        groups: part.found,
+        memory: Rc::clone(&memory),
+        staplers: part.staplers,
         has_keys,
         pid: RefCell::default(),
-        logs: reader.logs,
+        logs: Rc::clone(&logs),
         prefix: ways.prefix.clone(),
-        zone,
-        hostname,
+        zone: zone.clone(),
+        hostname: hostname.clone(),
     };
-    Ok((config, reader.dump))
+    let others = parts.into_iter();
+    let others = others
+        .map(|part| Rc::new(config(part, Vec::new())))
+        .collect();
+    Ok((config(own, others), reader.dump))
 }

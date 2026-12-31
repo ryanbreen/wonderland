@@ -509,7 +509,7 @@ impl Master<'_> {
     }
     /// Go on without a worker. No client may wait at a socket that nobody looks after.
     fn give_up(&self, number: usize) {
-        for listener in &self.config.listeners {
+        for listener in self.config.listeners.iter() {
             listener.give_up(number, self.config.main.workers());
         }
         let is_closed = self.config.listeners.iter().all(Listener::is_closed);
@@ -588,7 +588,7 @@ impl Master<'_> {
         if let Some(reload) = self.reload.take() {
             reload.old.listeners.iter().for_each(Listener::close);
         }
-        for listener in &self.config.listeners {
+        for listener in self.config.listeners.iter() {
             listener.keep(number, self.config.main.workers());
         }
         if let Err(text) = self.settle(number) {
@@ -733,8 +733,10 @@ impl Master<'_> {
             text => self.say(level, text),
         };
         let zone = crate::zone();
-        let memory = Some(&self.config.memory);
-        let mut config = match read::configuration(self.ways, zone, memory, &say) {
+        let memory = Some(&*self.config.memory);
+        // Whether there is a master was settled when the server started.
+        let master = Some(self.config.main.master);
+        let mut config = match read::configuration(self.ways, zone, (memory, master), &say) {
             Ok((config, _)) => config,
             Err(Fault::Here(text)) => {
                 say(Level::Emerg, &text);
@@ -745,8 +747,6 @@ impl Master<'_> {
                 return None;
             }
         };
-        // Whether there is a master was settled when the server started.
-        config.main.master = self.config.main.master;
         let when = match config.main.master {
             Some(false) => When::Now,
             _ => When::Later,

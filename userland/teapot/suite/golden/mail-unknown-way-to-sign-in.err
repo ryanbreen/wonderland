@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "digest-md5" in ./mail-unknown-way-to-sign-in:9
+{prog}: configuration file ./mail-unknown-way-to-sign-in test failed
