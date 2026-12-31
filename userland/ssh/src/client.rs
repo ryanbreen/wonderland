@@ -21,6 +21,7 @@ use crate::{
     reach::Peer,
     share::{self, allocated, Pipe, Road},
     terminal::Terminal,
+    ticket::Watch,
     trust::{print, Book, News, Trusted},
     veil::Veil,
     x11::{self, Display, Guard, X11},
@@ -168,6 +169,8 @@ enum Main {
 pub struct Client<'a> {
     /// The device of a tunnel that has no channel yet.
     pub tunnel: Option<Tunnel>,
+    /// The user's tickets, if new keys are due once they are renewed.
+    pub tickets: Option<Watch>,
     plan: &'a Plan,
     book: Book,
     trusted: Trusted,
@@ -309,6 +312,7 @@ impl<'a> Client<'a> {
         };
         let mut this = Self {
             tunnel: None,
+            tickets: None,
             plan,
             book,
             trusted,
@@ -1621,7 +1625,8 @@ impl<'a> Client<'a> {
         let past = |since: Instant, limit: Option<Duration>| {
             limit.is_some_and(|limit| now.duration_since(since) >= limit)
         };
-        if self.line.due() || past(self.keyed, self.renew) {
+        let fresh = self.tickets.as_mut().is_some_and(|tickets| tickets.renewed(now));
+        if fresh || self.line.due() || past(self.keyed, self.renew) {
             self.renew()?;
         }
         match self.pulse.beat(now) {

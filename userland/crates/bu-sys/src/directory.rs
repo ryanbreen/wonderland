@@ -56,6 +56,11 @@ impl Entry<'_> {
         Self::look_up(AT_FDCWD as i64 as u64, path, AT_SYMLINK_NOFOLLOW)
     }
 
+    /// The status of a name in an open folder, in the same way.
+    pub(crate) fn status_in(folder: &File, name: &CStr) -> io::Result<crate::Status> {
+        Self::look_up(folder.as_raw_fd() as u64, name, AT_SYMLINK_NOFOLLOW)
+    }
+
     fn look_up(dir: u64, name: &CStr, flags: u32) -> io::Result<crate::Status> {
         let mut status = Stat::new();
         // SAFETY: the kernel reads the terminated name and writes one Stat to the exclusive

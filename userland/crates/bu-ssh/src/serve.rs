@@ -13,7 +13,9 @@ use super::{
     Agent, Error, Key, Link, Result, Stream,
 };
 use bu_cipher::dh;
+use bu_krb5::Host;
 use std::{
+    net::IpAddr,
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::Arc,
@@ -78,6 +80,9 @@ pub struct Terms {
     /// and with the names of the signatures that the client may ask for.
     pub keys: Vec<(Signer, Vec<u8>, Vec<&'static str>)>,
     pub exchanges: Vec<&'static str>,
+    /// Those that need a ticket, and who judges it for a client at this address.
+    pub ticketed: Vec<&'static str>,
+    pub judge: Option<(Arc<Host>, Option<IpAddr>)>,
     pub ciphers: Vec<&'static str>,
     pub macs: Vec<&'static str>,
     /// Whether a client may ask for compression, which begins after the login.
@@ -100,6 +105,8 @@ impl<S: Stream> Link<S> {
             packed: terms.packed,
             packings: &["none", "zlib@openssh.com"],
             exchanges: terms.exchanges,
+            ticketed: terms.ticketed,
+            judge: terms.judge,
             ciphers: terms.ciphers,
             macs: terms.macs,
             limit: terms.limit.unwrap_or(usual.limit),
@@ -167,17 +174,8 @@ pub(crate) fn answer<S: Stream>(
     let mut message = line.next(agreed.bare)?;
     let (mut secret, mut group, mut first) = (None, Vec::new(), KEX_INIT);
     if kex::theirs(agreed.exchange) {
-        if message[0] != GROUP_REQUEST {
-            return Err(ODD);
-        }
-        let mut fields = Fields(&message[1..]);
-        let sizes = [fields.number()?, fields.number()?, fields.number()?];
-        let own = dh::Secret::named(size(sizes)?)?;
-        let mut reply = vec![GROUP];
-        own.field().into_iter().for_each(|own| reply.integer(own));
-        line.say(&reply)?;
-        group = [&message[1..], &reply[1..]].concat();
-        (secret, first) = (Some(kex::Secret::Group(own)), GROUP_INIT);
+        let (own, said) = grouped(line, &message, [GROUP_REQUEST, GROUP])?;
+        (secret, group, first) = (Some(own), said, GROUP_INIT);
         message = line.next(agreed.bare)?;
     }
     if message[0] != first {
@@ -204,6 +202,24 @@ pub(crate) fn answer<S: Stream>(
     reply.string(&own.key.sign(algorithm, &hash)?);
     line.say(&reply)?;
     Ok(Made { shared, hash })
+}
+/// Choose the group that a client asks for. The second result is what both sides said about it.
+pub(crate) fn grouped<S: Stream>(
+    line: &mut Transport<S>,
+    message: &[u8],
+    [asks, answers]: [u8; 2],
+) -> Result<(kex::Secret, Vec<u8>)> {
+    if message[0] != asks {
+        return Err(ODD);
+    }
+    let mut fields = Fields(&message[1..]);
+    let sizes = [fields.number()?, fields.number()?, fields.number()?];
+    let own = dh::Secret::named(size(sizes)?)?;
+    let mut reply = vec![answers];
+    own.field().into_iter().for_each(|own| reply.integer(own));
+    line.say(&reply)?;
+    let said = [&message[1..], &reply[1..]].concat();
+    Ok((kex::Secret::Group(own), said))
 }
 /// The bits of the group for a client that names the least, the best, and the largest size
 /// (RFC 4419 section 3): one of RFC 7919.
