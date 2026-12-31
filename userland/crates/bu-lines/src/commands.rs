@@ -1310,10 +1310,7 @@ impl Editor {
         if ex {
             // The command is after lines that have nothing. An error names the blanks before it.
             let blanks = &line[..line.len() - s.len()];
-            let row = blanks
-                .iter()
-                .rposition(|&b| b == b'\n')
-                .map_or(0, |at| at + 1);
+            let row = blanks.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
             let line = &line[row..];
             if let Some(result) = self.scripted(line, next, input, out) {
                 return result;

@@ -208,13 +208,7 @@ fn a_modeline_runs_no_expression() {
             fs::write(dir.join("b"), format!("# vim: {option} fdm=marker\n")).unwrap();
             // The rest of the line does not count either.
             run(e, format!("e {}", dir.join("b").display())).unwrap();
-            let values = [
-                "foldmethod",
-                "foldexpr",
-                "foldtext",
-                "statusline",
-                "indentexpr",
-            ];
+            let values = ["foldmethod", "foldexpr", "foldtext", "statusline", "indentexpr"];
             let values = values.map(|name| e.value(name).to_vec());
             let default: [&[u8]; 5] = [b"manual", b"0", b"foldtext()", b"", b""];
             assert_eq!(values, default, "{option}");
@@ -227,36 +221,10 @@ fn a_modeline_sets_only_what_is_on_the_list() {
     with_file("harmless", b"one\n", |e, dir| {
         run(e, "set modeline").unwrap();
         for asked in [
-            "bt=nofile",
-            "buftype=nofile",
-            "bh=wipe",
-            "bufhidden=unload",
-            "bh=delete",
-            "eiw=all",
-            "noswf",
-            "noswapfile",
-            "ul=-1",
-            "undolevels=-1",
-            "udf",
-            "invswf",
-            "spf=x",
-            "winfixbuf",
-            "all&",
-            "cp",
-            "nocp",
-            "ei=all",
-            "hid",
-            "bkc=no",
-            "dir=",
-            "modifie",
-            "nomodified",
-            "cfu=x",
-            "path=x",
-            "tags=x",
-            "sh=x",
-            "kp=x",
-            "ff!",
-            "aw",
+            "bt=nofile", "buftype=nofile", "bh=wipe", "bufhidden=unload", "bh=delete", "eiw=all",
+            "noswf", "noswapfile", "ul=-1", "undolevels=-1", "udf", "invswf", "spf=x", "winfixbuf",
+            "all&", "cp", "nocp", "ei=all", "hid", "bkc=no", "dir=", "modifie", "nomodified",
+            "cfu=x", "path=x", "tags=x", "sh=x", "kp=x", "ff!", "aw",
         ] {
             fs::write(dir.join("b"), format!("# vim: {asked} ts=3\n")).unwrap();
             run(e, format!("set ts=5 | e! {}", dir.join("b").display())).unwrap();
@@ -264,31 +232,15 @@ fn a_modeline_sets_only_what_is_on_the_list() {
             // over.
             let passed = settings::passes_by(asked.as_bytes());
             assert_eq!(e.num("tabstop"), if passed { 3 } else { 5 }, "{asked}");
-            let now = [
-                "buftype",
-                "bufhidden",
-                "eventignorewin",
-                "eventignore",
-                "spellfile",
-            ];
+            let now = ["buftype", "bufhidden", "eventignorewin", "eventignore", "spellfile"];
             assert!(now.iter().all(|name| e.value(name).is_empty()), "{asked}");
-            let kept = (
-                e.flag("swapfile"),
-                e.flag("undofile"),
-                e.signed("undolevels"),
-            );
+            let kept = (e.flag("swapfile"), e.flag("undofile"), e.signed("undolevels"));
             assert_eq!(kept, (true, false, 1000), "{asked}");
         }
-        fs::write(
-            dir.join("b"),
-            "# vim: ts=3 sw=2 et tw=70 ft=sh fdm=marker noma ff=unix\n",
-        )
-        .unwrap();
+        fs::write(dir.join("b"), "# vim: ts=3 sw=2 et tw=70 ft=sh fdm=marker noma ff=unix\n")
+            .unwrap();
         run(e, format!("e! {}", dir.join("b").display())).unwrap();
-        assert_eq!(
-            (e.num("tabstop"), e.num("textwidth"), e.flag("modifiable")),
-            (3, 70, false)
-        );
+        assert_eq!((e.num("tabstop"), e.num("textwidth"), e.flag("modifiable")), (3, 70, false));
     });
 }
 
@@ -297,11 +249,7 @@ fn a_modeline_sets_only_what_is_on_the_list() {
 fn a_name_in_a_modeline_is_no_command() {
     with_file("modeline-names", b"one\n", |e, dir| {
         run(e, "set modeline | let g:ran = 0").unwrap();
-        run(
-            e,
-            "au Syntax,FileType * exe 'let g:kind = 1 \" ' . expand('<amatch>')",
-        )
-        .unwrap();
+        run(e, "au Syntax,FileType * exe 'let g:kind = 1 \" ' . expand('<amatch>')").unwrap();
         for name in ["syntax", "syn", "filetype", "ft", "wincolor", "spelllang"] {
             for value in ["x\\|let\\ g:ran=1", "x/../y", "a\\ b", "$HOME", "`x`"] {
                 fs::write(dir.join("b"), format!("# vim: {name}={value} ts=3\n")).unwrap();
@@ -1444,14 +1392,7 @@ fn a_question_comes_again_for_a_text_that_an_event_changes() {
             e.asker = Some(script.clone());
             e.ask = true;
             let at = dir.display();
-            for line in [
-                "set hidden",
-                "e @/a",
-                "s/^/more /",
-                "e @/b",
-                "s/^/more /",
-                "e @/a",
-            ] {
+            for line in ["set hidden", "e @/a", "s/^/more /", "e @/b", "s/^/more /", "e @/a"] {
                 run(e, line.replace('@', dir.to_str().unwrap())).unwrap();
             }
             run(e, "set nohidden").unwrap();
@@ -1726,18 +1667,12 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         let name = asked.split('=').next().unwrap();
         let now = printed(&mut e, &format!("echo &{name}"));
         assert_eq!(now.trim_end().len(), stays.len(), "{asked}: {now}");
-        assert!(
-            name == "formatoptions" || now.trim_end() == stays,
-            "{asked}: {now}"
-        );
+        assert!(name == "formatoptions" || now.trim_end() == stays, "{asked}: {now}");
     }
     // An event that never comes keeps its commands.
     run(&mut e, "autocmd FocusGained * let g:seen = 1").unwrap();
     run(&mut e, "doautocmd FocusGained").unwrap();
-    assert_eq!(
-        printed(&mut e, "echo g:seen exists('##FocusGained')"),
-        "1 0\n"
-    );
+    assert_eq!(printed(&mut e, "echo g:seen exists('##FocusGained')"), "1 0\n");
     assert!(run(&mut e, "autocmd NoSuchEvent * echo").is_err());
 }
 
@@ -1747,9 +1682,7 @@ fn an_option_for_all_can_have_a_value_of_one_file() {
         let [name, other] = ["doc", "other"].map(|name| dir.join(name).display().to_string());
         let shown = |e: &mut Editor| {
             let all = "[&fp, &g:fp, &l:fp, &so, &g:so, &l:so, &ar, &l:ar]";
-            printed(e, &format!("echo {all}"))
-                .trim_end()
-                .replace("'", "")
+            printed(e, &format!("echo {all}")).trim_end().replace("'", "")
         };
         for (line, now) in [
             ("set formatprg=g so=1 hidden", "[g, g, , 1, 1, -1, 0, -1]"),
@@ -1762,19 +1695,13 @@ fn an_option_for_all_can_have_a_value_of_one_file() {
             ("setlocal fp=a so< ar<", "[a, k, a, 4, 4, -1, 0, -1]"),
             ("set fp<", "[k, k, , 4, 4, -1, 0, -1]"),
             ("setlocal fp=a | setlocal fp=", "[k, k, , 4, 4, -1, 0, -1]"),
-            (
-                "let &l:fp = 'b' | let &g:fp = 'c'",
-                "[b, c, b, 4, 4, -1, 0, -1]",
-            ),
+            ("let &l:fp = 'b' | let &g:fp = 'c'", "[b, c, b, 4, 4, -1, 0, -1]"),
         ] {
             let line = line.replace("OTHER", &other).replace("OWN", &name);
             run(e, &line).unwrap_or_else(|error| panic!("{line}: {error}"));
             assert_eq!(shown(e), now, "{line}");
         }
-        assert_eq!(
-            printed(e, "setlocal ar? so?"),
-            "--autoread\n  scrolloff=-1\n"
-        );
+        assert_eq!(printed(e, "setlocal ar? so?"), "--autoread\n  scrolloff=-1\n");
         run(e, "set tags=a,b | setlocal tags=c | set tags+=d").unwrap();
         assert_eq!(printed(e, "echo &tags"), "a,b,d\n");
     });
@@ -1831,14 +1758,8 @@ fn a_script_takes_the_newline_from_the_output_of_a_command() {
     with_file("newline", b"", |e, _| {
         for (text, expected) in [
             (r"substitute(system('echo hi'), '\n$', '', '')", "hi\n"),
-            (
-                r"substitute(system('echo a; echo b'), '\n', '-', 'g')",
-                "a-b-\n",
-            ),
-            (
-                r"string(split(system('echo a; echo b'), '\n'))",
-                "['a', 'b']\n",
-            ),
+            (r"substitute(system('echo a; echo b'), '\n', '-', 'g')", "a-b-\n"),
+            (r"string(split(system('echo a; echo b'), '\n'))", "['a', 'b']\n"),
         ] {
             assert_eq!(printed(e, &format!("echo {text}")), expected, "{text}");
         }

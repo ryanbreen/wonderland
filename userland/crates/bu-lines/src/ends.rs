@@ -65,8 +65,9 @@ fn end<'a>(editor: &Editor, args: &'a [u8], from: usize, how: Ends) -> End<'a> {
     let mut places = from..args.len();
     let at = match how {
         Ends::Line => None,
-        _ => places
-            .find(|&at| comment(at) || ends(args[at]) && (at == from || args[at - 1] != b'\\')),
+        _ => places.find(|&at| {
+            comment(at) || ends(args[at]) && (at == from || args[at - 1] != b'\\')
+        }),
     };
     End {
         args: &args[..at.unwrap_or(args.len())],

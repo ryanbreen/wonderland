@@ -99,11 +99,7 @@ pub(crate) fn write(path: &Path, data: Vec<u8>, ends: bool, syncs: bool) -> Resu
         };
         let mut file = options.create(true).open(name)?;
         file.write_all(&data)?;
-        if syncs {
-            file.sync_all()
-        } else {
-            Ok(())
-        }
+        if syncs { file.sync_all() } else { Ok(()) }
     };
     match is_fifo(path) {
         true => patient(path, true, run),

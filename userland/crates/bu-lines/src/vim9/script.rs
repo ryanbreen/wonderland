@@ -228,11 +228,26 @@ impl Compiler<'_> {
         machine.end();
         value
     }
+    /// Show what :echo has already.
+    pub(super) fn say_now(&mut self, all: &[Expr]) -> Result<()> {
+        let detail = std::mem::take(&mut self.editor.detail);
+        let mut machine = self.machine();
+        let result = machine.say(super::code::Says::Echo, all);
+        machine.end();
+        self.editor.detail = detail;
+        result
+    }
     /// Run one command that is no part of a block.
     fn command_now(&mut self) -> Result<Flow> {
         let start = self.at;
         let mut steps: Vec<Step> = Vec::new();
         let made = self.command(&mut steps);
+        // Messages name the last line of a command.
+        self.now = self.at.row;
+        let row = self.number_at(self.now);
+        if let Some(source) = self.editor.sources.last_mut() {
+            source.row = row;
+        }
         let name = match steps.first().map(|step| &step.what) {
             Some(What::Do(_)) if starts_word(self.text_at(start), b"call") => b"call".to_vec(),
             Some(What::Do(_) | What::Change(..)) if !self.assigns(start) => b"eval".to_vec(),
@@ -264,10 +279,12 @@ impl Compiler<'_> {
             let line = self.lines.get(start.row).map_or(&b""[..], |(_, line)| line);
             let said = line.get(start.col..end.min(line.len())).unwrap_or_default();
             let said = said.trim_ascii_end().to_vec();
+            let before = std::mem::replace(&mut self.editor.nine.command, name.clone());
             let mut machine = self.machine();
             machine.own.said = said;
             let flow = machine.steps(&steps);
             machine.end();
+            self.editor.nine.command = before;
             flow
         });
         result.map_err(|error| self.wrong(error, &name))

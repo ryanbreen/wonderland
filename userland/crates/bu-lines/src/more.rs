@@ -407,11 +407,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptnames", 3, More::Scripted),
     ("defer", 4, More::Scripted),
     ("def", 3, More::Newer(NEWER_COMMAND)),
-    (
-        "enddef",
-        6,
-        More::Newer("E193: :enddef not inside a function"),
-    ),
+    ("enddef", 6, More::Newer("E193: :enddef not inside a function")),
     ("defcompile", 4, More::Newer(NEWER_COMMAND)),
     ("disassemble", 3, More::Newer(NEWER_COMMAND)),
     ("vim9cmd", 4, More::Newer(NEWER_COMMAND)),
@@ -583,10 +579,7 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     // python3 has a digit, and k takes the name of a mark without a blank.
     let n = if s.starts_with(b"py") || s.starts_with(b"vim9") {
         let n = n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count();
-        n + s[n..]
-            .iter()
-            .take_while(|b| b.is_ascii_alphabetic())
-            .count()
+        n + s[n..].iter().take_while(|b| b.is_ascii_alphabetic()).count()
     } else {
         n
     };

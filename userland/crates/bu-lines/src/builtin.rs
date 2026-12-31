@@ -48,10 +48,7 @@ pub(crate) fn characters(text: &[u8]) -> Vec<Vec<u8>> {
 /// A list of texts.
 pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
     let mut size = 0;
-    let texts = items
-        .into_iter()
-        .inspect(|text| size += text.len())
-        .map(Text);
+    let texts = items.into_iter().inspect(|text| size += text.len()).map(Text);
     let texts: Vec<_> = texts.collect();
     crate::memory::takes(size);
     texts.into()
@@ -2374,10 +2371,7 @@ impl Editor {
             put("listed", listed.contains(&file).into());
             put("loaded", loads.into());
             put("changed", self.is_unsaved(file).into());
-            put(
-                "changedtick",
-                Number(self.change_tick_of(file).unwrap_or(0)),
-            );
+            put("changedtick", Number(self.change_tick_of(file).unwrap_or(0)));
             put("hidden", (loads && windows.is_empty()).into());
             put("linecount", number(count));
             put("lnum", number(row));

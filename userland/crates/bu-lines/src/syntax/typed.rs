@@ -1,7 +1,5 @@
 //! TypeScript, whose words count by the brackets that they are in.
-use super::code::{
-    js_text, regex_end, template, BRACE, COMMENT, DOC, HOLE, PLAIN_1, PLAIN_2, TEMPLATE,
-};
+use super::code::{js_text, regex_end, template, BRACE, COMMENT, DOC, HOLE, PLAIN_1, PLAIN_2, TEMPLATE};
 use super::{is_blank, is_word, words, Scan, DEEPEST};
 
 // What is open: statements, the parts of a value, what a function gets, and types.

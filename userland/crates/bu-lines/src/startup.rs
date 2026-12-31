@@ -753,7 +753,15 @@ impl Editor {
                 true => &b"Error detected while compiling "[..],
                 false => b"Error detected while processing ",
             };
-            lines.push([what, start.as_bytes(), &place, b":"].concat());
+            lines.push(
+                [
+                    what,
+                    start.as_bytes(),
+                    &place,
+                    b":",
+                ]
+                .concat(),
+            );
         }
         // The commands of an event have no lines.
         if line > 0 && known.is_none_or(|(_, old)| *old != line) {

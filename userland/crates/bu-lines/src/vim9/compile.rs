@@ -104,6 +104,8 @@ pub(crate) struct Compiler<'a> {
     pub exports: bool,
     /// How many loops of a script are around the command.
     pub loops: usize,
+    /// Whether this reads what :echo shows.
+    pub saying: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -134,6 +136,7 @@ impl<'a> Compiler<'a> {
             shared_class: None,
             maker: false,
             loops: 0,
+            saying: false,
             exports: false,
         }
     }
@@ -337,12 +340,22 @@ impl<'a> Compiler<'a> {
                 let read = self.expression();
                 self.skips = skips;
                 read?;
+                if kind.is_none() && !self.skips {
+                    kind = self.kind_of_usual(usual);
+                }
             } else if !rest && taken.iter().any(|other| other.usual.is_some()) {
                 return self.fail("E989: Non-default argument follows default argument");
             }
             if kind.is_none() && usual.is_none() && !free && name != b"_" && !name.contains(&b'.') {
                 let shown = String::from_utf8_lossy(&name).into_owned();
                 return self.fail(format!("E1077: Missing argument type for {shown}"));
+            }
+            let function = matches!(kind, Some(Type::Function(_))) && !free;
+            if function && name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'.') {
+                let shown = String::from_utf8_lossy(&name).into_owned();
+                return self.fail(format!(
+                    "E704: Funcref variable name must start with a capital: {shown}"
+                ));
             }
             if rest {
                 if kind
@@ -376,6 +389,20 @@ impl<'a> Compiler<'a> {
             }
         }
         Ok((taken, rest))
+    }
+    /// The type of the value that a parameter usually has, if that is known already.
+    fn kind_of_usual(&mut self, place: Option<Place>) -> Option<Type> {
+        let after = std::mem::replace(&mut self.at, place?);
+        let (boxes, again) = (self.boxes.clone(), self.again);
+        self.makings.push(Making::default());
+        let made = self.expression();
+        self.makings.pop();
+        (self.boxes, self.again, self.at) = (boxes, again, after);
+        let made = made.map_err(|_| self.editor.detail.clear()).ok()?;
+        match made.kind {
+            Type::Unknown | Type::Null | Type::Void => None,
+            kind => Some(kind),
+        }
     }
     /// The type that a function gives back, if its head says one.
     pub(super) fn returned(&mut self) -> Result<Option<Type>> {
@@ -646,7 +673,8 @@ impl<'a> Compiler<'a> {
         if let Some(source) = self.editor.sources.last_mut() {
             source.row = row.max(1);
         }
-        self.editor.fail_def(error, b"", true, self.out)
+        let command = self.editor.nine.command.clone();
+        self.editor.fail_def(error, &command, true, self.out)
     }
 }
 
@@ -787,7 +815,11 @@ impl Compiler<'_> {
     pub(super) fn always_returns(&mut self, steps: &[Step]) -> Result<()> {
         match returns(steps) {
             true => Ok(()),
-            false => self.fail("E1027: Missing return statement"),
+            false => {
+                // It is one of the last line before the end.
+                self.now = self.now.max(self.at.row).saturating_sub(1);
+                self.fail("E1027: Missing return statement")
+            }
         }
     }
 }

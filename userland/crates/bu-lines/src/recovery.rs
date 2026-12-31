@@ -173,9 +173,7 @@ pub enum Copied {
 /// ended. Returns the names of the texts that were not saved.
 pub fn save_at_panic() -> Vec<(Vec<u8>, Copied)> {
     fn taken<T: Default>(all: &RefCell<T>) -> T {
-        all.try_borrow_mut()
-            .map(|mut all| std::mem::take(&mut *all))
-            .unwrap_or_default()
+        all.try_borrow_mut().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default()
     }
     let copies = LIVE.try_with(taken).unwrap_or_default();
     let done = copies.into_iter().map(|(file, name, owed)| {
@@ -203,8 +201,7 @@ pub fn save_at_panic() -> Vec<(Vec<u8>, Copied)> {
         (name, copied)
     });
     let bare = BARE.try_with(taken).unwrap_or_default();
-    done.chain(bare.into_iter().map(|name| (name, Copied::Nothing)))
-        .collect()
+    done.chain(bare.into_iter().map(|name| (name, Copied::Nothing))).collect()
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -694,16 +691,8 @@ impl Editor {
         let Some(hunks) = lines.since_copy.get() else {
             return copy.hold(Owed::Unknown);
         };
-        let new = |hunk: &Hunk| {
-            lines
-                .range(hunk.rows())
-                .map(|line| line.text.clone())
-                .collect()
-        };
-        let hunks: Vec<_> = hunks
-            .iter()
-            .map(|hunk| (hunk.at, hunk.old, new(hunk)))
-            .collect();
+        let new = |hunk: &Hunk| lines.range(hunk.rows()).map(|line| line.text.clone()).collect();
+        let hunks: Vec<_> = hunks.iter().map(|hunk| (hunk.at, hunk.old, new(hunk))).collect();
         copy.hold(match hunks.is_empty() {
             true => Owed::Nothing,
             false => Owed::Lines {

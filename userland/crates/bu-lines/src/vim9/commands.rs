@@ -1180,6 +1180,7 @@ impl Compiler<'_> {
         if let Type::Void = value.kind {
             return self.fail("E1031: Cannot use void value");
         }
+        let is_function = matches!(value.kind, Type::Function(_));
         let (kind, code) = match kind {
             Some(kind) => {
                 let code = self.wanted(value, &kind, 0)?;
@@ -1187,7 +1188,7 @@ impl Compiler<'_> {
             }
             None => {
                 let kind = match value.kind {
-                    Type::Null | Type::Unknown => Type::Any,
+                    Type::Unknown => Type::Any,
                     Type::Class(Some(class)) => {
                         return self.fail(format!(
                             "E1405: Class \"{}\" cannot be used as a value",
@@ -1199,7 +1200,8 @@ impl Compiler<'_> {
                 (kind, value.code)
             }
         };
-        if matches!(kind, Type::Function(_)) && !name[0].is_ascii_uppercase() && name[0] != b'_' {
+        let is_function = is_function || matches!(kind, Type::Function(_));
+        if is_function && !name[0].is_ascii_uppercase() && name[0] != b'_' {
             return self.fail(format!(
                 "E704: Funcref variable name must start with a capital: {}",
                 shown(&name)
@@ -1263,9 +1265,20 @@ impl Compiler<'_> {
             {
                 return Ok(all);
             }
-            let value = self.expression()?;
+            let at = self.at;
+            let value = match self.expression() {
+                Ok(value) => value,
+                Err(error) => {
+                    if self.loose() && self.saying && !all.is_empty() {
+                        // What comes before it is there already.
+                        self.say_now(&all)?;
+                    }
+                    return Err(error);
+                }
+            };
             if let Type::Void = value.kind {
-                return self.fail("E1031: Cannot use void value");
+                self.at = at;
+                return self.fail_here("E1186: Expression does not result in a value: ");
             }
             all.push(value.code);
         }
@@ -1480,7 +1493,10 @@ impl Compiler<'_> {
                     "echoconsole" => Says::Console,
                     _ => Says::Window,
                 };
-                What::Say(says, self.values()?)
+                self.saying = says == Says::Echo;
+                let values = self.values();
+                self.saying = false;
+                What::Say(says, values?)
             }
             "execute" => {
                 let at = self.at;

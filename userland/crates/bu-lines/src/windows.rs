@@ -257,14 +257,7 @@ impl Editor {
             let made = self.window_id;
             let result = self.go_to_buffer(file, Leaving::default(), out);
             let mut nothing = std::io::empty();
-            self.settle_window(
-                from,
-                made,
-                result,
-                None,
-                &mut Input::typed(&mut nothing),
-                out,
-            )?;
+            self.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)?;
             if numbered {
                 self.go_on_from(at);
             }

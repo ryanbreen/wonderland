@@ -5,7 +5,7 @@ use super::{
     json,
     maps::shown as shown_keys,
     texts::{about, in_utf16, number_at, text_at},
-    value::{blob, fits, fits_items, still_wanted, Change, Value, MOST_NESTED},
+    value::{blob, fits, fits_items, Change, Value},
     Result,
 };
 use bu_bytes::{ByteSlice, Unit};

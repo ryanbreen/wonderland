@@ -49,6 +49,9 @@ pub(crate) struct Held {
     pub loose: bool,
     /// The text of that command.
     pub said: Vec<u8>,
+    /// Whether :echoerr said something, and whether the value that a function gives is wrong.
+    failed: bool,
+    returns: bool,
 }
 /// The commands that a modifier is in front of, and what came of them.
 #[derive(Debug)]
@@ -279,6 +282,12 @@ impl<'a> Machine<'a> {
                 _ => return self.fail(kinds(a, b)),
             };
             return Ok(self.editor.matches(one, two, folds)? == wants);
+        }
+        if let (Number(_) | Float(_), true, false) = (a, null(b), equal) {
+            return Err(match a {
+                Number(_) => "E611: Using a Special as a Number",
+                _ => "E907: Using a special value as a Float",
+            });
         }
         let fits = match (a, b) {
             (Number(_) | Float(_), Number(_) | Float(_)) | (Text(_), Text(_)) => true,
@@ -1096,8 +1105,18 @@ impl Machine<'_> {
             deferred: std::mem::take(&mut self.own.deferred),
             scope: self.enter_scope(&def.scope),
         };
-        let result = self.body(def, &code, first + count);
-        let result = result.map_err(|error| self.editor.fail_def(error, b"", false, self.out));
+        let failed = std::mem::take(&mut self.own.failed);
+        let mut result = self.body(def, &code, first + count);
+        if std::mem::replace(&mut self.own.failed, failed) && result.is_ok() {
+            result = Err(ALREADY);
+        }
+        let result = result.map_err(|error| {
+            let command = match std::mem::take(&mut self.own.returns) && self.editor.nine.depth == 1 {
+                true => self.editor.nine.command.clone(),
+                false => Vec::new(),
+            };
+            self.editor.fail_def(error, &command, false, self.out)
+        });
         if !self.own.deferred.is_empty() {
             self.run_deferred();
         }
@@ -1292,7 +1311,17 @@ impl Machine<'_> {
             What::Block(body) => return self.steps(body),
             What::Return(code) => {
                 if let Some(code) = code {
-                    self.own.given = Some(self.value(code)?);
+                    let value = match code {
+                        Expr::Check(code, kind, argument) => {
+                            let value = self.value(code)?;
+                            let value = self.checked(value, kind, *argument);
+                            // It is the caller's command that this is wrong for.
+                            self.own.returns = value.is_err();
+                            value?
+                        }
+                        code => self.value(code)?,
+                    };
+                    self.own.given = Some(value);
                 }
                 return Ok(Flow::Return);
             }
@@ -1484,6 +1513,15 @@ impl Machine<'_> {
             return Ok(Flow::Next);
         }
         match self.value(code)? {
+            Value::List(list) if !self.own.loose => {
+                let mut at = 0;
+                loop {
+                    let item = list.items.borrow().get(at).cloned();
+                    let Some(item) = item else { break };
+                    at += 1;
+                    turn!(item);
+                }
+            }
             Value::List(list) => {
                 let next = list.follow();
                 while let Some(at) = next.get() {
@@ -1570,10 +1608,21 @@ impl Machine<'_> {
         self.editor.caught = before;
         result
     }
-    fn say(&mut self, says: Says, codes: &[Expr]) -> Result<()> {
+    pub fn say(&mut self, says: Says, codes: &[Expr]) -> Result<()> {
         let mut text = Vec::new();
         for (i, code) in codes.iter().enumerate() {
-            let value = self.value(code)?;
+            let value = match self.value(code) {
+                Ok(value) => value,
+                Err(error) => {
+                    if self.own.loose && i > 0 && matches!(says, Says::Echo) {
+                        // At the level of a script, each value is there before the next one.
+                        let detail = std::mem::take(&mut self.editor.detail);
+                        self.editor.echo(&text, false, self.out)?;
+                        self.editor.detail = detail;
+                    }
+                    return Err(error);
+                }
+            };
             text.extend(if i > 0 && says != Says::On {
                 &b" "[..]
             } else {
@@ -1591,8 +1640,13 @@ impl Machine<'_> {
             }
             Says::Error => {
                 self.editor.detail = text;
-                match self.editor.caught_error(SAID, b"echoerr") {
-                    SAID => self.editor.wrong_line(SAID, self.out),
+                let name = if self.own.loose { &b"echoerr"[..] } else { b"" };
+                match self.editor.caught_error(SAID, name) {
+                    SAID => {
+                        // What called this function ends, but not this one.
+                        self.own.failed |= !self.own.loose;
+                        self.editor.wrong_line(SAID, self.out)
+                    }
                     error => Err(error),
                 }
             }

@@ -9,9 +9,7 @@ use super::{
     interrupt::{self, INTERRUPTED},
     script::{Thrown, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{
-        between, counted, list_key, Callee, Change, Dict, List, Shared, Special, Value, FIXED,
-    },
+    value::{between, counted, list_key, Callee, Change, Dict, List, Shared, Special, Value, FIXED},
     vim9::Closure,
     Editor, Input, Result,
 };
@@ -812,11 +810,7 @@ impl Editor {
             (Step::Item(key), Value::Dict(dict)) => {
                 let key = key.text()?;
                 let there = dict.items.borrow().contains_key(&key);
-                let change = if there {
-                    Change::Key(&key)
-                } else {
-                    Change::Items
-                };
+                let change = if there { Change::Key(&key) } else { Change::Items };
                 if dict.allows(change).is_err() {
                     self.is_free(target, dict, &key)?;
                     return Err(locked(self));

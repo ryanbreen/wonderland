@@ -79,7 +79,7 @@ impl Compiler<'_> {
     }
     /// The type of a value whose variable or function has one.
     pub(super) fn seen(&self, kind: Type) -> Type {
-        match self.loose() || self.skips {
+        match (self.loose() || self.skips) && !matches!(kind, Type::Void) {
             // What can be called keeps it, for the errors of its arguments.
             true => Type::Any,
             false => kind,
@@ -179,6 +179,9 @@ impl Compiler<'_> {
         if self.skips {
             return Ok(value.code);
         }
+        if let Type::Void = value.kind {
+            return self.fail("E1031: Cannot use void value");
+        }
         if let Expr::Value(Value::Number(n @ (0 | 1))) = value.code {
             return Ok(Expr::Value(Value::from_truth(n == 1)));
         }
@@ -235,6 +238,17 @@ impl Compiler<'_> {
             order,
             Order::Equal | Order::Differs | Order::Is | Order::IsNot
         );
+        if matches!((&a.kind, &b.kind), (Void, _) | (_, Void)) {
+            return self.fail("E1031: Cannot use void value");
+        }
+        // An order with null, which has none.
+        if let (false, false, Null, _) | (false, false, _, Null) =
+            (equal, self.loose(), &a.kind, &b.kind)
+        {
+            if !matches!(order, Order::Matches | Order::MatchesNot) {
+                return truth(Expr::Value(Value::from_truth(false)));
+            }
+        }
         // Any value can be compared with null.
         let null = |one: &Typed| matches!(one.code, Expr::Value(Value::Special(Special::Null)));
         if equal && (null(&a) || null(&b)) {
@@ -286,7 +300,8 @@ impl Compiler<'_> {
             let other = self.sum()?;
             for one in [&first, &other] {
                 if !self.loose() && !self.skips && !matches!(one.kind, Type::Number | Type::Any) {
-                    return self.fail("E1282: Bitshift operands must be numbers");
+                    let error = mismatch(&Type::Number, &one.kind, 0);
+                    return self.fail(error);
                 }
             }
             if let Expr::Value(Value::Number(n)) = &other.code {
@@ -369,6 +384,9 @@ impl Compiler<'_> {
     fn worked(&mut self, a: Typed, sign: u8, b: Typed) -> Result<Typed> {
         use Type::*;
         let any = |a, b, kind| Ok(Typed::new(Expr::AnyMath(sign, pair(a, b)), kind));
+        if matches!((&a.kind, &b.kind), (Void, _) | (_, Void)) && !self.skips {
+            return self.fail("E1031: Cannot use void value");
+        }
         if self.loose() || self.skips {
             return any(a, b, Any);
         }
@@ -481,13 +499,10 @@ impl Compiler<'_> {
                     Expr::Value(Value::from_truth(!value.is_something())),
                     Type::Bool,
                 ),
-                code if any || self.loose() => Typed::new(
-                    Expr::Not(Box::new(Expr::Falsy(Box::new((
-                        code,
-                        Expr::Value(Value::from_truth(false)),
-                    ))))),
-                    Type::Bool,
-                ),
+                code if any || self.loose() => {
+                    let something = Expr::Something(Box::new(code));
+                    Typed::new(Expr::Not(Box::new(something)), Type::Bool)
+                }
                 code => Typed::new(Expr::Not(Box::new(code)), Type::Bool),
             });
         }
@@ -1083,6 +1098,10 @@ impl Compiler<'_> {
         if !signature.known {
             return Ok(given.into_iter().map(|one| one.code).collect());
         }
+        // At the level of a script, a function has the name that the script calls it by.
+        let short = name.strip_prefix(b"<SNR>").filter(|_| self.loose());
+        let short = short.and_then(|name| Some(&name[name.iter().position(|b| *b == b'_')? + 1..]));
+        let name = short.unwrap_or(name);
         let count = given.len() + before;
         let shown = || String::from_utf8_lossy(name).into_owned();
         if count < signature.least {
@@ -1272,13 +1291,15 @@ pub(super) fn cannot_compare(a: &Type, order: Order, b: &Type) -> Option<String>
         Order::Equal | Order::Differs | Order::Is | Order::IsNot
     );
     let sign = order.sign();
-    let both = match (a, b) {
-        (Number | Float, Number | Float) | (Text, Text) => {
-            if let (Order::Is | Order::IsNot, Number | Float) = (order, a) {
-                return Some(format!("E1037: Cannot use \"{sign}\" with {}", a.name()));
-            }
-            return None;
+    if let Order::Is | Order::IsNot = order {
+        let pair = (a, b);
+        if matches!(pair, (Number, Number) | (Float, Float) | (Bool, Bool) | (Null, Null)) {
+            return Some(format!("E1037: Cannot use \"{sign}\" with {}", a.name()));
         }
+    }
+    let both = match (a, b) {
+        (Number | Float, Number | Float) | (Text, Text) => return None,
+        (Dict(_), Dict(_)) | (Function(_), Function(_)) => return None,
         (Bool, Bool) | (Null, Null) | (List(_), List(_)) | (Dict(_), Dict(_)) => true,
         (Blob, Blob) | (Function(_), Function(_)) | (Job, Job) | (Channel, Channel) => true,
         (Object(_), Object(_)) | (Class(_), Class(_)) => true,
@@ -1286,12 +1307,7 @@ pub(super) fn cannot_compare(a: &Type, order: Order, b: &Type) -> Option<String>
     };
     match both {
         true if equal => None,
-        true => Some(format!(
-            "E1072: Cannot compare {} with {}",
-            a.name(),
-            b.name()
-        )),
-        false => Some(format!(
+        _ => Some(format!(
             "E1072: Cannot compare {} with {}",
             short(a),
             short(b)

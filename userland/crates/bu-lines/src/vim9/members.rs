@@ -207,6 +207,7 @@ impl Compiler<'_> {
             _ => Type::Any,
         };
         let place = match &value.kind {
+            _ if self.loose() => first.code,
             Type::Dict(_) => {
                 self.can_be_text(&first)?;
                 first.code
@@ -226,7 +227,9 @@ impl Compiler<'_> {
             Type::Bool | Type::Null | Type::Void => {
                 self.fail("E909: Cannot index a special variable")
             }
-            Type::Float => self.fail("E806: Using a Float as a String"),
+            Type::Number | Type::Float => {
+                self.fail("E1107: String, List, Dict or Blob required")
+            }
             Type::Function(_) => self.fail("E695: Cannot index a Funcref"),
             Type::Object(_) => self.fail("E689: Index not allowed after a object: "),
             _ => Ok(()),
@@ -267,7 +270,7 @@ impl Compiler<'_> {
                 Type::Unknown => Type::Any,
                 item => item.clone(),
             },
-            Type::Any | Type::Unknown | Type::Object(_) => {
+            kind if matches!(kind, Type::Any | Type::Unknown | Type::Object(_)) || self.loose() => {
                 let code = Expr::NamedField(value.boxed(), name.to_vec());
                 return Ok(Typed::new(code, Type::Any));
             }
