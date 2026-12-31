@@ -168,7 +168,7 @@ fn a_refusal_waits_and_forgets_the_password() {
     let mut pam = Root::new("refusal", &[("t", rules)]).start().unwrap();
     let mut talk = Nobody { answers: vec!["secret"], ..Nobody::default() };
     assert_eq!(pam.authenticate(&mut talk, Flags::default()), Code::SystemErr);
-    assert!(pam.token.is_none() && pam.variables().is_empty());
+    assert!(pam.token.is_none() && pam.variables(None).is_empty());
     assert!((2..=6).contains(&talk.waited.as_secs()), "{:?}", talk.waited);
     assert!(talk.shown.starts_with("Password: /none failed"), "{}", talk.shown);
     // Nobody answers.
@@ -187,16 +187,26 @@ fn a_program_of_the_rules_gets_nothing_that_a_user_wrote() {
         pam.set_variable(name.as_bytes(), Some(value.as_bytes()));
     }
     for (name, value) in [("MINE", Some("2")), ("PATH", Some("/mine")), ("LD_AUDIT", Some("/mine.so")), ("GONE", None)] {
-        pam.set_users_variable(name.as_bytes(), value.map(str::as_bytes));
+        pam.set_users_variable(0, name.as_bytes(), value.map(str::as_bytes));
     }
+    pam.set_users_variable(1, b"THEIRS", Some(b"3"));
     let mut talk = Nobody::default();
     assert_eq!(pam.open(&mut talk, Flags::default()), Code::Success);
     let mut got: Vec<_> = talk.shown.lines().filter(|line| !line.starts_with("PAM_") && !line.starts_with("__CF")).collect();
     got.sort_unstable();
     assert_eq!(got, ["GONE=1", "OURS=1", "PATH=/ours", "WHOLE=1-more"]);
-    // The session gets all of it.
-    let own = ["OURS", "PATH", "GONE", "MINE", "MIXED", "WHOLE", "LD_PRELOAD", "LD_AUDIT"].map(|name| pam.variable(name.as_bytes()).unwrap_or(b"-"));
-    assert_eq!(own.map(|value| std::str::from_utf8(value).unwrap()), ["1", "/mine", "-", "2", "2-more", "1-more", "/ours.so", "/mine.so"]);
+    // A session of the user gets all of it, and one of anybody else only what the system has.
+    let session = |user| {
+        let mut all: Vec<_> = pam.variables(user).iter().map(|(name, value)| format!("{}={}", name.escape_ascii(), value.escape_ascii())).collect();
+        all.sort_unstable();
+        all.join(" ")
+    };
+    let system = "CODE=() { :; } GONE=1 LD_PRELOAD=/ours.so OURS=1 PATH=/ours PYTHONPATH=/ours";
+    assert_eq!(session(Some(0)), "CODE=() { :; } LD_AUDIT=/mine.so LD_PRELOAD=/ours.so MINE=2 MIXED=2-more OURS=1 PATH=/mine PYTHONPATH=/ours WHOLE=1-more");
+    assert_eq!(session(Some(1)), format!("{system} THEIRS=3 WHOLE=1-more"));
+    for user in [None, Some(2)] {
+        assert_eq!(session(user), format!("{system} WHOLE=1-more"));
+    }
 }
 
 #[test]

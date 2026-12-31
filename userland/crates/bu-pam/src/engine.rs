@@ -121,10 +121,11 @@ pub struct Handle {
     /// The password that the user typed, and the one that it replaces.
     pub(crate) token: Option<Secret>,
     pub(crate) old_token: Option<Secret>,
-    /// What the session gets, and what it would get without the files of a user. Only the second is
-    /// for programs that the rules start, which can have more rights than that user.
-    variables: Variables,
+    /// What the modules and the files of the system set.
     trusted: Variables,
+    /// The same together with what a user wrote, by the ID of that user. Each is for a session of
+    /// that user alone: a program with the rights of another one never gets it.
+    own: BTreeMap<u32, Variables>,
     /// The lines that the log has once.
     noted: RefCell<BTreeSet<String>>,
     data: BTreeMap<&'static str, Box<dyn Any>>,
@@ -174,8 +175,8 @@ impl Handle {
             items: Default::default(),
             token: None,
             old_token: None,
-            variables: Variables::new(),
             trusted: Variables::new(),
+            own: BTreeMap::new(),
             noted: RefCell::default(),
             data: BTreeMap::new(),
             stacks: Default::default(),
@@ -215,25 +216,31 @@ impl Handle {
     pub fn set(&mut self, item: Item, value: Option<&[u8]>) {
         self.items[item as usize] = value.map(<[u8]>::to_vec);
     }
-    /// The variables that the modules give the session.
-    pub fn variables(&self) -> &[(Vec<u8>, Vec<u8>)] {
-        &self.variables
+    /// The variables that the modules give a session. What a user wrote is among them only for the
+    /// user with this ID, whose rights, and no more, the programs of the session have to have.
+    pub fn variables(&self, user: Option<u32>) -> &[(Vec<u8>, Vec<u8>)] {
+        self.list(user)
     }
-    pub fn variable(&self, name: &[u8]) -> Option<&[u8]> {
-        value(&self.variables, name)
+    fn list(&self, user: Option<u32>) -> &Variables {
+        user.and_then(|user| self.own.get(&user)).unwrap_or(&self.trusted)
+    }
+    pub(crate) fn variable(&self, user: Option<u32>, name: &[u8]) -> Option<&[u8]> {
+        value(self.list(user), name)
     }
     /// Set a variable, or take it out.
     pub fn set_variable(&mut self, name: &[u8], value: Option<&[u8]>) {
         put(&mut self.trusted, name, value);
-        self.set_users_variable(name, value);
+        for own in self.own.values_mut() {
+            put(own, name, value);
+        }
     }
-    /// The same with what a user wrote, which only the session gets.
-    pub(crate) fn set_users_variable(&mut self, name: &[u8], value: Option<&[u8]>) {
-        put(&mut self.variables, name, value);
+    /// The same with what this user wrote.
+    pub(crate) fn set_users_variable(&mut self, user: u32, name: &[u8], value: Option<&[u8]>) {
+        put(self.own.entry(user).or_insert_with(|| self.trusted.clone()), name, value);
     }
-    /// Whether a user has a part in the value that the session has for this name.
-    pub(crate) fn is_users(&self, name: &[u8]) -> bool {
-        self.variable(name) != value(&self.trusted, name)
+    /// Whether this user has a part in the value that a session of theirs has for a name.
+    pub(crate) fn is_users(&self, user: Option<u32>, name: &[u8]) -> bool {
+        self.variable(user, name) != value(&self.trusted, name)
     }
     /// The variables for a program that a rule starts: nothing that a user wrote, and nothing that
     /// changes how a program is loaded.

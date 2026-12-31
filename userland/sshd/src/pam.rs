@@ -178,7 +178,7 @@ impl Pam {
             let _ = shell::set_limit(Limit::FileSize, own);
         }
         let own = |(name, _): &&(Vec<u8>, Vec<u8>)| ![CONNECTION, STEPS].contains(&&name[..]);
-        let variables = self.handle.variables().iter().filter(own);
+        let variables = self.handle.variables(Some(account.uid)).iter().filter(own);
         let opened = Opened {
             mask,
             largest,

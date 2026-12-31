@@ -296,7 +296,24 @@ OWN_SHOW = 'echo "session: $PATH, $LD_PRELOAD, $MINE, $OURS"; cat /t/got'
 for _name, _argv, _steps in (("su", ["su", "bob", "-c", OWN_SHOW], ()), ("su login", ["su", "-", "bob", "-c", OWN_SHOW], ()), ("sudo", ["sudo", "-u", "bob", "sh", "-c", OWN_SHOW], ()),
                              ("login", ["login", "-f", "bob"], (("$ ", OWN_SHOW + "\n"), ("$ ", "exit\n")))):
     case(f"a user's file, {_name}", _argv, 0, _steps, {"su su-l sudo login": OWN_RULES + "auth sufficient pam_permit.so\naccount required pam_permit.so\nsession required pam_permit.so\n"}, OWN_FILES)
-    MEANT[f"a user's file, {_name}"] = ("a program of the rules gets nothing that a user wrote", "program: /usr/bin:/bin, , , 1\n", "/none/own.so, own, 1\n")
+    MEANT[f"a user's file, {_name}"] = ("a program of the rules gets nothing that a user wrote", "program: /usr/bin:/bin, , , 1\n", ", own, 1\n" if _name == "sudo" else "/none/own.so, own, 1\n")
+# The files of the caller and of the target, read before the user of the rules changes, after that, and both. Each is for a session of its own user.
+_env, _yes = "{} required pam_env.so user_readenv=1\n", "auth sufficient pam_permit.so\naccount required pam_permit.so\nsession required pam_permit.so\n"
+TWO_RULES = {"before": _env.format("auth") + _yes, "after": _yes + _env.format("session"), "both": _env.format("auth") + _yes + _env.format("session")}
+TWO_FILES = {f"/home/{user}/.pam_environment": f"LD_PRELOAD=/none/{user}.so\nPATH=/{user}:/usr/bin:/bin\n{user.upper()}=own\n" for user in ("ann", "bob")}
+TWO_FILES |= {"/etc/environment": "PATH=/usr/bin:/bin\nOURS=1\n", "/t/edit": '#!/bin/sh\necho "editor: $PATH, $LD_PRELOAD, $ANN, $BOB, $OURS"\n', "/t/text": "x\n", "/etc/sudoers.d/ann": "Defaults:ann env_editor\n"}
+TWO_SHOW = 'echo "session: $PATH, $LD_PRELOAD, ann=$ANN, bob=$BOB, $OURS"'
+TWO_SUDO = "nothing of the names that sudo takes out comes in, and an editor gets the variables of the caller alone"
+for _when, _rules in TWO_RULES.items():
+    for _name, _argv, _uid, _steps, _meant in (
+            ("su", ["su", "bob", "-c", TWO_SHOW], 1000, (), None), ("su login", ["su", "-", "bob", "-c", TWO_SHOW], 1000, (), None), ("runuser", ["runuser", "-u", "bob", "--", "sh", "-c", TWO_SHOW], 0, (), None),
+            ("login", ["login", "-f", "bob"], 0, (("$ ", TWO_SHOW + "\n"), ("$ ", "exit\n")), None),
+            ("sudo", ["sudo", "-u", "bob", "sh", "-c", TWO_SHOW], 1000, (), ", , ann=, bob=own, 1\n"), ("sudo to root", ["sudo", "sh", "-c", TWO_SHOW], 1000, (), ", , ann=, bob=, 1\n"),
+            ("sudo -i", ["sudo", "-i", "-u", "bob", "sh", "-c", TWO_SHOW], 1000, (), ", , ann=, bob=own, 1\n"), ("sudo to oneself", ["sudo", "-u", "ann", "sh", "-c", TWO_SHOW], 1000, (), ", , ann=own, bob=, 1\n"),
+            ("sudo -g", ["sudo", "-g", "extra", "sh", "-c", TWO_SHOW], 1000, (), ", , ann=, bob=, 1\n"), ("sudoedit", ["sudo", "-e", "/t/text"], 1000, (), ", , , , \n")):
+        case(f"two files, {_when}, {_name}", _argv, _uid, _steps, {SERVICES: _rules}, TWO_FILES, env={"EDITOR": "/t/edit"})
+        if _meant:
+            MEANT[f"two files, {_when}, {_name}"] = (TWO_SUDO, _meant)
 case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
 
 

@@ -29,6 +29,12 @@ fn safe(defaults: &Defaults, name: &[u8], value: &[u8]) -> bool {
             .iter()
             .any(|b| b"%/".contains(b) || b.is_ascii_control())
 }
+/// Whether a variable is none of those that no command gets, unless the caller may choose freely.
+fn harmless(defaults: &Defaults, name: &[u8], value: &[u8]) -> bool {
+    !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b"")
+        && !value.starts_with(b"()")
+        && safe(defaults, name, value)
+}
 
 pub struct Scene<'a> {
     pub request: &'a Request,
@@ -121,12 +127,7 @@ pub fn build(
 
     // Whether a variable gets through without being asked for.
     let passes = |name: &[u8], value: &[u8]| {
-        if reset {
-            return keeps(name, value);
-        }
-        !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b"")
-            && !value.starts_with(b"()")
-            && safe(defaults, name, value)
+        if reset { keeps(name, value) } else { harmless(defaults, name, value) }
     };
 
     let mut env: Env = inherited
@@ -242,16 +243,18 @@ pub fn build(
     Ok(env)
 }
 
-/// Whether the command gets a variable that the modules of PAM set, from its name and from whether
-/// `build` has one of that name. What the policy sets on purpose stays, and so does what the
-/// caller may keep. The modules fill in the rest.
-pub fn modules<'a>(request: &Request, defaults: &'a Defaults) -> impl Fn(&OsStr, bool) -> bool + 'a {
+/// Whether the command gets a variable that the modules of PAM set, from its name, its value, and
+/// whether `build` has one of that name. What the policy sets on purpose stays, and so does what the
+/// caller may keep. The modules fill in the rest, but nothing that sudo takes out.
+pub fn modules<'a>(request: &Request, defaults: &'a Defaults) -> impl Fn(&OsStr, &OsStr, bool) -> bool + 'a {
     let reset = request.shell == Some(Shell::Login) || (defaults.env_reset && !request.preserve);
-    move |name, is_there| {
+    move |name, value, is_there| {
         let own = std::env::var_os(name);
         let name = name.as_bytes();
         // These say who ran the command, and a missing one says something too.
-        if matches!(name, b"SUDO_COMMAND" | b"SUDO_USER" | b"SUDO_UID" | b"SUDO_GID" | b"SUDO_HOME" | b"SUDO_TTY") {
+        if matches!(name, b"SUDO_COMMAND" | b"SUDO_USER" | b"SUDO_UID" | b"SUDO_GID" | b"SUDO_HOME" | b"SUDO_TTY")
+            || !harmless(defaults, name, value.as_bytes())
+        {
             return false;
         }
         let is_set = matches!(name, b"HOME" | b"USER" | b"LOGNAME" | b"SHELL" | b"MAIL")
@@ -380,14 +383,18 @@ mod tests {
         let mut defaults = Defaults::default();
         for secure in [None, Some(b"/secure".to_vec())] {
             defaults.secure_path = secure;
-            let gets = modules(&request, &defaults);
+            let all = modules(&request, &defaults);
+            let gets = |name: &OsStr, is_there| all(name, OsStr::new("x"), is_there);
             for name in ["HOME", "USER", "LOGNAME", "SHELL", "MAIL"] {
                 assert!(!gets(OsStr::new(name), true) && gets(OsStr::new(name), false), "{name}");
             }
             assert!(!gets(OsStr::new("SUDO_USER"), true) && !gets(OsStr::new("SUDO_TTY"), false));
             assert!(gets(OsStr::new("SUDO_ASKPASS"), false) && gets(OsStr::new("A_NAME_OF_NOBODY"), true));
+            for (name, value) in [("LD_PRELOAD", "/x.so"), ("BASH_ENV", "/x"), ("PYTHONPATH", "/x"), ("CODE", "() { :; }"), ("LANG", "../x")] {
+                assert!(!all(OsStr::new(name), OsStr::new(value), false), "{name}");
+            }
         }
-        assert!(!modules(&request, &defaults)(OsStr::new("PATH"), true), "secure_path");
+        assert!(!modules(&request, &defaults)(OsStr::new("PATH"), OsStr::new("/x"), true), "secure_path");
     }
 
     /// The original reads this text the same way.

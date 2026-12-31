@@ -546,7 +546,7 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
             return handled(1);
         }
     };
-    let set = Setting { session: session.variables().to_vec(), ..set.clone() };
+    let set = Setting { session: session.variables(uid).to_vec(), ..set.clone() };
     let status = session.run(|| {
         let jobs = become_user(true).and_then(|()| jobs());
         jobs.map(|jobs| perform(jobs.unwrap_or_default(), &set, true, startup)).unwrap_or_else(|e| {

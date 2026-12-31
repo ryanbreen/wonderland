@@ -215,9 +215,9 @@ impl Unattended {
         })?;
         Ok(pam)
     }
-    /// The variables that the modules set.
-    pub fn variables(&self) -> &[(Vec<u8>, Vec<u8>)] {
-        self.pam.variables()
+    /// The variables that the modules set for a job with this user ID.
+    pub fn variables(&self, user: u32) -> &[(Vec<u8>, Vec<u8>)] {
+        self.pam.variables(Some(user))
     }
     /// Run the job in a child, and close the session once that has ended.
     pub fn run(mut self, job: impl FnOnce() -> u8) -> io::Result<ExitStatus> {
@@ -341,12 +341,14 @@ impl<'a> Opened<'a> {
         account.groups = bu_sys::privilege::groups().map_err(broken)?;
         Ok(opened)
     }
-    /// Add the variables that the modules set for the session. `wanted` says of each whether the
-    /// session takes it, and the second argument is whether it has one of that name.
-    pub fn add_variables(&self, env: &mut Env, wanted: impl Fn(&OsStr, bool) -> bool) {
-        for (name, value) in self.parts.borrow().0.variables() {
+    /// Add the variables that the modules set for the session. What a user wrote is among them only
+    /// for the user with this ID, if the program gets the rights of that user and no more. `wanted`
+    /// says of each name and value whether the session takes it, and the last argument is whether
+    /// it has one of that name.
+    pub fn add_variables(&self, env: &mut Env, user: Option<u32>, wanted: impl Fn(&OsStr, &OsStr, bool) -> bool) {
+        for (name, value) in self.parts.borrow().0.variables(user) {
             let (name, value) = (OsString::from_vec(name.clone()), OsString::from_vec(value.clone()));
-            if wanted(&name, env.contains_key(&name)) {
+            if wanted(&name, &value, env.contains_key(&name)) {
                 env.insert(name, value);
             }
         }

@@ -119,9 +119,9 @@ pub fn open(call: &mut Call) -> Code {
     })();
     match made {
         Ok(Some(file)) => {
-            // The caller chose the display.
-            call.pam.set_users_variable(b"DISPLAY", Some(display.as_bytes()));
-            call.pam.set_users_variable(b"XAUTHORITY", Some(file.as_os_str().as_bytes()));
+            // The caller chose the display, and the keys are the target's.
+            call.pam.set_users_variable(target.uid, b"DISPLAY", Some(display.as_bytes()));
+            call.pam.set_users_variable(target.uid, b"XAUTHORITY", Some(file.as_os_str().as_bytes()));
             call.pam.keep(FILE, Keys(target, file));
             Code::Success
         }

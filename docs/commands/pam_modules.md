@@ -79,7 +79,7 @@ If a source of groups that nsswitch.conf(5) names cannot be asked, it is not kno
 ## What a session gets
 
 - **`pam_env.so (auth, session)`**\
-  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user, and what it says is for the session alone: no program that a rule starts gets it.
+  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user, and what it says goes only into a session of that same user: no program that a rule starts gets it, and no command that [sudo(8)](sudo.md) starts as another user or with other groups.
 
 - **`pam_limits.so (session)`**\
   The limits of [limits.conf(5)](limits.conf.5.md), and how many sessions there can be. `conf=FILE` names another file. A line that is wrong is left out, but a file that cannot be read ends the session.
