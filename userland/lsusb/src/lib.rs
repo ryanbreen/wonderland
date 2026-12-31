@@ -111,7 +111,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             return out.write_all(&page.out);
         }
-        // Breenix describes its devices in files and has no requests.
+        // The older list came without a way to ask a device.
         let open = |d: &Device| {
             let control = Control::open(&d.node);
             if from_sysfs && !control.is_open() {

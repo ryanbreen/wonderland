@@ -1,5 +1,5 @@
-//! The devices on the buses, from Linux's /sys/bus/usb/devices or from the
-//! text inventory of Breenix (inventory.rs).
+//! The devices on the buses, from /sys/bus/usb/devices, or from the text
+//! inventory of a Breenix that has no such list yet (inventory.rs).
 use crate::{
     inventory,
     names::Names,
@@ -24,7 +24,7 @@ pub type Lanes = (u32, u32);
 pub struct Device {
     pub bus: u32,
     pub number: u32,
-    /// The kernel's name, such as `usb1` or `1-2.1`. Breenix has none.
+    /// The kernel's name, such as `usb1` or `1-2.1`. An older Breenix has none.
     pub name: String,
     /// The number of the port on the hub above.
     pub port: u32,
@@ -242,6 +242,18 @@ pub fn tree(page: &mut Page, devices: &[Device], names: &Names, verbose: usize) 
         );
         details(page, root, names, verbose, 4);
         branch(page, devices, &format!("{}-", root.bus), names, verbose, 4);
+    }
+    // Breenix does not show the controller's own ports as a device.
+    let headed = |bus| {
+        let mut roots = devices.iter().filter(|d| d.name.starts_with("usb"));
+        roots.any(|d| d.bus == bus)
+    };
+    let mut buses: Vec<u32> = devices.iter().map(|d| d.bus).collect();
+    buses.sort_unstable();
+    buses.dedup();
+    for bus in buses.into_iter().filter(|bus| !headed(*bus)) {
+        say!(page, "/:  Bus {bus:03}");
+        branch(page, devices, &format!("{bus}-"), names, verbose, 4);
     }
 }
 
