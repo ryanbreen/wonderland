@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 mod editor;
-use bu_part::Table;
+use bu_part::{Scheme, Table};
 use sfdisk::{
     paint,
     wipe::{Manner, Wipe},
@@ -31,7 +31,8 @@ Show or edit the partition table of a disk, a block device or an image file.
                             which ends if another program has it
   -o, --output LIST         Show these columns, or +NAME for one more
   -s, --getsz               Show sizes in units of 1024 bytes
-  -t, --type dos|gpt        Recognize only this kind of table
+  -t, --type KIND           Recognize only this kind of table: dos, gpt, sun,
+                            sgi, or bsd
   -u, --units[=UNIT]        List in sectors, or with =cylinders in cylinders
   -w, --wipe WHEN           Remove what else the disk holds: always, never, or
                             auto, which does so for a user at a terminal
@@ -42,7 +43,9 @@ Show or edit the partition table of a disk, a block device or an image file.
   -V, --version             Show the package version
 Columns of a gpt table: Device Start End Sectors Size Type Type-UUID Attrs Name
 UUID. Columns of a dos table: Device Boot Start End Sectors Cylinders Size Id
-Type Start-C/H/S End-C/H/S Attrs.
+Type Start-C/H/S End-C/H/S Attrs. A sun table has Flags and an sgi one Attrs in
+place of Boot, and a bsd one Slice Start End Sectors Cylinders Size Type Fsize
+Bsize Cpg.
 In the editor, m shows the commands. Nothing is written before w.
 ";
 const OPTIONS: &[Spec] = &[
@@ -123,10 +126,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             "protect-boot" => manner.protect_boot = true,
             "wipe-partitions" => manner.partitions = Wipe::read(o.value)?,
             "type" => {
-                only = Some(match value {
-                    "gpt" => true,
-                    "dos" => false,
-                    _ => return refuse(format!("unsupported disklabel: {value}")),
+                only = Some(match Scheme::named(value) {
+                    Some(kind) => kind,
+                    None => return refuse(format!("unsupported disklabel: {value}")),
                 })
             }
             "units" => match value {
@@ -173,7 +175,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         let sector = sfdisk::sector(&f, view.sector)?;
         // A disk too small for a table has none.
         let table = Table::load_as(&mut f, sector)?;
-        let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
+        let table = table.filter(|t| only.is_none_or(|kind| kind == t.scheme));
         sfdisk::notes(table.as_ref())?;
         sfdisk::list(out, path.as_bytes(), [len, sector], table.as_ref(), view)?
     }
@@ -199,7 +201,7 @@ fn show_sizes(disks: &[&OsStr], out: &mut impl Write, name: &str) -> Result<Opti
 
 fn start(
     path: &OsStr,
-    only: Option<bool>,
+    only: Option<Scheme>,
     view: View<'_>,
     manner: Manner,
     lock: Option<Option<&OsStr>>,
@@ -227,8 +229,8 @@ fn start(
     }
     let table = sfdisk::load_grown(&mut f, view.sector)?;
     sfdisk::notes(table.as_ref())?;
-    if let (Some(gpt), Some(t)) = (only, &table) {
-        if gpt != t.gpt {
+    if let (Some(kind), Some(t)) = (only, &table) {
+        if kind != t.scheme {
             return Err(Error::other(format!(
                 "the disk has a {} table, which --type leaves out",
                 t.label()

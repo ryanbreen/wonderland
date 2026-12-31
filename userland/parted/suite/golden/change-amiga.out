@@ -1,0 +1,10 @@
+Model:  (file)
+Disk /work/amiga: 1024s
+Sector size (logical/physical): 512B/512B
+Partition Table: amiga
+Disk Flags: 
+
+Number  Start  End   Size  File system  Name   Flags
+ 1      384s   511s  128s               one    boot
+ 2      512s   639s  128s  ext2         three  boot
+

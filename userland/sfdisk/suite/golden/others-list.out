@@ -1,0 +1,22 @@
+Disk sun: 256 KiB, 262144 bytes, 512 sectors
+Geometry: 4 heads, 32 sectors/track, 4 cylinders
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: sun
+
+Device Start   End Sectors   Size Id Type         Flags
+sun1       0   254     255 127.5K 83 Linux native 
+sun2     256   382     127  63.5K  3 SunOS swap      u 
+sun3       0   511     512   256K  5 Whole disk   
+
+
+Disk nested: 256 KiB, 262144 bytes, 512 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x54f59b55
+
+Device     Boot Start   End Sectors  Size Id Type
+nested1            64   511     448  224K a5 FreeBSD

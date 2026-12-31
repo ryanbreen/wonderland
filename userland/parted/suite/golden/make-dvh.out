@@ -1,0 +1,10 @@
+Model:  (file)
+Disk /work/disk: 6144s
+Sector size (logical/physical): 512B/512B
+Partition Table: dvh
+Disk Flags: 
+
+Number  Start  End    Size   Type      File system  Name  Flags
+ 9      0s     4095s  4096s  extended
+ 1      4096s  6143s  2048s  primary   xfs                root
+

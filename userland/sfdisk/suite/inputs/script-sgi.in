@@ -1,0 +1,5 @@
+label: sgi
+1: start=128, size=128, type=a
+2: start=256, size=64, type=83
+9: start=0, size=128, type=0
+11: start=0, size=512, type=6
