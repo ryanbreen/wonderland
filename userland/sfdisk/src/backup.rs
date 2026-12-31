@@ -11,7 +11,17 @@ use std::{
 /// What the parts of a table are called, and where they are, in bytes.
 fn parts(f: &mut std::fs::File, t: &Table) -> Result<Vec<(&'static str, usize, usize)>> {
     let sector = t.sector;
-    if !t.gpt {
+    if !t.is_dos() && !t.is_gpt() {
+        let (at, size) = t.place();
+        let what = match t.scheme {
+            Scheme::Sun => "Sun label",
+            Scheme::Sgi => "SGI label",
+            Scheme::Bsd => "BSD label",
+            _ => "Table",
+        };
+        return Ok(vec![(what, at, size)]);
+    }
+    if !t.is_gpt() {
         let records = t.chain.iter().map(|&at| ("EBR", at * sector, 512));
         return Ok([("MBR", 0, 512)].into_iter().chain(records).collect());
     }

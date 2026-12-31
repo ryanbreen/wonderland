@@ -1,5 +1,5 @@
 use super::*;
-use bu_part::{random, Partition};
+use bu_part::{random, Partition, Scheme};
 use std::io::{Seek, SeekFrom, Write};
 
 const ESP: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
@@ -18,7 +18,7 @@ fn image(name: &str, parts: &[(&str, &[u8], usize)]) -> File {
     let mut file = open.open(&path).unwrap();
     fs::remove_file(&path).unwrap();
     file.set_len(SECTORS as u64 * 512).unwrap();
-    let mut table = Table::new(SECTORS, true, 512).unwrap();
+    let mut table = Table::new(SECTORS, Scheme::Gpt, 512).unwrap();
     for (slot, (kind, text, attributes)) in parts.iter().enumerate() {
         let start = 2048 * (slot + 1);
         table.slots[slot] = Some(Partition {

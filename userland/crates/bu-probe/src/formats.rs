@@ -50,7 +50,7 @@ fn crc32c_without(bytes: &[u8], at: usize) -> u32 {
 }
 
 /// A label in UTF-16, up to its first NUL.
-fn wide(b: &[u8]) -> Vec<u8> {
+pub(crate) fn wide(b: &[u8]) -> Vec<u8> {
     let units = b.chunks_exact(2).map(|c| u16at(c, 0));
     let units: Vec<u16> = units.take_while(|&u| u != 0).collect();
     String::from_utf16_lossy(&units).into_bytes()
