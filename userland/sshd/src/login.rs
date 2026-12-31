@@ -11,6 +11,7 @@ use crate::{
     pam::{self, Pam},
     server,
     steps::{Method, Steps},
+    ticket::{Held, Kerberos},
 };
 use bu_accounts::{parse::PasswordAge, Account, Database};
 use bu_login::{
@@ -58,6 +59,12 @@ pub fn accounts() -> Result<Database, String> {
 /// What they say about one.
 pub fn inspect(name: &str) -> Result<Status, String> {
     session::inspect_in(&accounts()?, Path::new("/"), name)
+}
+
+/// Whether nologin(5) keeps a user out. A name without an account gets the same answer as one with it.
+pub(crate) fn closed(name: &str) -> bool {
+    let account = || accounts().ok()?.account(name);
+    Path::new(NOLOGIN).exists() && !account().is_some_and(|account| session::passes_nologin(&account))
 }
 
 /// The two ends of a connection.
@@ -109,6 +116,8 @@ pub struct Login {
     pub steps: Vec<u8>,
     /// The modules, which have yet to open the session.
     pub pam: Option<Pam>,
+    /// What the user has from a login with Kerberos.
+    pub tickets: Option<Held>,
 }
 /// Why no one has.
 pub enum Failed {
@@ -137,7 +146,7 @@ pub struct Gate<'a> {
     /// The last user who was refused, for btmp(5), if that does not have it yet.
     pub user: Option<String>,
     failures: u32,
-    /// When the check of the last password began.
+    /// When the last try with a password began.
     pub(crate) began: Option<Instant>,
     /// The keys that were a step of this login. One cannot be another step.
     used: Vec<Vec<u8>>,
@@ -146,6 +155,9 @@ pub struct Gate<'a> {
     done: Vec<u8>,
     /// The modules that decide, with UsePAM.
     pub(crate) pam: Option<Pam>,
+    pub(crate) kerberos: &'a Kerberos,
+    /// What a step with a ticket or with a password that a realm knows came to.
+    pub(crate) tickets: Option<Held>,
 }
 
 /// Who asks to log in, and what the configuration says about that.
@@ -157,7 +169,7 @@ pub(crate) struct Asker {
 }
 impl Asker {
     /// The name for a line of the log. One that cannot log in is marked, as in the original.
-    fn shown(&self) -> String {
+    pub(crate) fn shown(&self) -> String {
         let mark = if self.known.is_some() {
             "invalid user "
         } else {
@@ -178,6 +190,8 @@ pub(crate) enum Answer {
     },
     /// It is not, for this reason.
     Bad(String),
+    /// The client showed nothing that could be wrong.
+    Past(String),
     /// Another request came in the place of an answer.
     Left(Vec<u8>),
 }
@@ -197,7 +211,7 @@ pub fn leave(line: &mut Server<Line>, reason: u32, why: &str) {
 }
 
 impl<'a> Gate<'a> {
-    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>) -> Self {
+    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>, kerberos: &'a Kerberos) -> Self {
         Self {
             config,
             ends,
@@ -210,6 +224,8 @@ impl<'a> Gate<'a> {
             shown: Vec::new(),
             done: Vec::new(),
             pam: None,
+            kerberos,
+            tickets: None,
         }
     }
 
@@ -219,7 +235,7 @@ impl<'a> Gate<'a> {
     }
 
     /// Where the client is, as the lines of the original have it, which other programs read.
-    fn from(&self) -> String {
+    pub(crate) fn from(&self) -> String {
         let peer = self.ends.peer;
         format!("{} port {} ssh2", address(peer.ip()), peer.port())
     }
@@ -268,7 +284,7 @@ impl<'a> Gate<'a> {
         let may = account.uid != 0
             || match self.config.word("permitrootlogin", Some(&asker.to)) {
                 b"yes" => true,
-                b"without-password" => method == Method::Key,
+                b"without-password" => method == Method::Key || method.has_ticket(),
                 b"forced-commands-only" => method == Method::Key && forced,
                 _ => false,
             };
@@ -375,6 +391,7 @@ impl<'a> Gate<'a> {
                     let host = (name == METHOD.as_bytes()).then(|| line.host());
                     self.key(line.session(), host, asker, &request, fields)
                 }
+                Some(method @ (Method::Exchanged | Method::Ticket)) => self.ticket(line, asker, &request, method),
                 Some(Method::Password) => self.password(asker, fields),
                 Some(Method::Interactive) => self.interactive(line, asker),
                 None => Ok(Answer::Bad(format!("refused method '{}'", shown(name)))),
@@ -387,6 +404,11 @@ impl<'a> Gate<'a> {
             let answer = match answer? {
                 Answer::Fits(reply) => {
                     line.say(&reply)?;
+                    continue;
+                }
+                Answer::Past(why) => {
+                    debug(&why);
+                    line.say(&failure(steps, false))?;
                     continue;
                 }
                 Answer::Left(request) => {
@@ -413,29 +435,34 @@ impl<'a> Gate<'a> {
                 line.say(&failure(steps, false))?;
                 continue;
             }
+            // The file says why nobody may log in now, such as before the system goes down. One that the
+            // server cannot read keeps them out all the same.
+            let reason = || fs::read(NOLOGIN).unwrap_or_default();
             let shut = match &answer {
+                // A password was not looked at, and whatever it was, it is a try that failed.
+                Err(why) if secret && asked && closed(&asker.user) => {
+                    self.refuse(asker, why, true, method);
+                    Some((reason(), None))
+                }
+                Ok(_) if closed(&asker.user) => Some((reason(), Some(format!("{NOLOGIN} exists")))),
                 _ if self.pam.is_some() => None,
                 Err(why) if [su::EXPIRED, su::LAPSED].contains(&&**why) => {
-                    Some((format!("{}\n", su::CLOSED).into_bytes(), why.clone()))
-                }
-                // The file says why nobody may log in now, such as before the system goes down.
-                // One that the server cannot read keeps them out all the same.
-                Ok((status, _)) if !session::passes_nologin(&status.entry.account) && Path::new(NOLOGIN).exists() => {
-                    let text = fs::read(NOLOGIN).unwrap_or_default();
-                    Some((text, format!("{NOLOGIN} exists")))
+                    Some((format!("{}\n", su::CLOSED).into_bytes(), Some(why.clone())))
                 }
                 Ok((status, _)) if bu_sys::user_ids().1 == 0 => {
                     let from = self.ends.peer.ip().to_canonical().to_string();
                     let why = session::barred(&status.entry.account, None, Some(&from));
-                    why.map(|why| (Vec::new(), why))
+                    why.map(|why| (Vec::new(), Some(why)))
                 }
                 _ => None,
             };
             if let Some((text, why)) = shut {
-                note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
+                if let Some(why) = why {
+                    note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
+                    self.user = Some(asker.user.clone());
+                }
                 line.say(&message(BANNER, &[&text, b""]))?;
                 leave(line, 14, "No login to this account now");
-                self.user = Some(asker.user.clone());
                 return Err(Failed::Closed);
             }
             let why = match (answer, method) {
@@ -450,6 +477,9 @@ impl<'a> Gate<'a> {
                             self.done.push(b' ');
                             self.done.extend(part);
                         }
+                    }
+                    if let Some(held) = self.tickets.as_ref().filter(|_| method.has_ticket()) {
+                        self.done.extend(format!(" {}", held.who).as_bytes());
                     }
                     self.done.push(b'\n');
                     let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
@@ -565,11 +595,13 @@ impl<'a> Gate<'a> {
             stale,
             steps: std::mem::take(&mut self.done),
             pam: self.pam.take(),
+            tickets: self.tickets.take(),
         })
     }
 
     /// Record a try that failed. After a wrong password the client waits, and as long for a name
-    /// that is no account's.
+    /// that is no account's. A check that takes longer than that, such as one by a slow realm, ends
+    /// at the next full number of waits.
     fn refuse(&mut self, asker: &Asker, why: &str, secret: bool, method: Option<Method>) {
         let (user, peer) = (&asker.user, self.ends.peer);
         if asker.known.as_deref() != Some(why) && !["", "password"].contains(&why) {
@@ -590,10 +622,12 @@ impl<'a> Gate<'a> {
         // The check is a part of the wait, so that how long it took does not show whether there
         // is such an account, and how its password is kept.
         let wait = Duration::from_secs(LoginDefs::read(Path::new("/")).fail_delay.into());
-        let since = self.began.map_or(wait, |began| began.elapsed());
+        let since = self.began.map_or(Duration::ZERO, |began| began.elapsed());
         // The modules can want a longer one.
         let wait = self.pam.as_mut().map_or(wait, |pam| wait.max(std::mem::take(&mut pam.owed)));
-        std::thread::sleep(wait.max(LEAST).saturating_sub(since));
+        let wait = wait.max(LEAST);
+        let waits = since.as_nanos() / wait.as_nanos() + 1;
+        std::thread::sleep(wait.saturating_mul(waits.try_into().unwrap_or(u32::MAX)).saturating_sub(since));
     }
 
     /// The text of Banner, before anything else about the login.

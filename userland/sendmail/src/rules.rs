@@ -1,5 +1,9 @@
 //! The options of the mail server, which are those lines of the configuration that begin with O.
-use crate::shown;
+use crate::{
+    filter::{self, Filter, Macros},
+    sasl::Way,
+    shown,
+};
 use std::{net::IpAddr, path::PathBuf, time::Duration};
 
 /// A port where the server waits for others.
@@ -14,6 +18,11 @@ pub struct Port {
     pub upgrade: bool,
     /// Whether the server goes on when this port cannot be had.
     pub optional: bool,
+    /// Whether logins are on offer, and whether nobody sends without one.
+    pub logins: bool,
+    pub closed: bool,
+    /// The filters of this port, if it does not have those of all.
+    pub filters: Option<Vec<String>>,
 }
 
 /// What the server does not answer (PrivacyOptions), and what it does not tell.
@@ -32,6 +41,8 @@ pub struct Rules {
     pub ports: Vec<Port>,
     pub certificate: Option<PathBuf>,
     pub key: Option<PathBuf>,
+    /// How clients can log in, in the order in which they are told.
+    pub ways: Vec<Way>,
     /// The largest message, or 0 for any.
     pub largest: u64,
     pub recipients: usize,
@@ -52,6 +63,10 @@ pub struct Rules {
     pub privacy: Privacy,
     pub free: u64,
     pub pid: PathBuf,
+    /// The lines with X, the names of those that count, in their order, and what they are told.
+    pub filters: Vec<Filter>,
+    pub order: Vec<String>,
+    pub macros: Macros,
 }
 
 impl Default for Rules {
@@ -60,6 +75,7 @@ impl Default for Rules {
             ports: Vec::new(),
             certificate: None,
             key: None,
+            ways: Vec::new(),
             largest: 100 << 20,
             recipients: 1000,
             children: 40,
@@ -78,6 +94,9 @@ impl Default for Rules {
             },
             free: 100,
             pid: "/run/sendmail.pid".into(),
+            filters: Vec::new(),
+            order: Vec::new(),
+            macros: Macros::default(),
         }
     }
 }
@@ -91,6 +110,9 @@ fn usual() -> Port {
         tls: false,
         upgrade: true,
         optional: false,
+        logins: true,
+        closed: false,
+        filters: None,
     }
 }
 
@@ -101,6 +123,29 @@ impl Rules {
         } else {
             self.ports.clone()
         }
+    }
+
+    /// The filters that the clients of a port pass.
+    pub fn filters(&self, port: &Port) -> Result<Vec<Filter>, String> {
+        filter::chosen(&self.filters, port.filters.as_ref().unwrap_or(&self.order))
+    }
+
+    /// What is wrong with the options together.
+    pub fn check(&self) -> Result<(), String> {
+        for port in self.doors() {
+            let own = self.certificate.is_some() && self.key.is_some();
+            if port.tls && !own {
+                return Err(format!("port {} needs ServerCertFile and ServerKeyFile", port.number));
+            }
+            // Nobody could send anything there.
+            let open = port.logins && !self.ways.is_empty() && own && (port.tls || port.upgrade);
+            if port.closed && !open {
+                let what = "needs AuthMechanisms, ServerCertFile, ServerKeyFile, and TLS";
+                return Err(format!("the modifier a of port {} {what}", port.number));
+            }
+            self.filters(&port)?;
+        }
+        Ok(())
     }
 
     /// Set an option. The answer is false when the server has none of this name.
@@ -119,6 +164,14 @@ impl Rules {
             })?),
             b"servercertfile" => self.certificate = path(),
             b"serverkeyfile" => self.key = path(),
+            b"authmechanisms" => {
+                // The list of the original has others too, and names what may be used if it is there.
+                let names = value.split(|b| b.is_ascii_whitespace() || *b == b',');
+                self.ways = names.filter_map(Way::of).collect();
+                if self.ways.is_empty() && !value.is_empty() {
+                    return Err(wrong());
+                }
+            }
             b"maxmessagesize" => self.largest = number()?,
             b"maxrecipientspermessage" => self.recipients = most()?,
             b"maxdaemonchildren" => self.children = most()?,
@@ -138,6 +191,17 @@ impl Rules {
             }
             b"timeout.command" => self.command = span(seconds(60)?),
             b"timeout.datablock" => self.block = span(seconds(60)?),
+            b"inputmailfilters" => self.order = filter::names(&text()),
+            // The log has each refusal and each failure in any case.
+            b"milter.loglevel" => {
+                number()?;
+            }
+            [b'm', b'i', b'l', b't', b'e', b'r', b'.', b'm', b'a', b'c', b'r', b'o', b's', b'.', stage @ ..] => {
+                // In the order of the numbers that the filters have for them.
+                let all = [&b"connect"[..], b"helo", b"envfrom", b"envrcpt", b"data", b"eom", b"eoh"];
+                let stage = all.iter().position(|one| *one == stage).ok_or_else(wrong)?;
+                self.macros[stage] = filter::macros(&text());
+            }
             b"privacyoptions" => self.privacy = privacy(value)?,
             _ => return Ok(false),
         }
@@ -216,12 +280,16 @@ fn port(value: &[u8]) -> Result<Port, String> {
                         's' => port.tls = true,
                         'S' => port.upgrade = false,
                         'O' => port.optional = true,
-                        // There is no AUTH and no ETRN, addresses are not made whole by DNS, and
-                        // what goes out does not depend on where a message came in.
-                        'A' | 'E' | 'C' => {}
+                        'a' => port.closed = true,
+                        'A' => port.logins = false,
+                        // There is no ETRN, and addresses are not made whole by DNS.
+                        'E' | 'C' => {}
                         _ => return Err(format!("the modifier {} is not supported", letter.escape_debug())),
                     }
                 }
+            }
+            "inputmailfilters" | "inputfilters" | "i" => {
+                port.filters = Some(value.split(';').map(|name| name.trim().into()).filter(|name: &String| !name.is_empty()).collect());
             }
             // The system has its own size for these.
             "listen" | "l" => {}
@@ -239,6 +307,30 @@ fn port(value: &[u8]) -> Result<Port, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A port that needs logins does not open without them, or without TLS for them.
+    #[test]
+    fn a_closed_port() {
+        for (lines, fine) in [
+            (&["Port=587, M=Ea"][..], false),
+            (&["Port=587, M=Ea", "ways"], false),
+            (&["Port=587, M=Ea", "own"], false),
+            (&["Port=587, M=Ea", "ways", "own"], true),
+            (&["Port=587, M=aS", "ways", "own"], false),
+            (&["Port=587, M=aA", "ways", "own"], false),
+            (&["Port=465, M=as", "ways", "own"], true),
+        ] {
+            let mut rules = Rules::default();
+            for line in lines {
+                match *line {
+                    "ways" => rules.ways = vec![Way::Plain],
+                    "own" => (rules.certificate, rules.key) = (Some("c".into()), Some("k".into())),
+                    line => assert_eq!(rules.set(b"DaemonPortOptions", line.as_bytes()), Ok(true)),
+                }
+            }
+            assert_eq!(rules.check().is_ok(), fine, "{lines:?}");
+        }
+    }
 
     #[test]
     fn options_and_ports() {
@@ -259,8 +351,8 @@ mod tests {
         assert_eq!((one.address.to_string().as_str(), one.number), ("0.0.0.0", 25));
         assert_eq!((two.address.to_string().as_str(), two.number, two.tls), ("::", 465, true));
         assert!(three.optional && !three.upgrade && three.number == 2525);
-        // A port that would need logins must not open without them.
-        for wrong in ["Port=587, M=Ea", "Port=x!", "Addr=nowhere", "Family=unix", "X=1"] {
+        assert_eq!(rules.check(), Err("port 465 needs ServerCertFile and ServerKeyFile".into()));
+        for wrong in ["Port=587, M=b", "Port=x!", "Addr=nowhere", "Family=unix", "X=1"] {
             assert!(rules.set(b"daemonportoptions", wrong.as_bytes()).is_err(), "{wrong}");
         }
         for (name, value) in [
@@ -277,6 +369,9 @@ mod tests {
         assert_eq!((rules.command.as_secs(), rules.children), (90, usize::MAX));
         assert!(rules.privacy.no_verify && rules.privacy.no_receipts);
         assert_eq!(rules.set(b"HoldExpensive", b"True"), Ok(false));
+        assert!(rules.set(b"AuthMechanisms", b"GSSAPI").is_err());
+        assert_eq!(rules.set(b"AuthMechanisms", b"EXTERNAL GSSAPI login plain"), Ok(true));
+        assert_eq!(rules.ways, [Way::Login, Way::Plain]);
         assert!(rules.set(b"MaxMessageSize", b"big").is_err());
         assert!(rules.set(b"PrivacyOptions", b"nosuch").is_err());
     }

@@ -2,7 +2,7 @@
 //! early leaves to the next.
 use crate::{
     options::{self, Run},
-    queue::{Envelope, Had, WRITES},
+    queue::{Envelope, Had, Unnamed, WRITES},
     relay::{Reply, Route},
     saved::Saved,
     seconds, Outcome, Recipient, Role, Service,
@@ -88,7 +88,8 @@ impl Folder {
     /// A mail server with this queue, and with a relay at this port.
     fn service(&self, port: u16) -> Service {
         let own = self.0.display();
-        let text = format!("DS[127.0.0.1]\nMrelay, P=[IPC], A=TCP $h {port}\n");
+        // Tests without this table have no domain for it either.
+        let text = format!("DS[127.0.0.1]\nMrelay, P=[IPC], A=TCP $h {port}\nKgenerics hash {own}/senders\n");
         std::fs::write(self.0.join("cf"), text).unwrap();
         let words = [
             "sendmail".to_string(),
@@ -121,7 +122,23 @@ fn envelope(to: &[&str], notify: Option<&str>, age: i64) -> Envelope {
         reason: String::new(),
         warned: false,
         owed: Vec::new(),
+        held: None,
+        unnamed: None,
     }
+}
+
+/// Another test that starts a program at this moment has the locks of the queue too, until that program
+/// runs.
+fn wait_for_locks(service: &Service) {
+    for id in service.queue.list().unwrap() {
+        while matches!(service.queue.take(&id), Ok(None)) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+}
+fn run_again(service: &Service) {
+    wait_for_locks(service);
+    service.run(&Run::default()).unwrap();
 }
 
 /// Give a message for one@ and two@ to two servers of a domain. The results are who has it, and
@@ -153,6 +170,9 @@ fn a_backup_takes_what_the_first_server_puts_off() {
         ("220", "451 4.3.2 busy", true),
         ("220", "", true),
         ("EHLO", "451 4.3.2 busy", true),
+        // These say that the host takes no mail at all.
+        ("220", "554 5.3.2 no", true),
+        ("EHLO", "550 5.7.1 no", true),
         ("STARTTLS", "421 4.7.0 busy", true),
         ("STARTTLS", "", true),
         ("MAIL", "451 4.3.0 later", true),
@@ -182,8 +202,6 @@ fn a_backup_gets_nothing_that_the_first_server_refused_or_may_have() {
     let folder = Folder::new("final");
     let service = folder.service(9);
     for (place, reply, code) in [
-        ("220", "554 5.3.2 no", 554),
-        ("EHLO", "550 5.7.1 no", 550),
         ("MAIL", "550 5.7.1 no", 550),
         ("RCPT", "550 5.1.1 no", 550),
         ("DATA", "554 5.6.0 no", 554),
@@ -214,6 +232,21 @@ fn a_backup_gets_nothing_that_the_first_server_refused_or_may_have() {
     assert_eq!(second.count("RCPT TO:<one@"), 0);
 }
 
+/// What no host of a domain wants goes back at once, and waits while one of them is only busy.
+#[test]
+fn hosts_that_take_no_mail() {
+    let folder = Folder::new("nowhere");
+    let service = folder.service(9);
+    let no = "554 5.3.2 no";
+    for (replies, code) in [([no, no], 554), ([no, "421 4.3.2 busy"], 421), (["421 4.3.2 busy", no], 421)] {
+        let [first, second] = replies.map(|reply| Stand::new(move |line| (line == "220").then_some(reply)));
+        service.lost.borrow_mut().clear();
+        let (sent, refused) = pass_on(&service, [first.port, second.port]);
+        let codes: Vec<_> = refused.iter().map(|(_, reply)| reply.code).collect();
+        assert_eq!((sent.as_str(), &codes[..]), ("", &[code, code][..]), "{replies:?}");
+    }
+}
+
 /// The next message goes to the best server first again, and one that gives no service is not asked
 /// a second time in one run.
 #[test]
@@ -242,6 +275,78 @@ fn the_best_server_is_kept() {
         assert_eq!((sent.as_str(), refused.len()), ("one", 1));
     }
     assert_eq!((second.count("EHLO"), second.count("RSET")), (1, 1));
+}
+
+/// A message whose senders cannot get their names waits for the table, and has the names when it goes.
+#[test]
+fn a_table_that_comes_later() {
+    let folder = Folder::new("senders");
+    let relay = Stand::new(|_| None);
+    let text = b"Received: x\nFrom: Ann (a\n b) <ann>\nTo: bob\nSubject: s\n\nFrom: ann\n\nend\n";
+    for (unnamed, from, to) in [
+        (Unnamed::All, "From: Ann (a\r\n b) <A.Nn@big.example>\r\nTo: bob@", "\r\nSubject: s\r\n\r\nFrom: ann\r\n\r\nend\r\n.\r\n"),
+        (Unnamed::From, "<A.Nn@big.example>\r\nTo: bob\r\n", "end"),
+        (Unnamed::Nothing, "<A.Nn@big.example>\r\nTo: bob\r\n", "end"),
+    ] {
+        relay.got.lock().unwrap().clear();
+        let table = folder.0.join("senders");
+        let _ = std::fs::remove_file(&table);
+        let mut message = Saved::from(text).unwrap();
+        let first = Envelope { unnamed: Some(unnamed), ..envelope(&["one@example.invalid"], None, 0) };
+        let service = folder.service(relay.port);
+        service.queue.keep(&first, &mut message).unwrap();
+        // Neither without the table, nor with a wrong line in it.
+        for (line, why) in [(None, "senders: "), (Some("ann\t/senders\n"), "directly to files")] {
+            line.into_iter().for_each(|line| std::fs::write(&table, line).unwrap());
+            let service = folder.service(relay.port);
+            run_again(&service);
+            let left = service.queue.envelope("X1").unwrap();
+            assert!(left.reason.contains("451 4.3.5") && left.reason.contains(why), "{}", left.reason);
+            assert_eq!((left.unnamed, left.recipients.len()), (Some(unnamed), 1));
+        }
+        assert_eq!(relay.count("MAIL"), 0);
+        std::fs::write(&table, "ann\tA.Nn@big.example\n").unwrap();
+        let service = folder.service(relay.port);
+        run_again(&service);
+        let left: Vec<_> = service.queue.list().unwrap().iter().map(|id| service.queue.envelope(id)).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let got = relay.got.lock().unwrap().clone();
+        assert!(got.contains(from) && got.contains(to), "{unnamed:?}: {got}");
+    }
+    // One that waits too long goes back to its sender.
+    relay.got.lock().unwrap().clear();
+    std::fs::remove_file(folder.0.join("senders")).unwrap();
+    let old = Envelope { unnamed: Some(Unnamed::All), ..envelope(&["one@example.invalid"], None, 30 * 86400) };
+    let service = folder.service(relay.port);
+    service.queue.keep(&old, &mut Saved::from(text).unwrap()).unwrap();
+    run_again(&service);
+    assert!(service.queue.list().unwrap().is_empty());
+    assert_eq!((relay.count("RCPT TO:<me@example.invalid>"), relay.count("Action: failed")), (1, 1));
+}
+
+/// -Q holds all that it can, and says at the end that something was in the way.
+#[test]
+fn an_entry_that_cannot_be_held() {
+    let folder = Folder::new("hold");
+    let service = folder.service(9);
+    let queue = folder.0.join("queue");
+    for id in ["X1", "X2", "X3", "X4"] {
+        let one = Envelope { id: id.into(), ..envelope(&["one@example.invalid"], None, 0) };
+        service.queue.keep(&one, &mut Saved::from(b"Subject: s\n\nbody\n").unwrap()).unwrap();
+    }
+    std::fs::write(queue.join("qfX2"), "V8\nT1\n").unwrap();
+    std::fs::remove_file(queue.join("dfX3")).unwrap();
+    let held = |id: &str| service.queue.envelope(id).unwrap().held;
+    wait_for_locks(&service);
+    let e = service.hold(&Run::default(), Some("odd")).unwrap_err();
+    assert!(e.to_string().starts_with("2 messages"), "{e}");
+    assert_eq!([held("X1"), held("X4")], [Some("odd".into()), Some("odd".into())]);
+    // One that nobody asked for is not in the way.
+    let words = ["sendmail", "-qQ", "-qIX4", "-Q"].map(Into::into);
+    let set = options::read(&words).unwrap().unwrap();
+    wait_for_locks(&service);
+    service.hold(set.run.as_ref().unwrap(), None).unwrap();
+    assert_eq!([held("X1"), held("X4")], [Some("odd".into()), None]);
 }
 
 /// Wherever a run ends, the next one makes the report that the sender did not get. Nobody gets the
@@ -282,7 +387,7 @@ fn a_run_that_ends_loses_no_report() {
                 service.open.take();
                 busy.store(false, Ordering::SeqCst);
                 for _ in 0..2 {
-                    folder.service(relay.port).run(&Run::default()).unwrap();
+                    run_again(&folder.service(relay.port));
                 }
                 let got = relay.got.lock().unwrap().clone();
                 let case = format!("{to:?}, {wait}, the end after {writes}: {got}");

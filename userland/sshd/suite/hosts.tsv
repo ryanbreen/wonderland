@@ -2,4 +2,3 @@ show	stdout	freebsd
 show-connection	stdout	freebsd
 show-refusal	stdout	freebsd
 show-logins	stdout	freebsd
-no-pam-line	golden	freebsd

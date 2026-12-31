@@ -117,7 +117,7 @@ terminal	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142
 help	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted --help manual: own words	parted 3.6-5+deb13u1
 version	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted --version manual: own name and version	parted 3.6-5+deb13u1
 help-command	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -s disk help mkpart manual: own words	parted 3.6-5+deb13u1
-other-table	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -s disk print manual: the reference shows the partitions of a BSD disk label, which ours does not read	parted 3.6-5+deb13u1
+other-table	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -s disk print manual: the disk has the mark of a BSD disk label and nothing else of one, which the reference takes for an empty label	parted 3.6-5+deb13u1
 option-wrong	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -x manual: the usage text after the error is the reference's own	parted 3.6-5+deb13u1
 rescue-no-answer	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted disk rm 5 rescue 81s 150s manual: ours writes nothing without an answer, and looks only for what starts in the range	parted 3.6-5+deb13u1
 rescue-script	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -s disk rm 5 rescue 81s 150s manual: ours writes nothing without an answer, and looks only for what starts in the range	parted 3.6-5+deb13u1
@@ -142,3 +142,13 @@ resizepart-no-words	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a525
 set-no-words	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted	parted 3.6-5+deb13u1
 toggle-no-words	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted	parted 3.6-5+deb13u1
 free-early	sha256:5cb8dfbc158795c93de9ad0ceaa64db6879177ef80bc33ec2a52534287a51142 parted -s disk unit s print free manual: ours shows as free only what the table can use	parted 3.6-5+deb13u1
+others-print	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+make-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted manual: parted -s -a none disk mklabel sun mkpart ext2 0% 50%; ours also warns that the partition starts where the label is, as parted(8) says	parted 3.6-5+deb13u1
+make-dvh	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+make-bsd	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+make-mac	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+make-atari	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+change-amiga	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+change-pc98	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+mklabel-loop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1
+make-pc98-amiga	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 parted	parted 3.6-5+deb13u1

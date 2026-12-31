@@ -124,6 +124,11 @@ impl Entry<'_> {
         Self::look_up(abi::AT_FDCWD, path, abi::AT_SYMLINK_NOFOLLOW)
     }
 
+    /// The status of a name in an open folder, in the same way.
+    pub(crate) fn status_in(folder: &File, name: &CStr) -> io::Result<Status> {
+        Self::look_up(folder.as_raw_fd(), name, abi::AT_SYMLINK_NOFOLLOW)
+    }
+
     fn look_up(dir: i32, name: &CStr, flags: i32) -> io::Result<Status> {
         let mut out = MaybeUninit::<abi::Stat>::zeroed();
         // SAFETY: `name` ends in a NUL, and `out` has the size of the record. A signal

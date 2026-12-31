@@ -92,7 +92,7 @@ DenyGroups, and AllowGroups, in this order.
 .B AuthenticationMethods LIST ... | any *
 What a login takes (default any, which is any one method). A LIST has methods with commas
 between them, and the client must do all of one LIST, in its order. The methods are publickey,
-password, keyboard\-interactive, and none. publickey,publickey asks for two different keys.
+password, keyboard\-interactive, gssapi\-with\-mic, gssapi\-keyex, and none. publickey,publickey asks for two different keys.
 Certificates count as publickey, and options of all the keys hold. keyboard\-interactive:pam is
 the same as keyboard\-interactive, and with another word after the colon nobody gets past the step. A LIST with a method that
 is turned off is named in the log and left out, and with no LIST left sshd does not start.
@@ -181,6 +181,27 @@ and nothing else, with the options of sftp\-server(8) that follow it.
 Where a forwarded port listens: on the loopback addresses (no, the default), on
 all addresses (yes), or on the address that the client names.
 .TP
+.B GSSAPIAuthentication yes|no *
+Let users log in with a ticket of Kerberos (default no). See KERBEROS in sshd(8).
+.TP
+.B GSSAPICleanupCredentials yes|no
+Take away the tickets that a user gave to the session when the connection ends (default yes). KERBEROS in sshd(8) says when they stay all the same.
+.TP
+.B GSSAPIKexAlgorithms LIST
+The exchanges with a ticket (default gss\-group14\-sha256\-, gss\-group16\-sha512\-, gss\-nistp256\-sha256\-,
+gss\-curve25519\-sha256\-, gss\-group14\-sha1\-, and gss\-gex\-sha1\-). There is also gss\-group1\-sha1\-, which is weak.
+.TP
+.B GSSAPIKeyExchange yes|no
+Let a ticket prove who the server is, in the place of its host key (default no).
+.TP
+.B GSSAPIStoreCredentialsOnRekey yes|no
+When a client that gave tickets comes with newer ones, put them in the place of the old (default no). The client
+needs GSSAPIRenewalForcesRekey.
+.TP
+.B GSSAPIStrictAcceptorCheck yes|no
+Take only tickets for host/NAME with the name of this machine (default yes). With no, each key in the keytab counts, which a machine with several names needs.
+For a password, each host/NAME in the keytab counts with both.
+.TP
 .B HostCertificate FILE
 A certificate of a host key, for clients that know its authority (default none).
 There can be one for each key. A file that is missing, is not a certificate, or
@@ -214,6 +235,16 @@ adds to the conditions of the block.
 Whether clients can use the method keyboard\-interactive (default yes). As in OpenSSH, it asks
 something only with UsePAM yes: for the password, and for a new one when the old one is too old. On a system with rules in pam.d(5), their modules ask.
 Without that, nobody logs in with it, whatever this line says.
+.TP
+.B KerberosAuthentication yes|no *
+Ask the realm whether a password is right (default no). It has to be on together with PasswordAuthentication. The user is
+the one of the same name in the realm of this machine.
+.TP
+.B KerberosOrLocalPasswd yes|no
+When the realm says no, check the password here too (default yes).
+.TP
+.B KerberosTicketCleanup yes|no
+Take away the tickets of such a login when the connection ends (default yes).
 .TP
 .B ListenAddress ADDRESS[:PORT]
 An address to listen on, or a name for one or several (default every address). An
@@ -316,7 +347,7 @@ password or key.
 .TP
 .B PermitTunnel yes|point\-to\-point|ethernet|no *
 Which tunnels a client can have (ssh \-w, default no): of packets, by a tun device, with point\-to\-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the
-device as the user, on Linux only. See Forwarding in sshd(8).
+device as the user, on Linux and Breenix only. See Forwarding in sshd(8).
 .TP
 .B PermitTTY yes|no *
 With no, a session gets no terminal.
@@ -485,8 +516,6 @@ The log has SHA\-256 fingerprints.
 .TP
 .BR HostbasedAuthentication " yes, " HostbasedUsesNameFromPacketOnly ", " IgnoreRhosts ", " IgnoreUserKnownHosts
 .TP
-.B GSSAPI* and Kerberos*
-.TP
 .BR IPQoS ", " ModuliFile ", " SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
 .TP
 .BR UseBlocklist " yes"
@@ -499,9 +528,9 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 .SH LINES THAT STOP THE START
 .TP
-.BR UsePAM " yes, on FreeBSD"
-sshd does not ask PAM, so the rules in /etc/pam.d/sshd would not be applied. A configuration without a UsePAM line stops the start there too,
-because the system's own sshd then asks PAM. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
+.BR UsePAM " yes, on FreeBSD without rules"
+The system has no rules of PAM, neither in /etc nor in /usr/local/etc. A configuration without a UsePAM line stops the start there too,
+because it means yes on FreeBSD. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
 .TP
 .B HostKeyAlgorithms
 A list without any algorithm that sshd has. The message names those.
@@ -518,7 +547,7 @@ An unknown keyword, a value that is not one, and a Match block with a keyword
 that is for the whole server stop the start too, as in OpenSSH.
 .SH HOSTS
 On FreeBSD some defaults are other ones, as the sshd of that system has them: PasswordAuthentication no, PermitRootLogin no,
-PidFile /var/run/sshd.pid, and XAuthLocation /usr/local/bin/xauth. sshd starts only with the line UsePAM no, and then the
+UsePAM yes, PidFile /var/run/sshd.pid, and XAuthLocation /usr/local/bin/xauth. So passwords come with the questions of PAM. With UsePAM no the
 rules in /etc/pam.d/sshd are not applied, and only PasswordAuthentication yes lets users in with a password. sshd(8) says more under HOSTS.
 .SH EXAMPLES
 Keys only, and no login of root:

@@ -77,8 +77,8 @@ class Server:
     """Our sshd with these lines of configuration, in the foreground."""
 
     def __init__(self, *lines):
-        text = [f"Port {PORT}", "ListenAddress 127.0.0.1", "PidFile none", "PerSourcePenalties no", "UsePAM no",
-                f"HostKey {HOME}/host", *lines]
+        text = [f"Port {PORT}", "ListenAddress 127.0.0.1", "PidFile none", "PerSourcePenalties no",
+                f"HostKey {HOME}/host", *lines, "UsePAM no"]
         (HOME / "config").write_text("\n".join(text) + "\n")
         with open(LOG, "wb") as log:
             self.process = subprocess.Popen([BINS / "sshd", "-D", "-e", "-f", HOME / "config"], stderr=log,
@@ -341,20 +341,47 @@ def the_keys_of_the_terminal():
 
 
 @scene
-def no_rules_of_pam():
-    # A configuration that asks for PAM, and one that does not say, start nothing, and tell what to write.
+def rules_of_pam():
+    # PAM decides, with the line that says so and without one, as at the system's sshd.
     config = HOME / "config"
     for line in ("UsePAM yes", "#UsePAM no", ""):
         config.write_text(f"Port {PORT}\nHostKey {HOME}/host\nPidFile none\n{line}\n")
-        for option in ("-t", "-T", "-D", "-i"):
-            done = subprocess.run([BINS / "sshd", option, "-e", "-f", config], capture_output=True, text=True,
-                                  stdin=subprocess.DEVNULL, timeout=5)
-            assert (done.returncode, done.stdout) == (255, ""), (line, option, done)
-            assert "Write UsePAM no" in done.stderr and "/etc/pam.d/sshd" in done.stderr, (line, option, done)
-        sh(BINS / "sshd", "-t", "-f", config, "-o", "UsePAM=no")
-    with Server():
-        inside(ssh("una", WHO), "una")
-        assert "PAM" not in LOG.read_text(), LOG.read_text()
+        done = sh(BINS / "sshd", "-t", "-f", config)
+        assert done.stdout + done.stderr == "", (line, done)
+    rules, access = Path("/etc/pam.d/sshd"), Path("/etc/login.access")
+    before = rules.read_text(), access.read_text() if access.exists() else ""
+    closed = Path("/var/run/nologin")
+    try:
+        with Server("UsePAM yes"):
+            for user in ("una", "star"):
+                inside(ssh(user, WHO), user)
+            for user in ("shut", "gone"):
+                outside(ssh(user, WHO))
+            inside(ssh("una", WHO, answers=["una-pw"], method="keyboard-interactive"), "una")
+            for user, word in (("una", "ben-pw"), ("una", ""), ("shut", "shut-pw"), ("gone", "gone-pw"), ("star", "star-pw"),
+                               ("not-there", "una-pw")):
+                outside(ssh(user, WHO, answers=[word], method="keyboard-interactive"))
+            # The class of the user still sets the limits and the mask.
+            done = ssh("una", "umask; ps -o class= -p $$")
+            assert done.stdout == "0022\ndefault\n", done
+            closed.write_text("closed for today\n")
+            outside(ssh("una", WHO))
+            closed.unlink()
+            access.write_text("-:una:127.0.0.1\n")
+            outside(ssh("una", WHO))
+            inside(ssh("ben", WHO), "ben")
+            access.write_text(before[1])
+            # What is not here lets nobody in.
+            rules.write_text(before[0] + "account required pam_not_here.so\n")
+            outside(ssh("una", WHO))
+            rules.write_text(before[0] + "account requird pam_permit.so\n")
+            outside(ssh("una", WHO))
+            rules.write_text(before[0])
+            inside(ssh("una", WHO), "una")
+    finally:
+        closed.unlink(missing_ok=True)
+        rules.write_text(before[0])
+        access.write_text(before[1])
 
 
 def processes():
@@ -525,14 +552,13 @@ def the_service():
         time.sleep(0.5)
         assert pid.read_text() == first
         inside(ssh("una", WHO), "una")
-        for text, why in (("UsePAM no\nNonsense yes\n", "Nonsense"), (f"HostKey {HOME}/host\n", "Write UsePAM no")):
-            config.write_text(text)
-            for word in ("configtest", "restart", "reload"):
-                done = sh("service", "wonderland_sshd", word, check=False)
-                assert done.returncode and why in done.stderr, (word, done)
-            # The one with the old configuration goes on.
-            assert pid.read_text() == first
-            inside(ssh("una", WHO), "una")
+        config.write_text("UsePAM no\nNonsense yes\n")
+        for word in ("configtest", "restart", "reload"):
+            done = sh("service", "wonderland_sshd", word, check=False)
+            assert done.returncode and "Nonsense" in done.stderr, (word, done)
+        # The one with the old configuration goes on.
+        assert pid.read_text() == first
+        inside(ssh("una", WHO), "una")
         # The configuration, which can be the system's too, stays as it is with the line in rc.conf.
         sh("sysrc", "wonderland_sshd_flags=-o UsePAM=no")
         sh("service", "wonderland_sshd", "configtest")
