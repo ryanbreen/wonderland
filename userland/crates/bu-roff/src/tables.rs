@@ -1,6 +1,6 @@
 //! The language of tbl(1): the options, formats, and data of a table, as the
 //! formatter and the tbl command read them.
-use std::vec::IntoIter;
+use std::{rc::Rc, vec::IntoIter};
 
 /// The most columns or lines that one number in a table can ask for. No page
 /// needs as many, and each takes memory.
@@ -56,7 +56,7 @@ pub struct Key {
 /// after the last.
 #[derive(Clone, Debug, Default)]
 pub struct Format {
-    pub keys: Vec<Key>,
+    pub keys: Vec<Rc<Key>>,
     pub bars: Vec<u8>,
 }
 
@@ -71,7 +71,7 @@ pub enum Cell {
 #[derive(Clone, Debug)]
 pub enum Part {
     /// A row's format, its data, and their line in the file.
-    Row(Format, Vec<Cell>, usize),
+    Row(Rc<Format>, Vec<Cell>, usize),
     /// A line across the table, or two.
     Rule(bool),
     Request(String),
@@ -81,7 +81,7 @@ pub enum Part {
 pub struct Table {
     pub options: Options,
     /// The formats of every part of it.
-    pub formats: Vec<Format>,
+    pub formats: Vec<Rc<Format>>,
     pub parts: Vec<Part>,
     /// The line of the file where its data start.
     pub line: usize,
@@ -112,10 +112,17 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
     let mut all_formats = formats_now.clone();
     let mut parts = vec![];
     let mut row = 0;
+    // Every row has a place for every column.
+    let widest = |formats: &[Rc<Format>]| formats.iter().map(|f| f.keys.len()).max();
+    let mut columns = widest(&all_formats).unwrap_or(1);
     while let Some(line) = lines.next() {
+        if parts.len().saturating_mul(columns) > 1_000_000 {
+            return Err("too many entries".into());
+        }
         if line.starts_with(".T&") {
             formats_now = formats(lines)?;
             all_formats.extend(formats_now.iter().cloned());
+            columns = columns.max(widest(&formats_now).unwrap_or(1));
             row = 0;
             continue;
         }
@@ -126,7 +133,7 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
             continue;
         }
         // A format of lines alone takes no data.
-        let most = formats_now.iter().map(|f| f.keys.len()).max();
+        let most = widest(&formats_now);
         while let Some(format) = formats_now.get(row) {
             let whole = Some(format.keys.len()) == most;
             if !whole || !format.keys.iter().all(|key| is_rule(key.kind)) {
@@ -154,11 +161,6 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
         .any(|p| matches!(p, Part::Row(..) | Part::Rule(_)))
     {
         return Err("no real data".into());
-    }
-    // Every row has a place for every column.
-    let columns = all_formats.iter().map(|f| f.keys.len()).max().unwrap_or(1);
-    if parts.len().saturating_mul(columns) > 1_000_000 {
-        return Err("too many entries".into());
     }
     Ok(Table {
         options: choices,
@@ -281,7 +283,7 @@ fn name(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
 }
 
 /// Read formats from the start of `lines`. The last one ends in a period.
-fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Format>, String> {
+fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Rc<Format>>, String> {
     let mut rows = vec![];
     for line in lines.by_ref() {
         let mut row = Format::default();
@@ -298,7 +300,7 @@ fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Format>, String> {
                 }
                 ',' => {
                     row.bars.push(std::mem::take(&mut bars));
-                    rows.push(std::mem::take(&mut row));
+                    rows.push(Rc::new(std::mem::take(&mut row)));
                     continue;
                 }
                 '.' => {
@@ -380,11 +382,11 @@ fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Format>, String> {
                     _ => break,
                 }
             }
-            row.keys.push(key);
+            row.keys.push(key.into());
         }
         if !row.keys.is_empty() || bars > 0 {
             row.bars.push(bars.min(2));
-            rows.push(row);
+            rows.push(row.into());
         }
         if finished {
             return if rows.iter().all(|row| row.keys.is_empty()) {

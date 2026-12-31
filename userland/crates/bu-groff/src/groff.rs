@@ -309,7 +309,7 @@ pub fn convert(
         }
         Device::Html => {
             let mut plan = grohtml::plan(options)?;
-            plan.stranger = context.reach.is_strict();
+            plan.reach = context.reach.clone();
             grohtml::convert(plan, &input)
         }
         _ => grotty::convert(grotty::plan(options), &input),

@@ -9,6 +9,7 @@ use super::{
 };
 use crate::tables::{self, is_rule, Boxed, Cell, Format, Key, Options, Table, MOST};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 #[derive(Clone, Debug)]
 enum Content {
@@ -37,7 +38,7 @@ struct Entry {
     span: usize,
     /// How many the entry above covers that this one goes on with.
     covers: usize,
-    key: Key,
+    key: Rc<Key>,
     width: i64,
 }
 
@@ -195,6 +196,9 @@ impl Troff<'_> {
         // What eqn defines for the row that follows, which has to be there to measure it.
         let mut equation: Option<String> = None;
         for part in parts {
+            if !self.pay(0) {
+                return Ok(());
+            }
             if let tables::Part::Request(line) = &part {
                 if line == EQUATION {
                     equation = Some(String::new());
@@ -248,10 +252,11 @@ impl Troff<'_> {
         let mut last = None;
         // Data past the format's columns are at the left of columns.
         let mut keys = format.keys.clone();
-        keys.resize_with(count.max(keys.len()), || Key {
+        let left = Key {
             kind: 'l',
             ..Key::default()
-        });
+        };
+        keys.resize(count.max(keys.len()), left.into());
         for (i, key) in keys.iter().enumerate() {
             if key.kind == 's' && last.is_some() {
                 let at: usize = last.unwrap_or(0);
@@ -430,7 +435,7 @@ impl Troff<'_> {
     /// table's data start at `line`.
     fn columns(
         &mut self,
-        formats: &[Format],
+        formats: &[Rc<Format>],
         parts: &mut [Part],
         count: usize,
         choices: &Options,
@@ -619,6 +624,9 @@ impl Troff<'_> {
         }
         let mut after = lines.len().saturating_sub(1);
         for (i, part) in parts.iter().enumerate() {
+            if !self.pay(0) {
+                return;
+            }
             let next = parts[i + 1..].iter().find_map(|p| match p {
                 Part::Row(row) => Some(row),
                 _ => None,

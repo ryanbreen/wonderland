@@ -10,8 +10,11 @@ use crate::{
     source,
 };
 use bu_opt::{Arg::*, Spec};
-use bu_roff::tables::{self, is_rule, Boxed, Cell, Format, Key, Options, Part, Table, MOST};
-use std::{ffi::OsString, fmt::Write as _, io::Write, process::ExitCode};
+use bu_roff::{
+    tables::{self, is_rule, Boxed, Cell, Format, Key, Options, Part, Table, MOST},
+    Reach,
+};
+use std::{ffi::OsString, fmt::Write as _, io::Write, process::ExitCode, rc::Rc};
 
 /// Characters that can stand around an argument, and mean nothing in it.
 const AROUND: &str = "'\"@~^`!|;_\u{2}\u{3}\u{5}\u{6}";
@@ -35,7 +38,7 @@ enum Content {
 struct Entry {
     content: Content,
     span: usize,
-    key: Key,
+    key: Rc<Key>,
     /// The row where it starts.
     top: usize,
 }
@@ -112,26 +115,43 @@ struct Tables {
     out: String,
     count: usize,
     options: Options,
-    formats: Vec<Format>,
+    formats: Vec<Rc<Format>>,
+    reach: Reach,
+    /// The table is too much for a stranger's page.
+    spent: bool,
 }
 
 impl Tables {
     fn line(&mut self, line: &str) {
-        self.out.push_str(line);
-        self.out.push('\n');
+        if self.pay() {
+            self.out.push_str(line);
+            self.out.push('\n');
+        }
     }
 
-    fn keys(&self, column: usize) -> impl Iterator<Item = &Key> {
+    fn pay(&mut self) -> bool {
+        self.spent |= !self.reach.pay(0);
+        !self.spent
+    }
+
+    fn keys(&self, column: usize) -> impl Iterator<Item = &Rc<Key>> {
         self.formats.iter().filter_map(move |f| f.keys.get(column))
     }
 
     /// Give every entry its place.
-    fn pieces(&self, parts: Vec<Part>, problems: &mut Vec<(usize, String)>) -> Vec<Piece> {
+    fn pieces(&mut self, parts: Vec<Part>, problems: &mut Vec<(usize, String)>) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::with_capacity(parts.len());
         // The entries that are open above the next row, by column.
         let mut open: Vec<Option<(usize, usize)>> = vec![None; self.count];
         let mut first = true;
+        let left = Rc::new(Key {
+            kind: 'l',
+            ..Key::default()
+        });
         for part in parts {
+            if !self.pay() {
+                break;
+            }
             let (format, cells, line) = match part {
                 Part::Rule(double) => {
                     pieces.push(Piece::Rule(double));
@@ -148,11 +168,7 @@ impl Tables {
             let mut entries: Vec<Option<Entry>> = Vec::with_capacity(self.count);
             let mut last = None;
             for column in 0..self.count {
-                let left = || Key {
-                    kind: 'l',
-                    ..Key::default()
-                };
-                let key = format.keys.get(column).cloned().unwrap_or_else(left);
+                let key = format.keys.get(column).unwrap_or(&left).clone();
                 if let (true, Some(last)) = (key.kind == 's', last) {
                     // Its data, if any, have no place.
                     if let Some(Some(entry)) = entries.get_mut::<usize>(last) {
@@ -1050,7 +1066,7 @@ impl Tables {
         self.line(&format!(
             ".br\n.nr TW 1\n.output x X devtag:.table {place} {whole}"
         ));
-        for (at, row, above) in &rows {
+        for (i, (at, row, above)) in rows.iter().enumerate() {
             self.line(".output x X devtag:.tr");
             for (column, entry) in row.entries.iter().enumerate() {
                 let Some(entry) = entry.as_ref().filter(|e| e.content != Content::Above) else {
@@ -1061,7 +1077,7 @@ impl Tables {
                     let below = row.entries.get(column).and_then(Option::as_ref);
                     below.is_some_and(|e| e.content == Content::Above && e.top == *at)
                 };
-                let high = 1 + rows.iter().filter(covers).count();
+                let high = 1 + rows[i + 1..].iter().take_while(covers).count();
                 let mut style = String::from("padding:0 .5em;");
                 style += match entry.key.kind {
                     'r' | 'n' => "text-align:right;",
@@ -1174,7 +1190,13 @@ fn undelimited(lines: &[String]) -> Vec<String> {
 }
 
 /// Set the tables of one document.
-fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -> String {
+fn document(
+    name: &str,
+    text: &str,
+    (old, web): (bool, bool),
+    reach: &Reach,
+    err: &mut dyn Write,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut lines = text.split_terminator('\n');
     let mut shown = if name == "-" {
@@ -1261,6 +1283,8 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
                 count,
                 options,
                 formats,
+                reach: reach.clone(),
+                spent: false,
             };
             let mut problems = vec![];
             if web {
@@ -1268,7 +1292,10 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
             } else {
                 tables.table(parts, line, shown, &mut problems);
             }
-            Ok((tables.out, problems))
+            match tables.spent {
+                true => Err("the page holds too much text".into()),
+                false => Ok((tables.out, problems)),
+            }
         });
         match formatted {
             Ok((roff, problems)) => {
@@ -1301,17 +1328,13 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
 
 /// Set the tables of documents, as groff's -t does.
 pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Write) -> bool {
-    run(
-        context.old,
-        context.device == bu_roff::Device::Html,
-        documents,
-        err,
-    );
+    let web = context.device == bu_roff::Device::Html;
+    run((context.old, web), &context.reach, documents, err);
     // A table that cannot be set is left out, and is no failure.
     true
 }
 
-fn run(old: bool, web: bool, documents: &mut [Document], err: &mut dyn Write) {
+fn run(how: (bool, bool), reach: &Reach, documents: &mut [Document], err: &mut dyn Write) {
     for file in documents {
         if !file
             .text
@@ -1320,7 +1343,7 @@ fn run(old: bool, web: bool, documents: &mut [Document], err: &mut dyn Write) {
         {
             continue;
         }
-        let text = document(&file.name, &source::characters(&file.text), old, web, err);
+        let text = document(&file.name, &source::characters(&file.text), how, reach, err);
         file.text = source::bytes(&text);
     }
 }
@@ -1354,7 +1377,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         version,
         |parsed, documents| {
             let old = parsed.options.iter().any(|o| o.name == "C");
-            run(old, false, documents, &mut std::io::stderr());
+            run((old, false), &Reach::Any, documents, &mut std::io::stderr());
             Ok(0)
         },
     )

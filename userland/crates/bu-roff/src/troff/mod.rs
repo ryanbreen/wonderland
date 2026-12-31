@@ -167,7 +167,7 @@ pub struct Settings {
 
 /// A font by its mounting position. The first four are a terminal's only ones, and
 /// a typesetter's four styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Font(u16);
 
 impl Default for Font {
@@ -677,6 +677,12 @@ impl<'a> Troff<'a> {
             if self.top.started {
                 self.eject();
             }
+            if !self.pay(0) {
+                return (Vec::new(), false);
+            }
+        } else if self.settings.reach.is_strict() {
+            // Nobody sees what is there of a stranger's page.
+            return (Vec::new(), false);
         } else if self.top.started {
             if self.man.is_some() && self.dev.tty {
                 self.top.length = self.top.position.max(VERTICAL);

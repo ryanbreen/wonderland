@@ -55,11 +55,32 @@ pub fn parts(line: &[u8], file: &OsStr, previous: Option<&OsStr>, quoted: bool) 
     out
 }
 
+/// How much of a line a value takes that stands at its start, as it is or, without quotes,
+/// with a backslash before some of its characters.
+fn standing(line: &[u8], value: &[u8], quoted: bool) -> Option<usize> {
+    if line.starts_with(value) {
+        return Some(value.len());
+    }
+    let mut at = 0;
+    for c in value {
+        if !quoted && line.get(at) == Some(&b'\\') {
+            at += 1;
+        }
+        if line.get(at) != Some(c) {
+            return None;
+        }
+        at += 1;
+    }
+    Some(at)
+}
+
 /// The line that a handler wrote for a link. Where a whole address or name of the form
 /// stands in it, that is apart from the handler's own text, so that the next shell reads
 /// no command in it. Everything else stays as the handler wrote it, and what the handler
-/// quoted itself is right. There is no line if a part of an address, without quotes, could
-/// be a command.
+/// quoted itself is right. There is no line if a character without quotes could be of a
+/// command, and is one of an address that does not stand in the line as a whole: the
+/// handler can have taken it from there. Two characters that stand side by side in both are
+/// always taken for a part of the address.
 pub fn answer(line: &[u8], form: &[Part]) -> Option<Vec<Part>> {
     let values = form.iter().filter_map(|part| match part {
         Part::Word(value) | Part::Name(value, _) => Some((value.as_slice(), part)),
@@ -74,29 +95,42 @@ pub fn answer(line: &[u8], form: &[Part]) -> Option<Vec<Part>> {
     };
     let mut out = Vec::new();
     let mut own = Vec::new();
+    // The values that stand in the line, and the handler's characters that act on a shell.
+    let mut stand = vec![false; values.len()];
+    let mut acting = Vec::new();
     let mut open = Open::default();
     let mut rest = line;
     while let Some((&c, tail)) = rest.split_first() {
-        let whole = values
-            .iter()
-            .filter(|(value, _)| !open.escaped && rest.starts_with(value))
-            .max_by_key(|(value, _)| value.len());
-        if let Some((value, part)) = whole {
+        let quoted = open.quote().is_some();
+        let whole = values.iter().enumerate().filter(|_| !open.escaped);
+        let whole = whole
+            .filter_map(|(i, (value, part))| Some((standing(rest, value, quoted)?, i, part)))
+            .max_by_key(|(length, ..)| *length);
+        if let Some((length, i, part)) = whole {
+            stand[i] = true;
             out.push(Part::Text(std::mem::take(&mut own)));
             out.push(match part {
                 Part::Name(name, _) => Part::Name(name.clone(), false),
                 part => (*part).clone(),
             });
-            rest = &rest[value.len()..];
+            rest = &rest[length..];
             continue;
         }
         let before = own.last().is_some_and(|&b| has([b, c]));
         if open.acts(c) && (before || tail.first().is_some_and(|&a| has([c, a]))) {
             return None;
         }
+        // Between two words, a blank does no harm.
+        if open.acts(c) && !b" \t".contains(&c) {
+            acting.push(c);
+        }
         open.take_up(c);
         own.push(c);
         rest = tail;
+    }
+    let mut absent = values.iter().zip(stand).filter(|(_, stands)| !stands);
+    if absent.any(|((value, _), _)| value.iter().any(|c| acting.contains(c))) {
+        return None;
     }
     out.push(Part::Text(own));
     Some(out)
@@ -339,6 +373,34 @@ mod tests {
                 assert_eq!(seen, format!("[y{part}]").as_bytes());
             }
         }
+    }
+
+    /// What a handler takes from an address can be a single character, or stand beside others
+    /// than there.
+    #[test]
+    fn a_character_of_an_address_is_no_command() {
+        let asked =
+            |uri: &str, line: &str| answer(line.as_bytes(), &[Part::Word(uri.into())]).is_some();
+        for c in [";", "|", "&", "`", "$", "(", ")", "<", ">", "\n"] {
+            let uri = format!("telnet://{c}:reboot");
+            for line in ["telnet {} reboot", "echo y{} id", "telnet reboot {}"] {
+                assert!(!asked(&uri, &line.replace("{}", c)), "{c} {line}");
+            }
+            // In quotes, it is a word.
+            assert!(asked(&uri, &format!("telnet '{c}' 'reboot'")), "{c}");
+        }
+        for line in ["echo y; id", "echo y 2>&1; id"] {
+            assert!(!asked("foo:x;id", line), "{line}");
+        }
+        // The handler's own characters stay, with the whole address and with a harmless part.
+        for line in [
+            "a 'h:x;y' 2>&1 | b &",
+            "a h:x\\;y 2>&1 | b &",
+            "a x 2>&1 | b &",
+        ] {
+            assert!(asked("h:x;y", line), "{line}");
+        }
+        assert!(!asked("telnet://;:reboot", "telnet \"$(cat ;)\" reboot"));
     }
 
     #[test]

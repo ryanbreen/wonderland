@@ -1,7 +1,11 @@
 //! Terminal output: rows of characters, with bold, underlining, and color as
 //! ECMA-48 sequences or as overstrikes.
 use super::{layout::Style, Device, Font, HORIZONTAL, VERTICAL};
-use std::{collections::BTreeMap, rc::Rc};
+use crate::Reach;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    rc::Rc,
+};
 
 /// How to print on a terminal, as grotty(1)'s options say.
 #[derive(Clone, Copy, Debug, Default)]
@@ -79,6 +83,7 @@ pub struct Attributes {
 #[derive(Debug, Default)]
 pub struct Sheet {
     cells: Vec<Cell>,
+    looks: Looks,
     /// The arms of the lines through each row and column, and how they look.
     lines: BTreeMap<(i64, i64), (u8, Style)>,
 }
@@ -111,14 +116,14 @@ impl Sheet {
             fill: look.fill,
             ..Style::default()
         };
-        self.cell(h, v, text.clone(), style, false)
+        self.cell(h, v, text, style, false)
     }
 
     pub(crate) fn cell(
         &mut self,
         h: i64,
         v: i64,
-        text: Rc<str>,
+        text: &str,
         style: Style,
         link: bool,
     ) -> Result<(), Outside> {
@@ -129,14 +134,9 @@ impl Sheet {
         if column >= COLUMNS {
             return Err(Outside::Right);
         }
-        self.cells.push(Cell {
-            row,
-            column,
-            text,
-            style,
-            link,
-            ink: false,
-        });
+        let what = if link { What::Link } else { What::Text };
+        let cell = self.looks.cell(row, column, text, style, what);
+        self.cells.push(cell);
         Ok(())
     }
 
@@ -150,14 +150,8 @@ impl Sheet {
             fill,
             ..Style::default()
         };
-        self.cells.push(Cell {
-            row,
-            column,
-            text: "".into(),
-            style,
-            link: true,
-            ink: true,
-        });
+        let cell = self.looks.cell(row, column, "", style, What::Ink);
+        self.cells.push(cell);
     }
 
     /// Begin the link to an address, or end it when there is none.
@@ -168,7 +162,7 @@ impl Sheet {
         let address = words.next().unwrap_or("").to_owned();
         let more: String = words.map(|word| format!(":{word}")).collect();
         let text = format!("\x1b]8;{more};{address}\x1b\\");
-        self.cell(h, v, text.into(), Style::default(), true)
+        self.cell(h, v, &text, Style::default(), true)
     }
 
     /// Draw a line across or down, both ends included. A terminal has no others.
@@ -238,53 +232,52 @@ impl Sheet {
         Ok(())
     }
 
-    /// The page as text, with at least the rows that `length` has, and leave it empty.
+    /// The page as text, with at least the rows that `length` has, and leave it empty. It ends
+    /// early when it is too much for `reach`.
     pub fn render(
         &mut self,
         length: i64,
         device: Device,
         terminal: Terminal,
         plain: bool,
+        reach: &Reach,
         out: &mut Vec<u8>,
     ) {
         // Lines come before the text over them.
         let lines = std::mem::take(&mut self.lines);
         let lines = lines.into_iter().filter(|_| !terminal.undrawn);
-        let mut cells: Vec<Cell> = lines
-            .map(|((row, column), (arms, style))| Cell {
-                row,
-                column,
-                text: joined(arms, device).to_string().into(),
-                style,
-                link: false,
-                ink: false,
-            })
-            .collect();
-        cells.append(&mut self.cells);
-        cells.sort_by_key(|c| (c.row, c.column, !c.ink));
+        let mut cells = std::mem::take(&mut self.cells);
+        let mut looks = std::mem::take(&mut self.looks);
+        let lines = lines.map(|((row, column), (arms, style))| {
+            let mut space = [0; 4];
+            let text = joined(arms, device).encode_utf8(&mut space);
+            looks.cell(row, column, text, style, What::Text)
+        });
+        cells.splice(..0, lines);
+        cells.sort_by_key(|c| (c.row, c.column, c.what != What::Ink));
         // Text in the same place has its own background.
-        if cells.iter().any(|c| c.ink) {
-            let over: std::collections::HashSet<_> = cells
+        if cells.iter().any(|c| c.what == What::Ink) {
+            let over: HashSet<_> = cells
                 .iter()
-                .filter(|c| !c.link)
+                .filter(|c| c.what == What::Text)
                 .map(|c| (c.row, c.column))
                 .collect();
-            cells.retain(|c| !c.ink || !over.contains(&(c.row, c.column)));
+            cells.retain(|c| c.what != What::Ink || !over.contains(&(c.row, c.column)));
         }
         if terminal.single {
             cells.reverse();
-            cells.dedup_by_key(|c| (c.row, c.column, c.link));
+            cells.dedup_by_key(|c| (c.row, c.column, c.what == What::Text));
             cells.reverse();
         }
         // A page keeps the text below its end, as when `.pl` made it shorter.
-        let last = cells.last().map_or(0, |c| c.row);
+        let last = cells.last().map_or(0, |c| i64::from(c.row));
         let rows = last.max(length / VERTICAL);
         let rows = rows.min(i64::from(i32::MAX) / VERTICAL);
-        if terminal.feeds && last < rows {
-            render(&cells, last, device, terminal, plain, out);
+        let feeds = terminal.feeds && last < rows;
+        let rows = if feeds { last } else { rows };
+        looks.render(&cells, rows, (device, terminal, plain), reach, out);
+        if feeds {
             out.push(b'\x0c');
-        } else {
-            render(&cells, rows, device, terminal, plain, out);
         }
     }
 }
@@ -293,16 +286,75 @@ impl Sheet {
 /// does.
 pub(crate) const COLUMNS: i64 = 32767;
 
-#[derive(Clone, Debug)]
+/// A page has one for each of its characters, so it is small.
+#[derive(Clone, Copy, Debug)]
 struct Cell {
-    row: i64,
-    column: i64,
-    text: Rc<str>,
-    style: Style,
-    /// The text is a hyperlink's control sequence, which takes no room.
-    link: bool,
+    row: i32,
+    column: i16,
+    what: What,
+    /// A character, or a place in `Looks::texts` that comes after all of them.
+    text: u32,
+    /// A place in `Looks::styles`.
+    style: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    Text,
+    /// A hyperlink's control sequence, which takes no room.
+    Link,
     /// Only the background changes here.
-    ink: bool,
+    Ink,
+}
+
+/// What the cells of a page share.
+#[derive(Debug, Default)]
+struct Looks {
+    styles: Vec<Style>,
+    places: HashMap<Style, u32>,
+    /// The texts that are not one character.
+    texts: Vec<Box<str>>,
+}
+
+/// The first number that is no character.
+const TEXTS: u32 = char::MAX as u32 + 1;
+
+impl Looks {
+    fn cell(&mut self, row: i64, column: i64, text: &str, style: Style, what: What) -> Cell {
+        let next = self.styles.len() as u32;
+        let place = *self.places.entry(style).or_insert(next);
+        if place == next {
+            self.styles.push(style);
+        }
+        let mut chars = text.chars();
+        let text = match (chars.next(), chars.next()) {
+            (Some(c), None) => c.into(),
+            _ => {
+                self.texts.push(text.into());
+                TEXTS + (self.texts.len() - 1) as u32
+            }
+        };
+        Cell {
+            // No page has as many rows.
+            row: row.try_into().unwrap_or(i32::MAX),
+            column: column.clamp(-COLUMNS, COLUMNS) as i16,
+            what,
+            text,
+            style: place,
+        }
+    }
+
+    /// The text of a cell. One character is written to `space`.
+    fn text<'a>(&'a self, cell: &Cell, space: &'a mut [u8; 4]) -> &'a str {
+        match char::from_u32(cell.text) {
+            Some(c) => c.encode_utf8(space),
+            None => &self.texts[(cell.text - TEXTS) as usize],
+        }
+    }
+
+    fn style(&self, cell: &Cell) -> Style {
+        self.styles[cell.style as usize]
+    }
 }
 
 /// The arms of a line in one character's place.
@@ -429,27 +481,29 @@ impl Line {
         self.column = column;
     }
 
-    fn put(&mut self, cell: &Cell) {
-        self.go(cell.column);
-        if cell.ink {
+    fn put(&mut self, cell: &Cell, looks: &Looks) {
+        self.go(cell.column.into());
+        let new = looks.style(cell);
+        if cell.what == What::Ink {
             let mut style = self.style;
-            style.fill = cell.style.fill;
+            style.fill = new.fill;
             return self.restyle(style);
         }
-        self.restyle(cell.style);
-        if cell.link {
+        self.restyle(new);
+        let mut space = [0; 4];
+        let mut shown = looks.text(cell, &mut space);
+        if cell.what == What::Link {
             if !self.terminal.overstrike {
-                self.out += &cell.text;
+                self.out += shown;
             }
             return;
         }
-        let (bold, italic) = (cell.style.font.bold(), cell.style.font.italic());
+        let (bold, italic) = (new.font.bold(), new.font.italic());
         let both = bold && italic;
         let bold = bold && !self.terminal.once && !(both && self.terminal.only_underlined);
         let italic = italic && !self.terminal.bare && !(both && self.terminal.only_bold);
         // The layout counts a mark on its own as a column.
-        let alone = is_mark(&cell.text);
-        let mut shown = &*cell.text;
+        let alone = is_mark(shown);
         if self.terminal.single {
             shown = shown.rsplit('\x08').next().unwrap_or(shown);
         }
@@ -485,21 +539,25 @@ fn is_mark(text: &str) -> bool {
 
 /// A row without fonts. Text printed over other text replaces it, as col(1)
 /// with -b has it.
-fn plain(cells: &[Cell]) -> String {
+fn plain(cells: &[Cell], looks: &Looks) -> String {
     let mut row: BTreeMap<i64, char> = BTreeMap::new();
     let mut marks: Vec<(i64, char)> = Vec::new();
     // A terminal cannot go back past its first column, so all of the row moves along.
-    let shift = cells.first().map_or(0, |cell| cell.column.min(0));
-    for cell in cells.iter().filter(|cell| !cell.link) {
-        let mut column = cell.column - shift;
-        if &*cell.text == "\u{ad}" {
+    let shift = cells
+        .first()
+        .map_or(0, |cell| i64::from(cell.column.min(0)));
+    let mut space = [0; 4];
+    for cell in cells.iter().filter(|cell| cell.what == What::Text) {
+        let mut column = i64::from(cell.column) - shift;
+        let text = looks.text(cell, &mut space);
+        if text == "\u{ad}" {
             continue;
         }
-        if is_mark(&cell.text) {
-            row.extend(cell.text.chars().map(|c| (column, c)));
+        if is_mark(text) {
+            row.extend(text.chars().map(|c| (column, c)));
             continue;
         }
-        for c in cell.text.chars() {
+        for c in text.chars() {
             match (c, crate::character_columns(c)) {
                 ('\x08', _) => column = (column - 1).max(0),
                 (_, 0) => marks.push((column - 1, c)),
@@ -529,39 +587,43 @@ fn plain(cells: &[Cell]) -> String {
     out
 }
 
-/// Print a page of `rows` rows. The cells are in order.
-fn render(
-    cells: &[Cell],
-    rows: i64,
-    device: Device,
-    terminal: Terminal,
-    without_fonts: bool,
-    out: &mut Vec<u8>,
-) {
-    let mut cells = cells.iter().peekable();
-    for row in 1..=rows {
-        let mut line = Line {
-            out: String::new(),
-            column: 0,
-            style: Style::default(),
-            terminal,
-        };
-        if without_fonts {
-            let row: Vec<Cell> =
-                std::iter::from_fn(|| cells.next_if(|c| c.row == row).cloned()).collect();
-            line.out = plain(&row);
-        }
-        while let Some(cell) = cells.next_if(|c| c.row == row) {
-            line.put(cell);
-        }
-        if line.style != Style::default() {
-            line.out += "\x1b[0m";
-        }
-        line.out.push('\n');
-        if device == Device::Latin1 {
-            out.extend(line.out.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
-        } else {
-            out.extend_from_slice(line.out.as_bytes());
+impl Looks {
+    /// Print a page of `rows` rows. The cells are in order.
+    fn render(
+        &self,
+        mut cells: &[Cell],
+        rows: i64,
+        (device, terminal, without_fonts): (Device, Terminal, bool),
+        reach: &Reach,
+        out: &mut Vec<u8>,
+    ) {
+        for row in 1..=rows {
+            if !reach.pay(0) {
+                return;
+            }
+            let mut line = Line {
+                out: String::new(),
+                column: 0,
+                style: Style::default(),
+                terminal,
+            };
+            let count = cells.iter().take_while(|c| i64::from(c.row) == row);
+            let (here, after) = cells.split_at(count.count());
+            cells = after;
+            if without_fonts {
+                line.out = plain(here, self);
+            } else {
+                here.iter().for_each(|cell| line.put(cell, self));
+            }
+            if line.style != Style::default() {
+                line.out += "\x1b[0m";
+            }
+            line.out.push('\n');
+            if device == Device::Latin1 {
+                out.extend(line.out.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
+            } else {
+                out.extend_from_slice(line.out.as_bytes());
+            }
         }
     }
 }

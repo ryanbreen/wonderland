@@ -146,13 +146,13 @@ impl Troff<'_> {
         self.pay(length)
     }
 
-    /// Count text that a macro, a string, or a loop puts into the input.
-    fn pay(&mut self, length: usize) -> bool {
+    /// Count text that a macro, a string, or a loop puts into the input, or that is copied.
+    pub(super) fn pay(&mut self, length: usize) -> bool {
         if self.settings.reach.pay(1 + length / 4) {
             return true;
         }
         if self.fault.is_none() {
-            self.say("fatal error: a loop runs too long, or the macros make too much text");
+            self.say("fatal error: a loop runs too long, or the page holds too much text");
             self.fault = Some(Fault::Failed);
         }
         false
@@ -166,8 +166,10 @@ impl Troff<'_> {
         args: Option<Vec<Text>>,
     ) {
         if self.frames.len() >= DEPTH {
-            self.say("fatal error: input stack limit exceeded (probable infinite loop)");
-            self.fault = Some(Fault::Failed);
+            if self.fault.is_none() {
+                self.say("fatal error: input stack limit exceeded (probable infinite loop)");
+                self.fault = Some(Fault::Failed);
+            }
             return;
         }
         let items = items.into();
@@ -906,6 +908,7 @@ impl Troff<'_> {
         let mut items = items.to_vec();
         // A newline cannot occur in the text, so it ends it.
         items.push(Item::Char('\n'));
+        let depth = self.frames.len();
         self.push_text(items);
         let saved = std::mem::take(&mut self.env.partial);
         let look = self.look();
@@ -916,6 +919,11 @@ impl Troff<'_> {
                 break;
             }
             self.add();
+        }
+        // A table asks for thousands of texts before it reads on.
+        let ended = |frame: &Frame| frame.items.at(frame.pos).is_none();
+        if self.frames.len() == depth + 1 && self.frames.last().is_some_and(ended) {
+            self.frames.pop();
         }
         self.flush_spaces();
         self.tok = tok;

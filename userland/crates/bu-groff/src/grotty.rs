@@ -1,7 +1,7 @@
 //! grotty(1): the formatter's output on a terminal.
 use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
 use bu_opt::{Arg::*, Spec};
-use bu_roff::{Attributes, Device, Sheet, Terminal};
+use bu_roff::{Attributes, Device, Reach, Sheet, Terminal};
 use std::{ffi::OsString, process::ExitCode, rc::Rc};
 
 const NAME: &str = "grotty";
@@ -126,8 +126,14 @@ impl Driver for Grotty {
     }
 
     fn end_page(&mut self, length: i64) {
-        self.sheet
-            .render(length, self.device, self.terminal, false, &mut self.out);
+        self.sheet.render(
+            length,
+            self.device,
+            self.terminal,
+            false,
+            &Reach::Any,
+            &mut self.out,
+        );
     }
 
     fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64 {
@@ -241,7 +247,7 @@ pub fn convert(terminal: Terminal, inputs: &[Input]) -> Result<Converted, String
         plain: Vec::new(),
     };
     for input in inputs {
-        output::drive(input, &mut driver)?;
+        output::drive(input, &mut driver, &Reach::Any)?;
     }
     Ok((driver.out, driver.errors))
 }

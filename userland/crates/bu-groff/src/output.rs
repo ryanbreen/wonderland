@@ -1,7 +1,7 @@
 //! The formatter's output, groff_out(5), as the drivers of the devices read it.
 use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Parsed, Spec};
-use bu_roff::Messages;
+use bu_roff::{Messages, Reach};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
@@ -183,10 +183,11 @@ pub type Input = (String, Vec<u8>);
 pub type Converted = (Vec<u8>, Vec<String>);
 
 /// Read the output of the formatter from `input` and give its parts to `driver`.
-/// The error says what is wrong with it, and at which line.
-pub fn drive((name, input): &Input, driver: &mut dyn Driver) -> Result<(), String> {
+/// The error says what is wrong with it, and at which line, or that what the driver keeps of
+/// a stranger's page is too much for `reach`.
+pub fn drive((name, input): &Input, driver: &mut dyn Driver, reach: &Reach) -> Result<(), String> {
     let mut at = 0;
-    let result = read(input, driver, &mut |line, driver, before| {
+    let result = read(input, driver, reach, &mut |line, driver, before| {
         at = line;
         for error in &mut driver.errors()[before..] {
             *error = format!("{name}:{line}: {error}");
@@ -197,7 +198,12 @@ pub fn drive((name, input): &Input, driver: &mut dyn Driver) -> Result<(), Strin
 
 type EndOfLine<'a> = dyn FnMut(usize, &mut dyn Driver, usize) + 'a;
 
-fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Result<(), String> {
+fn read(
+    input: &[u8],
+    driver: &mut dyn Driver,
+    reach: &Reach,
+    ended: &mut EndOfLine<'_>,
+) -> Result<(), String> {
     let mut state = State {
         thickness: -1,
         ..State::default()
@@ -208,6 +214,9 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
     let (mut known, mut resolved) = (false, false);
     while let Some((at, line)) = lines.next() {
         let bad = |what: &str| Err(what.to_owned());
+        if !reach.pay(0) {
+            return bad("the page holds too much text");
+        }
         let before = driver.errors().len();
         let mut rest = line;
         while let Some((&command, after)) = rest.split_first() {

@@ -47,6 +47,7 @@ pub use file_status::mount_of;
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
+pub mod held;
 pub mod helper;
 pub mod keyring;
 pub mod hoard;

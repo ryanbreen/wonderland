@@ -12,7 +12,7 @@ use bu_man::{
     encoding, page, search,
 };
 use bu_opt::{Arg::*, Parsed, Spec};
-use bu_roff::{Device, Warnings};
+use bu_roff::{Device, Named, Reach, Warnings};
 use find::{Finder, Page, Wanted};
 use std::{
     collections::HashSet,
@@ -22,7 +22,6 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{self, Path, PathBuf},
     process::ExitCode,
-    slice,
 };
 use view::{Encoding, Format, Trouble};
 
@@ -190,6 +189,7 @@ struct Session {
     path_only: bool,
     /// The hierarchies in which pages include others.
     roots: Vec<PathBuf>,
+    named: Named,
     /// What pages outside of any hierarchy are taken to be written for.
     locale: String,
     shown: bool,
@@ -266,8 +266,9 @@ impl Session {
             line.push(b'\n');
             return bu_sys::stdout().write_all(&line);
         }
-        match view::source(found, text, &self.roots) {
-            Ok(source) => self.display(found, &source),
+        let reach = page::reach(&found.file, &found.root, &self.named);
+        match view::source(found, text, &self.roots, reach.clone()) {
+            Ok(source) => self.display(found, &source, reach),
             Err(e) => {
                 self.trouble(found.file.as_os_str(), &e);
                 Ok(())
@@ -275,7 +276,7 @@ impl Session {
         }
     }
 
-    fn display(&mut self, page: &Page, source: &[u8]) -> io::Result<()> {
+    fn display(&mut self, page: &Page, source: &[u8], reach: Reach) -> io::Result<()> {
         let (name, title) = (page.file.as_os_str(), &page.title());
         let file = path::absolute(&page.file).unwrap_or_default();
         let assumed = match page.extension.is_empty() {
@@ -295,7 +296,7 @@ impl Session {
                 source,
                 assumed,
                 encoding::language(&file),
-                page::reach(&page.file, slice::from_ref(&page.root)),
+                reach,
                 &self.format,
             ) {
                 Ok((text, fine)) => {
@@ -320,7 +321,7 @@ impl Session {
             },
         };
         let text = match self.format.width {
-            Some(_) => view::squeeze(&text),
+            Some(_) => view::squeeze(text),
             None => text,
         };
         let shown = match &self.place {
@@ -451,7 +452,7 @@ impl Lookup<'_> {
         let every = self.all || self.regex || self.wildcard || self.everywhere;
         let mut seen = HashSet::new();
         for mut found in pages {
-            let Some((file, text)) = find::resolve(NAME, &found) else {
+            let Some((file, text)) = find::resolve(NAME, &found, &session.named) else {
                 continue;
             };
             if !seen.insert(file.clone()) {
@@ -794,6 +795,7 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
         recode: text(parsed, "recode"),
         path_only,
         roots: roots.to_owned(),
+        named: Named::open(roots),
         locale: text(parsed, "locale")
             .or_else(|| config::locales().pop())
             .unwrap_or_default(),

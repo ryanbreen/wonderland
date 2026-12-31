@@ -345,7 +345,7 @@ impl Troff<'_> {
             style.color = None;
             style.fill = None;
         }
-        if let Err(why) = self.top.sheet.cell(h, v, text, style, false) {
+        if let Err(why) = self.top.sheet.cell(h, v, &text, style, false) {
             self.say(&format!("error: {why}"));
         }
     }
@@ -368,7 +368,15 @@ impl Troff<'_> {
         if wanted {
             let (length, settings) = (self.top.length, self.settings);
             let (device, plain) = (settings.device, settings.plain);
-            sheet.render(length, device, settings.terminal, plain, &mut self.out);
+            let reach = &settings.reach;
+            sheet.render(
+                length,
+                device,
+                settings.terminal,
+                plain,
+                reach,
+                &mut self.out,
+            );
         }
     }
 
@@ -386,6 +394,8 @@ impl Troff<'_> {
     }
 
     pub(crate) fn define(&mut self, name: &str, value: Vec<Item>) {
+        // Appending to a string copies all of it.
+        self.pay(value.len());
         let value: Text = value.into();
         match self.names.get(name) {
             Some(&super::Name::Object(i)) => self.objects[i] = value,

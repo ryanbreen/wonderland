@@ -1521,9 +1521,10 @@ impl Driver for Gropdf {
 
 /// Turn the formatter's output into a document.
 pub fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String> {
+    let reach = plan.reach.clone();
     let mut driver = Gropdf::new(plan);
     for input in inputs {
-        output::drive(input, &mut driver)?;
+        output::drive(input, &mut driver, &reach)?;
     }
     driver.finish()
 }

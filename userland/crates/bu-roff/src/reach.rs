@@ -4,9 +4,10 @@ use std::{
     fmt,
     fs::{self, File},
     io::{self, Read},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
 };
@@ -21,6 +22,11 @@ const STEPS: usize = 20_000_000;
 /// What it costs to open a file, beside a step for each of its bytes.
 const OPENING: usize = 10_000;
 
+/// How many bytes everything that a stranger's page writes and keeps may take: its text on
+/// the way to the output, macros, strings, registers, and all else. A program counts them
+/// when `bu_sys::held::Held` is its allocator.
+const KEPT: usize = 96 << 20;
+
 /// Which files the requests and commands of a document can read.
 #[derive(Clone, Debug, Default)]
 pub enum Reach {
@@ -33,41 +39,198 @@ pub enum Reach {
     Below(Below),
 }
 
-/// The folders of a page, and the steps that are left to it. Copies share the steps.
+/// The folders of a page, and what is left to it. Copies share that.
 #[derive(Clone, Debug)]
 pub struct Below {
-    folders: Vec<PathBuf>,
+    /// Where the names of files are looked up, in order.
+    places: Vec<PathBuf>,
+    folders: Vec<Arc<Folder>>,
     left: Arc<AtomicUsize>,
+    /// The bytes that the program held before the page.
+    before: usize,
+    /// Who can read what is made of the page.
+    readers: Readers,
+    /// Something was asked for that not all of them may read.
+    private: Arc<AtomicBool>,
 }
 
-/// The error for a file that is in none of the folders.
-#[derive(Debug)]
-struct Outside;
+/// Who can read what is made of a page. Only what they may read anyway goes into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readers {
+    /// Only the user.
+    Own,
+    /// Whoever may go into the hierarchy.
+    Hierarchy,
+    Everybody,
+}
 
-impl fmt::Display for Outside {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("it is outside of the page's own folders")
+/// A folder that is open from the start, so that it stays the same one when somebody puts
+/// another, or a link, in its place.
+#[derive(Debug)]
+struct Folder {
+    /// As it was named, and without links.
+    path: PathBuf,
+    real: PathBuf,
+    open: File,
+    /// Everybody may go into it.
+    public: bool,
+}
+
+impl Folder {
+    fn open(path: &Path) -> io::Result<Self> {
+        let real = path.canonicalize()?;
+        let top = Entry {
+            parent: None,
+            name: Path::new("/"),
+        }
+        .pin_directory()?;
+        let mut public = is_open_to_all(&top)?;
+        let rest = real.strip_prefix("/").map_err(io::Error::other)?;
+        Ok(Self {
+            path: path.to_owned(),
+            open: descend(top, rest, &mut public)?,
+            real,
+            public,
+        })
     }
 }
 
-impl std::error::Error for Outside {}
-
-fn outside() -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, Outside)
+/// Whether everybody may go into an open folder.
+fn is_open_to_all(folder: &File) -> io::Result<bool> {
+    Ok(folder.metadata()?.mode() & 0o001 != 0)
 }
 
-/// Whether a file was refused because it is in none of the folders.
-pub fn is_outside(error: &io::Error) -> bool {
-    error.get_ref().is_some_and(|inner| inner.is::<Outside>())
+/// Go down from a folder without following a link. One that somebody has put in the way is
+/// an error. `public` stays true if everybody may go there.
+fn descend(mut place: File, rest: &Path, public: &mut bool) -> io::Result<File> {
+    for part in rest {
+        place = Entry {
+            parent: Some(&place),
+            name: part.as_ref(),
+        }
+        .pin_directory_nofollow()?;
+        *public &= is_open_to_all(&place)?;
+    }
+    Ok(place)
+}
+
+/// Whether everybody may go into a folder.
+pub fn is_public(folder: &Path) -> bool {
+    Folder::open(folder).is_ok_and(|folder| folder.public)
+}
+
+/// The hierarchies that the user names, with -M, MANPATH, or a configuration. They are taken
+/// as they are.
+#[derive(Clone, Debug, Default)]
+pub struct Named(Vec<Arc<Folder>>);
+
+impl Named {
+    /// Open each of them, but for those that cannot be opened.
+    pub fn open(paths: &[PathBuf]) -> Self {
+        let folders = paths.iter().filter(|path| !path.as_os_str().is_empty());
+        let folders = folders.filter_map(|path| Folder::open(path).ok());
+        Self(folders.map(Arc::new).collect())
+    }
+}
+
+/// The folder that a page's own place gives, which the user has not named. One that holds
+/// much more than pages is none, wherever it came from.
+#[derive(Clone, Debug, Default)]
+pub struct Own(Option<Arc<Folder>>);
+
+impl Own {
+    pub fn open(path: &Path) -> Self {
+        let folder = Folder::open(path).ok();
+        Self(folder.filter(|f| !is_common(&f.real)).map(Arc::new))
+    }
+}
+
+/// Whether a folder holds much more than pages: the top one, a home folder, or one for
+/// temporary files.
+pub fn is_common(folder: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().ok();
+    let here = match folder.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => folder,
+    };
+    let Some(folder) = real(here) else {
+        return false;
+    };
+    let Some(above) = folder.parent() else {
+        return true;
+    };
+    let is = |path: &Path| real(path).is_some_and(|path| path == folder);
+    let homes = ["/home", "/Users"].map(Path::new);
+    ["/tmp", "/var/tmp", "/root", "/var/root"]
+        .map(Path::new)
+        .into_iter()
+        .any(is)
+        || is(&std::env::temp_dir())
+        || std::env::var_os("HOME").is_some_and(|home| is(Path::new(&home)))
+        || homes
+            .into_iter()
+            .any(|homes| real(homes).is_some_and(|homes| homes == above))
+}
+
+/// Why a file was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// It is in none of the folders.
+    Outside,
+    /// Not everybody may read it, and what is made of it is for everybody.
+    Private,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Outside => "it is outside of the page's own folders",
+            Self::Private => "not everybody may read it",
+        })
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl From<Refusal> for io::Error {
+    fn from(why: Refusal) -> Self {
+        Self::new(io::ErrorKind::PermissionDenied, why)
+    }
+}
+
+/// Whether a file was refused for one of these reasons.
+pub fn is_refusal(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<Refusal>())
 }
 
 impl Reach {
-    /// The files below these folders.
-    pub fn below(folders: Vec<PathBuf>) -> Self {
+    /// The files below these folders. A name is looked up in `root` first, if there is one.
+    pub fn below(root: Option<&Path>, named: &Named, own: Own) -> Self {
+        let folders: Vec<_> = named.0.iter().cloned().chain(own.0).collect();
+        let root = root.filter(|root| !root.as_os_str().is_empty());
+        let places = folders.iter().map(|folder| folder.path.as_path());
         Self::Below(Below {
+            places: root.into_iter().chain(places).map(Into::into).collect(),
             folders,
             left: Arc::new(AtomicUsize::new(STEPS)),
+            before: bu_sys::held::bytes(),
+            readers: Readers::Own,
+            private: Arc::default(),
         })
+    }
+
+    /// The same for a page of which others can read what is made of it.
+    pub fn for_readers(mut self, readers: Readers) -> Self {
+        if let Self::Below(below) = &mut self {
+            below.readers = readers;
+        }
+        self
+    }
+
+    /// Whether the document asked for a file that not everybody may read, and that was refused
+    /// for this.
+    pub fn is_private(&self) -> bool {
+        matches!(self, Self::Below(below) if below.private.load(Ordering::Relaxed))
     }
 
     /// Whether the document may be a stranger's.
@@ -76,54 +239,51 @@ impl Reach {
     }
 
     /// Take steps of what is left to a page. False means that it has gone on for too long,
-    /// and then there are none left.
+    /// or keeps too much, and then there are none left.
     pub fn pay(&self, steps: usize) -> bool {
-        let Self::Below(Below { left, .. }) = self else {
+        let Self::Below(Below { left, before, .. }) = self else {
             return true;
         };
         // One thread formats a page.
         let rest = left.load(Ordering::Relaxed).checked_sub(steps);
+        let rest = rest.filter(|_| bu_sys::held::bytes().saturating_sub(*before) <= KEPT);
         left.store(rest.unwrap_or(0), Ordering::Relaxed);
         rest.is_some()
     }
 
     /// Open a file by its path from the current folder.
     pub fn open(&self, path: &Path) -> io::Result<File> {
-        let Self::Below(Below { folders, .. }) = self else {
+        let Self::Below(below) = self else {
             return File::open(path);
         };
         regular(path)?;
-        let own = path.canonicalize()?;
-        let below = |folder: &PathBuf| {
-            let folder = folder.canonicalize().ok()?;
-            let rest = own.strip_prefix(&folder).ok()?.to_owned();
-            Some((folder, rest))
+        let real = path.canonicalize()?;
+        let rest = |folder: &Arc<Folder>| {
+            let rest = real.strip_prefix(&folder.real).ok()?.to_owned();
+            Some((folder.clone(), rest))
         };
-        let (folder, rest) = folders.iter().find_map(below).ok_or_else(outside)?;
-        // Go down from there without following a link. One that somebody has put in the way
-        // since is an error, and what is open now decides.
-        let mut place = Entry {
-            parent: None,
-            name: &folder,
+        let found = below.folders.iter().find_map(rest);
+        let (folder, rest) = found.ok_or(Refusal::Outside)?;
+        let (Some(above), Some(name)) = (rest.parent(), rest.file_name()) else {
+            return Err(irregular());
+        };
+        let mut public = folder.public || below.readers == Readers::Hierarchy;
+        let place = descend(folder.open.try_clone()?, above, &mut public)?;
+        // What is open now decides.
+        let file = Entry {
+            parent: Some(&place),
+            name: name.as_ref(),
         }
-        .pin_directory()?;
-        let mut parts = rest.iter().peekable();
-        while let Some(part) = parts.next() {
-            let entry = Entry {
-                parent: Some(&place),
-                name: part.as_ref(),
-            };
-            if parts.peek().is_some() {
-                place = entry.pin_directory_nofollow()?;
-                continue;
-            }
-            let file = entry.open_read(false, false)?;
-            return match file.metadata()?.is_file() {
-                true => Ok(file),
-                false => Err(irregular()),
-            };
+        .open_read(false, false)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(irregular());
         }
-        Err(irregular())
+        if below.readers != Readers::Own && !(public && meta.mode() & 0o004 != 0) {
+            below.private.store(true, Ordering::Relaxed);
+            return Err(Refusal::Private.into());
+        }
+        Ok(file)
     }
 
     /// The path of a file that a document names: in one of `folders` or else in the
@@ -131,7 +291,7 @@ impl Reach {
     pub fn find(&self, name: &Path, folders: &[PathBuf]) -> PathBuf {
         let own = match self {
             Self::Any => &[][..],
-            Self::Below(below) => &below.folders,
+            Self::Below(below) => &below.places,
         };
         let mut paths = folders
             .iter()
@@ -191,8 +351,11 @@ mod tests {
         symlink("a.1", tree.join("man1/inside")).unwrap();
         symlink("../../secret", tree.join("man1/outside")).unwrap();
         symlink(&top, tree.join("up")).unwrap();
-        let reach = Reach::below(vec![tree.clone()]);
-        let read = |name: &str| reach.read(Path::new(name), &[]).map_err(|e| e.kind());
+        let named = Named::open(std::slice::from_ref(&tree));
+        let read = |name: &str| {
+            let reach = Reach::below(None, &named, Own::default());
+            reach.read(Path::new(name), &[]).map_err(|e| e.kind())
+        };
         let refused = Err(io::ErrorKind::PermissionDenied);
         for name in ["man1/a.1", "man1/inside", "man1/../man1/a.1"] {
             assert_eq!(read(name), Ok(b"mine".to_vec()), "{name}");
@@ -222,18 +385,36 @@ mod tests {
                 }
             });
             for _ in 0..2000 {
-                if let Ok(text) = reach.read(Path::new("man1/a.1"), &[]) {
-                    assert_eq!(text, b"mine");
-                }
+                assert!(read("man1/a.1").map_or(true, |text| text == b"mine"));
             }
             done.store(true, Ordering::Relaxed);
         });
+        // The hierarchy is the folder that was opened, also when another one has its name.
+        fs::write(tree.join("b"), "mine").unwrap();
+        fs::write(top.join("b"), "theirs").unwrap();
+        assert_eq!(read("b"), Ok(b"mine".to_vec()));
+        fs::rename(&tree, top.join("moved")).unwrap();
+        symlink(&top, &tree).unwrap();
+        assert_eq!(read("b"), refused);
+        fs::remove_file(&tree).unwrap();
+        fs::create_dir(&tree).unwrap();
+        fs::write(tree.join("b"), "theirs").unwrap();
+        assert_eq!(read("b"), Ok(b"mine".to_vec()));
         fs::remove_dir_all(top).unwrap();
     }
 
     #[test]
+    fn only_a_folder_that_was_named_can_be_a_common_one() {
+        for folder in ["/", "/tmp", "/var/tmp"] {
+            let path = Path::new(folder);
+            assert!(Own::open(path).0.is_none(), "{folder}");
+            assert_eq!(Named::open(&[path.into()]).0.len(), 1, "{folder}");
+        }
+    }
+
+    #[test]
     fn copies_share_the_steps() {
-        let page = Reach::below(Vec::new());
+        let page = Reach::below(None, &Named::default(), Own::default());
         let part = page.clone();
         assert!(part.pay(STEPS / 2) && page.pay(STEPS / 2) && !part.pay(1) && !page.pay(1));
         assert!(Reach::Any.pay(usize::MAX));

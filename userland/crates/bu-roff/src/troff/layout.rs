@@ -5,7 +5,7 @@ use crate::hyphen;
 use std::{fmt, rc::Rc};
 
 /// How a character looks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Style {
     pub font: Font,
     /// Numbers of the palette.

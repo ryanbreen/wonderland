@@ -1,7 +1,7 @@
 //! What the captured cases cannot show, and pages that stand for another page.
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
 
@@ -352,17 +352,19 @@ fn a_page_reaches_no_home_folder() {
             ("empty/x", ""),
         ],
     );
-    let man = |file: &str, input: Stdio| {
+    let given = |args: &[&str], input: Stdio, (common, folder): (&str, &Path)| {
         let out = Command::new(env!("CARGO_BIN_EXE_man"))
-            .args(["-l", file])
+            .args(args)
             .current_dir(&tree.0)
-            .env("HOME", &tree.0)
+            .env(common, folder)
             .env("MANPATH", tree.0.join("empty"))
             .stdin(input)
             .output()
             .unwrap();
         String::from_utf8(out.stdout).unwrap()
     };
+    let home = ("HOME", &*tree.0);
+    let man = |file: &str, input: Stdio| given(&["-l", file], input, home);
     for (file, whole) in [
         ("a.1", false),
         ("man/a.1", false),
@@ -380,6 +382,24 @@ fn a_page_reaches_no_home_folder() {
     }
     let text = man("-", fs::File::open(tree.0.join("a.1")).unwrap().into());
     assert!(!text.contains("SECRET") && text.contains("last"), "{text}");
+    // However the page is named, and also in the folder for temporary files.
+    for common in [home, ("TMPDIR", &tree.0)] {
+        for file in ["./a.1", "man1/a.1", "./man1/a.1"] {
+            let whole = tree.0.join(file);
+            for file in [file, whole.to_str().unwrap()] {
+                for args in [&["-l", file][..], &[file]] {
+                    let text = given(args, Stdio::null(), common);
+                    let safe = !text.contains("SECRET") && !text.contains("a part");
+                    assert!(safe && text.contains("last"), "{common:?} {args:?}: {text}");
+                }
+            }
+        }
+    }
+    // A folder that the user names is a hierarchy whatever it holds.
+    let whole = tree.0.join("man1/a.1");
+    let out = tree.man(&["-l", whole.to_str().unwrap()]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("SECRET"), "{text}");
 }
 
 /// Whoever runs man may read the file. Only catman leaves such a page out.
@@ -402,6 +422,11 @@ fn a_loop_in_a_page_ends() {
     let endless = |request| format!(".TH A 1\n.SH NAME\na \\- b\n.while 1 {request}\n");
     let picture = ".TH A 1\n.SH NAME\na \\- b\n.PS\nfor i = 1 to 1000000000 do { x = i }\n.PE\n";
     let large = "a line of a long file\n".repeat(20_000);
+    let string = ".TH A 1\n.SH NAME\na \\- b\n.ds x abcdefgh\n.while 1 .as x \\\\*x\n";
+    let table = |rows| {
+        let rows = "a\tb\n".repeat(rows);
+        format!("'\\\" t\n.TH A 1\n.SH NAME\na \\- b\n.TS\nl l.\n{rows}.TE\n")
+    };
     let tree = Tree::new(
         "loop",
         &[
@@ -410,15 +435,27 @@ fn a_loop_in_a_page_ends() {
             ("man1/c.1", &endless(".so man1/large")),
             ("man1/d.1", &endless(".cf man1/large")),
             ("man1/e.1", &endless(".so man1/missing")),
+            ("man1/g.1", string),
             ("man1/large", &large),
             ("man1/p.1", &format!("'\\\" p\n{}", picture.repeat(100))),
+            ("man1/t.1", &table(200_000)),
+            ("man1/u.1", &table(3000)),
         ],
     );
-    for name in ["a", "b", "c", "d", "e", "p"] {
-        let out = tree.man(&[name]);
-        let err = String::from_utf8(out.stderr).unwrap();
-        assert!(err.contains("fatal error"), "{name}: {err}");
+    for name in ["a", "b", "c", "d", "e", "g", "p", "t"] {
+        // Drivers and the program for tables keep a lot too.
+        let devices = ["-Tutf8", "-Thtml", "-Tpdf"].iter();
+        for device in devices.take(if matches!(name, "a" | "t") { 3 } else { 1 }) {
+            let out = tree.man(&[device, name]);
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert!(err.contains("fatal error"), "{name} {device}: {err}");
+            assert!(out.stdout.is_empty(), "{name} {device}");
+        }
     }
+    // The table of a real page can be long.
+    let out = tree.man(&["u"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.matches("a   b").count(), 3000);
 }
 
 /// The reference ends with this status, too, and shows the text without the picture. It takes

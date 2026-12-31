@@ -1,5 +1,5 @@
 //! Page files: their names, and their contents when compressed.
-use bu_roff::Reach;
+use bu_roff::{Named, Own, Reach};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -220,65 +220,51 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
     (!name.is_empty() && !name.starts_with(b"/")).then_some(name)
 }
 
-/// What a page may read, which can be a stranger's: the files in the hierarchies in `roots`,
-/// and those in its own, which is another one when `file` is a link, as those of a package
-/// manager are. A page never makes a hierarchy of a folder that holds much else, while those
-/// in `roots` are the user's choice. A page from standard input, which is `-`, has none.
-pub fn reach(file: &Path, roots: &[PathBuf]) -> Reach {
+/// What a page may read, which can be a stranger's: the files in the hierarchies that the
+/// user has named, and those in its own, which is another one when `file` is a link, as those
+/// of a package manager are. A page from standard input, which is `-`, has none. Names are
+/// looked up in `root` first.
+pub fn reach(file: &Path, root: &Path, named: &Named) -> Reach {
     let file = Some(file).filter(|file| file.as_os_str() != "-");
     let own = file.and_then(|file| Some(hierarchy(&file.canonicalize().ok()?)));
-    let own = own.filter(|folder| !is_common(folder));
-    let roots = roots.iter().filter(|root| !root.as_os_str().is_empty());
-    Reach::below(roots.cloned().chain(own).collect())
+    let own = own.map_or_else(Own::default, |own| Own::open(&own));
+    Reach::below(Some(root), named, own)
 }
 
-/// The hierarchy a page file belongs to: the directory above its section, such as man1,
-/// man3p, or mann, or else its own directory.
-pub fn hierarchy(file: &Path) -> PathBuf {
+/// The directory above a page's section, such as man1, man3p, or mann, or else the page's
+/// own directory.
+pub fn tree(file: &Path) -> &Path {
     let directory = file.parent().unwrap_or(Path::new(""));
     let name = directory.file_name().unwrap_or_default().as_bytes();
     let section = name.strip_prefix(b"man").unwrap_or_default();
     let in_section = LETTERS.contains(&section)
         || section.first().is_some_and(u8::is_ascii_digit)
             && section.iter().all(u8::is_ascii_alphanumeric);
-    match directory.parent() {
-        Some(parent) if in_section && !is_common(parent) => parent.to_owned(),
-        _ => directory.to_owned(),
-    }
+    directory
+        .parent()
+        .filter(|_| in_section)
+        .unwrap_or(directory)
 }
 
-/// Whether a folder holds much more than pages: the top one, a home folder, or one for
-/// temporary files.
-fn is_common(folder: &Path) -> bool {
-    let real = |path: &Path| path.canonicalize().ok();
-    let here = match folder.as_os_str().is_empty() {
-        true => Path::new("."),
-        false => folder,
-    };
-    let Some(folder) = real(here) else {
-        return false;
-    };
-    let Some(above) = folder.parent() else {
-        return true;
-    };
-    let is = |path: &Path| real(path).is_some_and(|path| path == folder);
-    let homes = ["/home", "/Users"].map(Path::new);
-    ["/tmp", "/var/tmp", "/root"]
-        .map(Path::new)
-        .into_iter()
-        .any(is)
-        || is(&std::env::temp_dir())
-        || std::env::var_os("HOME").is_some_and(|home| is(Path::new(&home)))
-        || homes
-            .into_iter()
-            .any(|homes| real(homes).is_some_and(|homes| homes == above))
+/// The hierarchy that the place of a page file gives, which is never above its section when
+/// that folder holds much more than pages.
+pub fn hierarchy(file: &Path) -> PathBuf {
+    let tree = tree(file);
+    match file.parent() {
+        Some(directory) if tree != directory && bu_roff::is_common(tree) => directory.to_owned(),
+        _ => tree.to_owned(),
+    }
 }
 
 /// Follow a chain of aliases, each named from the top of the hierarchy, or
 /// else from the directory of the page. The error is the name that could not
 /// be found.
-pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
-    follow(file, read(file)?, root)
+pub fn resolve(
+    file: &Path,
+    root: &Path,
+    named: &Named,
+) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
+    follow(file, read(file)?, root, named)
 }
 
 /// `resolve` for a file whose contents are `text`.
@@ -286,6 +272,7 @@ pub fn follow(
     file: &Path,
     mut text: Vec<u8>,
     root: &Path,
+    named: &Named,
 ) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
     let mut allowed = None;
@@ -294,7 +281,7 @@ pub fn follow(
         let Some(name) = alias(&text) else {
             return Ok(Ok((path, text)));
         };
-        let reach = allowed.get_or_insert_with(|| reach(file, &[root.to_owned()]));
+        let reach = allowed.get_or_insert_with(|| reach(file, root, named));
         let name = OsStr::from_bytes(name);
         let beside = || {
             // A name such as man1/ls.1 is only one from the top.

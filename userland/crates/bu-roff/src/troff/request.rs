@@ -198,6 +198,10 @@ impl Troff<'_> {
         while self.fault.is_none() {
             if start {
                 self.touched = false;
+                // What the last line kept counts too.
+                if !self.pay(0) {
+                    return;
+                }
             }
             self.next();
             if start && self.touched {

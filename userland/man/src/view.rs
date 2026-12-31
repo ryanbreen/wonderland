@@ -4,7 +4,7 @@ use bu_groff::{
     filters::{self, Context},
     groff, macros,
 };
-use bu_man::{encoding, page, soelim::Expander};
+use bu_man::{encoding, soelim::Expander};
 use bu_roff::{Device, Reach, Settings, Terminal, Warnings};
 use std::{
     fs,
@@ -106,7 +106,12 @@ fn so_request(line: &[u8]) -> Option<&[u8]> {
 
 /// Put the pages that `.so` names in place of it. A page that is another name
 /// for one, such as umask(1) for builtin(1), holds nothing else.
-fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Trouble> {
+fn include(
+    page: &Page,
+    text: Vec<u8>,
+    roots: &[PathBuf],
+    reach: Reach,
+) -> Result<Vec<u8>, Trouble> {
     let mut found = false;
     let lines: Vec<_> = text
         .split(|&b| b == b'\n')
@@ -125,7 +130,7 @@ fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Tro
         command: "man",
         // A file that was given itself has names that work where it was given.
         here: page.extension.is_empty(),
-        reach: page::reach(&page.file, &[slice::from_ref(&page.root), roots].concat()),
+        reach,
         hierarchies: [slice::from_ref(&page.root), roots].concat(),
         root: Some(page.root.clone()),
     };
@@ -142,6 +147,7 @@ pub fn source(
     found: &Page,
     text: io::Result<Vec<u8>>,
     roots: &[PathBuf],
+    reach: Reach,
 ) -> Result<Vec<u8>, Trouble> {
     let mut text = text.map_err(Trouble::Read)?;
     // The mark of an editor says only that the text is in UTF-8, which is tried first anyway.
@@ -149,7 +155,7 @@ pub fn source(
     if text.starts_with(b"\xef\xbb\xbf") {
         text.drain(..3);
     }
-    include(found, text, roots)
+    include(found, text, roots, reach)
 }
 
 /// The preprocessors that a page asks for with a first line such as `'\" te`.
@@ -268,17 +274,23 @@ pub fn format(
 }
 
 /// Leave one blank line of each run of them, as the reference does.
-pub fn squeeze(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
+pub fn squeeze(mut text: Vec<u8>) -> Vec<u8> {
+    let (mut from, mut to) = (0, 0);
     let mut blank = false;
-    for line in text.split_inclusive(|&b| b == b'\n') {
-        let empty = line.trim_ascii().is_empty();
+    while from < text.len() {
+        let rest = &text[from..];
+        let end = rest.iter().position(|&b| b == b'\n');
+        let length = end.map_or(rest.len(), |end| end + 1);
+        let empty = rest[..length].trim_ascii().is_empty();
         if !(empty && blank) {
-            out.extend_from_slice(line);
+            text.copy_within(from..from + length, to);
+            to += length;
         }
         blank = empty;
+        from += length;
     }
-    out
+    text.truncate(to);
+    text
 }
 
 /// Whether a path names a file that is not a directory.

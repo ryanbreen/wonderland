@@ -828,9 +828,10 @@ impl Driver for Grops {
 
 /// Turn the formatter's output into a document.
 pub fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String> {
+    let reach = plan.reach.clone();
     let mut driver = Grops::new(plan);
     for input in inputs {
-        output::drive(input, &mut driver)?;
+        output::drive(input, &mut driver, &reach)?;
     }
     Ok(driver.finish())
 }

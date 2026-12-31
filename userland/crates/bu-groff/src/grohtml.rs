@@ -5,7 +5,7 @@
 //! what `x X devtag:` says of them.
 use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
 use bu_opt::{Arg::*, OptionValue, Spec};
-use bu_roff::{clock::Clock, Device};
+use bu_roff::{clock::Clock, Device, Reach};
 use std::{
     collections::HashSet, ffi::OsString, fmt::Write as _, io::Write as _, process::ExitCode,
 };
@@ -85,8 +85,8 @@ pub(crate) struct Plan {
     size: i64,
     level: i64,
     now: String,
-    /// The page can be a stranger's, and has no markup of its own.
-    pub stranger: bool,
+    /// What the page may take. One of a stranger's has no markup of its own.
+    pub reach: Reach,
 }
 
 pub(crate) fn plan(options: &[OptionValue<'_>]) -> Result<Plan, String> {
@@ -107,7 +107,7 @@ pub(crate) fn plan(options: &[OptionValue<'_>]) -> Result<Plan, String> {
         now: Clock::read()
             .map_err(|why| format!(" fatal error: {why}"))?
             .told(),
-        stranger: false,
+        reach: Reach::Any,
     };
     for option in options {
         let value = option.value.unwrap_or_default().to_string_lossy();
@@ -756,7 +756,7 @@ impl Page {
             let known = |c: char| c.is_ascii_alphanumeric() || "#.".contains(c);
             value.chars().all(known)
         };
-        let anew = |text: &str| crate::markup::anew(text, self.plan.stranger);
+        let anew = |text: &str| crate::markup::anew(text, self.plan.reach.is_strict());
         let markup = match (name, value.split_once(' ')) {
             ("table", Some((_, style))) => crate::markup::is_style(style).then(String::new),
             ("draw", Some((how, element))) if word(how) => anew(&format!("<{element}>")),
@@ -1089,7 +1089,7 @@ impl Driver for Page {
             self.tag(state, tag);
         } else if let Some(text) = command.strip_prefix("html:") {
             let text = text.strip_prefix(' ').unwrap_or(text);
-            if !self.plan.stranger {
+            if !self.plan.reach.is_strict() {
                 return self.raw(state, text);
             }
             match crate::markup::anew(text, true) {
@@ -1098,7 +1098,7 @@ impl Driver for Page {
             }
         } else if let Some(target) = command.strip_prefix("tty: link") {
             let target = target.trim();
-            let safe = !target.is_empty() && safe(target, self.plan.stranger);
+            let safe = !target.is_empty() && safe(target, self.plan.reach.is_strict());
             self.link = safe.then(|| target.to_owned());
         }
     }
@@ -1114,6 +1114,7 @@ impl Driver for Page {
 
 /// The documents as a page, and what is wrong with them.
 pub(crate) fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String> {
+    let reach = plan.reach.clone();
     let mut page = Page {
         plan,
         errors: Vec::new(),
@@ -1136,7 +1137,7 @@ pub(crate) fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String>
         unknown: HashSet::new(),
     };
     for input in inputs {
-        output::drive(input, &mut page)?;
+        output::drive(input, &mut page, &reach)?;
     }
     page.end_line();
     while !page.nests.is_empty() {
