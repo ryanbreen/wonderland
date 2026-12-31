@@ -4,7 +4,7 @@
 
 List or attach filesystems.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 50 of its [53 test cases](../../userland/mount/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 50 of its [57 test cases](../../userland/mount/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -267,8 +267,6 @@ A number can have a suffix such as K, MiB, or GB. If a loop device shows the sam
 Nothing is recorded in `/run/mount/utab`, so a list does not repeat options that the kernel does not know, such as loop and user, and [umount(1)](umount.md) does not find the uhelper option there. The verity options (verity.hashdevice and the others) go to the filesystem like any other word, and so are refused.
 
 X-mount.subdir stays inside the filesystem: neither .. nor a symbolic link leads out of it. The original can follow one to a directory of the host, and mounts that. A list of options with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel without open\_tree(2) and its companions, or a value of more than 255 bytes, means mount(2), which cannot do subdir, idmap, or recursive, so those are refused then.
-
-A source in fstab that ends in a slash and names no folder here, such as HOST:/DIR/ of an NFS server, is found only with that slash, and one without it only without. The original finds both either way.
 
 With several types, only those are tried. The original mounts what an image file holds even if the list does not name it.
 
