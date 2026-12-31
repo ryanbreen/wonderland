@@ -1871,6 +1871,22 @@ fn a_function_reads_the_keys_after_it() {
 fn an_event_leaves_an_empty_text_empty() {
     let keys = b":au TextYankPost * let g:x = 1\rggVGdp";
     assert_eq!(edit(b"a\nb", keys).editor.buffer.bytes(), b"\na\nb\n");
+    // Those of the start of the editor run before there is a command line.
+    let mut ed = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    let mut say = |line: &str| {
+        ed.command(line.as_bytes(), &mut std::io::empty(), &mut Vec::new())
+            .unwrap();
+    };
+    say("au BufNewFile * setlocal indentexpr=0 indentkeys=0=done");
+    ed.fire("BufNewFile", b"new", &mut Vec::new()).unwrap();
+    let mut vi = Visual::new(ed);
+    for b in *b"ido\rdone" {
+        vi.key(if b == 13 { Key::Enter } else { Key::Byte(b) }, &mut io::sink());
+    }
+    assert_eq!(vi.editor.buffer.bytes(), b"do\ndone\n");
 }
 
 /// What the text says after some keys, whose <CR>, <Esc>, <Tab>, and <C-R> are those keys.

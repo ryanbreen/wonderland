@@ -830,6 +830,11 @@ impl Editor {
         (self.events.file, self.events.about) = (before, about);
         self.events.number = number;
         (self.note, self.quiet, self.hushed) = (note, quiet, hushed);
+        if self.events.level == 0 {
+            // At the start of the editor no command line is around the event, which would give
+            // the line of an empty text back.
+            self.settle_text();
+        }
         result.map(|()| true)
     }
 
