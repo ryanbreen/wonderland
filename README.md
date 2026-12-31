@@ -454,7 +454,7 @@ either, it isn't here.
 | [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |
 | [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
+| [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
 | [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
@@ -462,7 +462,7 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
 | [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
-| [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
+| [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |

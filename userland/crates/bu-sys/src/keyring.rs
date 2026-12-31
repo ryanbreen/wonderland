@@ -60,6 +60,11 @@ pub fn find(ring: i32, kind: &str, name: &[u8]) -> io::Result<i32> {
 pub fn persistent(user: u32) -> io::Result<i32> {
     keyctl(GET_PERSISTENT, user as isize, PROCESS as isize)
 }
+/// Have this process keep a keyring, so that it may do with it, and with what is in it, what the
+/// owner may.
+pub fn hold(ring: i32) -> io::Result<()> {
+    keyctl(LINK, ring as isize, PROCESS as isize).map(drop)
+}
 /// What a key holds. For a keyring, these are the numbers of its keys.
 pub fn read(key: i32) -> io::Result<Vec<u8>> {
     fetch(READ, key)

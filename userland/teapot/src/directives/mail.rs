@@ -103,12 +103,11 @@ impl Reader<'_> {
     pub fn check_mail(&self) -> Outcome {
         for server in &self.servers {
             let settings = &self.nodes[server.node].settings;
-            let fail = |text: &str| {
-                let text = format!("{text}{}", server.place);
-                Err(Fault::Placed(Level::Emerg, text))
+            let fail = |text: &str, place: &str| {
+                Err(Fault::Placed(Level::Emerg, format!("{text}{place}")))
             };
             if settings.mail.auth_http.is_none() {
-                return fail("no \"auth_http\" is defined for server");
+                return fail("no \"auth_http\" is defined for server", &server.place);
             }
             if settings.mail.starttls != Upgrade::Never {
                 let missing = match (&settings.ssl_certificate, &settings.ssl_certificate_key) {
@@ -118,9 +117,8 @@ impl Reader<'_> {
                     }
                     _ => continue,
                 };
-                return fail(&format!(
-                    "no \"{missing}\" is defined for the \"starttls\" directive"
-                ));
+                let text = format!("no \"{missing}\" is defined for the \"starttls\" directive");
+                return fail(&text, &settings.mail.starttls_place);
             }
         }
         Ok(())

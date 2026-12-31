@@ -267,3 +267,16 @@ curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -d 0123456789a -o non
 curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -Z -o 'quick#1.txt' 'https://fast.test:18099/files/letters.txt#[1-12]'
 nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
 gunzip -c < packed.log
+# Streams: connections that go on whole, by the name in their TLS, also to a second server, and TLS toward a server.
+nginx -t -p . -e error.log -c streams.conf
+nginx -p . -e error.log -c streams.conf
+curl -sSk --resolve one.test:18099:127.0.0.1 https://one.test:18099/
+curl -sS --cacert two.pem --resolve a.two.test:18099:127.0.0.1 https://a.two.test:18099/
+nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
+nc -U words.sock
+cat streams.txt
+# Mail: clients that the server which decides does not let in, the first one behind STARTTLS.
+curl -sSkv --ssl-reqd --unix-socket imap.sock -u ben:secret imap://mail.test/ 2>&1 | grep '^[<>]'
+curl -sSv --unix-socket pop3.sock -u ben:secret pop3://mail.test/ 2>&1 | grep '^[<>]'
+curl -sSv --unix-socket smtp.sock --mail-from ben@client.test --mail-rcpt anna@mail.test -T letters.txt smtp://mail.test/client.test 2>&1 | grep '^[<>]'
+nginx -s quit -p . -e error.log -c streams.conf | sleep 0.5

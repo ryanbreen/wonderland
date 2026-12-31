@@ -709,8 +709,9 @@ table! {
     "smtp_capabilities" MAILS, 1..ANY, Simple(|r, _, w| mail::abilities(r, w, |s| &mut s.mail.smtp_capabilities));
     "smtp_client_buffer" MAILS, 1..1, Bytes(|s| &mut s.mail.smtp_client_buffer);
     "smtp_greeting_delay" MAILS, 1..1, Time(|s| &mut s.mail.smtp_greeting_delay);
-    "starttls" MAILS, 1..1, Simple(|r, _, w| {
+    "starttls" MAILS, 1..1, Simple(|r, s, w| {
         let kinds = [("off", Upgrade::Never), ("on", Upgrade::Can), ("only", Upgrade::Must)];
+        r.said().mail.starttls_place.get_or_insert_with(|| s.place().into());
         put(&mut r.said().mail.starttls, "starttls", choice(&w[0], &kinds)?)
     });
 }

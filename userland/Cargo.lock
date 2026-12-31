@@ -959,6 +959,7 @@ name = "bu-krb5"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-dns",
  "bu-inet",
  "bu-mac",

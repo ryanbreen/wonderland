@@ -376,6 +376,8 @@ settings! {
     smtp_client_buffer: usize = 4096;
     smtp_greeting_delay: Duration = seconds(0);
     starttls: Upgrade = Upgrade::Never;
+    // Where it was said, for a mistake that only shows later.
+    starttls_place: Rc<str> = Rc::from("");
 }
 settings! {
     Said, Settings; [
