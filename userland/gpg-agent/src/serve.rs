@@ -7,8 +7,10 @@ use bu_assuan::{fault::AGENT, place, talk::Talk};
 use bu_ssh::door::number_of;
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
+    privilege,
     shell::{self, Limit},
     signal::{Signal, SignalSet, SIGHUP, SIGINT, SIGTERM, SIGUSR1},
+    watch::Watch,
 };
 use std::{
     io::{self, ErrorKind, Read, Write},
@@ -18,8 +20,11 @@ use std::{
     time::Duration,
 };
 
-/// How often the agent looks whether its socket, its folder, and the command are still there.
+/// How often the agent looks whether its socket, its folder, and the command are still there, where
+/// no system tells it.
 const LOOK: Duration = Duration::from_secs(2);
+/// The same where the system does: a folder that moves away as a whole is not told.
+const SELDOM: Duration = Duration::from_secs(60);
 /// The same for commands that it waits for before it ends.
 const SOON: Duration = Duration::from_millis(50);
 /// What rings the bell besides the signals, by numbers that none of these has.
@@ -107,6 +112,11 @@ pub fn serve(agent: &Arc<Agent>, mut ways: Vec<Way>, parent: Option<u32>) -> io:
     let first = ways.first().map(|own| own.path.clone());
     let first = first.filter(|own| !own.as_os_str().is_empty());
     let number = first.as_ref().and_then(|own| number_of(own));
+    let mut watch = first
+        .as_ref()
+        .and_then(|own| Watch::new(own.parent()?).ok());
+    // The end of the command comes as a signal.
+    let told = parent.is_none() || privilege::set_death_signal(SIGTERM).is_ok();
     let mut ends = 0;
     loop {
         if parent.is_some_and(|parent| shell::parent_id() != parent) {
@@ -134,7 +144,12 @@ pub fn serve(agent: &Arc<Agent>, mut ways: Vec<Way>, parent: Option<u32>) -> io:
         let mut cache = agent.cache.lock().unwrap_or_else(PoisonError::into_inner);
         let left = cache.expire(crate::now());
         drop(cache);
-        let left = [left, Some(if ends > 0 { SOON } else { LOOK })];
+        let look = match () {
+            () if ends > 0 => SOON,
+            () if told && watch.is_some() => SELDOM,
+            () => LOOK,
+        };
+        let left = [left, Some(look)];
         let left = left.into_iter().flatten().min();
         let has_room = agent.clients.load(Ordering::SeqCst) < room;
         let mut ready = vec![Ready::new(bell.as_fd(), true, false)];
@@ -142,11 +157,16 @@ pub fn serve(agent: &Arc<Agent>, mut ways: Vec<Way>, parent: Option<u32>) -> io:
             ways.iter()
                 .map(|own| Ready::new(own.door.as_fd(), has_room, false)),
         );
+        ready.extend(watch.iter().map(|own| Ready::new(own.as_fd(), true, false)));
         match wait_ready(&mut ready, left) {
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             done => done?,
         };
         let ready: Vec<bool> = ready.iter().map(|one| one.ready).collect();
+        // What happened to the folder is seen in it, at the start of the next round.
+        if ready.last() == Some(&true) && watch.as_mut().is_some_and(|own| own.next().is_err()) {
+            watch = None;
+        }
         let mut all = [0; 64];
         let read = match bell.read(&mut all) {
             Ok(0) => return Err(io::Error::other("signals no longer arrive")),
