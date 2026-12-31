@@ -3,16 +3,18 @@
 //! the formatter's output into documents.
 #![forbid(unsafe_code)]
 pub mod eqn;
-pub mod pic;
 pub mod filters;
 pub mod groff;
+pub mod grohtml;
 pub mod gropdf;
 pub mod grops;
 pub mod grotty;
 pub mod macros;
 pub mod names;
 pub mod output;
-
+pub mod pic;
+pub mod preconv;
+pub mod soelim;
 pub mod source;
 pub mod tbl;
 pub mod troff;

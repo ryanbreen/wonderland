@@ -847,7 +847,7 @@ impl Troff<'_> {
             Some((Item::Char(c), _)) => digits.push(c),
             _ => (),
         }
-        if self.dev.tty {
+        if self.dev.tty && !self.is_web() {
             return None;
         }
         let amount = match expression {
@@ -1227,6 +1227,9 @@ impl Troff<'_> {
             "2" if !translated => Font::ITALIC,
             "3" if !translated => Font::BOLD,
             "4" if !translated => Font::BOTH,
+            _ if self.is_web() && Font::of_browser(used).is_some() => {
+                Font::of_browser(used).unwrap_or_default()
+            }
             _ => {
                 if name.bytes().all(|b| b.is_ascii_digit()) {
                     self.warn("font", &format!("no font mounted at position {name}"));

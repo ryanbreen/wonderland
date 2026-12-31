@@ -41,8 +41,13 @@ pub type Filter = fn(&Context, &mut Vec<Document>, &mut dyn Write) -> bool;
 
 /// The preprocessors in the order in which they run, each with the options of groff(1)
 /// that call for it.
-pub const ORDER: &[(&str, Filter)] =
-    &[("p", crate::pic::filter), ("t", crate::tbl::filter), ("e", crate::eqn::filter)];
+pub const ORDER: &[(&str, Filter)] = &[
+    ("kKD", crate::preconv::filter),
+    ("sI", crate::soelim::filter),
+    ("p", crate::pic::filter),
+    ("t", crate::tbl::filter),
+    ("e", crate::eqn::filter),
+];
 
 /// Run a preprocessor as a command. `change` gets the options and the documents, and
 /// says whether they were free of errors, or why nothing can be done.

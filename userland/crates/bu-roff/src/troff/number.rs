@@ -367,7 +367,7 @@ impl Troff<'_> {
             ".kern" => yes(self.kerning),
             ".lg" => yes(self.ligatures),
             ".g" | ".x" => 1,
-            "tbl*set" => yes(self.dev.tty),
+            "tbl*set" => yes(self.dev.tty && !self.is_web()),
             ".color" => yes(self.colors),
             ".vpt" => yes(!self.trapless),
             ".linetabs" => yes(self.line_tabs),

@@ -2,6 +2,22 @@
 //! is described in groff_tmac(5), gropdf(1), and the manual of the `pdfmark` macros.
 use bu_roff::Device;
 
+/// The same for a web page, which names the file.
+const IMAGES: &str = r#".de PSPIC
+.  while '\\$1'\\$1' \{\
+.    ie '\\$1'-L' .shift
+.    el .ie '\\$1'-C' .shift
+.    el .ie '\\$1'-R' .shift
+.    el .ie '\\$1'-I' .shift 2
+.    el .break
+.    if !\\n[.$] .break
+.  \}
+.  br
+.  output x X devtag:.block <p style="text-align:center"><img src="\\$1" alt=""></p>
+..
+.als PDFPIC PSPIC
+"#;
+
 /// `PSPIC` and `PDFPIC`: put a picture from a file into the text.
 const PICTURES: &str = r#".de PSPIC
 .  pspic*where \\$@
@@ -230,6 +246,9 @@ pub fn of(device: Device) -> Vec<(String, String)> {
     let mut list = Vec::new();
     if matches!(device, Device::Ps | Device::Pdf) {
         list.push(("pspic.tmac".to_owned(), PICTURES.to_owned()));
+    }
+    if device == Device::Html {
+        list.push(("pspic.tmac".to_owned(), IMAGES.to_owned()));
     }
     if device == Device::Pdf {
         list.push(("pdf.tmac".to_owned(), PDF.to_owned()));

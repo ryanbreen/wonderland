@@ -3,7 +3,7 @@ use super::{
     faces::NAMELESS,
     layout::{Glyph, Shape, Style},
     look::{Mount, Paint},
-    Device, Font, Node, Troff, POINT,
+    Font, Node, Troff, POINT,
 };
 use std::io::Write;
 
@@ -27,6 +27,8 @@ pub(crate) struct Page {
     word_track: i32,
     /// In the text of a defined character.
     inside: bool,
+    /// What a browser's driver knows of the lines.
+    pub web: super::web::Lines,
 }
 
 impl Page {
@@ -137,10 +139,11 @@ impl Troff<'_> {
         if self.settings.approximate {
             return self.command("<beginning of page>");
         }
-        let Page { color, fill, .. } = self.page;
+        let Page { color, fill, web, .. } = std::mem::take(&mut self.page);
         self.page = Page {
             color,
             fill,
+            web,
             ..Page::default()
         };
         self.command(&format!("p{}", self.page_number));
@@ -194,7 +197,7 @@ impl Troff<'_> {
             let name = match self.mounts.get(at) {
                 Some(Some(Mount::Face(_, number))) => super::faces::face(*number).name.to_owned(),
                 Some(Some(Mount::Style(name))) => name.to_string(),
-                _ => ["R", "I", "B", "BI"][(at.max(1) - 1) % 4].to_owned(),
+                _ => style.font.name().to_owned(),
             };
             self.command(&format!("x font {at} {name}"));
         }
@@ -208,7 +211,11 @@ impl Troff<'_> {
 
     fn say_size(&mut self, style: &Style) {
         if self.page.size != Some(style.size) {
-            let size = if self.dev.tty { 10 } else { style.size };
+            let size = match self.dev.tty {
+                true if self.is_web() => (i64::from(style.size) / POINT).max(1),
+                true => 10,
+                false => i64::from(style.size),
+            };
             self.command(&format!("s{size}"));
             self.page.size = Some(style.size);
             self.page.height = 0;
@@ -329,6 +336,7 @@ impl Troff<'_> {
 
     /// Write a finished line that starts at a place, and end it.
     pub(crate) fn write_line(&mut self, nodes: &[Node], h: i64, v: i64, above: i64, below: i64) {
+        self.describe_line();
         let (h, v) = self.write_nodes(nodes, h, v, false);
         self.flush_word();
         if self.page.at.is_some() {
@@ -420,7 +428,7 @@ impl Troff<'_> {
 
     /// The size in points as a decimal fraction.
     pub(crate) fn points(&self, size: i64) -> String {
-        if self.dev.tty || self.settings.device == Device::Html {
+        if self.dev.tty && !self.is_web() {
             return "10".into();
         }
         let text = format!("{}.{:03}", size / POINT, size % POINT);

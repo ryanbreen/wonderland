@@ -9,6 +9,7 @@ publish.workspace = true
 bu-diag = { path = "../bu-diag" }
 bu-flate = { path = "../bu-flate" }
 bu-fmt = { path = "../bu-fmt" }
+bu-locale = { path = "../bu-locale" }
 bu-man = { path = "../bu-man" }
 bu-opt = { path = "../bu-opt" }
 bu-roff = { path = "../bu-roff" }

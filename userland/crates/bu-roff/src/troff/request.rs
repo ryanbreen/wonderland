@@ -373,7 +373,7 @@ impl Troff<'_> {
     fn dispatch(&mut self) {
         let name = self.bare_word();
         // tbl(1) of this project leaves a terminal's tables to this formatter.
-        if name == "TS" && self.settings.tables || name == "tbl*set" && self.dev.tty {
+        if name == "TS" && self.settings.tables || name == "tbl*set" && self.dev.tty && !self.is_web() {
             if !self.ended() {
                 self.arguments();
             }
@@ -741,7 +741,7 @@ impl Troff<'_> {
                 self.env.underline = self.count().max(0);
                 self.env.continuous = name == "cu";
                 self.settle();
-                let shown = !self.dev.tty || self.settings.intermediate;
+                let shown = !self.dev.tty || self.settings.intermediate && !self.is_web();
                 if name == "cu" && shown && self.env.underline > 0 {
                     let style = self.env.style();
                     self.append(Node::Underline(true, style));
@@ -1429,8 +1429,8 @@ impl Troff<'_> {
                 match c {
                     'o' => self.page_number % 2 != 0,
                     'e' => self.page_number % 2 == 0,
-                    'n' => self.dev.tty,
-                    't' => !self.dev.tty,
+                    'n' => self.dev.tty && !self.is_web(),
+                    't' => !self.dev.tty || self.is_web(),
                     _ => false,
                 }
             }

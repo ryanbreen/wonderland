@@ -384,16 +384,19 @@ impl Troff<'_> {
     }
 
     pub(crate) fn set_size(&mut self, size: i64) {
-        if self.dev.tty {
+        if self.dev.tty && !self.is_web() {
             return;
         }
         let size = size.clamp(1, 10_000 * POINT);
         self.env.previous_size = std::mem::replace(&mut self.env.size, size);
+        if self.is_web() {
+            self.env.drawn = size;
+        }
         self.settle();
     }
 
     pub(crate) fn set_family(&mut self, name: &str) {
-        if self.dev.tty {
+        if self.dev.tty && !self.is_web() {
             return;
         }
         let next = if name.is_empty() {
@@ -464,7 +467,7 @@ impl Troff<'_> {
     pub(crate) fn restore_look(&mut self, look: Look) {
         let env = &mut self.env;
         [env.font, env.previous_font, env.face] = look.fonts;
-        if !self.dev.tty {
+        if !self.dev.tty || self.settings.device == Device::Html {
             [env.family, env.previous_family] = look.families;
             [env.size, env.previous_size] = look.sizes;
             (env.height, env.slant) = (look.height, look.slant);

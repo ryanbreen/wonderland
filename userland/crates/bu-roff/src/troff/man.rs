@@ -143,7 +143,7 @@ impl Troff<'_> {
             bookmarks: 0,
             title: None,
             next_title: None,
-            continuous: set(self, "cR", i64::from(tty || self.settings.device == Device::Html)) != 0,
+            continuous: set(self, "cR", i64::from(tty)) != 0 || self.is_web(),
             indent,
             heading: quantum(set(self, "SN", 3 * en), hor),
             title_length,
@@ -183,7 +183,7 @@ impl Troff<'_> {
             ("cR", i64::from(man.continuous)),
             ("mS", vert.max(1)),
             ("PD", space),
-            ("U", i64::from(tty || self.settings.device == Device::Html)),
+            ("U", i64::from(tty)),
             ("P", 1),
             ("C", 0),
         ] {
@@ -401,6 +401,9 @@ impl Troff<'_> {
                 }
                 self.env.temporary = Some(from);
                 self.start_heading();
+                if !tagged {
+                    self.web_tag(if name == "SH" { "NH 1" } else { "NH 2" });
+                }
                 if name == "SH" && !self.dev.tty {
                     let size = self.man_state().heading_size;
                     self.set_size(size);
@@ -844,6 +847,7 @@ impl Troff<'_> {
         let marked = self.env.margin.is_some();
         if first.is_some() && !marked && room >= least * en {
             self.append(Node::Motion(room));
+            self.web_tag("col 2");
             self.env.partial.start = self.env.partial.width;
         } else {
             self.break_line(false);
@@ -972,15 +976,17 @@ impl Troff<'_> {
         if self.man_state().continuous {
             if self.man_state().title.is_some() {
                 self.end_page();
-                let rule = if self.settings.device == Device::Utf8 {
-                    "\\[u2500]"
-                } else {
-                    "-"
-                };
-                let columns = self.man_state().title_length / HORIZONTAL + 1;
-                let columns = columns.min(super::tty::COLUMNS);
-                let rule = self.nodes_of(&text(&rule.repeat(columns as usize)));
-                self.output(rule);
+                if !self.is_web() {
+                    let rule = if self.settings.device == Device::Utf8 {
+                        "\\[u2500]"
+                    } else {
+                        "-"
+                    };
+                    let columns = self.man_state().title_length / HORIZONTAL + 1;
+                    let columns = columns.min(super::tty::COLUMNS);
+                    let rule = self.nodes_of(&text(&rule.repeat(columns as usize)));
+                    self.output(rule);
+                }
             }
             // No page is this long; the end sets the length it came to.
             self.top.length = i64::from(i32::MAX) * VERTICAL;
@@ -1029,7 +1035,9 @@ impl Troff<'_> {
         env.spacing = self.man_state().vee;
         let old = std::mem::replace(&mut self.env, env);
         let size = self.man_state().size;
-        self.set_size(size);
+        if size > 0 {
+            self.set_size(size);
+        }
         old
     }
 
@@ -1090,6 +1098,20 @@ impl Troff<'_> {
             let mark = words_of(&title.name) + &words_of(&title.section);
             self.place_bookmark(&mark, 1);
         }
+        if self.is_web() {
+            // The browser's window has the title, and shows a heading.
+            let title = self.man_state().title.clone().unwrap_or_default();
+            let name = words_of(&title.name) + &words_of(&title.section);
+            let old = self.title_look();
+            self.web_tag("tl");
+            for c in name.chars() {
+                self.add_char(c);
+            }
+            let nodes = std::mem::take(&mut self.env.partial.nodes);
+            self.output(nodes);
+            self.env = old;
+            return;
+        }
         let label = self.label(true);
         let manual = self.man_state().title.clone().unwrap_or_default().manual;
         self.man_title(label.clone(), manual, label);
@@ -1132,7 +1154,7 @@ impl Troff<'_> {
     /// The footer that ends a page of a continuous document.
     fn end_page(&mut self) {
         self.break_line(false);
-        if self.man_state().title.is_some() {
+        if self.man_state().title.is_some() && !self.is_web() {
             if !self.top.no_space {
                 let vee = self.man_state().vee;
                 self.space(vee);
@@ -1154,7 +1176,7 @@ impl Troff<'_> {
 }
 
 /// A link's address: the text without the escapes that say where it may break.
-fn target(items: &[Item]) -> String {
+pub(crate) fn target(items: &[Item]) -> String {
     plain(items)
         .replace("\\-", "-")
         .replace("\\:", "")

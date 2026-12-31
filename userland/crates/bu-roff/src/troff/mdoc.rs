@@ -1404,6 +1404,7 @@ impl Troff<'_> {
                 }
                 self.bookmark(&words(args), if name == "Sh" { 2 } else { 3 });
                 self.start_heading();
+                self.web_tag(if name == "Sh" { "NH 1" } else { "NH 2" });
                 let mut line = self.new_line();
                 self.walk(&mut line, None, args);
                 self.read_line(line, "an-head");
@@ -1776,6 +1777,7 @@ impl Troff<'_> {
         match kind {
             Kind::Item => self.env.temporary = None,
             Kind::Column => {
+                self.web_tag("col 1");
                 let mut line = self.new_line();
                 self.walk(&mut line, None, args);
                 self.read_line(line, "");
@@ -1804,6 +1806,12 @@ impl Troff<'_> {
                 self.read_line(line, if open { "" } else { "doc-tag" });
             }
         }
+    }
+
+    /// The text is in a list with columns.
+    pub(crate) fn in_columns(&self) -> bool {
+        let list = self.mdoc.as_ref().and_then(|doc| doc.lists.last());
+        list.is_some_and(|list| list.kind == Kind::Column)
     }
 
     fn start_doc_tag(&mut self) {
@@ -1843,6 +1851,9 @@ impl Troff<'_> {
                     }
                 }
                 self.append(Node::Motion(room));
+                if kind != Kind::Hang {
+                    self.web_tag("col 2");
+                }
             }
             _ => {
                 if let Some(mut space @ Node::Space { .. }) = space {

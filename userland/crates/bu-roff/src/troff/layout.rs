@@ -331,7 +331,8 @@ impl Env {
         } else {
             (machine.inch * 13 / 2, machine.inch / 2)
         };
-        let size = if machine.tty { 0 } else { 10 * POINT };
+        let web = device == Device::Html;
+        let size = if machine.tty && !web { 0 } else { 10 * POINT };
         let spacing = if machine.tty {
             VERTICAL
         } else {
@@ -409,10 +410,11 @@ impl Env {
 
     /// How the next character of a terminal looks, or a typesetter's.
     pub fn style(&self) -> Style {
-        let tty = self.size == 0;
+        let tty = self.hor == HORIZONTAL;
         let font = match self.font {
             _ if !tty => self.face,
             font if self.underline > 0 => Font::terminal(font.bold(), true),
+            font if self.size > 0 && self.family.starts_with('C') => font.constant(),
             font => font,
         };
         Style {
@@ -636,7 +638,7 @@ impl Troff<'_> {
         }
     }
 
-    fn add_char(&mut self, c: char) {
+    pub(crate) fn add_char(&mut self, c: char) {
         if !self.characters.is_empty() && self.add_defined(c.encode_utf8(&mut [0; 4])) {
             return;
         }
@@ -702,6 +704,9 @@ impl Troff<'_> {
                 self.append(repeated(&glyph, distance));
             }
             _ => self.append(Node::Motion(distance)),
+        }
+        if self.in_columns() {
+            self.web_tag("col 2");
         }
         for node in text {
             self.append(node);
@@ -845,7 +850,7 @@ impl Troff<'_> {
     /// Output full lines for as long as the text is too long for one.
     pub(crate) fn fill(&mut self) {
         // A link's text is only laid out once all of it is there.
-        while self.env.fill && !self.in_link() {
+        while self.env.fill && !self.in_link() && !self.is_web() {
             let limit = self.env.output_length();
             let trailing = match self.env.partial.nodes.last() {
                 Some(Node::Space {
@@ -1211,6 +1216,8 @@ impl Troff<'_> {
         let natural = width(&nodes);
         let room = self.env.output_length() - natural;
         let mut offset = 0;
+        // A browser places its lines itself.
+        let room = if self.is_web() { 0 } else { room };
         // A line that was broken is adjusted even in centered text.
         let both = self.env.fill && self.env.adjust && self.env.alignment == 'b';
         let alignment = if full && both {

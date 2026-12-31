@@ -17,8 +17,9 @@ mod page;
 mod request;
 mod table;
 pub(crate) mod tty;
-mod www;
 mod warning;
+mod web;
+mod www;
 
 use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
@@ -94,12 +95,6 @@ impl Device {
                 vert: 1,
                 tty: false,
             },
-            Self::Html => Machine {
-                inch: INCH,
-                hor: HORIZONTAL,
-                vert: VERTICAL,
-                tty: false,
-            },
             _ => Machine {
                 inch: INCH,
                 hor: HORIZONTAL,
@@ -118,7 +113,8 @@ struct Machine {
     /// The least motions across and down.
     hor: i64,
     vert: i64,
-    /// Every character is as wide, and there is one size.
+    /// Every character is as wide, whatever its size. A page for a browser is laid out
+    /// like one for a terminal, and the browser makes the lines.
     tty: bool,
 }
 
@@ -193,9 +189,32 @@ impl Font {
         matches!(self, Self::BOLD | Self::BOTH)
     }
 
-    /// The name that a terminal has for it.
+    /// The name that a terminal has for it, and a browser for those that follow the four.
     fn name(self) -> &'static str {
-        ["R", "I", "B", "BI"][(self.0 as usize + 3) % 4]
+        match self.0 {
+            5..=8 => ["CR", "CI", "CB", "CBI"][self.0 as usize - 5],
+            n => ["R", "I", "B", "BI"][(n as usize + 3) % 4],
+        }
+    }
+
+    /// The same style with characters of one width, for a browser.
+    fn constant(self) -> Self {
+        Self(if self.0 <= 4 { self.0 + 4 } else { self.0 })
+    }
+
+    /// A browser's font for a name that a typesetter knows.
+    fn of_browser(name: &str) -> Option<Self> {
+        faces::find(name)?;
+        let style = if name.ends_with("BI") {
+            Self::BOTH
+        } else if name.ends_with('B') {
+            Self::BOLD
+        } else if name.ends_with('I') {
+            Self::ITALIC
+        } else {
+            Self::ROMAN
+        };
+        Some(if name.starts_with('C') { style.constant() } else { style })
     }
 
     fn italic(self) -> bool {
@@ -513,7 +532,7 @@ impl<'a> Troff<'a> {
             man: None,
             mdoc: None,
             choosing: settings.man && settings.mandoc,
-            font_names: match dev.tty {
+            font_names: match dev.tty && settings.device != Device::Html {
                 true => HashMap::new(),
                 false => FONT_NAMES.iter().map(|(n, f)| ((*n).into(), (*f).into())).collect(),
             },
@@ -540,6 +559,11 @@ impl<'a> Troff<'a> {
         }
         troff.env.leader_glyph = troff.character('.');
         troff
+    }
+
+    /// The output is for a browser.
+    pub(crate) fn is_web(&self) -> bool {
+        self.settings.device == Device::Html
     }
 
     /// Report a problem at the current place in the input.
@@ -658,7 +682,7 @@ impl<'a> Troff<'a> {
                 .map(|&(name, utf8, latin1, ascii)| (name, [utf8, latin1, ascii]))
                 .collect()
         });
-        let column = device as usize;
+        let column = if device == Device::Html { 0 } else { device as usize };
         if name == "ru" {
             return Some("_".into());
         }
@@ -779,7 +803,7 @@ impl<'a> Troff<'a> {
 
     /// The constant-width names that both sets of macros give a terminal's fonts.
     fn manual_fonts(&mut self) {
-        if !self.dev.tty {
+        if !self.dev.tty || self.is_web() {
             return;
         }
         for (name, font) in [
@@ -929,7 +953,7 @@ impl<'a> Troff<'a> {
             return None;
         }
         // A soft hyphen has no form of its own in the smaller sets.
-        if c == '\u{ad}' && self.settings.device != Device::Utf8 {
+        if c == '\u{ad}' && matches!(self.settings.device, Device::Latin1 | Device::Ascii) {
             return None;
         }
         let Some(text) = Self::plain_char(self.settings.device, c) else {

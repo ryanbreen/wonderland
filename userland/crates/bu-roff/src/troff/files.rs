@@ -193,6 +193,10 @@ impl Troff<'_> {
     pub(crate) fn raw_output(&mut self, text: &str) {
         if self.settings.intermediate {
             self.start_page();
+            if self.is_web() {
+                // The driver leaves the space that is free above it.
+                self.out_line(&format!("V{}", self.top.position));
+            }
             self.out_line(text);
         }
     }

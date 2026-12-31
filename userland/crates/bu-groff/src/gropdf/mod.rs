@@ -1248,7 +1248,7 @@ impl Gropdf {
         }
         let root = self.objects.add(root + ">>");
         let mut info = String::from("<</Creator(groff \\(Wonderland\\))/Producer(gropdf \\(Wonderland\\))");
-        info += &format!("/CreationDate(D:{}Z)", now()?);
+        info += &format!("/CreationDate(D:{}Z)", now("%Y%m%d%H%M%S")?);
         for (key, value) in &self.info {
             info += &format!("/{key} {}", value.written());
         }
@@ -1262,7 +1262,7 @@ impl Gropdf {
 }
 
 /// The present, or the moment that the build of a package gives.
-fn now() -> Result<String, String> {
+pub(crate) fn now(format: &str) -> Result<String, String> {
     let seconds = match env::var("SOURCE_DATE_EPOCH") {
         Ok(text) => text
             .parse()
@@ -1272,7 +1272,7 @@ fn now() -> Result<String, String> {
             .map_or(0, |time| time.as_secs() as i64),
     };
     bu_time::Timestamp::new(seconds, 0)
-        .and_then(|time| bu_time::Zone::utc().format(time, "%Y%m%d%H%M%S"))
+        .and_then(|time| bu_time::Zone::utc().format(time, format))
         .map_err(|_| " fatal error: the time is out of range".to_owned())
 }
 

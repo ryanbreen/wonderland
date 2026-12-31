@@ -942,6 +942,118 @@ impl Tables {
     }
 }
 
+/// Tables for a web page, which the browser lays out. The formatter only sets the text.
+impl Tables {
+    fn page(&mut self, parts: Vec<Part>, name: &str, problems: &mut Vec<(usize, String)>) {
+        let pieces = self.pieces(parts, problems);
+        let frame = |double: bool| if double { "3px double" } else { "1px solid" };
+        // Each row with the line above it, and the line below the last one.
+        let mut rows: Vec<(usize, &Row, Option<bool>)> = Vec::new();
+        let mut above = None;
+        for (at, piece) in pieces.iter().enumerate() {
+            match piece {
+                Piece::Row(row) => rows.push((at, row, above.take())),
+                Piece::Rule(double) => above = Some(above == Some(true) || *double),
+                Piece::Request(_) => (),
+            }
+        }
+        let mut whole = String::new();
+        if self.options.expand {
+            whole += "width:100%;";
+        }
+        match self.options.boxed {
+            tables::Boxed::No => (),
+            tables::Boxed::Single => whole += "border:1px solid;",
+            tables::Boxed::Double => whole += "border:3px double;",
+        }
+        if let Some(double) = above {
+            let _ = write!(whole, "border-bottom:{};", frame(double));
+        }
+        let place = if self.options.center { "center" } else { "left" };
+        self.line(&format!(".br\n.nr TW 1\n.output x X devtag:.table {place} {whole}"));
+        for (at, row, above) in &rows {
+            self.line(".output x X devtag:.tr");
+            for (column, entry) in row.entries.iter().enumerate() {
+                let Some(entry) = entry.as_ref().filter(|e| e.content != Content::Above) else {
+                    continue;
+                };
+                let last = column + entry.span;
+                let covers = |(_, row, _): &&(usize, &Row, Option<bool>)| {
+                    let below = row.entries.get(column).and_then(Option::as_ref);
+                    below.is_some_and(|e| e.content == Content::Above && e.top == *at)
+                };
+                let high = 1 + rows.iter().filter(covers).count();
+                let mut style = String::from("padding:0 .5em;");
+                style += match entry.key.kind {
+                    'r' | 'n' => "text-align:right;",
+                    'c' => "text-align:center;",
+                    'a' => "padding-left:1.5em;",
+                    _ => "",
+                };
+                if self.options.all {
+                    style += "border:1px solid;";
+                }
+                if let Some(double) = above {
+                    let _ = write!(style, "border-top:{};", frame(*double));
+                }
+                for (side, bars) in [
+                    ("left", row.bars.get(column).filter(|_| column == 0)),
+                    ("right", row.bars.get(last)),
+                ] {
+                    if let Some(bars) = bars.filter(|bars| **bars > 0) {
+                        let _ = write!(style, "border-{side}:{};", frame(*bars > 1));
+                    }
+                }
+                if entry.key.bottom {
+                    style += "vertical-align:bottom;";
+                }
+                let mut tag = String::new();
+                if entry.span > 1 {
+                    let _ = write!(tag, " colspan=\"{}\"", entry.span);
+                }
+                if high > 1 {
+                    let _ = write!(tag, " rowspan=\"{high}\"");
+                }
+                let style = style.trim_end_matches(';');
+                self.line(&format!(".output x X devtag:.td <td{tag} style=\"{style}\">"));
+                self.cell(entry, name);
+            }
+        }
+        self.line(".output x X devtag:./table");
+    }
+
+    fn cell(&mut self, entry: &Entry, name: &str) {
+        let (mut before, mut after) = (String::new(), String::new());
+        if let Some(font) = &entry.key.font {
+            let _ = write!(before, "\\f[{font}]");
+            after += "\\f[]";
+        }
+        if let Some(size) = &entry.key.size {
+            let _ = write!(before, "\\s[{size}]");
+            after += "\\s0";
+        }
+        match &entry.content {
+            Content::Text(text) | Content::Repeat(text) => {
+                self.line(&format!("\\&{before}{text}{after}"));
+            }
+            Content::Block(line, text) => {
+                if !before.is_empty() {
+                    self.line(&format!("\\&{before}\\c"));
+                }
+                self.line(&format!(".lf {line} {name}\n{}", text.trim_end_matches('\n')));
+                if !after.is_empty() {
+                    self.line(&format!("\\&{after}"));
+                }
+            }
+            Content::Rule(_) | Content::Short(_) => {
+                self.line(".output x X devtag:.rule");
+            }
+            Content::Empty | Content::Above => (),
+        }
+        self.line(".br");
+    }
+}
+
 /// Every entry with its column.
 fn entries(pieces: &[Piece]) -> impl Iterator<Item = (usize, &Entry)> {
     let rows = pieces.iter().filter_map(|piece| match piece {
@@ -952,7 +1064,7 @@ fn entries(pieces: &[Piece]) -> impl Iterator<Item = (usize, &Entry)> {
 }
 
 /// Set the tables of one document.
-fn document(name: &str, text: &str, old: bool, err: &mut dyn Write) -> String {
+fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -> String {
     let mut out = String::with_capacity(text.len());
     let mut lines = text.split('\n');
     let shown = if name == "-" { "<standard input>" } else { name };
@@ -1018,13 +1130,25 @@ fn document(name: &str, text: &str, old: bool, err: &mut dyn Write) -> String {
             }
             let mut tables = Tables { out: String::new(), count, options, formats };
             let mut problems = vec![];
-            tables.table(parts, line, name, &mut problems);
+            if web {
+                tables.page(parts, name, &mut problems);
+            } else {
+                tables.table(parts, line, name, &mut problems);
+            }
             Ok((tables.out, problems))
         });
         match formatted {
             Ok((roff, problems)) => {
                 for (line, problem) in problems {
                     say(line, &problem);
+                }
+                if web {
+                    out += &roff;
+                    if let Some(line) = ended {
+                        out.push_str(&spaced(line));
+                    }
+                    let _ = writeln!(out, ".lf {} {name}", number + 1);
+                    continue;
                 }
                 // The formatter of this project sets the tables of terminals itself.
                 let _ = write!(
@@ -1045,17 +1169,17 @@ fn document(name: &str, text: &str, old: bool, err: &mut dyn Write) -> String {
 
 /// Set the tables of documents, as groff's -t does.
 pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Write) -> bool {
-    run(context.old, documents, err);
+    run(context.old, context.device == bu_roff::Device::Html, documents, err);
     // A table that cannot be set is left out, and is no failure.
     true
 }
 
-fn run(old: bool, documents: &mut [Document], err: &mut dyn Write) {
+fn run(old: bool, web: bool, documents: &mut [Document], err: &mut dyn Write) {
     for file in documents {
         if !file.text.split(|b| *b == b'\n').any(|line| line.starts_with(b".TS")) {
             continue;
         }
-        let text = document(&file.name, &source::characters(&file.text), old, err);
+        let text = document(&file.name, &source::characters(&file.text), old, web, err);
         file.text = source::bytes(&text);
     }
 }
@@ -1082,7 +1206,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     ];
     crate::filters::command("tbl", SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, documents| {
         let old = parsed.options.iter().any(|o| o.name == "C");
-        run(old, documents, &mut std::io::stderr());
+        run(old, false, documents, &mut std::io::stderr());
         Ok(true)
     })
 }

@@ -4,6 +4,7 @@ mod draw;
 mod lex;
 mod roff;
 mod run;
+mod svg;
 mod tex;
 
 use crate::filters::{Context, Document};
@@ -45,6 +46,8 @@ pub struct Pic {
     unsafer: bool,
     old: bool,
     plain: bool,
+    /// For a web page.
+    web: bool,
     tex: Option<Tex>,
     failed: bool,
     /// The file that the messages name.
@@ -80,6 +83,7 @@ impl Pic {
             unsafer: false,
             old: false,
             plain: false,
+            web: false,
             tex: None,
             failed: false,
             shown: String::new(),
@@ -258,10 +262,18 @@ impl Pic {
             out.extend_from_slice(arguments);
         }
         out.push(b'\n');
-        paper.begin(width);
-        draw::items(&mut paper, &items, view);
-        paper.end(request(last, "PE", self.old).map(|_| height));
-        out.extend_from_slice(&paper.out);
+        if self.web {
+            let mut paper = svg::Svg::new(file);
+            paper.begin(width, height);
+            draw::items(&mut paper, &items, view);
+            paper.end();
+            out.extend_from_slice(&paper.out);
+        } else {
+            paper.begin(width);
+            draw::items(&mut paper, &items, view);
+            paper.end(request(last, "PE", self.old).map(|_| height));
+            out.extend_from_slice(&paper.out);
+        }
         if request(last, "PE", false).is_none() && last.starts_with(b".PE") {
             // The name of the macro may touch what follows, as -C allows.
             out.extend_from_slice(b".PE ");
@@ -292,6 +304,7 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
     let mut pic = Pic::new();
     pic.old = context.old;
     pic.unsafer = context.unsafer;
+    pic.web = context.device == bu_roff::Device::Html;
     run_all(pic, documents, err)
 }
 

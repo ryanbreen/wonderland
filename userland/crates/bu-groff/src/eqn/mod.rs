@@ -1,7 +1,7 @@
 //! eqn(1): equations in the language of Kernighan and Cherry, "Typesetting
 //! Mathematics: User's Guide", with the additions of groff, as roff or MathML.
 //! The layout follows the rules of appendix G of Knuth's "The TeXbook".
-mod mathml;
+pub(crate) mod mathml;
 mod parse;
 mod typeset;
 
@@ -123,6 +123,8 @@ pub struct State {
     /// Whether the option -d gave the delimiters.
     fixed: bool,
     markup: bool,
+    /// It goes into a web page by way of the formatter.
+    web: bool,
     single: bool,
     old: bool,
 }
@@ -192,6 +194,7 @@ impl State {
             delimited: false,
             fixed: false,
             markup,
+            web: false,
             single: false,
             old: false,
         }
@@ -206,6 +209,27 @@ impl State {
 fn request<'a>(line: &'a str, name: &str, old: bool) -> Option<&'a str> {
     let rest = line.strip_prefix('.')?.strip_prefix(name)?;
     (old || rest.is_empty() || rest.starts_with(' ')).then_some(rest)
+}
+
+/// An equation on a line of its own in a web page. The arguments of `.EQ` say where it
+/// stands and what its number is.
+fn displayed(markup: &str, arguments: &str) -> String {
+    let (kind, label) = match arguments.trim().split_once(' ') {
+        Some((kind @ ("L" | "I" | "C"), label)) => (kind, label.trim()),
+        None if matches!(arguments.trim(), "L" | "I" | "C") => (arguments.trim(), ""),
+        _ => ("C", arguments.trim()),
+    };
+    let align = match kind {
+        "L" => "",
+        "I" => "margin-left:9%;",
+        _ => "text-align:center;",
+    };
+    let markup = markup.replacen("<math>", "<math display=\"block\">", 1);
+    let mut label = label.trim_matches('"').replace('&', "&amp;").replace('<', "&lt;");
+    if !label.is_empty() {
+        label = format!("<span style=\"float:right\">{}</span>", label.replace('\\', "&#92;"));
+    }
+    format!(".br\n.output x X devtag:.block <div style=\"{align}margin:.5em 0\">{label}{markup}</div>")
 }
 
 /// One run of eqn over its files.
@@ -245,7 +269,11 @@ impl Eqn<'_> {
             Ok(None) => None,
             Ok(Some(tree)) if self.state.markup => Some(typeset::Set {
                 before: String::new(),
-                text: mathml::write(&self.state, &tree),
+                text: match self.state.web {
+                    // The formatter hands it to the driver as it is.
+                    true => mathml::write(&self.state, &tree).replace('\\', "&#92;").replace('\n', " "),
+                    false => mathml::write(&self.state, &tree),
+                },
                 next: first,
             }),
             Ok(Some(tree)) => Some(typeset::set(&self.state, &tree, first)),
@@ -261,7 +289,7 @@ impl Eqn<'_> {
             if lines.peek().is_none() && ended && line.is_empty() {
                 break;
             }
-            if request(line, "EQ", self.state.old).is_some() {
+            if let Some(arguments) = request(line, "EQ", self.state.old) {
                 out += line;
                 out.push('\n');
                 let mut body = String::new();
@@ -284,7 +312,11 @@ impl Eqn<'_> {
                 if let Some(equation) = self.equation(&body, name, at + 2, 0) {
                     set = true;
                     out += &equation.before;
-                    out += &equation.text;
+                    if self.state.web {
+                        out += &displayed(&equation.text, arguments);
+                    } else {
+                        out += &equation.text;
+                    }
                     out.push('\n');
                 }
                 let count = body.matches('\n').count();
@@ -332,7 +364,11 @@ impl Eqn<'_> {
                 if let Some(equation) = self.equation(&text, name, at + 1, used) {
                     used = equation.next;
                     before += &equation.before;
-                    done += &equation.text;
+                    if self.state.web {
+                        done += &format!("\\X\u{1}html:{}\u{1}", equation.text);
+                    } else {
+                        done += &equation.text;
+                    }
                 }
                 rest = close + right.len_utf8();
                 set = true;
@@ -367,6 +403,7 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
         device => device.name(),
     };
     let mut state = State::new(device);
+    state.web = state.markup;
     state.single = context.single;
     state.old = context.old;
     run(state, documents, err)

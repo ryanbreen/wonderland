@@ -785,6 +785,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-fmt",
+ "bu-locale",
  "bu-man",
  "bu-opt",
  "bu-roff",
@@ -5085,6 +5086,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "post-grohtml"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+]
+
+[[package]]
 name = "poweroff"
 version = "0.1.1"
 dependencies = [
@@ -5104,6 +5112,13 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "preconv"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]
@@ -6045,6 +6060,13 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-time",
+]
+
+[[package]]
+name = "soelim"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]

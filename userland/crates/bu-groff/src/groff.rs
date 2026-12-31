@@ -2,7 +2,7 @@
 //! device's driver on documents. All of them run in this one process.
 use crate::{
     filters::{self, Context, Document},
-    gropdf, grops, grotty,
+    grohtml, gropdf, grops, grotty,
     output::{self, FATAL},
     source,
     troff::{self, Plan},
@@ -243,6 +243,7 @@ fn drive(
     let (options, synopsis) = match device {
         Device::Ps => (grops::OPTIONS, grops::SYNOPSIS),
         Device::Pdf => (gropdf::OPTIONS, gropdf::SYNOPSIS),
+        Device::Html => (grohtml::OPTIONS, grohtml::SYNOPSIS),
         _ => (grotty::OPTIONS, grotty::SYNOPSIS),
     };
     let (parsed, result) = bu_opt::getopt_partial(options, arguments);
@@ -257,6 +258,9 @@ fn drive(
     let converted = match device {
         Device::Ps => grops::plan(&parsed.options).and_then(|plan| grops::convert(plan, &input)),
         Device::Pdf => gropdf::plan(&parsed.options).and_then(|plan| gropdf::convert(plan, &input)),
+        Device::Html => {
+            grohtml::plan(&parsed.options).and_then(|plan| grohtml::convert(plan, &input))
+        }
         _ => grotty::convert(grotty::plan(&parsed.options), &input),
     };
     output::finish(name, converted, send)
@@ -381,6 +385,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             .values("I")
             .filter(|_| matches!(device, Device::Ps | Device::Pdf))
             .flat_map(|v| [OsString::from("-I"), v.to_owned()])
+            .chain(options.values("T").last().filter(|name| *name == "xhtml").map(|_| "-xx".into()))
             .chain(options.values("P").map(OsStr::to_owned))
             .collect();
         drive(device, output, &arguments, |document| {
