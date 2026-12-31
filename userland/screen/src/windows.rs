@@ -182,7 +182,7 @@ impl Session {
         let folder = context.folder.clone().unwrap_or_else(|| self.folder.clone());
         let mut window = Window {
             id, number, given_title: title.clone(), title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
-            is_zombie: false, is_line: false, breaks: 0, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
+            is_zombie: false, is_line: false, breaks: None, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
             flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), echoes: true, bell: false, active: false,
             silent: false, log: None, lock: defaults.writelock, writer: None, encoding: defaults.encoding, reader: Default::default(), bce: defaults.bce,
             dynamic_title: defaults.dynamic_title, group, is_group, exec: None, held: false, used: 0, access: self.first_access(context.user),
@@ -203,6 +203,8 @@ impl Session {
     }
 
     fn launch(&mut self, window: &mut Window, display: Option<Id>) -> Result<(), String> {
+        // Half a character of the program before is not a part of the first one of this.
+        window.reader = Default::default();
         window.is_line = window.words.first().is_some_and(|word| crate::line::is_line(word));
         if window.is_line {
             let failed = |error: std::io::Error| format!("Cannot exec '{}': {}", window.words[0], bu_diag::file_error(&error));
@@ -548,7 +550,8 @@ impl Session {
         let Some(window) = self.windows.get_mut(&id) else { return };
         let failed = window.ended.is_none_or(|end| !end.success());
         if self.settings.zombie.is_none() || self.settings.zombie_onerror && !failed { return self.close_window(id); }
-        if let Some(program) = window.program.take() { let _ = self.poller.remove(program.as_fd()); }
+        if let Some(program) = &window.program { let _ = self.poller.remove(program.as_fd()); }
+        window.close();
         (window.is_zombie, window.pid) = (true, 0);
         let is_line = window.is_line;
         let how = match window.ended.map(|end| (end.code(), std::os::unix::process::ExitStatusExt::signal(&end))) {
@@ -572,12 +575,12 @@ impl Session {
         self.close_exec(id);
         self.close_log(id);
         let Some(mut window) = self.windows.remove(&id) else { return };
-        window.end_break();
         if let Some(program) = &window.program {
             let _ = self.poller.remove(program.as_fd());
             // Its shell hears of it, and so does what runs in the foreground.
             for pid in [bu_sys::accounts::session::foreground_group(program.as_fd()).ok(), Some(window.pid)].into_iter().flatten().filter(|pid| *pid > 1 && !window.is_line) { let _ = bu_sys::signal::kill(-pid, bu_sys::signal::SIGHUP); }
         }
+        window.close();
         for other in self.windows.values_mut().filter(|other| other.group == Some(id)) { other.group = window.group; }
         for other in [&mut self.current, &mut self.previous] { if *other == Some(id) { *other = None; } }
         for saved in self.layouts.iter_mut().flatten() { for shown in saved.windows.values_mut().filter(|shown| **shown == Some(id)) { *shown = None; } }

@@ -1,6 +1,6 @@
 //! Windows for a line of the computer, such as /dev/ttyUSB0, and the breaks that they send.
 use crate::{
-    model::{Context, Id, Session, Timer, Window},
+    model::{Context, Id, Session, Window},
     server::WINDOW,
 };
 use bu_mux::text;
@@ -8,7 +8,7 @@ use bu_sys::{
     serial::{self, flag},
     terminal::{cc, iflag, lflag, Termios, TCSANOW},
 };
-use std::{fs::File, os::fd::AsFd, os::unix::fs::FileTypeExt, path::PathBuf, time::Duration};
+use std::{fs::File, os::fd::AsFd, os::unix::fs::FileTypeExt, path::PathBuf, sync::mpsc, thread, time::Duration};
 
 /// The ways to send a break, as `breaktype` calls them. Here, all are the same: the line is told to begin one and to end it.
 const TYPES: [&str; 3] = ["TIOCSBRK", "TCSBRK", "tcsendbreak"];
@@ -17,6 +17,47 @@ pub const USUAL: usize = 2;
 /// A break is this long for each number that is asked for, and never longer than `LONGEST` numbers.
 const UNIT: Duration = Duration::from_millis(250);
 const LONGEST: u32 = 60;
+/// How long the server waits to hear that a break began, or that a line is closed. Either can take as long as the other
+/// end of the line takes nothing, and goes on by itself then.
+const SOON: Duration = Duration::from_millis(100);
+
+/// A break, which a thread of its own begins and ends: what still waits to be sent comes before it.
+pub struct Break {
+    /// It ends when this is dropped.
+    _goes_on: mpsc::Sender<()>,
+    thread: thread::JoinHandle<()>,
+}
+
+impl Break {
+    fn begin(line: File, time: Duration, before: Option<Self>) -> std::io::Result<Self> {
+        let (goes_on, ended) = mpsc::channel();
+        let (say, began) = mpsc::channel();
+        let thread = thread::Builder::new().spawn(move || {
+            // Its end would be the end of this one.
+            if let Some(Self { _goes_on, thread }) = before { drop(_goes_on); let _ = thread.join(); }
+            let result = serial::set_break(line.as_fd(), true);
+            let is_on = result.is_ok();
+            let _ = say.send(result);
+            if is_on {
+                let _: Result<(), _> = ended.recv_timeout(time);
+                let _ = serial::set_break(line.as_fd(), false);
+            }
+        })?;
+        began.recv_timeout(SOON).unwrap_or(Ok(()))?;
+        Ok(Self { _goes_on: goes_on, thread })
+    }
+}
+
+/// End a break and close its line in a thread of its own: the system first sends what still waits. That is mostly done at once.
+fn close(line: File, last: Option<Break>) {
+    let (say, closed) = mpsc::channel::<()>();
+    let _ = thread::Builder::new().spawn(move || {
+        if let Some(Break { _goes_on, thread }) = last { drop(_goes_on); let _ = thread.join(); }
+        drop(line);
+        drop(say);
+    });
+    let _ = closed.recv_timeout(SOON);
+}
 
 /// Whether the first word for a new window is a line: a device below /dev, or what is not there.
 pub fn is_line(word: &str) -> bool {
@@ -87,21 +128,25 @@ impl Window {
         Some(modem(serial::signals(line.as_fd()).ok(), modes))
     }
 
-    /// End a break, if there is one.
-    pub fn end_break(&mut self) {
-        if std::mem::take(&mut self.breaks) == 0 { return; }
-        if let Some(line) = &self.program { let _ = serial::set_break(line.as_fd(), false); }
+    /// Close what the window has open: the terminal of its program, or its line, with an end of a break there.
+    pub fn close(&mut self) {
+        let last = self.breaks.take();
+        if let Some(line) = self.program.take().filter(|_| self.is_line) { close(line, last); }
     }
 }
 
 impl Session {
     /// Send a break. With `again`, the line is opened anew first.
     pub fn send_break(&mut self, context: &Context, id: Id, count: Option<u32>, again: bool) {
-        let number = self.counted();
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.is_line && !window.is_zombie) else { return };
         if again {
-            window.end_break();
-            if let Some(line) = window.program.take() { let _ = self.poller.remove(line.as_fd()); }
+            if let Some(line) = &window.program {
+                let _ = self.poller.remove(line.as_fd());
+                // The line is opened at once, and it is for nobody else until it is closed.
+                let _ = serial::discard_output(line.as_fd());
+            }
+            window.close();
+            window.reader = Default::default();
             let opened = open(&window.words).and_then(|line| {
                 window.typed.join(&line, &mut self.poller, WINDOW | u64::from(id))?;
                 window.program = Some(line);
@@ -114,16 +159,14 @@ impl Session {
             }
         }
         let Some(line) = &window.program else { return };
-        if let Err(error) = serial::set_break(line.as_fd(), true) {
-            let message = format!("break: {}: {}", window.tty, bu_diag::file_error(&error));
-            return self.complain(context, &message);
+        let time = UNIT * count.unwrap_or(1).clamp(1, LONGEST);
+        match line.try_clone().and_then(|line| Break::begin(line, time, window.breaks.take())) {
+            Ok(own) => window.breaks = Some(own),
+            Err(error) => {
+                let message = format!("break: {}: {}", window.tty, bu_diag::file_error(&error));
+                self.complain(context, &message);
+            }
         }
-        window.breaks = number;
-        self.after(UNIT * count.unwrap_or(1).clamp(1, LONGEST), Timer::Break(id, number));
-    }
-
-    pub fn break_over(&mut self, id: Id, number: u64) {
-        if let Some(window) = self.windows.get_mut(&id).filter(|window| window.breaks == number) { window.end_break(); }
     }
 
     /// `breaktype` and `defbreaktype`, which are for all windows.

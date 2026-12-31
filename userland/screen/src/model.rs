@@ -105,9 +105,9 @@ pub struct Window {
     pub tty: String,
     pub ended: Option<std::process::ExitStatus>,
     pub is_zombie: bool,
-    /// It has a line of the computer in place of a program, and maybe a break on it, with this timer.
+    /// It has a line of the computer in place of a program, and maybe a break on it.
     pub is_line: bool,
-    pub breaks: u64,
+    pub breaks: Option<crate::line::Break>,
     pub vt: TermEmu,
     pub history: History,
     pub typed: Typed,
@@ -279,7 +279,8 @@ pub enum Timer {
     Sleep(u64),
     Zombie(Id),
     Logs,
-    Break(Id, u64),
+    /// An escape sequence in the input of a display did not go on.
+    Escape(Id, u64),
 }
 
 pub struct Settings {

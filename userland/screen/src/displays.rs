@@ -89,8 +89,9 @@ fn said<'a>(parts: &'a [String], name: &str) -> Option<&'a str> {
 }
 
 /// Look a terminal up. The second part is how it shows a text in its title or status line.
-fn terminal(term: &str, parts: Vec<String>, utf8: bool) -> Result<(Terminal, Option<[Vec<u8>; 3]>), String> {
+fn terminal(term: &str, parts: Vec<String>, encoding: Encoding) -> Result<(Terminal, Option<[Vec<u8>; 3]>), String> {
     let has = |name: &str| parts.iter().find_map(|part| if part == name { Some(true) } else if part.strip_suffix('@') == Some(name) { Some(false) } else { None });
+    let utf8 = encoding != Encoding::LATIN1;
     let mut given = 0;
     if said(&parts, "Co") == Some("256") { given |= terminal::COLORS_256; }
     let mut overrides = parts.clone();
@@ -99,6 +100,8 @@ fn terminal(term: &str, parts: Vec<String>, utf8: bool) -> Result<(Terminal, Opt
     // Pastes are marked for a program that asks for it, whatever the terminal is said to do.
     own.has = own.has & !(terminal::FOCUS | terminal::EXTENDED_KEYS) | terminal::PASTE;
     own.raw_bytes = !utf8;
+    // All is drawn in UTF-8 for a terminal with a table, but a line that is no byte there is a letter of its line-drawing set.
+    if encoding.has_table() { own.letters = terminal::graphics().filter(|&c| !encoding.has_byte(c)).collect(); }
     let entry = own.entry.as_ref();
     let text = |name: &str, info: &str| match said(&parts, name) {
         Some(value) => Some(crate::windows::unescaped(value)),
@@ -124,7 +127,7 @@ impl Session {
             let others: Vec<Id> = self.displays.values().filter(|display| display.user == user).map(|display| display.id).collect();
             for other in others { self.detach(other, leave); }
         }
-        let (terminal, hard) = terminal(&hello.term, capabilities(&self.settings.capabilities, &hello.term, false), encoding != Encoding::LATIN1)?;
+        let (terminal, hard) = terminal(&hello.term, capabilities(&self.settings.capabilities, &hello.term, false), encoding)?;
         let Some(visitor) = self.visitors.remove(&visitor) else { return Ok(()) };
         let id = visitor.id;
         let (w, h) = sane(hello.size);
@@ -171,7 +174,7 @@ impl Session {
     pub fn recode_display(&mut self, id: Id, encoding: Encoding) {
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.encoding = encoding;
-        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), encoding != Encoding::LATIN1) { (display.terminal, display.hard) = (terminal, hard); }
+        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), encoding) { (display.terminal, display.hard) = (terminal, hard); }
         display.shown = None;
         self.refit(id);
     }
@@ -179,7 +182,7 @@ impl Session {
     /// The configuration is read, and it can have changed what the terminal is known to do.
     pub fn first_display(&mut self, id: Id) {
         let Some(display) = self.displays.get_mut(&id) else { return };
-        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), display.encoding != Encoding::LATIN1) { (display.terminal, display.hard) = (terminal, hard); }
+        if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), display.encoding) { (display.terminal, display.hard) = (terminal, hard); }
         display.mouse |= self.settings.mouse;
         display.stopped = false;
         display.enter();

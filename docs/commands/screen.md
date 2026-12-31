@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 53 of its [56 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 54 of its [57 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -361,7 +361,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   Keep so many lines that scrolled away.
 
 - **`encoding NAME [NAME]`**, **`utf8 [on|off] [on|off]`**, **`defencoding NAME`**, **`defutf8 on|off`**\
-  Say how the program writes characters. A second name is for the terminal of the display, which otherwise has the encoding of its locale. The names are UTF-8, ISO8859-1 to ISO8859-10, ISO8859-15, eucJP, SJIS, jis, eucKR, eucCN, Big5, GBK, KOI8-R, KOI8-U, and CP1251. Capitals, `-` and `_` do not matter in them. New windows have the encoding of the terminal that started the session, or that of defencoding.
+  Say how the program writes characters. A second name is for the terminal of the display, which otherwise has the encoding of its locale. The names are UTF-8, ISO8859-1 to ISO8859-10, ISO8859-15, eucJP, SJIS, jis, eucKR, eucCN, Big5, GBK, KOI8-R, KOI8-U, and CP1251. Capitals, `-` and `_` do not matter in them. In a configuration file, the second name is for the terminal that the session starts on. Lines and boxes that the encoding of a terminal does not have as single bytes are drawn with its line-drawing set. New windows have the encoding of the terminal that started the session, or that of defencoding.
 
 - **`break [NUMBER]`**, **`pow_break [NUMBER]`**, **`breaktype [TYPE]`**, **`defbreaktype [TYPE]`**\
   Send a break on a serial line: 0.25 seconds for each number, and 15 seconds at most. `pow_break` opens the line anew before that. The types are tcsendbreak, TIOCSBRK, and TCSBRK. See [Serial lines](#serial-lines).
@@ -535,7 +535,7 @@ Each but the speed can have a `-` before it, which turns it off. A word that is 
 
 info shows the signals of the modem at the line: RTS, CTS, DTR, DSR, CD, and RI, with ! before one that is not there. They are in braces if the line is used without a modem, as it is here, and CTS and CD are in parentheses if the system looks after them. NO-TTY? stands for a line that has no signals.
 
-A break of any type is begun and ended by the server, which does its other work meanwhile.
+A break of any type begins once all that was typed before it is sent, and the server does its other work meanwhile. It also waits for no line that is closed: what was typed there still goes out. Only `pow_break` throws that away. A line keeps its settings when its window ends.
 
 ## Files
 
@@ -563,7 +563,7 @@ A break of any type is begun and ended by the server, which does its other work 
   The type of the terminal, the program for windows, the folder of the configuration, and the time zone of clocks.
 
 - **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
-  Whether the terminal shows UTF-8.
+  The encoding of the terminal: that of the locale if it is installed, or else the one that its name ends with. A locale that is only called UTF-8, as on macOS, has that.
 
 - **`LOCKPRG`**\
   The program that locks the terminal. It opens it again by ending without an error. One that fails at once is replaced by the key that is typed twice, and one that fails later runs again.

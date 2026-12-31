@@ -5838,6 +5838,7 @@ dependencies = [
  "bu-diag",
  "bu-locale",
  "bu-mux",
+ "bu-nls",
  "bu-proc",
  "bu-sys",
  "bu-terminfo",

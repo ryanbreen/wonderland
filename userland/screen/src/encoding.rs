@@ -27,9 +27,11 @@ impl Encoding {
         (0..).zip(ALL).find(|(_, (own, _))| plain(own) == name).map(|(at, _)| Self(at))
     }
 
-    /// The encoding of a locale such as `ja_JP.eucJP@x`.
-    pub fn of_locale(locale: &str) -> Self {
-        let set = locale.split_once('.').map_or("", |(_, set)| set.split('@').next().unwrap_or_default());
+    /// The encoding of a locale such as `ja_JP.eucJP@x`: that of its files, if it is installed, or else the one in its name.
+    /// macOS has a locale that is only called UTF-8, and its users bring that name to other systems.
+    pub fn of_locale(locale: &str, installed: Option<&str>) -> Self {
+        let named = || locale.split_once('.').map_or("", |(_, set)| set.split('@').next().unwrap_or_default());
+        let set = installed.unwrap_or_else(|| if Self::named(locale) == Some(Self::UTF8) { locale } else { named() });
         Self::named(match set.to_ascii_lowercase().as_str() { "shift_jis" | "shiftjis" => "SJIS", "gb2312" => "eucCN", "windows-1251" => "CP1251", _ => set }).unwrap_or(Self::LATIN1)
     }
 
@@ -45,6 +47,13 @@ impl Encoding {
 
     /// Whether it is neither of the two that need no table.
     pub fn has_table(self) -> bool { self.0 > 1 }
+
+    /// Whether a character is one byte here, as lines and boxes are in KOI8-R.
+    pub fn has_byte(self, c: char) -> bool {
+        let mut text = [0; 4];
+        let bytes = self.write(c.encode_utf8(&mut text).as_bytes());
+        bytes.len() == 1 && (*bytes != *b"?" || c == '?')
+    }
 
     fn charset(self) -> Charset { Charset::parse(ALL[usize::from(self.0)].1).unwrap_or(Charset::Ascii) }
 
@@ -91,6 +100,12 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// Whether an escape sequence began and did not end. The key Escape alone looks like that too.
+    pub fn is_in_sequence(&self) -> bool { self.rest.first() == Some(&27) }
+
+    /// What came of that sequence, which is no longer waited for.
+    pub fn give_up(&mut self) -> Vec<u8> { String::from_utf8_lossy(&std::mem::take(&mut self.rest)).into_owned().into_bytes() }
+
     /// What a program or a terminal wrote, in UTF-8.
     pub fn read<'a>(&mut self, encoding: Encoding, bytes: &'a [u8]) -> Cow<'a, [u8]> {
         if !encoding.has_table() {
@@ -130,6 +145,22 @@ impl Reader {
     }
 }
 
+/// How many bytes at the end are the beginning of a character in UTF-8 that goes on.
+pub fn unfinished(bytes: &[u8]) -> usize {
+    let is_cut = |&length: &usize| length <= bytes.len() && std::str::from_utf8(&bytes[bytes.len() - length..]).is_err_and(|error| error.valid_up_to() == 0 && error.error_len().is_none());
+    (1..4).find(is_cut).unwrap_or(0)
+}
+
+/// The same bytes, with `?` for each that belongs to no character in UTF-8.
+pub fn legible(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        out.extend_from_slice(chunk.valid().as_bytes());
+        if !chunk.invalid().is_empty() { out.push(b'?'); }
+    }
+    out
+}
+
 /// How long the escape sequence is that a text begins with: 0 for one that chooses a set of characters, and nothing if there is no end of it yet.
 fn sequence(input: &[u8]) -> Option<usize> {
     let end = match input.get(1)? {
@@ -161,8 +192,10 @@ mod tests {
         }
         let names = ["UTF-8", "utf8", "c", "KOI8", "EUC-JP", "iso-8859-2", "nothing"].map(|name| Encoding::named(name).map(Encoding::name));
         assert_eq!(names, [Some("UTF-8"), Some("UTF-8"), Some(""), Some("KOI8-R"), Some("eucJP"), Some("ISO8859-2"), None]);
-        let locales = ["ja_JP.eucJP", "de_DE.ISO-8859-15@euro", "C.UTF-8", "C", "de_DE@euro", "ja_JP.SHIFT_JIS"].map(|name| Encoding::of_locale(name).name());
-        assert_eq!(locales, ["eucJP", "ISO8859-15", "UTF-8", "", "", "SJIS"]);
+        let locales = ["ja_JP.eucJP", "de_DE.ISO-8859-15@euro", "C.UTF-8", "C", "de_DE@euro", "ja_JP.SHIFT_JIS", "UTF-8", "utf8", "eucJP", "POSIX"].map(|name| Encoding::of_locale(name, None).name());
+        assert_eq!(locales, ["eucJP", "ISO8859-15", "UTF-8", "", "", "SJIS", "UTF-8", "UTF-8", "", ""]);
+        let installed = [("ja_JP", "EUC-JP"), ("de_DE@euro", "ISO-8859-15"), ("ru_RU", "ISO-8859-5"), ("zh_TW", "BIG5"), ("de_DE", "ISO-8859-1"), ("ja_JP.sjis", "SHIFT_JIS"), ("C", "ANSI_X3.4-1968")];
+        assert_eq!(installed.map(|(name, set)| Encoding::of_locale(name, Some(set)).name()), ["eucJP", "ISO8859-15", "ISO8859-5", "Big5", "", "SJIS", ""]);
         assert_eq!(Encoding::numbered(99), None);
     }
 
@@ -184,6 +217,28 @@ mod tests {
         }
         assert_eq!(&*Encoding::named("jis").unwrap().write("日本x\u{e9}".as_bytes()), b"\x1b$BF|K\\\x1b(Bx?");
         assert_eq!(&*Encoding::named("KOI8-R").unwrap().draw("\x1b[1m日я\u{301}é".as_bytes()), b"\x1b[1m??\xd1?");
+    }
+
+    #[test]
+    fn a_character_can_be_cut_anywhere() {
+        for (bytes, cut) in [(&b"a"[..], 0), (b"\xe6", 1), (b"a\xe6\x97", 2), ("日".as_bytes(), 0), (b"\xf0\x9f\x98", 3), (b"\xff", 0), (b"\x97", 0), (b"\xe6a", 0), (b"", 0), (b"\xe6\xe6", 1), (b"\xc3\xa9\xc3", 1)] {
+            assert_eq!(unfinished(bytes), cut, "{bytes:?}");
+        }
+        assert_eq!(legible(b"a\xffb\xe6\x97\x1b\xc3\xa9"), b"a?b?\x1b\xc3\xa9");
+        // The Escape key alone, and what looks like more.
+        let jis = Encoding::named("jis").unwrap();
+        let mut reader = Reader::default();
+        assert_eq!((&*reader.read(jis, b"a\x1b"), reader.is_in_sequence()), (&b"a"[..], true));
+        assert_eq!((&*reader.give_up(), reader.is_in_sequence()), (&b"\x1b"[..], false));
+        assert_eq!((&*reader.read(jis, b"\x1b$BF|\x1b(B"), reader.is_in_sequence()), ("日".as_bytes(), false));
+    }
+
+    #[test]
+    fn lines_are_bytes_only_in_some_encodings() {
+        for (name, bytes) in [("KOI8-R", "─│┼█·"), ("ISO8859-15", "·"), ("CP1251", "·"), ("ISO8859-5", ""), ("eucJP", ""), ("SJIS", ""), ("jis", "")] {
+            let encoding = Encoding::named(name).unwrap();
+            assert_eq!("─│┼█·".chars().filter(|&c| encoding.has_byte(c)).collect::<String>(), bytes, "{name}");
+        }
     }
 
     /// Whatever comes, the answer is a text, and what waits is short.

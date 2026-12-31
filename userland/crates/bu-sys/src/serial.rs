@@ -116,7 +116,27 @@ pub fn open(path: &std::path::Path) -> io::Result<File> {
     Ok(line)
 }
 
-/// Begin or end the break of a line, on which no data goes meanwhile.
+/// Throw away what was written to a line and is not sent yet.
+pub fn discard_output(line: BorrowedFd<'_>) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    {
+        /// TCFLSH and TCOFLUSH, ioctl_tty(2).
+        const DISCARD: (usize, usize) = (0x540b, 1);
+        // SAFETY: this request takes a number, and writes nothing.
+        unsafe { crate::calls::ioctl(line, DISCARD.0, DISCARD.1) }.map(drop)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    {
+        // TCOFLUSH, tcflush(3).
+        match crate::numbers::tcflush(line.as_raw_fd(), 2) {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+}
+
+/// Begin or end the break of a line, on which no data goes meanwhile. The beginning can wait
+/// until what was written before is sent.
 pub fn set_break(line: BorrowedFd<'_>, on: bool) -> io::Result<()> {
     ask(line, if on { request::BREAK } else { request::NO_BREAK }, &mut 0)
 }

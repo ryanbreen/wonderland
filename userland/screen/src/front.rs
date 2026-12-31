@@ -516,9 +516,11 @@ pub fn spoken(flags: u32) -> Encoding { Encoding::numbered(flags >> ENCODING).un
 
 /// How the terminal here writes, by the locale.
 fn encoding() -> Encoding {
-    let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
-    let locale = set("LC_ALL").or_else(|| set("LC_CTYPE")).or_else(|| set("LANG")).unwrap_or_default();
-    Encoding::of_locale(&locale)
+    let ctype = bu_nls::format::CATEGORIES[0];
+    let (name, _) = bu_nls::current(ctype.name);
+    let installed = bu_nls::find::Locales::new().load(&name, ctype).ok();
+    let set = installed.as_ref().map(|file| String::from_utf8_lossy(bu_nls::find::codeset(file, ctype)));
+    Encoding::of_locale(&name.to_string_lossy(), set.as_deref())
 }
 
 /// Whether there is a terminal to attach to.

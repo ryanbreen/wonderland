@@ -163,7 +163,9 @@ impl Session {
             let text = format!("(1,1)/({},{}) no window", region.w, region.h);
             return self.say(context, &text);
         }
-        if needs & table::WINDOW != 0 && window.is_none() { return self.refuse(context, &format!("{name}: window required")); }
+        // The second word is for the terminal, which is there before the first window.
+        let is_for_terminal = display.is_some() && words.len() == 2 && matches!(name, "encoding" | "kanji");
+        if needs & table::WINDOW != 0 && window.is_none() && !is_for_terminal { return self.refuse(context, &format!("{name}: window required")); }
         let context = &Context { display, window, ..context.clone() };
         if let Some((_, only, why)) = FIXED.iter().find(|(fixed, ..)| *fixed == name) {
             let fits = words.first().is_some_and(|word| word == only || name.ends_with("nonblock") && parse::number(word).is_some());
@@ -201,6 +203,12 @@ impl Session {
         found
     }
 
+    /// Give a display the encoding of a word: a name, or whether it is UTF-8.
+    fn recode_named(&mut self, context: &Context, display: Id, name: &str, word: &String) {
+        let encoding = if name == "utf8" { self.switched(context, name, Some(word), false).map(|on| if on { Encoding::UTF8 } else { Encoding::LATIN1 }) } else { self.encoding_named(context, name, word) };
+        if let Some(encoding) = encoding { self.recode_display(display, encoding); }
+    }
+
     /// Commands for a window. The answer is whether it was one.
     fn run_window(&mut self, context: &Context, id: Id, name: &str, words: &[String]) -> bool {
         let word = words.first();
@@ -235,13 +243,13 @@ impl Session {
             "dynamictitle" => window!().dynamic_title = switch!(true),
             "encoding" | "kanji" => if let Some(encoding) = self.encoding_named(context, name, &words[0]) {
                 window!().encoding = encoding;
-                if let Some((display, word)) = context.display.zip(words.get(1)) { if let Some(encoding) = self.encoding_named(context, name, word) { self.recode_display(display, encoding); } }
+                if let Some((display, word)) = context.display.zip(words.get(1)) { self.recode_named(context, display, name, word); }
             },
             "utf8" => {
                 let now = switch!(window!().encoding == Encoding::UTF8);
                 let of = |on: bool| if on { Encoding::UTF8 } else { Encoding::LATIN1 };
                 window!().encoding = of(now);
-                if let Some((display, word)) = context.display.zip(words.get(1)) { let Some(on) = self.switched(context, name, Some(word), false) else { return true }; self.recode_display(display, of(on)); }
+                if let Some((display, word)) = context.display.zip(words.get(1)) { self.recode_named(context, display, name, word); }
                 self.note(context, &says(now, "Will use UTF-8 encoding", "Will not use UTF-8 encoding"));
             }
             "exec" => self.exec(context, words),
@@ -429,6 +437,7 @@ impl Session {
         macro_rules! display { () => { match self.displays.get_mut(&id) { Some(display) => display, None => return true } } }
         match name {
             "blanker" => self.blank(id),
+            "encoding" | "kanji" => if let Some(word) = words.get(1) { self.recode_named(context, id, name, word); },
             "colon" => self.ask(id, ":", Ask::Command, word.map_or("", String::as_str)),
             "command" => {
                 let class = match words { [] => String::new(), [option, class] if option == "-c" => class.clone(), _ => { self.complain(context, "command: no or two arguments required"); return true } };

@@ -426,7 +426,7 @@ impl Session {
             Timer::Sleep(number) => if self.asleep.as_ref().is_some_and(|(own, _)| *own == number) { self.wake(); },
             Timer::Zombie(id) => self.revive(id),
             Timer::Logs => self.finish_logs(),
-            Timer::Break(id, number) => self.break_over(id, number),
+            Timer::Escape(id, number) => self.escape_expired(id, number),
         }
     }
 
