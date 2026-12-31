@@ -20,6 +20,16 @@ fn calendar_and_environment() {
     assert_eq!(jobs[2].next_after(1, 1440).unwrap(), Some(86400));
 }
 #[test]
+fn a_copy_is_told_by_the_end_of_its_name() {
+    use bu_cron::spool::copy;
+    for name in ["", ".hidden", "#a", "a~", "a.rpmnew", "a.dpkg-old", "a.dpkg-bak", "a.dpkg-backup", "a.dpkg-remove"] {
+        assert!(copy(name.as_bytes()), "{name}");
+    }
+    for name in ["site.dpkg-check", "a.dpkg-old.d", "dpkg", "a.b"] {
+        assert!(!copy(name.as_bytes()), "{name}");
+    }
+}
+#[test]
 fn a_table_of_the_daemon() {
     use bu_cron::valid_for;
     let table = b"5 5 5 5\n~ ~ * * * root one\n~ ~ * * * root two\n-@daily root three\nA='b\n@daily root four";

@@ -65,7 +65,7 @@ The heading comes with every interval if a report has several rows or names an i
   Read FILE, or the daily file of that folder.
 
 - **`-o [FILE]`**\
-  Show the samples and also append them to FILE, or to the daily file. The file holds every counter, not only those of the reports.
+  Show the samples and also append them to FILE, or to the daily file. The file holds every counter, not only those of the reports. When another collector has locked the file for 10 seconds, a message says that the sample is not added, and the report goes on.
 
 - **`-D`**\
   Name a new daily file saYYYYMMDD rather than saDD.

@@ -1188,6 +1188,99 @@ fn a_file_is_added_to_after_its_last_whole_record() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+/// A record of more than 2 MB, the first of its file, is no less torn than a short one.
+#[test]
+fn a_long_record_can_be_torn_too() {
+    let path = scratch("long").join("day");
+    let now = 1_798_000_000;
+    let (short, mut long) = (one_cpu(now + 1, 100), one_cpu(now, 0));
+    long.fields.insert(b"comment".to_vec(), vec![b'a'; 5 << 20]);
+    let mut own = b"BUSA\x01\0\0\x0020261201\0".to_vec();
+    long.write(&mut own).unwrap();
+    // The form of sysstat, with a table of many disks.
+    let _ = fs::remove_file(&path);
+    let line = |n| format!("8 {n} sd{n} 1 2 3 4 5 6 7 8 9 10 11\n");
+    let disks: String = (0..60_000).map(line).collect();
+    let mut wide = one_cpu(now, 0);
+    wide.fields.insert(b"diskstats".to_vec(), disks.into());
+    add(&path, &["-S", "XDISK", "1", "1"], None, &wide).unwrap();
+    let shared = fs::read(&path).unwrap();
+    for file in [own, shared] {
+        assert!(file.len() > 4 << 20, "{}", file.len());
+        fs::write(&path, &file[..file.len() - 9]).unwrap();
+        add(&path, &["1", "1"], None, &short).unwrap();
+        assert_eq!(times(&path), Some(vec![now + 1]));
+    }
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+/// A collector that holds a file has the part that it has written of a record to itself, for as
+/// long as it takes. The other one changes nothing, and says so.
+#[test]
+fn who_does_not_hold_the_file_leaves_it_alone() {
+    use std::{io::Write as _, os::fd::AsFd as _};
+    let path = scratch("held").join("day");
+    let now = 1_798_000_000;
+    let samples: Vec<_> = (0..4).map(|n| one_cpu(now + n, 100 * n)).collect();
+    add(&path, &["1", "1"], None, &samples[0]).unwrap();
+    let start = fs::read(&path).unwrap();
+    add(&path, &["1", "1"], None, &samples[1]).unwrap();
+    let whole = fs::read(&path).unwrap();
+    let half = start.len() + (whole.len() - start.len()) / 2;
+    fs::write(&path, &whole[..half]).unwrap();
+    let mut slow = fs::File::options().append(true).open(&path).unwrap();
+    bu_sys::lock_exclusive(slow.as_fd()).unwrap();
+    for options in [&["1", "1"][..], &["-F", "1", "1"], &["-L", "1", "1"]] {
+        let error = add(&path, options, None, &samples[2]).unwrap_err();
+        let busy = matches!(
+            history::FileError::of(&error),
+            Some(history::FileError::Busy(_))
+        );
+        assert!(busy || options[0] == "-L" && error.kind() == io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&path).unwrap(), whole[..half]);
+    }
+    slow.write_all(&whole[half..]).unwrap();
+    drop(slow);
+    add(&path, &["1", "1"], None, &samples[3]).unwrap();
+    assert_eq!(times(&path), Some(vec![now, now + 1, now + 3]));
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+/// What a collector remembers of a file is of no use after someone began it anew.
+#[test]
+fn a_file_that_began_anew_is_read_from_its_start() {
+    let path = scratch("anew").join("day");
+    let now = 1_798_000_000;
+    let o = Args::parse("sadc", ["-F", "1", "9"].map(Into::into).to_vec()).unwrap();
+    let wanted = history::Wanted::new(&o).unwrap();
+    let mut known = history::Known::default();
+    let mut collect = |sample: &history::Record| {
+        let build = |_: &_, _| Ok((sample.clone(), None));
+        history::append(&path, false, sample.time, &o, &wanted, &mut known, build).unwrap();
+        times(&path).unwrap()
+    };
+    let of = |n: u64, arch: &[u8]| {
+        let mut sample = one_cpu(now + n, 100 * n);
+        sample.is_from(&[b"Linux\0h\x006.1\0", arch].concat(), 0, b"UTC", 1);
+        sample
+    };
+    // A file of another machine that has only a restart, which is shorter than a sample.
+    let mut mark = restart(now, b"1");
+    mark.is_from(b"Linux\0h\x006.1\0x86_64", 0, b"UTC", 1);
+    let other = |_: &_, _| Ok((mark.clone(), Some(of(0, b"x86_64"))));
+    let mut first = history::Known::default();
+    history::append(&path, false, now, &o, &wanted, &mut first, other).unwrap();
+    assert_eq!(times(&path), Some(vec![now]));
+    for n in 1..=3 {
+        let expected: Vec<_> = (1..=n).map(|n| now + n).collect();
+        assert_eq!(collect(&of(n, b"aarch64")), expected);
+    }
+    // Another collector did it.
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, b"").unwrap();
+    add(&path, &["1", "1"], None, &one_cpu(now + 4, 1)).unwrap();
+    add(&path, &["1", "1"], None, &one_cpu(now + 5, 2)).unwrap();
+    assert_eq!(collect(&of(6, b"aarch64")), [now + 4, now + 5, now + 6]);
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
 /// The file of the day before is of that day, whatever the zone is and however often it is
 /// added to after midnight. The next month begins it anew.
 #[test]
@@ -1247,17 +1340,19 @@ fn a_file_of_another_machine_or_form_is_not_added_to() {
     };
     add(&path, &["1", "1"], None, &one_cpu(now, 0)).unwrap();
     let first = fs::read(&path).unwrap();
-    // A new kernel and another processor are no other machine.
-    add(
-        &path,
-        &["1", "1"],
-        None,
-        &of(b"Linux\0h\x006.2\0aarch64", 2),
-    )
-    .unwrap();
-    assert_eq!(times(&path), Some(vec![now, now + 1]));
+    // A new kernel, another processor, and another host name are no other machine.
     for system in [
-        &b"Linux\0other\x006.1\0aarch64"[..],
+        &b"Linux\0h\x006.2\0aarch64"[..],
+        b"Linux\0other\x006.1\0aarch64",
+    ] {
+        for options in [&["1", "1"][..], &["-F", "1", "1"]] {
+            fs::write(&path, &first).unwrap();
+            add(&path, options, None, &of(system, 2)).unwrap();
+            assert_eq!(times(&path), Some(vec![now, now + 1]));
+        }
+    }
+    for system in [
+        &b"FreeBSD\0h\x006.1\0aarch64"[..],
         b"Linux\0h\x006.1\0x86_64",
     ] {
         fs::write(&path, &first).unwrap();

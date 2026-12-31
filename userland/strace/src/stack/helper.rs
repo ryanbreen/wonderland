@@ -1,15 +1,17 @@
-//! A thread that reads the files of the traced programs for strace, which waits for it only so long. A program can be the
+//! Threads that read the files of the traced programs for strace, which waits for them only so long. A program can be the
 //! server of the file system that its own files are on, and it does not answer while strace has stopped it.
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::rc::Rc;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How often strace looks for a signal that ends it while it waits, and how many times it does.
+/// How often strace looks for a signal that ends it while it waits.
 const WAIT: Duration = Duration::from_millis(50);
-const TRIES: u32 = 60;
+/// How long it waits for all that the functions of one call need.
+const LIMIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 
 /// The device of a file system: its major and its minor number.
 pub type Device = (u64, u64);
@@ -17,46 +19,74 @@ type Job = Box<dyn FnOnce() + Send>;
 
 #[derive(Default)]
 struct State {
-    thread: Option<Sender<Job>>,
-    /// The file systems that did not answer.
+    /// The thread of each file system, so that no more than one hangs for it.
+    threads: HashMap<Device, Sender<Job>>,
+    /// The file systems that did not answer in time.
     silent: HashSet<Device>,
+    /// How long strace waited for each of them since a call.
+    waited: HashMap<Device, Duration>,
+}
+impl State {
+    fn is_over(&self) -> bool {
+        self.waited.values().sum::<Duration>() >= LIMIT
+    }
+    /// Give up on a file system. Its thread ends when it gets an answer after all.
+    fn leave(&mut self, device: Device) {
+        self.threads.remove(&device);
+        self.silent.insert(device);
+        let (major, minor) = device;
+        bu_sys::eprintln!("strace: the file system {major}:{minor} does not answer in time, so its functions have no names");
+    }
 }
 #[derive(Clone, Default)]
 pub struct Helper(Rc<RefCell<State>>);
 impl Helper {
-    /// Do something with a file of a file system, or give up on all that is there.
+    /// Begin with the functions of another call.
+    pub fn begin(&self) {
+        self.0.borrow_mut().waited.clear();
+    }
+    /// Whether the time for this call is over, so that something may be missing that is there.
+    pub fn is_over(&self) -> bool {
+        self.0.borrow().is_over()
+    }
+    /// Do something with a file of a file system. When the time is over, the one that took the most of it is left out from
+    /// then on.
     pub fn run<T: Send + 'static>(&self, device: Device, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let mut state = self.0.borrow_mut();
-        if state.silent.contains(&device) {
+        if state.silent.contains(&device) || state.is_over() {
             return None;
         }
         let (tell, told) = channel();
         // Nobody listens any more if it took too long.
         let job = Box::new(move || drop(tell.send(work())));
-        if state.thread.is_none() {
-            state.thread = start();
-        }
-        state.thread.as_ref()?.send(job).ok()?;
-        for _ in 0..TRIES {
-            match told.recv_timeout(WAIT) {
-                Ok(value) => return Some(value),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) if crate::follow::is_ending() => {
-                    state.thread = None;
+        let thread = match state.threads.entry(device) {
+            Entry::Occupied(thread) => thread.into_mut(),
+            Entry::Vacant(place) => place.insert(start()?),
+        };
+        thread.send(job).ok()?;
+        let mut value = None;
+        while value.is_none() && !state.is_over() {
+            let begun = Instant::now();
+            let answer = told.recv_timeout(WAIT);
+            *state.waited.entry(device).or_default() += begun.elapsed();
+            match answer {
+                Ok(answer) => value = Some(answer),
+                Err(RecvTimeoutError::Disconnected) => {
+                    state.leave(device);
                     return None;
                 }
+                Err(RecvTimeoutError::Timeout) if crate::follow::is_ending() => return None,
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }
-        // The thread stays with that file, and another one does what comes next.
-        state.thread = None;
-        state.silent.insert(device);
-        let (major, minor) = device;
-        bu_sys::eprintln!("strace: the file system {major}:{minor} does not answer, so its functions have no names");
-        None
+        if state.is_over() {
+            let slowest = state.waited.iter().max_by_key(|(_, waited)| **waited).map(|(&device, _)| device);
+            state.leave(slowest.unwrap_or(device));
+        }
+        value
     }
 }
-/// The thread, which ends with strace. Signals are for the one that waits for the programs.
+/// A thread, which ends with strace. Signals are for the one that waits for the programs.
 fn start() -> Option<Sender<Job>> {
     use bu_sys::signal::{sigprocmask, SIG_BLOCK, SIG_SETMASK};
     let (ask, jobs) = channel::<Job>();
@@ -81,7 +111,7 @@ impl Remote {
     pub fn again(&self) -> Self {
         Self { file: self.file.clone(), helper: self.helper.clone(), ..*self }
     }
-    /// What is at a place of the file. The time is for each part, because a disk can be slow.
+    /// What is at a place of the file, in parts, so that a signal can end strace between them.
     pub fn read(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
         const PART: usize = 1 << 20;
         let mut bytes = Vec::new();

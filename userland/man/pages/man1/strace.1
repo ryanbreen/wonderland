@@ -157,8 +157,9 @@ Show after each call the functions that lead to it, the last one first. A line h
 distance from its start, and the address in the file, which addr2line(1) turns into a line of the source when the file has
 debugging information. Names come from the symbols of the file, and the callers from its call frame records.
 A function without a name has only its address. A program without such records is followed by its frame pointers.
-Names come only from the very file that is mapped, and not from another one that has its name now. When a file system
-does not answer for three seconds, strace says so once, and the functions of its files have no names.
+Names come only from the very file that is mapped, and not from another one that has its name now. For all files that
+one call needs, strace waits for no more than ten seconds. Then it says once which file system took the most of that
+time, and from then on the functions of the files there have no names.
 .TP
 .B \-\-stack\-trace\-frame\-limit=NUMBER
 Show at most NUMBER functions for a call, 256 without this option.

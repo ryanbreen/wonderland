@@ -162,14 +162,21 @@ struct Piece {
     length: usize,
 }
 
-/// Read the memory of a thread from an address on, as far as it can be read, and return how much that was.
-pub fn read_memory(thread: i32, address: u64, bytes: &mut [u8]) -> usize {
+/// Read the memory of a thread in one request, which any thread of the tracer may make, and return how much could be read.
+/// There is nothing where only the thread that traces may ask, word by word.
+pub fn read_memory_at_once(thread: i32, address: u64, bytes: &mut [u8]) -> Option<usize> {
     let ours = Piece { address: bytes.as_mut_ptr() as usize, length: bytes.len() };
     let theirs = Piece { address: address as usize, length: bytes.len() };
     let args = [thread as usize, &raw const ours as usize, 1, &raw const theirs as usize, 1, 0];
     // SAFETY: process_vm_readv(2) reads the two live records, and writes at most the bytes that `ours` gives it. The
     // kernel checks the address in the other process.
-    if let Ok(count) = unsafe { call(number::PROCESS_VM_READV, args) } {
+    unsafe { call(number::PROCESS_VM_READV, args) }.ok()
+}
+
+/// Read the memory of a thread from an address on, as far as it can be read, and return how much that was. Only the thread
+/// that traces can do it.
+pub fn read_memory(thread: i32, address: u64, bytes: &mut [u8]) -> usize {
+    if let Some(count) = read_memory_at_once(thread, address, bytes) {
         return count;
     }
     // A thread that lets nobody read it in this way (prctl(2), PR_SET_DUMPABLE) can still be asked word by word. The

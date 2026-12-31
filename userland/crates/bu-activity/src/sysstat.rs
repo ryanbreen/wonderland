@@ -317,16 +317,6 @@ impl Reader {
     pub fn reports(self) -> Option<Vec<Listed>> {
         (self.tail == 12).then_some(self.reports)
     }
-    /// How long a sample is that has as many items as the start of the file says.
-    pub fn size(&self) -> u64 {
-        let size = |report: &Listed| {
-            let [items, parts] = report.count.map(u64::from);
-            let size = items.saturating_mul(parts);
-            size.saturating_mul(report.form.2.into()).saturating_add(4)
-        };
-        let all = self.reports.iter().map(size).fold(24, u64::saturating_add);
-        all.min(LIMIT as u64)
-    }
     /// What sadf -H says of a file, before and after its host and its time.
     pub fn about(&self, path: &Path) -> [String; 2] {
         let genuine = if self.converted == 0 { "yes" } else { "no" };

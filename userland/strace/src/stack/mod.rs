@@ -13,7 +13,7 @@ use bu_proc::{Mapping, Proc};
 use bu_sys::tracer;
 use frames::{evaluate, Frame, Row, Rule, COUNT};
 use helper::{Helper, Remote};
-use image::{Image, Source, LARGEST_SUM, MACHINE};
+use image::{Image, Images, Source, LARGEST_SUM, MACHINE};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{Metadata, OpenOptions};
@@ -23,8 +23,6 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 /// The longest name of a function that is shown.
 const LONGEST: usize = 4096;
-/// Files that are kept in mind.
-const MOST: usize = 256;
 /// What the frames of one call may take: about an instruction of a frame record for each. A large function has some
 /// thousands.
 const STEPS: u64 = 1 << 20;
@@ -115,14 +113,31 @@ type Code = HashMap<(helper::Device, u64, u64), Vec<u8>>;
 const PARTS: usize = 1024;
 
 /// Read the memory of a thread that is of a file.
-fn read_mapped(helper: &Helper, device: helper::Device, id: i32, address: u64, length: usize) -> Vec<u8> {
+fn read_mapped(helper: &Helper, mapping: &Mapping, id: i32, address: u64, length: usize) -> Vec<u8> {
+    let path = [format!("/proc/{id}/root").as_bytes(), &mapping.path].concat();
+    let offset = (address - mapping.start).wrapping_add(mapping.offset);
     let read = move || {
         let mut bytes = vec![0; length];
-        let count = tracer::read_memory(id, address, &mut bytes);
-        bytes.truncate(count);
-        bytes
+        if let Some(count) = tracer::read_memory_at_once(id, address, &mut bytes) {
+            bytes.truncate(count);
+            return Some(bytes);
+        }
+        // The thread that traces has to ask for it. It would wait without an end for a file system that does not answer,
+        // so this one first reads the same from there.
+        let file = OpenOptions::new().read(true).custom_flags(0o4000).open(OsStr::from_bytes(&path));
+        let _ = file.and_then(|file| file.read_at(&mut bytes, offset));
+        None
     };
-    helper.run(device, read).unwrap_or_default()
+    match helper.run(mapping.device, read) {
+        Some(Some(bytes)) => bytes,
+        Some(None) => {
+            let mut bytes = vec![0; length];
+            let count = tracer::read_memory(id, address, &mut bytes);
+            bytes.truncate(count);
+            bytes
+        }
+        None => Vec::new(),
+    }
 }
 impl Memory for Thread<'_> {
     fn read(&mut self, address: u64, bytes: &mut [u8]) -> usize {
@@ -146,7 +161,7 @@ impl Memory for Thread<'_> {
         }
         let is_code = mapping.permissions.get(1) != Some(&b'w') && mapping.permissions.get(2) == Some(&b'x');
         if !is_code || mapping.inode == 0 {
-            let window = read_mapped(self.helper, mapping.device, self.id, address, length);
+            let window = read_mapped(self.helper, mapping, self.id, address, length);
             (self.start, self.window) = (address, window);
             return copy(&self.window, bytes);
         }
@@ -158,7 +173,7 @@ impl Memory for Thread<'_> {
         }
         let part = self.code.entry(key).or_insert_with(|| {
             let length = (mapping.end - start).min(4096 + 16) as usize;
-            read_mapped(self.helper, mapping.device, self.id, start, length)
+            read_mapped(self.helper, mapping, self.id, start, length)
         });
         copy(part.get((address - start) as usize..).unwrap_or_default(), bytes)
     }
@@ -184,17 +199,14 @@ pub struct Stacks {
     /// The most frames that are shown.
     limit: u64,
     proc: Proc,
-    /// The files by where and what they are.
-    images: HashMap<(Vec<u8>, (u64, u64), u64), Option<Image>>,
-    /// How many bytes their tables have.
-    used: u64,
+    images: Images,
     code: Code,
     helper: Helper,
 }
 impl Stacks {
     pub fn new(limit: u64) -> Self {
-        let (images, code) = (HashMap::new(), Code::new());
-        Self { limit, proc: Proc::new("/"), images, used: 0, code, helper: Helper::default() }
+        let (images, code) = (Images::new(LARGEST_SUM), Code::new());
+        Self { limit, proc: Proc::new("/"), images, code, helper: Helper::default() }
     }
 
     /// Show the frames of a stopped thread, one in each line, with the innermost first.
@@ -210,25 +222,18 @@ impl Stacks {
         let Some(&next) = words.get(HERE.instruction) else {
             return;
         };
-        if self.images.len() >= MOST || self.used > LARGEST_SUM / 2 {
-            self.images.clear();
-            self.used = 0;
-        }
-        let (images, used, helper) = (&mut self.images, &mut self.used, &self.helper);
+        self.helper.begin();
+        self.images.begin();
+        let (images, helper) = (&mut self.images, &self.helper);
         let mut memory = Thread { id, maps: &maps, start: 0, window: Vec::new(), helper, code: &mut self.code };
         let mut find = |mapping: &Mapping, _: &mut Thread, use_image: &mut dyn FnMut(&mut Image)| {
             let key = (mapping.path.clone(), mapping.device, mapping.inode);
-            let image = images.entry(key).or_insert_with(|| {
-                let source = match &mapping.path[..] {
-                    b"[vdso]" => code_of_kernel(id, mapping),
-                    [b'/', ..] => open(id, mapping, &maps, helper),
-                    _ => None,
-                };
-                let image = Image::new(source?, MACHINE, LARGEST_SUM.saturating_sub(*used));
-                *used += image.as_ref().map_or(0, |image| image.used);
-                image
-            });
-            if let Some(image) = image {
+            let source = || match &mapping.path[..] {
+                b"[vdso]" => code_of_kernel(id, mapping),
+                [b'/', ..] => open(id, mapping, &maps, helper),
+                _ => None,
+            };
+            if let Some(image) = images.get(key, MACHINE, source) {
                 use_image(image);
             }
         };
@@ -238,6 +243,11 @@ impl Stacks {
             if !walk.frame(&maps, &mut memory, &mut find, out) {
                 break;
             }
+        }
+        // What was not read in time may be on a file system that answers.
+        if self.helper.is_over() {
+            self.images.clear();
+            self.code.clear();
         }
     }
 }
@@ -260,8 +270,8 @@ fn open(id: i32, mapping: &Mapping, maps: &[Mapping], helper: &Helper) -> Option
     let is_start = |other: &&Mapping| {
         other.offset == 0 && (&other.path, other.device, other.inode) == (&mapping.path, mapping.device, mapping.inode)
     };
-    let first = maps.iter().find(is_start).map(|first| first.start);
-    let start = first.map_or_else(Vec::new, |first| read_mapped(helper, mapping.device, id, first, 4096));
+    let first = maps.iter().find(is_start);
+    let start = first.map_or_else(Vec::new, |first| read_mapped(helper, first, id, first.start, 4096));
     let (path, number, inode) = (mapping.path.clone(), mapping.device, mapping.inode);
     let very = format!("/proc/{id}/map_files/{:x}-{:x}", mapping.start, mapping.end);
     let find = move || {

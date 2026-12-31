@@ -84,6 +84,8 @@ pub struct Image {
     /// How many bytes of tables may still be read, and how many were.
     left: Cell<u64>,
     pub used: u64,
+    /// Whether there was no room for one of them.
+    is_short: Cell<bool>,
 }
 
 /// The number of a kind of processor in an ELF file.
@@ -137,6 +139,7 @@ impl Image {
             rows: HashMap::new(),
             left: Cell::new(left),
             used: 0,
+            is_short: Cell::new(false),
         };
         let sections = image.sections(&head).unwrap_or_default();
         // SHT_SYMTAB has all symbols, and SHT_DYNSYM those that other files may use.
@@ -181,7 +184,9 @@ impl Image {
         if length > LARGEST_TABLE {
             return None;
         }
-        self.left.set(self.left.get().checked_sub(length)?);
+        let left = self.left.get().checked_sub(length);
+        self.is_short.set(self.is_short.get() || left.is_none());
+        self.left.set(left?);
         self.source.read(offset, length)
     }
 
@@ -323,6 +328,61 @@ impl Image {
         };
         let bytes = self.source.read(offset.checked_add(skipped)?, Some(length).filter(|&length| length <= LARGEST)?)?;
         Some((bytes, address.wrapping_add(skipped)))
+    }
+}
+
+/// The files of the mappings, by where and what they are.
+pub type Key = (Vec<u8>, (u64, u64), u64);
+/// Files that are kept in mind, if one stack does not need more.
+const MOST: usize = 256;
+pub struct Images {
+    /// Each with the number of the last stack that needed it.
+    images: HashMap<Key, (u64, Option<Image>)>,
+    /// How many bytes their tables have, and may have.
+    used: u64,
+    most: u64,
+    stack: u64,
+}
+impl Images {
+    pub fn new(most: u64) -> Self {
+        Self { images: HashMap::new(), used: 0, most, stack: 0 }
+    }
+    /// Begin with another stack.
+    pub fn begin(&mut self) {
+        self.stack += 1;
+    }
+    pub fn clear(&mut self) {
+        self.images.clear();
+        self.used = 0;
+    }
+    /// Drop what this stack did not need until now, and say whether that made room. What it needed stays, because it may
+    /// come to the same functions again and again.
+    fn drop_others(&mut self) -> bool {
+        let before = self.used;
+        self.images.retain(|_, (stack, _)| *stack == self.stack);
+        self.used = self.images.values().filter_map(|(_, image)| Some(image.as_ref()?.used)).sum();
+        self.used < before
+    }
+    /// The file, which `open` opens the first time.
+    pub fn get(&mut self, key: Key, machine: u64, open: impl FnOnce() -> Option<Source>) -> Option<&mut Image> {
+        if !self.images.contains_key(&key) {
+            if self.images.len() >= MOST {
+                self.drop_others();
+            }
+            let read = |source, used| Image::new(source, machine, self.most.saturating_sub(used));
+            let mut image = open().and_then(|source| read(source, self.used));
+            if let Some(short) = image.take_if(|image| image.is_short.get()) {
+                image = match self.drop_others() {
+                    true => Image::new(short.source, machine, self.most.saturating_sub(self.used)),
+                    false => Some(short),
+                };
+            }
+            self.used += image.as_ref().map_or(0, |image| image.used);
+            self.images.insert(key.clone(), (self.stack, image));
+        }
+        let (stack, image) = self.images.get_mut(&key)?;
+        *stack = self.stack;
+        image.as_mut()
     }
 }
 fn reader((bytes, address): &(Vec<u8>, u64)) -> Reader<'_> {

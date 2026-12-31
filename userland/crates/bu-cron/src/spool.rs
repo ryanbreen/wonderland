@@ -178,12 +178,22 @@ pub fn bounded(input: impl Read) -> io::Result<Vec<u8>> {
 }
 
 /// Whether this is the name of a hidden file, or of a copy that an editor or a package leaves. Those
-/// of dpkg, as in table.dpkg-old, are more than cronie leaves out.
+/// that dpkg(1) and dpkg-maintscript-helper(1) name, as table.dpkg-old, are more than cronie leaves out.
 pub fn copy(name: &[u8]) -> bool {
-    let ends = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
-    matches!(name.first(), None | Some(b'.' | b'#'))
-        || ends.iter().any(|end| name.ends_with(end))
-        || name.windows(6).any(|part| part == b".dpkg-")
+    const ENDS: [&[u8]; 11] = [
+        b"~",
+        b".rpmsave",
+        b".rpmorig",
+        b".rpmnew",
+        b".dpkg-old",
+        b".dpkg-dist",
+        b".dpkg-new",
+        b".dpkg-tmp",
+        b".dpkg-bak",
+        b".dpkg-backup",
+        b".dpkg-remove",
+    ];
+    matches!(name.first(), None | Some(b'.' | b'#')) || ENDS.iter().any(|end| name.ends_with(end))
 }
 
 /// The tables of a folder by name, without the copies that editors and packages leave. A folder

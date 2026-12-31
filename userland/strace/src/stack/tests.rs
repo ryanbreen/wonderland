@@ -328,9 +328,66 @@ fn a_file_system_that_is_silent_is_left_out() {
     let start = std::time::Instant::now();
     let slow = || std::thread::sleep(std::time::Duration::from_secs(60));
     assert_eq!(helper.run((0, 5), slow), None);
+    // The time is over for this stack, and only for the next one there is more.
+    assert_eq!(helper.run((0, 6), || 2), None);
+    assert!(helper.is_over());
+    helper.begin();
     assert_eq!(helper.run((0, 5), || 1), None);
     assert_eq!(helper.run((0, 6), || 2), Some(2));
+    assert!(!helper.is_over());
     assert!(start.elapsed() < std::time::Duration::from_secs(30));
+}
+
+/// Many parts that each come in time are no longer than one, and who took the time is left out, not who came last.
+#[test]
+fn all_parts_of_a_stack_have_one_limit() {
+    let helper = Helper::default();
+    let start = std::time::Instant::now();
+    let part = |millis| move || std::thread::sleep(std::time::Duration::from_millis(millis));
+    let slow = (0..100).take_while(|_| helper.run((0, 5), part(650)).is_some()).count();
+    assert!((2..=4).contains(&slow), "{slow}");
+    helper.begin();
+    assert_eq!(helper.run((0, 5), part(0)), None);
+    assert!(helper.run((0, 6), part(2500)).is_some());
+    assert_eq!(helper.run((0, 7), part(2000)), None);
+    helper.begin();
+    assert_eq!(helper.run((0, 6), part(0)), None);
+    assert!(helper.run((0, 7), part(0)).is_some());
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
+}
+
+/// Tables go only when others need their room, and never those of the stack that is shown.
+#[test]
+fn tables_stay_while_there_is_room() {
+    let file = program(MACHINE as u16);
+    let one = Image::new(Source::Memory(file.clone()), MACHINE, LARGEST_SUM).unwrap().used;
+    assert!(one > 0);
+    let mut images = Images::new(2 * one + one / 2);
+    let reads = std::cell::Cell::new(0);
+    // Whether it has the names of its functions.
+    let mut get = |images: &mut Images, name: &[u8]| {
+        let open = || {
+            reads.set(reads.get() + 1);
+            Some(Source::Memory(file.clone()))
+        };
+        let image = images.get((name.to_vec(), (0, 1), 1), MACHINE, open).unwrap();
+        (image.used == one, reads.take())
+    };
+    for _ in 0..3 {
+        images.begin();
+        get(&mut images, b"a");
+        get(&mut images, b"b");
+    }
+    assert_eq!(get(&mut images, b"a"), (true, 0));
+    // The third one has no room beside two of the same stack, which stay.
+    assert_eq!(get(&mut images, b"c"), (false, 1));
+    assert_eq!([get(&mut images, b"a"), get(&mut images, b"b")], [(true, 0); 2]);
+    // In another stack it takes that of the one that is not needed.
+    images.begin();
+    assert_eq!(get(&mut images, b"b"), (true, 0));
+    assert_eq!(get(&mut images, b"d"), (true, 1));
+    assert_eq!(get(&mut images, b"b"), (true, 0));
+    assert_eq!(get(&mut images, b"a").1, 1);
 }
 
 #[test]

@@ -117,7 +117,8 @@ Read FILE, or the daily file of that folder.
 .TP
 .B \-o [FILE]
 Show the samples and also append them to FILE, or to the daily file. The file holds
-every counter, not only those of the reports.
+every counter, not only those of the reports. When another collector has locked the file for
+10 seconds, a message says that the sample is not added, and the report goes on.
 .TP
 .B \-D
 Name a new daily file saYYYYMMDD rather than saDD.

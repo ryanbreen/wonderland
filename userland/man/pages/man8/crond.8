@@ -10,7 +10,7 @@ Run @reboot entries at startup and check the tables at minute boundaries. The ta
 .PP
 The options and the tables are those of cronie. A line with a mistake is left out, the log names it, and the other lines run. A field can be A~B, for a value between the two that stays the same while the daemon runs and the line is where it was, and that differs from table to table. RANDOM_DELAY=N in a table starts its commands up to N minutes late, by a share that the daemon picks when it begins. A minus sign before a line of root's keeps the command out of the log. PATH is /usr/bin:/bin:/usr/sbin:/sbin at first, and USER is the name of the account, as LOGNAME is, whatever the table says.
 .PP
-In /etc/cron.d every name counts but one that starts with a period or a number sign, that ends with a tilde, .rpmsave, .rpmorig, or .rpmnew, or that has .dpkg\- in it. The log names each file that is left out so, and each that is read although cron(8) leaves it out, such as one with a dot in its name. It does that once.
+In /etc/cron.d every name counts but one that starts with a period or a number sign, that ends with a tilde, .rpmsave, .rpmorig, .rpmnew, .dpkg\-old, .dpkg\-dist, .dpkg\-new, .dpkg\-tmp, .dpkg\-bak, .dpkg\-backup, or .dpkg\-remove. The log names each file that is left out so, and each that is read although cron(8) leaves it out, such as one with a dot in its name. It does that once.
 .PP
 What a command prints is mailed through /usr/sbin/sendmail to MAILTO, or to the account, and an empty MAILTO sends nothing. MAILTO and MAILFROM can name variables, as in cron\-$USER@example.org. Without sendmail the output goes to the log.
 .SH OPTIONS

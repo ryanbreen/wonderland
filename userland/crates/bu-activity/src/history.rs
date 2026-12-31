@@ -7,11 +7,12 @@ use std::{
     fs::OpenOptions,
     io::{Read, Seek},
     os::fd::AsFd,
+    time::{Duration, Instant},
 };
 const MAGIC: &[u8; 8] = b"BUSA\x01\0\0\0";
 const LIMIT: usize = 16 * 1024 * 1024;
-/// How many seconds to wait for another collector that begins a file.
-const WAIT: u32 = 30;
+/// How long to wait for another collector that holds a file.
+const WAIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 const DISK: u8 = 1;
 const INT: u8 = 2;
 const SNMP: u8 = 4;
@@ -45,6 +46,8 @@ pub(super) enum FileError {
     Blocked(PathBuf, Box<io::Error>),
     /// The file is of another machine, whose name, system, and hardware these are.
     Elsewhere(PathBuf, String),
+    /// Another collector holds the file.
+    Busy(PathBuf),
     /// The file has the form of another version.
     Old(PathBuf, u16, [u8; 4]),
     /// No program can bring the file into the form of now.
@@ -59,6 +62,12 @@ impl std::error::Error for FileError {}
 impl FileError {
     pub fn of(e: &io::Error) -> Option<&Self> {
         e.get_ref()?.downcast_ref()
+    }
+    /// Tells of a sample that is left out because another collector holds the file, if that is
+    /// the error.
+    pub fn busy(e: &io::Error) -> bool {
+        let busy = Self::of(e).filter(|e| matches!(e, Self::Busy(_)));
+        busy.map(Self::print).is_some()
     }
     pub(super) fn print(&self) -> ExitCode {
         let (start, path, end, status) = match self {
@@ -91,6 +100,13 @@ impl FileError {
                 bu_sys::eprintln!(
                     "{path}: the file is of another machine ({system}), and takes no sample of \
                      this one"
+                );
+                return ExitCode::from(1);
+            }
+            Self::Busy(path) => {
+                let path = path.display();
+                bu_sys::eprintln!(
+                    "{path}: another collector holds the file, so this sample is not added"
                 );
                 return ExitCode::from(1);
             }
@@ -136,10 +152,12 @@ pub(super) struct Known {
     file: [u64; 2],
     /// The end of its last whole record.
     end: u64,
+    /// Whether it was told that the host has another name now.
+    renamed: bool,
 }
-/// The end of the last whole record of a file. What follows it is a part of a record, as a
-/// system that stopped or a full disk leaves, or room that was never written. Anything else is
-/// an error: whole records may follow the damage.
+/// The end of the last whole record of a file. What follows it is a part of a record, however
+/// long, as a system that stopped or a full disk leaves, or room that was never written.
+/// Anything else is an error: whole records may follow the damage.
 fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
     let len = file.metadata()?.len();
     file.rewind()?;
@@ -149,12 +167,8 @@ fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
     };
     let damaged = |_| failure(path, true);
     let mut other = None;
-    // More than a record of such a file takes.
-    let mut most = 1 << 20;
     if sysstat::begins(io::BufRead::fill_buf(&mut r.file)?) {
-        let reader = sysstat::Reader::new(&mut r).map_err(damaged)?;
-        most = reader.size();
-        other = Some(reader);
+        other = Some(sysstat::Reader::new(&mut r).map_err(damaged)?);
     } else {
         read_header(&mut r).map_err(damaged)?;
     }
@@ -171,7 +185,6 @@ fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
         let e = match next {
             Ok(false) => return Ok(at),
             Ok(true) => {
-                most = most.max(r.at - at);
                 at = r.at;
                 continue;
             }
@@ -179,10 +192,10 @@ fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
         };
         let torn = e.kind() == io::ErrorKind::UnexpectedEof
             || matches!(FileError::of(&e), Some(FileError::Torn));
-        if torn && len.saturating_sub(at) <= most.saturating_mul(2) {
+        if torn {
             return Ok(at);
         }
-        if !torn && e.kind() != io::ErrorKind::InvalidData {
+        if e.kind() != io::ErrorKind::InvalidData {
             return Err(e);
         }
         r.file.seek(io::SeekFrom::Start(at))?;
@@ -201,25 +214,30 @@ fn end(file: &mut fs::File, path: &Path, known: u64) -> Result<u64> {
     }
 }
 /// Takes away what stands behind the last whole record of a file, where nothing that follows
-/// could be read. Without the lock another collector may be about to write the rest of it.
-fn mend(file: &mut fs::File, path: &Path, locked: bool, known: &mut Known) -> Result<()> {
+/// could be read. The caller holds the lock, so nobody is about to write the rest of it.
+fn mend(file: &mut fs::File, path: &Path, known: &mut Known) -> Result<()> {
     let about = file.metadata()?;
     let id = [
         std::os::unix::fs::MetadataExt::dev(&about),
         std::os::unix::fs::MetadataExt::ino(&about),
     ];
     if known.file != id {
-        *known = Known { file: id, end: 0 };
+        *known = Known {
+            file: id,
+            ..Known::default()
+        };
     }
     loop {
         let len = file.metadata()?.len();
-        known.end = end(file, path, known.end)?;
+        // Another collector may have begun the file anew, and then no record ends there.
+        known.end = match end(file, path, known.end) {
+            Ok(at) if at >= len => at,
+            Err(e) if known.end == 0 => return Err(e),
+            _ => end(file, path, 0)?,
+        };
         let rest = len.saturating_sub(known.end);
         if rest == 0 {
             return Ok(());
-        }
-        if !locked {
-            std::thread::sleep(std::time::Duration::from_secs(1));
         }
         if file.metadata()?.len() == len {
             let path = path.display();
@@ -906,17 +924,16 @@ fn begun(file: &mut fs::File) -> Result<bool> {
     }
     Ok(same(MAGIC) && short(17))
 }
-/// Whether a file is of another machine than a record. A new kernel has another release, and
-/// processors come and go.
-fn elsewhere(file: &System, record: &Record) -> bool {
+/// Where the names of a system have those that make it another machine. A new kernel has
+/// another release, processors come and go, and a machine can get another host name.
+const MACHINE: [usize; 2] = [0, 3];
+const HOST: [usize; 1] = [1];
+/// Whether a file has other names than a record at some of these places.
+fn differs(file: &System, record: &Record, places: &[usize]) -> bool {
     // A file of sysstat has room for so much of a name.
     let short = |name: &[u8]| name[..name.len().min(64)].to_vec();
     let record = record.system();
-    record.is_some_and(|here| {
-        [0, 1, 3]
-            .iter()
-            .any(|&n| short(&here[n]) != short(&file[n]))
-    })
+    record.is_some_and(|here| places.iter().any(|&n| short(&here[n]) != short(&file[n])))
 }
 /// Adds a record to a file. `build` takes it, with the sources that it is given. For a new
 /// file it also says what the system counts, if the record does not.
@@ -952,34 +969,28 @@ pub(super) fn append(
             Err(_) => refused(failure(path, true)),
         }
     };
-    // Another collector that has the lock may be about to begin the file, which takes away
-    // all that is in it. A file that has its start only grows, so after a second a sample
-    // can go there without the lock.
-    let mut tries = 0;
-    let mut locked = true;
+    // Only who holds the lock writes, cuts, or begins the file anew. So a part of a record is
+    // one that nobody goes on with.
+    let since = Instant::now();
     while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-        let busy = e.kind() == io::ErrorKind::WouldBlock;
         if o.has(b'L') {
             return Err(e);
         }
-        // Not every system can lock every file.
-        if !busy || tries >= 50 && begin(&mut file)?.is_some() {
-            locked = false;
-            break;
+        if e.kind() != io::ErrorKind::WouldBlock {
+            let text = format!("{}: cannot lock the file: {e}", path.display());
+            return Err(io::Error::new(e.kind(), text));
         }
-        if tries >= WAIT * 50 {
-            let text = format!("{}: another collector is making the file", path.display());
-            return Err(io::Error::other(text));
+        if since.elapsed() >= WAIT {
+            return Err(io::Error::other(FileError::Busy(path.into())));
         }
-        tries += 1;
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     let mut anew = false;
     let (replace, bytes) = loop {
         let before = file.metadata()?.len();
         let mut there = begin(&mut file)?.filter(|_| !anew);
         if there.is_some() {
-            if let Err(e) = mend(&mut file, path, locked, known) {
+            if let Err(e) = mend(&mut file, path, known) {
                 match FileError::of(&e) {
                     Some(FileError::Invalid(_)) => there = refused(e)?,
                     _ => return Err(e),
@@ -988,13 +999,25 @@ pub(super) fn append(
         }
         if let Some((form, system)) = there {
             let (rec, _) = build(&form.sources(), false)?;
-            if let Some(system) = system.filter(|system| elsewhere(system, &rec)) {
-                let [os, host, _, machine] = system.map(|name| clean(&name));
-                let system = [host, os, machine].map(|s| String::from_utf8_lossy(&s).into_owned());
-                let error = FileError::Elsewhere(path.into(), system.join(", "));
-                refused(io::Error::other(error))?;
-                anew = true;
-                continue;
+            if let Some(system) = system {
+                let [os, host, _, machine] = system
+                    .each_ref()
+                    .map(|name| String::from_utf8_lossy(&clean(name)).into_owned());
+                if differs(&system, &rec, &MACHINE) {
+                    let system = [host, os, machine].join(", ");
+                    let error = FileError::Elsewhere(path.into(), system);
+                    refused(io::Error::other(error))?;
+                    anew = true;
+                    continue;
+                }
+                if differs(&system, &rec, &HOST) && !known.renamed {
+                    known.renamed = true;
+                    let path = path.display();
+                    bu_sys::eprintln!(
+                        "{path}: the file has the old host name {host}, and samples are still \
+                         added to it"
+                    );
+                }
             }
             // Such a file has no way to say that another system has no count.
             if matches!(form, Form::Shared(_)) && !store::fits(&rec) {
@@ -1007,7 +1030,7 @@ pub(super) fn append(
             break (false, bytes);
         }
         let (rec, sample) = build(&sources(&wanted.kinds), true)?;
-        // Without a lock another may have begun the file while this one read the counters.
+        // A program that asks for no lock may have begun the file meanwhile.
         if file.metadata()?.len() == before {
             let (form, mut bytes) = Form::new(&rec, sample.as_ref(), wanted, local)?;
             bytes.extend(form.record(&rec, wanted)?);
@@ -1019,7 +1042,8 @@ pub(super) fn append(
             let path = path.display();
             bu_sys::eprintln!("{path}: the file ends within its start, and begins anew");
         }
-        file.set_len(0)?
+        file.set_len(0)?;
+        *known = Known::default();
     }
     let start = file.metadata()?.len();
     let mut done = 0;
@@ -1033,8 +1057,8 @@ pub(super) fn append(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => e,
         };
-        // A part of a record, such as a full disk leaves, would hide all that follow it. If
-        // another program has written meanwhile, the end is not ours to cut.
+        // A part of a record, such as a full disk leaves, would hide all that follow it. If a
+        // program that asks for no lock has written meanwhile, the end is not ours to cut.
         if done > 0 && file.metadata()?.len() == start + done as u64 {
             file.set_len(start)?;
         }
@@ -1092,11 +1116,13 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
                 dst.clone()
             };
             if let Err(e) = append(&path, is_daily, day, o, &wanted, &mut known, build) {
-                if !(o.has(b'L')
+                let left_out = o.has(b'L')
                     && !marker
                     && e.kind() == io::ErrorKind::WouldBlock
-                    && path.metadata()?.len() > 17)
-                {
+                    && path.metadata()?.len() > 17;
+                // The next sample may find the file free.
+                let goes_on = i + 1 < o.count() && FileError::busy(&e);
+                if !left_out && !goes_on {
                     return Err(e);
                 }
             }

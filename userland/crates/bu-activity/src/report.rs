@@ -925,7 +925,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
         } else {
             path
         };
-        history::append(
+        let added = history::append(
             &path,
             daily,
             day,
@@ -933,6 +933,8 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
             &history::Wanted::everything(),
             &mut known,
             |_, _| Ok((r.clone(), None)),
-        )
+        );
+        // The report goes on, and the next sample may find the file free.
+        added.or_else(|e| history::FileError::busy(&e).then_some(()).ok_or(e))
     })
 }
