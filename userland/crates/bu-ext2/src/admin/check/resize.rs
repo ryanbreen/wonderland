@@ -962,10 +962,12 @@ impl Volume<'_> {
         let mut bar = Bar::new(out, bars, pass, label, all)?;
         let (most, mut done) = ((1 << 20) / self.disk.size, 0);
         self.keep(copies.iter().map(|(&at, &(_, count))| at..at + count))?;
+        let mut data = Vec::new();
         for (at, (from, count)) in copies {
             for i in (0..count).step_by(most) {
                 let bytes = most.min(count - i) * self.disk.size;
-                let data = read(self.f, (from + i) * self.disk.size, bytes)?;
+                data.resize(bytes, 0);
+                read_into(self.f, (from + i) * self.disk.size, &mut data)?;
                 write(self.f, (at + i) * self.disk.size, &data)?;
                 self.written += bytes / 1024;
                 done += most.min(count - i);
