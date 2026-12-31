@@ -128,6 +128,24 @@ impl Choice<'_> {
             None => self.site.default_server(),
         }
     }
+    /// What the handshake of a client with another listener is for a server here, whose own word
+    /// counts on its certificate. A listener without TLS has no authorities to go by. The error is
+    /// for a server that takes no handshakes at all.
+    pub fn take_over(&self, server: usize, agreed: &Agreed) -> Result<Agreed, &'static str> {
+        let table = self.site.tls.as_ref();
+        let site = table.and_then(|own| own.sites.get(&server));
+        if matches!(site, Some(None)) {
+            return Err("the server takes no handshake");
+        }
+        let mut own = agreed.clone();
+        if self.config.settings(server).ssl_verify_client != Demand::Off {
+            let site = site.and_then(Option::as_ref);
+            let caller = own.caller.take().zip(site);
+            let caller = caller.and_then(|(caller, site)| site.judge_again(&caller));
+            own.caller = caller.map(Rc::new);
+        }
+        Ok(own)
+    }
     /// How a server asks about its clients, if it does.
     pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
         self.site.tls.as_ref()?.checks.get(&server)

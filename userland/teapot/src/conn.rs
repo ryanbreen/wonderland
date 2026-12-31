@@ -196,7 +196,6 @@ impl Connection {
         } = door;
         let site = &config.listeners[place.0].sites[place.1];
         let server = site.default_server();
-        let is_open = link.agreed.get().is_some();
         let settings = config.settings(server);
         let began = link.started;
         // The parts of a handshake are small, and none may wait for the next.
@@ -205,14 +204,15 @@ impl Connection {
             let _ = socket::set(stream.fd(), Setting::NoDelay, 1);
         }
         let deadline = began + settings.client_header_timeout;
+        // Where another listener saw to TLS, what came of that has to hold for this one.
         let state = match (line, site.is_proxied, stream.has_tls()) {
             (Some(line), ..) => State::Streams(Box::new(streams::Session::new(
                 Carrier::Three(line),
                 deadline,
             ))),
             (None, true, _) => State::Preface,
-            (None, false, true) if !is_open => State::Greeting,
-            (None, false, _) => State::Idle,
+            (None, false, true) => State::Greeting,
+            (None, false, false) => State::Idle,
         };
         Self {
             stream,
@@ -261,7 +261,8 @@ impl Connection {
                     if !self.preface(shared)? {
                         continue;
                     }
-                    is_readable = matches!(self.state, State::Greeting) && self.is_fresh;
+                    let is_next = matches!(self.state, State::Greeting);
+                    is_readable = is_next && self.is_fresh && self.link.elsewhere.is_none();
                     self.is_fresh &= !is_readable;
                 }
                 State::Greeting => {
@@ -281,7 +282,7 @@ impl Connection {
                         self.deadline = wake.map_or(self.until, |wake| wake.min(self.until));
                         return Some(Interest::Nothing);
                     };
-                    if let Some(agreed) = self.stream.agreed().cloned() {
+                    if let Ok(Some(agreed)) = self.made(&shared.clock) {
                         self.settle_agreed(agreed, refusal);
                     }
                     self.begin_requests();
@@ -407,9 +408,9 @@ impl Connection {
                         }
                         self.is_fresh = !self.input.is_empty();
                         self.begin_requests();
-                        // Another listener can have seen to TLS.
-                        let is_open = self.link.agreed.get().is_some();
-                        if !is_open && self.stream.put_back(&mut self.input) {
+                        // What came behind it is no part of a handshake if there was one already.
+                        let is_open = self.link.elsewhere.is_some();
+                        if is_open || self.stream.put_back(&mut self.input) {
                             self.state = State::Greeting;
                         }
                         return Some(true);
@@ -455,11 +456,23 @@ impl Connection {
             clock: &clock,
             link: &link,
         };
-        let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
+        let greeting = match &link.elsewhere {
+            Some(_) => Greeting::Over,
+            None => self.stream.greet(is_readable, &mut shared.room, &choice),
+        };
+        if let (Greeting::Over, Some(own)) = (&greeting, &link.elsewhere) {
+            self.server = choice.server(own.name.as_deref());
+        }
+        let made = match greeting {
+            Greeting::Over => self.made(&clock),
+            _ => Ok(None),
+        };
+        let text = match greeting {
             Greeting::Wait(interest) => return Some(Some(interest)),
+            Greeting::Over if made.is_err() => made.err().unwrap_or_default().into(),
             Greeting::Over => {
                 self.link.is_early.set(self.stream.is_early());
-                if let Some(agreed) = self.stream.agreed().cloned() {
+                if let Ok(Some(agreed)) = made {
                     let inquest = self.agree(&choice, &agreed);
                     self.stream.set_size(self.settings.ssl_buffer_size);
                     if let Some(inquest) = inquest {
@@ -487,6 +500,20 @@ impl Connection {
         };
         self.tell_greeting(shared, &text);
         None
+    }
+    /// What came of the handshake here, or of the one with another listener for the server that the
+    /// client named there.
+    fn made(&self, clock: &Rc<Clock>) -> Result<Option<Agreed>, &'static str> {
+        let Some(agreed) = &self.link.elsewhere else {
+            return Ok(self.stream.agreed().cloned());
+        };
+        let choice = Choice {
+            site: &self.config.listeners[self.place.0].sites[self.place.1],
+            config: &self.config,
+            clock,
+            link: &self.link,
+        };
+        choice.take_over(self.server, agreed).map(Some)
     }
     fn tell_greeting(&self, shared: &Shared, text: &str) {
         self.tell(

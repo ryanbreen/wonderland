@@ -66,6 +66,9 @@ pub struct Link {
     pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
+    /// The same of a handshake with another listener, which passed the client on. The rules of this
+    /// one have to hold for it before it counts here.
+    pub elsewhere: Option<Agreed>,
     /// Whether requests of the client count already, though the handshake is not over.
     pub is_early: Cell<bool>,
     /// What its events have, and the threads that read files for it.

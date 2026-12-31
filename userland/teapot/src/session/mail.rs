@@ -1,8 +1,8 @@
 //! A client of a mail block: it says who it is, a server of HTTP says where that user belongs, and
 //! once the server of mail there has the user, the two talk with each other as in a stream block.
-use super::{silent, toward::origin, Session, Stage, Turn, DAY};
+use super::{silent, toward::origin, Session, Stage, Turn, DAY, LATE};
 use crate::{
-    callers::{admit, Detail, Refusal},
+    callers::{Detail, Refusal},
     conf::*,
     conn::{done, is_early, Shared},
     door::{Closed, GREETS},
@@ -99,6 +99,8 @@ pub struct Mail {
     host: Vec<u8>,
     lookup: Option<Waiter>,
     until: Instant,
+    /// Whether nobody would see the client leave until then.
+    is_blind: bool,
     /// What the password is mixed with in some ways to log in.
     salt: Vec<u8>,
     tag: Vec<u8>,
@@ -154,6 +156,7 @@ impl Mail {
             host: UNKNOWN.into(),
             lookup: None,
             until: Instant::now(),
+            is_blind: false,
             salt: Vec::new(),
             tag: Vec::new(),
             way: Way::Plain,
@@ -440,7 +443,7 @@ impl Offer<'_> {
 
 impl Session {
     /// Begin with a client of a mail block, or go on with it once it has TLS.
-    pub(super) fn greet_mail(&mut self) {
+    fn greet_mail(&mut self) {
         self.stage = Stage::Mail;
         let settings = Rc::clone(&self.settings);
         let now = Instant::now();
@@ -469,6 +472,20 @@ impl Session {
         }
         self.mail = Some(mail);
     }
+    /// A client that leaves meanwhile is let go, whatever it said.
+    fn wait_for_name(
+        &mut self,
+        mail: &mut Mail,
+        is_readable: &mut bool,
+        shared: &mut Shared,
+    ) -> Result<Turn, Closed> {
+        let (interest, is_blind) = self.attend(false, is_readable, shared)?;
+        if is_blind && !std::mem::replace(&mut mail.is_blind, true) {
+            mail.until = mail.until.min(Instant::now() + LATE);
+        }
+        self.deadline = mail.until;
+        Ok(Turn::Wait(interest))
+    }
     /// Say the first word, now or after a while.
     fn open(&mut self, mail: &mut Mail) {
         let settings = &self.settings.mail;
@@ -493,18 +510,17 @@ impl Session {
             Mailing::Smtp => [b"220 ", &mail.own[..], b" ESMTP ready\r\n"].concat(),
         });
     }
-    /// Whether the certificate of the client is good enough. If not, the client hears of it.
-    pub(super) fn admit_mail(&mut self) -> bool {
-        let demand = self.settings.ssl_verify_client;
-        let agreed = self.x.link.agreed.get();
-        let result = agreed.map_or(Ok(()), |agreed| admit(agreed, demand, None));
-        let Err(Refusal(code, text)) = result else {
-            return true;
+    /// Go on with a client if its certificate is good enough, as far as TLS began. This is the way
+    /// in for all of them: without TLS, behind a handshake, and by `pass`. If the certificate is
+    /// not, the client hears of it.
+    pub(super) fn enter_mail(&mut self) {
+        let admitted = self.door.admit(self.x.server, &self.x.clock);
+        let Err(Refusal(code, text)) = admitted else {
+            return self.greet_mail();
         };
         self.x.log(Level::Info, &(text + GREETS));
         let mail = Mail::new(&self.settings, b"");
         self.last_words(&mail.unwelcome(code));
-        false
     }
     /// End with the client once it has this.
     fn last_words(&mut self, text: &[u8]) {
@@ -547,12 +563,14 @@ impl Session {
             return Ok(Turn::Wait(Interest::Write));
         }
         match &mail.step {
-            Step::Name => self.look_for_name(mail, shared),
+            Step::Name => self.look_for_name(mail, is_readable, shared),
             Step::Delay => {
-                if !std::mem::take(is_readable) && !self.door.stream.has_news() {
+                // Some of it can be here already, from while it had no name.
+                let is_here = !self.door.input.is_empty();
+                if !std::mem::take(is_readable) && !self.door.stream.has_news() && !is_here {
                     return Ok(Turn::Wait(Interest::Read));
                 }
-                if self.hear(shared)? {
+                if is_here || self.hear(shared)? {
                     let text =
                         "client was rejected before greeting while in delay pipelining state";
                     self.x.log(Level::Info, text);
@@ -875,7 +893,12 @@ impl Session {
     }
 
     /// Look for the name of the client, and whether that name has its address.
-    fn look_for_name(&mut self, mail: &mut Mail, shared: &mut Shared) -> Result<Turn, Closed> {
+    fn look_for_name(
+        &mut self,
+        mail: &mut Mail,
+        is_readable: &mut bool,
+        shared: &mut Shared,
+    ) -> Result<Turn, Closed> {
         let owner = self.door.link.token.get();
         let own = self.settings.resolver.clone().zip(self.x.address());
         let Some((resolver, address)) = own else {
@@ -898,13 +921,9 @@ impl Session {
         let code = match answer {
             Some(Answer::Later(waiter)) => {
                 mail.lookup = Some(waiter);
-                self.deadline = mail.until;
-                return Ok(Turn::Wait(Interest::Nothing));
+                return self.wait_for_name(mail, is_readable, shared);
             }
-            None if !is_late => {
-                self.deadline = mail.until;
-                return Ok(Turn::Wait(Interest::Nothing));
-            }
+            None if !is_late => return self.wait_for_name(mail, is_readable, shared),
             Some(Answer::Name(name)) if !has_name => {
                 let is_sign = |byte: &u8| byte.is_ascii_alphanumeric() || b"-._".contains(byte);
                 if !name.is_empty() && name.iter().all(is_sign) {

@@ -5,7 +5,7 @@ use crate::{
     channel::{Channel, Greeting},
     conf::*,
     conn::{is_early, timed_out, Shared},
-    log::cause,
+    log::{cause, Clock},
     proxied::{self, Start},
     quic::Line,
     serve::Link,
@@ -184,12 +184,26 @@ impl Door {
             Greeting::Failed(why) => fail(format!("SSL_do_handshake() failed (SSL: {why})")),
         }
     }
-    /// Whether a server lets the client in with the certificate that it showed or not.
-    pub fn admit(&self, demand: crate::callers::Demand) -> Result<(), Closed> {
-        let agreed = self.link.agreed.get();
-        agreed.map_or(Ok(()), |agreed| {
-            admit(agreed, demand, None)
-                .map_err(|Refusal(_, text)| Closed::new(500, Level::Info, text + GREETS))
-        })
+    /// Whether a server lets the client in with the certificate that it showed or not, as far as
+    /// there was a handshake. A client that comes by `pass` showed it to another listener, or none.
+    pub fn admit(&self, server: usize, clock: &Rc<Clock>) -> Result<(), Refusal> {
+        let choice = Choice {
+            site: self.site(),
+            config: &self.config,
+            clock,
+            link: &self.link,
+        };
+        let passed = self.link.elsewhere.as_ref();
+        let passed = passed.map(|agreed| choice.take_over(server, agreed));
+        let passed = passed
+            .transpose()
+            .map_err(|text| Refusal(400, text.into()))?;
+        if let Some(agreed) = &passed {
+            // What the default server makes of it is what the variables have.
+            let _ = self.link.agreed.set(agreed.clone());
+        }
+        let demand = self.config.settings(server).ssl_verify_client;
+        let agreed = passed.as_ref().or(self.link.agreed.get());
+        agreed.map_or(Ok(()), |agreed| admit(agreed, demand, None))
     }
 }

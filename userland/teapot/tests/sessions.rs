@@ -1,12 +1,12 @@
 //! Clients of a stream block and of a mail block, and the servers that get them.
-use bu_tls::{Client, Settings, Trust};
+use bu_tls::{Client, Identity, Settings, Trust};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
-    net::{Shutdown, TcpListener, TcpStream},
+    net::{Shutdown, TcpListener, TcpStream, UdpSocket},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -40,11 +40,28 @@ impl Server {
     fn log(&self) -> String {
         fs::read_to_string(self.1.join("error.log")).unwrap()
     }
+    fn signal(&self, name: &str) {
+        let kill = Command::new("kill")
+            .args([&format!("-{name}"), &self.0.id().to_string()])
+            .status();
+        assert!(kill.unwrap().success());
+    }
+    /// Have it end once its clients are gone, which they are.
+    fn quit(&mut self) {
+        self.signal("QUIT");
+        let begun = Instant::now();
+        while self.0.try_wait().unwrap().is_none() {
+            assert!(begun.elapsed() < Duration::from_secs(10), "the end");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = Command::new("kill").arg(self.0.id().to_string()).status();
-        let _ = self.0.wait();
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = Command::new("kill").arg(self.0.id().to_string()).status();
+            let _ = self.0.wait();
+        }
         let _ = fs::remove_dir_all(&self.1);
     }
 }
@@ -429,4 +446,211 @@ fn a_client_is_passed_on_across_a_reload() {
     }
     stream.write_all(&first[9..]).unwrap();
     assert_eq!(line(&mut stream), "new", "{}", server.log());
+}
+
+const INPUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+
+/// However a client comes to a listener, all rules of that one hold. What a client showed to the
+/// listener that passed it on counts there only if its own authorities vouch for it.
+#[test]
+fn a_client_that_is_passed_on_passes_the_rules_there() {
+    let [asks, silent, open] = [port(), port(), port()];
+    let authority = format!("{INPUT}/authority.pem");
+    let other = format!("{INPUT}/two.pem");
+    let wants = |own: &str| format!("ssl_verify_client on; ssl_client_certificate {own};");
+    let tls = format!("ssl_certificate {PEM}; ssl_certificate_key {PEM};");
+    let mut to = String::new();
+    let mut place = |name: &str| {
+        let port = port();
+        to += &format!("{name}.test 127.0.0.1:{port};");
+        format!("listen 127.0.0.1:{port}")
+    };
+    let told = "return \"$ssl_client_verify\\n\";";
+    let streams = [
+        format!("{} ssl; {} {told}", place("same"), wants(&authority)),
+        format!("{} ssl; {} {told}", place("other"), wants(&other)),
+        // It has no authorities to go by.
+        format!("{}; {} {told}", place("plain"), wants(&authority)),
+        format!("{} ssl; deny all; {told}", place("shut")),
+        format!("{} ssl; ssl_reject_handshake on; {told}", place("rejects")),
+    ];
+    let web = [
+        format!("{} ssl; {}", place("web-same"), wants(&authority)),
+        format!("{} ssl; {}", place("web-other"), wants(&other)),
+    ];
+    let mail = [
+        format!("{} ssl; {}", place("mail-same"), wants(&authority)),
+        format!("{} ssl; {}", place("mail-other"), wants(&other)),
+    ];
+    let servers = |all: &[String], more: &str| -> String {
+        let all = all.iter().map(|own| format!("server {{ {own} {more} }}\n"));
+        all.collect()
+    };
+    let blocks = format!(
+        "stream {{ {tls} map $ssl_server_name $to {{ {to} }}
+        server {{ listen 127.0.0.1:{open}; return open; }}
+        server {{ listen 127.0.0.1:{asks} ssl; ssl_verify_client optional_no_ca; pass $to; }}
+        server {{ listen 127.0.0.1:{silent} ssl; pass $to; }}\n{} }}
+        http {{ access_log off; {tls} {} }}
+        mail {{ {tls} auth_http 127.0.0.1:{open}; {} }}",
+        servers(&streams, ""),
+        servers(&web, "location / { return 200 $ssl_client_verify; }"),
+        servers(&mail, "protocol imap;")
+    );
+    let _server = Server::new("passed", &blocks, open);
+    let [certificate, key] = ["pem", "key"].map(|end| fs::read(format!("{INPUT}/anna.{end}")));
+    let anna = Identity::read(&certificate.unwrap(), &key.unwrap()).unwrap();
+    let enter = |port, name: &str, identity| {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            identity,
+            ..Settings::default()
+        };
+        let name = format!("{name}.test");
+        let mut client = Client::connect(connect(port), name.as_bytes(), &settings).unwrap();
+        if name.starts_with("web") {
+            let request = format!("GET / HTTP/1.0\r\nHost: {name}\r\n\r\n");
+            client.write_all(request.as_bytes()).unwrap();
+            client.flush().unwrap();
+        }
+        line(&mut client)
+    };
+    let good = [
+        ("same", "SUCCESS"),
+        ("web-same", "HTTP/1.1 200 OK"),
+        ("mail-same", "* OK IMAP4 ready"),
+    ];
+    let bad = "HTTP/1.1 400 Bad Request";
+    let others = [
+        ("other", ""),
+        ("plain", ""),
+        ("shut", ""),
+        ("rejects", ""),
+        ("web-other", bad),
+        ("mail-other", "* BYE SSL certificate error"),
+    ];
+    for (name, wanted) in good.iter().chain(&others) {
+        assert_eq!(enter(asks, name, Some(&anna)), *wanted, "{name}");
+    }
+    // Whoever showed none has none, whether it was asked or not.
+    for (port, identity) in [(asks, None), (silent, Some(&anna))] {
+        for (name, wanted) in [
+            ("same", ""),
+            ("web-same", bad),
+            ("mail-same", "* BYE No required SSL certificate"),
+        ] {
+            assert_eq!(enter(port, name, identity), wanted, "{name}");
+        }
+    }
+}
+
+/// A client that goes away while the name of its server has no address yet is let go, also where
+/// that wait has no end. One that said something and then no more is a client whose words still go
+/// to the server.
+#[test]
+fn a_client_that_leaves_ahead_of_an_address_is_let_go() {
+    let names = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let resolver = names.local_addr().unwrap();
+    let (tell, told) = mpsc::channel();
+    let tell = Mutex::new(tell);
+    let to = serve(move |mut stream| {
+        tell.lock().unwrap().send(line(&mut stream)).unwrap();
+    });
+    let [own, hears, mail, open] = [port(), port(), port(), port()];
+    let blocks = format!(
+        "stream {{ resolver {resolver} ipv6=off; resolver_timeout 0; map 1 $to {{ default a.test:{to}; }}
+        server {{ listen 127.0.0.1:{open}; return open; }}
+        server {{ listen 127.0.0.1:{own}; proxy_pass $to; }}
+        server {{ listen 127.0.0.1:{hears}; ssl_preread on; proxy_pass $to; }} }}
+        mail {{ resolver {resolver}; resolver_timeout 0; auth_http 127.0.0.1:{open};
+        server {{ listen 127.0.0.1:{mail}; protocol smtp; }} }}"
+    );
+    let mut server = Server::new("leaves", &blocks, open);
+    let mut stays = connect(own);
+    stays.write_all(b"words\n").unwrap();
+    stays.shutdown(Shutdown::Write).unwrap();
+    for (port, first) in [(own, &b""[..]), (hears, &hello("one.test", 0)), (mail, b"")] {
+        let mut stream = connect(port);
+        stream.write_all(first).unwrap();
+        // It is there, and in the middle of the wait.
+        std::thread::sleep(Duration::from_millis(100));
+        stream.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0, "{port}");
+    }
+
+    // The question about the first name gets its answer now: RFC 1035 section 4.
+    let mut room = [0; 512];
+    names.set_read_timeout(WAIT).unwrap();
+    let (question, from) = loop {
+        let (count, from) = names.recv_from(&mut room).unwrap();
+        let own = &room[..count];
+        if own[12..].starts_with(b"\x01a\x04test\0") {
+            break (own[12..12 + 8 + 4].to_vec(), from);
+        }
+    };
+    let head = [&room[..2], b"\x81\x80\0\x01\0\x01\0\0\0\0"].concat();
+    let own = b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04\x7f\0\0\x01";
+    let answer = [&head, &question, &own[..]].concat();
+    names.send_to(&answer, from).unwrap();
+    assert_eq!(told.recv_timeout(WAIT.unwrap()).unwrap(), "words");
+    drop(stays);
+    server.quit();
+}
+
+/// A server that ends in the middle of what the client says may have said something before that.
+#[test]
+fn an_answer_reaches_a_client_that_still_sends() {
+    const SIZE: usize = 150_000;
+    let to = serve(|mut stream| {
+        stream.read_exact(&mut [0]).unwrap();
+        stream.write_all(&[7; SIZE]).unwrap();
+        // The rest of the client is here and nobody reads it, so the connection breaks.
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    let own = port();
+    let blocks = format!(
+        "stream {{ server {{ listen 127.0.0.1:{own}; proxy_pass 127.0.0.1:{to};
+        proxy_download_rate 100k; }} }}"
+    );
+    let server = Server::new("answer", &blocks, own);
+    let mut stream = connect(own);
+    let mut sender = stream.try_clone().unwrap();
+    let sender = std::thread::spawn(move || {
+        for _ in 0..20 {
+            if sender.write_all(&[1; 1000]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    });
+    let mut all = Vec::new();
+    let _ = stream.read_to_end(&mut all);
+    sender.join().unwrap();
+    assert_eq!(all.len(), SIZE, "{}", server.log());
+}
+
+/// A worker that ends tells a client of HTTP so, also one that another listener passes on only
+/// then.
+#[test]
+fn a_client_that_is_passed_on_at_the_end_leaves_too() {
+    let [own, web] = [port(), port()];
+    let blocks = format!(
+        "stream {{ server {{ listen 127.0.0.1:{own} proxy_protocol; pass 127.0.0.1:{web}; }} }}
+        http {{ access_log off; keepalive_timeout 1h; server {{ listen 127.0.0.1:{web};
+        location / {{ return 200 in; }} }} }}"
+    );
+    let mut server = Server::new("end", &blocks, web);
+    let mut stream = connect(own);
+    stream.write_all(b"PROXY TCP4 127.0.0.1 ").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    server.signal("QUIT");
+    while TcpStream::connect(("127.0.0.1", web)).is_ok() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let rest = b"127.0.0.1 1 2\r\nGET / HTTP/1.1\r\nHost: one.test\r\n\r\n";
+    stream.write_all(rest).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains("Connection: close\r\n") && answer.ends_with("\r\n\r\nin"));
+    server.quit();
 }

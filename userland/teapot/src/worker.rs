@@ -808,9 +808,8 @@ impl Worker {
                 .as_ref()
                 .map_or_else(Default::default, |own| own.held.take().into()),
             is_plain: Cell::new(false),
-            agreed: earlier
-                .as_ref()
-                .map_or_else(OnceCell::new, |own| own.agreed.clone()),
+            agreed: OnceCell::new(),
+            elsewhere: earlier.as_ref().and_then(|own| own.agreed.get().cloned()),
             is_early: Cell::new(false),
             token: Cell::new(0),
             crews: Rc::clone(&self.crews),
@@ -861,6 +860,10 @@ impl Worker {
         self.open += 1;
         if !is_passed {
             self.shared.counter.accept();
+        }
+        if is_passed && self.is_ending {
+            // The others heard of it before this one came.
+            client.leave();
         }
         let next = match (world, is_passed) {
             // What another listener left has to be looked at now.

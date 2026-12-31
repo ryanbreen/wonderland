@@ -39,7 +39,11 @@ pub struct Callers {
     /// The names of authorities that a client is told, each with its size.
     names: Vec<u8>,
     id: Vec<u8>,
+    /// Whom it trusts, as a checksum.
+    trust: Vec<u8>,
 }
+/// What a verdict is worth elsewhere: whom the site trusts, and which issuers are known with it.
+pub(super) type Terms = (Vec<u8>, Asks);
 impl Callers {
     /// SHOWN has the certificates of the authorities that a client hears of, and TRUSTED those
     /// of others that count too, both in PEM.
@@ -79,6 +83,7 @@ impl Callers {
             asks: Asks::None,
             names,
             id: hash(256, &parts.concat()),
+            trust: hash(256, &[&parts[..3].concat()[..], &parts[3][1..]].concat()),
         })
     }
     /// Say what a responder has to know, which `Caller::inquiries` then has.
@@ -135,7 +140,26 @@ impl Callers {
             certificate: chain.first().cloned().unwrap_or_default(),
             issuers: path.into_iter().skip(1).take(count).collect(),
             refusal: None,
+            terms: Some(self.terms()),
         })
+    }
+    pub(super) fn terms(&self) -> Terms {
+        (self.trust.clone(), self.asks)
+    }
+    /// What the certificate of a client that another site judged is worth here. The verdict stands
+    /// where both trust the same authorities, and all is known that a responder has to know. If not,
+    /// only what is known of the chain counts, and what is missing is held against the client.
+    pub(super) fn judge_again(&self, caller: &Caller) -> io::Result<Caller> {
+        let terms = caller.terms.as_ref();
+        if terms.is_some_and(|(trust, asks)| {
+            *trust == self.trust && (self.asks == Asks::None || self.asks == *asks)
+        }) {
+            return Ok(caller.clone());
+        }
+        let chain = [std::slice::from_ref(&caller.certificate), &caller.issuers].concat();
+        let own = self.judge(&chain)?;
+        let refusal = caller.refusal;
+        Ok(Caller { refusal, ..own })
     }
     /// Whether a client may take up its session again.
     pub(super) fn keeps(&self, caller: Option<&Caller>) -> bool {
@@ -177,6 +201,8 @@ pub struct Caller {
     pub(super) issuers: Vec<Vec<u8>>,
     /// What a responder has against it. Whoever asks the responder puts that here.
     pub refusal: Option<&'static str>,
+    /// Whose verdict it is.
+    pub(super) terms: Option<Terms>,
 }
 impl Caller {
     pub fn is_good(&self) -> bool {

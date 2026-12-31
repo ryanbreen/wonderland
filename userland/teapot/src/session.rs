@@ -5,10 +5,11 @@ mod toward;
 
 use crate::{
     access::verdict,
+    callers::Refusal,
     channel::Channel,
     conf::*,
     conn::{done, is_early, timed_out, write_logs, Shared},
-    door::{Client, Closed, Door},
+    door::{Client, Closed, Door, GREETS},
     hello::{self, Hello},
     listen::Address,
     log::{cause, report, shown, Clock},
@@ -36,6 +37,10 @@ const LINGER: Duration = Duration::from_secs(5);
 const READS: usize = 32;
 /// The end of a wait that has none.
 const DAY: Duration = Duration::from_secs(24 * 3600);
+/// How much a client can say while a name has no address yet, and how long one waits for the
+/// address that nobody could see leave, or whose words still have to go to the server.
+const AHEAD: usize = 1 << 16;
+const LATE: Duration = Duration::from_secs(30);
 /// How much of what datagrams bring may wait for a server.
 const WAITING: usize = 1 << 20;
 
@@ -280,23 +285,24 @@ impl Session {
 
     /// Whether the client may come in, as far as that is known without a word of it.
     fn enter(&mut self) -> Result<(), Closed> {
+        // Another listener can have seen to TLS.
+        let is_open = self.x.link.elsewhere.is_some();
+        let is_next = self.door.site().has_tls && !is_open && !self.is_datagram();
         self.x.find_client();
         if self.is_mail() {
             self.door.hurry();
-            if self.door.site().has_tls {
+            if is_next {
                 self.deadline = Instant::now() + self.settings.mail.timeout;
                 self.stage = Stage::Greeting;
             } else {
-                self.greet_mail();
+                self.enter_mail();
             }
             return Ok(());
         }
         self.x.set_all();
-        self.x.limit_connections().map_err(silent)?;
-        self.may_enter()?;
+        self.admit(true)?;
         let now = Instant::now();
-        let is_open = self.x.link.agreed.get().is_some();
-        if self.door.site().has_tls && !is_open && !self.is_datagram() {
+        if is_next {
             self.door.hurry();
             self.deadline = now + self.settings.stream.ssl_handshake_timeout;
             self.stage = Stage::Greeting;
@@ -305,12 +311,26 @@ impl Session {
         }
         Ok(())
     }
-    /// The rules of the server for the address of the client.
-    fn may_enter(&self) -> Result<(), Closed> {
-        match verdict(&self.settings.access, self.x.address()) {
-            Some(false) => Err(wrong(403, "access forbidden by rule".to_owned() + BEGINS)),
-            _ => Ok(()),
+    /// Ask all rules of the server that the client is at: whom it trusts to say where the client
+    /// is, its limits, who may come in, and with which certificate. This is the only place that
+    /// does so, however a client comes: by itself, behind a header of the PROXY protocol, by `pass`,
+    /// with a handshake here or at another listener, or with a name. Ahead of a handshake here, the
+    /// certificate is asked for behind it. A server that is the same as before has only that left.
+    fn admit(&mut self, is_new: bool) -> Result<(), Closed> {
+        if is_new {
+            self.x.real = None;
+            self.x.find_client();
+            self.x.limit_again().map_err(silent)?;
+            if verdict(&self.settings.access, self.x.address()) == Some(false) {
+                let text = "access forbidden by rule".to_owned() + BEGINS;
+                return Err(wrong(403, text));
+            }
         }
+        let admitted = self.door.admit(self.x.server, &self.x.clock);
+        admitted.map_err(|Refusal(_, text)| Closed {
+            text: text + GREETS,
+            ..silent(500)
+        })
     }
     fn read_ahead(&mut self) {
         self.deadline = Instant::now() + self.settings.stream.preread_timeout;
@@ -319,9 +339,8 @@ impl Session {
             false => Stage::Content,
         };
     }
-    /// Go on with the server of a name. If it is another one, the client has to pass its rules too:
-    /// whom it trusts to say where the client is, its limits, who may come in, and with which
-    /// certificate. Until then only the rules of the server for all other names were asked.
+    /// Go on with the server of a name. If it is another one, the client has to pass its rules too.
+    /// Until then only those of the server for all other names were asked.
     fn serve_as(&mut self, name: Option<&[u8]>) -> Result<(), Closed> {
         let before = self.x.server;
         let choice = Choice {
@@ -343,22 +362,14 @@ impl Session {
             self.x.matched(&pattern, name, groups);
         }
         self.settings = self.x.settings();
-        if self.x.server != before {
-            self.x.real = None;
-            self.x.find_client();
-            self.x.limit_again().map_err(silent)?;
-            self.may_enter()?;
-        }
-        self.door.admit(self.settings.ssl_verify_client)
+        self.admit(self.x.server != before)
     }
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Result<Turn, Closed> {
         if let Err(interest) = self.door.greet(is_readable, shared)? {
             return Ok(Turn::Wait(interest));
         }
         if self.is_mail() {
-            if self.admit_mail() {
-                self.greet_mail();
-            }
+            self.enter_mail();
             return Ok(Turn::On);
         }
         let name = self.x.link.agreed.get().and_then(|own| own.name.clone());
@@ -414,6 +425,50 @@ impl Session {
                 ..silent(200)
             }),
         }
+    }
+
+    /// Take what a client says while a name has no address yet, to know when it leaves. Nobody has
+    /// to have what it said if IS_OWED is false. The answer is what to wait for, and whether the end
+    /// of the client can no longer be seen, or is here.
+    fn attend(
+        &mut self,
+        is_owed: bool,
+        is_readable: &mut bool,
+        shared: &mut Shared,
+    ) -> Result<(Interest, bool), Closed> {
+        if self.is_datagram() {
+            return Ok((Interest::Nothing, false));
+        }
+        while !self.is_gone && self.door.input.len() < AHEAD {
+            if !std::mem::take(is_readable) && !self.door.stream.has_news() {
+                return Ok((Interest::Read, false));
+            }
+            match self.door.stream.read(&mut shared.room) {
+                Ok(0) => {
+                    self.is_gone = true;
+                    // Only the first message of TLS leads to nothing without the client.
+                    let hello = self.x.talk.as_ref().and_then(|talk| talk.hello.version);
+                    let has_words = !self.door.input.is_empty() && hello.is_none();
+                    if !is_owed || !has_words && !self.settings.stream.half_close {
+                        return Err(silent(200));
+                    }
+                }
+                Ok(count) => {
+                    self.x.length += count as u64;
+                    self.door.input.extend(&shared.room[..count]);
+                }
+                Err(error) if is_early(&error) => return Ok((Interest::Read, false)),
+                Err(error) => {
+                    self.is_gone = true;
+                    let text = format!("recv() failed ({}) while resolving", cause(&error));
+                    return Err(Closed {
+                        text,
+                        ..silent(200)
+                    });
+                }
+            }
+        }
+        Ok((Interest::Nothing, true))
     }
 
     /// Do what the server has for the client.
@@ -580,7 +635,7 @@ impl Session {
             Stage::Preread => self.preread(is_readable, shared),
             Stage::Mail => self.mail(is_readable, shared),
             Stage::Content => self.begin_content(),
-            Stage::Resolve => self.resolve(shared),
+            Stage::Resolve => self.resolve(is_readable, shared),
             Stage::Connect => self.connected(shared),
             Stage::Greet => self.greet_server(shared),
             Stage::Relay if self.is_datagram() => self.relay_datagrams(shared),

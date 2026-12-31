@@ -1,5 +1,5 @@
 //! The server that gets a client, and what goes to and fro.
-use super::{silent, wrong, Pipe, Session, Stage, Turn, DAY};
+use super::{silent, wrong, Pipe, Session, Stage, Turn, DAY, LATE};
 use crate::{
     conf::*,
     conn::{allowance, done, is_early, Shared},
@@ -49,6 +49,10 @@ pub struct Toward {
     /// Whether the client ended first.
     is_client: Option<bool>,
     has_failed: bool,
+    /// Whether it takes nothing more, while the client can still get what it said.
+    is_deaf: bool,
+    /// Whether nobody would see the client leave.
+    is_blind: bool,
 }
 /// The group that addresses alone make.
 pub fn group(url: &Url, all: Vec<Address>) -> Rc<Group> {
@@ -85,6 +89,8 @@ impl Toward {
             has_told: [false; 2],
             is_client: None,
             has_failed: false,
+            is_deaf: false,
+            is_blind: false,
         }
     }
     /// Give the server up.
@@ -140,7 +146,11 @@ pub(super) fn origin(x: &Exchange) -> Vec<u8> {
 }
 
 impl Session {
-    pub(super) fn resolve(&mut self, shared: &mut Shared) -> Result<Turn, Closed> {
+    pub(super) fn resolve(
+        &mut self,
+        is_readable: &mut bool,
+        shared: &mut Shared,
+    ) -> Result<Turn, Closed> {
         let owner = self.door.link.token.get();
         let Some(to) = &mut self.to else {
             return Ok(Turn::Over);
@@ -152,9 +162,20 @@ impl Session {
         );
         let is_known = relay::resolve(&mut to.target, ways, &shared.net, owner);
         if !is_known.map_err(|text| wrong(500, text))? {
-            // Without a limit, only the name server says when it is over.
-            self.deadline = to.until.unwrap_or_else(|| Instant::now() + DAY);
-            return Ok(Turn::Wait(Interest::Nothing));
+            let attended = self.attend(true, is_readable, shared);
+            let (interest, is_blind) = attended.inspect_err(|_| self.say_end(true))?;
+            if let Some(to) = &mut self.to {
+                let now = Instant::now();
+                if is_blind && !std::mem::replace(&mut to.is_blind, true) {
+                    to.until = Some(to.until.map_or(now + LATE, |until| until.min(now + LATE)));
+                }
+                if self.is_gone {
+                    to.is_client = Some(true);
+                }
+                // Without a limit, only the name server says when it is over.
+                self.deadline = to.until.unwrap_or(now + DAY);
+            }
+            return Ok(Turn::Wait(interest));
         }
         let now = Instant::now();
         (to.first, to.began) = (now, now);
@@ -431,16 +452,16 @@ impl Session {
         mut is_readable: bool,
         shared: &mut Shared,
     ) -> Result<Result<Interest, bool>, (bool, String)> {
-        let fail = |is_client: bool, is_read: bool, error: &std::io::Error| {
+        let why = |is_client: bool, is_read: bool, error: &std::io::Error| {
             let (call, doing) = match is_read {
                 true => ("recv()", "reading from"),
                 false => ("send()", "sending to"),
             };
             let who = if is_client { "client" } else { "upstream" };
             let error = trouble(error);
-            let text = format!("{call} failed ({error}) while proxying and {doing} {who}");
-            Err((is_client, text))
+            format!("{call} failed ({error}) while proxying and {doing} {who}")
         };
+        let fail = |is_read: bool, error: &std::io::Error| Err((true, why(true, is_read, error)));
         let stream = &mut self.door.stream;
         let has_tls = stream.has_tls();
         let [down, up] = to.rates;
@@ -472,7 +493,7 @@ impl Session {
                         self.x.sent += count as u64;
                         moved += count;
                     }
-                    Err(error) => return fail(true, false, &error),
+                    Err(error) => return fail(false, &error),
                 }
             }
             let received = self.x.attempts.last().map_or(0, |own| own.received);
@@ -497,10 +518,21 @@ impl Session {
                         moved += count;
                     }
                     Err(error) if is_early(&error) => (),
-                    Err(error) => return fail(false, true, &error),
+                    // What it said before that is still on its way to the client.
+                    Err(error) => {
+                        if !to.is_deaf {
+                            self.x.log(Level::Error, &why(false, true, &error));
+                        }
+                        (self.has_ended, to.is_deaf) = (true, true);
+                        to.is_client.get_or_insert(false);
+                    }
                 }
             }
+            let mut broken = None;
             let input = &mut self.door.input;
+            if to.is_deaf {
+                input.clear();
+            }
             if !input.is_empty() {
                 match done(socket.write(input)) {
                     Ok(count) => {
@@ -510,10 +542,11 @@ impl Session {
                     }
                     // It said all, and takes nothing more. The client still gets the rest.
                     Err(_) if self.has_ended => input.clear(),
-                    Err(error) => return fail(false, false, &error),
+                    Err(error) => broken = Some(error),
                 }
             }
-            if input.is_empty() && !self.is_gone && (is_readable || stream.has_news()) {
+            let may_read = !self.is_gone && !to.is_deaf && broken.is_none();
+            if input.is_empty() && may_read && (is_readable || stream.has_news()) {
                 // All that TLS has in a part of the room has to fit there.
                 let most = match (room(up, self.x.length, &mut pause), has_tls) {
                     (1.., true) => shared.room.len(),
@@ -536,20 +569,35 @@ impl Session {
                         let sent = match done(socket.write(&shared.room[..count])) {
                             Ok(sent) => sent,
                             Err(_) if self.has_ended => count,
-                            Err(error) => return fail(false, false, &error),
+                            Err(error) => {
+                                broken = Some(error);
+                                count
+                            }
                         };
                         note(&mut self.x, |own| own.sent += sent as u64);
                         input.extend(&shared.room[sent..count]);
                     }
                     Err(error) if is_early(&error) => is_readable = false,
-                    Err(error) => return fail(true, true, &error),
+                    Err(error) => return fail(true, &error),
                 }
             }
             is_flushed = match socket.flush() {
                 Ok(is_flushed) => is_flushed,
-                Err(_) if self.has_ended => true,
-                Err(error) => return fail(false, false, &error),
+                Err(_) if self.has_ended || to.is_deaf => true,
+                Err(error) => {
+                    broken.get_or_insert(error);
+                    true
+                }
             };
+            if let Some(error) = broken.filter(|_| !to.is_deaf) {
+                // It takes nothing more, but may have said something before that.
+                self.x.log(Level::Error, &why(false, false, &error));
+                self.door.input.clear();
+                to.is_deaf = true;
+                to.is_client.get_or_insert(false);
+                // The system can have that already.
+                moved += 1;
+            }
             has_moved |= moved > 0;
             left = left.saturating_sub(moved);
             if moved == 0 || left == 0 {
@@ -565,6 +613,9 @@ impl Session {
         }
         let is_in = self.door.input.is_empty() && is_flushed;
         let [client_heard, server_heard] = [self.has_ended && is_out, self.is_gone && is_in];
+        if to.is_deaf && client_heard {
+            return Ok(Err(false));
+        }
         if may_part {
             if client_heard && !to.has_told[0] {
                 to.has_told[0] = true;
@@ -600,7 +651,7 @@ impl Session {
             !is_in,
         ));
         Ok(Ok(interest(
-            !self.is_gone && self.door.input.is_empty() && reads_client,
+            !self.is_gone && !to.is_deaf && self.door.input.is_empty() && reads_client,
             !is_out || is_unread,
         )))
     }
