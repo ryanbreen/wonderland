@@ -500,9 +500,9 @@ ethtool needs the kernel of Linux or Breenix. On macOS and FreeBSD, whose ports
 .BR ifconfig (8)
 sets, it says that it is not supported.
 .PP
-On Breenix, a driver answers for what it knows of its device, which is the link, its
-settings, the driver's name, the features, the lengths of the rings, the standard groups of
-counters, and the permanent address. The kernel refuses the rest. An older Breenix knows
-none of this.
+On Breenix, a driver answers for what it knows of its device: the link, its settings, the
+driver's name, the features, the lengths of the rings, the counters, and the permanent
+address. The settings of a link can be changed where the card has a PHY. The kernel refuses
+the rest. An older Breenix knows none of this.
 .SH SEE ALSO
 ip(8), ifconfig(8), lspci(8), ss(8), tcpdump(8)
