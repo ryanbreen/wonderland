@@ -1,5 +1,6 @@
 //! TCP (RFC 9293) and UDP (RFC 768).
 use super::{
+    appletalk::port_of_socket,
     ip::{corrected, Address, Hosts},
     *,
 };
@@ -685,6 +686,7 @@ impl Show {
             self.lisp(p)?;
         } else if has(319) || has(320) {
             self.ptp(p)?;
+        } else if (port_of_socket(from) || port_of_socket(to)) && self.kip(p)? {
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
         } else if has(500) {

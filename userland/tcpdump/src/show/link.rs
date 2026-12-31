@@ -18,6 +18,7 @@ pub fn known(link: u16) -> bool {
             | PPP_ETHER
             | WIFI
             | RADIOTAP
+            | LOCALTALK
     )
 }
 
@@ -40,6 +41,7 @@ impl Show {
             PPP_ETHER => self.pppoe(p).map(|()| 0),
             WIFI => self.wifi(p, false).map(|n| n.min(p.d.len())),
             RADIOTAP => self.radiotap(p),
+            LOCALTALK => self.localtalk(p),
             _ => Err(Cut),
         }
     }
@@ -175,6 +177,8 @@ impl Show {
             0x88cc => self.lldp(p)?,
             0x88f7 => self.ptp(p)?,
             0x00fe => self.iso(p)?,
+            0x809b => self.ethertalk(p)?,
+            0x80f3 => self.aarp(p)?,
             0x9000 => self.loopback(p)?,
             _ => return Ok(false),
         }
@@ -344,7 +348,7 @@ impl Show {
             self.snap_kind(p)?;
         }
         match (oui, pid) {
-            (0 | 0xf8, _) => self.ethertype(pid, inner),
+            (0 | 0xf8, _) | (0x08_0007, 0x809b) => self.ethertype(pid, inner),
             (0xc, 0x010b | 0x010c) | (0x80c2, 0xe) => self.stp(inner).map(|()| true),
             (0xc, 0x0111) => self.udld(inner).map(|()| true),
             (0xc, 0x2000) => self.cdp(inner).map(|()| true),

@@ -1,6 +1,7 @@
 //! Packets as text. Each protocol has a method of [`Show`], which reads a [`Part`] of the packet
 //! and hands what it carries to the next. A read behind the end of what was captured is an error
 //! that ends the line with the name of the protocol, as in `[|tcp]`.
+mod appletalk;
 mod app;
 mod babel;
 mod bgp;
