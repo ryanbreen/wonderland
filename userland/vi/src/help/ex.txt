@@ -337,9 +337,11 @@ So r %:h/list reads the file list beside this one. %< is the name without its
 ending. :s?OLD?NEW? changes the first match of a pattern, and :gs?OLD?NEW? all
 of them, with any other character in place of ?, so w %:s?txt?bak? saves a
 copy with another ending. :S comes last, and puts the name in quotation marks
-for the shell, which gets any name as one word without it too. ## stands for
-all names of the argument list. <cword>, <cfile>, <afile>, and the other names
-of this form stand for what |vi| says under COMMANDS OF STARTUP FILES.
+for the shell. ## stands for all names of the argument list. <cword>, <cfile>,
+<afile>, and the other names of this form stand for what |vi| says under
+COMMANDS OF STARTUP FILES. In a command for the shell, as after !, r !, w !,
+make, grep, and terminal, each name is one word of text, whatever characters
+are in it and with or without quotation marks around it, so :S is not needed.
 
 ==============================================================================
 PATTERNS                                                         *ex-patterns*
