@@ -215,8 +215,8 @@ pub(super) enum Command {
     Reset(Counters),
     /// Something to say, which changes nothing.
     Note(String),
-    /// The line of a source was skipped.
-    Lost,
+    /// The line at this place was skipped.
+    Lost(String),
 }
 
 /// What is wrong with a line.
@@ -354,8 +354,6 @@ fn lacking(what: &str) -> Fault {
 }
 
 /// The commands of one line. `includefile` is for the reader of files.
-/// The words that begin the line of a source.
-const SOURCES: [&str; 4] = ["server", "pool", "peer", "refclock"];
 pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
     let mut line = Line::new(text);
     let mut out = Vec::new();
@@ -363,7 +361,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
         return Ok(out);
     };
     match kind {
-        _ if SOURCES.contains(&kind) => {
+        "server" | "pool" | "peer" | "refclock" => {
             out = vec![Command::Source(source(&mut line, kind)?)];
         }
         "fudge" => {
@@ -1071,6 +1069,7 @@ impl Reader<'_> {
             if words.next() == Some(b"includefile") {
                 let Ok(file) = words.path() else {
                     (self.say)(format!("{place}: {}", words.missing()));
+                    self.out.push(Command::Lost(place));
                     continue;
                 };
                 if depth == MAX_DEPTH {
@@ -1083,6 +1082,11 @@ impl Reader<'_> {
             }
             match line(body) {
                 Ok(commands) => {
+                    // One that has no effect at all is as good as skipped.
+                    let idle = |command: &Command| matches!(command, Command::Note(_));
+                    if !commands.is_empty() && commands.iter().all(idle) {
+                        self.out.push(Command::Lost(place.clone()));
+                    }
                     for command in commands {
                         match command {
                             Command::Note(text) => (self.say)(format!("{place}: {text}")),
@@ -1092,9 +1096,7 @@ impl Reader<'_> {
                 }
                 Err(fault @ Fault::Syntax(..)) => {
                     (self.say)(format!("{place}: {fault}, line skipped"));
-                    if Line::new(body).text().is_some_and(|word| SOURCES.contains(&word)) {
-                        self.out.push(Command::Lost);
-                    }
+                    self.out.push(Command::Lost(place));
                 }
                 Err(fault) => return Err(io::Error::other(format!("{place}: {fault}"))),
             }

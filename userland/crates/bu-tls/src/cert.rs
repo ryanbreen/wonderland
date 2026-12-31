@@ -208,6 +208,38 @@ pub(crate) fn trusted(
     signs: bool,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
+    trusted_by(now()?, chain, host, settings, signs, judge)
+}
+/// The same with this clock.
+fn trusted_by(
+    now: i64,
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &crate::Settings,
+    signs: bool,
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
+    let dated = |e: &io::Error| match crate::Fault::of(e) {
+        Some(crate::Fault::Untrusted(Reason::Path(code @ (9 | 10)))) => Some(code),
+        _ => None,
+    };
+    match trusted_at(now, chain, host, settings, signs, judge) {
+        // The clock may be lost. What is known of the time says no more than that.
+        Err(early) if settings.since > now && dated(&early) == Some(9) => {
+            let known = trusted_at(settings.since, chain, host, settings, signs, judge);
+            known.map_err(|e| if dated(&e).is_some() { early } else { e })
+        }
+        found => found,
+    }
+}
+fn trusted_at(
+    now: i64,
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &crate::Settings,
+    signs: bool,
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
     let leaf = leaf(chain)?;
     let (judge, doubts) = match judge {
         Judge::Anyone => return Ok(path::line(chain)),
@@ -215,7 +247,6 @@ pub(crate) fn trusted(
         Judge::Noted(judge, doubts) => (*judge, Some(doubts)),
         judge => (judge, None),
     };
-    let now = now()?.max(settings.since);
     let strict = doubts.is_some();
     let named = settings.unnamed || leaf.matches(host);
     let rules = Rules {

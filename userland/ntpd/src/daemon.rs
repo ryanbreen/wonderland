@@ -11,7 +11,7 @@ use crate::{
     net::{Arrival, Net},
     nts::{self, Jar, Reading},
     packet::{refid, Packet, CONTROL, HEADER, SERVER},
-    peer::{flash, Event, Peer, PHI},
+    peer::{flash, Event, Peer, KNOWN, PHI},
     stamp::{exp2, Stamp},
     stats::Statistics,
     system::{self, Rules},
@@ -211,15 +211,22 @@ pub(super) struct Daemon<C> {
     written: Option<f64>,
     pub nonvolatile: f64,
     threshold: f64,
+    /// When its date was last made new by a clock that was right.
+    dated: f64,
     rate: Option<f64>,
     /// When the last server was lost.
     alone: f64,
+    /// No source answers, and the ways out of this host, when that was last
+    /// looked at.
+    bereft: bool,
+    paths: Vec<(bool, IpAddr)>,
     tai: i32,
     /// Called once, when the clock is first right.
     pub synchronized: Option<Box<dyn FnOnce()>>,
 }
 
 const HOUR: f64 = 3600.0;
+const DAY: f64 = 24.0 * HOUR;
 /// Between two looks at the addresses of this host.
 const SCAN: f64 = 5.0;
 /// Linux's interval for copying a good clock to the battery clock.
@@ -275,17 +282,21 @@ impl<C: Clock> Daemon<C> {
             sender,
             found,
             waiting: 0,
-            last_tick: 0.0,
+            // The first one is at once.
+            last_tick: -1.0,
             hour: HOUR,
-            day: 24.0 * HOUR,
+            day: DAY,
             lease: 0.0,
             scan: 0.0,
             battery: 0.0,
             written: None,
             nonvolatile: 1e-7,
             threshold: 1e-7,
+            dated: f64::NEG_INFINITY,
             rate: None,
             alone: 0.0,
+            bereft: true,
+            paths: Vec::new(),
             tai: 0,
             synchronized: None,
         })
@@ -413,7 +424,7 @@ impl<C: Clock> Daemon<C> {
             Command::Reset(what) => self.reset(what),
             Command::Secure(word) => return self.secure(word),
             Command::Note(text) => self.log.say("CONFIG", &text),
-            Command::Lost => {}
+            Command::Lost(_) => {}
         }
         Ok(())
     }
@@ -570,11 +581,15 @@ impl<C: Clock> Daemon<C> {
         self.peers[index].note(Event::Demobilize);
         self.report(index);
         let peer = self.peers.remove(index);
-        let ip = peer.address.map(|a| a.ip());
+        self.release(peer.id, peer.address);
+    }
+    /// A source has this address no more.
+    fn release(&mut self, id: u16, address: Option<SocketAddr>) {
+        let ip = address.map(|a| a.ip());
         if let Some(ip) = ip.filter(|_| self.peers.iter().all(|p| p.address.map(|a| a.ip()) != ip)) {
             self.access.dismiss(ip);
         }
-        if self.system.peer == Some(peer.id) {
+        if self.system.peer == Some(id) {
             self.system.peer = None;
             self.alone = self.now();
         }
@@ -636,6 +651,7 @@ impl<C: Clock> Daemon<C> {
         let now = self.now();
         self.net.open(now, &mut self.log)?;
         self.access.own(self.net.own());
+        self.paths = self.net.paths();
         self.scan = now + SCAN;
         if self.dhcp {
             self.lease = now + LEASE;
@@ -814,14 +830,17 @@ impl<C: Clock> Daemon<C> {
         if self.peers[index].clock.is_some() {
             return self.read_clock(index);
         }
-        if self.peers[index].source.nts.is_some() && !self.peers[index].denied && !self.agree(index) {
-            // The servers of a pool do not get new keys: the pool gives
-            // another one.
-            let peer = &self.peers[index];
-            let (id, lost) = (peer.id, peer.reach == 0 || !peer.configured);
+        if self.peers[index].source.nts.is_some() && self.peers[index].needs_keys().0 {
+            // Nothing can be asked until `seek` has led to keys.
+            let (now, constant, full) = (self.now(), self.control.constant, self.full());
+            let peer = &mut self.peers[index];
+            peer.miss(now, constant);
+            peer.next = now + exp2(peer.hpoll);
+            peer.tried |= peer.source.pool && full;
+            let (id, lost) = (peer.id, peer.reach == 0);
             self.report(index);
             if !self.peers[index].configured {
-                self.demobilize(index);
+                self.give_way(index);
             }
             return if lost && self.system.peer == Some(id) { self.consider() } else { Ok(false) };
         }
@@ -831,6 +850,7 @@ impl<C: Clock> Daemon<C> {
         };
         let route = self.net.route(address);
         self.peers[index].local = route.map(|(_, local)| local);
+        self.peers[index].routed &= route.is_some();
         let (cookie, spread) = (Stamp(self.draw()), self.draw());
         let spread = spread as f64 / 2f64.powi(64);
         let constant = self.control.constant;
@@ -855,7 +875,7 @@ impl<C: Clock> Daemon<C> {
         let peer = &self.peers[index];
         let lost = peer.reach == 0 && self.system.peer == Some(peer.id);
         if !peer.configured && !self.quit && (peer.denied || peer.unreach > 8) {
-            self.demobilize(index);
+            self.give_way(index);
         }
         // Nothing comes from a silent server that would make another take
         // its place.
@@ -943,68 +963,119 @@ impl<C: Clock> Daemon<C> {
         let written = written.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
         written.map_or(built, |time| built.max(time.as_secs() as i64))
     }
-    /// Another line has the address of a server that was asked for with NTS. It goes, unless it
-    /// has NTS too, which this tells.
+    /// A server of a pool is of no use any more. The pool gives another one, and at once if keys
+    /// come with it: these servers get no new ones themselves.
+    fn give_way(&mut self, index: usize) {
+        let (now, source) = (self.now(), self.peers[index].source.clone());
+        self.demobilize(index);
+        let pool = |p: &&mut Peer| p.source.pool && p.source.nts.is_some() && p.source.host == source.host;
+        self.peers.iter_mut().filter(pool).for_each(|pool| pool.hasten(now));
+    }
+    /// Another line has the address of a server that was asked for with NTS. It has to find another
+    /// one, or goes if it is no line of the user, unless it has NTS too, which this tells.
     fn yielded(&mut self, id: u16, address: SocketAddr) -> bool {
         let others = self.peers.iter().filter(|p| p.id != id && p.address == Some(address));
         let (secure, plain): (Vec<_>, Vec<_>) = others.partition(|p| p.source.nts.is_some());
         let (free, plain) = (secure.is_empty(), plain.iter().map(|p| p.id).collect::<Vec<_>>());
         for id in plain {
-            if let Some(index) = self.peers.iter().position(|p| p.id == id) {
-                let name = name_of(&self.peers[index]);
-                self.log.say("CONFIG", &format!("{name}: the line with nts stays, the other one goes"));
+            let Some(index) = self.peers.iter().position(|p| p.id == id) else { continue };
+            let name = name_of(&self.peers[index]);
+            let text = format!("{name}: a line with nts has this address now, and the other one leaves it");
+            self.log.say("CONFIG", &text);
+            if self.peers[index].configured {
+                let now = self.now();
+                self.peers[index].address = None;
+                self.peers[index].moved(now);
+                self.release(id, Some(address));
+            } else {
                 self.demobilize(index);
             }
         }
         free
     }
-    /// Get keys for a server when it needs them. False when nothing can be
-    /// asked without them.
-    fn agree(&mut self, index: usize) -> bool {
-        let (now, full, constant) = (self.now(), self.full(), self.control.constant);
+
+    /// The one place that decides when a line with NTS asks for keys, and for an address with
+    /// them. It is looked at each second, so no state of a source depends on another timer:
+    ///
+    /// - It has no keys yet, or no cookie is left: it asks as soon as `Peer::due` allows it.
+    /// - A thread is asking: each step of `ke::obtain` has an end, and `agreed` takes what comes.
+    /// - The server for keys gave none: each wait is one and a half times the last one, up to five
+    ///   days, or an hour while no source at all answers.
+    /// - The address that came is in use by another line with NTS: it keeps what it has, and asks
+    ///   again after `KNOWN`, which does not grow. Each question begins with another address.
+    /// - It has keys and an address, and there is no route, no answer, a refusal with a seal, or an
+    ///   answer from a server that has no time: it is polled as usual, and after eight such
+    ///   intervals it asks for new keys, which can come with another address. That is a failure
+    ///   too, so the waits grow until an answer is of use.
+    /// - The server lost the keys: it asks when the next request has no good answer.
+    /// - The server wants to be asked less often: that holds until the address changes.
+    /// - It is a pool, and there is room: it asks after `POOL` when the last server was new, after
+    ///   `KNOWN` when it was not, and at once when one of its servers goes.
+    ///
+    /// `revive` ends the wait when the last source or the network changes.
+    fn seek(&mut self, index: usize) -> Option<Question> {
+        let (now, full, alone) = (self.now(), self.full(), self.bereft);
+        let peer = &self.peers[index];
+        let security = peer.source.nts.clone().filter(|_| peer.configured)?;
+        if peer.asking || peer.source.pool && full || !peer.needs_keys().1 || now < peer.due(alone) {
+            return None;
+        }
         let since = self.since();
         let peer = &mut self.peers[index];
-        let (empty, wanted) = peer.needs_keys();
-        if peer.source.pool && full {
-            (peer.tried, peer.next) = (true, now + exp2(peer.hpoll));
-            return false;
-        }
-        if wanted && !peer.asking && now >= peer.retry && (peer.configured || peer.source.pool) {
-            peer.ask_keys(now);
-            let rules = &self.nts.rules;
-            let source = &peer.source;
-            let security = source.nts.as_ref().expect("the caller looked");
-            let question = Question {
-                host: source.host.clone(),
-                port: security.port,
-                v4: source.v4.or(self.net.only),
-                time_port: source.port,
-                aead: security.aead.unwrap_or(rules.aead),
-                authorities: security.authorities.clone().or(rules.authorities.clone()),
-                anyone: security.anyone,
-                since,
-                turn: peer.turns - 1,
-                suites: rules.suites.clone(),
-                groups: rules.groups.clone(),
-            };
-            let (id, sender) = (peer.id, self.sender.clone());
-            self.waiting += 1;
-            std::thread::spawn(move || {
-                let _ = sender.send(Found::Keys(id, ke::obtain(&question)));
-            });
-        }
-        if empty {
-            let peer = &mut self.peers[index];
-            peer.miss(now, constant);
-            // What the thread finds changes this.
-            peer.next = if peer.asking { now + exp2(peer.hpoll) } else { peer.retry };
-        }
-        !empty
+        peer.ask_keys(now);
+        let (rules, source) = (&self.nts.rules, &peer.source);
+        Some(Question {
+            host: source.host.clone(),
+            port: security.port,
+            v4: source.v4.or(self.net.only),
+            time_port: source.port,
+            aead: security.aead.unwrap_or(rules.aead),
+            authorities: security.authorities.or(rules.authorities.clone()),
+            anyone: security.anyone,
+            since,
+            turn: peer.turns - 1,
+            suites: rules.suites.clone(),
+            groups: rules.groups.clone(),
+        })
     }
-    /// A server for keys has answered, or has not.
+    /// Ask a server for keys, on a thread.
+    fn inquire(&mut self, id: u16, question: Question) {
+        let sender = self.sender.clone();
+        let thread = std::thread::Builder::new().spawn(move || {
+            let _ = sender.send(Found::Keys(id, ke::obtain(&question)));
+        });
+        match thread {
+            Ok(_) => self.waiting += 1,
+            Err(e) => self.agreed(id, Err(bu_diag::file_error(&e))),
+        }
+    }
+    /// Lines with NTS do not wait for long when no source is left, or when the network, or the way
+    /// to their server, is back. The network is looked at only now and then.
+    fn revive(&mut self, now: f64, look: bool) {
+        let own = |p: &Peer| p.clock.as_ref().is_some_and(|unit| unit.device.kind == Kind::Local);
+        let bereft = self.peers.iter().all(|p| p.reach == 0 || own(p));
+        let lost = !std::mem::replace(&mut self.bereft, bereft) && bereft;
+        let mut back = false;
+        if look {
+            let paths = self.net.paths();
+            back = paths.iter().any(|path| !self.paths.contains(path));
+            self.paths = paths;
+        }
+        for peer in self.peers.iter_mut().filter(|p| p.source.nts.is_some() && p.reach == 0) {
+            let away = look && !peer.routed;
+            let found = away && peer.address.is_some_and(|a| self.net.route(a).is_some());
+            peer.routed |= found;
+            if back || found {
+                peer.wake(now);
+            } else if lost {
+                peer.hasten(now);
+            }
+        }
+    }
+    /// A server for keys has answered, or has not. What follows is in `seek`.
     fn agreed(&mut self, id: u16, result: Result<Gain, String>) {
         let Some(index) = self.peers.iter().position(|p| p.id == id) else { return };
-        let now = self.now();
+        let (now, alone, offline) = (self.now(), self.bereft, self.paths.is_empty());
         let peer = &mut self.peers[index];
         peer.asking = false;
         let source = peer.source.clone();
@@ -1015,19 +1086,20 @@ impl<C: Clock> Daemon<C> {
             Ok(gain) => gain,
             Err(why) => {
                 peer.tried = peer.attempts >= TRIES;
-                if peer.needs_keys().0 {
-                    peer.next = peer.retry;
-                }
-                let wait = (peer.retry - now).max(0.0);
+                peer.unsent += u32::from(offline);
+                let wait = (peer.due(alone) - now).max(0.0);
                 let text = format!("{host}:{port}: {why}. The next try is in {wait:.0} s");
                 return self.log.say("NTS", &text);
             }
         };
-        self.log.say("NTS", &format!("{host}:{port}: {}", gain.said));
-        let address = gain.address;
+        let (address, said) = (gain.address, format!("{host}:{port}: {}", gain.said));
+        let known = peer.known;
+        if !known {
+            self.log.say("NTS", &said);
+        }
+        let peer = &mut self.peers[index];
         if source.pool {
-            peer.tried = true;
-            peer.next = peer.retry;
+            peer.defer(now);
             let free = self.yielded(id, address);
             let child = Source { pool: false, ..source };
             if !free || self.full() || self.mobilize(child, Some(address), false).is_err() {
@@ -1036,15 +1108,24 @@ impl<C: Clock> Daemon<C> {
             self.peers.last_mut().expect("the new server").nts = Some(gain.session);
             // The next question may give another server.
             let Some(peer) = self.peers.iter_mut().find(|p| p.id == id) else { return };
-            (peer.attempts, peer.next) = (0, now + POOL);
-            peer.retry = peer.next;
+            (peer.attempts, peer.unsent, peer.retry, peer.known) = (0, 0, now + POOL, false);
+            if known {
+                self.log.say("NTS", &said);
+            }
             return;
         }
         let free = self.yielded(id, address);
         let Some(index) = self.peers.iter().position(|p| p.id == id) else { return };
         if !free {
-            self.log.say("CONFIG", &format!("{host}: duplicate, ignored"));
-            return self.demobilize(index);
+            self.peers[index].defer(now);
+            if !known {
+                let text = format!("{host}: another line has {address}. A try each {KNOWN} s follows");
+                self.log.say("CONFIG", &text);
+            }
+            return;
+        }
+        if known {
+            self.log.say("NTS", &said);
         }
         let old = self.peers[index].address.replace(address);
         if old != Some(address) {
@@ -1055,11 +1136,10 @@ impl<C: Clock> Daemon<C> {
             }
             self.access.admit(address.ip());
             if old.is_some() {
-                self.peers[index].restart(now, b"INIT");
+                self.peers[index].moved(now);
             }
         }
-        let peer = &mut self.peers[index];
-        (peer.nts, peer.next) = (Some(gain.session), now);
+        self.peers[index].arm(gain.session, now);
     }
     fn resolved(&mut self, id: u16, result: io::Result<Vec<SocketAddr>>) {
         let Some(index) = self.peers.iter().position(|p| p.id == id) else { return };
@@ -1109,10 +1189,15 @@ impl<C: Clock> Daemon<C> {
         free.sort_by_key(|a| (self.net.route(*a).is_none(), asked(a)));
         let Some(address) = free.first().copied() else {
             let name = String::from_utf8_lossy(&source.host).into_owned();
-            self.log.say("CONFIG", &format!("{name}: duplicate, ignored"));
-            return self.demobilize(index);
+            let peer = &mut self.peers[index];
+            (peer.tried, peer.next) = (true, now + KNOWN);
+            if !std::mem::replace(&mut peer.known, true) {
+                let text = format!("{name}: other lines have its addresses. A try each {KNOWN} s follows");
+                self.log.say("CONFIG", &text);
+            }
+            return;
         };
-        self.peers[index].address = Some(address);
+        (self.peers[index].address, self.peers[index].known) = (Some(address), false);
         self.peers[index].next = now;
         if let Some(old) = self.peers.iter().position(|p| p.leased && p.address == Some(address)) {
             self.demobilize(old);
@@ -1351,7 +1436,6 @@ impl<C: Clock> Daemon<C> {
         let fresh = peer.answer(packet, trusted, now, precision);
         let unasked = flash::DUPLICATE | flash::BOGUS;
         if let Some(cookies) = cookies.filter(|_| peer.flash & unasked == 0) {
-            peer.attempts = 0;
             if let Some(session) = &mut peer.nts {
                 session.take(cookies);
             }
@@ -1634,10 +1718,17 @@ impl<C: Clock> Daemon<C> {
             self.lease = now + LEASE;
             self.follow_lease(Path::new(config::PNP));
         }
-        if now >= self.scan {
+        let look = now >= self.scan;
+        if look {
             self.scan = now + SCAN;
             if self.net.scan(now, &mut self.log) {
                 self.access.own(self.net.own());
+            }
+        }
+        self.revive(now, look);
+        for index in 0..self.peers.len() {
+            if let Some(question) = self.seek(index) {
+                self.inquire(self.peers[index].id, question);
             }
         }
         self.orphan(now);
@@ -1657,7 +1748,7 @@ impl<C: Clock> Daemon<C> {
             self.write_security();
         }
         if now >= self.day {
-            self.day = now + 24.0 * HOUR;
+            self.day = now + DAY;
             self.load_leaps();
         }
     }
@@ -1763,13 +1854,19 @@ impl<C: Clock> Daemon<C> {
     }
 
     /// Write the frequency when it changed by more than the threshold, which
-    /// falls until it does.
+    /// falls until it does. Its date tells `since` when the clock was last
+    /// right, so the file is new each day also without a change, while
+    /// another clock than that of this host is followed.
     fn save_drift(&mut self, end: bool) {
         let Some(path) = self.files.drift.clone().filter(|_| self.control.learned()) else {
             return;
         };
-        let frequency = self.control.frequency;
-        if self.written.is_some_and(|old| (old - frequency).abs() <= self.threshold) {
+        let (now, frequency) = (self.now(), self.control.frequency);
+        let own = |p: &Peer| p.clock.as_ref().is_some_and(|unit| unit.device.kind == Kind::Local);
+        let followed = self.peers.iter().any(|p| Some(p.id) == self.system.peer && !own(p));
+        let right = followed && self.system.leap != 3 && self.discipline;
+        let old = right && now >= self.dated + DAY;
+        if !old && self.written.is_some_and(|old| (old - frequency).abs() <= self.threshold) {
             if !end {
                 self.threshold /= 2.0;
             }
@@ -1781,7 +1878,10 @@ impl<C: Clock> Daemon<C> {
         let temporary = PathBuf::from(temporary);
         let done = std::fs::write(&temporary, &text).and_then(|()| std::fs::rename(&temporary, &path));
         match done {
-            Ok(()) => (self.written, self.threshold) = (Some(frequency), self.nonvolatile),
+            Ok(()) => {
+                (self.written, self.threshold) = (Some(frequency), self.nonvolatile);
+                self.dated = if right { now } else { self.dated };
+            }
             Err(e) => {
                 let _ = std::fs::remove_file(&temporary);
                 let name = bu_quote::locale(path.as_os_str());
@@ -2087,10 +2187,270 @@ mod tests {
                 assert_eq!(daemon.peers.iter().filter(of).count(), 1);
             }
         }
-        // Of two with NTS, the first one stays.
-        let mut daemon = daemon("server a.example nts\nserver b.example nts");
-        (1..=2).for_each(|id| daemon.agreed(id, gain()));
-        assert_eq!(daemon.peers.iter().map(|p| p.id).collect::<Vec<_>>(), [1]);
+        // A line with a name takes another address, and one that finds none looks again later.
+        let mut daemon = daemon("server time.example nts\nserver other.example\nserver third.example");
+        let two = |daemon: &mut Daemon<_>, id| {
+            daemon.resolved(id, Ok([1, 2].map(|i| ([192, 0, 2, i], 123).into()).to_vec()));
+            daemon.peers.iter().map(|p| p.address.map_or(0, |a| a.to_string().as_bytes()[8] - b'0')).collect::<Vec<_>>()
+        };
+        assert_eq!(two(&mut daemon, 2), [0, 1, 0]);
+        daemon.agreed(1, gain());
+        assert_eq!((two(&mut daemon, 2), two(&mut daemon, 3)), (vec![1, 2, 0], vec![1, 2, 0]));
+        assert!(daemon.peers[2].next > daemon.now() + KNOWN - 9.0);
+    }
+
+    /// What a time server of a test does.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum How {
+        Good,
+        Silent,
+        Lost,
+        Deny,
+        Unset,
+    }
+    /// A daemon whose network, servers, and time are those of a test.
+    struct World {
+        daemon: Daemon<crate::tests::NoClock>,
+        /// Whether there is a way out with IPv4 and with IPv6.
+        ways: std::rc::Rc<std::cell::Cell<[bool; 2]>>,
+        /// The time servers that those for keys name, and whether these give keys.
+        servers: Vec<(SocketAddr, How)>,
+        gives: bool,
+        /// When keys were asked for.
+        asked: Vec<f64>,
+        number: u64,
+    }
+    impl World {
+        fn new(text: &str, servers: &[&str]) -> Self {
+            let mut daemon = daemon(text);
+            let ways = std::rc::Rc::new(std::cell::Cell::new([true, false]));
+            let own = ways.clone();
+            daemon.net.probe = Box::new(move |to| match to {
+                SocketAddr::V4(_) => own.get()[0].then_some([10, 0, 0, 1].into()),
+                SocketAddr::V6(_) => own.get()[1].then_some([0x2001, 0xdb8, 0, 0, 0, 0, 0, 9].into()),
+            });
+            // What goes out ends here, at a port where nobody is.
+            for all in ["0.0.0.0:0", "[::]:0"] {
+                let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+                let all = all.parse().unwrap();
+                daemon.net.add("all".into(), all, socket, (true, false), false, 0.0, &mut daemon.log);
+            }
+            let servers = servers.iter().map(|text| (text.parse().unwrap(), How::Good)).collect();
+            Self { daemon, ways, servers, gives: true, asked: Vec::new(), number: 0 }
+        }
+        fn gain(&self, question: &Question) -> Result<Gain, String> {
+            let all = self.servers.iter().map(|(address, _)| *address).collect();
+            let found = ke::usable(all, question.turn, |a| (self.daemon.net.probe)(*a).is_some())?;
+            let keys = nts::Keys { aead: 15, there: vec![1; 32], back: vec![2; 32] };
+            let session = nts::Session::new(keys, vec![vec![7; 100]; nts::COOKIES]);
+            let gain = Gain { address: found[0], session, said: String::new() };
+            Some(gain).filter(|_| self.gives).ok_or("no keys".into())
+        }
+        /// Let `seconds` pass, in steps, until `end` is so. It is how long that took.
+        fn pass(&mut self, seconds: f64, step: f64, end: impl Fn(&Self) -> bool) -> f64 {
+            let start = self.daemon.now();
+            while self.daemon.now() < start + seconds && !end(self) {
+                self.daemon.started -= Duration::from_secs_f64(step);
+                let now = self.daemon.now();
+                self.daemon.revive(now, true);
+                for index in 0..self.daemon.peers.len() {
+                    if let Some(question) = self.daemon.seek(index) {
+                        self.asked.push(now);
+                        let result = self.gain(&question);
+                        self.daemon.agreed(self.daemon.peers[index].id, result);
+                    }
+                }
+                for id in self.daemon.peers.iter().map(|p| p.id).collect::<Vec<_>>() {
+                    let index = self.daemon.peers.iter().position(|p| p.id == id && p.next <= now);
+                    if let Some(index) = index {
+                        assert!(!self.daemon.ask(index).unwrap());
+                        self.answer(id, now);
+                    }
+                }
+            }
+            self.daemon.now() - start
+        }
+        fn answer(&mut self, id: u16, now: f64) {
+            let Some(peer) = self.daemon.peers.iter_mut().find(|p| p.id == id) else { return };
+            let (Some(cookie), Some(address)) = (peer.cookie(), peer.address) else { return };
+            let how = self.servers.iter().find(|(own, _)| *own == address).map_or(How::Silent, |s| s.1);
+            if how == How::Silent || (self.daemon.net.probe)(address).is_none() {
+                return;
+            }
+            self.number += 1;
+            let request = Packet { transmit: cookie, ..Packet::default() };
+            let good = Packet { transmit: Stamp::now().plus(self.number as f64 * 1e-6), ..reply(&request, 0.0) };
+            let kiss = |refid| Packet { leap: 3, stratum: 0, refid, ..good };
+            let answer = match how {
+                How::Lost => return assert!(peer.refused(&kiss(*b"NTSN"))),
+                How::Deny => kiss(*b"DENY"),
+                How::Unset => Packet { leap: 3, ..good },
+                _ => good,
+            };
+            peer.answer(&answer, true, now, 1e-6);
+            peer.nts.as_mut().unwrap().take(vec![vec![7; 100]]);
+        }
+        fn is_up(&self) -> bool {
+            self.daemon.peers.iter().any(|p| p.reach & 1 != 0 && p.address.is_some())
+        }
+        /// The least and the greatest time between two questions since the one with this number.
+        fn waits(&self, from: usize) -> (f64, f64) {
+            let waits = self.asked[from..].windows(2).map(|pair| pair[1] - pair[0]);
+            waits.fold((f64::INFINITY, 0.0), |(least, most), wait| (least.min(wait), most.max(wait)))
+        }
+    }
+    const EIGHT: f64 = 8.0 * 1024.0;
+
+    #[test]
+    fn a_source_with_nts_gets_out_of_each_state() {
+        let line = "server time.example nts";
+        let [one, two] = ["192.0.2.1:9", "192.0.2.2:9"];
+        // The one server is not good any more for a day, and the other one is.
+        for how in [How::Silent, How::Lost, How::Deny, How::Unset] {
+            let mut world = World::new(line, &[one, two]);
+            world.pass(3.0 * HOUR, 5.0, |_| false);
+            assert_eq!((world.asked.len(), world.daemon.peers[0].address), (1, Some(one.parse().unwrap())));
+            world.servers[0].1 = how;
+            world.daemon.peers[0].reach = 0;
+            let took = world.pass(DAY, 5.0, World::is_up);
+            assert_eq!(world.daemon.peers[0].address, Some(two.parse().unwrap()), "{how:?}");
+            assert!(took < EIGHT + 1100.0, "{how:?} {took}");
+        }
+        // Both are not, and no keys come at all, for three days. Nobody is asked too often.
+        for how in [How::Silent, How::Lost, How::Deny, How::Unset] {
+            let mut world = World::new(line, &[one, two]);
+            world.pass(3.0 * HOUR, 5.0, |_| false);
+            world.servers.iter_mut().for_each(|server| server.1 = how);
+            world.pass(1.5 * DAY, 5.0, |_| false);
+            world.gives = false;
+            world.pass(1.5 * DAY, 5.0, |_| false);
+            let (least, most) = world.waits(1);
+            assert!(least >= 10.0 && most < EIGHT + 1100.0, "{how:?} {least} {most}");
+            (world.servers[1].1, world.gives) = (How::Good, true);
+            let took = world.pass(DAY, 5.0, World::is_up);
+            assert!(took < 2.0 * EIGHT, "{how:?} {took}");
+        }
+        // With another source, the wait may be longer than an hour, but not after that one is lost.
+        let mut world = World::new(&format!("server 192.0.2.7 port 9\n{line}"), &[one]);
+        world.gives = false;
+        for _ in 0..3 * 24 * 60 {
+            world.daemon.peers[0].reach = 1;
+            world.pass(60.0, 30.0, |_| false);
+        }
+        assert!(world.waits(0).1 > 5.0 * HOUR);
+        // It is lost some minutes after a question.
+        let from = world.asked.len();
+        while world.asked.len() == from || world.daemon.now() < world.asked[from] + 600.0 {
+            world.daemon.peers[0].reach = 1;
+            world.pass(60.0, 30.0, |_| false);
+        }
+        let from = from + 1;
+        world.daemon.peers[0].reach = 0;
+        assert!(world.pass(DAY, 5.0, |world| world.asked.len() > from) < 15.0);
+        world.pass(DAY, 5.0, |_| false);
+        assert!(world.asked.len() - from >= 23 && world.waits(from).1 < HOUR + 10.0);
+    }
+
+    #[test]
+    fn an_outage_of_hours_ends_with_the_network() {
+        for text in ["server time.example nts", "pool time.example nts"] {
+            let mut world = World::new(text, &["192.0.2.1:9", "192.0.2.2:9", "192.0.2.3:9"]);
+            // It begins without a network, and has one after a while, and then loses it.
+            for hours in [1.0, 5.0, 30.0] {
+                world.ways.set([false; 2]);
+                let from = world.asked.len();
+                world.pass(hours * HOUR, 5.0, |_| false);
+                assert!(!world.is_up() && world.waits(from).1 < HOUR + 10.0, "{text} {hours}");
+                // The name servers, say, are not there at once.
+                world.ways.set([true, false]);
+                world.gives = false;
+                world.pass(15.0, 1.0, |_| false);
+                world.gives = true;
+                let took = world.pass(HOUR, 1.0, World::is_up);
+                assert!(took < 15.0, "{text} {hours} {took}");
+                world.pass(HOUR, 5.0, |_| false);
+            }
+        }
+    }
+
+    #[test]
+    fn a_host_with_ipv4_alone_takes_no_other_address() {
+        let six = "[2001:db8::1]:9";
+        let mut world = World::new("server time.example nts", &[six, "192.0.2.1:9", "[2001:db8::2]:9"]);
+        // The first question fails, so the next one would begin with another address.
+        for turn in 0..4 {
+            world.daemon.peers[0].turns = turn;
+            world.daemon.peers[0].nts = None;
+            world.pass(HOUR, 5.0, World::is_up);
+            assert_eq!(hosts(&world.daemon), ["192.0.2.1:123"]);
+        }
+        // It had IPv6, and moved to a network without that.
+        let mut world = World::new("server time.example nts", &[six, "192.0.2.1:9"]);
+        world.ways.set([true; 2]);
+        world.pass(HOUR, 5.0, World::is_up);
+        assert_eq!(hosts(&world.daemon), ["2001:db8::1:123"]);
+        world.pass(3.0 * HOUR, 5.0, |_| false);
+        world.ways.set([true, false]);
+        world.pass(EIGHT + 1100.0, 5.0, |world| world.is_up() && world.daemon.peers[0].address.unwrap().is_ipv4());
+        assert_eq!(hosts(&world.daemon), ["192.0.2.1:123"]);
+    }
+
+    #[test]
+    fn a_pool_of_few_servers_is_asked_for_weeks_and_not_too_often() {
+        let mut world = World::new("pool time.example nts", &["192.0.2.1:9", "192.0.2.2:9", "192.0.2.3:9"]);
+        world.pass(14.0 * DAY, 20.0, |_| false);
+        assert_eq!(world.daemon.peers.len(), 4);
+        let most = (14.0 * DAY / KNOWN) as usize + 9;
+        assert!(world.asked.len() <= most && world.waits(3).1 < KNOWN + 30.0, "{}", world.asked.len());
+        // One server ends, and another one is there, which takes its place soon.
+        world.servers[2].1 = How::Silent;
+        world.servers.push(("192.0.2.4:9".parse().unwrap(), How::Good));
+        world.daemon.rules.maxclock = 3;
+        world.pass(DAY, 5.0, |world| world.daemon.peers.len() < 4);
+        let from = world.asked.len();
+        assert!(world.pass(DAY, 5.0, |world| world.asked.len() > from) < 15.0);
+        // The network goes for some hours, and each server of the pool with it.
+        world.ways.set([false; 2]);
+        world.pass(12.0 * HOUR, 5.0, |_| false);
+        assert_eq!(world.daemon.peers.len(), 1);
+        world.ways.set([true, false]);
+        assert!(world.pass(HOUR, 1.0, World::is_up) < 15.0);
+    }
+
+    #[test]
+    fn two_lines_with_nts_and_one_address_both_stay() {
+        let mut world = World::new("server a.example nts\nserver b.example nts", &["192.0.2.1:9"]);
+        world.pass(DAY, 5.0, |_| false);
+        assert_eq!(hosts(&world.daemon), ["192.0.2.1:123", "b.example:123"]);
+        // This is no failure, so the waits do not grow.
+        assert!(world.waits(2).1 < KNOWN + 10.0);
+        world.servers.push(("192.0.2.2:9".parse().unwrap(), How::Good));
+        world.pass(3.0 * KNOWN, 5.0, |_| false);
+        assert_eq!(hosts(&world.daemon), ["192.0.2.1:123", "192.0.2.2:123"]);
+    }
+
+    #[test]
+    fn the_date_of_the_drift_file_is_new_each_day() {
+        let folder = Folder::new("dated", &[("drift", "1.500000\n")]);
+        let path = folder.0.join("drift");
+        let mut daemon = daemon(&format!("server 192.0.2.1\nrefclock local\ndriftfile {}", path.display()));
+        daemon.read_drift(&path);
+        daemon.control.state = State::Synchronized;
+        let mut save = |leap, peer, days: f64| {
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(UNIX_EPOCH).unwrap();
+            daemon.started -= Duration::from_secs_f64(days * DAY);
+            (daemon.system.leap, daemon.system.peer) = (leap, peer);
+            daemon.save_drift(false);
+            let new = std::fs::metadata(&path).unwrap().modified().unwrap() != UNIX_EPOCH;
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "1.500000\n");
+            new
+        };
+        // Not before the clock is right.
+        assert_eq!([save(3, Some(1), 0.0), save(0, None, 0.0)], [false, false]);
+        assert_eq!([save(0, Some(1), 0.0), save(0, Some(1), 0.5), save(0, Some(1), 0.6)], [true, false, true]);
+        // The clock of this host itself says nothing about that. The lines of the file come first.
+        assert_eq!([save(0, Some(2), 9.0), save(0, Some(1), 0.0)], [false, true]);
     }
 
     #[test]

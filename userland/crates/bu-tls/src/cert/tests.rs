@@ -282,12 +282,22 @@ fn all_doubts() {
             assert_eq!(noted.get(), Doubts { path, ..doubts });
         }
     }
-    // The certificate ends in December 2030. A clock that was lost counts as later than it says.
+    // The certificate ends in December 2030. The clock is asked first, and then what is known of
+    // the time, which ends no certificate. A name that is wrong is told once the date is right.
     let roots = Authorities::new(root.to_vec());
-    for (since, end) in [(1_900_000_000, None), (2_000_000_000, Some(Untrusted(Path(10))))] {
+    let (lost, good, late) = (1000, 1_900_000_000, 4_000_000_000);
+    for (clock, since, host, fault) in [
+        (good, late, b"B", None),
+        (lost, good, b"B", None),
+        (lost, good, b"C", Some(Untrusted(Name))),
+        (lost, late, b"B", Some(Untrusted(Path(9)))),
+        (lost, i64::MIN, b"B", Some(Untrusted(Path(9)))),
+        (late, good, b"B", Some(Untrusted(Path(10)))),
+    ] {
         let settings = crate::Settings { since, ..Default::default() };
-        let found = trusted(&leaf, b"B", &settings, true, Judge::Roots(&roots, None));
-        assert_eq!(found.err().and_then(|e| crate::Fault::of(&e)), end);
+        let judge = Judge::Roots(&roots, None);
+        let found = trusted_by(clock, &leaf, host, &settings, true, judge);
+        assert_eq!(found.err().and_then(|e| crate::Fault::of(&e)), fault, "{clock} {since}");
     }
 }
 

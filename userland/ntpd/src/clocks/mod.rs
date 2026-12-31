@@ -365,6 +365,16 @@ impl Port {
         }
         Ok(file)
     }
+    /// The same for a port that is gone. The error is only for the first time that it is of its
+    /// kind: a device can come back and be out of reach for the account of -u.
+    fn again(&self, told: &mut Vec<io::ErrorKind>) -> Result<File, Option<String>> {
+        self.open().map_err(|e| {
+            let new = !told.contains(&e.kind());
+            told.extend(new.then_some(e.kind()));
+            let name = bu_quote::locale(self.path.as_os_str());
+            new.then(|| format!("{name}: {}", bu_diag::file_error(&e)))
+        })
+    }
     fn fire(&self, file: &mut File) -> io::Result<i64> {
         if self.by_data {
             let at = unix_now();
@@ -387,12 +397,16 @@ const LONGEST: Duration = Duration::from_millis(250);
 fn listen(
     mut driver: Box<dyn Driver>,
     port: &Port,
-    first: Option<File>,
+    first: io::Result<File>,
     words: Sender<Word>,
     orders: &Receiver<()>,
 ) {
     let mut talk = Talk::new(words);
-    let mut file = first;
+    // Who opened it first has told that error.
+    let (mut file, mut told) = match first {
+        Ok(file) => (Some(file), Vec::new()),
+        Err(e) => (None, vec![e.kind()]),
+    };
     loop {
         if let Some(file) = &mut file {
             match serve(&mut *driver, port, file, &mut talk, orders) {
@@ -408,10 +422,15 @@ fn listen(
                 Ok(()) => continue,
                 Err(RecvTimeoutError::Timeout) => end = Instant::now() + AGAIN,
             }
-            if let Ok(new) = port.open() {
-                file = Some(new);
-                talk.tell(Word::Port(None));
-                break;
+            match port.again(&mut told) {
+                Ok(new) => {
+                    file = Some(new);
+                    told.clear();
+                    talk.tell(Word::Port(None));
+                    break;
+                }
+                Err(Some(why)) => talk.tell(Word::Port(Some(why))),
+                Err(None) => {}
             }
         }
     }
@@ -549,7 +568,7 @@ impl Unit {
                 how.baud = device.baud.unwrap_or(how.baud);
                 let (path, signals) = (device.port(), driver.signals());
                 let port = Port { path, how, signals, by_data: device.fudge.flag(3) };
-                let file = port.open().map_err(|e| fault(&port.path, &e)).ok();
+                let file = port.open().inspect_err(|e| fault(&port.path, e));
                 let ((tell, words), (orders, told)) = (mpsc::channel(), mpsc::channel());
                 std::thread::spawn(move || listen(driver, &port, file, tell, &told));
                 Input::Port { words, orders }

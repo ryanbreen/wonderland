@@ -176,7 +176,8 @@ fn includes_start_at_their_file() {
         &[
             ("a", "includefile b\nserver 127.0.0.1\nfoo\nserver 127.0.0.4\n"),
             ("b", "server 127.0.0.2\n"),
-            ("lost", "server time.example nts nst\n"),
+            ("lost", "server time.example nts nst\nservre time.example nts\nrestrict default nopeer\n\
+                broadcastclient\nincludefile\nenable stats\n"),
             ("loop", "includefile loop\n"),
             ("gone", "server 127.0.0.1\nincludefile none\n"),
             ("main", "includefile conf.d\nserver 127.0.0.3\n"),
@@ -195,9 +196,16 @@ fn includes_start_at_their_file() {
     );
     let (lines, said) = folder.load("a");
     let lines = lines.unwrap();
-    // DHCP is not to take the place of a source whose line was wrong.
-    let lost = folder.load("lost").0.unwrap();
-    assert!(lost == [Line::Lost] && !lines.contains(&Line::Lost), "{lost:?}");
+    // DHCP is not to take the place of a source, whatever is wrong with its line.
+    let lost = |lines: &[Line]| -> Vec<String> {
+        let place = |line: &Line| match line {
+            Line::Lost(place) => Some(place[place.rfind(' ').unwrap() + 1..].into()),
+            _ => None,
+        };
+        lines.iter().filter_map(place).collect()
+    };
+    assert_eq!(lost(&lines), ["3"]);
+    assert_eq!(lost(&folder.load("lost").0.unwrap()), ["1", "2", "4", "5"]);
     assert_eq!(hosts(&lines), ["127.0.0.2", "127.0.0.1", "127.0.0.4"]);
     assert!(said[0].contains("line 3: column 1 syntax error") && said.len() == 1, "{said:?}");
     assert!(folder.load("loop").0.is_err());

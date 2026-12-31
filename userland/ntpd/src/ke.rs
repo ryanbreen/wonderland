@@ -2,6 +2,7 @@
 //! RFC 8915 section 4. Each runs on a thread, so that no slow host stops the clock.
 use crate::{
     config,
+    net::own_address,
     nts::{self, Deal, Jar, Keys, Session, COOKIES, MOST, PORT},
 };
 use bu_sys::socket::{self, Kind, Setting};
@@ -68,7 +69,7 @@ pub(super) struct Question {
     pub authorities: Option<PathBuf>,
     /// Take any certificate.
     pub anyone: bool,
-    /// The clock counts as at least this, in seconds since 1970.
+    /// It is at least this time, in seconds since 1970.
     pub since: i64,
     /// Which question it is. Each begins with another address of a name.
     pub turn: usize,
@@ -158,9 +159,9 @@ pub(super) fn obtain(question: &Question) -> Result<Gain, String> {
     };
     let addresses = bu_inet::endpoints_of(host, *port, config::family(question.v4));
     let addresses = addresses.map_err(|e| bu_diag::file_error(&e))?;
-    let (mut why, dated) = (Vec::new(), Cell::new(false));
+    let (mut why, dated) = (Vec::new(), Cell::new(None));
     // Each address can be another host, so whatever is wrong with one says nothing of the next.
-    for address in usable(addresses, question.turn).into_iter().take(4) {
+    for address in usable(addresses, question.turn, routed)?.into_iter().take(4) {
         let stream = TcpStream::connect_timeout(&address, PATIENCE);
         let gain = stream
             .map_err(|e| bu_diag::file_error(&e))
@@ -170,51 +171,68 @@ pub(super) fn obtain(question: &Question) -> Result<Gain, String> {
             Err(e) => why.push(format!("{address}: {e}")),
         }
     }
-    if why.is_empty() {
+    let advice = dated.get().map(|early| advice(early, since, crate::daemon::unix()));
+    Err(why.join("; ") + &advice.unwrap_or_default())
+}
+fn routed(address: &SocketAddr) -> bool {
+    own_address(*address).is_some()
+}
+/// The addresses that one host can have and this one can reach, from another one on with each
+/// turn. There is at least one.
+pub(super) fn usable(
+    mut all: Vec<SocketAddr>,
+    turn: usize,
+    routed: impl Fn(&SocketAddr) -> bool,
+) -> Result<Vec<SocketAddr>, String> {
+    all.retain(|a| config::unicast(a.ip()));
+    if all.is_empty() {
         return Err("no usable address".into());
     }
-    let advice = if dated.get() { advice(since) } else { String::new() };
-    Err(why.join("; ") + &advice)
-}
-/// The addresses that one host can have, from another one on with each turn.
-fn usable(mut all: Vec<SocketAddr>, turn: usize) -> Vec<SocketAddr> {
-    all.retain(|a| config::unicast(a.ip()));
-    let start = turn % all.len().max(1);
+    all.retain(routed);
+    if all.is_empty() {
+        return Err("no route to any of its addresses".into());
+    }
+    let start = turn % all.len();
     all.rotate_left(start);
-    all
+    Ok(all)
 }
-/// A certificate with a wrong date can mean that the clock of this host is the wrong one.
-fn is_dated(e: &io::Error) -> bool {
-    let fault = e.get_ref().and_then(|e| e.downcast_ref::<Fault>());
-    matches!(fault, Some(Fault::Untrusted(Reason::Path(9 | 10))))
+/// A certificate with a wrong date can mean that the clock of this host is the wrong one. True
+/// is for one that is not valid yet.
+fn dating(e: &io::Error) -> Option<bool> {
+    match e.get_ref().and_then(|e| e.downcast_ref::<Fault>()) {
+        Some(Fault::Untrusted(Reason::Path(code @ (9 | 10)))) => Some(*code == 9),
+        _ => None,
+    }
 }
-/// What to do then.
-fn advice(since: i64) -> String {
+/// What to do then. The clock is asked before anything else, so to set it helps in each case.
+fn advice(early: bool, since: i64, clock: i64) -> String {
     let day = |time| {
         let time = bu_time::Timestamp::new(time, 0).ok();
         time.and_then(|t| bu_time::Zone::utc().format(t, "%Y-%m-%d").ok()).unwrap_or_default()
     };
-    let clock = crate::daemon::unix();
-    let least = match since > clock {
-        true => format!(" and counts as {}, when ntpd was built or wrote its driftfile", day(since)),
+    let least = match early && since > clock {
+        true => {
+            let since = day(since);
+            format!(", and {since}, when ntpd was built or last wrote its driftfile, does not fit either")
+        }
         false => String::new(),
     };
     let clock = day(clock);
-    format!(". The clock here says {clock}{least}. If that is wrong, set it with date(1), and start ntpd again")
+    format!(". The clock here says {clock}{least}. If the clock is wrong, set it with date(1), and start ntpd again")
 }
 fn talk(
     question: &Question,
     address: SocketAddr,
     stream: TcpStream,
     settings: &Settings<'_>,
-    dated: &Cell<bool>,
+    dated: &Cell<Option<bool>>,
 ) -> Result<Gain, String> {
     let end = Instant::now() + PATIENCE;
     let _ = stream.set_nodelay(true);
     let stream = Hurried { stream, end };
     let mut client =
         Client::connect(stream, &question.host, settings).map_err(|e| {
-            dated.set(dated.get() || is_dated(&e));
+            dated.set(dated.get().max(dating(&e)));
             reason(&e)
         })?;
     if client.protocol() != Some(nts::PROTOCOL) {
@@ -250,8 +268,7 @@ fn talk(
             let found = bu_inet::endpoints_of(name, port, config::family(question.v4));
             let name = String::from_utf8_lossy(name);
             let found = found.map_err(|e| format!("{name}: {}", bu_diag::file_error(&e)))?;
-            let found = usable(found, question.turn);
-            *found.first().ok_or_else(|| format!("{name}: no usable address"))?
+            usable(found, question.turn, routed).map_err(|e| format!("{name}: {e}"))?[0]
         }
     };
     Ok(Gain { address, session: Session::new(keys, deal.cookies), said })
@@ -518,11 +535,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_question_begins_with_another_address() {
+    fn each_question_begins_with_another_address_that_has_a_route() {
         let all = [[127, 0, 0, 1], [0, 0, 0, 0], [127, 0, 0, 2], [127, 0, 0, 3]];
-        let all: Vec<_> = all.iter().map(|ip| SocketAddr::from((*ip, 1))).collect();
-        let last = |turn| usable(all.clone(), turn).iter().map(|a| a.to_string().as_bytes()[8]).collect::<Vec<_>>();
+        let mut all: Vec<_> = all.iter().map(|ip| SocketAddr::from((*ip, 1))).collect();
+        all.insert(1, "[2001:db8::1]:1".parse().unwrap());
+        let last = |turn| {
+            let found = usable(all.clone(), turn, SocketAddr::is_ipv4).unwrap();
+            found.iter().map(|a| a.to_string().as_bytes()[8]).collect::<Vec<_>>()
+        };
         assert_eq!([0, 1, 2, 3].map(last), [b"123", b"231", b"312", b"123"].map(|a| a.to_vec()));
-        assert!(usable(Vec::new(), 3).is_empty());
+        assert!(usable(Vec::new(), 3, |_| true).is_err() && usable(all, 3, |_| false).is_err());
+    }
+
+    #[test]
+    fn the_advice_names_the_clock_and_what_else_was_tried() {
+        let (clock, since) = (1000, 1_798_700_000);
+        assert!(advice(true, since, clock).contains("says 1970-01-01, and 2026-12-31, when"));
+        // What is known of the time was not asked about the end of a certificate.
+        for text in [advice(false, since, clock), advice(true, 0, clock)] {
+            assert!(text.contains("says 1970-01-01. If the clock is wrong, set it"), "{text}");
+        }
     }
 }

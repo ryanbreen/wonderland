@@ -147,12 +147,22 @@ pub(super) struct Peer {
     pub counts: Counts,
     /// What protects the packets, once a server has given keys.
     pub nts: Option<Session>,
-    /// A thread is asking for keys. The number is of the times that this was
-    /// done since the last answer that keys vouch for, and the time is the
-    /// one before which it is not done again (RFC 8915 section 4.2).
+    /// A thread is asking for keys since `asked`. The number is of the times
+    /// that this was done since the last answer that was of use, and `retry`
+    /// is when it is done again (RFC 8915 section 4.2).
     pub asking: bool,
+    pub asked: f64,
     pub attempts: u32,
     pub retry: f64,
+    /// How many of these found this host without a network. No server heard
+    /// of them, so they count only until it is back.
+    pub unsent: u32,
+    /// The intervals that began since the last answer that was of use.
+    idle: u32,
+    /// There was a way to the address when that was last looked at.
+    pub routed: bool,
+    /// Another line had the address that came last, which is told once.
+    pub known: bool,
     /// How often keys were asked for in all.
     pub turns: usize,
     /// A reference clock, which is read here.
@@ -162,6 +172,12 @@ pub(super) struct Peer {
 /// The first wait between two questions for keys, how much each one is longer
 /// than the last, and the longest: ten seconds, one and a half, and five days.
 const RETRY: (f64, f64, f64) = (10.0, 1.5, 432_000.0);
+/// The wait after an address that another line has.
+pub(super) const KNOWN: f64 = 1024.0;
+/// The longest one for a host that has no other source.
+const ALONE: f64 = 3600.0;
+/// The intervals without an answer of use after which new keys are asked for.
+const IDLE: u32 = 8;
 
 impl Peer {
     pub fn new(id: u16, source: Source, configured: bool, now: f64) -> Self {
@@ -206,8 +222,13 @@ impl Peer {
             counts: Counts::default(),
             nts: None,
             asking: false,
+            asked: f64::NEG_INFINITY,
             attempts: 0,
             retry: f64::NEG_INFINITY,
+            unsent: 0,
+            idle: 0,
+            routed: true,
+            known: false,
             turns: 0,
             clock: None,
         }
@@ -347,20 +368,55 @@ impl Peer {
         }
     }
     /// Whether keys are needed before anything can be asked, and whether new
-    /// ones would be good to have.
+    /// ones have to come, with an address. That is so when there was no answer
+    /// of use for eight intervals, whatever the cause is, and sooner when it is
+    /// plain that none can come: there is no cookie, or the server lost the
+    /// keys and did not answer the request after that either.
     pub fn needs_keys(&self) -> (bool, bool) {
         let empty = self.nts.as_ref().is_none_or(|session| session.cookies.is_empty());
         let refused = self.nts.as_ref().and_then(|session| session.refused);
-        // The answer to the request after the refusal may still be good.
-        (empty, empty || refused.is_some_and(|at| self.counts.sent > at))
+        let refused = refused.is_some_and(|at| self.counts.sent > at);
+        (empty, empty || refused || self.idle >= IDLE)
     }
-    /// Somebody asks for keys now.
+    /// Somebody asks for keys now. Until there is an answer of use, this counts
+    /// as one more failure.
     pub fn ask_keys(&mut self, now: f64) {
         let (first, growth, most) = RETRY;
+        (self.asking, self.asked) = (true, now);
         self.retry = now + (first * growth.powi(self.attempts.min(100) as i32)).min(most);
         self.attempts += 1;
         self.turns += 1;
-        self.asking = true;
+    }
+    /// When keys can be asked for again.
+    pub fn due(&self, alone: bool) -> f64 {
+        if alone { self.retry.min(self.asked + ALONE) } else { self.retry }
+    }
+    /// They can be asked for at once, or as soon as the least wait is over.
+    pub fn hasten(&mut self, now: f64) {
+        self.retry = self.retry.min(now.max(self.asked + RETRY.0));
+    }
+    /// The network is back.
+    pub fn wake(&mut self, now: f64) {
+        self.attempts = self.attempts.saturating_sub(std::mem::take(&mut self.unsent));
+        self.next = self.next.min(now);
+        self.hasten(now);
+    }
+    /// The keys gave an address that another line has, which is no failure.
+    pub fn defer(&mut self, now: f64) {
+        self.attempts = self.attempts.saturating_sub(1);
+        self.retry = now + KNOWN;
+        (self.tried, self.known) = (true, true);
+    }
+    /// New keys are here, for the server that has the address now.
+    pub fn arm(&mut self, session: Session, now: f64) {
+        (self.nts, self.idle, self.next) = (Some(session), 0, now);
+        (self.routed, self.known) = (true, false);
+    }
+    /// It has another address, or none for now. What the old server said, and how often it
+    /// wanted to be asked, is not about the new one.
+    pub fn moved(&mut self, now: f64) {
+        (self.least, self.denied) = (self.source.minpoll, false);
+        self.restart(now, b"INIT");
     }
     /// It is time to ask, and there are no keys to do that with.
     pub fn miss(&mut self, now: f64, constant: i8) {
@@ -371,6 +427,7 @@ impl Peer {
     }
     /// A new interval begins.
     fn turn(&mut self, now: f64, constant: i8) {
+        self.idle = self.idle.saturating_add(1);
         // The first packet of an interval moves the register on.
         let old = self.reach;
         self.reach <<= 1;
@@ -463,6 +520,7 @@ impl Peer {
         if self.flash != 0 {
             return false;
         }
+        (self.idle, self.attempts, self.unsent) = (0, 0, 0);
         self.authentic = true;
         if self.reach == 0 {
             self.reached = now;
@@ -528,6 +586,12 @@ impl Peer {
                 self.flash = flash::UNSYNC;
             }
         }
+    }
+
+    /// The number that the answer to the last request needs, for a server in a test.
+    #[cfg(test)]
+    pub fn cookie(&self) -> Option<Stamp> {
+        self.request.as_ref().map(|request| request.cookie)
     }
 
     /// The clock filter: of the last eight samples, the one with the least

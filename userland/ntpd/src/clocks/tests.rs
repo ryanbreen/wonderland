@@ -228,6 +228,20 @@ fn a_poll_takes_the_middle_of_what_was_heard() {
     let line = nmea("GPRMC,235958.00,A,3726.0785,N,12212.2605,W,0,0,311226,,");
     assert_eq!(text::hidden(&line), b"$GPRMC,235958.00,A,_,_,_,_,0,0,311226,,");
 }
+#[test]
+fn why_a_receiver_does_not_come_back_is_told_once() {
+    let path = std::env::temp_dir().join(format!("ntpd-gone-{}", std::process::id()));
+    let how = device("nmea").driver().unwrap().port();
+    let port = Port { path: path.clone(), how, signals: (None, None), by_data: false };
+    // It is away, and then something is there that cannot be opened.
+    let mut told = Vec::new();
+    let mut again = || port.again(&mut told).unwrap_err().is_some();
+    assert_eq!([again(), again()], [true, false]);
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!([again(), again()], [true, false]);
+    std::fs::remove_dir(&path).unwrap();
+    assert!(!again());
+}
 #[cfg(target_os = "linux")]
 #[test]
 fn a_receiver_that_comes_back_is_found_between_orders() {
