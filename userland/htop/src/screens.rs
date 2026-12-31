@@ -716,7 +716,7 @@ impl App {
             ("Z", El::Blocked, "zombie"),
             ("D", El::Blocked, "waits for a disk"),
         ];
-        let mut line = Line::new("State of a process:", text);
+        let mut line = Line::new("State:", text);
         for (n, (state, color, about)) in states.into_iter().enumerate() {
             line.push(if n > 0 { ", " } else { " " }, text);
             line.push(state, look(color));
@@ -784,7 +784,7 @@ const KEYS: [[(&str, &str); 2]; 19] = [
     ],
     [
         ("F3 /:", "search for a name"),
-        ("c:", "tag a process and all below it"),
+        ("c:", "tag it and all below it"),
     ],
     [
         ("F4 \\:", "show only what has a name"),
@@ -793,7 +793,7 @@ const KEYS: [[(&str, &str); 2]; 19] = [
     [("F5 t:", "tree of processes"), ("F9 k:", "send a signal")],
     [
         ("+ - *:", "fold a branch, or all"),
-        ("F7 ]:", "raise the priority (root only)"),
+        ("F7 ]:", "raise the priority (root)"),
     ],
     [
         ("F6 > .:", "choose the column to sort by"),
@@ -809,7 +809,7 @@ const KEYS: [[(&str, &str); 2]; 19] = [
     ],
     [
         ("F:", "keep the bar on this process"),
-        ("a:", "choose the processors it uses"),
+        ("a:", "choose its processors"),
     ],
     [
         ("u:", "processes of one user"),
