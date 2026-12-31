@@ -1,0 +1,16 @@
+Failed to preset unit: Unit /work/etc/systemd/system/masked.service is masked
+Unit /work/etc/systemd/system/masked.service is masked, ignoring.
+Created symlink '/work/etc/systemd/system/timers.target.wants/batch.timer' → '/usr/lib/systemd/system/batch.timer'.
+Unit /work/usr/lib/systemd/system/batch.timer is added as a dependency to a non-existent unit timers.target.
+Created symlink '/work/etc/systemd/system/getty.target.wants/getty@tty1.service' → '/usr/lib/systemd/system/getty@.service'.
+Unit /work/usr/lib/systemd/system/getty@.service is added as a dependency to a non-existent unit getty.target.
+Created symlink '/work/etc/systemd/system/getty.target.wants/getty@tty2.service' → '/usr/lib/systemd/system/getty@.service'.
+Unit /work/usr/lib/systemd/system/getty@.service is added as a dependency to a non-existent unit getty.target.
+Created symlink '/work/etc/systemd/system/need-more.target.wants/need.service' → '/usr/lib/systemd/system/need.service'.
+Unit /work/usr/lib/systemd/system/need.service is added as a dependency to a non-existent unit need-more.target.
+Created symlink '/work/etc/systemd/system/web.service.requires/need.service' → '/usr/lib/systemd/system/need.service'.
+Created symlink '/work/etc/systemd/system/ssh.service.upholds/need.service' → '/usr/lib/systemd/system/need.service'.
+Created symlink '/work/etc/systemd/system/rescue-me.target' → '/usr/lib/systemd/system/rescue.target'.
+Created symlink '/work/etc/systemd/system/www.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/httpd.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/multi-user.target.wants/web.service' → '/usr/lib/systemd/system/web.service'.

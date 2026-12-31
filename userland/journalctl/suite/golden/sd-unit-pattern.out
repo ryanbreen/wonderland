@@ -1,0 +1,12 @@
+Sep 21 14:13:21 here prog[123]: one line
+Sep 21 14:13:23 here prog[123]: two
+                                lines
+                                  and a third
+Sep 21 14:14:15 here systemd[1]: Started prog.service.
+Sep 21 14:14:17 here prog[123]: run a
+-- Boot 22222222222222222222222222222222 --
+Sep 21 14:15:51 here prog[123]: boot two
+Sep 21 14:15:53 here prog[123]: boot two again
+-- Boot 33333333333333333333333333333333 --
+Sep 21 15:20:00 here prog[123]: boot three
+Sep 22 15:13:20 here prog[123]: the last

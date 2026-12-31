@@ -5,7 +5,13 @@ reads a folder (`--root`) or has a wrong command line. The fixture has the same 
 twice: as unit files, which we wrote for the reference, and as Breenix's table in
 `etc/breenix/services`. Each program reads its own.
 
-Two kinds of case are manual: what ours changes in Breenix's list of disabled services, and the
+The cases whose names begin with `units-` are for systemd's side. Their fixture is a tree of unit files of
+ours without a table of Breenix, so ours reads and links unit files there on every system.
+`units-enable-plain` and `units-preset-all` are manual, because ours says the same in other words.
+
+[`systemd-lab`](../../systemd-lab) compares what needs a running systemd.
+
+Two more kinds of case are manual: what ours changes in Breenix's list of disabled services, and the
 words that Breenix has no use for (`mask`, `edit`, and `--user`), which ours refuses.
 
 A wrong value is named in the reference's own words with no `systemctl:` before them, as in

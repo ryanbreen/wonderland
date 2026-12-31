@@ -51,7 +51,7 @@ fn amount(text: &str, unit: i64) -> Option<i64> {
 }
 
 /// A length of time like `5min`, `1h 30m`, `1.5 days`, or `90`, which are seconds.
-fn span(text: &str) -> Option<i64> {
+pub fn span(text: &str) -> Option<i64> {
     const UNITS: &[(&[&str], i64)] = &[
         (&["us", "usec", "\u{b5}s", "\u{3bc}s"], 1),
         (&["ms", "msec"], 1000),
