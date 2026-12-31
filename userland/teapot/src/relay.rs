@@ -246,15 +246,79 @@ impl Failure {
         }
     }
 }
-const TIMED_OUT: i32 = if cfg!(target_os = "macos") { 60 } else { 110 };
-fn timed_out() -> String {
+pub const TIMED_OUT: i32 = if cfg!(target_os = "macos") { 60 } else { 110 };
+pub fn timed_out() -> String {
     let error = io::Error::from_raw_os_error(TIMED_OUT);
     format!("upstream timed out ({})", cause(&error))
 }
 const BAD_CHUNKS: &str = "upstream sent invalid chunked response";
-const HANDSHAKE: &str = " while SSL handshaking to upstream";
+pub const HANDSHAKE: &str = " while SSL handshaking to upstream";
 const SENDS: &str = "sending request to upstream";
 const READS_HEAD: &str = "reading response header from upstream";
+
+/// Look for the addresses of a server that only a request names, with a question that may be under
+/// way, the time when that ends, and how long it can take. False means that they are not known yet.
+pub fn resolve(
+    target: &mut Target,
+    (lookup, until, time): (&mut Option<Waiter>, &mut Option<Instant>, Duration),
+    net: &Rc<Net>,
+    owner: u64,
+) -> Result<bool, String> {
+    let Some((resolver, url)) = &target.unknown else {
+        return Ok(true);
+    };
+    let answer = match lookup {
+        Some(waiter) => waiter.lookup.answer(),
+        None => {
+            *until = Some(time)
+                .filter(|time| !time.is_zero())
+                .map(|time| Instant::now() + time);
+            Some(resolver.ask(net, &url.host, owner))
+        }
+    };
+    let is_late = until.is_some_and(|until| until <= Instant::now());
+    let why = match answer {
+        Some(Answer::Addresses(list)) => {
+            let port = url.port();
+            let address = |ip| Address::Net((ip, port).into());
+            let peers = list.into_iter().map(address).map(Peer::new).collect();
+            target.group = Rc::new(Group::of(url, peers));
+            (*lookup, *until) = (None, None);
+            return Ok(true);
+        }
+        Some(Answer::Later(waiter)) => {
+            *lookup = Some(waiter);
+            return Ok(false);
+        }
+        Some(Answer::Nothing(code)) => resolver::reason(code),
+        Some(Answer::Name(_)) => resolver::reason(resolver::NO_NAME),
+        None if is_late => format!("{TIMED_OUT}: Operation timed out"),
+        None => return Ok(false),
+    };
+    let host = url.host.strip_suffix(b".").unwrap_or(&url.host);
+    let host = shown(&host.to_ascii_lowercase());
+    Err(format!("{host} could not be resolved ({why})"))
+}
+/// What the log says of a server that takes no connection.
+pub fn not_connected(address: &Address, error: &io::Error) -> (Level, String) {
+    let to = match address {
+        Address::Local(_) => format!(" to {address}"),
+        Address::Net(_) => String::new(),
+    };
+    let level = match error.kind() {
+        io::ErrorKind::ConnectionRefused
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::HostUnreachable
+        | io::ErrorKind::NetworkUnreachable
+        | io::ErrorKind::TimedOut => Level::Error,
+        _ => Level::Crit,
+    };
+    let cause = cause(error);
+    (
+        level,
+        format!("connect(){to} failed ({cause}) while connecting to upstream"),
+    )
+}
 
 impl Exchange {
     /// Give the request to another server.
@@ -844,44 +908,12 @@ impl Relay {
     }
     /// Have the addresses of the server. False means that they are not here yet.
     fn resolve(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Result<bool, u16> {
-        let Some((resolver, url)) = &self.target.unknown else {
-            return Ok(true);
-        };
-        let answer = match &self.lookup {
-            Some(waiter) => waiter.lookup.answer(),
-            None => {
-                let time = self.settings.resolver_timeout;
-                self.until = Some(time)
-                    .filter(|time| !time.is_zero())
-                    .map(|time| Instant::now() + time);
-                Some(resolver.ask(net, &url.host, owner))
-            }
-        };
-        let is_late = self.until.is_some_and(|until| until <= Instant::now());
-        let why = match answer {
-            Some(Answer::Addresses(list)) => {
-                let port = url.port();
-                let address = |ip| Address::Net((ip, port).into());
-                let peers = list.into_iter().map(address).map(Peer::new).collect();
-                self.target.group = Rc::new(Group::of(url, peers));
-                (self.lookup, self.until) = (None, None);
-                return Ok(true);
-            }
-            Some(Answer::Later(waiter)) => {
-                self.lookup = Some(waiter);
-                return Ok(false);
-            }
-            Some(Answer::Nothing(code)) => resolver::reason(code),
-            None if is_late => format!("{TIMED_OUT}: Operation timed out"),
-            None => return Ok(false),
-        };
-        let host = url.host.strip_suffix(b".").unwrap_or(&url.host);
-        let host = shown(&host.to_ascii_lowercase());
-        x.log(
-            Level::Error,
-            &format!("{host} could not be resolved ({why})"),
-        );
-        Err(502)
+        let time = self.settings.resolver_timeout;
+        let ways = (&mut self.lookup, &mut self.until, time);
+        resolve(&mut self.target, ways, net, owner).map_err(|text| {
+            x.log(Level::Error, &text);
+            502
+        })
     }
     /// Settle what goes out, and what chooses the server, now that variables have the body.
     fn begin(&mut self, x: &mut Exchange) {
@@ -1032,22 +1064,8 @@ impl Relay {
     }
     fn not_connected(&self, error: &io::Error) -> Failure {
         let number = self.number.unwrap_or(0);
-        let to = match &self.target.group.peers[number].address {
-            address @ crate::listen::Address::Local(_) => format!(" to {address}"),
-            _ => String::new(),
-        };
-        let level = match error.kind() {
-            io::ErrorKind::ConnectionRefused
-            | io::ErrorKind::ConnectionReset
-            | io::ErrorKind::HostUnreachable
-            | io::ErrorKind::NetworkUnreachable
-            | io::ErrorKind::TimedOut => Level::Error,
-            _ => Level::Crit,
-        };
-        let text = format!(
-            "connect(){to} failed ({}) while connecting to upstream",
-            cause(error)
-        );
+        let address = &self.target.group.peers[number].address;
+        let (level, text) = not_connected(address, error);
         Failure::new(next::ERROR, level, text)
     }
 

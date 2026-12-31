@@ -2,14 +2,12 @@
 
 # c++filt
 
-Decode Itanium C++ symbol names.
+Decode C++ and Rust symbol names.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [6 test cases](../../userland/cxxfilt/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [14 test cases](../../userland/cxxfilt/suite).
 
 > [!NOTE]
-> **What's missing:** C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are.
->
-> **Limits:** The decoder handles common types, functions, methods, templates, operators, and special names. Complex template expressions, other mangling styles, and response files are unsupported.
+> **Limits:** Names of Ada, D, and Java stay as they are, and the styles gnat, dlang, and java are unknown. So does a name that is nested too deeply or whose text would be too long.
 
 ## Examples
 
@@ -31,7 +29,7 @@ nm app | c++filt -p
 c++filt [OPTIONS] [NAME...]
 ```
 
-Each operand is a complete name. Without operands, the filter reads standard input and tries each run of letters, digits, underscores, dollar signs, and periods. It copies delimiters and unrecognized names unchanged. This lets the filter preserve surrounding assembly text.
+Each operand is a complete name. Without operands, the filter reads standard input and tries each run of letters, digits, underscores, dollar signs, and periods. It copies delimiters and unrecognized names unchanged. This lets the filter preserve surrounding assembly text. An operand `@FILE` is replaced with the words in FILE.
 
 ## Options
 
@@ -51,7 +49,7 @@ Each operand is a complete name. Without operands, the filter reads standard inp
   Use short spellings for standard string and stream types.
 
 - **`-s STYLE`**, **`--format=STYLE`**\
-  Select auto or gnu-v3. Both use the Itanium C++ grammar.
+  Select auto (C++ and Rust names, the default), gnu-v3 (C++ names of the Itanium grammar), rust, or none.
 
 - **`-r`**, **`-R`**\
   Raise or restore the nesting limit. Input depth and expansion size remain bounded even with `-r`.

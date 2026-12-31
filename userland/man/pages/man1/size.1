@@ -26,12 +26,11 @@ Append combined totals in a one-line report.
 Include tentative definitions in the uninitialized storage count.
 .TP
 .B \-\-target=NAME
-Accept the names of the ELF formats, such as elf64\-littleaarch64, and refuse
-any other. The file itself says which format it has, so NAME changes nothing
-in the report.
+Accept the names of the ELF formats, such as elf64\-littleaarch64, and binary.
+An ELF file itself says which format it has, so an ELF name changes nothing in the
+report. With binary, any file is one section of data.
 .SH LIMITS
-This command reads little-endian ELF64 files, and archives of them. It reads
-no other format, so \-\-target=binary is refused.
+This command reads ELF files, plain bytes with \-\-target=binary, and no other format.
 .SH EXAMPLE
 Show how much code and data a program has.
 .EX

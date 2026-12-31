@@ -1,0 +1,1317 @@
+
+isaarm.o:     file format elf32-littlearm
+
+
+Disassembly of section .text:
+
+<arm>:
+	cpsid	
+	cpsie	f
+	cpsid	a, #31
+	cpsid	aif, #13
+	cps	#26
+	cps	#27
+	setend	be
+	setend	le
+	setpan	#0
+	setpan	#0
+	clrex
+	clrex
+	ssbb
+	ssbb
+	pssbb
+	pssbb
+	dsb	unst
+	dsb	osh
+	sb
+	sb
+	dmb	ish
+	dmb	#8
+	isb	#1
+	isb	#2
+	pli	[v6, #3360]	@ 0xd20
+	pli	[v5, #1138]	@ 0x472
+	pli	[IP, PC, lsr #20]
+	pli	[SP, v3, ror #9]
+	pld	[a2, #659]	@ 0x293
+	pld	[v8, #-3353]	@ 0xfffff2e7
+	pld	[a1, -PC, lsr #13]
+	pld	[v5, v6, asr #11]
+	pldw	[v1, #2918]	@ 0xb66
+	pldw	[v2, #2055]	@ 0x807
+	pldw	[v5, a3, rrx]
+	pldw	[v1, PC, asr #5]
+	rfedb	a4
+	rfeib	IP
+	nopmi	{0}
+	nop	{0}
+	yieldeq
+	yield
+	wfele
+	wfe
+	wfilt
+	wfi
+	sevlt
+	sev
+	sevl
+	sevl
+	esb
+	esb
+	csdb
+	csdb
+	dbggt	#13
+	dbg	#10
+	nopmi	{38}	@ 0x26
+	nop	{128}	@ 0x80
+	movwvc	a2, #2885	@ 0xb45
+	movw	IP, #25087	@ 0x61ff
+	movtlt	v5, #15179	@ 0x3b4b
+	movt	SP, #58149	@ 0xe325
+	msrvs	SPSR_x, #8781824	@ 0x860000
+	msr	SPSR_fc, #12, 20	@ 0xc000
+	mulscs	v1, v7, v3
+	muls	a2, a4, v8
+	mlaeq	v7, v7, v2, v4
+	mla	v5, v8, v6, a1
+	umaalge	a4, SP, a4, v8
+	umaal	a4, v2, v6, a2
+	mlseq	v1, a1, v7, v5
+	mls	a3, v4, IP, v8
+	smlallt	a1, a4, v1, v7
+	umull	v4, IP, v2, LR
+	swpcc	v8, v5, [v3]
+	swpb	SP, a2, [v7]
+	strexdls	v8, LR, [a4]
+	strexd	v4, v7, [v8]
+	stlexcs	v6, PC, [v2]
+	stlex	a3, v2, [a4]
+	stlh	PC, [v2]
+	stlne	v6, [v6]
+	ldrexb	a2, [v4]
+	ldrexdvc	a1, [v1]
+	ldaexhi	v5, [v4]
+	ldaexh	v4, [v5]
+	ldaeq	v6, [v1]
+	ldab	LR, [LR]
+	strhtcc	v4, [a1], #-97	@ 0xffffff9f
+	strht	v8, [SP], #-161	@ 0xffffff5f
+	ldrht	a4, [v8], #-153	@ 0xffffff67
+	ldrhtcc	v5, [a3], #122	@ 0x7a
+	ldrsbtle	SP, [a1], #60	@ 0x3c
+	ldrsbtvc	a2, [SP], #62	@ 0x3e
+	ldrshtcc	v2, [v6], #152	@ 0x98
+	ldrsht	SP, [v8], #-39	@ 0xffffffd9
+	strhteq	a1, [v6], -IP
+	strht	v2, [v7], -v5
+	ldrhthi	v7, [a2], v1
+	ldrht	v4, [a3], PC
+	ldrsbtcc	a4, [a3], -v8
+	ldrsbt	v1, [IP], -LR
+	ldrshtgt	v2, [PC], -a2
+	ldrsht	LR, [SP], v5
+	strhtls	a3, [SP], #164	@ 0xa4
+	strht	v8, [v1], #-74	@ 0xffffffb6
+	ldrhcs	IP, [a1, #-42]	@ 0xffffffd6
+	ldrh	v3, [v6], #-174	@ 0xffffff52
+	ldrdgt	v3, [v7], #195	@ 0xc3
+	ldrd	v7, [v3, #69]	@ 0x45
+	ldrsbtls	v7, [SP], #-50	@ 0xffffffce
+	ldrsb	LR, [a4, #-69]	@ 0xffffffbb
+	strdvs	v7, [v5, #61]!	@ 0x3d
+	strd	v3, [v6], #-144	@ 0xffffff70
+	ldrsht	SP, [v5], #58	@ 0x3a
+	ldrshne	v6, [IP, #140]!	@ 0x8c
+	strheq	a2, [v7, -SP]
+	strht	v6, [v6], PC
+	ldrhle	a2, [SP], -v1
+	ldrh	a2, [a1, -a1]!
+	ldrdvc	v3, [v2], v2
+	ldrd	v3, [IP], v4
+	ldrsbhi	v3, [SP], a4
+	ldrsb	v2, [v1, -v6]!
+	strdvs	v2, [a4, -a3]
+	strd	PC, [v4, -v4]!
+	ldrshpl	a1, [v8, -v3]
+	ldrsh	v8, [a4], v1
+	mrsvs	v8, SPSR_irq
+	mrs	a1, R8_usr
+	mrshi	v5, CPSR
+	mrs	v6, SPSR
+	msrvs	LR_abt, v2
+	msr	R9_usr, a1
+	msrlt	CPSR_fsx, v2
+	msr	SPSR_fsc, IP
+	bxeq	a4
+	bx	v5
+	bxjvc	v6
+	bxj	v8
+	blxcc	a3
+	blx	a1
+	clzeq	a4, a4
+	clz	v7, v7
+	eretne
+	eret
+	qsuble	LR, a3, v8
+	qdsub	SP, v2, IP
+	hlt	0xe504
+	hlt	0x2923
+	bkpt	0x2539
+	bkpt	0xd798
+	hvc	55329	@ 0xd821
+	hvc	26865	@ 0x68f1
+	smcpl	2
+	smc	4
+	crc32b	LR, v7, SP
+	cmnmi	v4, a1, asr #4
+	crc32cb	SP, v3, a3
+	smlatbeq	v8, v2, v2, v8
+	smlatt	a1, SP, v6, v5
+	smlawbne	SP, a3, a3, v3
+	smlawtvs	v6, a1, v1, a2
+	smulwble	IP, a1, SP
+	smulwt	a3, v2, a4
+	smlalbbvs	v8, v7, SP, LR
+	smlaltt	v1, v2, a3, a2
+	smultb	LR, v4, v6
+	smulttne	v7, v4, a1
+	nop			@ (mov r0, r0)
+	nop			@ (mov r0, r0)
+	movsmi	v3, v6
+	movs	v4, a1
+	rrxsle	a2, v4
+	rrx	LR, a4
+	rorsne	a3, IP, #29
+	lsr	SP, IP, #14
+	asrsge	v1, LR, v3
+	lsl	v8, v2, v5
+	movsgt	v1, #996	@ 0x3e4
+	movs	a2, #1310720	@ 0x140000
+	mvnsvc	SP, IP, asr #6
+	mvn	a2, a1, asr #9
+	mvnsge	v8, a4, lsl v4
+	mvn	v3, a1, asr a2
+	mvnge	v8, #-603979773	@ 0xdc000003
+	mvns	a3, #503316480	@ 0x1e000000
+	tsteq	a3, v3, asr #26
+	tst	v3, SP, asr #3
+	smlaltbmi	v1, a4, IP, a2
+	cmn	SP, v8, ror #20
+	tstge	a1, SP, lsl a1
+	teq	SP, a4, ror LR
+	cmnpl	v7, a4, asr v2
+	hvc	56297	@ 0xdbe9
+	tstppl	v1, #19	@ p-variant is OBSOLETE
+	teq	v8, #2800	@ 0xaf0
+	movtvs	a3, #45185	@ 0xb081
+	cmn	v7, #1769472	@ 0x1b0000
+	teqhi	a1, v3, lsl #1
+	add	v8, LR, v3, lsl #7
+	eorcs	LR, v8, v2, ror LR
+	mvn	v3, a2, lsl v3
+	orrsne	v7, a2, #876609536	@ 0x34400000
+	rsc	a2, a3, #372	@ 0x174
+	strtle	v7, [pc], #3500	@ <arm+0x33c>
+	ldrbt	v8, [v1], #-1701	@ 0xfffff95b
+	ldrtlt	v4, [IP], v4, lsl #4
+	ldrbt	v4, [a1], -LR, lsr #23
+	pushle	{a3}		@ (strle a3, [SP, #-4]!)
+	push	{a1}		@ (str a1, [SP, #-4]!)
+	popge	{a3}		@ (ldrge a3, [SP], #4)
+	pop	{IP}		@ (ldr IP, [SP], #4)
+	strtls	v1, [v5], #-3383	@ 0xfffff2c9
+	ldr	v3, [v4, #3944]!	@ 0xf68
+	strge	a2, [a2, v4, asr #30]
+	ldrbt	v7, [v1], -IP, ror #30
+	sasx	v5, LR, v4
+	uhsub8lt	v4, a1, v5
+	pkhbtvs	v6, a2, v8, lsl #22
+	pkhbt	a1, IP, IP, lsl #15
+	pkhtblt	a1, v2, a1, asr #20
+	pkhtb	SP, v5, v7, asr #4
+	selvc	a1, v7, v8
+	sel	v2, a2, v6
+	ssat16ls	LR, #9, a3
+	ssat16	v3, #3, v7
+	usat16	v3, #11, v5
+	usat16ge	LR, #7, SP
+	ssathi	v1, #16, a2, lsl #24
+	ssat	v6, #26, v6, asr #27
+	usatcc	a3, #4, IP, lsl #26
+	usat	a1, #22, a4, lsl #2
+	uxtb16mi	v2, a3
+	sxth	v1, v4, ror #8
+	uxtabge	LR, v2, v2, ror #8
+	uxtab	v1, a2, IP, ror #24
+	rev	v4, a4
+	revhi	a4, v8
+	rev16le	v3, SP
+	rev16	v1, v5
+	rbitvc	v8, a1
+	rbit	a2, SP
+	revshls	v4, v1
+	revshls	a2, a4
+	smuadx	SP, v8, a4
+	smuadxcc	IP, a2, IP
+	smlsdge	v7, a2, a4, IP
+	smlsdx	v1, a4, SP, LR
+	sdivvs	v2, v8, v7
+	sdiv	v1, SP, v5
+	udivcc	v8, v7, v2
+	udiv	v7, v4, v3
+	smlsldne	a1, v8, v1, v1
+	smlaldx	v3, IP, v2, v8
+	smmulrlt	v7, v7, a2
+	smmulle	v6, v1, a3
+	smmlarvc	a1, v8, v3, a4
+	smmlar	v4, a1, a4, v8
+	smmlsrhi	v5, v8, v1, a3
+	smmls	v5, v1, a4, IP
+	usad8hi	v3, v7, a4
+	usad8	a4, a4, a2
+	usada8lt	v8, a4, v3, v7
+	usad8	v3, LR, LR
+	ubfxle	v7, LR, #16, #25
+	ubfx	v4, v5, #8, #27
+	bfc	a2, #0, #17
+	bfchi	a4, #12, #20
+	bfi	IP, a1, #0, #1
+	udf	#3319	@ 0xcf7
+	udf	#14483	@ 0x3893
+	pusheq	{a1, a2, v3, v5, IP}
+	push	{a2, v1, v2, v3, v4, v6, v7, v8, PC}
+	poplt	{a1, a2, a3, v3, v6, SP, PC}
+	pop	{a1, a2, a4, v1, v3, v4, v7, v8, LR}
+	ldmdbne	v7!, {a1, a2, a3}^
+	ldmib	IP, {a4, v1, v3, v5, v6, IP, LR, PC}^
+	mcrrgt	7, 15, a1, v2, cr8
+	mcrr	1, 0, SP, a1, cr0
+	mrrc	11, 0, v8, v3, cr7
+	mrrcls	2, 15, v6, a3, cr0
+	cdpeq	2, 0, cr2, cr15, cr5, {7}
+	cdppl	6, 13, cr15, cr12, cr1, {7}
+	mcrvs	0, 7, v5, cr14, cr1, {1}
+	mcr	14, 5, v3, cr15, cr4, {3}
+	mrccc	2, 4, v6, cr13, cr4, {1}
+	mrc	3, 3, a3, cr12, cr8, {6}
+	ldclcc	15, cr6, [v5, #416]	@ 0x1a0
+	ldcl	13, cr4, [a1], {56}	@ 0x38
+	mcrr2	9, 7, IP, a1, cr1
+	mcrr2	12, 8, v2, a3, cr3
+	mrrc2	14, 5, a1, v6, cr9
+	mrrc2	4, 9, v6, v7, cr0
+	cdp2	14, 7, cr13, cr2, cr4, {0}
+	cdp2	1, 5, cr7, cr8, cr15, {3}
+	mcr2	12, 2, a2, cr2, cr12, {7}
+	mrc2	1, 5, v7, cr8, cr3, {4}
+	mrc2	5, 2, v8, cr7, cr2, {3}
+	ldc2	1, cr13, [a3], #-280	@ 0xfffffee8
+	stc2l	15, cr7, [IP, #400]	@ 0x190
+	svcvs	0x00a54b15
+	svc	0x00e4c704
+	vhadd.s16	d17, d31, d8
+	vqadd.s8	q11, q11, q2
+	vqadd.u32	d11, d7, d17
+	vrhadd.u32	d22, d0, d31
+	vrhadd.u16	q14, q14, q5
+	vand	d2, d24, d5
+	vand	d24, d8, d21
+	vbsl	d12, d9, d11
+	vhsub.u8	d24, d14, d19
+	vqsub.u16	q11, q10, q15
+	vqsub.u16	d3, d29, d9
+	vcgt.u16	d27, d26, d7
+	vcge.s32	d9, d19, d7
+	vshl.s64	d18, d12, d25
+	vshl.s8	d22, d20, d31
+	vmin.u8	d3, d25, d11
+	vaba.u32	q13, q2, q12
+	vabd.u8	d4, d23, d12
+	vsub.i32	q10, q4, q2
+	vsub.i16	d6, d5, d30
+	vceq.i8	q13, q6, q1
+	vceq.i16	d5, d27, d30
+	vmls.i8	d9, d17, d19
+	vmls.i8	q2, q14, q2
+	vmul.p8	d5, d17, d4
+	vpmin.u16	d19, d18, d28
+	vpmin.u32	d4, d16, d21
+	vqdmulh.s32	q15, q8, q4
+	vqdmulh.s16	d9, d24, d23
+	vpadd.i16	d0, d25, d25
+	vpadd.i16	d16, d12, d10
+	vqrdmlah.s32	d2, d8, d5
+	vqrdmlsh.s32	d20, d21, d26
+	vfma.f16	d29, d20, d11
+	vfma.f16	d27, d22, d11
+	vadd.f16	d0, d18, d3
+	vadd.f32	d4, d16, d29
+	vmla.f16	d9, d18, d29
+	vmla.f32	d17, d3, d24
+	vpadd.f16	d28, d29, d5
+	vpadd.f32	d11, d31, d25
+	vabd.f16	d5, d27, d19
+	vabd.f32	d13, d12, d0
+	vmul.f32	d18, d4, d14
+	vceq.f32	d21, d3, d0
+	vceq.f16	d31, d8, d9
+	vcge.f16	d25, d22, d25
+	vcge.f32	d28, d6, d12
+	vacge.f32	d10, d15, d0
+	vacgt.f16	d22, d8, d10
+	vmin.f32	d9, d25, d15
+	vmin.f32	d27, d17, d6
+	vrecps.f32	q4, q8, q12
+	vrecps.f32	d0, d25, d11
+	vpmax.f16	d22, d9, d2
+	vpmin.f32	d26, d19, d28
+	vmaxnm.f32	d31, d22, d1
+	vminnm.f16	d14, d18, d17
+	vmov.f32	d30, #-2.375	@ 0xc0180000
+	vbic.i32	d7, #15	@ 0x0000000f
+	vshr.u64	d13, d0, #63
+	vshr.u16	q8, q2, #13
+	vsra.u64	q7, q13, #20
+	vsra.s8	q1, q13, #7
+	vrshr.u16	d11, d14, #6
+	vmvn.i32	d7, #30464	@ 0x00007700
+	vrsra.s32	d21, d12, #8
+	vrsra.s64	q12, q9, #5
+	vsri.32	d26, d5, #10
+	vsri.32	d30, d3, #19
+	vshl.s32	q8, q13, #14
+	vshl.s32	d7, d27, #8
+	vsli.64	d12, d31, #61	@ 0x3d
+	vsli.64	d3, d21, #63	@ 0x3f
+	vqshlu.s32	d15, d14, #29
+	vqshlu.s64	d3, d22, #6
+	vbic.i32	q2, #-1342177280	@ 0xb0000000
+	vqshl.s64	d17, d4, #28
+	vshrn.i32	d7, q1, #11
+	vmov.i16	d13, #114	@ 0x0072
+	vmvn.i16	q14, #43	@ 0x002b
+	vrshrn.i32	d8, q15, #1
+	vqshrun.s16	d22, q6, #3
+	vmvn.i16	d18, #217	@ 0x00d9
+	vqrshrun.s64	d18, q10, #12
+	vqrshrun.s64	d30, q0, #15
+	vqshrn.u64	d25, q8, #2
+	vqshrn.s32	d5, q3, #15
+	vqrshrn.s32	d10, q10, #13
+	vqrshrn.s64	d31, q7, #6
+	vmovl.s8	q7, d21
+	vmovl.u8	q14, d30
+	vmovl.s16	q6, d4
+	vmovl.s16	q6, d0
+	vmovl.u32	q7, d20
+	vmovl.s32	q1, d0
+	vshll.u32	q14, d26, #30
+	vshll.u32	q7, d4, #27
+	vcvt.f16.s16	d17, d6, #4
+	vcvt.f16.s16	d23, d22, #30
+	vcvt.u16.f16	d12, d9, #5
+	vcvt.u16.f16	d12, d2, #6
+	vext.8	d27, d13, d28, #0
+	vext.8	d5, d20, d16, #7
+	vtbl.8	d14, {d9-d12}, d1
+	vtbl.8	d20, {d22-d24}, d18
+	vdup.8	d12, d19[6]
+	vdup.16	d1, d10[1]
+	vdup.16	q0, d12[0]
+	vdup.32	q8, d20[1]
+	vdup.32	d2, d10[0]
+	vrev64.8	d0, d13
+	vrev64.32	d6, d25
+	vrev32.16	d21, d6
+	aese.8	q9, q7
+	aese.8	q9, q0
+	aesd.8	q11, q8
+	aesmc.8	q10, q6
+	aesmc.8	q10, q3
+	aesimc.8	q11, q13
+	vpaddl.s32	d11, d6
+	vpaddl.u16	d7, d4
+	vcls.s32	q13, q10
+	vcls.s32	d7, d16
+	vclz.i32	d25, d19
+	vclz.i32	d11, d14
+	vcnt.8	q7, q5
+	vcnt.8	d2, d4
+	vmvn	d24, d30
+	vpadal.s8	d19, d22
+	vpadal.s16	d31, d13
+	vqabs.s32	d20, d30
+	sha1h.32	q5, q6
+	sha1h.32	q0, q11
+	vabs.s8	d12, d27
+	vswp	d24, d27
+	vswp	d24, d4
+	vtrn.16	d5, d5
+	vuzp.16	d30, d6
+	vuzp.32	d27, d16
+	vmovn.i64	d18, q7
+	vmovn.i64	d23, q6
+	vqmovun.s16	d14, q14
+	vqmovun.s64	d7, q15
+	vqmovn.u16	d26, q14
+	vqmovn.s32	d12, q15
+	vshll.i16	q0, d25, #16
+	vshll.i32	q2, d2, #32
+	sha1su1.32	q12, q0
+	sha256su0.32	q3, q2
+	vcvt.f16.f32	d29, q6
+	vcvt.f32.f16	q4, d24
+	vcvt.f32.f16	q11, d23
+	vrsqrte.u16	d0, d8
+	vcvt.f32.u32	d23, d29
+	vcvt.f16.s16	d4, d7
+	vcvt.s16.f16	d26, d29
+	vmull.p64	q7, d11, d8
+	vsubl.u32	q10, d26, d23
+	vaddl.s16	q8, d15, d0
+	vuzp.16	d27, d3
+	vaddw.u16	q8, q2, d0
+	vaddhn.i16	d20, q13, q6
+	vext.8	d16, d10, d7, #4
+	vpadal.u32	d20, d18
+	vabdl.u32	q14, d20, d22
+	vrsqrte.f32	d30, d12
+	vtbl.8	d11, {d13}, d7
+	vmlal.s32	q6, d24, d21
+	vqdmlsl.s32	q2, d20, d30
+	vmull.u16	q3, d10, d11
+	vqdmull.s32	q8, d1, d22
+	vqdmull.s16	q5, d1, d13
+	vmlal.s32	q15, d4, d3[1]
+	vqdmlal.s32	q8, d9, d9[0]
+	vext.8	q7, q3, q13, #9
+	vtbx.8	d15, {d22}, d16
+	vtbx.8	d12, {d13-d15}, d30
+	vmull.u32	q14, d28, d12[1]
+	vqdmull.s16	q15, d29, d1[3]
+	vqdmull.s32	q0, d21, d5[0]
+	vqrdmulh.s32	q14, q8, d14[1]
+	vqrdmlsh.s32	q6, q1, d12[0]
+	sha256h2.32	q5, q8, q15
+	vld3.32	{d6,d8,d10}, [v5], v2
+	vst2.32	{d12-d13}, [a1 :256], a4
+	vld4.32	{d0[],d2[],d4[],d6[]}, [v5 :64], v1
+	vld1.16	{d25[]}, [a1 :16], v3
+	vld2.16	{d10[0],d12[0]}, [v5 :32], v5
+	vst2.8	{d10[6],d11[6]}, [v2 :16]
+	vcadd.f32	d2, d21, d3, #90
+	vcmla.f16	q10, q13, q8, #0
+	vcmla.f16	d3, d10, d13, #90
+	vmmla.bf16	q4, q14, q8
+	vdot.bf16	d20, d26, d27
+	vdot.bf16	d2, d12, d12
+	vfmsl.f16	d28, s6, s16
+	vfmsl.f16	d1, s10, s27
+	vummla.u8	q0, q11, q13
+	vudot.u8	d4, d9, d31
+	vudot.u8	d29, d19, d8
+	vusdot.s8	d7, d2, d2
+	vusdot.s8	d26, d31, d21
+	vcmla.f16	d17, d3, d1[1], #270
+	vcmla.f16	d31, d11, d1[1], #0
+	vcmla.f32	d8, d10, d0[0], #90
+	vcmla.f32	d7, d9, d12[0], #270
+	vfmal.f16	d11, s20, s6[0]
+	vfmal.f16	q8, d6, d0[0]
+	vfmat.bf16	q2, q12, d4[0]
+	vdot.bf16	d3, d1, d15[1]
+	vdot.bf16	q5, q1, d3[1]
+	vudot.u8	d30, d25, d6[1]
+	vudot.u8	q8, q6, d9[1]
+	vusdot.s8	q12, q2, d4[0]
+	vusdot.s8	q11, q4, d9[1]
+	vseleq.f16	s27, s4, s8
+	vseleq.f16	s1, s6, s25
+	vmaxnm.f32	s19, s8, s4
+	vmaxnm.f32	s1, s27, s16
+	vmovx.f16	s1, s5
+	vmovx.f16	s20, s22
+	vrintm.f16	s8, s9
+	vrintm.f16	s27, s0
+	vcvta.s32.f64	s12, d20
+	vcvta.u32.f32	s18, s10
+	vmovmi	s28, s29, v5, a2
+	vmov	s19, s20, IP, v6
+	vmovcc	v8, v3, s21, s22
+	vmov	v4, PC, s31, s32
+	vmovgt	d25, v6, v5
+	vmov	d17, v8, a1
+	vmovhi	LR, v7, d28
+	vmov	a1, IP, d23
+	vmov.f16	s6, a1
+	vmov.f16	s25, a4
+	vmov.f16	v4, s31
+	vmov.f16	a2, s12
+	vmovgt	s2, v7
+	vmov	s13, v7
+	vmovcs	a1, s7
+	vmov	v7, s23
+	vmsrcc	<impl def 0xd>, v6
+	vmsr	<impl def 0x2>, a3
+	vmrsne	a3, fpscr
+	vmrs	a1, fpscr
+	vmrspl	v3, <impl def 0x2>
+	vmrs	a3, mvfr2
+	vmoveq.32	d20[0], PC
+	vmov.32	d24[1], a2
+	vmovls.16	d14[0], LR
+	vmov.16	d11[3], a4
+	vmovls.8	d20[7], v2
+	vmov.8	d26[0], v1
+	vmovpl.32	LR, d0[0]
+	vmov.32	IP, d6[1]
+	vmovle.u16	v1, d22[2]
+	vmov.s16	LR, d8[0]
+	vmovvc.u8	PC, d12[6]
+	vmov.u8	v7, d23[0]
+	vduplt.8	d30, a2
+	vdup.8	q9, a2
+	vldrpl	d7, [v2, #-704]	@ 0xfffffd40
+	vstrhi	d18, [v4, #-516]	@ 0xfffffdfc
+	cdplt	8, 0, cr8, cr14, cr3, {7}
+	cdp	8, 4, cr3, cr0, cr8, {2}
+	cdp	8, 1, cr14, cr5, cr4, {3}
+	vnmls.f32	s4, s4, s0
+	vmulge.f64	d13, d7, d13
+	vnmul.f64	d25, d29, d6
+	cdpvc	8, 7, cr12, cr15, cr2, {6}
+	vadd.f16	s4, s23, s9
+	vdivls.f64	d15, d9, d2
+	vdiv.f32	s30, s12, s24
+	cdpvc	8, 9, cr5, cr4, cr7, {7}
+	vfnma.f32	s17, s11, s29
+	cdpmi	8, 14, cr8, cr1, cr15, {7}
+	vfms.f16	s26, s22, s9
+	vmovhi.f64	d20, #132	@ 0xc0200000 -2.5
+	vmov.f64	d14, #226	@ 0xbf100000 -0.5625000
+	vmovcs.f32	s23, s29
+	vmov.f64	d5, d16
+	vabsmi.f32	s16, s15
+	vabs.f32	s8, s9
+	vnegvc.f32	s25, s16
+	vneg.f16	s0, s16
+	vsqrt.f16	s17, s15
+	vsqrtpl.f64	d18, d11
+	vcvtbne.f32.f16	s9, s27
+	vcvtb.f32.f16	s19, s19
+	vcvtthi.f64.f16	d26, s16
+	vcvtt.f64.f16	d10, s2
+	vcvtbcs.bf16.f32	s10, s27
+	vcvtt.bf16.f32	s26, s0
+	vcvtbgt.f16.f32	s23, s16
+	vcvtb.f16.f32	s16, s25
+	vcvtbmi.f16.f64	s4, d3
+	vcvtb.f16.f64	s7, d6
+	vcmp.f32	s7, s21
+	cdp	8, 11, cr1, cr4, cr4, {2}
+	vcmp.f16	s12, #0.0
+	vcmpmi.f32	s10, #0.0
+	vrintr.f64	d10, d3
+	vrintrcc.f64	d0, d31
+	vrintxge.f32	s7, s30
+	vrintx.f32	s13, s17
+	vcvtvc.f64.f32	d17, s1
+	vcvt.f64.f32	d7, s15
+	vcvtlt.f32.f64	s18, d28
+	vcvt.f32.f64	s6, d25
+	vcvtcc.f32.u32	s23, s4
+	vcvt.f16.s32	s14, s2
+	vjcvtls.s32.f64	s6, d30
+	vjcvt.s32.f64	s3, d19
+	cdpls	8, 11, cr2, cr15, cr6, {7}
+	vcvt.f32.u32	s4, s4, #30
+	vcvtrmi.u32.f64	s30, d30
+	vcvt.s32.f32	s18, s28
+
+Disassembly of section .text.thumb:
+
+<thumb>:
+	movs	a1, v3
+	movs	a3, a4
+	asrs	a2, a1, #19
+	lsrs	a4, a3, #18
+	subs	v3, v1, a2
+	subs	v4, v1, a2
+	adds	a2, v4, #4
+	adds	a3, a1, #2
+	movs	a2, #138	@ 0x8a
+	movs	v2, #120	@ 0x78
+	cmp	v2, #128	@ 0x80
+	cmp	v3, #79	@ 0x4f
+	adds	v2, #28
+	subs	v2, #87	@ 0x57
+	tst	v4, a4
+	tst	a2, v1
+	cmp	v2, v2
+	cmp	v1, v2
+	negs	v1, v3
+	negs	v3, a2
+	rors	a2, a1
+	tst	v4, a3
+	nop			@ (mov r8, r8)
+	nop			@ (mov r8, r8)
+	mov	v1, v8
+	mov	v4, a1
+	bxns	a3
+	bxns	v5
+	blxns	a2
+	blx	v3
+	ldr	a4, [pc, #404]	@ (<thumb+0x1d4>)
+	ldr	a3, [pc, #828]	@ (<thumb+0x37c>)
+	ldrb	a3, [v2, a4]
+	ldrsh	a4, [v3, v4]
+	ldr	a4, [v2, #44]	@ 0x2c
+	ldr	a1, [a3, #96]	@ 0x60
+	strb	a2, [a2, #6]
+	strb	v4, [v4, #4]
+	ldrh	a4, [v4, #60]	@ 0x3c
+	ldrh	v3, [a1, #56]	@ 0x38
+	ldr	v3, [sp, #844]	@ 0x34c
+	str	v4, [sp, #560]	@ 0x230
+	add	v3, pc, #280	@ (adr v3, <thumb+0x170>)
+	add	v2, pc, #316	@ (adr v2, <thumb+0x194>)
+	add	v1, sp, #664	@ 0x298
+	add	v4, sp, #748	@ 0x2ec
+	sub	sp, #180	@ 0xb4
+	sub	sp, #492	@ 0x1ec
+	cbnz	v1, <thumb+0x6a>
+	cbz	a4, <thumb+0x9a>
+	uxtb	a4, a4
+	uxtb	a1, a2
+	push	{a1, a2, a3, a4, v3, LR}
+	push	{a1, a3, v1, v2, v3, LR}
+	pop	{a4, PC}
+	pop	{a2, a3, v1, v2, v4, PC}
+	setend	le
+	setend	be
+	setpan	#0
+	setpan	#0
+	cpsie	af
+	cpsid	i
+	hlt	0x003d
+	revsh	v2, v2
+	hlt	0x000b
+	hlt	0x0007
+	bkpt	0x007c
+	bkpt	0x00cf
+	nop
+	nop
+	yield
+	yield
+	wfe
+	wfe
+	wfi
+	wfi
+	sev
+	sev
+	sevl
+	sevl
+	nop	{11}
+	wfi
+	ittee	le
+	stmiale	v4!, {a1, a4, v3, v4}
+	stmiale	v2!, {a2, a3, a4, v1, v2, v3, v4}
+	ldmiagt	a2, {a2, a4, v1, v4}
+	ldmiagt	v2!, {a3, a4, v1, v4}
+	udf	#6
+	udf	#165	@ 0xa5
+	svc	102	@ 0x66
+	svc	12
+	bvc.n	<thumb+0x2a>
+	bne.n	<thumb+0x32>
+	b.n	<thumb+0xe8>
+	b.n	<thumb+0xfffff96a>
+	sg
+	sg
+	ttat	SP, a3
+	tta	LR, PC
+	rfedb	a1
+	rfedb	v1!
+	rfeia	LR
+	rfeia	v7
+	stmia.w	v7!, {a2, v2, v5, v6, v7, SP, LR}
+	stmia.w	a4!, {a2, a3, v3, v4, v7, IP, LR, PC}
+	ldmia.w	a4!, {a1, a3, a4, v1, v3, v7, v8, SP, LR, PC}
+	ldmia.w	PC, {a2, a3, v1, v4, v5, IP, SP}
+	stmdb	a2!, {a1, a3, v1, v2, v3, v6, v8, IP, SP, LR}
+	stmdb	v1, {a2, a4, v2, v3, v5, v8, IP, PC}
+	ldmdb	v1!, {a1, a2, a3, a4, v4, v5, LR}
+	ldmdb	v4, {a1, a2, v2, v3, v6, IP, SP, LR, PC}
+	strex	a4, IP, [v7, #996]	@ 0x3e4
+	strex	LR, v3, [v4, #404]	@ 0x194
+	ldrex	v8, [a1, #660]	@ 0x294
+	ldrex	v7, [a3, #52]	@ 0x34
+	strexb	a3, v3, [SP]
+	strexh	v6, a1, [LR]
+	strexd	v7, v4, v5, [a1]
+	strexd	a3, a1, IP, [v8]
+	stlexd	v1, LR, PC, [LR]
+	stlexh	v6, v2, [v2]
+	stlexd	v5, v7, v2, [v4]
+	stlexd	a4, v2, v5, [a2]
+	tbb	[v8, v3]
+	tbh	[a3, PC, lsl #1]
+	strd	v7, LR, [LR, #104]	@ 0x68
+	strd	PC, v5, [v8, #8]!
+	ldrd	v2, LR, [v8, #876]	@ 0x36c
+	ldrex	v8, [a4, #1008]	@ 0x3f0
+	tst.w	v7, v3, ror #16
+	tst.w	a4, v8, ror #29
+	teq	a1, v2, lsr #27
+	teq	v4, v3, lsl #31
+	cmn.w	a1, v1, asr #22
+	cmn.w	SP, a2, asr #32
+	cmp.w	v2, v6, asr #23
+	cmp.w	v7, LR, ror #12
+	movs.w	LR, v8, ror #10
+	mov.w	LR, LR, ror #27
+	mvn.w	a3, v7, lsr #3
+	mvn.w	v5, v6, lsl #5
+	orn	v5, v7, v1, asr #32
+	orns	v8, SP, v4, ror #28
+	pkhbt	v3, a4, v3, lsl #27
+	pkhbt	v4, a3, a4, lsl #10
+	pkhtb	LR, a4, a3, asr #8
+	pkhtb	PC, IP, v7, asr #28
+	rsbs	v7, LR, a3, asr #19
+	rsb	a2, v4, v8, asr #16
+	adcs.w	v4, v4, LR, lsl #11
+	rsbs	SP, a3, v3, lsr #27
+	tst.w	PC, #16449787	@ 0xfb00fb
+	tst.w	a3, #120586240	@ 0x7300000
+	teq	PC, #912	@ 0x390
+	teq	v8, #30976	@ 0x7900
+	cmn.w	v1, #97792	@ 0x17e00
+	cmn.w	v8, #31326208	@ 0x1de0000
+	cmp.w	v4, #2181071360	@ 0x82008200
+	cmp.w	SP, #132096	@ 0x20400
+	movs.w	v3, #1465341783	@ 0x57575757
+	mov.w	v5, #71303168	@ 0x4400000
+	mvns.w	PC, #14942436	@ 0xe400e4
+	mvn.w	v3, #0
+	orns	v1, v6, #167936	@ 0x29000
+	orn	v7, v3, #3744	@ 0xea0
+	rsbs	IP, v6, #1640	@ 0x668
+	rsbs	a2, a4, #792723456	@ 0x2f400000
+	subs.w	v2, v2, #47	@ 0x2f
+	and.w	v1, v6, #3053453312	@ 0xb6000000
+	addw	v1, v7, #597	@ 0x255
+	addw	SP, SP, #1533	@ 0x5fd
+	subw	a3, SP, #2203	@ 0x89b
+	subw	SP, a2, #1997	@ 0x7cd
+	movw	v6, #55635	@ 0xd953
+	movw	PC, #3860	@ 0xf14
+	movt	v8, #51616	@ 0xc9a0
+	movt	PC, #15224	@ 0x3b78
+	ssat16	LR, #11, v1
+	ssat16	a1, #11, PC
+	usat16	v6, #9, a3
+	usat16	LR, #8, a4
+	ssat	PC, #6, LR, asr #29
+	ssat	a2, #2, v8, lsl #4
+	usat	a4, #17, v8, asr #24
+	usat	a4, #25, v8, lsl #3
+	sbfx	v2, v2, #2, #26
+	sbfx	v8, a3, #22, #31
+	ubfx	v6, a2, #4, #29
+	ubfx	v2, IP, #2, #9
+	bfc	SP, #5, #25
+	bfc	SP, #13, #11
+	bfi	v7, a2, #9, #1
+	nop.w
+	nop.w
+	yield.w
+	yield.w
+	wfe.w
+	wfe.w
+	wfi.w
+	wfi.w
+	sev.w
+	sev.w
+	sevl.w
+	sevl.w
+	esb
+	esb
+	csdb
+	csdb
+	pacbti	r12, lr, sp
+	pacbti	r12, lr, sp
+	bti
+	bti
+	pac	r12, lr, sp
+	pac	r12, lr, sp
+	aut	r12, lr, sp
+	aut	r12, lr, sp
+	dbg	#12
+	dbg	#14
+	nop.w	{192}	@ 0xc0
+	nop.w	{73}	@ 0x49
+	cpsid.w	aif
+	cpsid.w	f
+	cpsie	i, #28
+	cpsid	, #2
+	cps	#19
+	cps	#2
+	clrex
+	clrex
+	ssbb
+	ssbb
+	pssbb
+	pssbb
+	dfb
+	dfb
+	dsb	osh
+	dsb	oshld
+	dmb	#0
+	dmb	unst
+	isb	#3
+	isb	#9
+	sb
+	sb
+	bxj	a2
+	bxj	v1
+	subs	pc, lr, #55	@ 0x37
+	subs	pc, lr, #240	@ 0xf0
+	mrs	v5, CPSR
+	mrs	v4, CPSR
+	mrs	v4, SPSR_irq
+	mrs	PC, R8_usr
+	msr	R8_usr, v3
+	msr	LR_irq, v7
+	msr	CPSR_fxc, v1
+	msr	SPSR_fs, IP
+	msr	BASEPRI_MAX, v1
+	msr	PRIMASK_NS, v4
+	smc	#11
+	smc	#13
+	hvc	#39154	@ 0x98f2
+	hvc	#45475	@ 0xb1a3
+	udf.w	#63533	@ 0xf82d
+	udf.w	#14877	@ 0x3a1d
+	dcps1
+	dcps1
+	bne.w	<thumb+0xfff0ef2c>
+	bvs.w	<thumb+0x587e8>
+	b.w	<thumb+0xff46c33e>
+	b.w	<thumb+0xf903ec>
+	bl	<thumb+0xff18e2b0>
+	bl	<thumb+0xded4c8>
+	blx	<thumb+0xffb477c8>
+	blx	<thumb+0xff6f1144>
+	pldw	[PC, #3541]	@ <thumb+0x1159>
+	pldw	[PC, #-1406]	@ <thumb+0xfffffe0a>
+	ldrsh.w	PC, [a3, #2632]	@ 0xa48
+	pli	[a1, #2842]	@ 0xb1a
+	pld	[a2, #-69]
+	pli	[IP, #-237]
+	ldrsh.w	PC, [IP, a4]
+	ldrsh.w	PC, [a1, v6, lsl #2]
+	ldrh.w	v1, [PC, #-1099]	@ <thumb+0xffffff59>
+	ldrb.w	v5, [PC, #281]	@ <thumb+0x4c1>
+	strb.w	IP, [v2, #107]	@ 0x6b
+	strh.w	SP, [v8, #3260]	@ 0xcbc
+	strbt	v3, [a4, #178]
+	strbt	v5, [v3, #101]
+	vst4.8	{d18-d21}, [v4 :128]!
+	ldrh.w	v6, [a4, SP, lsl #3]
+	ldr.w	v7, [v3], #-58
+	vst1.16	{d5-d6}, [a1 :64], a3
+	asrs.w	v2, v3, v6
+	rors.w	LR, v7, a1
+	sxtb16	v5, SP, ror #24
+	uxtb16	a4, a3
+	uxtab	v6, SP, a3, ror #24
+	sxtab16	a1, v2, a1, ror #24
+	ssub16	v8, PC, PC
+	sadd8	PC, v1, v4
+	qdsub	v4, a1, PC
+	qadd	a2, v5, v7
+	rev.w	v7, v8
+	rev.w	v5, v5
+	sel	LR, a1, SP
+	sel	v5, IP, PC
+	crc32w	LR, SP, v4
+	crc32cb	LR, LR, a2
+	mul.w	a2, a1, v8
+	mul.w	a3, v8, v5
+	mla	v8, v2, v3, v8
+	mla	v5, v6, a3, v8
+	smulbb	v7, a3, v2
+	smultb	a2, v8, SP
+	smlatt	v3, a3, v8, a3
+	smlabb	v4, a3, v1, v7
+	smuadx	LR, v4, v2
+	smuadx	v3, a2, IP
+	smladx	v6, v6, a4, SP
+	smuadx	v3, LR, a2
+	smulwt	PC, v4, PC
+	smulwt	v7, a4, PC
+	smlawt	v8, v6, v2, v7
+	smlawt	v3, a2, IP, v1
+	smusd	a3, IP, v3
+	smusd	SP, v4, a2
+	smlsdx	a2, v1, v8, v1
+	smlsdx	a2, a3, a4, v3
+	smmulr	a1, v8, v4
+	smmulr	SP, a2, v4
+	smmlar	a1, LR, a2, SP
+	smmul	a4, a1, v1
+	smmlsr	v7, SP, LR, IP
+	smmls	v1, v4, IP, IP
+	usad8	a4, a4, v6
+	usad8	PC, a2, LR
+	usada8	v8, a4, v2, v8
+	usada8	a4, a3, v4, v2
+	smull	v5, LR, v1, v2
+	smull	a1, a2, v8, LR
+	umull	a2, a4, v6, v7
+	umull	v5, v5, a3, v6
+	udiv	PC, v5, v2
+	sdiv	IP, v4, SP
+	smlal	a4, SP, a2, a2
+	smlal	a3, a4, a1, v5
+	smlalbb	v8, v3, v2, PC
+	smlaltb	v3, LR, v3, a4
+	smlald	v4, a1, a2, a4
+	smlaldx	a2, v6, a2, v2
+	smlsldx	a1, v5, a4, v5
+	smlsld	v3, LR, v5, v1
+	umlal	a4, v6, v6, a3
+	umlal	LR, v2, v5, v5
+	umaal	LR, IP, IP, v6
+	umaal	a3, v3, a1, a4
+	vhadd.u8	d1, d6, d29
+	vhadd.u16	d24, d16, d27
+	vqadd.u8	d14, d15, d8
+	vqadd.s16	d4, d31, d24
+	vrhadd.s8	d14, d24, d12
+	vrhadd.u16	d17, d9, d5
+	vorn	d22, d20, d8
+	vand	d11, d11, d26
+	vbsl	d2, d5, d2
+	vbsl	d1, d18, d24
+	vhsub.s16	d4, d6, d6
+	vhsub.s8	d4, d19, d5
+	vcge.u8	d12, d23, d22
+	vcge.u16	d20, d0, d8
+	vqshl.u16	d18, d12, d7
+	vqrshl.u32	d5, d20, d29
+	vmin.u8	d29, d31, d14
+	vmax.s16	d3, d3, d27
+	vaba.s16	d0, d5, d24
+	vaba.u8	d8, d30, d3
+	vadd.i32	d10, d14, d26
+	vadd.i8	d4, d10, d21
+	vtst.16	d28, d29, d7
+	vtst.16	d25, d16, d7
+	vceq.i16	d0, d30, d11
+	vceq.i32	d26, d0, d25
+	vmla.i16	d11, d26, d1
+	vmul.i32	d19, d31, d24
+	vmul.i8	d4, d29, d28
+	vmul.p8	d20, d16, d21
+	vpmin.u8	d28, d4, d17
+	vpmin.u32	d10, d27, d10
+	vqdmulh.s32	q7, q2, q11
+	vqrdmulh.s16	d30, d23, d6
+	vpadd.i16	d1, d23, d6
+	vpadd.i8	d10, d17, d28
+	vqrdmlah.s16	d5, d21, d23
+	vqrdmlsh.s32	d9, d21, d18
+	vqrdmlsh.s32	d24, d8, d9
+	vfms.f16	d28, d20, d20
+	vfms.f16	d25, d13, d29
+	vsub.f16	d5, d8, d6
+	vsub.f32	d16, d8, d18
+	vmls.f32	q1, q14, q13
+	vpadd.f16	d7, d8, d0
+	vpadd.f16	d24, d21, d13
+	vabd.f32	d7, d23, d14
+	vabd.f16	d18, d1, d13
+	vmul.f32	q12, q12, q14
+	vmul.f32	d13, d21, d17
+	vceq.f32	d13, d2, d21
+	vceq.f32	d13, d8, d12
+	vcge.f32	d4, d11, d13
+	vcge.f32	d28, d5, d2
+	vacge.f32	q8, q8, q13
+	vmin.f32	d18, d0, d21
+	vmax.f32	d29, d26, d5
+	vrecps.f16	d21, d21, d23
+	vrsqrts.f16	d18, d26, d18
+	vpmin.f32	d8, d13, d2
+	vpmin.f16	d26, d20, d3
+	vminnm.f32	q14, q11, q4
+	vmaxnm.f16	d9, d21, d9
+	vmvn.i16	d28, #32000	@ 0x7d00
+	vmvn.i32	d12, #4784128	@ 0x00490000
+	vshr.s64	d27, d14, #48
+	vshr.u64	d5, d13, #13
+	vsra.u32	d17, d4, #4
+	vsra.s64	d14, d25, #54
+	vrshr.u64	q9, q12, #12
+	vrshr.s16	d0, d1, #11
+	vrsra.s64	d0, d20, #41
+	vbic.i32	d28, #23040	@ 0x00005a00
+	vsri.32	d26, d8, #20
+	vsri.16	d24, d12, #11
+	vshl.s16	d21, d1, #6
+	vbic.i32	d28, #2883584	@ 0x002c0000
+	vsli.64	d21, d12, #55	@ 0x37
+	vsli.64	d9, d6, #52	@ 0x34
+	vqshlu.s32	d31, d6, #6
+	vqshlu.s16	d21, d5, #10
+	vqshl.u16	d20, d16, #9
+	vqshl.u32	d15, d27, #14
+	vmvn.i16	d30, #112	@ 0x0070
+	vshrn.i64	d23, q15, #3
+	vmvn.i16	q7, #115	@ 0x0073
+	vmov.i16	q12, #110	@ 0x006e
+	vmvn.i16	d27, #233	@ 0x00e9
+	vqshrun.s32	d14, q8, #13
+	vqrshrun.s64	d1, q1, #19
+	vqrshrun.s64	d16, q2, #2
+	vqshrn.u32	d16, q6, #12
+	vqrshrn.u64	d1, q1, #21
+	vqrshrn.u32	d26, q9, #3
+	vmovl.s8	q3, d3
+	vmovl.u8	q8, d13
+	vmovl.u16	q9, d18
+	vmovl.u16	q12, d23
+	vmovl.u32	q15, d30
+	vshll.s8	q10, d13, #4
+	vshll.s32	q3, d4, #19
+	vcvt.f16.s16	d13, d7, #22
+	vcvt.f32.u32	d20, d8, #12
+	vcvt.s32.f32	d29, d3, #7
+	vcvt.u16.f16	d31, d1, #11
+	vext.8	q0, q10, q3, #7
+	vext.8	q5, q6, q13, #15
+	vtbx.8	d31, {d1-d4}, d23
+	vtbl.8	d28, {d17-d20}, d1
+	vdup.8	d18, d3[1]
+	vdup.8	d2, d16[6]
+	vdup.16	q4, d30[2]
+	vdup.16	q11, d23[0]
+	vdup.32	d16, d19[0]
+	vdup.32	d26, d2[1]
+	vrev64.16	d30, d0
+	vrev64.32	d24, d10
+	vrev32.16	d11, d4
+	vrev16.8	d1, d7
+	vrev16.8	q4, q9
+	aese.8	q15, q2
+	aesd.8	q11, q5
+	aesmc.8	q10, q13
+	aesimc.8	q11, q7
+	aesimc.8	q0, q12
+	vpaddl.s32	d27, d26
+	vpaddl.s16	d25, d17
+	vcls.s16	q13, q11
+	vcls.s16	d20, d24
+	vclz.i16	d18, d1
+	vclz.i16	q13, q10
+	vcnt.8	d29, d3
+	vcnt.8	d6, d31
+	vmvn	q15, q5
+	vmvn	d6, d4
+	vpadal.u8	d3, d21
+	vpadal.u32	q3, q7
+	vqabs.s8	q12, q14
+	vqneg.s8	d10, d16
+	sha1h.32	q15, q11
+	sha1h.32	q10, q14
+	vabs.s8	d25, d10
+	vcge.s8	d17, d12, #0
+	vswp	d1, d24
+	vswp	d6, d8
+	vtrn.32	d6, d29
+	vtrn.8	d7, d20
+	vuzp.8	d22, d3
+	vzip.32	q12, q3
+	vzip.16	d11, d21
+	vqmovun.s16	d4, q11
+	vqmovun.s16	d26, q1
+	vqmovn.u16	d16, q10
+	vqmovn.s16	d14, q15
+	vshll.i32	q3, d14, #32
+	vshll.i32	q2, d23, #32
+	sha256su0.32	q5, q0
+	vcvt.f16.f32	d10, q0
+	vcvt.bf16.f32	d16, q3
+	vcvt.f32.f16	q7, d21
+	vcvt.f32.f16	q5, d14
+	vrintp.f16	d18, d18
+	vrintx.f32	d4, d18
+	vrsqrte.u32	q10, q9
+	vrecpe.u16	d6, d24
+	vext.8	d16, d30, d15, #2
+	vaddl.s16	q11, d0, d28
+	vaddw.u8	q13, q14, d16
+	vaddhn.i16	d25, q9, q9
+	vraddhn.i16	d1, q15, q9
+	vrintm.f32	d14, d5
+	vext.8	d26, d2, d31, #5
+	vabdl.u32	q13, d1, d22
+	vmlsl.u8	q4, d13, d22
+	vmlsl.s32	q1, d0, d9
+	vqdmlsl.s32	q1, d18, d20
+	vqdmlal.s16	q14, d26, d29
+	vdup.8	d3, d15[5]
+	vqdmull.s16	q15, d14, d21
+	vqdmull.s32	q14, d21, d25
+	vmlsl.s16	q5, d29, d6[1]
+	vmlal.s16	q3, d1, d5[3]
+	vqdmlal.s16	q9, d12, d6[3]
+	vqdmlsl.s16	q1, d28, d5[3]
+	vmul.f16	d13, d4, d7[2]
+	vmul.f32	d24, d13, d4[1]
+	vmull.u16	q11, d1, d6[1]
+	vqdmull.s32	q0, d18, d7[1]
+	vext.8	q13, q4, q1, #11
+	vqrdmulh.s16	d4, d17, d2[3]
+	vqdmulh.s32	d0, d29, d13[1]
+	vqrdmlsh.s32	q8, q11, d3[0]
+	sha1su0.32	q11, q15, q4
+	sha256h2.32	q4, q14, q12
+	vld1.8	{d26-d29}, [a2 :128], a3
+	vst3.16	{d6-d8}, [v5], v5
+	vld3.16	{d8[]-d10[]}, [a3], IP
+	vld2.32	{d21[],d23[]}, [v2], v4
+	vld2.8	{d19[4],d20[4]}, [a3 :16], v6
+	vld4.16	{d30[0],d32[0],d34[0],d36[0]}, [a3 :64], a4
+	vcadd.f32	d0, d22, d0, #270
+	vcadd.f16	d10, d29, d18, #90
+	vcmla.f32	d14, d12, d23, #180
+	vcmla.f32	d1, d29, d14, #270
+	vmmla.bf16	q15, q3, q13
+	vdot.bf16	q11, q15, q14
+	vdot.bf16	d3, d22, d12
+	vfmal.f16	d10, s29, s15
+	vfmsl.f16	q8, d13, d7
+	vsdot.s8	d15, d4, d7
+	vsdot.s8	d21, d2, d2
+	vusdot.s8	d15, d7, d10
+	vusdot.s8	d3, d14, d5
+	vcmla.f16	d2, d18, d11[0], #0
+	vcmla.f16	d9, d11, d2[1], #270
+	vcmla.f32	d18, d0, d13[0], #180
+	vcmla.f32	d11, d2, d21[0], #0
+	vfmsl.f16	d10, s11, s9[0]
+	vfmsl.f16	d0, s9, s13[0]
+	vfmab.bf16	q7, q4, d0[3]
+	vfmab.bf16	q7, q9, d4[2]
+	vdot.bf16	d11, d29, d2[0]
+	vdot.bf16	d6, d7, d7[1]
+	vudot.u8	d28, d0, d1[1]
+	vudot.u8	d13, d10, d13[1]
+	vsudot.u8	d21, d11, d6[0]
+	vsudot.u8	d22, d19, d5[0]
+	vcmla.f16	d21, d9, d10[1], #90
+	vcmla.f16	d14, d26, d12[1], #270
+	vmaxnm.f32	s31, s1, s13
+	vmaxnm.f64	d27, d15, d13
+	vmovx.f16	s17, s1
+	vmovx.f16	s0, s3
+	vrintn.f64	d19, d20
+	vrintn.f32	s30, s23
+	vcvtp.s32.f64	s19, d5
+	vcvta.u32.f16	s16, s10
+	vmov	s22, s23, a3, v8
+	vmov	s10, s11, v4, v8
+	vmov	IP, v5, s8, s9
+	vmov	SP, SP, s0, s1
+	vmov	d16, v8, a3
+	vmov	d4, v3, a1
+	vmov	v6, v1, d12
+	vmov	a3, v1, d1
+	vmov.f16	s14, PC
+	vmov.f16	s24, v5
+	vmov.f16	a2, s2
+	vmov.f16	IP, s26
+	vmov	s0, a3
+	vmov	s8, v8
+	vmov	a2, s26
+	vmov	PC, s15
+	vmsr	<impl def 0x2>, PC
+	vmsr	<impl def 0xe>, LR
+	vmrs	v7, fpscr
+	vmrs	a3, fpscr
+	vmrs	a4, <impl def 0x4>
+	vmrs	v5, <impl def 0xf>
+	vmov.32	d30[0], IP
+	vmov.32	d7[0], v8
+	vmov.16	d19[2], a4
+	vmov.16	d18[2], v6
+	vmov.8	d2[6], IP
+	vmov.8	d10[6], v5
+	vmov.32	a4, d7[0]
+	vmov.32	v3, d29[0]
+	vmov.u16	PC, d11[2]
+	vmov.s16	v8, d12[3]
+	vmov.s8	IP, d16[1]
+	vmov.u8	a2, d9[3]
+	vdup.8	d30, v4
+	vdup.16	d1, v4
+	mrrc	11, 0, v8, a2, cr11
+	vstr	s30, [v5, #496]	@ 0x1f0
+	vldr	d22, [a2, #-104]	@ 0xffffff98
+	vstr	d30, [PC, #-464]	@ <thumb+0x74c>
+	cdp	8, 4, cr1, cr0, cr11, {1}
+	vmla.f32	s31, s14, s18
+	cdp	8, 5, cr9, cr3, cr15, {3}
+	cdp	8, 5, cr11, cr2, cr11, {2}
+	cdp	8, 6, cr13, cr14, cr11, {5}
+	cdp	8, 2, cr6, cr8, cr4, {7}
+	vadd.f16	s20, s1, s17
+	vadd.f32	s30, s13, s2
+	cdp	8, 8, cr10, cr7, cr15, {4}
+	vdiv.f64	d30, d4, d20
+	vfnma.f16	s0, s5, s15
+	vfnms.f32	s9, s14, s16
+	vfms.f16	s6, s19, s20
+	vfma.f64	d31, d14, d31
+	vmov.f64	d24, #224	@ 0xbf000000 -0.5
+	cdp	8, 15, cr5, cr2, cr5, {0}
+	cdp	8, 15, cr14, cr0, cr4, {2}
+	vmov.f64	d6, d23
+	vabs.f16	s31, s18
+	vabs.f32	s13, s5
+	cdp	8, 15, cr3, cr1, cr7, {2}
+	vneg.f32	s18, s7
+	vsqrt.f32	s17, s16
+	vsqrt.f32	s22, s27
+	vcvtt.f32.f16	s30, s21
+	vcvtt.f32.f16	s30, s3
+	vcvtt.f64.f16	d5, s4
+	vcvtt.f64.f16	d3, s30
+	vcvtt.bf16.f32	s0, s17
+	vcvtt.bf16.f32	s11, s9
+	vcvtb.f16.f32	s12, s6
+	vcvtb.f16.f32	s4, s9
+	vcvtb.f16.f64	s24, d4
+	vcvtt.f16.f64	s16, d0
+	cdp	8, 11, cr15, cr4, cr5, {2}
+	vcmp.f32	s29, s6
+	vcmp.f16	s3, #0.0
+	cdp	8, 11, cr0, cr5, cr0, {2}
+	cdp	8, 15, cr6, cr6, cr14, {6}
+	cdp	8, 11, cr6, cr6, cr2, {7}
+	cdp	8, 11, cr9, cr7, cr14, {3}
+	vrintx.f64	d14, d30
+	vcvt.f64.f32	d20, s1
+	vcvt.f64.f32	d21, s22
+	vcvt.f32.f64	s3, d31
+	vcvt.f32.f64	s24, d3
+	vcvt.f16.u32	s3, s18
+	vcvt.f64.s32	d25, s14
+	vjcvt.s32.f64	s8, d23
+	vjcvt.s32.f64	s13, d14
+	cdp	8, 11, cr6, cr11, cr0, {7}
+	vcvt.f32.u32	s19, s19, #18
+	vcvt.s32.f64	s18, d7
+	vcvtr.s32.f64	s22, d27

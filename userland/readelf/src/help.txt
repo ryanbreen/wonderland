@@ -57,7 +57,7 @@ Names and layout:
   -X, --extra-sym-info     add the section name to each symbol
       --no-extra-sym-info  leave it out (the default)
       --sym-base=BASE      show symbol sizes in base 0 (mixed), 8, 10, or 16
-  -C, --demangle[=STYLE]   decode C++ names; STYLE is none, auto, or gnu-v3
+  -C, --demangle[=STYLE]   decode names; STYLE is none, auto, gnu-v3, or rust
       --no-demangle        show names as they are stored (the default)
       --recurse-limit, --recursion-limit
                            limit the nesting of decoded names (the default)

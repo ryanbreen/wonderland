@@ -546,7 +546,7 @@ impl Connection {
         }
         let mut left = session.carrier.turn();
         loop {
-            session.fetch(&shared.net, self.token);
+            session.fetch(&shared.net, self.link.token.get());
             let has_any = session.fill();
             // That can have taken a part of a request to another server.
             for stream in &mut session.streams {

@@ -237,8 +237,8 @@ Some of these commands are big programs in their own right:
   transfers in parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies.
   `wget` downloads recursively, from FTP servers too, goes through proxies, and writes WARC
   archives.
-- **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
-  source lines beside the instructions.
+- **`objdump`** disassembles the code of Arm and x86 processors, reads DWARF debugging data,
+  and can print the source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
   colors the code of the common languages, takes the mouse, completes words, lines, and file
@@ -296,14 +296,16 @@ Some of these commands are big programs in their own right:
   clients over WebDAV. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
-  client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
-  while a new configuration or certificate takes over, and a wrong one changes nothing.
+  client behind a load balancer, by a field or by the PROXY protocol. Streams of any kind pass
+  through it over TCP, UDP, and TLS, and so does mail over IMAP, POP3, and SMTP. No connection
+  is refused while a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`waxseal`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of Certbot: the Wonderland equivalent of Certbot. It gets free certificates
   for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
-  running web server or with a small one of its own. It and the original can each renew what the
-  other made. It puts a new certificate in place in one step where the system can, so that a
+  running web server, with a small one of its own, through the zone of a domain, or by your hand or
+  your hooks, and sets a certificate up in nginx and Apache. It and the original can each renew
+  what the other made. It puts a new certificate in place in one step where the system can, so that a
   run that is cut off leaves the old one in use, or the new one.
 - **`rsync`** copies on one computer, over `ssh`, and to and from daemons, and sends only the
   parts of a file that differ. It has the filters, batches, and deletions of the original, keeps
@@ -460,7 +462,7 @@ either, it isn't here.
 | [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |
 | [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
+| [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
 | [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
@@ -468,8 +470,8 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | Smartcards, and key servers that speak LDAP. |
 | [`gpg-agent`](docs/commands/gpg-agent.md) | Smartcards. |
-| [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
-| [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
+| [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
+| [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`nft`](docs/commands/nft.md) | Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. |
@@ -487,9 +489,6 @@ either, it isn't here.
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
-| [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
-| [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
-| [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
 | [`systemctl`](docs/commands/systemctl.md) | With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. |
 | [`journalctl`](docs/commands/journalctl.md) | With systemd, containers and disk images (`-M` and `--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`). On Breenix, cursors, and cleaning up (`--vacuum-size`, `--rotate`), because its logs have none and are rotated by themselves. |
@@ -769,13 +768,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,568 cases. bcapture records the 18,584 marked
+The suites' manifests hold 20,671 cases. bcapture records the 18,687 marked
 `"source":"gnu"`, and the 1,984 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,875 rows, for 630 commands: 19,733 name a pinned reference
-program (1,200 of them with a `manual:` note, for a case bcapture did not record), 116
+ORACLE files hold 19,982 rows, for 630 commands: 19,840 name a pinned reference
+program (1,204 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 729 of 20,568
-cases have no ORACLE row (729 of the 1,984 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 20,671
+cases have no ORACLE row (725 of the 1,984 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

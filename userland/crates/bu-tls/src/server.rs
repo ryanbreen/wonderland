@@ -263,6 +263,11 @@ impl Site {
         self.id = hash(256, &[&self.id, callers.id()].concat());
         self.callers = Some(callers);
     }
+    /// What the certificate that a client showed at another site is worth here, or nothing if this
+    /// one asks for none.
+    pub fn judge_again(&self, caller: &Caller) -> Option<Caller> {
+        self.callers.as_ref()?.judge_again(caller).ok()
+    }
     /// Say whose site this is. No other owner's site takes up a session of it, even one that is
     /// the same in all else.
     pub fn belong(&mut self, owner: &[u8]) {
@@ -331,7 +336,10 @@ impl Site {
     }
     /// A session of this site that may go on, from what the client has of it.
     fn past(&self, version: Version, state: Option<Vec<u8>>) -> Option<Past> {
-        let past = Past::read(&state?)?;
+        let mut past = Past::read(&state?)?;
+        if let Some((own, callers)) = past.caller.as_mut().zip(self.callers.as_ref()) {
+            Rc::make_mut(own).terms = Some(callers.terms());
+        }
         let age = now().checked_sub(past.since)?;
         let fits = past.version == version && past.site == self.id;
         (fits && age < self.life.as_secs()).then_some(past)
@@ -455,6 +463,7 @@ impl Past {
             verdict: *verdict,
             issuers,
             refusal: None,
+            terms: None,
         });
         let id = u16::from_be_bytes([head[2], head[3]]);
         let suite = MODERN.iter().chain(&OLDER).find(|own| own.id == id)?;

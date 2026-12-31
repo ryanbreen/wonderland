@@ -241,7 +241,7 @@ impl Journal {
         });
         let tables = own.collect::<io::Result<_>>()?;
         let mut groups: Vec<(Rc<Group>, Common)> = Vec::new();
-        for group in &config.groups {
+        for group in config.all().flat_map(|own| &own.groups) {
             // Each proxy_pass has its own number for the same group.
             if groups.iter().any(|(known, _)| Rc::ptr_eq(known, group)) {
                 continue;
@@ -375,6 +375,19 @@ impl Exchange {
         Ok(if is_dry { Duration::ZERO } else { time })
     }
 
+    /// Ask for the connection again, for a server that has it now in the place of another one.
+    /// What it counted where this one counts too gives way, so that nothing counts twice.
+    pub fn limit_again(&mut self) -> Result<(), u16> {
+        let (settings, config) = (self.settings(), Rc::clone(&self.config));
+        let own = settings.limit_conn.iter();
+        let own: Vec<_> = own
+            .filter_map(|(number, _)| config.memory.limits[*number].as_ref())
+            .collect();
+        self.holds
+            .retain(|hold| !own.iter().any(|zone| Rc::ptr_eq(&zone.table, &hold.table)));
+        self.connection_limit = None;
+        self.limit_connections()
+    }
     /// limit_conn: count the connection as long as this request lasts, or give the code for one
     /// too many.
     pub fn limit_connections(&mut self) -> Result<(), u16> {
@@ -384,6 +397,10 @@ impl Exchange {
         }
         let config = Rc::clone(&self.config);
         let is_dry = settings.limit_conn_dry_run;
+        let doing = match self.talk {
+            Some(_) => crate::session::BEGINS,
+            None => "",
+        };
         for &(number, most) in settings.limit_conn.iter() {
             let Some(zone) = &config.memory.limits[number] else {
                 continue;
@@ -405,11 +422,11 @@ impl Exchange {
             self.connection_limit = Some((Verdict::Rejected, is_dry));
             if refusal == Refusal::Full {
                 let text = format!("no memory in limit_conn_zone \"{name}\"");
-                self.log(Level::Crit, &text);
+                self.log(Level::Crit, &(text + doing));
             } else {
                 let dry = if is_dry { ", dry run," } else { "" };
                 let text = format!("limiting connections{dry} by zone \"{name}\"");
-                self.log(settings.limit_conn_log_level, &text);
+                self.log(settings.limit_conn_log_level, &(text + doing));
             }
             return match is_dry {
                 true => Ok(()),

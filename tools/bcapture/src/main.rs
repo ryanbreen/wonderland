@@ -620,7 +620,8 @@ impl Oracle {
                 cell.arg("--bcapture-closed");
             }
             if let Some(peer) = peer {
-                cell.arg("/peer").arg(self.name()).arg(&peer.id);
+                // The fixtures know a case by the name of our program.
+                cell.arg("/peer").arg(bu_case::renamed::ours(self.name())).arg(&peer.id);
             }
             if let Some(script) = script {
                 // The terminal's status goes first and the tree last,

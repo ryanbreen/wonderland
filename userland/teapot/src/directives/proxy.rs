@@ -119,7 +119,8 @@ impl Reader<'_> {
                 found.extend(block.group.clone());
                 continue;
             }
-            let needs_port = own.protocol != Protocol::Http && !own.url.is_local();
+            let has_none = self.world == World::Http && own.protocol == Protocol::Http;
+            let needs_port = !has_none && !own.url.is_local();
             if needs_port && own.url.port.is_none() {
                 let text = format!("no port in upstream \"{}\"", text(name));
                 return Err(Fault::Placed(Level::Emerg, text + place));
@@ -196,7 +197,8 @@ pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
         return Err(format!("duplicate upstream \"{}\"", text(name)).into());
     }
     reader.draft = None;
-    reader.enter(source, reader.at, UPSTREAM)?;
+    let [_, place] = reader.world.places();
+    reader.enter(source, reader.at, place)?;
     let Some(draft) = reader.draft.take().filter(|draft| !draft.peers.is_empty()) else {
         return Err("no servers are inside upstream".into());
     };
@@ -275,6 +277,9 @@ pub fn server(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
         let host = text(&url.host);
         return Err(format!("host not found in upstream \"{host}\"").into());
     };
+    if reader.world == World::Stream && url.port.is_none() && !url.is_local() {
+        return Err(format!("no port in upstream \"{shown}\"").into());
+    }
     for address in addresses {
         reader.draft().peers.push(Peer {
             address,
@@ -294,6 +299,9 @@ pub fn resolver(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcom
     let name = "resolver";
     if reader.said().resolver.is_some() {
         return Err(duplicate(name).into());
+    }
+    if reader.world == World::Mail && words == [b"off"] {
+        return put(&mut reader.said().resolver, name, None);
     }
     let mut servers: Vec<SocketAddr> = Vec::new();
     let (mut valid, mut has_v4, mut has_v6) = (None, true, true);

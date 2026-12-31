@@ -1,0 +1,124 @@
+ELF Header:
+  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 
+  Class:                             ELF64
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              DYN (Shared object file)
+  Machine:                           AArch64
+  Version:                           0x1
+  Entry point address:               0x0
+  Start of program headers:          64 (bytes into file)
+  Start of section headers:          5448 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               64 (bytes)
+  Size of program headers:           56 (bytes)
+  Number of program headers:         7
+  Size of section headers:           64 (bytes)
+  Number of section headers:         24
+  Section header string table index: 23
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .note.gnu.build-id NOTE            00000000000001c8 0001c8 000024 00   A  0   0  4
+  [ 2] .hash             NOBITS          00000000000001f0 0001ec 00002c 04   A  4   0  8
+  [ 3] .gnu.hash         NOBITS          0000000000000220 0001ec 000038 00   A  4   0  8
+  [ 4] .dynsym           NOBITS          0000000000000258 0001ec 000090 18   A  5   1  8
+  [ 5] .dynstr           NOBITS          00000000000002e8 0001ec 0000db 00   A  0   0  1
+  [ 6] .text             NOBITS          00000000000003e0 0001ec 000088 00  AX  0   0 32
+  [ 7] .eh_frame_hdr     NOBITS          0000000000000468 0001ec 000034 00   A  0   0  4
+  [ 8] .eh_frame         NOBITS          00000000000004a0 0001ec 00007c 00   A  0   0  8
+  [ 9] .dynamic          NOBITS          0000000000001f20 000f20 0000c0 10  WA  5   0  8
+  [10] .got              NOBITS          0000000000001fe0 000f20 000008 08  WA  0   0  8
+  [11] .got.plt          NOBITS          0000000000001fe8 000f20 000018 08  WA  0   0  8
+  [12] .comment          PROGBITS        0000000000000000 0001ec 00001f 01  MS  0   0  1
+  [13] .debug_aranges    PROGBITS        0000000000000000 00020b 000050 00      0   0  1
+  [14] .debug_info       PROGBITS        0000000000000000 00025b 000522 00      0   0  1
+  [15] .debug_abbrev     PROGBITS        0000000000000000 00077d 0002e6 00      0   0  1
+  [16] .debug_line       PROGBITS        0000000000000000 000a63 000116 00      0   0  1
+  [17] .debug_str        PROGBITS        0000000000000000 000b79 000270 01  MS  0   0  1
+  [18] .debug_line_str   PROGBITS        0000000000000000 000de9 00000c 01  MS  0   0  1
+  [19] .debug_loclists   PROGBITS        0000000000000000 000df5 000191 00      0   0  1
+  [20] .debug_rnglists   PROGBITS        0000000000000000 000f86 00005b 00      0   0  1
+  [21] .symtab           SYMTAB          0000000000000000 000fe8 000348 18     22  30  8
+  [22] .strtab           STRTAB          0000000000000000 001330 00011d 00      0   0  1
+  [23] .shstrtab         STRTAB          0000000000000000 00144d 0000f6 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), p (processor specific)
+
+There are no section groups in this file.
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0001ec 0x00051c R E 0x1000
+  LOAD           0x000f20 0x0000000000001f20 0x0000000000001f20 0x000000 0x0000e0 RW  0x1000
+  DYNAMIC        0x000f20 0x0000000000001f20 0x0000000000001f20 0x000000 0x0000c0 RW  0x8
+  NOTE           0x0001c8 0x00000000000001c8 0x00000000000001c8 0x000024 0x000024 R   0x4
+  GNU_EH_FRAME   0x0001ec 0x0000000000000468 0x0000000000000468 0x000000 0x000034 R   0x4
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10
+  GNU_RELRO      0x000f20 0x0000000000001f20 0x0000000000001f20 0x000000 0x0000e0 R   0x1
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .note.gnu.build-id .hash .gnu.hash .dynsym .dynstr .text .eh_frame_hdr .eh_frame 
+   01     .dynamic .got .got.plt 
+   02     .dynamic 
+   03     .note.gnu.build-id 
+   04     .eh_frame_hdr 
+   05     
+   06     .dynamic .got .got.plt 
+
+There is no dynamic section in this file.
+
+There are no relocations in this file.
+
+The decoding of unwind sections for machine type AArch64 is not currently supported.
+
+Symbol table '.symtab' contains 35 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 00000000000001c8     0 SECTION LOCAL  DEFAULT    1 .note.gnu.build-id
+     2: 00000000000001f0     0 SECTION LOCAL  DEFAULT    2 .hash
+     3: 0000000000000220     0 SECTION LOCAL  DEFAULT    3 .gnu.hash
+     4: 0000000000000258     0 SECTION LOCAL  DEFAULT    4 .dynsym
+     5: 00000000000002e8     0 SECTION LOCAL  DEFAULT    5 .dynstr
+     6: 00000000000003e0     0 SECTION LOCAL  DEFAULT    6 .text
+     7: 0000000000000468     0 SECTION LOCAL  DEFAULT    7 .eh_frame_hdr
+     8: 00000000000004a0     0 SECTION LOCAL  DEFAULT    8 .eh_frame
+     9: 0000000000001f20     0 SECTION LOCAL  DEFAULT    9 .dynamic
+    10: 0000000000001fe0     0 SECTION LOCAL  DEFAULT   10 .got
+    11: 0000000000001fe8     0 SECTION LOCAL  DEFAULT   11 .got.plt
+    12: 0000000000000000     0 SECTION LOCAL  DEFAULT   12 .comment
+    13: 0000000000000000     0 SECTION LOCAL  DEFAULT   13 .debug_aranges
+    14: 0000000000000000     0 SECTION LOCAL  DEFAULT   14 .debug_info
+    15: 0000000000000000     0 SECTION LOCAL  DEFAULT   15 .debug_abbrev
+    16: 0000000000000000     0 SECTION LOCAL  DEFAULT   16 .debug_line
+    17: 0000000000000000     0 SECTION LOCAL  DEFAULT   17 .debug_str
+    18: 0000000000000000     0 SECTION LOCAL  DEFAULT   18 .debug_line_str
+    19: 0000000000000000     0 SECTION LOCAL  DEFAULT   19 .debug_loclists
+    20: 0000000000000000     0 SECTION LOCAL  DEFAULT   20 .debug_rnglists
+    21: 0000000000000000     0 FILE    LOCAL  DEFAULT  ABS inline.cc
+    22: 0000000000000400     0 NOTYPE  LOCAL  DEFAULT    6 $x
+    23: 0000000000000460     0 NOTYPE  LOCAL  DEFAULT    6 $x
+    24: 00000000000003e0     0 NOTYPE  LOCAL  DEFAULT    6 $x
+    25: 00000000000004b4     0 NOTYPE  LOCAL  DEFAULT    8 $d
+    26: 0000000000000000     0 FILE    LOCAL  DEFAULT  ABS 
+    27: 0000000000001f20     0 OBJECT  LOCAL  DEFAULT  ABS _DYNAMIC
+    28: 0000000000000468     0 NOTYPE  LOCAL  DEFAULT    7 __GNU_EH_FRAME_HDR
+    29: 0000000000001fe0     0 OBJECT  LOCAL  DEFAULT  ABS _GLOBAL_OFFSET_TABLE_
+    30: 0000000000000400    80 FUNC    WEAK   DEFAULT    6 _ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_
+    31: 00000000000003ec    16 FUNC    GLOBAL DEFAULT    6 _ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c
+    32: 0000000000000460     8 FUNC    WEAK   DEFAULT    6 _ZN6shapes3addIilEEDTplfp_fp0_ET_T0_
+    33: 00000000000003e0     8 FUNC    GLOBAL DEFAULT    6 _ZN6shapes4takeENS_5TupleIJiNS_3BoxENS0_IJEEEEEEONS0_IJPKcEEEPFvzE
+    34: 00000000000003e8     4 FUNC    GLOBAL DEFAULT    6 _ZNSs6appendEPKcm
+
+No version information found in this file.
+
+Displaying notes found in: .note.gnu.build-id
+  Owner                Data size 	Description
+  GNU                  0x00000014	NT_GNU_BUILD_ID (unique build ID bitstring)	    Build ID: b61cfdf4e21dc77aecf72d71f60c12e5bee75fdf

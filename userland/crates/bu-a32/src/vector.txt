@@ -1,0 +1,203 @@
+; Vectors: three registers of one shape
+1111001U0Dzznnnndddd0000NQM0mmmm vhadd{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0000NQM1mmmm vqadd{c}.{u}{e} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0001NQM0mmmm vrhadd{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+111100100Dzznnnndddd0001NQM1mmmm {?z:vand|vbic|vorr|vorn}{c} {V:d}, {V:n}, {V:m}
+111100110Dzznnnndddd0001NQM1mmmm {?z:veor|vbsl|vbit|vbif}{c} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0010NQM0mmmm vhsub{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0010NQM1mmmm vqsub{c}.{u}{e} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0011NQMommmm vcg{?o:t|e}{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd010rNQMqmmmm v{?q:|q}{?r:|r}shl{c}.{u}{e} {V:d}, {V:m}, {V:n}
+1111001U0Dzznnnndddd0110NQMommmm v{?o:max|min}{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd0111NQMommmm vab{?o:d|a}{c}.{u}{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001o0Dzznnnndddd1000NQM0mmmm v{?o:add|sub}{c}.i{e} {V:d}, {V:n}, {V:m}
+111100100Dzznnnndddd1000NQM1mmmm vtst{c}.{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+111100110Dzznnnndddd1000NQM1mmmm vceq{c}.i{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+1111001o0Dzznnnndddd1001NQM0mmmm vml{?o:a|s}{c}.i{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+111100100Dzznnnndddd1001NQM1mmmm vmul{c}.i{?z:8|16|32|!} {V:d}, {V:n}, {V:m}
+111100110Dzznnnndddd1001NQM1mmmm vmul{c}.p{?z:8|!|!|!} {V:d}, {V:n}, {V:m}
+1111001U0Dzznnnndddd1010N0Mommmm vp{?o:max|min}{c}.{u}{?z:8|16|32|!} {D:d}, {D:n}, {D:m}
+1111001o0Dzznnnndddd1011NQM0mmmm vq{?o:|r}dmulh{c}.s{?z:!|16|32|!} {V:d}, {V:n}, {V:m}
+111100100Dzznnnndddd1011N0M1mmmm vpadd{c}.i{?z:8|16|32|!} {D:d}, {D:n}, {D:m}
+111100110Dzznnnndddd1011NQM1mmmm vqrdmlah{c}.s{?z:!|16|32|!} {V:d}, {V:n}, {V:m}
+111100110Dzznnnndddd1100NQM1mmmm vqrdmlsh{c}.s{?z:!|16|32|!} {V:d}, {V:n}, {V:m}
+111100100Doznnnndddd1100NQM1mmmm vfm{?o:a|s}{c}.{h} {V:d}, {V:n}, {V:m}
+111100100Doznnnndddd1101NQM0mmmm v{?o:add|sub}{c}.{h} {V:d}, {V:n}, {V:m}
+111100100Doznnnndddd1101NQM1mmmm vml{?o:a|s}{c}.{h} {V:d}, {V:n}, {V:m}
+111100110D0znnnndddd1101N0M0mmmm vpadd{c}.{h} {D:d}, {D:n}, {D:m}
+111100110D1znnnndddd1101NQM0mmmm vabd{c}.{h} {V:d}, {V:n}, {V:m}
+111100110D0znnnndddd1101NQM1mmmm vmul{c}.{h} {V:d}, {V:n}, {V:m}
+111100100D0znnnndddd1110NQM0mmmm vceq{c}.{h} {V:d}, {V:n}, {V:m}
+111100110Doznnnndddd1110NQM0mmmm vcg{?o:e|t}{c}.{h} {V:d}, {V:n}, {V:m}
+111100110Doznnnndddd1110NQM1mmmm vacg{?o:e|t}{c}.{h} {V:d}, {V:n}, {V:m}
+111100100Doznnnndddd1111NQM0mmmm v{?o:max|min}{c}.{h} {V:d}, {V:n}, {V:m}
+111100100Doznnnndddd1111NQM1mmmm vr{?o:ecp|sqrt}s{c}.{h} {V:d}, {V:n}, {V:m}
+111100110Doznnnndddd1111N0M0mmmm vp{?o:max|min}{c}.{h} {D:d}, {D:n}, {D:m}
+111100110Doznnnndddd1111NQM1mmmm v{?o:max|min}nm.{h} {V:d}, {V:n}, {V:m}
+; Vectors: one value for all of a register
+1111001a1D000aaaddddkkkk0Qo1aaaa {modimm}
+; Vectors: shifts by a constant
+1111001U1Diiiiiidddd0000LQM1mmmm vshr{c}.{u}{w} {V:d}, {V:m}, #{right}
+1111001U1Diiiiiidddd0001LQM1mmmm vsra{c}.{u}{w} {V:d}, {V:m}, #{right}
+1111001U1Diiiiiidddd0010LQM1mmmm vrshr{c}.{u}{w} {V:d}, {V:m}, #{right}
+1111001U1Diiiiiidddd0011LQM1mmmm vrsra{c}.{u}{w} {V:d}, {V:m}, #{right}
+111100111Diiiiiidddd0100LQM1mmmm vsri{c}.{w} {V:d}, {V:m}, #{right}
+111100101Diiiiiidddd0101LQM1mmmm vshl{c}.s{w} {V:d}, {V:m}, {left}
+111100111Diiiiiidddd0101LQM1mmmm vsli{c}.{w} {V:d}, {V:m}, {left}
+111100111Diiiiiidddd0110LQM1mmmm vqshlu{c}.s{w} {V:d}, {V:m}, {left}
+1111001U1Diiiiiidddd0111LQM1mmmm vqshl{c}.{u}{w} {V:d}, {V:m}, {left}
+111100101Diiiiiidddd100000M1mmmm vshrn{c}.i{ww} {D:d}, {Q:m}, #{right}
+111100101Diiiiiidddd100001M1mmmm vrshrn{c}.i{ww} {D:d}, {Q:m}, #{right}
+111100111Diiiiiidddd100000M1mmmm vqshrun{c}.s{ww} {D:d}, {Q:m}, #{right}
+111100111Diiiiiidddd100001M1mmmm vqrshrun{c}.s{ww} {D:d}, {Q:m}, #{right}
+1111001U1Diiiiiidddd100100M1mmmm vqshrn{c}.{u}{ww} {D:d}, {Q:m}, #{right}
+1111001U1Diiiiiidddd100101M1mmmm vqrshrn{c}.{u}{ww} {D:d}, {Q:m}, #{right}
+1111001U1D001000dddd101000M1mmmm vmovl{c}.{u}8 {Q:d}, {D:m}
+1111001U1D010000dddd101000M1mmmm vmovl{c}.{u}16 {Q:d}, {D:m}
+1111001U1D100000dddd101000M1mmmm vmovl{c}.{u}32 {Q:d}, {D:m}
+1111001U1Diiiiiidddd101000M1mmmm vshll{c}.{u}{w} {Q:d}, {D:m}, {left}
+1111001U1D1iiiiidddd11h00QM1mmmm vcvt{c}.{?h:f16|f32}.{u}{?h:16|32} {V:d}, {V:m}, #{d:32-i}
+1111001U1D1iiiiidddd11h10QM1mmmm vcvt{c}.{u}{?h:16|32}.{?h:f16|f32} {V:d}, {V:m}, #{d:32-i}
+; Vectors: positions, tables, and copies of one element
+111100101D11nnnnddddiiiiNQM0mmmm vext{c}.8 {V:d}, {V:n}, {V:m}, #{first}
+111100111D11nnnndddd10llNoM0mmmm vtb{?o:l|x}{c}.8 {D:d}, {table}, {D:m}
+111100111D11iii1dddd11000QM0mmmm vdup{c}.8 {V:d}, {D:m}[{d:i}]
+111100111D11ii10dddd11000QM0mmmm vdup{c}.16 {V:d}, {D:m}[{d:i}]
+111100111D11i100dddd11000QM0mmmm vdup{c}.32 {V:d}, {D:m}[{d:i}]
+; Vectors: two registers
+111100111D11zz00dddd00000QM0mmmm vrev64{c}.{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz00dddd00001QM0mmmm vrev32{c}.{?z:8|16|!|!} {V:d}, {V:m}
+111100111D11zz00dddd00010QM0mmmm vrev16{c}.{?z:8|!|!|!} {V:d}, {V:m}
+111100111D110000dddd001100M0mmmm aese.8 {Q:d}, {Q:m}
+111100111D110000dddd001101M0mmmm aesd.8 {Q:d}, {Q:m}
+111100111D110000dddd001110M0mmmm aesmc.8 {Q:d}, {Q:m}
+111100111D110000dddd001111M0mmmm aesimc.8 {Q:d}, {Q:m}
+111100111D11zz00dddd0010UQM0mmmm vpaddl{c}.{u}{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz00dddd01000QM0mmmm vcls{c}.s{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz00dddd01001QM0mmmm vclz{c}.i{?z:8|16|32|!} {V:d}, {V:m}
+111100111D110000dddd01010QM0mmmm vcnt{c}.8 {V:d}, {V:m}
+111100111D110000dddd01011QM0mmmm vmvn{c} {V:d}, {V:m}
+111100111D11zz00dddd0110UQM0mmmm vpadal{c}.{u}{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz00dddd0111oQM0mmmm vq{?o:abs|neg}{c}.s{?z:8|16|32|!} {V:d}, {V:m}
+111100111D111001dddd001011M0mmmm sha1h.32 {Q:d}, {Q:m}
+111100111D11zz01dddd0fooxQM0mmmm {cmp0}
+111100111D110010dddd00000QM0mmmm vswp{c} {V:d}, {V:m}
+111100111D11zz10dddd00001QM0mmmm vtrn{c}.{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz10dddd00010QM0mmmm vuzp{c}.{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz10dddd00011QM0mmmm vzip{c}.{?z:8|16|32|!} {V:d}, {V:m}
+111100111D11zz10dddd001000M0mmmm vmovn{c}.i{?z:16|32|64|!} {D:d}, {Q:m}
+111100111D11zz10dddd001001M0mmmm vqmovun{c}.s{?z:16|32|64|!} {D:d}, {Q:m}
+111100111D11zz10dddd00101UM0mmmm vqmovn{c}.{u}{?z:16|32|64|!} {D:d}, {Q:m}
+111100111D11zz10dddd001100M0mmmm vshll{c}.i{?z:8|16|32|!} {Q:d}, {D:m}, #{?z:8|16|32|!}
+111100111D111010dddd001110M0mmmm sha1su1.32 {Q:d}, {Q:m}
+111100111D111010dddd001111M0mmmm sha256su0.32 {Q:d}, {Q:m}
+111100111D110110dddd011000M0mmmm vcvt{c}.f16.f32 {D:d}, {Q:m}
+111100111D110110dddd011001M0mmmm vcvt{c}.bf16.f32 {D:d}, {Q:m}
+111100111D110110dddd011100M0mmmm vcvt{c}.f32.f16 {Q:d}, {D:m}
+111100111D11zz10dddd01oooQM0mmmm vrint{?o:n|x|a|z|!|m|!|p}.{?z:!|f16|f32|!} {V:d}, {V:m}
+111100111D11zz11dddd00ooUQM0mmmm vcvt{?o:a|n|p|m}.{u}{?z:!|16.f16|32.f32|!} {V:d}, {V:m}
+111100111D11zz11dddd010foQM0mmmm vr{?o:ecp|sqrt}e{c}.{?f:u|f}{?z:!|16|32|!} {V:d}, {V:m}
+111100111D11zz11dddd0110UQM0mmmm vcvt{c}.{?z:!|f16|f32|!}.{u}{?z:!|16|32|!} {V:d}, {V:m}
+111100111D11zz11dddd0111UQM0mmmm vcvt{c}.{u}{?z:!|16|32|!}.{?z:!|f16|f32|!} {V:d}, {V:m}
+; Vectors: registers of two shapes
+111100101Dzznnnndddd1110N0M0mmmm vmull{c}.p{?z:8|!|64|!} {Q:d}, {D:n}, {D:m}
+1111001U1Dzznnnndddd00o0N0M0mmmm v{?o:add|sub}l{c}.{u}{?z:8|16|32|!} {Q:d}, {D:n}, {D:m}
+1111001U1Dzznnnndddd00o1N0M0mmmm v{?o:add|sub}w{c}.{u}{?z:8|16|32|!} {Q:d}, {Q:n}, {D:m}
+111100101Dzznnnndddd01o0N0M0mmmm v{?o:add|sub}hn{c}.i{?z:16|32|64|!} {D:d}, {Q:n}, {Q:m}
+111100111Dzznnnndddd01o0N0M0mmmm vr{?o:add|sub}hn{c}.i{?z:16|32|64|!} {D:d}, {Q:n}, {Q:m}
+1111001U1Dzznnnndddd01o1N0M0mmmm vab{?o:a|d}l{c}.{u}{?z:8|16|32|!} {Q:d}, {D:n}, {D:m}
+1111001U1Dzznnnndddd10o0N0M0mmmm vml{?o:a|s}l{c}.{u}{?z:8|16|32|!} {Q:d}, {D:n}, {D:m}
+111100101Dzznnnndddd10o1N0M0mmmm vqdml{?o:a|s}l{c}.s{?z:!|16|32|!} {Q:d}, {D:n}, {D:m}
+1111001U1Dzznnnndddd1100N0M0mmmm vmull{c}.{u}{?z:8|16|32|!} {Q:d}, {D:n}, {D:m}
+111100101Dzznnnndddd1101N0M0mmmm vqdmull{c}.s{?z:!|16|32|!} {Q:d}, {D:n}, {D:m}
+; Vectors: by one element
+1111001Q1Dzznnnndddd0o0fN1M0mmmm vml{?o:a|s}{c}.{?f:i|f}{?z:!|16|32|!} {V:d}, {V:n}, {element}
+1111001U1Dzznnnndddd0o10N1M0mmmm vml{?o:a|s}l{c}.{u}{?z:!|16|32|!} {Q:d}, {D:n}, {element}
+111100101Dzznnnndddd0o11N1M0mmmm vqdml{?o:a|s}l{c}.s{?z:!|16|32|!} {Q:d}, {D:n}, {element}
+1111001Q1Dzznnnndddd100fN1M0mmmm vmul{c}.{?f:i|f}{?z:!|16|32|!} {V:d}, {V:n}, {element}
+1111001U1Dzznnnndddd1010N1M0mmmm vmull{c}.{u}{?z:!|16|32|!} {Q:d}, {D:n}, {element}
+111100101Dzznnnndddd1011N1M0mmmm vqdmull{c}.s{?z:!|16|32|!} {Q:d}, {D:n}, {element}
+1111001Q1Dzznnnndddd110rN1M0mmmm vq{?r:|r}dmulh{c}.s{?z:!|16|32|!} {V:d}, {V:n}, {element}
+1111001Q1Dzznnnndddd111oN1M0mmmm vqrdml{?o:a|s}h{c}.s{?z:!|16|32|!} {V:d}, {V:n}, {element}
+; Vectors: hashes
+111100100Doonnnndddd1100N1M0mmmm {?o:sha1c|sha1p|sha1m|sha1su0}.32 {Q:d}, {Q:n}, {Q:m}
+111100110Doonnnndddd1100N1M0mmmm {?o:sha256h|sha256h2|sha256su1|!}.32 {Q:d}, {Q:n}, {Q:m}
+; Vectors in memory
+111101000Dl0nnnnddddttttzzaakkkk v{?l:st|ld}{multi}
+111101001D10nnnndddd11hhzzTakkkk vld{all}
+111101001Dl0nnnnddddzzhhxxxxkkkk v{?l:st|ld}{one}
+; Complex numbers, dot products, and matrices
+1111110r1D0znnnndddd1000NQM0mmmm vcadd{c}.{?z:f16|f32} {V:d}, {V:n}, {V:m}, #{?r:90|270}
+1111110rrD1znnnndddd1000NQM0mmmm vcmla{c}.{?z:f16|f32} {V:d}, {V:n}, {V:m}, #{?r:0|90|180|270}
+111111000D00nnnndddd1100N1M0mmmm vmmla{c}.bf16 {Q:d}, {Q:n}, {Q:m}
+111111000D00nnnndddd1101NQM0mmmm vdot{c}.bf16 {V:d}, {V:n}, {V:m}
+11111100oD10nnnndddd1000NQM1mmmm vfm{?o:a|s}l.f16 {fmll}
+111111000D10nnnndddd1100N1M0mmmm vsmmla{c}.s8 {Q:d}, {Q:n}, {Q:m}
+111111000D10nnnndddd1100N1M1mmmm vummla{c}.u8 {Q:d}, {Q:n}, {Q:m}
+111111001D10nnnndddd1100N1M0mmmm vusmmla{c}.s8 {Q:d}, {Q:n}, {Q:m}
+111111000D10nnnndddd1101NQMummmm v{?u:sdot|udot}{c}.{?u:s8|u8} {V:d}, {V:n}, {V:m}
+111111001D10nnnndddd1101NQM0mmmm vusdot{c}.s8 {V:d}, {V:n}, {V:m}
+111111000D11nnnndddd1000NtM1mmmm vfma{?t:b|t}{c}.bf16 {Q:d}, {Q:n}, {Q:m}
+111111100Drrnnnndddd1000NQM0mmmm vcmla{c}.f16 {V:d}, {V:n}, d{d:m}[{d:M}], #{?r:0|90|180|270}
+111111101Drrnnnndddd1000NQM0mmmm vcmla{c}.f32 {V:d}, {V:n}, {D:m}[0], #{?r:0|90|180|270}
+111111100D0onnnndddd1000NQM1mmmm vfm{?o:a|s}l.f16 {fmle}
+111111100D11nnnndddd1000NtM1jmmm vfma{?t:b|t}{c}.bf16 {Q:d}, {Q:n}, d{d:m}[{d:Mj}]
+111111100D00nnnndddd1101NQi0mmmm vdot{c}.bf16 {V:d}, {V:n}, d{d:m}[{d:i}]
+111111100D10nnnndddd1101NQiummmm v{?u:sdot|udot}{c}.{?u:s8|u8} {V:d}, {V:n}, d{d:m}[{d:i}]
+111111101D00nnnndddd1101NQiummmm v{?u:usdot|sudot}{c}.{?u:s8|u8} {V:d}, {V:n}, d{d:m}[{d:i}]
+; Floating point without conditions
+111111100Doonnnndddd10zzN0M0mmmm vsel{?o:eq|vs|ge|gt}.{f} {F:d}, {F:n}, {F:m}
+111111101D00nnnndddd10zzNoM0mmmm v{?o:max|min}nm.{f} {F:d}, {F:n}, {F:m}
+111111101D110000dddd1010o1M0mmmm v{?o:movx|ins}.f16 {S:d}, {S:m}
+111111101D1110oodddd10zz01M0mmmm vrint{?o:a|n|p|m}.{f} {F:d}, {F:m}
+111111101D1111oodddd10zzs1M0mmmm vcvt{?o:a|n|p|m}.{?s:u|s}32.{f} {S:d}, {F:m}
+; Moves between register files
+cccc11000100uuuutttt101000M1mmmm vmov{c} {S:m}, {S:m+1}, {r:t}, {r:u}
+cccc11000101uuuutttt101000M1mmmm vmov{c} {r:t}, {r:u}, {S:m}, {S:m+1}
+cccc11000100uuuutttt101100M1mmmm vmov{c} {D:m}, {r:t}, {r:u}
+cccc11000101uuuutttt101100M1mmmm vmov{c} {r:t}, {r:u}, {D:m}
+cccc11100000nnnntttt1001N0010000 vmov{c}.f16 {S:n}, {r:t}
+cccc11100001nnnntttt1001N0010000 vmov{c}.f16 {r:t}, {S:n}
+cccc11100000nnnntttt1010N0010000 vmov{c} {S:n}, {r:t}
+cccc11100001nnnntttt1010N0010000 vmov{c} {r:t}, {S:n}
+cccc11101110kkkktttt101000010000 vmsr{c} {system}, {r:t}
+cccc111011110001tttt101000010000 vmrs{c} {flagsreg}, fpscr
+cccc11101111kkkktttt101000010000 vmrs{c} {r:t}, {system}
+cccc111000i0nnnntttt1011N001---- vmov{c}.32 {D:n}[{d:i}], {r:t}
+cccc111000i0nnnntttt1011Nj11---- vmov{c}.16 {D:n}[{d:ij}], {r:t}
+cccc111001i0nnnntttt1011Njj1---- vmov{c}.8 {D:n}[{d:ij}], {r:t}
+cccc111000i1nnnntttt1011N001---- vmov{c}.32 {r:t}, {D:n}[{d:i}]
+cccc1110U0i1nnnntttt1011Nj11---- vmov{c}.{u}16 {r:t}, {D:n}[{d:ij}]
+cccc1110U1i1nnnntttt1011Njj1---- vmov{c}.{u}8 {r:t}, {D:n}[{d:ij}]
+cccc11101bQ0nnnntttt1011N0e1---- vdup{c}.{?be:32|16|8|!} {V:n}, {r:t}
+; Floating point in memory
+cccc110puDwlnnnndddd101ziiiiiiii {vldm}
+cccc1101uD0lnnnndddd10zziiiiiiii v{?l:st|ld}r{c}{?z:!|.16||} {F:d}, {memv}
+; Floating-point arithmetic
+cccc11100D00nnnndddd10zzNoM0mmmm vml{?o:a|s}{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11100D01nnnndddd10zzNoM0mmmm vnml{?o:s|a}{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11100D10nnnndddd10zzNoM0mmmm v{?o:|n}mul{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11100D11nnnndddd10zzNoM0mmmm v{?o:add|sub}{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11101D00nnnndddd10zzN0M0mmmm vdiv{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11101D01nnnndddd10zzNoM0mmmm vfnm{?o:s|a}{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11101D10nnnndddd10zzNoM0mmmm vfm{?o:a|s}{c}.{f} {F:d}, {F:n}, {F:m}
+cccc11101D11iiiidddd10zz0000jjjj vmov{c}.{f} {F:d}, {float}
+cccc11101D110000dddd10zz01M0mmmm vmov{c}.{?z:!|!|f32|f64} {F:d}, {F:m}
+cccc11101D110000dddd10zz11M0mmmm vabs{c}.{f} {F:d}, {F:m}
+cccc11101D110001dddd10zz01M0mmmm vneg{c}.{f} {F:d}, {F:m}
+cccc11101D110001dddd10zz11M0mmmm vsqrt{c}.{f} {F:d}, {F:m}
+cccc11101D110010dddd1010t1M0mmmm vcvt{?t:b|t}{c}.f32.f16 {S:d}, {S:m}
+cccc11101D110010dddd1011t1M0mmmm vcvt{?t:b|t}{c}.f64.f16 {D:d}, {S:m}
+cccc11101D110011dddd1001t1M0mmmm vcvt{?t:b|t}{c}.bf16.f32 {S:d}, {S:m}
+cccc11101D110011dddd1010t1M0mmmm vcvt{?t:b|t}{c}.f16.f32 {S:d}, {S:m}
+cccc11101D110011dddd1011t1M0mmmm vcvt{?t:b|t}{c}.f16.f64 {S:d}, {D:m}
+cccc11101D110100dddd10zze1M0mmmm vcmp{?e:|e}{c}.{f} {F:d}, {F:m}
+cccc11101D110101dddd10zze1000000 vcmp{?e:|e}{c}.{f} {F:d}, #0.0
+cccc11101D110110dddd10zzo1M0mmmm vrint{?o:r|z}{c}.{f} {F:d}, {F:m}
+cccc11101D110111dddd10zz01M0mmmm vrintx{c}.{f} {F:d}, {F:m}
+cccc11101D110111dddd101011M0mmmm vcvt{c}.f64.f32 {D:d}, {S:m}
+cccc11101D110111dddd101111M0mmmm vcvt{c}.f32.f64 {S:d}, {D:m}
+cccc11101D111000dddd10zzs1M0mmmm vcvt{c}.{f}.{?s:u|s}32 {F:d}, {S:m}
+cccc11101D111001dddd101111M0mmmm vjcvt{c}.s32.f64 {S:d}, {D:m}
+cccc11101D111o1udddd10zzx1j0iiii vcvt{c}.{fixed}
+cccc11101D11110sdddd10zzo1M0mmmm vcvt{?o:r|}{c}.{?s:u|s}32.{f} {S:d}, {F:m}

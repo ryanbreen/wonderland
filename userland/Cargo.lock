@@ -371,6 +371,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-a32"
+version = "0.1.0"
+dependencies = [
+ "bu-a64",
+]
+
+[[package]]
 name = "bu-a64"
 version = "0.1.0"
 
@@ -660,6 +667,7 @@ dependencies = [
  "bu-diag",
  "bu-idn",
  "bu-inet",
+ "bu-mac",
  "bu-sys",
  "bu-time",
 ]
@@ -684,6 +692,7 @@ dependencies = [
  "bu-flate",
  "bu-frames",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-walk",
  "bu-zstd",
@@ -753,6 +762,7 @@ name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-dns",
  "bu-hash",
  "bu-http",
  "bu-http3",
@@ -977,6 +987,7 @@ name = "bu-krb5"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-dns",
  "bu-inet",
  "bu-mac",
@@ -1619,6 +1630,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-x86"
+version = "0.1.0"
+dependencies = [
+ "bu-a64",
+]
+
+[[package]]
 name = "bu-xattr"
 version = "0.1.0"
 dependencies = [
@@ -2173,6 +2191,7 @@ version = "0.1.1"
 dependencies = [
  "bu-demangle",
  "bu-diag",
+ "bu-elf",
  "bu-opt",
  "bu-sys",
 ]
@@ -2313,7 +2332,6 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-dns",
- "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-sys",
@@ -4913,17 +4931,20 @@ name = "objcopy"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
 name = "objdump"
 version = "0.1.1"
 dependencies = [
+ "bu-a32",
  "bu-a64",
  "bu-ar",
  "bu-dwarf",
  "bu-elf",
  "bu-sys",
+ "bu-x86",
 ]
 
 [[package]]
@@ -6350,6 +6371,7 @@ name = "strip"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -7349,13 +7371,18 @@ dependencies = [
 name = "waxseal"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
  "bu-fixture",
+ "bu-glob",
  "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-json",
+ "bu-pcre",
  "bu-sys",
  "bu-time",
  "bu-tls",

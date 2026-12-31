@@ -4,12 +4,10 @@
 
 Remove symbolic or debugging information from ELF files.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [25 test cases](../../userland/strip/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 28 of its [29 test cases](../../userland/strip/suite).
 
 > [!NOTE]
-> **What's missing:** 32-bit and big-endian files.
->
-> **Limits:** The editor handles little-endian ELF64 objects for AArch64 and x86-64. The result must fit in memory. Thin archive editing, plugin loading, and note coalescing (`-M`) are unavailable.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -25,7 +23,7 @@ strip -o app.small app
 strip [OPTION ...] FILE ...
 ```
 
-Without options, remove the static symbol table and debugging sections. The dynamic symbol table remains available to the loader. For a regular archive, edit each object in order and rebuild the symbol index from the retained definitions. A member that is not an object is reported and copied as it is. Any other member error prevents publication. The command stages each result beside its destination and installs it by rename, so a failure leaves the input as it was. Other hard links still refer to the original contents. An operand `@FILE` is replaced with the words in FILE.
+Without options, remove the static symbol table and debugging sections. The dynamic symbol table remains available to the loader. For a regular archive, edit each object in order and rebuild the symbol index from the retained definitions. A member that is not an object is reported and copied as it is. Any other member error prevents publication. The command stages each result beside its destination and installs it by rename, so a failure leaves the input as it was. A file with several hard links is written in place, and so is one whose owner or attributes a new file cannot get. If that fails, the message names the staged file, which stays. An operand `@FILE` is replaced with the words in FILE.
 
 ## Options
 
@@ -75,13 +73,17 @@ Without options, remove the static symbol table and debugging sections. The dyna
   Write archives without dates, owners, and modes (the default), or keep them.
 
 - **`-F FORMAT`**, **`-I FORMAT`**, **`-O FORMAT`**\
-  Name the format of both files, of the input, or of the output: elf64-littleaarch64, elf64-x86-64, elf64-little, or binary, which takes the file as bytes, even an archive. The last option that names a side decides.
+  Name the format of both files, of the input, or of the output: an ELF format such as elf64-littleaarch64, elf32-i386, or elf32-littlearm, or binary, which takes the file as bytes, even an archive. The last option that names a side decides. `--info` lists the names. A linked file with dynamic tables keeps its class and its machine.
 
 - **`-v`**, **`--verbose`**\
   Name each file as it is written.
 
 - **`--info`**\
   List the formats, and exit.
+
+## Limits
+
+This command edits ELF files only. The result must fit in memory. Thin archive editing, plugin loading, and note coalescing (`-M`) are unavailable. What follows the end of the ELF file, such as the signature of a kernel module, is dropped, as the original does. On macOS, a new file does not get the access control list of the old one.
 
 ## Related
 

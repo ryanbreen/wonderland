@@ -9,12 +9,16 @@ A case whose name begins with `acme-` has a small authority beside it, on port 2
 loopback. It is `userland/crates/bu-fixture/src/acme.rs`, and no case goes anywhere else. It
 checks each signature, nonce, and address as RFC 8555 asks, and issues certificates whose
 dates are fixed: those for names that begin with `old` ended in 2020, and all others end in 2049.
-The first word of a name also says what goes wrong. Challenges of `--standalone` are answered on port 29495.
+The first word of a name also says what goes wrong. Challenges of `--standalone` are answered on port 29495,
+and those of `--dns-standalone` on port 29496.
 
 The fixtures `account`, `store`, `broken`, `half`, and `hooks` are folders that the reference made
 with this authority. Their paths were made relative, the README files of the original were taken out, and
 some parts were broken on purpose. The keys in them are for tests only, and no
 real authority knows them.
+
+In the fixture `web`, a script stands for the control program of nginx, and another for that of
+Apache. They say that all is well, and Apache's tells which files and modules there are.
 
 Keys, account names, and logs differ in each run, so the trees that the cases record are the links
 in `live`, whose numbers tell which version is in use.
@@ -30,10 +34,20 @@ The cases written by hand have the words that differ, and `golden/ORACLE` says h
 advice of our own, a log in `/tmp` that the reference names before it has its real one, and no appeal
 for donations.
 
+## Web servers and DNS providers
+
+What waxseal writes into the settings of nginx and Apache was compared with what the original writes, in a container
+with both servers, both programs, and an authority of our own: one server for several names,
+several for one, redirects, `--hsts`, `--uir`, stapling, and settings that end in an error. The
+requests to each DNS provider went to a stand-in on loopback, which wrote them down, and the keys were
+made up. No case goes to a provider.
+
 ## Host tests
 
 `cargo test -p waxseal` covers what neither shows: the example of RFC 7638, certificate
 requests, settings files with quotes and comments, spans of time, the modes of all files,
 the answers below a webroot and that they go away again, links in a webroot, what deletion and
 revocation leave alone, settings that a renewal has to follow, a proxy that is reached over TLS,
-and the advice at a limit.
+and the advice at a limit. It also covers hooks that answer the challenges, the requests to each DNS provider with their signatures, the
+settings of nginx and Apache before and after each change, what `rollback` puts back, a change that was
+cut off, and settings that were damaged at random.

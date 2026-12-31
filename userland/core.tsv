@@ -635,6 +635,7 @@ zstdcat
 zstdgrep
 zstdless
 zstdmt
+crates/bu-a32
 crates/bu-a64
 crates/bu-accounts
 crates/bu-acct
@@ -730,6 +731,7 @@ crates/bu-utmp
 crates/bu-uuid
 crates/bu-vt
 crates/bu-walk
+crates/bu-x86
 crates/bu-xattr
 crates/bu-xz
 crates/bu-zstd

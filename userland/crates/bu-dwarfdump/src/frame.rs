@@ -1,6 +1,7 @@
 //! DWARF 5 §6.4 and the LSB exception handling ABI.
 use super::*;
 use expr::reg;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 // LSB §10.7. Encoded pointers can be relative to their own field.
@@ -22,8 +23,9 @@ fn encoded(r: &mut Reader, enc: u64, width: usize) -> Res<u64> {
         v
     })
 }
-fn header(sec: &Section, out: Out) -> Res {
-    let mut r = Reader::new(&sec.data);
+fn header(obj: &Object, sec: &Section, out: Out) -> Res {
+    let width = obj.addr;
+    let mut r = Reader::new(&sec.data, obj.big);
     writeln!(out, "  Version:                 {}", r.byte()?)?;
     let enc = [r.byte()?, r.byte()?, r.byte()?];
     for (label, v) in ["Pointer", "Count", "Table"].into_iter().zip(enc) {
@@ -54,13 +56,13 @@ fn header(sec: &Section, out: Out) -> Res {
             hex(v)
         )?
     }
-    let delta = encoded(&mut r, enc[0], 8)?;
+    let delta = encoded(&mut r, enc[0], width)?;
     let start = if enc[0] & 112 == 16 {
         sec.addr.wrapping_add(4).wrapping_add(delta)
     } else {
         delta
     };
-    let count = encoded(&mut r, enc[1], 8)?;
+    let count = encoded(&mut r, enc[1], width)?;
     writeln!(
         out,
         "  Start of frame section:  {} (offset: {})\n  Entries in search table: {}",
@@ -69,8 +71,8 @@ fn header(sec: &Section, out: Out) -> Res {
         hex(count)
     )?;
     for _ in 0..count {
-        let a = encoded(&mut r, enc[2], 8)?;
-        let b = encoded(&mut r, enc[2], 8)?;
+        let a = encoded(&mut r, enc[2], width)?;
+        let b = encoded(&mut r, enc[2], width)?;
         writeln!(
             out,
             "  {} (offset: {}) -> {} fde=[{:6x}]",
@@ -87,7 +89,9 @@ fn header(sec: &Section, out: Out) -> Res {
 struct State {
     cfa: u64,
     offset: i64,
-    rules: BTreeMap<u64, String>,
+    /// An expression gives the address of the frame.
+    computed: bool,
+    rules: BTreeMap<u64, Cow<'static, str>>,
 }
 struct Cie {
     code: u64,
@@ -98,6 +102,8 @@ struct Cie {
     initial: State,
     addr: usize,
     m: u16,
+    /// The names of the first registers, which nearly every line has.
+    names: [OnceCell<String>; 32],
 }
 impl Cie {
     fn read(r: &mut Reader, mut addr: usize, m: u16, interp: bool, out: Out) -> Res<Self> {
@@ -135,7 +141,7 @@ impl Cie {
         }
         if z {
             let b = r.block()?;
-            let mut a = Reader::new(b);
+            let mut a = Reader::new(b, r.big);
             for &c in aug {
                 match c {
                     b'R' => enc = a.byte()?,
@@ -162,22 +168,44 @@ impl Cie {
             initial: State::default(),
             addr,
             m,
+            names: Default::default(),
         })
     }
-    fn name(&self, n: u64) -> String {
+    fn name(&self, n: u64) -> Cow<'_, str> {
+        match self.names.get(n as usize) {
+            Some(name) => name.get_or_init(|| self.long(n)).into(),
+            None => self.long(n).into(),
+        }
+    }
+    fn long(&self, n: u64) -> String {
         let short = reg(self.m, n);
         let num = format!("r{n}");
-        if short == num {
+        // The reference repeats the names of r8 to r15 on x86-64.
+        if short == num && !(self.m == 62 && (8..16).contains(&n)) {
             num
         } else {
             format!("{num} ({short})")
         }
     }
+    /// The bytes of an expression, after their number, and the end of the parentheses.
+    fn expression(&self, r: &mut Reader, out: Out) -> Res {
+        let size = r.u()?;
+        let bytes = r.take(usize::try_from(size).map_err(|_| Bad)?)?;
+        let mut unit = info::Unit::default();
+        (unit.addr, unit.w, unit.big) = (self.addr, 4, r.big);
+        expr::dump(bytes, &unit, self.m, out, 0)?;
+        write!(out, ")")?;
+        Ok(())
+    }
     fn row(&self, pc: u64, s: &State, cols: &BTreeSet<u64>, out: Out) -> Res {
-        let cfa = format!("{}{:+}", reg(self.m, s.cfa), s.offset);
+        let cfa = if s.computed {
+            "exp".into()
+        } else {
+            format!("{}{:+}", reg(self.m, s.cfa), s.offset)
+        };
         write!(out, "{pc:0width$x} {cfa:<9}", width = self.addr * 2)?;
         for n in cols {
-            write!(out, "{:<6}", s.rules.get(n).map_or("u", String::as_str))?
+            write!(out, "{:<5} ", s.rules.get(n).map_or("u", |rule| rule))?
         }
         writeln!(out)?;
         Ok(())
@@ -198,7 +226,7 @@ impl Cie {
             for &n in &cols {
                 write!(
                     out,
-                    "{:<6}",
+                    "{:<5} ",
                     if n == self.ra {
                         "ra".into()
                     } else {
@@ -265,7 +293,7 @@ impl Cie {
                         )?
                     }
                 }
-                5..=9 | 17 | 20 | 21 => {
+                5..=9 | 17 | 20 | 21 | 47 => {
                     let n = if high == 0 { r.u()? } else { low };
                     cols.insert(n);
                     if cols.len() > 256 {
@@ -299,7 +327,7 @@ impl Cie {
                         9 => {
                             let other = r.u()?;
                             write!(raw, "register: {name} in {}", self.name(other))?;
-                            s.rules.insert(n, reg(self.m, other));
+                            s.rules.insert(n, self.name(other).into_owned().into());
                         }
                         _ => {
                             let v = if tag == 17 || tag == 21 {
@@ -307,18 +335,24 @@ impl Cie {
                             } else {
                                 r.u()? as i64
                             };
+                            let v = if tag == 47 { v.wrapping_neg() } else { v };
                             let offset = v.wrapping_mul(self.data);
                             let op = match tag {
                                 17 => "offset_extended_sf",
                                 20 => "val_offset",
                                 21 => "val_offset_sf",
+                                47 => "GNU_negative_offset_extended",
                                 5 if high == 0 => "offset_extended",
                                 _ => "offset",
                             };
                             write!(raw, "{op}: {name} at cfa{offset:+}")?;
                             s.rules.insert(
                                 n,
-                                format!("{}{offset:+}", if tag >= 20 { "v" } else { "c" }),
+                                format!(
+                                    "{}{offset:+}",
+                                    if matches!(tag, 20 | 21) { "v" } else { "c" }
+                                )
+                                .into(),
                             );
                         }
                     }
@@ -335,7 +369,7 @@ impl Cie {
                     write!(raw, "restore_state")?
                 }
                 12 | 18 => {
-                    s.cfa = r.u()?;
+                    (s.cfa, s.computed) = (r.u()?, false);
                     s.offset = if tag == 12 {
                         r.u()? as i64
                     } else {
@@ -350,7 +384,7 @@ impl Cie {
                     )?
                 }
                 13 => {
-                    s.cfa = r.u()?;
+                    (s.cfa, s.computed) = (r.u()?, false);
                     write!(raw, "def_cfa_register: {}", self.name(s.cfa))?
                 }
                 14 | 19 => {
@@ -365,6 +399,20 @@ impl Cie {
                         if tag == 19 { "_sf" } else { "" },
                         s.offset
                     )?
+                }
+                15 => {
+                    write!(raw, "def_cfa_expression (")?;
+                    self.expression(&mut r, raw)?;
+                    (s.computed, s.offset) = (true, 0);
+                }
+                16 | 22 => {
+                    let n = r.u()?;
+                    cols.insert(n);
+                    let value = if tag == 22 { "val_" } else { "" };
+                    write!(raw, "{value}expression: {} (", self.name(n))?;
+                    self.expression(&mut r, raw)?;
+                    s.rules
+                        .insert(n, if tag == 22 { "vexp" } else { "exp" }.into());
                 }
                 45 if self.m == 183 => write!(raw, "AARCH64_negate_ra_state")?,
                 46 => write!(raw, "GNU_args_size: {}", r.u()?)?,
@@ -388,12 +436,12 @@ fn augmentation(b: &[u8], out: Out) -> Res {
 }
 pub(super) fn dump(obj: &Object, sec: &Section, interp: bool, out: Out) -> Res {
     if sec.name == b".eh_frame_hdr" {
-        return header(sec, out);
+        return header(obj, sec, out);
     }
     let eh = sec.name == b".eh_frame";
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     let mut cies = BTreeMap::<u64, Cie>::new();
-    let addr = if obj.machine == 0 { 4 } else { 8 };
+    let addr = obj.addr;
     while !r.data.is_empty() {
         let start = r.pos as u64;
         let (mut f, w) = r.unit()?;
@@ -430,11 +478,7 @@ pub(super) fn dump(obj: &Object, sec: &Section, interp: bool, out: Out) -> Res {
                 0
             };
             let value = encoded(&mut f, cie.enc, cie.addr)?;
-            let pc = if obj.generic() && sec.relocated {
-                base
-            } else {
-                base.wrapping_add(value)
-            };
+            let pc = base.wrapping_add(value);
             let end = pc.wrapping_add(encoded(&mut f, cie.enc, cie.addr)?);
             writeln!(
                 out,

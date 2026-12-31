@@ -1,0 +1,40 @@
+i386.o  :
+section                        size   addr
+.group                          0x8    0x0
+.group                          0x8    0x0
+.text                          0x7c    0x0
+.data                           0x4    0x0
+.bss                            0x4    0x0
+.text.__x86.get_pc_thunk.ax     0x4    0x0
+.text.__x86.get_pc_thunk.dx     0x4    0x0
+.debug_info                   0x178    0x0
+.debug_abbrev                 0x191    0x0
+.debug_loclists                0x3b    0x0
+.debug_aranges                 0x20    0x0
+.debug_line                    0xce    0x0
+.debug_str                     0x9d    0x0
+.debug_line_str                0x1c    0x0
+.comment                       0x20    0x0
+.note.GNU-stack                 0x0    0x0
+.eh_frame                      0x98    0x0
+Total                         0x63f
+
+
+big.o  :
+section            size   addr
+.text              0x84    0x0
+.data               0x4    0x0
+.bss                0x4    0x0
+.debug_info       0x1b7    0x0
+.debug_abbrev     0x181    0x0
+.debug_loclists    0x58    0x0
+.debug_aranges     0x30    0x0
+.debug_line        0xc5    0x0
+.debug_str         0x9f    0x0
+.debug_line_str    0x1c    0x0
+.comment           0x20    0x0
+.note.GNU-stack     0x0    0x0
+.eh_frame          0x58    0x0
+Total             0x644
+
+

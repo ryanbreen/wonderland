@@ -1,0 +1,2 @@
+{prog}: [emerg] "listen" directive "ssl" parameter is incompatible with "udp" in ./stream-udp-with-tls:6
+{prog}: configuration file ./stream-udp-with-tls test failed

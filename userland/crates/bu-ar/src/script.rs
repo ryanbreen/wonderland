@@ -180,7 +180,7 @@ impl Options {
     /// The members of an archive, which keep it open.
     fn members(&self, name: &[u8]) -> Result<Vec<Member>> {
         let path = Path::new(OsStr::from_bytes(name));
-        let mut file = File::open(path).map_err(|e| {
+        let mut file = super::opened(path).map_err(|e| {
             let mut error = Error::file(path, e);
             error.1 = NO_ARCHIVE;
             error
@@ -195,8 +195,7 @@ impl Options {
     /// A new member with the contents of a file.
     fn module(&self, name: &[u8]) -> Result<Member> {
         let path = Path::new(OsStr::from_bytes(name));
-        let meta = File::open(path).and_then(|f| f.metadata());
-        let meta = meta.ok().filter(fs::Metadata::is_file);
+        let meta = super::named(path).and_then(|f| f.metadata()).ok();
         let meta = meta.ok_or_else(|| unopened(name))?;
         Ok(self.member(path, self.key(name).to_vec(), &meta))
     }

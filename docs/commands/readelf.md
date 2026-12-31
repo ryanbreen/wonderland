@@ -2,16 +2,14 @@
 
 # readelf
 
-Inspect ELF64 objects.
+Inspect ELF files.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 47 of its [49 test cases](../../userland/readelf/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [60 test cases](../../userland/readelf/suite).
 
 > [!NOTE]
-> **What's missing:** 32-bit and big-endian files.
->
-> **Limits:** This command reads little-endian ELF64 files. Other ELF files are named as such. This command does not fetch debug information from servers. Names that hold characters outside ASCII are cut at a whole character.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Section contents](#section-contents) · [Debugging data](#debugging-data) · [Names and layout](#names-and-layout) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Section contents](#section-contents) · [Debugging data](#debugging-data) · [Names and layout](#names-and-layout) · [Related](#related)
 
 ## Examples
 
@@ -33,7 +31,7 @@ readelf -d app
 readelf [OPTIONS] FILE ...
 ```
 
-Select one or more reports for each file. This reader accepts little-endian ELF64 files and checks table offsets against the file size. Each archive member has its own heading. Dynamic symbols and relocation references include version names when available. An operand `@FILE` is replaced with the words in FILE.
+Select one or more reports for each file. Files may have 32 or 64 bits, either byte order, and any processor. The offsets of tables are checked against the file size. Each archive member has its own heading. Dynamic symbols and relocation references include version names when available. An operand `@FILE` is replaced with the words in FILE.
 
 ## Options
 
@@ -53,7 +51,7 @@ Select one or more reports for each file. This reader accepts little-endian ELF6
   Show each section group with its signature and members.
 
 - **`-s`**, **`--dyn-syms`**, **`--lto-syms`**\
-  List symbols, select the dynamic symbol table alone, or list the symbols that the compiler keeps for link-time optimization. Use `-C` for Itanium C++ names.
+  List symbols, select the dynamic symbol table alone, or list the symbols that the compiler keeps for link-time optimization. Use `-C` for C++ and Rust names.
 
 - **`-d`**, **`-n`**, **`-r`**\
   Show dynamic entries, notes, or relocations. On AArch64, the dynamic report identifies PLT and variant calling convention tags, and the notes report lists processor features in GNU property notes. For RELR, each table word appears beside the locations it relocates. An address in an allocated section shows the nearest preceding or matching symbol and its offset, falling back to the section name and offset. Unrecognized relocation types appear as UNKNOWN.
@@ -65,13 +63,17 @@ Select one or more reports for each file. This reader accepts little-endian ELF6
   Show the lengths of the chains in the symbol hash tables.
 
 - **`-u`**, **`-A`**\
-  Ask for unwind tables or facts about the machine. AArch64 files hold neither; use `-wf` for the frame data.
+  Show the unwind tables or the build attributes of 32-bit Arm files. Files for other processors here have neither; use `-wf` for the frame data.
 
 - **`-L`**, **`--lint`**, **`--enable-checks`**\
   Warn about sections that look wrong. Alone, it also gives every report.
 
 - **`-a`**\
   Combine the available reports.
+
+## Limits
+
+The names of relocations, flags, and notes are those of Arm and x86 processors. Files of other processors are read, and what is special to their processor appears as a number. This command does not fetch debug information from servers. Compressed debugging sections are expanded up to 1 GiB for one, and 2 GiB for all. Names that hold characters outside ASCII are cut at a whole character.
 
 ## Section contents
 

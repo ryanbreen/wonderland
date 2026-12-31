@@ -1,0 +1,2 @@
+{prog}: [emerg] "location" directive is not allowed here in ./stream-has-no-location:7
+{prog}: configuration file ./stream-has-no-location test failed

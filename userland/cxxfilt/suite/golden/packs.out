@@ -1,0 +1,5 @@
+void foo<int, double>(int, double)
+void foo<int, char>(int, char)
+decltype (bar({parm#1})) f<int>(int)
+a::{lambda()#1}::operator()()
+void f5<Q>(Q) requires Foo<Q>::value
