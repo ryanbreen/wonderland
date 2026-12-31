@@ -1,0 +1,99 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 20 12 visible true
+1|eucJP: 日 本 語 カ ナ ｶﾅ漢 字 |
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|SJIS: 日 本 語 カ ナ ｶﾅ漢 字 |
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|eucKR: 한 국 어 漢 字 |
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|eucCN: 中 文 汉 字 |
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|Big5: 中 文 漢 字 |
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|GBK: 中 文 漢 字 镕 |
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|KOI8-R: Привет─│░|
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|CP1251: Привет€№|
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|ISO8859-2: ĄłŹđ|
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|ISO8859-3: ĦĝŬ|
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|ISO8859-4: ĸŦūŋ|
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|ISO8859-5: Привет№|
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|ISO8859-6: سلام|
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|ISO8859-7: Ελλάδα|
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|ISO8859-8: שלום|
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|ISO8859-9: ğışŞ|
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|ISO8859-10: ĢĪŧŋ|
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|ISO8859-15: €Šœ|
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|jis: 日 本 abc漢 字 |
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|-- eucJP --
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|0* sh
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 20 12 visible true
+1|eucJP: 日 本 語 カ ナ ｶﾅ漢 字 |
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|SJIS: 日 本 語 カ ナ ｶﾅ漢 字 |
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|eucKR: 한 국 어 漢 字 |
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|eucCN: 中 文 汉 字 |
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|Big5: 中 文 漢 字 |
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|GBK: 中 文 漢 字 镕 |
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|KOI8-R: Привет─│░|
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|CP1251: Привет€№|
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|ISO8859-2: ĄłŹđ|
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|ISO8859-3: ĦĝŬ|
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|ISO8859-4: ĸŦūŋ|
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|ISO8859-5: Привет№|
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|ISO8859-6: سلام|
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|ISO8859-7: Ελλάδα|
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|ISO8859-8: שלום|
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|ISO8859-9: ğışŞ|
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|ISO8859-10: ĢĪŧŋ|
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|ISO8859-15: €Šœ|
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|jis: 日 本 abc漢 字 |
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|-- end --  -
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|0* sh
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

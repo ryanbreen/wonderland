@@ -300,6 +300,45 @@ fn data(text: &[u8]) -> Option<Kind> {
         let words = [b"USD ASCII, version ", version].concat();
         return Some(kind(words, PLAIN).extensions("usd").end(Bare));
     }
+    // PuTTY's manual, appendix C, "PPK file format".
+    if let Some(rest) = first.strip_prefix(b"PuTTY-User-Key-File-") {
+        let (version, algorithm) = rest.split_at_checked(3)?;
+        let mut out = b"PuTTY Private Key File, version ".to_vec();
+        out.extend([version.strip_suffix(b": ")?, b", algorithm ", algorithm].concat());
+        if let Some(way) = second.strip_prefix(b"Encryption: ") {
+            out.extend([b", Encryption ", way].concat());
+        }
+        if let Some(note) = all.next().and_then(|line| line.strip_prefix(b"Comment: ")) {
+            out.extend([b" \"", note, b"\""].concat());
+        }
+        let answer = kind(out, "application/x-putty-private-key").extensions("ppk");
+        return Some(answer.end(Bare));
+    }
+    // Wikipedia, "UTF-7", "Byte order mark".
+    if first.starts_with(b"+/v") && first.get(3).is_some_and(|b| b"89+/".contains(b)) {
+        return Some(kind("Unicode text, UTF-7", PLAIN).end(Bare));
+    }
+    // "Environment Modules", "modulefile", "The modulefile".
+    if first.starts_with(b"#%Module") {
+        return Some(kind("modulefile", "text/x-modulefile").end(Bare));
+    }
+    // M. Winterhoff, "Windows Help File Format", and the list of Wikipedia, "Help Contents".
+    let mut base = lines(text).take(4).filter_map(|line| line.strip_prefix(b":Base "));
+    if let Some(base) = base.next().filter(|_| first.starts_with(b":")) {
+        let words = [b"MS Windows help file Content, based \"", base, b"\""].concat();
+        return Some(kind(words, PLAIN).extensions("cnt"));
+    }
+    // Wikipedia, "Symbolic Link (Microsoft)": the first record names the program.
+    if let Some(program) = first.strip_prefix(b"ID;P") {
+        let mut out = b"spreadsheet interchange document".to_vec();
+        let program = program.split(|&b| b == b';').next().unwrap_or_default();
+        out.extend(match program {
+            b"WXL" => &b", created by Excel"[..],
+            b"CALCOOO32" => b", created by OpenOffice.org or LibreOffice Calc",
+            _ => b"",
+        });
+        return Some(kind(out, "application/x-sylk").extensions("slk/sylk").end(Bare));
+    }
     // RFC 8216 section 4.3.1.1.
     if first == b"#EXTM3U" {
         return Some(kind("M3U playlist", "audio/x-mpegurl"));
@@ -389,6 +428,11 @@ fn settings(text: &[u8], first: &[u8]) -> Option<Kind> {
             || section.starts_with(b"[") && lines(near).any(setup) =>
         {
             ("Windows setup INFormation", SETUP, "inf")
+        }
+        // The commands of the Explorer's own files, as in Microsoft's Quick Launch bar.
+        _ if starts(first, "[Shell]") && value("Command=").is_some() => {
+            let words = "Windows Explorer Shell Command File";
+            return Some(kind(words, "text/x-ms-scf").extensions("scf").end(Bare));
         }
         _ if starts(first, "[InternetShortcut]") => {
             let mut out = b"MS Windows 95 Internet shortcut text".to_vec();

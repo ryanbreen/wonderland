@@ -16,6 +16,7 @@ use super::{
     streams::{nameless, standard, Environment, Kind, Lost, Room, Separator, Streams, DEFAULTS},
     syntax,
     table::{Look, Table},
+    trace,
     units,
     value::{
         integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
@@ -1725,7 +1726,11 @@ impl Vm {
             return Err("function call stack memory exhausted".into());
         }
         self.depth += 1;
-        let result = self.steps(code, entry);
+        let result = if self.cfg.trace || self.debugger.is_some() {
+            self.steps::<true>(code, entry)
+        } else {
+            self.steps::<false>(code, entry)
+        };
         self.depth -= 1;
         if result.is_err() {
             self.stack.truncate(levels.0);
@@ -1765,6 +1770,19 @@ impl Vm {
     #[inline(never)]
     fn stopped(&mut self, line: u32) -> Res<Option<Value>> {
         let found = self.with_debugger(|debugger, vm| debugger.stopped(vm, line as usize));
+        found.unwrap_or(Ok(None))
+    }
+    /// The operation OP comes next. The result is a value that the function shall return at once.
+    #[cold]
+    #[inline(never)]
+    fn watch(&mut self, op: &Op) -> Res<Option<Value>> {
+        if trace::is_mark(op) {
+            return Ok(None);
+        }
+        if self.cfg.trace && self.aside.is_none() {
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), trace::step(op).as_bytes());
+        }
+        let found = self.with_debugger(|debugger, vm| debugger.comes_to(vm));
         found.unwrap_or(Ok(None))
     }
     /// Whether the debugger runs this for its user. The program has to stay where it stands then,
@@ -1830,7 +1848,8 @@ impl Vm {
         frame.pc
     }
 
-    fn steps(&mut self, code: &Code, entry: usize) -> Res<()> {
+    /// Run the operations from ENTRY on. If they are WATCHED, something looks at each of them.
+    fn steps<const WATCHED: bool>(&mut self, code: &Code, entry: usize) -> Res<()> {
         let ops = code.ops.as_slice();
         let mut pc = entry;
         let bottom = self.stack.len();
@@ -1838,6 +1857,17 @@ impl Vm {
             let op = ops[pc];
             self.at = pc;
             pc += 1;
+            if WATCHED {
+                if let Some(v) = self.watch(&op)? {
+                    match self.leave(v) {
+                        STOP => return Ok(()),
+                        to => {
+                            pc = to;
+                            continue;
+                        }
+                    }
+                }
+            }
             match op {
                 Op::Num(n) => self.stack.push(Num(n)),
                 Op::Const(i) => self.stack.push(code.values[i as usize].clone()),

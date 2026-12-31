@@ -1,0 +1,74 @@
+{
+  "entries": [
+    {
+      "path": "rc",
+      "kind": "file",
+      "text": "syntax doc \"doc\"\nlinter sh lint -q\nsyntax quiet \"quiet\"\nlinter sh hush\n"
+    },
+    {
+      "path": "colors",
+      "kind": "file",
+      "text": "set titlecolor white,blue\nset statuscolor black,green\nset promptcolor yellow,red\nset minicolor cyan,black\nset keycolor red\nset functioncolor green\nset numbercolor magenta\nset selectedcolor black,cyan\nset spotlightcolor white,magenta\nset stripecolor ,yellow\nset scrollercolor blue\nset errorcolor black,red\nsyntax demo \".*\"\ncolor red \"word\"\n"
+    },
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "line 1 has teh word\nline 2 has teh word\nline 3 has teh word\nline 4 has teh word\nline 5 has teh word\nline 6 has teh word\nline 7 has teh word\nline 8 has teh word\nline 9 has teh word\nline 10 has teh word\nline 11 has teh word\nline 12 has teh word\nline 13 has teh word\nline 14 has teh word\nline 15 has teh word\nline 16 has teh word\nline 17 has teh word\nline 18 has teh word\nline 19 has teh word\nline 20 has teh word\nline 21 has teh word\nline 22 has teh word\nline 23 has teh word\nline 24 has teh word\nline 25 has teh word\nline 26 has teh word\nline 27 has teh word\nline 28 has teh word\nline 29 has teh word\nline 30 has teh word\nline 31 has teh word\nline 32 has teh word\nline 33 has teh word\nline 34 has teh word\nline 35 has teh word\nline 36 has teh word\nline 37 has teh word\nline 38 has teh word\nline 39 has teh word\nline 40 has teh word\nline 41 has teh word\nline 42 has teh word\nline 43 has teh word\nline 44 has teh word\nline 45 has teh word\nline 46 has teh word\nline 47 has teh word\nline 48 has teh word\nline 49 has teh word\nline 50 has teh word\nline 51 has teh word\nline 52 has teh word\nline 53 has teh word\nline 54 has teh word\nline 55 has teh word\nline 56 has teh word\nline 57 has teh word\nline 58 has teh word\nline 59 has teh word\nline 60 has teh word\n"
+    },
+    {
+      "path": "quiet",
+      "kind": "file",
+      "text": "text\n"
+    },
+    {
+      "path": "other",
+      "kind": "file",
+      "text": "one\ntwo words\n"
+    },
+    {
+      "path": "lint",
+      "kind": "file",
+      "text": "echo \"$2:3:9: the first, from $1\"\necho nothing about a place\necho \"$2:40: far away\"\necho \"other:2:5: in another file\"\necho \"$2:7,1: with a comma\" >&2\nexit 1\n"
+    },
+    {
+      "path": "hush",
+      "kind": "file",
+      "text": "echo hello\n"
+    },
+    {
+      "path": "spelled",
+      "kind": "file",
+      "text": "Teh first teh line\nheer and tehn\nTeh heer teh\n"
+    },
+    {
+      "path": "hunspell",
+      "kind": "file",
+      "text": "#!/bin/sh\necho teh\necho nowhere\necho Teh\necho heer\necho teh\n",
+      "mode": "0755"
+    },
+    {
+      "path": "names",
+      "kind": "directory"
+    },
+    {
+      "path": "names/alpha",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "names/alpine",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "names/alps",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "names/beta",
+      "kind": "file",
+      "text": ""
+    }
+  ]
+}

@@ -24,6 +24,7 @@ pub const WINDOW: u64 = 2 << 60;
 pub const EXEC: u64 = 3 << 60;
 pub const BACKTICK: u64 = 4 << 60;
 pub const BLANKER: u64 = 5 << 60;
+pub const LINE: u64 = 6 << 60;
 const KIND: u64 = 7 << 60;
 
 /// So long a new session waits for the client that started it.
@@ -49,7 +50,7 @@ pub struct Start {
     pub folder: PathBuf,
     pub name: String,
     pub host: String,
-    pub utf8: bool,
+    pub encoding: crate::encoding::Encoding,
     pub detached: bool,
     pub size: (usize, usize),
 }
@@ -126,12 +127,13 @@ impl Session {
         let words = std::mem::take(&mut self.start.words);
         let display = display.filter(|id| self.displays.contains_key(id));
         let context = display.map(|id| self.context_of(id)).unwrap_or_default();
+        let mut failed = None;
         let notice = self.start.plain && self.windows.is_empty() && self.settings.startup_message;
         if !words.is_empty() || self.windows.is_empty() {
             let new = crate::windows::New { words, title: self.settings.shell_title.clone(), ..Default::default() };
             let configured = self.settings.new.clone();
             self.settings.given(&self.start);
-            if let Err(message) = self.new_window(&context, new) { self.say(&context, &message); }
+            failed = self.new_window(&context, new).err();
             self.settings.new = configured;
         }
         self.ready = true;
@@ -140,6 +142,8 @@ impl Session {
             self.arrive(id, None);
             if notice && !self.windows.is_empty() { self.show_notice(id); }
         }
+        // Only now does it stay on the screen.
+        if let Some(message) = failed { self.say(&context, &message); }
         let waiting: Vec<Id> = self.visitors.values().filter(|visitor| visitor.waits).map(|visitor| visitor.id).collect();
         for id in waiting { self.dismiss(id, 0, ""); }
         // Those who came too early.
@@ -206,6 +210,7 @@ impl Session {
         for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller, &mut self.partings); }
         let _ = std::fs::remove_file(&self.socket);
         std::mem::take(&mut self.partings).finish(&mut self.poller);
+        crate::line::wait();
     }
 
     fn handle(&mut self, event: &Event) {
@@ -238,6 +243,7 @@ impl Session {
             }
             BACKTICK => self.read_backtick(id),
             BLANKER => self.read_blanker(id),
+            LINE => self.hear_line(id),
             _ => self.welcome(),
         }
     }
@@ -417,12 +423,14 @@ impl Session {
             Timer::Silence(id, number) => self.silence_over(id, number),
             Timer::Flush(id) => self.flush_log(id),
             Timer::Paste(id) => self.paste_more(id),
-            Timer::Gone(id, pid) => if self.windows.get(&id).is_some_and(|window| window.pid == pid) { self.program_ended(id); },
+            Timer::Gone(id, pid) => if self.windows.get(&id).is_some_and(|window| window.pid == pid && (pid != 0 || window.program.is_none() && window.line.is_none())) { self.program_ended(id); },
+            Timer::Line(id) => self.line_is_late(id),
             Timer::Backtick(id, number) => self.refresh_backtick(id, number),
             Timer::Idle(id) => self.is_idle(id),
             Timer::Sleep(number) => if self.asleep.as_ref().is_some_and(|(own, _)| *own == number) { self.wake(); },
             Timer::Zombie(id) => self.revive(id),
             Timer::Logs => self.finish_logs(),
+            Timer::Escape(id, number) => self.escape_expired(id, number),
         }
     }
 

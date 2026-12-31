@@ -176,8 +176,10 @@ fn a_prefix_that_fails_does_not_hide_a_later_match() {
             for number in 0..4_usize.pow(7) {
                 text.clear();
                 text.extend((0..7).map(|i| ['a', 'b', 'c', 'é'][number >> (2 * i) & 3]));
-                let found = re.find(&text).unwrap().is_some();
-                assert_eq!(re.is_match(&text).unwrap(), found, "{pattern} in {text}");
+                let found = re.find(&text).unwrap();
+                assert_eq!(re.is_match(&text).unwrap(), found.is_some(), "{pattern} in {text}");
+                let all = dfa::find(&re.0, text.as_bytes(), 0, (true, true));
+                assert_eq!(found, all, "{pattern} in {text}");
             }
         }
     }
@@ -374,13 +376,29 @@ impl Regex {
             // Keep the original text for assertions.
             let mut from = from;
             if let Some(prefix) = &self.1.prefix {
-                let Some(hit) = prefix.find(&text[from..]) else {
-                    return Ok(None);
-                };
-                if prefix.complete {
-                    return Ok(Some(from + hit.start..from + hit.end));
+                let start = from;
+                let mut read = 0;
+                loop {
+                    let Some(hit) = prefix.find(&text[from..]) else {
+                        return Ok(None);
+                    };
+                    if prefix.complete {
+                        return Ok(Some(from + hit.start..from + hit.end));
+                    }
+                    let hit = from + hit.start..from + hit.end;
+                    from = hit.start;
+                    // A search for the prefix is much faster than one for a match, as long as
+                    // no more is read again than lies between them.
+                    if edges != (true, true) || read > 64 + (from - start) {
+                        break;
+                    }
+                    match self.ask(|scanner, p| scanner.match_at(p, text, &hit, prefix.bare)) {
+                        Some((Some(end), _)) => return Ok(Some(from..end)),
+                        Some((None, more)) => read += more + 8,
+                        None => break,
+                    }
+                    from += 1;
                 }
-                from += hit.start;
             }
             if edges == (true, true) {
                 return Ok(self

@@ -256,9 +256,9 @@ Some of these commands are big programs in their own right:
 - **`tmux`** and **`screen`** keep programs running when the connection drops, in windows that
   you can split, by your own `.tmux.conf` or `.screenrc`. Both have a copy mode, and take
   commands from scripts.
-- **`nano`** has undo, regular expression search, syntax colors and key bindings that nanorc
-  files define, a file browser, and several open files at once, and it replaces a file only
-  after the new text is safely on disk.
+- **`nano`** has undo, regular expression search, colors and key bindings that nanorc files
+  define, linters, spelling checks, a file browser, and several open files at once, and it
+  replaces a file only after the new text is safely on disk.
 - **`dig`** traces a name from the root servers, asks over TLS and HTTPS, transfers zones,
   or only what changed in them since a given version, signs queries with TSIG keys, and can
   show replies as YAML. `host` can list a zone, too, and `nslookup` takes questions at a
@@ -455,12 +455,6 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
-| [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
-| [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
-| [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
-| [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
-| [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |
-| [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
@@ -760,13 +754,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,139 cases. bcapture records the 19,037 marked
-`"source":"gnu"`, and the 2,102 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,457 rows, for 642 commands: 20,315 name a pinned reference
-program (1,329 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,196 cases. bcapture records the 19,089 marked
+`"source":"gnu"`, and the 2,107 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,511 rows, for 642 commands: 20,369 name a pinned reference
+program (1,331 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,139
-cases have no ORACLE row (718 of the 2,102 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,196
+cases have no ORACLE row (721 of the 2,107 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
