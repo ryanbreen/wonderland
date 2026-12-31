@@ -761,12 +761,12 @@ fn tell(text: &str) {
     bu_sys::eprint!("{text}");
 }
 /// Parameters for DSA whose making is no part of what is timed. They are those of RFC 5114
-/// sections 2.1 and 2.3.
+/// sections 2.1 and 2.2, whose orders have as many bits as those that genpkey makes.
 fn dsa_group(bits: usize) -> Result<Group> {
     let name = if bits == 1024 {
         "dh_1024_160"
     } else {
-        "dh_2048_256"
+        "dh_2048_224"
     };
     let own = Group::named(field::Kind::Ordered, name);
     let mut own = own.ok_or_else(|| fault("There is no such group"))?;

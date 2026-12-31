@@ -64,12 +64,16 @@ impl<const N: usize> Num<N> {
     }
 
     pub fn select(self, other: Self, bit: u64) -> Self {
-        // Keep the mask opaque so the optimizer cannot turn selection
-        // back into a branch on the scalar or a carry.
-        let mask = opaque(bit.wrapping_neg());
+        let mask = mask(bit);
         Self(std::array::from_fn(|i| {
             self.0[i] ^ ((self.0[i] ^ other.0[i]) & mask)
         }))
+    }
+
+    /// Half of a number with this bit above it.
+    fn halved(self, carry: u64) -> Self {
+        let above = |i: usize| self.0.get(i + 1).map_or(carry, |limb| *limb);
+        Self(std::array::from_fn(|i| self.0[i] >> 1 | above(i) << 63))
     }
 
     pub fn sub(self, rhs: Self) -> (Self, u64) {
@@ -193,10 +197,14 @@ impl<const N: usize> Field<N> {
 
     /// R times a number, modulo the modulus.
     pub fn encode(&self, x: Num<N>) -> Num<N> {
+        self.mul(x, self.encoder())
+    }
+    /// R squared modulo the modulus. A product with it is R times the other number.
+    pub fn encoder(&self) -> Num<N> {
         // Double what stands for one a few times, and square what that stands for until it is R.
         let squares = (64 * N).trailing_zeros().min((4 * N).ilog2());
         let r = (0..64 * N >> squares).fold(self.one(), |r, _| self.twice(r));
-        self.mul(x, (0..squares).fold(r, |r, _| self.square(r)))
+        (0..squares).fold(r, |r, _| self.square(r))
     }
     /// The same for a constant.
     pub const fn encoded(&self, x: Num<N>) -> Num<N> {
@@ -210,7 +218,8 @@ impl<const N: usize> Field<N> {
     }
 
     pub fn decode(&self, x: Num<N>) -> Num<N> {
-        self.mul(x, Num::ONE)
+        // The number is the lower half of a product, whose upper half is zero.
+        self.lowered([x.0, [0; N]])
     }
 
     pub fn add(&self, a: Num<N>, b: Num<N>) -> Num<N> {
@@ -367,8 +376,7 @@ impl<const N: usize> Field<N> {
         let odd = opaque((a.0[0] & 1).wrapping_neg());
         let mut own = a.0;
         let carry = add_to(&mut own, &self.m.0.map(|limb| limb & odd), 0);
-        let above = |i: usize| own.get(i + 1).map_or(carry, |limb| *limb);
-        Num(std::array::from_fn(|i| own[i] >> 1 | above(i) << 63))
+        Num(own).halved(carry)
     }
     pub fn triple(&self, a: Num<N>) -> Num<N> {
         self.add(self.twice(a), a)
@@ -383,22 +391,26 @@ impl<const N: usize> Field<N> {
     }
     /// The product of some of them.
     pub fn powers<const M: usize>(&self, sides: [(Num<N>, Num<N>); M]) -> Num<N> {
-        let sides = sides.map(|(a, exponent)| (self.first_powers(a), exponent));
-        let mut r = self.one();
-        let mut is_one = true;
-        for i in (0..16 * N).rev() {
-            for _ in 0..if is_one { 0 } else { 4 } {
-                r = self.square(r);
+        let sides = sides.map(|(a, exponent)| {
+            // The number to the powers 1, 3, 5, and so on up to 31.
+            let mut odd = [a; 16];
+            let square = self.square(a);
+            for i in 1..16 {
+                odd[i] = self.mul(odd[i - 1], square);
             }
-            for (powers, exponent) in &sides {
-                let digit = (exponent.0[i / 16] >> (4 * (i % 16)) & 15) as usize;
-                if digit != 0 {
-                    r = if is_one { powers[digit] } else { self.mul(r, powers[digit]) };
-                    is_one = false;
+            (odd, runs(exponent))
+        });
+        let mut r = None;
+        for i in (0..64 * N).rev() {
+            r = r.map(|r| self.square(r));
+            for (odd, digits) in &sides {
+                if digits[i] != 0 {
+                    let own = odd[usize::from(digits[i] / 2)];
+                    r = Some(r.map_or(own, |r| self.mul(r, own)));
                 }
             }
         }
-        r
+        r.unwrap_or(self.one())
     }
     /// A number to the powers 0 to 15.
     fn first_powers(&self, a: Num<N>) -> [Num<N>; 16] {
@@ -439,12 +451,34 @@ impl<const N: usize> Field<N> {
                 r = self.square(r);
             }
             // Every entry is read, so that no address tells which one it is.
-            let mut power = powers[0];
+            let mut power = Num::<N>::ZERO;
             for (i, other) in (0..).zip(&powers) {
-                power = power.select(*other, same(digit, i));
+                let is_it = mask(same(digit, i));
+                power.0.iter_mut().zip(other.0).for_each(|(to, own)| *to |= own & is_it);
             }
             r = self.mul(r, power);
         }
+    }
+    /// The inverse of a public number that is not zero, for a prime modulus. Both are ordinary
+    /// numbers. It halves and subtracts, as the greatest common divisor is found with bits alone.
+    pub fn public_inverse(&self, a: Num<N>) -> Num<N> {
+        // Each number of a pair is `a` times the second one of it, modulo the modulus.
+        let (mut u, mut v) = ((a, Num::ONE), (self.m, Num::ZERO));
+        while u.0 != Num::ZERO {
+            for own in [&mut u, &mut v] {
+                while own.0 .0[0] & 1 == 0 {
+                    own.0 = own.0.halved(0);
+                    own.1 = self.half(own.1);
+                }
+            }
+            let (less, is_below) = u.0.sub(v.0);
+            if is_below == 0 {
+                u = (less, self.sub(u.1, v.1));
+            } else {
+                v = (v.0.sub(u.0).0, self.sub(v.1, u.1));
+            }
+        }
+        v.1
     }
     /// The inverse, for a prime modulus.
     pub fn inverse(&self, a: Num<N>) -> Num<N> {
@@ -499,6 +533,31 @@ fn opaque(x: u64) -> u64 {
         return x.settled();
     }
     std::hint::black_box(x)
+}
+
+/// All ones for a one, and zero for a zero. It is opaque, so that the compiler cannot turn a
+/// selection back into a branch on a secret number or a carry.
+#[inline(always)]
+pub fn mask(bit: u64) -> u64 {
+    opaque(bit.wrapping_neg())
+}
+
+/// The digits of a public number, the lowest first, one for each bit. Each is zero or odd and up to
+/// 31, and four zeros or more follow every other one.
+fn runs<const N: usize>(k: Num<N>) -> Vec<u8> {
+    let mut out = vec![0; 64 * N];
+    let mut i = 0;
+    while i < 64 * N {
+        let above = k.0.get(i / 64 + 1).map_or(0, |limb| *limb);
+        let both = u128::from(above) << 64 | u128::from(k.0[i / 64]);
+        let own = (both >> (i % 64)) as u8 & 31;
+        if own & 1 == 1 {
+            out[i] = own;
+            i += 4;
+        }
+        i += 1;
+    }
+    out
 }
 
 /// The digits of a public number, the lowest first, one for each bit and one
@@ -742,6 +801,8 @@ fn ways_to_multiply_agree() {
             assert!(f.lowered(wide(&a.0, &b.0)) == product);
             assert!(f.lowered(wide_square(&a.0)) == square);
             assert!(f.lowered_fours(wide(&a.0, &b.0)) == product);
+            assert!(f.decode(f.encode(a)) == a);
+            assert!(f.mul(a, f.encoder()) == f.encode(a));
         }
     }
     let ones = |bits: u32| u64::MAX >> (64 - bits);

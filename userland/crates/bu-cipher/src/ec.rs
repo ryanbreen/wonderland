@@ -3,7 +3,7 @@
 //! ordinary integers.
 use super::{
     joined,
-    num::{digits, same, Field, Num},
+    num::{digits, mask, same, Field, Num},
 };
 use std::sync::{
     atomic::{AtomicUsize, Ordering::Relaxed},
@@ -107,6 +107,23 @@ impl<const N: usize> Point<N> {
             f.decode(f.mul(self.1, f.mul(iz, iz2))),
         )
     }
+}
+
+/// The numbers of the entry of a table that a secret index names, or zeros if there is none. Every
+/// entry is read, so that no address tells which one it is.
+fn pick<T, const N: usize, const M: usize>(
+    table: &[T],
+    parts: impl Fn(&T) -> [Num<N>; M],
+    index: u64,
+) -> [Num<N>; M] {
+    let mut out = [Num::ZERO; M];
+    for (i, entry) in (0..).zip(table) {
+        let is_it = mask(same(index, i));
+        for (to, own) in out.iter_mut().zip(parts(entry)) {
+            to.0.iter_mut().zip(own.0).for_each(|(to, own)| *to |= own & is_it);
+        }
+    }
+    out
 }
 
 pub struct Curve<const N: usize> {
@@ -283,7 +300,10 @@ impl<const N: usize> Curve<N> {
         let n = &self.order;
         let (r, s) = (self.scalar(r)?, self.scalar(s)?);
         let z = Num::read(&digest[..digest.len().min(self.size)]).reduce(0, n.m);
-        let w = n.inverse(n.encode(s));
+        let w = match N {
+            ..=4 => n.inverse(n.encode(s)),
+            _ => n.encode(n.public_inverse(s)),
+        };
         // Multiplying ordinary z and r by Montgomery w cancels R.
         let u = n.mul(z, w);
         let v = n.mul(r, w);
@@ -525,11 +545,8 @@ impl<const N: usize> Secret<N> {
                 acc = acc.double(curve);
             }
             let (digit, minus) = Self::sizes(*digit);
-            // Every entry is read, so that no address tells which one it is.
-            let mut multiple = multiples[0];
-            for (j, other) in (0..).zip(&multiples) {
-                multiple = multiple.select(*other, same(digit, j));
-            }
+            let [x, y, z] = pick(&multiples, |own| [own.0, own.1, own.2], digit);
+            let mut multiple = Point(x, y, z);
             multiple.1 = multiple.1.select(f.negative(multiple.1), minus);
             let (mut sum, is_same) = acc.add(multiple, curve);
             // The two are the same point only at the end, for a number as far below the order as
@@ -559,12 +576,9 @@ impl<const N: usize> Secret<N> {
         let mut digits = self.digits(6, multiples.len());
         for (multiples, digit) in multiples.iter().zip(&digits) {
             let (digit, minus) = Self::sizes(*digit);
-            // Every entry is read here too.
-            let mut own = multiples[0];
-            for (j, other) in (1..).zip(multiples) {
-                let is_it = same(digit, j);
-                own = Affine(own.0.select(other.0, is_it), own.1.select(other.1, is_it));
-            }
+            // The first entry is that for 1, and for 0 none counts.
+            let [x, y] = pick(multiples, |own| [own.0, own.1], digit.wrapping_sub(1));
+            let mut own = Affine(x, y);
             own.1 = own.1.select(f.negative(own.1), minus);
             // The two are never the same point. The number behind the first is less than half of
             // 64 to the power of this row, and that of the second at least the whole. So they
