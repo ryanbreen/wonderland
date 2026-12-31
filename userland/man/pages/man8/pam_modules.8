@@ -56,6 +56,32 @@ Yes for an account whose shell /etc/shells lists.
 .TP
 .BR pam_usertype.so " (all)"
 isregular says yes for the account of a person, and issystem for one of the system, by the numbers in /etc/login.defs. use_uid asks about the caller.
+.SH A SECOND FACTOR
+These rules stand behind the one for the password, with required. A code is good only once, and the module writes that to the file before it says yes.
+.TP
+.BR pam_google_authenticator.so " (auth)"
+A code from the app on the user's phone, with the secret in .google_authenticator in the home, which
+.BR google\-authenticator (1)
+makes. That page has a rule to copy. nullok leaves out a user without the file. A code that is not good yet or no longer is refused, and so is one of a
+user who tried too often, if the file has a limit. A phone whose clock is wrong is known after three codes in a row, but not with noskewadj.
+.IP
+secret=FILE names another file, in which ${HOME}, ${USER}, and a ~ at its start stand for the user's. With user=NAME, that user reads and writes it, and not the one who logs in. The file has to belong to
+the reader, except with no_strict_owner, and nobody else may have rights to it, except with allowed_perm=MODE, and then never everybody.
+.IP
+forward_pass takes a password and the code behind it as one answer, and gives the password to the rule after it, which needs use_first_pass. try_first_pass and use_first_pass take the answer that a rule before has. authtok_prompt=TEXT is the question,
+and echo_verification_code shows what is typed. grace_period=SECONDS asks for no code when the last one from the same host is not older. no_increment_hotp counts only codes that are right, and allow_readonly lets in also when the file cannot be written.
+.TP
+.BR pam_oath.so " (auth)"
+The same for codes of a device that root hands out, with the secrets of all users in one file of root's, usersfile=FILE, such as /etc/users.oath. Each user has a line there, of four words:
+.IP
+.nf
+HOTP/T30  ann  \-  3132333435363738393031323334353637383930
+.fi
+.IP
+HOTP counts the codes, and HOTP/T30 and HOTP/T60 go by the time. Behind the name there is a password for the time before the code, which needs digits=, or \- for none, or + if another rule looks at it. The secret is in hexadecimal digits: "openssl rand \-hex 20" makes one.
+The module writes the last code and its time behind it. The file needs mode 600: if others can read it, nobody gets in. FILE can have ${USER} and ${HOME}.
+.IP
+window=NUMBER looks at so many codes ahead (5), and digits=6, 7, or 8 says how long a code is, so that a password can stand in front of it, which the next rule gets. try_first_pass and use_first_pass take the answer that a rule before has, and alwaysok lets everybody in, to try the rest.
 .SH WHO MAY
 .TP
 .BR pam_rootok.so " (auth, account, password)"
@@ -129,6 +155,15 @@ Shows the last login. It reads /var/lib/lastlog/lastlog2.db, or database=FILE, a
 .BR pam_mkhomedir.so " (session)"
 Makes the home of a user who has none, from /etc/skel or skel=FOLDER. umask=NUMBER sets the modes. Without it the home has HOME_MODE of /etc/login.defs. silent says nothing.
 .TP
+.BR pam_namespace.so " (session)"
+A /tmp of its own for each user, or another folder, by mounts that only the session has.
+.BR namespace.conf (5)
+has the lines and the arguments.
+.TP
+.BR pam_setquota.so " (session)"
+Sets how much a user may have on a file system with quotas: bsoftlimit=KIB, bhardlimit=KIB, isoftlimit=FILES, and ihardlimit=FILES, always both of a pair, where 0 is without a limit. A user who has limits already keeps them, except with overwrite=1. fs=PLACE is the folder or the device of a mounted file system, or a link to one,
+and without it the one of the home counts. startuid=NUMBER and enduid=NUMBER are the first and the last user for whom it is done, usually UID_MIN of /etc/login.defs and no last one. debug=1 writes the limits to the log. If the limits cannot be read or set, or a number is none, the answer is perm_denied. It takes Linux 5.14 or later.
+.TP
 .BR pam_loginuid.so " (account, session)"
 Sets the ID of the login for the records of the kernel, if the kernel has it. With require_auditd the session does not start, because nobody here can ask auditd.
 .TP
@@ -156,16 +191,20 @@ Writes who asked for what to the log.
 .BR pam_debug.so " (all)"
 Gives the answer that an argument names, to try rules: auth=, cred=, acct=, open_session=, close_session=, prechauthtok=, and chauthtok=, with a name of pam.d(5).
 .SH LIMITS
-These modules of Linux\-PAM are not here, and so a rule that names one answers module_unknown: pam_canonicalize_user, pam_filter, pam_ftp, pam_issue, pam_namespace (a /tmp of its own for each user), pam_rhosts, pam_selinux, pam_sepermit, pam_setquota (disk quotas for a new user), pam_stress, pam_timestamp, pam_tty_audit, and pam_userdb. The same goes for
-modules of others, such as pam_systemd, pam_cap, pam_sss, pam_ldap, pam_krb5, and those for a second factor. pam_exec can run a program of your own in the place of one.
+These modules of Linux\-PAM are not here, and so a rule that names one answers module_unknown: pam_canonicalize_user, pam_filter, pam_ftp, pam_issue, pam_rhosts, pam_selinux, pam_sepermit, pam_stress, pam_timestamp, pam_tty_audit, and pam_userdb. The same goes for
+modules of others, such as pam_systemd, pam_cap, pam_sss, pam_ldap, pam_krb5, and pam_u2f. pam_exec can run a program of your own in the place of one.
 .PP
 In Debian's own files, pam_systemd is optional and pam_selinux may be missing, so all programs work with these files. Without pam_systemd, logind(8) does not hear of a session.
+.PP
+No module sends a code by mail or as a message. The codes come from an app or a device that has the secret.
+.PP
+On Breenix pam_setquota fails, because its file systems have no quotas.
 .PP
 Netgroups are those of /etc/netgroup, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, or the file cannot be read or is damaged, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in pam_succeed_if the condition does not hold.
 Nobody is in a netgroup that the file does not define, or if there is no file, and the log names the rule.
 .SH FILES
 .TP
 .I /etc/security
-access.conf, faillock.conf, group.conf, limits.conf, pam_env.conf, pwhistory.conf, pwquality.conf, time.conf, and opasswd.
+access.conf, faillock.conf, group.conf, limits.conf, namespace.conf, pam_env.conf, pwhistory.conf, pwquality.conf, time.conf, and opasswd.
 .SH SEE ALSO
-pam.d(5), faillock.conf(5), faillock(8), pwquality.conf(5), limits.conf(5), passwd(5), passwd(1), su(1), login(1), sudo(8), sshd(8), cron(8), atd(8)
+pam.d(5), faillock.conf(5), faillock(8), pwquality.conf(5), limits.conf(5), namespace.conf(5), google\-authenticator(1), passwd(5), passwd(1), su(1), login(1), sudo(8), sshd(8), cron(8), atd(8)

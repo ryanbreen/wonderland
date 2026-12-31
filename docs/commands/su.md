@@ -9,8 +9,6 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 19 of its [20 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in.
->
 > **Limits:** Without rules in [pam.d(5)](pam.d.5.md), the other files in `/etc/security` do not take effect. With them, their modules read them.
 
 > [!WARNING]

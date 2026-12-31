@@ -70,6 +70,7 @@ project	shadow-utils	https://github.com/shadow-maint/shadow/releases	passwd logi
 project	adduser	https://tracker.debian.org/pkg/adduser	adduser
 project	sudo	https://www.sudo.ws/releases/stable/	sudo
 project	Linux-PAM	https://github.com/linux-pam/linux-pam/releases	libpam-modules-bin
+project	Google Authenticator	https://tracker.debian.org/pkg/google-authenticator	libpam-google-authenticator
 project	cron	https://tracker.debian.org/pkg/cron	cron
 project	cronie	https://github.com/cronie-crond/cronie/releases	cronie
 project	anacron	https://tracker.debian.org/pkg/anacron	anacron

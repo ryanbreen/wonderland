@@ -192,6 +192,7 @@ getsubids	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	15	https://github.com/sh
 gettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	55	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
 getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 gmake	GNU Make	4.4.1	make 4.4.1-2	293	https://ftp.gnu.org/gnu/make/	unknown	0	none	4.4.1	make 4.4.1-2	same
+google-authenticator	Google Authenticator	20191231	libpam-google-authenticator 20191231-2.1+b1	30	https://tracker.debian.org/pkg/google-authenticator	unknown	0	none	20191231	libpam-google-authenticator 20191231-2.1+b1	same
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	422	https://gnupg.org/	unknown	91	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
 gpgv	GnuPG	2.4.7	gpgv 2.4.7-21+deb13u1+b5	274	https://gnupg.org/	unknown	35	none	2.4.7	gpgv 2.4.7-21+deb13u1+b5	same
@@ -508,7 +509,7 @@ ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 6 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
+sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 5 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

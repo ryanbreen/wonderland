@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **639 commands.** 636 stand in for programs from 115 existing packages. The other three are
+- **640 commands.** 637 stand in for programs from 116 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -113,6 +113,7 @@ the project's test tools and shared libraries.
 | **adduser** | 4 | [`addgroup`](docs/commands/addgroup.md) [`adduser`](docs/commands/adduser.md) [`delgroup`](docs/commands/delgroup.md) [`deluser`](docs/commands/deluser.md) |
 | **sudo** | 4 | [`sudo`](docs/commands/sudo.md) [`sudoedit`](docs/commands/sudoedit.md) [`sudoreplay`](docs/commands/sudoreplay.md) [`visudo`](docs/commands/visudo.md) |
 | **Linux-PAM** | 1 | [`faillock`](docs/commands/faillock.md) |
+| **Google Authenticator**<br>a second factor for logins | 1 | [`google-authenticator`](docs/commands/google-authenticator.md) |
 | **cron** | 2 | [`cron`](docs/commands/cron.md) [`crontab`](docs/commands/crontab.md) |
 | **cronie** | 2 | [`crond`](docs/commands/crond.md) [`cronnext`](docs/commands/cronnext.md) |
 | **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
@@ -387,7 +388,8 @@ Some of these commands are big programs in their own right:
   `login`, and `sshd` apply the limits in `/etc/security/limits.conf`.
 - **`sshd`, `sudo`, `su`, `login`, `passwd`, `cron`, and `atd`** follow the rules of
   [PAM](docs/commands/pam.d.5.md) that a Linux system has in `/etc/pam.d`, and so do `runuser`, `chsh`, and `chfn`.
-  There are [33 modules](docs/commands/pam_modules.md) in our own Rust. They load no others: a rule that names one
+  There are [37 modules](docs/commands/pam_modules.md) in our own Rust, also for a second factor by codes from a phone,
+  whose secret [`google-authenticator`](docs/commands/google-authenticator.md) makes. They load no others: a rule that names one
   is never skipped.
 
 And some things about the whole pile:
@@ -419,7 +421,7 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 661 names, 633 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 662 names, 634 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
@@ -459,7 +461,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Keys on smart cards. Security keys work on Linux only. |
-| [`sshd`](docs/commands/sshd.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
 | [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
@@ -472,7 +474,6 @@ either, it isn't here.
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
 | **Accounts** | |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in. |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |

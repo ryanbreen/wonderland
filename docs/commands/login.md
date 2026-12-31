@@ -9,8 +9,6 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 te
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in.
->
 > **Limits:** Without rules in [pam.d(5)](pam.d.5.md), the other files in `/etc/security` do not take effect. With them, their modules read them.
 >
 > When nobody answers any more, as at the end of the input, login ends, also with tries left.
@@ -32,6 +30,10 @@ A file named `.hushlogin` in the home directory leaves out the last login time a
 While `/etc/nologin` exists, only root can log in. Everyone gets the text of the file, and only root is asked for a password, so the answer does not tell whether a name exists.
 
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
+
+### The folder of a session
+
+On Linux and Breenix the user gets the folder `/run/user/UID` with the first session, which `XDG_RUNTIME_DIR` names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and it is gone after the last session, whether that came from login or from [sshd(8)](sshd.md). For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.
 
 ### With the rules of PAM
 
@@ -89,6 +91,9 @@ These items in `/etc/login.defs` change what login does.
 
 - **`/run/utmp`**, **`/var/log/wtmp`**\
   The sessions that are open, and their history.
+
+- **`/run/user`**\
+  A folder for each user with a session. `/run/user-sessions` says whose sessions still last.
 
 - **`/var/log/btmp`**\
   Refused attempts. Only root can read this file.

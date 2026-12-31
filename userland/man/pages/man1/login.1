@@ -19,6 +19,9 @@ While /etc/nologin exists, only root can log in. Everyone gets the text of the f
 the answer does not tell whether a name exists.
 .PP
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
+.SS The folder of a session
+On Linux and Breenix the user gets the folder /run/user/UID with the first session, which XDG_RUNTIME_DIR names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and
+it is gone after the last session, whether that came from login or from sshd(8). For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.
 .SS With the rules of PAM
 Where a Linux or Breenix system has the folder /etc/pam.d or /usr/lib/pam.d, or the file /etc/pam.conf, the rules in
 .BR pam.d (5)
@@ -74,6 +77,9 @@ The highest user ID to keep in lastlog, and whether an unknown name is written t
 .TP
 .I /run/utmp, /var/log/wtmp
 The sessions that are open, and their history.
+.TP
+.I /run/user
+A folder for each user with a session. /run/user\-sessions says whose sessions still last.
 .TP
 .I /var/log/btmp
 Refused attempts. Only root can read this file.

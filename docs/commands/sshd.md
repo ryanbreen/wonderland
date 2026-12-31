@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 44 of its [45 tes
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -93,6 +93,8 @@ A server for everyone needs root. One that another account runs lets in that acc
 The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: [ssh(1)](ssh.md) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
 
 A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. With the client's display it has DISPLAY, and with ExposeAuthInfo yes `SSH_USER_AUTH`. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
+
+On Linux and Breenix, a server that runs as root makes the folder `/run/user/UID` for the user, which `XDG_RUNTIME_DIR` names, and takes it away after the last session. [login(1)](login.md) says more. Below a ChrootDirectory a session has none.
 
 With PermitUserEnvironment, the lines `NAME=VALUE` in `~/.ssh/environment` are in it as well. Blank lines and lines that start with # do not count.
 
