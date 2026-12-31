@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 54 of its [57 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 54 of its [58 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -429,7 +429,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   Run a command for each of these windows, users, or terminals. # alone is for all windows, and \* for all displays.
 
 - **`eval COMMAND...`**, **`echo [-n|-p] TEXT`**, **`sleep SECONDS`**, **`wall TEXT`**\
-  Run several lines, show a text, wait before the next line of a file, or tell all displays something.
+  Run several lines, show a text, wait before the next line of a file or of eval, or tell all displays something. In eval and in a file, what comes after a line that makes or chooses a window is for that window, as in eval "screen cat" "stuff text".
 
 ### Keys
 

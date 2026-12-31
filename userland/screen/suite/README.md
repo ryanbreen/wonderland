@@ -20,7 +20,7 @@ no prompt of a shell is in them, and the status line shows no clock.
 | `copy`, `copy-moves`, `copy-search`, `buffers`, `registers`, `hardcopy` | Copy mode, registers, each way to write and read the paste buffer, and what is written to files |
 | `status-line`, `caption`, `backtick`, `own-keys`, `mistakes`, `rc-mistake` | Configuration files, with mistakes in them |
 | `encodings`, `line` | Programs with 19 encodings and what is typed for some of them, and a window for a line with its breaks. The line is the terminal of another window, so each of the two shows what is typed in the other |
-| `query`, `stuff`, `log`, `exec`, `at-and-swap`, `sharing` | Scripts that command a session, logs, filters, and users |
+| `query`, `stuff`, `eval`, `log`, `exec`, `at-and-swap`, `sharing` | Scripts that command a session, logs, filters, and users |
 
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.
