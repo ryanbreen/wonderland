@@ -1,0 +1,591 @@
+0x00000: CTRL (Device control register)               0x081C0641
+       Invert Loss-Of-Signal:                         no
+       Receive flow control:                          enabled
+       Transmit flow control:                         disabled
+       VLAN mode:                                     disabled
+       Set link up:                                   1
+       D3COLD WakeUp capability advertisement:        enabled
+       Auto speed detect:                             disabled
+       Speed select:                                  1000Mb/s
+       Force speed:                                   no
+       Force duplex:                                  no
+0x00008: STATUS (Device status register)              0x00280783
+       Duplex:                                        full
+       Link up:                                       link config
+       Transmission:                                  on
+       DMA clock gating:                              disabled
+       TBI mode:                                      disabled
+       Link speed:                                    1000Mb/s
+       Bus type:                                      PCI Express
+0x00100: RCTL (Receive control register)              0x20202020
+       Receiver:                                      disabled
+       Store bad packets:                             disabled
+       Unicast promiscuous:                           disabled
+       Multicast promiscuous:                         disabled
+       Long packet:                                   enabled
+       Descriptor minimum threshold size:             1/2
+       Broadcast accept mode:                         ignore
+       VLAN filter:                                   disabled
+       Cononical form indicator:                      disabled
+       Discard pause frames:                          filtered
+       Pass MAC control frames:                       don't pass
+       Loopback mode:                                 normal
+       Receive buffer size:                           2048
+0x02808: RDLEN  (Receive desc length)                 0x89898989
+0x02810: RDH    (Receive desc head)                   0x8D8D8D8D
+0x02818: RDT    (Receive desc tail)                   0x91919191
+0x00400: TCTL (Transmit ctrl register)                0x26262626
+       Transmitter:                                   enabled
+       Pad short packets:                             disabled
+       Software XOFF Transmission:                    disabled
+       Re-transmit on late collision:                 disabled
+0x03808: TDLEN       (Transmit desc length)           0xDBDBDBDB
+0x03810: TDH         (Transmit desc head)             0xDFDFDFDF
+0x03818: TDT         (Transmit desc tail)             0xE3E3E3E3
+0x00018: CTRL_EXT    (Extended device control)        0x00000000
+0x00018: MDIC        (MDI control)                    0x00000000
+0x00024: SCTL        (SERDES ANA)                     0x00000000
+0x00034: CONNSW      (Copper/Fiber switch control)    0x00000000
+0x00038: VET         (VLAN Ether type)                0x00000000
+0x00E00: LEDCTL      (LED control)                    0x00000000
+0x01000: PBA         (Packet buffer allocation)       0x00000000
+0x01008: PBS         (Packet buffer size)             0x00000000
+0x01048: FRTIMER     (Free running timer)             0x00000000
+0x0104C: TCPTIMER    (TCP timer)                      0x00000000
+0x00010: EEC         (EEPROM/FLASH control)           0x00000000
+0x01580: EICR        (Extended interrupt cause)       0x00000000
+0x01520: EICS        (Extended interrupt cause set)   0x00000000
+0x01524: EIMS        (Extended interrup set/read)     0x00000000
+0x01528: EIMC        (Extended interrupt mask clear)  0x00000000
+0x0152C: EIAC        (Extended interrupt auto clear)  0x00000000
+0x01530: EIAM        (Extended interrupt auto mask)   0x00000000
+0x01500: ICR         (Interrupt cause read)           0x00000000
+0x01504: ICS         (Interrupt cause set)            0x00000000
+0x01508: IMS         (Interrupt mask set/read)        0x00000000
+0x0150C: IMC         (Interrupt mask clear)           0x00000000
+0x04100: IAC         (Interrupt assertion count)      0x00000000
+0x01510: IAM         (Interr acknowledge auto-mask)   0x00000000
+0x05AC0: IMIRVP      (Immed interr rx VLAN priority)  0x00000000
+0x00028: FCAL        (Flow control address low)       0x00000000
+0x0002C: FCAH        (Flow control address high)      0x00000000
+0x00170: FCTTV       (Flow control tx timer value)    0x00000000
+0x02160: FCRTL       (Flow control rx threshold low)  0x00000000
+0x02168: FCRTH       (Flow control rx threshold high) 0x00000000
+0x02460: FCRTV       (Flow control refresh threshold) 0x00000000
+0x05000: RXCSUM      (Receive checksum control)       0x21212121
+0x05004: RLPML       (Receive long packet max length) 0x22222222
+0x05008: RFCTL       (Receive filter control)         0x23232323
+0x05818: MRQC        (Multiple rx queues command)     0x24242424
+0x0581C: VMD_CTL     (VMDq control)                   0x25252525
+0x00404: TCTL_EXT    (Transmit control extended)      0x27272727
+0x00410: TIPG        (Transmit IPG)                   0x28282828
+0x03590: DTXCTL      (DMA tx control)                 0x29292929
+0x05800: WUC         (Wake up control)                0x2A2A2A2A
+0x05808: WUFC        (Wake up filter control)         0x2B2B2B2B
+0x05810: WUS         (Wake up status)                 0x2C2C2C2C
+0x05838: IPAV        (IP address valid)               0x2D2D2D2D
+0x05900: WUPL        (Wake up packet length)          0x2E2E2E2E
+0x04200: PCS_CFG     (PCS configuration 0)            0x2F2F2F2F
+0x04208: PCS_LCTL    (PCS link control)               0x30303030
+0x0420C: PCS_LSTS    (PCS link status)                0x31313131
+0x04218: PCS_ANADV   (AN advertisement)               0x32323232
+0x0421C: PCS_LPAB    (Link partner ability)           0x33333333
+0x04220: PCS_NPTX    (Next Page transmit)             0x34343434
+0x04224: PCS_LPABNP  (Link partner ability Next Page) 0x35353535
+0x04000: CRCERRS     (CRC error count)                0x36363636
+0x04004: ALGNERRC    (Alignment error count)          0x37373737
+0x04008: SYMERRS     (Symbol error count)             0x38383838
+0x0400C: RXERRC      (RX error count)                 0x39393939
+0x04010: MPC         (Missed packets count)           0x3A3A3A3A
+0x04014: SCC         (Single collision count)         0x3B3B3B3B
+0x04018: ECOL        (Excessive collisions count)     0x3C3C3C3C
+0x0401C: MCC         (Multiple collision count)       0x3D3D3D3D
+0x04020: LATECOL     (Late collisions count)          0x3E3E3E3E
+0x04028: COLC        (Collision count)                0x3F3F3F3F
+0x04030: DC          (Defer count)                    0x40404040
+0x04034: TNCRS       (Transmit with no CRS)           0x41414141
+0x04038: SEC         (Sequence error count)           0x42424242
+0x0403C: HTDPMC      (Host tx discrd pkts MAC count)  0x43434343
+0x04040: RLEC        (Receive length error count)     0x44444444
+0x04048: XONRXC      (XON received count)             0x45454545
+0x0404C: XONTXC      (XON transmitted count)          0x46464646
+0x04050: XOFFRXC     (XOFF received count)            0x47474747
+0x04054: XOFFTXC     (XOFF transmitted count)         0x48484848
+0x04058: FCRUC       (FC received unsupported count)  0x49494949
+0x0405C: PRC64       (Packets rx (64 B) count)        0x4A4A4A4A
+0x04060: PRC127      (Packets rx (65-127 B) count)    0x4B4B4B4B
+0x04064: PRC255      (Packets rx (128-255 B) count)   0x4C4C4C4C
+0x04068: PRC511      (Packets rx (256-511 B) count)   0x4D4D4D4D
+0x0406C: PRC1023     (Packets rx (512-1023 B) count)  0x4E4E4E4E
+0x04070: PRC1522     (Packets rx (1024-max B) count)  0x4F4F4F4F
+0x04074: GPRC        (Good packets received count)    0x50505050
+0x04078: BPRC        (Broadcast packets rx count)     0x51515151
+0x0407C: MPRC        (Multicast packets rx count)     0x52525252
+0x04080: GPTC        (Good packets tx count)          0x53535353
+0x04088: GORCL       (Good octets rx count lower)     0x54545454
+0x0408C: GORCH       (Good octets rx count upper)     0x55555555
+0x04090: GOTCL       (Good octets tx count lower)     0x56565656
+0x04094: GOTCH       (Good octets tx count upper)     0x57575757
+0x040A0: RNBC        (Receive no buffers count)       0x58585858
+0x040A4: RUC         (Receive undersize count)        0x59595959
+0x040A8: RFC         (Receive fragment count)         0x5A5A5A5A
+0x040AC: ROC         (Receive oversize count)         0x5B5B5B5B
+0x040B0: RJC         (Receive jabber count)           0x5C5C5C5C
+0x040B4: MGPRC       (Management packets rx count)    0x5D5D5D5D
+0x040B8: MGPDC       (Management pkts dropped count)  0x5E5E5E5E
+0x040BC: MGPTC       (Management packets tx count)    0x5F5F5F5F
+0x040C0: TORL        (Total octets received lower)    0x60606060
+0x040C4: TORH        (Total octets received upper)    0x61616161
+0x040C8: TOTL        (Total octets transmitted lower) 0x62626262
+0x040CC: TOTH        (Total octets transmitted upper) 0x63636363
+0x040D0: TPR         (Total packets received)         0x64646464
+0x040D4: TPT         (Total packets transmitted)      0x65656565
+0x040D8: PTC64       (Packets tx (64 B) count)        0x66666666
+0x040DC: PTC127      (Packets tx (65-127 B) count)    0x67676767
+0x040E0: PTC255      (Packets tx (128-255 B) count)   0x68686868
+0x040E4: PTC511      (Packets tx (256-511 B) count)   0x69696969
+0x040E8: PTC1023     (Packets tx (512-1023 B) count)  0x6A6A6A6A
+0x040EC: PTC1522     (Packets tx (> 1024 B) count)    0x6B6B6B6B
+0x040F0: MPTC        (Multicast packets tx count)     0x6C6C6C6C
+0x040F4: BPTC        (Broadcast packets tx count)     0x6D6D6D6D
+0x040F8: TSCTC       (TCP segment context tx count)   0x6E6E6E6E
+0x04100: IAC         (Interrupt assertion count)      0x6F6F6F6F
+0x04104: RPTHC       (Rx packets to host count)       0x70707070
+0x04118: HGPTC       (Host good packets tx count)     0x71717171
+0x04128: HGORCL      (Host good octets rx cnt lower)  0x72727272
+0x0412C: HGORCH      (Host good octets rx cnt upper)  0x73737373
+0x04130: HGOTCL      (Host good octets tx cnt lower)  0x74747474
+0x04134: HGOTCH      (Host good octets tx cnt upper)  0x75757575
+0x04138: LENNERS     (Length error count)             0x76767676
+0x04228: SCVPC       (SerDes/SGMII code viol pkt cnt) 0x77777777
+0x0A018: HRMPC       (Header redir missed pkt count)  0x78787878
+0x0280C: SRRCTL0     (Split and replic rx ctl0)       0x79797979
+0x0290C: SRRCTL1     (Split and replic rx ctl1)       0x7A7A7A7A
+0x02A0C: SRRCTL2     (Split and replic rx ctl2)       0x7B7B7B7B
+0x02B0C: SRRCTL3     (Split and replic rx ctl3)       0x7C7C7C7C
+0x05480: PSRTYPE0    (Packet split receive type0)     0x7D7D7D7D
+0x05484: PSRTYPE1    (Packet split receive type1)     0x7E7E7E7E
+0x05488: PSRTYPE2    (Packet split receive type2)     0x7F7F7F7F
+0x0548C: PSRTYPE3    (Packet split receive type3)     0x80808080
+0x02800: RDBAL0      (Rx desc base addr low0)         0x81818181
+0x02900: RDBAL1      (Rx desc base addr low1)         0x82828282
+0x02A00: RDBAL2      (Rx desc base addr low2)         0x83838383
+0x02B00: RDBAL3      (Rx desc base addr low3)         0x84848484
+0x02804: RDBAH0      (Rx desc base addr high0)        0x85858585
+0x02904: RDBAH1      (Rx desc base addr high1)        0x86868686
+0x02A04: RDBAH2      (Rx desc base addr high2)        0x87878787
+0x02B04: RDBAH3      (Rx desc base addr high3)        0x88888888
+0x02808: RDLEN0      (Rx descriptor length0)          0x89898989
+0x02908: RDLEN1      (Rx descriptor length1)          0x8A8A8A8A
+0x02A08: RDLEN2      (Rx descriptor length2)          0x8B8B8B8B
+0x02B08: RDLEN3      (Rx descriptor length3)          0x8C8C8C8C
+0x02810: RDH0        (Rx descriptor head0)            0x8D8D8D8D
+0x02910: RDH1        (Rx descriptor head1)            0x8E8E8E8E
+0x02A10: RDH2        (Rx descriptor head2)            0x8F8F8F8F
+0x02B10: RDH3        (Rx descriptor head3)            0x90909090
+0x02818: RDT0        (Rx descriptor tail0)            0x91919191
+0x02918: RDT1        (Rx descriptor tail1)            0x92929292
+0x02A18: RDT2        (Rx descriptor tail2)            0x93939393
+0x02B18: RDT3        (Rx descriptor tail3)            0x94949494
+0x02828: RXDCTL0     (Rx descriptor control0)         0x95959595
+0x02928: RXDCTL1     (Rx descriptor control1)         0x96969696
+0x02A28: RXDCTL2     (Rx descriptor control2)         0x97979797
+0x02B28: RXDCTL3     (Rx descriptor control3)         0x98989898
+0x01680: EITR0       (Interrupt throttle0)            0x99999999
+0x01684: EITR1       (Interrupt throttle1)            0x9A9A9A9A
+0x01688: EITR2       (Interrupt throttle2)            0x9B9B9B9B
+0x0168C: EITR3       (Interrupt throttle3)            0x9C9C9C9C
+0x01690: EITR4       (Interrupt throttle4)            0x9D9D9D9D
+0x01694: EITR5       (Interrupt throttle5)            0x9E9E9E9E
+0x01698: EITR6       (Interrupt throttle6)            0x9F9F9F9F
+0x0169C: EITR7       (Interrupt throttle7)            0xA0A0A0A0
+0x016A0: EITR8       (Interrupt throttle8)            0xA1A1A1A1
+0x016A4: EITR9       (Interrupt throttle9)            0xA2A2A2A2
+0x05A80: IMIR0       (Immediate interrupt Rx0)        0xA3A3A3A3
+0x05A84: IMIR1       (Immediate interrupt Rx1)        0xA4A4A4A4
+0x05A88: IMIR2       (Immediate interrupt Rx2)        0xA5A5A5A5
+0x05A8C: IMIR3       (Immediate interrupt Rx3)        0xA6A6A6A6
+0x05A90: IMIR4       (Immediate interrupt Rx4)        0xA7A7A7A7
+0x05A94: IMIR5       (Immediate interrupt Rx5)        0xA8A8A8A8
+0x05A98: IMIR6       (Immediate interrupt Rx6)        0xA9A9A9A9
+0x05A9C: IMIR7       (Immediate interrupt Rx7)        0xAAAAAAAA
+0x05AA0: IMIREXT0    (Immediate interr Rx extended0)  0xABABABAB
+0x05AA4: IMIREXT1    (Immediate interr Rx extended1)  0xACACACAC
+0x05AA8: IMIREXT2    (Immediate interr Rx extended2)  0xADADADAD
+0x05AAC: IMIREXT3    (Immediate interr Rx extended3)  0xAEAEAEAE
+0x05AB0: IMIREXT4    (Immediate interr Rx extended4)  0xAFAFAFAF
+0x05AB4: IMIREXT5    (Immediate interr Rx extended5)  0xB0B0B0B0
+0x05AB8: IMIREXT6    (Immediate interr Rx extended6)  0xB1B1B1B1
+0x05ABC: IMIREXT7    (Immediate interr Rx extended7)  0xB2B2B2B2
+0x05400: RAL00       (Receive address low00)          0xB3B3B3B3
+0x05408: RAL01       (Receive address low01)          0xB4B4B4B4
+0x05410: RAL02       (Receive address low02)          0xB5B5B5B5
+0x05418: RAL03       (Receive address low03)          0xB6B6B6B6
+0x05420: RAL04       (Receive address low04)          0xB7B7B7B7
+0x05428: RAL05       (Receive address low05)          0xB8B8B8B8
+0x05430: RAL06       (Receive address low06)          0xB9B9B9B9
+0x05438: RAL07       (Receive address low07)          0xBABABABA
+0x05440: RAL08       (Receive address low08)          0xBBBBBBBB
+0x05448: RAL09       (Receive address low09)          0xBCBCBCBC
+0x05450: RAL10       (Receive address low10)          0xBDBDBDBD
+0x05458: RAL11       (Receive address low11)          0xBEBEBEBE
+0x05460: RAL12       (Receive address low12)          0xBFBFBFBF
+0x05468: RAL13       (Receive address low13)          0xC0C0C0C0
+0x05470: RAL14       (Receive address low14)          0xC1C1C1C1
+0x05478: RAL15       (Receive address low15)          0xC2C2C2C2
+0x05404: RAH00       (Receive address high00)         0xC3C3C3C3
+0x0540C: RAH01       (Receive address high01)         0xC4C4C4C4
+0x05414: RAH02       (Receive address high02)         0xC5C5C5C5
+0x0541C: RAH03       (Receive address high03)         0xC6C6C6C6
+0x05424: RAH04       (Receive address high04)         0xC7C7C7C7
+0x0542C: RAH05       (Receive address high05)         0xC8C8C8C8
+0x05434: RAH06       (Receive address high06)         0xC9C9C9C9
+0x0543C: RAH07       (Receive address high07)         0xCACACACA
+0x05444: RAH08       (Receive address high08)         0xCBCBCBCB
+0x0544C: RAH09       (Receive address high09)         0xCCCCCCCC
+0x05454: RAH10       (Receive address high10)         0xCDCDCDCD
+0x0545C: RAH11       (Receive address high11)         0xCECECECE
+0x05464: RAH12       (Receive address high12)         0xCFCFCFCF
+0x0546C: RAH13       (Receive address high13)         0xD0D0D0D0
+0x05474: RAH14       (Receive address high14)         0xD1D1D1D1
+0x0547C: RAH15       (Receive address high15)         0xD2D2D2D2
+0x03800: TDBAL0      (Tx desc base address low0)      0xD3D3D3D3
+0x03900: TDBAL1      (Tx desc base address low1)      0xD4D4D4D4
+0x03A00: TDBAL2      (Tx desc base address low2)      0xD5D5D5D5
+0x03B00: TDBAL3      (Tx desc base address low3)      0xD6D6D6D6
+0x03804: TDBAH0      (Tx desc base address high0)     0xD7D7D7D7
+0x03904: TDBAH1      (Tx desc base address high1)     0xD8D8D8D8
+0x03A04: TDBAH2      (Tx desc base address high2)     0xD9D9D9D9
+0x03B04: TDBAH3      (Tx desc base address high3)     0xDADADADA
+0x03808: TDLEN0      (Tx descriptor length0)          0xDBDBDBDB
+0x03908: TDLEN1      (Tx descriptor length1)          0xDCDCDCDC
+0x03A08: TDLEN2      (Tx descriptor length2)          0xDDDDDDDD
+0x03B08: TDLEN3      (Tx descriptor length3)          0xDEDEDEDE
+0x03810: TDH0        (Transmit descriptor head0)      0xDFDFDFDF
+0x03910: TDH1        (Transmit descriptor head1)      0xE0E0E0E0
+0x03A10: TDH2        (Transmit descriptor head2)      0xE1E1E1E1
+0x03B10: TDH3        (Transmit descriptor head3)      0xE2E2E2E2
+0x03818: TDT0        (Transmit descriptor tail0)      0xE3E3E3E3
+0x03918: TDT1        (Transmit descriptor tail1)      0xE4E4E4E4
+0x03A18: TDT2        (Transmit descriptor tail2)      0xE5E5E5E5
+0x03B18: TDT3        (Transmit descriptor tail3)      0xE6E6E6E6
+0x03828: TXDCTL0     (Transmit descriptor control0)   0xE7E7E7E7
+0x03928: TXDCTL1     (Transmit descriptor control1)   0xE8E8E8E8
+0x03A28: TXDCTL2     (Transmit descriptor control2)   0xE9E9E9E9
+0x03B28: TXDCTL3     (Transmit descriptor control3)   0xEAEAEAEA
+0x03838: TDWBAL0     (Tx desc complete wb addr low0)  0xEBEBEBEB
+0x03938: TDWBAL1     (Tx desc complete wb addr low1)  0xECECECEC
+0x03A38: TDWBAL2     (Tx desc complete wb addr low2)  0xEDEDEDED
+0x03B38: TDWBAL3     (Tx desc complete wb addr low3)  0xEEEEEEEE
+0x0383C: TDWBAH0     (Tx desc complete wb addr hi0)   0xEFEFEFEF
+0x0393C: TDWBAH1     (Tx desc complete wb addr hi1)   0xF0F0F0F0
+0x03A3C: TDWBAH2     (Tx desc complete wb addr hi2)   0xF1F1F1F1
+0x03B3C: TDWBAH3     (Tx desc complete wb addr hi3)   0xF2F2F2F2
+0x03814: DCA_TXCTRL0 (Tx DCA control0)                0xF3F3F3F3
+0x03914: DCA_TXCTRL1 (Tx DCA control1)                0xF4F4F4F4
+0x03A14: DCA_TXCTRL2 (Tx DCA control2)                0xF5F5F5F5
+0x03B14: DCA_TXCTRL3 (Tx DCA control3)                0xF6F6F6F6
+0x05840: IP4AT0      (IPv4 address table0)            0xF7F7F7F7
+0x05848: IP4AT1      (IPv4 address table1)            0xF8F8F8F8
+0x05850: IP4AT2      (IPv4 address table2)            0xF9F9F9F9
+0x05858: IP4AT3      (IPv4 address table3)            0xFAFAFAFA
+0x05880: IP6AT0      (IPv6 address table0)            0xFBFBFBFB
+0x05884: IP6AT1      (IPv6 address table1)            0xFCFCFCFC
+0x05888: IP6AT2      (IPv6 address table2)            0xFDFDFDFD
+0x0588C: IP6AT3      (IPv6 address table3)            0xFEFEFEFE
+0x05A00: WUPM00      (Wake up packet memory00)        0xFFFFFFFF
+0x05A04: WUPM01      (Wake up packet memory01)        0x01010100
+0x05A08: WUPM02      (Wake up packet memory02)        0x02020201
+0x05A0C: WUPM03      (Wake up packet memory03)        0x03030302
+0x05A10: WUPM04      (Wake up packet memory04)        0x04040403
+0x05A14: WUPM05      (Wake up packet memory05)        0x05050504
+0x05A18: WUPM06      (Wake up packet memory06)        0x06060605
+0x05A1C: WUPM07      (Wake up packet memory07)        0x07070706
+0x05A20: WUPM08      (Wake up packet memory08)        0x08080807
+0x05A24: WUPM09      (Wake up packet memory09)        0x09090908
+0x05A28: WUPM10      (Wake up packet memory10)        0x0A0A0A09
+0x05A2C: WUPM11      (Wake up packet memory11)        0x0B0B0B0A
+0x05A30: WUPM12      (Wake up packet memory12)        0x0C0C0C0B
+0x05A34: WUPM13      (Wake up packet memory13)        0x0D0D0D0C
+0x05A38: WUPM14      (Wake up packet memory14)        0x0E0E0E0D
+0x05A3C: WUPM15      (Wake up packet memory15)        0x0F0F0F0E
+0x05A40: WUPM16      (Wake up packet memory16)        0x1010100F
+0x05A44: WUPM17      (Wake up packet memory17)        0x11111110
+0x05A48: WUPM18      (Wake up packet memory18)        0x12121211
+0x05A4C: WUPM19      (Wake up packet memory19)        0x13131312
+0x05A50: WUPM20      (Wake up packet memory20)        0x14141413
+0x05A54: WUPM21      (Wake up packet memory21)        0x15151514
+0x05A58: WUPM22      (Wake up packet memory22)        0x16161615
+0x05A5C: WUPM23      (Wake up packet memory23)        0x17171716
+0x05A60: WUPM24      (Wake up packet memory24)        0x18181817
+0x05A64: WUPM25      (Wake up packet memory25)        0x19191918
+0x05A68: WUPM26      (Wake up packet memory26)        0x1A1A1A19
+0x05A6C: WUPM27      (Wake up packet memory27)        0x1B1B1B1A
+0x05A70: WUPM28      (Wake up packet memory28)        0x1C1C1C1B
+0x05A74: WUPM29      (Wake up packet memory29)        0x1D1D1D1C
+0x05A78: WUPM30      (Wake up packet memory30)        0x1E1E1E1D
+0x05A7C: WUPM31      (Wake up packet memory31)        0x1F1F1F1E
+0x09000: FFMT000     (Flexible filter mask table000)  0x2020201F
+0x09008: FFMT001     (Flexible filter mask table001)  0x21212120
+0x09010: FFMT002     (Flexible filter mask table002)  0x22222221
+0x09018: FFMT003     (Flexible filter mask table003)  0x23232322
+0x09020: FFMT004     (Flexible filter mask table004)  0x24242423
+0x09028: FFMT005     (Flexible filter mask table005)  0x25252524
+0x09030: FFMT006     (Flexible filter mask table006)  0x26262625
+0x09038: FFMT007     (Flexible filter mask table007)  0x27272726
+0x09040: FFMT008     (Flexible filter mask table008)  0x28282827
+0x09048: FFMT009     (Flexible filter mask table009)  0x29292928
+0x09050: FFMT010     (Flexible filter mask table010)  0x2A2A2A29
+0x09058: FFMT011     (Flexible filter mask table011)  0x2B2B2B2A
+0x09060: FFMT012     (Flexible filter mask table012)  0x2C2C2C2B
+0x09068: FFMT013     (Flexible filter mask table013)  0x2D2D2D2C
+0x09070: FFMT014     (Flexible filter mask table014)  0x2E2E2E2D
+0x09078: FFMT015     (Flexible filter mask table015)  0x2F2F2F2E
+0x09080: FFMT016     (Flexible filter mask table016)  0x3030302F
+0x09088: FFMT017     (Flexible filter mask table017)  0x31313130
+0x09090: FFMT018     (Flexible filter mask table018)  0x32323231
+0x09098: FFMT019     (Flexible filter mask table019)  0x33333332
+0x090A0: FFMT020     (Flexible filter mask table020)  0x34343433
+0x090A8: FFMT021     (Flexible filter mask table021)  0x35353534
+0x090B0: FFMT022     (Flexible filter mask table022)  0x36363635
+0x090B8: FFMT023     (Flexible filter mask table023)  0x37373736
+0x090C0: FFMT024     (Flexible filter mask table024)  0x38383837
+0x090C8: FFMT025     (Flexible filter mask table025)  0x39393938
+0x090D0: FFMT026     (Flexible filter mask table026)  0x3A3A3A39
+0x090D8: FFMT027     (Flexible filter mask table027)  0x3B3B3B3A
+0x090E0: FFMT028     (Flexible filter mask table028)  0x3C3C3C3B
+0x090E8: FFMT029     (Flexible filter mask table029)  0x3D3D3D3C
+0x090F0: FFMT030     (Flexible filter mask table030)  0x3E3E3E3D
+0x090F8: FFMT031     (Flexible filter mask table031)  0x3F3F3F3E
+0x09100: FFMT032     (Flexible filter mask table032)  0x4040403F
+0x09108: FFMT033     (Flexible filter mask table033)  0x41414140
+0x09110: FFMT034     (Flexible filter mask table034)  0x42424241
+0x09118: FFMT035     (Flexible filter mask table035)  0x43434342
+0x09120: FFMT036     (Flexible filter mask table036)  0x44444443
+0x09128: FFMT037     (Flexible filter mask table037)  0x45454544
+0x09130: FFMT038     (Flexible filter mask table038)  0x46464645
+0x09138: FFMT039     (Flexible filter mask table039)  0x47474746
+0x09140: FFMT040     (Flexible filter mask table040)  0x48484847
+0x09148: FFMT041     (Flexible filter mask table041)  0x49494948
+0x09150: FFMT042     (Flexible filter mask table042)  0x4A4A4A49
+0x09158: FFMT043     (Flexible filter mask table043)  0x4B4B4B4A
+0x09160: FFMT044     (Flexible filter mask table044)  0x4C4C4C4B
+0x09168: FFMT045     (Flexible filter mask table045)  0x4D4D4D4C
+0x09170: FFMT046     (Flexible filter mask table046)  0x4E4E4E4D
+0x09178: FFMT047     (Flexible filter mask table047)  0x4F4F4F4E
+0x09180: FFMT048     (Flexible filter mask table048)  0x5050504F
+0x09188: FFMT049     (Flexible filter mask table049)  0x51515150
+0x09190: FFMT050     (Flexible filter mask table050)  0x52525251
+0x09198: FFMT051     (Flexible filter mask table051)  0x53535352
+0x091A0: FFMT052     (Flexible filter mask table052)  0x54545453
+0x091A8: FFMT053     (Flexible filter mask table053)  0x55555554
+0x091B0: FFMT054     (Flexible filter mask table054)  0x56565655
+0x091B8: FFMT055     (Flexible filter mask table055)  0x57575756
+0x091C0: FFMT056     (Flexible filter mask table056)  0x58585857
+0x091C8: FFMT057     (Flexible filter mask table057)  0x59595958
+0x091D0: FFMT058     (Flexible filter mask table058)  0x5A5A5A59
+0x091D8: FFMT059     (Flexible filter mask table059)  0x5B5B5B5A
+0x091E0: FFMT060     (Flexible filter mask table060)  0x5C5C5C5B
+0x091E8: FFMT061     (Flexible filter mask table061)  0x5D5D5D5C
+0x091F0: FFMT062     (Flexible filter mask table062)  0x5E5E5E5D
+0x091F8: FFMT063     (Flexible filter mask table063)  0x5F5F5F5E
+0x09200: FFMT064     (Flexible filter mask table064)  0x6060605F
+0x09208: FFMT065     (Flexible filter mask table065)  0x61616160
+0x09210: FFMT066     (Flexible filter mask table066)  0x62626261
+0x09218: FFMT067     (Flexible filter mask table067)  0x63636362
+0x09220: FFMT068     (Flexible filter mask table068)  0x64646463
+0x09228: FFMT069     (Flexible filter mask table069)  0x65656564
+0x09230: FFMT070     (Flexible filter mask table070)  0x66666665
+0x09238: FFMT071     (Flexible filter mask table071)  0x67676766
+0x09240: FFMT072     (Flexible filter mask table072)  0x68686867
+0x09248: FFMT073     (Flexible filter mask table073)  0x69696968
+0x09250: FFMT074     (Flexible filter mask table074)  0x6A6A6A69
+0x09258: FFMT075     (Flexible filter mask table075)  0x6B6B6B6A
+0x09260: FFMT076     (Flexible filter mask table076)  0x6C6C6C6B
+0x09268: FFMT077     (Flexible filter mask table077)  0x6D6D6D6C
+0x09270: FFMT078     (Flexible filter mask table078)  0x6E6E6E6D
+0x09278: FFMT079     (Flexible filter mask table079)  0x6F6F6F6E
+0x09280: FFMT080     (Flexible filter mask table080)  0x7070706F
+0x09288: FFMT081     (Flexible filter mask table081)  0x71717170
+0x09290: FFMT082     (Flexible filter mask table082)  0x72727271
+0x09298: FFMT083     (Flexible filter mask table083)  0x73737372
+0x092A0: FFMT084     (Flexible filter mask table084)  0x74747473
+0x092A8: FFMT085     (Flexible filter mask table085)  0x75757574
+0x092B0: FFMT086     (Flexible filter mask table086)  0x76767675
+0x092B8: FFMT087     (Flexible filter mask table087)  0x77777776
+0x092C0: FFMT088     (Flexible filter mask table088)  0x78787877
+0x092C8: FFMT089     (Flexible filter mask table089)  0x79797978
+0x092D0: FFMT090     (Flexible filter mask table090)  0x7A7A7A79
+0x092D8: FFMT091     (Flexible filter mask table091)  0x7B7B7B7A
+0x092E0: FFMT092     (Flexible filter mask table092)  0x7C7C7C7B
+0x092E8: FFMT093     (Flexible filter mask table093)  0x7D7D7D7C
+0x092F0: FFMT094     (Flexible filter mask table094)  0x7E7E7E7D
+0x092F8: FFMT095     (Flexible filter mask table095)  0x7F7F7F7E
+0x09300: FFMT096     (Flexible filter mask table096)  0x8080807F
+0x09308: FFMT097     (Flexible filter mask table097)  0x81818180
+0x09310: FFMT098     (Flexible filter mask table098)  0x82828281
+0x09318: FFMT099     (Flexible filter mask table099)  0x83838382
+0x09320: FFMT100     (Flexible filter mask table100)  0x84848483
+0x09328: FFMT101     (Flexible filter mask table101)  0x85858584
+0x09330: FFMT102     (Flexible filter mask table102)  0x86868685
+0x09338: FFMT103     (Flexible filter mask table103)  0x87878786
+0x09340: FFMT104     (Flexible filter mask table104)  0x88888887
+0x09348: FFMT105     (Flexible filter mask table105)  0x89898988
+0x09350: FFMT106     (Flexible filter mask table106)  0x8A8A8A89
+0x09358: FFMT107     (Flexible filter mask table107)  0x8B8B8B8A
+0x09360: FFMT108     (Flexible filter mask table108)  0x8C8C8C8B
+0x09368: FFMT109     (Flexible filter mask table109)  0x8D8D8D8C
+0x09370: FFMT110     (Flexible filter mask table110)  0x8E8E8E8D
+0x09378: FFMT111     (Flexible filter mask table111)  0x8F8F8F8E
+0x09380: FFMT112     (Flexible filter mask table112)  0x9090908F
+0x09388: FFMT113     (Flexible filter mask table113)  0x91919190
+0x09390: FFMT114     (Flexible filter mask table114)  0x92929291
+0x09398: FFMT115     (Flexible filter mask table115)  0x93939392
+0x093A0: FFMT116     (Flexible filter mask table116)  0x94949493
+0x093A8: FFMT117     (Flexible filter mask table117)  0x95959594
+0x093B0: FFMT118     (Flexible filter mask table118)  0x96969695
+0x093B8: FFMT119     (Flexible filter mask table119)  0x97979796
+0x093C0: FFMT120     (Flexible filter mask table120)  0x98989897
+0x093C8: FFMT121     (Flexible filter mask table121)  0x99999998
+0x093D0: FFMT122     (Flexible filter mask table122)  0x9A9A9A99
+0x093D8: FFMT123     (Flexible filter mask table123)  0x9B9B9B9A
+0x093E0: FFMT124     (Flexible filter mask table124)  0x9C9C9C9B
+0x093E8: FFMT125     (Flexible filter mask table125)  0x9D9D9D9C
+0x093F0: FFMT126     (Flexible filter mask table126)  0x9E9E9E9D
+0x093F8: FFMT127     (Flexible filter mask table127)  0x9F9F9F9E
+0x09800: FFVT000     (Flexible filter value table000) 0xA0A0A09F
+0x09808: FFVT001     (Flexible filter value table001) 0xA1A1A1A0
+0x09810: FFVT002     (Flexible filter value table002) 0xA2A2A2A1
+0x09818: FFVT003     (Flexible filter value table003) 0xA3A3A3A2
+0x09820: FFVT004     (Flexible filter value table004) 0xA4A4A4A3
+0x09828: FFVT005     (Flexible filter value table005) 0xA5A5A5A4
+0x09830: FFVT006     (Flexible filter value table006) 0xA6A6A6A5
+0x09838: FFVT007     (Flexible filter value table007) 0xA7A7A7A6
+0x09840: FFVT008     (Flexible filter value table008) 0xA8A8A8A7
+0x09848: FFVT009     (Flexible filter value table009) 0xA9A9A9A8
+0x09850: FFVT010     (Flexible filter value table010) 0xAAAAAAA9
+0x09858: FFVT011     (Flexible filter value table011) 0xABABABAA
+0x09860: FFVT012     (Flexible filter value table012) 0xACACACAB
+0x09868: FFVT013     (Flexible filter value table013) 0xADADADAC
+0x09870: FFVT014     (Flexible filter value table014) 0xAEAEAEAD
+0x09878: FFVT015     (Flexible filter value table015) 0xAFAFAFAE
+0x09880: FFVT016     (Flexible filter value table016) 0xB0B0B0AF
+0x09888: FFVT017     (Flexible filter value table017) 0xB1B1B1B0
+0x09890: FFVT018     (Flexible filter value table018) 0xB2B2B2B1
+0x09898: FFVT019     (Flexible filter value table019) 0xB3B3B3B2
+0x098A0: FFVT020     (Flexible filter value table020) 0xB4B4B4B3
+0x098A8: FFVT021     (Flexible filter value table021) 0xB5B5B5B4
+0x098B0: FFVT022     (Flexible filter value table022) 0xB6B6B6B5
+0x098B8: FFVT023     (Flexible filter value table023) 0xB7B7B7B6
+0x098C0: FFVT024     (Flexible filter value table024) 0xB8B8B8B7
+0x098C8: FFVT025     (Flexible filter value table025) 0xB9B9B9B8
+0x098D0: FFVT026     (Flexible filter value table026) 0xBABABAB9
+0x098D8: FFVT027     (Flexible filter value table027) 0xBBBBBBBA
+0x098E0: FFVT028     (Flexible filter value table028) 0xBCBCBCBB
+0x098E8: FFVT029     (Flexible filter value table029) 0xBDBDBDBC
+0x098F0: FFVT030     (Flexible filter value table030) 0xBEBEBEBD
+0x098F8: FFVT031     (Flexible filter value table031) 0xBFBFBFBE
+0x09900: FFVT032     (Flexible filter value table032) 0xC0C0C0BF
+0x09908: FFVT033     (Flexible filter value table033) 0xC1C1C1C0
+0x09910: FFVT034     (Flexible filter value table034) 0xC2C2C2C1
+0x09918: FFVT035     (Flexible filter value table035) 0xC3C3C3C2
+0x09920: FFVT036     (Flexible filter value table036) 0xC4C4C4C3
+0x09928: FFVT037     (Flexible filter value table037) 0xC5C5C5C4
+0x09930: FFVT038     (Flexible filter value table038) 0xC6C6C6C5
+0x09938: FFVT039     (Flexible filter value table039) 0xC7C7C7C6
+0x09940: FFVT040     (Flexible filter value table040) 0xC8C8C8C7
+0x09948: FFVT041     (Flexible filter value table041) 0xC9C9C9C8
+0x09950: FFVT042     (Flexible filter value table042) 0xCACACAC9
+0x09958: FFVT043     (Flexible filter value table043) 0xCBCBCBCA
+0x09960: FFVT044     (Flexible filter value table044) 0xCCCCCCCB
+0x09968: FFVT045     (Flexible filter value table045) 0xCDCDCDCC
+0x09970: FFVT046     (Flexible filter value table046) 0xCECECECD
+0x09978: FFVT047     (Flexible filter value table047) 0xCFCFCFCE
+0x09980: FFVT048     (Flexible filter value table048) 0xD0D0D0CF
+0x09988: FFVT049     (Flexible filter value table049) 0xD1D1D1D0
+0x09990: FFVT050     (Flexible filter value table050) 0xD2D2D2D1
+0x09998: FFVT051     (Flexible filter value table051) 0xD3D3D3D2
+0x099A0: FFVT052     (Flexible filter value table052) 0xD4D4D4D3
+0x099A8: FFVT053     (Flexible filter value table053) 0xD5D5D5D4
+0x099B0: FFVT054     (Flexible filter value table054) 0xD6D6D6D5
+0x099B8: FFVT055     (Flexible filter value table055) 0xD7D7D7D6
+0x099C0: FFVT056     (Flexible filter value table056) 0xD8D8D8D7
+0x099C8: FFVT057     (Flexible filter value table057) 0xD9D9D9D8
+0x099D0: FFVT058     (Flexible filter value table058) 0xDADADAD9
+0x099D8: FFVT059     (Flexible filter value table059) 0xDBDBDBDA
+0x099E0: FFVT060     (Flexible filter value table060) 0xDCDCDCDB
+0x099E8: FFVT061     (Flexible filter value table061) 0xDDDDDDDC
+0x099F0: FFVT062     (Flexible filter value table062) 0xDEDEDEDD
+0x099F8: FFVT063     (Flexible filter value table063) 0xDFDFDFDE
+0x09A00: FFVT064     (Flexible filter value table064) 0xE0E0E0DF
+0x09A08: FFVT065     (Flexible filter value table065) 0xE1E1E1E0
+0x09A10: FFVT066     (Flexible filter value table066) 0xE2E2E2E1
+0x09A18: FFVT067     (Flexible filter value table067) 0xE3E3E3E2
+0x09A20: FFVT068     (Flexible filter value table068) 0xE4E4E4E3
+0x09A28: FFVT069     (Flexible filter value table069) 0xE5E5E5E4
+0x09A30: FFVT070     (Flexible filter value table070) 0xE6E6E6E5
+0x09A38: FFVT071     (Flexible filter value table071) 0xE7E7E7E6
+0x09A40: FFVT072     (Flexible filter value table072) 0xE8E8E8E7
+0x09A48: FFVT073     (Flexible filter value table073) 0xE9E9E9E8
+0x09A50: FFVT074     (Flexible filter value table074) 0xEAEAEAE9
+0x09A58: FFVT075     (Flexible filter value table075) 0xEBEBEBEA
+0x09A60: FFVT076     (Flexible filter value table076) 0xECECECEB
+0x09A68: FFVT077     (Flexible filter value table077) 0xEDEDEDEC
+0x09A70: FFVT078     (Flexible filter value table078) 0xEEEEEEED
+0x09A78: FFVT079     (Flexible filter value table079) 0xEFEFEFEE
+0x09A80: FFVT080     (Flexible filter value table080) 0xF0F0F0EF
+0x09A88: FFVT081     (Flexible filter value table081) 0xF1F1F1F0
+0x09A90: FFVT082     (Flexible filter value table082) 0xF2F2F2F1
+0x09A98: FFVT083     (Flexible filter value table083) 0xF3F3F3F2
+0x09AA0: FFVT084     (Flexible filter value table084) 0xF4F4F4F3
+0x09AA8: FFVT085     (Flexible filter value table085) 0xF5F5F5F4
+0x09AB0: FFVT086     (Flexible filter value table086) 0xF6F6F6F5
+0x09AB8: FFVT087     (Flexible filter value table087) 0xF7F7F7F6
+0x09AC0: FFVT088     (Flexible filter value table088) 0xF8F8F8F7
+0x09AC8: FFVT089     (Flexible filter value table089) 0xF9F9F9F8
+0x09AD0: FFVT090     (Flexible filter value table090) 0xFAFAFAF9
+0x09AD8: FFVT091     (Flexible filter value table091) 0xFBFBFBFA
+0x09AE0: FFVT092     (Flexible filter value table092) 0xFCFCFCFB
+0x09AE8: FFVT093     (Flexible filter value table093) 0xFDFDFDFC
+0x09AF0: FFVT094     (Flexible filter value table094) 0xFEFEFEFD
+0x09AF8: FFVT095     (Flexible filter value table095) 0xFFFFFFFE
+0x09B00: FFVT096     (Flexible filter value table096) 0x010100FF
+0x09B08: FFVT097     (Flexible filter value table097) 0x02020200
+0x09B10: FFVT098     (Flexible filter value table098) 0x03030301
+0x09B18: FFVT099     (Flexible filter value table099) 0x04040402
+0x09B20: FFVT100     (Flexible filter value table100) 0x05050503
+0x09B28: FFVT101     (Flexible filter value table101) 0x06060604
+0x09B30: FFVT102     (Flexible filter value table102) 0x07070705
+0x09B38: FFVT103     (Flexible filter value table103) 0x08080806
+0x09B40: FFVT104     (Flexible filter value table104) 0x09090907
+0x09B48: FFVT105     (Flexible filter value table105) 0x0A0A0A08
+0x09B50: FFVT106     (Flexible filter value table106) 0x0B0B0B09
+0x09B58: FFVT107     (Flexible filter value table107) 0x0C0C0C0A
+0x09B60: FFVT108     (Flexible filter value table108) 0x0D0D0D0B
+0x09B68: FFVT109     (Flexible filter value table109) 0x0E0E0E0C
+0x09B70: FFVT110     (Flexible filter value table110) 0x0F0F0F0D
+0x09B78: FFVT111     (Flexible filter value table111) 0x1010100E
+0x09B80: FFVT112     (Flexible filter value table112) 0x1111110F
+0x09B88: FFVT113     (Flexible filter value table113) 0x12121210
+0x09B90: FFVT114     (Flexible filter value table114) 0x13131311
+0x09B98: FFVT115     (Flexible filter value table115) 0x14141412
+0x09BA0: FFVT116     (Flexible filter value table116) 0x15151513
+0x09BA8: FFVT117     (Flexible filter value table117) 0x16161614
+0x09BB0: FFVT118     (Flexible filter value table118) 0x17171715
+0x09BB8: FFVT119     (Flexible filter value table119) 0x18181816
+0x09BC0: FFVT120     (Flexible filter value table120) 0x19191917
+0x09BC8: FFVT121     (Flexible filter value table121) 0x1A1A1A18
+0x09BD0: FFVT122     (Flexible filter value table122) 0x1B1B1B19
+0x09BD8: FFVT123     (Flexible filter value table123) 0x1C1C1C1A
+0x09BE0: FFVT124     (Flexible filter value table124) 0x1D1D1D1B
+0x09BE8: FFVT125     (Flexible filter value table125) 0x1E1E1E1C
+0x09BF0: FFVT126     (Flexible filter value table126) 0x1F1F1F1D
+0x09BF8: FFVT127     (Flexible filter value table127) 0x2020201E
+0x05F00: FFLT0       (Flexible filter length table0)  0x2121211F
+0x05F08: FFLT1       (Flexible filter length table1)  0x22222220
+0x05F10: FFLT2       (Flexible filter length table2)  0x23232321
+0x05F18: FFLT3       (Flexible filter length table3)  0x24242422
+0x03410: TDFH        (Tx data FIFO head)              0x25252523
+0x03418: TDFT        (Tx data FIFO tail)              0x26262624
+0x03420: TDFHS       (Tx data FIFO head saved)        0x27272725
+0x03430: TDFPC       (Tx data FIFO packet count)      0x28282826

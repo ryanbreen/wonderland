@@ -1,0 +1,18 @@
+[ {
+        "ifname": "eth0",
+        "rx-max": 4096,
+        "rx-mini-max": 0,
+        "rx-jumbo-max": 0,
+        "tx-max": 4096,
+        "tx-push-buff-max-len": 224,
+        "rx": 256,
+        "rx-mini": 0,
+        "rx-jumbo": 0,
+        "tx": 512,
+        "rx-buf-len": 2048,
+        "cqe-size": 64,
+        "tx-push": true,
+        "rx-push": false,
+        "tx-push-buf-len": 96,
+        "tcp-data-split": "on"
+    } ]

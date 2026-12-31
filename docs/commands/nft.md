@@ -4,7 +4,7 @@
 
 Set, show, and change the rules of the firewall.
 
-Compared with **nftables 1.1.3**, the version in Debian 13, in 486 of its [522 test cases](../../userland/nft/suite).
+Compared with **nftables 1.1.3**, the version in Debian 13, in 490 of its [522 test cases](../../userland/nft/suite).
 
 **Where it works:** Linux: yes · macOS: only checks files (`-c`) · FreeBSD: only checks files (`-c`) · Breenix: yes, without objects and some statements
 

@@ -1,0 +1,15 @@
+
+PHY for eth0:
+PHY index: 1
+Driver name: drv
+PHY device name: phy1
+Downstream SFP bus name: sfp-1
+Upstream type: mac
+
+PHY for eth0:
+PHY index: 2
+Driver name: drv2
+PHY device name: phy2
+Upstream type: phy
+Upstream PHY index: 1
+Upstream SFP name: sfp-1

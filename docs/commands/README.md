@@ -801,7 +801,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [OpenSSL](#openssl) · [rsync](#rsync) · [nftables](#nftables) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [tcpdump](#tcpdump) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [OpenSSL](#openssl) · [rsync](#rsync) · [nftables](#nftables) · [iproute2](#iproute2) · [ethtool](#ethtool) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [tcpdump](#tcpdump) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
 
 ### curl
 
@@ -866,6 +866,10 @@ The rules of the firewall.
 
 - [`ip`](ip.md): Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnels, and network namespaces
 - [`ss`](ss.md): Show sockets
+
+### ethtool
+
+- [`ethtool`](ethtool.md): Show how a network port runs, or set it
 
 ### net-tools
 
