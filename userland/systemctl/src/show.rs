@@ -61,6 +61,12 @@ pub fn show(options: &Options, system: &System, names: &[&str]) -> io::Result<u8
     Ok(0)
 }
 
+/// What the table and svc(8) say of a service on this system, beside what init says of it as a unit.
+pub fn table(system: &System, name: &str) -> Properties {
+    let service = system.find(name);
+    service.map_or_else(Vec::new, |service| of(&Options::default(), system, service))
+}
+
 fn of(options: &Options, system: &System, service: &Service) -> Properties {
     let yes = |yes: bool| if yes { "yes" } else { "no" }.to_owned();
     let active = service.active();

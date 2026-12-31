@@ -4,7 +4,7 @@ use super::{manager::refused, manager::Manager, manager::Row, page, times, Did, 
 use crate::{list::table, safe};
 use bu_dbus::Value;
 use bu_json::Json;
-use std::{cmp::Ordering, fmt::Write};
+use std::{cmp::Ordering, fmt::Write, time::Duration};
 
 /// The states of loading, which --type takes as well.
 pub const LOADS: &[&str] = &[
@@ -614,6 +614,15 @@ pub fn timers(o: &Options, words: &[&str]) -> Did<u8> {
         }
         return print_json(o, &all);
     }
+    if manager.is_init() {
+        // For people, the jobs of cron are among them.
+        for (next, table, command) in crate::timers::cron(o.all, words) {
+            let next = next.map(|at| at * times::SECOND);
+            let key = next.unwrap_or(u64::MAX);
+            rows.push((key, table, next, None, command, false, None));
+        }
+        rows.sort();
+    }
     let now = times::now();
     let stamp = |at: Option<u64>| at.map_or("-".into(), |at| times::Stamp::Pretty.show(at));
     let rows = rows.into_iter().map(|(_, unit, next, last, triggers, ..)| {
@@ -771,6 +780,7 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
 pub fn is(o: &Options, words: &[&str], good: &[&str], bad: u8) -> Did<u8> {
     let mut manager = Manager::open(o)?;
     let names = manager.names(o, words, "service")?;
+    manager.look(&names);
     let mut any = false;
     let mut some = false;
     for name in names {
@@ -822,7 +832,7 @@ pub fn running(o: &Options) -> Did<u8> {
         return say("offline");
     }
     let mut manager = Manager::open(o)?;
-    if o.wait {
+    if o.wait && !manager.is_init() {
         // First the signals, and then the state, so that none is missed.
         let asked = manager.listen(false);
         if let Err(e) = asked.and_then(|()| manager.call("Subscribe", vec![])) {
@@ -840,8 +850,12 @@ pub fn running(o: &Options) -> Did<u8> {
         if !o.wait || !["initializing", "starting"].contains(&&*state) {
             return say(&state);
         }
+        if manager.is_init() {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         loop {
-            match manager.link.bus.signal(None) {
+            match manager.bus().and_then(|bus| bus.signal(None)) {
                 Ok(Some(signal)) if signal.member.as_deref() == Some("StartupFinished") => break,
                 // A manager that begins anew has another state.
                 Ok(Some(signal)) if bu_dbus::lost(&signal) => break,

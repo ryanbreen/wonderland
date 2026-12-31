@@ -1,10 +1,11 @@
 //! systemctl for the systemd of a Linux system: over D-Bus where its service manager runs, by
-//! org.freedesktop.systemd1(5), and with the unit files alone where it does not.
+//! org.freedesktop.systemd1(5), and with the unit files alone where it does not. On Breenix, init
+//! is the service manager, and takes requests on a socket of its own.
 use crate::{safe, NAME};
 use bu_opt::{Arg, Spec};
 use bu_unit::Scope;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
 };
@@ -13,6 +14,7 @@ mod act;
 mod edit;
 mod files;
 pub mod help;
+mod init;
 mod lists;
 mod log;
 mod manager;
@@ -105,6 +107,10 @@ impl Options {
     fn here(&self) -> bool {
         self.place.machine == Machine::This
     }
+    /// Whether Breenix's init is the service manager, and takes unit files.
+    fn breenix(&self) -> bool {
+        self.here() && init::here()
+    }
     fn user(&self) -> bool {
         self.place.scope == Scope::User
     }
@@ -121,6 +127,106 @@ impl Options {
                 self.global() || wanted || offline() || (!self.user() && !booted())
             }
         }
+    }
+
+    /// Refuses what Breenix's init has nothing for, and tells what to use.
+    fn known(&self, verb: &str) -> Did<()> {
+        const USER: &str = "init has the services of the system and none of a user";
+        const LOADER: &str = "init tells the boot loader nothing";
+        let options = [
+            (self.user(), "user", USER),
+            (self.global(), "global", USER),
+            (
+                self.transaction,
+                "show-transaction",
+                "init tells how the job of each NAME ended, and of no others",
+            ),
+            (
+                self.kill_value.is_some(),
+                "kill-value",
+                "init sends a signal without a value",
+            ),
+            (self.marked, "marked", "init has no marks on units"),
+            (
+                self.when.is_some(),
+                "when",
+                "use shutdown(8), which takes a time",
+            ),
+            (
+                self.message.is_some(),
+                "message",
+                "use shutdown(8), which sends one",
+            ),
+            (self.reboot_argument.is_some(), "reboot-argument", LOADER),
+            (self.firmware, "firmware-setup", LOADER),
+            (self.menu.is_some(), "boot-loader-menu", LOADER),
+            (self.entry.is_some(), "boot-loader-entry", LOADER),
+        ];
+        if let Some((_, option, why)) = options.iter().find(|(given, ..)| *given) {
+            return fail(format!("{NAME}: no --{option}: {why}"));
+        }
+        const EDIT: &str = "use 'systemctl edit NAME', and then restart it";
+        const OTHER: &[(&str, &str)] = &[
+            ("set-property", EDIT),
+            ("bind", EDIT),
+            ("mount-image", EDIT),
+            ("freeze", "use 'systemctl kill -s STOP NAME'"),
+            ("thaw", "use 'systemctl kill -s CONT NAME'"),
+            ("clean", "init keeps no files for units but their logs in /var/log"),
+            ("show-environment", "units have the variables that their files name"),
+            ("set-environment", "use Environment= in the file of the unit"),
+            ("unset-environment", "use UnsetEnvironment= in the file of the unit"),
+            ("import-environment", "use Environment= in the file of the unit"),
+            ("daemon-reexec", "init runs until the next start of the system; daemon-reload reads the unit files again"),
+            ("service-watchdogs", "use WatchdogSec= in the file of the unit"),
+        ];
+        const SAME: [&str; 13] = [
+            "suspend",
+            "hibernate",
+            "hybrid-sleep",
+            "suspend-then-hibernate",
+            "sleep",
+            "kexec",
+            "soft-reboot",
+            "switch-root",
+            "exit",
+            "log-level",
+            "log-target",
+            "service-log-level",
+            "service-log-target",
+        ];
+        let same = crate::REFUSED
+            .iter()
+            .filter(|(known, _)| SAME.contains(known));
+        match OTHER.iter().chain(same).find(|(known, _)| *known == verb) {
+            Some((_, why)) => fail(format!("{NAME}: no {verb}: {why}")),
+            None => Ok(()),
+        }
+    }
+
+    /// The same options for what is shown of init's table.
+    fn table(&self) -> Did<crate::Options> {
+        let format = match &*self.output {
+            "" => Ok(bu_journal::Format::default()),
+            name => crate::format(name),
+        };
+        Ok(crate::Options {
+            states: self.states.clone(),
+            all: self.all,
+            lines: self.lines,
+            format: format.or_else(fail)?,
+            full: self.full,
+            plain: self.plain,
+            stamp: match self.stamp {
+                Stamp::Unix => crate::Stamp::Unix,
+                Stamp::Utc | Stamp::MicroUtc => crate::Stamp::Utc,
+                Stamp::Pretty | Stamp::Micro => crate::Stamp::Pretty,
+            },
+            force: self.force > 0,
+            quiet: self.quiet,
+            pager: self.pager,
+            ..crate::Options::default()
+        })
     }
 
     /// Refuses what a verb cannot do at this place.
@@ -589,19 +695,51 @@ const MANY: usize = usize::MAX;
 pub fn speaks(args: &[OsString]) -> bool {
     let table: Vec<_> = crate::OPTIONS.iter().chain(MORE).copied().collect();
     let parsed = bu_opt::getopt_native(&table, args).ok();
-    let root = parsed.and_then(|parsed| {
+    let root = parsed.as_ref().and_then(|parsed| {
         let mut roots = parsed.options.iter().rev().filter(|o| o.name == "root");
         roots.next().and_then(|root| root.value).map(PathBuf::from)
     });
     match root.filter(|root| !root.as_os_str().is_empty()) {
-        Some(root) => !root.join("etc/breenix/services").exists(),
-        None => cfg!(target_os = "linux") && !bu_service::here(),
+        Some(root) if root.join("etc/breenix/services").exists() => {
+            parsed.is_some_and(|parsed| about_files(&root, &parsed.operands))
+        }
+        Some(_) => true,
+        None => init::here() || cfg!(target_os = "linux") && !bu_service::here(),
     }
 }
 
-/// Whether the service manager of the system is systemd: sd_booted(3).
+/// Whether a command for the files of a Breenix below another root means unit files, and not the
+/// services of the table there.
+fn about_files(root: &Path, operands: &[&OsStr]) -> bool {
+    let words: Vec<_> = operands.iter().map(|word| word.to_string_lossy()).collect();
+    let Some((verb, names)) = words.split_first() else {
+        return false;
+    };
+    let old = [
+        "enable",
+        "disable",
+        "reenable",
+        "is-enabled",
+        "list-unit-files",
+    ];
+    let files = VERBS
+        .iter()
+        .any(|(known, _, _, on)| known == verb && *on == Files);
+    if !files || &**verb == "is-system-running" {
+        return false;
+    }
+    let units = bu_unit::Units::new(Some(root), Scope::System).ok();
+    let has = |word: &str| {
+        let name = bu_unit::Name::new(&bu_unit::meant(word, "service").name);
+        name.zip(units.as_ref())
+            .is_some_and(|(name, units)| units.has(&name).unwrap_or(true))
+    };
+    !old.contains(&&**verb) || names.iter().any(|name| has(name))
+}
+
+/// Whether there is a service manager for unit files: Breenix's init, or systemd by sd_booted(3).
 fn booted() -> bool {
-    std::fs::symlink_metadata("/run/systemd/system").is_ok_and(|data| data.is_dir())
+    init::here() || std::fs::symlink_metadata("/run/systemd/system").is_ok_and(|data| data.is_dir())
 }
 
 /// Whether what runs here is not the system that the files belong to, as in a chroot.
@@ -633,6 +771,12 @@ pub fn can_reload(unit: &str) -> bool {
     let unit = bu_unit::meant(unit, "service").name;
     let can = manager.ask_unit(&unit, "CanReload").ok();
     can.and_then(|can| can.truth()) == Some(true)
+}
+
+/// Whether Breenix's init has a unit file or a service with this name.
+pub fn has(name: &str) -> bool {
+    let unit = bu_unit::meant(name, "service").name;
+    init::here() && init::of(&unit).is_ok_and(|said| said.get("LoadState") == "loaded")
 }
 
 /// Whether the system has started, and nothing in it has failed.
@@ -667,6 +811,9 @@ fn run(o: &Options, words: &[String]) -> Did<u8> {
     }
     if words.len() > *most {
         return fail("Too many arguments.");
+    }
+    if o.breenix() {
+        o.known(verb)?;
     }
     o.allow(verb, *on, words)?;
     if *on == Files {

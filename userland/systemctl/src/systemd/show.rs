@@ -1,6 +1,6 @@
 //! `show`: the properties of units, jobs, and the manager, one to a line for programs.
 use super::{
-    lists,
+    init, lists,
     manager::{refused, Manager, Properties},
     page, status, times, Did, Options,
 };
@@ -11,9 +11,12 @@ pub fn show(o: &Options, words: &[&str]) -> Did<u8> {
     let mut text = String::new();
     let mut status = 0;
     if words.is_empty() && o.types.is_empty() && o.states.is_empty() {
-        match manager.own() {
-            Ok(own) => print(o, &own, &mut text),
-            Err(e) => return refused("Failed to get properties", &e),
+        let done = match manager.is_init() {
+            true => init::own().map(|own| said(o, &own, &mut text)),
+            false => manager.own().map(|own| print(o, &own, &mut text)),
+        };
+        if let Err(e) = done {
+            return refused("Failed to get properties", &e);
         }
         page(o, &text)?;
         return Ok(0);
@@ -44,21 +47,36 @@ pub fn show(o: &Options, words: &[&str]) -> Did<u8> {
             }
         }
     }
+    manager.look(&paths);
     for (n, path) in paths.iter().enumerate() {
-        let own = match manager.properties(path) {
-            Ok(own) => own,
-            Err(e) => {
-                page(o, &text)?;
-                return refused("Failed to get properties", &e);
-            }
+        let mut part = String::new();
+        let done = match manager.is_init() {
+            true => manager.said(path).map(|own| said(o, &own, &mut part)),
+            false => manager
+                .properties(path)
+                .map(|own| print(o, &own, &mut part)),
         };
+        if let Err(e) = done {
+            page(o, &text)?;
+            return refused("Failed to get properties", &e);
+        }
         if n > 0 {
             text.push('\n');
         }
-        print(o, &own, &mut text);
+        text += &part;
     }
     page(o, &text)?;
     Ok(status)
+}
+
+/// What Breenix's init says, which has the form of lines already.
+fn said(o: &Options, own: &init::Said, out: &mut String) {
+    for (name, text) in own.lines(&o.properties, o.stamp, o.all) {
+        match o.value {
+            true => *out += &format!("{text}\n"),
+            false => *out += &format!("{name}={text}\n"),
+        }
+    }
 }
 
 fn print(o: &Options, own: &Properties, out: &mut String) {

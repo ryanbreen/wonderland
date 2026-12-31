@@ -87,6 +87,10 @@ pub fn power(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if o.dry_run {
         return Ok(0);
     }
+    if o.breenix() && is_stop(verb) {
+        // Init ends the system by itself, and with --force without stopping what runs.
+        return crate::act::down(&o.table()?, verb).or(Err(1));
+    }
     if forced(o, verb) {
         return now(verb, argument);
     }
