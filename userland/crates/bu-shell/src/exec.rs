@@ -598,6 +598,9 @@ impl Shell {
     fn answer(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
         if pipeline.bang {
             self.guard(|shell| shell.stages(pipeline, false))?;
+            if self.dash {
+                self.check_signals()?;
+            }
             self.status = (self.status == 0).into();
             return Ok(());
         }
@@ -729,6 +732,7 @@ impl Shell {
                     if i == 0 && detached {
                         read_nothing();
                     }
+                    self.guarded &= foreground || !self.dash;
                     for (end, fd) in [(input, 0), (writer, 1)] {
                         if let Some(end) = end {
                             // The pipe's own number closes on exec or here.
@@ -770,6 +774,9 @@ impl Shell {
 
     /// Run a child's part and leave the process.
     pub fn finish_child(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> ! {
+        if self.dash && self.from_string && self.scripts.is_empty() {
+            self.own.read = 1;
+        }
         // A `break` or `return` ends at the edge of the child.
         let _ = run(self);
         self.run_exit_trap();
@@ -1390,7 +1397,11 @@ impl Shell {
         if self.dash {
             // A signal waits for the end of the commands around the subshell.
             let ends = self.status != 0 && !self.guarded && self.option(Opt::ErrExit);
-            return if ends { Err(Unwind::Exit) } else { Ok(()) };
+            if !ends {
+                return Ok(());
+            }
+            self.check_signals()?;
+            return Err(Unwind::Exit);
         }
         self.check()
     }

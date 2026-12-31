@@ -150,7 +150,7 @@ pub fn run(shell: &mut Shell, input: &mut Input) -> Flow {
         shell.count_turn();
         let command = parser::Parser::new(input, shell).complete_command();
         // The lines of a text are not those of the file that has it.
-        if !input.is_text() {
+        if !input.is_text() || input.own {
             shell.own.read = input.line;
         }
         if let Some(unwind) = shell.unwind.take() {
