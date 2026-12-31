@@ -3,6 +3,7 @@ addressfamily any
 listenaddress [::]:99
 listenaddress 0.0.0.0:99
 usepam no
+pamservicename sshd
 logingracetime 60
 x11displayoffset 10
 maxauthtries 1

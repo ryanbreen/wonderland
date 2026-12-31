@@ -171,7 +171,7 @@ programs in one folder and the suites in another, as for `--all`, and then
 
 ```sh
 root_guest=root@freebsd.example
-ssh "$root_guest" 'pw groupadd adm; pw groupadd users; echo "127.0.0.1 $(hostname)" >> /etc/hosts'
+ssh "$root_guest" 'pw groupadd users; pw groupadd adm; echo "127.0.0.1 $(hostname)" >> /etc/hosts'
 ssh "$root_guest" ./breplay --root --all bin userland work-root
 ```
 
