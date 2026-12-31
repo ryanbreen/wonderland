@@ -88,6 +88,14 @@ fn a_signature_alone_keeps_the_checker_of_ext2_away() {
     xfs[..8].copy_from_slice(b"XFSB\0\0\x10\0");
     xfs[88..92].copy_from_slice(&4u32.to_be_bytes());
     xfs[100..104].copy_from_slice(&[0xb4, 0xb5, 2, 0]);
+    // These have to say more than their names.
+    let (mut log, mut ocfs2, mut gfs2) = ([0; 304], [0; 256], [0; 64]);
+    log[..12].copy_from_slice(b"\xfe\xed\xba\xbe\0\0\0\x01\0\0\0\x02");
+    log[303] = 1;
+    ocfs2[..6].copy_from_slice(b"OCFSV2");
+    ocfs2[248] = 10;
+    gfs2[..8].copy_from_slice(b"\x01\x16\x19\x70\0\0\0\x01");
+    gfs2[24..40].copy_from_slice(b"\0\0\x07\x0a\0\0\x07\x6c\0\0\0\0\0\0\x10\0");
     let last = SIZE - 64 * 1024;
     let signs: &[(&str, u64, &[u8])] = &[
         ("xfs", 0, &xfs),
@@ -118,7 +126,7 @@ fn a_signature_alone_keeps_the_checker_of_ext2_away() {
         ("minix", 1040, b"\x13\x8f"),
         ("squashfs3", 0, b"hsqs"),
         ("squashfs", 0, b"hsqs\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x04"),
-        ("squashfs", 0, b"sqsh"),
+        ("squashfs3", 0, b"sqsh"),
         ("btrfs", 0x1_0040, b"_BHRfS_M"),
         ("btrfs", 64 * MIB + 0x40, b"_BHRfS_M"),
         ("exfat", 3, b"EXFAT   "),
@@ -144,6 +152,12 @@ fn a_signature_alone_keeps_the_checker_of_ext2_away() {
         ("jffs2", 0, b"\x85\x19"),
         ("ubi", 0, b"UBI#"),
         ("ubifs", 0, b"\x31\x18\x10\x06"),
+        ("bfs", 0, b"\xce\xfa\xad\x1b\0\x0e\0\0\0\0\x10"),
+        ("drbd", SIZE - 4036, b"\x83\x74\x02\x6d"),
+        ("vdo", 0, b"dmvdo001"),
+        ("xfs_external_log", 0, &log),
+        ("ocfs2", 2048, &ocfs2),
+        ("gfs2", 65536, &gfs2),
     ];
     let mut wrong = Vec::new();
     for &(kind, at, bytes) in signs {

@@ -79,8 +79,8 @@ pub fn contents(
     Ok(volume.is_some() || !found.is_empty())
 }
 
-/// The kinds that `bu_probe` does not read, by their magic numbers alone, which is
-/// enough to ask before they are lost.
+/// Kinds by their magic numbers alone, although `bu_probe` does not know them or
+/// finds that their headers are not whole. It is enough to ask before they are lost.
 pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
     // ZFS keeps its uberblocks from 128 KiB up to 256 KiB.
     let mut start = vec![0; 256 << 10];
@@ -94,7 +94,10 @@ pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
         }
     }
     let magic = |at: usize, bytes: &[u8]| start[at..].starts_with(bytes);
-    let known: [(&str, usize, &[u8]); 9] = [
+    let known: [(&str, usize, &[u8]); 10] = [
+        // An ext volume whose change by tune2fs -I or resize2fs was cut short. It has no magic
+        // number until e2fsck has finished that, and all files are still there.
+        ("ext4", 1024 + 0x284, b"WLswitch"),
         // Apple's Technical Note TN1150, "HFS Plus Volume Format", and its "Apple
         // File System Reference".
         ("hfsplus", 1024, b"H+\0\x04"),
@@ -154,6 +157,7 @@ mod tests {
             ("zfs_member", 0x3fc00, b"\0\0\0\0\0\xba\xb1\x0c"),
             ("reiserfs", 0x10034, b"ReIsEr2Fs"),
             ("BitLocker", 3, b"-FVE-FS-"),
+            ("ext4", 1024 + 0x284, b"WLswitch"),
         ] {
             let mut image = vec![0; at + bytes.len() + 100];
             std::fs::write(&path, &image).unwrap();

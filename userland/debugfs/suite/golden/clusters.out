@@ -1,0 +1,111 @@
+debugfs: ls -l
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     11   40700 (2)      0      0   12288 14-Nov-2023 22:13 lost+found
+     12   40755 (2)      0      0    1024 14-Nov-2023 22:13 dir
+     19  120777 (7)      0      0       7 14-Nov-2023 22:13 link
+     20  100644 (1)      0      0    3492 14-Nov-2023 22:13 numbers
+     21  100644 (1)      0      0      51 14-Nov-2023 22:13 short
+
+debugfs: stat numbers
+Inode: 20   Type: regular    Mode:  0644   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 3492
+File ACL: 0
+Links: 1   Blockcount: 8
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b35c2f8:00000000 -- Thu Dec 31 02:50:32 2026
+ atime: 0x6b35c2f8:00000000 -- Thu Dec 31 02:50:32 2026
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+EXTENTS:
+(0-3):80-83
+debugfs: write data new
+Allocated inode: 22
+debugfs: stat new
+Inode: 22   Type: regular    Mode:  0644   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 5000
+File ACL: 0
+Links: 1   Blockcount: 16
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+EXTENTS:
+(0-4):88-92
+debugfs: mkdir made
+debugfs: stat made
+Inode: 23   Type: directory    Mode:  0755   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1024
+File ACL: 0
+Links: 2   Blockcount: 8
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+EXTENTS:
+(0):96
+debugfs: rm numbers
+
+debugfs: stats -h
+Filesystem volume name:   <none>
+Last mounted on:          <not available>
+Filesystem UUID:          12345678-1234-1234-1234-123456789001
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype extent flex_bg sparse_super large_file huge_file dir_nlink extra_isize bigalloc
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              64
+Block count:              512
+Reserved block count:     25
+Overhead clusters:        7
+Free blocks:              416
+Free inodes:              42
+First block:              0
+Block size:               1024
+Cluster size:             4096
+Blocks per group:         32768
+Clusters per group:       8192
+Inodes per group:         64
+Inode blocks per group:   16
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      22345678-1234-1234-1234-123456789001
+Directories:              5
+debugfs: icheck 60 90
+Block	Inode number
+60	16
+90	22
+debugfs: testb 80 8
+Block 80 not in use
+Block 81 not in use
+Block 82 not in use
+Block 83 not in use
+Block 84 marked in use
+Block 85 marked in use
+Block 86 marked in use
+Block 87 marked in use

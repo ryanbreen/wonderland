@@ -1,0 +1,10 @@
+ls -l
+stat numbers
+write data new
+stat new
+mkdir made
+stat made
+rm numbers
+stats -h
+icheck 60 90
+testb 80 8
