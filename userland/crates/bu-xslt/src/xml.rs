@@ -1022,7 +1022,10 @@ impl Reader<'_> {
         list: &[Own],
         declared: impl Fn() -> D,
     ) -> Result<(), Fault> {
-        let has_types = declared().next().is_some();
+        let types = declared().count();
+        let has_types = types > 0;
+        // Each one is looked for among the others.
+        self.meter.work(types * (types + list.len()) / 16)?;
         let mut all: Vec<(&str, Cow<'_, str>, bool)> = Vec::with_capacity(list.len());
         for own in list {
             let name = &text[own.name.clone()];

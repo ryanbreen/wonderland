@@ -2,6 +2,7 @@
 use super::{walk::*, *};
 use crate::{
     number,
+    order::merge,
     run::{Runner, KEPT},
     tree::*,
 };
@@ -125,17 +126,39 @@ impl<'a> Runner<'a> {
         }
     }
     /// The text of a node.
-    pub fn text_at(&self, node: Node) -> &str {
+    pub fn text_at(&self, node: Node) -> Result<&str, Fault> {
         let tree = self.tree(node);
-        match node.space {
+        Ok(match node.space {
             0 => tree.text(node.at),
             _ => self
                 .names
-                .text(tree.spaces(node.at)[node.space as usize - 1].1),
-        }
+                .text(self.spaces(tree, node.at)?[node.space as usize - 1].1),
+        })
     }
-    fn number_at(&self, node: Node) -> f64 {
-        number_of(self.text_at(node))
+    /// All namespaces of an element.
+    pub fn spaces(&self, tree: &Tree, at: u32) -> Result<Vec<(Word, Word)>, Fault> {
+        let count = tree.count_of_spaces(tree.item(at).scope);
+        self.meter.work(count * count / 32)?;
+        Ok(tree.spaces(at))
+    }
+    /// The nodes in a node, without its attributes.
+    pub fn children(&self, node: Node) -> Result<Vec<Node>, Fault> {
+        let tree = self.tree(node);
+        self.meter.work((tree.inside(node.at) - node.at) as usize)?;
+        let children: Vec<Node> = tree.children(node.at).map(|at| node.beside(at)).collect();
+        self.meter.work(children.len())?;
+        Ok(children)
+    }
+    fn number_at(&self, node: Node) -> Result<f64, Fault> {
+        self.number_in(self.text_at(node)?)
+    }
+    fn number_in(&self, text: &str) -> Result<f64, Fault> {
+        self.meter.work(text.len() / 16)?;
+        Ok(number_of(text))
+    }
+    fn is_same(&self, one: &str, other: &str) -> Result<bool, Fault> {
+        self.meter.work(one.len().min(other.len()) / 64)?;
+        Ok(one == other)
     }
     /// A text of this length has to fit into the memory that is left.
     pub fn room(&self, size: usize) -> Result<(), Fault> {
@@ -222,11 +245,12 @@ impl<'a> Runner<'a> {
             Function::Boolean => self.truth(&words[0], here)?,
             Function::Contains => {
                 let (whole, part) = (self.text(&words[0], here)?, self.text(&words[1], here)?);
-                self.meter.work(whole.len() / 16)?;
+                self.meter.work((whole.len() + part.len()) / 16)?;
                 whole.contains(&*part)
             }
             Function::StartsWith => {
                 let (whole, part) = (self.text(&words[0], here)?, self.text(&words[1], here)?);
+                self.meter.work(part.len() / 64)?;
                 whole.starts_with(&*part)
             }
             Function::Lang => {
@@ -237,6 +261,7 @@ impl<'a> Runner<'a> {
                 let mut at = here.node.at;
                 let mut found = None;
                 while let (Some(name), None) = (name, found) {
+                    self.meter.work((tree.inside(at) - at) as usize)?;
                     found = tree.attribute(at, name);
                     at = tree.item(at).parent;
                     if at == NONE {
@@ -274,20 +299,16 @@ impl<'a> Runner<'a> {
             (Some(one), Some(other)) => self.compare_nodes(sign, &one, &other),
             (Some(nodes), None) => self.compare_with(sign, &nodes, &other, false),
             (None, Some(nodes)) => self.compare_with(sign, &nodes, &one, true),
-            _ => {
-                let numbers = (self.as_number(&one), self.as_number(&other));
-                Ok(match (&one, &other) {
-                    _ if is_order => holds(sign, numbers.0, numbers.1),
-                    (Value::Truth(_), _) | (_, Value::Truth(_)) => {
-                        let truths = (self.as_truth(&one), self.as_truth(&other));
-                        (truths.0 == truths.1) == (sign == Sign::Equal)
-                    }
-                    (Value::Text(one), Value::Text(other)) => {
-                        (one == other) == (sign == Sign::Equal)
-                    }
-                    _ => holds(sign, numbers.0, numbers.1),
-                })
-            }
+            _ => Ok(match (&one, &other) {
+                (Value::Truth(_), _) | (_, Value::Truth(_)) if !is_order => {
+                    let truths = (self.as_truth(&one), self.as_truth(&other));
+                    (truths.0 == truths.1) == (sign == Sign::Equal)
+                }
+                (Value::Text(one), Value::Text(other)) if !is_order => {
+                    self.is_same(one, other)? == (sign == Sign::Equal)
+                }
+                _ => holds(sign, self.as_number(&one)?, self.as_number(&other)?),
+            }),
         }
     }
     fn as_truth(&self, value: &Value) -> bool {
@@ -299,23 +320,35 @@ impl<'a> Runner<'a> {
             Value::Tree(_) => true,
         }
     }
-    pub fn as_number(&self, value: &Value) -> f64 {
+    pub fn as_number(&self, value: &Value) -> Result<f64, Fault> {
         match value {
-            Value::Truth(truth) => f64::from(u8::from(*truth)),
-            Value::Number(number) => *number,
-            Value::Text(text) => number_of(text),
-            Value::Nodes(nodes) => nodes.first().map_or(f64::NAN, |node| self.number_at(*node)),
+            Value::Truth(truth) => Ok(f64::from(u8::from(*truth))),
+            Value::Number(number) => Ok(*number),
+            Value::Text(text) => self.number_in(text),
+            Value::Nodes(nodes) => match nodes.first() {
+                Some(node) => self.number_at(*node),
+                None => Ok(f64::NAN),
+            },
             Value::Tree(root) => self.number_at(*root),
         }
     }
-    pub fn as_text(&self, value: &Value) -> Rc<str> {
-        match value {
+    pub fn as_text(&self, value: &Value) -> Result<Rc<str>, Fault> {
+        Ok(match value {
             Value::Truth(truth) => if *truth { "true" } else { "false" }.into(),
             Value::Number(number) => text_of(*number).into(),
             Value::Text(text) => text.clone(),
-            Value::Nodes(nodes) => nodes.first().map_or("", |node| self.text_at(*node)).into(),
-            Value::Tree(root) => self.text_at(*root).into(),
-        }
+            Value::Nodes(nodes) => match nodes.first() {
+                Some(node) => self.copied(*node)?,
+                None => "".into(),
+            },
+            Value::Tree(root) => self.copied(*root)?,
+        })
+    }
+    /// The text of a node, for itself.
+    pub fn copied(&self, node: Node) -> Result<Rc<str>, Fault> {
+        let text = self.text_at(node)?;
+        self.room(text.len())?;
+        Ok(text.into())
     }
     /// Whether there are two nodes, one of each list, for which it holds.
     fn compare_nodes(&self, sign: Sign, one: &[Node], other: &[Node]) -> Result<bool, Fault> {
@@ -324,34 +357,55 @@ impl<'a> Runner<'a> {
             return Ok(false);
         }
         match sign {
-            Sign::Equal if one.len() * other.len() < 32 => Ok(one.iter().any(|one| {
-                let text = self.text_at(*one);
-                other.iter().any(|other| self.text_at(*other) == text)
-            })),
+            Sign::Equal if one.len() * other.len() < 32 => {
+                for one in one {
+                    let text = self.text_at(*one)?;
+                    for other in other {
+                        if self.is_same(self.text_at(*other)?, text)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
             Sign::Equal => {
-                let texts: HashSet<&str> = one.iter().map(|one| self.text_at(*one)).collect();
-                Ok(other
-                    .iter()
-                    .any(|other| texts.contains(self.text_at(*other))))
+                let mut texts = HashSet::new();
+                for one in one {
+                    let text = self.text_at(*one)?;
+                    self.meter.work(text.len() / 16)?;
+                    texts.insert(text);
+                }
+                for other in other {
+                    let text = self.text_at(*other)?;
+                    self.meter.work(text.len() / 16)?;
+                    if texts.contains(text) {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
             Sign::Other => {
                 // Only where all are the same there are no two that are not.
-                let text = self.text_at(one[0]);
-                Ok(one
-                    .iter()
-                    .chain(other)
-                    .any(|own| self.text_at(*own) != text))
+                let text = self.text_at(one[0])?;
+                for own in one.iter().chain(other) {
+                    if !self.is_same(self.text_at(*own)?, text)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
             _ => {
                 let ends = |list: &[Node]| {
-                    let numbers = list.iter().map(|node| self.number_at(*node));
-                    let numbers = numbers.filter(|number| !number.is_nan());
-                    let start = (f64::INFINITY, f64::NEG_INFINITY, false);
-                    numbers.fold(start, |(least, most, _), own| {
-                        (least.min(own), most.max(own), true)
-                    })
+                    let mut ends = (f64::INFINITY, f64::NEG_INFINITY, false);
+                    for node in list {
+                        let own = self.number_at(*node)?;
+                        if !own.is_nan() {
+                            ends = (ends.0.min(own), ends.1.max(own), true);
+                        }
+                    }
+                    Ok(ends)
                 };
-                let (one, other) = (ends(one), ends(other));
+                let (one, other) = (ends(one)?, ends(other)?);
                 let is_less = matches!(sign, Sign::Less | Sign::LessOrEqual);
                 let (own, theirs) = if is_less {
                     (one.0, other.1)
@@ -381,16 +435,21 @@ impl<'a> Runner<'a> {
                 ordered(own, f64::from(u8::from(*truth)))
             }
             Value::Text(text) if !is_order => {
-                let is_equal = sign == Sign::Equal;
-                nodes
-                    .iter()
-                    .any(|node| (self.text_at(*node) == &**text) == is_equal)
+                for node in nodes {
+                    if self.is_same(self.text_at(*node)?, text)? == (sign == Sign::Equal) {
+                        return Ok(true);
+                    }
+                }
+                false
             }
             value => {
-                let number = self.as_number(value);
-                nodes
-                    .iter()
-                    .any(|node| ordered(self.number_at(*node), number))
+                let number = self.as_number(value)?;
+                for node in nodes {
+                    if ordered(self.number_at(*node)?, number) {
+                        return Ok(true);
+                    }
+                }
+                false
             }
         })
     }
@@ -416,14 +475,15 @@ impl<'a> Runner<'a> {
                 Function::Sum => {
                     let nodes = self.nodes(&words[0], here)?;
                     self.meter.work(nodes.len())?;
-                    nodes
-                        .iter()
-                        .map(|node| self.number_at(*node))
-                        .fold(0.0, |sum, own| sum + own)
+                    let mut sum = 0.0;
+                    for node in nodes.iter() {
+                        sum += self.number_at(*node)?;
+                    }
+                    sum
                 }
                 Function::Number => match words.first() {
                     Some(word) => self.number(word, here)?,
-                    None => self.number_at(here.node),
+                    None => self.number_at(here.node)?,
                 },
                 Function::StringLength => {
                     let count = |text: &str| match text.is_ascii() {
@@ -432,7 +492,7 @@ impl<'a> Runner<'a> {
                     };
                     let count = match words.first() {
                         Some(word) => count(&self.text(word, here)?),
-                        None => count(self.text_at(here.node)),
+                        None => count(self.text_at(here.node)?),
                     };
                     self.meter.work(count / 16)?;
                     count as f64
@@ -443,14 +503,17 @@ impl<'a> Runner<'a> {
             },
             expr => match expr.sort() {
                 Sort::Truth => f64::from(u8::from(self.truth(expr, here)?)),
-                Sort::Text => number_of(&self.text(expr, here)?),
+                Sort::Text => {
+                    let text = self.text(expr, here)?;
+                    self.number_in(&text)?
+                }
                 Sort::Nodes => match self.first(expr, here)? {
-                    Some(node) => self.number_at(node),
+                    Some(node) => self.number_at(node)?,
                     None => f64::NAN,
                 },
                 _ => {
                     let value = self.value(expr, here)?;
-                    self.as_number(&value)
+                    self.as_number(&value)?
                 }
             },
         })
@@ -482,19 +545,21 @@ impl<'a> Runner<'a> {
                 }
                 Sort::Nodes => {
                     if let Some(node) = self.first(expr, here)? {
-                        self.room(out.len() + self.text_at(node).len())?;
-                        out.push_str(self.text_at(node));
+                        let text = self.text_at(node)?;
+                        self.room(out.len() + text.len())?;
+                        out.push_str(text);
                     }
                 }
                 _ => {
                     let value = self.value(expr, here)?;
                     match &value {
                         Value::Tree(node) => {
-                            self.room(out.len() + self.text_at(*node).len())?;
-                            out.push_str(self.text_at(*node));
+                            let text = self.text_at(*node)?;
+                            self.room(out.len() + text.len())?;
+                            out.push_str(text);
                         }
                         value => {
-                            let text = self.as_text(value);
+                            let text = self.as_text(value)?;
                             self.room(out.len() + text.len())?;
                             out.push_str(&text);
                         }
@@ -520,14 +585,19 @@ impl<'a> Runner<'a> {
             }
             Function::String => match words.first() {
                 Some(word) => self.write(word, here, out)?,
-                None => out.push_str(self.text_at(here.node)),
+                None => out.push_str(self.text_at(here.node)?),
             },
-            Function::NormalizeSpace => match words.first() {
-                Some(word) => out.push_str(&single_spaces(&self.text(word, here)?)),
-                None => out.push_str(&single_spaces(self.text_at(here.node))),
-            },
+            Function::NormalizeSpace => {
+                let text = match words.first() {
+                    Some(word) => self.text(word, here)?,
+                    None => self.copied(here.node)?,
+                };
+                self.meter.work(text.len() / 8)?;
+                out.push_str(&single_spaces(&text));
+            }
             Function::SubstringBefore | Function::SubstringAfter => {
                 let (whole, mark) = (self.text(&words[0], here)?, self.text(&words[1], here)?);
+                self.meter.work((whole.len() + mark.len()) / 16)?;
                 if let Some(at) = whole.find(&*mark) {
                     out.push_str(match function {
                         Function::SubstringBefore => &whole[..at],
@@ -548,6 +618,7 @@ impl<'a> Runner<'a> {
                     let end = (end.max(1.0).min(length + 1.0) - 1.0) as usize;
                     out.push_str(whole.get(from..end).unwrap_or(""));
                 } else {
+                    self.meter.work(whole.len() / 8)?;
                     let places = whole.chars().zip(1u32..);
                     let is_in = |place: &u32| f64::from(*place) >= first && f64::from(*place) < end;
                     out.extend(places.filter(|(_, place)| is_in(place)).map(|(c, _)| c));
@@ -556,6 +627,9 @@ impl<'a> Runner<'a> {
             Function::Translate => {
                 let whole = self.text(&words[0], here)?;
                 let (from, to) = (self.text(&words[1], here)?, self.text(&words[2], here)?);
+                let count = from.len() + to.len();
+                self.room(count * (size_of::<(char, Option<char>)>() + 8))?;
+                self.meter.work(count + whole.len() / 8)?;
                 let to: Vec<char> = to.chars().collect();
                 if from.is_ascii() && whole.is_ascii() {
                     // Nothing, or what comes in its place, for each byte.
@@ -588,7 +662,7 @@ impl<'a> Runner<'a> {
                     None => Some(here.node),
                 };
                 if let Some(node) = node {
-                    self.write_name(function, node, out);
+                    self.write_name(function, node, out)?;
                 }
             }
             Function::GenerateId => {
@@ -617,6 +691,8 @@ impl<'a> Runner<'a> {
                 let Some(signs) = self.sheet.decimals.get(&name) else {
                     return Err(Fault::new("there is no xsl:decimal-format of that name"));
                 };
+                self.room(pattern.len())?;
+                self.meter.work(pattern.len() / 4)?;
                 out.push_str(&number::by_pattern(number, &pattern, signs)?);
             }
             Function::UnparsedEntityUri => {
@@ -634,23 +710,21 @@ impl<'a> Runner<'a> {
         }
         self.room(out.len())
     }
-    fn write_name(&self, function: Function, node: Node, out: &mut String) {
+    fn write_name(&self, function: Function, node: Node, out: &mut String) -> Result<(), Fault> {
         let tree = self.tree(node);
         if node.space > 0 {
             if function != Function::NamespaceUri {
-                out.push_str(
-                    self.names
-                        .text(tree.spaces(node.at)[node.space as usize - 1].0),
-                );
+                let spaces = self.spaces(tree, node.at)?;
+                out.push_str(self.names.text(spaces[node.space as usize - 1].0));
             }
-            return;
+            return Ok(());
         }
         let item = tree.item(node.at);
         if !matches!(
             item.kind,
             Kind::Element | Kind::Attribute | Kind::Instruction
         ) {
-            return;
+            return Ok(());
         }
         let (space, local) = self.names.parts(item.name);
         match function {
@@ -662,6 +736,7 @@ impl<'a> Runner<'a> {
             }
             _ => out.push_str(self.names.text(local)),
         }
+        Ok(())
     }
 
     pub fn nodes(&mut self, expr: &Expr, here: &Here) -> Result<Rc<Vec<Node>>, Fault> {
@@ -752,11 +827,21 @@ impl<'a> Runner<'a> {
         }
         Ok(self.nodes(expr, here)?.first().copied())
     }
-    fn in_order(&self, nodes: &mut Vec<Node>) -> Result<(), Fault> {
+    pub fn in_order(&self, nodes: &mut Vec<Node>) -> Result<(), Fault> {
         self.meter.work(nodes.len())?;
         if !nodes.is_sorted_by(|one, other| one < other) {
-            self.meter.work(nodes.len() * 4)?;
-            nodes.sort_unstable();
+            const PIECE: usize = 4096;
+            for piece in nodes.chunks_mut(PIECE) {
+                self.meter.work(piece.len() * 4)?;
+                piece.sort_unstable();
+            }
+            if nodes.len() > PIECE {
+                self.room(nodes.len() * size_of::<Node>())?;
+            }
+            *nodes = merge(std::mem::take(nodes), PIECE, |one, other| {
+                self.meter.step()?;
+                Ok(other < one)
+            })?;
             nodes.dedup();
         }
         Ok(())
@@ -818,6 +903,7 @@ impl<'a> Runner<'a> {
         here: &Here,
     ) -> Result<(), Fault> {
         let size = nodes.len() - first;
+        self.meter.work(size)?;
         let mut kept = first;
         for at in first..nodes.len() {
             let node = nodes[at];
@@ -848,20 +934,21 @@ impl<'a> Runner<'a> {
     }
     fn by_id(&mut self, word: &Expr, here: &Here) -> Result<Vec<Node>, Fault> {
         let value = self.value(word, here)?;
-        let texts: Vec<Rc<str>> = match &value {
-            Value::Nodes(nodes) => nodes
-                .iter()
-                .map(|node| self.text_at(*node).into())
-                .collect(),
-            value => vec![self.as_text(value)],
-        };
         let tree = self.tree(here.node);
         let mut out = Vec::new();
-        for text in &texts {
+        let mut find = |text: &str| {
             let words = text.split([' ', '\n', '\t', '\r']);
             let found = words.filter_map(|word| tree.ids.get(word));
             out.extend(found.map(|at| here.node.beside(*at)));
-            self.meter.work(text.len() / 4 + 1)?;
+            self.meter.work(text.len() / 4 + 1)
+        };
+        match &value {
+            Value::Nodes(nodes) => {
+                for node in nodes.iter() {
+                    find(self.text_at(*node)?)?;
+                }
+            }
+            value => find(&self.as_text(value)?)?,
         }
         self.in_order(&mut out)?;
         Ok(out)

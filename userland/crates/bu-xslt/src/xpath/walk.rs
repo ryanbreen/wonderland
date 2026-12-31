@@ -75,6 +75,8 @@ pub fn walk(
     let is_plain = node.space == 0 && own.kind != Kind::Attribute;
     match axis {
         Axis::Child if is_plain => {
+            // The attributes are in front of the children.
+            meter.work((tree.inside(node.at) - node.at) as usize)?;
             for at in tree.children(node.at) {
                 meter.step()?;
                 if holds(at) && !each(node.beside(at)) {
@@ -126,11 +128,14 @@ pub fn walk(
             }
         }
         Axis::Following => {
-            let from = match is_plain {
+            let element = if node.space > 0 { node.at } else { own.parent };
+            let from = match is_plain || element == NONE {
                 true => own.end,
-                false if node.space > 0 => tree.inside(node.at),
-                false => tree.inside(own.parent),
+                false => tree.inside(element),
             };
+            if !is_plain {
+                meter.work(from.saturating_sub(element) as usize)?;
+            }
             all(from..tree.end(0), each)?;
         }
         Axis::FollowingSibling if is_plain && own.parent != NONE => {
@@ -171,6 +176,8 @@ pub fn walk(
             }
         }
         Axis::Namespace if is_plain && own.kind == Kind::Element => {
+            let count = tree.count_of_spaces(own.scope);
+            meter.work(count * count / 32)?;
             let spaces = tree.spaces(node.at);
             for (at, (prefix, _)) in spaces.iter().enumerate() {
                 meter.step()?;

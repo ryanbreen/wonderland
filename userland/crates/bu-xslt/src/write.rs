@@ -329,6 +329,7 @@ impl Writer<'_> {
         let has_lines = self.output.indent.unwrap_or(self.way == Way::Html);
         let is_xml = self.way == Way::Xml;
         loop {
+            self.out.meter.step()?;
             while let Some((element, lines)) = open.last().copied() {
                 if at < tree.end(element) {
                     break;

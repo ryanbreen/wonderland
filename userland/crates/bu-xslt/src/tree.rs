@@ -126,6 +126,11 @@ impl Tree {
             _ => None,
         }
     }
+    /// How many declarations count at a scope.
+    pub fn count_of_spaces(&self, scope: u32) -> usize {
+        let own = self.scopes.get(scope as usize);
+        own.map_or(0, |own| own.count as usize)
+    }
     /// All namespaces of an element, with their prefixes, and without one that is taken back.
     pub fn spaces(&self, at: u32) -> Vec<(Word, Word)> {
         let mut all = vec![(XML, XML_SPACE)];
@@ -356,7 +361,8 @@ impl Builder {
     }
 }
 impl Tree {
-    fn attributes_so_far(&self, at: u32) -> std::ops::Range<u32> {
+    /// The attributes of the element that is open.
+    pub fn attributes_so_far(&self, at: u32) -> std::ops::Range<u32> {
         let end = self.items.len() as u32;
         let is_attribute = |at: &u32| self.items[*at as usize].kind == Kind::Attribute;
         let count = (at + 1..end).take_while(is_attribute).count();

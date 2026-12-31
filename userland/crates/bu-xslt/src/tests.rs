@@ -215,6 +215,112 @@ fn the_limits_hold() {
         assert!(start.elapsed() < Duration::from_secs(4), "{slow}");
     }
 }
+/// Whoever writes the document chooses how long a text is, and how many nodes have it in them.
+#[test]
+fn long_texts_are_work() {
+    let limits = |time| Limits {
+        memory: 1 << 26,
+        time: Duration::from_millis(time),
+        ..SMALL
+    };
+    let text = "1234567".repeat(1 << 17);
+    let deep = format!("{}{text}{}", "<b>".repeat(990), "</b>".repeat(990));
+    let deep = |style: &str| {
+        let files = Files::default();
+        let style = Sheet::read(style.as_bytes(), "s.xsl", &files, &SMALL)?;
+        let meter = Meter::new(&limits(10_000));
+        let document = Document::read(deep.as_bytes(), None, "d.xml", &style, &meter)?;
+        let made = document.through(&style, &[], &files, &Meter::new(&limits(20)));
+        made.map(drop)
+    };
+    for test in [". &gt; 5", "sum(.) = 5", ". = 5", ". = $all", "key('k', .)"] {
+        let style = sheet(&format!(
+            "<xsl:key name='k' match='c' use='1'/><xsl:template match='/'>\
+             <xsl:variable name='t' select='string(.)'/><xsl:variable name='all' select='//b'/>\
+             <xsl:value-of select=\"count(//b[{test}])\"/></xsl:template>"
+        ));
+        let start = std::time::Instant::now();
+        let fault = deep(&style).unwrap_err();
+        assert!(fault.0.contains("more time"), "{test}: {fault}");
+        assert!(start.elapsed() < Duration::from_secs(2), "{test}");
+    }
+}
+/// A text that many see is there once.
+#[test]
+fn shared_texts_count_once() {
+    let long = "x".repeat(50_000);
+    let many = format!("<a><t>{long}</t>{}</a>", "<b/>".repeat(500));
+    let body = "<xsl:template match='/'><xsl:variable name='t' select='string(a/t)'/>\
+        <xsl:for-each select='a/b'><xsl:variable name='own' select='$t'/>\
+        <xsl:call-template name='t'><xsl:with-param name='p' select='$own'/>\
+        </xsl:call-template></xsl:for-each><xsl:apply-templates select='a/b'>\
+        <xsl:with-param name='p' select='concat($t, 1)'/></xsl:apply-templates></xsl:template>\
+        <xsl:template name='t' match='b'><xsl:param name='p'/>\
+        <xsl:if test='string-length($p) != 50000 + (position() = 0)'>.</xsl:if></xsl:template>";
+    assert_eq!(made(&sheet(body), &many).unwrap().len(), 501);
+    // Those that differ count for as long as they are there.
+    let deep = "<xsl:template match='/'><xsl:for-each select='a/b'><xsl:call-template name='t'>\
+        <xsl:with-param name='p' select='concat(../t, position())'/></xsl:call-template>\
+        </xsl:for-each><xsl:call-template name='u'><xsl:with-param name='p' select='string(a/t)'/>\
+        </xsl:call-template></xsl:template><xsl:template name='t'/><xsl:template name='u'>\
+        <xsl:param name='p'/><xsl:message>u</xsl:message><xsl:call-template name='u'>\
+        <xsl:with-param name='p' select='concat($p, 1)'/></xsl:call-template></xsl:template>";
+    let files = Files::default();
+    let fault = made_with(&sheet(deep), many.as_bytes(), &files, &SMALL).unwrap_err();
+    assert!(fault.0.contains("more memory"), "{fault}");
+    let count = files.heard.borrow().len();
+    assert!((40..90).contains(&count), "{count}");
+}
+#[test]
+fn an_unknown_encoding_is_utf_8() {
+    let style = root("<r>\u{e9}\u{20ac}</r>");
+    let style = style.replace("omit-xml-declaration='yes'", "encoding='windows-1252'");
+    let right = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<r>\u{e9}\u{20ac}</r>\n";
+    assert_eq!(made(&style, "<a/>").unwrap(), right);
+}
+/// An attribute never gets another namespace by what comes behind it.
+#[test]
+fn prefixes_in_use_stay() {
+    let new = |name: &str, space: &str| {
+        format!("<xsl:attribute name='{name}' namespace='{space}'>v</xsl:attribute>")
+    };
+    let cases = [
+        (
+            format!("<a xmlns:p='u1'><b p:x='1'>{}</b></a>", new("p:y", "u2")),
+            "<a xmlns:p=\"u1\"><b p:x=\"1\" xmlns:p_1=\"u2\" p_1:y=\"v\"/></a>\n",
+        ),
+        (
+            format!(
+                "<a xmlns:ns_1='u1'><b ns_1:x='1'>{}</b></a>",
+                new("x", "u2")
+            ),
+            "<a xmlns:ns_1=\"u1\"><b ns_1:x=\"1\" xmlns:ns_2=\"u2\" ns_2:x=\"v\"/></a>\n",
+        ),
+        (
+            "<a xmlns:p='u1'><b p:x='1'><xsl:copy-of select='/*/namespace::*'/></b></a>".into(),
+            "<a xmlns:p=\"u1\"><b p:x=\"1\" xmlns:q=\"u3\"/></a>\n",
+        ),
+    ];
+    for (body, right) in cases {
+        let made = made(&root(&body), "<a xmlns:p='u2' xmlns:q='u3'/>").unwrap();
+        let sorted = |text: &str| {
+            let mut words: Vec<_> = text.split([' ', '>', '/']).map(String::from).collect();
+            words.sort();
+            words
+        };
+        assert_eq!(sorted(&made), sorted(right), "{made}");
+    }
+}
+#[test]
+fn space_is_kept_where_the_document_says_so() {
+    let style = sheet(
+        "<xsl:strip-space elements='*'/><xsl:template match='/'><xsl:value-of select='a'/>\
+         </xsl:template>",
+    );
+    let document =
+        "<a> <b xml:space='preserve'> <c> </c><c xml:space='default'> <d> </d></c></b> </a>";
+    assert_eq!(made(&style, document).unwrap(), "  \n");
+}
 /// Expressions and elements in each other as deep as they may be fit into the stack.
 #[test]
 fn the_stack_is_large_enough() {

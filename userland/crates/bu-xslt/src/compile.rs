@@ -666,12 +666,8 @@ impl Compiler<'_> {
         set(self.attribute("doctype-public"), &mut out.public);
         set(self.attribute("doctype-system"), &mut out.system);
         set(self.attribute("media-type"), &mut out.media);
-        if let Some(name) = self.attribute("encoding") {
-            if crate::write::Coding::of(&name).is_none() {
-                return self.bad(format!("the encoding \"{name}\" is not known"));
-            }
-            out.encoding = Some(name);
-        }
+        // In place of one that is not known here it is UTF-8, as section 16.1 allows.
+        set(self.attribute("encoding"), &mut out.encoding);
         for (name, slot) in [
             ("omit-xml-declaration", &mut out.omits),
             ("standalone", &mut out.standalone),

@@ -2,7 +2,8 @@
 //! that templates that call each other, however deep, take memory that the limits count, and not
 //! the stack of the process.
 use crate::{
-    compile::XSLT, names::*, number, sheet::*, tree::*, xml, xpath::*, Fault, Library, Meter,
+    compile::XSLT, names::*, number, order::merge, sheet::*, tree::*, xml, xpath::*, Fault,
+    Library, Meter,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -12,7 +13,19 @@ use std::{
 /// The mark of the number of a tree that stays until the end.
 pub const KEPT: u32 = 1 << 31;
 
-type Params = Rc<Vec<(Name, Value)>>;
+/// The values of parameters, for all who see them.
+type Params<'a> = Option<Rc<Held<'a>>>;
+/// Values, and the memory that was counted for them, which goes with them.
+struct Held<'a> {
+    values: Vec<(Name, Value)>,
+    size: usize,
+    meter: &'a Meter,
+}
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.meter.give(self.size);
+    }
+}
 /// What to do once a frame has nothing left to do.
 enum Then<'a> {
     Nothing,
@@ -20,7 +33,7 @@ enum Then<'a> {
     /// The next node of xsl:for-each.
     Each(Rc<Vec<Node>>, usize),
     /// The rule for the next node of xsl:apply-templates.
-    Rules(Rc<Vec<Node>>, usize, Params),
+    Rules(Rc<Vec<Node>>, usize, Params<'a>),
     /// The tree that was built is the value of a variable.
     Bind,
     /// It is that of a parameter.
@@ -52,7 +65,7 @@ struct Frame<'a> {
     base: usize,
     locals: usize,
     trees: usize,
-    params: Params,
+    params: Params<'a>,
     is_call: bool,
     then: Then<'a>,
 }
@@ -61,7 +74,7 @@ enum Known {
     Now,
     Is(Value),
 }
-type Index = Rc<HashMap<Box<str>, Rc<Vec<Node>>>>;
+type Index = Rc<HashMap<Rc<str>, Rc<Vec<Node>>>>;
 pub struct Runner<'a> {
     pub sheet: &'a Sheet,
     pub names: Names,
@@ -72,6 +85,8 @@ pub struct Runner<'a> {
     sizes: Vec<usize>,
     pub kept: Vec<Rc<Tree>>,
     pub locals: Vec<Value>,
+    /// How much memory was counted for each of them.
+    weights: Vec<usize>,
     pub base: usize,
     globals: Vec<Known>,
     out: Vec<Builder>,
@@ -125,6 +140,7 @@ pub fn run(
         sizes: Vec::new(),
         kept: vec![source],
         locals: Vec::new(),
+        weights: Vec::new(),
         base: 0,
         globals: sheet.globals.iter().map(|_| Known::Not).collect(),
         out: vec![Builder::new("".into())],
@@ -142,8 +158,7 @@ pub fn run(
     for at in 0..sheet.globals.len() {
         runner.global(at)?;
     }
-    let nothing = Params::default();
-    runner.rules(Rc::new(vec![root]), None, nothing);
+    runner.rules(Rc::new(vec![root]), None, None);
     runner.go(0)?;
     let tree = runner.out.pop().map(|out| out.finish().0);
     match tree {
@@ -178,14 +193,15 @@ fn adopt(
         space.and_then(|space| names.known_name(XML_SPACE, space))
     };
     let has_space = space.is_some_and(|space| tree.items.iter().any(|item| item.name == space));
-    let mut open: Vec<(u32, bool)> = Vec::new();
+    // The elements that are open, whether what is only space goes, and whether xml:space keeps it.
+    let mut open: Vec<(u32, bool, bool)> = Vec::new();
     let mut at = 1;
     let before = own.size;
     while at < tree.items.len() as u32 {
         meter.step()?;
         while open
             .last()
-            .is_some_and(|(element, _)| at >= tree.end(*element))
+            .is_some_and(|(element, ..)| at >= tree.end(*element))
         {
             out.end();
             open.pop();
@@ -228,17 +244,23 @@ fn adopt(
                     let item = Item { name, ..*item };
                     strips(rules, &item, own)
                 };
-                if strips && has_space {
-                    strips = !tree.keeps_space(at, space);
+                let mut keeps = open.last().is_some_and(|(.., keeps)| *keeps);
+                if let Some(space) = space.filter(|_| has_space) {
+                    match tree.attribute(at, space) {
+                        Some("preserve") => keeps = true,
+                        Some("default") => keeps = false,
+                        _ => (),
+                    }
                 }
-                open.push((at, strips));
+                strips &= !keeps;
+                open.push((at, strips, keeps));
             }
             Kind::Attribute => {
                 out.new_attribute(name, prefix, tree.text(at));
             }
             Kind::Text => {
                 let text = tree.text(at);
-                let is_stripped = open.last().is_some_and(|(_, strips)| *strips)
+                let is_stripped = open.last().is_some_and(|(_, strips, _)| *strips)
                     && text
                         .bytes()
                         .all(|byte| matches!(byte, b' ' | b'\n' | b'\t' | b'\r'));
@@ -357,20 +379,21 @@ impl<'a> Runner<'a> {
         self.globals[at] = Known::Is(value.clone());
         Ok(value)
     }
-    /// The memory that a value holds.
-    fn weigh(&self, value: &Value) -> Result<(), Fault> {
-        self.meter.take(match value {
-            Value::Text(text) => text.len(),
-            Value::Nodes(nodes) if Rc::strong_count(nodes) == 1 => nodes.len() * size_of::<Node>(),
-            _ => 0,
-        })
-    }
-    fn unweigh(&self, value: &Value) {
-        self.meter.give(match value {
+    /// Count the memory that a value holds, unless somebody else has it too, for whom it was
+    /// counted. Whoever keeps the value gives it back.
+    fn weigh(&self, value: &Value) -> Result<usize, Fault> {
+        let size = match value {
             Value::Text(text) if Rc::strong_count(text) == 1 => text.len(),
             Value::Nodes(nodes) if Rc::strong_count(nodes) == 1 => nodes.len() * size_of::<Node>(),
             _ => 0,
-        });
+        };
+        self.meter.take(size)?;
+        Ok(size)
+    }
+    fn local(&mut self, value: Value) -> Result<(), Fault> {
+        self.weights.push(self.weigh(&value)?);
+        self.locals.push(value);
+        Ok(())
     }
     /// The last tree that was built, and its size.
     fn taken(&mut self) -> (Tree, usize) {
@@ -392,7 +415,7 @@ impl<'a> Runner<'a> {
             base: last.map_or(0, |last| last.base),
             locals: self.locals.len(),
             trees: self.trees.len(),
-            params: Params::default(),
+            params: None,
             is_call: false,
             then,
         }
@@ -401,7 +424,7 @@ impl<'a> Runner<'a> {
         let frame = self.frame(body, here, then);
         self.frames.push(frame);
     }
-    fn call(&mut self, template: usize, here: Here, params: Params) -> Result<(), Fault> {
+    fn call(&mut self, template: usize, here: Here, params: Params<'a>) -> Result<(), Fault> {
         self.calls += 1;
         if self.calls > self.meter.depth {
             return Err(Fault::new("too many templates call each other"));
@@ -415,7 +438,7 @@ impl<'a> Runner<'a> {
         Ok(())
     }
     /// Take the rule for each of some nodes in turn.
-    fn rules(&mut self, nodes: Rc<Vec<Node>>, mode: Option<Name>, params: Params) {
+    fn rules(&mut self, nodes: Rc<Vec<Node>>, mode: Option<Name>, params: Params<'a>) {
         let Some(first) = nodes.first() else { return };
         let here = Here::at(*first);
         let mut frame = self.frame(&[], here, Then::Rules(nodes, 0, params));
@@ -425,9 +448,8 @@ impl<'a> Runner<'a> {
     /// Let go of the variables of a frame, and of the trees that came with it.
     fn cut(&mut self, locals: usize, trees: usize) {
         while self.locals.len() > locals {
-            if let Some(value) = self.locals.pop() {
-                self.unweigh(&value);
-            }
+            self.locals.pop();
+            self.meter.give(self.weights.pop().unwrap_or(0));
         }
         while self.trees.len() > trees {
             self.trees.pop();
@@ -509,7 +531,7 @@ impl<'a> Runner<'a> {
             Then::Bind => {
                 let (tree, size) = self.taken();
                 let value = self.keep(tree, size);
-                self.locals.push(value);
+                self.local(value)?;
             }
             Then::Pass(mut passing) => {
                 let (tree, size) = self.taken();
@@ -549,7 +571,7 @@ impl<'a> Runner<'a> {
         &mut self.out[last]
     }
     /// The best rule for a node, or what is done without one.
-    fn rule(&mut self, here: Here, mode: Option<Name>, params: Params) -> Result<(), Fault> {
+    fn rule(&mut self, here: Here, mode: Option<Name>, params: Params<'a>) -> Result<(), Fault> {
         match self.find(here.node, mode, 0..u32::MAX)? {
             Some(template) => {
                 self.call(template, here, params)?;
@@ -567,17 +589,15 @@ impl<'a> Runner<'a> {
         match tree.item(node.at).kind {
             _ if node.space > 0 => (),
             Kind::Root | Kind::Element => {
-                let children = tree.children(node.at).map(|at| node.beside(at)).collect();
+                let children: Rc<Vec<Node>> = Rc::new(self.children(node)?);
                 self.calls += 1;
                 if self.calls > self.meter.depth {
                     return Err(Fault::new("too many templates call each other"));
                 }
-                let children: Rc<Vec<Node>> = Rc::new(children);
                 match children.is_empty() {
                     true => self.calls -= 1,
                     false => {
-                        self.meter.work(children.len())?;
-                        self.rules(children, mode, Params::default());
+                        self.rules(children, mode, None);
                         if let Some(frame) = self.frames.last_mut() {
                             frame.is_call = true;
                         }
@@ -726,7 +746,7 @@ impl<'a> Runner<'a> {
                 }
                 Value::Tree(root) => self.copy_all(root)?,
                 value => {
-                    let text = self.as_text(&value);
+                    let text = self.as_text(&value)?;
                     self.builder().text(&text, false, meter)?;
                 }
             },
@@ -829,11 +849,7 @@ impl<'a> Runner<'a> {
             Op::Apply(select, mode, sorts, with) => {
                 let nodes = match select {
                     Some(select) => self.nodes(select, &here)?,
-                    None => {
-                        let tree = self.tree(here.node);
-                        let children = tree.children(here.node.at);
-                        Rc::new(children.map(|at| here.node.beside(at)).collect())
-                    }
+                    None => Rc::new(self.children(here.node)?),
                 };
                 let nodes = self.sorted(nodes, sorts, &here)?;
                 self.start_pass(with, Call::Rules(nodes, *mode), here)?;
@@ -847,7 +863,7 @@ impl<'a> Runner<'a> {
                 let own = &self.sheet.templates[rule];
                 match self.find(here.node, mode, own.first..own.rank)? {
                     Some(template) => {
-                        self.call(template, here, Params::default())?;
+                        self.call(template, here, None)?;
                         if let Some(frame) = self.frames.last_mut() {
                             (frame.rule, frame.mode) = (Some(template), mode);
                         }
@@ -858,16 +874,10 @@ impl<'a> Runner<'a> {
             Op::Call(template, with) => self.start_pass(with, Call::Template(*template), here)?,
             Op::Variable(source) => self.bind(source, here)?,
             Op::Param(name, source) => {
-                let params = self.frames.last().map(|frame| frame.params.clone());
-                let given = params.iter().flat_map(|params| params.iter());
-                match given.clone().find(|(own, _)| own == name) {
-                    Some((_, value)) => {
-                        self.meter.take(match value {
-                            Value::Text(text) => text.len(),
-                            _ => 0,
-                        })?;
-                        self.locals.push(value.clone());
-                    }
+                let params = self.frames.last().and_then(|frame| frame.params.clone());
+                let mut given = params.iter().flat_map(|held| held.values.iter());
+                match given.find(|(own, _)| own == name) {
+                    Some((_, value)) => self.local(value.clone())?,
                     None => self.bind(source, here)?,
                 }
             }
@@ -910,9 +920,7 @@ impl<'a> Runner<'a> {
                 return Ok(());
             }
         };
-        self.weigh(&value)?;
-        self.locals.push(value);
-        Ok(())
+        self.local(value)
     }
     fn start_pass(&mut self, with: &'a [With], call: Call, here: Here) -> Result<(), Fault> {
         let passing = Passing {
@@ -935,7 +943,15 @@ impl<'a> Runner<'a> {
             };
             passing.values.push((with.name, value));
         }
-        let params = Rc::new(passing.values);
+        let mut held = Held {
+            values: passing.values,
+            size: 0,
+            meter: self.meter,
+        };
+        for (_, value) in &held.values {
+            held.size += self.weigh(value)?;
+        }
+        let params = (!held.values.is_empty()).then(|| Rc::new(held));
         match passing.call {
             Call::Template(template) => {
                 self.call(template, here, params)?;
@@ -973,8 +989,10 @@ impl<'a> Runner<'a> {
 
     /// The namespace of a prefix for the element that is open, if it is another one so far.
     fn declare(&mut self, prefix: Word, uri: Word) -> Result<(), Fault> {
+        let meter = self.meter;
         let out = self.builder();
         let scope = out.tree.item(out.open).scope;
+        meter.work(out.tree.count_of_spaces(scope) / 8)?;
         if prefix == XML || out.tree.uri(scope, prefix) == Some(uri) {
             return Ok(());
         }
@@ -1053,9 +1071,11 @@ impl<'a> Runner<'a> {
     }
     /// A prefix for the namespace of an attribute at the element that is open.
     fn prefix_for(&mut self, wanted: Word, space: Word) -> Result<Word, Fault> {
+        let meter = self.meter;
         let out = self.builder();
         let item = *out.tree.item(out.open);
         let outer = out.tree.item(item.parent).scope;
+        meter.work(out.tree.count_of_spaces(item.scope))?;
         // Those that are declared here have a use already.
         let mut own = Vec::new();
         let mut scope = item.scope;
@@ -1067,15 +1087,19 @@ impl<'a> Runner<'a> {
         if wanted != EMPTY && out.tree.uri(item.scope, wanted) == Some(space) {
             return Ok(wanted);
         }
-        let is_free = |own: &[(Word, Word)], prefix: Word| {
-            prefix != EMPTY && prefix != item.prefix && own.iter().all(|(used, _)| *used != prefix)
-        };
         if let Some((prefix, _)) = own.iter().find(|(p, uri)| *uri == space && *p != EMPTY) {
             return Ok(*prefix);
         }
+        // And so have those of the element and of its attributes, wherever they are declared.
+        let attributes = out.tree.attributes_so_far(out.open);
+        meter.work(attributes.len())?;
+        let mut used: QuickSet<Word> = attributes.map(|at| out.tree.item(at).prefix).collect();
+        used.extend(own.iter().map(|(prefix, _)| *prefix));
+        used.extend([EMPTY, item.prefix]);
         let mut prefix = wanted;
         let mut count = 1;
-        while !is_free(&own, prefix) {
+        while used.contains(&prefix) {
+            meter.work(8)?;
             let start = match wanted {
                 EMPTY => "ns",
                 wanted => self.names.text(wanted),
@@ -1088,6 +1112,7 @@ impl<'a> Runner<'a> {
         Ok(prefix)
     }
     fn comment(&mut self, text: &str) -> Result<(), Fault> {
+        self.meter.work(text.len() / 8)?;
         let mut out = String::with_capacity(text.len());
         for c in text.chars() {
             if c == '-' && out.ends_with('-') {
@@ -1102,6 +1127,7 @@ impl<'a> Runner<'a> {
         self.builder().other(Kind::Comment, 0, &out, meter)
     }
     fn instruction(&mut self, name: Name, text: &str) -> Result<(), Fault> {
+        self.meter.work(text.len() / 8)?;
         let text = text
             .trim_start_matches([' ', '\n', '\t', '\r'])
             .replace("?>", "? >");
@@ -1147,7 +1173,7 @@ impl<'a> Runner<'a> {
         let has_default = tree.uri(item.scope, EMPTY).unwrap_or(EMPTY);
         self.declare(EMPTY, has_default)?;
         if item.scope != NONE {
-            for (prefix, uri) in tree.spaces(at) {
+            for (prefix, uri) in self.spaces(tree, at)? {
                 self.declare(prefix, uri)?;
             }
         }
@@ -1158,8 +1184,14 @@ impl<'a> Runner<'a> {
         let meter = self.meter;
         let tree = self.tree(node).clone();
         if node.space > 0 {
-            let (prefix, uri) = tree.spaces(node.at)[node.space as usize - 1];
-            return match self.builder().is_fresh() && prefix != EMPTY {
+            let (prefix, uri) = self.spaces(&tree, node.at)?[node.space as usize - 1];
+            // What the element or an attribute of it has already means what it means.
+            let out = self.builder();
+            let attributes = out.tree.attributes_so_far(out.open);
+            meter.work(attributes.len())?;
+            let mut used = attributes.chain([out.open]);
+            let is_used = used.any(|at| out.tree.item(at).prefix == prefix);
+            return match out.is_fresh() && prefix != EMPTY && !is_used {
                 true => self.declare(prefix, uri),
                 false => Ok(()),
             };
@@ -1266,6 +1298,7 @@ impl<'a> Runner<'a> {
                 let has_case = !case.is_empty();
                 for (at, node) in nodes.iter().enumerate() {
                     let text = self.text(&sort.select, &place(at, *node))?;
+                    self.meter.work(usize::from(has_case) * text.len() / 8)?;
                     let small = if has_case {
                         text.to_lowercase()
                     } else {
@@ -1279,10 +1312,12 @@ impl<'a> Runner<'a> {
             };
             all.push((keys, is_down));
         }
-        let mut order: Vec<usize> = (0..nodes.len()).collect();
-        self.meter.work(nodes.len() * 8)?;
-        order.sort_by(|one, other| {
+        let meter = self.meter;
+        let shared = |one: &str, other: &str| meter.work(one.len().min(other.len()) / 64);
+        let order: Vec<usize> = (0..nodes.len()).collect();
+        let order = merge(order, 1, |one, other| {
             for (keys, is_down) in &all {
+                meter.step()?;
                 let by = match keys {
                     Keys::Numbers(keys) => {
                         let (one, other) = (keys[*one], keys[*other]);
@@ -1290,9 +1325,14 @@ impl<'a> Runner<'a> {
                         let by = other.is_nan().cmp(&one.is_nan());
                         by.then(one.partial_cmp(&other).unwrap_or(std::cmp::Ordering::Equal))
                     }
-                    Keys::Texts(keys, false, _) => keys[*one].0.cmp(&keys[*other].0),
+                    Keys::Texts(keys, false, _) => {
+                        shared(&keys[*one].0, &keys[*other].0)?;
+                        keys[*one].0.cmp(&keys[*other].0)
+                    }
                     Keys::Texts(keys, _, is_small_first) => {
                         let (one, other) = (&keys[*one], &keys[*other]);
+                        shared(&one.0, &other.0)?;
+                        shared(&one.1, &other.1)?;
                         let by_case = one.0.cmp(&other.0);
                         let by_case = if *is_small_first {
                             by_case.reverse()
@@ -1304,11 +1344,11 @@ impl<'a> Runner<'a> {
                 };
                 let by = if *is_down { by.reverse() } else { by };
                 if by.is_ne() {
-                    return by;
+                    return Ok(by.is_gt());
                 }
             }
-            std::cmp::Ordering::Equal
-        });
+            Ok(false)
+        })?;
         self.meter.give(size);
         Ok(Rc::new(order.into_iter().map(|at| nodes[at]).collect()))
     }
@@ -1318,11 +1358,14 @@ impl<'a> Runner<'a> {
         let size = number_of(&self.joined(&own.size, &here)?);
         let has_group = !separator.is_empty() && size >= 1.0 && size < 1000.0;
         let group = has_group.then_some((&*separator, size as usize));
-        if let Some(value) = &own.value {
-            let value = self.number(value, &here)?;
-            return Ok(number::list(&[round(value)], &format, group));
-        }
-        let numbers = self.places(own, here.node)?;
+        let numbers = match &own.value {
+            Some(value) => vec![round(self.number(value, &here)?)],
+            None => self.places(own, here.node)?,
+        };
+        // Each number can have 1000 digits, a mark between any two of them, and one of the format.
+        let marks = group.map_or(0, |(mark, size)| mark.len() * (1000 / size));
+        self.room(numbers.len() * (format.len() + marks))?;
+        self.meter.work((1 + numbers.len()) * format.len() / 4)?;
         Ok(match numbers.is_empty() {
             true => String::new(),
             false => number::list(&numbers, &format, group),
@@ -1361,6 +1404,7 @@ impl<'a> Runner<'a> {
             let mut count = 0.0;
             let mut at = node.at;
             loop {
+                self.meter.step()?;
                 let here = node.beside(at);
                 let kind = tree.item(at).kind;
                 if kind != Kind::Attribute || at == node.at {
@@ -1517,20 +1561,20 @@ impl<'a> Runner<'a> {
         let value = self.value(&words[1], here)?;
         let index = self.index(name, here.node.tree, &text)?;
         let Value::Nodes(nodes) = value else {
-            let found = index.get(&*self.as_text(&value));
-            return Ok(found.cloned().unwrap_or_default());
+            let text = self.as_text(&value)?;
+            self.meter.work(text.len() / 16)?;
+            return Ok(index.get(&*text).cloned().unwrap_or_default());
         };
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for node in nodes.iter() {
-            self.meter.step()?;
-            let text = self.text_at(*node);
+            let text = self.text_at(*node)?;
+            self.meter.work(1 + text.len() / 16)?;
             if seen.insert(text) {
                 out.extend(index.get(text).into_iter().flat_map(|found| found.iter()));
             }
         }
-        out.sort_unstable();
-        out.dedup();
+        self.in_order(&mut out)?;
         Ok(Rc::new(out))
     }
     /// The nodes of a tree by the values of a key.
@@ -1542,7 +1586,7 @@ impl<'a> Runner<'a> {
         }
         self.keys.insert((name, tree), None);
         let sheet = self.sheet;
-        let mut out: HashMap<Box<str>, Vec<Node>> = HashMap::new();
+        let mut out: HashMap<Rc<str>, Vec<Node>> = HashMap::new();
         let mut is_known = false;
         let whole = self.tree(Node::new(tree, 0)).clone();
         let mut size = 0;
@@ -1553,16 +1597,19 @@ impl<'a> Runner<'a> {
                 if !self.matches(&key.pattern, node)? {
                     continue;
                 }
-                let texts: Vec<Box<str>> = match self.value(&key.value, &Here::at(node))? {
-                    Value::Nodes(nodes) => nodes
-                        .iter()
-                        .map(|node| self.text_at(*node).into())
-                        .collect(),
-                    value => vec![(&*self.as_text(&value)).into()],
+                let value = self.value(&key.value, &Here::at(node))?;
+                let count = match &value {
+                    Value::Nodes(nodes) => nodes.len(),
+                    _ => 1,
                 };
-                for text in texts {
+                for at in 0..count {
+                    let text = match &value {
+                        Value::Nodes(nodes) => self.copied(nodes[at])?,
+                        value => self.as_text(value)?,
+                    };
                     let own = text.len() + 64;
                     self.meter.take(own)?;
+                    self.meter.work(1 + text.len() / 16)?;
                     size += own;
                     let list = out.entry(text).or_default();
                     if list.last() != Some(&node) {
@@ -1574,12 +1621,12 @@ impl<'a> Runner<'a> {
         if !is_known {
             return Err(Fault(format!("there is no xsl:key \"{shown}\"")));
         }
-        let index = out.into_iter().map(|(text, mut nodes)| {
-            nodes.sort_unstable();
-            nodes.dedup();
-            (text, Rc::new(nodes))
-        });
-        let index: Index = Rc::new(index.collect());
+        let mut index = HashMap::with_capacity(out.len());
+        for (text, mut nodes) in out {
+            self.in_order(&mut nodes)?;
+            index.insert(text, Rc::new(nodes));
+        }
+        let index: Index = Rc::new(index);
         if tree & KEPT != 0 {
             self.keys.insert((name, tree), Some(index.clone()));
         } else {
@@ -1603,25 +1650,24 @@ impl<'a> Runner<'a> {
             },
             None => None,
         };
-        let own = Origin::Module(place.module);
-        let mut wanted: Vec<(Rc<str>, Origin)> = Vec::new();
+        let mut out = Vec::new();
+        let mut found = |tree: Option<u32>| out.extend(tree.map(|tree| Node::new(tree, 0)));
         match &value {
             Value::Nodes(nodes) => {
                 for node in nodes.iter() {
+                    self.meter.work(self.modules.len() + 1)?;
                     let base = base.clone().unwrap_or_else(|| self.origin(*node));
-                    wanted.push((self.text_at(*node).into(), base));
+                    let address = self.copied(*node)?;
+                    found(self.document(&address, &base)?);
                 }
             }
-            value => wanted.push((self.as_text(value), base.unwrap_or(own))),
-        }
-        let mut out = Vec::new();
-        for (address, base) in wanted {
-            if let Some(tree) = self.document(&address, &base)? {
-                out.push(Node::new(tree, 0));
+            value => {
+                let base = base.unwrap_or(Origin::Module(place.module));
+                let address = self.as_text(value)?;
+                found(self.document(&address, &base)?);
             }
         }
-        out.sort_unstable();
-        out.dedup();
+        self.in_order(&mut out)?;
         Ok(out)
     }
     /// Where a node comes from.

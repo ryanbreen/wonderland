@@ -8,6 +8,7 @@
 mod compile;
 mod names;
 mod number;
+mod order;
 mod run;
 mod sheet;
 #[cfg(test)]
@@ -66,7 +67,9 @@ impl Meter {
             until: Instant::now() + limits.time,
         }
     }
+    /// Count bytes, and the work to fill them.
     pub(crate) fn take(&self, bytes: usize) -> Result<(), Fault> {
+        self.work(bytes / 64)?;
         match self.left.get().checked_sub(bytes) {
             Some(left) => self.left.set(left),
             None => return Err(Fault::new("it takes more memory than is allowed")),
