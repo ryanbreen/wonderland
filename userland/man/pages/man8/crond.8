@@ -2,16 +2,52 @@
 .SH NAME
 crond \- run scheduled commands
 .SH SYNOPSIS
-.B crond [\-f] [\-L MASK] [\-c DIR] [\-\-once]
+.B crond [\-fn] [\-cipPs] [\-m COMMAND] [\-L MASK] [\-x WORDS]
+.br
+.B crond \-\-spool DIR [\-f] [\-\-once]
 .SH DESCRIPTION
-Run @reboot entries at startup and check the tables at minute boundaries. The tables are the personal ones in /var/spool/cron/crontabs, /etc/crontab, and the files in /etc/cron.d. Each command runs as the account that its table or its line names. cron(8) has the details, also of the rules of pam.d(5), which are those of the service cron, and of what a full disk changes. \-f leaves the daemon in the foreground.
+Run @reboot entries at startup and check the tables at minute boundaries. The tables are the personal ones in /var/spool/cron/crontabs, /etc/crontab, and the files in /etc/cron.d. Each command runs as the account that its table or its line names. cron(8) has the details, also of the rules of pam.d(5), which are those of the service cron, and of what a full disk changes.
 .PP
-\-L takes a sum of 1 for starts, 2 for completions, 4 for failures, and 8 for process IDs. The default is 1.
+The options and the tables are those of cronie. A line with a mistake is left out, the log names it, and the other lines run. A field can be A~B, for a value between the two that stays the same while the daemon runs and the line is where it was. RANDOM_DELAY=N in a table starts its commands up to N minutes late, by a share that the daemon picks when it begins. A minus sign before a line of root's keeps the command out of the log. PATH is /usr/bin:/bin:/usr/sbin:/sbin at first, and USER is set like LOGNAME.
 .PP
-\-c DIR reads the private file DIR/crontab as the invoking account. In the background, a relative DIR keeps the daemon in the folder it was started in, and an absolute one lets it move to /. \-\-once with \-c runs only the startup entries, forwards output, and exits.
+What a command prints is mailed through /usr/sbin/sendmail to MAILTO, or to the account, and an empty MAILTO sends nothing. MAILTO and MAILFROM can name variables, as in cron\-$USER@example.org. Without sendmail the output goes to the log.
+.SH OPTIONS
+.TP
+.B \-f, \-n
+Stay in the foreground.
+.TP
+.B \-s
+Log each line that a command prints, as CMDOUT, and send no mail.
+.TP
+.B \-m COMMAND
+Give each mail to this shell command on standard input, with its header. It runs as the account of the job. The word off sends nothing.
+.TP
+.B \-p
+Take tables of any owner, mode, and kind. Whoever can write to such a file decides what runs. Without \-p a table belongs to root or to its account, has one link, and is mode 0644 at most.
+.TP
+.B \-P
+Inherit PATH instead of starting with the usual one.
+.TP
+.B \-c
+Run the personal tables only on the host that the first line of /var/spool/cron/crontabs/.cron.hostname names, for hosts that share the folder. The file belongs to root. System tables run on every host.
+.TP
+.B \-i
+Use polling, the native mode: the tables are looked at every minute, and a hangup signal changes nothing.
+.TP
+.B \-L MASK
+Log the sum of 1 for starts, 2 for completions, 4 for failures, and 8 for process IDs. The default is 3.
+.TP
+.B \-x WORDS
+Stay in the foreground, and print the messages of the log on standard error too. WORDS is a list with commas. sch adds each minute, proc the workers, load the number of entries of each table that is read, and pars their commands. With test no command runs, and a line that says so stands for its output. ext, misc, and bit add nothing.
+.TP
+.B \-\-spool DIR
+Read the private file DIR/crontab as the invoking account, and nothing else. In the background, a relative DIR keeps the daemon in the folder it was started in, and an absolute one lets it move to /.
+.TP
+.B \-\-once
+With \-\-spool, run only the startup entries, forward their output, and exit.
 .SH HOSTS
 On macOS put system tables into /etc/cron.d. cron(8) says more under HOSTS.
 .PP
 On FreeBSD the personal tables are in /var/cron/tabs, which the system's own cron runs too, so only one of the two should run.
 .SH SEE ALSO
-cron(8), crontab(1)
+cron(8), cronnext(1), crontab(1)

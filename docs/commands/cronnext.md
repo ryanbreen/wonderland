@@ -81,7 +81,7 @@ Searches stop after eight years without a match.
 
 Four answers differ from cronie's, whose cronnext does not follow the daemon in the first three. A `CRON_TZ` assignment sets the time zone of the entries below it. When a day field is a step after an asterisk, such as \*/2, both day fields must match. After a change of the clock, a job of a later month is not an hour late. And a job whose command starts with a minus sign, such as `"5 4 * * * -b"` or `"@hourly -c"`, counts, while cronie's takes the line for a mistake.
 
-crond and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and crond reads only the files in `/etc/cron.d` whose names have no period.
+[cron(8)](cron.md) and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and cron reads only the files in `/etc/cron.d` whose names have no period. [crond(8)](crond.md) takes them all.
 
 ## Related
 

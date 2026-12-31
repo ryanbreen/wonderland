@@ -20,6 +20,33 @@ fn calendar_and_environment() {
     assert_eq!(jobs[2].next_after(1, 1440).unwrap(), Some(86400));
 }
 #[test]
+fn a_table_of_the_daemon() {
+    use bu_cron::valid_for;
+    let table = b"5 5 5 5\n~ ~ * * * root one\n~ ~ * * * root two\n-@daily root three\nA='b\n@daily root four";
+    let days = |jobs: &[bu_cron::Job]| -> Vec<_> { jobs.iter().map(|job| job.next_after(0, 1440).unwrap()).collect() };
+    let mut all = std::collections::BTreeSet::new();
+    for seed in (0..50).map(|n| n << 32) {
+        let (jobs, faults) = valid_for(table, true, true, seed).unwrap();
+        // It reads the table again each minute.
+        assert_eq!(days(&jobs), days(&valid_for(table, true, true, seed).unwrap().0));
+        assert_eq!(jobs.iter().map(|job| job.quiet()).collect::<Vec<_>>(), [false, false, true]);
+        assert_eq!(faults.iter().map(|fault| fault.line).collect::<Vec<_>>(), [0, 1, 5]);
+        all.extend(days(&jobs));
+    }
+    assert!(all.len() > 80, "{}", all.len());
+    bu_damage::run("tables", 20_000, 1 << 22, &[table.to_vec()], |bytes| {
+        for system in [false, true] {
+            let Ok((jobs, _)) = valid_for(bytes, system, system, 1) else {
+                continue;
+            };
+            for job in jobs {
+                let _ = job.scheduled(&[60, 120]);
+                bu_cron::mail::expand(&job.text, &job.env);
+            }
+        }
+    });
+}
+#[test]
 fn reject_invalid() {
     for row in [
         "*/0 * * * * bad\n",

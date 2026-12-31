@@ -390,7 +390,7 @@ watchdog	-F -c -q -v	-c:,--config-file: -F,--foreground -f,--force -q,--no-actio
 lslocks	-p -o	-J,--json -H,--list-columns -p:,--pid: -o:,--output: -b,--bytes -i,--noinaccessible -n,--noheadings -r,--raw -u,--notruncate --output-all
 slabtop	-o -s	-o,--once -s:,--sort: -d:,--delay: --human -h,--help -V,--version
 fallocate	-l -d -p -o	-l:,--length: -d,--dig-holes -p,--punch-hole -o:,--offset: -n,--keep-size -z,--zero-range -c,--collapse-range -i,--insert-range
-# crond and klogd list our own manual's options, and the others the reference's. crontab adds our -c.
+# klogd lists our own manual's options, and the others the reference's. crond adds our -L, --spool, and --once to cronie's. crontab adds our -c.
 w	-h -s -f -i	-h,--no-header -u,--no-current -s,--short -t,--terminal -f,--from -o,--old-style -i,--ip-addr -p,--pids
 last	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -j,--json -n:,--limit: @-NUM -p:,--present: -R,--nohostname -S,--service -s:,--since: -t:,--until: --time-format: -w,--fullnames -x,--system
 lastb	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -n:,--limit: @-NUM -p:,--present: -R,--nohostname -s:,--since: -t:,--until: --time-format: -w,--fullnames -x,--system
@@ -412,7 +412,7 @@ lsipc	-m -q -s	-m,--shmems -M,--posix-shmems -q,--queues -Q,--posix-mqueues -s,-
 lsfd	-p -Q	-l,--threads -J,--json -n,--noheadings -o:,--output: -r,--raw -u,--notruncate -p:,--pid: -i?,--inet? -Q:,--filter: --debug-filter -C:,--counter: --dump-counters --hyperlink? --summary? -H,--list-columns
 beep	-f -l -r	-e:,--device: --verbose,--debug -f: -l: -d: -D: -r: -n,--new -s -c -h,--help -V,-v,--version
 start-stop-daemon	-S -K -b -m -p -x -u -n	-S,--start -K,--stop -T,--status --pid: --ppid: -p:,--pidfile: -x:,--exec: -n:,--name: -u:,--user: -g:,--group: -c:,--chuid: -s:,--signal: -a:,--startas: -r:,--chroot: -d:,--chdir: -N:,--nicelevel: -P:,--procsched: -I:,--iosched: -k:,--umask: -b,--background --notify-await --notify-timeout: -C,--no-close -O:,--output: -m,--make-pidfile --remove-pidfile -R:,--retry: -t,--test -o,--oknodo -q,--quiet -v,--verbose
-crond	-f -L	-f,--foreground -L:,--loglevel: -c:,--spool: --once
+crond	-n -s -m -p	-c -f,--foreground -h,--help -i -m: -n -P -p -s -V,--version -x: -L:,--loglevel: --spool: --once
 crontab	-e -l -r -u	-u:,--user: -e,--edit -l,--list -r,--remove -i -n,--dry-run -c:,--spool:
 klogd	-c -n	-n,--no-detach -c:,--console: -f:,--file: --input: --state:
 inetd	-d	-d,--debug

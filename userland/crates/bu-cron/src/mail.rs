@@ -19,7 +19,32 @@ pub fn named(recipient: &[u8]) -> bool {
     recipient.first().is_some_and(|c| *c != b'-')
 }
 
+/// The text with `$NAME` and `${NAME}` replaced by the variables of the table, as cronie's
+/// crontab(5) has it for MAILTO and MAILFROM.
+pub fn expand(text: &[u8], env: &Env) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.iter().position(|c| *c == b'$') {
+        out.extend_from_slice(&rest[..at]);
+        rest = &rest[at + 1..];
+        let braced = rest.first() == Some(&b'{');
+        let from = usize::from(braced);
+        let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_';
+        let end = from + rest[from..].iter().take_while(|c| word(c)).count();
+        if end == from || braced && rest.get(end) != Some(&b'}') {
+            out.push(b'$');
+            continue;
+        }
+        out.extend_from_slice(env.get(&rest[from..end]).map_or(&b""[..], |v| v));
+        rest = &rest[end + from..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
 pub struct Message<'a> {
+    /// The sender in cronie's form, whose text is not encoded.
+    pub from: Option<&'a [u8]>,
     pub env: &'a Env,
     pub to: &'a [u8],
     pub user: &'a [u8],
@@ -39,9 +64,10 @@ impl Message<'_> {
             }
             out.write_all(b"\n")
         };
-        match get(b"MAILFROM") {
-            Some(from) => field(&[b"From: ", from])?,
-            None => field(&[b"From: root (Cron Daemon)"])?,
+        match (self.from, get(b"MAILFROM")) {
+            (Some(from), _) => field(&[b"From: \"(Cron Daemon)\" <", from, b">"])?,
+            (_, Some(from)) => field(&[b"From: ", from])?,
+            _ => field(&[b"From: root (Cron Daemon)"])?,
         }
         field(&[b"To: ", self.to])?;
         let failed: &[u8] = if self.failed { b" (failed)" } else { b"" };
@@ -64,8 +90,14 @@ impl Message<'_> {
             ])?,
         }
         let encoding = get(b"CONTENT_TRANSFER_ENCODING");
-        let name = encoding.map_or(b"quoted-printable".as_slice(), |v| v);
+        let usual: &[u8] = if self.from.is_some() { b"8bit" } else { b"quoted-printable" };
+        let name = encoding.map_or(usual, |v| v);
         field(&[b"Content-Transfer-Encoding: ", name])?;
+        if self.from.is_some() {
+            // RFC 3834: no program answers such a message.
+            field(&[b"Auto-Submitted: auto-generated"])?;
+            field(&[b"Precedence: bulk"])?;
+        }
         for (key, value) in self.env.iter() {
             field(&[b"X-Cron-Env: <", key, b"=", value, b">"])?;
         }
@@ -131,6 +163,18 @@ mod tests {
             String::from_utf8(out).unwrap(),
             format!("trail  =\n\n{first}=\n{rest}\n=C3=A9 tab\t=\n\n.\n=0D=01=7F\nnonl")
         );
+    }
+    #[test]
+    fn variables() {
+        let mut env = Env::new();
+        env.insert(b"USER".to_vec(), b"joe".to_vec());
+        for (text, wanted) in [
+            ("cron-$USER@example.test", "cron-joe@example.test"),
+            ("${USER}s,$NONE,a$", "joes,,a$"),
+            ("${USER $ ${}$$USER", "${USER $ ${}$joe"),
+        ] {
+            assert_eq!(expand(text.as_bytes(), &env), wanted.as_bytes(), "{text}");
+        }
     }
     #[test]
     fn recipients() {

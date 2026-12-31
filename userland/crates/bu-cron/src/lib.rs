@@ -80,8 +80,16 @@ fn value(s: &[u8], field: usize) -> Option<u8> {
     std::str::from_utf8(s).ok()?.parse().ok()
 }
 const LIMITS: [(u8, u8); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
+/// A number that differs in every bit from its neighbor's: Steele, Lea, and Flood's SplitMix64.
+fn mixed(n: u64) -> u64 {
+    let n = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    n ^ (n >> 31)
+}
 /// cronie's `A~B`, one value of the range picked at random. Either end may be missing.
-fn pick(s: &[u8], field: usize) -> Option<u64> {
+/// With a `seed` the same line and field pick the same value again.
+fn pick(s: &[u8], field: usize, seed: Option<u64>) -> Option<u64> {
     let (min, max) = LIMITS[field];
     let i = s.iter().position(|&c| c == b'~')?;
     let end = |s: &[u8], none| {
@@ -95,9 +103,15 @@ fn pick(s: &[u8], field: usize) -> Option<u64> {
     if start < min || end > max || start > end {
         return None;
     }
-    let mut random = [0; 4];
-    bu_sys::random_bytes(&mut random).ok()?;
-    let n = start + (u32::from_ne_bytes(random) % u32::from(end - start + 1)) as u8;
+    let random = match seed {
+        Some(seed) => mixed(seed ^ field as u64),
+        None => {
+            let mut random = [0; 8];
+            bu_sys::random_bytes(&mut random).ok()?;
+            u64::from_ne_bytes(random)
+        }
+    };
+    let n = start + (random % u64::from(end - start + 1)) as u8;
     Some(1 << if field == 4 { n % 7 } else { n })
 }
 /// The minutes, hours, or days that a field names. A range that runs backward and
@@ -106,10 +120,12 @@ fn pick(s: &[u8], field: usize) -> Option<u64> {
 fn mask(s: &[u8], field: usize, form: Form) -> Option<u64> {
     let (min, max) = LIMITS[field];
     let mut bits = 0;
-    for part in s.split(|&c| c == b',') {
-        if form != Form::Debian && part.contains(&b'~') {
-            bits |= pick(part, field)?;
-            continue;
+    for (i, part) in s.split(|&c| c == b',').enumerate() {
+        if let Form::Cronie { seed, .. } = form {
+            if part.contains(&b'~') {
+                bits |= pick(part, field, seed.map(|seed| seed ^ ((i as u64) << 8)))?;
+                continue;
+            }
         }
         let mut parts = part.split(|&c| c == b'/');
         let range = parts.next()?;
@@ -239,10 +255,10 @@ fn assignment(line: &[u8]) -> Option<Option<Pair<'_>>> {
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
     Debian,
-    Cronie { quiet: bool },
+    Cronie { quiet: bool, seed: Option<u64> },
 }
 fn entry(mut line: &[u8], env: &Env, system: bool, form: Form) -> Option<Job> {
-    let quiet = form == Form::Cronie { quiet: true } && line.starts_with(b"-");
+    let quiet = matches!(form, Form::Cronie { quiet: true, .. }) && line.starts_with(b"-");
     if quiet {
         line = &line[1..];
     }
@@ -326,35 +342,45 @@ fn entry(mut line: &[u8], env: &Env, system: bool, form: Form) -> Option<Job> {
 }
 /// A personal table: five fields or an @ name, and then the command.
 pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, false, Check::Whole)
+    table(data, false, Check::Whole, &mut Vec::new())
 }
 /// A personal table that somebody installs. The reference also refuses one with an
 /// address in MAILTO or MAILFROM that no mail would go to.
 pub fn check(data: &[u8]) -> io::Result<()> {
-    table(data, false, Check::Addresses).map(drop)
+    table(data, false, Check::Addresses, &mut Vec::new()).map(drop)
 }
 /// /etc/crontab and /etc/cron.d, whose lines name an account before the command.
 pub fn parse_system(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, true, Check::Whole)
+    table(data, true, Check::Whole, &mut Vec::new())
 }
 /// The entries of a table of cronie's that may have mistakes, without the lines that
 /// have them. With `quiet`, a minus sign may come before a line.
 pub fn valid(data: &[u8], system: bool, quiet: bool) -> io::Result<Vec<Job>> {
-    table(data, system, Check::Nothing(quiet))
+    table(data, system, Check::Nothing(quiet, None), &mut Vec::new())
+}
+/// The same for the daemon, which reads a table again each minute: with the same `seed`, `A~B`
+/// stays what it was. The lines that are left out are the second part.
+pub fn valid_for(data: &[u8], system: bool, quiet: bool, seed: u64) -> io::Result<(Vec<Job>, Vec<Fault>)> {
+    let mut faults = Vec::new();
+    let jobs = table(data, system, Check::Nothing(quiet, Some(seed)), &mut faults)?;
+    Ok((jobs, faults))
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
-    Nothing(bool),
+    Nothing(bool, Option<u64>),
     Whole,
     Addresses,
 }
-fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
+fn table(data: &[u8], system: bool, check: Check, faults: &mut Vec<Fault>) -> io::Result<Vec<Job>> {
     let (strict, form) = match check {
-        Check::Nothing(quiet) => (false, Form::Cronie { quiet }),
+        Check::Nothing(quiet, seed) => (false, Form::Cronie { quiet, seed }),
         _ => (true, Form::Debian),
     };
-    if strict && !data.is_empty() && !data.ends_with(b"\n") {
-        return Err(fault(0, NO_NEWLINE));
+    if !data.is_empty() && !data.ends_with(b"\n") {
+        if strict {
+            return Err(fault(0, NO_NEWLINE));
+        }
+        faults.push(Fault { line: 0, reason: NO_NEWLINE });
     }
     let mut env = Env::new();
     let mut jobs = Vec::new();
@@ -380,7 +406,7 @@ fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
                 }
                 Some((key, val)) => env.insert(key.to_vec(), val.to_vec()),
                 None if strict => return Err(fault(n + 1, "bad command")),
-                None => (),
+                None => faults.push(Fault { line: n + 1, reason: "bad quotes" }),
             }
             continue;
         }
@@ -391,9 +417,15 @@ fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
         if size > 4 * 1024 * 1024 || jobs.len() >= 1000 {
             return Err(fault(n + 1, "too many entries"));
         }
+        let form = match form {
+            Form::Cronie { quiet, seed } => Form::Cronie { quiet, seed: seed.map(|seed| mixed(seed ^ n as u64)) },
+            form => form,
+        };
         if let Some(job) = entry(line, &env, system, form) {
             jobs.push(job)
-        } else if strict {
+        } else if !strict {
+            faults.push(Fault { line: n + 1, reason: "bad entry" });
+        } else {
             let mut rest = line;
             // The reference counts the line of an unknown @ name one short.
             return Err(match token(&mut rest) {
@@ -454,6 +486,10 @@ impl Job {
             .map_err(|_| invalid())?;
         let n = offset.parse::<i64>().map_err(|_| invalid())?;
         Ok(t.div_euclid(60) + (n / 100) * 60 + n % 100)
+    }
+    /// Whether a minus sign keeps the command out of the log.
+    pub fn quiet(&self) -> bool {
+        self.stars & (1 << 5) != 0
     }
     pub fn reboot(&self) -> bool {
         self.calendar.is_none()

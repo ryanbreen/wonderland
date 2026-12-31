@@ -129,6 +129,31 @@ pub fn read_personal(path: &Path, uid: u32) -> io::Result<Vec<u8>> {
     }
     bounded(f)
 }
+/// A table as cronie takes it, which belongs to root or to the account `uid`. Others can read it at
+/// most, and it can be a symbolic link that its owner made. With `any` only its size counts.
+pub fn read_cronie(path: &Path, uid: u32, any: bool) -> io::Result<Vec<u8>> {
+    let link = fs::symlink_metadata(path)?;
+    let f = OpenOptions::new()
+        .read(true)
+        .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32 | bu_sys::terminal::O_NOCTTY)
+        .open(path)?;
+    if any {
+        return bounded(f);
+    }
+    let m = f.metadata()?;
+    let owner = m.uid();
+    Err(refused(if !m.is_file() {
+        "NOT REGULAR"
+    } else if owner != 0 && owner != uid || link.uid() != 0 && link.uid() != owner {
+        OWNER
+    } else if m.mode() & 0o7533 != 0o400 {
+        "BAD FILE MODE"
+    } else if m.nlink() != 1 {
+        LINKS
+    } else {
+        return bounded(f);
+    }))
+}
 pub fn read(path: &Path, owner: u32) -> io::Result<Vec<u8>> {
     let f = OpenOptions::new()
         .read(true)
@@ -152,6 +177,12 @@ pub fn bounded(input: impl Read) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Whether this is the name of a hidden file, or of a copy that an editor or a package leaves.
+pub fn copy(name: &[u8]) -> bool {
+    let ends = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
+    matches!(name.first(), None | Some(b'.' | b'#')) || ends.iter().any(|end| name.ends_with(end))
+}
+
 /// The tables of a folder by name, without the copies that editors and packages leave. A folder
 /// that cannot be read is told of on standard error.
 pub fn folder(root: &str) -> Vec<PathBuf> {
@@ -167,12 +198,7 @@ pub fn folder(root: &str) -> Vec<PathBuf> {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let name = name.as_encoded_bytes();
-        let copy = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
-        if !matches!(name[0], b'.' | b'#')
-            && !copy.iter().any(|end| name.ends_with(end))
-            && entry.path().is_file()
-        {
+        if !copy(name.as_encoded_bytes()) && entry.path().is_file() {
             found.push(entry.path())
         }
     }
