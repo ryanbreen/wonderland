@@ -50,9 +50,9 @@ const MADE_HERE: u32 = 0o700;
 /// Flags of mount(2): no program gets rights from its file, and no file is a device.
 const NO_SUID: u64 = 2;
 const NO_DEVICES: u64 = 4;
-/// Flags of umount2(2): take it out of sight at once, also while a program uses it, and follow no link.
+/// A flag of umount2(2): take it out of sight at once, also while a program uses it. No other one is
+/// needed, since only root can put a link into /run/user, and Breenix has none against links.
 const DETACH: u32 = 2;
-const NO_FOLLOW: u32 = 8;
 /// The most mounts that are taken off one folder, which another program can go on making.
 const MOUNTS: usize = 32;
 
@@ -244,7 +244,7 @@ impl Runtime {
         let is_mounted = || io::Result::Ok(folder.pin_directory_nofollow().and_then(|folder| mount_of(&folder))? != mount_of(&parent)?);
         for _ in 0..MOUNTS {
             match is_mounted() {
-                Ok(true) => unmount(self.path.as_os_str(), DETACH | NO_FOLLOW)?,
+                Ok(true) => unmount(self.path.as_os_str(), DETACH)?,
                 Err(error) if ![io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&error.kind()) => return Err(error),
                 _ => break,
             }
