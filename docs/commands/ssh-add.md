@@ -7,7 +7,7 @@ Give private keys to the agent, and list or remove those that it has.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [2 test cases](../../userland/ssh-add/suite).
 
 > [!NOTE]
-> **What's missing:** Readers for smart cards do not work on Breenix. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -130,8 +130,6 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk
   Show the version.
 
 ## Limits
-
-A reader for smart cards does not work on Breenix.
 
 It differs from the original here:
 

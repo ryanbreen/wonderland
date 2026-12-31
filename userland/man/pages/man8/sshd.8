@@ -197,7 +197,7 @@ its agent (ssh \-A) and to its display (ssh \-X). It does all of that as the acc
 options of a key say what is allowed. The file of a Unix socket stays when its
 forwarding ends, as with OpenSSH.
 .PP
-Only when PermitTunnel in sshd_config(5) says so, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
+When PermitTunnel in sshd_config(5) says so, and only then, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
 between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before.
 Programs find the name of the device in SSH_TUNNEL. ssh(1) says under Tunnels how to make one for an account.
 .PP

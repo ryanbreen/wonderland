@@ -29,7 +29,7 @@ pub fn dump(view: &mut View, interface: u8, d: &[u8]) {
         page.named(10, "bDescriptorType", report[0], "(null)");
         page.num(10, "wDescriptorLength", word(report, 1));
     }
-    // Breenix has no control requests, and its files say so by themselves.
+    // An older Breenix has no control requests, and its files say so by themselves.
     if view.device.name.is_empty() {
         return;
     }

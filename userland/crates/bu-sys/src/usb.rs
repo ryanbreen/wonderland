@@ -1,5 +1,6 @@
 //! Requests to a USB device through its node below /dev/bus/usb, as Linux's
 //! usbfs documentation describes them (Documentation/driver-api/usb/usb.rst).
+//! Breenix takes the same ones.
 use std::{io, os::fd::BorrowedFd};
 
 /// The eight bytes that start a control transfer: request type, request,
@@ -7,12 +8,12 @@ use std::{io, os::fd::BorrowedFd};
 pub type Setup = [u8; 8];
 
 /// Longest wait for one answer.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 const PATIENCE_MS: u32 = 5000;
 
 /// Send a control request that reads, and return how many bytes came back.
 /// The length in `setup` is replaced by that of `answer`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn control_read(fd: BorrowedFd<'_>, setup: Setup, answer: &mut [u8]) -> io::Result<usize> {
     #[repr(C)]
     struct Transfer {
@@ -48,7 +49,7 @@ pub fn control_read(fd: BorrowedFd<'_>, setup: Setup, answer: &mut [u8]) -> io::
 
 /// Reserve an interface that no driver uses, which the kernel requires before
 /// a request to the interface. `false` releases it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn claim_interface(fd: BorrowedFd<'_>, interface: u8, claim: bool) -> io::Result<()> {
     let number = u32::from(interface);
     // USBDEVFS_CLAIMINTERFACE and USBDEVFS_RELEASEINTERFACE
@@ -63,7 +64,7 @@ pub const BULK: usize = 16384;
 /// Move data through a bulk pipe of an interface that this file has reserved,
 /// and return how many bytes went. The highest bit of `endpoint` says which
 /// way: with it the device fills `data`, and without it gets them.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn bulk(
     fd: BorrowedFd<'_>,
     endpoint: u8,
@@ -93,9 +94,9 @@ pub fn bulk(
 }
 
 /// Whether this system has such nodes.
-pub const HERE: bool = cfg!(target_os = "linux");
+pub const HERE: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn bulk(
     _: BorrowedFd<'_>,
     _: u8,
@@ -105,12 +106,12 @@ pub fn bulk(
     Err(io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn control_read(_: BorrowedFd<'_>, _: Setup, _: &mut [u8]) -> io::Result<usize> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn claim_interface(_: BorrowedFd<'_>, _: u8, _: bool) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }

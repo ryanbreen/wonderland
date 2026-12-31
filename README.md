@@ -470,9 +470,6 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
-| [`ssh`](docs/commands/ssh.md) | Readers for smart cards do not work on Breenix. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Readers for smart cards do not work on Breenix. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Readers for smart cards do not work on Breenix. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | **Programs and the system** | |

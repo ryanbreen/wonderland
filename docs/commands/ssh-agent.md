@@ -7,7 +7,7 @@ Keep private keys in memory, and sign with them for ssh.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [6 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Readers for smart cards do not work on Breenix. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -128,8 +128,6 @@ SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 rem
 0 when all went well, that of COMMAND, 1 after an error, 2 when a signal ended the agent, and 255 for an option that is not supported.
 
 ## Limits
-
-A smart card does not sign on Breenix, except by a socket.
 
 These differ from the original on purpose:
 

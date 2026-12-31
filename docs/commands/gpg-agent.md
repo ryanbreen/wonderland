@@ -102,7 +102,7 @@ gpg-connect-agent updatestartuptty /bye
 
 The agent also speaks with cards for OpenPGP, which keep private keys and never give them away. `gpg --card-status` shows the card and takes notice of its keys, and `gpg --edit-card` makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
 
-On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
+On Linux and Breenix, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts. On Breenix, root and whoever is logged in at the desktop may use a reader, and nobody else.
 
 The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. What you type for pinentry always goes to the card, and counts. With `--pinentry-mode loopback`, where gpg gives the PIN, the agent does not send the card one that it refused before, also if you typed it at the prompt of gpg. It does so again once the card has more tries left than after that, which means that somebody gave the right PIN, changed it, unblocked it, or reset the card, and it does so after `gpgconf --reload gpg-agent`.
 
@@ -281,7 +281,7 @@ This is missing:
 - Keys in a chip of the computer.
 - Smart cards for other things than OpenPGP. Those for identities (PIV) are for [ssh(1)](ssh.md) and its programs, which read them themselves.
 - The keys of a reader with a display and a keypad. The PIN is typed on the computer.
-- Readers on Breenix, which gives a program no USB device, and those on FreeBSD that no pcscd has. A socket works on each system.
+- Readers on FreeBSD that no pcscd has. A socket works on each system.
 - New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
 - A button that suggests a passphrase, an age after which one has to be changed, and a list of old ones that may not be used again.
 

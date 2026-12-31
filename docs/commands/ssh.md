@@ -7,7 +7,7 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Readers for smart cards do not work on Breenix. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -407,7 +407,6 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 
 These are missing too:
 
-- Readers of smart cards on Breenix. There ssh says that it has no way to them.
 - Tunnels of Ethernet frames on macOS, which has no device for them.
 - Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
