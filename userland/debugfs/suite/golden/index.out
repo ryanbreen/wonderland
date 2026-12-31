@@ -14,44 +14,80 @@ Entry #2: Hash 0xeae0b322, block 3
 
 Entry #0: Hash 0x00000000, block 1
 Reading directory block 1, phys 47
-15 (32) a-long-name-number-35   15 (32) a-long-name-number-43   
-15 (32) a-long-name-number-19   15 (28) a-long-name-number-8   
-15 (28) a-long-name-number-4   15 (32) a-long-name-number-14   
-15 (32) a-long-name-number-56   15 (32) a-long-name-number-10   
-15 (32) a-long-name-number-57   15 (32) a-long-name-number-38   
-15 (32) a-long-name-number-21   15 (32) a-long-name-number-50   
-15 (32) a-long-name-number-49   15 (32) a-long-name-number-16   
-15 (32) a-long-name-number-42   15 (32) a-long-name-number-13   
-15 (32) a-long-name-number-40   15 (32) a-long-name-number-59   
-15 (32) a-long-name-number-18   15 (32) a-long-name-number-39   
-15 (32) a-long-name-number-47   15 (32) a-long-name-number-29   
-15 (28) a-long-name-number-7   15 (32) a-long-name-number-53   
-15 (32) a-long-name-number-25   15 (224) a-long-name-number-1   
+15 0x0197a5ee-dd57c06d (32) a-long-name-number-35   
+15 0x0e8152be-36bf790b (32) a-long-name-number-43   
+15 0x154b5b7a-e03cb8ae (32) a-long-name-number-19   
+15 0x16266d1a-ff1993d1 (28) a-long-name-number-8   
+15 0x17a8c694-32f98e1c (28) a-long-name-number-4   
+15 0x1895d4d0-c10ea8a9 (32) a-long-name-number-14   
+15 0x26a5814e-44edb7a9 (32) a-long-name-number-56   
+15 0x2be8e580-9aaf0bfe (32) a-long-name-number-10   
+15 0x3538341c-abd6f482 (32) a-long-name-number-57   
+15 0x3b7a3a9e-06b72abb (32) a-long-name-number-38   
+15 0x3e68eab0-72ad0d28 (32) a-long-name-number-21   
+15 0x3ef48086-6d84e658 (32) a-long-name-number-50   
+15 0x41381460-16d57c1d (32) a-long-name-number-49   
+15 0x4eb89a38-9f011ea8 (32) a-long-name-number-16   
+15 0x4f5d808a-66c6c3a5 (32) a-long-name-number-42   
+15 0x539b2a50-a1ccee50 (32) a-long-name-number-13   
+15 0x5571dd76-99c4db65 (32) a-long-name-number-40   
+15 0x5c5cdf2a-05f14aee (32) a-long-name-number-59   
+15 0x67712ea6-83b82c5e (32) a-long-name-number-18   
+15 0x69161dc6-2534c909 (32) a-long-name-number-39   
+15 0x6b7a69a4-160eafb2 (32) a-long-name-number-47   
+15 0x7513588a-bf9831f6 (32) a-long-name-number-29   
+15 0x7528e938-2fb79f5b (28) a-long-name-number-7   
+15 0x753f9f52-e7cbf8dc (32) a-long-name-number-53   
+15 0x75f94d60-8ac644fc (32) a-long-name-number-25   
+15 0x7a344b30-03a5813d (224) a-long-name-number-1   
 leaf block checksum: 0x83fc2306  
 Entry #1: Hash 0x815e1446, block 2
 Reading directory block 2, phys 49
-15 (32) a-long-name-number-41   15 (32) a-long-name-number-15   
-15 (32) a-long-name-number-20   15 (32) a-long-name-number-30   
-15 (32) a-long-name-number-52   15 (32) a-long-name-number-55   
-15 (32) a-long-name-number-46   15 (28) a-long-name-number-9   
-15 (32) a-long-name-number-37   15 (28) a-long-name-number-6   
-15 (32) a-long-name-number-58   15 (32) a-long-name-number-12   
-15 (32) a-long-name-number-28   15 (32) a-long-name-number-54   
-15 (32) a-long-name-number-26   15 (28) a-long-name-number-5   
-15 (32) a-long-name-number-31   15 (32) a-long-name-number-51   
-15 (32) a-long-name-number-11   15 (32) a-long-name-number-60   
-15 (32) a-long-name-number-24   15 (32) a-long-name-number-44   
-15 (32) a-long-name-number-33   15 (32) a-long-name-number-27   
-15 (28) a-long-name-number-2   15 (228) a-long-name-number-34   
+15 0x815e1446-98152e01 (32) a-long-name-number-41   
+15 0x89b256d4-e25e3954 (32) a-long-name-number-15   
+15 0x8a5db01e-703ce98f (32) a-long-name-number-20   
+15 0x8bb95b98-273339fb (32) a-long-name-number-30   
+15 0x8d10ff00-8951e20c (32) a-long-name-number-52   
+15 0x8fab78d2-d9faaa4a (32) a-long-name-number-55   
+15 0x9421e15e-49e3d712 (32) a-long-name-number-46   
+15 0x94ac6cd4-b22c4978 (28) a-long-name-number-9   
+15 0x95c2d0d0-18f5701d (32) a-long-name-number-37   
+15 0x9729f740-5c52ed70 (28) a-long-name-number-6   
+15 0xa0d0bee0-49acef41 (32) a-long-name-number-58   
+15 0xa12c0938-b263501a (32) a-long-name-number-12   
+15 0xb3586dfa-5a731d4c (32) a-long-name-number-28   
+15 0xb7a0dd26-cab9db0d (32) a-long-name-number-54   
+15 0xb7bd69ec-bf6fcd23 (32) a-long-name-number-26   
+15 0xb7d53eb8-d53f91b4 (28) a-long-name-number-5   
+15 0xb85560de-316e3567 (32) a-long-name-number-31   
+15 0xc03db948-0f140ad6 (32) a-long-name-number-51   
+15 0xc20fe5c6-418291f1 (32) a-long-name-number-11   
+15 0xc2c1fc6a-e4adf2e5 (32) a-long-name-number-60   
+15 0xc4128132-4e1dfef4 (32) a-long-name-number-24   
+15 0xc587ff1c-fff94312 (32) a-long-name-number-44   
+15 0xd19869b4-39cd4cb7 (32) a-long-name-number-33   
+15 0xd972c918-c24279ce (32) a-long-name-number-27   
+15 0xdee5c568-881e1400 (28) a-long-name-number-2   
+15 0xe033c97c-56b73acb (228) a-long-name-number-34   
 leaf block checksum: 0xd978d62d  
 Entry #2: Hash 0xeae0b322, block 3
 Reading directory block 3, phys 50
-15 (32) a-long-name-number-22   15 (28) a-long-name-number-3   
-15 (32) a-long-name-number-23   15 (32) a-long-name-number-48   
-15 (32) a-long-name-number-45   15 (32) a-long-name-number-32   
-15 (32) a-long-name-number-17   15 (32) a-long-name-number-36   15 (760) e   
-leaf block checksum: 0x422975a1  
+15 0xeae0b322-25ec9d3f (32) a-long-name-number-22   
+15 0xf255b3e4-7f697c19 (28) a-long-name-number-3   
+15 0xf73b4276-997ff1e9 (32) a-long-name-number-23   
+15 0xf7ceab1c-faa9f933 (32) a-long-name-number-48   
+15 0xfae77c94-d46606d4 (32) a-long-name-number-45   
+15 0xfb71bcc8-963df74f (32) a-long-name-number-32   
+15 0xfc56a17a-02cd2d57 (32) a-long-name-number-17   
+15 0xfe9d6f1e-34638dec (32) a-long-name-number-36   
+15 0xfeff3f70-4029d93e (760) e   leaf block checksum: 0x422975a1  
 ---------------------
 debugfs: htree note
 debugfs: htree none
 debugfs: htree /
+debugfs: dx_hash a-long-name-number-1
+Hash of a-long-name-number-1 is 0x7a344b30 (minor 0x3a5813d)
+debugfs: hash -v -h tea -s 00112233-4455-6677-8899-aabbccddeeff name
+Hash of name is 0x68c7bc88 (minor 0x4977daae)
+  using hash algorithm 2 and hash_seed 00112233-4455-6677-8899-aabbccddeeff
+debugfs: dx_hash -h half_md4 -s 1 name

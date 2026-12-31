@@ -8,7 +8,14 @@ use std::collections::HashMap;
 /// The most links that ext4 counts, and the size of a link that fits in an inode.
 const LINKS: usize = 65000;
 const SHORT: usize = 60;
-const ATTRIBUTES: usize = 0xea02_0000;
+pub(super) const ATTRIBUTES: usize = 0xea02_0000;
+/// Behind the fields that an inode has, and a word that says what follows.
+const START: usize = 128 + 32 + 4;
+/// The number for the start of the name of the attribute that has the rest of a file that is
+/// kept in its inode, and the end of that name.
+const DATA: (u8, &[u8]) = (7, b"data");
+/// The flag of such a file.
+const INLINE_FLAG: usize = 0x1000_0000;
 
 /// Where a part of a file goes: which file it is, the first byte of it, its place on the
 /// disk, and how many bytes that is.
@@ -37,11 +44,31 @@ struct Block {
 /// A directory that gets its entries.
 struct Directory {
     number: usize,
+    /// The directory above, and the entries behind that, where all of them are in the inode.
+    short: Option<(usize, Block)>,
     blocks: Vec<Block>,
     map: Grown,
     folders: usize,
     /// The first block to look at for an entry of so many words. Room only gets less.
     first: [usize; 67],
+}
+
+impl Block {
+    /// Enter a name behind the others, of which all have so much room.
+    fn push(&mut self, room: usize, name: &[u8], number: usize, kind: u8) {
+        let b = &mut self.bytes;
+        if self.used > 0 {
+            put(b, self.last + 4, self.used);
+        }
+        let at = self.last + self.used;
+        put32(b, at, number);
+        put(b, at + 4, (room - at).min(65535));
+        b[at + 6] = name.len() as u8;
+        b[at + 7] = kind;
+        b[at + 8..at + 8 + name.len()].copy_from_slice(name);
+        self.last = at;
+        self.used = (8 + name.len()).next_multiple_of(4);
+    }
 }
 
 fn refused(item: &Item, what: &str) -> Error {
@@ -104,6 +131,7 @@ impl Plan<'_> {
         }
         Ok(Directory {
             number,
+            short: None,
             blocks,
             map,
             folders: if number == ROOT { 1 } else { 0 },
@@ -152,9 +180,29 @@ impl Plan<'_> {
     }
     /// Enter a name in the first block with room for it.
     fn enter(&mut self, dir: &mut Directory, name: &[u8], number: usize, kind: u8) -> Result<()> {
-        let need = (8 + name.len()).next_multiple_of(4);
-        let room = self.entry_room();
         let typed = self.opt.incompat & FILETYPE != 0;
+        let kind = if typed { kind } else { 0 };
+        let need = (8 + name.len()).next_multiple_of(4);
+        if let Some((above, short)) = &mut dir.short {
+            if short.bytes.len() - short.last - short.used >= need {
+                short.push(short.bytes.len(), name, number, kind);
+                return Ok(());
+            }
+            // What was in the inode goes to a block.
+            let above = *above;
+            let short = dir.short.take().map(|(_, short)| short.bytes);
+            self.extend(dir)?;
+            self.enter(dir, b".", dir.number, 2)?;
+            self.enter(dir, b"..", above, 2)?;
+            let entries = short.unwrap_or_default();
+            let mut at = 0;
+            while at < entries.len() && long(&entries, at) != 0 {
+                let name = &entries[at + 8..][..usize::from(entries[at + 6])];
+                self.enter(dir, name, long(&entries, at), entries[at + 7])?;
+                at += word(&entries, at + 4);
+            }
+        }
+        let room = self.entry_room();
         let mut i = dir.first[need / 4];
         while i < dir.blocks.len() && room - dir.blocks[i].last - dir.blocks[i].used < need {
             i += 1;
@@ -163,18 +211,7 @@ impl Plan<'_> {
         if i == dir.blocks.len() {
             self.extend(dir)?;
         }
-        let block = &mut dir.blocks[i];
-        let b = &mut block.bytes;
-        if block.used > 0 {
-            put(b, block.last + 4, block.used);
-        }
-        let at = block.last + block.used;
-        put32(b, at, number);
-        put(b, at + 4, (room - at).min(65535));
-        b[at + 6] = name.len() as u8;
-        b[at + 7] = if typed { kind } else { 0 };
-        b[at + 8..at + 8 + name.len()].copy_from_slice(name);
-        (block.last, block.used) = (at, need);
+        dir.blocks[i].push(room, name, number, kind);
         Ok(())
     }
     /// The start of the groups that keep their tables together with that of an inode.
@@ -200,8 +237,14 @@ impl Plan<'_> {
 
     /// Keep the blocks of a directory that has all its entries, and what its inode says
     /// about them. An inode that is not kept yet is given.
-    fn close(&mut self, dir: Directory, inode: Option<&mut Vec<u8>>) {
+    fn close(&mut self, dir: Directory, mut inode: Option<&mut Vec<u8>>) {
         let size = self.opt.size;
+        if let (Some((above, short)), Some(inode)) = (&dir.short, inode.as_deref_mut()) {
+            let above = (*above as u32).to_le_bytes();
+            keep_inline(inode, &[&above[..], &short.bytes].concat());
+            put(inode, 26, 2 + dir.folders);
+            return;
+        }
         let sums = self.opt.sums().then(|| self.seed(dir.number));
         let count = dir.blocks.len();
         for block in dir.blocks {
@@ -320,28 +363,66 @@ impl Plan<'_> {
             match &item.what {
                 What::Folder(items) => {
                     self.set_map(&mut bytes, &[]);
+                    let short = self.has_inline().then(|| {
+                        let mut bytes = vec![0; SHORT - 4];
+                        put(&mut bytes, 4, SHORT - 4);
+                        let block = Block {
+                            at: 0,
+                            bytes,
+                            last: 0,
+                            used: 0,
+                        };
+                        (dir.number, block)
+                    });
                     let mut new = Directory {
                         number,
+                        short,
                         blocks: Vec::new(),
                         map: Grown::new(self.has_extents(), self.opt.size, self.near(number)),
                         folders: 0,
                         first: [0; 67],
                     };
                     self.enter(dir, &item.name, number, kind)?;
-                    self.extend(&mut new)?;
-                    self.enter(&mut new, b".", number, 2)?;
-                    self.enter(&mut new, b"..", dir.number, 2)?;
+                    if new.short.is_none() {
+                        self.extend(&mut new)?;
+                        self.enter(&mut new, b".", number, 2)?;
+                        self.enter(&mut new, b"..", dir.number, 2)?;
+                    } else {
+                        put32(&mut bytes, START - 4, ATTRIBUTES);
+                    }
                     dir.folders += 1;
                     if dir.folders > LINKS - 2 && self.opt.restrict & DIR_NLINK == 0 {
                         return Err(refused(item, "too many folders in one"));
                     }
                     self.put(items, &mut new, (&mut *next, &mut *inodes), links)?;
-                    self.describe(&mut bytes, item, new.blocks[0].at)?;
-                    self.close(new, Some(&mut bytes));
+                    if new.short.is_some() {
+                        // The attribute of what is in the inode comes before the others.
+                        self.close(new, Some(&mut bytes));
+                        self.describe(&mut bytes, item, self.near(number))?;
+                    } else {
+                        self.describe(&mut bytes, item, new.blocks[0].at)?;
+                        self.close(new, Some(&mut bytes));
+                    }
+                }
+                What::File(len) if self.has_inline() && *len <= inline_room(&bytes) => {
+                    self.enter(dir, &item.name, number, kind)?;
+                    let from = Original {
+                        path: item.path.clone(),
+                        id: item.id,
+                        len: *len,
+                    };
+                    let mut data = vec![0; *len];
+                    let there = source::fill(&from.open()?, &mut data, 0)?;
+                    data.truncate(there);
+                    keep_inline(&mut bytes, &data);
+                    self.describe(&mut bytes, item, self.near(number))?;
                 }
                 What::File(len) => {
                     self.enter(dir, &item.name, number, kind)?;
                     self.set_map(&mut bytes, &[]);
+                    if self.has_inline() {
+                        put32(&mut bytes, START - 4, ATTRIBUTES);
+                    }
                     self.place(&mut bytes, number, item, *len)?;
                     let goal = self.after(number, &bytes);
                     self.describe(&mut bytes, item, goal)?;
@@ -351,6 +432,8 @@ impl Plan<'_> {
                     let mut goal = self.near(number);
                     if target.len() < SHORT {
                         bytes[40..40 + target.len()].copy_from_slice(target);
+                    } else if self.has_inline() && target.len() <= inline_room(&bytes) {
+                        keep_inline(&mut bytes, target);
                     } else {
                         let at = self.space.take_run(0, 1);
                         let at = at.ok_or_else(|| no_room("the files"))?.start;
@@ -406,7 +489,7 @@ impl Plan<'_> {
             }
         }
         inode[40..100].copy_from_slice(&map);
-        put_sectors(inode, blocks.len() * (self.opt.size / 512));
+        put_sectors(inode, self.held(blocks.len(), 0) * (self.opt.size / 512));
     }
 
     /// Give a file its blocks, and leave holes where it has only zeros.
@@ -508,12 +591,14 @@ impl Plan<'_> {
 
     /// Keep attributes: in the inode as long as there is room, and in a block after that.
     fn attach(&mut self, inode: &mut [u8], item: &Item, goal: usize) -> Result<()> {
-        // Behind the fields that the inode has, and a word that says what follows.
-        const START: usize = 128 + 32 + 4;
         if self.copied.plain {
             return Ok(());
         }
         let (mut at, mut end) = (START, inode.len());
+        if long(inode, 32) & INLINE_FLAG != 0 {
+            end = START + word(inode, START + 2);
+            at += (16 + DATA.1.len()).next_multiple_of(4);
+        }
         let mut others = Vec::new();
         if inode.len() > START && !item.attributes.is_empty() {
             put32(inode, START - 4, ATTRIBUTES);
@@ -565,7 +650,7 @@ impl Plan<'_> {
         self.contents.push((place, block));
         put32(inode, 104, place);
         put(inode, 118, place >> 32);
-        self.count(inode, item, 1)
+        self.count(inode, item, self.opt.cluster)
     }
 }
 
@@ -575,6 +660,25 @@ fn length(block: &[u8], at: usize) -> usize {
         65535 => 65536,
         len => len.max(8),
     }
+}
+
+/// How long a file can be that an inode of this size keeps: as many bytes as a map has, and
+/// what an attribute has room for behind that.
+fn inline_room(inode: &[u8]) -> usize {
+    let entry = 16 + DATA.1.len() + 4;
+    SHORT + (inode.len() - START - entry)
+}
+/// Keep a file in its inode.
+fn keep_inline(inode: &mut [u8], data: &[u8]) {
+    let (body, rest) = data.split_at(data.len().min(SHORT));
+    inode[40..100].fill(0);
+    inode[40..40 + body.len()].copy_from_slice(body);
+    put32(inode, 32, INLINE_FLAG);
+    put32(inode, 4, data.len());
+    put32(inode, START - 4, ATTRIBUTES);
+    let end = inode.len() - rest.len().next_multiple_of(4);
+    entry_at(&mut inode[START..], DATA.0, DATA.1, end - START, rest.len());
+    inode[end..end + rest.len()].copy_from_slice(rest);
 }
 
 /// The head of an attribute: the lengths of its name and its value, the number for the

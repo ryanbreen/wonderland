@@ -11,8 +11,15 @@ use crate::crc::crc32c;
 use std::ops::Range;
 
 /// Name what two bitmaps disagree on: a plus for what `live` alone holds, a
-/// minus for what `stored` alone holds, and runs in parentheses.
-fn differences(list: &mut String, base: usize, n: usize, stored: &[u8], live: &[u8]) {
+/// minus for what `stored` alone holds, and runs in parentheses. A bit stands for so
+/// many blocks.
+fn differences(
+    list: &mut String,
+    (base, ratio): (usize, usize),
+    n: usize,
+    stored: &[u8],
+    live: &[u8],
+) {
     let mut i = 0;
     while i < n {
         if i % 8 == 0 && stored[i / 8] == live[i / 8] {
@@ -33,9 +40,9 @@ fn differences(list: &mut String, base: usize, n: usize, stored: &[u8], live: &[
             i += 1;
         }
         *list += &if start == i {
-            format!(" {c}{}", base + i)
+            format!(" {c}{}", base + i * ratio)
         } else {
-            format!(" {c}({}--{})", base + start, base + i)
+            format!(" {c}({}--{})", base + start * ratio, base + i * ratio)
         };
         i += 1;
     }
@@ -74,7 +81,7 @@ impl Volume<'_> {
             Of::Blocks => (
                 BLOCKS_UNUSED,
                 group.block_map,
-                self.disk.per / 8,
+                self.disk.per / self.disk.ratio / 8,
                 group.block_map_sum,
             ),
             Of::Inodes => (
@@ -114,7 +121,11 @@ impl Volume<'_> {
     fn store(&mut self, g: usize, of: Of, mut map: Vec<u8>) {
         let group = self.group(g);
         let (at, n, bytes) = match of {
-            Of::Blocks => (group.block_map, self.disk.span(g).len(), self.disk.per / 8),
+            Of::Blocks => (
+                group.block_map,
+                self.clusters(g),
+                self.disk.per / self.disk.ratio / 8,
+            ),
             Of::Inodes => (group.inode_map, self.disk.ipg, self.disk.ipg / 8),
         };
         let end = map.len() * 8;
@@ -143,6 +154,15 @@ impl Volume<'_> {
         });
         self.stage(at, map);
     }
+    /// How many clusters a group has, which are single blocks on most volumes.
+    pub fn clusters(&self, g: usize) -> usize {
+        self.disk.span(g).len().div_ceil(self.disk.ratio)
+    }
+    /// The clusters of a group that have some of its blocks.
+    fn in_group(&self, g: usize, blocks: &Range<usize>) -> Range<usize> {
+        let start = self.disk.span(g).start;
+        (blocks.start - start) / self.disk.ratio..(blocks.end - start).div_ceil(self.disk.ratio)
+    }
     /// Take blocks out of the bitmaps, unless one of them is free or holds what
     /// the volume itself needs.
     pub fn free_blocks(&mut self, blocks: &mut [usize]) -> Result<bool> {
@@ -150,7 +170,9 @@ impl Volume<'_> {
         if blocks.windows(2).any(|w| w[0] == w[1]) {
             return Ok(false);
         }
+        let ratio = self.disk.ratio;
         let mut rest = &*blocks;
+        let mut all = 0;
         while let Some(&first) = rest.first() {
             if first < self.disk.first || first >= self.disk.blocks {
                 return Ok(false);
@@ -161,8 +183,9 @@ impl Volume<'_> {
             rest = after;
             let own = self.own(g);
             if own.iter().any(|range| {
-                let next = here.partition_point(|&b| b < range.start);
-                here.get(next).is_some_and(|&b| b < range.end)
+                let next = here.partition_point(|&b| b < range.start / ratio * ratio);
+                here.get(next)
+                    .is_some_and(|&b| b < range.end.next_multiple_of(ratio))
             }) {
                 return Ok(false);
             }
@@ -170,17 +193,20 @@ impl Volume<'_> {
             if !stored.sound {
                 return Ok(false);
             }
-            for i in here.iter().map(|b| b - span.start) {
+            let mut clusters: Vec<_> = here.iter().map(|b| (b - span.start) / ratio).collect();
+            clusters.dedup();
+            for &i in &clusters {
                 if !bit(&stored.map, i) {
                     return Ok(false);
                 }
                 stored.map[i / 8] &= !(1 << (i % 8));
             }
-            let free = self.group(g).free_blocks + here.len();
+            all += clusters.len() * ratio;
+            let free = self.group(g).free_blocks + clusters.len();
             self.store(g, Of::Blocks, stored.map);
             self.describe(g, |d| d.free_blocks(free));
         }
-        let free = self.disk.wide(12, 0x158) + blocks.len();
+        let free = self.disk.wide(12, 0x158) + all;
         self.free_in_all(free);
         Ok(true)
     }
@@ -192,6 +218,7 @@ impl Volume<'_> {
         if let Some((first, count)) = copies.descriptors {
             own.push(first..first + count + copies.reserved);
         }
+        own.extend(self.disk.protected().map(|at| at..at + 1));
         let groups = if self.disk.incompat() & FLEX != 0 {
             let each = 1 << self.disk.sb[0x174].min(31);
             let first = g - g % each;
@@ -219,9 +246,9 @@ impl Volume<'_> {
             return Ok(());
         }
         let g = (blocks.start - self.disk.first) / self.disk.per;
-        let start = self.disk.span(g).start;
+        let clusters = self.in_group(g, &blocks);
         let mut stored = self.stored(g, Of::Blocks)?;
-        for i in blocks.clone().map(|b| b - start) {
+        for i in clusters.clone() {
             if used {
                 mark(&mut stored.map, i);
             } else {
@@ -230,16 +257,17 @@ impl Volume<'_> {
         }
         self.store(g, Of::Blocks, stored.map);
         if self.counted {
-            let after = |free: usize| {
+            let after = |free: usize, count: usize| {
                 if used {
-                    free.saturating_sub(blocks.len())
+                    free.saturating_sub(count)
                 } else {
-                    free + blocks.len()
+                    free + count
                 }
             };
-            let free = after(self.group(g).free_blocks);
+            let free = after(self.group(g).free_blocks, clusters.len());
             self.describe(g, |d| d.free_blocks(free));
-            self.free_in_all(after(self.disk.wide(12, 0x158)));
+            let all = clusters.len() * self.disk.ratio;
+            self.free_in_all(after(self.disk.wide(12, 0x158), all));
         }
         Ok(())
     }
@@ -247,7 +275,7 @@ impl Volume<'_> {
     /// file has counts again when it is used, as the file gets another for it.
     pub fn adjust(&mut self, block: usize, used: bool) -> Result<()> {
         let g = (block - self.disk.first) / self.disk.per;
-        let i = (block - self.disk.first) % self.disk.per;
+        let i = (block - self.disk.first) % self.disk.per / self.disk.ratio;
         if !used && !bit(&self.stored(g, Of::Blocks)?.map, i) {
             return Ok(());
         }
@@ -330,8 +358,8 @@ impl Volume<'_> {
             self.step(done + g, 2 * self.count())?;
             let stored = self.stored(g, of)?;
             let (base, n) = match of {
-                Of::Blocks => (self.disk.span(g).start, self.disk.span(g).len()),
-                Of::Inodes => (g * self.disk.ipg + 1, self.disk.ipg),
+                Of::Blocks => ((self.disk.span(g).start, self.disk.ratio), self.clusters(g)),
+                Of::Inodes => ((g * self.disk.ipg + 1, 1), self.disk.ipg),
             };
             let live = self.live(g, of);
             let before = list.len();
@@ -376,7 +404,7 @@ impl Volume<'_> {
         self.compare(Of::Blocks)?;
         let mut free = 0;
         for g in 0..self.count() {
-            let n = self.disk.span(g).len();
+            let n = self.clusters(g);
             let left = n - ones(&self.stored(g, Of::Blocks)?.map, n);
             let said = self.group(g).free_blocks;
             if left != said {
@@ -386,7 +414,7 @@ impl Volume<'_> {
                     self.describe(g, |d| d.free_blocks(left));
                 }
             }
-            free += left;
+            free += left * self.disk.ratio;
         }
         let said = self.disk.wide(12, 0x158);
         if said != free {
@@ -564,12 +592,15 @@ fn differences_are_in_runs() {
     let mut list = String::new();
     differences(
         &mut list,
-        100,
+        (100, 1),
         24,
         &[0b1110_0001, 0, 255],
         &[0, 0b1010, 255],
     );
     assert_eq!(list, " -100 -(105--107) +109 +111");
+    list.clear();
+    differences(&mut list, (64, 4), 8, &[0b110_0000], &[0b10]);
+    assert_eq!(list, " +68 -(84--88)");
     assert_eq!((ones(&[255, 255], 11), padded(&[7, 255], 3)), (11, false));
     assert!(padded(&[0xf8, 255], 3));
 }
