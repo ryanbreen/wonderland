@@ -731,7 +731,7 @@ pub fn speaks(args: &[OsString]) -> bool {
 }
 
 /// Whether a command for the files of a Breenix below another root means unit files, and not the
-/// services of the table there.
+/// services of the table there, which goes before a file of the same name.
 fn about_files(root: &Path, operands: &[&OsStr]) -> bool {
     let words: Vec<_> = operands.iter().map(|word| word.to_string_lossy()).collect();
     let Some((verb, names)) = words.split_first() else {
@@ -751,7 +751,11 @@ fn about_files(root: &Path, operands: &[&OsStr]) -> bool {
         return false;
     }
     let units = bu_unit::Units::new(Some(root), Scope::System).ok();
+    let table = bu_service::System::read(root).ok();
     let has = |word: &str| {
+        if table.as_ref().is_some_and(|table| table.find(word).is_some()) {
+            return false;
+        }
         let name = bu_unit::Name::new(&bu_unit::meant(word, "service").name);
         name.zip(units.as_ref())
             .is_some_and(|(name, units)| units.has(&name).unwrap_or(true))

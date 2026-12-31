@@ -28,16 +28,16 @@ Turn network time on or off, now and for later starts of the system. On Breenix 
 systemd: keep local time in the hardware clock, or UTC, which is better: nothing corrects local time there when daylight saving time begins. Breenix keeps the hardware clock in UTC, so no is how it is, and yes is refused.
 .TP
 .B timesync\-status
-systemd: the server that systemd\-timesyncd asks for the time, and how far the clock is from it.
+The server that the clock is set by, and how far the clock is from it: that of systemd\-timesyncd, or of ntpd on Breenix.
 .TP
 .B show\-timesync
-systemd: the same as properties for scripts.
+The same as properties for scripts.
 .TP
 .B ntp\-servers INTERFACE SERVER...
-systemd: set the time servers of an interface of systemd\-networkd, until it ends or the system starts again.
+Set the time servers of an interface. systemd: they hold for an interface of systemd\-networkd until it ends or the system starts again. On Breenix they are those of the system, in /etc/breenix/sntp\-servers, and stay.
 .TP
 .B revert INTERFACE
-systemd: take the time servers of its configuration again.
+Take the time servers of the configuration again, and on Breenix those that the network names.
 .SH OPTIONS
 .TP
 .B \-p, \-\-property=NAME, \-\-value, \-P NAME
@@ -50,10 +50,13 @@ Also properties without a value.
 systemd: with set\-local\-rtc, set the clock from the hardware clock, and not the other way around.
 .TP
 .B \-\-monitor
-systemd: timesync\-status goes on, and shows each change.
+timesync\-status goes on, and shows each change.
 .TP
 .B \-H, \-\-host=[USER@]HOST[:PORT]
 systemd: do it on another machine, over ssh(1).
+.TP
+.B \-M, \-\-machine=[USER@]NAME
+systemd: do it in a container that systemd\-machined(8) lists, for root.
 .TP
 .B \-\-no\-pager
 Do not use a pager.
@@ -67,14 +70,10 @@ Show the options, or the version.
 Only root on Breenix. With systemd the rules of polkit(8) say who may, and a user on a terminal is asked for the password there.
 .SH EXIT STATUS
 0, or 1 for an error.
-.SH LIMITS
-With systemd, \-\-machine is refused. Use \-\-host, or run the command in the container.
-.PP
-On Breenix, timesync\-status, show\-timesync, ntp\-servers, and revert are refused with a line that names what to use.
 .SH HOSTS
 On a system with neither systemd nor the init of Breenix the command says so and ends with status 1.
 .SH FILES
-/etc/localtime, and for Breenix /etc/breenix/network\-time and /etc/breenix/sntp\-servers
+/etc/localtime, and for Breenix /etc/breenix/network\-time, /etc/breenix/sntp\-servers, and /run/breenix/ntp\-state
 .SH EXAMPLES
 .EX
 timedatectl

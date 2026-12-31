@@ -9,11 +9,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in all of its [9 tes
 **[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** With systemd, containers (`-M`). On Breenix, the names, keyboards, and time servers that only systemd's services keep.
->
-> **Limits:** With systemd, `--machine` is refused. Use `--host`, or run the command in the container.
->
-> Breenix keeps no other name of the machine, no icon, chassis, deployment, or location, no ID of the machine, and no names of its hardware. The commands for them are refused, and status leaves them out.
+> **Limits:** Breenix has no ID of the machine and no names of its hardware, so status leaves them out.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Who may set them](#who-may-set-them) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -32,28 +28,28 @@ hostnamectl [OPTION]... [COMMAND]
 
 Show the name of the machine, the system, and its kernel, or set the name. On Linux systemd-hostnamed answers, over D-Bus, and on Breenix the command does it itself. What only systemd has is marked with "systemd" below.
 
-There are up to three names. The static one is in `/etc/hostname` and lasts. The transient one is what the kernel has until the next start. systemd: the pretty one is for people, as "Ada's Laptop", and can have any letters.
+There are up to three names. The static one is in `/etc/hostname` and lasts. The transient one is what the kernel has until the next start. The pretty one is for people, as "Ada's Laptop", and can have any letters.
 
 - **`status`**\
-  The names, the ID of this start of the system, which journalctl `--list-boots` shows too, the system, the kernel, and the architecture. systemd: also the ID of the machine, its kind and its hardware, and what else is known. This is the command if there is none.
+  The names, the ID of this start of the system, which journalctl `--list-boots` shows too, the system, the kernel, and the architecture. Also the kind of the machine, and what else is set. systemd: the ID of the machine and its hardware too. This is the command if there is none.
 
 - **`hostname [NAME]`**\
-  Print the name, or set all of them. A static or transient name has letters, digits, hyphens, and periods, and at most 64 bytes. systemd: from another NAME, the pretty name gets all of it, and the others what they can have. Without `--pretty`, `--static` and `--transient` take NAME as it is.
+  Print the name, or set all of them. A static or transient name has letters, digits, hyphens, and periods, and at most 64 bytes. From another NAME, the pretty name gets all of it, and the others what they can have. Without `--pretty`, `--static` and `--transient` take NAME as it is.
 
 - **`set-hostname NAME`**\
   The older word for that.
 
 - **`icon-name [NAME]`**\
-  systemd: print or set the icon that stands for the machine.
+  Print or set the icon that stands for the machine.
 
 - **`chassis [TYPE]`**\
-  systemd: print or set the kind of machine: desktop, laptop, convertible, server, tablet, handset, watch, embedded, vm, or container.
+  Print or set the kind of machine: desktop, laptop, convertible, server, tablet, handset, watch, embedded, vm, or container.
 
 - **`deployment [NAME]`**\
-  systemd: print or set what the machine is for, as production or development.
+  Print or set what the machine is for, as production or development.
 
 - **`location [TEXT]`**\
-  systemd: print or set where it is. An empty text takes back what was set, here and with the three above.
+  Print or set where it is. An empty text takes back what was set, here and with the three above.
 
 ## Options
 
@@ -64,13 +60,16 @@ There are up to three names. The static one is in `/etc/hostname` and lasts. The
   Only the name that the kernel has until the next start. With systemd it does not count while there is a static one.
 
 - **`--pretty`**\
-  systemd: only the name for people.
+  Only the name for people.
 
 - **`--json=short|pretty|off`**, **`-j`**\
   JSON for status. `-j` is pretty on a terminal and short elsewhere.
 
 - **`-H`**, **`--host=[USER@]HOST[:PORT]`**\
   systemd: do it on another machine, over [ssh(1)](ssh.md).
+
+- **`-M`**, **`--machine=[USER@]NAME`**\
+  systemd: do it in a container that systemd-machined(8) lists, for root.
 
 - **`--no-ask-password`**\
   Do not ask for a password. On Breenix nothing asks for one.
@@ -92,7 +91,7 @@ On a system with neither systemd nor the init of Breenix the command says so and
 
 ## Files
 
-`/etc/hostname`, `/etc/os-release`, and for systemd `/etc/machine-info`
+`/etc/hostname`, `/etc/machine-info`, `/etc/os-release`
 
 ## Related
 
