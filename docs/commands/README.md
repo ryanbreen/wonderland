@@ -956,13 +956,13 @@ Object files and archives.
 
 - [`addr2line`](addr2line.md): Map an ELF address to a source location
 - [`ar`](ar.md): Build, inspect, and extract static libraries
-- [`c++filt`](c++filt.md): Decode Itanium C++ symbol names
+- [`c++filt`](c++filt.md): Decode C++ and Rust symbol names
 - [`elfedit`](elfedit.md): Change ELF identification fields
 - [`nm`](nm.md): List symbols in ELF objects
 - [`objcopy`](objcopy.md): Copy ELF objects and transform sections or symbols
 - [`objdump`](objdump.md): Display ELF headers, tables, instructions, and bytes
 - [`ranlib`](ranlib.md): Refresh the symbol index of an archive
-- [`readelf`](readelf.md): Inspect ELF64 objects
+- [`readelf`](readelf.md): Inspect ELF files
 - [`size`](size.md): Measure ELF section sizes
 - [`strings`](strings.md): Print the printable runs of characters in files
 - [`strip`](strip.md): Remove symbolic or debugging information from ELF files

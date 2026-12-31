@@ -1,11 +1,12 @@
 .TH READELF 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-readelf \- inspect ELF64 objects
+readelf \- inspect ELF files
 .SH SYNOPSIS
 .B readelf [OPTIONS] FILE ...
 .SH DESCRIPTION
 Select one or more reports for each file.
-This reader accepts little-endian ELF64 files and checks table offsets against the file size.
+Files may have 32 or 64 bits, either byte order, and any processor.
+The offsets of tables are checked against the file size.
 Each archive member has its own heading. Dynamic symbols and relocation
 references include version names when available.
 An operand @FILE is replaced with the words in FILE.
@@ -31,7 +32,7 @@ Show each section group with its signature and members.
 .B \-s, \-\-dyn\-syms, \-\-lto\-syms
 List symbols, select the dynamic symbol table alone, or list the symbols that
 the compiler keeps for link-time optimization.
-Use \-C for Itanium C++ names.
+Use \-C for C++ and Rust names.
 .TP
 .B \-d, \-n, \-r
 Show dynamic entries, notes, or relocations.
@@ -52,8 +53,8 @@ without section headers. Use \-Ds to list the dynamic symbols of such a file.
 Show the lengths of the chains in the symbol hash tables.
 .TP
 .B \-u, \-A
-Ask for unwind tables or facts about the machine. AArch64 files hold neither;
-use \-wf for the frame data.
+Show the unwind tables or the build attributes of 32-bit Arm files. Files for other
+processors here have neither; use \-wf for the frame data.
 .TP
 .B \-L, \-\-lint, \-\-enable\-checks
 Warn about sections that look wrong. Alone, it also gives every report.
@@ -101,7 +102,8 @@ Choose how to show characters outside ASCII, as nm(1) does.
 .B \-T, \-W
 Cut long names without the mark [...], or do not cut names or split lines.
 .SH LIMITS
-This command reads little-endian ELF64 files. Other ELF files are named as such.
+The names of relocations, flags, and notes are those of Arm and x86 processors. Files of
+other processors are read, and what is special to their processor appears as a number.
 This command does not fetch debug information from servers.
 Names that hold characters outside ASCII are cut at a whole character.
 .SH EXAMPLES

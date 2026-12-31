@@ -4,10 +4,10 @@
 
 Display ELF headers, tables, instructions, and bytes.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 47 of its [48 test cases](../../userland/objdump/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [76 test cases](../../userland/objdump/suite).
 
 > [!NOTE]
-> **What's missing:** Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Reports](#reports) · [Debugging data](#debugging-data) · [Disassembly](#disassembly) · [Related](#related)
 
@@ -25,17 +25,23 @@ List its sections.
 objdump -h app.o
 ```
 
+Read a boot sector as 16-bit code, from the address that it runs at.
+
+```sh
+objdump -D -b binary -m i8086 --adjust-vma=0x7c00 boot.bin
+```
+
 ## Usage
 
 ```
 objdump [OPTIONS] [FILE ...]
 ```
 
-Use one or more report options. With no file, read a.out. Report archive members in order under their archive name. Private headers include version definitions and the requirements of each dependency. The GNU property segment appears under its numeric type, 0x6474e553. Use readelf `-n` to inspect its AArch64 feature flags. Dynamic symbol rows put required and hidden versions in parentheses. An operand `@FILE` is replaced with the words in FILE.
+Use one or more report options. With no file, read a.out. Report archive members in order under their archive name. Files may have 32 or 64 bits and either byte order. Private headers include version definitions and the requirements of each dependency. The GNU property segment appears under its numeric type, 0x6474e553. Use readelf `-n` to inspect its AArch64 feature flags. Dynamic symbol rows put required and hidden versions in parentheses. An operand `@FILE` is replaced with the words in FILE.
 
 ## Limits
 
-This command reads little-endian ELF64 files. Disassembly covers the base, floating-point, and Advanced SIMD instructions of AArch64, and two groups of SVE instructions: multiplication by an indexed element, and predicated multiply-accumulate. Other SVE and SME instructions appear as `.inst` with their encoding, and sections of other machines are not disassembled. Stabs are written as they are stored, without decoding their types. Private reports by name (`-P`) have no form for ELF files.
+This command disassembles the code of Arm and x86 processors. Other processors are left out on purpose. The other reports work on their ELF files too. Of the x86 instructions, APX (the REX2 prefix, the registers r16 to r31, and the promoted forms) is not read. Of 32-bit Arm, the coprocessor extensions FPA and iWMMXt and the newer M-profile extensions appear as plain coprocessor or undefined instructions. An encoding that the manual calls unpredictable has no mark. The formats are ELF and binary, so `-b` ihex and `-b` srec are refused. Stabs are written as they are stored, without decoding their types. Private reports by name (`-P`) have no form for ELF files.
 
 ## Reports
 
@@ -46,7 +52,7 @@ This command reads little-endian ELF64 files. Disassembly covers the base, float
   Display the file summary, section list, private headers, or combined header reports.
 
 - **`-t`**, **`-T`**, **`-C`**\
-  Show ordinary or dynamic symbols. Add `-C` to decode Itanium C++ names, and `--special-syms` to include mapping symbols such as `$x`.
+  Show ordinary or dynamic symbols. Add `-C` to decode C++ and Rust names, and `--special-syms` to include mapping symbols such as `$x`.
 
 - **`-r`**, **`-R`**\
   List section or dynamic relocations. With `-d`, print each beside its instruction.
@@ -55,7 +61,7 @@ This command reads little-endian ELF64 files. Disassembly covers the base, float
   Print section bytes. Repeat `-j` to restrict output to named sections. Add `-Z` to expand compressed sections first.
 
 - **`-d`**, **`--disassemble[=SYMBOL]`**, **`-D`**\
-  Write the A64 instructions of the sections that hold code, of one symbol, or of every section.
+  Write the instructions of the sections that hold code, of one symbol, or of every section. The code may be for AArch64, for 32-bit Arm (A32 and T32), or for x86 of 16, 32, and 64 bits.
 
 - **`-S`**, **`--source`**, **`--source-comment[=TEXT]`**\
   Disassemble, with the source lines of each instruction where the debugging data and the source files are found. The second form puts TEXT before each line.
@@ -92,7 +98,13 @@ This command reads little-endian ELF64 files. Disassembly covers the base, float
   Add N to every address.
 
 - **`-M WORDS`**\
-  Write the preferred aliases (aliases, the default) or the base instructions (no-aliases), and turn notes on doubtful encodings on or off (notes, no-notes).
+  Choose how to write the instructions, in words with commas between them.
+
+  For AArch64: the preferred aliases (aliases, the default) or the base instructions (no-aliases), and notes on doubtful encodings (notes, no-notes).
+
+  For x86: the syntax (att, the default, or intel), the mnemonics alone (att-mnemonic, intel-mnemonic), the mode (x86-64, i386, i8086), the sizes that hold without a prefix (addr64, addr32, addr16, data32, data16), and suffix, which always gives AT&T mnemonics their size.
+
+  For 32-bit Arm: the names of the registers (reg-names-gcc, the default, reg-names-std, reg-names-raw, reg-names-apcs, reg-names-atpcs, or reg-names-special-atpcs), and force-thumb, which reads all code as T32. Without it, the mapping symbols of the file tell which code is T32.
 
 - **`-l`**, **`--inlines`**\
   Print the function, source file, and line, and with `--inlines` the calls that were inlined there.
@@ -115,8 +127,11 @@ This command reads little-endian ELF64 files. Disassembly covers the base, float
 - **`--disassembler-color=off|terminal|on|extended`**\
   Color the parts of each instruction.
 
-- **`-b FORMAT`**, **`-m NAME`**, **`-EB`**, **`-EL`**\
-  Name the object format or machine, which ELF files tell on their own, or the byte order of the data between instructions. A64 instructions are always little-endian.
+- **`-b FORMAT`**, **`-m NAME`**\
+  Name the object format or the machine, which ELF files tell on their own. With `-b` binary, any file is one section of plain bytes with the name `.data`, and `-m` tells whose code `-D` reads there: aarch64, arm, i386, i386:x86-64, i8086, or another name of these processors. i386:intel and i386:x86-64:intel choose the syntax too.
+
+- **`-EB`**, **`-EL`**\
+  Say that 32-bit Arm code, and the data between instructions, starts with the high or the low byte. A64 instructions always start with the low byte.
 
 - **`-U MODE`**, **`--unicode=MODE`**\
   Choose how to show characters outside ASCII, as [nm(1)](nm.md) does.

@@ -66,8 +66,9 @@ Write archives without dates, owners, and modes (the default), or keep them.
 .TP
 .B \-F FORMAT, \-I FORMAT, \-O FORMAT
 Name the format of both files, of the input, or of the output:
-elf64\-littleaarch64, elf64\-x86\-64, elf64\-little, or binary, which takes the
-file as bytes, even an archive. The last option that names a side decides.
+an ELF format such as elf64\-littleaarch64, elf32\-i386, or elf32\-littlearm, or
+binary, which takes the file as bytes, even an archive. The last option that names a
+side decides. \-\-info lists the names.
 .TP
 .B \-v, \-\-verbose
 Name each file as it is written.
@@ -75,9 +76,8 @@ Name each file as it is written.
 .B \-\-info
 List the formats, and exit.
 .SH LIMITS
-The editor handles little-endian ELF64 objects for AArch64 and x86-64.
-The result must fit in memory. Thin archive editing, plugin loading,
-and note coalescing (\-M) are unavailable.
+This command edits ELF files only. The result must fit in memory. Thin archive editing,
+plugin loading, and note coalescing (\-M) are unavailable.
 .SH EXAMPLE
 Take the symbols out of a program, into a second file.
 .EX

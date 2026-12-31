@@ -4,7 +4,7 @@
 
 Change ELF identification fields.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [8 test cases](../../userland/elfedit/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [9 test cases](../../userland/elfedit/suite).
 
 > [!NOTE]
 > **Limits:** Header fields can be edited in individual little-endian ELF32 and ELF64 files. Archives are unsupported. When `--output-mach` names the machine that the file already has, the reference leaves out the other changes without a word. They are made here.

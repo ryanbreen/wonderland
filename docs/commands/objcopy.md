@@ -4,12 +4,10 @@
 
 Copy ELF objects and transform sections or symbols.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [37 test cases](../../userland/objcopy/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [42 test cases](../../userland/objcopy/suite).
 
 > [!NOTE]
-> **What's missing:** 32-bit and big-endian files.
->
-> **Limits:** The editor accepts little-endian ELF64 files for AArch64 and x86-64, and regular archives of them. Input and output must fit in memory. Loading plugins, coalescing notes (`-M`), and writing object formats other than ELF and binary are unsupported. ELF puts no character before symbol names, so `--change-leading-char` and `--remove-leading-char` have no effect.
+> **Limits:** This command edits ELF files, of 32 and 64 bits and of both byte orders, and regular archives of them. Input and output must fit in memory. Loading plugins, coalescing notes (`-M`), and writing object formats other than ELF and binary are unsupported. ELF puts no character before symbol names, so `--change-leading-char` and `--remove-leading-char` have no effect.
 
 **On this page:** [Usage](#usage) · [Formats](#formats) · [Sections](#sections) · [Addresses](#addresses) · [Symbols](#symbols) · [Files](#files) · [Related](#related)
 
@@ -24,7 +22,7 @@ Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent. The comp
 ## Formats
 
 - **`-I binary`**, **`-B ARCH`**\
-  Import raw bytes as a relocatable data section. Select the ELF target with `-O` elf64-littleaarch64 or `-O` elf64-x86-64. The resulting global symbols identify the start, end, and size of the data.
+  Import raw bytes as a relocatable data section. Select the ELF target with `-O`, such as `-O` elf64-littleaarch64, `-O` elf64-x86-64, `-O` elf32-i386, or `-O` elf32-littlearm. `--info` lists the names. The resulting global symbols identify the start, end, and size of the data.
 
 - **`--binary-symbol-prefix=TEXT`**\
   Name those symbols after TEXT, not after the input file.

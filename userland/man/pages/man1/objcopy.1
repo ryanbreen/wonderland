@@ -21,7 +21,8 @@ in FILE.
 .TP
 .B \-I binary, \-B ARCH
 Import raw bytes as a relocatable data section. Select the ELF target
-with \-O elf64-littleaarch64 or \-O elf64-x86-64. The resulting global
+with \-O, such as \-O elf64-littleaarch64, \-O elf64-x86-64, \-O elf32-i386, or
+\-O elf32-littlearm. \-\-info lists the names. The resulting global
 symbols identify the start, end, and size of the data.
 .TP
 .B \-\-binary\-symbol\-prefix=TEXT
@@ -154,8 +155,8 @@ Name each file as it is written.
 .B \-\-info
 List the formats, and exit.
 .SH LIMITS
-The editor accepts little-endian ELF64 files for AArch64 and x86-64, and
-regular archives of them. Input and output must fit in memory. Loading
+This command edits ELF files, of 32 and 64 bits and of both byte orders, and regular
+archives of them. Input and output must fit in memory. Loading
 plugins, coalescing notes (\-M), and writing object formats other than ELF
 and binary are unsupported. ELF puts no character before symbol names, so
 \-\-change\-leading\-char and \-\-remove\-leading\-char have no effect.

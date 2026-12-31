@@ -9,7 +9,9 @@ addr2line \- map an ELF address to a source location
 Supply hexadecimal addresses, symbol names, or symbols followed by a plus
 sign and an offset. Without arguments, enter one address per line on
 standard input. Each answer gives the source path and line number.
-An unknown path appears as two question marks. An unknown line appears as zero.
+An unknown path appears as two question marks. An unknown line appears as zero, or as a
+question mark where the symbol table still names the function.
+An operand @FILE is replaced with the words in FILE.
 .SH OPTIONS
 .TP
 .BR \-e " FILE, " \-\-exe= FILE
@@ -25,7 +27,7 @@ Print each input address in hexadecimal.
 Include the function name when available.
 .TP
 .BR \-C ", " \-\-demangle [=STYLE]
-Decode Itanium C++ names with auto or gnu-v3.
+Decode C++ and Rust names. STYLE is auto, gnu-v3, or rust.
 .TP
 .BR \-i ", " \-\-inlines
 Follow an inline call back through its enclosing functions.
@@ -37,17 +39,17 @@ Remove directories from file names.
 Keep the address, function, and location together on one line.
 .TP
 .BR \-b " FORMAT, " \-\-target= FORMAT
-Require elf64-little, elf64-littleaarch64, or elf64-x86-64.
+Accept the names of the ELF formats, such as elf64-littleaarch64. The file itself says
+which format it has.
 .TP
 .BR \-r ", " \-R
-Raise or restore the C++ nesting limit.
+Raise or restore the nesting limit of names.
 .TP
 .BR \-H ", " \-V
 Print usage or the version.
 .SH LIMITS
-The reader handles little-endian ELF64 with embedded, uncompressed
-DWARF line programs. Function and inline ranges use contiguous PC intervals.
-Split debug files, range lists, and response files are unsupported.
+The positions come from DWARF data, in the file or in the file that a debugging link names.
+Stabs are not read. This command does not fetch debug information from servers.
 .SH EXAMPLES
 Name the function, the file, and the line of two addresses of a program.
 .EX
