@@ -331,7 +331,7 @@ impl Oracle {
         }
         let mut cell = Cell::new(
             process
-                || matches!(self.name(), "bash" | "info" | "mail" | "run-parts" | "watchdog" | "which")
+                || matches!(self.name(), "bash" | "dash" | "info" | "mail" | "run-parts" | "watchdog" | "which")
                 || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
         );
         // Only these shadow tools need chroot into the private copy.

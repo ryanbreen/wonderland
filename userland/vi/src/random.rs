@@ -7,7 +7,7 @@
 use super::{tests::edit, *};
 use bu_screen::Key;
 use std::{
-    sync::{Mutex, Once},
+    sync::{Mutex, MutexGuard, Once},
     time::Instant,
 };
 
@@ -17,19 +17,38 @@ const STEPS: usize = 60;
 
 /// What a round did up to now, to say it if the round ends in a panic or does not end.
 static STORY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Only one test tells its story at a time.
+pub(super) fn took_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|failed| failed.into_inner())
+}
+pub(super) fn said(text: String) {
+    if std::env::var_os("RANDOM_TRACE").is_some() {
+        bu_sys::eprintln!("{text}");
+    }
+    if let Ok(mut story) = STORY.lock() {
+        story.push(text);
+    }
+}
+/// A round is over, and so is its story.
+pub(super) fn ended() {
+    if let Ok(mut story) = STORY.lock() {
+        story.clear();
+    }
+}
 
 /// The numbers of Knuth's generator, whose upper bits are the better ones.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn below(&mut self, end: usize) -> usize {
+    pub(super) fn below(&mut self, end: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) as usize % end
     }
-    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+    pub(super) fn one<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len())]
     }
 }
@@ -595,17 +614,9 @@ struct Round {
 }
 
 impl Round {
-    fn say(text: String) {
-        if std::env::var_os("RANDOM_TRACE").is_some() {
-            bu_sys::eprintln!("{text}");
-        }
-        if let Ok(mut story) = STORY.lock() {
-            story.push(text);
-        }
-    }
     /// A command line from the outside, as a startup file has it.
     fn run(&mut self, line: &str) {
-        Self::say(format!(":{line}"));
+        said(format!(":{line}"));
         let _ = self.vi.run_quietly(line.as_bytes(), &mut Vec::new());
     }
     fn start(seed: u64) -> Self {
@@ -693,7 +704,7 @@ impl Round {
     fn draw(&mut self) {
         let rows = self.random.one(&[24, 24, 24, 10, 5, 3, 2, 1]);
         let cols = self.random.one(&[80, 80, 80, 30, 12, 5, 1]);
-        Self::say(format!("frame {rows} {cols}"));
+        said(format!("frame {rows} {cols}"));
         self.vi.frame(rows, cols);
         if self.random.below(4) == 0 {
             self.vi.fire("VimResized", &mut Vec::new());
@@ -711,16 +722,16 @@ impl Round {
             }
             2 if self.random.below(4) == 0 => self.run("autocmd!"),
             2 => {
-                Self::say("jobs".into());
+                said("jobs".into());
                 self.vi.pass_jobs(out);
             }
             3 | 4 => self.draw(),
             5 => {
-                Self::say("rest".into());
+                said("rest".into());
                 self.vi.watch_rest(out);
             }
             6..=8 => {
-                Self::say("time".into());
+                said("time".into());
                 self.vi.pass_time(out);
             }
             _ => {
@@ -731,7 +742,7 @@ impl Round {
                 let Some(key) = self.keys.pop_front() else {
                     return;
                 };
-                Self::say(format!("key {key:?}"));
+                said(format!("key {key:?}"));
                 self.vi.touched();
                 self.vi.key(key, out);
                 self.vi.look_around(out);
@@ -751,7 +762,7 @@ fn tell_story() {
     }
 }
 /// Say the seed and the steps of a round that ends in a panic, or whose last step takes long.
-fn watch(long: bool) {
+pub(super) fn watch(long: bool) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let usual = std::panic::take_hook();
@@ -776,6 +787,7 @@ fn watch(long: bool) {
 
 #[test]
 fn nothing_that_a_command_takes_away_ends_the_editor() {
+    let _turn = took_turn();
     // Events in events go ten deep, for which the stack of a test's thread is too small. This
     // much the first thread of a program has.
     let rounds = std::thread::Builder::new()
@@ -796,10 +808,8 @@ fn rounds() {
             _ => {}
         }
         let seed = first.unwrap_or(1) + round;
-        if let Ok(mut story) = STORY.lock() {
-            story.clear();
-        }
-        Round::say(format!("RANDOM_SEED={seed}"));
+        ended();
+        said(format!("RANDOM_SEED={seed}"));
         let mut round = Round::start(seed);
         for _ in 0..STEPS {
             if round.vi.editor.done() {
@@ -811,7 +821,5 @@ fn rounds() {
     let _ = std::fs::remove_dir_all(
         std::env::temp_dir().join(format!("vi-words-{}", std::process::id())),
     );
-    if let Ok(mut story) = STORY.lock() {
-        story.clear();
-    }
+    ended();
 }

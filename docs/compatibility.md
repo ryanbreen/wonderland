@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 679 installed names stand like this:
+Debian's package can differ. The 680 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 645 | Debian stable's version, in every recorded case |
+| 646 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 12 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 679 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 679 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 664 of them have such records,
-from 117 projects, and 12 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 680 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 665 of them have such records,
+from 118 projects, and 12 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -70,8 +70,9 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 140 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 511 | `ex vi view xxd` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 329 | `bash rbash` |
+| [dash](https://tracker.debian.org/pkg/dash) | 0.5.12 | same | dash 0.5.12-12 | 89 | `dash` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 513 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 138 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
@@ -163,7 +164,7 @@ the one that these cases were run from.
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 92 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 54 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 100 | `strace` |
-| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 61 | `tcpdump` |
+| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 65 | `tcpdump` |
 | [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 175 | `rsync rsync-ssl` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
 | [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
@@ -238,6 +239,7 @@ runs.
 | `chfn` | Breenix | 1 | unknown | No record says. |
 | `chroot` | FreeBSD | 1 | unknown | No record says. |
 | `cronnext` | FreeBSD | 7 | unknown | No record says. |
+| `dash` | macOS | 1 | unknown | The original's output with the ^D that the system's terminal shows for that key. |
 | `df` | FreeBSD | 2 | FreeBSD 15.2 | GNU's output with the system's own root device name, which widens a column. |
 | `du` | FreeBSD | 1 | unknown | GNU's output with the system's own disk use. |
 | `env` | Breenix | 1 | Breenix 0.1 | The original's output with the number that a real-time signal has there. |
@@ -403,7 +405,7 @@ written by hand.
 | `troff` | GNU groff 1.23.0 | 29 | `device-missing option help version` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 381 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 383 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `whiptail` | newt 0.52.25 | 51 | `help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
@@ -412,7 +414,7 @@ written by hand.
 
 `bsh` is Wonderland's own and stands in for no program.
 
-`psh` is Wonderland's own and stands in for no program. 173 of its cases are compared with
+`psh` is Wonderland's own and stands in for no program. 175 of its cases are compared with
 GNU Bash 5.2.37 (bash 5.2.37-2+b10), 1 of its cases are compared with util-linux 2.41.5
 (util-linux 2.41.5-0+deb13u1).
 
@@ -441,7 +443,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 63 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 611 names the
+own manuals' options, and `psh` has no original manual. For the other 612 names the
 version is unknown.
 
 | Project | Manual | Commands |

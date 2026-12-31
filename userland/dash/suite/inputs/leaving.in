@@ -1,0 +1,67 @@
+shift 5; echo after $?
+%%
+shift; echo $1; shift 1; echo $1. ; shift 0; echo $?
+%%
+shift abc
+%%
+shift -1
+%%
+break; echo $?; continue; echo $?
+%%
+for i in 1 2; do for j in 1 2; do echo $i$j; break 5; done; done; echo end
+%%
+break 0
+%%
+for i in 1; do break x; done; echo k
+%%
+return; echo after
+%%
+return 3; echo after
+%%
+return x
+%%
+exit x
+%%
+exit -1
+%%
+exit 256
+%%
+exit 3 4
+%%
+echo a; exit; echo b
+%%
+false; exit
+%%
+x=$(exit 3); echo $?; x=$(exit 3) y=$(true); echo $?; x=$(exit 4) > /dev/null; echo $?
+%%
+echo a$(false)b$?; x=$(exit 3); echo $?; echo $(exit 4) $?; x=$(exit 5) y=$(true); echo $?; x=1 $(exit 6); echo $?; $(true); echo $?; "" ; echo $?
+%%
+shift 3; echo no
+%%
+shift x; echo no
+%%
+return 3; echo no
+%%
+exit abc; echo no
+%%
+exit 300
+%%
+break x; echo $?; while :; do break x; done; echo no
+%%
+return x; echo no
+%%
+shift -1; echo no
+%%
+exit 1 2
+%%
+exit -- 3
+%%
+! true; echo $?; ! false; echo $?; ! false | true; echo $?; if ! true; then echo x; else echo y; fi; while ! false; do break; done; ! ! true
+%%
+x=$(x=2; echo $x >&2); y=a$(exit 4); echo $? $x
+%%
+while { :; } >f do break; done
+%%
+for i in 1 2; do (continue; echo a); (break; echo b); x=$(continue; echo c); echo "$x"; { continue; echo e; } | cat; done; echo; for i in 1 2; do (while :; do break 2; done; echo d); done
+%%
+a=1 break; echo "$a"; a=1 return; echo no

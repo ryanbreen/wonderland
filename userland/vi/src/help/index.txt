@@ -595,8 +595,8 @@ COMMANDS                                                        *ex-cmd-index*
         folders of runtimepath, or each one with !, read no more of this one,
         and list those that were read.
 |:san| |:sandbox|
-        Run a command that shows nothing, one that cannot write a file or run
-        a program, and type keys.
+        Run a command that shows nothing, one that has the rules of the
+        sandbox, and type keys.
 |:vim9s| |:vim9script| |:vim9| |:vim9cmd|
         Start a file of this language, run one command in it from elsewhere,
         and run one in the older language.

@@ -16,7 +16,7 @@ use crate::{
 use std::{
     fs::File,
     io::{self, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::{SocketAddr, TcpStream, ToSocketAddrs},
     os::{fd::OwnedFd, unix::net::UnixStream},
     rc::Rc,
     time::{Duration, Instant},
@@ -407,6 +407,7 @@ impl Editor {
             time if time < 0 => LONGEST_WAIT,
             time => Duration::from_millis(time as u64).clamp(LEAST_WAIT, LONGEST_WAIT),
         };
+        let mut afar = false;
         let (fd, address): (OwnedFd, _) = match address.strip_prefix(b"unix:") {
             Some(path) => {
                 let path = expanded(path);
@@ -432,6 +433,8 @@ impl Editor {
                     return Ok(None);
                 };
                 let _ = socket.set_nodelay(true);
+                let near = |peer: SocketAddr| peer.ip().to_canonical().is_loopback();
+                afar = !socket.peer_addr().is_ok_and(near);
                 (socket.into(), (host.into_bytes(), port))
             }
         };
@@ -444,7 +447,7 @@ impl Editor {
             wanted.apply(&mut state);
             let writes = fd.try_clone().map_err(|_| "Cannot open a socket")?;
             state.connect(Which::Socket, Some(fd), Some(writes));
-            state.address = Some(address);
+            (state.address, state.afar) = (Some(address), afar);
         }
         self.jobs.channels.push(channel.clone());
         Ok(Some(channel))
@@ -476,16 +479,10 @@ fn take(part: &mut Part, how: Read, id: Option<i64>) -> Result<Option<Value>> {
                 Some((found, _)) => id.is_none_or(|id| id == found),
                 None => false,
             };
-            if let Some(at) = part.values.iter().position(fits) {
-                return Ok(part.values.remove(at));
+            match part.kept(fits) {
+                Some((value, _)) => Ok(Some(value)),
+                None => part.next_kept(fits),
             }
-            while let Some(value) = part.new_value()? {
-                if fits(&value) {
-                    return Ok(Some(value));
-                }
-                part.values.push_back(value);
-            }
-            Ok(None)
         }
         Read::Message => Ok(part.message().map(|message| text_of(&message))),
         // Measured: a line ends the text of a mode with lines, and all that is there comes in

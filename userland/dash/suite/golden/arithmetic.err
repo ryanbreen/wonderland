@@ -1,0 +1,79 @@
+#1
+{prog}: 1: Syntax error: Missing '))'
+#2
+{prog}: 1: arithmetic expression: division by zero: "1/0"
+#3
+{prog}: 1: arithmetic expression: expecting primary: "1+"
+#4
+{prog}: 1: arithmetic expression: expecting EOF: "1 2"
+#5
+{prog}: 1: Illegal number: abc
+#6
+{prog}: 1: arithmetic expression: expecting EOF: "08"
+#7
+#8
+{prog}: 1: arithmetic expression: expecting primary: "2**3"
+#9
+{prog}: 1: arithmetic expression: expecting EOF: "x=5, x+1"
+#10
+{prog}: 1: arithmetic expression: expecting primary: "x++"
+#11
+#12
+#13
+{prog}: 1: Syntax error: Missing '))'
+#14
+#15
+#16
+#17
+{prog}: 1: ./f: nosuchx: not found
+{prog}: 2: cd: can't cd to /nosuch
+{prog}: 3: ./f: arithmetic expression: division by zero: "1/0"
+#18
+#19
+{prog}: 1: arithmetic expression: expecting primary: ""1"+1"
+#20
+#21
+{prog}: 1: arithmetic expression: expecting EOF: "1,2"
+#22
+#23
+#24
+{prog}: 1: Illegal number: 1+2
+#25
+{prog}: 1: Illegal number: x
+#26
+{prog}: 1: arithmetic expression: expecting primary: "1+"
+#27
+{prog}: 1: arithmetic expression: expecting primary: " "
+#28
+{prog}: 1: arithmetic expression: expecting EOF: "1 @ 2"
+#29
+{prog}: 1: arithmetic expression: expecting EOF: "3 = 4"
+#30
+{prog}: 1: arithmetic expression: expecting EOF: "a b"
+#31
+{prog}: 1: Syntax error: Missing '))'
+#32
+#33
+#34
+#35
+{prog}: 1: arithmetic expression: expecting EOF: "1 \+ 2"
+#36
+{prog}: 1: arithmetic expression: expecting primary: "$x"
+#37
+{prog}: 1: arithmetic expression: expecting primary: " "3" "
+#38
+{prog}: 1: arithmetic expression: expecting EOF: "1 # 2"
+#39
+{prog}: 1: arithmetic expression: expecting primary: "1 + "2""
+#40
+#41
+{prog}: 1: arithmetic expression: expecting ')': "(1 2)"
+#42
+{prog}: 1: arithmetic expression: expecting ':': "1?2"
+#43
+{prog}: 1: arithmetic expression: expecting primary: "1?2:"
+#44
+{prog}: 1: arithmetic expression: expecting primary: "1?:2"
+#45
+{prog}: 1: arithmetic expression: expecting EOF: "1 2
+"

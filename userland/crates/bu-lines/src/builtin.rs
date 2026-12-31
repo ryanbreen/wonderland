@@ -8,7 +8,7 @@ use super::{
     files::expanded,
     folders::Folder,
     functions::{FEW, MANY, UNKNOWN},
-    known::{has, is_known, known},
+    known::{has, is_known, known, Reach},
     locks::Changes,
     maps::WindowCommand,
     more,
@@ -156,7 +156,7 @@ impl Editor {
     /// The same for one that was found before.
     pub(crate) fn builtin_known(
         &mut self,
-        &(name, least, most, kinds, changes): &'static super::known::Known,
+        &(name, least, most, kinds, changes, reach): &'static super::known::Known,
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
@@ -168,8 +168,8 @@ impl Editor {
             return Err(self.blame(name, MANY));
         }
         self.may(changes)?;
-        if self.sandboxes > 0 {
-            self.trusts_function(name)?;
+        if reach == Reach::Beyond {
+            self.trusted()?;
         }
         super::known::check(name, kinds, &given).map_err(|error| self.blame_call(name, error))?;
         let by_pattern = name == b"split" && texts::splits_by_pattern(&given)?;
@@ -1863,6 +1863,7 @@ impl Editor {
                     Some(number) => Value::from(number),
                     None if number_at(given, 1, 0)? != 0 => {
                         self.may(Changes::Outside)?;
+                        self.trusted()?;
                         self.add_buffer(&what.text()?)?;
                         number(self.last_number)
                     }

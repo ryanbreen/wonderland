@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **657 commands.** 654 stand in for programs from 117 existing packages. The other three are
+- **658 commands.** 655 stand in for programs from 118 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -84,6 +84,7 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | [`psh`](docs/commands/psh.md) |
 | **GNU Bash** | 1 | [`bash`](docs/commands/bash.md) |
+| **dash**<br>the small shell for scripts, `/bin/sh` on Debian | 1 | [`dash`](docs/commands/dash.md) |
 | **tmux**<br>sessions and split windows that outlast a connection | 1 | [`tmux`](docs/commands/tmux.md) |
 | **GNU screen**<br>windows that outlast a connection | 1 | [`screen`](docs/commands/screen.md) |
 | **Vim** | 4 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`xxd`](docs/commands/xxd.md) |
@@ -213,6 +214,9 @@ Some of these commands are big programs in their own right:
   expands `!`, and completes words by the rules of `complete`. Without a rule, Tab knows
   the options of every command here, and what its operands are: hosts, signals, manual
   pages, services, or the targets of a Makefile.
+- **`dash`** is the third shell on that engine, with the language of Debian's `/bin/sh`: small,
+  and quick to start. As `/bin/sh` of a Debian container it installed 341 packages, and ran a
+  `configure` script, with the same results as the original.
 - **`bsh`** is a shell whose language is JavaScript, on
   [an engine written here](userland/crates/bu-js/README.md). A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
@@ -438,7 +442,7 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 666 names, 637 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 667 names, 638 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   7 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
@@ -583,8 +587,8 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 5 MB. At last count, 598 of them were
-272 MB together on ARM64. Building them all took 19 minutes on a busy laptop.
+1 MB, and `curl`, the largest, is 6 MB. At last count, 649 of them were
+405 MB together on ARM64. Building them all took 20 minutes on a busy laptop.
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
@@ -742,13 +746,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,545 cases. bcapture records the 19,374 marked
-`"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,858 rows, for 643 commands: 20,716 name a pinned reference
+The suites' manifests hold 21,644 cases. bcapture records the 19,471 marked
+`"source":"gnu"`, and the 2,173 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,955 rows, for 644 commands: 20,813 name a pinned reference
 program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,545
-cases have no ORACLE row (723 of the 2,171 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,644
+cases have no ORACLE row (725 of the 2,173 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
@@ -757,4 +761,6 @@ cases have no ORACLE row (723 of the 2,171 marked `manual`).
 
 Licensed under either of the MIT License ([LICENSE-MIT](LICENSE-MIT)) or the Apache
 License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
-[NOTICE](NOTICE) lists the third-party data in the repository and its terms.
+[NOTICE](NOTICE) lists the third-party data in the repository and its terms. A program has parts of
+Rust's standard library inside too, and one for Linux parts of musl:
+[NOTICE-LIBRARIES](NOTICE-LIBRARIES) has their notices, and goes with every program that you pass on.

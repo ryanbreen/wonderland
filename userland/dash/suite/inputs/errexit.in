@@ -1,0 +1,94 @@
+set -e; false; echo no
+%%
+set -e; if false; then :; fi; false || true; ! true; echo yes; (false); echo no
+%%
+set -e; false && true; echo yes; f() { false; echo inf; }; f || echo n; f; echo no
+%%
+set -e; x=$(false); echo no
+%%
+set -e; echo $(false); export x=$(false); echo yes; { false; }; echo no
+%%
+set -e; false | true; echo yes; true | false; echo no
+%%
+set -e; while false; do :; done; until true; do :; done; eval false; echo no
+%%
+set -ex -- p q; echo $-
+%%
+set -e; f() { false; echo f; }; f && echo y; if f; then echo z; fi; ! f; f; echo no
+%%
+set -e; (false; echo no); echo no2
+%%
+set -e; false | true; echo a; true | false; echo b
+%%
+set -e; x=$(false; echo hi); echo $x
+%%
+set -e; false || false; echo no
+%%
+set -e; { false; } || true; while false; do :; done; until true; do :; done; case a in b) ;; esac; echo end
+%%
+set -e; eval false; echo no
+%%
+set -e; eval 'false' || echo ok; . ./nofile || echo ok2
+%%
+set -e; false || true; if false; then :; fi; ! true; false && true; echo a; f() { false; echo b; }; f || echo c; (false; echo d) || echo e; (false); echo no
+%%
+set -e; x=$(false; echo a); echo $x; true | false; echo no
+%%
+set -e; cat <<E
+${z?bad}
+E
+echo b
+%%
+set -ex; echo a >/nosuch/x; echo b
+%%
+set -x; set -; echo a; set -v; set - b; echo $1; set - -f c; echo $1 *; echo $-; set - +f d; echo $1 *; set a b; set -; echo $#; set -- - e; echo $1; set -e - f; echo $1 $-; set -xe - - g; echo $1
+%%
+(exit 3) >/nosuch/a; echo $?; (exit 3) >f; echo $?; ! (exit 3) >f; echo $?; set -e; (exit 3) >f || echo a; (exit 0) >/nosuch/a; echo no
+%%
+set -e; ! echo $(false; echo x); echo y
+%%
+set -e; if echo $(false; echo x); then echo b; fi
+%%
+set -e; echo $(false; echo x) || :; x=$(false; echo x) || :; echo $x; while echo $(false; echo x); do break; done
+%%
+set -e; (false; echo x) || :; { false; echo x; } || :; ! (false; echo x); if (false; echo x) | cat; then :; fi; f() { false; echo x; }; f || :; `false; echo echo x` || :; x=$(f) || :; echo $x
+%%
+set -e; eval 'false; echo x' || echo a; echo b
+%%
+set -e; eval false || echo a; echo b
+%%
+set -e; if eval 'false'; then echo a; fi; echo b
+%%
+set -e; if eval 'false; echo x'; then echo a; fi; echo b
+%%
+set -e; ! eval 'false; echo x'; echo b
+%%
+set -e; ! eval 'false'; echo b
+%%
+set -e; echo 'false; echo x' >s; . ./s || echo a; echo b
+%%
+set -e; echo 'false' >s; . ./s || echo a; echo b
+%%
+set -e; echo 'false' >s; if . ./s; then echo a; fi; echo b
+%%
+set -e; printf 'false\necho x\n' >s; if . ./s; then echo a; fi; echo b
+%%
+set -e; f() { false; echo x; }; eval f || echo a; echo b
+%%
+set -e; f() { eval 'false; echo x'; echo y; }; f || echo a; echo b
+%%
+set -e; while eval 'false; echo x'; do break; done; until eval 'false
+echo x'; do break; done; echo b
+%%
+set -e; eval 'false
+echo x' && echo a; echo b
+%%
+set -e; eval 'if false; then :; fi; false || false; echo x' || echo a; echo b
+%%
+set -e; eval '(exit 3); echo x' || echo a; echo b
+%%
+set -e; eval '{ false; }; echo x' || echo a; echo b
+%%
+set -e; eval 'false | false; echo x' || echo a; echo b
+%%
+set -e; command eval 'false; echo x' || echo a; echo b

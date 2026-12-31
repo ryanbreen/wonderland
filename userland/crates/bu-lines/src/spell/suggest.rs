@@ -3,9 +3,10 @@
 use super::{
     check::{Checker, Verdict},
     list::{
-        case_of, fold, folded, is_letter, upper, with_capital, Case, Found, BANNED, HUSHED, KEEP,
+        case_of, fold, is_letter, upper, with_capital, Case, Found, BANNED, HUSHED, KEEP,
         ONLY_IN_COMPOUND, RARE,
     },
+    word::Word,
 };
 use crate::interrupt;
 use std::{
@@ -155,8 +156,8 @@ pub(super) enum Method {
 
 /// The word that is wrong, with what comes after it.
 pub(super) struct Wanted<'a> {
-    pub text: &'a str,
-    /// Where the word ends, in bytes.
+    pub text: &'a Word,
+    /// How many characters the word has.
     pub end: usize,
     pub capital: bool,
     pub most: usize,
@@ -212,6 +213,8 @@ struct Parts {
     last: Vec<Vec<(i64, String)>>,
 }
 const MOST_PARTS: usize = 12;
+/// The longest word that there are suggestions for.
+const MOST_CHARS: usize = 120;
 fn keep(all: &mut Vec<(i64, String)>, score: i64, text: impl FnOnce() -> String) {
     if all.len() == MOST_PARTS && all[MOST_PARTS - 1].0 <= score {
         return;
@@ -228,25 +231,22 @@ fn keep(all: &mut Vec<(i64, String)>, score: i64, text: impl FnOnce() -> String)
 impl Checker {
     pub(super) fn hints(&self, wanted: &Wanted) -> Vec<Hint> {
         let start = Instant::now();
-        let text = wanted.text;
-        let chars: Vec<(usize, char)> = text.char_indices().take(120).collect();
-        let place = |at: usize| chars.get(at).map_or(text.len(), |(at, _)| *at);
-        let end = chars
-            .iter()
-            .position(|(at, _)| *at >= wanted.end)
-            .unwrap_or(chars.len());
+        let (text, end) = (wanted.text, wanted.end);
+        if end > MOST_CHARS {
+            return Vec::new();
+        }
+        let place = |at: usize| text.text_end(at);
         // The word can go on in what follows it.
         let mut ends = vec![end];
-        for at in end + 1..=chars.len().min(end + 24) {
-            let letter = |at: usize| chars.get(at).is_some_and(|(_, c)| is_letter(*c));
-            if letter(at - 1) && !letter(at) {
+        for at in end + 1..=text.len().min(MOST_CHARS).min(end + 24) {
+            if text.is_letter(at - 1) && !text.is_letter(at) {
                 ends.push(at);
             }
         }
         let last = ends.last().copied().unwrap_or(end);
-        let bad: Vec<char> = chars[..last].iter().map(|(_, c)| fold(*c)).collect();
+        let bad: Vec<char> = text.low(0..last).chars().collect();
         let back: Vec<char> = bad[..end].iter().rev().copied().collect();
-        let word = &text[..place(end)];
+        let word = text.typed(0..end);
         let mut costs = Costs {
             replace: Vec::new(),
             alike: Vec::new(),
@@ -344,7 +344,7 @@ impl Checker {
                                 if score > far {
                                     continue;
                                 }
-                                let typed = &text[..place(end)];
+                                let typed = text.typed(0..end);
                                 let (made, turned) = in_case(typed, found.text, keeps);
                                 let score =
                                     (score + if turned { OTHER_CASE } else { 0 } - bonus).max(0);
@@ -365,7 +365,7 @@ impl Checker {
                             for at in (1..end).filter(|_| splits) {
                                 let score = rows[len][at] + more;
                                 if score <= MOST - SPLIT {
-                                    let typed = &text[..place(at)];
+                                    let typed = text.typed(0..at);
                                     let (made, turned) = in_case(typed, found.text, keeps);
                                     let score = score + if turned { OTHER_CASE } else { 0 };
                                     keep(&mut parts.first[at], score, || made);
@@ -377,7 +377,7 @@ impl Checker {
                             for at in 1..end {
                                 let score = rows_back[len][end - at] + more;
                                 if score <= MOST - SPLIT {
-                                    let typed = &text[place(at)..place(end)];
+                                    let typed = text.typed(at..end);
                                     let (made, turned) = in_case(typed, found.text, keeps);
                                     let score = score + if turned { OTHER_CASE } else { 0 };
                                     keep(&mut parts.last[at], score, || made);
@@ -404,7 +404,7 @@ impl Checker {
                     }
                     if has_compounds && one + two <= MOST {
                         let both = format!("{first}{last}");
-                        let known = self.verdict(&both, &folded(&both));
+                        let known = self.verdict_of(&both);
                         if known == Some(Verdict::Good) && both != word {
                             best.put(both, place(end), one + two, None, wanted.most);
                         }
@@ -427,14 +427,14 @@ impl Checker {
                 .for_each(|hint| hint.text = with_capital(&hint.text));
         }
         // Measured: a good word can start with a capital.
-        let good = matches!(self.verdict(word, &folded(word)), Some(Verdict::Good));
+        let good = matches!(self.verdict(text, end), Some(Verdict::Good));
         if good && case_of(word) == Case::Lower && !word.is_empty() {
-            let text = with_capital(word);
-            all.retain(|hint| (&hint.text, hint.len) != (&text, word.len()));
+            let (text, len) = (with_capital(word), place(end));
+            all.retain(|hint| (&hint.text, hint.len) != (&text, len));
             let sound = sounds.map(|_| 0);
             all.push(Hint {
                 text,
-                len: word.len(),
+                len,
                 score: OTHER_CASE,
                 sound,
             });

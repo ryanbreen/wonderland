@@ -58,6 +58,19 @@ pub(crate) enum Held {
     Still,
 }
 
+/// The title as the top row shows it, where a tab has no column to go to.
+fn title_of(popup: &Popup) -> Vec<u8> {
+    let mut shown = Vec::new();
+    for part in bu_lines::without_controls(&popup.title).split_inclusive(|b| b"\t\n".contains(b)) {
+        match part.split_last() {
+            Some((b'\t', text)) => shown.extend([text, b"^I"].concat()),
+            Some((b'\n', text)) => shown.extend([text, b"^@"].concat()),
+            _ => shown.extend(part),
+        }
+    }
+    shown
+}
+
 impl Visual {
     /// Do something as if a pop-up window were the current one.
     pub(crate) fn in_popup<T>(&mut self, id: usize, act: impl FnOnce(&mut Self) -> T) -> Option<T> {
@@ -123,7 +136,8 @@ impl Visual {
             let shown = vi.top..vi.bottom().min(vi.end()) + 1;
             let (row, from, to) = vi.editor.property_among(&beside.kind, beside.id, shown)?;
             let first = vi.cells_of(Pos::new(row, from), place.height)?;
-            let last = crate::motion::prev(vi.line(row), to.max(from + 1));
+            let line = vi.line(row);
+            let last = crate::motion::prev(line, to.max(from + 1).min(line.len()));
             let last = vi.cells_of(Pos::new(row, last), place.height)?;
             Some([
                 above + place.row + first[0],
@@ -270,7 +284,7 @@ impl Visual {
         }
         let title = match popup.title.is_empty() {
             true => 0,
-            false => (PLAIN.width(&popup.title) + 2).saturating_sub(before + after),
+            false => (PLAIN.width(&title_of(popup)) + 2).saturating_sub(before + after),
         };
         let least = popup.least[1].max(title).min(room);
         let cols = longest.min(widest).min(room).max(least).max(1);
@@ -492,8 +506,7 @@ impl Visual {
             }
             let look = if top { looks[0] } else { base };
             if row == 0 && !popup.title.is_empty() && whole > 2 {
-                let title = bu_lines::without_controls(&popup.title);
-                let title = clip(&title, whole - 2);
+                let title = clip(&title_of(popup), whole - 2);
                 line = covered(&line, 1, PLAIN.width(&title), &dressed(look, &title));
             }
             if row == 0 && popup.closes == Closes::Button {

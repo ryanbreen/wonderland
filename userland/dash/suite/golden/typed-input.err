@@ -1,0 +1,81 @@
+#1
+{prog}: 2: Syntax error: end of file unexpected (expecting "then")
+#2
+{prog}: 2: Syntax error: end of file unexpected (expecting "fi")
+#3
+{prog}: 1: Syntax error: "fi" unexpected
+#4
+{prog}: 1: Syntax error: ")" unexpected
+#5
+{prog}: 2: Syntax error: Unterminated quoted string
+#6
+{prog}: 2: Syntax error: Unterminated quoted string
+#7
+{prog}: 2: Syntax error: EOF in backquote substitution
+#8
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#9
+{prog}: 1: Syntax error: Missing '}'
+#10
+{prog}: 2: Syntax error: Missing '))'
+#11
+{prog}: 1: Syntax error: word unexpected (expecting "do")
+#12
+{prog}: 1: Syntax error: Bad for loop variable
+#13
+{prog}: 1: Syntax error: word unexpected
+#14
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#15
+#16
+{prog}: 1: Syntax error: ";;" unexpected
+#17
+{prog}: 1: Syntax error: "&&" unexpected
+#18
+{prog}: 2: Syntax error: end of file unexpected (expecting "}")
+#19
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#20
+#21
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#22
+{prog}: 1: Syntax error: Bad function name
+#23
+{prog}: 1: Bad substitution
+#24
+{prog}: 2: Syntax error: Missing '}'
+#25
+{prog}: 1: Bad substitution
+#26
+{prog}: 1: Bad substitution
+#27
+{prog}: 1: Bad substitution
+#28
+#29
+#30
+#31
+#32
+{prog}: 1: [[: not found
+#33
+{prog}: 1: Syntax error: "(" unexpected
+#34
+#35
+{prog}: 1: Syntax error: redirection unexpected
+#36
+#37
+{prog}: 1: Syntax error: "}" unexpected
+#38
+{prog}: 1: Syntax error: "(" unexpected
+#39
+{prog}: 1: Syntax error: "&" unexpected
+#40
+#41
+{prog}: 2: Syntax error: newline unexpected
+#42
+{prog}: 1: Syntax error: ";" unexpected
+#43
+{prog}: 1: a: not found
+#44
+{prog}: 1: /nonexistent/x: not found
+#45
+{prog}: 1: ./a: Permission denied

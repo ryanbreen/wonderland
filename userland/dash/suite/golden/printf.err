@@ -1,0 +1,60 @@
+#1
+{prog}: 1: printf: x: expected numeric value
+#2
+{prog}: 1: printf: abc: expected numeric value
+{prog}: 1: printf: 1x: not completely converted
+{prog}: 1: printf: %z: invalid directive
+{prog}: 1: printf: missing format character
+#3
+#4
+#5
+{prog}: 1: printf: %q: invalid directive
+{prog}: 1: printf: Illegal option -v
+#6
+#7
+{prog}: 1: printf: 99999999999999999999: Numerical result out of range
+{prog}: 1: printf: abc: expected numeric value
+#8
+#9
+#10
+{prog}: 1: printf: %q: invalid directive
+#11
+{prog}: 1: printf: %5%: invalid directive
+{prog}: 1: printf: abc: expected numeric value
+{prog}: 1: printf: 12x: not completely converted
+{prog}: 1: printf: %l: invalid directive
+{prog}: 1: printf: Illegal option -x
+#12
+#13
+#14
+{prog}: 1: Syntax error: Unterminated quoted string
+#15
+{prog}: 1: Syntax error: Unterminated quoted string
+#16
+{prog}: 1: Syntax error: Unterminated quoted string
+#17
+#18
+#19
+{prog}: 1: Syntax error: Unterminated quoted string
+#20
+#21
+#22
+#23
+#24
+#25
+#26
+{prog}: 1: printf: 0%: not completely converted
+{prog}: 1: printf: 0%%: not completely converted
+{prog}: 1: printf: a: expected numeric value
+{prog}: 1: printf: b: expected numeric value
+{prog}: 1: printf: c: expected numeric value
+#27
+#28
+#29
+#30
+#31
+#32
+#33
+#34
+#35
+#36

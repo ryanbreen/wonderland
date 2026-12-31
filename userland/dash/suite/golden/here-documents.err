@@ -1,0 +1,75 @@
+#1
+#2
+{prog}: 1: Syntax error: redirection unexpected
+#3
+#4
+#5
+#6
+#7
+#8
+#9
+#10
+#11
+{prog}: 1: read: arg count
+{prog}: 1: read: No arg for -p option
+{prog}: 1: read: Illegal option -t
+{prog}: 1: read: Illegal option -x
+#12
+{prog}: 2: body: not found
+{prog}: 3: E: not found
+#13
+#14
+{prog}: 4: Syntax error: Missing '}'
+#15
+{prog}: 3: Syntax error: Missing '}'
+#16
+{prog}: 1: x: no
+#17
+#18
+{prog}: 4: Syntax error: Missing '}'
+#19
+#20
+#21
+#22
+#23
+#24
+a
+#25
+{prog}: 1: z: bad
+q
+#26
+{prog}: 1: z: bad
+#27
+{prog}: 1: z: bad
+#28
+{prog}: 1: Bad substitution
+#29
+#30
+{prog}: 5: nosuch: not found
+#31
+{prog}: 6: nosuch: not found
+#32
+{prog}: 5: nosuch: not found
+#33
+#34
+{prog}: 5: e: not found
+#35
+{prog}: 5: e: not found
+#36
+{prog}: 5: e: not found
+#37
+{prog}: 7: e: not found
+#38
+#39
+#40
+{prog}: 4: r: not found
+#41
+{prog}: 5: r: not found
+#42
+{prog}: 1: Syntax error: end of file unexpected
+#43
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")
+#44
+{prog}: 1: Syntax error: end of file unexpected
+#45
+{prog}: 1: Syntax error: end of file unexpected (expecting "then")

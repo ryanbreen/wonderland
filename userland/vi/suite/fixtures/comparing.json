@@ -79,7 +79,7 @@
     {
       "kind": "file",
       "path": "patch/after.vim",
-      "text": "e a.c\n2\nfunc! P()\ncall Note(readfile(v:fname_in), readfile(v:fname_diff), v:fname_out =~ '^/')\ncall writefile(['one', 'other'], v:fname_out)\nendfunc\nset patchexpr=P()\nvert diffpatch p\ncall Note(map(range(1, winnr('$')), 'bufname(winbufnr(v:val)) . getwinvar(v:val, \"&diff\")'), getline(1, '$'), &ft, &mod, line('.'), winnr(), getbufline('a.c', 1, '$'), &fdm, winlayout()[0])\n\ncall Done()\n"
+      "text": "e a.c\n2\nfunc! P()\ncall Note(readfile(v:fname_in), readfile(v:fname_diff), v:fname_out =~ '^/')\ncall writefile(['one', 'other'], v:fname_out)\nendfunc\nset patchexpr=P()\nvert diffpatch p\ncall Note(map(range(1, winnr('$')), 'bufname(winbufnr(v:val)) . getwinvar(v:val, \"&diff\")'), getline(1, '$'), &ft, line('.'), winnr(), getbufline('a.c', 1, '$'), &fdm, winlayout()[0])\n\ncall Done()\n"
     },
     {
       "kind": "directory",
@@ -123,6 +123,15 @@
       "kind": "file",
       "path": "walk/keys",
       "text": "\u001bOQ]c\u001bOQ:wincmd w\r\u001bOQ:q\r\u001bOQ\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "blank"
+    },
+    {
+      "kind": "file",
+      "path": "blank/after.vim",
+      "text": "call E(\"diff(['x','c','','','','','d','y'], ['a','c','d','b'], {'iblank': 1, 'context': 3})\")\ncall E(\"diff(['x','c','','','','','d','y'], ['a','c','d','b'], {'iblank': 1, 'context': 1})\")\ncall E(\"diff(['x','c','','','','','d','y'], ['a','c','d','b'], {'iblank': 1, 'context': 0})\")\ncall E(\"diff(['x','c','','','','','d','y'], ['a','c','d','b'], {'iblank': 1, 'output': 'indices'})\")\ncall E(\"diff(['1', '2', '3', '4','','','','5', '6', 'x'], ['1', '2', '3', '4', '5', '6', 'y'], {'iblank': 1, 'context': 3})\")\ncall E(\"diff(['1', '2', '3', '4','5', '6', 'x', '', ''], ['', '1', '2', '3', '4', '5', '6', 'y'], {'iblank': 1, 'context': 3})\")\ncall E(\"diff(['x', '', '', 'b'], ['y', 'b'], {'iblank': 1, 'context': 3})\")\ncall E(\"diff(['x', 'b', ''], ['y', 'b'], {'iblank': 1, 'context': 3})\")\ncall E(\"diff(['x', 'b', 'c'], ['y', 'b', '', '', '', 'c'], {'iblank': 1, 'context': 3})\")\n\ncall Done()\n"
     }
   ]
 }

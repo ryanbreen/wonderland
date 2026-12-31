@@ -3,6 +3,7 @@ use super::list::{
     case_of, folded, Case, Flag, Found, Part, BANNED, INSIDE_COMPOUND, NOT_IN_COMPOUND, RARE,
     TWO_WORDS,
 };
+use super::word::Word;
 use std::collections::HashSet;
 
 /// How many parts are looked up for one word, and how many can be in it.
@@ -209,12 +210,10 @@ fn parsed(text: &str, read: &dyn Fn(&str) -> Vec<Flag>) -> Rule {
 
 struct Search<'a> {
     part: &'a Part,
-    /// The word without case, and where its characters start.
-    word: &'a str,
-    /// The word as the first part has to have it.
-    typed: &'a str,
+    word: &'a Word,
+    /// How many of its characters count.
+    len: usize,
     capitals: bool,
-    ends: Vec<usize>,
     fits: &'a dyn Fn(&str, &Found) -> bool,
     seen: HashSet<(usize, State, usize)>,
     lookups: usize,
@@ -226,8 +225,8 @@ impl Part {
     /// Later parts have small letters, or the whole word has capitals.
     pub fn is_compound(
         &self,
-        typed: &str,
-        word: &str,
+        word: &Word,
+        len: usize,
         fits: &dyn Fn(&str, &Found) -> bool,
     ) -> Option<bool> {
         if self.compounds.is_empty() {
@@ -236,14 +235,9 @@ impl Part {
         let mut search = Search {
             part: self,
             word,
-            typed,
-            ends: word
-                .char_indices()
-                .map(|(at, _)| at)
-                .chain([word.len()])
-                .collect(),
+            len,
             fits,
-            capitals: case_of(typed) == Case::All,
+            capitals: case_of(word.typed(0..len)) == Case::All,
             seen: HashSet::new(),
             lookups: 0,
             rare: false,
@@ -256,11 +250,13 @@ impl Part {
 impl Search<'_> {
     fn go(&mut self, from: usize, state: State, count: usize, before: &str) -> bool {
         let rules = &self.part.compounds;
-        let left = self.ends.len() - 1 - from;
+        let left = self.len - from;
         if left == 0 {
             let words = rules.most_words.is_none_or(|most| count <= most);
             let fits = match rules.most_syllables {
-                Some(most) if !rules.vowels.is_empty() => rules.syllables(self.word) <= most,
+                Some(most) if !rules.vowels.is_empty() => {
+                    rules.syllables(self.word.low(0..self.len)) <= most
+                }
                 _ => words,
             };
             return count > 1 && fits && rules.is_whole(&state);
@@ -275,26 +271,26 @@ impl Search<'_> {
         let least = rules.least.unwrap_or(1).max(1);
         for len in least..=left {
             let to = from + len;
-            if to - from == self.ends.len() - 1 || left - len > 0 && left - len < least {
+            if len == self.len || left - len > 0 && left - len < least {
                 continue;
             }
             self.lookups += 1;
             if self.lookups > MOST_LOOKUPS {
                 return false;
             }
-            let piece = &self.word[self.ends[from]..self.ends[to]];
+            let piece = self.word.low(from..to);
             if count > 0 && self.are_apart(before, piece) {
                 continue;
             }
             // Measured: only the first part can have capitals, if not all are.
-            let own = &self.typed[self.ends[from]..self.ends[to]];
+            let own = self.word.typed(from..to);
             if from > 0 && !self.capitals && own.contains(char::is_uppercase) {
                 break;
             }
             let mut found: Vec<(State, bool, usize)> = Vec::new();
             let mut banned = false;
             let part = self.part;
-            let first = (from == 0).then(|| &self.typed[..self.ends[to]]);
+            let first = (from == 0).then_some(own);
             part.look_up(piece, &mut |one| {
                 banned |= one.marks & BANNED != 0 && one.prefix.is_none() && one.suffix.is_none();
                 let inside = |rule: Option<usize>, edge: bool| {
@@ -323,7 +319,6 @@ impl Search<'_> {
                 continue;
             }
             for (next, rare, words) in found {
-                let piece = &self.word[self.ends[from]..self.ends[to]];
                 if self.go(to, next, count + words, piece) {
                     self.rare |= rare;
                     return true;

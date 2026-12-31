@@ -150,6 +150,121 @@ fn filename_never_becomes_shell_syntax() {
     assert_eq!(ed.buffer.line(2), Some(name.as_slice()));
 }
 
+/// How many cells a row of a frame has.
+pub(super) fn cells(row: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(row);
+    let (mut count, mut all) = (0, text.chars());
+    while let Some(c) = all.next() {
+        if c != '\x1b' {
+            count += bu_lines::width_of(c).max(0) as usize;
+            continue;
+        }
+        match all.next() {
+            // A look, up to its letter.
+            Some('[') => drop(all.find(|c| c.is_ascii_alphabetic())),
+            Some(']') => drop(all.find(|c| *c == '\x07')),
+            _ => {}
+        }
+    }
+    count
+}
+
+#[test]
+fn text_inside_a_line_ends_with_the_window() {
+    let mut vi = edit(b"abcdefghijklmnopqrstuvwxyz", b"");
+    let mut run = |line: &str| {
+        let ran = vi.run_quietly(line.as_bytes(), &mut Vec::new());
+        assert!(ran.is_ok(), "{line}: {ran:?}");
+        let (rows, ..) = vi.frame(5, 20);
+        for row in &rows {
+            assert!(
+                cells(row) <= 20,
+                "{line}: {:?}",
+                String::from_utf8_lossy(row)
+            );
+        }
+        rows[0].clone()
+    };
+    run("set nowrap list listchars=extends:>");
+    run("call prop_type_add('t', {})");
+    for (text, row) in [
+        ("ten cells.", "abcdefghijten cells>"),
+        ("nine cell", "abcdefghijnine cell>"),
+        ("and eleven.", "abcdefghijand eleve>"),
+    ] {
+        run("call prop_clear(1)");
+        let shown = run(&format!(
+            "call prop_add(1, 11, {{'type': 't', 'text': '{text}'}})"
+        ));
+        let shown = String::from_utf8_lossy(&shown).into_owned();
+        assert_eq!(shown.replace("\x1b[1;34m", "").replace("\x1b[m", ""), row);
+    }
+    // Two cells for one that is there.
+    run("set number signcolumn=yes foldcolumn=1 showbreak=>> listchars=extends:>,precedes:<");
+    for text in ["日日日日日日日日日", "x日日日日日日日日日"] {
+        for wrap in ["nowrap", "wrap", "nowrap nolist"] {
+            run(&format!("set {wrap}"));
+            run("call prop_clear(1)");
+            run(&format!(
+                "call prop_add(1, 7, {{'type': 't', 'text': '{text}'}})"
+            ));
+            run(&format!("call setline(1, '{text}{text}')"));
+        }
+        run("call setline(1, 'abcdefghijklmnopqrstuvwxyz')");
+    }
+}
+
+#[test]
+fn enter_below_the_entries_of_the_window_opens_the_last_one() {
+    let mut vi = edit(b"a\nb\nc\nd", b"");
+    for line in [
+        "call setqflist(map([1, 2, 3], '{\"bufnr\": 1, \"lnum\": v:val}'))",
+        "copen",
+        "set modifiable",
+        "call append('$', ['more', 'lines'])",
+        "exe \"normal! G\\<CR>\"",
+        "if getqflist({'idx': 0}).idx != 3 || line('.') != 3 | throw 'elsewhere' | endif",
+    ] {
+        let ran = vi.run_quietly(line.as_bytes(), &mut Vec::new());
+        assert!(ran.is_ok(), "{line}: {ran:?}");
+    }
+}
+
+#[test]
+fn a_text_that_a_patch_made_is_not_lost_without_a_question() {
+    let patch = std::env::temp_dir().join(format!("vi-patch-{}", std::process::id()));
+    std::fs::write(&patch, "@@ -1,2 +1,2 @@\n one\n-two\n+2\n").unwrap();
+    let mut vi = edit(b"one\ntwo", b"");
+    let ran = vi.run_quietly(
+        format!("diffpatch {}", patch.display()).as_bytes(),
+        &mut Vec::new(),
+    );
+    std::fs::remove_file(&patch).unwrap();
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(vi.editor.buffer.bytes(), b"one\n2\n");
+    assert!(vi.editor.buffer.modified());
+    assert!(vi.run_quietly(b"quit", &mut Vec::new()).is_err());
+}
+
+#[test]
+fn an_event_for_a_time_without_keys_does_not_wait_for_a_timer_that_is_always_due() {
+    let mut vi = edit(b"one", b"");
+    for line in [
+        "set updatetime=0",
+        "let [g:timers, g:held] = [0, 0]",
+        "autocmd CursorHold * let g:held += 1",
+        "call timer_start(0, {-> execute('let g:timers += 1')}, {'repeat': -1})",
+    ] {
+        assert!(vi.run_quietly(line.as_bytes(), &mut Vec::new()).is_ok());
+    }
+    vi.touched();
+    for _ in 0..3 {
+        vi.pass_time(&mut Vec::new());
+    }
+    let is = b"if g:timers < 3 || g:held != 1 | throw 'waits' | endif";
+    assert!(vi.run_quietly(is, &mut Vec::new()).is_ok());
+}
+
 pub(super) fn edit(text: &[u8], keys: &[u8]) -> Visual {
     let mut ed = Editor::new(Options {
         ex: true,

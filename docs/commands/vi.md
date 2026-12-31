@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 381 of its [386 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 383 of its [388 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Menus and the preview window. [Limits](#limits) has more.
@@ -531,7 +531,7 @@ The entries of a file that is open move with its lines while you edit it. A list
   Open a file in a new window and compare it with this one. Without `:vert` the new window is above, unless `diffopt` has `vertical`.
 
 - **`:diffp FILE`**\
-  Open the text as the patch in FILE makes it, and compare it with this one. The option `patchexpr` can do it in another way.
+  Open the text as the patch in FILE makes it, and compare it with this one. The option `patchexpr` can do it in another way. The new text counts as changed, so that `:q` does not lose it.
 
 - **`:diffo`**\
   Compare this text no more, and with `!` none of this page. The options of the window are what they were before.

@@ -1,0 +1,79 @@
+#1
+{prog}: 1: Syntax error: end of file unexpected (expecting "then")
+#2
+{prog}: 1: Syntax error: end of file unexpected (expecting "fi")
+#3
+{prog}: 1: Syntax error: word unexpected (expecting "do")
+#4
+{prog}: 1: Syntax error: Bad for loop variable
+#5
+{prog}: 1: Syntax error: word unexpected
+#6
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")
+#7
+{prog}: 1: Syntax error: "&&" unexpected
+#8
+{prog}: 1: Syntax error: "&" unexpected
+#9
+#10
+#11
+#12
+#13
+{prog}: 1: Syntax error: "in" unexpected (expecting "do")
+#14
+#15
+#16
+{prog}: 1: Syntax error: "!" unexpected
+#17
+{prog}: 1: Syntax error: ";" unexpected
+#18
+{prog}: 1: Syntax error: "fi" unexpected
+#19
+{prog}: 1: Syntax error: "do" unexpected
+#20
+#21
+#22
+#23
+{prog}: 1: Syntax error: "&" unexpected
+#24
+#25
+{prog}: 1: Syntax error: "!" unexpected
+#26
+{prog}: 1: Syntax error: end of file unexpected
+#27
+#28
+{prog}: 1: Syntax error: "fi" unexpected (expecting "then")
+#29
+{prog}: 1: Syntax error: "}" unexpected (expecting "do")
+#30
+{prog}: 1: Syntax error: "done" unexpected (expecting "do")
+#31
+{prog}: 1: Syntax error: word unexpected (expecting "in")
+#32
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#33
+{prog}: 1: Syntax error: end of file unexpected (expecting "fi")
+#34
+{prog}: 1: Syntax error: end of file unexpected (expecting "then")
+#35
+{prog}: 1: Syntax error: end of file unexpected (expecting "fi")
+#36
+{prog}: 1: Syntax error: end of file unexpected (expecting "fi")
+#37
+{prog}: 1: Syntax error: end of file unexpected (expecting "do")
+#38
+{prog}: 1: Syntax error: end of file unexpected (expecting "done")
+#39
+{prog}: 1: Syntax error: end of file unexpected (expecting word)
+#40
+{prog}: 1: Syntax error: end of file unexpected (expecting "in")
+#41
+{prog}: 1: Syntax error: end of file unexpected (expecting ";;")
+#42
+{prog}: 1: Syntax error: end of file unexpected (expecting ";;")
+#43
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")
+#44
+{prog}: 1: Syntax error: Bad for loop variable
+#45
+{prog}: 1: Syntax error: end of file unexpected (expecting "do")

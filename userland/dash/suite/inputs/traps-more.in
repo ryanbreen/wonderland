@@ -1,0 +1,92 @@
+f() { trap 'echo x' EXIT; }; f >o; cat o; echo z; g() { exit; }; g >o2
+%%
+trap 'echo x; cat o' EXIT; { exit; } >o
+%%
+trap 'echo x; cat o' EXIT; f() { exit 3; }; f >o
+%%
+trap 'echo x; cat o' EXIT; f() { nosuch >&-; }; f >o
+%%
+f() { trap 'echo x' EXIT; }; case b in a) echo;; b) f >o;; esac
+%%
+f() { trap 'echo x' EXIT; }; f >o; :
+%%
+f() { trap 'echo x' EXIT; }; f >o
+%%
+trap 'echo $v $1 >&3' EXIT; exec 3>&1; v=0; set -- a; f() { local v=1; exit; }; f b
+%%
+trap 'echo $v $1 >&3' EXIT; exec 3>&1; v=0; set -- a; f() { local v=1; eval 'exit 3' >o; }; f b >o
+%%
+trap 'echo x' EXIT; f() { { exit 3; } >o; }; { f; } >o2
+%%
+trap 'echo x' EXIT; f() { exit 3; }; { f; } >o2
+%%
+trap 'echo x' EXIT; f() { exit 3; }; { f >o; } >o2
+%%
+trap 'echo x' EXIT; { eval 'exit 3'; } >o2
+%%
+trap 'echo x' EXIT; eval 'exit 3' >o2
+%%
+trap 'echo x' EXIT; exit 3 >o2
+%%
+trap 'echo x' EXIT; echo 'exit 3' >s; . ./s >o2
+%%
+trap 'echo x' EXIT; echo 'exit 3' >s; { . ./s; } >o2
+%%
+trap 'echo x' EXIT; for i in 1; do exit 3; done >o2
+%%
+trap 'echo x' EXIT; f() { (exit 3) >o3; }; f >o2; ( trap 'echo y' EXIT; { exit; } >o3 ); ( trap 'echo z' EXIT; f() { exit; }; f >o3 )
+%%
+trap 'echo x' EXIT; set -e; f() { false; }; f >o2
+%%
+trap 'echo x' EXIT; set -e; { false; } >o2
+%%
+trap 'echo x' EXIT; { . /nosuch; } >o2
+%%
+trap 'echo x' EXIT; f() { . /nosuch; }; f >o2
+%%
+trap 'echo x' EXIT; f() { set -u; : $nosuch; }; f >o2
+%%
+trap 'echo x' EXIT; { : ${nosuch?}; } >o2
+%%
+trap 'echo x' EXIT; command exit 3 >o
+%%
+trap 'echo $a' EXIT; a=1; a=2 exit 3 >o
+%%
+trap 'echo $a' EXIT; a=1; f() { exit 3; }; a=2 f >o
+%%
+trap 'echo $a' EXIT; a=1; a=2 command eval 'exit 3'
+%%
+trap 'echo $v; local w; echo $1' EXIT; f() { local v=1; set -u; : $nosuch; }; f b
+%%
+trap 'echo $v; echo $1 $a' EXIT; f() { local v=1; set -e; false; }; a=2 f b >o
+%%
+trap 'echo $v $LINENO; local w=5; echo $w' EXIT; f() { local v=1; exit 3; }; f; 
+%%
+trap 'echo $v; f() { local v=4; echo $v; }; f; echo $v' EXIT; g() { local v=1; exit 3; }; g; 
+%%
+(trap 'echo $v $1 $a' EXIT; f() { local v=1; exit 3; }; a=2 f b >o); x=$(trap 'echo $v $1 $a' EXIT; f() { local v=1; exit 3; }; a=2 f b >o; echo no); echo "$x"
+%%
+trap 'echo $v $1 $a; return 5' EXIT; f() { local v=1; exit 3; }; a=2 f b >o
+%%
+trap 'break; echo $v $1 $a; exit 5' EXIT; f() { local v=1; exit 3; }; while :; do f; done
+%%
+trap 'echo $v $1 $a >&2; exit 5' EXIT; f() { local v=1; kill -INT $$; echo no; }; a=1 f b; echo "c"
+%%
+f() { return 3; }; trap 'echo "$1 $?"; f; echo $?' EXIT; set -- p; g() { set -- q; exit 4; }; g
+%%
+trap 'echo $v' TERM; f() { local v=1; kill -TERM $$; :; }; f; cat <<E
+\
+	a
+E
+%%
+trap 'return 5' EXIT; exit 3
+%%
+trap 'return 5' EXIT; :
+%%
+trap 'return' EXIT; false; exit
+%%
+trap 'false; return' EXIT; exit 3
+%%
+trap 'echo a; return 5; echo b' EXIT; f() { exit 3; }; f
+%%
+f() { return 7; }; trap 'f; return 5; echo b' EXIT;  exit 3

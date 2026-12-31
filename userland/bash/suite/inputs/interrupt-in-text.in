@@ -1,0 +1,7 @@
+bash -c 'trap "echo bye" EXIT; echo "got $(kill -INT $$)"; echo no'; echo $?
+bash -c 'trap "echo bye" EXIT; exec echo "got $(kill -INT $$)"; echo no'; echo $?
+bash -c 'trap "echo bye" EXIT; f() { echo f; }; f "got $(kill -INT $$)"; echo no'; echo $?
+bash -c 'trap "echo bye" EXIT; for i in $(kill -INT $$; echo 1 2); do echo $i; done; echo no'; echo $?
+bash -c 'trap "echo bye" EXIT; x=$(kill -INT $$; echo a) y=$(echo b >&2); echo no'; echo $?
+bash -c 'trap "echo hup" HUP; trap "echo bye" EXIT; echo "got $(kill -HUP $$; kill -INT $$)"; echo no'; echo $?
+bash -c 'trap "echo caught" INT; trap "echo bye" EXIT; echo "got $(kill -INT $$)"; echo yes'; echo $?

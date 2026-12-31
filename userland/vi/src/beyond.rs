@@ -49,7 +49,7 @@ fn fitting(rows: &Rows, text: &[u8], room: usize) -> (usize, usize) {
 
 /// The start of a text that does not fit, with the sign for the rest where lines fold.
 fn cut(rows: &Rows, text: &[u8], room: usize) -> Vec<u8> {
-    if rows.wrap && rows.columns.width(text) > room {
+    if rows.wrap && room > 0 && rows.columns.width(text) > room {
         let (end, _) = fitting(rows, text, room.saturating_sub(1));
         return [&text[..end], CUT.as_bytes()].concat();
     }

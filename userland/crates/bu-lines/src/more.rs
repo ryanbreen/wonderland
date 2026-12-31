@@ -1788,7 +1788,8 @@ impl Editor {
                 return self.run_first(first, input, out);
             }
             More::Hide => {
-                // Closing the window hides its text.
+                // Closing the window hides its text. Before a command it is a word for that one.
+                self.trusted()?;
                 return self.close_numbered(range, false, true, out);
             }
             More::Close => {

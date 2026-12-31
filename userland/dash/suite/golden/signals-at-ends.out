@@ -1,0 +1,280 @@
+#1
+caught
+=0
+#2
+caught
+=3
+#3
+caught 0
+=0
+#4
+caught 0
+=9
+#5
+caught
+=0
+#6
+caught
+=0
+#7
+caught
+=0
+#8
+caught
+in
+out
+=0
+#9
+caught
+x
+=0
+#10
+caught
+=0
+#11
+caught
+=1
+#12
+caught
+=0
+#13
+caught
+=0
+#14
+caught
+bye
+=0
+#15
+caught
+bye
+caught
+more
+=4
+#16
+bye
+caught
+=4
+#17
+caught 3
+3
+=0
+#18
+caught 3
+=3
+#19
+caught
+=0
+#20
+x
+=0
+#21
+caught
+=0
+#22
+caught
+=5
+#23
+caught
+=6
+#24
+caught
+term
+=5
+#25
+caught
+=0
+#26
+caught
+bye 4
+=4
+#27
+caught 5
+=5
+#28
+caught 5
+=5
+#29
+caught 0
+0
+=0
+#30
+143
+=0
+#31
+caught 3
+4
+=0
+#32
+hup1
+hup2
+hup3
+caught
+=0
+#33
+hup1
+caught
+hup2
+hup3
+=0
+#34
+hup1
+caught
+hup2
+hup3
+=0
+#35
+hup1
+caught
+hup2
+hup3
+=0
+#36
+hup1
+caught
+=3
+#37
+a 0
+a 1
+a 2
+a 3
+a 4
+c
+b
+c
+b
+c
+b
+c
+b
+c
+d
+=0
+#38
+caught
+x
+caught
+e1
+e2
+caught
+e3
+=0
+#39
+caught
+caught
+x
+caught
+y
+caught
+z
+caught
+1
+=0
+#40
+caught
+a
+caught
+caught
+c
+caught
+d
+=0
+#41
+caught
+in
+caught
+v
+
+caught
+end
+=0
+#42
+hup
+usr
+caught
+a
+=0
+#43
+b
+c
+=0
+#44
+b
+b
+b
+c
+=0
+#45
+caught 4
+4
+=0
+#46
+caught 0
+=1
+#47
+caught 0
+=1
+#48
+caught 5
+caught 7
+5
+=0
+#49
+caught 5
+caught 7
+=5
+#50
+caught 0
+caught 7
+0
+=0
+#51
+caught 0
+caught 0
+0
+=0
+#52
+caught 0
+caught 7
+0
+=0
+#53
+caught 5
+caught 7
+=5
+#54
+caught 5
+bye 5
+caught 7
+=5
+#55
+bye 3
+q
+caught 7
+=3
+#56
+bye 3
+caught 7
+=3
+#57
+bye 3
+caught 7
+=8
+#58
+bye 3
+caught 7
+=3
+#59
+hup 5
+5
+=0
+#60
+hup 5
+3
+=0
+#61
+hup 5
+5
+=0
+#62
+stopped
+=9

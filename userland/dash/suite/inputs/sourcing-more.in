@@ -1,0 +1,1 @@
+echo 'echo $?' >f; false; . ./f; (exit 7); . ./f; : >g; false; . ./g; echo $?

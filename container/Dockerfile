@@ -11,19 +11,22 @@ ARG RUST=rust:1.91-slim-trixie@sha256:f75071363e7f4771769d4cf81b1b7b290e607f4d44
 # Every command as a static program of its own, built as the README of the repository says.
 FROM --platform=$BUILDPLATFORM ${RUST} AS compiled
 ARG TARGETARCH
+ARG SNAPSHOT
 WORKDIR /src
 COPY rust-toolchain.toml ./
 COPY .cargo .cargo
 RUN rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 COPY libs libs
 COPY userland userland
-COPY scripts/install.sh scripts/
+COPY scripts/install.sh scripts/build-paths.sh scripts/
 # The compiler takes up to 1 GB for one command, so there is a job for each GB that is free, or one for each
-# processor if those are fewer. What cargo leaves behind is not kept.
+# processor if those are fewer. What cargo leaves behind is not kept. The day of the packages is the time of the
+# build for ntpd, which keeps it, so that the same source gives the same programs.
 RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64 ;; amd64) target=x86_64 ;; esac; \
     jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = int($2 / 1048576); print (n < 1 ? 1 : n > most ? most : n) }' /proc/meminfo); \
     echo "$jobs jobs at once"; \
+    export SOURCE_DATE_EPOCH=$(date -ud "${SNAPSHOT%T*}" +%s); \
     CARGO_BUILD_JOBS=$jobs sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs; \
     rm -rf userland/target
 
@@ -36,12 +39,15 @@ COPY --from=compiled /programs/ /
 FROM --platform=$BUILDPLATFORM ${RUST} AS yescrypt
 ARG TARGETARCH
 ADD https://github.com/ryanbreen/yescrypt-hash.git#b766d3b79f2ae0a829f425970acc12fb804af84b /src
+COPY scripts/build-paths.sh /
 WORKDIR /src
 RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64-unknown-linux-musl ;; amd64) target=x86_64-unknown-linux-musl ;; esac; \
     rustup target add $target; \
-    cargo build --release --locked --target $target --config "target.$target.linker='rust-lld'"; \
+    cargo build --release --locked --target $target --config "target.$target.linker='rust-lld'" \
+        --config "profile.release.strip='symbols'"; \
     install -D -m 755 target/$target/release/yescrypt-hash /out/usr/libexec/yescrypt-hash; \
+    sh /build-paths.sh /out/usr/libexec; \
     install -D -m 644 yescrypt-hash.1 /out/usr/local/share/man/man1/yescrypt-hash.1; \
     install -D -m 644 -t /out/usr/share/doc/yescrypt-hash LICENSE README.md
 
@@ -64,7 +70,10 @@ RUN set -eu; cd /tmp; \
     dpkg-deb -x cronie_*.deb /usr/lib/debian/cronie; \
     printf 'cronie %s\n' "$(dpkg-deb -f cronie_*.deb Version)" >> /build/unpacked; \
     rm ./*.deb; \
-    rm -rf /etc/ssh/ssh_host_* /var/log/apt/* /var/log/dpkg.log
+    rm -rf /var/log/apt/* /var/log/dpkg.log /var/lib/sendmail/dead.letter
+# What the packages made for one machine alone: every container of the image would have the same keys, and
+# anybody could read them. `ssh-keygen -A` and `/usr/share/sendmail/update_tls new` make new ones.
+RUN rm -f /etc/ssh/ssh_host_* /etc/mail/tls/*.key /etc/mail/tls/*.crt /etc/mail/tls/*.csr; : > /etc/machine-id
 
 # Ours in their place.
 FROM originals AS swapped
@@ -77,10 +86,14 @@ RUN set -eu; \
     mv /build/debian.sources /etc/apt/sources.list.d/; \
     dpkg-query -W -f='${Package} ${Version}\n' | cat - /build/unpacked > /usr/lib/wonderland/packages; \
     mandb -q; \
-    rm -rf /build /var/lib/apt/lists/deb* /var/lib/apt/lists/snapshot*
+    rm -rf /build /var/log/alternatives.log /var/lib/apt/lists/deb* /var/lib/apt/lists/snapshot*
 COPY container/demos /usr/lib/wonderland/demos
 COPY userland/batteries/fresh-scripts/software-engineering-word-counter /usr/lib/wonderland/demos/word-counter
-COPY LICENSE-MIT LICENSE-APACHE NOTICE container/README.md /usr/share/doc/wonderland/
+COPY LICENSE-MIT LICENSE-APACHE NOTICE NOTICE-LIBRARIES container/README.md /usr/share/doc/wonderland/
+# The licenses that NOTICE names, in the same folders below it as in the repository.
+COPY userland/NOTICE /usr/share/doc/wonderland/userland/
+COPY userland/crates/bu-http/data/LICENSE-MPL-2.0.txt /usr/share/doc/wonderland/userland/crates/bu-http/data/
+COPY userland/setfont/fonts/LICENSE-DejaVu /usr/share/doc/wonderland/userland/setfont/fonts/
 RUN set -eu; \
     cd /usr/lib/wonderland/demos; \
     chmod 755 demos squeeze fetch steps search terminal hosts host gather start; \

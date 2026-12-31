@@ -35,6 +35,7 @@ const NO_NUMBER: &str = "E86: Buffer %s does not exist";
 const NOT_LOADED: &str = "E918: Buffer must be loaded: %s";
 const NO_FILE: &str = "E484: Can't open file %s";
 const TOO_MANY: &str = "Too many jobs";
+const NO_TERMINAL: &str = "Cannot open a terminal";
 /// Local bound for the programs that run at once.
 const MOST: usize = 1000;
 
@@ -93,6 +94,10 @@ pub(crate) fn words_of(command: &[u8]) -> Vec<Vec<u8>> {
     words
 }
 
+fn again(file: &File) -> Result<OwnedFd> {
+    file.try_clone().map(Into::into).map_err(|_| NO_TERMINAL)
+}
+
 /// The two ends of a pipe: the one of the program, and ours.
 struct Ends {
     theirs: Option<OwnedFd>,
@@ -106,6 +111,18 @@ impl Ends {
             reads: None,
             writes: None,
         }
+    }
+    fn terminal(ours: &File, theirs: &File, input: bool) -> Result<Self> {
+        let theirs = Some(again(theirs)?);
+        let (reads, writes) = match input {
+            true => (None, Some(again(ours)?)),
+            false => (Some(again(ours)?), None),
+        };
+        Ok(Self {
+            theirs,
+            reads,
+            writes,
+        })
     }
     fn pipe(input: bool) -> Result<Self> {
         let (reader, writer) = io::pipe().map_err(|_| "Cannot open a pipe")?;
@@ -294,31 +311,13 @@ impl Editor {
         if let Some(screen) = &wanted.screen {
             let (name, slave) = self.connect_terminal(&mut program, screen, wanted, state, out)?;
             (tty, kept) = (name, Some(slave));
-        } else if wanted.pty {
-            let (master, slave) =
-                bu_sys::process::terminal_pair().map_err(|_| "Cannot open a terminal")?;
-            tty = name_of(&slave);
-            let ours = || {
-                master
-                    .try_clone()
-                    .map(OwnedFd::from)
-                    .map_err(|_| "Cannot open a terminal")
-            };
-            let theirs = || {
-                slave
-                    .try_clone()
-                    .map(OwnedFd::from)
-                    .map_err(|_| "Cannot open a terminal")
-            };
-            program.stdin(theirs()?).stdout(theirs()?).stderr(theirs()?);
-            state.connect(Which::Out, Some(ours()?), None);
-            state.connect(Which::In, None, Some(ours()?));
-            state.part(Which::Err).used = true;
-            bu_sys::launch::new_session(&mut program, false);
-            bu_sys::launch::controlling_stdout(&mut program);
-            kept = Some(slave);
         } else {
             let mut lines = None;
+            let pair = match wanted.pty {
+                true => Some(bu_sys::process::terminal_pair().map_err(|_| NO_TERMINAL)?),
+                false => None,
+            };
+            let mut on = [false; 4];
             for which in [Which::In, Which::Out, Which::Err] {
                 let same = which == Which::Err && wanted.sides[which as usize].io == Some("out");
                 if same {
@@ -327,7 +326,18 @@ impl Editor {
                     state.part(which).buffer = None;
                     continue;
                 }
-                let ends = self.ends_for(wanted, which, state, out)?;
+                // Measured: a terminal takes the place of the pipes, but not of that for errors.
+                let io = wanted.sides[which as usize].io;
+                let pair = pair
+                    .as_ref()
+                    .filter(|_| which != Which::Err && matches!(io, None | Some("pipe")));
+                let ends = match pair {
+                    Some((ours, theirs)) => {
+                        on[which as usize] = true;
+                        Ends::terminal(ours, theirs, which == Which::In)?
+                    }
+                    None => self.ends_for(wanted, which, state, out)?,
+                };
                 let stdio = match ends.theirs {
                     Some(fd) => {
                         if which == Which::Out
@@ -361,7 +371,18 @@ impl Editor {
                     lines = Some(self.lines_for(wanted)?);
                 }
             }
-            program.process_group(0);
+            match &pair {
+                Some((_, theirs)) => {
+                    tty = name_of(theirs);
+                    let of_output = on[Which::Out as usize];
+                    let of_input = on[Which::In as usize] && !of_output;
+                    bu_sys::launch::new_session(&mut program, of_input);
+                    if of_output {
+                        bu_sys::launch::controlling_stdout(&mut program);
+                    }
+                }
+                None => drop(program.process_group(0)),
+            }
             if let Some(lines) = lines {
                 state.part(Which::In).send(&lines);
                 state.part(Which::In).end();
@@ -430,9 +451,7 @@ impl Editor {
         state: &mut State,
         out: &mut dyn Write,
     ) -> Result<(Vec<u8>, File)> {
-        const NONE: &str = "Cannot open a terminal";
-        let (master, slave) = bu_sys::process::terminal_pair().map_err(|_| NONE)?;
-        let again = |file: &File| file.try_clone().map(OwnedFd::from).map_err(|_| NONE);
+        let (master, slave) = bu_sys::process::terminal_pair().map_err(|_| NO_TERMINAL)?;
         let (mut reads, mut on) = (Some(again(&master)?), [false; 4]);
         for which in [Which::Out, Which::Err, Which::In] {
             let io = wanted.sides[which as usize].io;

@@ -159,7 +159,9 @@ impl Editor {
             let own = line.properties().iter().find(|own| {
                 Rc::ptr_eq(&own.kind, &kind) && (id == 0 || own.id == id) && own.shown.is_none()
             })?;
-            Some((row, own.from, own.to))
+            // It can end after its line does.
+            let end = line.len();
+            Some((row, own.from.min(end), own.to.min(end)))
         })
     }
     pub(crate) fn knows_property(&self, name: &[u8], file: usize) -> bool {

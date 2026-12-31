@@ -1,0 +1,46 @@
+#1
+#2
+{prog}: 1: Syntax error: Bad function name
+#3
+#4
+#5
+{prog}: 1: Syntax error: ")" unexpected
+#6
+#7
+#8
+#9
+{prog}: 1: Syntax error: ")" unexpected
+#10
+{prog}: 1: Syntax error: "}" unexpected
+#11
+sp
+#12
+#13
+#14
+{prog}: 1: eval: nosuch1: not found
+{prog}: 1: eval: nosuch2: not found
+{prog}: 2: eval: nosuch3: not found
+{prog}: 1: eval: nosuch4: not found
+{prog}: 1: nosuch1: not found
+{prog}: 2: nosuch5: not found
+#15
+#16
+{prog}: 1: return: Illegal number: x
+#17
+{prog}: 1: return: Illegal number: -1
+#18
+{prog}: 1: Syntax error: end of file unexpected
+#19
+#20
+#21
+{prog}: 1: Syntax error: word unexpected (expecting "}")
+#22
+{prog}: 1: x: not found
+{prog}: 3: x: not found
+{prog}: 1: x: not found
+{prog}: 1: y: not found
+{prog}: 6: a: not found
+#23
+#24
+{prog}: 1: Syntax error: Bad fd number
+{prog}: 1: Syntax error: Bad fd number

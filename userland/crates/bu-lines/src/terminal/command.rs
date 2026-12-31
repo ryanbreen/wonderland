@@ -6,6 +6,7 @@ use crate::{
     jobs::{self, For, Wanted, Which},
     locks::Changes::Names,
     maps::WindowCommand,
+    shell_line::{variables, Taker},
     texts::about,
     value::Value,
     Editor, Input, Result,
@@ -219,10 +220,13 @@ impl Editor {
             }
             rest = after.trim_ascii_start();
         }
-        let text = self.with_names(rest).map_err(|error| match error {
+        let taker = if shell { Taker::Shell } else { Taker::Words };
+        let line = self.shell_line(rest, taker).map_err(|error| match error {
             "No current filename" => crate::disk::NO_CURRENT,
             error => error,
         })?;
+        let text = line.shown;
+        let mut wanted = Wanted::default();
         let words = match () {
             () if text == b"NONE" => Vec::new(),
             () if text.is_empty() => {
@@ -233,7 +237,10 @@ impl Editor {
             () if shell => {
                 let mut words = jobs::words_of(self.value("shell"));
                 words.extend(jobs::words_of(self.value("shellcmdflag")));
-                words.push(text.clone());
+                words.push(line.script);
+                let names = variables(&line.names);
+                let names = names.map(|(variable, name)| (variable.into_bytes(), name.to_vec()));
+                wanted.env = names.collect();
                 words
             }
             () => self.command_of(&Text(text.clone()))?,
@@ -251,7 +258,6 @@ impl Editor {
         };
         let kept = !asked.unrestored && !shell && text != b"NONE";
         asked.restore = kept.then_some(text);
-        let mut wanted = Wanted::default();
         if let Some((top, bottom)) = range {
             let side = &mut wanted.sides[Which::In as usize];
             (side.io, side.buffer) = (Some("buffer"), Some(self.number as i64));
@@ -468,8 +474,13 @@ impl Editor {
             .filter(|terminal| !terminal.is_over())?;
         let command = terminal.restore.as_ref()?;
         let (rows, cols) = terminal.size();
-        let start = format!("terminal ++curwin ++cols={cols} ++rows={rows} ");
-        Some([start.as_bytes(), command].concat())
+        let mut line = format!("terminal ++curwin ++cols={cols} ++rows={rows} ").into_bytes();
+        for b in command {
+            // The names are in it already.
+            line.extend(b"%#<".contains(b).then_some(b'\\'));
+            line.push(*b);
+        }
+        Some(line)
     }
     /// Give the windows of a terminal its size.
     pub(super) fn fit_windows(

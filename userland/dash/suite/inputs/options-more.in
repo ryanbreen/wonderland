@@ -1,0 +1,81 @@
+set -- ''; for i in ${*:-""} ; do echo "[$i]"; done
+%%
+set -- a; for i in ${*+""} ${@+""} ; do echo "[$i]"; done
+%%
+set -- a; for i in ${x-$@""} ${x-"$@"} ${x-""}; do echo "[$i]"; done
+%%
+set -- ; for i in a${*-""} ; do echo "[$i]"; done
+%%
+set -- ; for i in ""${*-} ; do echo "[$i]"; done
+%%
+set -- ; for i in ${x+""}  ; do echo "[$i]"; done
+%%
+set -- ; for i in ${@-a b} X ${*-a b} X ${@-"a"} X ${@-"a"b} X ${@-b"a"} X ${@:-"a"} X; do echo "[$i]"; done
+%%
+set -- ; for i in "${@-a b}" X "${*-a b}" X "${@-"a"}" X "${@-}" X "${*-}" X "${@-"$u"}" X; do echo "[$i]"; done
+%%
+set -- ; for i in q${@-"a"} X ${@-"a"}q X q"${@-a}" X "q${@-}" X q${@-""} X ""${@-"a"} X ''"${@-}" X; do echo "[$i]"; done
+%%
+set -- ; for i in ${@-'a b'} X ${@-\a} X ${@-$HOME} X ${@-"$HOME"} X ${@-$HOME"a"} X ${@-"a"$HOME} X; do echo "[$i]"; done
+%%
+set -- ''; for i in ${@:-"a"} X "${@:-a}" X ${@:-a} X ${*:-"a"} X; do echo "[$i]"; done
+%%
+set -- a; for i in ${@+"b"} X "${@+b}" X ${@+b} X ${*+"b"} X; do echo "[$i]"; done
+%%
+set -- a b; for i in ${@+"b"} X "${@+b}" X ${@+b} X ${*+"b"} X; do echo "[$i]"; done
+%%
+set -- ; for i in ${x-"a"} X ${x-${@-"a"}} X ${@-${x-"a"}} X ${x-"$@"} X ${x-"$@"""} X; do echo "[$i]"; done
+%%
+set -- a; for i in ${2-"$@"} X ${2-"b"} X ${@#"a"} X ${@#a} X; do echo "[$i]"; done
+%%
+set -- ; for i in ${@+a} X ${*+a} X "${@+a}" X ${@:+a} X "${*+a}" X "${@:-b}" X "${@-b}" X "${@-}" X "${@:-}" X; do echo "[$i]"; done; echo ${@?q} r; echo ${*?q} r; echo "${@?q}" r; echo ${@:?q}
+%%
+set -- ''; for i in ${@+a} X ${*+a} X "${@+a}" X ${@:+a} X "${*+a}" X "${@:-b}" X "${@-b}" X "${@-}" X "${@:-}" X; do echo "[$i]"; done; echo ${@?q} r; echo ${*?q} r; echo "${@?q}" r; echo ${@:?q}
+%%
+set -- '' ''; for i in ${@+a} X ${*+a} X "${@+a}" X ${@:+a} X "${*+a}" X "${@:-b}" X "${@-b}" X "${@-}" X "${@:-}" X; do echo "[$i]"; done; echo ${@?q} r; echo ${*?q} r; echo "${@?q}" r; echo ${@:?q}
+%%
+set --; echo ${@=a}; echo ${1=a}
+%%
+set --; for i in "${@:+a}" X "${*:+a}" X "a${@:+b}" X "${@:+}" X "${@+}" X; do echo "[$i]"; done
+%%
+set -- a b; for i in "${@:+a}" X "${@:+$@}" X "${@+$@}" X ${@+"$@"} X "${@+}" X "${@:-c}" X; do echo "[$i]"; done
+%%
+set -- a b c; echo ${#%} ; echo r
+%%
+set -- a b c; echo ${#:} ; echo r
+%%
+set -- a b c; echo ${#=} ; echo r
+%%
+set -- a b c; echo ${#+} ; echo r
+%%
+set -- a b c; echo ${#%%} ; echo r
+%%
+set -- a b c; echo ${#%3} ${##3} ${#:-3} ${#+3} ${#:+} ${#%?} ; echo r
+%%
+set --; for i in "${@%%}" X "${@#a}" X "a${@#a}" X ${@#a} X "${*%a}" X "${@#}" X; do echo "[$i]"; done
+%%
+echo ${u#$(echo a >&2)}; x=; echo ${x%$(echo b >&2)}; echo "${1000#$(echo c >&2)}"; set --; echo ${@#$(echo d >&2)} ${*%$(echo e >&2)}; set -- ''; echo ${@#$(echo d >&2)} "${*%$(echo e >&2)}"
+%%
+set t; echo "${@##[!b]}"; echo "${@#t}"; set -f t; echo "${@##[!b]}"; echo "${@#t}" "${1##[!b]}"
+%%
+set -f; set t; echo "${@##[!b]}"; echo "${@##[!b]}x"; echo ${@##[!b]}; x=t; echo "${x##[!b]}"; echo "${*##[!b]}"
+%%
+set -C; mkdir d; >d; : >>d; : <>d; : >|d; set +C; : >d; : <d; : >/; : >''; : <''; set -C; : >''; : >/dev/null/a; : >a/b
+%%
+set -C; mkdir d; : >d
+%%
+set -C; mkfifo p; ln -s /nosuch l; ln -s d dl; mkdir d; ln -s /dev/null n; : >n; echo $?; : >dl
+%%
+set -C; ln -s /nosuch l;  : >l; ls -l /nosuch
+%%
+set -C; ln -s nosuch l;  : >l; ls nosuch
+%%
+set -C; ln -s /dev/tty l;  : >l
+%%
+set -C; : >/nosuch/a
+%%
+set -C; : >f; chmod 0 f; : >f
+%%
+set -C; ln -s l l; : >l
+%%
+set -C; ln -s f l; : >f; : >l

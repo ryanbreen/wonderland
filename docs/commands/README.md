@@ -337,7 +337,7 @@ Shell archives and uuencoding.
 
 ## Shell, editors, pagers, and manuals
 
-[psh](#psh) · [GNU Bash](#gnu-bash) · [tmux](#tmux) · [GNU screen](#gnu-screen) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
+[psh](#psh) · [GNU Bash](#gnu-bash) · [dash](#dash) · [tmux](#tmux) · [GNU screen](#gnu-screen) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
 
 ### psh
 
@@ -348,6 +348,12 @@ Wonderland's own POSIX shell, with no counterpart package.
 ### GNU Bash
 
 - [`bash`](bash.md): Run shell commands in the language of bash
+
+### dash
+
+The small shell for scripts, `/bin/sh` on Debian.
+
+- [`dash`](dash.md): Run the shell scripts of a system
 
 ### tmux
 

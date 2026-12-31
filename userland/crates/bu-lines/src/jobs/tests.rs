@@ -4,8 +4,14 @@ use super::{
     channel::{Channel, Mode, State, Which},
     run::words_of,
 };
-use crate::{Editor, Options};
-use std::{fs::File, time::Instant};
+use crate::{tests::with_file, Editor, Options};
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::net::UnixListener,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// A channel from which something can still come, though this never does.
 fn open(state: &mut State, mode: Mode) {
@@ -33,9 +39,8 @@ fn messages(mode: Mode, data: &[u8], size: impl Fn(usize) -> usize) -> (Vec<Stri
                     None => break,
                 },
                 true => match part.value() {
-                    Ok(Some(value)) => format!("{value:?}"),
-                    Ok(None) if part.values.is_empty() => break,
-                    Ok(None) => continue,
+                    Ok(Some((value, _))) => format!("{value:?}"),
+                    Ok(None) => break,
                     Err(error) => {
                         crate::texts::what_about();
                         error.into()
@@ -133,6 +138,12 @@ fn editor() -> Editor {
     e.load(b"doc", b"text\n", Default::default());
     e
 }
+/// The same with a folder for @.
+fn run_in(e: &mut Editor, dir: &Path, lines: &[&str]) {
+    let dir = dir.display().to_string();
+    let lines: Vec<_> = lines.iter().map(|line| line.replace('@', &dir)).collect();
+    run(e, &lines.iter().map(|line| &line[..]).collect::<Vec<_>>());
+}
 /// Run some commands, each of which has to do.
 fn run(e: &mut Editor, lines: &[&str]) {
     for line in lines {
@@ -201,4 +212,171 @@ fn what_a_function_takes_away_is_gone_for_the_others() {
         &mut e,
         &["if exists('g:j') || bufexists('three') | throw 'there' | endif"],
     );
+}
+
+#[test]
+fn a_program_that_says_nothing_here_gets_all_of_its_input() {
+    with_file("fed", b"", |e, dir| {
+        // Nobody holds on to the second one. The last one takes what comes later.
+        run_in(
+            e,
+            dir,
+            &[
+                "let g:said = []",
+                "call setline(1, map(range(30000), 'v:val . repeat(\"x\", 20)'))",
+                "let g:how = {'in_io': 'buffer', 'in_buf': bufnr('%'), 'out_io': 'file', 'out_name': '@/x', 'err_io': 'null'}",
+                "let g:j = job_start(['sh', '-c', 'sleep 0.1; cat'], extend({'close_cb': {-> add(g:said, len(readfile('@/x')))}}, g:how))",
+                "call job_start(['sh', '-c', 'sleep 0.1; cat'], extend({'out_name': '@/y'}, g:how, 'keep'))",
+                "let g:k = job_start(['cat'], {'out_io': 'file', 'out_name': '@/z', 'err_io': 'null'})",
+            ],
+        );
+        for line in ["one\\n", "two\\n"] {
+            e.run_jobs(&mut Vec::new());
+            run(e, &[&format!("call ch_sendraw(g:k, \"{line}\")")]);
+        }
+        run(e, &["call ch_close_in(g:k)"]);
+        wait(e);
+        run_in(
+            e,
+            dir,
+            &[
+                "if g:said != [30000] || len(readfile('@/y')) != 30000 | throw string(g:said) | endif",
+                "if readfile('@/z') != ['one', 'two'] | throw 'z' | endif",
+            ],
+        );
+    });
+}
+
+#[test]
+fn a_terminal_takes_the_place_of_the_pipes_alone() {
+    with_file("pty", b"pear\nfig\n", |e, dir| {
+        // Measured.
+        run_in(
+            e,
+            dir,
+            &[
+                "let g:how = {'pty': 1, 'in_io': 'buffer', 'in_buf': bufnr('%'), 'out_io': 'file', 'out_name': '@/x', 'err_io': 'null'}",
+                "let g:ask = 'for i in 0 1 2; do test -t $i && echo yes || echo no; done; '",
+                "let g:j = job_start(['sh', '-c', g:ask . 'cat'], g:how)",
+                "let g:said = []",
+                "let g:k = job_start(['sh', '-c', g:ask], {'pty': 1, 'out_cb': {c, line -> add(g:said, line)}})",
+            ],
+        );
+        wait(e);
+        run_in(
+            e,
+            dir,
+            &[
+                "if readfile('@/x') != ['no', 'no', 'no', 'pear', 'fig'] | throw string(readfile('@/x')) | endif",
+                "if g:said != ['yes', 'yes', 'no'] | throw string(g:said) | endif",
+            ],
+        );
+    });
+}
+
+/// Something that listens in a folder, says some data to whoever comes, and then what comes back
+/// until so many bytes are there.
+fn peer(dir: &Path, says: &'static [u8], takes: usize) -> std::thread::JoinHandle<Vec<u8>> {
+    let listener = UnixListener::bind(dir.join("s")).unwrap();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let mut data = vec![0; takes];
+        socket.write_all(says).unwrap();
+        let mut count = 0;
+        while count < takes {
+            match socket.read(&mut data[count..]) {
+                Ok(0) | Err(_) => break,
+                Ok(more) => count += more,
+            }
+        }
+        data.truncate(count);
+        data
+    })
+}
+
+#[test]
+fn what_a_server_asks_for_is_no_answer() {
+    with_file("asks", b"", |e, dir| {
+        const SAYS: &[u8] = b"Content-Length: 26\r\n\r\n{\"id\":1,\"method\":\"theirs\"}Content-Length: 22\r\n\r\n{\"id\":1,\"result\":\"it\"}";
+        let server = peer(dir, SAYS, 1);
+        run(
+            e,
+            &[
+                "let g:said = []",
+                &format!("let g:c = ch_open('unix:{}/s', {{'mode': 'lsp', 'callback': {{c, m -> add(g:said, m.method)}}}})", dir.display()),
+                "let g:a = ch_evalexpr(g:c, {'method': 'ours'})",
+            ],
+        );
+        e.run_jobs(&mut Vec::new());
+        run(
+            e,
+            &[
+                "if get(g:a, 'result') != 'it' || g:said != ['theirs'] | throw string([g:a, g:said]) | endif",
+            ],
+        );
+        server.join().unwrap();
+    });
+}
+
+#[test]
+fn another_machine_commands_nothing() {
+    for afar in [false, true] {
+        with_file("afar", b"", |e, dir| {
+            let says = b"[\"ex\",\"let g:x = 1\"]\n[\"expr\",\"1+1\",-1]\n[0,\"text\"]\n";
+            let answer: &[u8] = if afar {
+                b"[-1,\"ERROR\"]\n"
+            } else {
+                b"[-1,2]\n"
+            };
+            let server = peer(dir, says, answer.len());
+            run(
+                e,
+                &[
+                    "let [g:x, g:said] = [0, []]",
+                    &format!("let g:c = ch_open('unix:{}/s', {{'callback': {{c, m -> add(g:said, m)}}}})", dir.display()),
+                ],
+            );
+            let state = &e.jobs.channels.last().unwrap().state;
+            assert!(!std::mem::replace(&mut state.borrow_mut().afar, afar));
+            let mut said = Vec::new();
+            for _ in 0..50 {
+                e.wait_for_jobs(super::LOOK, None);
+                e.run_jobs(&mut said);
+            }
+            assert_eq!(server.join().unwrap(), answer);
+            let said = String::from_utf8(said).unwrap();
+            assert_eq!(said.contains("refused: ex"), afar, "{said}");
+            // What is no command goes on.
+            let is = format!(
+                "if [g:x, g:said] != [{}, ['text']] | throw string(g:said) | endif",
+                usize::from(!afar)
+            );
+            run(e, &[&is]);
+        });
+    }
+}
+
+#[test]
+fn what_waits_for_someone_has_a_bound() {
+    let channel = Channel::new(1);
+    let mut state = channel.state.borrow_mut();
+    open(&mut state, Mode::Json);
+    let part = state.part(Which::Out);
+    let few = b"[0,1]\n".repeat(100_000);
+    part.take(&few);
+    assert!(part.next_kept(|_| false).is_ok_and(|found| found.is_none()));
+    assert!(!part.has_room());
+    // One that is taken makes room for one.
+    assert!(part.kept(|_| true).is_some() && part.has_room());
+    part.drop_all();
+    assert!(part.has_room() && !part.has_more());
+    let long = [b"[0,\"", &vec![b'a'; 9 << 20][..], b"\"]\n"].concat();
+    for _ in 0..8 {
+        part.take(&long);
+        assert!(part.next_kept(|_| false).is_ok_and(|found| found.is_none()));
+    }
+    assert!(!part.has_room());
 }
