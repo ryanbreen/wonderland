@@ -1,6 +1,6 @@
 .TH RSYNC\-SSL 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-rsync\-ssl \- copy files to and from an rsync daemon behind TLS
+rsync-ssl \- copy files to and from an rsync daemon behind TLS
 .SH SYNOPSIS
 .B rsync\-ssl
 .RB [ \-\-type=\fITYPE\fR ]
@@ -92,22 +92,19 @@ Otherwise it is that of
 A server that is not to be trusted, or that is not there, gives 5.
 .SH EXAMPLES
 See which modules a daemon has:
-.PP
-.RS
+.EX
 rsync\-ssl files.example.com::
-.RE
+.EE
 .PP
 Copy a module from a server with an authority of its own:
-.PP
-.RS
+.EX
 RSYNC_SSL_CA_CERT=ours.pem rsync\-ssl \-a files.example.com::photos/ photos/
-.RE
+.EE
 .PP
 Answer for a daemon on the same computer:
-.PP
-.RS
+.EX
 socat OPENSSL\-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 TCP:127.0.0.1:873
-.RE
+.EE
 .SH NOTES
 It gives itself to
 .B rsync

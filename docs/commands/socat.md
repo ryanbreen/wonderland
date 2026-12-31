@@ -7,7 +7,7 @@ Relay bytes between two addresses.
 Compared with **socat 1.8.0.3**, the version in Debian 13, in all of its [36 test cases](../../userland/socat/suite).
 
 > [!NOTE]
-> **What's missing:** TLS, SCTP, raw IP, and network interfaces.
+> **What's missing:** DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Address options](#address-options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -29,6 +29,13 @@ Save the standard input to a file.
 
 ```sh
 socat -u STDIN OPEN:record,creat,trunc
+```
+
+Serve a program with TLS, and talk to it.
+
+```sh
+socat OPENSSL-LISTEN:4433,fork,cert=server.pem,verify=0 EXEC:./handler
+socat - OPENSSL:server:4433,cafile=authority.pem
 ```
 
 Make a terminal that talks to a Unix socket.
@@ -113,6 +120,33 @@ An address is a name, arguments after colons, and options after commas. Names an
 - **`UDP-SENDTO`**, **`UDP-RECVFROM`**, **`UDP-RECV`**, **`UDP-DATAGRAM`**\
   Exchange packets with one address, answer the sender of one packet, only receive, or use a broadcast or multicast address.
 
+- **`SCTP:host:port`**, **`SCTP-LISTEN`**, **`DCCP`**, **`DCCP-LISTEN`**, **`UDPLITE`**\
+  The same with another protocol, where the system has it: the forms of TCP for SCTP and DCCP, and those of UDP for UDPLITE. SCTP cannot end one direction alone, so an answer to the end of the data needs `shut-none`.
+
+- **`OPENSSL:host:port`**, **`OPENSSL-LISTEN:port`**\
+  Connect or accept with TLS, version 1.2 or 1.3. A client checks the certificate of the server and its name, and a server the certificate of the client, against `cafile` or `capath`. `verify=0` takes any, or none. A listener needs a `cert`.
+
+- **`IP-SENDTO:host:protocol`**, **`IP-DATAGRAM`**, **`IP-RECVFROM:protocol`**, **`IP-RECV`**\
+  Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
+
+- **`INTERFACE:name`**\
+  Exchange whole frames of a network interface, with the headers of its link. Frames that this machine sends do not show. With `type=2` they come and go without the header, and `retrieve-vlan` puts the tag of a VLAN back into a frame.
+
+- **`TUN`**, **`TUN:address/bits`**\
+  Make a network interface whose packets are the data of this address. Options: `iff-up`, without which it carries nothing, `tun-name`, `tun-type=tap` for whole frames, `iff-no-pi`, `tun-device`, and the flags of netdevice(7), such as `iff-promisc`.
+
+- **`SOCKET-CONNECT:domain:protocol:address`**, **`SOCKET-LISTEN`**\
+  Use a stream socket of any family, by its numbers. The address is what comes after the family in the address of bind(2), as data (below).
+
+- **`SOCKET-SENDTO:domain:type:protocol:address`**, **`SOCKET-DATAGRAM`**, **`SOCKET-RECV`**, **`SOCKET-RECVFROM`**\
+  Use a socket for packets of any family in the same way.
+
+- **`VSOCK-CONNECT:cid:port`**, **`VSOCK-LISTEN:port`**\
+  Connect a virtual machine and its host.
+
+- **`ACCEPT-FD:number`**\
+  Accept a client of a socket that is open already and listens.
+
 - **`UNIX-CONNECT:file`**, **`UNIX-LISTEN`**, **`UNIX-CLIENT`**\
   Use a local socket. UNIX-SENDTO, UNIX-RECVFROM, and UNIX-RECV are those of packets. The same names with ABSTRACT use Linux names without a file.
 
@@ -151,11 +185,32 @@ An address is a name, arguments after colons, and options after commas. Names an
 - **`su=user`**, **`setuid`**, **`setgid`**, **`chroot`**, **`chdir`**\
   Change what the process may do after opening the address. A *user* of digits alone is a user ID. The accounts and groups are those outside of the new root.
 
+- **`cafile=file`**, **`capath=directory`**, **`cert=file`**, **`key=file`**\
+  Name the authorities to trust, and the certificate and the key of this side for TLS. The key can be in the file of the certificate.
+
+- **`verify`**, **`commonname=name`**, **`snihost=name`**, **`no-sni`**\
+  Choose whether TLS checks the other side, which name it must have, and which one the greeting asks for.
+
+- **`min-version`**, **`max-version`**, **`cipher=list`**, **`maxfraglen=n`**, **`maxsendfrag=n`**\
+  Choose the versions and ciphers of TLS, and the length of its records.
+
+- **`sctp-nodelay`**, **`sctp-maxseg=n`**, **`ccid=n`**, **`udplite-send-cscov=n`**, **`udplite-recv-cscov=n`**\
+  Set options of SCTP, DCCP, and UDP-Lite.
+
+- **`type=n`**, **`protocol=n`**, **`setsockopt=level:option:data`**\
+  Choose the type or the protocol of a socket, or set one of its options by number. setsockopt-int takes an integer, setsockopt-string a text, setsockopt-listen is for a socket that listens, and setsockopt-connected for a connection.
+
 `-hh` lists every option, with its other names.
+
+### Data
+
+Some addresses and options are bytes, written as a letter for the type and its value: x and pairs of hexadecimal digits; i, s, l, and b for a decimal integer of the size of a C int, short, long, or char, and the same in capitals without a sign; or characters in quotes. White space can part more values of the same type.
 
 ## Environment
 
 A program run by EXEC, SYSTEM, or SHELL gets `SOCAT_PEERADDR`, `SOCAT_PEERPORT`, `SOCAT_SOCKADDR`, `SOCAT_SOCKPORT`, `SOCAT_PID`, `SOCAT_PPID`, and `SOCAT_VERSION`. The last one names the version compared with, 1.8.0.3.
+
+With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and, when the other side has a certificate, `SOCAT_OPENSSL_X509_SUBJECT`, `SOCAT_OPENSSL_X509_ISSUER`, and one variable for each part of the subject, such as `SOCAT_OPENSSL_X509_COMMONNAME`.
 
 ## Exit status
 
@@ -163,11 +218,15 @@ A program run by EXEC, SYSTEM, or SHELL gets `SOCAT_PEERADDR`, `SOCAT_PEERPORT`,
 
 ## Notes
 
-TLS, SCTP, DCCP, UDP-Lite, raw IP, SOCKET-, TUN, INTERFACE, VSOCK, POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored.
+DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
+
+TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, a warning says so.
+
+The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, and a tun-name into 15 characters.
 
 With `pipes`, a program sees the end of its input at once. The reference leaves the pipe open until `-t` runs out. SIGPIPE keeps its usual action in a program, which the reference leaves ignored.
 
-Where the reference can lose data, this socat does not follow it. An address that has to be read fails before it opens if it can only be written, as with CREATE; the reference empties the file first. PIPE does not write to a file that is not a named pipe, and trunc does not empty a file that is only read. When a program that only takes data fails, or the shell of SHELL is missing, so does this socat; the reference exits with 0.
+An address that has to be read fails before it opens if it can only be written, as with CREATE, so the file stays as it is. PIPE does not write to a file that is not a named pipe, and trunc does not empty a file that is only read. When a program that only takes data fails, or the shell of SHELL is missing, so does this socat.
 
 IPv6 listeners also take IPv4 clients where the system is set up so. The option ipv6only turns them away.
 

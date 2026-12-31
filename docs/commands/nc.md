@@ -7,7 +7,7 @@ Copy bytes over TCP, UDP, and Unix sockets.
 Compared with **OpenBSD netcat 1.229**, the version in Debian 13, in all of its [38 test cases](../../userland/nc/suite).
 
 > [!NOTE]
-> **What's missing:** A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`).
+> **What's missing:** TCP MD5 signatures (`-S`).
 
 ## Examples
 
@@ -70,6 +70,9 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
 - **`-d`**\
   Do not read standard input.
 
+- **`-F`**\
+  Hand the connected socket on, and end without copying anything. It goes with one zero byte to standard output, which has to be a Unix socket. OpenSSH takes it so with its setting ProxyUseFdpass.
+
 - **`-I size`**, **`-O size`**\
   Set the size of the receive or send buffer of the socket.
 
@@ -90,6 +93,9 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
 
 - **`-n`**\
   Take numeric addresses only, and show no names.
+
+- **`-P user`**\
+  The user for an HTTP proxy that wants a login. The password is asked for on the terminal, up to three times, and only if the proxy wants it.
 
 - **`-p port`**\
   Send from this port.
@@ -130,6 +136,9 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
 - **`-x proxy[:port]`**\
   Connect through this proxy. The port is 1080, or 3128 for HTTP. Put an IPv6 address in brackets.
 
+- **`-Z`**\
+  Use DCCP, on a system that has it.
+
 - **`-z`**\
   Only check which ports are open. Over UDP this sends a byte each second, for three seconds or as long as `-w`, and calls a port open unless the peer says that it is closed.
 
@@ -139,7 +148,7 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
 
 ## Notes
 
-Not supported: `-F` (pass the socket on), `-P` (a user name for the proxy), `-S` (TCP MD5 signatures), `-V` (routing tables), and `-Z` (DCCP).
+Not supported: `-S` (TCP MD5 signatures). `-V` (routing tables) is refused, as on every Linux.
 
 Over TCP, `-q` does not end a transfer that the peer keeps open, as in the reference, whose manual page says otherwise.
 
