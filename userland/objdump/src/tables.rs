@@ -1,6 +1,6 @@
 //! The reports on tables and bytes: -t, -T, -r, -R, -s, and -G.
 use crate::{names, source::Source, View};
-use bu_elf::{cli::*, versions::Versions, Elf, Section};
+use bu_elf::{cli::*, kinds::older_name, versions::Versions, Elf, Section, COMMON};
 use std::io::Write;
 
 pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) -> Result {
@@ -11,8 +11,9 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
         return writeln!(w, "no symbols");
     };
     let table = e.symbols(t).map_err(bad)?;
+    let digits = e.digits();
     for (i, s) in table.iter().enumerate().skip(1) {
-        if e.machine == 183 && s.mapping() && !v.a.has("special-syms") {
+        if matches!(e.machine, 40 | 183) && s.mapping() && !v.a.has("special-syms") {
             continue;
         }
         let section = e.section_name(s.shndx);
@@ -21,7 +22,7 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
         }
         let bind = match (s.bind(), s.shndx) {
             (2, _) => " w",
-            (_, 0 | 0xfff2) => "  ",
+            (_, 0 | COMMON) => "  ",
             (0, _) => "l ",
             (10, _) => "u ",
             _ => "g ",
@@ -39,15 +40,16 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
             (2, false) => "  F",
             _ => "   ",
         };
+        let value = s.place(e.machine).1;
         // A common symbol has an alignment in place of an address.
-        let (value, size) = match (s.shndx, e.sections.get(usize::from(s.shndx))) {
-            (0xfff2, _) => (s.size, s.value),
-            (1.., Some(home)) => (s.value.wrapping_add(v.shift(home)), s.size),
-            _ => (s.value, s.size),
+        let (value, size) = match (s.shndx, e.sections.get(s.shndx)) {
+            (COMMON, _) => (s.size, s.value),
+            (1.., Some(home)) => (value.wrapping_add(v.shift(home)), s.size),
+            _ => (value, s.size),
         };
-        write!(w, "{value:016x} {bind}  {flags} ")?;
+        write!(w, "{value:0digits$x} {bind}  {flags} ")?;
         w.write_all(&v.names.encode(section))?;
-        write!(w, "\t{size:016x} ")?;
+        write!(w, "\t{size:0digits$x} ")?;
         if dynamic {
             version_column(w, versions, t, i)?;
         } else if e
@@ -100,15 +102,17 @@ pub fn relocations(
     w: &mut dyn Write,
 ) -> Result {
     let e = v.e;
-    const COLUMNS: &str = "OFFSET           TYPE              VALUE";
+    let digits = e.digits();
+    let columns = format!("{:digits$} TYPE              VALUE", "OFFSET");
+    let ours = |s: &&Section| matches!(s.kind, 4 | 9) && dynamic == (s.flags & 2 != 0);
+    if dynamic && !e.sections.iter().any(|s| ours(&s) && s.size > 0) {
+        return writeln!(w, "DYNAMIC RELOCATION RECORDS (none)\n");
+    }
     if dynamic {
-        writeln!(w, "DYNAMIC RELOCATION RECORDS\n{COLUMNS}")?
+        writeln!(w, "DYNAMIC RELOCATION RECORDS\n{columns}")?
     }
     let labels = names::Labels::new(v)?;
-    for s in e.sections.iter().filter(|s| matches!(s.kind, 4 | 9)) {
-        if dynamic != (s.flags & 2 != 0) {
-            continue;
-        }
+    for s in e.sections.iter().filter(ours) {
         let target = s.info as usize;
         if !dynamic {
             let name = e
@@ -121,7 +125,7 @@ pub fn relocations(
             }
             write!(w, "RELOCATION RECORDS FOR [")?;
             w.write_all(&v.names.encode(name))?;
-            writeln!(w, "]:\n{COLUMNS}")?;
+            writeln!(w, "]:\n{columns}")?;
         }
         for r in e.relocations(s).map_err(bad)? {
             if !(v.lo..v.hi).contains(&r.offset) {
@@ -131,11 +135,21 @@ pub fn relocations(
             if let Some(source) = source.as_mut().filter(|_| !dynamic && code) {
                 source.show(v, &labels, target, r.offset.wrapping_add(v.adjust), w)?
             }
-            write!(w, "{:016x} {:16}  ", r.offset, r.kind)?;
+            write!(
+                w,
+                "{:0digits$x} {:16}  ",
+                r.offset,
+                older_name(e.machine, r.code).unwrap_or(r.kind)
+            )?;
             w.write_all(&v.names.show(&names::relocated(e, versions, &r)))?;
             if let Some(n) = r.addend.filter(|x| *x != 0) {
                 let sign = if n < 0 { '-' } else { '+' };
-                write!(w, "{sign}{:#018x}", n.unsigned_abs())?
+                write!(
+                    w,
+                    "{sign}{:#0width$x}",
+                    n.unsigned_abs(),
+                    width = digits + 2
+                )?
             }
             writeln!(w)?
         }
@@ -236,11 +250,12 @@ pub fn stabs(e: &Elf, w: &mut dyn Write) -> Result {
     let (data, strings) = (data?, strings?);
     writeln!(w, "Contents of .stab section:\n")?;
     write!(w, "Symnum n_type n_othr n_desc n_value  n_strx String\n\n")?;
+    let digits = e.digits();
     let (mut base, mut next) = (0u64, 0u64);
     for (i, r) in data.chunks_exact(12).enumerate() {
-        let word = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap());
+        let word = |at: usize| e.layout.word(r, at);
         let (string, kind, other) = (word(0), r[4], r[5]);
-        let (extra, value) = (u16::from_le_bytes([r[6], r[7]]), word(8));
+        let (extra, value) = (e.layout.half(r, 6), word(8));
         let name = match (kind, stab(kind)) {
             (0, _) => "HdrSym".into(),
             (_, "") => kind.to_string(),
@@ -248,7 +263,7 @@ pub fn stabs(e: &Elf, w: &mut dyn Write) -> Result {
         };
         write!(
             w,
-            "{:<6} {name:<6} {other:<6} {extra:<6} {value:016x} {string:<6}",
+            "{:<6} {name:<6} {other:<6} {extra:<6} {value:0digits$x} {string:<6}",
             i as i64 - 1
         )?;
         if kind == 0 {

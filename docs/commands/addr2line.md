@@ -4,12 +4,10 @@
 
 Map an ELF address to a source location.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [4 test cases](../../userland/addr2line/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 9 of its [10 test cases](../../userland/addr2line/suite).
 
 > [!NOTE]
-> **What's missing:** 32-bit and big-endian files.
->
-> **Limits:** The reader handles little-endian ELF64 with embedded, uncompressed DWARF line programs. Function and inline ranges use contiguous PC intervals. Split debug files, range lists, and response files are unsupported.
+> **Limits:** The positions come from DWARF data, in the file or in the file that a debugging link names. Stabs are not read. Compressed debugging sections are expanded when they are needed, up to 1 GiB for one and 2 GiB for all. This command does not fetch debug information from servers.
 
 ## Examples
 
@@ -31,7 +29,7 @@ addr2line -j .text -e item.o 4
 addr2line [OPTIONS] [ADDRESS...]
 ```
 
-Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign and an offset. Without arguments, enter one address per line on standard input. Each answer gives the source path and line number. An unknown path appears as two question marks. An unknown line appears as zero.
+Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign and an offset. Without arguments, enter one address per line on standard input. Each answer gives the source path and line number. An unknown path appears as two question marks. An unknown line appears as zero, or as a question mark where the symbol table still names the function. An operand `@FILE` is replaced with the words in FILE.
 
 ## Options
 
@@ -39,7 +37,7 @@ Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign a
   Read FILE instead of a.out.
 
 - **`-j NAME`**, **`--section=NAME`**\
-  Start counting at the beginning of section NAME.
+  Start counting at the beginning of section NAME. A symbol given by name keeps its own section.
 
 - **`-a`**, **`--addresses`**\
   Print each input address in hexadecimal.
@@ -48,7 +46,7 @@ Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign a
   Include the function name when available.
 
 - **`-C`**, **`--demangle[=STYLE]`**\
-  Decode Itanium C++ names with auto or gnu-v3.
+  Decode C++ and Rust names. STYLE is auto, gnu-v3, or rust.
 
 - **`-i`**, **`--inlines`**\
   Follow an inline call back through its enclosing functions.
@@ -60,10 +58,10 @@ Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign a
   Keep the address, function, and location together on one line.
 
 - **`-b FORMAT`**, **`--target=FORMAT`**\
-  Require elf64-little, elf64-littleaarch64, or elf64-x86-64.
+  Accept the names of the ELF formats, such as elf64-littleaarch64. The file itself says which format it has.
 
 - **`-r`**, **`-R`**\
-  Raise or restore the C++ nesting limit.
+  Raise or restore the nesting limit of names.
 
 - **`-H`**, **`-V`**\
   Print usage or the version.

@@ -196,7 +196,7 @@ fn public_text(info: &[u8]) -> String {
 }
 fn is_sound(key: &Private) -> bool {
     match key {
-        Private::Rsa(own) => Rsa::of(own).is_some_and(|own| own.is_sound()),
+        Private::Rsa(own) | Private::Pss(own, _) => Rsa::of(own).is_some_and(|own| own.is_sound()),
         Private::Field(own) => own.group.flaw().is_none(),
         Private::Quantum(own) => own.is_good(),
         // The public half of the others comes from the private one here, so it fits.
@@ -226,9 +226,11 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
     let (path, form) = (own.value("in"), own.told_form("inform"));
     let key = Key::read(is_public, path, form, first.as_ref())?;
     let info = key.info(None);
-    if !matches!(Public::read(&info), Some(Public::Rsa(..))) {
-        return fail("Not an RSA key");
-    }
+    let kind = match Public::read(&info) {
+        Some(Public::Rsa(..)) => "RSA",
+        Some(Public::Pss(..)) => "RSA-PSS",
+        _ => return fail("Not an RSA key"),
+    };
     let gives_public = own.has("pubout") || own.has("RSAPublicKey_out") || is_public;
     let mut out = Out::open("", own.value("out"))?;
     if own.has("text") {
@@ -264,7 +266,7 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
             let mut inside = Der::sequence(&info).unwrap_or(Der(&[]));
             inside.seq();
             let raw = inside.aligned_bits().unwrap_or_default();
-            keys::put(&mut out, der, "RSA PUBLIC KEY", raw);
+            keys::put(&mut out, der, &format!("{kind} PUBLIC KEY"), raw);
         }
         _ => keys::put(&mut out, der, "PUBLIC KEY", &info),
     }
@@ -321,7 +323,12 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     match key {
         _ if own.has("param_out") => match Public::read(&info) {
             Some(Public::Curve(name, _)) => {
-                keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, name.oid()));
+                keys::put(
+                    &mut out,
+                    der,
+                    keys::curve_label(name),
+                    &der::value(6, name.oid()),
+                );
             }
             _ => return fail("unable to write EC key"),
         },
@@ -436,6 +443,8 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
                     der,
                     older: if der {
                         keys::has_older(key)
+                    } else if matches!(key, Private::Pss(..)) && own.has("traditional") {
+                        return fail("unable to write key");
                     } else {
                         own.has("traditional")
                     },
@@ -617,16 +626,16 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
             Err(_) => return fail("Error decrypting key"),
         }
     };
-    let Some(key) = keys::opened(&info.0)? else {
+    let Some(key) = Private::der(&info.0) else {
         return fail("Error converting key");
     };
     let mut save = Save {
         der,
-        older: own.has("traditional"),
+        older: own.has("traditional") && !matches!(key, Private::Pss(..)),
         ..Save::default()
     };
     // DER has always had the form of the kind here (openssl-pkcs8(1ssl), -traditional).
-    save.older |= der && key.older().is_some();
+    save.older |= der && keys::has_older(&key);
     out.secret(&save.bytes(&key)?.0);
     out.close()
 }
@@ -677,13 +686,14 @@ const ECPARAM: &[Row] = &[
 ];
 /// The curve in a file.
 pub fn curve_of(path: Option<&OsStr>) -> Result<ec::Name> {
-    const LABEL: &[u8] = b"EC PARAMETERS";
-    let raw = files::first(path, true, |own| keys::has(own, &[LABEL])).ok();
+    const LABELS: &[&[u8]] = &[b"EC PARAMETERS", b"SM2 PARAMETERS"];
+    let raw = files::first(path, true, |own| keys::has(own, LABELS)).ok();
     let oid = |raw: &[u8]| Der(raw).oid().and_then(ec::Name::of);
     let own = raw.and_then(|raw| match raw.first() {
         Some(6) => oid(&raw),
         _ => {
-            let own = pem::blocks(&raw).into_iter().find(|own| own.0 == LABEL);
+            let mut own = pem::blocks(&raw).into_iter();
+            let own = own.find(|own| LABELS.contains(&own.0));
             oid(&own?.1?)
         }
     });
@@ -697,7 +707,10 @@ pub fn curve_of(path: Option<&OsStr>) -> Result<ec::Name> {
 }
 /// The names of a curve, as text.
 pub fn parameters(name: ec::Name) -> String {
-    let mut out = format!("EC-Parameters: ({} bit)\n", keys::curve(name).2);
+    let mut out = match name {
+        ec::Name::Sm2 => String::new(),
+        _ => format!("EC-Parameters: ({} bit)\n", keys::curve(name).2),
+    };
     keys::named_curve(&mut out, name);
     out
 }
@@ -719,6 +732,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
             let who = match keys::curve(name) {
                 ("prime256v1", ..) => "X9.62/SECG",
                 (_, Some(_), _) => "NIST/SECG",
+                ("SM2", ..) => "SM2",
                 _ => "RFC 5639",
             };
             let (name, _, bits) = keys::curve(name);
@@ -752,7 +766,12 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
     }
     // A key in DER stands alone.
     if !(own.has("noout") || der && own.has("genkey")) {
-        keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, curve.oid()));
+        keys::put(
+            &mut out,
+            der,
+            keys::curve_label(curve),
+            &der::value(6, curve.oid()),
+        );
     }
     if own.has("genkey") {
         if short == Some(true) {
@@ -761,7 +780,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
         let key = Plan::Curve(Some(curve)).make("ecparam")?;
         let mut save = Save {
             der,
-            older: true,
+            older: curve != ec::Name::Sm2,
             ..Save::default()
         };
         out.secret(&save.bytes(&key)?.0);

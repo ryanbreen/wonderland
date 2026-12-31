@@ -6,6 +6,7 @@ objdump \- display ELF headers, tables, instructions, and bytes
 .SH DESCRIPTION
 Use one or more report options. With no file, read a.out.
 Report archive members in order under their archive name.
+Files may have 32 or 64 bits and either byte order.
 Private headers include version definitions and the requirements of each dependency.
 The GNU property segment appears under its numeric type, 0x6474e553.
 Use readelf \-n to inspect its AArch64 feature flags.
@@ -20,7 +21,7 @@ Include member permissions, ownership, size, and modification time.
 Display the file summary, section list, private headers, or combined header reports.
 .TP
 .B \-t, \-T, \-C
-Show ordinary or dynamic symbols. Add \-C to decode Itanium C++ names, and
+Show ordinary or dynamic symbols. Add \-C to decode C++ and Rust names, and
 \-\-special\-syms to include mapping symbols such as $x.
 .TP
 .B \-r, \-R
@@ -31,8 +32,9 @@ Print section bytes. Repeat \-j to restrict output to named sections.
 Add \-Z to expand compressed sections first.
 .TP
 .B \-d, \-\-disassemble[=SYMBOL], \-D
-Write the A64 instructions of the sections that hold code, of one symbol,
-or of every section.
+Write the instructions of the sections that hold code, of one symbol,
+or of every section. The code may be for AArch64, for 32-bit Arm (A32 and T32),
+or for x86 of 16, 32, and 64 bits.
 .TP
 .B \-S, \-\-source, \-\-source\-comment[=TEXT]
 Disassemble, with the source lines of each instruction where the debugging
@@ -70,8 +72,22 @@ Limit dumps and relocations to addresses from the first bound up to, but excludi
 Add N to every address.
 .TP
 .B \-M WORDS
-Write the preferred aliases (aliases, the default) or the base instructions
-(no\-aliases), and turn notes on doubtful encodings on or off (notes, no\-notes).
+Choose how to write the instructions, in words with commas between them.
+.RS
+.PP
+For AArch64: the preferred aliases (aliases, the default) or the base instructions
+(no\-aliases), and notes on doubtful encodings (notes, no\-notes).
+.PP
+For x86: the syntax (att, the default, or intel), the mnemonics alone
+(att\-mnemonic, intel\-mnemonic), the mode (x86\-64, i386, i8086), the sizes that
+hold without a prefix (addr64, addr32, addr16, data32, data16), and suffix, which
+always gives AT&T mnemonics their size.
+.PP
+For 32-bit Arm: the names of the registers (reg\-names\-gcc, the default,
+reg\-names\-std, reg\-names\-raw, reg\-names\-apcs, reg\-names\-atpcs, or
+reg\-names\-special\-atpcs), and force\-thumb, which reads all code as T32.
+Without it, the mapping symbols of the file tell which code is T32.
+.RE
 .TP
 .B \-l, \-\-inlines
 Print the function, source file, and line, and with \-\-inlines the calls
@@ -96,21 +112,28 @@ Draw a line from each jump to its target.
 .B \-\-disassembler\-color=off|terminal|on|extended
 Color the parts of each instruction.
 .TP
-.B \-b FORMAT, \-m NAME, \-EB, \-EL
-Name the object format or machine, which ELF files tell on their own, or the
-byte order of the data between instructions. A64 instructions are always
-little-endian.
+.B \-b FORMAT, \-m NAME
+Name the object format or the machine, which ELF files tell on their own.
+With \-b binary, any file is one section of plain bytes with the name .data, and
+\-m tells whose code \-D reads there: aarch64, arm, i386, i386:x86\-64, i8086, or
+another name of these processors. i386:intel and i386:x86\-64:intel choose the syntax too.
+.TP
+.B \-EB, \-EL
+Say that 32-bit Arm code, and the data between instructions, starts with the high
+or the low byte. A64 instructions always start with the low byte.
 .TP
 .B \-U MODE, \-\-unicode=MODE
 Choose how to show characters outside ASCII, as nm(1) does.
 .SH LIMITS
-This command reads little-endian ELF64 files.
-Disassembly covers the base, floating-point, and Advanced SIMD instructions of
-AArch64, and two groups of SVE instructions: multiplication by an indexed
-element, and predicated multiply-accumulate. Other SVE and SME instructions
-appear as .inst with their encoding, and
-sections of other machines are not disassembled.
+This command disassembles the code of Arm and x86 processors. Other processors
+are left out on purpose. The other reports work on their ELF files too.
+Of the x86 instructions, APX (the REX2 prefix, the registers r16 to r31, and the
+promoted forms) is not read. Of 32-bit Arm, the coprocessor extensions FPA and
+iWMMXt and the newer M-profile extensions appear as plain coprocessor or undefined
+instructions. An encoding that the manual calls unpredictable has no mark.
+The formats are ELF and binary, so \-b ihex and \-b srec are refused.
 Stabs are written as they are stored, without decoding their types.
+Compressed debugging sections are expanded up to 1 GiB for one, and 2 GiB for all.
 Private reports by name (\-P) have no form for ELF files.
 .SH EXAMPLES
 Show the instructions of an object file.
@@ -121,6 +144,11 @@ objdump \-d app.o
 List its sections.
 .EX
 objdump \-h app.o
+.EE
+.PP
+Read a boot sector as 16-bit code, from the address that it runs at.
+.EX
+objdump \-D \-b binary \-m i8086 \-\-adjust\-vma=0x7c00 boot.bin
 .EE
 .SH SEE ALSO
 readelf(1), nm(1), objcopy(1), addr2line(1)

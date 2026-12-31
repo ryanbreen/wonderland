@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use bu_elf::{cli::*, Elf};
+use bu_elf::{cli::*, Elf, COMMON};
 use std::{ffi::OsString, io::Write, process::ExitCode};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
@@ -127,7 +127,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
                     .symbols(s)
                     .map_err(bad)?
                     .iter()
-                    .filter(|s| s.shndx == 0xfff2)
+                    .filter(|s| s.shndx == COMMON)
                     .map(|s| s.size as u128)
                     .sum::<u128>();
                 counts[2] += common;

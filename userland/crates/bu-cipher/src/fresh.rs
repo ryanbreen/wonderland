@@ -49,10 +49,7 @@ pub(crate) fn sec1(name: ec::Name, key: &dyn ec::Scalar, named: bool) -> Vec<u8>
         false => Vec::new(),
     };
     let point = value(0xa1, &value(3, &[&[0], &key.public()[..]].concat()));
-    let mut scalar = key.secret();
-    let raw = secrets(vec![integer(&[1]), value(4, &scalar), own, point]);
-    bu_sys::wipe(&mut scalar);
-    raw
+    secrets(vec![integer(&[1]), value(4, &key.secret().0), own, point])
 }
 /// The same key as a PrivateKeyInfo.
 pub(crate) fn curve_info(name: ec::Name, key: &dyn ec::Scalar) -> Vec<u8> {

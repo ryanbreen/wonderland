@@ -1,0 +1,2 @@
+srp: Only one of -add/-delete/-modify/-list
+srp: Use -help for summary.

@@ -1,0 +1,79 @@
+
+inline.so:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+00000000000003e0 <shapes::take(shapes::Tuple<int, shapes::Box, shapes::Tuple<> >, shapes::Tuple<char const*>&&, void (*)(...))>:
+shapes::take(shapes::Tuple<int, shapes::Box, shapes::Tuple<> >, shapes::Tuple<char const*>&&, void (*)(...)):
+././inline.cc:33
+ 3e0:	52800000 	mov	w0, #0x0                   	// #0
+ 3e4:	d65f03c0 	ret
+
+00000000000003e8 <std::string::append(char const*, unsigned long)>:
+std::string::append(char const*, unsigned long):
+././inline.cc:38
+ 3e8:	d65f03c0 	ret
+
+00000000000003ec <std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)>:
+std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char):
+././inline.cc:41
+inlined by ././inline.cc:42 (_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c)
+ 3ec:	11000801 	add	w1, w0, #0x2
+././inline.cc:42 (discriminator 2)
+ 3f0:	1b007c20 	mul	w0, w1, w0
+././inline.cc:43
+ 3f4:	531f7800 	lsl	w0, w0, #1
+ 3f8:	d65f03c0 	ret
+ 3fc:	d503201f 	nop
+
+0000000000000400 <int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)>:
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char):
+././inline.cc:14
+ 400:	d10043ff 	sub	sp, sp, #0x10
+ 404:	12001c63 	and	w3, w3, #0xff
+ 408:	910003e5 	mov	x5, sp
+././inline.cc:15
+ 40c:	52800006 	mov	w6, #0x0                   	// #0
+././inline.cc:16
+ 410:	d2800064 	mov	x4, #0x3                   	// #3
+ 414:	29000be1 	stp	w1, w2, [sp]
+ 418:	b9000be3 	str	w3, [sp, #8]
+././inline.cc:17 (discriminator 3)
+ 41c:	b94000a1 	ldr	w1, [x5]
+././inline.cc:17 (discriminator 1)
+ 420:	910010a5 	add	x5, x5, #0x4
+././inline.cc:18
+ 424:	71000c3f 	cmp	w1, #0x3
+ 428:	5400008d 	b.le	438 <int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)+0x38>
+shapes::Box::area() const:
+././inline.cc:7
+inlined by ././inline.cc:11 (twice)
+inlined by ././inline.cc:18 (_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_)
+ 42c:	29400801 	ldp	w1, w2, [x0]
+inlined by ././inline.cc:11 (twice)
+inlined by ././inline.cc:18 (_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_)
+ 430:	1b027c21 	mul	w1, w1, w2
+int shapes::measure<int, long, char>(shapes::Box const&, int, long, char):
+././inline.cc:11 (discriminator 1)
+inlined by ././inline.cc:18 (_ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_)
+ 434:	531f7821 	lsl	w1, w1, #1
+././inline.cc:18 (discriminator 4)
+ 438:	0b0100c6 	add	w6, w6, w1
+././inline.cc:17 (discriminator 1)
+ 43c:	f1000484 	subs	x4, x4, #0x1
+ 440:	54fffee1 	b.ne	41c <int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)+0x1c>  // b.any
+././inline.cc:20
+ 444:	2a0603e0 	mov	w0, w6
+ 448:	910043ff 	add	sp, sp, #0x10
+ 44c:	d65f03c0 	ret
+ 450:	d503201f 	nop
+ 454:	d503201f 	nop
+ 458:	d503201f 	nop
+ 45c:	d503201f 	nop
+
+0000000000000460 <decltype ({parm#1}+{parm#2}) shapes::add<int, long>(int, long)>:
+decltype ({parm#1}+{parm#2}) shapes::add<int, long>(int, long):
+././inline.cc:27
+ 460:	8b20c020 	add	x0, x1, w0, sxtw
+ 464:	d65f03c0 	ret

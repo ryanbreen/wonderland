@@ -1,0 +1,2 @@
+CMP error: received "rejection" status rather than cert
+CMP error: request rejected by server:PKIStatus: rejection; PKIFailureInfo: badPOP; StatusString: "popo missing subject"; cannot extract certificate from response

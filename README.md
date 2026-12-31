@@ -237,8 +237,8 @@ Some of these commands are big programs in their own right:
   transfers in parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies.
   `wget` downloads recursively, from FTP servers too, goes through proxies, and writes WARC
   archives.
-- **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
-  source lines beside the instructions.
+- **`objdump`** disassembles the code of Arm and x86 processors, reads DWARF debugging data,
+  and can print the source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
   colors the code of the common languages, takes the mouse, completes words, lines, and file
@@ -311,8 +311,9 @@ Some of these commands are big programs in their own right:
   **`rsync-ssl`** reaches a daemon over TLS.
 - **`openssl`** makes keys, requests, certificates, and PKCS #12 files, checks chains, computes
   digests, encrypts files, and tries TLS with a client and a server of its own. It runs an
-  authority that signs, revokes, and answers for its certificates, signs and encrypts mail, and
-  has the keys against quantum computers: ML-KEM, ML-DSA, and SLH-DSA.
+  authority that signs, revokes, and answers for its certificates, asks others for certificates
+  over their management protocol (CMP), and signs and encrypts mail. It has the keys against
+  quantum computers, ML-KEM, ML-DSA, and SLH-DSA, and TLS takes certificates with ML-DSA.
 - **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
   keeps the keys for it, in the same files as Debian's. It gets the keys of others from key servers
   and from their mail domains. **`gpg-agent`** remembers passphrases for a while, in memory that is
@@ -462,7 +463,6 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | Smartcards, and key servers that speak LDAP. |
 | [`gpg-agent`](docs/commands/gpg-agent.md) | Smartcards. |
-| [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
@@ -482,9 +482,6 @@ either, it isn't here.
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
-| [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
-| [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
-| [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
 | [`systemctl`](docs/commands/systemctl.md) | With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. |
 | [`journalctl`](docs/commands/journalctl.md) | With systemd, containers and disk images (`-M` and `--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`). On Breenix, cursors, and cleaning up (`--vacuum-size`, `--rotate`), because its logs have none and are rotated by themselves. |
@@ -764,13 +761,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,443 cases. bcapture records the 18,506 marked
-`"source":"gnu"`, and the 1,937 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,750 rows, for 630 commands: 19,608 name a pinned reference
-program (1,153 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,650 cases. bcapture records the 18,670 marked
+`"source":"gnu"`, and the 1,980 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,961 rows, for 630 commands: 19,819 name a pinned reference
+program (1,200 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 729 of 20,443
-cases have no ORACLE row (729 of the 1,937 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 20,650
+cases have no ORACLE row (725 of the 1,980 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

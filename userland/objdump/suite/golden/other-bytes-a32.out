@@ -1,0 +1,23 @@
+
+inline.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000 <.data>:
+   0:	0000      	movs	r0, r0
+   2:	5280      	strh	r0, [r0, r2]
+   4:	03c0      	lsls	r0, r0, #15
+   6:	d65f      	bvs.n	0xc8
+   8:	03c0      	lsls	r0, r0, #15
+   a:	d65f      	bvs.n	0xcc
+   c:	0801      	lsrs	r1, r0, #32
+   e:	1100      	asrs	r0, r0, #4
+  10:	7c20      	ldrb	r0, [r4, #16]
+  12:	1b00      	subs	r0, r0, r4
+  14:	7800      	ldrb	r0, [r0, #0]
+  16:	531f      	strh	r7, [r3, r4]
+  18:	03c0      	lsls	r0, r0, #15
+  1a:	d65f      	bvs.n	0xdc
+  1c:	201f      	movs	r0, #31
+  1e:	d503      	bpl.n	0x28

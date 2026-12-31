@@ -90,7 +90,9 @@ impl Kind {
         bu_hash::new(self.engine, self.engine_bits).expect("each row names one")
     }
     pub fn of(self, parts: &[&[u8]]) -> Vec<u8> {
-        let mut own = self.start(0);
+        // An extensible function gives twice the bits of its strength (RFC 8702 section 3.1).
+        let size = if self.name == "shake128" { 32 } else { 64 };
+        let mut own = self.start(size);
         parts.iter().for_each(|part| own.update(part));
         own.finish()
     }
@@ -111,6 +113,7 @@ impl Kind {
 pub const SHA256: Kind = ALL[7];
 pub const SHA1: Kind = ALL[5];
 pub const MD5: Kind = ALL[2];
+pub const SM3: Kind = ALL[18];
 
 /// The digest of a name in any case, such as sha256, SHA2-256, RSA-SHA256, or
 /// sha256WithRSAEncryption.
@@ -127,6 +130,9 @@ pub fn named(name: &str) -> Option<Kind> {
         "shake-128" => "shake128",
         "shake-256" => "shake256",
         "sha2-512/224" | "sha-512/224" => "sha512-224",
+        // Only the names for a signature have the slash alone.
+        "sha512/224" if own != name => "sha512-224",
+        "sha512/256" if own != name => "sha512-256",
         "sha2-512/256" | "sha512-256" | "sha-512/256" => "sha512-256",
         own => own
             .strip_prefix("sha2-")
@@ -161,7 +167,7 @@ pub fn chosen(names: &[String]) -> super::Result<Option<Kind>> {
 /// How a signature with a hash is named where a certificate has it (RFC 4055, RFC 5758, and RFC
 /// 8410).
 pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
-    use bu_cipher::der::{integer, sequence, value};
+    use bu_cipher::der::{sequence, value};
     let rsa = |last: u8| [b"\x2a\x86\x48\x86\xf7\x0d\x01\x01", &[last][..]].concat();
     let null = value(5, &[]);
     Some(match algorithm {
@@ -201,25 +207,12 @@ pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
             };
             sequence(&[&value(6, &oid)])
         }
-        Algorithm::Pss(bits) => {
-            let last = match bits {
-                256 => 1,
-                384 => 2,
-                512 => 3,
-                _ => return None,
-            };
-            let hash = [b"\x60\x86\x48\x01\x65\x03\x04\x02", &[last][..]].concat();
-            let hash = sequence(&[&value(6, &hash), &null]);
-            let mask = sequence(&[&value(6, &rsa(8)), &hash]);
-            let salt = integer(&((bits / 8) as u32).to_be_bytes());
-            let more = [value(0xa0, &hash), value(0xa1, &mask), value(0xa2, &salt)];
-            sequence(&[
-                &value(6, &rsa(10)),
-                &sequence(&more.each_ref().map(|own| &own[..])),
-            ])
-        }
+        // MD5 has no name there.
+        Algorithm::Pss(own) if own.hash == 128 || own.mask == 128 => return None,
+        Algorithm::Pss(own) => sequence(&[&value(6, bu_cipher::pss::OID), &own.der()]),
         Algorithm::Edwards(name) => sequence(&[&value(6, name.oid())]),
         Algorithm::Quantum(set) => sequence(&[&value(6, set.oid())]),
+        Algorithm::Sm2 => sequence(&[&value(6, b"\x2a\x81\x1c\xcf\x55\x01\x83\x75")]),
     })
 }
 

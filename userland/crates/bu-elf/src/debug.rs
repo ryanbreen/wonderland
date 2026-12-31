@@ -7,7 +7,7 @@ pub use bu_dwarfdump::Tool;
 use std::{
     ffi::OsStr,
     fs,
-    io::Write,
+    io::{ErrorKind, Read, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
@@ -24,8 +24,7 @@ pub const SPECS: [Spec; 5] = [
 /// Write a warning after what standard output already holds.
 pub fn warn(tool: &str, w: &mut dyn Write, text: impl std::fmt::Display) -> Result {
     w.flush()?;
-    bu_sys::eprintln!("{tool}: Warning: {text}");
-    Ok(())
+    bu_ar::tell(format!("{tool}: Warning: {text}").as_bytes())
 }
 
 /// Which reports to write, and whether to read the files that the object names.
@@ -106,13 +105,39 @@ pub struct Linked {
     pub bytes: Vec<u8>,
 }
 
+/// The contents of a file that the input names, or nothing if they have another checksum.
+/// The checksum is worked out in pieces, before there is room for the whole.
+pub fn read(path: &Path, crc: Option<u32>) -> Result<Option<Vec<u8>>> {
+    let mut file = bu_ar::named(path)?;
+    let size = file.metadata()?.len();
+    if let Some(wanted) = crc {
+        let (mut crc, mut piece) = (0, [0; 1 << 13]);
+        let mut whole = (&mut file).take(size);
+        loop {
+            match whole.read(&mut piece) {
+                Ok(0) => break,
+                Ok(n) => crc = bu_crc::crc32(crc, &piece[..n]),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if crc != wanted {
+            return Ok(None);
+        }
+        file.rewind()?;
+    }
+    let mut bytes = Vec::new();
+    file.take(size).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
 /// The file that .gnu_debuglink names, if its checksum matches, and the places tried.
 pub fn debuglink(e: &Elf, path: &Path) -> (Option<Linked>, Vec<String>) {
     let mut notes = Vec::new();
     let Some((name, crc)) = e.section(b".gnu_debuglink").and_then(|s| {
         let name = string(s.data, 0).ok()?;
         let crc = s.data.get((name.len() + 1).next_multiple_of(4)..)?;
-        Some((name, u32::from_le_bytes(crc.get(..4)?.try_into().ok()?)))
+        Some((name, e.layout.word(crc.get(..4)?, 0)))
     }) else {
         return (None, notes);
     };
@@ -125,11 +150,9 @@ pub fn debuglink(e: &Elf, path: &Path) -> (Option<Linked>, Vec<String>) {
     let mut tried = Vec::new();
     for dir in [dir, &dir.join(".debug"), &below, system] {
         let path = dir.join(name);
-        match fs::read(&path) {
-            Ok(bytes) if bu_crc::crc32(0, &bytes) == crc => {
-                return (Some(Linked { path, bytes }), notes);
-            }
-            Ok(_) => notes.push(format!(
+        match read(&path, Some(crc)) {
+            Ok(Some(bytes)) => return (Some(Linked { path, bytes }), notes),
+            Ok(None) => notes.push(format!(
                 "Separate debug info file {} found, but CRC does not match - ignoring",
                 path.display()
             )),
@@ -185,8 +208,8 @@ pub fn follow(
         } else {
             format!("{dir}/{name}")
         };
-        match fs::read(&target) {
-            Ok(bytes) => {
+        match read(Path::new(&target), None) {
+            Ok(Some(bytes)) => {
                 w.write_all(path)?;
                 writeln!(w, ": Found separate debug object file: {target}\n")?;
                 found.push(Linked {
@@ -194,7 +217,7 @@ pub fn follow(
                     bytes,
                 });
             }
-            Err(_) => warn(tool, w, format!("Unable to load dwo file: {target}"))?,
+            _ => warn(tool, w, format!("Unable to load dwo file: {target}"))?,
         }
     }
     Ok(found)
@@ -212,7 +235,8 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
             b".gdb_index",
             b".trace_",
         ];
-        if s.kind == 8 || !named.iter().any(|prefix| s.name.starts_with(prefix)) {
+        let missing = s.kind == 8;
+        if missing && s.size == 0 || !named.iter().any(|prefix| s.name.starts_with(prefix)) {
             continue;
         }
         let relocated = e
@@ -221,7 +245,12 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
             .any(|r| matches!(r.kind, 4 | 9) && r.info as usize == i);
         sections.push(dwarf::Section {
             name: s.name,
-            data: e.relocated(i, |_| 0).map_err(bad)?,
+            data: if missing {
+                b"".into()
+            } else {
+                e.relocated(i, |_| 0).map_err(bad)?
+            },
+            missing,
             addr: s.addr,
             relocated: relocated && e.kind == 1,
         });
@@ -231,24 +260,36 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
         sections,
         machine: e.machine,
         relocatable: e.kind == 1,
+        addresses: b"".into(),
+        big: !e.layout.little,
+        addr: e.layout.address_size(),
     })
 }
 
 /// Write the DWARF reports of one file. `origin` is its name when other files take
-/// part in the report.
+/// part in the report, and `parent` the file that names this one.
 pub fn report(
     request: &Request,
-    e: &Elf,
+    (e, parent): (&Elf, Option<&Elf>),
     origin: Option<&[u8]>,
     tool: Tool,
     w: &mut dyn Write,
-) -> Result {
+) -> Result<bool> {
     if !request.options.any() {
-        return Ok(());
+        return Ok(true);
     }
     let mut warnings = Vec::new();
-    let object = object(e, origin)?;
-    dwarf::report(&object, &request.options, tool, w, &mut |text| {
+    let mut object = object(e, origin)?;
+    if let Some(parent) = parent {
+        let table = parent
+            .sections
+            .iter()
+            .position(|s| s.name == b".debug_addr");
+        if let Some(index) = table {
+            object.addresses = parent.relocated(index, |_| 0).map_err(bad)?
+        }
+    }
+    let whole = dwarf::report(&object, &request.options, tool, w, &mut |text| {
         warnings.push(text.to_owned())
     })?;
     let name = if tool == Tool::Readelf {
@@ -259,7 +300,7 @@ pub fn report(
     for text in warnings {
         warn(name, w, text)?;
     }
-    Ok(())
+    Ok(whole)
 }
 
 /// Write the report of a CTF section.
@@ -274,12 +315,18 @@ pub fn ctf(
 ) -> Result<std::result::Result<(), String>> {
     let data = |i: usize| e.contents(i).map_err(bad);
     let own = data(index)?;
-    let symbols = symbols.map(data).transpose()?;
+    let l = e.layout;
+    let symbols = symbols.map(data).transpose()?.unwrap_or_default();
+    let symbols = symbols.chunks_exact(l.symbol()).map(|s| bu_frames::Symbol {
+        name: l.word(s, 0),
+        kind: s[l.at(crate::layout::symbol::INFO)] & 15,
+        defined: l.half(s, l.at(crate::layout::symbol::SHNDX)) != 0,
+    });
     let strings = strings.map(data).transpose()?;
     let section = bu_frames::Ctf {
         name: e.sections[index].name,
         data: &own,
-        symbols: symbols.as_deref(),
+        symbols: symbols.collect(),
         strings: strings.as_deref(),
         parent: a.get("ctf-parent"),
     };
@@ -319,4 +366,16 @@ fn numbers_end_at_the_first_other_character() {
         [read("0x44"), read("12"), read("010"), read("x"), read("3k")],
         [68, 12, 8, 0, 3]
     );
+}
+
+#[test]
+fn a_named_file_is_a_regular_one_with_the_right_checksum() {
+    assert!(read(Path::new("/dev/zero"), Some(0)).is_err());
+    let path = std::env::temp_dir().join(format!("elf-named-{}", std::process::id()));
+    let bytes = [b'x'; 10_000];
+    fs::write(&path, bytes).unwrap();
+    let crc = bu_crc::crc32(0, &bytes);
+    assert_eq!(read(&path, Some(crc)).unwrap(), Some(bytes.to_vec()));
+    assert_eq!(read(&path, Some(crc ^ 1)).unwrap(), None);
+    fs::remove_file(path).unwrap();
 }

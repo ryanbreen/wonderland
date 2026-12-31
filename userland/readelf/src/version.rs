@@ -67,7 +67,7 @@ pub(super) fn report(v: &View, w: &mut dyn Write) -> Result {
                 for (i, row) in s.data.chunks(8).enumerate() {
                     write!(w, "  {:03x}:", 4 * i)?;
                     for value in row.chunks_exact(2) {
-                        let raw = u16::from_le_bytes([value[0], value[1]]);
+                        let raw = e.layout.half(value, 0);
                         let index = raw & 0x7fff;
                         let name = match index {
                             0 => b"*local*".as_slice(),

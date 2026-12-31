@@ -12,10 +12,15 @@ fn sequence_boundaries_and_bad_lengths() {
     line.extend_from_slice(&(header.len() as u32).to_le_bytes());
     line.extend_from_slice(header);
     line.extend_from_slice(program);
-    let table = Debug::parse(|name| if name == b".debug_line" { &line } else { &[] });
+    let table = Debug::parse(
+        false,
+        |name| if name == b".debug_line" { &line } else { &[] },
+    );
     assert_eq!(table.frames(0x43)[0].file, b"src/a.c");
     assert!(table.frames(0x44).is_empty());
     for end in 0..line.len() {
-        assert!(Debug::parse(|_| &line[..end]).frames(0x40).is_empty());
+        assert!(Debug::parse(false, |_| &line[..end])
+            .frames(0x40)
+            .is_empty());
     }
 }
