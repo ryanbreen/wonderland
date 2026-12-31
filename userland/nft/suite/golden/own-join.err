@@ -1,0 +1,62 @@
+Merging:
+joined.nft:11:3-19: 		tcp dport 25 drop
+joined.nft:12:3-21: 		tcp dport 26 accept
+joined.nft:13:3-24: 		tcp dport 40-50 accept
+into:
+	
+Merging:
+joined.nft:14:3-21: 		tcp dport 45 accept
+joined.nft:15:3-24: 		tcp dport 48-60 accept
+into:
+	
+Merging:
+joined.nft:26:3-39: 		tcp flags & (syn | ack) == syn accept
+joined.nft:27:3-39: 		tcp flags & (syn | ack) == ack accept
+into:
+	
+Merging:
+joined.nft:30:3-47: 		tcp dport 1 counter packets 5 bytes 60 accept
+joined.nft:31:3-47: 		tcp dport 2 counter packets 7 bytes 80 accept
+into:
+	
+Merging:
+joined.nft:35:3-22: 		tcp dport 1-5 accept
+joined.nft:36:3-34: 		tcp dport { 90, 100-200 } accept
+into:
+	
+Merging:
+joined.nft:37:3-37: 		ct state established,related accept
+joined.nft:38:3-21: 		ct state new accept
+into:
+	
+Merging:
+joined.nft:39:3-24: 		ip saddr $SERVERS drop
+joined.nft:40:3-26: 		ip saddr 192.0.2.12 drop
+into:
+	
+Merging:
+joined.nft:41:3-23: 		iifname "eth*" accept
+joined.nft:42:3-23: 		iifname "eth0" accept
+into:
+	
+Merging:
+joined.nft:43:3-48: 		ip saddr . tcp dport { 192.0.2.1 . 22 } accept
+joined.nft:44:3-38: 		ip saddr 192.0.2.2 tcp dport 23 drop
+joined.nft:45:3-55: 		ip saddr . tcp dport vmap { 192.0.2.2 . 25 : accept }
+into:
+	
+Merging:
+joined.nft:54:3-31: 		tcp dport 81 dnat to 10.0.0.2
+joined.nft:55:3-39: 		tcp dport { 82, 83 } dnat to 10.0.0.2
+into:
+	
+Merging:
+joined.nft:56:3-55: 		ip daddr 192.0.2.5 tcp dport 25 dnat to 10.0.0.5:2525
+joined.nft:57:3-55: 		ip daddr 192.0.2.6 tcp dport 26 dnat to 10.0.0.5:2525
+into:
+	
+Merging:
+joined.nft:61:3-47: 		ip saddr 10.0.0.3 snat to 192.0.2.1-192.0.2.5
+joined.nft:62:3-47: 		ip saddr 10.0.0.4 snat to 192.0.2.6-192.0.2.9
+into:
+	
