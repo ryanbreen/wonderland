@@ -195,11 +195,30 @@ fn requested(
     let mut worse = |code: u8| status = if status == 0 { code } else { status };
     let mut started = Vec::new();
     let head = format!("{word} mode={mode}{wait}");
+    // Init refuses whoever may not do it before it looks for the unit.
+    let unknown = |name: &str, e: &Error| {
+        let there = || {
+            let found = init::show(&[name.to_owned()]).unwrap_or_default();
+            let mut found = found.into_iter().flatten();
+            found.all(|said| said.get("LoadState") != "not-found")
+        };
+        if e.name() != "AccessDenied" || there() {
+            return None;
+        }
+        let what = if verb.job == "stop" {
+            "loaded"
+        } else {
+            "found"
+        };
+        let text = format!("Unit {name} not {what}.");
+        Some(Error::Says("NoSuchUnit".into(), text))
+    };
     match init::ask(&head, names, !o.no_block) {
         Ok(lines) => {
             for line in lines {
                 let words = init::words(&line);
                 if let Some(e) = init::refusal(&words) {
+                    let e = unknown(&words[1], &e).unwrap_or(e);
                     worse(refused(o, verb.name, &words[1], &e));
                 } else if let [_, unit, _, result, _] = &words[..] {
                     if ended(o, manager, unit, result) {
@@ -212,7 +231,8 @@ fn requested(
         }
         Err(e) => {
             for name in names {
-                worse(refused(o, verb.name, name, &e));
+                let other = unknown(name, &e);
+                worse(refused(o, verb.name, name, other.as_ref().unwrap_or(&e)));
             }
         }
     }

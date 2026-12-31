@@ -183,13 +183,34 @@ impl Options {
             ("mount-image", EDIT),
             ("freeze", "use 'systemctl kill -s STOP NAME'"),
             ("thaw", "use 'systemctl kill -s CONT NAME'"),
-            ("clean", "init keeps no files for units but their logs in /var/log"),
-            ("show-environment", "units have the variables that their files name"),
-            ("set-environment", "use Environment= in the file of the unit"),
-            ("unset-environment", "use UnsetEnvironment= in the file of the unit"),
-            ("import-environment", "use Environment= in the file of the unit"),
-            ("daemon-reexec", "init runs until the next start of the system; daemon-reload reads the unit files again"),
-            ("service-watchdogs", "use WatchdogSec= in the file of the unit"),
+            (
+                "clean",
+                "init keeps no files for units but their logs in /var/log",
+            ),
+            (
+                "show-environment",
+                "units have the variables that their files name",
+            ),
+            (
+                "set-environment",
+                "use Environment= in the file of the unit",
+            ),
+            (
+                "unset-environment",
+                "use UnsetEnvironment= in the file of the unit",
+            ),
+            (
+                "import-environment",
+                "use Environment= in the file of the unit",
+            ),
+            (
+                "daemon-reexec",
+                "init runs until the next start of the system; daemon-reload reads the files again",
+            ),
+            (
+                "service-watchdogs",
+                "use WatchdogSec= in the file of the unit",
+            ),
         ];
         const SAME: [&str; 13] = [
             "suspend",
@@ -753,7 +774,10 @@ fn about_files(root: &Path, operands: &[&OsStr]) -> bool {
     let units = bu_unit::Units::new(Some(root), Scope::System).ok();
     let table = bu_service::System::read(root).ok();
     let has = |word: &str| {
-        if table.as_ref().is_some_and(|table| table.find(word).is_some()) {
+        if table
+            .as_ref()
+            .is_some_and(|table| table.find(word).is_some())
+        {
             return false;
         }
         let name = bu_unit::Name::new(&bu_unit::meant(word, "service").name);

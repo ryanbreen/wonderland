@@ -235,7 +235,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("switch-root", "use 'systemctl reboot'"),
     (
         "daemon-reexec",
-        "init runs until the next start of the system; daemon-reload reads the tables again",
+        "init runs until the next start of the system; daemon-reload reads the files again",
     ),
     ("exit", "use 'systemctl poweroff'"),
     ("log-level", "init has no levels for its log"),

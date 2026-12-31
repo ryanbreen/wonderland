@@ -826,7 +826,6 @@ pub fn is(o: &Options, words: &[&str], good: &[&str], bad: u8) -> Did<u8> {
     Ok(match (any, some) {
         (true, _) => 0,
         (_, true) => bad,
-        _ if bad == 1 => 1,
         _ => 4,
     })
 }
