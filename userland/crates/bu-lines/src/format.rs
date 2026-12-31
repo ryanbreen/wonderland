@@ -79,6 +79,31 @@ pub(crate) struct Forced {
     bad: Bad,
 }
 
+impl super::Editor {
+    /// What a command says of the format of a file, as v:cmdarg has it.
+    pub(crate) fn forced_text(&self) -> Vec<u8> {
+        let forced = &self.forced;
+        let mut text = Vec::new();
+        match forced.binary {
+            Some(true) => text.extend_from_slice(b" ++bin"),
+            Some(false) => text.extend_from_slice(b" ++nobin"),
+            None => {}
+        }
+        if let Some(ends) = forced.ends {
+            text.extend_from_slice(b" ++ff=");
+            text.extend_from_slice(ends.name().as_bytes());
+        }
+        if let Some(encoding) = forced.encoding {
+            text.extend_from_slice(b" ++enc=");
+            text.extend_from_slice(encoding.name().as_bytes());
+        }
+        if forced.edit {
+            text.extend_from_slice(b" ++edit");
+        }
+        text
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Format {
     /// A newline.

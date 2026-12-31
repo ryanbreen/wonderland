@@ -73,11 +73,13 @@ impl Editor {
     /// Set what the first and the last lines of the file ask for, or only what is of the window.
     pub(crate) fn follow_modelines(&mut self, window: bool, out: &mut dyn Write) -> Result<()> {
         let count = self.num("modelines").min(100);
-        if !self.flag("modeline") || !self.options.ex || count == 0 {
+        let help = self.value("buftype") == b"help";
+        if !self.flag("modeline") || !self.options.ex || count == 0 || help {
             return Ok(());
         }
         let end = self.buffer.len();
         let last = end.saturating_sub(count).max(count) + 1;
+        let file = self.number;
         for row in (1..=count.min(end)).chain(last..=end) {
             // A line that is longer is no comment that a person wrote.
             let line = self.buffer.line(row).filter(|line| line.len() < 10_000);
@@ -89,7 +91,14 @@ impl Editor {
                 ..Source::other(b"modelines")
             });
             for part in parts {
-                if window && !settings::is_of_window(&part) {
+                if self.number != file {
+                    // The commands for an event went to another file, which asked for nothing.
+                    self.sources.pop();
+                    return Ok(());
+                }
+                // Vim's reference manual, wrap.
+                let compared = self.flag("diff") && settings::is_option(&part, "wrap");
+                if compared || window && !settings::is_of_window(&part) || settings::passes_by(&part) {
                     continue;
                 }
                 let most = self.num("synmaxcol");

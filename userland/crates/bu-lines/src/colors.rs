@@ -1,6 +1,6 @@
 //! Highlight groups, color schemes, and what `:match` marks. Vim's reference manual, syntax.txt.
 //! The colors in schemes.tsv are those that `:highlight` shows in the reference.
-use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Input, Result, WRITE};
+use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Result, WRITE};
 use std::{collections::BTreeMap, io, io::Write, rc::Rc};
 
 const SCHEMES: &str = include_str!("colors/schemes.tsv");
@@ -51,6 +51,8 @@ pub struct Look {
     bg: u32,
 }
 const RGB: u32 = 1 << 24;
+
+mod asked;
 
 impl Look {
     pub const NONE: Self = Self {
@@ -303,7 +305,10 @@ pub struct Match {
     pub group: Vec<u8>,
     pub priority: i64,
     pub pattern: Vec<u8>,
-    pub re: Rc<Pattern>,
+    /// What it marks: what a pattern matches, or places, each a line, or a line with a column
+    /// from 1 and a number of bytes.
+    pub re: Option<Rc<Pattern>>,
+    pub places: Vec<Vec<usize>>,
 }
 
 #[derive(Default)]
@@ -420,7 +425,7 @@ pub fn columns(value: &[u8], textwidth: usize) -> Option<Vec<usize>> {
             true => isize::try_from(textwidth)
                 .ok()
                 .and_then(|width| width.checked_add(number)),
-            false if number == 0 => return None,
+            false if number == 0 => continue,
             false => Some(number),
         };
         // One that is not on any screen is none.
@@ -650,7 +655,7 @@ impl Colors {
 
 impl Editor {
     /// Have the groups as they are at first, if nothing asked for them before.
-    fn ensure_colors(&mut self) {
+    pub(crate) fn ensure_colors(&mut self) {
         let (count, all) = (self.colors(), self.flag("termguicolors"));
         if std::mem::replace(&mut self.colors.all, all) != all {
             self.colors.stale = true;
@@ -755,6 +760,7 @@ impl Editor {
                 .write_all(&[&name[..], b"\n"].concat())
                 .map_err(|_| WRITE);
         }
+        self.fire("ColorSchemePre", name, out)?;
         self.load_scheme(name, out)?;
         self.colors.repaint = true;
         self.fire("ColorScheme", name, out)
@@ -764,10 +770,14 @@ impl Editor {
             return Err(self.blame(&[b"'", name, b"'"].concat(), NO_SCHEME));
         }
         let file = String::from_utf8_lossy(name).into_owned();
-        let own = self.own_files(&[&format!("colors/{file}.vim")]);
+        let plain = !name.iter().any(|b| b"*?[".contains(b));
+        let own = match plain {
+            true => self.files_for(&format!("colors/{file}.vim"), true),
+            false => Vec::new(),
+        };
         if !own.is_empty() {
             self.colors.reading = true;
-            let result = self.read_files(own, out);
+            let result = self.read_own(own, out);
             self.colors.reading = false;
             self.colors.stale = true;
             return result;
@@ -792,7 +802,8 @@ impl Editor {
         let width = self.cols.unwrap_or(80);
         let whole = args.trim_ascii();
         let (mut first, mut rest) = word(whole);
-        let default = first == b"default";
+        // Vim's reference manual, highlight-default: the rest of the word can be left out.
+        let default = first.len() > 2 && b"default".starts_with(first);
         if default {
             (first, rest) = word(rest);
         }
@@ -811,8 +822,8 @@ impl Editor {
             }
             b"clear" => {
                 for name in rest.split(u8::is_ascii_whitespace) {
-                    let at = self.colors.find(name);
-                    let at = at.ok_or_else(|| self.blame(name, NO_GROUP))?;
+                    // Measured: a name that is not there yet is one after this.
+                    let at = self.colors.group(&String::from_utf8_lossy(name));
                     self.colors.groups[at].clear();
                 }
                 self.colors.stale = true;
@@ -1025,13 +1036,17 @@ impl Editor {
                 if part != b"reset" && !self.colors.on {
                     self.colors.on = true;
                     self.filetype(b"on", out)?;
-                    self.filetype(b"detect", out)?;
+                    self.find_type(false, out)?;
+                }
+                if part != b"reset" {
+                    self.set_variable(b"g:syntax_on", Value::Number(1))?;
                 }
                 self.events.bare.clear();
                 self.recolor();
                 Ok(())
             }
             b"off" => {
+                self.forget_variable(b"g:syntax_on");
                 self.colors.on = false;
                 self.recolor();
                 Ok(())
@@ -1130,33 +1145,16 @@ impl Editor {
             return Err(self.blame(group, NO_NAME));
         }
         let re = Rc::new(self.compile(pattern, None)?);
-        let id = id.unwrap_or_else(|| {
-            self.colors.last_id = self.colors.last_id.max(999) + 1;
-            self.colors.last_id
-        });
-        let at = self.matches.partition_point(|own| own.priority <= priority);
-        let one = Match {
+        let id = self.fresh_id(id)?;
+        self.insert_match(Match {
             id,
             group: group.to_vec(),
             priority,
             pattern: pattern.to_vec(),
-            re,
-        };
-        self.matches.insert(at, one);
+            re: Some(re),
+            places: Vec::new(),
+        });
         Ok(id)
-    }
-
-    /// Read files of the user's own, such as a color scheme.
-    fn read_files(&mut self, files: Vec<std::path::PathBuf>, out: &mut dyn Write) -> Result<()> {
-        for file in files {
-            let mut nobody = io::empty();
-            let name = file.into_os_string().into_encoded_bytes();
-            let starting = std::mem::replace(&mut self.starting, false);
-            let result = self.source_own(&name, &mut Input::typed(&mut nobody), out);
-            self.starting = starting;
-            result?;
-        }
-        Ok(())
     }
 }
 

@@ -1,9 +1,11 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
+use crate::ahead::End;
 use crate::console::ESCAPE as ESCAPE_WAIT;
-use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
+use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, HELP, MAX_COUNT};
 use crate::motion::Pos;
 use crate::mouse;
 use crate::scripted::{COMMAND, PLUG, SCRIPT};
+use crate::select::Select;
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
@@ -21,6 +23,7 @@ impl Visual {
         if self.expansion > 0 {
             self.feed(key, out);
             self.fire_mode(out);
+            self.watch_key(out);
             return;
         }
         (self.said, self.typed, self.noted) = (false, false, false);
@@ -30,11 +33,14 @@ impl Visual {
         let before = self.look();
         // Measured: what the commands for the start and the end of insert mode change is a part
         // of what is typed.
-        let awaited = ["InsertEnter", "InsertLeave"].map(|event| self.editor.awaits(event));
-        let holds = awaited.contains(&true) && !self.editor.buffer.hold(true);
+        let events = ["InsertEnter", "InsertLeave", "InsertLeavePre"];
+        self.choosing = false;
+        let holds =
+            events.iter().any(|event| self.editor.awaits(event)) && !self.editor.buffer.hold(true);
         self.feed(key, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        self.watch_key(out);
         if holds {
             self.editor.buffer.hold(false);
             if !self.inserting {
@@ -161,13 +167,14 @@ impl Visual {
             () if self.inserting && self.editor.flag("paste") => return None,
             () if self.inserting => b'i',
             () if self.asking.is_some() => b'c',
-            () if self.anchor.is_some() => b'v',
+            () if self.is_replacing_selection() => b's',
+            () if self.anchor.is_some() => b'x',
             () if self.is_operating() => b'o',
             () => b'n',
         })
     }
 
-    fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
+    pub(crate) fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
         let mut bytes = Vec::new();
         encode(&key, &mut bytes);
         if matches!(key, Key::Paste(_)) || bytes.is_empty() {
@@ -223,6 +230,7 @@ impl Visual {
         self.settle(true, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        self.watch_key(out);
         self.settle_folds();
         self.settle_message(before);
     }
@@ -247,22 +255,31 @@ impl Visual {
             return;
         }
         if !self.inserting {
+            self.watch_mode(out);
             return self.fire("InsertLeave", out);
         }
+        self.editor.completed(None);
+        self.editor.insert_kind = match self.mode_name() {
+            mode if mode.starts_with("Rv") => "v",
+            mode if mode.starts_with('R') => "r",
+            _ => "i",
+        };
         if !self.editor.awaits("InsertEnter") {
             return;
         }
         // Measured: insert mode starts after the commands. Vim's reference manual, InsertEnter:
         // the cursor comes back to its place.
-        let (place, version) = (self.pos, self.editor.buffer.revision());
+        let (place, version) = (self.keep_spot(self.pos), self.editor.buffer.revision());
+        let (kept, start) = (self.keep_places(), self.pos);
         let insertion = std::mem::take(&mut self.insertion);
         self.inserting = false;
         self.fired = false;
         self.fire("InsertEnter", out);
         self.insertion = insertion;
         (self.inserting, self.fired) = (true, true);
-        self.pos = self.clamp(place, true);
-        if self.editor.buffer.revision() != version {
+        self.pos = self.find_spot(place);
+        self.find_places(&kept);
+        if self.pos != start || self.editor.buffer.revision() != version {
             self.insertion.moved_to(self.pos);
         }
     }
@@ -276,7 +293,10 @@ impl Visual {
         for key in &self.waiting {
             encode(key, &mut bytes);
         }
-        let (longer, found) = match self.map_mode() {
+        // Vim's reference manual, ins-completion: a key that goes on with a completion is not
+        // mapped.
+        let own = self.inserting && self.is_for_completion(&self.waiting[0]);
+        let (longer, found) = match self.map_mode().filter(|_| !own) {
             Some(mode) => self.editor.mapping(mode, &bytes),
             None => (false, None),
         };
@@ -297,31 +317,51 @@ impl Visual {
                     rest.push(key);
                 }
             }
+            let rest = self.coming.open(rest, End::Others);
             // Vim's reference manual, recursive_mapping: when the new keys start with the
             // old ones, the first is not mapped again.
             let skip = mapping.keys.starts_with(&bytes[..taken]);
             let silent = self.silent;
             self.silent |= mapping.silent;
+            let as_visual = self.is_replacing_selection()
+                && self.editor.maps_together(b'x', &bytes[..taken], &mapping);
+            let once = self.select == Select::Once(self.expansion);
+            let before = (self.selected_in(), self.reselects);
+            if as_visual {
+                (self.select, self.reselects) = (Select::No, true);
+            }
             let keys = self.keys_of(&mapping, out);
             // A key that the expression itself typed is mapped where it can be.
             let skip = skip && !mapping.expression;
             self.local = mapping.local;
             self.expand(&keys, 1, mapping.again || mapping.local, skip, out);
             self.silent = silent;
-            if !self.failed {
-                self.feed_all(rest.into_iter(), asked, out);
+            if as_visual {
+                self.select_after_mapping(before.0);
+                self.reselects = before.1;
             }
+            if once && self.select == Select::Once(self.expansion) {
+                self.naming = false;
+            }
+            self.settle_selecting();
+            if !self.failed {
+                self.feed_all(rest, asked, out);
+            }
+            self.coming.close(rest);
             return;
         }
-        if let Some(key) = keys.next() {
-            self.raw_key(key, out);
-        }
-        self.feed_all(keys, asked, out);
+        let Some(key) = keys.next() else {
+            return;
+        };
+        let rest = self.coming.open(keys.collect(), End::Others);
+        self.raw_key(key, out);
+        self.feed_all(rest, asked, out);
+        self.coming.close(rest);
     }
 
     /// Type keys, until there was a question about a file since `asked`.
-    fn feed_all(&mut self, keys: impl Iterator<Item = Key>, asked: usize, out: &mut dyn io::Write) {
-        for key in keys {
+    fn feed_all(&mut self, keys: usize, asked: usize, out: &mut dyn io::Write) {
+        while let Some(key) = self.coming.next(keys) {
             if self.editor.asked != asked {
                 return;
             }
@@ -373,15 +413,24 @@ impl Visual {
         self.expansion += 1;
         // Measured: a question about a file ends the keys, whatever its answer is.
         let asked = self.editor.asked;
+        let keys = self.coming.open(Vec::new(), End::Others);
         'expand: for _ in 0..count {
             if bu_lines::interrupted() {
                 self.fail("Interrupted");
                 break;
             }
-            for (i, key) in decode_all(bytes).into_iter().enumerate() {
+            self.coming.close(keys);
+            self.coming.open(decode_all(bytes), End::Others);
+            let mut first = true;
+            while let Some(key) = self.coming.next(keys) {
                 let other = local && self.waiting.is_empty() && key != SCRIPT;
-                self.literal = !mapped || skip && i == 0 || other;
+                self.literal = !mapped || std::mem::take(&mut first) && skip || other;
                 self.key(key, out);
+                while self.editor.keys_to_type.first().is_some_and(|keys| keys.2) && !self.failed {
+                    // Vim's reference manual, feedkeys(): these come before the rest.
+                    let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
+                    self.expand(&keys, 1, mapped, false, out);
+                }
                 // Measured: here a selection takes closed folds at each key, not under :normal.
                 if !self.normal {
                     self.settle_folds();
@@ -391,6 +440,7 @@ impl Visual {
                 }
             }
         }
+        self.coming.close(keys);
         self.end_command_key();
         self.expansion -= 1;
         self.literal = literal;
@@ -420,14 +470,23 @@ impl Typist for Visual {
             self.goal = None;
         }
         // A command since the last keys can have left a shorter line.
+        let kept = self.keep_places();
+        self.find_places(&kept);
         self.pos = self.clamp(Pos::new(row, col), false);
-        self.keep_anchor();
+        // Measured: a timer or a mapping with <Cmd> types these for a command of their own, and what
+        // the user was typing goes on after them.
+        let held = self.is_within().then(|| self.hold_mode(false));
+        let (start, version) = (self.pos, self.editor.buffer.revision());
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
+        // What a function types while the dot repeats its call is no part of that.
+        let again = std::mem::take(&mut self.repeating);
         let said = std::mem::take(&mut self.said);
         self.failed = false;
+        let end = self.coming.open(Vec::new(), End::Escape);
         self.expand(keys, 1, mapped, false, out);
+        self.coming.close(end);
         let silent = !self.said || self.failed;
         self.end_keys(out);
         self.fire_mode(out);
@@ -436,7 +495,14 @@ impl Typist for Visual {
             self.editor.note_keys(note);
         }
         self.said |= said;
-        self.normal = normal;
+        (self.normal, self.repeating) = (normal, again);
+        if let Some(held) = held {
+            self.resume_mode(held, false);
+            if self.pos != start || self.editor.buffer.revision() != version {
+                self.insertion.moved_to(self.pos);
+            }
+            self.find_places(&kept);
+        }
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
@@ -456,6 +522,13 @@ impl Typist for Visual {
         self.serve(editor, command, out)
     }
 
+    fn lend_change(&mut self) -> Box<dyn Any> {
+        self.kept_change()
+    }
+    fn take_change(&mut self, change: Box<dyn Any>) {
+        self.put_change(change);
+    }
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -469,9 +542,11 @@ impl Visual {
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
         self.inform();
+        let kept = self.keep_places();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
+        editor.coming = Some(own.coming.clone());
         editor.typist = Some(Box::new(own));
         let result = run(&mut editor);
         let own = editor.typist.take().map(Typist::into_any);
@@ -479,14 +554,14 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
-        self.keep_anchor();
-        result
-    }
-    /// Keep the start of the selection in the text, which a command can have changed.
-    fn keep_anchor(&mut self) {
-        if let Some((anchor, shape)) = self.anchor {
-            self.anchor = Some((self.clamp(anchor, true), shape));
+        // The commands of an event are no command line, which would do this itself.
+        self.editor.settle_text();
+        let answers = std::mem::take(&mut self.editor.answers);
+        if let Some((_, keys)) = &mut self.recording {
+            keys.extend(answers);
         }
+        self.find_places(&kept);
+        result
     }
 
     /// Read command lines without the screen, whose windows wait.
@@ -523,14 +598,14 @@ impl Visual {
             return mapping.keys.clone();
         }
         self.note_count();
-        let place = self.pos;
+        let place = self.keep_spot(self.pos);
         let mut keys = Vec::new();
         let result = self.run_unseen(|editor| {
             keys = editor.keys_of(mapping, out)?;
             Ok(())
         });
         // Vim's reference manual, :map-expression: the cursor comes back to its place.
-        self.pos = self.clamp(place, self.inserting);
+        self.pos = self.clamp(self.find_spot(place), self.may_pass());
         if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
             self.complain(error);
         }
@@ -569,6 +644,7 @@ const SPECIAL: &[(Key, &[u8; 2])] = &[
     (Key::PageUp, b"kP"),
     (Key::PageDown, b"kN"),
     (Key::Backspace, b"kb"),
+    (HELP, b"%1"),
     (Key::Function(1), b"k1"),
     (Key::Function(2), b"k2"),
     (Key::Function(3), b"k3"),
@@ -648,7 +724,7 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
 }
 
 /// The keys that the bytes of a register or of a mapping are.
-fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
+pub(crate) fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
     let mut keys = Vec::new();
     while let Some(unit) = bytes.units().next() {
         // The bytes of a character are its own, also where they look like a key.

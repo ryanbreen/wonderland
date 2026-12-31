@@ -763,17 +763,80 @@ fn options(name: &str) -> (&'static str, &'static str) {
         .unwrap_or_default()
 }
 /// The options that :filetype plugin gives the files of a type, as :setlocal takes them.
+/// The words of a language that go together, for the plug-ins that go from one to the next: each
+/// pattern of a group has a colon after it, and each group a comma.
+pub(crate) fn pairs(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "vim" => {
+            r"\<fu\%[nction]\>!\=\s\+\S\+(:\<retu\%[rn]\>:\<endf\%[unction]\>,\
+\<\%(wh\%[ile]\|for\)\>:\<\%(brea\%[k]\|con\%[tinue]\)\>:\<end\%(w\%[hile]\|fo\%[r]\)\>,\
+\<if\>:\<el\%[seif]\>:\<en\%[dif]\>,\
+\<try\>:\<\%(cat\%[ch]\|fina\%[lly]\)\>:\<endt\%[ry]\>,\
+\<aug\%[roup]\s\+\%(END\>\)\@!\S:\<aug\%[roup]\s\+END\>"
+        }
+        "sh" | "bash" | "zsh" | "ksh" => {
+            r"\<if\>:\<\%(elif\|else\)\>:\<fi\>,\
+\<\%(for\|while\|until\|select\)\>:\<\%(break\|continue\)\>:\<done\>,\<case\>:\<esac\>"
+        }
+        "c" | "cpp" | "objc" => {
+            r"^\s*#\s*if\%(n\=def\)\=\>:^\s*#\s*el\%(if\|se\)\>:^\s*#\s*endif\>"
+        }
+        "make" => r"\<if\%(n\=def\|n\=eq\)\>:\<else\>:\<endif\>,\<define\>:\<endef\>",
+        "lua" => {
+            r"\<\%(do\|function\|if\)\>:\<\%(return\|else\|elseif\)\>:\<end\>,\<repeat\>:\<until\>"
+        }
+        "ruby" => {
+            r"\<\%(def\|class\|module\|do\|begin\|case\|if\|unless\|while\|until\)\>:\
+\<\%(else\|elsif\|when\|rescue\|ensure\)\>:\<end\>"
+        }
+        "html" | "xhtml" | "xml" | "svg" | "vue" | "svelte" | "php" => {
+            r"<\@<=\([^/!?][^ \t>]*\)\%([^>]*[^/>]\)\=\%(>\|$\):<\@<=/\1>,<!--:-->"
+        }
+        _ => return None,
+    })
+}
 pub(crate) fn settings(name: &str) -> &'static str {
     options(name).0
+}
+/// What a comment of a type looks like, for the option commentstring: %s in what is around it.
+pub(crate) fn comment(name: &str, settings: &str) -> Vec<u8> {
+    match name {
+        "clojure" => return b"; %s".to_vec(),
+        "markdown" => return b"<!-- %s -->".to_vec(),
+        _ => {}
+    }
+    let settings = settings.replace("\\ ", "").replace("\\\"", "\"");
+    let list = settings
+        .split(' ')
+        .filter_map(|word| word.split_once("comments="));
+    let Some((_, list)) = list.last() else {
+        return Vec::new();
+    };
+    let parts = || list.split(',').filter_map(|part| part.split_once(':'));
+    let of_line = parts().filter(|(flags, mark)| matches!(*flags, "" | "b") && !mark.is_empty());
+    let of_line = of_line.map(|(_, mark)| mark).min_by_key(|mark| mark.len());
+    let end = |start: char| parts().find(|(flags, _)| flags.starts_with(start));
+    let around = end('s')
+        .zip(end('e'))
+        .map(|((_, start), (_, end))| (start, end));
+    let around = parts()
+        .any(|part| part.1 == "/*")
+        .then_some(("/*", "*/"))
+        .or(around);
+    // These can have the other one, but only since later editions of the language.
+    let old = matches!(name, "c" | "css" | "php");
+    let comment = match (of_line, around) {
+        (_, Some((start, end))) if old => format!("{start} %s {end}"),
+        (Some("\""), _) => "\"%s".to_owned(),
+        (Some(mark), _) => format!("{mark} %s"),
+        (None, Some((start, end))) => format!("{start} %s {end}"),
+        (None, None) => String::new(),
+    };
+    comment.into_bytes()
 }
 /// The options that :filetype indent gives them.
 pub(crate) fn indents(name: &str) -> &'static str {
     options(name).1
-}
-/// Whether vi has rules for the indents of a type, which the option indentexpr can name.
-pub(crate) fn is_indented(name: &[u8]) -> bool {
-    let named = |name: &str| indents(name).split_once("indentexpr=") == Some(("autoindent ", name));
-    std::str::from_utf8(name).is_ok_and(named)
 }
 /// The types that have a name here, for the command line.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {

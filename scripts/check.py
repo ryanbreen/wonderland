@@ -32,6 +32,7 @@ The policy checks:
 - completions: scripts/completions.py makes the table with which bash and psh complete the
   options and operands of commands from the manual pages as it is now;
 - command pages: scripts/command-pages.py makes docs/commands from the manual pages as it is now;
+- help text: scripts/help-text.py makes what :help shows in vi from the manual pages as they are;
 - container: the Debian image in container/ has a place for every command
   (scripts/container.py says how to give it one);
 - stripped: each program with release settings of its own in userland/Cargo.toml asks for
@@ -369,6 +370,13 @@ def check_command_pages(problems):
         problems.append((run.stdout.strip().splitlines() or ["scripts/command-pages.py failed"])[-1])
 
 
+def check_help_text(problems):
+    run = subprocess.run([sys.executable, ROOT / "scripts/help-text.py", "--check"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if run.returncode:
+        problems.append((run.stdout.strip().splitlines() or ["scripts/help-text.py failed"])[-1])
+
+
 def check_container(problems):
     run = subprocess.run([sys.executable, ROOT / "scripts/container.py", "check"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -390,7 +398,7 @@ def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
                   check_private_paths, check_goldens, check_manual_pages, check_completions,
-                  check_command_pages, check_container, check_stripped):
+                  check_command_pages, check_help_text, check_container, check_stripped):
         before = len(problems)
         check(problems)
         print(f"check: {check.__name__.removeprefix('check_')}: "

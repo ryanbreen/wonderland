@@ -1,5 +1,7 @@
 //! What scripts want of the screen: where its windows are, the keys and the command of a
 //! mapping, the lines that expressions make, and what the user says to them.
+use crate::complete::Prefix;
+use crate::select::Select;
 use crate::{
     edit::{Result, Visual, EXPRESSION},
     layout::Place,
@@ -26,13 +28,39 @@ impl Visual {
     /// The mode as mode() names it.
     pub(crate) fn mode_name(&self) -> &'static str {
         match (self.asking, self.inserting, self.anchor) {
-            (Some(kind), ..) if kind != EXPRESSION => "c",
-            (_, true, _) if self.insertion.replacing() => "R",
-            (_, true, _) => "i",
-            (_, _, Some((_, Shape::Lines))) => "V",
-            (_, _, Some((_, Shape::Block))) => "\x16",
-            (_, _, Some(_)) => "v",
+            (Some(_), ..) => "c",
+            (_, true, _) => {
+                let names = match () {
+                    () if self.insertion.over_cells() => ["Rv", "Rvx", "Rvc"],
+                    () if self.insertion.replacing() => ["R", "Rx", "Rc"],
+                    () => ["i", "ix", "ic"],
+                };
+                let kind = match &self.insertion {
+                    insertion if insertion.prefix == Some(Prefix::Any) => 1,
+                    insertion if insertion.prefix.is_some() => 0,
+                    insertion => usize::from(insertion.completion.is_some()) * 2,
+                };
+                names[kind]
+            }
+            (_, _, Some((_, shape))) => {
+                let names = match shape {
+                    Shape::Lines => ["V", "S", "Vs"],
+                    Shape::Block => ["\x16", "\x13", "\x16s"],
+                    _ => ["v", "s", "vs"],
+                };
+                names[match self.select {
+                    Select::No => 0,
+                    Select::Yes => 1,
+                    Select::Once(_) => 2,
+                }]
+            }
             _ if self.is_operating() => "no",
+            // Ctrl-O runs one command from there.
+            _ if self.insertion.once.is_some() => match () {
+                () if self.insertion.over_cells() => "niV",
+                () if self.insertion.replacing() => "niR",
+                () => "niI",
+            },
             _ => "n",
         }
     }
@@ -50,7 +78,7 @@ impl Visual {
             Some(Shape::Block) => "\x16",
             Some(_) => "v",
         };
-        self.editor.menu = self.insertion.completion.is_some();
+        self.inform_completion();
         self.editor.wild = self.prompt.listing.is_some();
         self.editor.macros[0] = self.recording.as_ref().map(|(name, _)| *name);
         self.editor.typing = self.asking.map(|kind| {
@@ -79,7 +107,7 @@ impl Visual {
         let mut left = 1000;
         while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
             left -= 1;
-            let (keys, mapped) = self.editor.keys_to_type.remove(0);
+            let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
             self.expand(&keys, 1, mapped, false, out);
         }
         self.editor.keys_to_type.clear();
@@ -89,6 +117,11 @@ impl Visual {
     pub(crate) fn command_key(&mut self, key: &Key, out: &mut dyn io::Write) -> bool {
         let Some(mut line) = self.commanding.take() else {
             if *key == COMMAND {
+                if !self.inserting && self.asking.is_none() && !self.is_operating() {
+                    // It is a command like others, which takes the count and the register.
+                    self.start_count();
+                    (self.count, self.register) = (0, None);
+                }
                 self.commanding = Some(Vec::new());
             }
             return *key == COMMAND;
@@ -113,7 +146,7 @@ impl Visual {
 
     /// Run a command without leaving the mode: Vim's reference manual, <Cmd>.
     fn run_inside(&mut self, line: &[u8], out: &mut dyn io::Write) {
-        let (start, file) = (self.pos, self.editor.number());
+        let (start, file) = (self.keep_spot(self.pos), self.editor.number());
         let selecting = self.anchor.is_some();
         let run = |editor: &mut Editor| editor.whole_command(line, &mut io::empty(), out);
         if let Err(error) = self.run_unseen(run) {
@@ -122,9 +155,11 @@ impl Visual {
             self.failed = true;
             return;
         }
+        self.take_prompt();
         let selected = self.anchor.is_some() && !selecting;
-        let moved = selected || self.pos != start;
-        if self.is_operating() && moved && self.editor.number() == file {
+        let start = self.find_spot(start);
+        // Measured: one that moves nothing leaves the operator without text, and ends it too.
+        if self.is_operating() && self.editor.number() == file {
             let to = self.pos;
             if !selected {
                 self.pos = self.clamp(start, false);
@@ -137,10 +172,14 @@ impl Visual {
 
     /// An expression was typed after Ctrl-R or a quotation mark, and =.
     pub(crate) fn take_expression(&mut self, line: Vec<u8>, out: &mut dyn io::Write) -> Result<()> {
+        let line_typed = line.clone();
         if !line.is_empty() {
             self.expression = (line, self.editor.is_boxed());
         }
+        self.leave_prompt(EXPRESSION, Some(&line_typed), out);
         self.leave_expression();
+        self.return_prompt();
+        self.watch_mode(out);
         let (line, boxed) = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
@@ -171,6 +210,8 @@ impl Visual {
             self.complain(error);
             return Ok(());
         }
+        self.take_prompt();
+        self.take_offers();
         if self.asking.is_some() {
             let mark = |b| if b == b'\n' { b'\r' } else { b };
             self.prompt
@@ -178,6 +219,15 @@ impl Visual {
             return Ok(());
         }
         if self.inserting {
+            let keys = |b: &u8| *b < b' ' && *b != b'\n' || matches!(b, 127 | 0x80);
+            if !self.insertion.plain && text.iter().any(keys) {
+                // Vim's reference manual, i_CTRL-R: the text is taken as it would be typed.
+                self.following = text;
+                return Ok(());
+            }
+            if !text.is_empty() {
+                self.stop_completing();
+            }
             return self.type_text(&text);
         }
         let shape = match text.strip_suffix(b"\n") {
@@ -252,9 +302,11 @@ impl Visual {
             };
             let shape = if id == self.windows.current {
                 let before = (self.top, self.skip, self.left, self.aim);
+                let height = std::mem::replace(&mut self.height, place.height);
                 self.follow(self.pos);
                 let shape = self.shape(place);
                 (self.top, self.skip, self.left, self.aim) = before;
+                self.height = height;
                 Some(Described {
                     current: true,
                     waits: true,
@@ -282,13 +334,26 @@ impl Visual {
             top: self.top,
             bottom: self.last_shown().min(self.end()),
             left: self.left,
+            skip: self.skip,
             lines: self.end(),
             place: (self.pos.row, self.pos.col),
             cell: self.cursor_cell(),
+            corner: (place.row + self.tab_rows(), place.col),
+            margin: self.margin(),
             folder: self.editor.folder.clone(),
             page_folder: self.editor.page_folder.clone(),
             ..Default::default()
         }
+    }
+    /// How the windows share each page.
+    pub(crate) fn nests(&mut self) -> Vec<bu_lines::Nest> {
+        let own = self.layout().nest(FIRST_WINDOW);
+        let mut all = self.page_nests();
+        match all.get_mut(self.windows.page) {
+            Some(page) => *page = own,
+            None => all.push(own),
+        }
+        all
     }
     /// A window of another page.
     pub(crate) fn far_shape(id: usize, page: usize, number: usize, window: &Window) -> Described {

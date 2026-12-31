@@ -29,18 +29,115 @@ const SANDBOXED: &[&str] = &[
 ];
 /// The functions that it does not.
 const UNTRUSTED: &[&str] = &[
-    "append", "appendbufline", "bufload", "chdir", "delete", "deletebufline", "feedkeys",
-    "filecopy", "histadd", "histdel", "mapset", "mkdir", "readblob", "rename", "setbufline", "setbufvar",
-    "setcharpos", "setenv", "setfperm", "setline", "setpos", "settabvar", "settabwinvar", "setwinvar",
-    "system", "systemlist", "timer_start", "writefile",
+    "append",
+    "appendbufline",
+    "autocmd_add",
+    "autocmd_delete",
+    "bufadd",
+    "bufload",
+    "chdir",
+    "complete",
+    "complete_add",
+    "delete",
+    "deletebufline",
+    "feedkeys",
+    "filecopy",
+    "histadd",
+    "histdel",
+    "mapset",
+    "mkdir",
+    "readblob",
+    "rename",
+    "setbufline",
+    "setbufvar",
+    "setcharpos",
+    "setcmdline",
+    "setcursorcharpos",
+    "setenv",
+    "setfperm",
+    "setloclist",
+    "setqflist",
+    "settagstack",
+    "sign_define",
+    "sign_place",
+    "sign_placelist",
+    "sign_undefine",
+    "sign_unplace",
+    "sign_unplacelist",
+    "win_execute",
+    "win_splitmove",
+    "setline",
+    "setpos",
+    "settabvar",
+    "settabwinvar",
+    "setwinvar",
+    "system",
+    "systemlist",
+    "timer_start",
+    "writefile",
 ];
-/// The options that nothing changes there, because a program or a file is behind them.
+/// The options that nothing changes there, because a program or a file is behind them, or the
+/// text itself could be lost, or because it names a function that runs later.
 const SECURE: &[&str] = &[
-    "backupdir", "bdir", "cdpath", "cd", "charconvert", "ccv", "directory", "dir", "equalprg",
-    "ep", "errorfile", "ef", "exrc", "ex", "formatprg", "fp", "grepprg", "gp", "helpfile", "hf",
-    "keywordprg", "kp", "makeef", "mef", "makeprg", "mp", "packpath", "pp", "path", "pa",
-    "runtimepath", "rtp", "secure", "shell", "sh", "undodir", "udir", "viminfo", "vi",
-    "viminfofile", "vif",
+    "backupdir",
+    "bdir",
+    "bufhidden",
+    "bh",
+    "buftype",
+    "bt",
+    "cdpath",
+    "cd",
+    "charconvert",
+    "ccv",
+    "completefunc",
+    "cfu",
+    "directory",
+    "dir",
+    "equalprg",
+    "ep",
+    "errorfile",
+    "ef",
+    "exrc",
+    "ex",
+    "findfunc",
+    "ffu",
+    "formatprg",
+    "fp",
+    "grepprg",
+    "gp",
+    "helpfile",
+    "hf",
+    "keywordprg",
+    "kp",
+    "makeef",
+    "mef",
+    "makeprg",
+    "mp",
+    "omnifunc",
+    "ofu",
+    "operatorfunc",
+    "opfunc",
+    "packpath",
+    "pp",
+    "path",
+    "pa",
+    "quickfixtextfunc",
+    "qftf",
+    "runtimepath",
+    "rtp",
+    "secure",
+    "shell",
+    "sh",
+    "tagfunc",
+    "tfu",
+    "thesaurusfunc",
+    "tsrfu",
+    "undodir",
+    "udir",
+    "viminfo",
+    "vi",
+    "viminfofile",
+    "vif",
 ];
 
 /// How much is locked. Each one has what is locked by those before it too.
@@ -130,7 +227,13 @@ impl Editor {
             return Ok(());
         }
         let name = super::script::full_name(line);
-        match SANDBOXED.iter().any(|known| known.as_bytes() == name) {
+        let letters = line
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        // Measured: none of the user's own runs there.
+        let own = name.is_empty() && self.has_command(&line[..letters]) > 0;
+        match !own && SANDBOXED.iter().any(|known| known.as_bytes() == name) {
             // One that nothing knows has a message of its own.
             true => Ok(()),
             false => Err(self.blame(whole, SANDBOX_NAMED)),
@@ -208,6 +311,9 @@ impl More {
             | More::Character
             | More::OldFiles
             | More::CopyName
+            | More::Places { .. }
+            | More::Menu
+            | More::PickMenu
             | More::Encoding
             | More::Redraw
             | More::History
@@ -234,21 +340,27 @@ impl More {
                 | Events::NotOwn
                 | Events::NoOwn,
             ) => Script,
+            More::Help(super::help::Help::Tags) => Files,
+            More::Help(_) => Windows,
             More::Before(_)
             | More::Placed(_)
             | More::Beside
             | More::Tab(Tabs::Placed)
             | More::Runtime
+            | More::Package
+            | More::Packages
+            | More::Compiler
             | More::Redirect
             | More::Scripted
-            | More::Events(Events::Do) => Parts,
+            | More::Events(Events::Do | Events::DoAll) => Parts,
             More::Fold | More::DoInFolds { .. } => Parts,
-            More::TurnFolds { .. } => Cursor,
+            More::TurnFolds { .. } | More::GoTo => Cursor,
             More::Normal => Keys,
             More::Sort
             | More::Align(_)
             | More::Retab
             | More::Undo
+            | More::JoinChanges
             | More::Earlier
             | More::Later
             | More::Substitute { .. } => Text,
@@ -289,7 +401,7 @@ impl More {
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another
             // name.
-            More::WriteAll | More::SaveAs => Files,
+            More::WriteAll | More::SaveAs | More::Memory { .. } => Files,
             More::Start(..) => Keyboard,
             More::Resize | More::Folder(_) => Outside,
         }

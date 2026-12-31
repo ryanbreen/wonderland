@@ -2,7 +2,7 @@
 use crate::complete::{Completion, Prefix};
 use crate::digraph::{Pair, Taken};
 use crate::edit::{
-    word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NOT_HERE, NO_CHARACTER, NO_COMMAND,
+    word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NO_CHARACTER, NO_COMMAND,
 };
 use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
@@ -20,6 +20,16 @@ impl Insertion {
         (self.start, self.block) = (start, None);
         self.replaced.clear();
     }
+    /// The places in the text that it keeps.
+    pub(crate) fn places(&mut self) -> [Option<&mut Pos>; 5] {
+        [
+            Some(&mut self.start),
+            self.before.as_mut(),
+            self.completed.as_mut(),
+            Some(&mut self.from.0),
+            Self::completes_from_mut(&mut self.completion),
+        ]
+    }
 }
 /// What an insertion remembers until Escape.
 #[derive(Default)]
@@ -31,6 +41,8 @@ pub struct Insertion {
     pub(crate) once: Option<Option<usize>>,
     /// Where that was, and the state of the text then.
     pub(crate) from: (Pos, u64),
+    /// Ctrl-\\ Ctrl-O asked for the command, which finds the cursor past the last character.
+    pub(crate) stays: bool,
     /// The command that Ctrl-O ran was :stopinsert.
     pub(crate) stops: bool,
     pub(crate) start: Pos,
@@ -74,6 +86,10 @@ pub struct Insertion {
     erased: Option<Vec<u8>>,
     /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
     register: Option<bool>,
+    /// The text of the expression that Ctrl-R asked for goes in as it is.
+    pub(crate) plain: bool,
+    /// Ctrl-R was typed twice.
+    whole: bool,
     /// Ctrl-G was typed, and the next key says what to do.
     going: bool,
     /// Ctrl-\ was typed, and the next key can end the insertion.
@@ -461,6 +477,7 @@ impl Visual {
 
     /// Return from the command that Ctrl-O asked for.
     pub(crate) fn resume_insertion(&mut self) {
+        self.insertion.stays = false;
         if let Some(end) = self.insertion.once.take() {
             // After the end of a line, the insertion goes on after its last character.
             let line = self.line(self.pos.row);
@@ -590,6 +607,7 @@ impl Visual {
         let line = self.line(p.row);
         match key {
             Key::Escape | Key::Byte(3) => {
+                self.fire_unseen("InsertLeavePre");
                 self.end_insertion(key == Key::Escape)?;
                 self.pos.col = prev(self.line(self.pos.row), self.pos.col);
             }
@@ -597,6 +615,7 @@ impl Visual {
             Key::Byte(15) => {
                 // Measured: a count is forgotten then.
                 self.insertion.copies = 1;
+                self.fire_unseen("InsertLeavePre");
                 self.end_insertion(true)?;
                 let line = self.line(self.pos.row);
                 let past = self.pos.col > 0 && self.pos.col == line.len();
@@ -696,6 +715,8 @@ impl Visual {
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
             Key::Insert => {
+                self.editor.insert_kind = if self.insertion.replace { "i" } else { "r" };
+                self.fire_unseen("InsertChange");
                 self.insertion.replace = !self.insertion.replace;
                 self.insertion.cells = false;
             }
@@ -885,8 +906,12 @@ impl Visual {
                     self.keys.push(Key::Escape);
                     self.input_key(Key::Escape, &[])
                 }
-                // In Vim it is a Ctrl-O that leaves the cursor after the end of the line.
-                Key::Byte(15) => self.refuse(NOT_HERE),
+                Key::Byte(15) => {
+                    self.keys.push(key.clone());
+                    self.input_key(key, character)?;
+                    self.insertion.stays = true;
+                    Ok(())
+                }
                 _ => Ok(()),
             };
         }
@@ -895,9 +920,12 @@ impl Visual {
             // Ctrl-O and Ctrl-P before the name put the text in as it is.
             if matches!(name, 15 | 16 | 18) && !plain {
                 self.insertion.register = Some(name != 18);
+                self.insertion.whole = name == 18;
                 return Ok(());
             }
+            let whole = std::mem::take(&mut self.insertion.whole);
             if name == EXPRESSION {
+                self.insertion.plain = plain || whole;
                 self.outer = None;
                 self.asking = Some(EXPRESSION);
                 return Ok(());
@@ -1007,7 +1035,38 @@ impl Visual {
         Ok(())
     }
 
+    /// Run the commands for an event in the middle of a key, whose words come with the next
+    /// screen.
+    pub(crate) fn fire_unseen(&mut self, event: &str) {
+        if self.editor.awaits(event) {
+            let mut said = Vec::new();
+            self.fire(event, &mut said);
+            self.unseen.append(&mut said);
+        }
+    }
     fn type_character(&mut self, character: &[u8]) -> Result<()> {
+        if self.editor.awaits("InsertCharPre") && !self.editor.flag("paste") {
+            let mut said = Vec::new();
+            let mut made = character.to_vec();
+            let result = self.run_unseen(|editor| {
+                made = editor.typed_as(character, &mut said)?;
+                Ok(())
+            });
+            self.unseen.append(&mut said);
+            if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
+                self.complain(error);
+            }
+            if made != character {
+                // Vim's reference manual, InsertCharPre: more than one go in as they are.
+                for (at, unit) in made.unit_indices() {
+                    self.type_as_is(&made[at..at + unit.width()])?;
+                }
+                return Ok(());
+            }
+        }
+        self.type_as_is(character)
+    }
+    fn type_as_is(&mut self, character: &[u8]) -> Result<()> {
         self.smart_indent(character)?;
         self.insertion.indented = false;
         if let Some((marks, end)) = self.insertion.closes.take() {

@@ -1,0 +1,77 @@
+*help.txt*  What vi does, and where it says so
+
+                                                              *help* *help-main*
+This is the help of vi. The window with it is one like any other.
+
+    Move          with the arrow keys, or with h, j, k, and l
+    Close it      with :q and Return, or with ZZ
+    Follow a link with the cursor on a name between bars, as in |vi-moving|,
+                  and Ctrl-]. Ctrl-T goes back.
+    Leave vi      with :qa! and Return, and lose what was not saved
+
+                                                                *help-context*
+:help NAME shows what the help says of a key, a command, or an option. In
+front of a name can be what kind of thing it is:
+
+    :help x                 a key in normal mode
+    :help CTRL-W            a key with Ctrl, also typed as ^W
+    :help CTRL-W_s          a key after another one
+    :help quote             the key ", and bar and star for | and *
+    :help :write            a command, with a colon in front
+    :help 'tabstop'         an option, in quotes
+    :help strlen()          a function, with parentheses
+    :help -R                an option of the command line
+
+Without such a name, :help looks for one that has the word in it. Tab after a
+part of a name offers those that fit, * stands for any text in it, and ? for
+any character.
+
+==============================================================================
+CONTENTS                                         *reference_toc* *help-contents*
+
+Editing
+    |vi-moving|                   moving the cursor        *cursor-motions*
+    |vi-changing-text|            operators and changes    *editing* *change.txt*
+    |vi-text-objects|             words, blocks, quotes    *text-objects*
+    |vi-selecting|                selecting text           *visual-mode* *Visual*
+    |vi-registers|                where copies are kept    *registers*
+    |vi-macros|                   recording keys           *recording*
+    |vi-inserting|                keys while typing        *insert* *Insert*
+    |vi-completing|               completing words         *ins-completion*
+    |ex-patterns|                 patterns                 *pattern* *regexp*
+
+Windows and files
+    |vi-windows-and-buffers|      windows, pages, buffers  *windows* *buffers*
+    |vi-folds|                    folds                    *folding* *folds*
+    |vi-the-mouse|                the mouse                *mouse-using*
+    |vi-line-ends|                formats of files         *file-formats*
+    |vi-encodings|                encodings                *encoding-names*
+
+Commands and settings
+    |vi-command-line|             commands after a colon   *cmdline*
+    |vi-settings|                 options                  *options* *option-list*
+    |vi-status-line|              the status line          *status-line*
+    |vi-colors|                   colors                   *syntax* *highlight*
+    |vi-commands-of-startup-files|                         *autocommand* *autocmd*
+    |vi-files|                    startup files            *vimrc* *initialization*
+    |vi-between-sessions|         what is kept             *viminfo*
+
+Scripts
+    |vimscript|                   the script language      *eval* *expression*
+    |vimscript-functions|         functions                *functions* *function-list*
+
+Everything
+    |normal-index|                every key
+    |ex-cmd-index|                every command
+    |vi|                          the manual page of vi
+    |ex|                          the manual page of ex
+    |vi-limits|                   what is missing          *limits*
+
+==============================================================================
+HELP OF YOUR OWN                                       *add-local-help* *write-local-help*
+
+A file NAME.txt in the folder doc of a folder of 'runtimepath', such as
+~/.vim/doc, is a part of the help. A name between stars in it, with blanks
+around them, is what :help finds. :helptags FOLDER writes the list of these
+names, and :helptags ALL does so in each such folder. Vi reads that list and
+the file from the folders of your own only.

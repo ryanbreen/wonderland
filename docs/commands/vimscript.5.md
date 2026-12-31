@@ -11,7 +11,7 @@ The script language of [vi(1)](vi.md).
 
 ## Description
 
-The startup files of vi, the files that `:source` reads, and its command line have the script language of Vim 9.1: variables, lists, dictionaries, functions, loops, and errors that a script can catch. This page says what of it is here. The commands that change text, the options, mappings, and commands for events are in [vi(1)](vi.md).
+The startup files and the plug-ins of vi, the files that `:source` reads, and its command line have the script language of Vim 9.1: variables, lists, dictionaries, functions, loops, and errors that a script can catch. This page says what of it is here. The commands that change text, the options, mappings, and commands for events are in [vi(1)](vi.md).
 
 Each line is a command. A `|` starts another one on the same line, a line that starts with `\` goes on with the line before it, and one that starts with `"` is a comment, as is `"\` between lines that go on. Every command can be shortened to the letters in front of the brackets below.
 
@@ -65,7 +65,7 @@ A name without a letter in front is for all outside a function, and in a functio
   One for this text, this window, or this page.
 
 - **`v:NAME`**\
-  Those of vi. Among them are v:count, v:count1, v:errmsg, v:errors, v:exception, v:key, v:lnum, v:maxcol, v:operator, v:progname, v:register, v:searchforward, `v:shell_error`, v:throwpoint, v:val, and v:version.
+  Those of vi. Among them are v:argv, v:char, v:cmdarg, `v:completed_item`, v:count, v:count1, v:errmsg, v:errors, v:event, v:exception, v:fname, v:hlsearch, v:insertmode, v:key, v:lnum, v:maxcol, v:oldfiles, v:operator, `v:option_new`, `v:option_old`, v:prevcount, v:progname, v:register, v:searchforward, `v:shell_error`, `v:this_session`, v:throwpoint, v:val, v:version, `v:vim_did_enter`, and v:warningmsg.
 
 - **`&OPTION`**, **`&l:OPTION`**, **`&g:OPTION`**, **`@a`**, **`$NAME`**\
   An option, its value here, its value for others, a register, and a variable of the environment.
@@ -124,7 +124,7 @@ From the weakest to the strongest:
   Run lines, and after an error, `Ctrl-C`, or a `:throw` those after the first `:catch` whose pattern fits. `v:exception` says what it was, and `v:throwpoint` where. An error of a command reads as `Vim(COMMAND):E121:` and so on, and `Ctrl-C` as `Vim:Interrupt`. The lines after `:finally` always run. A `:break`, a `:continue`, or a `:throw` among them takes the place of a `:return` or an error that waits for them.
 
 - **`:fu[nction][!] NAME(ARGUMENTS) [range] [abort] [dict] [closure]`**, **`:retu[rn] EXPRESSION`**, **`:endf[unction]`**, **`:delf[unction] NAME`**\
-  Make a function, and with ! in the place of another. Its name starts with a capital letter or `s:`, or is `dict.NAME` or `file#NAME`, for which vi reads `~/.vim/autoload/file.vim`. `NAME = VALUE` gives an argument a usual value, and `...` takes any number more. With abort it ends at its first error, with range it runs once for all lines, from a:firstline to a:lastline, with dict it has `self`, and with closure the variables of the function around it. `:function` alone, or with a name, lists them.
+  Make a function, and with ! in the place of another. Its name starts with a capital letter or `s:`, or is `dict.NAME` or `file#NAME`, for which vi reads autoload/file.vim below the folders of runtimepath and in packages. `NAME = VALUE` gives an argument a usual value, and `...` takes any number more. With abort it ends at its first error, with range it runs once for all lines, from a:firstline to a:lastline, with dict it has `self`, and with closure the variables of the function around it. `:function` alone, or with a name, lists them.
 
 - **`:[RANGE]cal[l] NAME(ARGUMENTS)`**, **`:ev[al] EXPRESSION`**, **`:defer NAME(ARGUMENTS)`**\
   Call a function, for each line of a range, work out a value for what it does, and call a function when the one that runs now ends. `:defer` with `dict.NAME` keeps the dictionary as `self`.
@@ -135,8 +135,8 @@ From the weakest to the strongest:
 - **`:ec[ho] EXPRESSION`**, **`:echon EXPRESSION`**, **`:echom[sg] EXPRESSION`**, **`:echoe[rr] EXPRESSION`**, **`:echoh[l] GROUP`**\
   Show values, show them with no line of their own, keep them for `:messages`, say them as an error, and give what follows the colors of a group.
 
-- **`:so[urce] FILE`**, **`:ru[ntime] FILE`**, **`:fini[sh]`**, **`:scr[iptnames]`**\
-  Read a file of commands, read one below `~/.vim`, read no more of this one, and list those that were read.
+- **`:so[urce] FILE`**, **`:ru[ntime][!] [WHERE] FILE`**, **`:fini[sh]`**, **`:scr[iptnames]`**\
+  Read a file of commands, read the first one of that name below the folders of runtimepath, or each one with !, read no more of this one, and list those that were read. WHERE is `start`, `opt`, `pack`, or `all`, for the folders of packages.
 
 - **`:sil[ent][!] COMMAND`**, **`:san[dbox] COMMAND`**, **`:norm[al][!] KEYS`**\
   Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
@@ -159,9 +159,11 @@ abs, acos, and, asin, atan, atan2, ceil, cos, cosh, exp, float2nr, floor, fmod, 
 
 ### Files, programs, and time
 
-chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filereadable, filewritable, finddir, findfile, fnameescape, fnamemodify, getcwd, getenv, getfperm, getfsize, getftime, getftype, getpid, glob, glob2regpat, globpath, haslocaldir, hostname, isabsolutepath, isdirectory, localtime, mkdir, pathshorten, readblob, readdir, readdirex, readfile, reltime, reltimefloat, reltimestr, rename, resolve, setenv, setfperm, simplify, strftime, strptime, system, systemlist, tempname, and writefile.
+chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filereadable, filewritable, finddir, findfile, fnameescape, fnamemodify, getcwd, getenv, getfperm, getfsize, getftime, getftype, getpid, glob, glob2regpat, globpath, haslocaldir, hostname, isabsolutepath, isdirectory, localtime, mkdir, pathshorten, readblob, readdir, readdirex, readfile, reltime, reltimefloat, reltimestr, rename, resolve, setenv, setfperm, simplify, strftime, strptime, swapname, system, systemlist, tagfiles, taglist, tempname, `timer_info`, `timer_pause`, `timer_start`, `timer_stop`, `timer_stopall`, undofile, and writefile.
 
 `readfile()` reads no more of a file than the lines that it is asked for. A named pipe that no program has open at its other end keeps a script waiting until one opens it, or until `Ctrl-C`.
+
+`timer_start()` runs a function after some thousandths of a second, once or again and again, while vi waits for a key. `taglist()` and `tagfiles()` read the files of the option tags.
 
 ### Functions and variables
 
@@ -173,21 +175,33 @@ call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcom
 
 ### The text and the cursor
 
-append, col, cursor, deletebufline, getbufline, getcurpos, getline, getpos, getreg, getregtype, indent, line, line2byte, matchbufline, nextnonblank, prevnonblank, search, searchpair, searchpairpos, searchpos, setline, setpos, setreg, shiftwidth, virtcol, and visualmode.
+append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor, deletebufline, getbufline, getbufoneline, getchangelist, getcharpos, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist, getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line, line2byte, matchbufline, nextnonblank, prevnonblank, search, searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos, setcursorcharpos, setline, setpos, setreg, shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
 
 ### Buffers, windows, and pages
 
-argc, argidx, argv, bufexists, buflisted, bufloaded, bufname, bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar, gettabvar, getwinvar, setbufvar, settabvar, setwinvar, tabpagebuflist, tabpagenr, tabpagewinnr, `win_getid`, `win_gotoid`, `win_id2win`, winbufnr, wincol, winheight, winline, winnr, winrestcmd, winrestview, winsaveview, and winwidth.
+argc, argidx, argv, bufadd, bufexists, buflisted, bufload, bufloaded, bufname, bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar, gettabinfo, gettabvar, gettabwinvar, getwininfo, getwinpos, getwinposx, getwinposy, getwinvar, setbufvar, settabvar, settabwinvar, setwinvar, tabpagebuflist, tabpagenr, tabpagewinnr, `win_execute`, `win_findbuf`, `win_getid`, `win_gettype`, `win_gotoid`, `win_id2tabwin`, `win_id2win`, `win_move_separator`, `win_move_statusline`, `win_screenpos`, `win_splitmove`, winbufnr, wincol, winheight, winlayout, winline, winnr, winrestcmd, winrestview, winsaveview, and winwidth.
 
-### Keys, colors, and folds
+### Keys and mappings
 
-clearmatches, confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, feedkeys, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, getchar, getcharstr, getcmdline, getcmdpos, getcmdtype, getmatches, hasmapto, hlexists, input, inputrestore, inputsave, maparg, mapcheck, matchadd, matchdelete, mode, pumvisible, `reg_executing`, `reg_recording`, and wildmenumode.
+confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, feedkeys, getchar, getcharstr, getcmdline, getcmdpos, getcmdscreenpos, getcmdtype, getcmdwintype, getcompletion, hasmapto, histadd, histdel, histget, histnr, input, inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg, mapcheck, maplist, mapset, mode, `reg_executing`, `reg_recording`, setcmdline, setcmdpos, state, and wildmenumode.
+
+### Completion and fuzzy matches
+
+complete, `complete_add`, `complete_check`, `complete_info`, matchfuzzy, matchfuzzypos, `pum_getpos`, and pumvisible.
+
+### Colors, matches, folds, and the screen
+
+clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, getmatches, getmousepos, hlexists, hlget, hlID, hlset, matchadd, matchaddpos, matcharg, matchdelete, screenchar, screenchars, screencol, screenpos, screenrow, screenstring, setmatches, synconcealed, synID, synIDattr, synIDtrans, and synstack.
 
 ## Limits
 
-- Vim9 script is missing: `:vim9script` ends the file with a message, and `:def` and `:vim9cmd` are errors.
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. They are those for jobs, channels, timers, terminals, pop-up windows, properties of text, signs, sounds, spelling, lists of errors, tags, other languages, and `matchfuzzy()`, and of the editor's own among others appendbufline, byte2line, charcol, getcharpos, getcompletion, getreginfo, getwininfo, histget, hlID, inputlist, maplist, matchaddpos, searchcount, setbufline, synID, synstack, undotree, `win_execute`, `win_findbuf`, and wordcount. `has()` is 1 only for what is here, and exists("\*NAME") too.
-- `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, and `:perl` are missing.
+- Vim9 script is missing: `:vim9script` ends the file with a message, and `:def`, `:vim9cmd`, `:import`, `:class`, and `:enum` are errors.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, signs, prompts, and balloons: `popup_`, `prop_`, `sign_`, `prompt_`, and `balloon_`; lists of errors, spelling, comparing texts, and sounds: getqflist, setqflist, getloclist, setloclist, spellbadword, spellsuggest, soundfold, diff, `diff_filler`, `diff_hlID`, and `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and arglistid, `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
+- The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString. There are no rules of a script's own for them: see [vi(1)](vi.md). `hlID()` and `synID()` give other numbers than Vim's.
+- The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.
+- `getcompletion()` offers what vi has, which is less than Vim has among types of files, color schemes, and commands. `getwininfo()` always has 0 for quickfix, loclist, and terminal, and `getmousepos()` knows of no pop-up windows.
+- The marks \`\[ and \`] can be elsewhere than in Vim after `append()` and after lines were copied. The functions about the screen say what was drawn last, and nothing before the first time.
 - A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes. A pattern that would need too long is an error, whatever the option maxmempattern says.
 - The commands of one line, with the scripts that it runs, can take half of the machine's memory, but no more than 4 GiB, or half of what `ulimit -v` allows. The next command is then the error E342, which no `:catch` takes, and the text stays.
 - `Ctrl-C` can be caught once for each command line that is typed. After the next one the script ends, whatever it catches, so that every script can be stopped.
@@ -197,6 +211,7 @@ clearmatches, confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph
 - b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 - Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and `typename()` of a function says only that it is one.
 - An expression in the status line can only read.
+- When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.
 
 ## Related
 

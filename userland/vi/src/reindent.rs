@@ -82,6 +82,13 @@ impl Visual {
         rules
     }
 
+    /// The indent that C has for a line: cindent().
+    pub(crate) fn code_indent(&self, row: usize) -> usize {
+        let line = self.line(row);
+        let text = &line[line.iter().take_while(|b| blank(b)).count()..];
+        let indent = self.reader(row).indent(text, self.lines_below(row));
+        indent.unwrap_or(0)
+    }
     /// What the lines in front of a line leave open.
     fn reader(&self, row: usize) -> Reader {
         let mut reader = Reader::new(self.rules());
@@ -132,6 +139,56 @@ impl Visual {
         Some(reader)
     }
 
+    /// Whether indentexpr has an expression of a script, and not the name of one of the rules
+    /// here.
+    fn asks_indent(&self) -> bool {
+        let code = self.editor.value("indentexpr");
+        let columns = self.rules().columns;
+        !code.is_empty() && styles::Reader::new(code, columns, self.editor.shift_width()).is_none()
+    }
+    /// The indent that this expression has for a line. The cursor stays where it is.
+    fn asked_indent(&mut self, row: usize) -> Result<Option<usize>> {
+        let place = self.keep_spot(self.pos);
+        self.pos = self.clamp(Pos::new(row, self.pos.col), true);
+        let mut indent = None;
+        let result = self.run_unseen(|editor| {
+            indent = editor.indent_asked(row, &mut std::io::sink())?;
+            Ok(())
+        });
+        self.pos = self.find_spot(place);
+        result.map(|()| indent)
+    }
+    /// Give each of some lines the indent that this expression says, one after the other: that
+    /// of one line can go by the ones before it.
+    fn reindent_asked(&mut self, from: usize, to: usize) -> Result<()> {
+        for row in from..=to {
+            if bu_lines::interrupted() {
+                return Err("Interrupted");
+            }
+            let place = self.line_at(row);
+            let indent = match self.line(row).is_empty() {
+                true => None,
+                false => self.asked_indent(row)?,
+            };
+            if self.editor.buffer.line_id(row) != place.id {
+                return Err("The expression changed the text");
+            }
+            let line = self.line(row);
+            let text = &line[line.iter().take_while(|b| blank(b)).count()..];
+            let new = match indent {
+                // Measured: a line without text has no indent then.
+                _ if text.is_empty() => Vec::new(),
+                Some(indent) => [self.editor.gap(0, indent).as_slice(), text].concat(),
+                None => continue,
+            };
+            if new != line {
+                self.editor.buffer.edit(row - 1, 1, vec![new.into()])?;
+            }
+        }
+        self.end_reindent(from, to);
+        Ok(())
+    }
+
     /// Put lines through a program that an option names.
     pub(crate) fn send_lines(&mut self, program: &[u8], from: usize, to: usize) -> Result<()> {
         let line = [format!("{from},{to}!").as_bytes(), program].concat();
@@ -139,8 +196,8 @@ impl Visual {
         self.locate();
         self.run_command(|editor| editor.command(&line, &mut std::io::empty(), &mut out))?;
         self.keep_keys();
-        self.pos = Pos::new(from, 0);
-        self.pos.col = first(self.line(from));
+        self.pos = self.clamp(Pos::new(from, 0), false);
+        self.pos.col = first(self.line(self.pos.row));
         let note = self.editor.take_note();
         if !note.is_empty() {
             self.tell(note);
@@ -158,6 +215,9 @@ impl Visual {
         let program = self.editor.value("equalprg").to_vec();
         if !program.is_empty() {
             return self.send_lines(&program, from, to);
+        }
+        if self.asks_indent() {
+            return self.reindent_asked(from, to);
         }
         let mut styled = self.styled(from);
         let mut reader = self.reader(if styled.is_some() { 1 } else { from });
@@ -206,6 +266,11 @@ impl Visual {
         } else {
             self.editor.buffer.edit(from - 1, lines.len(), lines)?;
         }
+        self.end_reindent(from, to);
+        Ok(())
+    }
+    /// Go to the first of the lines that have a new indent, and say how many there are.
+    fn end_reindent(&mut self, from: usize, to: usize) {
         self.editor.buffer.span_lines(from, to);
         self.pos = Pos::new(from, first(self.line(from)));
         let rows = to + 1 - from;
@@ -213,7 +278,6 @@ impl Visual {
             let s = if rows == 1 { "" } else { "s" };
             self.tell(format!("{rows} line{s} indented "));
         }
-        Ok(())
     }
 
     /// Take back the new indents of each entry of a YAML text that would say something else with
@@ -267,10 +331,20 @@ impl Visual {
     /// Give the line that is typed the indent of C. The cursor stays at its character.
     pub(crate) fn indent_typed(&mut self) -> Result<()> {
         let Pos { row, col } = self.pos;
+        let asked = match self.asks_indent() {
+            true => {
+                let indent = self.asked_indent(row)?;
+                // The indent stays as it is where the expression has none.
+                let Some(indent) = indent else { return Ok(()) };
+                Some(indent)
+            }
+            false => None,
+        };
         let line = self.line(row).to_vec();
         let old = line.iter().take_while(|b| blank(b)).count();
         let text = &line[old..];
         let indent = match (self.styled(row), text) {
+            _ if asked.is_some() => asked,
             (Some(reader), _) => Some(self.own_indent(&reader, text)),
             // A new line goes where a statement would.
             (None, b"") => self.reader(row).indent(b"x", self.lines_below(row)),
@@ -294,13 +368,18 @@ impl Visual {
     /// A line that a command or Enter has opened gets its indent, if cinkeys says so.
     pub(crate) fn indent_opened(&mut self, below: bool) -> Result<()> {
         self.insertion.own_indent = false;
-        let keys = self.editor.value("cinkeys").to_vec();
+        let asks = self.asks_indent();
+        let keys = self
+            .editor
+            .value(if asks { "indentkeys" } else { "cinkeys" })
+            .to_vec();
         let mut keys = keys.split(|&b| b == b',').filter_map(Trigger::read);
         let opens = |on: &On<'_>| match below {
             true => matches!(on, On::Below),
             false => matches!(on, On::Above),
         };
-        match self.indents_own() || self.indents_code() && keys.any(|key| opens(&key.on)) {
+        let named = asks && !self.editor.flag("paste") || self.indents_code();
+        match self.indents_own() && !asks || named && keys.any(|key| opens(&key.on)) {
             true => self.indent_typed(),
             false => Ok(()),
         }
@@ -338,10 +417,11 @@ impl Visual {
     /// Indent the line for a key that cinkeys names. Before the key is typed this says
     /// whether it is only for that.
     pub(crate) fn indent_for(&mut self, key: &Key, before: bool) -> Result<bool> {
-        if self.indents_own() {
+        let asks = self.indents_own() && self.asks_indent();
+        if self.indents_own() && !asks {
             return self.own_indent_for(key, before);
         }
-        if !self.indents_code() {
+        if !asks && !self.indents_code() {
             return Ok(false);
         }
         let own = self.insertion.own_indent;
@@ -349,7 +429,9 @@ impl Visual {
         let typed = &line[..self.pos.col];
         let blanks = typed.iter().take_while(|b| blank(b)).count();
         let text = &typed[blanks..];
-        let names = self.editor.value("cinkeys");
+        let names = self
+            .editor
+            .value(if asks { "indentkeys" } else { "cinkeys" });
         let mut only = false;
         let mut found = false;
         for trigger in names.split(|&b| b == b',').filter_map(Trigger::read) {

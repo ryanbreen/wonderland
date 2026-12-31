@@ -1,6 +1,8 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
+mod again;
+mod ahead;
 mod cindent;
 mod complete;
 mod console;
@@ -26,13 +28,19 @@ mod prompt;
 mod reindent;
 mod rows;
 mod scripted;
+mod select;
 mod status;
 mod styles;
 #[cfg(test)]
+mod crash;
+#[cfg(test)]
 mod fold_tests;
+#[cfg(test)]
+mod random;
 #[cfg(test)]
 mod tests;
 mod typing;
+mod watch;
 mod windows;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
@@ -53,6 +61,15 @@ use std::{
 };
 use windows::Opening;
 
+/// What :help shows, by the names of its files. Those but the first come from the manual pages:
+/// scripts/help-text.py.
+const MANUAL: &[(&str, &str)] = &[
+    ("help.txt", include_str!("help/help.txt")),
+    ("vi.txt", include_str!("help/vi.txt")),
+    ("ex.txt", include_str!("help/ex.txt")),
+    ("vimscript.txt", include_str!("help/vimscript.txt")),
+    ("index.txt", include_str!("help/index.txt")),
+];
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
@@ -311,7 +328,7 @@ pub fn run_with_args(
             "local" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,
             // The one that there is here marks brackets.
-            "noplugin" => opts.before.push(b"let g:loaded_matchparen = 1".to_vec()),
+            "noplugin" => opts.before.push(b"set noloadplugins".to_vec()),
             "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
             "clean" => {
                 opts.startup = Some("DEFAULTS".into());
@@ -409,6 +426,7 @@ pub fn run_with_args(
         }
     }
     let mut editor = Editor::new(opts);
+    editor.manual = MANUAL;
     if let Some(file) = &record {
         match file.try_clone() {
             Ok(copy) => editor.record_input(copy),
@@ -418,6 +436,14 @@ pub fn run_with_args(
     let list = recover && files.is_empty() && tag.is_none();
     if silent && visual && !list {
         return diag.error("-s and -v cannot be combined", 1);
+    }
+    // The startup files see the names. One of them can go to another folder, or name others.
+    let known = |editor: &mut Editor| {
+        let names = files.iter().map(|s| s.as_bytes().to_vec()).collect();
+        editor.arguments(names, recover);
+    };
+    if !list && tag.is_none() {
+        known(&mut editor);
     }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
@@ -437,6 +463,7 @@ pub fn run_with_args(
     if editor.done() {
         return editor.exit.unwrap_or(0).into();
     }
+    editor.opens_nothing = files.is_empty() && tag.is_none();
     if !silent {
         editor.recall(kept);
     }
@@ -444,6 +471,7 @@ pub fn run_with_args(
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
     let console = Rc::new(Console::new(keys, record, restricted));
+    console::save_at_panic();
     if visual {
         editor.asker = Some(console.clone());
     }
@@ -460,16 +488,17 @@ pub fn run_with_args(
             };
         }
     }
-    editor.arguments(
-        files.iter().map(|s| s.as_bytes().to_vec()).collect(),
-        recover,
-    );
-    if let Some(file) = files.first().filter(|_| tag.is_none()) {
+    let named = tag.is_none().then(|| editor.first_argument()).flatten();
+    if tag.is_some() {
+        known(&mut editor);
+    }
+    if let Some(file) = named {
         let result = if recover {
-            editor.recover(file.as_bytes(), true)
+            editor.recover(&file, true)
         } else {
-            editor.open(file.as_bytes(), &mut told)
+            editor.open(&file, &mut told)
         };
+        let file = OsStr::from_bytes(&file);
         if let Err(e) = result {
             return match console.end(e) {
                 Some(status) => status,
@@ -668,6 +697,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut ring = false;
     let mut drawn_at = None;
     let mut unkept = false;
+    let mut started = false;
+    // Where the cursor was drawn, if nothing but a timer had its turn since.
+    let mut waited = None;
+    let mut at = (0, 0);
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -689,6 +722,25 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             early = Some(input).filter(|input| *input != Input::Timeout);
         }
         let skips = matches!(early, Some(Input::Key(_))) && vi.skip_frame();
+        if early.is_none() && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let mut said = Vec::new();
+            if !std::mem::replace(&mut started, true) {
+                vi.touched();
+                vi.watch_key(&mut said);
+            }
+            // With keys that wait already there is no rest.
+            let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+            early = Some(input).filter(|input| *input != Input::Timeout);
+            if early.is_none() && vi.watch_rest(&mut said) {
+                if vi.editor.done() {
+                    break;
+                }
+                unkept = true;
+            }
+            if !said.is_empty() {
+                vi.print(&since_redraw(said), parts.tty.size().0);
+            }
+        }
         if !skips && std::mem::take(&mut unkept) {
             if let Some(e) = vi.editor.keep_copy(0).filter(|_| vi.message.is_empty()) {
                 vi.say(e);
@@ -725,12 +777,16 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             if bu_lines::end_work() {
                 parts.tty.raw()?;
             }
-            active.draw_at(rows, cols, &lines, row, col)?;
+            // A timer that changes nothing that is seen leaves the terminal alone.
+            if waited.take() != Some((row, col)) || ring || parts.stale || parts.drawn != lines {
+                active.draw_at(rows, cols, &lines, row, col)?;
+            }
+            at = (row, col);
             if ring && vi.editor.flag("visualbell") && !vi.editor.value("t_vb").is_empty() {
                 console::flash()?;
             }
             ring = false;
-            parts.drawn = lines;
+            (parts.drawn, parts.stale) = (lines, false);
             parts.title.set(vi.title())?;
             parts.shape.set(&vi.editor)?;
             parts.mouse.set(match vi.takes_mouse() {
@@ -738,7 +794,13 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 false => b"",
             })?;
         }
-        let patience = vi.patience();
+        let mut patience = vi.patience();
+        if parts.screen.is_some() && !parts.decoder.in_paste() {
+            if let Some(due) = vi.due() {
+                // What a timer does in between makes no longer mapping of the keys.
+                patience = patience.saturating_sub(vi.since_key()).min(due);
+            }
+        }
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
         let mut input = match early {
             Some(input) => input,
@@ -754,6 +816,28 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 input = console.input(parts, patience - pause, vi.key_patience())?;
             }
         }
+        if input == Input::Timeout && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let mut said = Vec::new();
+            drop(own);
+            bu_lines::begin_work();
+            let asked = vi.editor.asked;
+            let passed = vi.pass_time(&mut said);
+            let worked = bu_lines::end_work();
+            own = console.parts()?;
+            if worked {
+                own.tty.raw()?;
+            }
+            if passed {
+                unkept = true;
+                waited =
+                    Some(at).filter(|_| said.is_empty() && !worked && vi.editor.asked == asked);
+                if !said.is_empty() {
+                    vi.print(&since_redraw(said), own.tty.size().0);
+                }
+                continue;
+            }
+        }
+        let parts = &mut *own;
         if let Input::Key(Key::Unknown(bytes)) = &input {
             // A report that came late is of a mode without the mouse.
             let taken = parts.screen.is_some() && vi.takes_mouse();
@@ -857,8 +941,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 console.stays.set(false);
                 vi.ended = false;
                 bu_lines::begin_work();
+                if key.is_some() {
+                    vi.touched();
+                }
                 match key {
-                    Some(key) => vi.key(key, &mut out),
+                    Some(key) => {
+                        #[cfg(test)]
+                        crash::at(&key);
+                        vi.key(key, &mut out)
+                    }
                     None => vi.give_up(&mut out),
                 }
                 let worked = bu_lines::end_work();

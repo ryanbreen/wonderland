@@ -3,6 +3,7 @@
 use crate::edit::{Result, Text, Visual, MAX_COUNT};
 use crate::insert::Edge;
 use crate::motion::{blank, first, next, prev, Keys, Pos, Shape};
+use crate::select::Select;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{
     pattern::{Area, Place},
@@ -23,6 +24,8 @@ pub struct Selection {
     pos: Pos,
     pub(crate) shape: Shape,
     goal: Option<usize>,
+    /// The columns that the marks < and > got.
+    columns: [usize; 2],
 }
 
 /// The last selection before and after a text was put over it, each with the revision of the
@@ -171,6 +174,11 @@ impl Visual {
         if shape == Shape::Inclusive {
             to.col = next(self.line(to.row), to.col);
         }
+        if shape != Shape::Lines {
+            // Measured: a motion that ends with the line takes its last character.
+            let ends = from.row == to.row && from < to && to.col == self.line(to.row).len();
+            self.including = shape == Shape::Inclusive || ends;
+        }
         if exact
             && to.col == 0
             && to.row > from.row
@@ -203,6 +211,45 @@ impl Visual {
             }
         }
         self.operate(op, from, to, shape == Shape::Lines, numbered)
+    }
+
+    /// Let the expression of formatexpr format some lines. Returns whether it leaves that to vi,
+    /// which it cannot where it changed them.
+    fn format_asked(&mut self, from: usize, to: usize) -> Result<bool> {
+        let lines = |vi: &Self| [from, to].map(|row| vi.editor.buffer.line_id(row));
+        let before = (self.editor.number(), self.editor.buffer.len(), lines(self));
+        self.pos = Pos::new(from, first(self.line(from)));
+        self.editor.buffer.span_lines(from, to);
+        let mut left = false;
+        self.run_unseen(|editor| {
+            left = editor.format_asked(from, to + 1 - from, &mut std::io::sink())?;
+            Ok(())
+        })?;
+        Ok(left && before == (self.editor.number(), self.editor.buffer.len(), lines(self)))
+    }
+    /// The operator g@: the function of operatorfunc gets the text between the marks [ and ].
+    fn operate_asked(&mut self, from: Pos, to: Pos, kind: &str) -> Result<()> {
+        let last = match kind {
+            // A selection goes up to the first column of the next line where it has the end of one.
+            "char" if to.col == 0 && to.row > from.row => {
+                let line = self.line(to.row - 1);
+                Pos::new(to.row - 1, line.len().saturating_sub(1))
+            }
+            "char" if to.col > 0 => Pos::new(to.row, prev(self.line(to.row), to.col)),
+            // Measured: the end of a line is past what a mark can say.
+            "line" if to.col >= self.line(to.row).len() => Pos::new(to.row, 0),
+            _ => to,
+        };
+        self.pos = from;
+        self.editor.buffer.mark(b'[', from.row, from.col)?;
+        self.editor.buffer.mark(b']', last.row, last.col)?;
+        // The dot repeats this, and not what the function types.
+        let keys = self.keys.clone();
+        let result = self.run_unseen(|editor| editor.operate_asked(kind, &mut std::io::sink()));
+        self.keys.clone_from(&keys);
+        self.keep_keys();
+        self.keys = keys;
+        result
     }
 
     /// Vim types the command line for the operator !, which can still be changed.
@@ -256,6 +303,10 @@ impl Visual {
                 self.keys.clear();
                 return self.editor.make_fold((from.row, to.row));
             }
+            b'q' if self.editor.asks("formatexpr") && !self.format_asked(from.row, to.row)? => {
+                return Ok(());
+            }
+            b'@' => return self.operate_asked(from, to, if lines { "line" } else { "char" }),
             b'q' if !self.editor.value("formatprg").is_empty() => {
                 let program = self.editor.value("formatprg").to_vec();
                 let rows = self.end() - to.row;
@@ -428,7 +479,22 @@ impl Visual {
             Some(_) => return Err("This register cannot be written"),
         };
         let deleted = (op != b'y').then_some(large);
-        self.editor.buffer.store(register, text, shape, deleted);
+        let kind = (self.including, std::mem::take(&mut self.choosing));
+        if !self.editor.awaits("TextYankPost") {
+            self.editor.buffer.store(register, text, shape, deleted);
+            return Ok(());
+        }
+        (self.editor.given.1, self.editor.given.2) = (register, vec![op]);
+        let name = register.unwrap_or(b'"');
+        self.editor
+            .buffer
+            .store(register, text.clone(), shape, deleted);
+        // What goes to the end of a register is told with all of it.
+        let (text, shape) = match self.editor.buffer.register(name) {
+            Some((text, shape)) if name.is_ascii_uppercase() => (text.to_vec(), shape),
+            _ => (text, shape),
+        };
+        self.editor.tell_yank(op, register, (&text, shape), kind);
         Ok(())
     }
 
@@ -668,7 +734,8 @@ impl Visual {
                 let lines: Vec<_> = (0..n).flat_map(|_| shifted.iter().cloned()).collect();
                 let count = lines.len();
                 self.editor.buffer.edit(at, 0, lines)?;
-                self.editor.buffer.span_lines(at + 1, at + count);
+                let end = Pos::new(at + count, self.line(at + count).len());
+                self.span(Pos::new(at + 1, 0), end);
                 self.pos = if follow {
                     Pos::new((at + count + 1).min(self.end()), 0)
                 } else {
@@ -784,17 +851,18 @@ impl Visual {
             // Measured: what dot works on was not selected.
             return;
         }
-        self.selected = Some(Selection {
-            anchor,
-            pos,
-            shape,
-            goal: (self.selected_to_end || self.goal == Some(usize::MAX)).then_some(usize::MAX),
-        });
         let (mut from, mut to) = (anchor.min(pos), anchor.max(pos));
         if shape == Shape::Lines {
             from.col = 0;
             to.col = self.line(to.row).len();
         }
+        self.selected = Some(Selection {
+            anchor,
+            pos,
+            shape,
+            goal: (self.selected_to_end || self.goal == Some(usize::MAX)).then_some(usize::MAX),
+            columns: [from.col, to.col],
+        });
         let _ = self.editor.buffer.mark(b'<', from.row, from.col);
         let _ = self.editor.buffer.mark(b'>', to.row, to.col);
     }
@@ -856,10 +924,22 @@ impl Visual {
     }
 
     pub(crate) fn select_again(&mut self) -> Result<()> {
-        let mut last = self.selected.ok_or("No selection to make again")?;
         let buffer = &self.editor.buffer;
         let (Ok(from), Ok(to)) = (buffer.marked(b'<'), buffer.marked(b'>')) else {
             return Err("No selection to make again");
+        };
+        let columns = [from.1, to.1];
+        // The marks can be set without a selection, and moved after one.
+        let set = Selection {
+            anchor: Pos::new(from.0, from.1),
+            pos: Pos::new(to.0, to.1),
+            shape: self.selected.map_or(Shape::Inclusive, |last| last.shape),
+            goal: None,
+            columns,
+        };
+        let mut last = match self.selected {
+            Some(last) if last.columns == columns => last,
+            _ => set,
         };
         // The lines may have moved since.
         (last.anchor.row, last.pos.row) = match last.anchor.row <= last.pos.row {
@@ -870,6 +950,7 @@ impl Visual {
             self.unselect();
         }
         self.anchor = Some((self.clamp(last.anchor, true), last.shape));
+        self.select_as_for(b"cmd");
         self.show_selecting();
         self.pos = last.pos;
         self.goal = last.goal;
@@ -1040,6 +1121,11 @@ impl Visual {
         };
         let from = corner(self);
         self.set_place(from);
+        if op == b'@' {
+            let edge = columns.at_column(self.line(block.bottom), block.right);
+            let to = Pos::new(block.bottom, edge);
+            return self.operate_asked(from, to, "block");
+        }
         if matches!(op, b'!' | b'=') {
             return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
         }
@@ -1071,6 +1157,7 @@ impl Visual {
             }
             let width = width - usize::from(block.right == usize::MAX);
             let large = block.top != block.bottom;
+            self.including = true;
             self.store(text, RegisterShape::Block(width), op, large)?;
         }
         // The marks [ and ] are its corners, which are the same column after a deletion.
@@ -1176,6 +1263,7 @@ impl Visual {
                     self.unselect();
                 } else {
                     self.anchor = Some((anchor, new));
+                    self.select_as_for(b"cmd");
                 }
                 return Ok(true);
             }
@@ -1198,6 +1286,21 @@ impl Visual {
             }
             (b'g', b'v') => {
                 self.select_again()?;
+                return Ok(true);
+            }
+            (b'g', b'h' | b'H' | 8) => {
+                // Measured.
+                self.unselect();
+                return Err("No character");
+            }
+            (b'g', b'V') => {
+                self.reselects = false;
+                return Ok(true);
+            }
+            // Ctrl-G, and Ctrl-O once more
+            (0, 7) | (0, 15) if k == 7 || matches!(self.select, Select::Once(_)) => {
+                self.select = Select::Yes;
+                self.show_selecting();
                 return Ok(true);
             }
             _ => (),
@@ -1244,10 +1347,11 @@ impl Visual {
             (0, b'c' | b's') => (b'c', false),
             (0, b'S' | b'R') | (b'g', b'R') => (b'c', true),
             (0, b'C') => (b'c', true),
-            (0, b'<' | b'>' | b'J' | b'p' | b'P') => (k, false),
+            (0, b'<' | b'>' | b'J' | b'p' | b'P') | (b'g', b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
             (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
+            (b'g', b'@') => (k, false),
             (b'g', b'J') => (b'j', false),
             (b'[' | b']', b'p' | b'P') => {
                 self.aligned = true;
@@ -1260,6 +1364,10 @@ impl Visual {
             (0, b'I' | b'A') => (k, false),
             _ => return Ok(false),
         };
+        if matches!(op, b'd' | b'c' | b'p' | b'P') {
+            // Vim's reference manual, Select-mode-mapping: a mapping does not bring it back.
+            self.reselects = false;
+        }
         self.origin = self.pos;
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&self.rows()));
         self.end_selection(anchor, shape);
@@ -1369,7 +1477,14 @@ impl Visual {
             b'<' | b'>' => self.shift(from, end.row, op == b'>', n)?,
             b'p' | b'P' => {
                 let before = (self.editor.buffer.revision(), self.selected);
-                self.put_over(from, end, shape, n, op == b'P')?;
+                self.put_over(
+                    from,
+                    end,
+                    shape,
+                    n,
+                    op == b'P' && keys.0 == 0,
+                    keys.0 == b'g',
+                )?;
                 self.select_put(shape, before);
             }
             b'I' | b'A' => {
@@ -1404,15 +1519,36 @@ impl Visual {
             }
             _ => {
                 let to = if lines { end } else { self.selection_end(end) };
+                self.including = lines || to.row == end.row;
                 self.operate(op, from, to, lines, false)?;
             }
         }
         Ok(true)
     }
 
+    /// Take whole lines away as text, and start insert mode in their place.
+    pub(crate) fn change_lines(&mut self, anchor: Pos) -> Result<()> {
+        self.take_count()?;
+        self.editor.modifiable()?;
+        let (first, last) = (anchor.row.min(self.pos.row), anchor.row.max(self.pos.row));
+        let to_end = self.goal == Some(usize::MAX);
+        self.origin = self.pos;
+        self.end_selection(anchor, Shape::Lines);
+        let size = self.size(anchor, Shape::Lines, to_end);
+        self.operated = Some(size);
+        self.changed_selection(size, Vec::new());
+        let to = match last < self.end() {
+            true => Pos::new(last + 1, 0),
+            false => Pos::new(last, self.line(last).len()),
+        };
+        self.including = true;
+        self.operate(b'c', Pos::new(first, 0), to, false, false)
+    }
+
     /// End a selection at the command that uses it.
     fn end_selection(&mut self, anchor: Pos, shape: Shape) {
         self.anchor = None;
+        self.choosing = true;
         self.keep_selection(anchor, self.pos, shape);
         self.goal = None;
     }
@@ -1534,7 +1670,15 @@ impl Visual {
     }
 
     /// Put a register in the place of a selection.
-    fn put_over(&mut self, from: Pos, end: Pos, shape: Shape, n: usize, keep: bool) -> Result<()> {
+    fn put_over(
+        &mut self,
+        from: Pos,
+        end: Pos,
+        shape: Shape,
+        n: usize,
+        keep: bool,
+        follow: bool,
+    ) -> Result<()> {
         let name = self.register.take().unwrap_or(b'"');
         // A register can hold a text of no characters, which is not the same as nothing.
         let empty = || (vec![Text::default()], RegisterShape::Chars);
@@ -1582,7 +1726,7 @@ impl Visual {
                 // with P.
                 self.unsay();
                 self.pos.row = if keep { block.top } else { row };
-                return self.put_text(&data, kind, !keep, n, false);
+                return self.put_text(&data, kind, !keep, n, follow);
             }
             if kind == RegisterShape::Chars && data.len() == 1 {
                 // Text from within a line goes into each line of the block.
@@ -1597,7 +1741,8 @@ impl Visual {
                         self.editor.buffer.edit(row - 1, 1, vec![line.into()])?;
                     }
                 }
-                self.pos = Pos::new(at.row, at.col + text.len().saturating_sub(1));
+                let last = text.len().saturating_sub(usize::from(!follow));
+                self.pos = Pos::new(at.row, at.col + last);
                 self.span(at, Pos::new(at.row, at.col + text.len()));
                 return Ok(());
             }
@@ -1610,29 +1755,17 @@ impl Visual {
             return Ok(());
         }
         if lines {
-            // The pieces of a block go in as lines too.
-            if kind != RegisterShape::Chars {
-                let kind = RegisterShape::Lines;
-                if self.editor.buffer.is_empty() {
-                    let lines = (0..n).flat_map(|_| data.iter().cloned()).collect();
-                    self.editor.buffer.edit(0, 0, lines)?;
-                    self.editor.buffer.span_lines(1, self.end());
-                    self.pos = Pos::new(1, first(self.line(1)));
-                    return Ok(());
-                }
-                self.put_text(&data, kind, last, n, false)
-            } else {
-                let row = if self.editor.buffer.is_empty() {
-                    0
-                } else {
-                    from.row - 1
-                };
-                self.editor
-                    .buffer
-                    .edit(row, 0, vec![Text::from(&b""[..])])?;
-                self.pos = Pos::new(row + 1, 0);
-                self.put_text(&data, kind, false, n, false)
+            // Pieces of lines go in as lines too.
+            let kind = RegisterShape::Lines;
+            if self.editor.buffer.is_empty() {
+                let lines = (0..n).flat_map(|_| data.iter().cloned()).collect();
+                self.editor.buffer.edit(0, 0, lines)?;
+                self.editor.buffer.span_lines(1, self.end());
+                let row = if follow { self.end() } else { 1 };
+                self.pos = Pos::new(row, first(self.line(row)));
+                return Ok(());
             }
+            self.put_text(&data, kind, last, n, follow)
         } else if kind == RegisterShape::Lines {
             // The lines go between what is left of the line on both sides.
             let line = self.line(self.pos.row);
@@ -1642,10 +1775,10 @@ impl Visual {
             let old = usize::from(!self.editor.buffer.is_empty());
             self.editor.buffer.edit(row - 1, old, vec![a, b])?;
             self.pos = Pos::new(row, 0);
-            self.put_text(&data, kind, true, n, false)
+            self.put_text(&data, kind, true, n, follow)
         } else {
             let after = short && from.row == self.pos.row && self.pos.col < from.col;
-            self.put_text(&data, kind, after, n, false)
+            self.put_text(&data, kind, after, n, follow)
         }
     }
 }
