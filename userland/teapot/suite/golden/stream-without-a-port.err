@@ -1,0 +1,2 @@
+{prog}: [emerg] no "listen" is defined for server in ./stream-without-a-port:5
+{prog}: configuration file ./stream-without-a-port test failed

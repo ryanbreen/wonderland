@@ -1,0 +1,2 @@
+{prog}: [emerg] no "ssl_certificate" is defined for the "listen ... ssl" directive in ./stream-tls-without-a-certificate:5
+{prog}: configuration file ./stream-tls-without-a-certificate test failed

@@ -263,21 +263,17 @@ fn caches() {
     for size in 0..bytes.len() {
         assert!(cache::read(&bytes[..size]).is_none_or(|cache| cache.tickets.is_empty()));
     }
-    for name in ["KCM:", "KEYRING:persistent:0", "API:x"] {
-        assert!(
-            matches!(cache::find(name.as_bytes()), Err(Error::Refused(_))),
-            "{name}"
-        );
-    }
+    let conf = Conf::read("[libdefaults]\nkcm_socket = /nonexistent/x").unwrap();
+    let find = |name: &str| cache::find(name.as_bytes(), &conf);
+    assert!(matches!(find("API:x"), Err(Error::Refused(_))));
+    assert!(matches!(find("KCM:"), Err(Error::Failed(_))));
     for name in [
         "FILE:/nonexistent/x",
         "DIR:/nonexistent",
         "DIR::/nonexistent/tkt",
         "ODD:x",
+        "KEYRING:odd:x",
     ] {
-        assert!(
-            matches!(cache::find(name.as_bytes()), Err(Error::Without)),
-            "{name}"
-        );
+        assert!(matches!(find(name), Err(Error::Without)), "{name}");
     }
 }

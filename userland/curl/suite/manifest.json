@@ -7618,7 +7618,7 @@
       "fixture": "kerberos"
     },
     {
-      "id": "web-kerberos-keyring",
+      "id": "web-kerberos-other",
       "argv": [
         "-K",
         "config",
@@ -7629,7 +7629,7 @@
       "env": {
         "LOOPBACK_PEER": "1",
         "KRB5_CONFIG": "krb5.conf",
-        "KRB5CCNAME": "KEYRING:session:x"
+        "KRB5CCNAME": "API:x"
       },
       "fixture": "kerberos"
     },

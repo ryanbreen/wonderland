@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "http2" in ./stream-listens-for-http2:6
+{prog}: configuration file ./stream-listens-for-http2 test failed

@@ -17,15 +17,18 @@ mod conn;
 mod content;
 mod dav;
 mod directives;
+mod door;
 mod fastcgi;
 mod geo;
 mod grpc;
+mod hello;
 mod inner;
 mod lex;
 mod limits;
 mod links;
 mod listen;
 mod log;
+mod mailing;
 mod master;
 mod memcached;
 mod mp4;
@@ -47,6 +50,7 @@ mod request;
 mod resolver;
 mod saving;
 mod serve;
+mod session;
 mod sessions;
 mod signals;
 mod slice;
@@ -262,7 +266,9 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                  --with-http_stub_status_module --with-http_sub_module \
                  --with-http_gzip_static_module --with-http_gunzip_module \
                  --with-http_secure_link_module --with-http_random_index_module \
-                 --with-http_dav_module --with-http_addition_module --with-http_slice_module"
+                 --with-http_dav_module --with-http_addition_module --with-http_slice_module \
+                 --with-stream --with-stream_ssl_module --with-stream_ssl_preread_module \
+                 --with-stream_realip_module --with-mail --with-mail_ssl_module"
             );
         }
         if asked.help {
@@ -340,7 +346,7 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         read::HOLDS => (holds.borrow_mut())(),
         text => first.tell(level, text),
     };
-    let (config, dump) = match read::configuration(&ways, zone(), None, &tell) {
+    let (config, dump) = match read::configuration(&ways, zone(), (None, None), &tell) {
         Ok(read) => read,
         Err(Fault::Here(text)) => return fail(&first, Level::Emerg, &text),
         Err(Fault::Placed(level, text)) => return fail(&first, level, &text),

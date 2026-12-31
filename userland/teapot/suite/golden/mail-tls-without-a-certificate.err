@@ -1,0 +1,2 @@
+{prog}: [emerg] no "ssl_certificate" is defined for the "starttls" directive in ./mail-tls-without-a-certificate:9
+{prog}: configuration file ./mail-tls-without-a-certificate test failed

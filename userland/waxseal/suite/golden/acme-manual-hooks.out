@@ -1,0 +1,22 @@
+Account registered.
+Requesting a certificate for site.test and www.site.test
+Hook '--manual-auth-hook' for site.test ran with output:
+ ask site.test of site.test,www.site.test, 1 more
+Hook '--manual-auth-hook' for www.site.test ran with output:
+ ask www.site.test of site.test,www.site.test, 0 more
+
+waxseal failed to authenticate some domains (authenticator: manual). The Certificate Authority reported these problems:
+  Domain: site.test
+  Type:   connection
+  Detail: Nobody answered the challenge
+
+  Domain: www.site.test
+  Type:   connection
+  Detail: Nobody answered the challenge
+
+Hint: The Certificate Authority failed to verify the challenge files created by the --manual-auth-hook. Ensure that this hook is functioning correctly. waxseal(1) says what such a hook gets.
+
+Hook '--manual-cleanup-hook' for site.test ran with output:
+ site.test was: ask site.test of site.test,www.site.test, 1 more
+Hook '--manual-cleanup-hook' for www.site.test ran with output:
+ www.site.test was: ask www.site.test of site.test,www.site.test, 0 more

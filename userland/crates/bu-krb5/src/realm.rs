@@ -57,7 +57,7 @@ impl Client {
     /// The tickets and the configuration that the environment names.
     pub fn new() -> Result<Self, Error> {
         let conf = Conf::load()?;
-        let caches = cache::find(&conf.cache()?)?;
+        let caches = cache::find(&conf.cache()?, &conf)?;
         Ok(Self { conf, caches })
     }
     #[cfg(test)]

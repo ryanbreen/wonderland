@@ -79,9 +79,14 @@ acme-revoke	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a7
 acme-revoke-kept	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-reconfigure	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-reconfigure-own-server	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-manual-hooks	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the same but for the end of the hint, where each names its own manual
+acme-manual-star	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the same but for the end of the hint, where each names its own manual
+acme-dns-standalone	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1
+acme-nginx	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the capture runs no programs from the folder of a case, and here one stands for the server; the original's messages are the same
+acme-apache	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the capture runs no programs from the folder of a case, and here one stands for the server; the original's messages are the same
 version	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the version of this program
 help	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the help of this program
-unsupported-command	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original takes back changes of a web server, for which there is no plug-in here
-unsupported-option	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original has this option
-unsupported-plugin	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original has this plug-in in a package of its own, and says the same without it
+rollback-nothing	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the original says so in other words, in its log
+unsupported-option	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the original has this option
+unsupported-plugin	sha256:b39fd1648feb72a0130087a1374a5d0afb83eff8a3842bc7c7a5f14807beaddc certbot	certbot 4.0.0-2+deb13u1; manual: the original has this plug-in in no package of Debian 13, and says the same without it
 bad-cert-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original goes to the server before it looks at the name
