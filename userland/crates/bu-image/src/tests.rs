@@ -130,3 +130,20 @@ fn an_image_that_somebody_has_is_refused() {
         assert!(wrong.to_string().contains(why), "{wrong}");
     }
 }
+
+#[test]
+fn a_journal_that_is_to_be_replayed_is_seen() {
+    let file = image("unclean", &[]);
+    let part = Part {
+        start: 4096,
+        size: 1 << 20,
+        kind: "ext4",
+    };
+    file.set_len(part.start + part.size).unwrap();
+    // dumpe2fs(8) names the bits of this word: filetype, needs_recovery, and extent.
+    for (word, expected) in [(0x42_u32, false), (0x46, true)] {
+        let place = part.start + 1024 + 96;
+        file.write_all_at(&word.to_le_bytes(), place).unwrap();
+        assert_eq!(is_unclean(&file, &part).unwrap(), expected);
+    }
+}

@@ -316,7 +316,7 @@ The other end of the system's bus has to be root, or the account messagebus or d
 
 ## Limits
 
-`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and a command that would change something there is refused. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. A command that would change something in a file system that the running system can only read is refused. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
 
 `--image` refuses an image that is in use: one that another program has locked, as a virtual machine does with its disk, or that a loop device shows, and a disk that is mounted, or a partition of which is. Several commands can read one at a time, also where a loop device shows it that takes no writes. When the file system was not unmounted, and its journal is to be replayed, a command can read it, and one that would change something is refused: mount it once first, or run [fsck(8)](fsck.md) on it.
 

@@ -176,7 +176,7 @@ This is about Breenix. A line that a service prints has no level, and counts as 
 .SH LIMITS
 With systemd, nothing here makes or checks the seals of files, so \-\-setup\-keys and \-\-verify\-key are refused, because the published format of the files leaves out how the keys are made. \-\-verify checks without a key that the seals are all there and in their order.
 .PP
-\-\-image mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is \-\-image\-policy, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and \-\-vacuum\-* are refused there.
+\-\-image mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is \-\-image\-policy, because nothing here checks how an image is protected. \-\-vacuum\-* are refused in a file system that the running system can only read.
 .PP
 \-\-image refuses an image that is in use: one that another program has locked, as a virtual machine does with its disk, or that a loop device shows, and a disk that is mounted, or a partition of which is. Several commands can read one at a time, also where a loop device shows it that takes no writes. When the file system was not unmounted, and its journal is to be replayed, a command can read it, and one that would change something is refused: mount it once first, or run fsck(8) on it.
 .PP

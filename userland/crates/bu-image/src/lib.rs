@@ -22,7 +22,7 @@ use std::{
         fd::{AsFd, AsRawFd},
         unix::{
             ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+            fs::{FileExt, FileTypeExt, MetadataExt, OpenOptionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -338,26 +338,43 @@ fn mount(path: &Path, write: bool) -> Result<Image, String> {
     }
     // A file system that wants to write before it can be read was not unmounted. Whether what its
     // journal has is still good is for whoever knows where the image comes from.
+    let unclean = || {
+        failed(&format!(
+            "its {} was not unmounted, and has a journal that is to be replayed first: mount it once, or run fsck on it",
+            part.kind
+        ))
+    };
+    if is_unclean(&file, &part).map_err(wrong)? {
+        return Err(unclean());
+    }
     match shown_only.mount(part.kind, READ_ONLY, "") {
         Ok(()) => unmount(OsStr::new(PLACE), 0).map_err(wrong)?,
-        Err(e) if is_refused(&e) => {
-            return Err(failed(&format!(
-                "its {} was not unmounted, and has a journal that is to be replayed first: mount it once, or run fsck on it",
-                part.kind
-            )))
-        }
+        Err(e) if is_refused(&e) => return Err(unclean()),
         // The mount for writing tells what is wrong.
         Err(_) => {}
     }
     drop(shown_only);
     device(true)?.mount(part.kind, 0, "").map_err(unusable)?;
     let image = Image(file);
-    // A kernel can mount what it only knows to read, as Breenix does with a journal of ext4.
+    // A kernel can mount what it only knows to read.
     if !is_writable().map_err(wrong)? {
         let why = format!("this system can only read its {}", part.kind);
         return Err(failed(&why));
     }
     Ok(image)
+}
+
+/// Whether an ext3 or ext4 says that its journal is to be replayed, as dumpe2fs(8) shows it with
+/// needs_recovery. Not every kernel refuses to show one of these without a replay.
+fn is_unclean(file: &File, part: &Part) -> io::Result<bool> {
+    const NEEDED: u64 = 1024 + 96;
+    const RECOVERY: u32 = 1 << 2;
+    if !matches!(part.kind, "ext3" | "ext4") {
+        return Ok(false);
+    }
+    let mut needed = [0; 4];
+    file.read_exact_at(&mut needed, part.start + NEEDED)?;
+    Ok(u32::from_le_bytes(needed) & RECOVERY != 0)
 }
 
 /// What a mount says of a device that takes no writes and would need one.
