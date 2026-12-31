@@ -508,6 +508,7 @@ fn pick(run: &Run) -> Result<Kind, Failure> {
         return Ok(kind);
     }
     if let Some(plugin) = run.options.text("authenticator") {
+        crate::obtain::known(plugin)?;
         return Err(Failure::Plain(format!(
             "The plugin {plugin} gets certificates, and installs them in no web server. To get one \
              without that, run \"{0} certonly\", as in\n\n    {0} certonly -a {plugin}\n\nTo install \

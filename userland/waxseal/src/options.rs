@@ -338,11 +338,8 @@ impl Options {
                  '{plugin}'"
             ));
         }
-        let known = match key {
-            "installer" => crate::site::Kind::named(plugin).is_some(),
-            _ => crate::obtain::plugins().any(|(own, _)| own == plugin),
-        };
-        if !known {
+        // Whoever needs what answers the challenges says it if there is none of that name.
+        if key == "installer" && crate::site::Kind::named(plugin).is_none() {
             return plain(format!(
                 "The requested {plugin} plugin does not appear to be installed"
             ));
