@@ -47,5 +47,18 @@ modules of the running kernel, so the cases ran where that kernel had an index
 with the same aliases as the fixture's `modules.alias`, and no hwdb, which would
 name the vendor of the board.
 
+## Older parts, and other ways to read
+
+`fixtures/ways.json` has dumps whose registers were drawn at random, for parts that
+are rare today: `older` has AGP, PCI-X, HyperTransport, Enhanced Allocation, and virtio
+capabilities, and `newer` has extended capabilities such as root complex links, resizable
+regions, and lane margins. `map` has buses that overlap and cross. The other files are a
+list packed with gzip, a table of modules, the names that an earlier run kept, and two
+functions as the kernel's files show them, which `-A` and `-p` read.
+
+The expected output of the dumps came from the reference, with `-O hwdb.disable=1`
+where the hardware database of the image would add a name. No case asks a name server:
+a unit test has one of its own.
+
 The invalid option case checks the original byte in the diagnostic. The final
 blank line in verbose output belongs to the capture.

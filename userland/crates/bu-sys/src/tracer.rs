@@ -162,14 +162,21 @@ struct Piece {
     length: usize,
 }
 
-/// Read the memory of a thread from an address on, as far as it can be read, and return how much that was.
-pub fn read_memory(thread: i32, address: u64, bytes: &mut [u8]) -> usize {
+/// Read the memory of a thread in one request, which any thread of the tracer may make, and return how much could be read.
+/// There is nothing where only the thread that traces may ask, word by word.
+pub fn read_memory_at_once(thread: i32, address: u64, bytes: &mut [u8]) -> Option<usize> {
     let ours = Piece { address: bytes.as_mut_ptr() as usize, length: bytes.len() };
     let theirs = Piece { address: address as usize, length: bytes.len() };
     let args = [thread as usize, &raw const ours as usize, 1, &raw const theirs as usize, 1, 0];
     // SAFETY: process_vm_readv(2) reads the two live records, and writes at most the bytes that `ours` gives it. The
     // kernel checks the address in the other process.
-    if let Ok(count) = unsafe { call(number::PROCESS_VM_READV, args) } {
+    unsafe { call(number::PROCESS_VM_READV, args) }.ok()
+}
+
+/// Read the memory of a thread from an address on, as far as it can be read, and return how much that was. Only the thread
+/// that traces can do it.
+pub fn read_memory(thread: i32, address: u64, bytes: &mut [u8]) -> usize {
+    if let Some(count) = read_memory_at_once(thread, address, bytes) {
         return count;
     }
     // A thread that lets nobody read it in this way (prctl(2), PR_SET_DUMPABLE) can still be asked word by word. The
@@ -204,9 +211,16 @@ fn register_set(thread: i32, write: bool, kind: usize, bytes: *mut u8, length: u
     let piece = Piece { address: bytes as usize, length };
     let request = if write { 0x4205 } else { 0x4204 };
     let args = [request, thread as usize, kind, &raw const piece as usize, 0, 0];
-    // SAFETY: both callers below give a live array of `length` bytes. The kernel reads or writes at most
+    // SAFETY: the callers below give a live array of `length` bytes. The kernel reads or writes at most
     // that much of it, and then the length in the live record.
     unsafe { call(number::PTRACE, args) }.map(drop)
+}
+
+/// The registers of a stopped thread, in the order of struct user_regs_struct.
+pub fn registers(thread: i32) -> io::Result<Vec<u64>> {
+    let mut registers: Registers = [0; size_of::<Registers>() / 8];
+    register_set(thread, false, NT_PRSTATUS, registers.as_mut_ptr().cast(), size_of::<Registers>())?;
+    Ok(registers.to_vec())
 }
 
 fn change(thread: i32, change: impl FnOnce(&mut Registers)) -> io::Result<()> {
@@ -304,6 +318,19 @@ pub fn wait(hang: bool, times: Option<&mut Times>) -> io::Result<Option<(i32, Ev
         *times = Times { user: time(0), system: time(2) };
     }
     Ok((thread != 0).then(|| (thread as i32, event(status))))
+}
+
+/// Wait like [`wait`], but only look. If the thread that comes next has ended, its ID is the result: the kernel still tells
+/// of it until `wait` returns it.
+pub fn next_ended(hang: bool) -> io::Result<Option<i32>> {
+    // WNOWAIT, WEXITED, and WSTOPPED, with __WALL and WNOHANG as above.
+    let options = 0x4100_0006 | usize::from(!hang);
+    // siginfo_t: the reason is in the third number, and the ID in the fifth.
+    let mut info = [0i32; 32];
+    // SAFETY: waitid(2) writes one siginfo_t, which is 128 bytes, to the live array.
+    unsafe { call(number::WAITID, [0, 0, info.as_mut_ptr() as usize, options, 0, 0]) }?;
+    // CLD_EXITED, CLD_KILLED, and CLD_DUMPED.
+    Ok(matches!(info[2], 1..=3).then_some(info[4]))
 }
 
 #[cfg(test)]

@@ -9,6 +9,9 @@ infocmp \- print or compare terminal descriptions
 .RB [ \-B
 .IR directory ]
 .RI [ terminal " ...]"
+.br
+.B infocmp \-F
+.RI [ option " ...] " file " " file
 .SH DESCRIPTION
 Print the compiled description of a terminal as terminfo source. Without a name, take the terminal in TERM.
 .PP
@@ -38,6 +41,18 @@ The numbers and strings that none has.
 .TP
 .B \-u
 The first terminal as a source that builds on the others: what it changes, what it cancels, and a use= for each of them.
+.TP
+.B \-F
+How two files of descriptions in source form differ. A file of
+.B \-
+is standard input. Two descriptions belong together when they share a name; the text at the end of the names does not count. Those that belong to more than one are named on standard error. Then come those that only one file has, those that say the same, and the differences of the others. What a description takes from another with use= is not filled in: a
+.B use:
+line shows where the two name others. The same ones in another order are no difference, although the first of them that has a capability gives it. A
+.B ?
+is a flag that a description cancels. The capabilities always have their terminfo names, and their order.
+.TP
+.B \-i
+What the strings do that start and reset the terminal: is1 to is3, rs1 to rs3, smcup, rmcup, smkx, and rmkx. Each part is shown in braces, by the capability that sends the same, or else by what the standards call it: SGR for colors and looks, ECMA and DEC for modes that are set (+) or reset (\-), and names such as RIS and DECSTR. What has no name is printed as it is. Of several terminals the first is explained.
 .TP
 .B \-I
 Terminfo, by the order of the long names. This also prints what only termcap had, such as OTbs.
@@ -74,7 +89,9 @@ The tables in C that
 names. Both options may be given. The numbers are of type short, or of type int if one of them is above 32767.
 .TP
 .BI \-Q " n"
-The compiled entry in hexadecimal (1), base64 (2), or both (3).
+The compiled entry in hexadecimal (1), base64 (2), or both (3). It is whole with
+.B \-u
+too, for a compiled entry builds on no other.
 .TP
 .BR \-x ", " \-a
 Also capabilities that no table names.
@@ -144,18 +161,21 @@ Take your terminal's description to a system that does not know it:
 .nf
     infocmp \-x | ssh host 'tic \-x \-o ~/.terminfo \-'
 .fi
+What a terminal is sent at its start:
+.PP
+.nf
+    infocmp \-i xterm
+.fi
 .SH LIMITS
+With
 .BR \-i ,
-which explains the strings that start and reset a terminal, and
-.BR \-F ,
-which compares two sources, are refused. So is
-.B \-Q
-with
-.BR \-u .
+a mode is followed by the next part of the string: {DEC+1049} stands alone, where the reference goes on with some of its digits. A file that
+.B \-F
+cannot read, or fewer than two files, ends it with status 1.
 .PP
 With
 .BR \-L ,
-a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+a backslash is printed twice, as in the source, so that it reads back as the same.
 .PP
 With
 .BR "\-R HP" ,
@@ -167,11 +187,11 @@ or
 .BR AIX ,
 bs is left out, which those systems did not have. With
 .BR "\-R AIX" ,
-box1 has the characters of the terminal, while the reference writes a wrong one for mach-gnu and mach-gnu-color.
+box1 has the characters of the terminal, also for mach-gnu and mach-gnu-color.
 .PP
 With
 .B \-x
-and more than two terminals, the reference mixes up the capabilities that no table names, or crashes. Here each is compared as the others are.
+and more than two terminals, the capabilities that no table names are compared as the others are.
 .PP
 With
 .B \-C
@@ -181,13 +201,13 @@ the length that a warning tells can be some bytes less than the reference's.
 .PP
 A quotation mark or a backslash in a terminal's names is written as an escape by
 .BR \-E ,
-so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
+so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one.
 .PP
 With
 .BR \-u ,
-a number is printed when an earlier one of the others cancels it and a later one has it. The reference leaves it out, and the source then compiles without it.
+a number is printed when an earlier one of the others cancels it and a later one has it, so that the source compiles to the same entry.
 .PP
-Every description in TERMINFO_DIRS is read; the reference reads only the first.
+Every description in TERMINFO_DIRS is read.
 .SH SEE ALSO
 .BR infotocap (1),
 .BR tic (1),

@@ -31,7 +31,7 @@ fn row(o: &Options, text: &str, width: usize) -> Line {
 
 const KEYS: [&str; 19] = [
     "  ~l t m~      Load, processors, and memory: as text, bars, blocks, or not at all",
-    "  ~1~          Each processor, or all in one (2 and 3, by memory node, are missing)",
+    "  ~1 2 3~      Each processor, each memory node, or one node and its processors",
     "  ~4 ! 5~      Processors side by side, added up, and by the kind of core",
     "  ~I 0 B Z~    Share of one processor or of all, zeros, bold text, and colors",
     "  ~e E ^E~     Units of memory for tasks and for the summary, and of time",

@@ -1,0 +1,6 @@
+close(99)                               = -1 EBADF (Bad file descriptor)
+Tip 1: -Z shows only the calls that fail, and so where to look first.
+
+    strace -f -Z ./configure
+
+More is in the manual page strace(1).

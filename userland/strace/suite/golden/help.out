@@ -42,12 +42,16 @@ How it looks:
   -X FORMAT                   constants: raw, abbrev, or verbose
   -y, -yy, -e decode-fds=SET  tell what descriptors are
   -Y, --decode-pids=comm      tell the names of processes
+  --decode-pids=pidns         tell the process IDs that strace itself sees
   -e read=SET, -e write=SET   show all data of these descriptors
   -t, -tt, -ttt               the time of day, with microseconds, or since 1970
   -r, --relative-timestamps   the time since the line before
   -T, --syscall-times         the time that each call took
   -i, --instruction-pointer   where in the program each call is
   -n, --syscall-number        the number of each call
+  -k, --stack-trace           the functions that lead to each call
+  --stack-trace-frame-limit=NUMBER
+                              at most this many of them (256)
   --always-show-pid           the process ID, even of a single process
   -q, -qq, -qqq, -e quiet=SET leave messages out
 
@@ -64,6 +68,7 @@ Changing calls:
      [:poke_exit=@argN=HEX,...][:when=FIRST[..LAST][+STEP]]
   -e fault=SET[:error=ERROR][:when=...]
 
+  --tips[=NUMBER][,full]      end with a tip about strace
   -d, --debug                 say what strace itself hears from the kernel
   -h, --help                  show this help and exit
   -V, --version               show the version and exit

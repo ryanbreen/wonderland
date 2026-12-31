@@ -1,0 +1,20 @@
+WARNING: Bus mapping can be reliable only with direct hardware access enabled.
+
+00:00.0 0600: 1111:0001 (rev 02)
+00:01.0 0604: 1111:0002 (rev 01)
+## 00:01.0 is a bridge from 00 to 01-02
+00:02.0 0200: 1af4:1041 (rev 01)
+00:1f.0 0c03: 1111:0003
+00:1f.3 0c99: 1111:0009
+01:00.0 0604: 2222:0010
+## 01:00.0 is a bridge from 01 to 02-02
+01:03.0 0108: 3333:0010 (rev 5a)
+02:00.0 0300: 2222:0011
+
+Summary of buses:
+
+00: Primary host bus
+	01.0 Bridge to 01-02
+01: Entered via 00:01.0
+	00.0 Bridge to 02-02
+02: Entered via 01:00.0

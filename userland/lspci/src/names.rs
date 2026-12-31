@@ -1,16 +1,30 @@
 //! Names from the system's pci.ids(5) list, and the spelling of a code with
 //! or without one. A code is bare hexadecimal digits with a single -n, and
 //! follows its name in brackets with two.
-use std::collections::HashMap;
+use crate::{lookup::Lookup, read::Function};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::Path,
+};
 
 /// Where Debian and the systems that follow the hwdata package put the list.
-pub const LISTS: [&str; 2] = ["usr/share/misc/pci.ids", "usr/share/hwdata/pci.ids"];
+pub const LISTS: [&str; 4] = [
+    "usr/share/misc/pci.ids.gz",
+    "usr/share/misc/pci.ids",
+    "usr/share/hwdata/pci.ids.gz",
+    "usr/share/hwdata/pci.ids",
+];
 
-#[derive(PartialEq, Eq, Hash)]
-enum Key {
+/// What a name belongs to, by its codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Key {
     Vendor(u16),
     Device(u16, u16),
     Board(u16, u16, u16, u16),
+    /// A board that has its name on whichever chip it is. Only the network and the file of
+    /// what it said have these.
+    AnyBoard(u16, u16),
     Class(u8),
     Subclass(u16),
     Interface(u16, u8),
@@ -88,6 +102,35 @@ fn line(text: &str, above: Above) -> Option<(Key, &str, Above)> {
     Some((Key::Vendor(vendor), name, Above::Vendor(vendor, None)))
 }
 
+/// The bytes of a list, which may be packed with gzip.
+pub fn read(file: &Path) -> io::Result<Vec<u8>> {
+    let text = fs::read(file)?;
+    if !text.starts_with(b"\x1f\x8b") {
+        return Ok(text);
+    }
+    let mut out = Bounded(Vec::new());
+    let mut work = Default::default();
+    bu_flate::decode(&mut &text[..], &mut out, bu_flate::Format::Gzip, &mut work)?;
+    Ok(out.0)
+}
+
+/// A list is not longer than this, whatever a packed one says.
+const MOST: usize = 64 << 20;
+
+struct Bounded(Vec<u8>);
+impl io::Write for Bounded {
+    fn write(&mut self, part: &[u8]) -> io::Result<usize> {
+        if self.0.len() + part.len() > MOST {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(part);
+        Ok(part.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Names {
     /// Read a list, or say which line of it is not in the list's format.
     pub fn new(mode: Mode, list: &[u8]) -> Result<Self, usize> {
@@ -103,6 +146,50 @@ impl Names {
             above = now;
         }
         Ok(Self { mode, names })
+    }
+
+    /// Look up the names of these functions that the list does not have, or with `anyway`
+    /// also those that it has. With `details` they are those that -v shows too.
+    pub fn learn<'a>(
+        &mut self,
+        functions: impl Iterator<Item = &'a Function>,
+        lookup: &mut Lookup,
+        (anyway, details): (bool, bool),
+    ) {
+        if self.mode == Mode::Numbers {
+            return;
+        }
+        let mut asked = HashSet::new();
+        for f in functions {
+            let (class, (vendor, device)) = (f.word(10), f.chip());
+            let mut wanted = vec![
+                vec![Key::Subclass(class), Key::Class((class >> 8) as u8)],
+                vec![Key::Vendor(vendor)],
+                vec![Key::Device(vendor, device)],
+            ];
+            if details {
+                wanted.push(vec![Key::Interface(class, f.raw[9])]);
+                if let Some((maker, board)) = f.board() {
+                    let own = Key::Board(vendor, device, maker, board);
+                    wanted.push(vec![Key::Vendor(maker)]);
+                    wanted.push(vec![own, Key::AnyBoard(maker, board)]);
+                }
+            }
+            // The first of the keys that has a name is the one that is shown.
+            for keys in wanted {
+                for key in keys {
+                    let had = self.names.contains_key(&key);
+                    if (!had || anyway) && asked.insert(key) {
+                        if let Some(name) = lookup.name(&key) {
+                            self.names.insert(key, name);
+                        }
+                    }
+                    if self.names.contains_key(&key) {
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     fn get(&self, key: Key) -> Option<&str> {
@@ -152,6 +239,7 @@ impl Names {
     /// The board's own name, or the chip's when the board carries its codes.
     fn board_name(&self, chip: (u16, u16), board: (u16, u16)) -> Option<&str> {
         self.get(Key::Board(chip.0, chip.1, board.0, board.1))
+            .or_else(|| self.get(Key::AnyBoard(board.0, board.1)))
             .or_else(|| {
                 (chip == board)
                     .then(|| self.get(Key::Device(chip.0, chip.1)))

@@ -1,7 +1,7 @@
 //! The registers that -vv adds below each capability. PCI PM 1.2 section 3.2,
 //! PCI Local Bus 3.0 section 6.8, PCI Express Base 6.0 chapter 7, and Serial
 //! ATA AHCI 1.3.1 section 2.4. Offsets are in bytes from the capability.
-use crate::{read::Function, vpd};
+use crate::{newer, older, read::Function, vpd};
 use std::io::{self, Write};
 
 type Out<'a> = &'a mut dyn Write;
@@ -48,6 +48,7 @@ pub fn capability(out: Out, f: &Function, at: usize) -> io::Result<()> {
     let control = f.word(at + 2);
     match f.raw[at] {
         1 if holds(8) => power(out, control, f.word(at + 4), f.raw[at + 6]),
+        2 => older::agp(out, f, at),
         3 => {
             let file = f.system.product.as_ref();
             match file.and_then(|file| std::fs::read(file).ok()) {
@@ -71,6 +72,16 @@ pub fn capability(out: Out, f: &Function, at: usize) -> io::Result<()> {
             }
             Ok(())
         }
+        7 => older::pci_x(out, f, at),
+        8 => older::hypertransport(out, f, at),
+        9 if virtio(f, at) && holds(16) => {
+            let (bar, offset, size) = (f.raw[at + 4], f.long(at + 8), f.long(at + 12));
+            write!(out, "\t\tBAR={bar} offset={offset:08x} size={size:08x}")?;
+            if f.raw[at + 3] == 2 && f.raw[at + 2] >= 20 && holds(20) {
+                write!(out, " multiplier={:08x}", f.long(at + 16))?;
+            }
+            writeln!(out)
+        }
         0x10 => express(out, f, at),
         0x11 if holds(12) => {
             for (name, at) in [("Vector table", at + 4), ("PBA", at + 8)] {
@@ -85,8 +96,16 @@ pub fn capability(out: Out, f: &Function, at: usize) -> io::Result<()> {
             writeln!(out, "\t\tAFCtrl: {}", marks(control, "FLR:16"))?;
             writeln!(out, "\t\tAFStatus: {}", marks(control, "TP:24"))
         }
+        0x14 => older::allocation(out, f, at),
         _ => Ok(()),
     }
+}
+
+/// Whether a maker's capability is where a virtual device has its registers (VIRTIO 1.2
+/// section 4.1.4).
+pub fn virtio(f: &Function, at: usize) -> bool {
+    let length = usize::from(f.raw[at + 2]);
+    f.word(0) == 0x1af4 && length >= 16 && at + length <= 256
 }
 
 /// Where a SATA host bus adapter keeps its index and data registers.
@@ -410,7 +429,7 @@ fn second_link(out: Out, kind: u32, shown: bool, have: u32, set: u32, state: u32
 
 /// The lines below an extended capability. `kind` is that of the function's
 /// Express capability.
-pub fn extended(out: Out, f: &Function, at: usize, kind: u32,) -> io::Result<()> {
+pub fn extended(out: Out, f: &Function, at: usize, kind: u32, places: bool) -> io::Result<()> {
     let holds = |size: usize| at + size <= f.known.min(4096);
     let long = |offset| f.long(at + offset);
     let word = |offset| u32::from(f.word(at + offset));
@@ -499,7 +518,10 @@ pub fn extended(out: Out, f: &Function, at: usize, kind: u32,) -> io::Result<()>
             writeln!(out, "\t\tPTMControl: {}", marks(set, "Enabled:0 RootSelected"))?;
             writeln!(out, "\t\tPTMEffectiveGranularity: {}", grain(set, "Unknown"))
         }
-        _ => Ok(()),
+        _ => {
+            let port = matches!(kind, ROOT | UPSTREAM | DOWNSTREAM);
+            newer::show(out, f, at, port, places)
+        }
     }
 }
 

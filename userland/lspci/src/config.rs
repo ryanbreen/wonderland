@@ -57,8 +57,10 @@ pub fn show(out: &mut dyn Write, f: &Function, names: &Names, shown: &Shown) -> 
     } else {
         flags(out, f, interrupt)?;
     }
-    if f.raw[15] & 0x80 != 0 {
-        writeln!(out, "\tBIST result: {:02x}", f.raw[15] & 15)?;
+    match f.raw[15] {
+        0xc0.. => writeln!(out, "\tBIST is running")?,
+        test @ 0x80.. => writeln!(out, "\tBIST result: {:02x}", test & 15)?,
+        _ => {}
     }
     let resources = f.system.resources.as_deref();
     let resources = resources.filter(|_| !shown.registers);
@@ -473,7 +475,7 @@ fn capabilities(
         Ending::Broken(at) => writeln!(out, "\tCapabilities: [{at:02x}] <chain broken>")?,
     }
     if extends {
-        extended(out, f, express, shown.verbose > 1)?;
+        extended(out, f, express, shown.verbose)?;
     }
     Ok(())
 }
@@ -488,7 +490,7 @@ fn capability(f: &Function, at: usize, names: &Names, long: bool) -> String {
     match f.raw[at] {
         0 => "Null".into(),
         1 => format!("Power Management version {}", control & 7),
-        2 => format!("AGP version {}.{}", low >> 4, low & 15),
+        2 => format!("AGP version {:x}.{:x}", low >> 4, low & 15),
         3 => "Vital Product Data".into(),
         4 => format!(
             "Slot ID: {} slots, First{}, chassis {high:02x}",
@@ -507,7 +509,7 @@ fn capability(f: &Function, at: usize, names: &Names, long: bool) -> String {
         7 if f.header() == 1 => "PCI-X bridge device".into(),
         7 => "PCI-X non-bridge device".into(),
         8 => format!("HyperTransport: {}", hypertransport(control)),
-        9 if f.word(0) == 0x1af4 && low >= 16 => format!(
+        9 if registers::virtio(f, at) => format!(
             "Vendor Specific Information: VirtIO: {}",
             match high {
                 1 => "CommonCfg",
@@ -532,7 +534,7 @@ fn capability(f: &Function, at: usize, names: &Names, long: bool) -> String {
         0x0e => "AGP3 <?>".into(),
         0x0f => "Secure device <?>".into(),
         0x10 => {
-            let number = (control >> 4) & 15;
+            let (number, message) = (control >> 4 & 15, control >> 9 & 31);
             let version = match long {
                 true => format!("(v{}) ", control & 15),
                 false => String::new(),
@@ -548,7 +550,6 @@ fn capability(f: &Function, at: usize, names: &Names, long: bool) -> String {
                 9 => "Root Complex Integrated Endpoint",
                 10 => "Root Complex Event Collector",
                 _ => {
-                    let message = control >> 9;
                     return format!("Express {version}Unknown type {number}, IntMsgNum {message}");
                 }
             };
@@ -556,7 +557,7 @@ fn capability(f: &Function, at: usize, names: &Names, long: bool) -> String {
                 4 | 6 | 8 => format!(" (Slot{})", sign(0x100)),
                 _ => String::new(),
             };
-            format!("Express {version}{kind}{slot}, IntMsgNum {}", control >> 9)
+            format!("Express {version}{kind}{slot}, IntMsgNum {message}")
         }
         0x11 => format!(
             "MSI-X: Enable{} Count={} Masked{}",
@@ -588,7 +589,7 @@ fn hypertransport(control: u16) -> String {
         8 => "Switch",
         16 => "Interrupt Discovery and Configuration",
         17 => {
-            return format!("Revision ID: {:x}.{:02x}", control >> 5 & 7, control & 31);
+            return format!("Revision ID: {}.{:02}", control >> 5 & 7, control & 31);
         }
         18 => "UnitID Clumping",
         19 => "Extended Configuration Space Access",
@@ -611,7 +612,8 @@ fn hypertransport(control: u16) -> String {
 
 // PCI Express Base 5.0 section 7.6.3: a header of an ID, a version, and the
 // next offset. The 16-byte headers of section 7.9 carry the maker's own ID.
-fn extended(out: &mut dyn Write, f: &Function, express: Option<usize>, long: bool) -> io::Result<()> {
+fn extended(out: &mut dyn Write, f: &Function, express: Option<usize>, verbose: usize) -> io::Result<()> {
+    let long = verbose > 1;
     let kind = express.map_or(0, |at| u32::from(f.word(at + 2)) >> 4 & 15);
     let mut seen = [false; 1024];
     let mut at = 256;
@@ -662,7 +664,7 @@ fn extended(out: &mut dyn Write, f: &Function, express: Option<usize>, long: boo
             },
         }
         if long {
-            registers::extended(out, f, at, kind)?;
+            registers::extended(out, f, at, kind, verbose > 2)?;
         }
         at = (header >> 20 & 0xffc) as usize;
         if at < 256 {

@@ -117,7 +117,8 @@ Read FILE, or the daily file of that folder.
 .TP
 .B \-o [FILE]
 Show the samples and also append them to FILE, or to the daily file. The file holds
-every counter, not only those of the reports.
+every counter, not only those of the reports. When another collector has locked the file for
+10 seconds, a message says that the sample is not added, and the report goes on.
 .TP
 .B \-D
 Name a new daily file saYYYYMMDD rather than saDD.
@@ -153,14 +154,18 @@ UTC makes the days of the daily files those of UTC.
 .B SA_DIR
 The folder of the daily files, in place of /var/log/sysstat.
 .SH FILES OF SYSSTAT
-A data file that sar or sadc of sysstat 12 wrote, as in Debian 13, is read like one of
+A data file that sar or sadc of sysstat 11.7 to 12.7 wrote, as in Debian 13, is read like one of
 Wonderland. No description of these files is published, and what is known of them comes
 from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are
 refused with an error:
 .IP \(bu 2
-those in the form of another version, whose number in the first line of the original's
+those of an older version, which
+.B sadf \-c
+converts,
+.IP \(bu 2
+those of a newer version, if the number of their form is not 0x2175, as
 .B sadf \-H
-is not 0x2175,
+prints it,
 .IP \(bu 2
 those of a system with longs of 4 bytes, and
 .IP \(bu 2
@@ -172,9 +177,11 @@ others are shown.
 Such a file has the numbers of the disks and not their names. The names are those that the
 numbers have on the system that reads the file, or else those of the kernel's fixed numbers,
 or else as in dev259\-0.
-.SH LIMITS
-sar does not add to a file of sysstat with \-o, which is an error.
 .PP
+On Linux \-o writes such a file too, and adds to one, as
+.BR sadc (8)
+says.
+.SH LIMITS
 \-\-sadc, which prints where the original finds its collector, is refused: here sar
 collects by itself. With \-o the options of sadc \-S are not needed.
 .PP
@@ -204,6 +211,8 @@ Where a file is damaged, or ends within a sample because the disk was full, sar 
 what comes before that, and then an error. A sample that does not fit on the disk is
 taken out again, so that later ones can follow. A table of interrupts that names many more
 processors than it counts is damage too.
+.PP
+A report that \-o had nothing for in its first sample is not in the file.
 .SH HOSTS
 A report that a system has no counters for is an error that names the report. If other
 reports remain, sar shows those, and \-A and the keyword ALL leave such reports out. A

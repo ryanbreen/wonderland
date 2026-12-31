@@ -47,6 +47,8 @@ struct Options {
     suppress_zero: bool,
     windows: [Window; 4],
     current: usize,
+    /// The memory node that `3` chose, for all windows.
+    node: Option<usize>,
     alternate: bool,
     /// The lines for `Y`, as they are in the settings file.
     entries: Vec<Vec<u8>>,

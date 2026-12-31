@@ -36,7 +36,7 @@ cronnext [-sa] [-i USERS] [-e USERS] [-t START] [-q END] [-j TEXT] [-lcf]
          [TABLE ...]
 ```
 
-Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Without a TABLE, the installed ones count: `/etc/crontab`, the files in `/etc/cron.d`, and the personal ones in `/var/spool/cron/crontabs` of accounts that exist. Files whose name starts with a period or a number sign, or ends with a tilde, `.rpmorig`, `.rpmnew`, or `.rpmsave`, are left out.
+Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Without a TABLE, the installed ones count: `/etc/crontab`, the files in `/etc/cron.d`, and the personal ones in `/var/spool/cron/crontabs` of accounts that exist. Files whose name starts with a period or a number sign, or ends with a tilde, `.rpmorig`, `.rpmnew`, `.rpmsave`, or one of the ends that [crond(8)](crond.md) lists for dpkg, are left out, as crond leaves them out.
 
 The owner of an installed personal table is its user. A named TABLE is read as a personal one, wherever it is, and its owner is its name as given.
 
@@ -81,7 +81,7 @@ Searches stop after eight years without a match.
 
 Four answers differ from cronie's, whose cronnext does not follow the daemon in the first three. A `CRON_TZ` assignment sets the time zone of the entries below it. When a day field is a step after an asterisk, such as \*/2, both day fields must match. After a change of the clock, a job of a later month is not an hour late. And a job whose command starts with a minus sign, such as `"5 4 * * * -b"` or `"@hourly -c"`, counts, while cronie's takes the line for a mistake.
 
-crond and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and crond reads only the files in `/etc/cron.d` whose names have no period.
+[cron(8)](cron.md) and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and cron reads only the files in `/etc/cron.d` whose names have no period. [crond(8)](crond.md) takes them all.
 
 ## Related
 

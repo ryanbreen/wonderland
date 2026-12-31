@@ -9,9 +9,9 @@ Compared with **htop 3.4.1**, the version in Debian 13, in all of its [66 test c
 **[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Mouse](#mouse) · [Setup](#setup) · [Colors](#colors) · [Columns](#columns) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys](#keys) · [Mouse](#mouse) · [Setup](#setup) · [Colors](#colors) · [Columns](#columns) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -90,6 +90,12 @@ An option overrides the setup. It alone does not have the setup written, but whe
 
 - **`-V`**, **`--version`**\
   Print the version.
+
+## Limits
+
+A terminal without a way to move the cursor, such as `TERM=dumb`, is refused. The last 100,000 lines of a trace are kept, and lines that come faster than the terminal takes them are left out and counted, so that the process never waits for htop. A trace ends when htop is suspended. An environment of more than 6 MiB, which no program can get but a process can claim, is not shown. lsof is given up after 10 seconds, and systemctl after 2. Below some 100 to 200 levels, the branches of the tree stay at one depth.
+
+The meter for graphics processors and their columns show what drivers write to `/proc/PID/fdinfo`, which the one of NVIDIA does not. There is no pcp-htop, which shows the measures of Performance Co-Pilot, and no option `--drop-capabilities`, which the original has where it is built with it.
 
 ## Keys
 
@@ -238,6 +244,8 @@ Main shows these columns. The setup offers more, and htop `-s` help lists them a
 
 The screen I/O shows what a process reads from disks and writes to them in a second, and its priority there. Only root sees these figures for the processes of others.
 
+The columns `PERCENT_CPU_DELAY`, `PERCENT_IO_DELAY`, and `PERCENT_SWAP_DELAY` (CPUD%, IOD%, and SWPD%) show the share of the time since the last refresh that a process waited for a processor, for a disk, and for memory to come back from swap. They are those of its first thread, and each other thread has its own. Linux gives them to root, or to a program with `CAP_NET_ADMIN` outside of user namespaces. To anybody else they are N/A. It counts the time for disks and swap only for processes that begin while the setting kernel.task\_delayacct is 1. Until then they are 0.0.
+
 ## Files
 
 - **`~/.config/htop/htoprc`**\
@@ -278,17 +286,11 @@ Other than the original, htop shows a new order, tree, or set of rows at once an
 
 The name of a process and its command line can hold anything. Control characters, and those that turn the direction of a text round, are shown as a sign, so they do nothing to the terminal.
 
-## Limits
-
-A terminal without a way to move the cursor, such as `TERM=dumb`, is refused. The last 100,000 lines of a trace are kept, and lines that come faster than the terminal takes them are left out and counted, so that the process never waits for htop. A trace ends when htop is suspended. An environment of more than 6 MiB, which no program can get but a process can claim, is not shown. lsof is given up after 10 seconds, and systemctl after 2. Below some 100 to 200 levels, the branches of the tree stay at one depth.
-
-The meter for graphics processors and their columns show what drivers write to `/proc/PID/fdinfo`, which the one of NVIDIA does not. The columns for time spent waiting (CPUD%, IOD%, and SWPD%) show N/A, because the kernel gives those figures only to root over a socket, which htop does not open. There is no pcp-htop, which shows the measures of Performance Co-Pilot, and no option `--drop-capabilities`, which the original has where it is built with it.
-
 ## Where it works
 
 On macOS and FreeBSD htop reads the system without proc(5). A column or a meter that has no source there is not offered: shared memory, disks, control groups, pressure, and systemd, for instance. Unless htop runs as root, the sizes and times of other users' processes are N/A. a, i, Y, and the keys for autogroups ring the bell, and x says that it cannot tell. The kernel is process 0 there and takes no command, and one for a thread goes to its process.
 
-On Breenix, a meter without a file in `/proc` or `/sys` shows N/A or no figure.
+On Breenix, a meter without a file in `/proc` or `/sys` shows N/A or no figure. The columns for time spent waiting show N/A there, because its kernel does not tell it, as on macOS and FreeBSD.
 
 ## Related
 
