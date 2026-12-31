@@ -2,7 +2,7 @@
 //! of them count for a connection.
 use crate::{
     journal::note,
-    keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
+    keywords::{self, governs, Fault, Found, Keyword, Values, Verdict, Words},
     patterns, steps,
 };
 use bu_ssh::{
@@ -544,12 +544,12 @@ impl Config {
             let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
             return self.stop(line.into());
         }
-        // FreeBSD's own sshd asks PAM without the line too, and a rule there may keep somebody out.
-        if cfg!(target_os = "freebsd") && self.asks_for_pam() {
-            let line = "sshd: The configuration has no UsePAM line. That means yes on FreeBSD, but this sshd has no PAM.";
+        // FreeBSD's own sshd asks PAM without the line too, and no rules let nobody in.
+        if cfg!(target_os = "freebsd") && self.asks_for_pam() && !governs() {
+            let line = "sshd: The configuration has no UsePAM line. That means yes on FreeBSD, but the system has no rules of pam.d(5).";
             self.said.push(line.into());
-            let line = "sshd: Write UsePAM no to start it without the rules in /etc/pam.d/sshd, which are then not applied, \
-                        and PasswordAuthentication yes if people log in with passwords.";
+            let line = "sshd: Write UsePAM no to start it without them, and PasswordAuthentication yes if people log in with \
+                        passwords.";
             return self.stop(line.into());
         }
         Ok(())
@@ -625,7 +625,7 @@ impl Config {
     /// Whether the modules of pam.d(5) decide.
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     pub fn uses_pam(&self) -> bool {
-        self.asks_for_pam() && bu_login::pam::governs()
+        self.asks_for_pam() && governs()
     }
     /// Whether UsePAM is yes. On a system without rules the line is one of those with a warning,
     /// which do not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).

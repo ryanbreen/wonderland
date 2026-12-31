@@ -4,7 +4,6 @@
 //! The table is in the order of `-T`. The diagnostics are the original's,
 //! except for the values that it can carry out and this server cannot.
 use crate::{config::Startups, patterns};
-use bu_login::pam::governs;
 use bu_ssh::{
     algorithms::Family,
     ticket,
@@ -711,15 +710,23 @@ impl Keyword {
     }
 }
 
-/// It takes rules, which not every system has. On FreeBSD, whose own sshd asks PAM without the line,
-/// whoever writes it counts on the rules and modules there, which are not ours.
+/// Whether this system has rules of pam.d(5) for sshd. Those of FreeBSD have a form and modules of
+/// their own.
+pub fn governs() -> bool {
+    match cfg!(target_os = "freebsd") {
+        true => bu_pam::openpam::governs(std::path::Path::new("/")),
+        false => bu_login::pam::governs(),
+    }
+}
+/// It takes rules, which not every system has. Whoever writes the line on FreeBSD, whose own sshd
+/// asks PAM without it too, counts on them.
 fn pam(values: &[Vec<u8>]) -> Verdict {
     if values[0] == b"no" || governs() {
         Verdict::Done
     } else if cfg!(target_os = "freebsd") {
         Verdict::Stop(
-            "there is no PAM, and nothing in /etc/pam.d/sshd would count. Write UsePAM no in its place, \
-             and PasswordAuthentication yes if people log in with passwords"
+            "the system has no rules of pam.d(5). Write UsePAM no in its place, and \
+             PasswordAuthentication yes if people log in with passwords"
                 .into(),
         )
     } else {

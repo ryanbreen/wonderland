@@ -32,6 +32,7 @@ use crate::{
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
+    pam::CLASSES,
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
@@ -669,6 +670,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     let (pam, opened) = pam.map(|pam| pam.open(&mut account)).unzip();
     let (rules, barred) = match (&opened, &pam) {
         (None, _) => session::rules(&account),
+        (_, Some(Some(_))) if CLASSES => session::rules(&account),
         (_, Some(Some(_))) => (None, None),
         (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
     };

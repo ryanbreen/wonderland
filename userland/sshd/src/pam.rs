@@ -21,13 +21,20 @@ use bu_sys::{
     shell::{self, Limit},
     signal::{self, Itimerval, Sigaction, Timeval},
 };
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// What a module gets for the answer of a user who cannot log in. Nobody can type it.
 const NOBODYS: &[u8] = b"\n\r\x7f nobody's password \n";
 /// The variables that tell modules of the connection, and of the steps that are done.
 const CONNECTION: &[u8] = b"SSH_CONNECTION";
 const STEPS: &[u8] = b"SSH_AUTH_INFO_0";
+
+/// Whether the login class of a user, and no module, gives a session its limits, its mask, and its
+/// variables. The modules of FreeBSD only say who gets in.
+pub const CLASSES: bool = cfg!(target_os = "freebsd");
 
 /// The signals that end a connection.
 const ENDS: [i32; 4] = [signal::SIGTERM, signal::SIGHUP, signal::SIGINT, signal::SIGQUIT];
@@ -120,7 +127,11 @@ impl Pam {
     pub fn start(config: &Config, asker: &Asker, gate: &Gate) -> Result<Self, Code> {
         let service = config.word("pamservicename", Some(&asker.to));
         let service = String::from_utf8_lossy(service);
-        let mut handle = Handle::start("sshd", &service, Some(asker.user.as_bytes()))?;
+        let user = Some(asker.user.as_bytes());
+        let mut handle = match CLASSES {
+            true => Handle::start_on_freebsd(Path::new("/"), "sshd", &service, user)?,
+            false => Handle::start("sshd", &service, user)?,
+        };
         let peer = address(gate.ends.peer.ip());
         handle.set(Item::RemoteHost, Some(asker.to.host().unwrap_or(peer.as_bytes())));
         // There is no terminal yet, and may never be one.

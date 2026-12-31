@@ -7,7 +7,7 @@ use crate::{
     grant::Grant,
     journal::{self, fault, note},
     login::Ends,
-    pam::Opened,
+    pam::{Opened, CLASSES},
     patterns,
     terminal::Terminal,
     ticket::Cache,
@@ -403,8 +403,8 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     system.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
     let files = match visit.opened {
         // The modules have the files, and say where the mail is.
-        Some(_) => session::own_variables(&visit.account.name).into_iter().filter(|(name, _)| name != "MAIL").collect(),
-        None => session::system_variables(&visit.account.name),
+        Some(_) if !CLASSES => session::own_variables(&visit.account.name).into_iter().filter(|(name, _)| name != "MAIL").collect(),
+        _ => session::system_variables(&visit.account.name),
     };
     system.extend(files.into_iter().map(|(name, value)| format!("{name}={value}")));
     let confinement = visit.confinement()?;
@@ -565,8 +565,8 @@ impl<'a> Plan<'a> {
                     Some(dir) => vec![
                         b"sshd".to_vec(),
                         match visit.opened {
-                            Some(_) => b"--opened-sftp-server".to_vec(),
-                            None => b"--confined-sftp-server".to_vec(),
+                            Some(_) if !CLASSES => b"--opened-sftp-server".to_vec(),
+                            _ => b"--confined-sftp-server".to_vec(),
                         },
                         dir.as_os_str().as_bytes().to_vec(),
                         visit.account.name.as_bytes().to_vec(),
@@ -705,7 +705,7 @@ impl<'a> Plan<'a> {
             exit(REFUSED);
         }
         if self.visit.stale {
-            exit(change_password(account, self.visit.opened.is_some()));
+            exit(change_password(account, self.visit.opened.is_some() && !CLASSES));
         }
         if let Some(opened) = self.visit.opened.as_ref().filter(|_| self.later) {
             bu_sys::process::setgroups(&account.groups).map_err(said("setgroups"))?;
@@ -899,8 +899,8 @@ pub fn enter(
 ) -> Result<io::Result<()>, String> {
     let root = Path::new("/");
     let mask = match opened {
-        Some(opened) => opened.mask,
-        None => LoginDefs::read(root).session_umask(root, account, 0o022),
+        Some(opened) if !CLASSES => opened.mask,
+        _ => LoginDefs::read(root).session_umask(root, account, 0o022),
     };
     if let Some(opened) = opened {
         opened.prepare();
