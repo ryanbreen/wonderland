@@ -1,0 +1,16 @@
+# KRL version 3
+# Generated at 20261230T200251
+# Comment: for the web
+
+hash: SHA256:UMgCGjDFfIWaTX3PvQ382W4LtMLOAxwhHORxeKPfgxs # ssh-ed25519
+
+# CA key ssh-ed25519 SHA256:v35H5gYPlpHNmZPoq4BiSJRpkXUL+n5lbSGA1L12PJY
+serial: 1-3
+serial: 7
+serial: 1000-90000
+id: ben 0
+una7-cert.pub (una@web): REVOKED
+ben0-cert.pub (ben@web): REVOKED
+eve900-cert.pub (eve@web): ok
+other.pub (other@web): REVOKED
+una.pub (una@web): ok

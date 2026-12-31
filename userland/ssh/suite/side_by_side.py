@@ -737,6 +737,57 @@ def shares(lab):
 
 
 @scene
+def strangers(lab):
+    """A connection that this ssh and Debian's share, with each of them as the master."""
+    Echo(2430)
+    path, own = HOME / "shared", lab.ssh
+    data = os.urandom(20_000_000)
+    for master, client in ((own, "/usr/bin/ssh"), ("/usr/bin/ssh", own)):
+        lab.ssh = master
+        lab.share("-M", "-S", path, "-f", "-N", *TO)
+        lab.ssh = client
+        use = ("-S", path)
+        lab.share(*use, "-O", "check", *TO)
+        lab.share(*use, *TO, "cat; echo err >&2; exit 7", input=b"in")
+        lab.share(*use, *TO, "kill -9 $$")
+        lab.type(*use, "-t", *TO, "stty size; echo $TERM; exit 6", size=(33, 101))
+        lab.share(*use, "-O", "forward", "-L", "2431:127.0.0.1:2430", *TO)
+        print("  got", get(2431, say=b"x"))
+        lab.share(*use, "-O", "cancel", "-L", "2431:127.0.0.1:2430", *TO)
+        lab.share(*use, "-W", "127.0.0.1:2430", *TO, input=b"x")
+        print("  whole", lab.run(*use, *TO, "cat", input=data, quiet=True)[1] == data)
+        lab.share(*use, "-O", "exit", *TO)
+    lab.ssh = own
+
+
+@scene
+def tunnels(lab):
+    """A network device at each end, which takes root, Linux, and /dev/net/tun."""
+    if not Path("/dev/net/tun").exists():
+        print("  no /dev/net/tun")
+        return
+    home = Path("/root/.ssh/authorized_keys")
+    show = "echo $SSH_TUNNEL; ls /sys/class/net | grep -E 'tun|tap'"
+    shutil.copy(KEYS / "ed25519.pub", home)
+    here = ("-i", KEYS / "ed25519", "-l", "root", "127.0.0.1")
+    for port, line in ((2440, "yes"), (2441, "no"), (2442, "ethernet")):
+        lab.serve(port, f"PermitTunnel {line}", "PermitRootLogin yes")
+        lab.trust("127.0.0.1", port=port)
+        for words in (("-w", "3:4"), ("-o", "Tunnel=ethernet", "-w", "3:4"), ("-w", "3:3"), ("-w", "3:4", "-o", "ExitOnForwardFailure=yes")):
+            lab.run("-p", port, *words, *here, show, limit=2)
+    move = "ip link set tun4 netns far; ip -n far addr add 10.78.0.2/24 dev tun4; ip -n far link set tun4 up"
+    sh("ip", "netns", "add", "far")
+    use = ("-S", HOME / "shared")
+    lab.share("-p", 2440, "-M", *use, "-f", "-w", "3:4", *here, move)
+    sh("sh", "-c", "sleep 0.5; ip addr add 10.78.0.1/24 dev tun3; ip link set tun3 up")
+    for size in (0, 1400, 60000):
+        done = subprocess.run(["ping", "-c", "3", "-i", "0.1", "-s", str(size), "10.78.0.2"], capture_output=True, text=True)
+        print("  ", re.findall(r"\d+ received", done.stdout))
+    lab.share(*use, "-O", "exit", *here)
+    sh("ip", "netns", "del", "far")
+
+
+@scene
 def statuses(lab):
     """How a program ended is the status of ssh, also when its output ends first, and on a shared
     connection."""

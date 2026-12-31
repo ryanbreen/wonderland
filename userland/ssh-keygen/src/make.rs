@@ -1,6 +1,6 @@
 //! New keys, and what puts a key into its files.
 use crate::{
-    beside, fatal, named, new_passphrase,
+    asked_for, beside, fatal, hard, named,
     options::{Form, Options, Task},
     print, shown, why, Exit, Result, Secret,
 };
@@ -15,7 +15,12 @@ use bu_ssh::{
     wire::Fields,
     Key, Kind,
 };
-use std::{fs, io, io::Write, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    fs, io,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
 
 /// The rounds of PBKDF2 for a file of PKCS #8. No option changes them, as in the original, which
 /// takes 2,048.
@@ -37,7 +42,7 @@ fn kind(options: &Options) -> Result<(Kind, usize)> {
         Kind::Rsa if bits > 8192 => {
             return Err(fatal("Invalid RSA key length: maximum is 8192 bits"));
         }
-        Kind::Rsa | Kind::Ed25519 => (kind, bits),
+        Kind::Rsa | Kind::Ed25519 | Kind::SkEd25519 | Kind::SkP256 => (kind, bits),
         // The name of one curve says how long the key is.
         _ if !name.eq_ignore_ascii_case("ecdsa") => (kind, bits),
         _ => match bits {
@@ -67,7 +72,53 @@ pub fn one(options: &Options) -> Result<()> {
         let name = options.kind.as_ref().map_or("ed25519", |(_, name)| name);
         print(&format!("Generating public/private {name} key pair.\n"))?;
     }
-    let key = made(kind)?;
+    if kind.0.is_hard() {
+        return hard::make(options, kind.0);
+    }
+    let place = place(options)?;
+    keep(options, &place, &made(kind)?)
+}
+/// Where a new key goes, and what locks it there.
+pub struct Place {
+    file: PathBuf,
+    /// Whether that is a new file.
+    fresh: bool,
+    secret: Secret,
+}
+impl Place {
+    /// Whether one of its two files is this one, by whatever name.
+    pub fn takes(&self, file: &Path) -> bool {
+        let file = real(file);
+        [&self.file, &beside(&self.file, ".pub")]
+            .map(|own| real(own))
+            .contains(&file)
+    }
+}
+/// The path of a file without links, though the file need not be there.
+fn real(file: &Path) -> PathBuf {
+    /// The links that a name can go through.
+    const LINKS: usize = 40;
+    let mut file = file.to_path_buf();
+    for _ in 0..LINKS {
+        let folder = match file.parent() {
+            Some(folder) if folder != Path::new("") => folder,
+            _ => Path::new("."),
+        };
+        let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+        file = folder.join(file.file_name().unwrap_or_default());
+        match fs::read_link(&file) {
+            Ok(to) => file = folder.join(to),
+            Err(_) => break,
+        }
+    }
+    match cfg!(target_os = "macos") {
+        // Most disks there take capitals for small letters.
+        true => file.as_os_str().to_ascii_lowercase().into(),
+        false => file,
+    }
+}
+/// Ask for all of that, and whether files that are there may be lost.
+pub fn place(options: &Options) -> Result<Place> {
     let file = match &options.file {
         Some(file) => file.clone(),
         None => named(options, "Enter file in which to save the key")?,
@@ -87,7 +138,6 @@ pub fn one(options: &Options) -> Result<()> {
         }
     }
     let public = beside(&file, ".pub");
-    let there = |file: &Path| file.symlink_metadata().is_ok();
     let fresh = !there(&file);
     // The private half of a FILE.pub alone can be in an agent, or on another computer.
     let lost = [(&file, !fresh), (&public, fresh && there(&public))];
@@ -96,16 +146,56 @@ pub fn one(options: &Options) -> Result<()> {
             return Err(Exit(1));
         }
     }
-    let asked;
-    let secret: &[u8] = match (&options.new, &options.old) {
-        (Some(given), _) | (None, Some(given)) => given,
-        (None, None) => {
-            asked = asked_for(&file)?;
-            &asked
-        }
+    let secret = match (&options.new, &options.old) {
+        (Some(given), _) | (None, Some(given)) => Secret(given.to_vec()),
+        (None, None) => asked_for(&file)?,
     };
+    Ok(Place {
+        file,
+        fresh,
+        secret,
+    })
+}
+/// Do all that can go wrong with the files of a new key with one that nobody needs.
+pub fn rehearse(options: &Options, place: &Place) -> Result<()> {
+    let other = made((Kind::Ed25519, 256))?;
+    let file = || match target(&place.file, 0o600)? {
+        Some((file, _)) => own::probe(&file),
+        None => Ok(()),
+    };
+    text(options, options.form, &other, b"", &place.secret)
+        .and_then(|_| file().map_err(|error| why(&error)))
+        .map_err(|why| unsaved(&place.file, &why))
+}
+/// Put a new key into its files.
+pub fn keep(options: &Options, place: &Place, key: &Key) -> Result<()> {
+    let (file, secret) = (&place.file, &place.secret);
+    let public = beside(file, ".pub");
     let comment = comment(options);
-    save(options, options.form, &key, &comment, secret, &file, fresh)?;
+    let saved = save(
+        options,
+        options.form,
+        key,
+        &comment,
+        secret,
+        file,
+        place.fresh,
+    );
+    if saved.is_err() && key.hard().is_some() {
+        // The security key can have given up another key for this one.
+        let names = (0..100).map(|n| match n {
+            0 => beside(file, ".new"),
+            n => beside(file, &format!(".new{n}")),
+        });
+        for new in names.filter(|new| !there(new)).take(1) {
+            save(options, options.form, key, &comment, secret, &new, true)?;
+            let (new, file) = (new.display(), file.display());
+            log::error(&format!(
+                "The security key has made the key. It is in {new} and not in {file}"
+            ));
+        }
+    }
+    saved?;
     write_public(key.public(), &comment, &public, true)?;
     if options.quiet {
         return Ok(());
@@ -120,6 +210,10 @@ pub fn one(options: &Options) -> Result<()> {
         options.print.art(key.public()),
     ))
 }
+/// Whether something has this name.
+pub fn there(file: &Path) -> bool {
+    file.symlink_metadata().is_ok()
+}
 /// Ask whether a file that is there may be lost. No answer is no.
 pub fn overwrite(file: &Path) -> Result<bool> {
     let name = file.display();
@@ -128,22 +222,6 @@ pub fn overwrite(file: &Path) -> Result<bool> {
     let first = answer.first();
     Ok(first.is_some_and(|b| b.eq_ignore_ascii_case(&b'y')))
 }
-/// Ask twice for the passphrase of a new key, until both answers are the same.
-fn asked_for(file: &Path) -> Result<Secret> {
-    let prompt = format!(
-        "Enter passphrase for \"{}\" (empty for no passphrase): ",
-        file.display()
-    );
-    let mut bare = true;
-    loop {
-        if let Some(secret) = new_passphrase(&prompt, bare)? {
-            return Ok(secret);
-        }
-        bare = false;
-        print("Passphrases do not match.  Try again.\n")?;
-    }
-}
-
 /// Put a private key into its file. A `fresh` one is not there yet, and if it is by now, it stays:
 /// nobody was asked about that one.
 pub fn save(
@@ -157,14 +235,18 @@ pub fn save(
 ) -> Result<()> {
     let put = |text: Secret| match fresh {
         true => own::create(file, &text, 0o600),
-        false => write(file, &text, 0o600, matches!(options.task, Task::Make)),
+        false => {
+            let takes = matches!(options.task, Task::Make | Task::Download);
+            write(file, &text, 0o600, takes)
+        }
     };
     let done = text(options, form, key, note, secret)
         .and_then(|text| put(text).map_err(|error| why(&error)));
-    done.map_err(|why| {
-        log::error(&format!("Saving key \"{}\" failed: {why}", file.display()));
-        Exit(1)
-    })
+    done.map_err(|why| unsaved(file, &why))
+}
+fn unsaved(file: &Path, why: &str) -> Exit {
+    log::error(&format!("Saving key \"{}\" failed: {why}", file.display()));
+    Exit(1)
 }
 fn text(
     options: &Options,
@@ -175,9 +257,9 @@ fn text(
 ) -> std::result::Result<Secret, String> {
     let none = || "it has no such form".to_owned();
     let said = |error: io::Error| why(&error);
-    // PEM never had a place for a key of Ed25519 in the original.
+    // PEM never had a place for a key of Ed25519 in the original, nor for one in a security key.
     let form = match key.kind() {
-        Kind::Ed25519 => Form::Usual,
+        Kind::Ed25519 | Kind::SkEd25519 | Kind::SkP256 => Form::Usual,
         _ => form,
     };
     let text = match form {
@@ -194,7 +276,8 @@ fn text(
             return Err("passphrase is too short (minimum five characters)".into());
         }
         Form::Pkcs8 => {
-            let raw = Secret(key.private().info().ok_or_else(none)?);
+            let raw = key.private().and_then(|own| own.info());
+            let raw = Secret(raw.ok_or_else(none)?);
             Some(match secret.is_empty() {
                 true => pem::encode("PRIVATE KEY", &raw),
                 false => {
@@ -204,7 +287,8 @@ fn text(
             })
         }
         Form::Pem => {
-            let (label, raw) = key.private().older().ok_or_else(none)?;
+            let own = key.private().and_then(|own| own.older());
+            let (label, raw) = own.ok_or_else(none)?;
             let raw = Secret(raw);
             Some(match secret.is_empty() {
                 true => pem::encode(label, &raw),
@@ -225,32 +309,31 @@ pub fn put(file: &Path, text: &[u8], fresh: bool) -> io::Result<()> {
 /// once the new one is whole. A name that is a link stays one. `takes` gives it to whoever runs this,
 /// and without that it stays with its owner.
 fn write(file: &Path, text: &[u8], most: u32, takes: bool) -> io::Result<()> {
-    let (file, mode) = match file.metadata() {
-        Ok(status) if status.is_file() => {
-            let mode = status.permissions().mode() & most;
-            (
-                fs::canonicalize(file)?,
-                if mode & 0o400 == 0 { most } else { mode },
-            )
-        }
-        Ok(status) if status.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
-        // A device, or a pipe.
-        Ok(_) => {
-            return fs::OpenOptions::new()
-                .write(true)
-                .open(file)?
-                .write_all(text)
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let mode = if most == 0o600 { most } else { new_mode(most) };
-            (file.into(), mode)
-        }
-        Err(error) => return Err(error),
+    let Some((file, mode)) = target(file, most)? else {
+        let mut open = fs::OpenOptions::new().write(true).open(file)?;
+        return open.write_all(text);
     };
     match takes {
         true => own::renew(&file, text, mode),
         false => own::replace(&file, text, mode, || Ok(())),
     }
+}
+/// The file that a new one takes the place of, and its mode. None is for a device, or a pipe.
+fn target(file: &Path, most: u32) -> io::Result<Option<(PathBuf, u32)>> {
+    Ok(match file.metadata() {
+        Ok(status) if status.is_file() => {
+            let mode = status.permissions().mode() & most;
+            let mode = if mode & 0o400 == 0 { most } else { mode };
+            Some((fs::canonicalize(file)?, mode))
+        }
+        Ok(status) if status.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
+        Ok(_) => None,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mode = if most == 0o600 { most } else { new_mode(most) };
+            Some((file.into(), mode))
+        }
+        Err(error) => return Err(error),
+    })
 }
 /// The mode of a new file, for which the umask can take rights away.
 fn new_mode(most: u32) -> u32 {

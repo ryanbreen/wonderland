@@ -1,8 +1,9 @@
 //! The side of a server: the other half of each key exchange, and the messages above the
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
-    certificate,
-    host::{self, Kind},
+    bound::OFFER,
+    certificate, hard,
+    host::{self, Kind, Proof},
     kex,
     transport::{
         number::{GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT},
@@ -13,7 +14,6 @@ use super::{
 };
 use bu_cipher::dh;
 use std::{
-    io::{Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::Arc,
@@ -25,9 +25,6 @@ const ODD: Error = Error::Wrong("something that a client does not send");
 /// begins like that of its own: it then says when nobody reads the output of a program, which
 /// would otherwise never end in `ssh host yes | head -1`.
 const VERSION: &[u8] = b"SSH-2.0-OpenSSH_compatible_Wonderland";
-/// What can wait of the client's messages while new keys are made. The windows of all channels
-/// allow this much.
-const HELD: usize = 64 << 20;
 
 /// A key of the server.
 #[derive(Clone)]
@@ -59,6 +56,11 @@ impl Signer {
         /// An agent that says nothing has to be over before the time for the login is.
         const PATIENCE: Duration = Duration::from_secs(30);
         match self {
+            // Nobody is there who could name a PIN, but somebody can be there to touch it.
+            Self::Own(key) if key.hard().is_some() => {
+                let made = hard::sign(key, &hard::Place::Any, message, &mut hard::Nobody);
+                made.map_err(|why| std::io::Error::other(why.to_string()).into())
+            }
             Self::Own(key) => key.sign(algorithm, message),
             Self::Agent(socket, _, public) => {
                 let line = UnixStream::connect(&**socket)?;
@@ -105,7 +107,6 @@ impl<S: Stream> Link<S> {
         };
         let mut line = Transport::new(stream, offer);
         line.serves = true;
-        line.most = HELD;
         let addendum = Some(&terms.addendum[..]).filter(|text| !text.is_empty());
         let name = [Some(VERSION), addendum].into_iter().flatten().collect::<Vec<_>>();
         line.versions = [Vec::new(), name.join(&b' ')];
@@ -114,7 +115,7 @@ impl<S: Stream> Link<S> {
         line.greet()?;
         line.exchange(None)?;
         if line.informed {
-            line.inform(SIGNATURES, terms.signatures.as_bytes())?;
+            line.inform(&[(SIGNATURES, terms.signatures.as_bytes()), (OFFER, b"0")])?;
         }
         Ok(Self(line))
     }
@@ -122,7 +123,7 @@ impl<S: Stream> Link<S> {
     /// know.
     pub fn takes(&mut self, signatures: &[u8]) -> Result<()> {
         match self.0.retold {
-            true => self.0.inform(SIGNATURES, signatures),
+            true => self.0.inform(&[(SIGNATURES, signatures)]),
             false => Ok(()),
         }
     }
@@ -140,9 +141,15 @@ pub fn algorithms(key: &Signer) -> &'static [&'static str] {
 pub fn certified(key: &Signer) -> &'static [&'static str] {
     certificate::algorithms(key.kind())
 }
-/// Whether a user made this signature with the key, by this algorithm.
-pub fn signed(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    host::check(key, algorithm, message, signature).is_ok()
+/// Whether a user made this signature with the key, by this algorithm. One of a security key comes
+/// with what it says about the user, which can be nothing.
+pub fn signed(
+    key: &[u8],
+    algorithm: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<Option<Proof>> {
+    host::check(key, algorithm, message, signature)
 }
 /// Whether signatures of this name are known here, with a certificate or without one.
 pub fn known(algorithm: &[u8]) -> bool {
@@ -152,7 +159,7 @@ pub fn known(algorithm: &[u8]) -> bool {
 }
 
 /// The half of an exchange that is the server's (RFC 4253 section 8).
-pub(crate) fn answer<S: Read + Write>(
+pub(crate) fn answer<S: Stream>(
     line: &mut Transport<S>,
     agreed: &Agreed,
     begun: [&[u8]; 2],
@@ -183,14 +190,17 @@ pub(crate) fn answer<S: Read + Write>(
     };
     let own = line.own.iter().find(|own| own.names.contains(&agreed.host));
     let own = own.ok_or(ODD)?.clone();
+    if line.session.is_empty() {
+        line.host = own.shown.clone();
+    }
     let halves = [half, &ours[..]];
     let hash = line.told(agreed, begun, &own.shown, &group, halves, &shared);
     let mut reply = vec![first + 1];
     reply.string(&own.shown);
     reply.string(&ours);
     // The signature has the plain name, also when the key came with a certificate.
-    let algorithm = agreed.host.strip_suffix(certificate::MARK);
-    let algorithm = algorithm.unwrap_or(agreed.host);
+    let algorithm = certificate::plain(agreed.host.as_bytes());
+    let algorithm = std::str::from_utf8(algorithm).map_err(|_| ODD)?;
     reply.string(&own.key.sign(algorithm, &hash)?);
     line.say(&reply)?;
     Ok(Made { shared, hash })

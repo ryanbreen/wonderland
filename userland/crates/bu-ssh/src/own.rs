@@ -16,6 +16,7 @@ use std::{
 };
 
 /// Whoever runs this, and where.
+#[derive(Clone)]
 pub struct Who {
     pub user: Vec<u8>,
     /// The home of the account.
@@ -117,6 +118,10 @@ pub fn create(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
         let _ = fs::remove_file(new);
         Ok(())
     })
+}
+/// Whether a file could get a new text now: put one beside it, and take that away again.
+pub fn probe(path: &Path) -> io::Result<()> {
+    put(path, b"", 0o600, false, |new| fs::remove_file(new))
 }
 /// Write a new file at its own path, for a system that cannot give a whole one a name that is free.
 fn written(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
