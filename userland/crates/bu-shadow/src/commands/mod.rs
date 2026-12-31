@@ -229,8 +229,8 @@ pub(super) fn execute(tool: &str, a: &Args, rules: Rules) -> Result<()> {
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
             "chsh" | "chfn" => {
-                let caller = caller(&old, uid);
-                let may_use = || Ok(rules(Question::MayUse { tool, caller: &caller?[0] }));
+                let caller = caller(&old, uid).ok().map(|row| &row[0][..]);
+                let may_use = || rules(Question::MayUse { tool, caller });
                 profile::change(&root, &mut db, tool, a, uid, label, may_use)?
             },
             "gpasswd" => groups::manage(&root, &mut db, a, uid, label)?,

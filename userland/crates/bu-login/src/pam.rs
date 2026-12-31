@@ -126,7 +126,8 @@ pub fn answer(question: Question) -> Option<Result<(), String>> {
     };
     let mut talk = Speaker::new(ask);
     let said = match question {
-        Question::MayUse { tool, caller } => may_use(tool, caller, &mut talk),
+        Question::MayUse { caller: None, .. } => return Some(Err("no account for caller".into())),
+        Question::MayUse { tool, caller: Some(caller) } => may_use(tool, caller, &mut talk),
         Question::NewPassword { user, expired_only, silent, .. } => {
             let flags = Flags { expired_only, silent, ..Flags::default() };
             new_password(user, bu_sys::user_ids().0, flags, &mut talk)

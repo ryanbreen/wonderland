@@ -278,8 +278,8 @@ pub fn debian(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -
 
 /// What passwd, chsh, and chfn ask the rules of pam.d(5), which this crate does not know.
 pub enum Question<'a> {
-    /// Whether the caller is who they say, and may use the program.
-    MayUse { tool: &'a str, caller: &'a [u8] },
+    /// Whether the caller, if they have an account, is who they say, and may use the program.
+    MayUse { tool: &'a str, caller: Option<&'a [u8]> },
     /// Have the user of this account choose a new password, and store it.
     NewPassword { user: &'a [u8], expired_only: bool, silent: bool, from_stdin: bool },
 }

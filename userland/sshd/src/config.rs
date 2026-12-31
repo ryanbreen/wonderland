@@ -672,6 +672,12 @@ pub mod tests {
             assert_eq!(status(&["-oUsePAM=no"], text), None, "{text}");
         }
         assert_eq!(status(&[], "Port 22\nUsePAM no\nUsePAM yes\n"), None);
+        // A system without rules says so, and goes on.
+        if stops.is_none() {
+            let said = settings(&[], "UsePAM yes\n").config.said;
+            assert_eq!(said.is_empty(), bu_login::pam::governs());
+            assert!(said.iter().all(|line| String::from_utf8_lossy(line).contains("no rules of pam.d(5)")));
+        }
     }
 
     #[test]

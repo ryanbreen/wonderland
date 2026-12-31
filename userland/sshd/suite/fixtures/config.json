@@ -94,7 +94,7 @@
       "path": "debian",
       "kind": "file",
       "mode": "0644",
-      "text": "KbdInteractiveAuthentication no\nUsePAM yes\nX11Forwarding yes\nPrintMotd no\nAcceptEnv LANG LC_* COLORTERM NO_COLOR\nSubsystem\tsftp\t/usr/lib/openssh/sftp-server\n"
+      "text": "KbdInteractiveAuthentication no\nUsePAM no\nX11Forwarding yes\nPrintMotd no\nAcceptEnv LANG LC_* COLORTERM NO_COLOR\nSubsystem\tsftp\t/usr/lib/openssh/sftp-server\n"
     },
     {
       "path": "silent",
