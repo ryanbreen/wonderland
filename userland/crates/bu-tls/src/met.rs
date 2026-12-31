@@ -53,6 +53,12 @@ impl Met {
     pub fn asked(&self) -> Option<&Asked> {
         self.asked.as_ref()
     }
+    /// The session of TLS up to 1.2, if the server keeps it or gave a ticket for it. Those of TLS
+    /// 1.3 come later, and `Watch::session` hears of them.
+    pub fn session(&self) -> Option<&Session> {
+        let own = &self.session;
+        (own.version < Version::Tls13 && !own.name.is_empty()).then_some(own)
+    }
     /// The number of the session, which TLS 1.3 does not have, and whether its secret is bound
     /// to the whole handshake (RFC 7627).
     pub fn number(&self) -> (&[u8], bool) {

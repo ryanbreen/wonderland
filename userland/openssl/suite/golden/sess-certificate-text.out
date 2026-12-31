@@ -1,0 +1,53 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: 532B0CB512E2193AB3ACA8BFB4EBBCC85C5FD2690B727512A0657817030A2622
+    Session-ID-ctx: 6F6E65
+    Master-Key: 532B0CB512E2193AB3ACA8BFB4EBBCC85C5FD2690B727512A0657817030A2622532B0CB512E2193AB3ACA8BFB4EBBCC8
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 74 68 69 73 20 73 74 61-6e 64 73 20 66 6f 72 20   this stands for 
+    0010 - 61 20 74 69 63 6b 65 74-                          a ticket
+
+    Start Time: 1798000000
+    Timeout   : 7200 (sec)
+    Verify return code: 18 (self-signed certificate)
+    Extended master secret: yes
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            3a:f0:c9:f6:11:82:bd:89:90:b4:df:39:34:51:d2:52:1c:ed:fb:10
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: CN=a.test
+        Validity
+            Not Before: Dec 31 03:36:15 2026 GMT
+            Not After : Dec 28 03:36:15 2036 GMT
+        Subject: CN=a.test
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:80:63:4f:8e:af:2e:38:de:e0:e6:44:71:74:87:
+                    6a:28:0e:c0:c9:e9:5e:ff:a0:53:c2:a7:0b:d0:dc:
+                    78:37:87:be:b5:8a:26:5a:ee:ac:9b:44:72:04:4f:
+                    a3:67:4c:ad:d9:54:71:16:c8:81:a3:e0:0e:a3:59:
+                    c6:8f:eb:25:b0
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                A8:D8:A5:67:C3:86:F1:F3:E7:07:9C:90:01:A2:F4:CC:B0:3C:ED:A5
+            X509v3 Authority Key Identifier: 
+                A8:D8:A5:67:C3:86:F1:F3:E7:07:9C:90:01:A2:F4:CC:B0:3C:ED:A5
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:46:02:21:00:d2:50:12:57:61:18:68:83:e1:19:79:d0:f0:
+        e5:0c:14:fd:3b:83:55:93:8e:9e:71:e0:b9:3c:f5:f5:de:3c:
+        54:02:21:00:cb:d0:bb:83:32:2e:04:9d:44:f2:4c:6c:65:00:
+        14:fd:e5:2e:79:36:16:91:39:47:28:25:28:32:d0:f5:49:a6

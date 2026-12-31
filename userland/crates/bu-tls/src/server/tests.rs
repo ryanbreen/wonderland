@@ -281,11 +281,12 @@ impl Watch for Heard {
 #[test]
 fn sessions_go_on() {
     let memory: Rc<dyn Sessions> = Rc::new(Memory::default());
-    for has_tickets in [true, false] {
+    // With TLS 1.2 a client has to ask for tickets.
+    for [has_tickets, asks] in [[true, false], [true, true], [false, false]] {
         for newest in [Version::Tls13, Version::Tls12] {
             let site = || Site {
                 tickets: has_tickets.then(|| Rc::new(Fixed) as Rc<dyn Keys>),
-                sessions: Some(Rc::clone(&memory)),
+                sessions: (!asks).then(|| Rc::clone(&memory)),
                 ..both()
             };
             let heard = Arc::new(Heard::default());
@@ -293,11 +294,14 @@ fn sessions_go_on() {
             let first = peer(site());
             let own = Settings {
                 newest,
+                tickets: asks,
                 watch: Some(&watch),
                 ..settings()
             };
             talk(&first, &own).unwrap();
             let session = heard.0.lock().unwrap().pop().expect("a session");
+            // As a file has it.
+            let session = Session::restored(&session.saved()).unwrap();
             let again = |site: Site| {
                 let peer = peer(site);
                 talk(
@@ -311,7 +315,7 @@ fn sessions_go_on() {
                 let is_resumed = peer.borrow().server.agreed.is_resumed;
                 is_resumed
             };
-            assert!(again(site()), "{newest:?} {has_tickets}");
+            assert!(again(site()), "{newest:?} {has_tickets} {asks}");
             // One that is too old, and one of another site.
             assert!(!again(Site {
                 life: Duration::ZERO,

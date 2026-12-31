@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [743 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [753 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -2746,6 +2746,15 @@ What standard input has goes to the server, and what the server sends to standar
 - **`-ignore_unexpected_eof`**\
   Take a connection that ends without a word as closed.
 
+- **`-sess_out FILE`**\
+  Write the session, with its secret, to this file.
+
+- **`-sess_in FILE`**\
+  Go on with the session of this file, if the server does.
+
+- **`-reconnect`**\
+  Connect five more times, and go on with the session.
+
 ### s\_server
 
 `openssl s_server [OPTION]...`
@@ -2836,6 +2845,95 @@ It is there for trying a certificate or a client, and not for serving anyone els
 
 - **`-crlf`**\
   Send each line with CR and LF at its end.
+
+- **`-num_tickets NUMBER`**\
+  How many tickets a new client of TLS 1.3 gets, which is 2 without this.
+
+- **`-no_cache`**\
+  Keep no session here, which counts with `-no_ticket`.
+
+### s\_time
+
+`openssl s_time [OPTION]...`
+
+Time how many connections with TLS a server takes. Each one shows as a star, or as r if it went on with a session.
+
+It also takes the options under Trust below. Those under TLS count too.
+
+Without `-new` and `-reuse`, both kinds are timed. The rate is that of the time that the processor of this side took.
+
+A server with TLS 1.3 says only behind the handshake how to go on with a session, so `-reuse` needs `-www` to read that. No connection fails because of the certificate.
+
+- **`-connect HOST:PORT`**\
+  The server, which is localhost:4433 without this.
+
+- **`-new`**\
+  Time new connections alone.
+
+- **`-reuse`**\
+  Time alone those that go on with a session.
+
+- **`-time NUMBER`**\
+  For how many seconds each kind is timed, which is 30 without this.
+
+- **`-www PAGE`**\
+  Ask for this page on each connection, and read it.
+
+- **`-verify NUMBER`**\
+  Look at the certificate, with so many authorities between the ends, and go on.
+
+- **`-cert FILE`**\
+  The certificate of this side.
+
+- **`-key FILE`**\
+  Its private key, which can be in the file of `-cert`.
+
+- **`-certform FORMAT`**\
+  The format of the certificate.
+
+- **`-keyform FORMAT`**\
+  The format of the key.
+
+- **`-pass SOURCE`**\
+  Where the password of the key is.
+
+- **`-cafile FILE`**\
+  The same as `-CAfile`.
+
+- **`-nameopt LIST`**\
+  How names are shown.
+
+### sess\_id
+
+`openssl sess_id [OPTION]...`
+
+Show a session of TLS that `s_client` `-sess_out` wrote. Who has its secret can read what its connections sent.
+
+A file with a session has the secret of its connections. Who can read it can read what they sent, and can go on with the session, so a new one gets the mode 0600.
+
+- **`-in FILE`**\
+  Read the session from this file, and not from standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER; any of them without this.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  PEM, DER, or NSS, which is a line for a log of keys.
+
+- **`-text`**\
+  Show the session as text, with its secret.
+
+- **`-cert`**\
+  Write the certificate of the server.
+
+- **`-noout`**\
+  Do not write the session.
+
+- **`-context TEXT`**\
+  Write the session with this for its context.
 
 ### ciphers
 
@@ -3130,6 +3228,9 @@ For `s_client` and `s_server`.
 - **`-no_comp`**\
   Nothing, since data is never compressed.
 
+- **`-no_ticket`**\
+  No tickets, so that a server keeps the sessions itself.
+
 - **`-no_renegotiation`**\
   Nothing, since no session is renegotiated.
 
@@ -3172,7 +3273,7 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 
 What is not here is refused with a line that says so, and never passed over.
 
-- These commands are missing: cmp, engine, errstr, fipsinstall, `s_time`, `sess_id`, skeyutl, and srp.
+- These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
 - There are no SM2 keys, and no other curves, such as secp256k1.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
 - `cms` and `smime` take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB.
@@ -3181,7 +3282,7 @@ What is not here is refused with a line that says so, and never passed over.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.
 - A message about an option whose value can be a secret leaves the value out.
 - `-engine`, `-provider`, `-propquery`, and `-rand` are refused by every command.
-- `s_client` keeps no sessions (`-sess_out`), asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session.
+- `s_client` asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session, which `sess_id` does for a file of `-sess_out`.
 - `s_server` speaks TLS 1.2 and 1.3 alone.
 - Nothing follows policies through a chain. An authority whose critical extension asks for a policy (policyConstraints or inhibitAnyPolicy) is refused.
 - No more than 48 signatures are tried to find the authorities of a chain.

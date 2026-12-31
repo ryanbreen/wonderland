@@ -61,7 +61,7 @@ pub use identity::{Identity, IdentityError};
 pub use keylog::KeyLog;
 pub use met::Met;
 use record::*;
-pub use session::{Piece, Session, Watch};
+pub use session::{Piece, Saved, Session, Watch};
 
 /// A failure that the caller may want to tell from other bad data. It is
 /// inside the `io::Error`.

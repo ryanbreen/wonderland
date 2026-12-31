@@ -72,6 +72,8 @@ pub(super) async fn handshake(
     let mut guarded = false;
     let mut outside = false;
     let mut stapled = false;
+    let mut promised = false;
+    let offered = settings.tickets || settings.session.is_some_and(|own| !own.ticket.is_empty());
     for &(kind, value) in &reply.extensions {
         match kind {
             0 if value.is_empty() => {}
@@ -85,6 +87,7 @@ pub(super) async fn handshake(
             // Section 3 of RFC 7366: it means nothing for an AEAD.
             22 if value.is_empty() && suite.mac > 0 => outside = true,
             23 if value.is_empty() => extended = true,
+            35 if value.is_empty() && offered => promised = true,
             0xff01 if value == [0] => guarded = true,
             _ => return Err(invalid("unexpected ServerHello extension")),
         }
@@ -111,16 +114,19 @@ pub(super) async fn handshake(
         let randoms = [reply.random, random].concat();
         let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+        let mut session = Session {
+            protocol,
+            ..kept.clone()
+        };
+        if promised {
+            session.keeps(&renewed(stream, hs).await?[4..])?;
+        }
         theirs(stream, hs, &mut rx, &kept.secret).await?;
         let mut out = Vec::new();
         hs.change(&mut out)?;
         ours(&mut out, hs, &mut tx, &kept.secret)?;
         stream.write_all(&out)?;
         stream.flush()?;
-        let session = Session {
-            protocol,
-            ..kept.clone()
-        };
         return Ok(Agreed {
             tx,
             rx,
@@ -268,21 +274,30 @@ pub(super) async fn handshake(
     ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
     stream.flush()?;
+    let ticket = match promised {
+        true => Some(renewed(stream, hs).await?),
+        false => None,
+    };
     theirs(stream, hs, &mut rx, &master).await?;
-    let session = Session {
+    let mut session = Session {
         version: suite.version,
         suite,
         group,
         secret: master,
         name: reply.session.to_vec(),
+        ticket: Vec::new(),
         mask: 0,
         life: LIFE,
         since: Instant::now(),
+        past: Duration::ZERO,
         early: 0,
         extended,
         protocol,
         chain,
     };
+    if let Some(ticket) = ticket {
+        session.keeps(&ticket[4..])?;
+    }
     Ok(Agreed {
         tx,
         rx,
@@ -304,6 +319,12 @@ fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) 
     let own = message(20, &finished(tx.suite.bits, master, "client", &hs.log));
     hs.log.extend(&own);
     tx.say(out, &own)
+}
+/// The NewSessionTicket that a server promised, which comes ahead of its new keys.
+async fn renewed(stream: &mut impl Read, hs: &mut Handshake) -> io::Result<Vec<u8>> {
+    let own = hs.next(stream, None, 4).await?;
+    hs.log.extend(&own);
+    Ok(own)
 }
 /// Read the server's change of keys and its Finished message.
 async fn theirs(

@@ -37,6 +37,8 @@ mod rehash;
 mod req;
 mod s_client;
 mod s_server;
+mod s_time;
+mod session;
 mod speed;
 mod spkac;
 mod store;
@@ -74,7 +76,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 46] = [
+const COMMANDS: [(&str, Run); 48] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -113,6 +115,8 @@ const COMMANDS: [(&str, Run); 46] = [
     ("rsautl", pkeyutl::rsautl),
     ("s_client", s_client::main),
     ("s_server", s_server::main),
+    ("s_time", s_time::main),
+    ("sess_id", session::main),
     ("smime", cms::smime),
     ("speed", speed::main),
     ("spkac", spkac::main),
@@ -123,16 +127,7 @@ const COMMANDS: [(&str, Run); 46] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 8] = [
-    "cmp",
-    "engine",
-    "errstr",
-    "fipsinstall",
-    "s_time",
-    "sess_id",
-    "skeyutl",
-    "srp",
-];
+const MISSING: [&str; 6] = ["cmp", "engine", "errstr", "fipsinstall", "skeyutl", "srp"];
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.skip(1).collect();

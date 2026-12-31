@@ -746,6 +746,16 @@
     {"id": "pss-encrypt", "argv": ["pkeyutl", "-encrypt", "-inkey", "plain.key", "-in", "msg"], "source": "manual", "fixture": "pss"},
     {"id": "pss-certificate", "argv": ["x509", "-in", "limits.crt", "-noout", "-text"], "source": "gnu", "fixture": "pss"},
     {"id": "pss-verify", "argv": ["verify", "-CAfile", "limits.crt", "limits.crt"], "source": "gnu", "fixture": "pss"},
-    {"id": "pss-bad-option", "argv": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_padding_mode:pss"], "source": "manual", "fixture": "pss"}
+    {"id": "pss-bad-option", "argv": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_padding_mode:pss"], "source": "manual", "fixture": "pss"},
+    {"id": "sess-text", "argv": ["sess_id", "-in", "older.pem", "-text"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-modern", "argv": ["sess_id", "-inform", "DER", "-in", "modern.der", "-text", "-noout"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-certificate", "argv": ["sess_id", "-in", "older.pem", "-cert"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-certificate-text", "argv": ["sess_id", "-in", "older.pem", "-cert", "-text", "-noout"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-context", "argv": ["sess_id", "-in", "older.pem", "-context", "another", "-text", "-noout"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-context-long", "argv": ["sess_id", "-in", "older.pem", "-context", "0123456789012345678901234567890123", "-noout"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-nss", "argv": ["sess_id", "-inform", "DER", "-in", "modern.der", "-outform", "NSS"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-pem", "argv": ["sess_id", "-inform", "DER", "-in", "modern.der"], "source": "gnu", "fixture": "session"},
+    {"id": "sess-none", "argv": ["sess_id", "-in", "older.pem", "-inform", "DER"], "source": "manual", "fixture": "session"},
+    {"id": "sess-form", "argv": ["sess_id", "-in", "older.pem", "-outform", "TEXT"], "source": "gnu", "fixture": "session"}
   ]
 }

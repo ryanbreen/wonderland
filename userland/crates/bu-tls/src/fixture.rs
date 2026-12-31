@@ -653,6 +653,8 @@ pub(crate) fn blank(version: Version, suite: Suite) -> Session {
         mask: 0,
         life: std::time::Duration::from_secs(300),
         since: Instant::now(),
+        past: Default::default(),
+        ticket: Vec::new(),
         early: 0,
         extended: true,
         protocol: None,

@@ -2704,6 +2704,15 @@ Send lines that begin with Q or another command too.
 .TP
 .B \-ignore_unexpected_eof
 Take a connection that ends without a word as closed.
+.TP
+.B "\-sess_out FILE"
+Write the session, with its secret, to this file.
+.TP
+.B "\-sess_in FILE"
+Go on with the session of this file, if the server does.
+.TP
+.B \-reconnect
+Connect five more times, and go on with the session.
 .SS "s_server"
 .B "openssl s_server [OPTION]..."
 .PP
@@ -2802,6 +2811,97 @@ Show only what clients send.
 .TP
 .B \-crlf
 Send each line with CR and LF at its end.
+.TP
+.B "\-num_tickets NUMBER"
+How many tickets a new client of TLS 1.3 gets, which is 2 without this.
+.TP
+.B \-no_cache
+Keep no session here, which counts with \-no_ticket.
+.SS "s_time"
+.B "openssl s_time [OPTION]..."
+.PP
+Time how many connections with TLS a server takes. Each one shows as a star, or as
+r if it went on with a session.
+.PP
+It also takes the options under Trust below.
+Those under TLS count too.
+.PP
+Without \-new and \-reuse, both kinds are timed. The rate is that of the time that the processor of this
+side took.
+.PP
+A server with TLS 1.3 says only behind the handshake how to go on with a session, so \-reuse needs \-www
+to read that. No connection fails because of the certificate.
+.TP
+.B "\-connect HOST:PORT"
+The server, which is localhost:4433 without this.
+.TP
+.B \-new
+Time new connections alone.
+.TP
+.B \-reuse
+Time alone those that go on with a session.
+.TP
+.B "\-time NUMBER"
+For how many seconds each kind is timed, which is 30 without this.
+.TP
+.B "\-www PAGE"
+Ask for this page on each connection, and read it.
+.TP
+.B "\-verify NUMBER"
+Look at the certificate, with so many authorities between the ends, and go on.
+.TP
+.B "\-cert FILE"
+The certificate of this side.
+.TP
+.B "\-key FILE"
+Its private key, which can be in the file of \-cert.
+.TP
+.B "\-certform FORMAT"
+The format of the certificate.
+.TP
+.B "\-keyform FORMAT"
+The format of the key.
+.TP
+.B "\-pass SOURCE"
+Where the password of the key is.
+.TP
+.B "\-cafile FILE"
+The same as \-CAfile.
+.TP
+.B "\-nameopt LIST"
+How names are shown.
+.SS "sess_id"
+.B "openssl sess_id [OPTION]..."
+.PP
+Show a session of TLS that s_client \-sess_out wrote. Who has its secret can read
+what its connections sent.
+.PP
+A file with a session has the secret of its connections. Who can read it can read what they sent, and
+can go on with the session, so a new one gets the mode 0600.
+.TP
+.B "\-in FILE"
+Read the session from this file, and not from standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER; any of them without this.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+PEM, DER, or NSS, which is a line for a log of keys.
+.TP
+.B \-text
+Show the session as text, with its secret.
+.TP
+.B \-cert
+Write the certificate of the server.
+.TP
+.B \-noout
+Do not write the session.
+.TP
+.B "\-context TEXT"
+Write the session with this for its context.
 .SS "ciphers"
 .B "openssl ciphers [OPTION]... [LIST]"
 .PP
@@ -3084,6 +3184,9 @@ The signatures, such as ECDSA+SHA256:RSA\-PSS+SHA256.
 .B \-no_comp
 Nothing, since data is never compressed.
 .TP
+.B \-no_ticket
+No tickets, so that a server keeps the sessions itself.
+.TP
 .B \-no_renegotiation
 Nothing, since no session is renegotiated.
 .SH CONFIGURATION
@@ -3159,7 +3262,7 @@ The authorities that the system trusts.
 .SH LIMITS
 What is not here is refused with a line that says so, and never passed over.
 .IP \(bu 2
-These commands are missing: cmp, engine, errstr, fipsinstall, s_time, sess_id, skeyutl, and srp.
+These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
 .IP \(bu 2
 There are no SM2 keys, and no other curves, such as secp256k1.
 .IP \(bu 2
@@ -3198,12 +3301,13 @@ and
 are refused by every command.
 .IP \(bu 2
 .B s_client
-keeps no sessions
-.RB ( \-sess_out ),
 asks for no OCSP answer
 .RB ( \-status ),
 goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line
-can begin with, it has Q alone. It does not show the secrets of the session.
+can begin with, it has Q alone. It does not show the secrets of the session, which
+.B sess_id
+does for a file of
+.BR \-sess_out .
 .IP \(bu 2
 .B s_server
 speaks TLS 1.2 and 1.3 alone.

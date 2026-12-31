@@ -150,6 +150,11 @@ impl Offer<'_> {
             ext.extend(extension(22, &[]));
             // The extended master secret (RFC 7627).
             ext.extend(extension(23, &[]));
+            let ticket = self.settings.session.filter(|own| own.name == self.session);
+            let ticket = ticket.map_or(&[][..], |own| &own.ticket);
+            if self.settings.tickets || !ticket.is_empty() {
+                ext.extend(extension(35, ticket));
+            }
         }
         if newest >= Version::Tls12 {
             ext.extend(extension(13, &codes(self.schemes)));
