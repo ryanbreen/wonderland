@@ -2,7 +2,7 @@
 .SH NAME
 resize2fs \- change the size of an ext2, ext3, or ext4 filesystem
 .SH SYNOPSIS
-.B resize2fs [\-fFpMP] [\-S STRIDE] [\-z UNDO] DEVICE [SIZE]
+.B resize2fs [\-fFpMP] [\-S STRIDE] [\-z UNDO] DEVICE [\-b|\-s|SIZE]
 .SH DESCRIPTION
 Give the filesystem on DEVICE, a block device or an image file, another size.
 SIZE counts filesystem blocks, or units with a suffix: s for sectors of 512
@@ -24,6 +24,12 @@ more before anything is written.
 Everything is worked out first. Without room for all files at the new size, an
 error is shown and the filesystem stays as it was.
 .SH OPTIONS
+.TP
+.B \-b
+Give the filesystem block numbers of 64 bits, which it needs from 2^32 blocks. Its size stays.
+.TP
+.B \-s
+Go back to block numbers of 32 bits, when it has fewer blocks than that. Its size stays.
 .TP
 .B \-f
 Go on although the filesystem was not checked, or SIZE is below the estimate of
@@ -59,10 +65,10 @@ free blocks and inodes, and what leads to it is changed after that. Between two
 of these writes, a directory whose inode number changes can have two inodes, and
 e2fsck puts one of them into lost+found with the files in it.
 .SH LIMITS
-The options \-b and \-s, which convert between block numbers of 32 and 64 bits,
-and \-d are refused. So are filesystems with one of these features: bigalloc,
-casefold, ea_inode, encrypt, inline_data, mmp, quota, stable_inodes,
-and verity. The kernel can still grow one that it has mounted.
+The option \-d is refused, and so is a filesystem whose files share blocks
+(shared_blocks), until e2fsck \-E unshare_blocks has given each its own.
+With \-b or \-s it must not be mounted. With stable_inodes, it does not get so small that
+files would need other inodes.
 .PP
 With flex_bg, the estimate of \-P is lower than that of the original, which
 counts metadata of groups that go away. The groups added to a filesystem that is

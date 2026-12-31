@@ -34,6 +34,9 @@ Use blocks of this size, a power of 2 from 1024 to 65536. After a minus sign it
 is the least size, and mke2fs.conf may give a larger one. Most systems cannot
 mount blocks that are larger than a page of memory
 .TP
+.B \-C BYTES
+With the feature bigalloc, give files clusters of this size, a power of 2 from 2 blocks to 32768 (default 16 blocks). It takes shorter maps and lists to say where a large file is, and even the smallest file has a whole cluster
+.TP
 .B \-c
 Read every block first, and stop when one is bad, before anything is written or discarded
 .TP
@@ -62,7 +65,7 @@ Set the inode size, a power of 2 from 128 to the size of a block. Inodes of 128 
 Make one inode for this many bytes, from 1024 to 67108864
 .TP
 .B \-J LIST
-Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of the file system. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses
+Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of the file system. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses. location=BLOCK puts it at this block, or at a byte with a unit such as 512M. device=NAME uses the journal on another device, or in a file, that \-O journal_dev made before with blocks of the same size. It must be empty, and no other file system may use it
 .TP
 .B \-j
 Add a journal, which makes ext2 into ext3. Its size follows from that of the file system
@@ -173,15 +176,19 @@ Record the layout of a RAID, by which bitmaps are spread over its disks
 .B test_fs
 Mark the file system as one for tests of the kernel
 .SS Features
-64bit, casefold, dir_index, dir_nlink, ea_inode, encrypt, ext_attr, extent,
-extra_isize, fast_commit, filetype, flex_bg, has_journal, huge_file, large_dir,
-large_file, meta_bg, metadata_csum, metadata_csum_seed, mmp, orphan_file,
+64bit, bigalloc, casefold, dir_index, dir_nlink, ea_inode, encrypt, ext_attr, extent,
+extra_isize, fast_commit, filetype, flex_bg, has_journal, huge_file, inline_data,
+journal_dev, large_dir, large_file, meta_bg, metadata_csum, metadata_csum_seed, mmp, orphan_file,
 project, quota, resize_inode, sparse_super, sparse_super2, stable_inodes, uninit_bg,
 and verity.
 .PP
-The e2fsck here refuses a file system with casefold, ea_inode, encrypt, mmp,
-stable_inodes, or verity, because it cannot check what they add. The
-kernel and Debian's e2fsck take them.
+inline_data keeps the contents of small files and directories in their inodes. journal_dev
+makes a journal and nothing else, for \-J device.
+.PP
+Breenix writes a file system as mkfs.ext4 makes it, and one with uninit_bg, meta_bg, or
+sparse_super2. It only reads one with ea_inode, fast_commit, inline_data, large_dir, mmp, project,
+quota, or verity, and one whose journal is on another device. It does not mount one with
+bigalloc, casefold, or encrypt, with blocks above 4 KiB, or with 2^32 blocks or more.
 .SH ENVIRONMENT
 .TP
 .B E2FSPROGS_UNDO_DIR
@@ -198,7 +205,7 @@ Seconds since 1970 to use as the time of creation
 .SH FILES
 .TP
 .B /etc/mke2fs.conf
-Has the sections defaults, fs_types, devices, and options. Read are base_features, blocksize, creator_os, default_features, default_mntopts, discard, enable_periodic_fsck, errors, features, flex_bg_size, force_undo, fs_type, hash_alg, inode_ratio, inode_size, lazy_itable_init, lazy_journal_init, options, packed_meta_blocks, proceed_delay, reserved_ratio, undo_dir, usage_types, and warn_y2038_dates
+Has the sections defaults, fs_types, devices, and options. Read are base_features, blocksize, creator_os, default_features, default_mntopts, discard, enable_periodic_fsck, errors, features, flex_bg_size, force_undo, fs_type, hash_alg, inode_ratio, inode_size, journal_location, lazy_itable_init, lazy_journal_init, options, packed_meta_blocks, proceed_delay, reserved_ratio, undo_dir, usage_types, and warn_y2038_dates
 .SH EXAMPLES
 Make an ext4 file system in a file of 2 GiB, with a label and 1% kept for root.
 .EX
@@ -214,18 +221,14 @@ A file system has fewer than 2^32 blocks, which is 16 TiB with blocks of 4 KiB.
 .PP
 These are refused:
 .IP \(bu 2
-the options \-C, \-D, \-l, \-r, and \-S, and a second \-c, which writes to
+the options \-D, \-l, \-r, and \-S, and a second \-c, which writes to
 every block
 .IP \(bu 2
 an archive for \-d, which takes a folder
 .IP \(bu 2
-the features bigalloc, inline_data, and journal_dev
-.IP \(bu 2
 the extended option revision=0
 .IP \(bu 2
-the journal options device and location
-.IP \(bu 2
-journal_location and make_hugefiles in mke2fs.conf
+make_hugefiles in mke2fs.conf
 .PP
 sync_kludge in mke2fs.conf has no effect, because everything is written once at
 the end. A number or a word of

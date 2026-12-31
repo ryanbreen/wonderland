@@ -34,6 +34,10 @@ legacy, half_md4, or tea for new directories,
 .BI mount_opts= TEXT
 for mount options that the kernel adds,
 .BI mmp_update_interval= SECONDS\fR,
+.B clear_mmp
+to take away the mark of a host that no longer uses the disk, with \-f,
+.BI orphan_file_size= SIZE
+for the list that \-O orphan_file makes,
 .B force_fsck
 to have the next check look at everything,
 .B test_fs
@@ -60,11 +64,25 @@ Let the group or the user, by number or by name, use the reserved blocks.
 Have the filesystem checked after N days, months of 30 days, seconds, or weeks.
 Without a unit, N counts days. 0 turns that off.
 .TP
+.BI \-I " BYTES"
+Make every inode this large, a power of 2 up to the size of a block, which makes room for more
+attributes and for exact times. The disk must not be mounted, and inodes never become smaller. When
+there is no room for that, nothing is changed.
+.TP
 .B \-j
 Add a journal, which makes ext2 into ext3.
 .TP
-.BI \-J " size=" MIB
-Add a journal of this size.
+.BI \-J " WORD" [,...]
+Add a journal.
+.BI size= MIB
+is its size, and
+.BI fast_commit_size= KIB
+that of its part for fast commits.
+.BI location= BLOCK
+puts it at this block, or at a byte with a unit such as 512M.
+.BI device= NAME
+uses the journal on another device, or in a file, that mke2fs \-O journal_dev made. It must be empty,
+have blocks of the same size, and have no other user.
 .TP
 .BI \-L " NAME"
 Set the volume name, of up to 16 bytes.
@@ -98,7 +116,8 @@ Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
 .TP
 .BI \-U " UUID"
 Replace the identifier with a UUID, or with one that random, time, or clear
-makes.
+makes. Checksums that start from the UUID are written again when the disk is not mounted, and a
+journal on another device is told the new one.
 .TP
 .BI \-z " FILE"
 Keep what blocks hold before they are written in the new file FILE, from which
@@ -107,10 +126,12 @@ is tune2fs\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else i
 /var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
 when it cannot be made, nothing is changed, where the original goes on without it.
 .SH FEATURES
-Of a disk that is not mounted, \-O can add and remove dir_index, extra_isize, fast_commit,
-has_journal, huge_file, large_file, metadata_csum_seed, orphan_file, project, quota, read\-only, and
-dir_nlink. It can add but not remove extent, flex_bg, large_dir, and uninit_bg, and it can remove
-resize_inode. filetype can be added and removed; with this, and without resize_inode, large_file,
+Of a disk that is not mounted, \-O can add and remove dir_index, dir_nlink, extra_isize,
+fast_commit, has_journal, huge_file, large_file, metadata_csum, metadata_csum_seed, mmp, orphan_file,
+project, quota, and read\-only. It can add but not remove casefold, ea_inode, encrypt, extent, flex_bg,
+large_dir, stable_inodes, uninit_bg, and verity, and it can remove
+resize_inode. metadata_csum gives every part of the disk its checksum, or takes these away, after
+a check of the whole disk. filetype can be added and removed; with this, and without resize_inode, large_file,
 or huge_file, the disk needs a check by e2fsck \-f before it is mounted. dir_index stays on a disk
 with metadata_csum. 64bit is a matter of resize2fs(8).
 .PP
@@ -133,6 +154,10 @@ tune2fs \-Q usrquota,grpquota /dev/sdb1
 .fi
 .RE
 .PP
+Breenix writes a disk as mkfs.ext4 makes it, also with uninit_bg. It only reads one with ea_inode,
+fast_commit, large_dir, mmp, project, quota, read\-only, or verity, and one whose journal is on
+another device, and it does not mount one with casefold or encrypt.
+.PP
 A disk that is mounted can get another name, UUID, and other settings of the superblock. A feature
 that needs more than that waits until the disk is unmounted. Changes in the journal of a disk that is
 not mounted are first copied to their places.
@@ -145,14 +170,14 @@ These stop with an error, and leave the image as it was:
 A disk that is in use, but not by a mount, and an image file that is mounted or behind a loop device
 in use. The reference changes them.
 .IP \(bu 2
-A disk with multiple mount protection (the mmp feature), or with a feature
-that is not known.
+A disk with a feature that is not known, and one with multiple mount protection (the mmp feature)
+that another host uses.
 .IP \(bu 2
-\-U on a disk whose checksums start from the UUID, which ext4 has without the
-metadata_csum_seed feature, and on one with a journal on another device.
+\-U on a disk with ea_inode or stable_inodes, where something on the disk was computed from the
+UUID, and on a mounted one whose checksums start from it, which ext4 has without the
+metadata_csum_seed feature.
 .IP \(bu 2
-\-O with another feature than those of FEATURES, such as metadata_csum, encrypt, casefold, verity,
-ea_inode, stable_inodes, and mmp, which the reference changes.
+\-O with another feature than those of FEATURES.
 .IP \(bu 2
 \-O without has_journal or orphan_file while files that were deleted when they were open wait for
 their end. Run e2fsck first.
@@ -161,12 +186,8 @@ their end. Run e2fsck first.
 superblock names for it is not surely that file. Run e2fsck \-f first. The reference frees
 what the superblock names, which can be somebody's file.
 .IP \(bu 2
-Any change of a disk whose journal is on another device and holds changes, but for giving that
-journal up with \-f \-f. Mount the disk once, which copies the changes to their places. The
-reference does that itself.
-.IP \(bu 2
-\-J with device=, location=, or fast_commit_size=, \-I, which makes inodes larger, and the
-extended options clear_mmp and orphan_file_size.
+Any change of a disk whose journal is on another device and holds changes, when that device is
+not found, but for giving that journal up with \-f \-f.
 .IP \(bu 2
 A user or group above 65535, or a stride above 65535. The superblock has no
 room for it, and the reference stores another number.

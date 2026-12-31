@@ -468,9 +468,8 @@ either, it isn't here.
 | [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. |
-| [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
-| [`tune2fs`](docs/commands/tune2fs.md) | Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. |
+| [`e2fsck`](docs/commands/e2fsck.md) | Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. |
+| [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |
 | [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |

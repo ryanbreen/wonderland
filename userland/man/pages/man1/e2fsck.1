@@ -2,7 +2,7 @@
 .SH NAME
 e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] [\-z FILE] DEVICE
+.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-j DEVICE] [\-l|\-L FILE] [\-z FILE] DEVICE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
 LABEL=NAME, UUID=ID, and the like name the device that has them.
@@ -81,15 +81,22 @@ or bmap2extent.
 .TP
 .B ea_ver=2
 The version of attributes that every volume has by now
+.TP
+.B unshare_blocks
+Give each file of a volume whose files share blocks (shared_blocks) its own. The volume can
+then be written. When there is no room for that, nothing is changed
 .PP
-no_optimize_extents, inode_count_fullmap, no_inode_count_fullmap,
-readahead_kb=SIZE, unshare_blocks, and check_encoding change nothing: they choose how the
-original spends memory, turn off what this check does not do, or are for features whose
-volumes are refused.
+no_optimize_extents, inode_count_fullmap, no_inode_count_fullmap, readahead_kb=SIZE, and
+check_encoding change nothing: they choose how the original spends memory, or turn on or
+off what this check does not do.
 .RE
 .TP
 .B \-f
 Inspect even a clean file system
+.TP
+.BI \-j " DEVICE"
+Find the journal on this device. Without this option a journal that is not on the volume
+itself is looked for by its UUID.
 .TP
 .B \-k
 With
@@ -171,6 +178,9 @@ the check ends with status 4. The original copies the block. A file with a count
 links of zero counts when a directory names it. The journal is also left
 when it asks for a feature that this check does not know, with status 8, and when the
 image has been mounted since the check began.
+.PP
+A journal on a device of its own is replayed and emptied in the same way. When the device
+is not found, or its journal is that of another volume, nothing is changed.
 .PP
 A journal that cannot be read is taken away, and a new one is made. When the superblock
 says that there are changes in it, or is a copy that is too old to tell, those would be
@@ -375,10 +385,12 @@ e2fsck \-fck /dev/sdb1
 .EE
 .SH LIMITS
 A volume with a feature that this check does not know is refused, and nothing is
-written: bigalloc, casefold, ea_inode, encrypt, inline_data, journal_dev, mmp,
-shared_blocks, stable_inodes, and verity, and a journal with fast
-commits to replay. A journal on another device is not looked for: the status is 12, as
-that of the original is when it cannot find one.
+written. So is one whose journal has fast commits (fast_commit) that are not in their
+places yet: Linux copies them there when it mounts the volume. A device that is only a
+journal is refused too.
+.PP
+The contents of encrypted files, and the trees of hashes of verity, are not looked at. A
+name that is no UTF\-8 is left in a directory without case, also when the volume forbids it.
 .PP
 These are told and left, where the original repairs them:
 .IP \(bu 2
@@ -404,10 +416,9 @@ have blocks of attributes and the superblock says that there are none, its flag 
 again. The original clears the attributes.
 .PP
 The options
-.BR \-d ,
-.BR \-F ,
+.B \-d
 and
-.B \-j
+.B \-F
 are missing, and are refused. So are the words
 fragcheck, optimize_extents, and ea_ver=1 of
 .BR \-E .
@@ -436,8 +447,7 @@ are not to be compared.
 .PP
 Names are in order in an index by a hash, half_md4 or tea. The oldest kind, legacy, is
 published nowhere: an index of that kind is checked without the hashes, and becomes one of
-half_md4 when it is made again. The hash of an attribute is not checked: a damaged one
-stays.
+half_md4 when it is made again.
 .PP
 A journal with a damaged superblock is emptied by the original's
 .BR \-p ,

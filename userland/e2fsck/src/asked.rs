@@ -105,9 +105,8 @@ impl Extended {
                         "the extended option {name} is not supported"
                     )))
                 }
-                // Only repairs are made without being asked for, and these three say
-                // how the original keeps its counts, or are about features whose
-                // volumes are refused.
+                // Only repairs are made without being asked for, these say how the
+                // original keeps its counts, and no name is held to an encoding.
                 "no_optimize_extents"
                 | "inode_count_fullmap"
                 | "no_inode_count_fullmap"

@@ -14,7 +14,7 @@ use std::{
     process::ExitCode,
 };
 const HELP: &str = "Usage: e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
-              [-l|-L FILE] [-z FILE] DEVICE
+              [-j DEVICE] [-l|-L FILE] [-z FILE] DEVICE
 Check ext2, ext3, or ext4 on a device or in an image. Without a repair mode, ask
 before changes. LABEL=NAME and UUID=ID name a device as well.
   -b BLOCK Go by the copy of the superblock in this block
@@ -24,6 +24,7 @@ before changes. LABEL=NAME and UUID=ID name a device as well.
   -D       Make directories as short as they can be
   -E WORDS Take extended options, separated by commas
   -f       Inspect even a clean filesystem
+  -j DEVICE Find the journal on this device
   -k       With -c, keep the damaged blocks that are listed already
   -l FILE  Add the numbers in a file to the list of damaged blocks
   -L FILE  Have the list hold these alone
