@@ -619,19 +619,26 @@ impl Editor {
             self.keep_message(&text);
             text.push(b'\n');
             out.write_all(&text).map_err(|_| WRITE)?;
-        } else if self.redirect.is_some() {
-            // Measured: :redir gets it all the same.
+        } else if self.redirect.is_some() || self.capturing && !self.unheard {
+            // Measured: :redir and execute() get it all the same.
             let row = self.sources.last().map_or(0, |source| source.row);
             let place = self.chain();
+            let mut lines = Vec::new();
             if !place.is_empty() {
                 // It is said each time.
                 let known = self.reported.take();
-                for line in self.place_of_error(place, row) {
-                    self.keep_message(&line);
-                }
+                lines = self.place_of_error(place, row);
                 self.reported = known;
             }
-            self.keep_message(&text);
+            lines.push(text);
+            for mut line in lines {
+                if self.redirect.is_some() {
+                    self.keep_message(&line);
+                } else {
+                    line.push(b'\n');
+                    out.write_all(&line).map_err(|_| WRITE)?;
+                }
+            }
         }
         Ok(())
     }

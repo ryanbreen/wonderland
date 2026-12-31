@@ -579,6 +579,7 @@ impl Editor {
                 text.extend(format!("  priority={}\n", sign.priority).bytes());
             }
         }
+        text.push(b'\n');
         self.table = true;
         out.write_all(&text).map_err(|_| WRITE)
     }
@@ -774,8 +775,16 @@ impl Editor {
         let file = file.map(|file| self.sign_buffer(&file)).transpose()?;
         let id = item(what, "id").map(|id| id.number()).transpose()?;
         let id = id.filter(|id| *id > 0);
-        let gone = self.remove_signs(file, group, id);
-        Ok(if gone == 0 && id.is_some() { -1 } else { 0 })
+        // Measured: each buffer that has signs has to have this one.
+        let files = match file {
+            Some(file) => vec![file],
+            None => self.signs.placed.keys().copied().collect(),
+        };
+        let mut all = true;
+        for file in files {
+            all &= self.remove_signs(Some(file), group, id) > 0;
+        }
+        Ok(if !all && id.is_some() { -1 } else { 0 })
     }
     fn placed_values(&mut self, file: Option<&Value>, what: Option<&Value>) -> Result<Value> {
         let empty = dictionary([]);

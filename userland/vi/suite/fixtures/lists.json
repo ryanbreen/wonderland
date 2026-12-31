@@ -1,0 +1,183 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "files"
+    },
+    {
+      "kind": "file",
+      "path": "files/a.c",
+      "text": "int a;\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/b.c",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/d.c",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/sp ace",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/after.vim",
+      "text": "func! P(efm, lines)\n  try\n    let r = getqflist({'lines': a:lines, 'efm': a:efm}).items\n    let s = []\n    for i in r\n      call add(s, (i.valid ? 'V' : '-') . join([bufname(i.bufnr), i.lnum, i.end_lnum, i.col, i.end_col, i.vcol, i.nr, i.type, i.module, i.pattern, i.text], '|'))\n    endfor\n  catch\n    let s = v:exception\n  endtry\n  call Note(a:efm, a:lines, '=>', s)\nendfunc\ncall P('%+P[%f],(%l\\,%c)%*[ ]%t%*[^:]: %m,%-Q', ['[a.c]', \"(1,17)  error: ';' missing\", '(21,2)  warning: z', '', '[b.c]', '', '[no]', 'NEW compiler', '(2,2) warning: x', '[d.c]', '(67,3) warning: s'])\ncall P('%-P[%f],(%l\\,%c)%*[ ]%t%*[^:]: %m,%-Q', ['[a.c]', \"(1,17)  error: ';' missing\", '', '(2,2) warning: x'])\ncall P('%P[%f],(%l\\,%c)%*[ ]%t%*[^:]: %m,%Q', ['[a.c]', \"(1,17)  error: ';' missing\", '', '(2,2) warning: x'])\ncall P('%P[%f],%l %m,%Q)', ['[a.c]', '1 x', '[b.c]', '1 y', ')', '1 z', ')', '1 q', ')', ')', '[b.c]', '5 x'])\ncall P('%P(%f%r,%Q)%r,%l %m,%-G%.%#', ['(a.c(b.c)', '4 y', ')', '5 z', '(d.c', '6 q'])\ncall P('%P(%f%r,%Q)%r,%l %m,%-G%.%#', ['(a.c(b.c', '4 y', ')', '5 z', '(d.c', '6 q', '))', '7 w', '))))', '8 v'])\ncall P('%P(%f%r,%Q)%r,%l %m', ['(a.c(b.c', '4 y', ')', '5 z', '(d.c', '6 q', '))', '7 w', '))))', '8 v'])\ncall P('%P(%f%r,%Q)%r,%l %m', ['(a.c 5 abc', '6 y'])\ncall P('%P(%f%r,%Q)%r,%O%*[^()]%r,%l %m', ['x(a.c', '5 abc', 'x(b.c)y', '6 y'])\ncall P('%+P(%f%r,%+Q)%r,%+O%*[^()]%r,%l %m', ['x(a.c', '5 abc', 'x(b.c)y', '6 y'])\ncall P('%-P(%f%r,%-Q)%r,%-O%*[^()]%r,%l %m', ['x(a.c', '5 abc', 'x(b.c)y', '6 y'])\ncall P('%-P(%f%r,%-Q)%r,%-O%*[^()]%r,%l: %m', ['x(a.c', '5 abc', 'x(b.c)y', '6 y', '7: z'])\ncall P('%O{%r,%P\"%f\"%r,%l %m', ['{\"a.c\"3 x', '4 y'])\ncall P('%O{%r,%P\"%f\"%r,%Q}%r,%l %m', ['{\"a.c\" 3 x', '4 y', '}', '5 z', '{\"a.c\"{\"b.c\"', '6 x', '}', '7 y', '}}', '8 y'])\ncall P('%P[%f],%f:%l:%m,%l %m', ['[a.c]', 'b.c:1:x', '2 y', 'no:3:z'])\ncall P('%P[%f],%A%l %m,%C+%f', ['[a.c]', '2 y', '+b.c', '2 y', '3 y'])\ncall P('%Px%f', ['xa.c', 'xb.c', 'q'])\ncall P('%P%f%r', ['a.c', 'b.c 1', 'q'])\ncall P('%P[%f]', ['[a.c] rest', '[ a.c ]', '[~/a.c]', '[sp ace]'])\ncall P('%D%f:%r', ['x'])\ncall P('%P[%f]%m', ['[a.c] rest'])\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "dirs"
+    },
+    {
+      "kind": "directory",
+      "path": "dirs/d1"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/d1/f1",
+      "text": "\n"
+    },
+    {
+      "kind": "directory",
+      "path": "dirs/d1/e1"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/d1/e1/g1",
+      "text": "\n"
+    },
+    {
+      "kind": "directory",
+      "path": "dirs/d2"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/d2/f2",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/r",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/d1/both",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/both",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "dirs/after.vim",
+      "text": "func! Q(lines)\n  let r = getqflist({'lines': a:lines, 'efm': '%-GN,%D>%f,%X<%f,%f:%l'}).items\n  call Note(a:lines, '=>', map(filter(r, 'v:val.valid'), 'bufname(v:val.bufnr)'))\nendfunc\ncall Q(['>d1', '<d1', 'f1:1'])\ncall Q(['>d1', '>e1', '<d1', 'f1:1'])\ncall Q(['>d1', '>e1', '<e1', 'f1:1'])\ncall Q(['>d1', '>e1', 'f1:1', 'g1:1', '<e1', 'f1:1'])\ncall Q(['>d1', '>e1', 'g1:1', '<e1', 'f1:1'])\ncall Q(['>d1', '>e1', 'r:1', '<e1', 'f1:1'])\ncall Q(['>d1', '>e1', 'r:1', 'g1:1'])\ncall Q(['>d1', '>e1', 'none:1', 'f1:1'])\ncall Q(['>d1', '>e1', 'none:1', 'g1:1'])\ncall Q(['>d1', '>e1', 'both:1', 'g1:1', 'f1:1'])\ncall Q(['>d1', '>d2', 'f1:1', 'f2:1', 'f1:1'])\ncall Q(['>d1', '>d2', 'f2:1', '<', '<x', 'f1:1'])\ncall Q(['>d1', '>d2', '<x', 'f1:1'])\ncall Q(['>d1', '>e1', '>d2', 'f1:1'])\ncall Q(['>d1', '>e1', '>d2', 'f2:1', '<x', 'f1:1', 'g1:1'])\ncall Q(['>d1', '>d1/e1', 'g1:1', '<x', 'f1:1'])\ncall Q(['>d1', '>' . getcwd() . '/d2', 'f2:1', 'f1:1', '<x', 'f1:1'])\ncall Q(['>d1', '>' . getcwd() . '/d1/e1', 'f2:1', 'f1:1', '<x', 'f1:1'])\ncall Q(['>' . getcwd() . '/d1', '>' . getcwd() . '/d1/e1', 'g1:1', '<x', 'f1:1'])\ncall Q(['>' . getcwd() . '/d1', '>' . getcwd() . '/d2', 'f2:1', '<x', 'f1:1'])\ncall Q(['>' . getcwd() . '/d1', '>' . getcwd() . '/d2', 'f1:1', '<x', 'f1:1'])\ncall Q(['>' . getcwd() . '/d1', '>' . getcwd() . '/d2', 'f1:1', 'f1:1', 'f2:1'])\ncall Q(['>nodir', 'f1:1', 'r:1'])\ncall Q(['>nodir', '>d1', 'f1:1', '<x', 'r:1'])\ncall Q(['>d1', '>nodir', 'f1:1', 'r:1', '<x', 'f1:1'])\ncall Q(['>d1', '>nodir', '<x', 'f1:1'])\ncall Q(['>d1', '<x', '<x', '<x', 'f1:1', 'r:1', '>d1', 'f1:1'])\ncall Q(['>d1', '>e1', '<x', '<x', 'f1:1'])\ncall Q(['>d1', '>e1', '<x', '>d2', '<x', 'f1:1'])\ncall Q(['>d1', 'f1:1', 'f1:1'])\ncall Q(['>d1', 'r:1', 'f1:1'])\ncall Q(['>d1', 'none:1', 'f1:1'])\ncall Q(['>d1', 'e1/g1:1', '>e1', 'e1/g1:1', 'd1/f1:1'])\ncall Q(['>.', 'd1/f1:1', '>d1', 'f1:1'])\ncall Q(['>./d1/', 'f1:1', './f1:1', getcwd() . '/r:2'])\ncall Q(['>d1', '>..', 'r:1'])\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "near"
+    },
+    {
+      "kind": "file",
+      "path": "near/a.c",
+      "text": "1\n2\n3\n4\n5\n6\n7\n8 xxxxx\n9\n"
+    },
+    {
+      "kind": "file",
+      "path": "near/b.c",
+      "text": "b1\n"
+    },
+    {
+      "kind": "file",
+      "path": "near/after.vim",
+      "text": "func! Go(what)\n  redir => g:said\n  exe 'silent! ' . a:what\n  redir END\n  let v:errmsg = ''\n  call Note(a:what, '->', split(g:said, \"\\n\"), bufname('%'), line('.'), col('.'), getqflist({'idx': 0}).idx, winnr('$'))\nendfunc\ne a.c\nset efm=%f:%l:%c:%m\ncgetexpr ['b.c:1:1:x', 'a.c:2:1:a', 'a.c:2:1:b', 'a.c:5:1:c', 'a.c:8:3:d', 'a.c:8:5:e', 'a.c:9:1:f']\nfor c in ['cabove', 'cbelow', 'cbelow', 'cbelow', 'cbelow', 'cbelow', 'cabove', '2cabove', '9cabove', 'cabove', 'cafter', '2cafter', 'cafter', 'cafter', 'cafter', 'cafter', 'cbefore', '3cbefore', '9cbefore', 'cbefore', '4', 'cabove', '4', 'cbelow', '1', '3cbelow', 'new', 'cabove', 'e b.c', 'cabove', 'cbelow', 'cafter', 'cbefore']\n  call Go(c)\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "edges"
+    },
+    {
+      "kind": "file",
+      "path": "edges/a.c",
+      "text": "one\ntwo\nthree\nint foo(void)\n"
+    },
+    {
+      "kind": "file",
+      "path": "edges/b.c",
+      "text": "b1\nb2 foo\nint foo(int x)\n"
+    },
+    {
+      "kind": "file",
+      "path": "edges/tags",
+      "text": "bar\tb.c\t2\nfoo\ta.c\t/^int foo(void)$/\nfoo\tb.c\t/^int foo(int x)$/;\"\tf\n"
+    },
+    {
+      "kind": "directory",
+      "path": "edges/.vim"
+    },
+    {
+      "kind": "directory",
+      "path": "edges/.vim/doc"
+    },
+    {
+      "kind": "file",
+      "path": "edges/.vim/doc/mine.txt",
+      "text": "*mine.txt* some help\n\n\t\t\t\t*mine-one*\nA line about zebras\nAnother line, Zebra\n"
+    },
+    {
+      "kind": "file",
+      "path": "edges/err",
+      "text": "a.c:2:first\nb.c:2:second\n"
+    },
+    {
+      "kind": "file",
+      "path": "edges/after.vim",
+      "text": "set efm=%f:%l:%m hidden\nfor f in ['x%', '%', '%-', '%*', '%y', '%-y', '%*y', '%*[a', 'a%f%f']\n  call E(\"getqflist({'lines': ['a'], 'efm': \" . string(f) . \"})\")\nendfor\nsilent cfile err | let g:x = 1\ncall Note(getqflist({'title': 1}).title)\nlet g:y = 1 | silent cgetfile err\ncall Note(getqflist({'title': 1}).title)\nbwipe b.c\ncall Note(getqflist())\ncall Try('silent cn')\ncall Note(bufname('%'), line('.'))\nsilent helptags ~/.vim/doc\nset rtp=~/.vim\ncall Try('silent helpgrep zebra')\ncall Note(map(getqflist(), '[fnamemodify(bufname(v:val.bufnr), \":t\"), v:val.lnum, v:val.col, v:val.end_col, v:val.type, v:val.valid, v:val.text, v:val.pattern]'))\ncall Note(&buftype, winnr('$'), line('.'), getqflist({'title': 1}).title, expand('%:t'))\ncall Try('silent cn')\ncall Note(&buftype, winnr('$'), line('.'))\ncall Try('silent helpgrep nothinghere')\ncall Note(getqflist({'nr': '$', 'size': 1}))\nonly\nsilent e a.c\ncall Try('silent ltag foo')\ncall Note(getloclist(0), getloclist(0, {'title': 1}))\ncall Try('silent lnext')\ncall Note(bufname('%'), line('.'))\ncall Try('silent ltag bar')\ncall Note(getloclist(0), getloclist(0, {'title': 1}))\ncall Try('ltag nosuch')\nredir => said\nsilent cl\nsilent ll\nredir END\ncall Note(said)\ncall Try('silent vimgrep /b2/f b.c')\ncall Note(getqflist())\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "listed"
+    },
+    {
+      "kind": "file",
+      "path": "listed/a.c",
+      "text": "one\ntwo\nthree\n"
+    },
+    {
+      "kind": "file",
+      "path": "listed/after.vim",
+      "text": "call setqflist([{'text': 'n'}, {'filename': 'a.c', 'lnum': 2, 'text': 'x'}])\ncall Note(getqflist({'idx': 0}))\ncall setqflist([{'valid': 0, 'filename': 'a.c', 'lnum': 1}, {'filename': 'a.c', 'lnum': 2, 'text': 'x'}])\ncall Note(getqflist({'idx': 0}))\ncall setqflist([{'valid': 1}, {'filename': 'a.c', 'lnum': 2, 'text': 'x'}])\ncall Note(getqflist({'idx': 0}))\ncall setqflist([{'text': 'n'}, {'filename': 'a.c', 'valid': 1, 'text': 'x'}])\ncall Note(getqflist({'idx': 0}))\ncall setqflist([{'text': 'n'}, {'filename': 'a.c', 'lnum': 1, 'valid': 1, 'text': 'x'}])\ncall Note(getqflist({'idx': 0}))\ncall setqflist([{'text': 'n'}, {'text': 'm'}])\ncall setqflist([{'filename': 'a.c', 'lnum': 1, 'text': 'x'}], 'a')\ncall Note(getqflist({'idx': 0}))\ncopen\ncall Note('1', &buflisted, bufnr(), &modifiable)\ncclose\ncall Note('2', getbufinfo(getqflist({'qfbufnr': 0}).qfbufnr)[0].listed)\ncopen\ncall Note('3', &buflisted, bufnr(), &modifiable)\nsilent cc 1\nwincmd p\ncall Note('4', &buflisted, bufnr(), &modifiable)\ncclose\ncopen\ncall Note('5', &buflisted, bufnr(), &modifiable)\ncall setqflist([], 'r')\ncall Note('6', &buflisted, bufnr(), &modifiable, line('$'), getqflist({'title': 0}), get(w:, 'quickfix_title', 'none'))\ncall setqflist([{'filename': 'a.c', 'lnum': 1, 'text': 'x'}], 'a')\ncall Note('7', &buflisted, bufnr(), &modifiable, line('$'))\ncclose\nsilent cc 1\ncopen\ncall Note('8', &buflisted, bufnr(), &modifiable, line('$'))\nsetlocal nobuflisted\nwincmd p\ncall Note('9', getbufinfo(getqflist({'qfbufnr': 0}).qfbufnr)[0].listed)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "keys"
+    },
+    {
+      "kind": "file",
+      "path": "keys/a.c",
+      "text": "int a;\nint b;\n\tint c;\n"
+    },
+    {
+      "kind": "file",
+      "path": "keys/b.c",
+      "text": "b1\nb2\nb3\n"
+    },
+    {
+      "kind": "file",
+      "path": "keys/after.vim",
+      "text": "cgetexpr ['a.c:3:x', 'none', 'b.c:2:y', 'a.c:1:z']\ncopen\nfunc! At(n)\n  call Note(a:n, winnr(), winnr('$'), bufname(), line('.'), col('.'), getqflist({'idx': 0}).idx)\nendfunc\nexe \"normal! 1G\\<CR>\"\ncall At(1)\n2wincmd w\nexe \"normal! 3G\\<CR>\"\ncall At(2)\n2wincmd w\nexe \"normal! 1G3\\<CR>\"\ncall At(3)\n2wincmd w\nexe \"normal! 2G\\<CR>\"\ncall At(4)\n2wincmd w\nexe \"normal! 4G\\<C-W>\\<CR>\"\ncall At(5)\nexe \"3wincmd w\"\ncall At(6)\nexe \"normal! 1G\\<C-J>\"\ncall At(7)\nexe \"normal! 1G+\"\ncall At(8)\nexe \"normal! 1G\\<C-M>\"\ncall At(9)\nonly\nexe \"normal! 1G\\<CR>\"\ncall At(10)\nlgetexpr ['a.c:3:x', 'none', 'b.c:2:y', 'a.c:1:z']\nlopen\nexe \"normal! 3G\\<CR>\"\ncall At(11)\nwincmd p\nexe \"normal! 4G\\<C-W>\\<CR>\"\ncall At(12)\nexe \"normal! v\"\ncopen\nexe \"normal! 1GVj\\<CR>\"\ncall At(13)\n\ncall Done()\n"
+    }
+  ]
+}

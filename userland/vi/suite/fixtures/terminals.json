@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "finish"
+    },
+    {
+      "kind": "file",
+      "path": "finish/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\nfor g:w in ['printf \"\"', 'echo a', 'printf a', 'echo a; echo b', 'printf \"a\\n\\n\\n\\nb\"', 'i=0; while [ $i -lt 30 ]; do i=$((i+1)); echo $i; done', 'i=0; while [ $i -lt 30 ]; do i=$((i+1)); echo $i; done; printf x', 'echo a; echo; echo', 'printf \"a\\033[10;5Hb\\033[2;1H\"', 'printf \"\\033[?1049hx\"', 'printf \"a b  \\n  c\\t d\\n\"', 'printf \"%0400d\" 0', 'printf \"\\033]2;my title\\007x\"', 'printf \"a\\0b\"', 'exit 3', 'kill -9 $$']\n  call Run(['sh', '-c', g:w])\n  call End()\n  call State(g:w)\n  call Note(getline(1, '$'), term_getscrolled(g:b), term_getcursor(g:b), term_getline(g:b, 1), term_gettitle(g:b), job_info(term_getjob(g:b)).exitval, win_screenpos(0), line('w0'), line('w$'))\n  exe 'bwipe!' g:b\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "kill"
+    },
+    {
+      "kind": "file",
+      "path": "kill/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\nfor g:w in ['', 'term', 'kill', 'int', '9', 'foo']\n  call Run(['sh', '-c', 'trap \"\" INT; while :; do sleep 1; done'])\n  let g:job = term_getjob(g:b)\n  sleep 50m\n  call E('term_setkill(g:b, g:w)')\n  call Note(g:w)\n  call Try('q')\n  call Note(job_status(g:job), bufexists(g:b), winnr('$'))\n  call job_stop(g:job, 'kill')\n  call End()\n  sil! exe 'bwipe!' g:b\n  sil! only!\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "spec"
+    },
+    {
+      "kind": "file",
+      "path": "spec/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\ncall writefile([\"a|b>c@d+e#f*g\\\\\\\\h\"], 'in', 'b')\nlet g:b = term_start(['sh', '-c', 'cat in; sleep 9'], {'term_rows': 3, 'term_cols': 12})\ncall Till('term_getcursor(g:b)[0:1] != [1, 1]')\nsleep 50m\ncall E('term_dumpwrite(g:b, \"d1\")')\nfor g:w in readfile('d1') | call Note('[' . g:w . ']') | endfor\ncall job_stop(term_getjob(g:b), 'kill')\ncall End()\nlet g:b = term_dumpload('d1')\ncall E('getline(1, \"$\")', 'line(\".\")', 'col(\".\")', 'map(term_scrape(g:b, 1), \"[v:val.chars, v:val.fg, v:val.bg, v:val.width]\")')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "clear"
+    },
+    {
+      "kind": "file",
+      "path": "clear/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\ncall writefile([\"\\e[44m\\e[Jab\\e[0m c\\e[1;5Hd\\e[3;12Hz\"], 'in', 'b')\nlet g:b = term_start(['sh', '-c', 'cat in; sleep 9'], {'term_rows': 3, 'term_cols': 12})\ncall Till('term_getcursor(g:b)[0:1] != [1, 1]')\nsleep 50m\ncall E('term_dumpwrite(g:b, \"d1\")')\nfor g:w in readfile('d1') | call Note('[' . g:w . ']') | endfor\ncall job_stop(term_getjob(g:b), 'kill')\ncall End()\nlet g:b = term_dumpload('d1')\ncall E('getline(1, \"$\")', 'line(\".\")', 'col(\".\")', 'map(term_scrape(g:b, 1), \"[v:val.chars, v:val.fg, v:val.bg, v:val.width]\")')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "size"
+    },
+    {
+      "kind": "file",
+      "path": "size/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\ncall writefile(['|a+0#0000000#ffffff0|b|c@2', '|d'], 'e1')\ncall writefile(['|a+0#0000000#ffffff0|b', '|d', '|e'], 'e2')\nlet g:b = term_dumpdiff('e1', 'e2')\ncall E('getline(1, \"$\")', 'term_getsize(g:b)')\nlet g:b = term_dumpdiff('e2', 'e1')\ncall E('getline(1, \"$\")', 'term_getsize(g:b)')\n\ncall Done()\n"
+    }
+  ]
+}

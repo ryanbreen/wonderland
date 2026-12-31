@@ -489,6 +489,8 @@ pub struct Editor {
     pub looked_for: (u8, Vec<u8>),
     /// Which keys were held with the last one that getchar() took.
     key_signs: i64,
+    /// What is wrong in a call of execute() is no part of its answer.
+    unheard: bool,
     /// Something rang, or would have.
     pub rang: bool,
     listeners: Vec<listeners::Listener>,

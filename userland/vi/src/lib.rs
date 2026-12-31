@@ -623,7 +623,8 @@ pub fn run_with_args(
     }
     let mut note = vi.editor.take_note();
     if let Some((how, count)) = windows {
-        let files: Vec<_> = files.iter().map(|s| s.as_bytes().to_vec()).collect();
+        // A command of a startup file can have gone to another folder.
+        let files = vi.editor.argument_names().to_vec();
         let opened = vi.open_windows(how, count, &files);
         if vi.editor.aborted {
             return console.end(bu_lines::REFUSED).unwrap_or(ExitCode::FAILURE);

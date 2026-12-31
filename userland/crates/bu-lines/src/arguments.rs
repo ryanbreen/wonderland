@@ -26,7 +26,7 @@ impl Editor {
     pub(crate) fn argument_list(&self) -> usize {
         self.argument_list
     }
-    pub(crate) fn argument_names(&self) -> &[Vec<u8>] {
+    pub fn argument_names(&self) -> &[Vec<u8>] {
         &self.arguments
     }
     /// Take the argument list of another window.

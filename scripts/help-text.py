@@ -65,7 +65,7 @@ def key_name(key):
 
 def command_tags(text):
     """The names of the command that a term starts with."""
-    text = re.sub(r"^:\[?RANGE\]?!?", ":", text)
+    text = re.sub(r"^:\[?(RANGE|COUNT)\]?!?", ":", text)
     match = re.match(r":((?:[A-Za-z0-9]|\[[a-zA-Z]+\])+|[!&<>=#@~*])", text)
     if not match:
         return []
@@ -85,6 +85,9 @@ def command_tags(text):
 def term_tags(page, section, text):
     """The names for the terms of an item, which are between commas."""
     tags, lead = [], ""
+    if page == "vimscript" and section == "FUNCTIONS":
+        # The names in a dictionary are common words, and wrap means the option.
+        return tags
     for part in re.split(r", (?=\S)", text.rstrip(",") if text.startswith(":") else text):
         part = part.strip()
         if not part:

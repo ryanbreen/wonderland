@@ -272,37 +272,6 @@ KEYS                                                            *normal-index*
 |expr-[]| |expr-(| |expr-->|
         An item, part of a text, a list, or a blob, a key of a dictionary, a
         call, and a call with A as the first argument.
-|callback| |out_cb| |err_cb|
-        Get the channel and each message:
-|exit_cb| |close_cb|
-        Get the job and its exit status once the program ends, or the channel
-        once nothing comes any more.
-|mode| |in_mode| |out_mode| |err_mode|
-        What a message is:
-|in_io| |out_io| |err_io|
-        Where the input comes from and the output goes to:
-|timeout| |waittime| |drop| |stoponexit| |cwd| |env| |pty|
-        How long to wait for an answer or for a socket, whether a message
-        without a function stays (never), the signal at the end of vi (term),
-        the folder, more of the environment, and a terminal in place of pipes.
-|line| |col| |pos| |posinvert| |fixed| |textprop| |textpropid| |textpropwin|
-|tabpage|
-        Where it is:
-|minwidth| |maxwidth| |minheight| |maxheight| |firstline| |wrap| |mask|
-|zindex| |hidden|
-        How large it is, from which line on it shows its text, where one looks
-        through it, and which one is on top.
-|title| |border| |borderchars| |borderhighlight| |padding| |highlight|
-|scrollbar| |scrollbarhighlight| |thumbhighlight| |cursorline|
-        How it looks.
-|close| |drag| |dragall| |resize| |time| |moved| |mousemoved|
-        How the mouse closes, moves, and resizes it, after how many
-        thousandths of a second it closes, and which move of the cursor or the
-        mouse closes it.
-|filter| |filtermode| |mapping|
-        A function that gets the keys, and says with a true value that a key
-        was for it, the modes in which it does, whether mappings apply, and a
-        function that hears of the end.
 
 ==============================================================================
 COMMANDS                                                        *ex-cmd-index*
@@ -357,7 +326,7 @@ COMMANDS                                                        *ex-cmd-index*
         use.
 |:mksp| |:mkspell|
         Put the lists FILE together in one, NAME.utf-8.spl.
-|:[COUNT]ter[minal]|
+|:ter| |:terminal|
         Run COMMAND, or the shell, in a new window that is a terminal of its
         own.
 |:cq| |:cquit|

@@ -369,30 +369,24 @@ output of the program. ch_open("HOST:PORT") and ch_open("unix:PATH") are
 channels to a socket instead. While vi waits for a key, sleeps, or reads from
 a channel, it takes what came and calls the functions that the options name:
 
-                                                  *callback* *out_cb* *err_cb*
 callback, out_cb, err_cb
     Get the channel and each message: of all, of the output, or of the errors.
 
-                                                          *exit_cb* *close_cb*
 exit_cb, close_cb
     Get the job and its exit status once the program ends, or the channel once
     nothing comes any more.
 
-                                        *mode* *in_mode* *out_mode* *err_mode*
 mode, in_mode, out_mode, err_mode
     What a message is: a line (nl), whatever comes (raw), a value (json or
     js), or a message of the Language Server Protocol (lsp). ch_evalexpr()
     sends a value and waits for the answer to it.
 
-                                                     *in_io* *out_io* *err_io*
 in_io, out_io, err_io
     Where the input comes from and the output goes to: pipe, null, file with
     in_name, out_name, and err_name, buffer with those names or in_buf,
     out_buf, and err_buf, and for err_io also out. in_top and in_bot are the
     first line and the last one.
 
-                          *timeout* *waittime* *drop* *stoponexit* *cwd* *env*
-                                                                         *pty*
 timeout, waittime, drop, stoponexit, cwd, env, pty
     How long to wait for an answer or for a socket, whether a message without
     a function stays (never), the signal at the end of vi (term), the folder,
@@ -453,32 +447,22 @@ popup_create(TEXT, OPTIONS) shows a text, a list of them, or a buffer on top
 of the windows, and gives the number of its window, which win_execute() and
 setwinvar() take. The options:
 
-                             *line* *col* *pos* *posinvert* *fixed* *textprop*
-                                          *textpropid* *textpropwin* *tabpage*
 line, col, pos, posinvert, fixed, textprop, textpropid, textpropwin, tabpage
     Where it is: a line and a column of the screen, or cursor+1 and the like,
     the corner that is there, or the middle, beside a property of the text,
     and on which page.
 
-                                 *minwidth* *maxwidth* *minheight* *maxheight*
-                                   *firstline* *wrap* *mask* *zindex* *hidden*
 minwidth, maxwidth, minheight, maxheight, firstline, wrap, mask, zindex, hidden
     How large it is, from which line on it shows its text, where one looks
     through it, and which one is on top.
 
-                              *title* *border* *borderchars* *borderhighlight*
-                                    *padding* *scrollbar* *scrollbarhighlight*
-                                                 *thumbhighlight* *cursorline*
 title, border, borderchars, borderhighlight, padding, highlight, scrollbar, scrollbarhighlight, thumbhighlight, cursorline
     How it looks.
 
-                              *close* *drag* *dragall* *resize* *time* *moved*
-                                                                  *mousemoved*
 close, drag, dragall, resize, time, moved, mousemoved
     How the mouse closes, moves, and resizes it, after how many thousandths of
     a second it closes, and which move of the cursor or the mouse closes it.
 
-                                               *filter* *filtermode* *mapping*
 filter, filtermode, mapping, callback
     A function that gets the keys, and says with a true value that a key was
     for it, the modes in which it does, whether mappings apply, and a function

@@ -292,6 +292,8 @@ pub struct Visual {
     /// The first line that this window has by scrollbind. That can be one that its text does not
     /// have, where the others have more lines.
     pub(crate) bound: Option<isize>,
+    /// The window had cursorbind when it was the current one last.
+    pub(crate) leads: bool,
     /// Whether the last commands for a change of the mode were those of InsertEnter.
     pub(crate) fired: bool,
     /// Where the search that is being typed starts, after Ctrl-G or Ctrl-T.

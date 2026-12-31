@@ -1,0 +1,60 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "signs"
+    },
+    {
+      "kind": "file",
+      "path": "signs/a.txt",
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    {
+      "kind": "file",
+      "path": "signs/after.vim",
+      "text": "sign define Warn text=>> texthl=Error linehl=Search\ncall E('sign_define(\"Note\", {\"text\": \"N\", \"numhl\": \"Title\"})', 'sign_getdefined(\"Warn\")', 'sign_getdefined()')\nsign place 3 line=2 name=Warn buffer=1\nsign place 4 line=2 name=Note group=mine priority=20 buffer=1\ncall E('sign_place(0, \"mine\", \"Warn\", 1, {\"lnum\": 4})', 'sign_place(9, \"\", \"None\", 1, {\"lnum\": 1})')\n2m$\n1d\nnew b.txt\ncall setline(1, 'x')\nsign place 8 line=1 name=Warn\nwincmd p\ncall E('sign_getplaced(1, {\"group\": \"*\"})', 'execute(\"sign place group=*\")', 'execute(\"sign place\")', 'execute(\"sign place buffer=1\")', 'execute(\"sign place buffer=77\")', 'sign_jump(3, \"\", 1)', 'line(\".\")')\nundo\ncall E('map(sign_getplaced(1, {\"group\": \"*\"})[0].signs, \"[v:val.id, v:val.lnum]\")', 'sign_unplace(\"mine\", {\"id\": 4})', 'sign_unplace(\"\", {\"id\": 77})', 'sign_getplaced(1, {\"group\": \"mine\"})')\n2d\ncall E('sign_getplaced(1, {\"group\": \"*\"})')\nsign undefine Warn\ncall E('sign_getdefined(\"Warn\")', 'sign_undefine(\"Warn\")')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "spell"
+    },
+    {
+      "kind": "directory",
+      "path": "spell/.vim"
+    },
+    {
+      "kind": "directory",
+      "path": "spell/.vim/spell"
+    },
+    {
+      "kind": "file",
+      "path": "spell/.vim/spell/none",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "spell/xx.aff",
+      "text": "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzESIANRTOLCDUGMPHBYFVKWZ'\nREP 2\nREP f ph\nREP ie ei\nPFX A Y 1\nPFX A 0 re .\nSFX B Y 2\nSFX B 0 s [^sy]\nSFX B y ies y\nKEEPCASE K\nNOSUGGEST N\nRARE R\n"
+    },
+    {
+      "kind": "file",
+      "path": "spell/xx.dic",
+      "text": "9\nreceive/B\nphone/AB\ncity/B\nParis\niPod/K\ndarn/N\nthrice/R\nthe\nhouse/B\n"
+    },
+    {
+      "kind": "file",
+      "path": "spell/a.txt",
+      "text": "The citys of paris recieve fones. the ipod darn it\nRephones thrice houses\n"
+    },
+    {
+      "kind": "file",
+      "path": "spell/after.vim",
+      "text": "silent mkspell! .vim/spell/xx xx\nset spell spelllang=xx encoding=utf-8\ncall E('spellbadword()', 'spellbadword(\"The phonse and rephone\")', 'spellbadword(\"paris\")', 'spellbadword(\"thrice\")', 'spellbadword(\"ipod\")', 'spellbadword(\"darn\")', 'spellbadword(\"cities houses\")', 'spellbadword(\"citys\")')\ncall E('spellsuggest(\"recieve\", 3)[0]', 'spellsuggest(\"fone\", 3)[0]', 'spellsuggest(\"hte\", 1)', 'spellsuggest(\"Citys\", 2)[0]')\nlet g:at = []\nfor i in range(9)\n  let p = getpos('.')\n  normal! ]s\n  if getpos('.') == p | break | endif\n  call add(g:at, [line('.'), expand('<cword>')])\nendfor\ncall Note(g:at)\nspellgood! citys\ncall E('spellbadword(\"citys\")')\nspellundo! citys\ncall E('spellbadword(\"citys\")')\nnormal! gg\nnormal! ]s1z=\ncall Note(getline(1))\n\ncall Done()\n"
+    }
+  ]
+}

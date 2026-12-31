@@ -1050,7 +1050,7 @@ are looked at.
 ==============================================================================
 TERMINALS                                                       *vi-terminals*
 
-                                                          *:[COUNT]ter[minal]*
+                                                            *:ter* *:terminal*
 :[COUNT]ter[minal] [OPTIONS] [COMMAND]
     Run COMMAND, or the shell, in a new window that is a terminal of its own.
     The program gets the keys, and vi goes on beside it. COUNT is how many

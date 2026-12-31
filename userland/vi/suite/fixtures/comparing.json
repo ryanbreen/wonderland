@@ -1,0 +1,128 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "function"
+    },
+    {
+      "kind": "file",
+      "path": "function/after.vim",
+      "text": "call Note(diff(['abc'], ['xxx']))\ncall Note(diff(['a','b','c'], ['a','c','d']))\ncall Note(diff(['a','b','c'], ['a','c','d'], {'output': 'indices'}))\ncall Note(diff(['a','b','c'], ['a','c','d'], {'output': 'unified', 'context': 1}))\ncall Note(diff(map(range(20), 'string(v:val)'), ['0'] + map(range(2,18), 'string(v:val)') + ['x'], {'context': 2}))\ncall Note(diff(map(range(20), 'string(v:val)'), ['0'] + map(range(2,18), 'string(v:val)') + ['x'], {'context': 9, 'output': 'indices'}))\ncall Note(diff([], []), diff([], ['a']), diff(['a'], []), diff(['a'], ['a']))\ncall Note(diff([], ['a'], {'output': 'indices'}), diff(['a'], ['a'], {'output': 'indices'}))\ncall Note(diff(['A b'], ['a b'], {'icase': 1}), diff(['A b'], ['a b'], {'icase': v:true}))\ncall Note(diff(['A b'], ['A  b'], {'iwhite': 1}), diff(['A b'], ['A  b'], {'iwhite': 0}))\ncall Note(diff(['A b'], [' A b'], {'iwhite': 1}), diff(['Ab'], ['A b'], {'iwhite': 1}), diff(['Ab'], ['Ab '], {'iwhite': 1}))\ncall Note(diff(['Ab'], ['A b'], {'iwhiteall': 1}), diff(['Ab'], ['Ab  '], {'iwhiteeol': 1}), diff(['A b'], ['A  b '], {'iwhiteeol': 1}))\ncall Note(diff(['a', 'b'], ['a', '', 'b'], {'iblank': 1}), diff(['a', 'b'], ['a', '', 'x', 'b'], {'iblank': 1}))\ncall Note(diff(['a', 'b'], ['a', ' ', 'b'], {'iblank': 1}))\ncall Try('call diff(\"a\", [])')\ncall Try('call diff([], \"a\")')\ncall Try('call diff([], [], [])')\ncall Try('call diff([1], [2, 3.5])')\ncall Note(diff([1], [2, 3]))\ncall Try('call diff([\"a\"], [\"b\"], {\"output\": \"x\"})')\ncall Try('call diff([\"a\"], [\"b\"], {\"output\": 1})')\ncall Try('call diff([\"a\"], [\"b\"], {\"context\": \"x\"})')\ncall Try('call Note(diff([\"a\"], [\"b\"], {\"context\": -1}))')\ncall Try('call diff([\"a\"], [\"b\"], {\"foo\": 1})')\ncall Try('call diff([\"a\"], [\"b\"], {\"algorithm\": \"foo\"})')\ncall Try('call diff([\"a\"], [\"b\"], {\"algorithm\": 1})')\nfor a in ['myers', 'minimal', 'patience', 'histogram']\ncall Note(a, diff(split('a b c a b b a', ' '), split('c b a b a c', ' '), {'algorithm': a}))\nendfor\ncall Note(diff(split('a {,b,},,a {,b,}', ',',1), split('a {,b,},,c {,b,},,a {,b,}', ',',1), {'indent-heuristic': 1}))\ncall Note(diff(split('a {,b,},,a {,b,}', ',',1), split('a {,b,},,c {,b,},,a {,b,}', ',',1)))\ncall Note(diff([\"a\\nb\"], ['a', 'b']))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "hunks"
+    },
+    {
+      "kind": "file",
+      "path": "hunks/one",
+      "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+    },
+    {
+      "kind": "file",
+      "path": "hunks/two",
+      "text": "1\n2\nx\n4\n5\n6\n7\n8\n9\ny\n"
+    },
+    {
+      "kind": "file",
+      "path": "hunks/three",
+      "text": "1\n2\n3\n4\n4a\n4b\n5\n7\n8\nz\n"
+    },
+    {
+      "kind": "file",
+      "path": "hunks/after.vim",
+      "text": "func! F()\nlet o = []\nfor w in range(1, winnr('$'))\nlet o += [map(range(1, getbufinfo(winbufnr(w))[0].linecount + 1), {_, v -> win_execute(win_getid(w), 'echon diff_filler(' . v . ')')})]\nlet o += [map(range(1, getbufinfo(winbufnr(w))[0].linecount + 1), {_, v -> win_execute(win_getid(w), 'echon synIDattr(diff_hlID(' . v . ', 1), \"name\")')})]\nendfor\nreturn o\nendfunc\ne one\ndiffthis\ndiffsplit two\ndiffsplit three\ncall Note(F())\nwincmd b\nq\ncall Note(F())\ndiffoff!\ncall Note(F())\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "options"
+    },
+    {
+      "kind": "file",
+      "path": "options/a",
+      "text": "1\n"
+    },
+    {
+      "kind": "file",
+      "path": "options/b",
+      "text": "2\n"
+    },
+    {
+      "kind": "file",
+      "path": "options/c",
+      "text": "3\n"
+    },
+    {
+      "kind": "file",
+      "path": "options/after.vim",
+      "text": "set hidden\ne a\ndiffthis\ncall Note(1, &diff, &fdm, &scb, &wrap)\nsplit\ncall Note(2, &diff, &fdm, &scb, &wrap)\nclose\ne c\ncall Note(3, &diff, &fdm, &scb, &wrap)\ne a\ncall Note(4, &diff, &fdm, &scb, &wrap)\ndiffoff\ncall Note(5, &diff, &fdm, &scb, &wrap)\nonly\ndiffthis\nnew\ncall Note(6, &diff, &fdm, &scb, &wrap)\ne b\ncall Note(7, &diff, &fdm, &scb, &wrap)\ndiffthis\nclose\ncall Note(8, &diff, &fdm, &scb, &wrap)\nsplit b\ncall Note(9, &diff, &fdm, &scb, &wrap)\nclose\ndiffoff\nsplit b\ncall Note(10, &diff, &fdm, &scb, &wrap)\ndiffthis\ne a\ncall Note(11, &diff, &fdm, &scb, &wrap)\nwincmd w\ne b\ncall Note(12, &diff, &fdm, &scb, &wrap)\nonly\ndiffthis\ncall Note(13, &diff, &fdm, &scb, &wrap)\nsetl scb!\ndiffoff\ncall Note(14, &diff, &fdm, &scb, &wrap)\nsetl nowrap fdm=indent fen fdc=3 fdl=2\ndiffthis\ncall Note(15, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\nsplit c\ncall Note(16, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\ndiffoff\ncall Note(17, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\ntabnew b\ncall Note(18, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\nset diff\ncall Note(19, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\nset diffopt+=closeoff\nsetg diff?\ntabe zz\ncall Note(20, &diff, &fdm, &scb, &wrap, &fdl, &fdc)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "patch"
+    },
+    {
+      "kind": "file",
+      "path": "patch/a.c",
+      "text": "1\n2\n3\n"
+    },
+    {
+      "kind": "file",
+      "path": "patch/p",
+      "text": "--- a.c\n+++ a.c\n@@ -1,3 +1,4 @@\n 1\n-2\n+two\n 3\n+4\n"
+    },
+    {
+      "kind": "file",
+      "path": "patch/after.vim",
+      "text": "e a.c\n2\nfunc! P()\ncall Note(readfile(v:fname_in), readfile(v:fname_diff), v:fname_out =~ '^/')\ncall writefile(['one', 'other'], v:fname_out)\nendfunc\nset patchexpr=P()\nvert diffpatch p\ncall Note(map(range(1, winnr('$')), 'bufname(winbufnr(v:val)) . getwinvar(v:val, \"&diff\")'), getline(1, '$'), &ft, &mod, line('.'), winnr(), getbufline('a.c', 1, '$'), &fdm, winlayout()[0])\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "cursor"
+    },
+    {
+      "kind": "file",
+      "path": "cursor/a",
+      "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+    },
+    {
+      "kind": "file",
+      "path": "cursor/b",
+      "text": "x\ny\n1\n2\n4\n5\n6\nz\n7\n8\n9\n"
+    },
+    {
+      "kind": "file",
+      "path": "cursor/after.vim",
+      "text": "set diffopt=internal,filler,vertical\nfor l in [1, 2, 3, 4, 7, 9]\nonly!\ne a\nexe l\ndiffsplit b\ncall Note(l, getpos('.')[1], winnr(), winwidth(0) < 60)\nwincmd p\ncall Note(getpos('.')[1], &diff, winlayout())\ndiffoff!\nonly\nendfor\nonly\nb a\n5\nvert diffsplit b\ncall Note(line('.'))\nonly\nb a\nset diffopt=internal,filler,horizontal\ndiffsplit b\ncall Note(winlayout()[0])\nwincmd p\nonly\ncall Note(&diff, &fdm, &wrap, &scb)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "walk"
+    },
+    {
+      "kind": "file",
+      "path": "walk/a",
+      "text": "line 1 red 38\nline 2 red 92\nline 3 green 61\nline 4 red 11\nline 5 red 2\nline 6 green 70\nline 7 green 97\nline 8 red 28\nline 9 blue 68\nline 10 green 35\nline 11 red 13\nline 12 green 27\nline 13 red 82\nline 14 green 34\nline 15 red 21\nline 16 green 37\nline 17 blue 93\nline 18 green 11\nline 19 blue 43\nline 20 blue 49\nline 21 blue 31\nline 22 red 31\nline 23 green 35\nline 24 red 70\nline 25 green 0\nline 26 green 73\nline 27 blue 39\nline 28 blue 24\nline 29 green 54\nline 30 blue 36\nline 31 green 57\nline 32 red 29\nline 33 green 33\nline 34 red 10\nline 35 red 59\nline 36 blue 35\nline 37 blue 68\nline 38 blue 60\nline 39 blue 43\nline 40 red 86\nline 41 red 8\nline 42 green 25\nline 43 blue 80\nline 44 green 35\nline 45 red 45\nline 46 green 95\nline 47 blue 41\nline 48 blue 71\nline 49 red 41\nline 50 red 7\nline 51 blue 29\nline 52 green 97\nline 53 blue 78\nline 54 red 15\nline 55 green 22\nline 56 green 58\nline 57 red 5\nline 58 green 89\nline 59 red 36\nline 60 blue 86\nline 61 green 2\nline 62 green 36\nline 63 green 19\nline 64 blue 52\nline 65 blue 87\nline 66 red 37\nline 67 blue 24\nline 68 green 37\nline 69 red 32\nline 70 green 76\nline 71 red 42\nline 72 blue 1\nline 73 green 5\nline 74 green 21\nline 75 green 46\nline 76 green 73\nline 77 red 56\nline 78 red 54\nline 79 red 14\nline 80 red 7\nline 81 red 94\nline 82 red 76\nline 83 blue 19\nline 84 blue 5\nline 85 blue 62\nline 86 blue 31\nline 87 green 4\nline 88 red 67\nline 89 green 99\nline 90 green 83\nline 91 red 61\nline 92 red 30\nline 93 green 52\nline 94 green 4\nline 95 red 53\nline 96 green 31\nline 97 blue 54\nline 98 red 63\nline 99 red 4\nline 100 red 32\nline 101 green 31\nline 102 blue 26\nline 103 red 53\nline 104 green 18\nline 105 green 6\nline 106 green 72\nline 107 red 72\nline 108 green 83\nline 109 blue 91\nline 110 blue 5\nline 111 green 49\nline 112 red 55\nline 113 red 73\nline 114 red 43\nline 115 green 84\nline 116 green 82\nline 117 green 53\nline 118 blue 27\nline 119 blue 87\nline 120 green 43\n"
+    },
+    {
+      "kind": "file",
+      "path": "walk/b",
+      "text": "line 1 red 38\nline 2 red 92\nline 3 green 61\nline 4 red 11\nline 5 red 2\nline 6 green 70\nline 7 green 97\nline 8 red 28\nline 9 blue 68\nline 10 green 35\nLine 11 red 13\nline 12 green 27\nline 13 red 82\nline 14 green 34\nline 15 red 21\nline 16 green 37\nline 17 blue 93\nline 18 green 11\nline 19 blue 43\nline 20 blue 49\nline 21 blue 31\nline 22 red 31\nline 23 green 35\nline 24 red 70\nline 25 green 0\nline 26 green 73\nline 27 blue 39\nline 28 blue 24\nline 29 green 54\nline 30 blue 36\nline 35 red 59\nline 36 blue 35\nline 37 blue 68\nline 38 blue 60\nline 39 blue 43\nline 40 red 86\nline 41 red 8\nline 42 green 25\nline 43 blue 80\nline 44 green 35\nline 45 red 45\nline 46 green 95\nline 47 blue 41\nline 48 blue 71\nline 49 red 41\nline 50 red 7\nline 51 blue 29\nline 52 green 97\nline 53 blue 78\nline 54 red 15\nnew x\nnew y\nline 55 green 22\nline 56 green 58\nline 57 red 5\nline 58 green 89\nline 59 red 36\nline 60 blue 86\nline 61 green 2\nline 62 green 36\nline 63 green 19\nline 64 blue 52\nline 65 blue 87\nline 66 red 37\nline 67 blue 24\nline 68 green 37\nline 69 red 32\nline 70 green 76\nline 71 red 42\nline 72 blue 1\nline 73 green 5\nline 74 green 21\nline 75 green 46\nline 76 green 73\nline 77 red 56\nline 78 red 54\nline 79 red 14\nline 80 red 7\nline 81 red 94\nline 82 red 76\nother text\nline 84 blue 5\nline 85 blue 62\nline 86 blue 31\nline 87 green 4\nline 88 red 67\nline 89 green 99\nline 90 green 83\nline 91 red 61\nline 92 red 30\nline 93 green 52 more\nline 94 green 4\nline 95 red 53\nline 96 green 31\nline 97 blue 54\nline 98 red 63\nline 99 red 4\nline 100 red 32\nline 101 green 31\nline 102 blue 26\nline 103 red 53\nline 104 green 18\nline 105 green 6\nline 106 green 72\nline 107 red 72\nline 108 green 83\nline 109 blue 91\nline 110 blue 5\nline 111 green 49\nline 112 red 55\nline 113 red 73\nline 114 red 43\nline 115 green 84\nline 116 green 82\nline 117 green 53\nline 118 blue 27\nline 119 blue 87\nline 120 green 43\nend 1\nend 2\n"
+    },
+    {
+      "kind": "file",
+      "path": "walk/after.vim",
+      "text": "func! Scr()\nredraw!\nlet g:step += 1\ncall Note('--', g:step, get(g:steps, g:step, ''))\nfor r in range(1, &lines - &cmdheight)\ncall Note(printf('%2d', r), substitute(join(map(range(1, &columns), 'screenstring(r, v:val)'), ''), ' *$', '', ''))\nendfor\ncall Note('at', map(range(1, winnr('$')), 'line(\".\", win_getid(v:val)) . \",\" . line(\"w0\", win_getid(v:val)) . \",\" . line(\"w$\", win_getid(v:val))'), map([winsaveview()], '[v:val.topline, v:val.topfill, v:val.lnum]'))\nendfunc\nlet g:step = -1\nnnoremap <F2> <Cmd>call Scr()<CR>\nlet g:steps = ['start',']c',':wincmd w\\r',':q\\r']\n"
+    },
+    {
+      "kind": "file",
+      "path": "walk/keys",
+      "text": "\u001bOQ]c\u001bOQ:wincmd w\r\u001bOQ:q\r\u001bOQ\u001b:call Done()\r"
+    }
+  ]
+}

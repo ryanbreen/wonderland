@@ -346,12 +346,27 @@ impl Editor {
             b"silent".to_vec()
         };
         let list = matches!(given[0], Value::List(_));
-        let text = lines_in(&given[0])?.join(&b'\n');
+        // Measured: under :silent! only the answer has what is wrong in there.
+        let deaf = self.muted.is_some_and(|tries| self.trying <= tries);
+        let passes = |error| {
+            let ends = [
+                THROWN,
+                super::REFUSED,
+                super::interrupt::INTERRUPTED,
+                super::memory::FULL,
+            ];
+            deaf && !ends.contains(&error)
+        };
+        let text = match lines_in(&given[0]) {
+            Err(error) if list && passes(error) => return Ok(Vec::new()),
+            lines => lines?.join(&b'\n'),
+        };
         self.say_pending(out)?;
         let mut said = Vec::new();
         let mut nobody = io::empty();
         let note = self.take_note();
-        let muted = self.muted;
+        let (muted, unheard) = (self.muted, self.unheard);
+        self.unheard = how == b"silent!";
         if how == b"silent!" {
             self.muted = Some(self.trying);
         }
@@ -369,6 +384,7 @@ impl Editor {
             Err(error) if self.trying == 0 && error != THROWN && self.muted.is_none() => {
                 self.report(error, &mut said)
             }
+            Err(error) if passes(error) => self.pass_over(error, &mut said),
             result => result,
         };
         let _ = self.say_pending(&mut said);
@@ -378,6 +394,7 @@ impl Editor {
             said.extend(told);
         }
         (self.muted, self.note, self.capturing) = (muted, note, captures);
+        self.unheard = unheard;
         let goes_on = std::mem::replace(&mut self.echoes_on, echoes_on) == Some(true);
         self.redirect = redirect;
         if how != b"silent!" || result == Err(THROWN) {

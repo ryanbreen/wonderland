@@ -1,0 +1,68 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "split"
+    },
+    {
+      "kind": "file",
+      "path": "split/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nfor c in ['printf %s| a b', 'printf %s| \"a b\" c', 'printf %s| a\"b c\"d', 'printf %s| \"a\\\"b\" x', \"printf %s| 'a b' c\", 'printf %s| a\\ b c', '  printf   %s|   a  ', \"printf %s| a\\tb\", 'printf %s| \"\"', 'printf %s| $HOME ~ *', 'printf %s| a\\\\b \"c\\\\d\" \"e\\f\"']\n  let j = job_start(c, {'mode': 'raw'})\n  call Note(c, job_info(j).cmd, ch_read(j))\nendfor\nlet j = job_start(['printf', '%s|', 1, 2.5, 'x y'], {'mode': 'raw'})\ncall Note(job_info(j).cmd, ch_read(j))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "stop"
+    },
+    {
+      "kind": "file",
+      "path": "stop/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nfor how in ['', 'term', 'hup', 'int', 'quit', 'kill', 10, 15, 'foo', 0]\n  let j = job_start(['sleep', '20'], {'exit_cb': function('Cb', ['exit'])})\n  sleep 30m\n  let r = how is '' ? job_stop(j) : job_stop(j, how)\n  sleep 80m\n  call Note(how, r, job_status(j), job_info(j).termsig, job_info(j).exitval)\n  call job_stop(j, 'kill')\n  call Wait(j)\n  call Told()\nendfor\ncall E('job_stop(g:j)', 'job_setoptions(g:j, {\"stoponexit\": \"kill\"})', 'job_info(g:j).stoponexit', 'job_setoptions(g:j, {\"exit_cb\": \"\"})', 'job_setoptions(g:j, {\"timeout\": 3})', 'job_stop(g:j, \"x\")')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "options"
+    },
+    {
+      "kind": "file",
+      "path": "options/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nlet j = job_start(['cat'], {'mode': 'raw', 'timeout': 123, 'out_timeout': 45, 'err_timeout': 67})\ncall Note(map(ch_info(j), 'v:key == \"id\" ? 0 : v:val'))\ncall Note(ch_setoptions(j, {'mode': 'nl', 'timeout': 9}), map(ch_info(j), 'v:key == \"id\" ? 0 : v:val'))\ncall Note(ch_setoptions(j, {'mode': 'json', 'out_timeout': 9}), map(ch_info(j), 'v:key == \"id\" ? 0 : v:val'))\nfor g:w in ['ch_setoptions(g:j, {\"foo\": 1})', 'ch_setoptions(g:j, 1)', 'ch_setoptions(g:j, {\"callback\": 1})', 'ch_setoptions(g:j, {\"callback\": \"\"})', 'ch_setoptions(g:j, {\"drop\": \"never\"})', 'ch_setoptions(g:j, {\"out_mode\": \"raw\"})', 'ch_setoptions(g:j, {\"exit_cb\": \"Cb\"})', 'ch_setoptions(g:j, {\"part\": \"err\", \"mode\": \"raw\"})', 'ch_info(g:j).err_mode', 'ch_getjob(g:j) == g:j', 'ch_getjob(job_getchannel(g:j)) == g:j', 'ch_close_in(g:j)', 'ch_sendraw(g:j, \"x\")', 'ch_getbufnr(g:j, \"x\")', 'ch_getbufnr(1, \"out\")', 'job_getchannel(1)', 'job_setoptions(1, {})', 'job_setoptions(g:j, 1)', 'ch_canread(1)', 'ch_info(1)', 'ch_close(1)']\n  call E(g:w)\nendfor\ncall job_stop(j)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "prompt"
+    },
+    {
+      "kind": "file",
+      "path": "prompt/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\ncall Note(bufnr(''))\nset buftype=prompt\ncall Note(getline(1, '$'), prompt_getprompt(''), &bt)\nfunc! Got(text)\n  call Cb('got', a:text)\n  if a:text == 'stop'\n    call append(line('$') - 1, 'bye')\n  else\n    call append(line('$') - 1, 'You said: ' . a:text)\n  endif\nendfunc\ncall E('prompt_setcallback(\"\", function(\"Got\"))', 'prompt_setprompt(\"\", \"in: \")', 'prompt_getprompt(\"\")', 'prompt_setinterrupt(\"\", function(\"Cb\", [\"int\"]))', 'prompt_getprompt(\"nono\")', 'prompt_setprompt(\"nono\", \"x\")', 'prompt_setcallback(\"nono\", \"x\")', 'prompt_setcallback(\"\", 1)')\ncall Note(getline(1, '$'), mode())\n"
+    },
+    {
+      "kind": "file",
+      "path": "prompt/keys",
+      "text": "ihello\rand more\r\u0003\u001b:call Note(getline(1,'$'), g:cb, getpos('.'))\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "sandbox"
+    },
+    {
+      "kind": "file",
+      "path": "sandbox/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nfor g:w in ['job_start(\"true\")', 'ch_open(\"127.0.0.1:18799\")', 'job_info()', 'job_status(1)', 'ch_logfile(\"x\")', 'ch_log(\"x\")', 'ch_sendraw(1, \"x\")', 'job_stop(1)', 'prompt_setprompt(\"\", \"x\")', 'job_setoptions(1, {})', 'ch_setoptions(1, {})', 'ch_close(1)', 'ch_read(1)', 'ch_getjob(1)', 'prompt_setcallback(\"\", \"x\")']\n  let v:errmsg = ''\n  try\n    sandbox let g:r = eval(g:w)\n    call Note(g:w, g:r)\n  catch\n    call Note(g:w, v:exception)\n  endtry\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "grow"
+    },
+    {
+      "kind": "file",
+      "path": "grow/after.vim",
+      "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\ncall setline(1, ['one', 'two'])\nsil file src\nlet j = job_start(['cat'], {'in_io': 'buffer', 'in_name': 'src', 'in_top': 0, 'out_cb': function('Cb', ['out'])})\nsleep 100m\ncall Told()\ncall append('$', ['three', 'four'])\nsleep 100m\ncall Told()\ncall append('$', 'five')\nsleep 100m\ncall Told()\ncall Note(job_status(j))\ncall job_stop(j)\n\ncall Done()\n"
+    }
+  ]
+}

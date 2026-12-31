@@ -48,6 +48,7 @@ pub(crate) struct Window {
     left_at: BTreeMap<usize, usize>,
     options: Local,
     bound: Option<isize>,
+    leads: bool,
     folder: Folder,
     matches: Vec<Match>,
     /// The number of its argument list, and which file of it this is.
@@ -196,6 +197,7 @@ impl Visual {
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
             bound: self.bound,
+            leads: self.leads,
             folder: self.editor.folder.clone(),
             matches: self.editor.matches.clone(),
             argument: self.editor.argument_at(),
@@ -230,6 +232,7 @@ impl Visual {
         self.aim = window.aim;
         self.jumped = window.jumped;
         self.bound = window.bound;
+        self.leads = window.leads;
         self.change = window.change;
     }
 
@@ -1509,7 +1512,10 @@ impl Visual {
         let rolled = self.windows.rolled.take();
         let old = self.windows.bound_at.replace(here);
         let still = old.is_none_or(|old| old == here) || rolled == Some(here);
-        let moves = moves && !entered && !still;
+        // Measured: they do too when the option is set.
+        let set = moves && !self.leads;
+        self.leads = moves;
+        let moves = moves && (set || !entered && !still);
         self.bound = self.bound.filter(|_| scrolls && down);
         if !scrolls && !moves || self.previewed.is_some() {
             return;
