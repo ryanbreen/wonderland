@@ -4,7 +4,7 @@
 
 Web server compatible with nginx: serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [123 test cases](../../userland/teapot/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [144 test cases](../../userland/teapot/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

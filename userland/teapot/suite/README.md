@@ -12,8 +12,9 @@ closes it again. The macOS profile of breplay allows that port for both. In `pro
 file, because only Debian's package brings the folder for them, `/var/lib/nginx`.
 
 The configurations of `streams`, `mail`, and the cases that begin with `stream-` or `mail-` load the
-two modules that Debian has in packages of their own. teapot has them built in, and needs no file
-for them.
+two modules that Debian has in packages of their own. The configurations with pictures and style
+sheets, which begin with `picture` or `style` and have a fixture of their own, load two more.
+teapot has all four built in, and needs no file for them.
 
 The messages are the reference's own, on standard error and in its form:
 `nginx: [emerg] TEXT in FILE:LINE`, where a command of the GNU project would say
@@ -62,5 +63,10 @@ the counts of a group in the memory that workers share, servers by chance, netwo
 for the check of a certificate, which the reference lets it do. And they cover variables that need themselves, the records of an application behind `fastcgi_pass`, with a body that comes in chunks and an answer that is cut, the blocks of parameters for uwsgi and SCGI, the frames of an answer over HTTP/2, a call of gRPC in which both sides send at the same time to a server with little room, and a 304 from a cache for a client whose body was unpacked, or whose page `sub_filter` changes, and the log line of a body that is not in gzip. They cover files that clients write: names, links, and uploads that would leave the folder or lose another file, what other clients change while a copy is made, and a worker that dies in its turn. They cover the commands of a page that comes in pieces, and parts of a page whose servers answer only once all of them are asked. And they cover a file that changes between two of its slices, or a slice that is cut short, and a worker that stood still for longer than its clients may. They cover a stream that is whole in both directions, the name in the first message of TLS, also in pieces, the commands of IMAP, POP3, and SMTP, the answers of the server that says who may
 come in, what a mail server hears of a client, and all of these damaged at random. They cover films that are cut, also with anything at all in their boxes. For caches, they cover an answer in its file, what a cache gives up first, one request for an answer at a time, how long an answer is good, and ranges that begin far behind. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.
+
+`userland/teapot/tests/whole.rs` sends answers through `image_filter` and `xslt_stylesheet`, from files and from
+another server, whole, cut, larger than allowed, with a length that is not true, and with a style sheet that takes too long,
+and looks what a style sheet can read. The pictures and style sheets themselves have their tests, also with random damage, in
+`bu-picture` and `bu-xslt`.
 
 `userland/teapot/tests/http3.rs` has a relay between its clients and the server that loses datagrams, sends some twice, changes their order, and gives the clients another address in the middle. Requests in both directions go through it while the server reads its configuration again. The other two tests kill a worker, whose clients have to hear of it at once, and send streams and fields that make no sense. The protocol itself has its tests in `bu-quic` and `bu-http3`.

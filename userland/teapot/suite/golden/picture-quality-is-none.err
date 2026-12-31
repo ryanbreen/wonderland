@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "0" in ./picture-quality-is-none:9
+{prog}: configuration file ./picture-quality-is-none test failed
