@@ -289,7 +289,11 @@ fn list(
     prefix: &str,
     wanted: impl Fn(&crate::shell::Variable) -> bool,
 ) -> Flow<i32> {
-    let mut all: Vec<_> = shell.variables.iter().filter(|(_, own)| wanted(own)).collect();
+    let mut all: Vec<_> = shell
+        .variables
+        .iter()
+        .filter(|(_, own)| wanted(own))
+        .collect();
     all.sort_unstable_by_key(|(name, _)| *name);
     let mut text = Bytes::new();
     for (name, variable) in all {
@@ -499,13 +503,7 @@ fn describe(shell: &mut Shell, name: &[u8], long: bool, standard: bool) -> Optio
 }
 
 /// Write what a name is, or with `long` also that it is nothing.
-fn tell(
-    shell: &mut Shell,
-    command: &[u8],
-    name: &[u8],
-    long: bool,
-    standard: bool,
-) -> Flow<i32> {
+fn tell(shell: &mut Shell, command: &[u8], name: &[u8], long: bool, standard: bool) -> Flow<i32> {
     match describe(shell, name, long, standard) {
         Some(text) => write_out(shell, command, &text),
         None => {
@@ -712,7 +710,7 @@ fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     for (name, value) in words.iter().zip(fields) {
         let name = before_equals(name);
         if !is_name(name) {
-            return fail(shell, &[&name[..], b": bad variable name"].concat());
+            return fail(shell, &[&name, b": bad variable name"].concat());
         }
         shell.assign(name, value)?;
     }
@@ -795,7 +793,7 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.own.getopts = START;
     let name = before_equals(name);
     if !is_name(name) {
-        return fail(shell, &[&name[..], b": bad variable name"].concat());
+        return fail(shell, &[&name, b": bad variable name"].concat());
     }
     shell.assign(name, found)?;
     shell.own.getopts = (index, offset);
@@ -833,7 +831,10 @@ fn mask(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// mode. The permissions of a class that they name are those of the start.
 fn allow(mode: &[u8], start: u32) -> Option<u32> {
     let mut allowed = start;
-    let mode = mode.strip_suffix(b",").filter(|rest| !rest.is_empty()).unwrap_or(mode);
+    let mode = mode
+        .strip_suffix(b",")
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(mode);
     if mode.is_empty() {
         return Some(allowed);
     }
@@ -928,7 +929,11 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         return write_out(shell, b"ulimit", text.as_bytes());
     }
-    let letters: Bytes = letters.iter().copied().filter(|b| !b"HS".contains(b)).collect();
+    let letters: Bytes = letters
+        .iter()
+        .copied()
+        .filter(|b| !b"HS".contains(b))
+        .collect();
     let letter = letters.last().copied().unwrap_or(b'f');
     let own = RESOURCES.iter().find(|own| own.0 == letter);
     let own = own.unwrap_or(&RESOURCES[1]);
@@ -982,10 +987,14 @@ fn trap(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return write_out(shell, b"trap", &text);
     }
     // One operand, and a number in the place of the action, name what to reset.
-    let resets = words.len() == 1 || words[0].iter().all(u8::is_ascii_digit) && !words[0].is_empty();
+    let resets =
+        words.len() == 1 || words[0].iter().all(u8::is_ascii_digit) && !words[0].is_empty();
     let (action, names) = match resets {
         true => (None, words),
-        false => (Some(&words[0][..]).filter(|action| *action != b"-"), &words[1..]),
+        false => (
+            Some(&words[0][..]).filter(|action| *action != b"-"),
+            &words[1..],
+        ),
     };
     for name in names {
         let Some(number) = condition(name) else {

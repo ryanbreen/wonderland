@@ -272,7 +272,10 @@ pub fn start(shell: &mut Shell, mut words: Vec<Bytes>) -> i32 {
         match Script::open(&name) {
             Ok(script) => shell.scripts.push(script),
             Err(error) => {
-                return refuse(shell, &[b"cannot open ", &name[..], b": ", reason(&error).as_bytes()].concat())
+                return refuse(
+                    shell,
+                    &[b"cannot open ", &name[..], b": ", reason(&error).as_bytes()].concat(),
+                )
             }
         }
         shell.name = name;
@@ -367,7 +370,10 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             shell.own.rest.clear();
             continue;
         }
-        if shell.interactive && input.is_text() && matches!(result, Err(Unwind::Interrupt | Unwind::Abort)) {
+        if shell.interactive
+            && input.is_text()
+            && matches!(result, Err(Unwind::Interrupt | Unwind::Abort))
+        {
             // An interactive shell gives up the string of -c, and reads the
             // standard input from there on.
             input = Input::stdin(1);
@@ -379,7 +385,11 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             break;
         }
         // Only ends without a command between them count.
-        ends = if entries == shell.entries { ends + 1 } else { 1 };
+        ends = if entries == shell.entries {
+            ends + 1
+        } else {
+            1
+        };
         entries = shell.entries;
         if shell.option(Opt::IgnoreEof) && ends <= MOST_ENDS {
             shell.error_text(b"\nUse \"exit\" to leave shell.\n");
@@ -400,15 +410,28 @@ pub fn cannot_open(shell: &Shell, target: &Target, name: &[u8], error: &io::Erro
         && matches!(target, Target::Write { clobber: false, .. })
         && error.get_ref().is_none()
         && Path::new(OsStr::from_bytes(name)).exists();
-    let makes = matches!(target, Target::Write { .. } | Target::Append(_) | Target::ReadWrite(_));
+    let makes = matches!(
+        target,
+        Target::Write { .. } | Target::Append(_) | Target::ReadWrite(_)
+    );
     let (verb, reason) = match (makes && !only_opens, error.kind()) {
-        (true, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => ("create", "Directory nonexistent".to_owned()),
+        (true, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            ("create", "Directory nonexistent".to_owned())
+        }
         // Only the option that protects a file makes an error of our own.
         (true, _) if error.get_ref().is_some() => ("create", "File exists".to_owned()),
         (true, _) => ("create", file_error(error)),
         (false, _) => ("open", reason(error)),
     };
-    [b"cannot ", verb.as_bytes(), b" ", name, b": ", reason.as_bytes()].concat()
+    [
+        b"cannot ",
+        verb.as_bytes(),
+        b" ",
+        name,
+        b": ",
+        reason.as_bytes(),
+    ]
+    .concat()
 }
 
 /// Why a file cannot be read, which is short for one that is not there.
@@ -449,16 +472,24 @@ pub fn before_prompt(shell: &mut Shell) {
 /// Say which files of `MAILPATH`, or that of `MAIL`, have grown.
 fn look_for_mail(shell: &mut Shell) {
     let list = shell.value(b"MAILPATH");
-    let Some(list) = list.or_else(|| shell.value(b"MAIL")).filter(|list| !list.is_empty()) else {
+    let Some(list) = list
+        .or_else(|| shell.value(b"MAIL"))
+        .filter(|list| !list.is_empty())
+    else {
         return;
     };
     let wait = shell.value(b"MAILCHECK");
-    let wait = wait.map_or(Some(600), |wait| std::str::from_utf8(&wait).ok()?.parse().ok());
+    let wait = wait.map_or(Some(600), |wait| {
+        std::str::from_utf8(&wait).ok()?.parse().ok()
+    });
     let Some(wait) = wait else {
         return;
     };
     let mail = &mut shell.own.mail;
-    if mail.last.is_some_and(|last| last.elapsed().as_secs() < wait) {
+    if mail
+        .last
+        .is_some_and(|last| last.elapsed().as_secs() < wait)
+    {
         return;
     }
     // The first look only learns how the files are.
@@ -468,7 +499,9 @@ fn look_for_mail(shell: &mut Shell) {
     for entry in list.split(|&b| b == b':').filter(|entry| !entry.is_empty()) {
         let mut parts = entry.splitn(2, |&b| b == b'%');
         let name = parts.next().unwrap_or_default();
-        let size = std::fs::metadata(std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name)));
+        let size = std::fs::metadata(std::path::Path::new(
+            <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name),
+        ));
         let size = size.map_or(0, |file| file.len());
         let before = mail.sizes.iter().find(|(own, _)| own == name);
         if !first && size > before.map_or(0, |(_, size)| *size) {

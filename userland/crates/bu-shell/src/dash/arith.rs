@@ -1,8 +1,6 @@
 //! Arithmetic of dash: the operators of C on signed 64-bit numbers, without
 //! `++`, `--`, and the comma. The names are those of variables.
-use crate::{
-    shell::{Flow, Shell, Unwind},
-};
+use crate::shell::{Flow, Shell, Unwind};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Token {
@@ -88,7 +86,10 @@ fn digits(text: &[u8]) -> (i64, usize) {
 fn number(text: &[u8]) -> Option<i64> {
     let blank = |b: &u8| b.is_ascii_whitespace() || *b == b'\x0b';
     let start = text.iter().position(|b| !blank(b)).unwrap_or(text.len());
-    let end = text.iter().rposition(|b| !blank(b)).map_or(start, |i| i + 1);
+    let end = text
+        .iter()
+        .rposition(|b| !blank(b))
+        .map_or(start, |i| i + 1);
     let text = &text[start..end];
     if text.is_empty() {
         return Some(0);
@@ -174,9 +175,9 @@ impl Expression<'_> {
             self.advance();
             let operator = match self.token {
                 Token::Operator("=") => Some(""),
-                Token::Operator(operator) if operator.len() > 1 => {
-                    operator.strip_suffix('=').filter(|o| strength(o) > 7 || ["&", "|", "^"].contains(o))
-                }
+                Token::Operator(operator) if operator.len() > 1 => operator
+                    .strip_suffix('=')
+                    .filter(|o| strength(o) > 7 || ["&", "|", "^"].contains(o)),
                 _ => None,
             };
             if let Some(operator) = operator {

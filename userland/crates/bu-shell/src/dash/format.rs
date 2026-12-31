@@ -18,11 +18,16 @@ enum Escapes {
 
 /// Read up to so many octal digits.
 fn octal(text: &mut &[u8], most: usize) -> u8 {
-    let len = text.iter().take(most).take_while(|b| matches!(b, b'0'..=b'7'));
+    let len = text
+        .iter()
+        .take(most)
+        .take_while(|b| matches!(b, b'0'..=b'7'));
     let len = len.count();
     let (digits, rest) = text.split_at(len);
     *text = rest;
-    digits.iter().fold(0, |value: u8, b| value.wrapping_mul(8).wrapping_add(b - b'0'))
+    digits.iter().fold(0, |value: u8, b| {
+        value.wrapping_mul(8).wrapping_add(b - b'0')
+    })
 }
 
 /// Add the character of the escape after a backslash. False means that the
@@ -139,7 +144,10 @@ impl Values<'_> {
 
 /// How many blanks and signs a number starts with, and whether it is negative.
 fn sign(text: &[u8]) -> (usize, bool) {
-    let blanks = text.iter().take_while(|b| matches!(b, b' ' | 9..=13)).count();
+    let blanks = text
+        .iter()
+        .take_while(|b| matches!(b, b' ' | 9..=13))
+        .count();
     match text.get(blanks) {
         Some(b'-') => (blanks + 1, true),
         Some(b'+') => (blanks + 1, false),
@@ -172,13 +180,23 @@ fn integer(text: &[u8], signed: bool) -> (i64, usize, bool) {
     }
     let len = start + skip + len;
     if !signed {
-        let value = value.map(|value| if negative { value.wrapping_neg() } else { value });
+        let value = value.map(|value| {
+            if negative {
+                value.wrapping_neg()
+            } else {
+                value
+            }
+        });
         return (value.unwrap_or(u64::MAX) as i64, len, value.is_some());
     }
     let most = i64::MAX as u64 + u64::from(negative);
     let fits = value.is_some_and(|value| value <= most);
     let value = value.unwrap_or(most).min(most);
-    let value = if negative { value.wrapping_neg() } else { value };
+    let value = if negative {
+        value.wrapping_neg()
+    } else {
+        value
+    };
     (value as i64, len, fits)
 }
 
@@ -278,12 +296,7 @@ enum End {
 }
 
 /// Write the format once.
-fn once(
-    shell: &Shell,
-    out: &mut Bytes,
-    mut format: &[u8],
-    values: &mut Values,
-) -> Result<(), End> {
+fn once(shell: &Shell, out: &mut Bytes, mut format: &[u8], values: &mut Values) -> Result<(), End> {
     while let Some((&first, rest)) = format.split_first() {
         format = rest;
         match first {

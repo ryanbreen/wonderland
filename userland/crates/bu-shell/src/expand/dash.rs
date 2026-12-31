@@ -122,7 +122,9 @@ impl Shell {
                 let empty = |value: &Bytes| *colon && value.is_empty() && !apart;
                 let missing = match every {
                     Some(_) => value.as_ref().is_some_and(empty),
-                    None => value.as_ref().is_none_or(|value| *colon && value.is_empty()),
+                    None => value
+                        .as_ref()
+                        .is_none_or(|value| *colon && value.is_empty()),
                 };
                 match (action, missing) {
                     (b'+', true) => {}

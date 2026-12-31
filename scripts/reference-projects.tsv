@@ -211,7 +211,7 @@ own	man	page-ps page-html page-commands device-unknown preprocessor-unknown
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
 own	neqn	marks mistake option help version
-own	nft	help version version-build option-wrong optimize monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name own-longer own-knows own-interface own-lost own-narrow change-reset-counters change-reset-rules change-reset-after-list change-reset-beside change-reset-monitor change-reset-range
+own	nft	help version version-build option-wrong monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name own-longer own-knows own-interface own-lost own-narrow change-reset-counters change-reset-rules change-reset-after-list change-reset-beside change-reset-monitor change-reset-range
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
 own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-command bad-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early
@@ -261,6 +261,7 @@ capture	tset	ncurses-bin 6.5+20250216-2	1
 capture	utmpdump	util-linux 2.38.1-5+deb12u3	1
 system	chcon	freebsd	unknown	GNU's output with the system's own error for a file without a security context.
 system	chcon	macos	unknown	GNU's output with the system's own error for a file without a security context.
+system	dash	macos	unknown	The original's output with the ^D that the system's terminal shows for that key.
 system	date	macos	unknown	GNU's output with the system's own clock resolution.
 system	df	freebsd	FreeBSD 15.2	GNU's output with the system's own root device name, which widens a column.
 system	du	freebsd	unknown	GNU's output with the system's own disk use.

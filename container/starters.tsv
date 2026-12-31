@@ -94,6 +94,7 @@ csplit	link
 ctrlaltdel	link
 curl	link
 cut	link
+dash	link
 date	link
 dc	link
 dd	link

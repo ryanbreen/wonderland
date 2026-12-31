@@ -87,6 +87,7 @@ MORE = {
     "domainname dnsdomainname hostname nisdomainname ypdomainname": [["-f"], ["-s"]],
     "ssh": [["-G", "example.org"]],
     "ps": [["-ef"], ["aux"]],
+    "dash": [["-c", "echo $-; set -o"]],
     "bash": [["-c", "echo $-; shopt; echo $POSIXLY_CORRECT"]],
     "uuencode uudecode": [["text"]],
     "sha1sum sha256sum md5sum": [["-c", "text"]],

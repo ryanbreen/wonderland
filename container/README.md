@@ -69,7 +69,8 @@ that made them.
 - `man ls` is our manual page, and `man debian-ls` is Debian's.
 - `/usr/lib/wonderland/commands.tsv` lists where both programs of each command are.
 
-`/bin/sh` is still Debian's dash, because Wonderland has no command `sh`.
+`/bin/sh` is still Debian's dash, because Wonderland has no command `sh`. Ours is `dash`,
+and `debian-dash` is the other one.
 
 ## What is left out, and what is different
 

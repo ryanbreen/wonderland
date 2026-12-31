@@ -21,7 +21,11 @@ const TEXT: usize = 33;
 /// that ended leaves the list.
 pub fn news(shell: &mut Shell) -> Bytes {
     shell.poll_jobs();
-    show(shell, |job| job.changed, |shell, job| line(shell, job, false))
+    show(
+        shell,
+        |job| job.changed,
+        |shell, job| line(shell, job, false),
+    )
 }
 
 /// Show the jobs that `wanted` chooses, the current one first.
@@ -118,7 +122,9 @@ fn joined(job: &Job) -> Bytes {
     let mut texts = job.text.split(|&b| b == 0);
     // Without job control there are no texts.
     let count = job.processes.len().max(texts.clone().count());
-    let parts: Vec<_> = (0..count).map(|_| texts.next().unwrap_or_default()).collect();
+    let parts: Vec<_> = (0..count)
+        .map(|_| texts.next().unwrap_or_default())
+        .collect();
     parts.join(&b" | "[..])
 }
 
@@ -270,7 +276,9 @@ const USAGE: &[u8] = b"usage: kill [-s signal | -signal] pid | job ...\n       k
 /// A signal from its number or its name, which has no prefix here.
 fn signal(word: &[u8]) -> Option<i32> {
     if word.iter().all(u8::is_ascii_digit) {
-        return number(word).filter(|&n| n < 64 && !word.is_empty()).map(|n| n as i32);
+        return number(word)
+            .filter(|&n| n < 64 && !word.is_empty())
+            .map(|n| n as i32);
     }
     let upper = word.to_ascii_uppercase();
     traps::parse(word).filter(|_| !upper.starts_with(b"SIG") && upper != b"EXIT")

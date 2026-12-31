@@ -619,10 +619,7 @@ impl<'a> Parser<'a> {
                 list.push(word);
             }
             words = Some(list);
-            if !matches!(
-                self.peek(PLAIN)?,
-                Token::Newline | Token::Operator(";")
-            ) {
+            if !matches!(self.peek(PLAIN)?, Token::Newline | Token::Operator(";")) {
                 return self.unexpected(None);
             }
             self.take();
@@ -1250,7 +1247,8 @@ impl<'a> Parser<'a> {
             other => {
                 // Whatever it is, it has the place of a name. A newline here is
                 // no line of its own for the messages.
-                self.input.pass(usize::from(!matches!(other, Some(b'}') | None)));
+                self.input
+                    .pass(usize::from(!matches!(other, Some(b'}') | None)));
                 return self.bad(quoted);
             }
         };
