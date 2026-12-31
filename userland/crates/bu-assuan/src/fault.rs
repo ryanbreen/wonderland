@@ -25,6 +25,7 @@ macro_rules! faults {
 }
 faults! {
     GENERAL = 1, "General error";
+    NO_PUBLIC_ALGORITHM = 4, "Invalid public key algorithm";
     NO_HASH = 5, "Invalid digest algorithm";
     BAD_KEY = 7, "Bad secret key";
     NO_PUBLIC = 9, "No public key";
@@ -43,6 +44,7 @@ faults! {
     NOT_SUPPORTED = 60, "Not supported";
     TIMEOUT = 62, "Timeout";
     INTERNAL = 63, "Internal error";
+    INVALID_OBJECT = 65, "Invalid object";
     TOO_LARGE = 67, "Provided object is too large";
     NOT_IMPLEMENTED = 69, "Not implemented";
     CONFLICT = 70, "Conflicting use";
@@ -61,12 +63,16 @@ faults! {
     NOT_CONFIRMED = 114, "Not confirmed";
     NO_CARDS = 119, "No SmartCard daemon";
     MISSING_VALUE = 128, "Missing value";
+    INVALID_LENGTH = 139, "Invalid length";
     UNKNOWN_OPTION = 174, "Unknown option";
     UNKNOWN_COMMAND = 175, "Unknown command";
+    MISSING_KEY = 181, "Missing key";
     NO_CURVE = 188, "Unknown elliptic curve";
     FULLY_CANCELLED = 198, "Operation fully cancelled";
+    NOT_CANONICAL = 204, "S-expression not canonical";
     FORBIDDEN = 251, "Forbidden";
     FALSE = 256, "False";
+    BROKEN = 257, "General IPC error";
     NO_CONNECTION = 259, "IPC connect call failed";
     INVALID_RESPONSE = 260, "Invalid IPC response";
     LINE_TOO_LONG = 263, "Line passed to IPC too long";

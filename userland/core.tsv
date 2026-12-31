@@ -183,6 +183,7 @@ gettext
 getty
 gpasswd
 gpg
+gpg-agent
 gpgv
 grep
 groupadd

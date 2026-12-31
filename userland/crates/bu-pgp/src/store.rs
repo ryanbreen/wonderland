@@ -26,6 +26,7 @@ use std::{
         fs::{DirBuilderExt, MetadataExt},
     },
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::Instant,
 };
 
@@ -195,15 +196,50 @@ fn told(kind: &str, own: Vec<Item>) -> Item {
 fn time() -> String {
     crate::say::stamp(now())
 }
-/// How many bytes are hashed for a new file, so that it takes a tenth of a second.
-fn effort() -> usize {
+/// What the user set: how many bytes, or how many thousandths of a second it is to take.
+static EFFORT: Mutex<(usize, u32)> = Mutex::new((0, 0));
+/// What this machine does in that time. Load at another time makes no key weaker.
+static MEASURED: Mutex<Option<(u32, usize)>> = Mutex::new(None);
+/// Hash so many bytes for new files, or for so many thousandths of a second. 0 is for the usual
+/// effort.
+pub fn set_effort(bytes: usize, time: u32) {
+    *EFFORT.lock().unwrap_or_else(PoisonError::into_inner) = (bytes, time);
+}
+fn hashed(bytes: usize) {
+    let _ = crate::cipher::stretched(Hash::SHA1, &[0; 8], b"some passphrase", bytes, 16);
+}
+/// How many bytes are hashed in the time that was set, or in a tenth of a second.
+pub fn measured() -> usize {
     const TRIAL: usize = 1 << 24;
+    let time = match EFFORT.lock().unwrap_or_else(PoisonError::into_inner).1 {
+        0 => 100,
+        own => own,
+    };
+    let mut known = MEASURED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, own)) = known.filter(|own| own.0 == time) {
+        return own;
+    }
     let from = Instant::now();
-    let _ = crate::cipher::stretched(Hash::SHA1, &[0; 8], b"some passphrase", TRIAL, 16);
+    hashed(TRIAL);
     let spent = from.elapsed().as_micros().max(1);
-    let own = TRIAL as u128 * 100_000 / spent;
+    let own = TRIAL as u128 * u128::from(time) * 1000 / spent;
     // The number is a multiple of what a hash takes at once, and stands in the file as a word.
-    (own.clamp(LEAST as u128, 0x7fff_ffff) as usize) & !1023
+    let own = (own.clamp(LEAST as u128, 0x7fff_ffff) as usize) & !1023;
+    *known = Some((time, own));
+    own
+}
+/// How many bytes are hashed for a new file.
+pub fn effort() -> usize {
+    match EFFORT.lock().unwrap_or_else(PoisonError::into_inner).0 {
+        // This few would be there by mistake.
+        0..65_536 => {}
+        own => return own.min(0x7fff_ffff) & !1023,
+    }
+    measured()
+}
+/// Hash as much as a new file asks for, to see how long that takes.
+pub fn spend() {
+    hashed(effort());
 }
 fn sealing(word: &[u8], salt: &[u8], total: usize) -> Option<Ocb> {
     let own = crate::cipher::stretched(Hash::SHA1, salt, word, total, 16)?;
