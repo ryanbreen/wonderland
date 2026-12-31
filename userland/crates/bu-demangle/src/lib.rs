@@ -83,7 +83,11 @@ impl Options {
         if !matches!(self.style, Style::Auto | Style::Cxx) {
             return None;
         }
-        let print = |s: cxx::Symbol| print::print(&s, self.verbose, self.params, 2 * depth);
+        let print = |s: cxx::Symbol| {
+            let text = print::print(&s, self.verbose, self.params, 2 * depth);
+            s.done();
+            text
+        };
         if let Some(rest) = name.strip_prefix(b"_Z") {
             return print(cxx::symbol(rest, depth)?);
         }

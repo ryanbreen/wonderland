@@ -2,6 +2,8 @@
 //! template parameter stands for an argument that can come later in the name, and because a
 //! pack expansion repeats its pattern.
 
+use std::cell::Cell;
+
 /// The place of a node in the tree.
 pub type Id = usize;
 
@@ -158,6 +160,24 @@ pub struct Symbol<'a> {
     pub nodes: Vec<Node<'a>>,
     pub root: Id,
     pub clones: Vec<&'a [u8]>,
+}
+
+thread_local! {
+    /// The room of the last tree, for the next one: a program that decodes names has many.
+    static ROOM: Cell<Vec<Node<'static>>> = const { Cell::new(Vec::new()) };
+}
+/// The room of a vector, for nodes of another name.
+fn emptied<'a>(mut nodes: Vec<Node>) -> Vec<Node<'a>> {
+    nodes.clear();
+    nodes.into_iter().map(|_| Node::Fixed("")).collect()
+}
+impl Symbol<'_> {
+    /// Give up the tree, and keep its room unless that is large.
+    pub fn done(self) {
+        if self.nodes.capacity() <= 4096 {
+            ROOM.set(emptied(self.nodes))
+        }
+    }
 }
 
 pub fn symbol(input: &[u8], depth: usize) -> Option<Symbol<'_>> {
@@ -327,7 +347,7 @@ impl<'a> Parser<'a> {
     fn new(input: &'a [u8], depth: usize) -> Self {
         Self {
             input,
-            nodes: Vec::with_capacity(input.len() / 2),
+            nodes: emptied(ROOM.take()),
             seen: Vec::with_capacity(32),
             depth,
             conversion: false,

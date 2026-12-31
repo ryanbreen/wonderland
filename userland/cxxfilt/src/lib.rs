@@ -140,7 +140,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         Some(n) if n == "c++filt" => "c++filt",
         _ => "cxxfilt",
     };
-    let mut out = io::BufWriter::new(bu_sys::stdout());
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
     let mut words = vec![];
     let expanded = argv.try_for_each(|word| cli::expand(word.into_vec(), 0, &mut words));
     let words: Vec<_> = words.into_iter().map(OsString::from_vec).collect();
