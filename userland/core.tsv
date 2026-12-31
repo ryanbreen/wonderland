@@ -130,6 +130,7 @@ enosys
 env
 envsubst
 eqn
+ethtool
 ex
 exch
 expand

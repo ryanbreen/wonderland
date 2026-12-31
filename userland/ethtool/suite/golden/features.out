@@ -1,0 +1,64 @@
+Features for eth0:
+rx-checksumming: on
+tx-checksumming: on
+	tx-checksum-ipv4: off
+	tx-checksum-ip-generic: on
+	tx-checksum-ipv6: off
+	tx-checksum-fcoe-crc: off
+	tx-checksum-sctp: off
+scatter-gather: on
+	tx-scatter-gather: on
+	tx-scatter-gather-fraglist: off
+tcp-segmentation-offload: on
+	tx-tcp-segmentation: on
+	tx-tcp-ecn-segmentation: off
+	tx-tcp-mangleid-segmentation: off
+	tx-tcp6-segmentation: off [requested on]
+	tx-tcp-accecn-segmentation: off
+generic-segmentation-offload: on
+generic-receive-offload: on
+large-receive-offload: on
+rx-vlan-offload: off
+tx-vlan-offload: off
+ntuple-filters: off
+receive-hashing: on [requested off]
+highdma: on [fixed]
+rx-vlan-filter: off
+vlan-challenged: off [fixed]
+tx-gso-robust: on [fixed]
+tx-fcoe-segmentation: off
+tx-gre-segmentation: off
+tx-gre-csum-segmentation: off
+tx-ipxip4-segmentation: off
+tx-ipxip6-segmentation: off
+tx-udp_tnl-segmentation: off
+tx-udp_tnl-csum-segmentation: off
+tx-gso-partial: off
+tx-tunnel-remcsum-segmentation: off
+tx-sctp-segmentation: off
+tx-esp-segmentation: off
+tx-udp-segmentation: off
+tx-gso-list: off
+tx-nocache-copy: off
+loopback: off [fixed]
+rx-fcs: off
+rx-all: off
+tx-vlan-stag-hw-insert: off
+rx-vlan-stag-hw-parse: off
+rx-vlan-stag-filter: off
+l2-fwd-offload: off
+hw-tc-offload: off
+esp-hw-offload: off
+esp-tx-csum-hw-offload: off
+rx-udp_tunnel-port-offload: off
+tls-hw-tx-offload: off
+tls-hw-rx-offload: off
+rx-gro-hw: off
+tls-hw-record: off
+rx-gro-list: off
+macsec-hw-offload: off
+rx-udp-gro-forwarding: off
+hsr-tag-ins-offload: off
+hsr-tag-rm-offload: off
+hsr-fwd-offload: off
+hsr-dup-offload: off

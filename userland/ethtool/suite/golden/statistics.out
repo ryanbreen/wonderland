@@ -1,0 +1,4 @@
+NIC statistics:
+     rx_packets: 10
+     tx_packets: 9223372036854775808
+     rx_queue_0_drops: 0
