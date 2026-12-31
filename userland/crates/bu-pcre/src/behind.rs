@@ -16,16 +16,19 @@ struct Widths<'a> {
     charset: Charset,
     /// Whether groups can have the same number. Then no reference has a width.
     reset: bool,
+    /// Whether one without a greatest length is fine.
+    any: bool,
 }
 
 /// Measure every lookbehind of a pattern.
-pub fn measure(branches: &Branches, groups: usize, charset: Charset, reset: bool) -> Result<()> {
+pub fn measure(branches: &Branches, groups: usize, charset: Charset, reset: bool, any: bool) -> Result<()> {
     let mut widths = Widths {
         groups: vec![None; groups + 1],
         known: vec![None; groups + 1],
         open: vec![false; groups + 1],
         charset,
         reset,
+        any,
     };
     run::list(branches, &mut widths.groups);
     widths.looks(branches)
@@ -77,6 +80,9 @@ impl<'a> Widths<'a> {
             ));
         }
         let width = self.sequence(seq);
+        if self.any && width.is_none_or(|(least, most)| least != most && most > 255) {
+            return Ok((width.map_or(0, |width| width.0), usize::MAX));
+        }
         match width.ok_or(Syntax("length of lookbehind assertion is not limited"))? {
             (least, most) if least != most && most > 255 => Err(Syntax(
                 "branch too long in variable-length lookbehind assertion",

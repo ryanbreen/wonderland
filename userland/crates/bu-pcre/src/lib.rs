@@ -183,7 +183,11 @@ impl Regex {
         )
     }
     pub fn with_options(pattern: &[u8], options: Options) -> Result<Self> {
-        parse::compile(pattern, options)
+        parse::compile(pattern, options, false)
+    }
+    /// The same, where a lookbehind can have any length, as in Oniguruma and not in PCRE2.
+    pub fn with_any_lookbehind(pattern: &[u8], options: Options) -> Result<Self> {
+        parse::compile(pattern, options, true)
     }
     pub fn group_count(&self) -> usize {
         self.groups
@@ -248,6 +252,13 @@ impl Regex {
             return Err(Error::InvalidOffset);
         }
         run::search(self, text, offset, steps, (true, true))
+    }
+    /// The longest match that starts at OFFSET or later, and the first of those that are as long.
+    pub fn longest_at_bytes(&self, text: &[u8], offset: usize) -> Result<Option<Captures>> {
+        if !self.charset.is_boundary(text, offset) {
+            return Err(Error::InvalidOffset);
+        }
+        run::longest(self, text, offset, limit(text))
     }
     /// The pair indicates whether this UTF-8 chunk includes the record start and end.
     pub fn find_in_chunk(

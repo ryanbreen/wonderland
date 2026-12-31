@@ -3590,6 +3590,7 @@ dependencies = [
  "bu-bytes",
  "bu-json",
  "bu-nls",
+ "bu-num",
  "bu-pcre",
  "bu-sys",
  "bu-time",

@@ -214,7 +214,7 @@ ascii_downcase, and ascii_upcase.
 test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re; f), and gsub(re; f), each also with flags as its last argument.
 match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?<name>...), as an object, which is also
 the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to
-leave out empty matches, and s, which changes nothing.
+leave out empty matches, l for the longest match of the text, and the first of those that are as long, and s, which changes nothing.
 .TP
 .B Formats
 @text, @json, @csv, @tsv, @html, @uri, @sh, @base64, @base64d, and format(name).
@@ -228,6 +228,7 @@ the minute, the second, the day of the week, and the day of the year.
 floor, ceil, round, trunc, rint, nearbyint, abs, fabs, sqrt, cbrt, pow(x; y), exp, exp2, exp10, pow10, expm1, log, log2, log10,
 log1p, logb, significand, frexp, modf, ldexp(x; e), scalb(x; e), scalbln(x; e), sin, cos, tan, asin, acos, atan, atan2(y; x), sinh, cosh, tanh,
 asinh, acosh, atanh, hypot(x; y), fmin(x; y), fmax(x; y), fma(x; y; z), fmod(x; y), fdim(x; y), drem(x; y), remainder(x; y), copysign(x; y), nextafter(x; y), nexttoward(x; y),
+erf, erfc, gamma, lgamma, lgamma_r (the logarithm and the sign), tgamma, j0, j1, jn(n; x), y0, y1, yn(n; x),
 infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 .TP
 .B Input and output
@@ -298,14 +299,14 @@ A name of a group that is no plain word, as in (?<a\-b>x), can also be used in \
 .IP \(bu 2
 A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
 .SH LIMITS
-The functions gamma, lgamma, lgamma_r, tgamma, erf, erfc, j0, j1, jn, y0, y1, and yn are not there. The flag l for the longest match
-and the option \-\-build\-configuration, with the variable $JQ_BUILD_CONFIGURATION, are refused.
+The option \-\-build\-configuration, with the variable $JQ_BUILD_CONFIGURATION, is refused.
 .PP
-In a regular expression, a** and other quantifiers of a quantifier, (?~...), \ey, and a look\-behind of no fixed greatest length, such as (?<=a+), are errors. With the
-flag i, the German sharp s does not match SS.
+In a regular expression, \ey, \eY, and (?~|...) are errors. With the flag i, the German sharp s matches SS, but not in a class, and not where
+(?i) stands inside the pattern.
 .PP
 JSON text can have 256 levels, as in the reference. A number whose exponent is below \-999999999 is read as 0. The last digit of the results of sin, exp, and their kind
-can differ from one system to another.
+can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, and in the reference
+the last digits can be others.
 .SH HOSTS
 On all systems, memory and the size of the stack bound how deep a function can call itself where the call is not its last step.
 .SH EXAMPLES

@@ -17,7 +17,7 @@ struct Translated {
 
 /// What the two do not agree on: some letters after a backslash that mean nothing here, the end
 /// of the text, which can be before a newline, and `{,2}`, which is only text.
-fn translated(pattern: &str) -> Result<Translated> {
+fn translated(pattern: &str, icase: bool) -> Result<Translated> {
     let mut all = Translated { text: String::with_capacity(pattern.len()), names: Vec::new() };
     let text = &mut all.text;
     // With the option m, the end of each line counts.
@@ -26,12 +26,44 @@ fn translated(pattern: &str) -> Result<Translated> {
         letters.into_iter().any(|letter| letter == b'm')
     });
     let mut class = false;
+    // Where the last item starts in TEXT, those around it with what comes after them, and
+    // whether a quantifier has it already. Another one is for both of them.
+    let (mut item, mut around, mut quantified) = (0, Vec::new(), false);
     // The first name that is asked for before its group (for \k), or at all (for \g).
     let (mut missing, mut called) = (None, None);
     let mut rest = pattern;
     while let Some(next) = rest.chars().next() {
         let after = &rest[next.len_utf8()..];
+        if let Some(length) = quantifier(rest).filter(|_| !class) {
+            if quantified {
+                text.insert_str(item, "(?:");
+                text.push(')');
+            }
+            quantified = true;
+            text.push_str(&rest[..length]);
+            rest = &rest[length..];
+            continue;
+        }
+        if !class {
+            quantified = false;
+            item = text.len();
+        }
         match next {
+            ')' if !class => {
+                let (start, end) = around.pop().unwrap_or((item, ")"));
+                item = start;
+                quantified = end.ends_with('*');
+                text.push_str(end);
+                rest = after;
+                continue;
+            }
+            // All up to where the pattern in it would match.
+            '(' if !class && after.starts_with("?~") && !after.starts_with("?~|") => {
+                around.push((item, ")(?s:.))*"));
+                text.push_str("(?:(?!");
+                rest = &after[2..];
+                continue;
+            }
             '\\' if after.starts_with('Q') && !class => {
                 let end = after.find("\\E").map_or(after.len(), |end| end + 2);
                 text.push('\\');
@@ -123,6 +155,7 @@ fn translated(pattern: &str) -> Result<Translated> {
                 continue;
             }
             '(' if !class => {
+                around.push((item, ")"));
                 let name = after.strip_prefix("?<").filter(|name| !name.starts_with(['=', '!']));
                 let name = name.map(|name| (name, '>'));
                 let name = name.or(after.strip_prefix("?'").map(|name| (name, '\'')));
@@ -163,6 +196,14 @@ fn translated(pattern: &str) -> Result<Translated> {
                     continue;
                 }
             }
+            _ if icase && !class => {
+                let end = |length: usize| quantifier(&rest[length..]).is_none();
+                if let Some((length, same)) = in_other_letters(rest).filter(|found| end(found.0)) {
+                    text.push_str(&format!("(?:{}|{same})", &rest[..length]));
+                    rest = &rest[length..];
+                    continue;
+                }
+            }
             _ => {}
         }
         text.push(next);
@@ -175,6 +216,59 @@ fn translated(pattern: &str) -> Result<Translated> {
     }
 }
 
+/// The letters of a character whose capital form has more of them, such as those of the German
+/// sharp s: the rows F of Unicode's CaseFolding.txt.
+fn spelled(c: char) -> Option<String> {
+    let has = matches!(u32::from(c), 0xdf | 0x149 | 0x1f0 | 0x390 | 0x3b0 | 0x587
+        | 0x1e96..=0x1e9a | 0x1e9e | 0x1f50..=0x1ffc | 0xfb00..=0xfb17);
+    let c = if c == 'ẞ' { 'ß' } else { c };
+    let letters: String = c.to_uppercase().flat_map(char::to_lowercase).collect();
+    (has && letters.chars().count() > 1).then_some(letters)
+}
+/// What else can stand for the start of a pattern where the case says nothing, and how much of
+/// it that is.
+fn in_other_letters(rest: &str) -> Option<(usize, String)> {
+    let first = rest.chars().next()?;
+    if let Some(letters) = spelled(first) {
+        return Some((first.len_utf8(), letters));
+    }
+    if !first.is_alphabetic() && !first.is_ascii_punctuation() || rest.len() < 2 {
+        return None;
+    }
+    thread_local!(static SPELLED: Vec<(String, char)> = {
+        let all = "ßŉǰΐΰև".chars().chain('ẖ'..='ẚ').chain('ὐ'..='ῼ').chain('ﬀ'..='ﬗ');
+        let mut all: Vec<_> = all.filter_map(|c| Some((spelled(c)?, c))).collect();
+        // The longest ones come first.
+        all.sort_by_key(|(letters, _)| std::cmp::Reverse(letters.len()));
+        all
+    });
+    SPELLED.with(|all| {
+        all.iter().find_map(|(letters, c)| {
+            let mut left = rest.char_indices();
+            let same = |want: char| {
+                left.next().is_some_and(|(_, c)| c.to_lowercase().eq(want.to_lowercase()))
+            };
+            letters.chars().all(same).then(|| {
+                let end = left.next().map_or(rest.len(), |(at, _)| at);
+                (end, c.to_string())
+            })
+        })
+    })
+}
+
+/// The length of the quantifier at the start of a pattern.
+fn quantifier(rest: &str) -> Option<usize> {
+    let length = match rest.strip_prefix('{') {
+        Some(inner) => {
+            let (range, _) = inner.split_once('}')?;
+            let (least, most) = range.split_once(',').unwrap_or((range, ""));
+            let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+            (!least.is_empty() && digits(least) && digits(most)).then_some(range.len() + 2)?
+        }
+        None => rest.starts_with(['*', '+', '?']).then_some(1)?,
+    };
+    Some(length + usize::from(rest[length..].starts_with(['?', '+'])))
+}
 fn in_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -200,6 +294,7 @@ pub struct Pattern {
     names: Vec<Value>,
     all: bool,
     source: (Text, Option<Text>),
+    longest: bool,
 }
 /// The last patterns that were used, so that each is read only once.
 #[derive(Default)]
@@ -258,7 +353,7 @@ impl Pattern {
         let mut all = false;
         let mut not_empty = false;
         let mut inner = String::new();
-        let mut icase = false;
+        let (mut icase, mut longest) = (false, false);
         let known = match flags {
             Value::Null => None,
             flags => match flags.clone().into_text() {
@@ -275,7 +370,7 @@ impl Pattern {
                 'n' => not_empty = true,
                 // The start and the end of a line are those of the text all the same.
                 's' => {}
-                'l' => return fail("the flag l is not supported"),
+                'l' => longest = true,
                 _ => {
                     let flags = known.as_ref().map_or("", Text::as_str);
                     return fail(format!("{flags} is not a valid modifier string"));
@@ -291,10 +386,10 @@ impl Pattern {
         if !inner.is_empty() {
             source.push_str(&format!("(?{inner})"));
         }
-        let translated = translated(text.as_str())?;
+        let translated = translated(text.as_str(), icase || text.as_str().starts_with("(?i)"))?;
         source.push_str(&translated.text);
         let options = Options { charset: Charset::Utf8, icase, whole: false };
-        let regex = match Regex::with_options(source.as_bytes(), options) {
+        let regex = match Regex::with_any_lookbehind(source.as_bytes(), options) {
             Ok(regex) => regex,
             Err(error) => return fail(format!("Regex failure: {}", reason(error))),
         };
@@ -303,14 +398,18 @@ impl Pattern {
             let known = translated.names.iter().find(|(own, _)| own == name);
             names[group - 1] = known.map_or(name, |(_, name)| name).as_str().into();
         }
-        Ok(Self { regex, names, all, source: (text, known) })
+        Ok(Self { regex, names, all, source: (text, known), longest })
     }
 
     /// Call DONE with each match.
     fn each(&self, text: &str, mut done: impl FnMut(Captures) -> Result<()>) -> Result<()> {
         let mut from = 0;
         while from <= text.len() {
-            let found = match self.regex.captures_at_bytes(text.as_bytes(), from) {
+            let found = match self.longest {
+                true => self.regex.longest_at_bytes(text.as_bytes(), from),
+                false => self.regex.captures_at_bytes(text.as_bytes(), from),
+            };
+            let found = match found {
                 Ok(found) => found,
                 Err(error) => return fail(format!("Regex failure: {}", reason(error))),
             };

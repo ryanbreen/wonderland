@@ -4,6 +4,9 @@ use super::{class, Atom, Branches, Condition, Empty, Error, Look, Piece, Regex, 
 use bu_bytes::{Charset, Unit};
 use std::ops::Range;
 
+mod longest;
+pub use longest::longest;
+
 // The pending work is a linked stack in an arena. A choice keeps a pointer
 // to its continuation, not a copy of the entire stack or capture array.
 #[derive(Clone, Copy)]
@@ -36,6 +39,8 @@ enum Task<'a> {
     At(usize),
     /// The end of a match that must not be empty, there or anywhere.
     Not(usize, Empty),
+    /// The end of a match where the longest one counts.
+    End,
     /// A verb that the way back meets.
     Verb(Stop),
 }
@@ -143,6 +148,7 @@ struct State<'t> {
     // Slot zero records the current reported start (\K).
     slots: Vec<Option<Range<usize>>>,
     undo: Vec<Undo>,
+    longest: longest::Longest,
 }
 
 /// The least and the greatest number of characters to go back for each branch of an
@@ -184,26 +190,7 @@ pub fn search<'t>(
     edges: (bool, bool),
 ) -> Result<Option<Captures>> {
     let charset = re.charset;
-    let mut groups = Vec::new();
-    if re.special {
-        groups = vec![None; re.groups + 1];
-        list(&re.branches, &mut groups);
-        groups[0] = Some(&re.branches);
-    }
-    let mut state = State {
-        groups,
-        verbs: re.verbs,
-        levels: Levels::default(),
-        marks: Vec::new(),
-        charset,
-        text,
-        edges,
-        origin: offset,
-        steps,
-        seen: Vec::new(),
-        slots: Vec::new(),
-        undo: Vec::new(),
-    };
+    let mut state = State::new(re, text, offset, steps, edges);
     let mut stack = Stack::default();
     let mut earliest = offset;
     let texted = re.straight.as_ref().and_then(|quick| quick.text.as_ref());
@@ -417,6 +404,35 @@ impl Atom {
     }
 }
 impl<'a> State<'a> {
+    fn new(
+        re: &'a Regex,
+        text: &'a [u8],
+        offset: usize,
+        steps: usize,
+        edges: (bool, bool),
+    ) -> Self {
+        let mut groups = Vec::new();
+        if re.special {
+            groups = vec![None; re.groups + 1];
+            list(&re.branches, &mut groups);
+            groups[0] = Some(&re.branches);
+        }
+        State {
+            groups,
+            verbs: re.verbs,
+            levels: Levels::default(),
+            marks: Vec::new(),
+            charset: re.charset,
+            text,
+            edges,
+            origin: offset,
+            steps,
+            seen: Vec::new(),
+            slots: Vec::new(),
+            undo: Vec::new(),
+            longest: Default::default(),
+        }
+    }
     fn finish(&mut self, start: usize, end: usize) -> Captures {
         let start = self.slots[0].as_ref().map_or(start, |r| r.start);
         self.slots[0] = Some(start..end);
@@ -743,7 +759,8 @@ impl<'a> State<'a> {
                     if count > widths[i].0 {
                         stack.save(Back(look, i, count - 1), pos, self.undo.len());
                     } else if let Some(width) = widths.get(i + 1) {
-                        stack.save(Back(look, i + 1, width.1), pos, self.undo.len());
+                        let first = self.farthest(width.1, pos);
+                        stack.save(Back(look, i + 1, first), pos, self.undo.len());
                     }
                     stack.push(At(pos));
                     for _ in 0..count {
@@ -783,6 +800,7 @@ impl<'a> State<'a> {
                     let counts = pos != reset || empty == Empty::AtStart && reset != start;
                     stop = (!counts).then_some(Stop::No);
                 }
+                End => stop = (!self.ended(pos)).then_some(Stop::No),
                 Verb(verb) => stop = Some(verb),
                 Take(p, n) => {
                     if n + 1 < p.max {
@@ -1066,7 +1084,7 @@ impl<'a> State<'a> {
             });
         }
         stack.push(match widths(look) {
-            [first, ..] => Task::Back(look, 0, first.1),
+            [first, ..] => Task::Back(look, 0, self.farthest(first.1, pos)),
             [] => Task::Branch(&look.branches, 0),
         });
     }
@@ -1077,7 +1095,7 @@ impl<'a> State<'a> {
         while let Some(task) = stack.pop() {
             match task {
                 Task::Close(id, start) => self.set(id, Some(start..pos)),
-                Task::Held { .. } | Task::Denied(_) | Task::Return | Task::Not(..) => {
+                Task::Held { .. } | Task::Denied(_) | Task::Return | Task::Not(..) | Task::End => {
                     stack.push(task);
                     break;
                 }
@@ -1086,6 +1104,13 @@ impl<'a> State<'a> {
         }
     }
 
+    /// How many characters to go back for a lookbehind that can be this long.
+    fn farthest(&self, most: usize, pos: usize) -> usize {
+        match most {
+            usize::MAX => self.charset.units(&self.text[..pos]).count(),
+            most => most,
+        }
+    }
     fn revisited(&mut self, id: usize, pos: usize) -> bool {
         let bit = id * (self.text.len() + 1) + pos;
         if bit / 64 >= self.seen.len() {
