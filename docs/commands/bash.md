@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 327 of its [329 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 329 of its [331 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
