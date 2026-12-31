@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 92 of its [94 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 92 of its [96 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -147,14 +147,15 @@ Letters can be joined, as in `-rc`. A long option is written in full.
 - **`-V`**, **`--version`**\
   Print jq-1.7, as Debian's jq does: the version of the language, whose number many scripts take out of this line. This jq is Wonderland's, and its own version is at the end of `--help`.
 
+- **`--build-configuration`**\
+  Print what this jq was built for, which is also in `$JQ_BUILD_CONFIGURATION`.
+
 - **`--`**\
   End the options.
 
 ## Limits
 
-The option `--build-configuration`, with the variable `$JQ_BUILD_CONFIGURATION`, is refused.
-
-In a regular expression, \\y, \\Y, and (?\~|...) are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
+In a regular expression, (?\~|...) and the blocks of Unicode, as in \\p{InCyrillic}, are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
 
 JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's.
 
@@ -250,7 +251,7 @@ A name with several forms has their arguments behind it. f stands for a filter, 
   split(text), join(text), startswith(text), endswith(text), ltrimstr(text), rtrimstr(text), explode, implode, `ascii_downcase`, and `ascii_upcase`.
 
 - **`Regular expressions`**\
-  test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re; f), and gsub(re; f), each also with flags as its last argument. match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?\<name>...), as an object, which is also the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to leave out empty matches, l for the longest match of the text, and the first of those that are as long, and s, which changes nothing.
+  test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re; f), and gsub(re; f), each also with flags as its last argument. match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?\<name>...), as an object, which is also the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to leave out empty matches, l for the longest match of the text, and the first of those that are as long, and s, which changes nothing. \\w, \\s, \\d, and classes such as \[\[:alpha:]] know the letters, spaces, and digits of all languages. \\p{NAME} is a character with a property, such as \\p{Letter}, \\p{Lu}, \\p{Punct}, \\p{Emoji}, or that of a script, \\p{Greek}, and \\p{^NAME} is any other one. \\X is a whole character with its marks, and \\y a place between two of these.
 
 - **`Formats`**\
   `@text`, `@json`, `@csv`, `@tsv`, `@html`, `@uri`, `@sh`, `@base64`, `@base64d`, and format(name).
@@ -305,7 +306,7 @@ These differ from the reference on purpose:
 - Times before 1970 with a fraction round down, strflocaltime names the zone and its offset from UTC as they are, and todate makes a valid date of a 14th month. So does strptime for a week or a day beyond the ends of its year. A format that is no string is an error that can be caught.
 - A pattern that can match nothing does so once at each place, also after characters of several bytes.
 - path(reduce ...) and path(foreach ...) give the path, however many steps there are.
-- All that compares or sorts has one order for all numbers, whether written or calculated. A calculated number has the value that jq prints for it, so that (1/2) == 0.5 is true. It is not equal to a written one that only rounds to it, as one of 17 digits or more can: for 1234567890123456789, . == floor is false, but (. + 0) == floor is true. The infinite number is greater than 1e1000. In the reference, a calculated number equals all written ones that round to it, also where these are not equal to each other, and the results of sort and `group_by` then depend on where each one was.
+- sort, unique, `group_by`, and what else puts values in order have one order for all numbers. A calculated number has the place there of what jq prints for it, and is not the same as a written one that only rounds to it, as one of 17 digits or more can. So the results do not depend on where each one was. The operators, such as == and \<, take a calculated number for each written one that rounds to it, as in the reference: for 1234567890123456789, . == floor is true. The infinite number is greater than 1e1000.
 - A name of a group that is no plain word, as in (?\<a-b>x), can also be used in \\k\<a-b>.
 - A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
 

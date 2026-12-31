@@ -72,6 +72,8 @@ enum Atom {
     Anchor(char, bool),
     /// Whether a word starts or ends here, or not, for these characters of a word.
     Edge(bool, class::Set),
+    /// Whether a character cluster starts or ends here, or not.
+    Seam(bool, class::Clusters),
     Reset,
     /// What the first of these groups that matched has.
     Ref(Vec<usize>, class::Fold),
@@ -192,7 +194,9 @@ impl Regex {
     pub fn with_options(pattern: &[u8], options: Options) -> Result<Self> {
         parse::compile(pattern, options, false)
     }
-    /// The same, where a lookbehind can have any length, as in Oniguruma and not in PCRE2.
+    /// The same as Oniguruma reads it: a lookbehind can have any length, \y is a place between two
+    /// character clusters, and after (*UCP) the classes have the properties of Unicode Technical
+    /// Standard 18.
     pub fn with_any_lookbehind(pattern: &[u8], options: Options) -> Result<Self> {
         parse::compile(pattern, options, true)
     }

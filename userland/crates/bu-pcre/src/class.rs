@@ -96,6 +96,56 @@ impl Clusters {
             .find(|(_, set)| set.has(c))
             .map(|(kind, _)| *kind)
     }
+    /// Whether a cluster ends or starts at a place in a text, as its own start and end do.
+    pub fn part(&self, text: &[u8], pos: usize, charset: Charset) -> bool {
+        use Cluster::*;
+        // Whether one starts at AT, whatever came before the character there.
+        let sure = |at: usize| {
+            let (before, after) = (
+                charset.units(&text[..at]).next_back(),
+                charset.units(&text[at..]).next(),
+            );
+            let character = |unit| super::character(unit, charset);
+            let (Some(before), Some(after)) =
+                (before.and_then(character), after.and_then(character))
+            else {
+                return true;
+            };
+            if before.is_ascii() && after.is_ascii() {
+                return (before, after) != ('\r', '\n');
+            }
+            match (self.kind(before), self.kind(after)) {
+                (Some(Prepend), _) => false,
+                (Some(Joiner), None) => !self.pictures.has(after),
+                (_, None) => true,
+                (kind, Some(L | Lv | Lvt)) => kind != Some(L),
+                _ => false,
+            }
+        };
+        // A mark belongs to what is before it, however many there are.
+        let kind = |unit: Option<_>| {
+            let c = unit.and_then(|unit| super::character(unit, charset));
+            c.map(|c| self.kind(c))
+        };
+        let after = kind(charset.units(&text[pos..]).next());
+        let before = kind(charset.units(&text[..pos]).next_back());
+        if matches!(after, Some(Some(Extend | Joiner | Spacing)))
+            && before.is_some_and(|kind| !matches!(kind, Some(Return | Feed | Control)))
+        {
+            return false;
+        }
+        let mut at = pos;
+        while at > 0 && at < text.len() && !sure(at) {
+            at -= charset
+                .units(&text[..at])
+                .next_back()
+                .map_or(at, |unit| unit.width());
+        }
+        while at < pos {
+            at += self.first(&text[at..], charset).unwrap_or(1);
+        }
+        at == pos
+    }
     /// The bytes of the cluster at the front of a text.
     pub fn first(&self, text: &[u8], charset: Charset) -> Option<usize> {
         use Cluster::*;

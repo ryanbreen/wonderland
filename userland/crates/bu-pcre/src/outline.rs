@@ -168,7 +168,7 @@ impl Writer<'_> {
             Atom::Anchor('$' | 'Z' | 'z', _) => self.out.extend_from_slice(b"($)"),
             Atom::Reset => return Some(0),
             // What these ask for besides is left to the pattern.
-            Atom::Anchor(..) | Atom::Edge(..) => {
+            Atom::Anchor(..) | Atom::Edge(..) | Atom::Seam(..) => {
                 self.exact = false;
                 return Some(0);
             }

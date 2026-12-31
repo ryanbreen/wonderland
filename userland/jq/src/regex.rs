@@ -79,6 +79,74 @@ fn after_comments(mut rest: &str, extended: bool) -> &str {
         }
     }
 }
+/// The names that Unicode gives to its general categories, and the short ones.
+const CATEGORIES: &[(&str, &str)] = &[
+    ("casedletter", "LC"),
+    ("closepunctuation", "Pe"),
+    ("combiningmark", "M"),
+    ("connectorpunctuation", "Pc"),
+    ("control", "Cc"),
+    ("currencysymbol", "Sc"),
+    ("dashpunctuation", "Pd"),
+    ("decimalnumber", "Nd"),
+    ("enclosingmark", "Me"),
+    ("finalpunctuation", "Pf"),
+    ("format", "Cf"),
+    ("initialpunctuation", "Pi"),
+    ("letter", "L"),
+    ("letternumber", "Nl"),
+    ("lineseparator", "Zl"),
+    ("lowercaseletter", "Ll"),
+    ("mark", "M"),
+    ("mathsymbol", "Sm"),
+    ("modifierletter", "Lm"),
+    ("modifiersymbol", "Sk"),
+    ("nonspacingmark", "Mn"),
+    ("number", "N"),
+    ("openpunctuation", "Ps"),
+    ("other", "C"),
+    ("otherletter", "Lo"),
+    ("othernumber", "No"),
+    ("otherpunctuation", "Po"),
+    ("othersymbol", "So"),
+    ("paragraphseparator", "Zp"),
+    ("privateuse", "Co"),
+    ("punct", "P"),
+    ("punctuation", "P"),
+    ("separator", "Z"),
+    ("spaceseparator", "Zs"),
+    ("spacingmark", "Mc"),
+    ("surrogate", "Cs"),
+    ("symbol", "S"),
+    ("titlecaseletter", "Lt"),
+    ("unassigned", "Cn"),
+    ("uppercaseletter", "Lu"),
+];
+/// What follows \p or \P, `{NAME}`, in the words of the library: a class for a bracket.
+fn property(letter: char, name: &str) -> String {
+    let short: String = name.chars().filter(|c| !matches!(c, ' ' | '-' | '_')).collect();
+    let short = short.to_ascii_lowercase();
+    let (not, short) = match short.strip_prefix('^') {
+        Some(short) => (letter == 'p', short),
+        None => (letter == 'P', short.as_str()),
+    };
+    let class = |name: &str| format!("[:{}{name}:]", if not { "^" } else { "" });
+    let known = |name: &str| format!("\\{}{{{name}}}", if not { 'P' } else { 'p' });
+    match short {
+        "alnum" | "blank" | "cntrl" | "digit" | "graph" | "print" | "word" | "xdigit" => class(short),
+        "alpha" | "lower" | "space" | "upper" => class(short),
+        "posixpunct" => class("punct"),
+        "assigned" => format!("\\{}{{Cn}}", if not { 'p' } else { 'P' }),
+        _ => match CATEGORIES.binary_search_by_key(&short, |entry| entry.0) {
+            Ok(at) => known(CATEGORIES[at].1),
+            // A script has only the characters that are its own, and not those that it shares.
+            Err(_) => match known(&format!("sc:{short}")) {
+                script if Regex::new(&script).is_ok() => script,
+                _ => known(short),
+            },
+        },
+    }
+}
 /// The first character that a pattern asks for, and what comes after it.
 fn letter(rest: &str, extended: bool) -> Option<(char, &str)> {
     let rest = after_comments(rest, extended);
@@ -133,8 +201,8 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
     // Where the last item starts in TEXT, those around it with what comes after them, and
     // whether a quantifier has it already. Another one is for both of them.
     let (mut item, mut around, mut quantified) = (0, Vec::new(), false);
-    // The first name that is asked for before its group (for \k), or at all (for \g).
-    let (mut missing, mut called) = (None, None);
+    // The first name that is asked for before its group (for \k), or at all, and for \g.
+    let (mut missing, mut called, mut run) = (None, None, Vec::new());
     let mut rest = pattern;
     while let Some(next) = rest.chars().next() {
         let after = &rest[next.len_utf8()..];
@@ -224,6 +292,9 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
                                 ways.push(to(&own_name(name)));
                             }
                             called = called.or(Some(name));
+                            if letter == 'g' {
+                                run.push(name);
+                            }
                             if letter == 'k' && ways.len() > 1 {
                                 // The last group that has what comes here, and then no other one.
                                 ways.reverse();
@@ -238,10 +309,20 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
                         text.push(letter);
                     }
                     // Capital letters are those also where the case of others says nothing.
-                    'p' | 'P' if !class && after[1..].starts_with('{') => {
-                        text.push_str("(?-i:\\");
-                        text.push_str(&after[..length]);
-                        text.push(')');
+                    'p' | 'P' if after[1..].starts_with('{') => {
+                        let name = after[2..].split_once('}').map_or("", |(name, _)| name);
+                        let own = property(letter, name);
+                        let set = format!("[{own}]");
+                        if Regex::new(&set).is_err() {
+                            let what = "invalid character property name";
+                            let cut = name.char_indices().nth(27).filter(|_| name.len() > 30);
+                            let name = cut.map_or(name.into(), |(at, _)| format!("{}...", &name[..at]));
+                            return fail(format!("Regex failure: {what} {{{name}}}"));
+                        }
+                        match class {
+                            true => text.push_str(&own),
+                            false => text.push_str(&format!("(?-i:{set})")),
+                        }
                     }
                     'v' => text.push_str("\\x0b"),
                     'O' if !class => text.push_str("(?s:.)"),
@@ -369,8 +450,12 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
         rest = after;
     }
     let unknown = |called: &&str| !all.names.iter().any(|(_, name)| name == called);
-    match missing.or(called.filter(unknown)) {
-        Some(name) => fail(format!("Regex failure: undefined name <{name}> reference")),
+    if let Some(name) = missing.or(called.filter(unknown)) {
+        return fail(format!("Regex failure: undefined name <{name}> reference"));
+    }
+    let twice = |name: &&&str| all.names.iter().filter(|(_, known)| known == **name).count() > 1;
+    match run.iter().find(twice) {
+        Some(name) => fail(format!("Regex failure: multiplex definition name <{name}> call")),
         None => Ok(all),
     }
 }

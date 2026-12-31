@@ -49,8 +49,15 @@ Other:
                             and with 4 if there is none
   -h, --help                show this help and end
   -V, --version             show the version and end
+      --build-configuration show what this jq was built for, and end
   --                        all that follows are no options
 ";
+
+/// What this program was built for, which is also in $JQ_BUILD_CONFIGURATION.
+pub fn build() -> String {
+    use std::env::consts::{ARCH, OS};
+    format!("Wonderland {}, {ARCH}-{OS}", env!("CARGO_PKG_VERSION"))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
@@ -271,6 +278,10 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
             "jsonargs" => after = Words::Values,
             "help" => return help(),
             "version" => return version(),
+            "build-configuration" => {
+                bu_sys::println!("{}", build());
+                return Err(0);
+            }
             _ => return Err(wrong(&format!("Unknown option {text}"))),
         }
     }

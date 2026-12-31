@@ -1257,6 +1257,7 @@ impl<'a> State<'a> {
                 };
                 (is_word(prev()) != is_word(next)) == *edge
             }
+            Atom::Seam(seam, clusters) => clusters.part(self.text, pos, self.charset) == *seam,
             Atom::Reset => {
                 self.set(0, Some(pos..pos));
                 true
