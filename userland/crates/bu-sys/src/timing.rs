@@ -113,6 +113,9 @@ impl Pulses {
     /// Note the edge that rises, or the one that falls.
     pub fn open(path: &std::path::Path, falling: bool) -> io::Result<Self> {
         let file = File::options().read(true).write(true).open(path)?;
+        if !cfg!(target_os = "linux") {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "this system has no devices for pulses"));
+        }
         let edge = if falling { 2 } else { 1 };
         let mut can = 0u32;
         let mut settings = [0u32; 10];
@@ -158,12 +161,15 @@ pub struct SerialLine {
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod line {
-    pub const SIZE: u32 = 0x30;
-    pub const SEVEN: u32 = 0x20;
-    pub const PARITY: u32 = 0x100;
-    pub const ODD: u32 = 0x200;
-    pub const TWO: u32 = 0x40;
-    pub const OPEN: u32 = 0x80 | 0x800;
+    pub const CSIZE: u32 = 0x30;
+    pub const CS7: u32 = 0x20;
+    pub const PARENB: u32 = 0x100;
+    pub const PARODD: u32 = 0x200;
+    pub const CSTOPB: u32 = 0x40;
+    pub const CREAD: u32 = 0x80;
+    pub const CLOCAL: u32 = 0x800;
+    pub const TIOCMBIS: usize = 0x5416;
+    pub const TIOCMBIC: usize = 0x5417;
     /// Each rate has the number of its place, and those from 16 up a bit of their own.
     const RATES: [u32; 32] = [
         0, 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 0,
@@ -179,12 +185,15 @@ mod line {
 }
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod line {
-    pub const SIZE: u32 = 0x300;
-    pub const SEVEN: u32 = 0x200;
-    pub const PARITY: u32 = 0x1000;
-    pub const ODD: u32 = 0x2000;
-    pub const TWO: u32 = 0x400;
-    pub const OPEN: u32 = 0x800 | 0x8000;
+    pub const CSIZE: u32 = 0x300;
+    pub const CS7: u32 = 0x200;
+    pub const PARENB: u32 = 0x1000;
+    pub const PARODD: u32 = 0x2000;
+    pub const CSTOPB: u32 = 0x400;
+    pub const CREAD: u32 = 0x800;
+    pub const CLOCAL: u32 = 0x8000;
+    pub const TIOCMBIS: usize = 0x8004_746c;
+    pub const TIOCMBIC: usize = 0x8004_746b;
     pub fn speed(t: &mut crate::terminal::Termios, rate: u32) -> bool {
         (t.c_ispeed, t.c_ospeed) = (rate, rate);
         rate != 0
@@ -200,10 +209,11 @@ pub fn serial_port(path: &std::path::Path, how: SerialLine) -> io::Result<File> 
     let port = File::options().read(true).write(true).custom_flags(flags).open(path)?;
     let mut t = crate::terminal_attributes(port.as_fd())?;
     crate::screen::raw(&mut t)?;
-    t.c_cflag &= !(line::SIZE | line::PARITY | line::ODD | line::TWO);
-    t.c_cflag |= line::OPEN | if how.seven { line::SEVEN } else { line::SIZE };
-    t.c_cflag |= how.parity.map_or(0, |odd| line::PARITY | if odd { line::ODD } else { 0 });
-    t.c_cflag |= if how.two_stops { line::TWO } else { 0 };
+    t.c_cflag &= !(line::CSIZE | line::PARENB | line::PARODD | line::CSTOPB);
+    // CS8 has all the bits of CSIZE.
+    t.c_cflag |= line::CREAD | line::CLOCAL | if how.seven { line::CS7 } else { line::CSIZE };
+    t.c_cflag |= how.parity.map_or(0, |odd| line::PARENB | if odd { line::PARODD } else { 0 });
+    t.c_cflag |= if how.two_stops { line::CSTOPB } else { 0 };
     if !line::speed(&mut t, how.baud) {
         return Err(io::Error::other(format!("no line runs at {} baud", how.baud)));
     }
@@ -214,11 +224,9 @@ pub fn serial_port(path: &std::path::Path, how: SerialLine) -> io::Result<File> 
 /// Raise or lower "data terminal ready" and "request to send" (ioctl_tty(2)).
 /// A line that has neither answers with an error.
 pub fn modem_lines(port: BorrowedFd<'_>, terminal: Option<bool>, request: Option<bool>) -> io::Result<()> {
-    const TIOCMBIS: usize = 0x5416;
-    const TIOCMBIC: usize = 0x5417;
     for (line, state) in [(2i32, terminal), (4, request)] {
         let Some(on) = state else { continue };
-        let what = if on { TIOCMBIS } else { TIOCMBIC };
+        let what = if on { line::TIOCMBIS } else { line::TIOCMBIC };
         // SAFETY: both requests read one int.
         unsafe { ioctl(port, what, &line as *const i32 as usize) }?;
     }

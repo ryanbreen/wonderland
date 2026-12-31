@@ -305,7 +305,7 @@ Nothing that the kernel holds is left out of a list. A step that this program do
 Rules of the iptables command belong to it. An extension in them, such as "\-m recent", is shown as "xt" with its name, because only iptables knows what its bytes mean.
 Change such rules with iptables, and keep them with iptables\-save.
 .PP
-"monitor" writes changes as text or, with "json" or \-j, as JSON.
+"monitor" writes changes as text or, with "json" or \-j, as JSON. It refuses "xml".
 .PP
 Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and
 translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type
