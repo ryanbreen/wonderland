@@ -184,7 +184,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Take the data of the packets for `domain`, `radius`, `resp` (Redis), `snmp`, `tftp`, or `vxlan`, whatever their ports.
 
 - **`-E keys`**\
-  Decrypt packets of IPsec's ESP, and show what is in them. *keys* is a list with commas, or `file` *name* for a file with one on each line. Each is `spi@address` `algorithm:secret`, where the number is that of the security association and the address the one that the packets go to, as in `"0x1234@192.0.2.1 aes256:0x...`. The algorithms are des-cbc, 3des-cbc, aes128, aes192, aes256, and none, with `-hmac96` at the end when 12 bytes of a check follow the data. The check is not verified. A secret is text, or hex after 0x. A key without `spi@address` goes for all others. Other users of the host can read the arguments of a command, so a file is the better place for keys that matter.
+  Decrypt packets of IPsec's ESP, and show what is in them. *keys* is a list with commas, or `file` *name* for a file with one on each line. Each is `spi@address` `algorithm:secret`, where the number is that of the security association and the address the one that the packets go to, as in `"0x1234@192.0.2.1 aes256:0x..."`. The algorithms are des-cbc, 3des-cbc, aes128, aes192, aes256, and none, with `-hmac96` at the end when 12 bytes of a check follow the data. The check is not verified. A secret is text, or hex after 0x. A key without `spi@address` goes for all others. Other users of the host can read the arguments of a command, so a file is the better place for keys that matter.
 
 - **`-l`**\
   Write each line at once. When tcpdump takes packets from an interface, it does that anyway as soon as none are waiting.
