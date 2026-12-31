@@ -632,13 +632,23 @@ impl Visual {
     pub(crate) fn within(&self, row: usize) -> usize {
         let (around, bottom) = (self.around(), self.bottom());
         let (mut low, mut high) = (self.top, bottom);
-        let mut used = 0;
+        // The rows for missing lines on top of a line are above it too.
+        let mut used = self.missing_above(low);
         let above = around.min(self.height.saturating_sub(1) / 2);
         while self.top > 1 && self.line_below(low) <= self.end() && used < above {
             used += self.tall(low);
             low = self.line_below(low);
+            used += self.missing_above(low);
         }
-        used = 0;
+        // Those for the line after the last one show as far as they fit.
+        let next = self.line_below(bottom);
+        used = match next <= self.end() && self.editor.has_fillers() {
+            true => {
+                let left = self.height.saturating_sub(self.between(self.top, next));
+                left.min(self.missing_above(next))
+            }
+            false => 0,
+        };
         while self.line_below(bottom) <= self.end() && high > self.top && used < around {
             used += self.tall(high);
             high = self.line_above(high);
@@ -894,6 +904,11 @@ impl Visual {
         {
             return;
         }
+        if self.has_missing() {
+            self.follow_rows(here, around);
+            self.settled = Some(self.view(here.row));
+            return;
+        }
         match std::mem::take(&mut self.middle) {
             true => self.top = self.centered(here.row, false, end, false),
             false => {
@@ -1040,7 +1055,15 @@ impl Visual {
         };
         let start = self.editor.fold_start(named);
         let mut row = start;
+        let kept = match key {
+            10 | 13 | b't' => b't',
+            b'.' | b'z' => b'z',
+            b'-' | b'b' => b'b',
+            _ => 0,
+        };
+        let by_rows = kept != 0 && self.has_missing();
         match key {
+            _ if by_rows => self.place_row(kept, row, self.around()),
             10 | 13 | b't' => {
                 self.top = match self.upward(row) {
                     (low, true) => low,
@@ -1173,6 +1196,19 @@ impl Visual {
         let before = self.top;
         let mut row = self.editor.fold_start(self.pos.row);
         let mut page = 0;
+        if self.has_missing() {
+            if count != 0 && matches!(key, 4 | 21) {
+                self.set_distance(count.min(height))?;
+            }
+            let there = self.scroll_rows(key, n, self.distance())?;
+            return Ok(match key {
+                5 | 25 => self.rolled_to(there),
+                _ => {
+                    self.scrolled = Some((self.top, there));
+                    Pos::new(there, self.landing(there))
+                }
+            });
+        }
         match key {
             5 | 25 => {
                 let top = match key {
@@ -1182,20 +1218,8 @@ impl Visual {
                 if top == self.top {
                     return Err("No more lines");
                 }
-                let rows = self.rows();
-                let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
-                self.goal = Some(goal);
                 self.top = top;
-                let there = self.within(row);
-                self.scrolled = Some((top, there));
-                if there == row {
-                    return Ok(self.pos);
-                }
-                let line = self.line(there);
-                let past = self.anchor.is_some() || self.inserting;
-                let past = past && rows.place(line, line.len()).start <= goal;
-                let col = if past { line.len() } else { rows.at_column(line, goal) };
-                return Ok(Pos::new(there, col));
+                return Ok(self.rolled_to(self.within(row)));
             }
             4 | 21 => {
                 if row == if key == 4 { last } else { 1 } {
@@ -1203,11 +1227,7 @@ impl Visual {
                 }
                 if count != 0 {
                     // The next Ctrl-D and Ctrl-U go as far.
-                    self.editor.command(
-                        format!("set scroll={}", count.min(height)).as_bytes(),
-                        &mut std::io::empty(),
-                        &mut std::io::sink(),
-                    )?;
+                    self.set_distance(count.min(height))?;
                 }
                 let distance = self.distance();
                 if key == 4 {
@@ -1295,6 +1315,34 @@ impl Visual {
         };
         self.said |= stays;
         Ok(Pos::new(row, self.landing(row)))
+    }
+
+    fn set_distance(&mut self, rows: usize) -> Result<()> {
+        let set = format!("set scroll={rows}");
+        let mut out = std::io::sink();
+        self.editor
+            .command(set.as_bytes(), &mut std::io::empty(), &mut out)
+    }
+    /// The place of the cursor in the line that Ctrl-E or Ctrl-Y leaves it in.
+    fn rolled_to(&mut self, row: usize) -> Pos {
+        let rows = self.rows();
+        let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
+        self.goal = Some(goal);
+        self.scrolled = Some((self.top, row));
+        let mut there = self.pos;
+        if row != self.editor.fold_start(there.row) {
+            let line = self.line(row);
+            let past = self.anchor.is_some() || self.inserting;
+            let past = past && rows.place(line, line.len()).start <= goal;
+            let col = if past {
+                line.len()
+            } else {
+                rows.at_column(line, goal)
+            };
+            there = Pos::new(row, col);
+        }
+        self.windows.rolled = Some(there);
+        there
     }
 
     /// How many rows Ctrl-F and Ctrl-B go. Two lines of the old page stay in view, or one or

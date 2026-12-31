@@ -90,6 +90,50 @@ impl Visual {
         common - self.missing_above(self.top).min(common)
     }
 
+    /// Compare the texts of all windows of the first page: the option -d.
+    pub(crate) fn compare_all(&mut self) {
+        for place in self.places() {
+            match place.id == self.windows.current {
+                true => self.editor.compare_from_start(),
+                false => drop(self.in_window(&place, |vi| vi.editor.compare_from_start())),
+            }
+        }
+        self.compare_windows();
+    }
+
+    /// A key after z about folds, which goes for the other windows of a comparison too: Vim's
+    /// reference manual, fold-diff.
+    pub(crate) fn turn_folds(&mut self, key: u8, rows: (usize, usize), count: usize) -> Result<()> {
+        let (own, version) = (self.editor.number(), self.editor.compared_version());
+        let binds = version > 0 && self.editor.flag("scrollbind");
+        let done = self.editor.fold_key(key, rows, count);
+        if !binds || matches!(key, b'd' | b'D' | b'E' | b'f' | b'F') {
+            return done;
+        }
+        for place in self.places() {
+            if place.id == self.windows.current {
+                continue;
+            }
+            self.in_window(&place, |vi| {
+                if vi.editor.compared_version() != version || !vi.editor.flag("scrollbind") {
+                    return;
+                }
+                let (first, last) = (
+                    vi.editor.matching_line(own, rows.0),
+                    vi.editor.matching_line(own, rows.1),
+                );
+                if let (Some(first), Some(last)) = (first, last) {
+                    let end = vi.end();
+                    // There may be no fold at that place.
+                    let _ = vi
+                        .editor
+                        .fold_key(key, (first.min(end), last.min(end)), count);
+                }
+            });
+        }
+        done
+    }
+
     /// Only one window is left whose text is compared, after another one closed.
     pub(crate) fn end_comparison(&mut self) {
         if !self.editor.comparison_closes() {

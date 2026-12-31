@@ -1852,7 +1852,16 @@ impl Visual {
             true => format!("{row},{byte}"),
             false => format!("{row},{byte}-{column}"),
         };
-        let (above, below) = (self.top - 1, self.end() - self.last_shown());
+        let hidden = self
+            .editor
+            .fillers(self.top)
+            .saturating_sub(self.missing_above(self.top));
+        // Measured: one of them alone, above the first line, does not count.
+        let above = match (self.top, hidden) {
+            (1, 1) => 0,
+            (top, hidden) => top - 1 + hidden,
+        };
+        let below = self.end() - self.last_shown();
         let progress = match (above, below) {
             (0, 0) => "All".into(),
             (0, _) => "Top".into(),

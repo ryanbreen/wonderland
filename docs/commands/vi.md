@@ -7,9 +7,9 @@ Edit text on a terminal screen.
 Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Vim9 script, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
+> **What's missing:** Vim9 script, spelling, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -85,7 +85,7 @@ noremap <silent> gc :call <SID>Comment()<CR>
 ## Usage
 
 ```
-vi [-RZ] [--clean | -u VIMRC] [-i VIMINFO] [--cmd COMMAND] [-c COMMAND | +COMMAND]
+vi [-dRZ] [--clean | -u VIMRC] [-i VIMINFO] [--cmd COMMAND] [-c COMMAND | +COMMAND]
    [-S FILE] [-t TAG | -q [FILE]] [-o[N] | -O[N] | -p[N]] [-w ROWS] [-s SCRIPT]
    [-w FILE | -W FILE] [FILE ... | -]
 vi -r [FILE]
@@ -111,6 +111,9 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 
 - **`-b`**\
   Turn the option `binary` on for every file, as [Line ends](#line-ends) explains.
+
+- **`-d`**\
+  Compare the files, each in a window beside the others, or with `-o` one above the other. See [Comparing texts](#comparing-texts).
 
 - **`-e`**, **`-E`**\
   Start in [ex(1)](ex.md). A `-s` that comes after it is that of ex, as in `vi -es`.
@@ -406,6 +409,7 @@ A fold is some lines that show as one while it is closed, with how many they are
 - `manual` is you, with the commands below. These folds are gone when the file is closed.
 - `indent` is the indent of the lines, one level for each `shiftwidth`. A line that starts with a character of `foldignore` (fdi) and an empty one have the level of a line next to them.
 - `marker` is markers in the text, {{{ and }}} or the two of `foldmarker` (fmr). A number after a marker is its level.
+- `diff` is the lines that are the same in all texts that are compared, which [Comparing texts](#comparing-texts) explains.
 - `expr` is the value of `foldexpr` (fde) for each line, `v:lnum`: a level, `=`, `a1`, `s1`, `>1`, `<1`, or `-1`.
 - `syntax` is the blocks in braces of C, C++, Objective-C, Java, CSS, Go, Rust, TypeScript, and JSON, comments of several lines and what #if 0 takes away in the first five, lists in brackets in the last two, the sections of an INI file, and the items of your own rules with `fold`. A block that has no end, as while it is typed, makes no fold, and those in it do.
 
@@ -509,6 +513,38 @@ A list has places in files, each with a line, a column, and a text, which come f
 The option `errorformat` says how a line of output looks, in patterns with a comma between them, where `%f` is the name of the file, `%l` the line, `%c` the column, and `%m` the text. The value from the start knows gcc, make, and others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %\*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X. `grepformat` is the same for `:grep`. `switchbuf` says which window shows the error.
 
 The entries of a file that is open move with its lines while you edit it. A list that vi reads from a program or a file stays a text: nothing in it is run, whatever it says.
+
+## Comparing texts
+
+`vi -d OLD NEW` opens two files side by side, or three to eight, and shows where they differ. A second name that is a folder stands for the file of the first one's name in it. Lines that only one text has, lines that differ, and in these what differs have colors of their own. Rows of --- stand for lines that another text has more, so that what is the same is side by side. Lines that are the same are folded but for six around each change, the windows scroll together, and the cursors move together.
+
+- **`[c`**, **`]c`**\
+  Go to the start of the change before or behind the cursor. A number says how many to pass.
+
+- **`do`**, **`dp`**\
+  Get the change at the cursor from the other text, or put it there. With more than two texts, the number of the other buffer comes before it. `u` takes it back in the text that changed.
+
+- **`:difft`**\
+  Compare the text of this window with the others of this page that are compared. `:windo diffthis` does it for all.
+
+- **`:vert diffs FILE`**\
+  Open a file in a new window and compare it with this one. Without `:vert` the new window is above, unless `diffopt` has `vertical`.
+
+- **`:diffp FILE`**\
+  Open the text as the patch in FILE makes it, and compare it with this one. The option `patchexpr` can do it in another way.
+
+- **`:diffo`**\
+  Compare this text no more, and with `!` none of this page. The options of the window are what they were before.
+
+- **`:[RANGE]diffg [BUFFER]`**, **`:[RANGE]diffpu [BUFFER]`**\
+  Get or put the changes in some lines, as in `:%diffget`, or the one at the cursor. BUFFER is the number of the other text or a part of its name. `:1,$+1diffget` also gets lines that are missing at the end.
+
+- **`:dif[!]`**\
+  Look at the texts again. This happens by itself when a text changes. With `!` vi looks first whether other programs have changed the files.
+
+The option `diffopt` (dip) says how: `filler` shows the rows for missing lines, `context:N` leaves N lines open around a change, `foldcolumn:N` gives the fold column a width, `horizontal` and `vertical` say how windows open, and `closeoff` ends the comparison when only one of the windows is left, `hiddenoff` for a text that no window shows, and `followwrap` leaves wrap as it is. `icase`, `iblank`, `iwhite`, `iwhiteall`, and `iwhiteeol` leave out what the `-i`, `-B`, `-b`, `-w`, and `-Z` of [diff(1)](diff.md) do. `algorithm:NAME` is `myers`, `minimal`, `patience`, or `histogram`, `indent-heuristic` has a change start where a block of code does, and `linematch:N` puts lines beside those that are most like them in changes of up to N lines. `diffexpr` (dex) is an expression that finds the changes: it compares the files `v:fname_in` and `v:fname_new`, and writes a listing of diff to `v:fname_out`.
+
+In a script, `&diff` says whether the text is compared, also in a vimrc for `vi -d`. The event DiffUpdated comes when the changes are known. An alias, `alias vimdiff='vi -d'`, gives the command its usual name.
 
 ## The mouse
 
@@ -927,7 +963,7 @@ The other letters of Vim change nothing.
 
 ### Windows
 
-`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
+`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `diff`, `diffexpr` (dex), `diffopt` (dip), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `patchexpr` (pex), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
 
 - `winfixheight` and `winfixwidth` keep the size of a window when others come and go, and with `winfixbuf` it shows no other buffer unless the command has a !. `previewwindow` only marks a window, for the status line and for scripts. A new window has none of the four.
 - `tabclose` is where to go when a page closes: to the one on the left with `left`, or to the last one that was used with `uselast`.
@@ -936,6 +972,7 @@ The other letters of Vim change nothing.
 - `cmdheight` is how many lines below the windows are for messages and the command line. Each page has its own.
 - `switchbuf` has `:sb` and its relatives go to a window that shows the file already, on this page with `useopen`, and on any with `usetab`. The other words of Vim are for its lists of errors.
 - The windows with `scrollbind` scroll together: up and down with `ver` in `scrollopt`, sideways with `hor`, and with `jump` they keep how far they are apart. In those with `cursorbind` the cursor moves together.
+- [Comparing texts](#comparing-texts) explains `diff`, `diffexpr`, `diffopt`, and `patchexpr`.
 - [Status line](#status-line) explains `statusline`, `rulerformat`, and `tabline`.
 
 ### Completing words
@@ -993,8 +1030,8 @@ These keep the value that they are given, so that a script finds it again, and e
 - **Checking the spelling**\
   mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
 
-- **Comparing texts and the preview**\
-  diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup.
+- **The preview**\
+  patchmode, previewheight, previewpopup.
 
 - **Editing text**\
   delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
@@ -1144,10 +1181,11 @@ A session is a script that brings the windows, the tab pages, and the files back
 
 ## Limits
 
+- In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
 - What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 - A plug-in that needs one of these does not work, or not all of it: Vim9 script, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
-- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.
 - In an error that nobody catches, the number in `<SNR>12_Name` can be another one than in Vim, and the functions that led there are not all named.
 - About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
@@ -1162,8 +1200,8 @@ A session is a script that brings the windows, the tab pages, and the files back
 - viminfo refuses `%`, which keeps the list of buffers. What Vim has in its file for it stays there. The older name `"` of its part `<` is one here too, where Vim takes the rest for a comment.
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for a terminal and for the letters of other languages, `:tmap` and `:lmap`, are kept and do nothing.
-- Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:diffthis` and all others that compare texts, `:terminal`, encryption, and spelling.
+- Of the options of Vim, `-C`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
+- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:terminal`, encryption, and spelling.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.

@@ -384,7 +384,14 @@ impl Editor {
         }
         let version = self.options_version();
         match self.folds() {
-            Some(folds) if folds.stale.is_none() && folds.made.version == version => return,
+            Some(folds)
+                if folds.stale.is_none()
+                    && folds.made.version == version
+                    && !matches!(&folds.made.how, How::Common { version, .. }
+                        if *version != self.compared_version()) =>
+            {
+                return
+            }
             None if self.buffer.lines.folds.is_empty() => {
                 if self.folds_by_hand == Some(version) {
                     return;
@@ -1128,6 +1135,9 @@ impl Editor {
                 if open { -1 } else { level.level.into() }
             });
             return Ok(Value::Number(level.unwrap_or(0)));
+        }
+        if self.value("foldmethod") == b"diff" {
+            self.compare_now();
         }
         self.update_folds();
         if name == b"foldtext" {

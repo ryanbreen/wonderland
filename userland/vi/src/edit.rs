@@ -736,6 +736,11 @@ impl Visual {
     /// Open the folds at the cursor as far as the option foldopen says so for what was typed,
     /// and close others as foldclose does.
     fn open_folds(&mut self, was_inserting: bool, moved: bool) {
+        if self.editor.flag("diff") && self.editor.value("foldmethod") == b"diff" {
+            // The folds are those of the text as it is now.
+            self.compare_windows();
+            self.editor.update_folds();
+        }
         if !self.editor.has_folds() {
             return;
         }
@@ -1940,8 +1945,7 @@ impl Visual {
             | (b'z', b'n' | b'N' | b'o' | b'O' | b'r' | b'R' | b'v' | b'x' | b'X') => {
                 self.locate();
                 self.keys.clear();
-                self.editor
-                    .fold_key(k, (self.pos.row, self.pos.row), count)?;
+                self.turn_folds(k, (self.pos.row, self.pos.row), count)?;
             }
             (0 | b'g' | b'z', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
             (b'z', b'j' | b'k') => return Ok(false),

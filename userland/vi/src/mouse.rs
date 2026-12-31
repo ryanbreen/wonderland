@@ -649,7 +649,7 @@ impl Visual {
             self.enter_from(place.id, out)?;
         }
         if key != 0 {
-            self.editor.fold_key(key, (row, row), 1)?;
+            self.turn_folds(key, (row, row), 1)?;
         }
         Ok(true)
     }

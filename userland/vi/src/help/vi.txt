@@ -11,6 +11,7 @@ The parts of this page:
     |vi-folds|
     |vi-windows-and-buffers|
     |vi-lists-of-errors|
+    |vi-comparing-texts|
     |vi-the-mouse|
     |vi-command-line|
     |vi-commands-of-startup-files|
@@ -28,7 +29,7 @@ The parts of this page:
 ==============================================================================
 SYNOPSIS                                                         *vi-synopsis*
 
-vi [-RZ] [--clean | -u VIMRC] [-i VIMINFO] [--cmd COMMAND] [-c COMMAND |
+vi [-dRZ] [--clean | -u VIMRC] [-i VIMINFO] [--cmd COMMAND] [-c COMMAND |
 +COMMAND] [-S FILE] [-t TAG | -q [FILE]] [-o[N] | -O[N] | -p[N]] [-w ROWS] [-s
 SCRIPT] [-w FILE | -W FILE] [FILE ... | -]
 vi -r [FILE]
@@ -76,6 +77,11 @@ OPTIONS                                                           *vi-options*
                                                                           *-b*
 -b
     Turn the option binary on for every file, as |vi-line-ends| explains.
+
+                                                                          *-d*
+-d
+    Compare the files, each in a window beside the others, or with -o one
+    above the other. See |vi-comparing-texts|.
 
                                                                      *-e* *-E*
 -e, -E
@@ -642,6 +648,10 @@ has its own. What makes them is the option foldmethod (fdm):
 - marker is markers in the text, {{{ and }}} or the two of foldmarker (fmr). A
   number after a marker is its level.
 
+                                                                      *'diff'*
+- diff is the lines that are the same in all texts that are compared, which
+  |vi-comparing-texts| explains.
+
                                                           *'foldexpr'* *'fde'*
 - expr is the value of foldexpr (fde) for each line, v:lnum: a level, =, a1,
   s1, >1, <1, or -1.
@@ -882,6 +892,78 @@ list that vi reads from a program or a file stays a text: nothing in it is
 run, whatever it says.
 
 ==============================================================================
+COMPARING TEXTS                                           *vi-comparing-texts*
+
+                                                            *'viminfo'* *'vi'*
+vi -d OLD NEW opens two files side by side, or three to eight, and shows where
+they differ. A second name that is a folder stands for the file of the first
+one's name in it. Lines that only one text has, lines that differ, and in
+these what differs have colors of their own. Rows of --- stand for lines that
+another text has more, so that what is the same is side by side. Lines that
+are the same are folded but for six around each change, the windows scroll
+together, and the cursors move together.
+
+                                                                     *[c* *]c*
+[c, ]c
+    Go to the start of the change before or behind the cursor. A number says
+    how many to pass.
+
+                                                                     *do* *dp*
+do, dp
+    Get the change at the cursor from the other text, or put it there. With
+    more than two texts, the number of the other buffer comes before it. u
+    takes it back in the text that changed.
+
+                                                          *:difft* *:diffthis*
+:difft
+    Compare the text of this window with the others of this page that are
+    compared. :windo diffthis does it for all.
+
+                                                           *:vert* *:vertical*
+:vert diffs FILE
+    Open a file in a new window and compare it with this one. Without :vert
+    the new window is above, unless diffopt has vertical.
+
+                                                         *:diffp* *:diffpatch*
+:diffp FILE
+    Open the text as the patch in FILE makes it, and compare it with this one.
+    The option patchexpr can do it in another way.
+
+                                                           *:diffo* *:diffoff*
+:diffo
+    Compare this text no more, and with ! none of this page. The options of
+    the window are what they were before.
+
+                                      *:diffg* *:diffget* *:diffpu* *:diffput*
+:[RANGE]diffg [BUFFER], :[RANGE]diffpu [BUFFER]
+                                                                          *:1*
+    Get or put the changes in some lines, as in :%diffget, or the one at the
+    cursor. BUFFER is the number of the other text or a part of its name.
+    :1,$+1diffget also gets lines that are missing at the end.
+
+                                                          *:dif* *:diffupdate*
+:dif[!]
+    Look at the texts again. This happens by itself when a text changes. With
+    ! vi looks first whether other programs have changed the files.
+
+The option diffopt (dip) says how: filler shows the rows for missing lines,
+context:N leaves N lines open around a change, foldcolumn:N gives the fold
+column a width, horizontal and vertical say how windows open, and closeoff
+ends the comparison when only one of the windows is left, hiddenoff for a text
+that no window shows, and followwrap leaves wrap as it is. icase, iblank,
+iwhite, iwhiteall, and iwhiteeol leave out what the -i, -B, -b, -w, and -Z of
+diff(1) do. algorithm:NAME is myers, minimal, patience, or histogram,
+indent-heuristic has a change start where a block of code does, and
+linematch:N puts lines beside those that are most like them in changes of up
+to N lines. diffexpr (dex) is an expression that finds the changes: it
+compares the files v:fname_in and v:fname_new, and writes a listing of diff to
+v:fname_out.
+
+In a script, &diff says whether the text is compared, also in a vimrc for vi
+-d. The event DiffUpdated comes when the changes are known. An alias, alias
+vimdiff='vi -d', gives the command its usual name.
+
+==============================================================================
 THE MOUSE                                                       *vi-the-mouse*
 
 The terminal tells vi of the mouse where mouse has the letter for what vi
@@ -1059,7 +1141,6 @@ File names
 
                                    *:al* *:all* *:ba* *:ball* *:unh* *:unhide*
 :al, :ba, :unh
-                                                           *:vert* *:vertical*
     Show each file of the argument list, each buffer, or each buffer whose
     text is here in a window of its own, and close the other windows. A
     number, as in :al 3, is how many at most. :vert al puts them side by side,
@@ -1946,12 +2027,13 @@ Windows ~
                                       *'hidden'* *'hid'* *'splitbelow'* *'sb'*
                                   *'helpheight'* *'hh'* *'equalalways'* *'ea'*
                                                         *'splitright'* *'spr'*
-cmdheight (ch), cmdwinheight (cwh), cursorbind (crb), equalalways (ea),
-helpheight (hh), hidden (hid), laststatus (ls), previewwindow (pvw),
-rulerformat (ruf), scrollbind (scb), scrollopt (sbo), showtabline (stal),
-splitbelow (sb), splitright (spr), statusline (stl), switchbuf (swb), tabclose
-(tcl), tabline (tal), tabpagemax (tpm), winfixbuf (wfb), winfixheight (wfh),
-winfixwidth (wfw), winheight (wh), and winwidth (wiw).
+cmdheight (ch), cmdwinheight (cwh), cursorbind (crb), diff, diffexpr (dex),
+diffopt (dip), equalalways (ea), helpheight (hh), hidden (hid), laststatus
+(ls), patchexpr (pex), previewwindow (pvw), rulerformat (ruf), scrollbind
+(scb), scrollopt (sbo), showtabline (stal), splitbelow (sb), splitright (spr),
+statusline (stl), switchbuf (swb), tabclose (tcl), tabline (tal), tabpagemax
+(tpm), winfixbuf (wfb), winfixheight (wfh), winfixwidth (wfw), winheight (wh),
+and winwidth (wiw).
 
                                *'previewwindow'* *'pvw'* *'winfixbuf'* *'wfb'*
                               *'winfixheight'* *'wfh'* *'winfixwidth'* *'wfw'*
@@ -1990,6 +2072,10 @@ winfixwidth (wfw), winheight (wh), and winwidth (wiw).
 - The windows with scrollbind scroll together: up and down with ver in
   scrollopt, sideways with hor, and with jump they keep how far they are
   apart. In those with cursorbind the cursor moves together.
+
+                        *'diffopt'* *'dip'* *'patchexpr'* *'pex'* *'diffexpr'*
+                                                                       *'dex'*
+- |vi-comparing-texts| explains diff, diffexpr, diffopt, and patchexpr.
 
                                    *'rulerformat'* *'ruf'* *'tabline'* *'tal'*
 - |vi-status-line| explains statusline, rulerformat, and tabline.
@@ -2083,22 +2169,21 @@ Undoing ~
                                                        *vi-files-and-commands*
 Files and commands ~
 
-                               *'viminfo'* *'vi'* *'binary'* *'bin'* *'write'*
-                          *'modifiable'* *'ma'* *'path'* *'pa'* *'keywordprg'*
-                                 *'kp'* *'autoread'* *'ar'* *'tagcase'* *'tc'*
-                            *'directory'* *'dir'* *'filetype'* *'ft'* *'term'*
-                                     *'modeline'* *'ml'* *'modelines'* *'mls'*
-                          *'bufhidden'* *'bh'* *'buftype'* *'bt'* *'swapfile'*
-                               *'swf'* *'autoprint'* *'ap'* *'belloff'* *'bo'*
-                           *'bomb'* *'buflisted'* *'bl'* *'endofline'* *'eol'*
-                               *'errorbells'* *'eb'* *'exrc'* *'fileencoding'*
-                        *'fenc'* *'fileformat'* *'ff'* *'fileformats'* *'ffs'*
-                              *'fixendofline'* *'fixeol'* *'modified'* *'mod'*
-                           *'history'* *'hi'* *'mesg'* *'prompt'* *'readonly'*
-                                  *'ro'* *'redraw'* *'remap'* *'shell'* *'sh'*
-                                 *'slowopen'* *'slow'* *'suffixesadd'* *'sua'*
-                           *'swapsync'* *'sws'* *'taglength'* *'tl'* *'terse'*
-                                  *'updatecount'* *'uc'* *'updatetime'* *'ut'*
+                            *'binary'* *'bin'* *'write'* *'modifiable'* *'ma'*
+                            *'path'* *'pa'* *'keywordprg'* *'kp'* *'autoread'*
+                               *'ar'* *'tagcase'* *'tc'* *'directory'* *'dir'*
+                              *'filetype'* *'ft'* *'term'* *'modeline'* *'ml'*
+                        *'modelines'* *'mls'* *'bufhidden'* *'bh'* *'buftype'*
+                              *'bt'* *'swapfile'* *'swf'* *'autoprint'* *'ap'*
+                              *'belloff'* *'bo'* *'bomb'* *'buflisted'* *'bl'*
+                          *'endofline'* *'eol'* *'errorbells'* *'eb'* *'exrc'*
+                               *'fileencoding'* *'fenc'* *'fileformat'* *'ff'*
+                           *'fileformats'* *'ffs'* *'fixendofline'* *'fixeol'*
+                              *'modified'* *'mod'* *'history'* *'hi'* *'mesg'*
+                           *'prompt'* *'readonly'* *'ro'* *'redraw'* *'remap'*
+                        *'shell'* *'sh'* *'slowopen'* *'slow'* *'suffixesadd'*
+                             *'sua'* *'swapsync'* *'sws'* *'taglength'* *'tl'*
+                        *'terse'* *'updatecount'* *'uc'* *'updatetime'* *'ut'*
                           *'viminfofile'* *'vif'* *'warn'* *'writeany'* *'wa'*
 autoprint (ap), autoread (ar), belloff (bo), binary (bin), bomb, bufhidden
 (bh), buflisted (bl), buftype (bt), directory (dir), endofline (eol),
@@ -2179,12 +2264,10 @@ Checking the spelling
     mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions,
     spellsuggest.
 
-                        *'diffexpr'* *'dex'* *'diffopt'* *'dip'* *'patchexpr'*
-                        *'pex'* *'patchmode'* *'pm'* *'previewheight'* *'pvh'*
+                                *'patchmode'* *'pm'* *'previewheight'* *'pvh'*
                                                       *'previewpopup'* *'pvp'*
-Comparing texts and the preview
-    diff, diffexpr, diffopt, patchexpr, patchmode, previewheight,
-    previewpopup.
+The preview
+    patchmode, previewheight, previewpopup.
 
                                  *'delcombine'* *'deco'* *'insertmode'* *'im'*
                                        *'isfname'* *'isf'* *'isident'* *'isi'*
@@ -2291,7 +2374,6 @@ winminwidth (1), emoji, esckeys, tagbsearch, tagrelative, and tagstack (on),
 and fileignorecase (off). :set OPTION? shows it. Only nocompatible and
 encoding=utf-8 say so when they get another value.
 
-                                                                      *'diff'*
 In the options that vi has, a word that Vim knows and that means nothing here
 is left out, and the others count: block, insert, and all of virtualedit, k,
 s, d, t, and ] of complete, fuzzy, nosort, popup, popuphidden, and preinsert
@@ -2548,6 +2630,11 @@ BETWEEN SESSIONS                                         *vi-between-sessions*
 ==============================================================================
 LIMITS                                                             *vi-limits*
 
+- In |vi-comparing-texts|, the changes of three or more texts can be split at
+  other lines than in Vim where they touch each other, and linematch chooses
+  another pair in a few cases where two fit equally well. The cursor of the
+  other window can be some lines away from where Vim has it after a jump.
+
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
   among it Vim9 script, jobs, pop-up windows, properties of text, and other
   languages.
@@ -2562,10 +2649,10 @@ LIMITS                                                             *vi-limits*
   their rules.
 
 - The events of Vim that never come here are taken too: their commands wait,
-  :do runs them, and exists("##EVENT") is 0. They are DiffUpdated,
-  EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre,
-  FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost,
-  GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain,
+  :do runs them, and exists("##EVENT") is 0. They are EncodingChanged,
+  FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost,
+  FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter,
+  GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain,
   SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged,
   TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and
   TextChangedT. An event that no Vim knows is the error E216.
@@ -2657,12 +2744,11 @@ LIMITS                                                             *vi-limits*
   Maps for a terminal and for the letters of other languages, :tmap and :lmap,
   are kept and do nothing.
 
-- Of the options of Vim, -C, -d, -g, -l, -T, -V, -x, -y, --log, --remote, and
+- Of the options of Vim, -C, -g, -l, -T, -V, -x, -y, --log, --remote, and
   --startuptime are refused.
 
 - These parts of Vim are not here: the preview window of :ptag and :pedit,
-  :diffthis and all others that compare texts, :terminal, encryption, and
-  spelling.
+  :terminal, encryption, and spelling.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name

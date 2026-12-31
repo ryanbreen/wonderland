@@ -1327,7 +1327,7 @@ impl Visual {
                     self.locate();
                     self.editor.make_fold((first, rows.1))?;
                 }
-                _ => self.editor.fold_key(k, rows, count)?,
+                _ => self.turn_folds(k, rows, count)?,
             }
             return Ok(true);
         }

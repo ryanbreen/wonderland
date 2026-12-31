@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod again;
 mod ahead;
+mod beside;
 mod cindent;
 mod compare;
 mod complete;
@@ -56,6 +57,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
     os::unix::ffi::OsStrExt,
+    path::Path,
     process::ExitCode,
     rc::Rc,
     time::{Duration, Instant},
@@ -78,6 +80,8 @@ view starts read-only. Use :w! for an explicit write.
                (vi, view)
   -O[N]        the same, side by side (vi, view)
   -p[N]        the same, each on a tab page (vi, view)
+  -d           compare the files, each in its own window beside the others, or with -o one
+               above the other (vi, view)
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
   --cmd COMMAND
@@ -121,6 +125,7 @@ macro_rules! options {
     ($s:expr, $($more:tt)*) => {
         &[
             Spec::short_only("readonly", 'R'),
+            Spec::short_only("compare", 'd'),
             $s,
             Spec::short_value("scriptout", 'W'),
             Spec::short_value("startup", 'u'),
@@ -272,6 +277,7 @@ pub fn run_with_args(
             _ => return diag.usage_os(&err, 1),
         },
     };
+    let mut files: Vec<OsString> = files.into_iter().map(OsStr::to_owned).collect();
     let mut opts = Options {
         version,
         ex: true,
@@ -281,6 +287,7 @@ pub fn run_with_args(
     let mut initial = Vec::new();
     let mut settings = Vec::new();
     let mut windows = None;
+    let mut compares = false;
     let mut kept = None;
     let mut errors = None;
     for opt in options {
@@ -325,6 +332,7 @@ pub fn run_with_args(
             }
             "version" => return diag.version(version, 0),
             "readonly" => opts.readonly = true,
+            "compare" => compares = true,
             "binary" => settings.push("set binary"),
             "unwritten" => settings.push("set nowrite"),
             "unchanged" => settings.push("set nowrite nomodifiable"),
@@ -412,6 +420,19 @@ pub fn run_with_args(
         }
     }
 
+    if compares {
+        // Vim's reference manual, start-vimdiff: a folder has a file with the name of the first.
+        let name = files.first().and_then(|file| Path::new(file).file_name());
+        if let Some(name) = name.map(OsStr::to_owned) {
+            for file in files
+                .iter_mut()
+                .skip(1)
+                .filter(|file| Path::new(file).is_dir())
+            {
+                *file = Path::new(file).join(&name).into();
+            }
+        }
+    }
     if let Some(file) = files.first().filter(|_| input || errors.is_some()) {
         if errors.is_some() {
             let reason = [b"too many files with -q: \"", file.as_bytes(), b"\""].concat();
@@ -460,8 +481,30 @@ pub fn run_with_args(
     if !list && tag.is_none() {
         known(&mut editor);
     }
+    // The startup files see how large the screen is.
+    let size = match visual {
+        true => bu_sys::terminal::window_size(std::os::fd::AsFd::as_fd(&io::stdout())).ok(),
+        false => None,
+    };
+    let size = size.map(|size| (usize::from(size.ws_row), usize::from(size.ws_col)));
+    let size = size.filter(|&(rows, cols)| rows > 0 && cols > 0);
+    if let Some((rows, cols)) = size {
+        editor.set_screen(rows);
+        editor.cols = Some(cols);
+    }
+    if compares {
+        editor.is_to_compare(true);
+    }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
+    }
+    if compares {
+        editor.is_to_compare(false);
+        let how = match editor.compares_across() {
+            true => Opening::Columns,
+            false => Opening::Rows,
+        };
+        windows = windows.or(Some((how, None)));
     }
     for setting in settings {
         if let Err(e) = editor.command(setting.as_bytes(), &mut io::empty(), &mut io::sink()) {
@@ -568,6 +611,10 @@ pub fn run_with_args(
     }
     let placed = tag.is_some() || editor.went.is_some();
     let mut vi = Visual::new(editor);
+    if let Some(size) = size {
+        vi.screen = size;
+        vi.fit();
+    }
     let mut note = vi.editor.take_note();
     if let Some((how, count)) = windows {
         let files: Vec<_> = files.iter().map(|s| s.as_bytes().to_vec()).collect();
@@ -579,6 +626,9 @@ pub fn run_with_args(
             note = String::from_utf8_lossy(&vi.editor.explain(e)).into();
         } else if !matches!(how, Opening::Pages) && !vi.message.is_empty() {
             note = String::from_utf8_lossy(&vi.message).into();
+        }
+        if compares {
+            vi.compare_all();
         }
     }
     vi.editor.note_down(note.as_bytes());

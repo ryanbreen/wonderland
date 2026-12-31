@@ -3,7 +3,7 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-RZ] [\-\-clean | \-u VIMRC] [\-i VIMINFO] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-S FILE] [\-t TAG | \-q [FILE]] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
+[\-dRZ] [\-\-clean | \-u VIMRC] [\-i VIMINFO] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-S FILE] [\-t TAG | \-q [FILE]] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
 [\-w FILE | \-W FILE] [FILE ... | \-]
 .br
 .B vi \-r
@@ -37,6 +37,9 @@ N is how many to open. \-o and \-O open as many as there is room for, and \-p op
 .TP
 .B \-b
 Turn the option \fBbinary\fR on for every file, as LINE ENDS explains.
+.TP
+.B \-d
+Compare the files, each in a window beside the others, or with \-o one above the other. See COMPARING TEXTS.
 .TP
 .B \-e, \-E
 Start in
@@ -409,6 +412,8 @@ have the level of a line next to them.
 .IP \(bu 2
 \fBmarker\fR is markers in the text, {{{ and }}} or the two of \fBfoldmarker\fR (fmr). A number after a marker is its level.
 .IP \(bu 2
+\fBdiff\fR is the lines that are the same in all texts that are compared, which COMPARING TEXTS explains.
+.IP \(bu 2
 \fBexpr\fR is the value of \fBfoldexpr\fR (fde) for each line, \fBv:lnum\fR: a level, \fB=\fR, \fBa1\fR, \fBs1\fR, \fB>1\fR, \fB<1\fR, or \fB\-1\fR.
 .IP \(bu 2
 \fBsyntax\fR is the blocks in braces of C, C++, Objective-C, Java, CSS, Go, Rust, TypeScript, and JSON, comments of several lines and what #if 0 takes away
@@ -537,6 +542,44 @@ others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e
 \fBgrepformat\fR is the same for :grep. \fBswitchbuf\fR says which window shows the error.
 .PP
 The entries of a file that is open move with its lines while you edit it. A list that vi reads from a program or a file stays a text: nothing in it is run, whatever it says.
+.SH COMPARING TEXTS
+\fBvi \-d OLD NEW\fR opens two files side by side, or three to eight, and shows where they differ. A second name that is a folder stands for the file of the first one's name in it.
+Lines that only one text has, lines that differ, and in these what differs have colors of their own. Rows of \-\-\- stand for lines that another text has more, so that what is the same is side by side.
+Lines that are the same are folded but for six around each change, the windows scroll together, and the cursors move together.
+.TP
+.B [c, ]c
+Go to the start of the change before or behind the cursor. A number says how many to pass.
+.TP
+.B do, dp
+Get the change at the cursor from the other text, or put it there. With more than two texts, the number of the other buffer comes before it. \fBu\fR takes it back in the text that changed.
+.TP
+.B :difft
+Compare the text of this window with the others of this page that are compared. \fB:windo diffthis\fR does it for all.
+.TP
+.B :vert diffs FILE
+Open a file in a new window and compare it with this one. Without \fB:vert\fR the new window is above, unless \fBdiffopt\fR has \fBvertical\fR.
+.TP
+.B :diffp FILE
+Open the text as the patch in FILE makes it, and compare it with this one. The option \fBpatchexpr\fR can do it in another way.
+.TP
+.B :diffo
+Compare this text no more, and with \fB!\fR none of this page. The options of the window are what they were before.
+.TP
+.B :[RANGE]diffg [BUFFER], :[RANGE]diffpu [BUFFER]
+Get or put the changes in some lines, as in \fB:%diffget\fR, or the one at the cursor. BUFFER is the number of the other text or a part of its name. \fB:1,$+1diffget\fR also gets lines that are missing at the end.
+.TP
+.B :dif[!]
+Look at the texts again. This happens by itself when a text changes. With \fB!\fR vi looks first whether other programs have changed the files.
+.PP
+The option \fBdiffopt\fR (dip) says how: \fBfiller\fR shows the rows for missing lines, \fBcontext:N\fR leaves N lines open around a change, \fBfoldcolumn:N\fR gives the fold column a width, \fBhorizontal\fR and \fBvertical\fR say how windows open,
+and \fBcloseoff\fR ends the comparison when only one of the windows is left, \fBhiddenoff\fR for a text that no window shows, and \fBfollowwrap\fR leaves wrap as it is.
+\fBicase\fR, \fBiblank\fR, \fBiwhite\fR, \fBiwhiteall\fR, and \fBiwhiteeol\fR leave out what the \-i, \-B, \-b, \-w, and \-Z of
+.BR diff (1)
+do. \fBalgorithm:NAME\fR is \fBmyers\fR, \fBminimal\fR, \fBpatience\fR, or \fBhistogram\fR, \fBindent\-heuristic\fR has a change start where a block of code does, and
+\fBlinematch:N\fR puts lines beside those that are most like them in changes of up to N lines.
+\fBdiffexpr\fR (dex) is an expression that finds the changes: it compares the files v:fname_in and v:fname_new, and writes a listing of diff to v:fname_out.
+.PP
+In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. An alias, \fBalias vimdiff=\(aqvi \-d\(aq\fR, gives the command its usual name.
 .SH THE MOUSE
 The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
 selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
@@ -1139,7 +1182,7 @@ columns for the text, 20 at first, puts it at \fBcolumn:N\fR for all lines, and 
 .IP \(bu 2
 A last line that does not fit shows as rows of \fB@\fR, or in part with \fBdisplay=lastline\fR or \fBtruncate\fR (dy).
 .SS Windows
-\fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBcursorbind\fR (crb), \fBequalalways\fR (ea), \fBhelpheight\fR (hh), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBpreviewwindow\fR (pvw), \fBrulerformat\fR (ruf), \fBscrollbind\fR (scb), \fBscrollopt\fR (sbo), \fBshowtabline\fR (stal),
+\fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBcursorbind\fR (crb), \fBdiff\fR, \fBdiffexpr\fR (dex), \fBdiffopt\fR (dip), \fBequalalways\fR (ea), \fBhelpheight\fR (hh), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBpatchexpr\fR (pex), \fBpreviewwindow\fR (pvw), \fBrulerformat\fR (ruf), \fBscrollbind\fR (scb), \fBscrollopt\fR (sbo), \fBshowtabline\fR (stal),
 \fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBswitchbuf\fR (swb), \fBtabclose\fR (tcl), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBwinfixbuf\fR (wfb), \fBwinfixheight\fR (wfh), \fBwinfixwidth\fR (wfw), \fBwinheight\fR (wh), and \fBwinwidth\fR
 (wiw).
 .IP \(bu 2
@@ -1160,6 +1203,8 @@ other words of Vim are for its lists of errors.
 .IP \(bu 2
 The windows with \fBscrollbind\fR scroll together: up and down with \fBver\fR in \fBscrollopt\fR, sideways with \fBhor\fR, and with \fBjump\fR they keep how far they are apart. In those with
 \fBcursorbind\fR the cursor moves together.
+.IP \(bu 2
+COMPARING TEXTS explains \fBdiff\fR, \fBdiffexpr\fR, \fBdiffopt\fR, and \fBpatchexpr\fR.
 .IP \(bu 2
 STATUS LINE explains \fBstatusline\fR, \fBrulerformat\fR, and \fBtabline\fR.
 .SS Completing words
@@ -1243,8 +1288,8 @@ completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, t
 Checking the spelling
 mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
 .TP
-Comparing texts and the preview
-diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup.
+The preview
+patchmode, previewheight, previewpopup.
 .TP
 Editing text
 delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
@@ -1437,13 +1482,15 @@ endif
 .EE
 .SH LIMITS
 .IP \(bu 2
+In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
+.IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
 A plug-in that needs one of these does not work, or not all of it: Vim9 script, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
-The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 .IP \(bu 2
 Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as \fBx\fR, those of the command line for input() and around q:, and FileType when a file is read again.
 .IP \(bu 2
@@ -1487,9 +1534,9 @@ These commands of Vim are missing too, and a line fails at one: :behave, :fixdel
 :menu and its relatives are taken and keep nothing, because vi shows no menu, and :emenu finds none.
 Maps for a terminal and for the letters of other languages, :tmap and :lmap, are kept and do nothing.
 .IP \(bu 2
-Of the options of Vim, \-C, \-d, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
+Of the options of Vim, \-C, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :terminal, encryption,
+These parts of Vim are not here: the preview window of :ptag and :pedit, :terminal, encryption,
 and spelling.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens

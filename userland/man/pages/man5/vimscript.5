@@ -172,6 +172,8 @@ setbufvar, settabvar, settabwinvar, setwinvar, tabpagebuflist, tabpagenr, tabpag
 win_screenpos, win_splitmove, winbufnr, wincol, winheight, winlayout, winline, winnr, winrestcmd, winrestview, winsaveview, and winwidth.
 .SS Lists of errors
 getloclist, getqflist, setloclist, and setqflist.
+.SS Comparing texts
+diff, diff_filler, and diff_hlID.
 .SS Keys and mappings
 confirm, digraph_get, digraph_getlist, digraph_set, digraph_setlist, feedkeys, getchar, getcharstr, getcmdline, getcmdpos, getcmdscreenpos, getcmdtype, getcmdwintype, getcompletion, hasmapto, histadd, histdel, histget, histnr,
 input, inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg, mapcheck, maplist, mapset, mode, reg_executing, reg_recording, setcmdline, setcmdpos, state, and wildmenumode.
@@ -187,7 +189,7 @@ Vim9 script is missing: :vim9script ends the file with a message, and :def, :vim
 The functions of Vim that this page does not name are missing, and a call of one is the error E117. has() is 1 only for what is here, and exists("*NAME") too. They are those for
 jobs, channels, terminals, and servers, whose names start with job_, ch_, term_, and remote_;
 pop-up windows, properties of text, prompts, and balloons: popup_, prop_, prompt_, and balloon_;
-spelling, comparing texts, and sounds: spellbadword, spellsuggest, soundfold, diff, diff_filler, diff_hlID, and sound_;
+spelling and sounds: spellbadword, spellsuggest, soundfold, and sound_;
 other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, cscope_connection, and test_;
 and assert_beeps, assert_nobeep, autocmd_add, autocmd_delete, autocmd_get, bindtextdomain, browse, browsedir, debugbreak, echoraw, exists_compiled, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt,
 getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, listener_add, listener_flush, listener_remove, menu_info, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.

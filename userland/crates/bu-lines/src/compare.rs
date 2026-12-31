@@ -38,10 +38,12 @@ const NO_LIST: [&str; 2] = [
 pub struct Block {
     pub at: [usize; MOST],
     pub count: [usize; MOST],
+    /// Whether its lines were placed beside those that are like them.
+    placed: bool,
 }
 
 impl Block {
-    fn end(&self, own: usize) -> usize {
+    pub(crate) fn end(&self, own: usize) -> usize {
         self.at[own] + self.count[own]
     }
     fn most(&self) -> usize {
@@ -160,6 +162,13 @@ impl How {
     }
 
     /// Whether two lines count as the same.
+    /// What of a line counts.
+    fn key<'a>(&self, line: &'a [u8]) -> Cow<'a, [u8]> {
+        match self.cased(line) {
+            Cow::Borrowed(line) => self.space.key(line),
+            Cow::Owned(line) => Cow::Owned(self.space.key(&line).into_owned()),
+        }
+    }
     fn same(&self, one: &[u8], two: &[u8]) -> bool {
         if one == two {
             return true;
@@ -278,11 +287,11 @@ pub enum Mark {
 /// The texts of one tab page that are compared.
 #[derive(Default)]
 pub(crate) struct Comparison {
-    texts: [Option<usize>; MOST],
+    pub(crate) texts: [Option<usize>; MOST],
     /// What was compared last.
     basis: Vec<(usize, [u64; 3])>,
     how: Option<How>,
-    blocks: Vec<Block>,
+    pub(crate) blocks: Vec<Block>,
     /// A number that is another one when the blocks are.
     version: usize,
 }
@@ -496,7 +505,7 @@ impl Editor {
             let changes = self.asked_changes(text, &others, how);
             self.asks_changes = false;
             return match changes {
-                Ok(changes) => blocks(&changes, first),
+                Ok(changes) => self.matched_blocks(blocks(&changes, first), texts, how),
                 Err(error) => {
                     self.comparison_error = Some((error, std::mem::take(&mut self.detail)));
                     Vec::new()
@@ -508,7 +517,61 @@ impl Editor {
             .into_iter()
             .map(|(place, other)| (place, how.changes(&lines, &self.lines_there(other))))
             .collect();
-        blocks(&changes, first)
+        let all = blocks(&changes, first);
+        self.matched_blocks(all, texts, how)
+    }
+    /// Lines that are like each other are beside each other, in blocks that are not too long.
+    fn matched_blocks(
+        &self,
+        all: Vec<Block>,
+        texts: &[Option<usize>; MOST],
+        how: &How,
+    ) -> Vec<Block> {
+        if how.matched == 0 {
+            return all;
+        }
+        let mut made = Vec::new();
+        for block in all {
+            let here: Vec<usize> = (0..MOST).filter(|&at| block.count[at] > 0).collect();
+            let rows = block.count.iter().sum::<usize>();
+            if here.len() < 2 || rows > how.matched {
+                let placed = here.len() < 2;
+                made.push(Block { placed, ..block });
+                continue;
+            }
+            let lines: Vec<Vec<Vec<u8>>> = here
+                .iter()
+                .map(|&at| {
+                    let text = texts[at].and_then(|text| self.buffer_there(text));
+                    let line = |row| text.and_then(|text| text.line(row)).unwrap_or_default();
+                    let rows = block.at[at] + 1..=block.end(at);
+                    rows.map(|row| how.key(line(row)).into_owned()).collect()
+                })
+                .collect();
+            let Some(parts) = super::alike::placed(&lines) else {
+                made.push(block);
+                continue;
+            };
+            let mut at = block.at;
+            for (kind, count) in parts {
+                let mut part = Block {
+                    at,
+                    placed: true,
+                    ..Block::default()
+                };
+                for (bit, &text) in here
+                    .iter()
+                    .enumerate()
+                    .filter(|(bit, _)| kind >> bit & 1 == 1)
+                {
+                    let _ = bit;
+                    part.count[text] = count;
+                    at[text] += count;
+                }
+                made.push(part);
+            }
+        }
+        made
     }
 
     /// The changes between a text and others that the expression of diffexpr finds.
@@ -629,6 +692,16 @@ impl Editor {
         })
     }
 
+    /// Whether rows stand for missing lines anywhere in this window.
+    pub fn has_fillers(&self) -> bool {
+        self.compared_here().is_some_and(|(own, place)| {
+            own.how.is_some_and(|how| how.filler)
+                && own
+                    .blocks
+                    .iter()
+                    .any(|block| block.most() > block.count[place])
+        })
+    }
     /// How far down a line is where all texts have the lines of the others too.
     pub fn common_row(&self, row: usize) -> usize {
         let Some((own, place)) = self.compared_here() else {
@@ -690,7 +763,10 @@ impl Editor {
                 })
         };
         let mut have = others.iter().filter(|(at, _)| block.count[*at] > 0);
-        if have.all(|&(at, text)| whole(at, text)) {
+        // Measured: one that was placed beside others is another one.
+        if (!block.placed || have.clone().next().is_none())
+            && have.all(|&(at, text)| whole(at, text))
+        {
             let lacks = others.iter().any(|(at, _)| block.count[*at] == 0);
             return lacks.then_some(Mark::Added);
         }
@@ -719,8 +795,12 @@ impl Editor {
     /// Whether a line is far enough from all changes to be in a fold.
     pub(crate) fn is_common(&self, row: usize, context: usize) -> bool {
         let Some((own, place)) = self.compared_here() else {
-            return true;
+            return false;
         };
+        if own.texts.iter().flatten().count() < 2 {
+            // Measured: one text alone has no folds.
+            return false;
+        }
         let context = context.max(1);
         let row = row - 1;
         let at = own
@@ -755,6 +835,19 @@ impl Editor {
             true => starts.find(|start| *start > row).map(|row| row.min(last)),
             false => starts.rev().find(|start| *start < row),
         }
+    }
+
+    /// A start that compares the files: the startup files see that the option diff is on.
+    pub fn is_to_compare(&mut self, on: bool) {
+        self.set_flag("diff", on);
+    }
+    /// Whether windows for a comparison open side by side.
+    pub fn compares_across(&self) -> bool {
+        self.comparing().across != Some(false)
+    }
+    pub fn compare_from_start(&mut self) {
+        // The windows have the options also where there are too many texts.
+        let _ = self.start_comparing();
     }
 
     /// `:diffthis`: compare the text of this window with the others.
@@ -1254,10 +1347,17 @@ impl Editor {
             true => (here, there),
             false => (there, here),
         };
+        let holds = |block: &Block, row| block.at[here] <= row && row < block.end(here);
+        let within = |row| own.blocks.iter().any(|block| holds(block, row));
         let mut edits = Vec::new();
         for block in &own.blocks {
             let (at, end) = (block.at[here], block.end(here));
             let near = match range {
+                // Measured: of lines that were placed only those where the cursor is count.
+                None if block.placed => {
+                    let row = self.buffer.dot.max(1) - 1;
+                    at <= row && row < end || at == end && at == row && !within(row)
+                }
                 None => at < high && end >= low,
                 // Lines that are missing are between two of them.
                 Some(_) if at == end => at > low && at < high,
@@ -1312,7 +1412,15 @@ impl Editor {
             Ok(())
         };
         let target = if puts { other } else { self.number };
-        self.there_do(target, run).unwrap_or(Ok(()))?;
+        let done = self.there_do(target, |editor| {
+            let done = run(editor);
+            if puts {
+                // It is a change of its own there.
+                editor.buffer.finish();
+            }
+            done
+        });
+        done.unwrap_or(Ok(()))?;
         self.compare_now();
         self.tell_here("DiffUpdated");
         Ok(())
@@ -1321,7 +1429,7 @@ impl Editor {
 
 /// The changes in a listing of diff: the normal format, that for ed, or the unified one. None when
 /// it says nothing or names lines that are not there.
-fn listed_changes(
+pub(crate) fn listed_changes(
     text: &[u8],
     one: usize,
     two: usize,

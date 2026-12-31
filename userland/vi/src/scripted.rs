@@ -94,10 +94,11 @@ impl Visual {
 
     /// Do what a function wanted of the window, once the cursor is in its place.
     pub(crate) fn restore_view(&mut self) {
-        if let Some((top, left)) = self.editor.view.take() {
+        if let Some((top, fill, left)) = self.editor.view.take() {
             // The window can have another size since it was drawn.
             self.fit();
             self.top = top.clamp(1, self.end());
+            self.filled = Some((self.top, fill));
             (self.skip, self.left) = (0, left);
             self.scrolled = Some((self.top, self.pos.row));
             self.aim.resized = false;
@@ -308,6 +309,7 @@ impl Visual {
             let shape = if id == self.windows.current {
                 let before = (self.top, self.skip, self.left, self.aim);
                 let height = std::mem::replace(&mut self.height, place.height);
+                self.editor.update_folds();
                 self.follow(self.pos);
                 let shape = self.shape(place);
                 (self.top, self.skip, self.left, self.aim) = before;
@@ -318,7 +320,10 @@ impl Visual {
                     ..shape
                 })
             } else {
-                self.in_window(place, |vi| vi.shape(place))
+                self.in_window(place, |vi| {
+                    vi.editor.update_folds();
+                    vi.shape(place)
+                })
             };
             all.extend(shape.map(|shape| Described {
                 number: n + 1,
@@ -337,6 +342,7 @@ impl Visual {
             height: place.height,
             width: place.width,
             top: self.top,
+            fill: self.missing_above(self.top),
             bottom: self.last_shown().min(self.end()),
             left: self.left,
             skip: self.skip,

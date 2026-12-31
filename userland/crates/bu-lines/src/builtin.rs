@@ -1924,7 +1924,7 @@ impl Editor {
                     ("coladd", 0),
                     ("curswant", columns.column(line, col.min(line.len()))),
                     ("topline", shape.top),
-                    ("topfill", 0),
+                    ("topfill", shape.fill),
                     ("leftcol", shape.left),
                     ("skipcol", 0),
                 ];
@@ -1944,7 +1944,8 @@ impl Editor {
                 let (row, col) = (part("lnum")?, part("col")?);
                 self.stand_at(row.unwrap_or(self.buffer.dot), col.unwrap_or(self.cursor));
                 if let Some(top) = part("topline")? {
-                    self.view = Some((top.max(1), part("leftcol")?.unwrap_or(0)));
+                    let (fill, left) = (part("topfill")?, part("leftcol")?);
+                    self.view = Some((top.max(1), fill.unwrap_or(0), left.unwrap_or(0)));
                 }
                 Number(0)
             }
@@ -2596,6 +2597,8 @@ pub struct Shape {
     /// The first line and the last one that it shows, its first column, and how many lines
     /// its text has.
     pub top: usize,
+    /// How many rows for missing lines are on top of the first line.
+    pub fill: usize,
     pub bottom: usize,
     pub left: usize,
     /// The columns or the rows of its first line that are above it.

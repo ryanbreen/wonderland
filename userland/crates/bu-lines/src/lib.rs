@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod access;
 mod address;
+mod alike;
 mod arguments;
 mod assertions;
 mod buffer;
@@ -80,6 +81,12 @@ pub mod status;
 mod substitute;
 mod syntax;
 pub use syntax::Span;
+#[cfg(test)]
+mod compare_tests;
+#[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
+mod stored_tests;
 mod tabs;
 mod tags;
 #[cfg(test)]
@@ -483,7 +490,7 @@ pub struct Editor {
     /// What searchcount() found last.
     counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
-    pub view: Option<(usize, usize)>,
+    pub view: Option<(usize, usize, usize)>,
     /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
     /// a mapping.
     pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,

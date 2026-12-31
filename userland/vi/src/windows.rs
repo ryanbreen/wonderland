@@ -111,6 +111,9 @@ pub(crate) struct Windows {
     pub quiet: bool,
     /// The window that the others were last bound to.
     leader: usize,
+    /// Where the cursor was when the others were, and where Ctrl-E or Ctrl-Y left it.
+    bound_at: Option<Pos>,
+    pub rolled: Option<Pos>,
 }
 
 impl Windows {
@@ -577,6 +580,8 @@ impl Visual {
             // The window before this one is gone.
             self.windows.before = self.windows.current;
             if compares {
+                // Measured: the lines are still folded as before when the window gets its size.
+                self.fit();
                 self.end_comparison();
             }
             self.enter_window(other, false, out);
@@ -613,6 +618,7 @@ impl Visual {
             self.editor.leave_options(file, id, &options);
         }
         if compares {
+            self.fit();
             self.end_comparison();
         }
     }
@@ -1402,6 +1408,12 @@ impl Visual {
         let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
         let entered = self.windows.leader != self.windows.current;
         self.windows.leader = self.windows.current;
+        // Measured: the cursors go together when a command moves this one, and not when only the
+        // text scrolled or this window was entered.
+        let rolled = self.windows.rolled.take();
+        let old = self.windows.bound_at.replace(here);
+        let still = old.is_none_or(|old| old == here) || rolled == Some(here);
+        let moves = moves && !entered && !still;
         self.bound = self.bound.filter(|_| scrolls && down);
         if !scrolls && !moves || self.previewed.is_some() {
             return;
@@ -1417,8 +1429,20 @@ impl Visual {
         for place in places {
             self.in_window(place, |vi| {
                 let compares = compares > 0 && vi.editor.compared_version() == compares;
+                let moves = moves && vi.editor.flag("cursorbind");
+                let there = vi.editor.matching_line(own, here.row).filter(|_| compares);
+                if compares {
+                    vi.editor.update_folds();
+                }
                 if compares && scrolls && down && vi.editor.flag("scrollbind") {
                     vi.scroll_beside(common);
+                }
+                if let Some(row) = there.filter(|_| moves) {
+                    // Measured: scrolloff does not move it from there.
+                    let row = row.min(vi.end());
+                    vi.pos = vi.clamp(Pos::new(row, here.col), false);
+                    vi.scrolled = Some((vi.top, vi.editor.fold_start(row)));
+                    vi.take_aim();
                 }
                 let by = if compares { 0 } else { by };
                 let at = vi.top as isize;
@@ -1440,10 +1464,8 @@ impl Visual {
                         vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
                     }
                 }
-                if moves && vi.editor.flag("cursorbind") {
-                    let there = vi.editor.matching_line(own, here.row).filter(|_| compares);
-                    let row = there.unwrap_or(here.row).min(vi.end());
-                    vi.pos = vi.clamp(Pos::new(row, here.col), false);
+                if moves && there.is_none() {
+                    vi.pos = vi.clamp(Pos::new(here.row.min(vi.end()), here.col), false);
                     vi.follow(vi.pos);
                 }
             });
@@ -1650,15 +1672,12 @@ impl Visual {
 
     /// The rows of the screen above those for messages, and its columns.
     fn room(&self) -> (usize, usize) {
-        match self.screen {
-            (0, _) | (_, 0) => (23, 80),
-            (rows, cols) => (
-                (rows.max(2) - self.message_rows())
-                    .saturating_sub(self.tab_rows())
-                    .max(1),
-                cols,
-            ),
-        }
+        let (rows, cols) = match self.screen {
+            (0, _) | (_, 0) => (24, 80),
+            screen => screen,
+        };
+        let rows = (rows.max(2) - self.message_rows()).saturating_sub(self.tab_rows());
+        (rows.max(1), cols)
     }
 
     /// The line below a window: Vim's reference manual, status-line.

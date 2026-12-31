@@ -176,6 +176,10 @@ KEYS                                                            *normal-index*
         Move the window to a page of its own.
 |:cl| |:clist| |TO]|
         List the errors.
+|[c| |]c|
+        Go to the start of the change before or behind the cursor.
+|do| |dp|
+        Get the change at the cursor from the other text, or put it there.
 |:w| |:write| |:sav| |:saveas| |:up| |:update| |:wq| |:x| |:xit| |ZZ|
         Save, also over a read-only file, to another file, at the end of one
         that exists, or as the input of a command, save under a new name, save
@@ -280,6 +284,21 @@ COMMANDS                                                        *ex-cmd-index*
         Go back to an older list or on to a newer one, and show all of them.
 |:cdo| |:cfdo| |:cfd|
         Run a command at each error, or once in each file that has one:
+|:difft| |:diffthis|
+        Compare the text of this window with the others of this page that are
+        compared.
+|:vert| |:vertical|
+        Open a file in a new window and compare it with this one.
+|:diffp| |:diffpatch|
+        Open the text as the patch in FILE makes it, and compare it with this
+        one.
+|:diffo| |:diffoff|
+        Compare this text no more, and with ! none of this page.
+|:diffg| |:diffget| |:diffpu| |:diffput|
+        Get or put the changes in some lines, as in :%diffget, or the one at
+        the cursor.
+|:dif| |:diffupdate|
+        Look at the texts again.
 |:cq| |:cquit|
         Leave without saving with status 1, or N, so that the program that
         started vi, such as git, knows that you gave up.
