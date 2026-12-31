@@ -1,0 +1,43 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 5 (0x5)
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: O=Example, CN=Some, One
+        Validity
+            Not Before: Dec 30 21:00:16 2026 GMT
+            Not After : Mar 18 21:00:16 2035 GMT
+        Subject: O=Example, CN=Some, One
+        X509v3 extensions:
+            Basic OCSP Response: 
+                0...+.....0....*.
+            OCSP Nonce: 
+                04020102
+            OCSP CRL ID: 
+                crlUrl: http://a/b
+                crlNum: 012C
+                crlTime: Jan  2 03:04:05 2020 GMT
+
+            Acceptable OCSP Responses: 
+                Basic OCSP Response, 1.2.3
+            OCSP No Check: 
+
+            OCSP Archive Cutoff: 
+                Jan  2 03:04:05 2020 GMT
+            OCSP Service Locator: 
+                Issuer: CN = Name Here
+                                OCSP - URI:http://ocsp.example.org/
+            Extended OCSP Status: 
+                0...+.....0....*.
+            valid: 
+                ..
+            X509v3 Subject Alternative Name: 
+                DirName:/O=Example/CN=Some, One, email:a@b.c, URI:http://x/, IP Address:1.2.3.4
+            X509v3 CRL Reason Code: 
+                Superseded
+            Hold Instruction Code: 
+                Hold Instruction Reject
+            Invalidity Date: 
+                Jan  2 03:04:05 2020 GMT
+            X509v3 Subject Key Identifier: 
+                18:82:01:F2:70:A3:F3:42:29:49:87:1A:07:8F:75:42:D7:14:0A:C7

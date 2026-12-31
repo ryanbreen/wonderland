@@ -258,6 +258,10 @@ pub fn command(
             profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
         }
     }
+    if program == "openssl" && case.id == "ocsp-url-nobody" {
+        // Nothing listens on the port that the case names.
+        profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))"#);
+    }
     if program == "bash" && case.id == "redirections-network" {
         // Nothing listens on the ports that the case names.
         profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))"#);

@@ -80,6 +80,10 @@ const WORDS: [(&str, u32, u32); 29] = [
 pub struct Look(u32);
 /// What there is without -nameopt.
 pub const USUAL: Look = Look(ESC_CTRL | UTF8 | COMMA_SPACE);
+/// /C=US/CN=name, the oldest form.
+pub const SLASHES: Look = Look(0);
+/// The same with commas ahead of the names that have one or two capitals.
+pub const CAPITALS: Look = Look(1 << 20);
 
 /// Words with commas between them, each of which sets some bits, or clears them after a hyphen.
 /// None for an unknown one.
@@ -145,6 +149,22 @@ impl Look {
                 pairs.push((oid, tag, whole, raw));
             }
             sets.push(pairs);
+        }
+        if self.0 == CAPITALS.0 {
+            let own = SLASHES.show(name, 0);
+            let own = own.strip_prefix(b"/").unwrap_or(&own);
+            for (at, &byte) in own.iter().enumerate() {
+                let is_name = |size: usize| {
+                    let next = own.get(at + 1..at + 2 + size).unwrap_or(b"-");
+                    next[..next.len() - 1].iter().all(u8::is_ascii_uppercase)
+                        && next.ends_with(b"=")
+                };
+                match byte == b'/' && (is_name(1) || is_name(2)) {
+                    true => out.extend(b", "),
+                    false => out.push(byte),
+                }
+            }
+            return out;
         }
         if self.0 == 0 {
             for set in &sets {

@@ -4,7 +4,8 @@
 //! their issuers, and only then is it judged. What clients of TLS decide by is in `path`.
 use super::revoked::Revocations;
 use super::view::{key, View};
-use super::{describe, signature_algorithm, Algorithm, Certificate, Der, Key};
+use super::{signature_algorithm, Algorithm, Certificate, Der, Key};
+use bu_cipher::field;
 use std::net::IpAddr;
 
 /// What a certificate can be for.
@@ -207,6 +208,11 @@ pub fn algorithm(own: Der) -> Option<Algorithm> {
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x05" => Some(Algorithm::Pkcs1(160)),
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x04" => Some(Algorithm::Pkcs1(128)),
         b"\x2a\x86\x48\xce\x3d\x04\x01" => Some(Algorithm::Ec(160)),
+        // DSA (RFC 3279 section 2.2.2 and RFC 5758 section 3.1).
+        b"\x2a\x86\x48\xce\x38\x04\x03" => Some(Algorithm::Dsa(160)),
+        [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last @ 1..=4] => {
+            Some(Algorithm::Dsa([224, 256, 384, 512][usize::from(*last) - 1]))
+        }
         _ => None,
     })
 }
@@ -214,10 +220,12 @@ pub fn algorithm(own: Der) -> Option<Algorithm> {
 fn strength(info: &[u8]) -> Option<usize> {
     Some(match key(info)? {
         Key::Rsa(n, _) | Key::Pss(n, ..) => {
-            describe::strength(8 * n.len() - n.first()?.leading_zeros() as usize)
+            field::strength(field::bits(n))
         }
         Key::Ec(curve, _) => 4 * curve.size(),
+        Key::Dsa(own) => field::strength(field::bits(own.p)).min(field::bits(own.q) / 2),
         Key::Edwards(curve, _) => if curve.size() == 32 { 128 } else { 224 },
+        Key::Quantum(set, _) => set.strength(),
     })
 }
 
@@ -418,7 +426,12 @@ fn levels(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
         // What the last one says about itself vouches for nothing.
         if at + 1 < chain.len() || at == 0 && !own.own_issuer() {
             let own = match algorithm(own.signed.algorithm) {
-                Some(Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => {
+                Some(
+                    Algorithm::Ec(bits)
+                    | Algorithm::Pss(bits)
+                    | Algorithm::Pkcs1(bits)
+                    | Algorithm::Dsa(bits),
+                ) => {
                     // Two texts with one hash are found sooner than by chance for the older ones.
                     match bits {
                         128 => 39,
@@ -427,6 +440,7 @@ fn levels(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
                     }
                 }
                 Some(Algorithm::Edwards(_)) => 128,
+                Some(Algorithm::Quantum(set)) => set.strength(),
                 None => 0,
             };
             if own < need {

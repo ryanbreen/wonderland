@@ -1,0 +1,4 @@
+Using configuration from ca.cnf
+Check that the request matches the signature
+Signature ok
+The commonName field needed to be supplied and was missing

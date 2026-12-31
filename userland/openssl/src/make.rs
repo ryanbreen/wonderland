@@ -186,12 +186,12 @@ impl How {
         keys::algorithm(key, self.digest, self.pss)
     }
     /// The AlgorithmIdentifier of the signature.
-    fn scheme(self, key: &Private) -> Result<Vec<u8>> {
+    pub fn scheme(self, key: &Private) -> Result<Vec<u8>> {
         let own = digests::scheme(self.algorithm(key)?);
         own.ok_or_else(|| fault("A signature with this digest is not built"))
     }
     /// What was signed, how, and the signature.
-    fn sign(self, key: &Private, text: Vec<u8>) -> Result<Vec<u8>> {
+    pub fn sign(self, key: &Private, text: Vec<u8>) -> Result<Vec<u8>> {
         let signature = keys::sign(key, self.algorithm(key)?, &text)?;
         let signature = value(3, &[&[0], &signature[..]].concat());
         Ok(sequence(&[&text, &self.scheme(key)?, &signature]))

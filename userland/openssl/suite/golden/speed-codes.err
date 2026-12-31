@@ -1,0 +1,12 @@
++DT:hmac(sha512):3:16
++R:1:hmac(sha512):0.000000
++DT:hmac(sha512):3:64
++R:1:hmac(sha512):0.000000
++DT:hmac(sha512):3:256
++R:1:hmac(sha512):0.000000
++DT:hmac(sha512):3:1024
++R:1:hmac(sha512):0.000000
++DT:hmac(sha512):3:8192
++R:1:hmac(sha512):0.000000
++DT:hmac(sha512):3:16384
++R:1:hmac(sha512):0.000000

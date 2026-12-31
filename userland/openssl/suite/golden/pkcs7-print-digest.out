@@ -1,0 +1,14 @@
+PKCS7: 
+  type: pkcs7-digestData (1.2.840.113549.1.7.5)
+  d.digest: 
+    version: 0
+    md: 
+      algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+      parameter: <ABSENT>
+    contents: 
+      type: pkcs7-data (1.2.840.113549.1.7.1)
+      d.data: 
+        0000 - 68 65 6c 6c 6f 0d 0a                           hello..
+    digest: 
+      0000 - cd 2e ca 35 35 74 1f 27-a8 ae 40 c3 1b 0c 41 d4   ...55t.'..@...A.
+      0010 - 05 7a 7a 7b 91 2b 33 b9-ae d8 64 85 d1 c8 46 76   .zz{.+3...d...Fv

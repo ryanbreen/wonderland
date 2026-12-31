@@ -198,12 +198,13 @@ fn elements(
     }
     Some(at)
 }
-/// The elements of a value, for a page about a certificate.
-pub fn listed(raw: &[u8]) -> Option<Vec<u8>> {
+/// The elements of a value, for a page about it. `dumps` is for how it shows bytes that are no
+/// text: in rows of their own, or behind the name.
+pub fn listed(raw: &[u8], dumps: bool) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let show = Show {
         indent: true,
-        limit: Some(usize::MAX),
+        limit: dumps.then_some(usize::MAX),
     };
     elements(&mut out, raw, 0, 0, false, &show)?;
     Some(out)

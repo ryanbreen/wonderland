@@ -394,7 +394,7 @@ fn check(own: &Args, view: &View, out: &mut Out) -> Option<bool> {
     good
 }
 /// The number after this one.
-fn after(raw: &[u8]) -> Vec<u8> {
+pub fn after(raw: &[u8]) -> Vec<u8> {
     let mut own = raw.to_vec();
     for byte in own.iter_mut().rev() {
         *byte = byte.wrapping_add(1);

@@ -1,0 +1,122 @@
+0: Certificate
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            6e:28:c1:57:41:ba:2f:1d:de:3d:9a:78:8b:42:aa:b3:8e:5d:a9:c3
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: O=Example, CN=CA
+        Validity
+            Not Before: Jan  1 00:00:00 2020 GMT
+            Not After : Jan  1 00:00:00 2099 GMT
+        Subject: O=Example, CN=CA
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:99:25:e1:7f:99:e0:f5:f2:b0:a1:6a:d0:cc:c9:
+                    57:2f:c1:fb:56:2f:b2:83:c5:41:f6:2c:ec:5d:fa:
+                    15:a1:ae:bf:f9:7f:8a:29:f7:b2:3a:ff:3e:f6:1d:
+                    69:99:59:f3:6f:9c:34:db:a7:bf:4a:53:a2:b3:64:
+                    21:2c:20:54:5c
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Subject Key Identifier: 
+                8A:49:36:1D:BE:63:7F:49:B0:72:D8:51:BF:CB:82:59:68:BA:82:E7
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:46:02:21:00:b7:f9:dd:80:2c:b1:c2:6b:9f:f9:10:e6:a8:
+        62:6e:04:65:17:c0:63:3e:70:7b:18:f7:bb:ca:03:5e:0c:85:
+        10:02:21:00:9e:fe:ac:05:41:f0:56:83:c1:1d:86:97:4f:d6:
+        d4:5c:55:e1:4f:57:46:e3:46:03:d5:c9:98:b4:26:62:84:65
+1: Public key
+Public-Key: (1024 bit)
+Modulus:
+    00:cc:92:57:52:62:55:78:80:c8:f3:b0:ad:f4:b3:
+    c3:be:ff:cc:d3:0e:c0:90:62:f0:fb:0c:7b:1e:cb:
+    90:da:e3:94:42:be:24:99:66:78:81:09:48:14:ea:
+    fc:ab:67:8a:ea:d4:e9:f2:c4:b0:c1:57:c6:f1:bc:
+    e3:c9:6b:43:18:2b:10:b0:da:38:56:25:47:b9:63:
+    91:2a:bc:5b:fd:46:82:f6:2d:84:99:b6:dd:83:82:
+    e2:6a:0b:e5:1d:00:33:a8:8a:52:eb:61:cb:45:b4:
+    74:bc:ab:6f:06:4c:2c:32:24:a4:0c:43:11:6c:c0:
+    12:03:7c:ed:00:a7:39:63:fd
+Exponent: 65537 (0x10001)
+2: Parameters
+EC-Parameters: (256 bit)
+ASN1 OID: prime256v1
+NIST CURVE: P-256
+3: CRL
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: O=Example, CN=CA
+        Last Update: Jan  1 00:00:00 2020 GMT
+        Next Update: Jan  1 00:00:00 2099 GMT
+        CRL extensions:
+            X509v3 CRL Number: 
+                1
+No Revoked Certificates.
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:46:02:21:00:f6:13:ac:6d:be:c5:63:2a:7b:f1:cf:0b:4a:
+        da:07:35:2b:03:f6:b2:79:34:d5:c4:a8:86:92:33:41:f0:6d:
+        4d:02:21:00:c0:ab:1f:c9:f1:df:6c:34:33:d7:07:dd:a9:55:
+        05:f8:75:9e:82:7c:8b:e1:9e:39:3d:43:c9:7d:ac:4d:2f:6e
+4: Pkey
+Private-Key: (1024 bit, 2 primes)
+modulus:
+    00:cc:92:57:52:62:55:78:80:c8:f3:b0:ad:f4:b3:
+    c3:be:ff:cc:d3:0e:c0:90:62:f0:fb:0c:7b:1e:cb:
+    90:da:e3:94:42:be:24:99:66:78:81:09:48:14:ea:
+    fc:ab:67:8a:ea:d4:e9:f2:c4:b0:c1:57:c6:f1:bc:
+    e3:c9:6b:43:18:2b:10:b0:da:38:56:25:47:b9:63:
+    91:2a:bc:5b:fd:46:82:f6:2d:84:99:b6:dd:83:82:
+    e2:6a:0b:e5:1d:00:33:a8:8a:52:eb:61:cb:45:b4:
+    74:bc:ab:6f:06:4c:2c:32:24:a4:0c:43:11:6c:c0:
+    12:03:7c:ed:00:a7:39:63:fd
+publicExponent: 65537 (0x10001)
+privateExponent:
+    40:0c:a5:88:66:bf:49:ee:50:7c:73:d9:d3:1e:a1:
+    6f:e0:99:19:8f:a9:dc:cb:0d:96:1c:8f:43:d2:0a:
+    75:6e:01:92:70:03:f7:7f:6c:c5:41:c9:ae:ba:f0:
+    07:1e:71:11:1b:3e:70:43:02:f0:55:f2:34:e7:a6:
+    0d:ff:26:4f:0f:e6:7b:8d:75:10:15:57:d2:70:65:
+    83:ef:38:e1:51:32:76:74:66:5b:03:5e:aa:f2:71:
+    bc:e3:18:64:b1:1d:49:71:1f:38:38:4f:46:2e:af:
+    6f:79:e8:46:fb:39:d9:79:5f:f3:36:dc:73:7c:0a:
+    d4:df:cb:c3:76:f0:b6:a1
+prime1:
+    00:fb:53:fb:49:66:eb:f8:d7:10:1e:3d:fc:fc:6c:
+    71:60:96:20:d1:b5:bc:f3:93:a0:98:ef:4d:8e:0d:
+    ff:a2:31:ab:b1:6a:4f:bc:34:ec:dc:3d:07:fd:42:
+    79:9f:25:90:a0:c8:87:f1:c3:99:38:ae:97:47:c4:
+    67:3b:d4:78:85
+prime2:
+    00:d0:5f:da:fb:91:cd:da:8c:16:32:b9:31:5b:d0:
+    f2:b0:5e:0c:14:c5:4c:e7:19:73:1c:e4:e2:5d:e8:
+    fb:bc:c7:0e:32:57:b1:32:fc:a2:34:95:80:09:f0:
+    9a:41:98:58:3d:42:f9:98:bc:13:13:a1:3e:56:4f:
+    fe:fa:d4:d3:19
+exponent1:
+    2b:09:08:60:5b:45:50:c8:d2:b3:ba:fd:94:e3:a4:
+    ce:5b:26:a7:82:2d:26:b0:42:b1:ad:58:64:58:b5:
+    4b:3a:a2:21:b1:08:92:3b:a5:cb:58:90:03:a7:dc:
+    57:8a:01:27:e6:ee:90:51:63:ed:36:c8:24:bb:d6:
+    c9:81:ea:59
+exponent2:
+    00:cb:be:be:6f:37:8c:f2:02:01:fe:8c:e8:3f:5f:
+    da:bd:2a:e8:63:32:dc:54:27:a5:4f:fe:59:7c:fb:
+    bf:92:41:8c:97:1a:f9:af:e2:28:74:84:2d:d3:0a:
+    48:ba:94:cc:ca:f1:fe:fe:22:00:01:34:ab:b0:57:
+    bd:f8:e3:3a:99
+coefficient:
+    00:a2:4a:94:89:ff:72:3d:8e:54:d1:fd:25:eb:dc:
+    29:8d:dc:6b:65:06:7a:24:f5:be:7e:84:99:46:43:
+    7b:4c:c1:58:a9:4e:0e:35:1a:c8:63:38:8d:58:bf:
+    cf:d0:42:85:f8:73:d0:2a:e8:6b:5d:60:ff:3f:41:
+    57:b7:18:5f:eb
+Total found: 5
