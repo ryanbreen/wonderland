@@ -1,7 +1,7 @@
 //! The processes and their threads, read again at each refresh. A process costs one record
 //! of it and the owner of its directory; everything else is read once, or only for a column
 //! that is on the screen.
-use crate::fields as f;
+use crate::{delays::Delays, fields as f};
 use bu_proc::Proc;
 use std::{collections::HashMap, path::Path, rc::Rc};
 
@@ -136,6 +136,10 @@ pub struct Extra {
     pub cwd: Option<String>,
     pub autogroup: Option<(i64, i64)>,
     pub graphics: Option<Graphics>,
+    /// Nanoseconds waited for a processor, for a disk, and for swap, and the percent of the
+    /// time since the last refresh that this was.
+    pub delays: Option<[u64; 3]>,
+    pub waited: Option<[f32; 3]>,
 }
 /// Time on graphics processors.
 #[derive(Clone, Default, Debug)]
@@ -278,6 +282,7 @@ impl Needs {
     const FOLDER: u16 = 512;
     const AUTOGROUP: u16 = 1024;
     const GRAPHICS: u16 = 2048;
+    const DELAYS: u16 = 4096;
 
     /// The need of these columns, of hiding containers, and of the meter for graphics.
     pub fn of(columns: impl Iterator<Item = u16>, containers: bool, graphics: bool) -> Self {
@@ -299,6 +304,7 @@ impl Needs {
                     f::CWD => Self::FOLDER,
                     f::AUTOGROUP_ID | f::AUTOGROUP_NICE => Self::AUTOGROUP,
                     f::GPU_TIME | f::GPU_PERCENT => Self::GRAPHICS,
+                    f::PERCENT_CPU_DELAY..=f::PERCENT_SWAP_DELAY => Self::DELAYS,
                     _ => 0,
                 }
         }))
@@ -345,6 +351,7 @@ pub struct Table {
     /// nanoseconds, and that time in seconds.
     pub engines: Vec<(String, u64)>,
     pub span: f64,
+    delays: Delays,
 }
 
 impl Table {
@@ -547,6 +554,9 @@ impl Table {
         let page = self.page;
         task.size = task.counter(23) / 1024;
         task.resident = task.number(24).max(0) as u64 * page;
+        if how.needs.has(Needs::DELAYS) {
+            task.delay(&mut self.delays, proc, elapsed);
+        }
         if pid == tgid {
             task.fill(proc, place, how.needs, elapsed, page);
             if how.needs.has(Needs::GRAPHICS) {
@@ -594,6 +604,9 @@ impl Table {
             } else {
                 task.pid.to_string()
             };
+            if needs.has(Needs::DELAYS) {
+                task.delay(&mut self.delays, proc, None);
+            }
             task.fill(proc, &place, needs, None, self.page);
         }
     }
@@ -670,6 +683,24 @@ fn after(text: &[u8], key: &str) -> Option<u64> {
 }
 
 impl Task {
+    /// Ask how long it has waited. The counters are of the one thread, so that of a process has
+    /// those of its first.
+    fn delay(&mut self, delays: &mut Delays, proc: &Proc, elapsed: Option<f64>) {
+        let extra = &mut self.extra;
+        let before = extra.delays;
+        let known = !proc.native() && !is_saved(proc);
+        extra.delays = known.then(|| delays.of(self.pid)).flatten();
+        if let Some(elapsed) = elapsed {
+            extra.waited = extra.delays.map(|now| match before {
+                Some(old) if elapsed > 0. => std::array::from_fn(|n| {
+                    let waited = now[n].wrapping_sub(old[n]) as f64;
+                    (waited / 1e7 / elapsed).min(100.) as f32
+                }),
+                _ => [0.; 3],
+            });
+        }
+    }
+
     /// Read what the columns need. `elapsed` is the time since the last refresh in seconds,
     /// where this is one and the counters are those of that time.
     fn fill(&mut self, proc: &Proc, place: &str, needs: Needs, elapsed: Option<f64>, page: u64) {
@@ -683,6 +714,9 @@ impl Task {
             }
             if !needs.has(Needs::GRAPHICS) {
                 self.extra.graphics = None;
+            }
+            if !needs.has(Needs::DELAYS) {
+                (self.extra.delays, self.extra.waited) = (None, None);
             }
         }
         if needs == Needs::default() {
