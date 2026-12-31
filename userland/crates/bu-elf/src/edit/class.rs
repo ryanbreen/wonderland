@@ -154,7 +154,8 @@ pub(super) fn headers(
             }
             _ => {
                 let note = parts.iter().zip(&elf.sections).find(|(p, s)| {
-                    p.mapped && p.align != s.align && (p.offset, s.size) == (offset, size)
+                    let same = (p.align, p.data.len() as u64) == (s.align, s.size);
+                    s.kind == 7 && p.mapped && !same && (p.offset, s.size) == (offset, size)
                 });
                 if let Some((note, _)) = note {
                     size = note.data.len() as u64;
@@ -210,7 +211,8 @@ pub(super) fn turn(p: &mut Part, from: Layout, to: Layout) -> Result<()> {
         Error::other(format!("cannot give `{name}' the form of another class"))
     })?;
     p.data = turned.into();
-    p.align = to.address_size() as u64;
+    // The notes of a wider class keep an alignment of four bytes, as the reference leaves it.
+    p.align = p.align.min(to.address_size() as u64);
     Ok(())
 }
 

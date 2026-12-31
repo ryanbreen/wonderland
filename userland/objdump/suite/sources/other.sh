@@ -35,7 +35,7 @@ x86_64-linux-gnu-as wide.s -o wide.o
 x86_64-linux-gnu-as kernel.s -o kernel.o
 x86_64-linux-gnu-ld --no-warn-rwx-segments -z max-page-size=0x100 -T kernel.ld kernel.o -o kernel.elf
 x86_64-linux-gnu-as small.s -o small64.o
-i686-linux-gnu-as small.s -o small32.o
-i686-linux-gnu-as -mx86-used-note=no stack.s -o stack.o
+x86_64-linux-gnu-as --32 small.s -o small32.o
+x86_64-linux-gnu-as --32 -mx86-used-note=no stack.s -o stack.o
 gcc -g -O1 "$map" -ffunction-sections -c two.c -o two.o
 arm-linux-gnueabihf-gcc -g -O1 "$map" -mthumb -c two.c -o thumb.o

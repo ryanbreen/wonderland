@@ -1087,8 +1087,8 @@ mod tests {
         elf.sections.extend((0..0xff00).map(|_| name(1)));
         elf.sections.push(name(0));
         let last = elf.sections.len() - 1;
-        let add = format!("--add-symbol=far=.last:2");
-        let far = edited(&elf, &parse(&[&add]), false, b"").unwrap();
+        let add = "--add-symbol=far=.last:2";
+        let far = edited(&elf, &parse(&[add]), false, b"").unwrap();
         let far = Elf::parse(&far).unwrap();
         // The table of symbols, their strings, and the names of the sections came after the first
         // one, and the numbers of the sections are new.
