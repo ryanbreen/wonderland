@@ -1,0 +1,38 @@
+journalctl -u lab-talks
+journalctl -u lab-talks -o cat
+journalctl -u lab-talks -n 3 -o short-iso
+journalctl -u lab-talks -r -n 4 -o with-unit
+journalctl -u lab-talks -p err
+journalctl -u lab-talks -g 'line 1' -o cat
+journalctl -u lab-talks --output-fields=MESSAGE,PRIORITY -o verbose
+journalctl -u lab-talks --list-invocations -q
+journalctl -u lab-talks -I -o cat
+journalctl -u 'lab-*' -o cat -n 2
+journalctl -u nosuch
+journalctl -t lab-one -t lab-two
+journalctl -t lab-one -p warning..warning
+journalctl -t lab-one --no-hostname
+journalctl -t lab-two -o short-full
+journalctl -t lab-two -o short-delta
+journalctl -T lab-one -t lab-one -q
+journalctl -b -t lab-one -o cat
+journalctl -b -1 -t lab-one
+journalctl -k -t lab-one -q
+journalctl _COMM=logger -o cat
+journalctl _COMM=logger PRIORITY=4 + SYSLOG_IDENTIFIER=lab-two -o cat
+journalctl SYSLOG_IDENTIFIER=lab-one -S -1h -o cat
+journalctl -t lab-one -S tomorrow
+journalctl -F SYSLOG_IDENTIFIER | grep lab | sort
+journalctl --facility=daemon -t lab-one -o cat
+journalctl --facility=nosuch
+journalctl -p nosuch
+journalctl -S nonsense
+journalctl -o nosuch
+journalctl -n nosuch
+journalctl -t lab-one -e -o cat
+journalctl -t lab-one -o cat --cursor-file=/tmp/lab-cursor-$(command -v journalctl | tr / _)
+journalctl -t lab-one -o cat --cursor-file=/tmp/lab-cursor-$(command -v journalctl | tr / _)
+systemctl status lab-talks
+systemctl status -n 2 lab-talks
+systemctl status -n 0 lab-talks
+systemctl status -n 3 -o cat lab-talks

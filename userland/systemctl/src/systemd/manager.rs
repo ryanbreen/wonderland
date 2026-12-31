@@ -1,13 +1,9 @@
 //! The service manager at the other end of a bus, by org.freedesktop.systemd1(5).
 use super::{fail, Did, Options};
 use crate::safe;
-use bu_dbus::{Bus, Error, Object, Value};
-use std::{
-    io::{IsTerminal, Read},
-    os::unix::net::UnixStream,
-    path::Path,
-    process::{Child, Command, Stdio},
-};
+pub use bu_dbus::Properties;
+use bu_dbus::{Bus, Error, Link, Object, Value};
+use std::path::Path;
 
 pub const SYSTEMD: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
@@ -19,28 +15,10 @@ const MANAGER: Object = Object {
 pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 
 pub struct Manager {
-    pub bus: Bus,
+    pub link: Link,
     user: bool,
     /// The manager alone is at the other end, and no bus with other services.
     alone: bool,
-    /// What asks a person for the password, and ends with this.
-    agent: Option<Child>,
-    /// ssh to another machine.
-    far: Option<Child>,
-}
-
-impl Drop for Manager {
-    fn drop(&mut self) {
-        // The agent has to put the terminal back, so it gets a signal that it can catch.
-        if let Some(agent) = &mut self.agent {
-            let _ = bu_sys::signal::kill(agent.id() as i32, 15);
-            let _ = agent.wait();
-        }
-        if let Some(far) = &mut self.far {
-            let _ = far.kill();
-            let _ = far.wait();
-        }
-    }
 }
 
 /// What a row of ListUnits says of a unit.
@@ -60,38 +38,6 @@ pub struct Row {
 impl Row {
     pub fn kind(&self) -> &str {
         self.name.rsplit('.').next().unwrap_or_default()
-    }
-}
-
-/// The properties of one object.
-#[derive(Debug, Default)]
-pub struct Properties(pub Vec<(String, Value)>);
-
-impl Properties {
-    pub fn get(&self, name: &str) -> Option<&Value> {
-        let mut own = self.0.iter().filter(|(known, _)| known == name);
-        own.next().map(|(_, value)| value)
-    }
-    pub fn text(&self, name: &str) -> &str {
-        self.get(name).and_then(Value::text).unwrap_or_default()
-    }
-    /// A number, if it is set. The largest one stands for none.
-    pub fn number(&self, name: &str) -> Option<u64> {
-        let number = self.get(name).and_then(Value::number);
-        number.filter(|&n| n != u64::MAX)
-    }
-    /// A time, if it is one.
-    pub fn time(&self, name: &str) -> Option<u64> {
-        self.number(name).filter(|&time| time > 0)
-    }
-    pub fn words(&self, name: &str) -> Vec<&str> {
-        self.get(name).map(Value::words).unwrap_or_default()
-    }
-    pub fn items(&self, name: &str) -> &[Value] {
-        self.get(name).map(Value::items).unwrap_or_default()
-    }
-    pub fn is(&self, name: &str) -> bool {
-        self.get(name).and_then(Value::truth).unwrap_or(false)
     }
 }
 
@@ -123,11 +69,9 @@ impl Manager {
         };
         match bus {
             Ok(bus) => Ok(Self {
-                bus,
+                link: Link::near(bus),
                 user: o.user,
                 alone,
-                agent: None,
-                far: None,
             }),
             Err(e) => {
                 let nowhere = o.user
@@ -170,92 +114,29 @@ impl Manager {
 
     /// The manager of another machine, over ssh(1).
     fn far(o: &Options, host: &str) -> Did<Self> {
-        let wrong = |e: &dyn std::fmt::Display| {
-            fail(format!(
+        match Link::far(host, o.user) {
+            Ok(link) => Ok(Self {
+                link,
+                user: o.user,
+                alone: false,
+            }),
+            Err(e) => fail(format!(
                 "Failed to connect to {} scope bus via remote transport: {}",
                 scope(o.user),
                 safe(&e.to_string())
-            ))
-        };
-        let (host, container) = host.split_once('/').unwrap_or((host, ""));
-        if !container.is_empty() || host.is_empty() || host.starts_with('-') {
-            return wrong(&"Invalid argument");
-        }
-        // USER@[ADDRESS]:PORT, where the brackets are needed only for a port or for colons.
-        let (name, port) = match host.rsplit_once(':') {
-            Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) && !port.is_empty() => {
-                (name, Some(port))
-            }
-            _ => (host, None),
-        };
-        let name = name.replace(['[', ']'], "");
-        let pair = UnixStream::pair().and_then(|(near, end)| Ok((near, end.try_clone()?, end)));
-        let (near, input, output) = match pair {
-            Ok(pair) => pair,
-            Err(e) => return wrong(&bu_sys::errno::reason(&e)),
-        };
-        let mut ssh = Command::new(std::env::var_os("SYSTEMD_SSH").unwrap_or("ssh".into()));
-        ssh.arg("-xT");
-        if let Some(port) = port {
-            ssh.args(["-p", port]);
-        }
-        ssh.args(["--", &name, "systemd-stdio-bridge"]);
-        if o.user {
-            ssh.arg("--user");
-        }
-        ssh.stdin(Stdio::from(std::os::fd::OwnedFd::from(input)));
-        ssh.stdout(Stdio::from(std::os::fd::OwnedFd::from(output)));
-        let far = match ssh.spawn() {
-            Ok(child) => child,
-            Err(e) => return wrong(&bu_sys::errno::reason(&e)),
-        };
-        // The command holds the other end, and with it this one would never see that ssh is gone.
-        drop(ssh);
-        match Bus::over(near) {
-            Ok(bus) => Ok(Self {
-                bus,
-                user: o.user,
-                alone: false,
-                agent: None,
-                far: Some(far),
-            }),
-            Err(e) => {
-                let mut far = far;
-                let _ = far.kill();
-                let _ = far.wait();
-                wrong(&e)
-            }
+            )),
         }
     }
 
-    /// Lets the manager ask a person who may do this, as polkit(8) has it. On a terminal, an agent
-    /// asks for the password there.
+    /// Lets the manager ask a person who may do this.
     pub fn ask(&mut self, o: &Options) {
-        if o.no_ask {
-            return;
-        }
-        self.bus.interactive = true;
-        let near = o.host.is_none() && !o.user && bu_sys::user_ids().1 != 0;
-        let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-        if self.agent.is_some() || !near || !terminal {
-            return;
-        }
-        let agent = Command::new("/usr/bin/pkttyagent")
-            .args(["--notify-fd", "1", "--fallback", "--process"])
-            .arg(std::process::id().to_string())
-            .stdout(Stdio::piped())
-            .spawn();
-        if let Ok(mut agent) = agent {
-            // It closes the pipe when it is ready to ask, or when it cannot.
-            if let Some(mut pipe) = agent.stdout.take() {
-                let _ = pipe.read(&mut [0]);
-            }
-            self.agent = Some(agent);
+        if !o.no_ask {
+            self.link.ask(!o.user);
         }
     }
 
     pub fn call(&mut self, member: &str, body: Vec<Value>) -> bu_dbus::Result<Vec<Value>> {
-        self.bus.call(MANAGER, member, body)
+        self.link.bus.call(MANAGER, member, body)
     }
 
     /// The one string or path that a method answers.
@@ -266,10 +147,10 @@ impl Manager {
     }
 
     pub fn property(&mut self, name: &str) -> bu_dbus::Result<Value> {
-        self.bus.get(MANAGER, name)
+        self.link.bus.get(MANAGER, name)
     }
     pub fn set(&mut self, name: &str, value: Value) -> bu_dbus::Result<()> {
-        self.bus.set(MANAGER, name, value)
+        self.link.bus.set(MANAGER, name, value)
     }
     pub fn properties(&mut self, path: &str) -> bu_dbus::Result<Properties> {
         let object = Object {
@@ -277,11 +158,11 @@ impl Manager {
             path,
             interface: "",
         };
-        self.bus.all(object).map(Properties)
+        self.link.bus.all(object).map(Properties)
     }
     /// The properties of the manager itself.
     pub fn own(&mut self) -> bu_dbus::Result<Properties> {
-        self.bus.all(MANAGER).map(Properties)
+        self.link.bus.all(MANAGER).map(Properties)
     }
 
     /// The object of a unit. A unit that is not loaded is loaded for this.
@@ -303,7 +184,7 @@ impl Manager {
             path,
             interface: UNIT,
         };
-        self.bus.get(object, property)
+        self.link.bus.get(object, property)
     }
     pub fn active(&mut self, name: &str) -> bu_dbus::Result<String> {
         let state = self.ask_unit(name, "ActiveState")?;
@@ -383,16 +264,16 @@ impl Manager {
     /// A connection to the bus with the other services of the system.
     pub fn others(&mut self) -> bu_dbus::Result<&mut Bus> {
         if self.alone {
-            let interactive = self.bus.interactive;
-            self.bus = if self.user {
+            let interactive = self.link.bus.interactive;
+            self.link.bus = if self.user {
                 Bus::session()?
             } else {
                 Bus::system()?
             };
-            self.bus.interactive = interactive;
+            self.link.bus.interactive = interactive;
             self.alone = false;
         }
-        Ok(&mut self.bus)
+        Ok(&mut self.link.bus)
     }
 
     /// Tells a unit's reader that its files are newer than what the manager knows.

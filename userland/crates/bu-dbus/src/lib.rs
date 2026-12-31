@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod link;
 mod wire;
+pub use link::{booted, Link, Properties};
 pub use wire::{valid_path, valid_signature, Kind, Message, Value, Wrong, INTERACTIVE, NO_START};
 
 pub const BUS: &str = "org.freedesktop.DBus";

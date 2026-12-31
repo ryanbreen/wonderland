@@ -1,0 +1,40 @@
+localectl
+localectl status
+localectl list-locales
+localectl list-keymaps
+localectl list-x11-keymap-models
+localectl list-x11-keymap-layouts
+localectl list-x11-keymap-variants
+localectl list-x11-keymap-variants us
+localectl list-x11-keymap-variants de
+localectl list-x11-keymap-variants xx
+localectl list-x11-keymap-options
+localectl set-locale xx_XX.UTF-8
+localectl set-locale de_DE.UTF-8
+localectl status
+localectl set-locale LANG=en_US.UTF-8 LC_TIME=de_DE.UTF-8
+localectl status
+localectl set-locale FOO=C
+localectl set-locale C.UTF-8 LC_TIME=C
+localectl set-locale LANG=
+localectl set-locale "a b"
+localectl set-locale
+localectl set-locale LC_TIME=
+localectl status
+localectl set-keymap de
+localectl set-keymap de us
+localectl set-keymap ""
+localectl set-x11-keymap de pc105 nodeadkeys terminate:ctrl_alt_bksp
+localectl status
+localectl set-x11-keymap --no-convert us
+localectl status
+localectl set-x11-keymap
+localectl set-x11-keymap a b c d e
+localectl set-x11-keymap ""
+localectl status
+localectl --no-ask-password set-locale C.UTF-8
+localectl set-locale LANG=en_US.utf8 LC_TIME=de_DE.utf8
+localectl status a
+localectl list-locales a
+localectl list-x11-keymap-variants a b
+localectl -l --no-pager

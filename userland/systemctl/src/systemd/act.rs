@@ -140,11 +140,11 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
 /// Asks for the signals about jobs, and with `states` for those about units.
 fn subscribe(manager: &mut Manager, states: bool) -> bu_dbus::Result<()> {
     let from = "type='signal',sender='org.freedesktop.systemd1'";
-    manager.bus.listen(&format!(
+    manager.link.bus.listen(&format!(
         "{from},interface='org.freedesktop.systemd1.Manager',path='/org/freedesktop/systemd1'"
     ))?;
     if states {
-        manager.bus.listen(&format!(
+        manager.link.bus.listen(&format!(
             "{from},interface='org.freedesktop.DBus.Properties',path_namespace='/org/freedesktop/systemd1/unit'"
         ))?;
     }
@@ -260,7 +260,7 @@ pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) 
         if jobs.is_empty() && running.is_empty() {
             break;
         }
-        let signal = match manager.bus.signal(None) {
+        let signal = match manager.link.bus.signal(None) {
             Ok(Some(signal)) => signal,
             Ok(None) => continue,
             Err(e) => {

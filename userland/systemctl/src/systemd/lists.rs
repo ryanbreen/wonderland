@@ -828,7 +828,7 @@ pub fn running(o: &Options) -> Did<u8> {
     if o.wait {
         // First the signals, and then the state, so that none is missed.
         let rule = "type='signal',sender='org.freedesktop.systemd1',interface='org.freedesktop.systemd1.Manager',member='StartupFinished'";
-        let asked = manager.bus.listen(rule);
+        let asked = manager.link.bus.listen(rule);
         if let Err(e) = asked.and_then(|()| manager.call("Subscribe", vec![])) {
             return refused("Failed to subscribe to the manager", &e);
         }
@@ -844,7 +844,7 @@ pub fn running(o: &Options) -> Did<u8> {
         if !o.wait || !["initializing", "starting"].contains(&&*state) {
             return say(&state);
         }
-        if let Err(e) = manager.bus.signal(None) {
+        if let Err(e) = manager.link.bus.signal(None) {
             return fail(format!(
                 "Failed to wait for the manager: {}",
                 safe(&e.to_string())

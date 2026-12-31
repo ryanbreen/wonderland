@@ -289,7 +289,7 @@ pub fn log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if !words.is_empty() {
         manager.ask(o);
     }
-    control(&mut manager.bus, CONTROL, what, words.first().copied())
+    control(&mut manager.link.bus, CONTROL, what, words.first().copied())
 }
 
 pub fn service_log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {

@@ -3321,10 +3321,12 @@ dependencies = [
 name = "hostnamectl"
 version = "0.1.0"
 dependencies = [
+ "bu-dbus",
  "bu-json",
  "bu-opt",
  "bu-service",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -3847,6 +3849,8 @@ dependencies = [
 name = "localectl"
 version = "0.1.0"
 dependencies = [
+ "bu-dbus",
+ "bu-nls",
  "bu-opt",
  "bu-page",
  "bu-service",
@@ -6630,6 +6634,7 @@ dependencies = [
 name = "timedatectl"
 version = "0.1.0"
 dependencies = [
+ "bu-dbus",
  "bu-opt",
  "bu-page",
  "bu-service",

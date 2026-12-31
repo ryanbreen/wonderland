@@ -48,7 +48,8 @@ On Linux, set `BIN` to the whole path of `target/$target/debug`, where the progr
 | `test_hardlink_fadvise_setpgid.py` | `hardlink`, `fadvise`, `setpgid`, and `bits` |
 
 `python3 systemd-lab/beside.py PROGRAMS` starts a container of Debian 13 with systemd as process 1, and
-runs `systemctl` and `service` there beside the originals. PROGRAMS is a folder with ours for Linux.
+runs `systemctl`, `service`, `journalctl`, `hostnamectl`, `localectl`, and `timedatectl` there beside
+the originals. PROGRAMS is a folder with ours for Linux.
 
 `python3 closed_stdio.py target/debug` starts 14 commands, from `cmp` to `tar`, with a standard
 stream closed. Its `cases` list names them.

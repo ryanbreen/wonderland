@@ -2,8 +2,8 @@
 
     python3 beside.py PROGRAMS [LIST...]
 
-PROGRAMS is a folder with our static Linux programs, and LIST one of root, systemctl, jobs, user,
-and service, or all of them. It builds and starts one container, wonderland-systemd-lab, and
+PROGRAMS is a folder with our static Linux programs, and LIST one of LISTS
+below, or all of them. It builds and starts one container, wonderland-systemd-lab, and
 removes it at the end ($LAB is another name for both). Each line of a list runs with the original and then with ours, and what
 differs is shown. Some differences mean nothing: the order in which the manager keeps units, and
 what a slow or a fast run finds. A person has to look at them. The help, the notes that are longer
@@ -26,7 +26,13 @@ LISTS = {
     "jobs": ("units.sh", "root"),
     "user": ("units.sh", "lab"),
     "service": ("scripts.sh", "root"),
+    "journalctl": ("journal.sh", "root"),
+    "hostnamectl": ("settings.sh", "root"),
+    "localectl": ("settings.sh", "root"),
+    "timedatectl": ("settings.sh", "root"),
+    "settings": ("settings.sh", "lab"),
 }
+PROGRAMS = ["systemctl", "service", "journalctl", "hostnamectl", "localectl", "timedatectl"]
 # What each run has another value for.
 CHANGING = [
     (r"\b[0-9a-f]{32}\b", "ID"),
@@ -49,6 +55,7 @@ OWN = [
     r"E\| Still enabled for all users[^\n]*",
     r"(?s)E\| Hint: the service must declare.*?for details\.",
     r"(?s)E\| Hint: only a service that names.*?can be asked\.",
+    r"E\| Hint: (a static|static) hostname is [^\n]*",
 ]
 
 
@@ -106,7 +113,7 @@ def main():
     try:
         docker("exec", NAME, "mkdir", "-p", "/opt/bin", check=True)
         docker("cp", "-q", f"{HERE}/.", f"{NAME}:/lab", check=True)
-        for name in ["systemctl", "service"]:
+        for name in PROGRAMS:
             docker("cp", "-q", programs / name, f"{NAME}:/opt/bin/{name}", check=True)
         for _ in range(60):
             state = docker("exec", NAME, "systemctl", "is-system-running", capture_output=True)
