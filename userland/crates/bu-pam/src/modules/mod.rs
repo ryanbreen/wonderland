@@ -6,6 +6,7 @@ mod access;
 mod authenticator;
 mod exec;
 mod faillock;
+pub mod freebsd;
 mod home;
 mod namespace;
 mod oath;

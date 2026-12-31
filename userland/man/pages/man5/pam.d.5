@@ -13,7 +13,8 @@ answers with the error module_unknown, and its control says what comes of that. 
 The log says which module it was.
 .PP
 A system without the folders /etc/pam.d and /usr/lib/pam.d and without the file /etc/pam.conf has no such rules. One of the three is enough, even an empty folder. There each program checks
-the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library.
+the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library. Only sshd reads
+them on FreeBSD too, in the form that they have there, as sshd(8) says under HOSTS.
 .SH FILES OF RULES
 A program asks for the rules of a service. These are the services:
 .PP

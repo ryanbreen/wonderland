@@ -55,7 +55,7 @@ pub(crate) struct Control([Action; Code::ALL.len()]);
 impl Control {
     /// What a control with a mistake means: nothing satisfies it.
     const FAULTY: Control = Control([Action::Bad; Code::ALL.len()]);
-    fn new(named: &[(Code, Action)], rest: Action) -> Self {
+    pub fn new(named: &[(Code, Action)], rest: Action) -> Self {
         let mut all = [rest; Code::ALL.len()];
         for (code, action) in named {
             all[*code as usize] = *action;
@@ -66,7 +66,7 @@ impl Control {
         self.0[code as usize]
     }
     /// One of the old words.
-    fn word(word: &[u8]) -> Option<Self> {
+    pub fn word(word: &[u8]) -> Option<Self> {
         use Action::{Bad, Die, Done, Ignore, Ok};
         let is = |known: &str| word.eq_ignore_ascii_case(known.as_bytes());
         let good = |action| [(Code::Success, action), (Code::NewAuthtokReqd, action), (Code::Ignore, Ignore)];

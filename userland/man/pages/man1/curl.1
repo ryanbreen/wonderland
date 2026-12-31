@@ -764,6 +764,15 @@ records URI and SRV. The realm of a server is the one that [domain_realm] gives,
 user's own realm says where to go on, through as many other realms as it takes. The section
 [capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
 .PP
+The ticket is for the host of the URL, or for the name that DNS has for it when dns_canonicalize_hostname and rdns say so, as they do unless the file sets them. With
+.B \-\-insecure
+for a server,
+.B \-\-proxy\-insecure
+for a proxy, or a
+.B \-\-delegation
+other than none for both, no answer from DNS changes the name, whatever the file says. There the ticket is the only proof of the server, or the server gets one that it
+can use as the user. A name without a dot still gets the domain of qualify_shortname, or else a search domain of /etc/resolv.conf.
+.PP
 Only the four kinds of encryption with AES work: aes128 and aes256, with SHA\-1 and with SHA\-2. A ticket with RC4,
 DES, or Camellia is refused.
 .PP

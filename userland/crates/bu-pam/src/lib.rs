@@ -13,6 +13,7 @@ pub mod codes;
 mod engine;
 pub mod limits;
 pub mod modules;
+pub mod openpam;
 mod rules;
 #[cfg(test)]
 mod tests;
