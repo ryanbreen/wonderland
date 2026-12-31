@@ -57,6 +57,8 @@ mod faults;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub mod hid;
 pub mod icmp6;
 pub mod klog;
 pub mod loopdev;
@@ -88,6 +90,8 @@ pub mod trace;
 pub mod tracer;
 pub mod tunnel;
 pub mod tuntap;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub mod packets;
 pub mod usb;
 pub mod vault;
 pub mod util;

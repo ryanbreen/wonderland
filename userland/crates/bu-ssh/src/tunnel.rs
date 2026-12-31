@@ -1,10 +1,9 @@
 //! Tunnels: a network device at each end of a connection, and one channel between them that has a
 //! packet in each message. The channel and its data are as the ssh of OpenSSH (10.0p2) has them.
 use super::wire::Put;
-use bu_sys::tuntap::{Device, DEVICE, NO_INFORMATION, TAP, TUN};
 use std::{
     fs::File,
-    io::{self, ErrorKind, Read, Write},
+    io::{self, ErrorKind, IoSlice, Read, Write},
     os::fd::{AsFd, BorrowedFd},
 };
 
@@ -71,21 +70,7 @@ pub struct Tunnel {
 }
 impl Tunnel {
     pub fn open(layer: Layer, unit: u32) -> io::Result<Self> {
-        let named = |error: io::Error| {
-            let why = bu_diag::file_error(&error);
-            io::Error::new(error.kind(), format!("{DEVICE}: {why}"))
-        };
-        let (prefix, flag) = match layer {
-            Layer::Packets => ("tun", TUN),
-            Layer::Frames => ("tap", TAP),
-        };
-        let name = match unit {
-            ANY => String::new(),
-            unit => format!("{prefix}{unit}"),
-        };
-        let device = Device::open().map_err(named)?;
-        let name = device.attach(name.as_bytes(), flag | NO_INFORMATION)?;
-        let file = device.into_file();
+        let (file, name) = open(layer, (unit != ANY).then_some(unit))?;
         bu_sys::nonblocking(file.as_fd())?;
         Ok(Self {
             file,
@@ -97,26 +82,43 @@ impl Tunnel {
     /// that is of no known family: such a packet is lost, as on any network.
     pub fn read(&self, room: &mut [u8]) -> io::Result<usize> {
         let ahead = self.ahead();
-        let size = (&self.file).read(&mut room[ahead..])?;
-        if size == 0 {
+        // The device can have something in that place too, which is replaced below.
+        let start = if OWN_FAMILY.is_some() { 0 } else { ahead };
+        let size = match (&self.file).read(&mut room[start..]) {
+            // Nobody has given the interface of FreeBSD an address yet.
+            Err(e) if cfg!(target_os = "freebsd") && e.raw_os_error() == Some(EHOSTDOWN) => {
+                return Err(ErrorKind::WouldBlock.into())
+            }
+            read => start + read?,
+        };
+        if size == start {
             return Err(ErrorKind::UnexpectedEof.into());
         }
         // One that fills all of it can have lost its end.
-        if ahead + size == room.len() {
+        if size == room.len() {
             return Ok(0);
         }
         if ahead > 0 {
-            let Some(family) = family(room[ahead]) else {
+            let Some(family) = room[..size].get(ahead).and_then(|first| family(*first)) else {
                 return Ok(0);
             };
             room[..FAMILY].copy_from_slice(&family.to_be_bytes());
         }
-        Ok(ahead + size)
+        Ok(size)
     }
     /// Give the data of one message to the network here. What the device does not take is lost.
     pub fn write(&self, data: &[u8]) {
         if let Some(packet) = packet(self.layer, data) {
-            while let Err(e) = (&self.file).write(packet) {
+            // A device with a family ahead has its own number for IPv6.
+            let own = OWN_FAMILY.filter(|_| self.layer == Layer::Packets);
+            let own = own.map(|six| if packet[0] >> 4 == 6 { six } else { 2 }.to_be_bytes());
+            let write = || match &own {
+                Some(own) => {
+                    (&self.file).write_vectored(&[IoSlice::new(own), IoSlice::new(packet)])
+                }
+                None => (&self.file).write(packet),
+            };
+            while let Err(e) = write() {
                 if e.kind() != ErrorKind::Interrupted {
                     return;
                 }
@@ -129,6 +131,49 @@ impl Tunnel {
             Layer::Frames => 0,
         }
     }
+}
+/// The family of IPv6 for a device of this system, where a device has a family ahead of a packet too.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+const OWN_FAMILY: Option<u32> = Some(bu_sys::packets::IPV6);
+#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+const OWN_FAMILY: Option<u32> = None;
+
+/// What tun(4) and tap(4) of FreeBSD say while the interface has no address or is down.
+const EHOSTDOWN: i32 = 64;
+
+/// An error with the name of the device.
+fn named(device: &str, error: io::Error) -> io::Error {
+    let why = bu_diag::file_error(&error);
+    io::Error::new(error.kind(), format!("{device}: {why}"))
+}
+/// A device with this number, or with any, and the name of its interface.
+#[cfg(target_os = "macos")]
+fn open(layer: Layer, unit: Option<u32>) -> io::Result<(File, Vec<u8>)> {
+    if layer == Layer::Frames {
+        let why = "macOS has no device for Ethernet frames, so a tunnel here is point-to-point";
+        return Err(io::Error::new(ErrorKind::Unsupported, why));
+    }
+    let name = unit.map_or("utun".into(), |unit| format!("utun{unit}"));
+    bu_sys::packets::open(unit).map_err(|error| named(&name, error))
+}
+#[cfg(target_os = "freebsd")]
+fn open(layer: Layer, unit: Option<u32>) -> io::Result<(File, Vec<u8>)> {
+    let kind = if layer == Layer::Frames { "tap" } else { "tun" };
+    let unit_text = unit.map_or(String::new(), |unit| unit.to_string());
+    bu_sys::packets::open(layer == Layer::Frames, unit)
+        .map_err(|error| named(&format!("/dev/{kind}{unit_text}"), error))
+}
+#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+fn open(layer: Layer, unit: Option<u32>) -> io::Result<(File, Vec<u8>)> {
+    use bu_sys::tuntap::{Device, DEVICE, NO_INFORMATION, TAP, TUN};
+    let (prefix, flag) = match layer {
+        Layer::Packets => ("tun", TUN),
+        Layer::Frames => ("tap", TAP),
+    };
+    let name = unit.map_or(String::new(), |unit| format!("{prefix}{unit}"));
+    let device = Device::open().map_err(|error| named(DEVICE, error))?;
+    let name = device.attach(name.as_bytes(), flag | NO_INFORMATION)?;
+    Ok((device.into_file(), name))
 }
 impl AsFd for Tunnel {
     fn as_fd(&self) -> BorrowedFd<'_> {
