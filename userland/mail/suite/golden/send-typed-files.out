@@ -1,0 +1,45 @@
+Attached: note.txt (text/plain, 8 bytes)
+Attached: plan b.pdf (application/pdf, 72 bytes)
+Attached: note.txt (text/plain, 8 bytes)
+Attached: plan b.pdf (application/pdf, 72 bytes)
+-------
+Message contains:
+To: ann
+Subject: x
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+Attached: note.txt (text/plain, 8 bytes)
+Attached: plan b.pdf (application/pdf, 72 bytes)
+
+one
+sendmail -i -t
+To: ann
+Subject: x
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="...
+
+This is a message with several parts in MIME format.
+
+--BOUNDARY
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+one
+
+--BOUNDARY
+Content-Type: text/plain
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="note.txt"
+
+Zm9yIHlvdQo=
+
+--BOUNDARY
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="plan b.pdf"
+
+bm90IHJlYWxseSBhIHBsYW4sIGJ1dCBsb25nIGVub3VnaCB0byB0YWtlIG1vcmUgdGhhbiBvbmUg
+bGluZSBvZiBiYXNlNjQK
+
+--END--

@@ -175,6 +175,13 @@ pub fn addresses(value: &[u8], out: &mut Vec<Vec<u8>>) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a line starts a field of a header.
+pub fn is_field(line: &[u8]) -> bool {
+    let colon = line.iter().position(|&b| b == b':');
+    let name = line[..colon.unwrap_or(0)].trim_ascii_end();
+    !name.is_empty() && name.iter().all(u8::is_ascii_graphic)
+}
+
 pub fn parse(
     input: &mut impl BufRead,
     mut recipients: Vec<Vec<u8>>,
@@ -204,7 +211,7 @@ pub fn parse(
         let continuation = matches!(bytes.first(), Some(b' ' | b'\t')) && !headers.is_empty();
         let colon = bytes.iter().position(|&b| b == b':');
         let name = colon.map_or(&bytes[..0], |i| bytes[..i].trim_ascii_end());
-        let field = !name.is_empty() && name.iter().all(u8::is_ascii_graphic);
+        let field = is_field(&bytes);
         if !field && !continuation {
             first = Some(bytes);
             break;
