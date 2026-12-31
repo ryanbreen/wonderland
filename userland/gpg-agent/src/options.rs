@@ -8,7 +8,7 @@ use bu_pgp::{
 use std::{
     ffi::{OsStr, OsString},
     io::ErrorKind,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub const TABLE: &[Known] = &[
@@ -98,6 +98,43 @@ pub const TABLE: &[Known] = &[
     value("xauthority"),
 ];
 
+/// The options of scdaemon.conf, the file for smart cards.
+const CARD_TABLE: &[Known] = &[
+    value("application-priority"),
+    flag("allow-admin"),
+    value("card-timeout"),
+    value("ctapi-driver"),
+    value("debug"),
+    flag("debug-all"),
+    flag("debug-assuan-log-cats"),
+    flag("debug-ccid-driver"),
+    value("debug-level"),
+    flag("debug-log-tid"),
+    value("debug-wait"),
+    flag("deny-admin"),
+    value("disable-application"),
+    flag("disable-ccid"),
+    flag("disable-pinpad"),
+    flag("enable-pinpad-varlen"),
+    value("log-file"),
+    value("pcsc-driver"),
+    flag("pcsc-shared"),
+    flag("quiet"),
+    value("reader-port"),
+    flag("verbose"),
+];
+/// What the file for smart cards in the user's folder sets.
+pub fn card_options(home: &Path) -> Result<Settings, String> {
+    let path = home.join("scdaemon.conf");
+    let name = shown(path.as_os_str().as_encoded_bytes());
+    match std::fs::read(&path) {
+        Ok(raw) => file(CARD_TABLE, &raw)
+            .map(Settings)
+            .map_err(|(line, why)| format!("{name}:{line}: {why}")),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) => Err(format!("option file '{name}': {}", bu_diag::file_error(&e))),
+    }
+}
 /// The options that a program for settings changes, with their usual values.
 pub fn listed() -> String {
     let all = [

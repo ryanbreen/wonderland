@@ -1,9 +1,11 @@
 //! Certificates: a public key that an authority signs, for users or for hosts, and what is in one.
 use crate::{
-    fatal, hard, load, make::write_public, options::Options, print, shown, wanted, why, Exit,
-    Result,
+    fatal, hard, load, make::write_public, options::Options, print, show::carded, shown, wanted,
+    why, Exit, Result,
 };
 use bu_ssh::{
+    ask,
+    card::{self, Knows},
     certificate::{self, Certificate, MARK},
     config, file,
     hard::{Person, Place},
@@ -234,6 +236,8 @@ pub struct Authority {
 pub enum By {
     /// A key, and where to look for the security key if that has it.
     Key(Box<Key>, Option<Place>),
+    /// A smart card, its name for the key, and the PIN once it is known.
+    Card(Box<Key>, String, Option<card::Pin>),
     /// An agent, and the name that it has for the key: the key itself, or a certificate of it.
     Agent(Agent<UnixStream>, Vec<u8>),
 }
@@ -253,6 +257,16 @@ impl Authority {
     }
     fn new(options: &Options) -> Result<Self> {
         let path = &options.wish.authority;
+        if let Some(reader) = &options.card {
+            let name = path.display();
+            let public = public(path, &format!("Cannot load CA public key {name}"))?.0;
+            let mut all = carded(reader)?.into_iter();
+            let own = all.find(|(key, _)| key.public() == public);
+            let (key, title) =
+                own.ok_or_else(|| fatal(&format!("CA key {name} is not in the smart card")))?;
+            let by = By::Card(Box::new(key), title, None);
+            return Ok(Self { public, by });
+        }
         if !options.wish.kept {
             let name = path.display();
             let prompt = format!("Enter passphrase for \"{name}\": ");
@@ -307,6 +321,11 @@ impl Authority {
                 made.map_err(|why| io::Error::other(why.to_string()))?
             }
             By::Key(key, None) => key.sign(algorithm, message)?,
+            By::Card(key, title, pin) => {
+                let mut asks = || ask::ask_or_read(&format!("Enter PIN for '{title}': ")).ok();
+                let made = card::sign(key, algorithm, message, Knows::Asked(pin, &mut asks));
+                made.map_err(|why| io::Error::other(why.to_string()))?
+            }
             By::Agent(agent, name) => agent
                 .sign(name, algorithm, message)?
                 .ok_or_else(|| io::Error::other("agent refused operation"))?,

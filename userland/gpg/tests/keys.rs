@@ -320,3 +320,46 @@ fn a_certificate_takes_the_key_back() {
     home.good("--batch --import", own.as_bytes());
     assert_eq!(field(&home, "sec", 1), ["r"]);
 }
+
+/// What a key gives to others: a subkey of somebody else that reads along, a private part for
+/// ssh, and the power to take the key back.
+#[test]
+fn a_key_with_more_people() {
+    let home = Home::new("people-of-a-key");
+    for own in ["ada@example.org", "eve@example.org"] {
+        let open = "--batch --pinentry-mode loopback --passphrase= --status-fd 2";
+        home.good(&format!("{open} --quick-gen-key {own} default default 0"), b"");
+    }
+    let prints = field(&home, "fpr", 9);
+    let (ada, eve) = (&prints[0], &prints[2]);
+    let open = "--batch --pinentry-mode loopback --passphrase= --status-fd 2";
+    home.good(&format!("{open} --quick-add-adsk {ada} {}", prints[3]), b"");
+    let all = home.good(&format!("--batch --with-colons -k {ada}"), b"");
+    let sub = all.lines().filter(|own| own.starts_with("sub:"));
+    let sub: Vec<_> = sub.filter(|own| own.contains(&prints[3][24..])).collect();
+    assert!(sub.len() == 1 && sub[0].split(':').nth(11) == Some("r"), "{all}");
+    // What is for one of them is for both.
+    let seal = format!("--batch --status-fd 2 --trust-model always -r {ada} -e");
+    let (code, sealed, err) = home.raw(&seal, b"a word");
+    assert_eq!(code, 0, "{err}");
+    let (_, _, err) = home.raw(&format!("{open} -d"), &sealed);
+    assert_eq!(err.matches("ENC_TO").count(), 2, "{err}");
+
+    let grips = field(&home, "grp", 9);
+    let file = home.0.join("id");
+    let name = file.display();
+    let (code, _, err) = home.run(&format!("{open} -o {name} --export-secret-ssh-key {}", grips[0]), b"");
+    assert_eq!(code, 0, "{err}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----\n"));
+    assert_eq!(home.mode("id"), 0o600);
+
+    let change = format!("--no-tty --command-fd 0 --pinentry-mode loopback --passphrase= --edit-key {ada}");
+    home.good(&change, format!("addrevoker\n{eve}\ny\nsave\n").as_bytes());
+    let make = format!("--no-tty --command-fd 0 --status-fd 2 --pinentry-mode loopback --passphrase= --generate-designated-revocation {ada}");
+    let (code, back, err) = home.run(&make, b"y\n0\n\ny\n");
+    assert_eq!(code, 0, "{err}");
+    home.good("--batch --import", back.as_bytes());
+    let all = home.good(&format!("--batch --with-colons -k {ada}"), b"");
+    assert!(all.lines().any(|own| own.starts_with("pub:r:")), "{all}");
+}

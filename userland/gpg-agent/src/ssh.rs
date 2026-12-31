@@ -7,6 +7,7 @@ use crate::{
     Agent, Result,
 };
 use bu_assuan::fault::{self, Fault, AGENT};
+use bu_card::openpgp::Slot;
 use bu_pgp::{
     algorithm::{self, plain, Doing, Hash},
     key::PublicKey,
@@ -113,11 +114,15 @@ fn private(fields: &mut Fields<'_>) -> Option<Private> {
     Private::new(&key, numbers.collect()).ok()
 }
 /// The signature of a message in the form of ssh.
-fn signed(key: &Private, message: &[u8], flags: u32) -> Result<Vec<u8>> {
+fn signed(
+    key: &PublicKey,
+    message: &[u8],
+    flags: u32,
+    sign: &mut dyn FnMut(Hash, &[u8]) -> Result<Vec<Vec<u8>>>,
+) -> Result<Vec<u8>> {
     let not = || Fault::new(AGENT, fault::NO_ALGORITHM);
-    let sign = |hash: Hash, digest: &[u8]| key.sign(hash, digest).map_err(crate::keys::failed);
     let mut out = Vec::new();
-    match key.key.algorithm {
+    match key.algorithm {
         algorithm::RSA | algorithm::RSA_SIGNS => {
             let (name, hash) = match flags {
                 own if own & SHA_512 != 0 => ("rsa-sha2-512", Hash::SHA512),
@@ -125,7 +130,7 @@ fn signed(key: &Private, message: &[u8], flags: u32) -> Result<Vec<u8>> {
                 _ => ("ssh-rsa", Hash::SHA1),
             };
             let own = sign(hash, &hash.of(&[message]))?;
-            let mut filled = vec![0; plain(&key.key.numbers[0]).len() - own[0].len()];
+            let mut filled = vec![0; plain(&key.numbers[0]).len() - own[0].len()];
             filled.extend(&own[0]);
             out.string(name.as_bytes());
             out.string(&filled);
@@ -141,7 +146,7 @@ fn signed(key: &Private, message: &[u8], flags: u32) -> Result<Vec<u8>> {
             out.string(&both);
         }
         algorithm::ECDSA => {
-            let curve = key.key.curve().ok_or_else(not)?;
+            let curve = key.curve().ok_or_else(not)?;
             let hash = match (curve.does(), curve.bits) {
                 (Doing::Ecdsa(_), 256) => Hash::SHA256,
                 (Doing::Ecdsa(_), 384) => Hash::SHA384,
@@ -150,7 +155,7 @@ fn signed(key: &Private, message: &[u8], flags: u32) -> Result<Vec<u8>> {
             let own = sign(hash, &hash.of(&[message]))?;
             let mut both = Vec::new();
             own.iter().for_each(|own| both.integer(own));
-            let name = curve_name(&key.key).ok_or_else(not)?;
+            let name = curve_name(key).ok_or_else(not)?;
             out.string(format!("ecdsa-sha2-{name}").as_bytes());
             out.string(&both);
         }
@@ -177,9 +182,26 @@ impl Agent {
     pub fn entries(&self) -> Vec<Listed> {
         List::of(&self.home.path).all
     }
-    /// All keys for ssh in their order, each with its comment.
+    /// All keys for ssh in their order, each with its comment. The one of the card comes first.
     fn shown(&self) -> Vec<(Listed, PublicKey, Vec<u8>)> {
+        let mut out = Vec::new();
         let entries = self.entries();
+        if let Some((serial, all)) = self.card_keys() {
+            let login = all.into_iter().filter(|own| own.0 == Slot::Login);
+            for (_, key, grip) in login.filter(|own| own.1.ssh().is_some()) {
+                // It needs no line in the file, but one that is there counts.
+                let own = entries.iter().find(|own| own.grip == grip).cloned();
+                let own = own.unwrap_or(Listed {
+                    grip,
+                    ..Listed::default()
+                });
+                if own.is_off {
+                    continue;
+                }
+                let comment = format!("cardno:{}", crate::card::spaced(&serial, "_"));
+                out.push((own, key, comment.into_bytes()));
+            }
+        }
         let mut all: Vec<(i32, Listed)> = Vec::new();
         for own in &entries {
             if !own.is_off {
@@ -210,7 +232,10 @@ impl Agent {
             key.ssh()?;
             Some((own, key, kept.remark.unwrap_or_else(|| b"(none)".to_vec())))
         };
-        all.into_iter().filter_map(whole).collect()
+        let is_new = |own: &Listed| out.iter().all(|one| one.0.grip != own.grip);
+        all.retain(|own| is_new(&own.1));
+        out.extend(all.into_iter().filter_map(whole));
+        out
     }
     pub fn print(&self) -> Print {
         let set = self.settings();
@@ -327,23 +352,22 @@ impl Agent {
             .and_then(|own| own.keygrip())
             .ok_or_else(none)?;
         let mut all = self.shown().into_iter();
-        let (entry, _, comment) = all.find(|own| own.0.grip == grip).ok_or_else(none)?;
+        let (entry, key, comment) = all.find(|own| own.0.grip == grip).ok_or_else(none)?;
         let comment = String::from_utf8_lossy(&comment);
         let print = self.print().text(public);
         let wants = format!("An ssh process requested the use of key\n  {print}\n  ({comment})");
         let about =
             format!("Please enter the passphrase for the ssh key\n  {print}\n  ({comment})");
-        let own = self.open(
-            client,
-            &Wish {
-                about: &about,
-                uses: true,
-                wants: &wants,
-                ssh: Some(entry.life),
-                ..Wish::of(&grip)
-            },
-        )?;
-        signed(&own.key, message, flags)
+        let wish = Wish {
+            about: &about,
+            uses: true,
+            wants: &wants,
+            ssh: Some(entry.life),
+            ..Wish::of(&grip)
+        };
+        signed(&key, message, flags, &mut |hash, digest| {
+            Ok(self.signature(client, &wish, hash, digest)?.1)
+        })
     }
     /// The answer to a message.
     pub fn answer(&self, client: &mut Client, message: &[u8]) -> Vec<u8> {

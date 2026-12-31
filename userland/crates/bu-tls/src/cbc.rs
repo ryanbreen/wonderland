@@ -66,10 +66,13 @@ impl Cbc {
             None => random::<16>()?,
         };
         let head = [kind, 3, self.minor];
-        let mut data = plain.to_vec();
+        let mut data = Vec::with_capacity(plain.len() + 96);
+        data.extend(plain);
         if !self.outside {
             let head = associated(count, head, plain.len());
-            data.extend(hmac(self.bits, &self.mac, &[&head[..], plain].concat()));
+            let mut own = [&head[..], plain].concat();
+            data.extend(hmac(self.bits, &self.mac, &own));
+            bu_sys::wipe(&mut own);
         }
         let pad = 15 - data.len() % 16;
         data.extend(vec![pad as u8; pad + 1]);
@@ -81,6 +84,7 @@ impl Cbc {
             self.block.encrypt(&mut last);
             out.extend(last);
         }
+        bu_sys::wipe(&mut data);
         self.chain = self.chain.map(|_| last);
         if self.outside {
             let head = associated(count, head, out.len());

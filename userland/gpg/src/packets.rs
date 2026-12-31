@@ -96,7 +96,10 @@ fn meaning(sig: &Signature, own: Sub<'_>) -> Option<String> {
         }
         .into(),
         26 => format!("policy: {}", shown(own.body)),
-        27 => format!("key flags: {}", hex(own.body)),
+        27 => {
+            let flags: Vec<_> = own.body.iter().map(|f| format!("{f:02X}")).collect();
+            format!("key flags: {}", flags.join(" "))
+        }
         28 => "signer's user ID".into(),
         29 => format!(
             "revocation reason 0x{:02x} ({})",
@@ -442,12 +445,18 @@ impl Gpg {
             ));
         }
         if matches!(kind, tag::SECRET_KEY | tag::SECRET_SUBKEY) {
-            let kept = match rest.first() {
-                None => "missing".into(),
-                Some(0) => "not protected".into(),
-                Some(own) => format!("protected (type {own})"),
+            let size = rest.len();
+            let kept = match rest {
+                [] => "0 bytes, missing".into(),
+                [0, ..] => format!("{size} bytes, not protected"),
+                [_, _, 101, _, b'G', b'N', b'U', 1, ..] => "somewhere else".into(),
+                [_, _, 101, _, b'G', b'N', b'U', 2, own @ ..] => {
+                    let serial = own.split_first().unwrap_or((&0, &[])).1;
+                    format!("in the card {}", hex(serial))
+                }
+                [own, ..] => format!("{size} bytes, protected (type {own})"),
             };
-            con.line(format!("\tprivate part: {} bytes, {kept}", rest.len()));
+            con.line(format!("\tprivate part: {kept}"));
         }
         con.line(format!("\tkeyid: {}", own.long_id()));
     }

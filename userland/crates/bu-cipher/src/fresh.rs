@@ -285,7 +285,6 @@ impl Rsa {
         if !(1024..=8192).contains(&bits) || exponent < 3 || exponent % 2 == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let one = Natural::from(1u64);
         let (p, q) = loop {
             let (p, q) = (
                 prime(bits.div_ceil(2), exponent)?,
@@ -297,6 +296,25 @@ impl Rsa {
                 break (high, low);
             }
         };
+        Ok(Self::joined(exponent, &p, &q))
+    }
+    /// The key of two primes that someone else chose. None if they are no odd numbers of one size,
+    /// or if the exponent has a factor that one below them has too.
+    pub fn from_primes(exponent: u32, p: &[u8], q: &[u8]) -> Option<Self> {
+        let one = Natural::from(1u64);
+        let (p, q) = (number(p), number(q));
+        let odd = |own: &Natural| own.limbs().first().is_some_and(|limb| limb & 1 == 1);
+        let sound = p.bits() == q.bits() && p != q && p.bits() >= 512 && odd(&p) && odd(&q);
+        if !sound || exponent < 3 || exponent % 2 == 0 {
+            return None;
+        }
+        let own = Self::joined(u64::from(exponent), &p, &q);
+        let product = number(&own.d).mul(&Natural::from(u64::from(exponent)));
+        let undoes = |prime: &Natural| product.div_rem(&prime.sub(&one)).1 == one;
+        (undoes(&p) && undoes(&q)).then_some(own)
+    }
+    fn joined(exponent: u64, p: &Natural, q: &Natural) -> Self {
+        let one = Natural::from(1u64);
         let (less_p, less_q) = (p.sub(&one), q.sub(&one));
         // The least common multiple of RFC 8017 section 3.2.
         let (mut a, mut b) = (less_p.clone(), less_q.clone());
@@ -305,16 +323,16 @@ impl Rsa {
         }
         let common = less_p.div_rem(&a).0.mul(&less_q);
         let d = inverse(&Natural::from(exponent), &common);
-        Ok(Self {
-            n: bytes(&p.mul(&q)),
+        Self {
+            n: bytes(&p.mul(q)),
             e: bytes(&Natural::from(exponent)),
             dp: bytes(&d.div_rem(&less_p).1),
             dq: bytes(&d.div_rem(&less_q).1),
-            qi: bytes(&inverse(&q, &p)),
+            qi: bytes(&inverse(q, p)),
             d: bytes(&d),
-            p: bytes(&p),
-            q: bytes(&q),
-        })
+            p: bytes(p),
+            q: bytes(q),
+        }
     }
     /// The numbers of a key that is there, if it has its primes.
     pub fn of(key: &rsa::Private) -> Option<Self> {

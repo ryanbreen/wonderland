@@ -266,8 +266,9 @@ Some of these commands are big programs in their own right:
 - **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
   sockets, the agent, and your X11 display, serves as a SOCKS proxy, and goes by way of other
-  hosts. Several sessions can share one connection, also with an `ssh` of OpenSSH. On Linux, it
-  logs in with security keys, and joins two networks with a tunnel.
+  hosts. Several sessions can share one connection, also with an `ssh` of OpenSSH. It takes keys
+  from a smart card for identities (PIV), and on Linux it logs in with security keys, and joins
+  two networks with a tunnel.
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
   and hold to a speed limit. `scp` also copies from one server to another, and speaks
   the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
@@ -318,10 +319,10 @@ Some of these commands are big programs in their own right:
   over their management protocol (CMP), and signs and encrypts mail. It has the keys against
   quantum computers, ML-KEM, ML-DSA, and SLH-DSA, and TLS takes certificates with ML-DSA.
 - **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
-  keeps the keys for it, in the same files as Debian's. It gets the keys of others from key servers
-  and from their mail domains. **`gpg-agent`** remembers passphrases for a while, in memory that is
-  never swapped, and holds keys for `ssh` too. It works with Debian's `gpg`, and ours with Debian's
-  agent. **`gpgv`** checks signatures alone.
+  keeps the keys for it, in the same files as Debian's, or in a smart card for OpenPGP. It gets the
+  keys of others from key servers and from their mail domains. **`gpg-agent`** remembers passphrases
+  for a while, in memory that is never swapped, speaks with the card, and holds keys for `ssh` too.
+  It works with Debian's `gpg`, and ours with Debian's agent. **`gpgv`** checks signatures alone.
 - **`tcpdump`** shows, filters, and saves the packets of a network, from DNS and TCP to the
   protocols of routers, and opens ESP with its keys. **`strace`** shows the system calls of a
   program, which it can also make fail.
@@ -458,12 +459,10 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
-| [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Keys on smart cards. Security keys work on Linux only. |
+| [`ssh`](docs/commands/ssh.md) | Kerberos. Security keys and tunnels work on Linux only, and readers for smart cards not on Breenix. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux only, and readers for smart cards not on Breenix. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
+| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux only, and readers for smart cards not on Breenix. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`gpg`](docs/commands/gpg.md) | Smartcards, and key servers that speak LDAP. |
-| [`gpg-agent`](docs/commands/gpg-agent.md) | Smartcards. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
@@ -746,13 +745,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,250 cases. bcapture records the 19,103 marked
-`"source":"gnu"`, and the 2,147 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,565 rows, for 642 commands: 20,423 name a pinned reference
-program (1,371 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,270 cases. bcapture records the 19,124 marked
+`"source":"gnu"`, and the 2,146 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,585 rows, for 642 commands: 20,443 name a pinned reference
+program (1,370 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,250
-cases have no ORACLE row (721 of the 2,147 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,270
+cases have no ORACLE row (721 of the 2,146 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

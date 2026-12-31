@@ -42,7 +42,8 @@ impl Holder for Private {
 pub fn first(point: &[u8]) -> Option<&[u8]> {
     match point {
         [4, own @ ..] if own.len() % 2 == 0 => Some(&own[..own.len() / 2]),
-        [0x40, own @ ..] if own.len() % 2 == 0 => Some(own),
+        // 41 is for the first coordinate alone, as some cards give it.
+        [0x40 | 0x41, own @ ..] if own.len() % 2 == 0 => Some(own),
         own => (own.len() % 2 == 0 && !own.is_empty()).then_some(own),
     }
 }
@@ -290,6 +291,15 @@ pub fn empty(key: &PublicKey) -> Vec<u8> {
     out.extend(b"\xff\x00\x65\x00GNU\x01");
     out
 }
+/// The body of a packet for a key that is in a card, which has this serial number.
+pub fn in_card(key: &PublicKey, serial: &[u8]) -> Vec<u8> {
+    let mut out = key.body.clone();
+    let serial = &serial[..serial.len().min(16)];
+    out.extend(b"\xff\x00\x65\x00GNU\x02");
+    out.push(serial.len() as u8);
+    out.extend(serial);
+    out
+}
 impl Part {
     /// What is behind the public part of a key.
     pub fn read(key: &PublicKey, raw: &[u8]) -> Result<Self> {
@@ -449,7 +459,7 @@ impl Make {
 /// What curves do with a private number, in the order of bytes that each has.
 impl Curve {
     /// The bytes of a private number.
-    fn size(&self) -> usize {
+    pub fn size(&self) -> usize {
         match self.does() {
             Doing::Edwards(own) => own.size(),
             _ => self.bits.div_ceil(8),

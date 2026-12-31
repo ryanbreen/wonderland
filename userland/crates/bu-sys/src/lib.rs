@@ -162,6 +162,8 @@ mod started;
 pub use started::again;
 mod stdio;
 #[cfg(target_os = "macos")]
+pub mod pcsc;
+#[cfg(target_os = "macos")]
 mod trust;
 #[cfg(target_os = "macos")]
 pub use trust::system_trusts;

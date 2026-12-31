@@ -1,0 +1,47 @@
+TrustDB: ./v/trustdb.gpg
+------------------------
+rec     0, version, td=1, f=0, m/c/d=3/1/5 tm=1 mcl=2 nc=0 (1970-01-01)
+rec     1, htbl, 0 0 0 0 0 0 40 0 0
+rec     2, htbl, 0 0 0 0 0 0 0 0 0
+rec     3, htbl, 0 0 0 0 0 0 0 0 0
+rec     4, htbl, 0 0 0 0 0 0 0 0 0
+rec     5, htbl, 0 0 0 0 0 30 0 0 0
+rec     6, htbl, 0 0 0 0 0 0 0 0 0
+rec     7, htbl, 0 0 0 0 0 0 0 31 0
+rec     8, htbl, 0 0 0 0 0 0 0 0 0
+rec     9, htbl, 0 0 0 0 0 0 0 0 0
+rec    10, htbl, 0 0 0 0 0 0 0 0 0
+rec    11, htbl, 0 0 0 0 0 0 0 0 0
+rec    12, htbl, 0 0 0 0 0 0 0 0 0
+rec    13, htbl, 0 0 0 0 0 0 0 0 0
+rec    14, htbl, 0 0 0 0 0 0 0 0 0
+rec    15, htbl, 0 0 0 0 0 0 0 0 0
+rec    16, htbl, 0 0 0 0 0 0 0 0 0
+rec    17, htbl, 0 0 0 0 0 0 0 0 0
+rec    18, htbl, 0 0 0 0 0 0 0 0 0
+rec    19, htbl, 0 0 0 37 0 0 0 0 0
+rec    20, htbl, 0 0 0 0 0 0 0 0 0
+rec    21, htbl, 0 0 0 0 0 0 0 0 0
+rec    22, htbl, 0 0 0 0 0 0 0 0 0
+rec    23, htbl, 0 0 0 0 0 0 0 0 0
+rec    24, htbl, 0 0 0 0 0 0 0 0 0
+rec    25, htbl, 0 0 0 0 0 0 0 34 0
+rec    26, htbl, 0 0 0 0 0 0 0 0 0
+rec    27, htbl, 0 0 0 0 0 0 0 0 0
+rec    28, htbl, 0 0 0 0 0 0 0 0 0
+rec    29, htbl, 0 0 0 0 0 0 0 0 0
+rec    30, trust 29231969DDB6025FED51DCCEBCDA325737CC3215, ot=6, d=0, vl=33, mo=0, f=00
+rec    31, trust 3DD60FFD23349335D7402CCA85BD0C15C13BDE59, ot=2, d=0, vl=36, mo=5, f=00
+rec    32, valid 4ADCDC0D77254BE0635CEA9596F2B7254C0C20EF, v=5, next=0, f=1, m=0
+rec    33, valid CDBBEB89D9A7BB5D3C3688EEC1DB7E67CE2563E9, v=6, next=0, f=0, m=0
+rec    34, trust DF5FC2AAAA753240C10AA00ED9A7BF401FBC8D79, ot=2, d=1, vl=43, mo=5, f=00
+rec    35, valid 7E22DE1A21A6AF16C0E0642BA8378D0D74BC0EA2, v=0, next=0, f=0, m=0
+rec    36, valid 80EB85CCDCB1D4FE6C9C9EDBA7D11F243C9BC003, v=5, next=32, f=1, m=0
+rec    37, trust A53221061B9F11ADC63A1CB607FCA519FFDCE9B6, ot=3, d=2, vl=42, mo=0, f=00
+rec    38, valid 2F74E2F6FABFE8628A5A6476138DA1B4AEEE5C56, v=5, next=0, f=1, m=0
+rec    39, valid 4B15E55C9F2056423E2D3AAAEDC5C7C779B4D315, v=5, next=35, f=1, m=0
+rec    40, trust 06F03DD1DEB7C294A82AD7B7756509225C668629, ot=2, d=0, vl=44, mo=4, f=00
+rec    41, valid 6CED5B469DAD7D731C8F866DCB60EE97E66C4B71, v=5, next=0, f=1, m=0
+rec    42, valid 34113265E54C55233288BFB23A96D44717F59770, v=5, next=38, f=1, m=0
+rec    43, valid D162C817ACFC0AF353391CBBFE77E808F0483E5B, v=5, next=39, f=1, m=0
+rec    44, valid D06F4AD6E5538964B7DAAB37B405EB93172265DD, v=5, next=41, f=1, m=0
