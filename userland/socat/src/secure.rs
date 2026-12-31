@@ -1038,14 +1038,16 @@ mod tests {
         }
         drop(far);
         near.is_done.set(true);
+        // Not every system hands a datagram on before `send` returns.
+        let limit = Some(Duration::from_secs(5));
         // The first one brings the error back, which the second one or the next read gets.
         for text in [b"one", b"two"] {
             near.send(b"end").unwrap();
             let mut buffer = [0; 9];
-            assert_eq!(near.receive(&mut buffer, Some(Duration::ZERO)).unwrap(), 3);
+            assert_eq!(near.receive(&mut buffer, limit).unwrap(), 3);
             assert_eq!(&buffer[..3], text);
         }
-        let last = near.receive(&mut [0; 9], Some(Duration::ZERO)).unwrap_err();
+        let last = near.receive(&mut [0; 9], limit).unwrap_err();
         assert_eq!(last.kind(), ErrorKind::ConnectionRefused);
     }
 

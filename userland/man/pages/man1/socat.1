@@ -125,7 +125,7 @@ With it, what comes while a line is typed shows at once, above the line, and fou
 rules hold.
 After a prompt that matches, the line is not shown, and is not in the history. If
 such a prompt comes while a line is typed, that line is taken as the secret, and
-leaves the screen.
+leaves the screen, unless the terminal has no way to erase.
 After any other prompt, the line is shown, and is in the history.
 Without a prompt, the line is shown, but is not in the history.
 A line that was typed or pasted ahead is sent as it is, but is not shown, and is
