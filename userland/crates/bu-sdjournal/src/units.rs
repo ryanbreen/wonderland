@@ -24,10 +24,9 @@ pub const USER_UNIT_FIELDS: [&str; 5] = [
 /// have these fields with these users and processes.
 pub fn unit(name: &str) -> Match {
     let is = Match::is;
-    let manager = [is("_PID", "1"), is("_SYSTEMD_CGROUP", "/init.scope")];
     let mut any = vec![
         is("_SYSTEMD_UNIT", name),
-        Match::All(vec![is("UNIT", name), Match::Any(manager.into())]),
+        Match::All(vec![is("UNIT", name), is("_SYSTEMD_CGROUP", "/init.scope")]),
         Match::All(vec![is("OBJECT_SYSTEMD_UNIT", name), is("_UID", "0")]),
         // The program that tells of it does not run as root.
         Match::All(vec![is("COREDUMP_UNIT", name), is("MESSAGE_ID", DUMP)]),

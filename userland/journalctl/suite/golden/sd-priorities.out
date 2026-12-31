@@ -1,0 +1,9 @@
+Sep 21 14:13:23 here prog[123]: two
+                                lines
+                                  and a third
+Sep 21 14:13:32 here prog[123]: priority 2
+Sep 21 14:13:33 here prog[123]: priority 3
+Sep 21 14:13:35 here prog[123]: priority 4
+Sep 21 14:13:51 here prog[123]: red and plain
+-- Boot 22222222222222222222222222222222 --
+Sep 21 14:15:53 here prog[123]: boot two again

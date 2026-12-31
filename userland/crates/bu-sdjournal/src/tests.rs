@@ -84,7 +84,7 @@ impl Writer {
             }
             LZ4 => {
                 out.extend((data.len() as u64).to_le_bytes());
-                bu_lz4::block::finish(&mut out, data);
+                bu_lz4::Blocks::default().pack(data, &mut out);
                 (2, out)
             }
             ZSTD => {
