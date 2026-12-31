@@ -9,7 +9,7 @@ Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [19 t
 > [!NOTE]
 > **What's missing:** Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. [Limits](#limits) has more.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [The mail server](#the-mail-server) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [The mail server](#the-mail-server) · [Logins](#logins) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
 ## Usage
 
@@ -122,6 +122,9 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
 - **`-Ac`**, **`-Am`**\
   Give the message to the mail server, as without them, or do what that server does. With `-Am` the queue is `/var/spool/mqueue`, and unless a relay is named, mail for other domains goes to their mail servers.
 
+- **`--login NAME`**\
+  Add a name to `/etc/mail/logins`, or change its password, which comes from the terminal or from standard input. See [Logins](#logins) below. The original has no such option.
+
 - **`-m`**\
   Send to the caller too when an alias names the caller, which is always done.
 
@@ -156,7 +159,7 @@ A line of `/etc/mail/authinfo` has a relay, by its name or its address, and how 
     AuthInfo:mail.example.org "U:ann" "P:secret"
 ```
 
-A line without a name counts for all relays that have none of their own. I: is the name that signs in, and U: the user to act as, if that is another one. P: is the password, and M: the mechanisms to use, of PLAIN, LOGIN, and CRAM-MD5. An equals sign in place of the colon means that the text is in Base64. R: is for a mechanism that is not here. This command reads the text itself, and not the table that makemap makes of it.
+A line without a name counts for all relays that have none of their own. I: is the name that signs in, and U: the user to act as, if that is another one. P: is the password, and M: the mechanisms to use, of PLAIN, LOGIN, CRAM-MD5, and SCRAM-SHA-256. An equals sign in place of the colon means that the text is in Base64. R: is for a mechanism that is not here. This command reads the text itself, and not the table that makemap makes of it.
 
 The password goes only over TLS, to a relay whose certificate is for that name and comes from an authority that counts, or to this host. Otherwise, and when the login fails, the message waits in the queue. A file that everybody can read is refused. Give it to root and the group mail, with the mode 640, if this command is installed with the rights of that group. Otherwise mail of other users to a relay waits until root runs the queue.
 
@@ -175,7 +178,7 @@ Without a login, TLS keeps others from listening, but the certificate is not loo
 
 Every client gets a process of its own. That process reads the settings, the aliases, and the certificate again, so a change of them counts for the next client. Then it takes the rights of the owner of the queue, or of the user mail, or else nobody, if root owns it. What it takes goes into `/var/spool/mqueue` before it says so, and other processes, which root starts, deliver it.
 
-The server takes mail from everybody for the aliases and accounts of this host, and for postmaster, which means root if there is no such name. It passes mail on to other domains only for this host and for clients that these files name, or to domains that they name:
+The server takes mail from everybody for the aliases and accounts of this host, and for postmaster, which means root if there is no such name. It passes mail on to other domains only for this host, for clients that log in, and for clients that these files name, or to domains that they name:
 
 - **`/etc/mail/relay-domains`**\
   Domains, addresses, and the first parts of addresses, one on each line. A domain stands for all that are in it. A client has the name that the name servers give for its address, if that name leads back to the address.
@@ -195,7 +198,10 @@ When one of these files cannot be read, clients are told to come back later. A s
 These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
 
 - **`DaemonPortOptions=NAME=VALUE`**, **`...`**\
-  A port to wait at: Port, Addr, Family (inet or inet6), Name, and Modifier, with s for TLS from the first byte, S for no STARTTLS, and O for a port that the server can do without. Each such line adds one. The modifier a, which asks for a login, is an error.
+  A port to wait at: Port, Addr, Family (inet or inet6), Name, and Modifier, with s for TLS from the first byte, S for no STARTTLS, and O for a port that the server can do without. Each such line adds one. With the modifier a a client there has to log in before it sends, and with A it cannot log in.
+
+- **`AuthMechanisms=NAME ...`**\
+  The ways to log in, of PLAIN, LOGIN, and SCRAM-SHA-256. Without it nobody can.
 
 - **`ServerCertFile=FILE`**, **`ServerKeyFile=FILE`**\
   The certificate and its key. With them the server offers STARTTLS.
@@ -225,6 +231,27 @@ These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
   Where the number of the server's process is, `/run/sendmail.pid` by default.
 
 Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go to the next one at once, and what no host takes is tried again later. What a host refuses for good goes back to the sender. One that refuses at the greeting or at EHLO takes no mail at all, so the next one gets it, and it goes back when all of them do. When a connection breaks after the end of the message, the host may have it, so it waits, and no other host gets it at once. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer gets it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
+
+## Logins
+
+A client that logs in may send to everybody, from wherever it comes. This opens port 587, where each client has to, to the accounts of this host:
+
+```
+    O DaemonPortOptions=Port=587, Modifier=a
+    O AuthMechanisms=PLAIN LOGIN SCRAM-SHA-256
+```
+
+The server offers it only inside TLS, so it needs a certificate. Names and passwords come from two places:
+
+- **`/etc/mail/logins`**\
+  Names for mail alone, each with a password of its own, as `--login` writes them. A line has a name, a colon, and what SCRAM-SHA-256 keeps of a password (RFC 5803), from which nobody can read it. The line Klogins hash FILE names another file. One that others can read is refused. A name that is there has only this password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
+
+- **`The accounts`**\
+  Any other name is an account of this host, with its own password, on Linux and Breenix. The rules in `/etc/pam.d/smtp`, or else `/etc/pam.d/other`, decide on Linux, and may use pam\_faillock(8). Root, accounts whose shell is not in `/etc/shells`, and those that are locked or have expired cannot log in. SCRAM-SHA-256 works only for the names in the file, since an account does not keep what it needs.
+
+A wrong login gets the same answer in each case, after three seconds, and the third one ends the connection. An address with ten of them has to wait for a minute, and for twice as long after each further one, up to an hour. This host does not wait. The system log has who logged in and who was refused, but a name that is not known only as UNKNOWN, since it can be a password.
+
+The From field of a message can name anybody, as for a client in relay-domains.
 
 ## Aliases
 
@@ -288,7 +315,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
 - **`/etc/mail/sendmail.cf`**, **`/etc/mail/authinfo`**\
   The relay, and how to sign in there. The first has the options of the mail server too.
 
-- **`/etc/mail/relay-domains`**, **`/etc/mail/access`**\
+- **`/etc/mail/relay-domains`**, **`/etc/mail/access`**, **`/etc/mail/logins`**\
   Who may send through the mail server.
 
 - **`/var/spool/mqueue`**\
@@ -301,7 +328,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
 
 Refused with an error: the modes `-ba`, `-bP`, and `-bt`, `-qG`, `-qQ`, the options `-c`, `-d`, `-D`, `-e`, `-M`, `-p`, `-P`, `-Q`, `-s`, `-T`, `-U`, and `-X`, and all other names and letters of `-O` and `-o`.
 
-The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable, virtusertable, and genericstable. In Cw and Fw, macros, other classes, programs, and tables are left out. An address with a character outside ASCII is refused. In `/etc/mail/access`, a recipient with DISCARD loses the message, and the others get it.
+A login is not bound to its TLS connection (SCRAM-SHA-256-PLUS), and a client cannot act for another user. AuthOptions and the class TrustAuthMech do not count. The mail server has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable, virtusertable, and genericstable. In Cw and Fw, macros, other classes, programs, and tables are left out. An address with a character outside ASCII is refused. In `/etc/mail/access`, a recipient with DISCARD loses the message, and the others get it.
 
 The host in DS is called itself, and never a mail exchanger of its domain. Addresses in the message's own fields get a domain and are otherwise sent as written.
 

@@ -3,11 +3,13 @@
 use crate::{
     address, exchange,
     link::{Link, Own},
+    logins::{self, Guard, Logins},
     options::{Options, Run},
     policy::{literal, Peer, Policy},
     queue::{Queue, SERVER},
     rights,
     rules::{Port, Rules},
+    sasl::Way,
     said,
     session::{self, House},
     settings::Settings,
@@ -19,10 +21,11 @@ use bu_sys::{
 };
 use bu_tls::{server::Site, Identity};
 use std::{
-    collections::VecDeque,
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
     fs::{self, File},
     io::{self, PipeReader, PipeWriter, Read, Write},
-    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::fs::MetadataExt,
@@ -38,6 +41,13 @@ const RUNNERS: usize = 10;
 const SHARE: usize = 20;
 /// How many messages may wait for one of them by name. The rest waits for a run of the queue.
 const WAITING: usize = 10_000;
+/// After how many wrong logins an address has to wait, for how long at first, which each further one
+/// doubles, and at most, when all of them are forgotten too.
+const WRONG: u32 = 10;
+const FIRST: Duration = Duration::from_secs(60);
+const LAST: Duration = Duration::from_secs(3600);
+/// Of how many addresses the server knows that.
+const KNOWN: usize = 10_000;
 
 fn log(tag: &str, text: &str) {
     let tag = format!("{tag}[{}]", std::process::id());
@@ -49,7 +59,11 @@ fn rules(set: &Options) -> io::Result<Rules> {
     let settings = Settings::read(set.settings.as_deref())?;
     match settings.wrong {
         Some(why) => Err(said(why, 78)),
-        None => settings.rules_with(set),
+        None => {
+            let rules = settings.rules_with(set)?;
+            rules.check().map_err(|why| said(why, 78))?;
+            Ok(rules)
+        }
     }
 }
 
@@ -57,13 +71,7 @@ fn rules(set: &Options) -> io::Result<Rules> {
 fn identity(rules: &Rules) -> io::Result<Option<Rc<Own>>> {
     let (certificate, key) = match (&rules.certificate, &rules.key) {
         (Some(certificate), Some(key)) => (certificate, key),
-        (None, None) => {
-            if let Some(port) = rules.doors().iter().find(|port| port.tls) {
-                let text = format!("port {} needs ServerCertFile and ServerKeyFile", port.number);
-                return Err(said(text, 78));
-            }
-            return Ok(None);
-        }
+        (None, None) => return Ok(None),
         _ => return Err(said("ServerCertFile and ServerKeyFile need each other", 78)),
     };
     let read = |path: &Path| fs::read(path).map_err(|e| address::named(path, &e));
@@ -138,6 +146,8 @@ struct Child {
     rest: Vec<u8>,
     /// Whether the pipe is over.
     over: bool,
+    /// How many wrong logins it told of.
+    wrong: u32,
 }
 
 /// Do something in a process of its own, which gets the other end of a pipe.
@@ -157,6 +167,7 @@ fn start(ip: Option<IpAddr>, what: impl FnOnce(PipeWriter)) -> io::Result<Child>
             ip,
             rest: Vec::new(),
             over: false,
+            wrong: 0,
         }),
     }
 }
@@ -173,6 +184,7 @@ impl Child {
                 while let Some(end) = self.rest.iter().position(|&b| b == b'\n') {
                     let line: Vec<u8> = self.rest.drain(..=end).collect();
                     let id = &line[..end];
+                    self.wrong += u32::from(line == logins::MARK);
                     if (1..=32).contains(&id.len()) && id.iter().all(u8::is_ascii_alphanumeric) {
                         ids.push(String::from_utf8_lossy(id).into_owned());
                     }
@@ -244,6 +256,9 @@ fn note(path: &Path) -> io::Result<()> {
 pub fn run(set: &Options, front: bool) -> io::Result<u8> {
     let rules = rules(set)?;
     identity(&rules)?;
+    if !rules.ways.is_empty() {
+        Logins::read(Settings::read(set.settings.as_deref())?.people.as_deref()).map_err(|why| said(why, 78))?;
+    }
     let root = bu_sys::user_ids().1 == 0;
     let queue = queue(set);
     queue.prepare(true).map_err(|e| address::named(&queue.directory, &e))?;
@@ -269,6 +284,7 @@ pub fn run(set: &Options, front: bool) -> io::Result<u8> {
         doors,
         children: Vec::new(),
         ids: VecDeque::new(),
+        wrong: BTreeMap::new(),
         // What waits from before gets its chance at once.
         all: true,
     }
@@ -282,6 +298,8 @@ struct Server<'a> {
     children: Vec<Child>,
     /// The messages that nobody delivers yet.
     ids: VecDeque<String>,
+    /// How many wrong logins came from an address, and when the last one did.
+    wrong: BTreeMap<IpAddr, (u32, Instant)>,
     /// Whether the whole queue is to be run.
     all: bool,
 }
@@ -328,6 +346,11 @@ impl Server<'_> {
                     child.read(&mut ids);
                 }
             }
+            let wrong: Vec<_> = self.children.iter_mut().filter(|child| child.wrong > 0).collect();
+            let wrong: Vec<_> = wrong.into_iter().filter_map(|c| Some((c.ip?, std::mem::take(&mut c.wrong)))).collect();
+            for (ip, count) in wrong {
+                self.blame(ip, count);
+            }
             self.children.retain(|child| {
                 let gone = child.is_gone();
                 if gone && running == Some(child.pid) {
@@ -356,6 +379,26 @@ impl Server<'_> {
                 }
             }
         }
+    }
+
+    /// Remember the wrong logins of an address. This host's own programs log in for many users.
+    fn blame(&mut self, ip: IpAddr, count: u32) {
+        if ip.is_loopback() {
+            return;
+        }
+        let now = Instant::now();
+        self.wrong.retain(|_, (_, last)| now.duration_since(*last) < LAST);
+        if self.wrong.len() >= KNOWN {
+            let oldest = self.wrong.iter().min_by_key(|(_, (_, last))| *last).map(|(ip, _)| *ip);
+            oldest.and_then(|ip| self.wrong.remove(&ip));
+        }
+        let known = self.wrong.entry(network(ip)).or_insert((0, now));
+        *known = (known.0.saturating_add(count), now);
+    }
+    /// Whether an address has to wait before it may try to log in again.
+    fn is_held(&self, ip: IpAddr) -> bool {
+        let known = self.wrong.get(&network(ip));
+        known.is_some_and(|(count, last)| waits(*count).is_some_and(|wait| last.elapsed() < wait))
     }
 
     /// Start processes that deliver, while there is something to do for them.
@@ -411,10 +454,11 @@ impl Server<'_> {
             return refuse(client, "Too many connections");
         }
         let (set, port) = (self.set, self.doors[at].1.clone());
+        let held = self.is_held(ip);
         let spare = client.try_clone();
         let child = start(Some(ip), |end| {
             self.leave();
-            if let Err(e) = guest(set, &port, &client, ip, end) {
+            if let Err(e) = guest(set, &port, &client, (ip, held), end) {
                 log(&set.tag, &format!("no service for {}: {}", literal(ip), bu_diag::file_error(&e)));
                 refuse(client, "Service not available");
             }
@@ -431,9 +475,55 @@ impl Server<'_> {
     }
 }
 
+/// Whoever has an address of IPv6 has all of its network.
+fn network(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(six) => Ipv6Addr::from_bits(six.to_bits() >> 64 << 64).into(),
+    }
+}
+fn waits(count: u32) -> Option<Duration> {
+    let more = count.checked_sub(WRONG)?;
+    Some(FIRST.saturating_mul(1 << more.min(10)).min(LAST))
+}
+
+/// Who hears the logins of a client, if there are any at this port. `held` says that the client has to
+/// wait for the next one.
+fn guard(set: &Options, rules: &Rules, port: &Port, ip: IpAddr, held: bool, end: &PipeWriter) -> io::Result<session::Door> {
+    let mut door = session::Door {
+        ways: rules.ways.clone(),
+        closed: port.closed,
+        held,
+        guard: RefCell::new(None),
+    };
+    if !port.logins || rules.certificate.is_none() {
+        door.ways.clear();
+    }
+    if door.ways.is_empty() || held {
+        return Ok(door);
+    }
+    let from = literal(ip);
+    match Logins::read(Settings::read(set.settings.as_deref())?.people.as_deref()) {
+        Ok(logins) => {
+            // Only the file has what SCRAM needs.
+            door.ways.retain(|way| *way != Way::Scram || !logins.is_empty());
+            let tell = |text: &str| log(&set.tag, &format!("{text}, relay={from}"));
+            door.guard = RefCell::new(Some(Guard::start(logins, ip, &tell, end.try_clone()?)?));
+        }
+        Err(why) => log(&set.tag, &format!("no logins: {why}")),
+    }
+    Ok(door)
+}
+
 /// Serve a client, in a process of its own. The files are read again, so that a change of them
 /// counts for the next client.
-fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWriter) -> io::Result<()> {
+fn guest(
+    set: &Options,
+    port: &Port,
+    client: &TcpStream,
+    (ip, held): (IpAddr, bool),
+    end: PipeWriter,
+) -> io::Result<()> {
     let rules = rules(set)?;
     let own = identity(&rules)?;
     client.set_nonblocking(false)?;
@@ -444,6 +534,7 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
     let site = address::Site::read(set.aliases.as_deref(), &Settings::read(set.settings.as_deref())?)?;
     let policy = Policy::read();
     let queue = queue(set);
+    let door = guard(set, &rules, port, ip, held, &end)?;
     receiver(&queue)?;
     if port.tls {
         link.limit = rules.command;
@@ -454,7 +545,8 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
         rules: &rules,
         policy,
         queue: &queue,
-        door: client.local_addr().ok().map(|near| near.ip().to_canonical()),
+        near: client.local_addr().ok().map(|near| near.ip().to_canonical()),
+        door,
         own: own.filter(|_| port.upgrade),
         tag: &set.tag,
         accepted: &|id| {
@@ -466,7 +558,10 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
     };
     session::serve(&house, named(ip), &mut link);
     // An end with unread bytes would take the last answer back from the client.
-    client.shutdown(std::net::Shutdown::Write)?;
+    if client.shutdown(std::net::Shutdown::Write).is_err() {
+        // The client is gone already.
+        return Ok(());
+    }
     client.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut rest = [0; 4096];
     let mut most = 256;
@@ -506,7 +601,7 @@ pub fn stand(set: &Options) -> io::Result<u8> {
         };
         let ip = from.ip().to_canonical();
         let mut child = start(Some(ip), |end| {
-            if let Err(e) = guest(set, &port, &client, ip, end) {
+            if let Err(e) = guest(set, &port, &client, (ip, false), end) {
                 log(&set.tag, &format!("no service: {}", bu_diag::file_error(&e)));
             }
         })?;
@@ -525,7 +620,8 @@ pub fn stand(set: &Options) -> io::Result<u8> {
         site: &service.site,
         rules: &rules,
         policy: Ok(Policy::default()),
-        door: None,
+        near: None,
+        door: session::Door::default(),
         queue: &service.queue,
         own: None,
         tag: &set.tag,
@@ -545,4 +641,19 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     session::serve(&house, peer, &mut link);
     service.close();
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrong_logins_of_an_address() {
+        assert_eq!([0, 9, 10, 11, 15, 16, u32::MAX].map(|n| waits(n).map(|wait| wait.as_secs())),
+            [None, None, Some(60), Some(120), Some(1920), Some(3600), Some(3600)]);
+        let ip = |text: &str| network(text.parse().unwrap());
+        assert_eq!(ip("2001:db8:1:2:3::4"), ip("2001:db8:1:2::9"));
+        assert_ne!(ip("2001:db8:1:3::4"), ip("2001:db8:1:2::4"));
+        assert_ne!(ip("192.0.2.1"), ip("192.0.2.2"));
+    }
 }

@@ -298,7 +298,15 @@ fn a_run_that_ends_loses_no_report() {
                 service.open.take();
                 busy.store(false, Ordering::SeqCst);
                 for _ in 0..2 {
-                    folder.service(relay.port).run(&Run::default()).unwrap();
+                    let service = folder.service(relay.port);
+                    // Another test that starts a program at this moment has the locks too, until
+                    // that program runs.
+                    for id in service.queue.list().unwrap() {
+                        while matches!(service.queue.take(&id), Ok(None)) {
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                    }
+                    service.run(&Run::default()).unwrap();
                 }
                 let got = relay.got.lock().unwrap().clone();
                 let case = format!("{to:?}, {wait}, the end after {writes}: {got}");

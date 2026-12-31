@@ -3,15 +3,19 @@ use crate::{
     address::{Recipient, Site},
     exchange::{self, Said},
     link::{Body, Link, Odd, Own, Trouble},
+    logins::{self, Answer, Guard},
     message, moment, options,
     policy::{literal, Peer, Policy, Verdict},
     queue::{self, Envelope, Had, Queue},
     relay::Reply,
     rules::Rules,
+    sasl::Way,
     saved::Saved,
     seconds, DATE,
 };
+use bu_dns::text::{base64, unbase64};
 use std::{
+    cell::RefCell,
     io::{self, Write},
     net::IpAddr,
     rc::Rc,
@@ -24,6 +28,19 @@ const COMMAND: usize = 2048;
 /// How long a client may stay without a message that is taken.
 const STAY: Duration = Duration::from_secs(3600);
 
+/// The logins at a port.
+#[derive(Default)]
+pub struct Door {
+    /// The ways to log in, or none.
+    pub ways: Vec<Way>,
+    /// Whether nobody sends without a login.
+    pub closed: bool,
+    /// Whether this client has to wait before the next one.
+    pub held: bool,
+    /// Who hears them, or nobody when something is wrong with the logins here.
+    pub guard: RefCell<Option<Guard>>,
+}
+
 /// What the server knows before the first word.
 pub struct House<'a> {
     pub site: &'a Site,
@@ -31,7 +48,8 @@ pub struct House<'a> {
     pub policy: Result<Policy, Reply>,
     pub queue: &'a Queue,
     /// The address that the client reached.
-    pub door: Option<IpAddr>,
+    pub near: Option<IpAddr>,
+    pub door: Door,
     /// The certificate for STARTTLS.
     pub own: Option<Rc<Own>>,
     pub tag: &'a str,
@@ -85,6 +103,8 @@ struct Session<'a> {
     /// What the client calls itself, and whether it did so with EHLO.
     hello: Option<Vec<u8>>,
     modern: bool,
+    /// Who logged in.
+    login: Option<String>,
     letter: Option<Letter>,
     wrong: usize,
     strangers: usize,
@@ -105,6 +125,7 @@ pub fn serve(house: &House<'_>, peer: Peer, link: &mut Link) {
         client,
         hello: None,
         modern: false,
+        login: None,
         letter: None,
         wrong: 0,
         strangers: 0,
@@ -177,11 +198,11 @@ impl Session<'_> {
                 b"VRFY" => self.verify(rest)?,
                 b"EXPN" => self.say(502, "5.7.0 Sorry, we do not allow this operation")?,
                 b"HELP" => {
-                    let known = "HELO EHLO MAIL RCPT DATA RSET NOOP QUIT HELP VRFY STARTTLS";
+                    let known = "HELO EHLO MAIL RCPT DATA RSET NOOP QUIT HELP VRFY STARTTLS AUTH";
                     self.lines(214, &[format!("2.0.0 {known}"), "2.0.0 End of HELP info".into()])?;
                 }
                 b"STARTTLS" => self.secure(rest)?,
-                b"AUTH" => self.say(503, "5.3.3 AUTH not available")?,
+                b"AUTH" => self.login(rest)?,
                 // A web page or a proxy speaks to a server that was not meant.
                 b"GET" | b"POST" | b"CONNECT" | b"USER" | b"PUT" | b"OPTIONS" if self.hello.is_none() => {
                     let peer = self.peer.shown();
@@ -234,6 +255,12 @@ impl Session<'_> {
             if self.house.own.is_some() && !self.link.is_secure() {
                 lines.push("STARTTLS".into());
             }
+            let ways = &self.house.door.ways;
+            // A password never goes over an open connection, and nobody is asked for one there.
+            if self.link.is_secure() && self.login.is_none() && !ways.is_empty() {
+                let ways: Vec<_> = ways.iter().map(|way| way.name()).collect();
+                lines.push(format!("AUTH {}", ways.join(" ")));
+            }
             lines.push("HELP".into());
         }
         self.lines(250, &lines)?;
@@ -262,6 +289,99 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Whether this client may send to everybody.
+    fn is_trusted(&self) -> bool {
+        self.client == Ok(Verdict::Relay) || self.login.is_some()
+    }
+
+    /// AUTH (RFC 4954): the client proves who it is.
+    fn login(&mut self, rest: &[u8]) -> Step {
+        let door = &self.house.door;
+        let mut words = rest.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        let way = words.next().and_then(Way::of).filter(|way| door.ways.contains(way));
+        let (first, more) = (words.next(), words.next());
+        let first = match first {
+            Some(b"=") => Some(Some(Vec::new())),
+            Some(text) => decode(text).map(Some),
+            None => Some(None),
+        };
+        let refusal = match (way, &first) {
+            _ if door.ways.is_empty() => (503, "5.3.3 AUTH not available"),
+            _ if !self.link.is_secure() => (504, "5.5.4 AUTH needs TLS: say STARTTLS first"),
+            _ if self.hello.is_none() || !self.modern => (503, "5.0.0 Polite people say EHLO first"),
+            _ if self.login.is_some() => (503, "5.5.0 Already Authenticated"),
+            _ if self.letter.is_some() => (503, "5.5.0 AUTH not permitted during a mail transaction"),
+            _ if door.held => (454, "4.7.0 Too many failed logins, try again later"),
+            (None, _) => (504, "5.5.4 AUTH mechanism not available"),
+            (_, None) => (501, "5.5.2 cannot decode the AUTH parameter"),
+            _ if more.is_some() => (501, "5.5.2 Syntax error in AUTH"),
+            _ => (0, ""),
+        };
+        let (Some(way), Some(mut first), (0, _)) = (way, first, refusal) else {
+            self.wrong += usize::from(refusal.0 != 454);
+            self.say(refusal.0, refusal.1)?;
+            return Ok(());
+        };
+        let mut guard = self.house.door.guard.take();
+        let gone = || io::Error::other("nobody hears logins");
+        let mut answer = guard.as_mut().map_or_else(|| Err(gone()), |guard| guard.begin(way));
+        let mut text = Vec::new();
+        loop {
+            let ask = match answer {
+                Ok(Answer::Ask(ask)) => ask,
+                Ok(Answer::Done(name)) => {
+                    let (way, peer) = (way.name(), self.peer.shown());
+                    self.log(&format!("login: user={}, mech={way}, relay={peer}", clean(name.as_bytes())));
+                    self.login = Some(name);
+                    self.say(235, "2.7.0 Authentication successful")?;
+                    return Ok(());
+                }
+                Ok(Answer::No) => {
+                    self.say(535, "5.7.8 Authentication failed")?;
+                    break;
+                }
+                Ok(Answer::Never) => {
+                    self.say(535, "5.7.8 Authentication failed")?;
+                    return Err(End::Said(421, "4.7.0 Too many failed logins; closing connection".into()));
+                }
+                Ok(Answer::Damaged) => {
+                    self.wrong += 1;
+                    self.say(501, "5.5.2 Authentication exchange is damaged")?;
+                    break;
+                }
+                Err(e) => {
+                    self.log(&format!("no logins: {}", bu_diag::file_error(&e)));
+                    self.wrong += 1;
+                    self.say(454, "4.7.0 Temporary authentication failure")?;
+                    return Ok(());
+                }
+            };
+            let said = match first.take() {
+                Some(first) => first,
+                None => {
+                    write!(self.link, "334 {}\r\n", base64(&ask))?;
+                    if !crate::link::line(self.link, self.peer.ip.is_some(), logins::LONGEST, &mut text)? {
+                        return Err(End::Said(500, "5.5.6 Authentication exchange line is too long".into()));
+                    }
+                    if text == b"*" {
+                        self.wrong += 1;
+                        self.say(501, "5.0.0 AUTH aborted")?;
+                        break;
+                    }
+                    let Some(said) = decode(&text) else {
+                        self.wrong += 1;
+                        self.say(501, "5.5.2 cannot decode the AUTH response")?;
+                        break;
+                    };
+                    said
+                }
+            };
+            answer = guard.as_mut().map_or_else(|| Err(gone()), |guard| guard.answer(&said));
+        }
+        self.house.door.guard.replace(guard);
+        Ok(())
+    }
+
     fn mail(&mut self, rest: &[u8]) -> Result<Letter, Reply> {
         let rules = self.house.rules;
         if self.hello.is_none() && rules.privacy.hello {
@@ -269,6 +389,9 @@ impl Session<'_> {
         }
         if self.letter.is_some() {
             return Err(no(503, "5.5.0 Sender already specified"));
+        }
+        if self.house.door.closed && self.login.is_none() {
+            return Err(no(530, "5.7.0 Authentication required"));
         }
         let (address, words) = path(rest, b"FROM:")?;
         let mut letter = Letter {
@@ -309,6 +432,13 @@ impl Session<'_> {
                         return Err(no(501, text));
                     }
                     letter.key = value.to_vec();
+                }
+                // Who logged in where the message came from (RFC 4954, section 5). Nothing here
+                // depends on it, and it goes no further.
+                b"AUTH" if !self.house.door.ways.is_empty() && self.link.is_secure() => {
+                    if value != b"<>" && (value.is_empty() || !options::xtext(value)) {
+                        return Err(no(501, "5.5.4 Syntax error in AUTH parameter value"));
+                    }
                 }
                 _ => return Err(unknown(&name)),
             }
@@ -396,8 +526,8 @@ impl Session<'_> {
             }
         }
         // The address of this host that the client reached is this host.
-        let door = self.house.door.map(|ip| format!("@{}", literal(ip)).into_bytes());
-        let address = match door.and_then(|door| address.to_ascii_lowercase().strip_suffix(&door.to_ascii_lowercase()[..]).map(<[u8]>::len)) {
+        let near = self.house.near.map(|ip| format!("@{}", literal(ip)).into_bytes());
+        let address = match near.and_then(|near| address.to_ascii_lowercase().strip_suffix(&near.to_ascii_lowercase()[..]).map(<[u8]>::len)) {
             Some(size) => [&address[..=size], &site.host].concat(),
             None => address,
         };
@@ -452,10 +582,14 @@ impl Session<'_> {
             Some(Verdict::Discard) => keep = false,
             _ => {}
         }
-        if client == Verdict::Relay {
+        if client == Verdict::Relay || self.login.is_some() {
             return Ok(keep);
         }
-        if !local && wanted != Some(Verdict::Relay) {
+        // Another server could read a way to somebody else in the name, and this one would have
+        // opened that way for a stranger.
+        let at = to.iter().rposition(|&b| b == b'@').unwrap_or(to.len());
+        let odd = to[..at].iter().any(|b| b"%!@".contains(b));
+        if !local && (odd || wanted != Some(Verdict::Relay)) {
             let text = match self.peer.ip.filter(|_| self.peer.name.is_some() && !self.peer.sure) {
                 Some(ip) => format!("5.7.1 Relaying denied. IP name possibly forged {}", literal(ip)),
                 None => "5.7.1 Relaying denied".into(),
@@ -503,7 +637,9 @@ impl Session<'_> {
         let strict = self.peer.ip.is_some();
         let created = seconds();
         let id = queue::id(created)?;
+        // RFC 3848.
         let way = match (self.modern, self.link.is_secure()) {
+            (true, true) if self.login.is_some() => "ESMTPSA",
             (true, true) => "ESMTPS",
             (true, false) => "ESMTP",
             (false, _) => "SMTP",
@@ -512,6 +648,7 @@ impl Session<'_> {
             0 => u64::MAX,
             most => most,
         };
+        let trusted = self.is_trusted();
         let mut refused = None;
         let mut body = Body::new(&mut *self.link, strict);
         let head = body.header()?;
@@ -532,7 +669,7 @@ impl Session<'_> {
         };
         let hops = mail.count(b"received");
         // Only the names of this host's own users go without a domain.
-        if self.client == Ok(Verdict::Relay) {
+        if trusted {
             mail.complete(&site.host);
         }
         let from = match (&self.peer.user, &self.hello) {
@@ -597,7 +734,9 @@ impl Session<'_> {
         }
         let (from, peer) = (clean(&letter.sender), self.peer.shown());
         let count = letter.recipients.len();
-        self.log(&format!("{id}: from=<{from}>, size={size}, nrcpts={count}, relay={peer}"));
+        let user = self.login.as_ref().map(|name| format!(", user={}", clean(name.as_bytes())));
+        let user = user.unwrap_or_default();
+        self.log(&format!("{id}: from=<{from}>, size={size}, nrcpts={count}, relay={peer}{user}"));
         if letter.recipients.is_empty() {
             self.log(&format!("{id}: discarded"));
             return Ok(Ok(id));
@@ -629,7 +768,7 @@ impl Session<'_> {
 
     fn verify(&mut self, name: &[u8]) -> Step {
         let site = self.house.site;
-        let near = self.client == Ok(Verdict::Relay) && !self.house.rules.privacy.no_verify;
+        let near = self.is_trusted() && !self.house.rules.privacy.no_verify;
         let given = clean(name);
         let Ok((address, _)) = path(name, b"") else {
             self.wrong += 1;
@@ -726,6 +865,12 @@ fn real(site: &Site, sender: &[u8]) -> Result<(), Reply> {
     } else {
         no(553, &format!("5.1.8 Domain of sender address {} does not exist", clean(sender)))
     })
+}
+
+/// What a client says in a login. Nothing but Base64 is left out of account (RFC 4954, section 4).
+fn decode(text: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(text).ok().filter(|text| !text.contains(char::is_whitespace))?;
+    unbase64(text)
 }
 
 /// Text of the client for a reply or the log, where only printable characters stay.
@@ -915,7 +1060,8 @@ mod tests {
             rules: &rules,
             policy: Ok(Policy::parse(b"friend.example\n", b"spam@x.example REJECT\n")),
             queue: &queue,
-            door: ip.parse().ok(),
+            near: ip.parse().ok(),
+            door: Door::default(),
             own: None,
             tag: "sendmail",
             accepted: &|_| Ok(()),
@@ -955,6 +1101,28 @@ mod tests {
         assert_eq!(ask("RCPT TO:<x@far.example>"), "550 221");
         assert_eq!(ask("RCPT TO:<x%far.example@localhost>"), "550 221");
         assert_eq!(ask("RCPT TO:<\"x@far.example\"@localhost>"), "550 221");
+        // This server relays for the domain. A name in which the next one can read another way is
+        // none of its people.
+        for odd in [
+            "x%far.example@friend.example",
+            "far.example!x@friend.example",
+            "\"x@far.example\"@friend.example",
+            "\"x%far.example\"@friend.example",
+            "@friend.example:x%far.example@friend.example",
+            "@friend.example,@localhost:x@far.example",
+            "x%friend.example@far.example",
+            "\"far.example!x\"@localhost",
+            "far.example!x@localhost",
+            "x%far.example",
+            "x%far.example@[192.0.2.1]",
+            "\"x@far.example\"@[192.0.2.1]",
+        ] {
+            assert_eq!(ask(&format!("RCPT TO:<{odd}>")), "550 221", "{odd}");
+        }
+        for wrong in ["x@far.example@friend.example", "x@friend.example@far.example", "x@friend.example,y@far.example"] {
+            assert_eq!(ask(&format!("RCPT TO:<{wrong}>")), "553 221", "{wrong}");
+        }
+        assert_eq!(ask("AUTH PLAIN AGFubgBzZWNyZXQ=\r\nRCPT TO:<x@far.example>"), "503 550 221");
         assert_eq!(ask("RSET\r\nMAIL FROM:<spam@x.example>\r\nRCPT TO:<ann>"), "250 250 550 221");
         let (got, _) = hold("127.0.0.1", b"HELO x\r\nMAIL FROM:<>\r\nRCPT TO:<x@far.example>\r\n", "near");
         assert_eq!(codes(&got), "220 250 250 250");

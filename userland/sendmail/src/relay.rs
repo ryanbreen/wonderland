@@ -1,7 +1,11 @@
 //! The client's side of an SMTP session (RFC 5321, sections 3, 4.1, and 4.5), over TLS if the
 //! relay has it (RFC 3207), and the login there (RFC 4954).
-use crate::settings::{Login, Settings};
+use crate::{
+    sasl::{self, Client as Proof},
+    settings::{Login, Settings},
+};
 use bu_dns::text::{base64, unbase64};
+use bu_sys::accounts::session::Secret;
 use bu_tls::{Client, Trust};
 use std::{
     io::{self, BufRead, BufReader, BufWriter, Read, Write},
@@ -329,7 +333,7 @@ impl Relay {
             .split(|b| matches!(b, b' ' | b'='))
             .map(<[u8]>::to_ascii_uppercase)
             .collect();
-        let way = ["PLAIN", "LOGIN", "CRAM-MD5"].into_iter().find(|way| {
+        let way = ["PLAIN", "LOGIN", "CRAM-MD5", "SCRAM-SHA-256"].into_iter().find(|way| {
             let is = |other: &Vec<u8>| other == way.as_bytes();
             offered.iter().any(is) && (login.ways.is_empty() || login.ways.iter().any(is))
         });
@@ -357,6 +361,9 @@ impl Relay {
             self.send(format!("AUTH PLAIN {text}").as_bytes())?;
             return self.reply();
         }
+        if way == "SCRAM-SHA-256" {
+            return self.prove_both(user, name, password);
+        }
         self.send(format!("AUTH {way}").as_bytes())?;
         let mut reply = self.reply()?;
         if way == "LOGIN" {
@@ -377,6 +384,34 @@ impl Relay {
             reply = self.reply()?;
         }
         Ok(reply)
+    }
+    /// SCRAM, in which the relay has to know the password too.
+    fn prove_both(&mut self, user: &[u8], name: &[u8], password: &[u8]) -> io::Result<Reply> {
+        let text = |text| std::str::from_utf8(text).map_err(|_| io::Error::other("a name that is not UTF-8"));
+        let odd = || io::Error::other("the relay's answer is not SCRAM");
+        let (mut proof, first) = Proof::new(text(name)?, text(user)?, sasl::nonce()?);
+        self.send(format!("AUTH SCRAM-SHA-256 {}", base64(first.as_bytes())).as_bytes())?;
+        let asked = self.reply()?;
+        if asked.code != 334 {
+            return Ok(asked);
+        }
+        let asked = unbase64(&asked.text).ok_or_else(odd)?;
+        let secret = Secret(password.to_vec());
+        let answer = proof.prove(&first, &asked, &secret).ok_or_else(odd)?;
+        self.send(base64(answer.as_bytes()).as_bytes())?;
+        let last = self.reply()?;
+        if last.code != 334 {
+            return match last.code {
+                // It is no relay that knows the password.
+                200..=299 => Err(odd()),
+                _ => Ok(last),
+            };
+        }
+        if !unbase64(&last.text).is_some_and(|last| proof.trusts(&last)) {
+            return Err(io::Error::other("the relay does not know the password"));
+        }
+        self.send(b"")?;
+        self.reply()
     }
     /// The line about an extension, if the relay has it.
     fn offer(&self, name: &[u8]) -> Option<&[u8]> {

@@ -7,6 +7,7 @@ mod daemon;
 mod exchange;
 mod link;
 mod local;
+mod logins;
 mod message;
 mod options;
 mod policy;
@@ -15,6 +16,7 @@ mod relay;
 mod report;
 mod rights;
 mod rules;
+mod sasl;
 mod saved;
 mod session;
 mod settings;
@@ -1523,6 +1525,10 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
     let Some(set) = options::read(&argv)? else {
         return Ok(0);
     };
+    if let Some(name) = &set.login {
+        let settings = Settings::read(set.settings.as_deref())?;
+        return logins::add(name, settings.people.as_deref());
+    }
     match set.mode {
         Mode::Aliases => count_aliases(set.aliases.as_deref()),
         Mode::Queue => {

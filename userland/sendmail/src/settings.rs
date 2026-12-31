@@ -37,6 +37,8 @@ pub struct Settings {
     certificate: Option<PathBuf>,
     key: Option<PathBuf>,
     logins: Option<PathBuf>,
+    /// The file with those who may log in at the mail server.
+    pub people: Option<PathBuf>,
     pub rules: Rules,
     /// More names of this host (Cw), and the files with others (Fw), each with whether it may be
     /// absent.
@@ -121,9 +123,13 @@ impl Settings {
                     let mut words = rest
                         .split(u8::is_ascii_whitespace)
                         .filter(|w| !w.is_empty());
-                    if words.next() == Some(b"authinfo") {
-                        // The type and its flags come before the file.
-                        set.logins = words.skip(1).find(|w| w[0] != b'-').and_then(path);
+                    let name = words.next();
+                    // The type and its flags come before the file.
+                    let file = words.skip(1).find(|w| w[0] != b'-').and_then(path);
+                    match name {
+                        Some(b"authinfo") => set.logins = file,
+                        Some(b"logins") => set.people = file,
+                        _ => {}
                     }
                 }
                 _ => {}
@@ -354,7 +360,7 @@ mod tests {
     /// What only the server cannot do leaves the others their mail.
     #[test]
     fn a_wrong_option_of_the_server_is_kept() {
-        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=a\nO X=1\n").unwrap();
+        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=b\nO X=1\n").unwrap();
         assert_eq!(set.rules.largest, 9);
         assert!(set.wrong.unwrap().contains("DaemonPortOptions"));
     }

@@ -167,6 +167,12 @@ Give the message to the mail server, as without them, or do what that server doe
 queue is /var/spool/mqueue, and unless a relay is named, mail for other domains goes to their mail
 servers.
 .TP
+.B \-\-login NAME
+Add a name to /etc/mail/logins, or change its password, which comes from the terminal or from
+standard input. See
+.B LOGINS
+below. The original has no such option.
+.TP
 .B \-m
 Send to the caller too when an alias names the caller, which is always done.
 .SH RELAY
@@ -205,7 +211,7 @@ there:
 .PP
 A line without a name counts for all relays that have none of their own. I: is the name that
 signs in, and U: the user to act as, if that is another one. P: is the password, and M: the
-mechanisms to use, of PLAIN, LOGIN, and CRAM-MD5. An equals sign in place of the colon means
+mechanisms to use, of PLAIN, LOGIN, CRAM\-MD5, and SCRAM\-SHA\-256. An equals sign in place of the colon means
 that the text is in Base64. R: is for a mechanism that is not here. This command reads the
 text itself, and not the table that makemap makes of it.
 .PP
@@ -237,7 +243,7 @@ owner of the queue, or of the user mail, or else nobody, if root owns it. What i
 .PP
 The server takes mail from everybody for the aliases and accounts of this host, and for
 postmaster, which means root if there is no such name. It passes mail on to other domains only for
-this host and for clients that these files name, or to domains that they name:
+this host, for clients that log in, and for clients that these files name, or to domains that they name:
 .TP
 .B /etc/mail/relay-domains
 Domains, addresses, and the first parts of addresses, one on each line. A domain stands for all
@@ -266,7 +272,10 @@ These options count, in lines such as O MaxMessageSize=10000000, or with \-O:
 .B DaemonPortOptions=NAME=VALUE, ...
 A port to wait at: Port, Addr, Family (inet or inet6), Name, and Modifier, with s for TLS from the
 first byte, S for no STARTTLS, and O for a port that the server can do without. Each such line adds
-one. The modifier a, which asks for a login, is an error.
+one. With the modifier a a client there has to log in before it sends, and with A it cannot log in.
+.TP
+.B AuthMechanisms=NAME ...
+The ways to log in, of PLAIN, LOGIN, and SCRAM\-SHA\-256. Without it nobody can.
 .TP
 .B ServerCertFile=FILE, ServerKeyFile=FILE
 The certificate and its key. With them the server offers STARTTLS.
@@ -310,6 +319,35 @@ the message over TLS, whatever its certificate says, and without TLS if that fai
 a name server's answer gets it later. A domain that is
 not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it
 to the sender at once.
+.SH LOGINS
+A client that logs in may send to everybody, from wherever it comes. This opens port 587, where each
+client has to, to the accounts of this host:
+.PP
+.nf
+    O DaemonPortOptions=Port=587, Modifier=a
+    O AuthMechanisms=PLAIN LOGIN SCRAM\-SHA\-256
+.fi
+.PP
+The server offers it only inside TLS, so it needs a certificate. Names and passwords come from two places:
+.TP
+.B /etc/mail/logins
+Names for mail alone, each with a password of its own, as \-\-login writes them. A line has a name, a
+colon, and what SCRAM\-SHA\-256 keeps of a password (RFC 5803), from which nobody can read it. The line
+Klogins hash FILE names another file. One that others can read is refused. A name that is there has only this
+password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
+.TP
+.B The accounts
+Any other name is an account of this host, with its own password, on Linux and Breenix. The rules in
+/etc/pam.d/smtp, or else /etc/pam.d/other, decide on Linux, and may
+use pam_faillock(8). Root, accounts whose shell is not in /etc/shells, and those that are locked or have expired
+cannot log in. SCRAM\-SHA\-256 works only for the names in the file, since an account does not keep what it needs.
+.PP
+A wrong login gets the same answer in each case, after three seconds, and the third one ends the
+connection. An address with ten of them has to wait for a minute, and for twice as long after each further
+one, up to an hour. This host does not wait. The system log has who logged in and who was refused, but a name
+that is not known only as UNKNOWN, since it can be a password.
+.PP
+The From field of a message can name anybody, as for a client in relay\-domains.
 .SH ALIASES
 Each line of /etc/mail/aliases, or of /etc/aliases if that does not exist, has a name, a
 colon, and addresses with commas between them. A line that starts with a blank continues
@@ -415,7 +453,7 @@ More names of this host, one on each line.
 .B /etc/mail/sendmail.cf, /etc/mail/authinfo
 The relay, and how to sign in there. The first has the options of the mail server too.
 .TP
-.B /etc/mail/relay-domains, /etc/mail/access
+.B /etc/mail/relay-domains, /etc/mail/access, /etc/mail/logins
 Who may send through the mail server.
 .TP
 .B /var/spool/mqueue
@@ -435,8 +473,8 @@ and the log names them.
 Refused with an error: the modes \-ba, \-bP, and \-bt, \-qG, \-qQ, the options \-c, \-d, \-D,
 \-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and \-X, and all other names and letters of \-O and \-o.
 .PP
-The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address
-or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of
+A login is not bound to its TLS connection (SCRAM\-SHA\-256\-PLUS), and a client cannot act for
+another user. AuthOptions and the class TrustAuthMech do not count. The mail server has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of
 its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable,
 virtusertable, and genericstable. In Cw and Fw, macros, other classes, programs, and tables are left
 out. An address with a character outside ASCII is refused. In

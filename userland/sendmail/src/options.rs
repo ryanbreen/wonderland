@@ -45,6 +45,7 @@ or else /etc/mail/sendmail.cf does.
   -O NAME=VALUE, -oXVALUE  set AliasFile (A), DeliveryMode (d), ErrorMode (e),
                  IgnoreDots (i), MeToo (m), QueueDirectory (Q), Verbose (v),
                  or an option of the mail server, by its name alone
+  --login NAME   give NAME a password for sending through the mail server
   -C FILE        read this file in place of /etc/mail/sendmail.cf
   -Ac, -Am       give the message to the mail server, or act as that server does:
                  use its queue, and send to other domains without a relay
@@ -93,6 +94,8 @@ impl Run {
 
 pub struct Options {
     pub mode: Mode,
+    /// --login: whom to give a password for mail.
+    pub login: Option<String>,
     pub run: Option<Run>,
     pub extract: bool,
     pub ignore_dot: bool,
@@ -135,6 +138,7 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
     };
     let mut set = Options {
         mode,
+        login: None,
         run: None,
         extract: false,
         ignore_dot: false,
@@ -176,6 +180,12 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
             b"--help" => {
                 writeln!(bu_sys::stdout(), "{HELP}")?;
                 return Ok(None);
+            }
+            b"--login" => {
+                let name = args.next().and_then(|name| name.to_str());
+                let name = name.ok_or_else(|| usage("--login needs a name".into()))?;
+                set.login = Some(name.into());
+                continue;
             }
             b"--" => {
                 options = false;
