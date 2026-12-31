@@ -2,9 +2,10 @@
 use crate::{message, relay::data_line};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, BufWriter, Seek, Write},
+    io::{self, BufRead, BufReader, BufWriter, Seek, SeekFrom, Write},
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
+    sync::atomic::{AtomicU32, Ordering},
     time::SystemTime,
 };
 
@@ -29,7 +30,10 @@ impl Saved {
         } else {
             PathBuf::from("/tmp")
         };
-        let path = folder.join(format!("sendmail.{}.{stamp:x}", std::process::id()));
+        // Not every clock moves on between two of them.
+        static GIVEN: AtomicU32 = AtomicU32::new(0);
+        let count = GIVEN.fetch_add(1, Ordering::Relaxed);
+        let path = folder.join(format!("sendmail.{}.{stamp:x}.{count}", std::process::id()));
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -95,6 +99,12 @@ impl Saved {
     pub fn text(&mut self) -> io::Result<BufReader<&File>> {
         self.file.rewind()?;
         Ok(BufReader::new(&self.file))
+    }
+
+    /// Write what follows the first bytes.
+    pub fn rest(&mut self, start: u64, out: &mut dyn Write) -> io::Result<()> {
+        self.file.seek(SeekFrom::Start(start))?;
+        io::copy(&mut BufReader::new(&self.file), out).map(drop)
     }
 
     /// Write the message as SMTP has it, or only its header.

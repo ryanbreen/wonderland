@@ -4,6 +4,7 @@ use crate::{
     relay::Reply,
     rights::{self, Unread},
     settings::Settings,
+    tables::{Tables, Way},
 };
 use bu_sys::accounts::{self, User};
 use std::{
@@ -149,14 +150,14 @@ fn host() -> io::Result<(Vec<u8>, Result<(), Reply>)> {
 }
 
 /// A file with names of this host, which does not need to exist, and why it cannot be read.
-fn names(path: &Path) -> (Vec<u8>, Result<(), Reply>) {
+pub fn names(path: &Path) -> (Vec<u8>, Result<(), Reply>) {
     match fs::read(path) {
         Ok(text) => (text, Ok(())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (Vec::new(), Ok(())),
         Err(e) => (Vec::new(), Err(unread(path, &e))),
     }
 }
-fn unread(path: &Path, e: &io::Error) -> Reply {
+pub fn unread(path: &Path, e: &io::Error) -> Reply {
     Reply::ours(451, &format!("4.3.0 {}", named(path, e)))
 }
 
@@ -172,6 +173,7 @@ pub struct Site {
     known: Result<(), Reply>,
     /// The aliases, or why they cannot be read, which matters only for this host's mail.
     aliases: Result<Aliases, Reply>,
+    pub tables: Tables,
 }
 
 type Aliases = BTreeMap<Vec<u8>, Vec<u8>>;
@@ -184,21 +186,8 @@ impl Site {
             others.push(host[..dot].to_vec());
         }
         // The class of names that mail for this host may use, one on a line.
-        let (mut more, mut all) = names(Path::new(NAMES));
-        for (path, optional) in &settings.lists {
-            match fs::read(path) {
-                Ok(text) => more = [&more[..], b"\n", &text].concat(),
-                Err(_) if *optional => {}
-                Err(e) => all = all.and(Err(unread(path, &e))),
-            }
-        }
-        others.extend(
-            more.split(|&b| b == b'\n')
-                .map(|line| line.split(|&b| b == b'#').next().unwrap_or_default())
-                .map(|line| line.trim_ascii().to_vec())
-                .filter(|line| !line.is_empty()),
-        );
-        others.extend(settings.names.iter().cloned());
+        let (more, all) = settings.names.read(Some(Path::new(NAMES)));
+        others.extend(more);
         let found = default_aliases();
         let path = aliases.unwrap_or(&found);
         let aliases = match fs::read(path) {
@@ -213,6 +202,7 @@ impl Site {
             others,
             known: known.and(all),
             aliases,
+            tables: Tables::read(settings),
         })
     }
 
@@ -222,14 +212,67 @@ impl Site {
             || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain))
     }
 
-    /// Whether this host has an alias or a mailbox for the name.
-    pub fn has(&self, name: &[u8]) -> Result<bool, Reply> {
-        let name = unquoted(name);
-        let key = name.to_ascii_lowercase();
-        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
-        let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
-        Ok([&key[..], &key[..detail]].iter().any(|key| aliases.contains_key(*key))
-            || mailbox(&name).is_some())
+    /// Whether this host takes mail for an address, as far as it knows, after the tables had their
+    /// say. The error is what the sender hears.
+    pub fn takes(&self, address: &[u8]) -> Result<(), Reply> {
+        match self.lead(address, &is_account)? {
+            Some(_) => Ok(()),
+            None => Err(Reply::ours(550, "5.1.1 User unknown")),
+        }
+    }
+
+    /// Where the delivery takes an address first, or none for a name that nobody here has. The error
+    /// is that of a table or of the aliases.
+    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Option<Lead>, Reply> {
+        let led = self.tables.person(address, |name| self.is_own(name))?;
+        let address = led.as_deref().unwrap_or(address);
+        // After a backslash the name means the mailbox.
+        let (last, address) = match address.strip_prefix(b"\\") {
+            Some(address) => (true, address),
+            None => (false, address),
+        };
+        let name = match self.local(address) {
+            Some(name) => unquoted(name),
+            None => match self.tables.way(address)? {
+                Some(Way::Here(name)) => unquoted(&name),
+                _ => return Ok(Some(Lead::Away(self.plain(address)))),
+            },
+        };
+        if !last {
+            let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
+            if let Some((key, _)) = alias(aliases, &name, |_| true) {
+                return Ok(Some(Lead::Alias(key)));
+            }
+        }
+        Ok(mailbox(&name, exists).map(Lead::Account))
+    }
+
+    /// The name and the domain of an address, with this host's if it has none. A domain has no case.
+    fn plain(&self, address: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let at = address.iter().rposition(|&b| b == b'@');
+        let domain = at.map_or(&self.host[..], |at| &address[at + 1..]);
+        (unquoted(&address[..at.unwrap_or(address.len())]), domain.to_ascii_lowercase())
+    }
+
+    /// Whether two addresses are those of one recipient: they have the same name, but for capitals, and
+    /// the delivery takes both to the same alias, account, or address elsewhere.
+    pub fn same(&self, one: &[u8], other: &[u8]) -> bool {
+        self.same_among(one, other, &is_account)
+    }
+    fn same_among(&self, one: &[u8], other: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> bool {
+        let (plain, other_plain) = (self.plain(one), self.plain(other));
+        // Most are two people, which is seen at once.
+        if !plain.0.eq_ignore_ascii_case(&other_plain.0) {
+            return false;
+        }
+        // One address has one way, also while nobody can say which.
+        plain == other_plain || matches!((self.lead(one, exists), self.lead(other, exists)),
+            (Ok(Some(lead)), Ok(Some(other))) if lead == other)
+    }
+
+    /// Whether virtusertable has a line for the address.
+    pub fn stands_for(&self, address: &[u8]) -> bool {
+        !matches!(self.tables.person(address, |name| self.is_own(name)), Ok(None))
     }
 
     /// Whether the address can be one of this host's.
@@ -294,33 +337,47 @@ impl Site {
 
     /// The error is that of a file that cannot be read now.
     fn follow(&self, address: &[u8], how: &Recipient, walk: &mut Walk) -> Result<(), Reply> {
+        // The tables come first. One that a line refuses, or whose table cannot be read, waits or
+        // goes back alone, and asks the table again.
+        let given = Recipient::new(address.to_vec(), how.direct);
+        let led = match self.tables.person(address, |name| self.is_own(name)) {
+            _ if how.direct || how.last => None,
+            Ok(led) => led,
+            Err(reply) => {
+                walk.add(given, Err(reply), false);
+                return Ok(());
+            }
+        };
+        let address = led.as_deref().unwrap_or(address);
         // After a backslash the name means the mailbox.
         let (last, address) = match address.strip_prefix(b"\\") {
             Some(address) => (true, address),
             None => (how.last, address),
         };
-        let Some(name) = self.local(address) else {
-            self.known.clone()?;
-            walk.add(
-                Recipient::new(address.to_vec(), true),
-                Ok(Place::Away),
-                false,
-            );
-            return Ok(());
+        let name = match self.local(address) {
+            Some(name) => unquoted(name),
+            None => {
+                self.known.clone()?;
+                match self.tables.way(address) {
+                    Ok(Some(Way::Here(name))) => name,
+                    Ok(_) => {
+                        walk.add(Recipient::new(address.to_vec(), true), Ok(Place::Away), false);
+                        return Ok(());
+                    }
+                    Err(reply) => {
+                        walk.add(given, Err(reply), false);
+                        return Ok(());
+                    }
+                }
+            }
         };
-        let name = unquoted(name);
         let direct = how.direct || last || walk.source.plain;
-        let key = name.to_ascii_lowercase();
-        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
         // A name that its own alias leads back to means the mailbox.
-        let aliases = match &self.aliases {
-            Err(reply) if !direct => return Err(reply.clone()),
-            aliases => aliases.as_ref().ok(),
+        let known = match &self.aliases {
+            _ if direct => None,
+            Err(reply) => return Err(reply.clone()),
+            Ok(aliases) => alias(aliases, &name, |key| !walk.passed.iter().any(|p| p == key)),
         };
-        let known = [&key[..], &key[..detail]].into_iter().find_map(|key| {
-            let value = aliases?.get(key)?;
-            (!direct && !walk.passed.iter().any(|p| p == key)).then(|| (key.to_vec(), value))
-        });
         if let Some((key, value)) = known {
             walk.passed.push(key);
             let shown = String::from_utf8_lossy(&name).into_owned();
@@ -347,7 +404,7 @@ impl Site {
             return Ok(());
         }
         // Alice and alice are one person when they lead to one account.
-        let Some(account) = mailbox(&name) else {
+        let Some(account) = mailbox(&name, &is_account) else {
             let place = Err(Reply::ours(550, "5.1.1 User unknown"));
             walk.add(Recipient::new(self.qualify(&name), true), place, false);
             return Ok(());
@@ -612,9 +669,32 @@ impl Found {
     }
 }
 
+/// Where the delivery takes an address first.
+#[derive(Debug, PartialEq, Eq)]
+enum Lead {
+    /// The alias with this name.
+    Alias(Vec<u8>),
+    /// The account with this name.
+    Account(Vec<u8>),
+    /// Another host: the name there, and its domain.
+    Away((Vec<u8>, Vec<u8>)),
+}
+
+/// The alias that a name means, with its value: the name itself, or without what follows a plus
+/// sign, if that alias counts.
+fn alias<'a>(aliases: &'a Aliases, name: &[u8], counts: impl Fn(&[u8]) -> bool) -> Option<(Vec<u8>, &'a Vec<u8>)> {
+    let key = name.to_ascii_lowercase();
+    let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
+    let known = |key: &[u8]| aliases.get(key).filter(|_| counts(key)).map(|value| (key.to_vec(), value));
+    known(&key).or_else(|| known(&key[..detail]))
+}
+
+fn is_account(name: &[u8]) -> bool {
+    bu_sys::acl::user_id(name).is_some()
+}
 /// The account that a name means: the name itself, in small letters, or without what
 /// follows a plus sign.
-fn mailbox(name: &[u8]) -> Option<Vec<u8>> {
+fn mailbox(name: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let small = name.to_ascii_lowercase();
     let detail = name.iter().position(|&b| b == b'+');
     let names = [name, &small, &small[..detail.unwrap_or(small.len())]];
@@ -622,12 +702,12 @@ fn mailbox(name: &[u8]) -> Option<Vec<u8>> {
     let found = names
         .iter()
         .filter(plain)
-        .find(|n| bu_sys::acl::user_id(n).is_some());
+        .find(|n| exists(n));
     found.map(|n| n.to_vec())
 }
 
 /// A local part without the quotation marks that it does not need to be found.
-fn unquoted(name: &[u8]) -> Vec<u8> {
+pub fn unquoted(name: &[u8]) -> Vec<u8> {
     let Some(inner) = name.strip_prefix(b"\"").and_then(|n| n.strip_suffix(b"\"")) else {
         return name.to_vec();
     };
@@ -740,15 +820,24 @@ fn items(value: &[u8]) -> Vec<Vec<u8>> {
 
 /// The value of an address field, with this host's name on each address that has no
 /// domain. A value that is no address list stays as it is.
-pub fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
+#[cfg(test)]
+fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
+    rewrite(value, &mut |address, whole| (!whole).then(|| [address, b"@", host].concat()))
+}
+
+/// The value of an address field, with what this makes of each address, which hears whether the
+/// address has a domain.
+pub fn rewrite(value: &[u8], what: &mut dyn FnMut(&[u8], bool) -> Option<Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::with_capacity(value.len());
-    // Where the name goes if the address turns out to have no domain.
-    let mut end = None;
+    // Where the address begins and ends, if it turns out to be one.
+    let (mut start, mut end) = (0, None);
     let (mut words, mut domain, mut angle, mut gap) = (0, false, false, false);
     let (mut quote, mut comment, mut escaped) = (None, 0, false);
-    let finish = |out: &mut Vec<u8>, end: &mut Option<usize>, plain: bool| {
-        if let Some(at) = end.take().filter(|_| plain) {
-            out.splice(at..at, [b"@", host].concat());
+    let mut finish = |out: &mut Vec<u8>, start: usize, end: &mut Option<usize>, words: usize, domain: bool| {
+        if let Some(end) = end.take().filter(|_| words == 1) {
+            if let Some(new) = what(&out[start..end], domain) {
+                out.splice(start..end, new);
+            }
         }
     };
     for &b in value {
@@ -777,7 +866,7 @@ pub fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
                     continue;
                 }
                 b',' | b';' if !angle => {
-                    finish(&mut out, &mut end, words == 1 && !domain);
+                    finish(&mut out, start, &mut end, words, domain);
                     (words, domain, gap) = (0, false, false);
                     out.push(b);
                     continue;
@@ -793,7 +882,7 @@ pub fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
                     continue;
                 }
                 b'>' => {
-                    finish(&mut out, &mut end, words == 1 && !domain);
+                    finish(&mut out, start, &mut end, words, domain);
                     // Nothing after it is an address until the next comma.
                     (words, angle) = (2, false);
                     out.push(b);
@@ -811,6 +900,7 @@ pub fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
             }
         }
         if gap || words == 0 {
+            start = out.len();
             words += 1;
             gap = false;
         }
@@ -820,7 +910,7 @@ pub fn complete(value: &[u8], host: &[u8]) -> Vec<u8> {
     if comment > 0 || angle || escaped || quote.is_some() {
         return value.to_vec();
     }
-    finish(&mut out, &mut end, words == 1 && !domain);
+    finish(&mut out, start, &mut end, words, domain);
     out
 }
 
@@ -920,6 +1010,7 @@ mod tests {
             others: vec![b"localhost".to_vec(), b"here".to_vec()],
             known: Ok(()),
             aliases: Ok(parse(aliases.as_bytes()).0),
+            tables: Tables::read(&Settings::default()),
         }
     }
 
@@ -958,6 +1049,61 @@ mod tests {
         ];
         let boxes = boxes.map(|(a, b)| (a.to_string(), b.to_string()));
         assert_eq!(resolve(&site, "all"), boxes);
+    }
+
+    /// Two addresses are one recipient only when their mail goes to one place.
+    #[test]
+    fn who_is_the_same_recipient() {
+        let mut site = site("staff: x@far.example\nlist+a: y@far.example\n");
+        let lines = "sales@here\tann\nAnn@virt.example\tbob\nzed@here\tzed@far.example\nraw@here\t\\staff\n";
+        let folder = std::env::temp_dir().join(format!("sendmail-same-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let mut set = Settings::default();
+        fs::write(folder.join("table"), lines).unwrap();
+        set.tables[1] = Some(crate::tables::Source::File(folder.join("table"), false));
+        set.hosts.names = vec![b"virt.example".to_vec()];
+        site.tables = Tables::read(&set);
+        fs::remove_dir_all(folder).unwrap();
+        let both = |name: &[u8]| [&b"Ann"[..], b"ann", b"bob", b"sales", b"staff"].contains(&name);
+        let same = |site: &Site, one: &str, other: &str| {
+            let same = site.same_among(one.as_bytes(), other.as_bytes(), &both);
+            assert_eq!(same, site.same_among(other.as_bytes(), one.as_bytes(), &both), "{one} {other}");
+            same
+        };
+        for (one, other, expected) in [
+            // Ann and ann are two accounts, and bob is one.
+            ("Ann@here", "ann@here", false),
+            ("ANN@here", "ann@here", true),
+            ("ANN@here", "Ann@here", false),
+            ("Bob@here", "bob@HERE.example", true),
+            ("\"bob\"@here", "bob", true),
+            ("Ann@here", "Ann@localhost", true),
+            ("Bob+x@here", "bob+X@here", true),
+            ("bob+x@here", "bob@here", false),
+            // An alias has no case, whoever else has the name.
+            ("Staff@here", "staff@localhost", true),
+            ("List+A@here", "list+a@here", true),
+            // A line of the table decides.
+            ("sales@here", "sales@localhost", false),
+            ("Sales@here", "sales@here", true),
+            ("Ann@virt.example", "Ann@here", false),
+            ("ann@virt.example", "Ann@virt.example", true),
+            ("zed@here", "zed@far.example", true),
+            // Another host decides itself what a name is there.
+            ("x@far.example", "x@FAR.example", true),
+            ("X@far.example", "x@far.example", false),
+            ("x@far.example", "x@here", false),
+            // Nobody has one of these names.
+            ("no@here", "No@here", false),
+            ("no@here", "no@here.example", false),
+            ("no@here", "no@HERE", true),
+        ] {
+            assert_eq!(same(&site, one, other), expected, "{one} {other}");
+        }
+        // After a backslash the alias does not count, as in the delivery.
+        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Some(Lead::Account(b"staff".to_vec())));
+        site.aliases = Err(Reply::ours(451, "4.3.0 no aliases"));
+        assert!(same(&site, "bob@here", "bob@HERE") && !same(&site, "Bob@here", "bob@here"));
     }
 
     /// Nobody of the alias gets the message, and all of it is tried again.
@@ -1001,8 +1147,8 @@ mod tests {
         // Fw names a list that has to be there, unless it says otherwise.
         for (optional, waits) in [(true, false), (false, true)] {
             let mut settings = Settings::default();
-            settings.names.push(b"other.example".to_vec());
-            settings.lists.push((folder.join("no such file"), optional));
+            settings.names.names.push(b"other.example".to_vec());
+            settings.names.lists.push((folder.join("no such file"), optional));
             let site = Site::read(None, &settings).unwrap();
             assert_eq!(site.known.is_err(), waits);
             assert!(site.is_own(b"Other.example"));
