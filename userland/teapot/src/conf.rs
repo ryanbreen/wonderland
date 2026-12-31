@@ -261,7 +261,7 @@ settings! {
     intercept_errors: bool = false;
     ignore_client_abort: bool = false;
     limit_rate: u64 = 0;
-    bind: Option<Value> = None;
+    bind: Option<(Value, bool)> = None;
     socket_keepalive: bool = false;
     force_ranges: bool = false;
     next_upstream: u16 = next::ERROR | next::TIMEOUT;
@@ -1023,6 +1023,8 @@ pub struct Main {
     pub pools: Vec<Rc<Pool>>,
     /// The clients of debug_connection.
     pub debugged: Vec<Rule>,
+    /// Whether a connection to a server can come from an address that this machine does not have.
+    pub is_transparent: bool,
 }
 /// Threads that read files.
 #[derive(Clone, Debug, PartialEq)]

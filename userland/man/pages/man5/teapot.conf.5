@@ -717,7 +717,9 @@ Go on with the server when the client has gone (default off). While auth_request
 How many bytes of an answer are read from the server in a second (default 0 for any number), with proxy_buffering on.
 .TP
 .BR proxy_bind " ADDRESS [transparent]|off"
-The address that connections to the server come from. transparent is refused.
+The address that connections to the server come from. With transparent it can be one that this system does not have, such as $remote_addr, and then the way back from the server has to lead through this system.
+Linux asks for the right CAP_NET_ADMIN or CAP_NET_RAW. teapot starts with it as root, and its workers keep CAP_NET_RAW and nothing else when they become another user.
+Without the right, a request gets 500. The kernel of Breenix does not have IP_TRANSPARENT yet, and neither does macOS, so there transparent is an error in the configuration.
 .TP
 .BR proxy_socket_keepalive " on|off, " proxy_force_ranges " on|off"
 Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
@@ -1284,8 +1286,8 @@ How long a server has to take the connection (default 60s).
 .BR proxy_next_upstream " on|off, " proxy_next_upstream_tries " NUMBER, " proxy_next_upstream_timeout " TIME"
 Whether the next server gets a client that one does not take (default on), and up to how many are asked, and for how long (default without an end).
 .TP
-.BR proxy_bind " ADDRESS|off"
-The address that the connections to servers come from.
+.BR proxy_bind " ADDRESS [transparent]|off"
+The address that the connections to servers come from, with transparent as in http.
 .TP
 .BR proxy_protocol " on|off"
 Tell the server the address of the client first, in a header of the PROXY protocol (default off).
@@ -2011,7 +2013,7 @@ of TLS: engine:, and store: except for store:file:, in ssl_certificate_key
 of ssl_conf_command: RecordPadding, VerifyMode, all that name files except DHParameters, and of proxy_ssl_conf_command and those like it DHParameters and ClientSignatureAlgorithms too, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and
 \-NoRenegotiation, \-EncryptThenMac, \-ExtendedMasterSecret, \-MiddleboxCompat, and \-AntiReplay
 .IP \(bu 2
-of proxying: engine:, and store: except for store:file:, in proxy_ssl_certificate_key, purger= in proxy_cache_path, and transparent in proxy_bind
+of proxying: engine: and store:, except for store:file:, in proxy_ssl_certificate_key, and purger= in proxy_cache_path
 .IP \(bu 2
 of upstream: the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
 .IP \(bu 2

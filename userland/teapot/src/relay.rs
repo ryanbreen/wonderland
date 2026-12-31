@@ -21,7 +21,7 @@ use crate::{
     serve::{Exchange, Outcome, Piece, Reply},
     spool::Spool,
     units,
-    upstream::{Choice, Group, Net, Peer, Socket, Start, Use},
+    upstream::{Choice, Group, Net, Peer, Rootless, Socket, Start, Use},
 };
 use bu_sys::events::Interest;
 use std::{
@@ -299,8 +299,17 @@ pub fn resolve(
     let host = shown(&host.to_ascii_lowercase());
     Err(format!("{host} could not be resolved ({why})"))
 }
+/// The same where this side did not get the address that it was to come from.
+fn rootless(error: &io::Error) -> Option<(Level, String)> {
+    let own = error.get_ref()?.downcast_ref::<Rootless>()?;
+    let text = format!("{own} while connecting to upstream");
+    Some((own.0, text))
+}
 /// What the log says of a server that takes no connection.
 pub fn not_connected(address: &Address, error: &io::Error) -> (Level, String) {
+    if let Some(own) = rootless(error) {
+        return own;
+    }
     let to = match address {
         Address::Local(_) => format!(" to {address}"),
         Address::Net(_) => String::new(),
@@ -1063,6 +1072,13 @@ impl Relay {
         self.inside = Some(Inside::Frames(link));
     }
     fn not_connected(&self, error: &io::Error) -> Failure {
+        if let Some(own) = rootless(error) {
+            // Another server would not get it from there either.
+            return Failure {
+                status: 500,
+                ..Failure::new(0, own.0, own.1)
+            };
+        }
         let number = self.number.unwrap_or(0);
         let address = &self.target.group.peers[number].address;
         let (level, text) = not_connected(address, error);

@@ -62,6 +62,11 @@ pub enum Setting {
     /// Acknowledge what arrived at once, and not with the next data. The system goes back to
     /// its own ways later (tcp(7)).
     QuickAck,
+    /// Come from any address, also from one that this machine does not have: IP_TRANSPARENT and
+    /// IPV6_TRANSPARENT of ip(7), or IP_BINDANY and IPV6_BINDANY of ip(4) and ip6(4) on FreeBSD.
+    /// It needs rights.
+    AnyAddress,
+    AnySixAddress,
 }
 impl Setting {
     /// The level and the option.
@@ -98,6 +103,10 @@ impl Setting {
             Self::FastOpen if linux => Some((6, 30)),
             Self::Priority if linux => Some((1, 12)),
             Self::QuickAck if cfg!(target_os = "linux") => Some((6, 12)),
+            Self::AnyAddress if linux => Some((0, 19)),
+            Self::AnySixAddress if linux => Some((41, 75)),
+            Self::AnyAddress if cfg!(target_os = "freebsd") => Some((0, 24)),
+            Self::AnySixAddress if cfg!(target_os = "freebsd") => Some((41, 64)),
             _ => None,
         }
     }
@@ -221,6 +230,15 @@ pub fn peer_user(fd: BorrowedFd<'_>) -> io::Result<u32> {
 pub fn set(fd: BorrowedFd<'_>, setting: Setting, value: i32) -> io::Result<()> {
     let (level, option) = setting.numbers().ok_or(io::ErrorKind::Unsupported)?;
     set_bytes(fd, level, option, &value.to_ne_bytes())
+}
+
+/// Let the socket come from any address of this family.
+pub fn take_any_address(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<()> {
+    let setting = match address {
+        SocketAddr::V4(_) => Setting::AnyAddress,
+        SocketAddr::V6(_) => Setting::AnySixAddress,
+    };
+    set(fd, setting, 1)
 }
 
 /// Have the close of a connection reset it, and not wait for anything: SO_LINGER, on for no

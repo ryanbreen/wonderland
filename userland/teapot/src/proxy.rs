@@ -547,11 +547,14 @@ impl Exchange {
     /// How a connection to a server begins.
     pub fn ways(&mut self, onward: &Onward, target: &Target) -> Result<Ways, String> {
         let from = match &onward.bind {
-            Some(value) => {
+            Some((value, is_transparent)) => {
                 let text = self.expand(value);
                 match text.is_empty() {
                     true => None,
-                    false => Some(crate::directives::local_address(&text)?),
+                    false => {
+                        let address = crate::directives::local_address(&text)?;
+                        Some((address, *is_transparent))
+                    }
                 }
             }
             None => None,
