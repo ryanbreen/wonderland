@@ -1,0 +1,201 @@
+//! --vacuum-size, --vacuum-files, and --vacuum-time: old files go, the oldest first. Those that
+//! journald writes to stay.
+use super::{Error, Options};
+use bu_sdjournal::Namespace;
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+/// None is no limit, as a zero is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Limits {
+    size: u64,
+    files: u64,
+    /// In microseconds.
+    age: u64,
+}
+impl Limits {
+    pub fn none(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn set(&mut self, name: &str, value: &str) -> bool {
+        let (place, found) = match name {
+            "vacuum-size" => (&mut self.size, bytes(value)),
+            "vacuum-files" => (&mut self.files, value.parse().ok()),
+            _ => {
+                let span = bu_service::when::span(value);
+                (
+                    &mut self.age,
+                    span.and_then(|span| u64::try_from(span).ok()),
+                )
+            }
+        };
+        found.map(|found| *place = found).is_some()
+    }
+}
+
+/// A size like 500M or 1.5G, with units of 1024.
+fn bytes(text: &str) -> Option<u64> {
+    let text = text.strip_suffix('B').unwrap_or(text);
+    let units = "KMGTPE";
+    let (number, power) = match text.chars().next_back().and_then(|last| units.find(last)) {
+        Some(at) => (&text[..text.len() - 1], at as u32 + 1),
+        None => (text, 0),
+    };
+    let unit = 1u64 << (10 * power);
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let (whole, part) = match number.trim_end().split_once('.') {
+        Some((whole, part)) if digits(part) => (whole, format!("0.{part}").parse::<f64>().ok()?),
+        Some(_) => return None,
+        None => (number.trim_end(), 0.),
+    };
+    if !digits(whole) {
+        return None;
+    }
+    let whole = whole.parse::<u64>().ok()?.checked_mul(unit)?;
+    whole.checked_add((part * unit as f64) as u64)
+}
+
+/// When a file that is no longer written to began, by its name: `NAME@ID-NUMBER-TIME.journal`,
+/// or `NAME@TIME-RANDOM.journal~` for one that was not closed well.
+fn begun(name: &str) -> Option<u64> {
+    let hex = |text: &str, length: usize| {
+        let good = text.len() == length && text.bytes().all(|b| b.is_ascii_hexdigit());
+        u64::from_str_radix(&text[text.len().saturating_sub(16)..], 16)
+            .ok()
+            .filter(|_| good)
+    };
+    if let Some(name) = name.strip_suffix(".journal") {
+        let parts: Vec<_> = name.rsplit_once('@')?.1.split('-').collect();
+        let [id, number, time] = parts[..] else {
+            return None;
+        };
+        hex(id, 32)?;
+        hex(number, 16)?;
+        return hex(time, 16);
+    }
+    let name = name.strip_suffix(".journal~")?;
+    let (time, random) = name.rsplit_once('@')?.1.split_once('-')?;
+    hex(random, 16)?;
+    hex(time, 16)
+}
+
+struct Old {
+    begun: u64,
+    path: PathBuf,
+    size: u64,
+}
+
+/// The old files of a folder with the oldest first, and how many others there are.
+fn look(folder: &Path) -> (Vec<Old>, u64) {
+    let (mut old, mut others) = (Vec::new(), 0);
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // A link is not followed.
+        let Some(data) = fs::symlink_metadata(entry.path())
+            .ok()
+            .filter(|data| data.is_file())
+        else {
+            continue;
+        };
+        match begun(&name) {
+            Some(begun) => old.push(Old {
+                begun,
+                path: entry.path(),
+                size: data.blocks() * 512,
+            }),
+            None => others += u64::from(name.ends_with(".journal")),
+        }
+    }
+    old.sort_by(|a, b| a.begun.cmp(&b.begun).then_with(|| a.path.cmp(&b.path)));
+    (old, others)
+}
+
+pub fn clean(o: &Options) -> Result<u8, Error> {
+    if !o.files.is_empty() || o.namespace == Namespace::All {
+        super::fail::<()>(
+            "--vacuum-size, --vacuum-files, and --vacuum-time are for whole folders.",
+        )?;
+    }
+    let now = bu_service::now() * 1000;
+    let mut status = 0;
+    for folder in o.places().folders().unwrap_or_default() {
+        if !folder.is_dir() {
+            continue;
+        }
+        let (old, others) = look(&folder);
+        let mut size: u64 = old.iter().map(|old| old.size).sum();
+        let mut count = old.len() as u64;
+        let mut freed = 0;
+        for old in old {
+            let limits = &o.limits;
+            let many = limits.files > 0 && count + others > limits.files;
+            let big = limits.size > 0 && size > limits.size;
+            let late = limits.age > 0 && now.saturating_sub(old.begun) > limits.age;
+            if !(many || big || late) {
+                break;
+            }
+            let shown = crate::safe(&old.path.display().to_string());
+            size -= old.size;
+            count -= 1;
+            match fs::remove_file(&old.path) {
+                Ok(()) => {
+                    freed += old.size;
+                    if !o.quiet {
+                        let size = bu_table::size(old.size);
+                        bu_sys::eprintln!("Deleted archived journal {shown} ({size}).");
+                    }
+                }
+                Err(e) => {
+                    let e = bu_sys::errno::reason(&e);
+                    bu_sys::eprintln!("Failed to delete archived journal {shown}: {e}");
+                    status = 1;
+                }
+            }
+        }
+        if !o.quiet {
+            let folder = crate::safe(&folder.display().to_string());
+            let size = bu_table::size(freed);
+            bu_sys::eprintln!("Vacuuming done, freed {size} of archived journals from {folder}.");
+        }
+    }
+    Ok(status)
+}
+
+#[test]
+fn sizes_and_names_are_read() {
+    for (text, size) in [
+        ("0", Some(0)),
+        ("500", Some(500)),
+        ("1K", Some(1024)),
+        ("1.5G", Some(3 << 29)),
+        ("2M", Some(2 << 20)),
+        ("2MB", Some(2 << 20)),
+        ("foo", None),
+        ("", None),
+        ("-1", None),
+        ("1.G", None),
+        ("99999999999E", None),
+    ] {
+        assert_eq!(bytes(text), size, "{text}");
+    }
+    let id = "0123456789abcdef0123456789abcdef";
+    let old = format!("system@{id}-0000000000000001-000663e75b4f8200.journal");
+    assert_eq!(begun(&old), Some(0x663e75b4f8200));
+    assert_eq!(
+        begun("user-1000@000663e75b4f8200-0123456789abcdef.journal~"),
+        Some(0x663e75b4f8200)
+    );
+    for name in [
+        "system.journal",
+        "system@x.journal",
+        "a@b-c-d.journal",
+        "x@.journal~",
+        "ü@é-ü.journal~",
+    ] {
+        assert_eq!(begun(name), None, "{name}");
+    }
+}

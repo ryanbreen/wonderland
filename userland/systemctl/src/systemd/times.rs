@@ -1,12 +1,9 @@
 //! Times and lengths of time in microseconds, as systemd.time(7) writes them.
+pub use bu_service::length as span;
 use bu_time::{Timestamp, Zone};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SECOND: u64 = 1_000_000;
-const MINUTE: u64 = 60 * SECOND;
-const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
-const MONTH: u64 = 2_629_800 * SECOND;
 
 /// How --timestamp has times shown.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -77,45 +74,6 @@ pub fn away(time: u64, now: u64) -> String {
     format!("{} {side}", distance(time, now))
 }
 
-/// A length of time with all its parts, down to `least`, a power of ten.
-pub fn span(us: u64, least: u64) -> String {
-    match us {
-        u64::MAX => return "infinity".into(),
-        0 => return "0".into(),
-        _ => {}
-    }
-    let units = [
-        (12 * MONTH, "y"),
-        (MONTH, "month"),
-        (7 * DAY, "w"),
-        (DAY, "d"),
-        (HOUR, "h"),
-        (MINUTE, "min"),
-        (SECOND, "s"),
-        (1000, "ms"),
-        (1, "us"),
-    ];
-    let mut rest = us;
-    let mut parts = Vec::new();
-    for (unit, name) in units {
-        if rest < unit || (rest < least && !parts.is_empty()) {
-            continue;
-        }
-        let (whole, below) = (rest / unit, rest % unit);
-        rest = below;
-        let fraction = below / least * least;
-        if unit < MINUTE && fraction > 0 {
-            let width = unit.ilog10() as usize;
-            let digits = format!("{fraction:0width$}");
-            let digits = &digits[..width - least.ilog10() as usize];
-            parts.push(format!("{whole}.{digits}{name}"));
-            break;
-        }
-        parts.push(format!("{whole}{name}"));
-    }
-    parts.join(" ")
-}
-
 /// A length like `5min` or `1h 30m`, where a bare number is of seconds.
 pub fn span_of(text: &str) -> Option<u64> {
     if text == "infinity" {
@@ -133,12 +91,12 @@ fn lengths_have_the_parts_of_systemd_analyze() {
         (1_500_000, "1.500000s", "1.500s"),
         (90 * SECOND, "1min 30s", "1min 30s"),
         (46_112_213_902, "12h 48min 32.213902s", "12h 48min 32.213s"),
-        (DAY, "1d", "1d"),
+        (86_400 * SECOND, "1d", "1d"),
         (u64::MAX, "infinity", "infinity"),
         (0, "0", "0"),
     ] {
         assert_eq!([span(us, 1), span(us, 1000)], [all, some]);
     }
-    assert_eq!(span_of("1h 30m"), Some(90 * MINUTE));
+    assert_eq!(span_of("1h 30m"), Some(5400 * SECOND));
     assert_eq!(span_of("soon"), None);
 }

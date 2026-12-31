@@ -1338,6 +1338,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-sdjournal"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
+ "bu-glob",
+ "bu-journal",
+ "bu-json",
+ "bu-lz4",
+ "bu-quote",
+ "bu-table",
+ "bu-time",
+ "bu-xz",
+ "bu-zstd",
+]
+
+[[package]]
 name = "bu-secret"
 version = "0.1.0"
 dependencies = [
@@ -3594,10 +3610,12 @@ dependencies = [
  "bu-page",
  "bu-pcre",
  "bu-quote",
+ "bu-sdjournal",
  "bu-service",
  "bu-sys",
  "bu-table",
  "bu-time",
+ "bu-unit",
 ]
 
 [[package]]
