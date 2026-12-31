@@ -82,38 +82,6 @@
       }
     },
     {
-      "id": "refuse-t",
-      "argv": [
-        "-t",
-        "passwd"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "refuse-h",
-      "argv": [
-        "-H",
-        "passwd"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "refuse-x",
-      "argv": [
-        "-X",
-        "passwd"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "refuse-z",
-      "argv": [
-        "-Z",
-        "passwd"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "keyword",
       "argv": [
         "-k",
@@ -1092,42 +1060,6 @@
       "source": "manual"
     },
     {
-      "id": "refuse-device",
-      "argv": [
-        "-Tps",
-        "passwd"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "refuse-preprocessor",
-      "argv": [
-        "-p",
-        "e",
-        "LAMP"
-      ],
-      "source": "manual",
-      "fixture": "library",
-      "env": {
-        "LC_ALL": "C.UTF-8",
-        "MANPATH": ".",
-        "MANWIDTH": "72"
-      }
-    },
-    {
-      "id": "equation",
-      "argv": [
-        "sums"
-      ],
-      "source": "manual",
-      "fixture": "library",
-      "env": {
-        "LC_ALL": "C.UTF-8",
-        "MANPATH": ".",
-        "MANWIDTH": "72"
-      }
-    },
-    {
       "id": "less",
       "argv": [
         "LAMP"
@@ -1656,8 +1588,223 @@
         "MANWIDTH": "72"
       }
     },
-    {"id": "pages-in-other-languages", "argv": ["-l", "man/de/man1/x.1", "man/en/man1/x.1", "man/es/man1/x.1", "man/fr/man1/x.1", "man/ja/man1/x.1", "man/man1/x.1", "man/pt_BR/man1/x.1", "man/zh_CN/man1/x.1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8", "MANWIDTH": "50"}, "fixture": "pages-in-other-languages"},
-    {"id": "device-utf8", "argv": ["-Tutf8", "LAMP"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8", "MANPATH": ".", "MANWIDTH": "60"}, "fixture": "library"},
-    {"id": "warnings", "argv": ["--warnings=mac,!char", "./x.1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8", "MANWIDTH": "60"}, "fixture": "warnings"}
+    {
+      "id": "pages-in-other-languages",
+      "argv": [
+        "-l",
+        "man/de/man1/x.1",
+        "man/en/man1/x.1",
+        "man/es/man1/x.1",
+        "man/fr/man1/x.1",
+        "man/ja/man1/x.1",
+        "man/man1/x.1",
+        "man/pt_BR/man1/x.1",
+        "man/zh_CN/man1/x.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANWIDTH": "50"
+      },
+      "fixture": "pages-in-other-languages"
+    },
+    {
+      "id": "device-utf8",
+      "argv": [
+        "-Tutf8",
+        "LAMP"
+      ],
+      "source": "gnu",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "60"
+      },
+      "fixture": "library"
+    },
+    {
+      "id": "warnings",
+      "argv": [
+        "--warnings=mac,!char",
+        "./x.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANWIDTH": "60"
+      },
+      "fixture": "warnings"
+    },
+    {
+      "id": "equation",
+      "argv": [
+        "sums"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "equation-ascii",
+      "argv": [
+        "sums"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "preprocessor-given",
+      "argv": [
+        "-p",
+        "e",
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "device-ascii",
+      "argv": [
+        "-Tascii",
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "device-latin1",
+      "argv": [
+        "-Tlatin1",
+        "sums"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "no-page-ps",
+      "argv": [
+        "-t",
+        "nothing"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "no-page-browser",
+      "argv": [
+        "-H",
+        "nothing"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "page-ps",
+      "argv": [
+        "-t",
+        "LAMP"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72",
+        "SOURCE_DATE_EPOCH": "1767323045"
+      }
+    },
+    {
+      "id": "page-html",
+      "argv": [
+        "-Thtml",
+        "sums"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72",
+        "SOURCE_DATE_EPOCH": "1767323045"
+      }
+    },
+    {
+      "id": "page-commands",
+      "argv": [
+        "-Tutf8",
+        "-Z",
+        "LAMP"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "device-unknown",
+      "argv": [
+        "-Tfoo",
+        "LAMP"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "preprocessor-unknown",
+      "argv": [
+        "-p",
+        "q",
+        "LAMP"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    }
   ]
 }

@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+sin x + cos ( 2 pi t ) + log n and exp for x if y
+.EN
+holds.

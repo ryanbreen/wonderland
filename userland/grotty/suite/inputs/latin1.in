@@ -1,0 +1,20 @@
+x T latin1
+x res 240 24 40
+x init
+p1
+x font 1 R
+x font 2 I
+x font 3 B
+x font 4 BI
+f1
+s10
+V40
+H0
+N233
+h24
+Cco
+h24
+n40 0
+x trailer
+V120
+x stop

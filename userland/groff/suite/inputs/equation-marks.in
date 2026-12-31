@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+x hat + y bar = z dot + w dotdot + v vec + u tilde + t under + s dyad
+.EN
+holds.

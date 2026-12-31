@@ -1,0 +1,9 @@
+Before.
+.TS
+l lw(24).
+word	T{
+This text is in a block that is filled to the width of its column.
+T}
+other	short
+.TE
+After.

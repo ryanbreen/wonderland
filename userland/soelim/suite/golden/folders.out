@@ -1,0 +1,10 @@
+.lf 1 stdin
+.lf 1 sub/part
+another part
+.lf 2 stdin
+.lf 1 sub/only
+only here
+.lf 3 stdin
+.lf 1 ./open
+no end of line
+.lf 4 stdin

@@ -460,9 +460,9 @@ mlkem768x25519\-sha256, sntrup761x25519\-sha512, curve25519\-sha256,
 ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, and ecdh\-sha2\-nistp521; and the signatures
 of PubkeyAcceptedAlgorithms.
 .IP
-When a list names them, sshd also has the exchanges
-diffie\-hellman\-group\-exchange\-sha256, diffie\-hellman\-group14\-sha256,
-diffie\-hellman\-group16\-sha512, and diffie\-hellman\-group18\-sha512, and for old
+When a list names them, sshd also has more exchanges:
+diffie\-hellman\-group14\-sha256, diffie\-hellman\-group16\-sha512,
+diffie\-hellman\-group18\-sha512, and diffie\-hellman\-group\-exchange\-sha256; and for old
 clients some that are weak: the ciphers aes128\-cbc, aes192\-cbc, aes256\-cbc, and
 3des\-cbc; the MACs hmac\-sha1\-96, hmac\-md5, and hmac\-md5\-96, and the
 \-etm@openssh.com form of each; the exchanges diffie\-hellman\-group14\-sha1,
@@ -530,7 +530,7 @@ PermitRootLogin no
 .fi
 .PP
 Passwords only from the network at home, and a key and a password from elsewhere:
-.IP
+.PP
 .nf
 AuthenticationMethods publickey,password publickey,keyboard\-interactive
 Match Address 192.168.1.0/24

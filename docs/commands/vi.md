@@ -74,7 +74,8 @@ endfunction
 function! s:Comment() range abort
   for row in range(a:firstline, a:lastline)
     let text = getline(row)
-    call setline(row, text =~# "^#" ? substitute(text, "^# \\?", "", "") : "# " . text)
+    let bare = substitute(text, "^# \\?", "", "")
+    call setline(row, text =~# "^#" ? bare : "# " . text)
   endfor
 endfunction
 set laststatus=2 statusline=%f\ %{Kind()}%=%l
@@ -1044,7 +1045,9 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 
   ```
   set undodir=~/.vim/undo undofile
-  if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
+  if !isdirectory(&undodir)
+    call mkdir(&undodir, "p", 0700)
+  endif
   ```
 
 ## Limits

@@ -1,0 +1,186 @@
+before 24x70 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 12 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+18|-----Info: (tea)Top, 15 lines --All-----------------------------------
+19|8 completions:
+20|(tea)*    Green     Leaves    Top
+21|Black     Index     Pot       Water
+23|-----Info: *Completions*, 4 lines --All-------------------------------
+24|Goto node:
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+23|-----Info: (tea)Top, 15 lines --All-----------------------------------
+24|Quit
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 6 19 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+23|-----Info: (tea)Top, 15 lines --All-----------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 6 48 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the pot: Pot.
+8|* Menu:
+10|* Leaves::        What to buy.
+11|* Water::         How hot.
+12|* Pot: Pot.       What to brew in.
+13|* Biscuits: (snack)Biscuits.  Another manual.
+14|* Index::         Where things are.
+23|-----Info: (tea)Top, 15 lines --All-----------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Index,  Prev: Water,  Up: Top
+3|3 Pot
+4|*****
+6|Warm the pot.
+8|Step 1.
+9|Step 2.
+10|Step 3.
+11|Step 4.
+12|Step 5.
+13|Step 6.
+14|Step 7.
+15|Step 8.
+16|Step 9.
+17|Step 10.
+18|Step 11.
+19|Step 12.
+20|Step 13.
+21|Step 14.
+22|Step 15.
+23|-----Info: (tea)Pot, 28 lines --Top-----------------------------------
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 6 visible true
+1|Next: Index,  Prev: Water,  Up: Top
+3|3 Pot
+4|*****
+6|Warm the pot.
+8|Step 1.
+9|Step 2.
+10|Step 3.
+11|Step 4.
+12|Step 5.
+13|Step 6.
+14|Step 7.
+15|Step 8.
+16|Step 9.
+17|Step 10.
+18|Step 11.
+19|Step 12.
+20|Step 13.
+21|Step 14.
+22|Step 15.
+23|-----Info: (tea)Pot, 28 lines --Top-----------------------------------
+24|M-x s
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 6 visible true
+1|23 completions:
+2|scroll-backward
+3|scroll-backward-page-only
+4|scroll-backward-page-only-set-window
+5|scroll-backward-set-window
+6|scroll-forward
+7|scroll-forward-page-only
+8|scroll-forward-page-only-set-window
+9|scroll-forward-set-window
+10|scroll-half-screen-down
+11|scroll-half-screen-up
+12|scroll-other-window
+13|scroll-other-window-backward
+14|search
+15|search-backward
+16|search-case-sensitively
+17|search-next
+18|search-previous
+19|select-reference-this-line
+20|select-visited-node
+21|set-screen-height
+22|set-variable
+23|-----Info: *Completions*, 25 lines --Top------------------------------
+24|M-x s
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 6 visible true
+1|set-screen-height
+2|set-variable
+3|show-footnotes
+4|split-window
+23|-----Info: *Completions*, 25 lines --Bot------------------------------
+24|M-x s
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 24 5 visible true
+1|Next: Index,  Prev: Water,  Up: Top
+3|3 Pot
+4|*****
+6|Warm the pot.
+8|Step 1.
+9|Step 2.
+10|Step 3.
+11|Step 4.
+12|Step 5.
+13|Step 6.
+14|Step 7.
+15|Step 8.
+16|Step 9.
+17|Step 10.
+18|Step 11.
+19|Step 12.
+20|Step 13.
+21|Step 14.
+22|Step 15.
+23|-----Info: (tea)Pot, 28 lines --Top-----------------------------------
+24|M-x
+during 24x70 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x70 cursor 1 1 visible true
+1|Next: Index,  Prev: Water,  Up: Top
+3|3 Pot
+4|*****
+6|Warm the pot.
+8|Step 1.
+9|Step 2.
+10|Step 3.
+11|Step 4.
+12|Step 5.
+13|Step 6.
+14|Step 7.
+15|Step 8.
+16|Step 9.
+17|Step 10.
+18|Step 11.
+19|Step 12.
+20|Step 13.
+21|Step 14.
+22|Step 15.
+23|-----Info: (tea)Pot, 28 lines --Top-----------------------------------
+24|Quit
+after 24x70 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

@@ -11,7 +11,6 @@ Compared with **GNU less 668**, the version in Debian 13, in 10 of its [13 test 
 >
 > - A section of more than 4096 bytes does not fit in a compiled file. lesskey says so, and writes nothing.
 > - The original adds the VALUE of += to the last variable of the file, whatever its name. Here it goes to the one that is named.
-> - less says that the osc8 actions are not available.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [The source](#the-source) · [Actions](#actions) · [Exit status](#exit-status) · [Related](#related)
 

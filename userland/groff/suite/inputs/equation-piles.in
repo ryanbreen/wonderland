@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+pile { a above b above c } = lpile { one above two } + rpile { three above four }
+.EN
+holds.

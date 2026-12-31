@@ -1,0 +1,62 @@
+.TH GROTTY 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+grotty \- print the output of troff on a terminal
+.SH SYNOPSIS
+\fBgrotty\fR [\fB\-dfho\fR] [\fB\-i\fR|\fB\-r\fR] [\fIFILE\fR...]
+.br
+\fBgrotty\fR \fB\-c\fR [\fB\-bBdfhouU\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Read the output of troff with \-Tutf8, \-Tlatin1, or \-Tascii from each FILE, or from
+standard input, and write text for a terminal. groff(1) and nroff(1) do this by
+themselves. Options for this program go through their \-P.
+.SH OPTIONS
+.TP
+\fB\-c\fR
+Show bold and underlined text by overstriking, as printers and pagers know it, and
+leave out colors and links. The default is terminal control sequences.
+.TP
+\fB\-b\fR, \fB\-u\fR
+With \-c, print bold characters once, or do not underline.
+.TP
+\fB\-B\fR, \fB\-U\fR
+With \-c, show characters that are bold and italic as bold only, or as underlined only.
+.TP
+\fB\-d\fR
+Leave out the lines that a document draws.
+.TP
+\fB\-f\fR
+End a page whose last line is empty with a form feed.
+.TP
+\fB\-h\fR
+Use tabs for wide spaces.
+.TP
+\fB\-i\fR, \fB\-r\fR
+Slant italic text, or show it in reverse, instead of underlining it.
+.TP
+\fB\-o\fR
+Print only the last of the characters in one place.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.PP
+\fB\-F\fR \fIFOLDER\fR is accepted and has no effect.
+.SH LINKS
+\eX'tty: link \fIADDRESS\fR' begins a link, and \eX'tty: link' ends it. It becomes the control sequence that
+terminals and less(1) know. The macros for manual pages use it.
+.SH "EXIT STATUS"
+0 on success, 1 after a usage error, and 3 when the input is no output of troff.
+.SH ENVIRONMENT
+.TP
+.B GROFF_NO_SGR
+When set, overstrike as with \-c.
+.SH EXAMPLES
+.EX
+troff \-Tutf8 notes.roff | grotty \-i
+.EE
+.SH LIMITS
+Only lines straight across or down are drawn. The places of other drawings stay empty.
+.SH "SEE ALSO"
+groff(1), less(1), nroff(1), troff(1)

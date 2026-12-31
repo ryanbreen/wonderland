@@ -1,0 +1,10 @@
+.lf 1 -
+.EQ
+.EN
+The value <math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup></math> and <math><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>&plus;</mo><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow></math> here.
+.EQ (1)
+<math><mrow><mrow><mo>(</mo><mfrac><mi>x</mi><msup><mi>y</mi><mn>2</mn></msup></mfrac><mo>)</mo></mrow><mo>&equals;</mo><msqrt><mi>a</mi></msqrt><mtext>&ensp;</mtext><munderover><mstyle mathsize='big'><mo>&Sigma;</mo></mstyle><mrow><mi>k</mi><mo>&equals;</mo><mn>0</mn></mrow><mi>n</mi></munderover><mfrac><msup><mi>x</mi><mi>k</mi></msup><mrow><mi>k</mi><mo>!</mo></mrow></mfrac></mrow></math>
+.EN
+.EQ
+<math><mrow><mtable columnalign='center'><mtr><mtd><mi>a</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mtable><mtr><mtd columnalign='center'><mn>1</mn></mtd><mtd columnalign='right'><mn>3</mn></mtd></mtr><mtr><mtd columnalign='center'><mn>2</mn></mtd><mtd columnalign='right'><mn>4</mn></mtd></mtr></mtable><mstyle mathvariant='bold'><mover accent='true'><mi>x</mi><mstyle mathvariant='normal'><mtext>^</mtext></mstyle></mover></mstyle><mstyle mathvariant='normal'><mtext>text</mtext></mstyle><mstyle mathvariant='normal'><mi>z</mi></mstyle></mrow></math>
+.EN

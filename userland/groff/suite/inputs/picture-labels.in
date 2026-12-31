@@ -1,0 +1,5 @@
+Before.
+.PS
+A: box "a"; move right 1; B: box "b"; line from A.e to B.w "way" above
+.PE
+After.

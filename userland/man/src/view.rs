@@ -1,7 +1,11 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
+use bu_groff::{
+    filters::{self, Context},
+    groff, macros,
+};
 use bu_man::{encoding, soelim::Expander};
-use bu_roff::{Device, Settings, Warnings};
+use bu_roff::{Device, Reach, Settings, Terminal, Warnings};
 use std::{
     fs,
     io::{self, Write},
@@ -77,6 +81,12 @@ pub struct Format {
     pub plain: bool,
     /// Which problems that the formatter finds with a page to report, if any.
     pub warnings: Option<Warnings>,
+    /// The preprocessors to run whatever the page asks for, as letters.
+    pub filters: Option<String>,
+    /// What -T calls the device, if that is no terminal.
+    pub device: Option<String>,
+    /// Stop before the device's driver.
+    pub intermediate: bool,
 }
 
 /// Why a page cannot be shown.
@@ -96,7 +106,12 @@ fn so_request(line: &[u8]) -> Option<&[u8]> {
 
 /// Put the pages that `.so` names in place of it. A page that is another name
 /// for one, such as umask(1) for builtin(1), holds nothing else.
-fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Trouble> {
+fn include(
+    page: &Page,
+    text: Vec<u8>,
+    roots: &[PathBuf],
+    reach: Reach,
+) -> Result<Vec<u8>, Trouble> {
     let mut found = false;
     let lines: Vec<_> = text
         .split(|&b| b == b'\n')
@@ -115,6 +130,7 @@ fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Tro
         command: "man",
         // A file that was given itself has names that work where it was given.
         here: page.extension.is_empty(),
+        reach,
         hierarchies: [slice::from_ref(&page.root), roots].concat(),
         root: Some(page.root.clone()),
     };
@@ -131,46 +147,70 @@ pub fn source(
     found: &Page,
     text: io::Result<Vec<u8>>,
     roots: &[PathBuf],
+    reach: Reach,
 ) -> Result<Vec<u8>, Trouble> {
-    include(found, text.map_err(Trouble::Read)?, roots)
+    let mut text = text.map_err(Trouble::Read)?;
+    // The mark of an editor says only that the text is in UTF-8, which is tried first anyway.
+    // Before the first line, it would hide what that one asks for.
+    if text.starts_with(b"\xef\xbb\xbf") {
+        text.drain(..3);
+    }
+    include(found, text, roots, reach)
 }
 
-/// The program that a page asks for with a first line such as `'\" te`, if
-/// it is not one that the formatter does the work of. The page then has text
-/// that is only its source.
-pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
-    let line = source.split(|&b| b == b'\n').next()?;
-    let line = line.strip_prefix(b"'\\\" ")?;
+/// The preprocessors that a page asks for with a first line such as `'\" te`.
+pub fn requested(source: &[u8]) -> String {
+    let line = source.split(|&b| b == b'\n').next().unwrap_or_default();
+    let line = line.strip_prefix(b"'\\\" ").unwrap_or_default();
     // An editor's settings, such as `-*- coding: UTF-8 -*-`, are no request.
     let settings = line.windows(3).position(|mark| mark == b"-*-");
     let mut words = line[..settings.unwrap_or(line.len())].split(u8::is_ascii_whitespace);
-    let letters = words.find(|word| !word.is_empty())?;
-    letters.iter().find_map(|letter| match letter {
-        b'e' => Some("eqn"),
-        b'g' => Some("grap"),
-        b'p' => Some("pic"),
-        b'r' => Some("refer"),
-        b'v' => Some("vgrind"),
+    let letters = words.find(|word| !word.is_empty()).unwrap_or_default();
+    String::from_utf8_lossy(letters).into_owned()
+}
+
+/// The first of the preprocessors that is not here. Without it, some of a page is shown as
+/// its source.
+pub fn missing(letters: &str) -> Option<&'static str> {
+    letters.chars().find_map(|letter| match letter {
+        'g' => Some("grap"),
+        'r' => Some("refer"),
+        'v' => Some("vgrind"),
         _ => None,
     })
 }
 
 /// The formatted text of a page, which is in the set `assumed` if it is not in UTF-8
-/// and does not say what it is in. `language` is that of its folder.
+/// and does not say what it is in. `language` is that of its folder. The second value is
+/// false when a preprocessor has failed.
 pub fn format(
     source: &[u8],
     assumed: &str,
     language: Option<(String, String)>,
+    reach: Reach,
     how: &Format,
-) -> Result<Vec<u8>, Trouble> {
+) -> Result<(Vec<u8>, bool), Trouble> {
+    let device = how.encoding.device;
+    let asked = how.filters.clone().unwrap_or_else(|| requested(source));
+    let mut letters: String = asked.chars().filter(|c| matches!(c, 'e' | 'p')).collect();
+    if !device.is_terminal() || letters.contains('e') {
+        letters.push('t');
+    }
     let mut settings = Settings {
-        device: how.encoding.device,
+        device,
+        macros: macros::of(device),
+        intermediate: how.intermediate || how.device.is_some(),
         plain: how.plain,
         // As nroff(1) has it, for pagers that color overstruck text.
-        overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+        terminal: Terminal {
+            overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+            ..Terminal::default()
+        },
         man: true,
         mandoc: true,
-        tables: true,
+        reach: reach.clone(),
+        // Those of the other devices, and those with equations, are from tbl.
+        tables: device.is_terminal() && !letters.contains('e'),
         warnings: how.warnings.clone().unwrap_or_default(),
         ..Settings::default()
     };
@@ -190,22 +230,37 @@ pub fn format(
     if !how.justify {
         settings.strings.push(("AD".into(), "l".into()));
     }
-    // The formatter has the page from man, and its messages say so.
-    let document = ("<standard input>".into(), encoding::detect(source, assumed));
     let mut problems: Box<dyn Write> = if how.warnings.is_some() {
         Box::new(bu_sys::messages().lock())
     } else {
         Box::new(io::sink())
     };
-    let (text, complete) = bu_roff::nroff(&settings, &[document], &mut problems);
+    // The formatter has the page from man, and its messages say so.
+    let name = "<standard input>";
+    let mut text = encoding::detect(source, assumed);
+    let mut fine = true;
+    if !letters.is_empty() {
+        let context = Context {
+            device,
+            reach: reach.clone(),
+            ..Context::default()
+        };
+        (text, fine) = filters::apply(&letters, &context, name, &text, &mut problems);
+    }
+    let (text, complete) = bu_roff::nroff(&settings, &[(name.into(), text)], &mut problems);
     if !complete {
         return Err(Trouble::Page("the formatter stopped before its end"));
     }
     if text.trim_ascii().is_empty() {
         return Err(Trouble::Page("this page has no text to show"));
     }
+    if let Some(name) = how.device.as_deref().filter(|_| !how.intermediate) {
+        return groff::document(name, text, &reach, &mut problems)
+            .map(|text| (text, fine))
+            .ok_or(Trouble::Page("it cannot be turned into a document"));
+    }
     match &how.encoding.convert {
-        None => Ok(text),
+        None => Ok((text, fine)),
         Some(set) => encoding::convert(
             &text,
             &["UTF-8"],
@@ -213,22 +268,29 @@ pub fn format(
             encoding::Missing::Approximate,
             |_| (),
         )
+        .map(|text| (text, fine))
         .map_err(|_| Trouble::Page("its text cannot be converted to that character set")),
     }
 }
 
 /// Leave one blank line of each run of them, as the reference does.
-pub fn squeeze(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
+pub fn squeeze(mut text: Vec<u8>) -> Vec<u8> {
+    let (mut from, mut to) = (0, 0);
     let mut blank = false;
-    for line in text.split_inclusive(|&b| b == b'\n') {
-        let empty = line.trim_ascii().is_empty();
+    while from < text.len() {
+        let rest = &text[from..];
+        let end = rest.iter().position(|&b| b == b'\n');
+        let length = end.map_or(rest.len(), |end| end + 1);
+        let empty = rest[..length].trim_ascii().is_empty();
         if !(empty && blank) {
-            out.extend_from_slice(line);
+            text.copy_within(from..from + length, to);
+            to += length;
         }
         blank = empty;
+        from += length;
     }
-    out
+    text.truncate(to);
+    text
 }
 
 /// Whether a path names a file that is not a directory.

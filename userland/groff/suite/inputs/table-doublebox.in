@@ -1,0 +1,8 @@
+Before.
+.TS
+doublebox;
+l l.
+one	two
+three	four
+.TE
+After.

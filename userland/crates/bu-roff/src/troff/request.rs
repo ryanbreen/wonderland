@@ -1,15 +1,36 @@
 //! The requests of groff(7).
 use super::{
-    input::{text, Item, Kind, Tok},
+    input::{Item, Kind, Text, Tok},
     layout::{quantum, Env},
     locale,
     page::Diversion,
-    Fault, Name, Node, Troff, HORIZONTAL, VERTICAL,
+    Fault, Name, Node, Troff, HORIZONTAL,
 };
 use crate::hyphen;
 
 /// Every request that does something here.
 pub(crate) const REQUESTS: &[&str] = &[
+    "asciify",
+    "bd",
+    "close",
+    "cs",
+    "devicem",
+    "fschar",
+    "fzoom",
+    "hcode",
+    "linetabs",
+    "output",
+    "psbb",
+    "rfschar",
+    "tkf",
+    "trin",
+    "trnt",
+    "unformat",
+    "vpt",
+    "warn",
+    "write",
+    "writec",
+    "writem",
     "ab",
     "ad",
     "af",
@@ -38,6 +59,20 @@ pub(crate) const REQUESTS: &[&str] = &[
     "continue",
     "cu",
     "da",
+    "defcolor",
+    "device",
+    "fam",
+    "fchar",
+    "fp",
+    "fspecial",
+    "kern",
+    "lg",
+    "ps",
+    "pvs",
+    "schar",
+    "special",
+    "sty",
+    "uf",
     "de",
     "de1",
     "di",
@@ -138,51 +173,21 @@ pub(crate) const REQUESTS: &[&str] = &[
 
 /// Requests for what a terminal cannot show or this formatter need not do.
 pub(crate) const IGNORED: &[&str] = &[
-    "asciify",
     "backtrace",
-    "bd",
     "brnl",
     "brpnl",
     "cp",
-    "cs",
-    "defcolor",
-    "device",
-    "devicem",
-    "fam",
-    "fchar",
-    "fp",
-    "fschar",
-    "fspecial",
-    "fzoom",
-    "hcode",
     "hpf",
     "hpfa",
     "hpfcode",
-    "kern",
-    "lg",
-    "linetabs",
-    "output",
     "pev",
     "pm",
     "pnr",
-    "ps",
-    "psbb",
     "ptr",
     "sizes",
-    "special",
     "spreadwarn",
-    "sty",
-    "tkf",
-    "trin",
-    "trnt",
     "troff",
-    "uf",
-    "unformat",
-    "vpt",
-    "warn",
     "warnscale",
-    "writec",
-    "writem",
 ];
 
 impl Troff<'_> {
@@ -193,6 +198,10 @@ impl Troff<'_> {
         while self.fault.is_none() {
             if start {
                 self.touched = false;
+                // What the last line kept counts too.
+                if !self.pay(0) {
+                    return;
+                }
             }
             self.next();
             if start && self.touched {
@@ -332,6 +341,9 @@ impl Troff<'_> {
         let mut name = String::new();
         while let Tok::Char(c) | Tok::Quoted(c) = self.tok {
             name.push(c);
+            if !self.hold {
+                self.plain_run(|c| c > ' ', |c| name.push(c));
+            }
             self.next();
         }
         name
@@ -354,7 +366,7 @@ impl Troff<'_> {
         value
     }
 
-    fn rest_text(&mut self) -> String {
+    pub(crate) fn rest_text(&mut self) -> String {
         plain(&self.rest())
     }
 
@@ -367,7 +379,10 @@ impl Troff<'_> {
 
     fn dispatch(&mut self) {
         let name = self.bare_word();
-        if name == "TS" && self.settings.tables {
+        // tbl(1) of this project leaves a terminal's tables to this formatter.
+        if name == "TS" && self.settings.tables
+            || name == "tbl*set" && self.dev.tty && !self.is_web()
+        {
             if !self.ended() {
                 self.arguments();
             }
@@ -403,7 +418,7 @@ impl Troff<'_> {
             None => {
                 let start: String = name.chars().take(2).collect();
                 let joined = name.chars().count() > 2 && self.names.contains_key(&start);
-                if joined && self.settings.warnings.has("space") {
+                if joined && self.warnings.has("space") {
                     if self.unknown.insert(format!("mac {name}")) {
                         let about = format!("(possibly missing space after '{start}')");
                         self.warn("space", &format!("macro '{name}' not defined {about}"));
@@ -441,13 +456,63 @@ impl Troff<'_> {
     }
 
     fn request(&mut self, name: &str) {
+        // A trap that the break before one of these springs runs after the request.
+        let waits = matches!(name, "sp" | "fi" | "nf" | "in" | "ti" | "ce" | "rj" | "po");
+        if waits && self.deferred.is_none() {
+            self.deferred = Some(Vec::new());
+            self.perform(name);
+            self.skip_line();
+            for name in self.deferred.take().unwrap_or_default().iter().rev() {
+                self.spring(name);
+            }
+            return;
+        }
         self.perform(name);
         if !self.hold {
             self.skip_line();
         }
     }
 
+    /// An optional distance in the steps of a device. One relative to `old` is rounded
+    /// before it is added.
+    fn distance(&mut self, scale: char, old: i64, unit: i64) -> Option<i64> {
+        self.skip_spaces();
+        let relative = matches!(self.tok, Tok::Char('+' | '-'));
+        let new = self.optional(scale, old)?;
+        Some(if relative {
+            old + quantum(new - old, unit)
+        } else {
+            quantum(new, unit)
+        })
+    }
+
+    /// `.nr`
+    fn assign(&mut self) {
+        let name = self.word();
+        self.skip_spaces();
+        if name.is_empty() || self.ended() {
+            return;
+        }
+        let old = self.value(&name);
+        if let Some(value) = self.number_from('u', Some(old)) {
+            self.set_register(&name, value);
+            if let Some(step) = self.optional('u', 0) {
+                self.set_step(&name, step);
+            }
+        }
+    }
+
     fn perform(&mut self, name: &str) {
+        if name == "nr" {
+            return self.assign();
+        }
+        // Most requests in a text are these, and leave the characters as they are.
+        if !matches!(
+            name,
+            "" | "br" | "sp" | "ti" | "in" | "ne" | "ft" | "ps" | "ds" | "if" | "ie" | "el"
+        ) {
+            self.ready.forget();
+        }
         match name {
             "" => (),
             "br" if self.in_link() => self.break_link(),
@@ -461,7 +526,7 @@ impl Troff<'_> {
                 let n = if self.ended() { None } else { self.number('v') };
                 self.origin = 0;
                 if !self.top.no_space {
-                    self.space(quantum(n.unwrap_or(self.env.spacing), VERTICAL));
+                    self.space(quantum(n.unwrap_or(self.env.spacing), self.dev.vert));
                 }
             }
             "bp" => {
@@ -482,13 +547,13 @@ impl Troff<'_> {
             }
             "pl" => {
                 let old = self.top.length;
-                let new = self.optional('v', old).unwrap_or(66 * VERTICAL);
-                self.top.length = quantum(new, VERTICAL).max(VERTICAL);
+                let new = self.optional('v', old).unwrap_or(11 * self.dev.inch);
+                self.top.length = quantum(new, self.dev.vert).max(self.dev.vert);
             }
             "po" => {
                 self.brk();
-                if let Some(n) = self.optional('m', self.top.offset) {
-                    self.top.offset = quantum(n, HORIZONTAL).max(0);
+                if let Some(n) = self.distance('m', self.top.offset, self.dev.hor) {
+                    self.top.offset = n.max(0);
                 }
             }
             "ne" => {
@@ -497,6 +562,8 @@ impl Troff<'_> {
                 let room = self.to_trap();
                 if room < n {
                     self.space(room);
+                    self.top.truncated = room - n;
+                    self.top.needed = n;
                 }
             }
             "sv" => {
@@ -574,39 +641,100 @@ impl Troff<'_> {
                 let new = if self.ended() {
                     Some(self.env.previous_indent)
                 } else {
-                    self.optional('m', old)
+                    self.distance('m', old, self.dev.hor)
                 };
                 if let Some(new) = new {
                     self.env.previous_indent = old;
-                    self.env.indent = quantum(new, HORIZONTAL).max(0);
+                    self.env.indent = new.max(0);
                     self.env.temporary = None;
                 }
             }
             "ti" => {
                 self.brk();
-                if let Some(n) = self.optional('m', self.env.indent) {
-                    self.env.temporary = Some(quantum(n, HORIZONTAL).max(0));
+                if let Some(n) = self.distance('m', self.env.indent, self.dev.hor) {
+                    self.env.temporary = Some(n.max(0));
                 }
             }
             "ll" => {
                 let old = self.env.length;
-                let new = self.optional('m', old).unwrap_or(self.env.previous_length);
+                let new = self.distance('m', old, self.dev.hor);
+                let new = new.unwrap_or(self.env.previous_length);
                 self.env.previous_length = old;
-                self.env.length = quantum(new, HORIZONTAL).max(HORIZONTAL);
+                self.env.length = new.max(self.dev.hor);
             }
             "lt" => {
                 let old = self.env.title_length;
-                let new = self
-                    .optional('m', old)
-                    .unwrap_or(self.env.previous_title_length);
+                let new = self.distance('m', old, self.dev.hor);
+                let new = new.unwrap_or(self.env.previous_title_length);
                 self.env.previous_title_length = old;
-                self.env.title_length = quantum(new, HORIZONTAL).max(0);
+                self.env.title_length = new.max(0);
             }
             "vs" => {
                 let old = self.env.spacing;
                 let new = self.optional('p', old).unwrap_or(self.env.previous_spacing);
                 self.env.previous_spacing = old;
-                self.env.spacing = quantum(new, VERTICAL).max(VERTICAL);
+                self.env.spacing = quantum(new, self.dev.vert).max(self.dev.vert);
+            }
+            "pvs" => {
+                let old = self.env.after;
+                let new = self.optional('p', old).unwrap_or(self.env.previous_after);
+                self.env.previous_after = old;
+                self.env.after = quantum(new, self.dev.vert).max(0);
+            }
+            "ps" => {
+                let old = self.env.size;
+                let new = self.optional('z', old).unwrap_or(self.env.previous_size);
+                self.set_size(new);
+            }
+            "fam" => {
+                let name = self.word();
+                self.set_family(&name);
+            }
+            "defcolor" => self.define_color(),
+            "kern" => self.kerning = self.count() != 0,
+            "lg" => self.ligatures = self.count() != 0,
+            "uf" => {
+                let name = self.word();
+                if !name.is_empty() {
+                    self.underline_font = name;
+                }
+            }
+            "fp" | "sty" if self.dev.tty => (),
+            "fp" => {
+                let at = self.optional('u', 0);
+                let (id, file) = (self.word(), self.word());
+                let from = if file.is_empty() { &id } else { &file };
+                let number = super::faces::find(from);
+                match (at.and_then(|at| usize::try_from(at).ok()), number) {
+                    (Some(at), Some(number)) => {
+                        self.mount(at, super::look::Mount::Face(id.as_str().into(), number));
+                    }
+                    (Some(_), None) => {
+                        self.warn("font", &format!("cannot load font '{from}' for mounting"));
+                    }
+                    _ => (),
+                }
+            }
+            "sty" => {
+                let at = self
+                    .optional('u', 0)
+                    .and_then(|at| usize::try_from(at).ok());
+                let style = self.word();
+                if let Some(at) = at.filter(|_| !style.is_empty()) {
+                    self.mount(at, super::look::Mount::Style(style.as_str().into()));
+                }
+            }
+            "special" => self.fallbacks.special = self.words(),
+            "fspecial" => {
+                let font = self.word();
+                let others = self.words();
+                self.fallbacks.own.insert(font, others);
+            }
+            "device" => {
+                let command = self.rest_text();
+                if let Some(node) = self.device_command(&command) {
+                    self.append(node);
+                }
             }
             "ls" => {
                 let old = self.env.line_spacing;
@@ -618,6 +746,11 @@ impl Troff<'_> {
             }
             "ss" => {
                 if let Some(n) = self.optional('u', 0) {
+                    if !self.dev.tty {
+                        self.env.word_space = n.max(0);
+                        self.env.sentence_space = self.optional('u', 0).unwrap_or(n).max(0);
+                        return self.settle();
+                    }
                     let size = |n: i64| quantum(n * HORIZONTAL / 12, HORIZONTAL).max(0);
                     self.env.space = size(n);
                     self.env.sentence = size(self.optional('u', 0).unwrap_or(n));
@@ -641,6 +774,12 @@ impl Troff<'_> {
             "ul" | "cu" => {
                 self.env.underline = self.count().max(0);
                 self.env.continuous = name == "cu";
+                self.settle();
+                let shown = !self.dev.tty || self.settings.intermediate && !self.is_web();
+                if name == "cu" && shown && self.env.underline > 0 {
+                    let style = self.env.style();
+                    self.append(Node::Underline(true, style));
+                }
             }
             "gcolor" | "fcolor" => {
                 let color = self.word();
@@ -677,18 +816,28 @@ impl Troff<'_> {
                 } else {
                     (self.env.margin_ends, self.env.margin_shown) = (false, false);
                     let glyph = self.glyph_argument();
-                    let distance = self.optional('m', 0).unwrap_or(HORIZONTAL);
+                    let usual = if self.dev.tty {
+                        HORIZONTAL
+                    } else {
+                        10 * self.dev.inch / 72
+                    };
+                    let distance = self.optional('m', 0).unwrap_or(usual);
                     self.env.margin = glyph.map(|g| (vec![g], distance));
                 }
             }
             "nm" => {
-                self.skip_spaces();
-                self.env.numbering = if self.ended() {
-                    None
-                } else {
-                    let old = self.env.numbering;
-                    self.number_from('u', Some(old.unwrap_or(0)))
-                };
+                let old = self.env.next_number;
+                self.env.numbering = self.optional('u', old).map(|n| n.max(0));
+                if let Some(next) = self.env.numbering {
+                    self.env.next_number = next;
+                    self.set_register("ln", next);
+                    let step = self.optional_plain();
+                    self.env.number_step = step.unwrap_or(self.env.number_step).max(1);
+                    let space = self.optional_plain();
+                    self.env.number_space = space.unwrap_or(self.env.number_space);
+                    let indent = self.optional_plain();
+                    self.env.number_indent = indent.unwrap_or(self.env.number_indent);
+                }
             }
             "nn" => self.env.unnumbered = self.count(),
             "cc" => self.env.control = self.character_argument().unwrap_or('.'),
@@ -705,7 +854,64 @@ impl Troff<'_> {
                 }
             }
             "eo" => self.escape = None,
-            "tr" => self.translate(),
+            "tr" | "trin" | "trnt" => self.translate(),
+            "cs" | "tkf" | "bd" | "fzoom" => self.tune(name),
+            "vpt" => self.trapless = self.count() == 0,
+            "linetabs" => self.line_tabs = self.count() != 0,
+            "warn" => match self.optional_plain() {
+                Some(number) => self.warnings.set_number(number),
+                None => self.warnings = super::Warnings::default(),
+            },
+            "psbb" => self.bounding_box(),
+            "output" => {
+                let text = self.rest_text();
+                self.raw_output(&text);
+            }
+            "asciify" | "unformat" => {
+                let key = self.word();
+                self.undo_format(&key, name == "asciify");
+            }
+            "hcode" => loop {
+                let Some(from) = self.character_argument() else {
+                    break;
+                };
+                self.next();
+                let Some(to) = self.character_argument() else {
+                    break;
+                };
+                self.next();
+                self.hyphen_codes.insert(from, to);
+            },
+            "devicem" => {
+                let key = self.word();
+                if let Some(body) = self.object(&key) {
+                    let node = self.device_command(&device_text(&plain(&body)));
+                    if let Some(node) = node {
+                        self.append(node);
+                    }
+                }
+            }
+            "write" | "writec" | "writem" => self.write_request(name),
+            "close" => self.close_stream(),
+            "fschar" | "rfschar" => {
+                let font = self.word();
+                self.skip_spaces();
+                let key = match std::mem::replace(&mut self.tok, Tok::Dummy) {
+                    Tok::Special(name) => name,
+                    Tok::Char(c) => c.to_string(),
+                    other => {
+                        self.tok = other;
+                        return;
+                    }
+                };
+                self.next();
+                if name == "fschar" {
+                    let value = self.rest();
+                    self.fallbacks.fonts.insert((font, key), value);
+                } else {
+                    self.fallbacks.fonts.remove(&(font, key));
+                }
+            }
             "cflags" => {
                 if let Some(flags) = self.optional('u', 0) {
                     while !self.ended() {
@@ -715,7 +921,7 @@ impl Troff<'_> {
                     }
                 }
             }
-            "char" | "rchar" => {
+            "char" | "rchar" | "fchar" | "schar" => {
                 self.skip_spaces();
                 let key = match std::mem::replace(&mut self.tok, Tok::Dummy) {
                     Tok::Special(name) => name,
@@ -727,24 +933,17 @@ impl Troff<'_> {
                 };
                 if name == "rchar" {
                     self.characters.remove(&key);
+                    self.fallbacks.first.remove(&key);
+                    self.fallbacks.last.remove(&key);
                 } else {
                     self.next();
                     let value = self.rest();
-                    self.characters.insert(key, value);
-                }
-            }
-            "nr" => {
-                let name = self.word();
-                self.skip_spaces();
-                if name.is_empty() || self.ended() {
-                    return;
-                }
-                let old = self.value(&name);
-                if let Some(value) = self.number_from('u', Some(old)) {
-                    self.set_register(&name, value);
-                    if let Some(step) = self.optional('u', 0) {
-                        self.set_step(&name, step);
+                    match name {
+                        "char" => &mut self.characters,
+                        "fchar" => &mut self.fallbacks.first,
+                        _ => &mut self.fallbacks.last,
                     }
+                    .insert(key, value);
                 }
             }
             "af" => {
@@ -934,10 +1133,12 @@ impl Troff<'_> {
                     self.env_stack.push(self.env_name.clone());
                     name
                 };
-                let env = self.envs.remove(&next).unwrap_or_else(Env::new);
+                let device = self.settings.device;
+                let env = self.envs.remove(&next).unwrap_or_else(|| Env::new(device));
                 let old = std::mem::replace(&mut self.env, env);
                 let old_name = std::mem::replace(&mut self.env_name, next);
                 self.envs.insert(old_name, old);
+                self.settle();
             }
             "evc" => {
                 let name = self.word();
@@ -976,7 +1177,7 @@ impl Troff<'_> {
                     let mut items = vec![Item::Loop];
                     items.append(&mut self.block());
                     self.tok = Tok::Newline;
-                    self.push(items.into(), Kind::Loop, "", None);
+                    self.push(Text::from(items), Kind::Loop, "", None);
                 }
             }
             "break" | "continue" => {
@@ -1011,6 +1212,10 @@ impl Troff<'_> {
                 let file = self.rest_text();
                 self.brk();
                 match self.read_file(&file) {
+                    Ok(data) if self.settings.intermediate => {
+                        let text = String::from_utf8_lossy(&data);
+                        self.raw_output(text.strip_suffix('\n').unwrap_or(&text));
+                    }
                     Ok(data) => {
                         for line in String::from_utf8_lossy(&data).lines() {
                             let nodes = line.chars().filter_map(|c| self.character(c)).collect();
@@ -1045,12 +1250,13 @@ impl Troff<'_> {
                 self.fault = Some(Fault::Failed);
             }
             // These run commands or write files.
-            _ => {
-                self.say(&format!(
-                    "error: '{name}' request is not allowed in safer mode"
-                ));
-            }
+            _ => self.unsafe_request(name),
         }
+    }
+
+    /// The rest of the line's words.
+    fn words(&mut self) -> Vec<String> {
+        std::iter::from_fn(|| Some(self.word()).filter(|word| !word.is_empty())).collect()
     }
 
     fn optional_plain(&mut self) -> Option<i64> {
@@ -1114,7 +1320,7 @@ impl Troff<'_> {
             let Some(at) = self.number_from('m', Some(last)) else {
                 break;
             };
-            last = quantum(at, HORIZONTAL);
+            last = quantum(at, self.dev.hor);
             let kind = match self.tok {
                 Tok::Char(c @ ('L' | 'R' | 'C')) => {
                     self.next();
@@ -1205,7 +1411,7 @@ impl Troff<'_> {
 
     fn call_end(&mut self, end: &str) {
         if !end.is_empty() && self.names.contains_key(end) {
-            self.push_text(text(&format!("{}{end}\n", self.env.control)));
+            self.push_str(format!("{}{end}\n", self.env.control));
         }
     }
 
@@ -1243,7 +1449,8 @@ impl Troff<'_> {
                 match c {
                     'o' => self.page_number % 2 != 0,
                     'e' => self.page_number % 2 == 0,
-                    'n' => true,
+                    'n' => self.dev.tty && !self.is_web(),
+                    't' => !self.dev.tty || self.is_web(),
                     _ => false,
                 }
             }
@@ -1253,7 +1460,10 @@ impl Troff<'_> {
                 match c {
                     'r' => self.has_register(&name),
                     'd' => self.names.contains_key(&name),
-                    'F' => ["R", "B", "I", "BI"].contains(&name.as_str()),
+                    'F' if self.dev.tty => ["R", "B", "I", "BI"].contains(&name.as_str()),
+                    'F' => super::faces::find(&name).is_some(),
+                    'S' => ["R", "B", "I", "BI"].contains(&name.as_str()),
+                    'm' => name == "default" || self.palette.find(&name).is_some(),
                     _ => false,
                 }
             }
@@ -1262,8 +1472,11 @@ impl Troff<'_> {
                 self.skip_spaces();
                 let known = match &self.tok {
                     Tok::Char(_) | Tok::Quoted(_) => true,
+                    Tok::Special(name) if self.characters.contains_key(name) => true,
+                    Tok::Special(name) if self.dev.tty => self.lookup(name).is_some(),
                     Tok::Special(name) => {
-                        self.characters.contains_key(name) || self.lookup(name).is_some()
+                        let name = name.clone();
+                        self.typeset(&name).is_some() || self.composed(&name).is_some()
                     }
                     _ => false,
                 };
@@ -1358,7 +1571,7 @@ impl Troff<'_> {
                 if all {
                     self.frames.pop();
                 } else {
-                    self.frames.last_mut().unwrap().rewind();
+                    self.rewind();
                 }
                 break;
             }
@@ -1398,14 +1611,13 @@ impl Troff<'_> {
     }
 
     /// A file that the document names. For a manual page, which may be anyone's,
-    /// it has to be a regular file: reading /dev/zero would never end.
+    /// it has to be a regular file.
     fn read_file(&self, file: &str) -> std::io::Result<Vec<u8>> {
-        let manual = self.settings.man || self.settings.mandoc;
-        if manual && !std::fs::metadata(file)?.is_file() {
-            let kind = std::io::ErrorKind::InvalidInput;
-            return Err(std::io::Error::new(kind, "not a regular file"));
+        let found = self.found(file);
+        if self.settings.man || self.settings.mandoc {
+            crate::regular(&found)?;
         }
-        std::fs::read(file)
+        self.settings.reach.read(&found, &[])
     }
 
     fn cannot_open(&mut self, file: &str, error: &std::io::Error) {
@@ -1418,8 +1630,16 @@ impl Troff<'_> {
         if let Some(d) = self.diversions.last_mut() {
             d.items.extend(line);
             d.items.push(Item::Char('\n'));
+        } else {
+            self.raw_output(&plain(&line));
         }
     }
+}
+
+/// A command for the driver that has more than one line.
+pub(crate) fn device_text(text: &str) -> String {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    text.replace('\n', "\n+") + "\n+"
 }
 
 /// The characters of stored text.

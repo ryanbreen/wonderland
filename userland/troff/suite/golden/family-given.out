@@ -1,0 +1,51 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+x font 5 HR
+f5
+s10000
+V18000
+H72000
+md
+DFd
+tone
+wx font 22 HB
+f22
+h2780
+ttw
+H102370
+to
+wx font 6 CR
+f6
+h2780
+tthree
+wf5
+h2780
+tf
+H146520
+tour
+wh2780
+Cfi
+h5000
+tv
+H173500
+te
+wx font 24 HI
+f24
+h2780
+tsix
+wf6
+h2780
+tseven
+ws14000
+h6000
+teight
+n18000 0
+V36000
+H72000
+tnine
+n18000 0
+x trailer
+V792000
+x stop

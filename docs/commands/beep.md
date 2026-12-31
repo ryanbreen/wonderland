@@ -36,7 +36,8 @@ beep -f 523 -l 150 -n -f 659 -l 150 -n -f 784 -l 300
 Beep for each failed login that arrives in a log.
 
 ```sh
-tail -f /var/log/auth.log | grep --line-buffered Failed | beep -f 1000 -r 2 -s
+tail -f /var/log/auth.log | grep --line-buffered Failed |
+    beep -f 1000 -r 2 -s
 ```
 
 ## Usage

@@ -1,0 +1,36 @@
+Before.
+.TS
+box tab(;);
+c s s
+l | l | r.
+A Title over All;;
+=
+a;b;1
+c;d;22
+.TE
+After.
+Before.
+.TS
+l lw(24).
+word	T{
+This text is in a block that is filled to the width of its column.
+T}
+other	short
+.TE
+After.
+Before.
+.TS
+n n a.
+1.5	1,234.5	x
+22.25	(12)	yy
+abc	.5	zzz
+.TE
+After.
+Before.
+.TS
+doublebox;
+l l.
+one	two
+three	four
+.TE
+After.

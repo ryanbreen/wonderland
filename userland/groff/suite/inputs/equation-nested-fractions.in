@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+{a over b} over {c over d} + {1 over x} sup 2
+.EN
+holds.

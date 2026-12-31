@@ -1,0 +1,7 @@
+Before.
+.TS
+expand;
+l r l.
+far	apart	here
+.TE
+After.

@@ -97,3 +97,15 @@ contents-links	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 pages-in-other-languages	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 man	man-db 2.13.1-1
 device-utf8	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 man	man-db 2.13.1-1
 warnings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 man	man-db 2.13.1-1
+equation	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+equation-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+preprocessor-given	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+device-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+device-latin1	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+no-page-ps	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+no-page-browser	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man	man-db 2.13.1-1
+page-ps	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man -t LAMP	man-db 2.13.1-1; manual: our drivers write documents of our own, never with the reference's procedures
+page-html	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man -Thtml sums	man-db 2.13.1-1; manual: our pages are written in another way, with the marks of today's HTML
+page-commands	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man -Tutf8 -Z LAMP	man-db 2.13.1-1; manual: the reference's macros mark headings for every device, and ours for the web alone
+device-unknown	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man -Tfoo LAMP	man-db 2.13.1-1; manual: the message is worded in another way
+preprocessor-unknown	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 man -p q LAMP	man-db 2.13.1-1; manual: the message is worded in another way

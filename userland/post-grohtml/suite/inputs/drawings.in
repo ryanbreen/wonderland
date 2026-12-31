@@ -1,0 +1,74 @@
+x T html
+x res 240 24 40
+x init
+p1
+x font 1 R
+f1
+s10
+V40
+H0
+md
+DFd
+tThe
+wh24
+tfirst
+wh24
+tline,
+wx font 3 B
+f3
+h24
+tbold
+f1
+t,
+wx font 2 I
+f2
+h24
+tslanted
+f1
+t,
+wh24
+tand
+wx font 5 TR
+f5
+h24
+ttyped
+f1
+t:
+wh24
+Cco
+wh48
+Cem
+wh48
+C'e
+wh48
+C<=
+wh48
+tffi.
+n40 0
+V320
+H0
+mr 65535 0 0
+DFr 44461 55512 59110
+DP 240 0 0 120
+Dp 240 0 0 120
+md
+DFd
+Dl 240 -120
+Dc 120
+DC 48 0
+De 240 120
+Da 0 120 120 0
+D~ 120 0 0 120
+n40 0
+V23999760
+p2
+x font 1 R
+f1
+s18
+V40
+H0
+tTwo
+n40 0
+x trailer
+V23999760
+x stop

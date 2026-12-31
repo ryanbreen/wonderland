@@ -55,7 +55,7 @@ project	GNU ed	https://ftp.gnu.org/gnu/ed/	ed
 project	hexedit	https://github.com/pixel/hexedit/tags	hexedit
 project	GNU less	https://www.greenwoodsoftware.com/less/	less
 project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
-project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
+project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base groff
 project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
 project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
 project	systemd	https://github.com/systemd/systemd/tags	systemd
@@ -168,6 +168,11 @@ note	vigr	Debian 13's changes the system's own files in an editor. Without that 
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 note	at	The reference has one folder of jobs, so the suites of the five commands give theirs with `--spool`, which it lacks. It ran the same commands over the same files in its own.
 apart	logoutd	**shadow-utils 4.13**, as NixOS 23.05 built it
+apart	eqn	**GNU groff 1.23.0**, by the places of all that is on a page
+apart	neqn	**GNU groff 1.23.0**, by the places of all that is on a page
+apart	tbl	**GNU groff 1.23.0**, by the places of all that is on a page
+apart	gropdf	**GNU groff 1.23.0**, by the images and the text of its pages
+apart	post-grohtml	**GNU groff 1.23.0**, by what its pages say
 reader	zip	UnZip
 own	at	open-folder batch-time unknown-option help version
 own	atd	run-left-over refuse-writable refuse-damaged open-folder unknown-option help version
@@ -179,6 +184,7 @@ own	deallocvt	release unused busy bad-number
 own	dialog	help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal
 own	dnsdomainname	refuse
 own	dumpkeys	long compose
+own	eqn	marks delimiters-given over-lines one-line old-names mistake not-ended missing option help version
 own	fbset	info show mode database timing unknown
 own	fd	help version says-option says-pattern says-slash says-size says-folder says-time says-command says-hidden says-hidden-glob says-apart refuses-hyperlink refuses-gen-completions
 own	fgconsole	active next
@@ -188,6 +194,10 @@ own	gpg-agent	help version bogus no-value nobody test-bad no-options nobody-asks
 own	gpg-connect-agent	help version no-server no-program last answers too-long
 own	gpgconf	help version no-name kill-none options
 own	gpgv	key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before clear-mess packets-compafter packets-nosig packets-wrongid help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg said-lent-id said-two-ids said-zipped-zero-after said-no-sig said-last-missing said-other-signer said-one-too-many said-zipped-more-after said-c-empty-block
+own	groff	equation-fences equation-matrix picture-boxes picture-down picture-labels picture-loop picture-macros picture-blocks picture-if picture-text equation-places table-places picture-places option help version device-missing
+own	gropdf	page drawings compressed no-output option help version
+own	grops	before-a-page other-device page drawings paper missing option help version
+own	grotty	option help version
 own	hexedit	bad-option extra-operand
 own	iostat	usage
 own	kbd_mode	ascii unicode keycode scancode guard query
@@ -196,8 +206,10 @@ own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
 own	mail	control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version
+own	man	page-ps page-html page-commands device-unknown preprocessor-unknown
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
+own	neqn	marks mistake option help version
 own	nft	help version version-build option-wrong optimize monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name own-longer own-knows own-interface own-lost own-narrow change-reset-counters change-reset-rules change-reset-after-list change-reset-beside change-reset-monitor change-reset-range
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
@@ -205,23 +217,29 @@ own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-com
 own	partprobe	whole-disk
 own	patch	ed
 own	pgrep	environment
+own	pic	tex tex-tpic tex-dots prints macros copies mistake refuses endless not-ended missing option help version
 own	pidof	separator
 own	pidstat	usage
 own	pinentry	help version
 own	pkill	release
+own	post-grohtml	page page-plain page-old drawings no-output option help version
 own	poweroff	invalid
+own	preconv	option help version encoding-unknown tells found-without-a-word
 own	reboot	invalid
 own	rg	help version says-no-pattern says-none-searched refuses-debug refuses-generate
 own	sa1	usage
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
 own	setkeycodes	extended fixed overflow
 own	showkey	keys scan
+own	soelim	option help version loop
 own	sshd	unsupported-keyword
 own	su	no-set-id
 own	sudo	no-set-id
 own	sysctl	roundtrip quiet config help
 own	syslogd	inet
+own	tbl	nothing table mistake not-ended old-names missing option help version
 own	top	help geometry once keys
+own	troff	device-missing option help version
 own	uptime	operand
 own	watchdog	stop
 own	whiptail	help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal

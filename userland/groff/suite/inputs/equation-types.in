@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+a type "relation" x b type "operator" y c
+.EN
+holds.

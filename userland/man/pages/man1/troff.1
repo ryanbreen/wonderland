@@ -1,0 +1,59 @@
+.TH TROFF 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+troff \- format documents for the driver of a device
+.SH SYNOPSIS
+\fBtroff\fR [\fB\-abcCEiRSUz\fR] [\fB\-d NAME\fR=\fITEXT\fR] [\fB\-f\fR \fIFAMILY\fR] [\fB\-I\fR \fIFOLDER\fR]
+[\fB\-m\fR \fIPACKAGE\fR] [\fB\-M\fR \fIFOLDER\fR] [\fB\-n\fR \fINUMBER\fR] [\fB\-o\fR \fILIST\fR]
+[\fB\-r NAME\fR=\fINUMBER\fR] [\fB\-T\fR \fIDEVICE\fR] [\fB\-w\fR \fIKIND\fR] [\fB\-W\fR \fIKIND\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Format each FILE, or standard input, which is written in the roff(7) language, and
+write what the driver of DEVICE reads: grops(1), gropdf(1), post\-grohtml(1), or
+grotty(1). A FILE of \- is standard input.
+.PP
+groff(1) is the usual way to run this program. It prepares the text and calls the
+driver.
+.SH OPTIONS
+.TP
+\fB\-a\fR
+Write the text of the pages without their layout, and nothing for a driver.
+.TP
+\fB\-T\fR \fIDEVICE\fR
+Format for ps, pdf, html, xhtml, utf8, latin1, or ascii. The usual one is ps.
+.PP
+The other options are those of groff(1): \fB\-c\fR for no colors, \fB\-d\fR and
+\fB\-r\fR for a string and a register, \fB\-E\fR for no messages, \fB\-f\fR for a family
+of fonts, \fB\-i\fR to read standard input last, \fB\-I\fR and \fB\-M\fR for the
+folders of files and of packages, \fB\-m\fR for a package, \fB\-n\fR and \fB\-o\fR for
+the numbers of pages, \fB\-U\fR to allow a document to run commands and write files, \fB\-w\fR
+and \fB\-W\fR for warnings, and \fB\-z\fR for no output. The options \fB\-b\fR, \fB\-C\fR,
+\fB\-F\fR \fIFOLDER\fR, \fB\-R\fR, and \fB\-S\fR are accepted and have no effect.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH OUTPUT
+Each line of the output is a command that groff_out(5) describes, such as f5 for the font in the fifth
+place, s10000 for its size, H72000 and V120000 for a place, and tword for a word. Measures are
+in units of the device, of which the third line says how many an inch has.
+.SH "EXIT STATUS"
+0 on success, and 1 when a file could not be read or formatted, or after a usage error.
+.SH ENVIRONMENT
+GROFF_TMAC_PATH, GROFF_TYPESETTER, PAPERCONF, SOURCE_DATE_EPOCH, and TZ mean what
+groff(1) says.
+.SH EXAMPLES
+What the driver for a terminal gets.
+.EX
+echo 'Hello, \efBworld\efP.' | troff \-Tutf8
+.EE
+.PP
+The same document in two steps.
+.EX
+troff \-Tps \-man draft.1 | grops >draft.ps
+.EE
+.SH LIMITS
+Those of groff(1). Only for html does the output say where the headings of a manual page
+are.
+.SH "SEE ALSO"
+groff(1), gropdf(1), grops(1), grotty(1), nroff(1), post\-grohtml(1)

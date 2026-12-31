@@ -1,0 +1,1 @@
+pic a 'b c' | tbl | eqn -Tutf8 | troff -man -Tutf8 | grotty -c

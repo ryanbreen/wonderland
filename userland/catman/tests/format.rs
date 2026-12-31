@@ -82,6 +82,74 @@ fn a_page_can_include_a_file_of_another_hierarchy() {
     assert!(formatted.contains("       from the other one\n"));
 }
 
+/// A formatted page is for everybody, so it has nothing that only catman may read.
+#[test]
+fn a_link_out_of_the_hierarchies_is_left_out() {
+    let host = sample("catman-link");
+    let index = INDEX.replace("\tb\t5\t5\t", "\tb\t1\t1\t");
+    host.file("m/index.db", index)
+        .file("secret", ".TH A 1\n.SH NAME\nsecret \\- text\n")
+        .file("m/man5/real.5", ".TH B 1\n.SH NAME\nb \\- two\n");
+    fs::remove_file(host.path("m/man1/a.1")).unwrap();
+    for (to, name) in [("../../secret", "a.1"), ("../man5/real.5", "b.1")] {
+        std::os::unix::fs::symlink(to, host.path(&format!("m/man1/{name}"))).unwrap();
+    }
+    let (status, _, problems) = host.run(BIN, &["-M", "m", "1"]);
+    assert_eq!((status, &*problems), (0, ""));
+    assert!(!host.exists("m/cat1/a.1.gz"));
+    assert!(text(&host, "m/cat1/b.1.gz").contains("b - two\n"));
+}
+
+/// The same for a page that not everybody may read, and for one that includes such a file.
+#[test]
+fn a_page_that_not_everybody_may_read_is_left_out() {
+    let host = sample("catman-private");
+    let page = |name: &str| format!(".TH A 1\n.SH NAME\na \\- one\n.SH D\n.so {name}\n");
+    let index: String = ["a", "b", "c", "d", "e"]
+        .map(|name| format!("E\t{name}\t1\t1\t1700000000\t0\tA\t\t\t\tone\n"))
+        .concat();
+    host.file("m/index.db", format!("wonderland-man-index 1\n{index}"))
+        .file("m/man1/a.1", page("man1/part"))
+        .file("m/man1/b.1", page("man1/secret"))
+        .file("m/man1/c.1", page("man7/part"))
+        .file("m/man1/d.1", page("man1/part"))
+        .file(
+            "m/man1/e.1",
+            format!("{}.cf man1/secret\n", page("man1/part")),
+        )
+        .file("m/man1/part", "a part\n")
+        .file("m/man1/secret", "SECRET\n")
+        .file("m/man7/part", "SECRET\n");
+    for (name, mode) in [("man1/secret", 0o640), ("man7", 0o750), ("man1/d.1", 0o600)] {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(host.path(&format!("m/{name}")), mode).unwrap();
+    }
+    let (status, _, problems) = host.run(BIN, &["-M", "m", "1"]);
+    assert_eq!(status, 0);
+    let why = "catman: can't open man1/secret: not everybody may read it\n";
+    assert!(problems.starts_with(why), "{problems}");
+    assert!(text(&host, "m/cat1/a.1.gz").contains("a part\n"));
+    for name in ["b", "c", "d", "e"] {
+        assert!(!host.exists(&format!("m/cat1/{name}.1.gz")), "{name}");
+    }
+}
+
+/// man takes the tree that a page is in for its hierarchy, and catman does not.
+#[test]
+fn only_the_hierarchies_count_and_not_the_place_of_a_page() {
+    let host = sample("catman-place");
+    let page = ".TH A 1\n.SH NAME\na \\- one\n.SH D\n.so man1/part\nlast\n";
+    host.file("n/man1/a.1", page)
+        .file("n/man1/part", "a part\n");
+    fs::remove_file(host.path("m/man1/a.1")).unwrap();
+    std::os::unix::fs::symlink("../../n/man1/a.1", host.path("m/man1/a.1")).unwrap();
+    assert_eq!(host.run(BIN, &["-M", "m", "1"]).0, 0);
+    assert!(!host.exists("m/cat1/a.1.gz"));
+    host.file("n/index.db", "wonderland-man-index 1\n");
+    assert_eq!(host.run(BIN, &["-M", "m:n", "1"]).0, 0);
+    assert!(text(&host, "m/cat1/a.1.gz").contains("a part last\n"));
+}
+
 #[test]
 fn variables_choose_what_to_format() {
     let host = sample("catman-variables");

@@ -1,0 +1,2 @@
+{prog}: polish: iso-8859-2 by a comment at its start
+{prog}: new: UTF-8 by its bytes, which are valid UTF-8

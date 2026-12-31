@@ -1,0 +1,7 @@
+.lf 1 ./main
+first
+.lf 1 ./part
+inside one
+inside two
+.lf 3 ./main
+last

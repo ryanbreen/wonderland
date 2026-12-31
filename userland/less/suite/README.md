@@ -55,6 +55,9 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | `K`, `J`, and `Y` past the ends | back-force |
 | The keys that edit a line, and complete a name | editing, complete |
 | A file that looks binary | binary-yes, binary-no |
+| `^O^N`, `^O^P`, and `^O^L`, with the place of a link on the screen | links, links-chopped, links-place, links-none, links-prompt, links-odd |
+| `^O^O`: links within a file, to other files, and with a program of LESS_OSC8_xxx | links-within, links-file, links-handler, links-refused |
+| Links with LESSSECURE, and clicks on them | links-secure, links-secure-allow, links-mouse |
 
 ## Variables and files
 

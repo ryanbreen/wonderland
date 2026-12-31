@@ -233,6 +233,14 @@ pub fn columns(mut row: &[u8]) -> usize {
                 continue;
             }
         }
+        // A link, or the title of a window.
+        if let Some(rest) = row.strip_prefix(b"\x1b]") {
+            if let Some(i) = rest.iter().position(|b| matches!(b, 7 | 27)) {
+                let end = if rest[i] == 7 { 1 } else { 2 };
+                row = rest.get(i + end..).unwrap_or_default();
+                continue;
+            }
+        }
         let n = row
             .iter()
             .skip(1)
@@ -253,6 +261,13 @@ impl<W: Write> Drop for Screen<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn links_have_the_width_of_their_text() {
+        assert_eq!(
+            columns(b"a \x1b]8;;http://h/1\x1b\\one\x1b]8;;\x07 \x1b[1mb\x1b[m"),
+            7
+        );
+    }
     #[test]
     fn retain_last_frame() {
         let mut out = Vec::new();

@@ -1,0 +1,159 @@
+before 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|* Black::    Oxidized.
+23|-----Info: (tea)Leaves, 12 lines --All----------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|* Black::    Oxidized.
+12|-----Info: (tea)Leaves, 12 lines --Top----------------------
+13|Next: Water,  Prev: Top,  Up: Top
+15|1 Leaves
+16|********
+18|Loose leaves, not dust.
+20|* Menu:
+22|* Green::    Unoxidized.
+23|-----Info: (tea)Leaves, 12 lines --Top----------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Water,  Prev: Top,  Up: Top
+15|1 Leaves
+16|********
+18|Loose leaves, not dust.
+20|* Menu:
+22|* Green::    Unoxidized.
+23|-----Info: (tea)Leaves, 12 lines --Top----------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 13 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Water,  Prev: Top,  Up: Top
+15|1 Leaves
+16|********
+18|Loose leaves, not dust.
+20|* Menu:
+22|* Green::    Unoxidized.
+23|-----Info: (tea)Leaves, 12 lines --Top----------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 13 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Water,  Prev: Top,  Up: Top
+15|1 Leaves
+16|********
+18|Loose leaves, not dust.
+20|* Menu:
+22|* Green::    Unoxidized.
+23|-----Info: (tea)Leaves, 12 lines --Top----------------------
+24|No earlier node in history
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 17 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|t: Pot.
+15|* Menu:
+17|* Leaves::        What to buy.
+18|* Water::         How hot.
+19|* Pot: Pot.       What to brew in.
+20|* Biscuits: (snack)Biscuits.  Another manual.
+21|* Index::         Where things are.
+23|-----Info: (tea)Top, 16 lines --Bot-------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+23|-----Info: (tea)Water, 8 lines --All------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Pot,  Prev: Leaves,  Up: Top
+15|2 Water
+16|*******
+18|Fresh water, just off the boil.
+19|See *note Green::.
+23|-----Info: (tea)Water, 8 lines --All------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|-----Info: (tea)Water, 8 lines --Top------------------------
+8|Next: Pot,  Prev: Leaves,  Up: Top
+10|2 Water
+11|*******
+12|-----Info: (tea)Water, 8 lines --Top------------------------
+13|Next: Pot,  Prev: Leaves,  Up: Top
+15|2 Water
+16|*******
+18|Fresh water, just off the boil.
+19|See *note Green::.
+23|-----Info: (tea)Water, 8 lines --All------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Pot,  Prev: Leaves,  Up: Top
+15|2 Water
+16|*******
+18|Fresh water, just off the boil.
+19|See *note Green::.
+23|-----Info: (tea)Water, 8 lines --All------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Pot,  Prev: Leaves,  Up: Top
+3|2 Water
+4|*******
+6|Fresh water, just off the boil.
+7|See *note Green::.
+12|-----Info: (tea)Water, 8 lines --All------------------------
+13|Next: Pot,  Prev: Leaves,  Up: Top
+15|2 Water
+16|*******
+18|Fresh water, just off the boil.
+19|See *note Green::.
+23|-----Info: (tea)Water, 8 lines --All------------------------
+after 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

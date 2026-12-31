@@ -1,0 +1,26 @@
+usage: troff [-acCEiRUz] [-d STRING=TEXT] [-f FAMILY] [-I FOLDER] [-m PACKAGE] [-M FOLDER]
+             [-n PAGE] [-o PAGES] [-r REGISTER=NUMBER] [-T DEVICE] [-w KIND] [-W KIND]
+             [FILE...]
+usage: troff {-v | --version}
+usage: troff {-h | --help}
+
+Format each FILE, or standard input, and write what the driver of a device reads.
+
+  -a                  write a plain text approximation of the pages
+  -c                  use no colors
+  -d STRING=TEXT      define a string, whose name may have one letter without =
+  -E                  give no messages of the formatter's own
+  -f FAMILY           set text in this family of fonts, such as H
+  -i                  read standard input after the files
+  -I FOLDER           look for files in FOLDER before the current one
+  -m PACKAGE          load a package of macros, such as man
+  -M FOLDER           look for packages in FOLDER
+  -n PAGE             number the first page PAGE
+  -o PAGES            print only these pages, such as 1,4-6
+  -r REGISTER=NUMBER  set a register, whose name may have one letter without =
+  -T DEVICE           format for ps, pdf, html, utf8, latin1, or ascii
+  -U                  allow a document to run commands and write files
+  -w KIND, -W KIND    give warnings of this kind, or none; w is every kind
+  -z                  report errors and print nothing
+  -v, --version       show the version and exit
+  -h, --help          show this help and exit

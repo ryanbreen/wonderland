@@ -1,7 +1,7 @@
 //! The Info format, from "Info Format Specification" in the Texinfo manual:
 //! nodes, their pointers, menus, cross references, indices, and anchors.
 use crate::pages;
-use std::{ops::Range, path::PathBuf};
+use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc};
 
 pub struct Node {
     pub name: String,
@@ -31,6 +31,25 @@ pub struct Manual {
     text: Vec<u8>,
     /// Whether its text is written in ASCII.
     pub plain: bool,
+    /// How its nodes show. All manuals of a library share it.
+    pub shape: Rc<Cell<Shape>>,
+}
+
+/// What of a node shows, for the variables nodeline and hide-note-references.
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub struct Shape {
+    pub header: Header,
+    /// Whether the marks of references, and the nodes that they lead to, are left out.
+    pub bare: bool,
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub enum Header {
+    /// From the first pointer on: the mode line has the file and the node.
+    #[default]
+    Pointers,
+    None,
+    All,
 }
 
 /// A menu entry or a cross reference.
@@ -51,14 +70,14 @@ pub struct Reference {
 }
 
 /// What a reader sees of a node.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Page {
-    /// The header, with only its pointers, and the text.
+    /// The header, as far as it shows, and the text.
     pub text: Vec<u8>,
     /// Where the text begins after the header line.
     pub body: usize,
-    /// How much of the header is hidden.
-    hidden: usize,
+    /// The parts of the node that do not show, and how many bytes are in the place of each.
+    cuts: Vec<(Range<usize>, usize)>,
     pub references: Vec<Reference>,
     pub index: bool,
     /// Whether the text shows in ASCII. It is the manual's own here, so that names match.
@@ -199,6 +218,7 @@ impl Manual {
             anchors: Vec::new(),
             text: Vec::new(),
             plain: false,
+            shape: Rc::default(),
         };
         manual.append(&text);
         manual
@@ -285,9 +305,22 @@ impl Manual {
         let anchor = self.anchors.iter().find(|anchor| anchor.name == name)?;
         let node = named(&anchor.node)?;
         let page = self.page(node);
-        let skipped = self.nodes[node].lead + page.hidden;
-        let place = anchor.offset.saturating_sub(skipped).min(page.text.len());
-        Some((node, place))
+        let place = page.at(anchor.offset.saturating_sub(self.nodes[node].lead));
+        Some((node, place.min(page.text.len())))
+    }
+
+    /// The place in its page of a line of a node, from 1 for the header.
+    pub fn line(&self, node: usize, line: usize) -> usize {
+        let text = clean(&self.text[self.nodes[node].text.clone()]).0;
+        let lines = text.split_inclusive(|&b| b == b'\n').map(<[u8]>::len);
+        let page = self.page(node);
+        let place = page.at(lines.take(line.saturating_sub(1)).sum());
+        place.min(page.text.len())
+    }
+
+    /// The files as they are.
+    pub fn raw(&self) -> &[u8] {
+        &self.text
     }
 
     pub fn top(&self) -> usize {
@@ -319,38 +352,152 @@ impl Manual {
         let (text, index) = clean(&self.text[self.nodes[node].text.clone()]);
         Page {
             plain: self.plain,
-            ..Page::new(text, index)
+            ..Page::shaped(&text, index, self.shape.get())
         }
     }
 }
 
 impl Page {
-    /// A page from a node's text. The header shows from its first pointer on;
-    /// the mode line has the file and the node.
-    pub fn new(mut text: Vec<u8>, index: bool) -> Self {
-        let header = &text[..line_end(&text, 0)];
-        let hidden = [&b"Next:"[..], b"Prev:", b"Previous:", b"Up:"]
-            .iter()
-            .filter_map(|key| pointer(header, key))
-            .map(|(_, at)| at)
-            .min()
-            .unwrap_or(0);
-        text.drain(..hidden);
-        let body = line_end(&text, 0);
-        let references = references(&text, body);
+    /// A page from a node's text.
+    pub fn new(text: Vec<u8>, index: bool) -> Self {
+        Self::shaped(&text, index, Shape::default())
+    }
+
+    /// A page that has no header, and no menu of its own.
+    pub fn whole(text: Vec<u8>) -> Self {
         Self {
             text,
-            body,
-            hidden,
-            references,
+            ..Self::default()
+        }
+    }
+
+    pub fn shaped(text: &[u8], index: bool, shape: Shape) -> Self {
+        let end = line_end(text, 0);
+        let hidden = match shape.header {
+            Header::All => 0,
+            Header::None => end,
+            Header::Pointers => [&b"Next:"[..], b"Prev:", b"Previous:", b"Up:"]
+                .iter()
+                .filter_map(|key| pointer(&text[..end], key))
+                .map(|(_, at)| at)
+                .min()
+                .unwrap_or(0),
+        };
+        let mut page = Self {
+            text: text[..end][hidden..].to_vec(),
+            body: end - hidden,
+            cuts: vec![(0..hidden, 0)],
+            references: references(text, end),
             index,
             plain: false,
+        };
+        let mut from = end;
+        let mut leave = |page: &mut Self, part: Range<usize>, new: &[u8]| {
+            // References can share text, in a file that no program wrote.
+            if part.start >= from {
+                page.text.extend_from_slice(&text[from..part.start]);
+                page.text.extend_from_slice(new);
+                from = part.end;
+                page.cuts.push((part, new.len()));
+            }
+        };
+        if shape.bare {
+            if let Some(menu) = menu_line(text, end) {
+                let mut after = line_end(text, menu);
+                if text.get(after) == Some(&b'\n') {
+                    after += 1;
+                }
+                let notes = page.references.iter().filter(|r| !r.menu);
+                let notes = notes.take_while(|r| r.start < menu).count();
+                for r in &page.references.clone()[..notes] {
+                    bare(text, r, |part, new| leave(&mut page, part, new));
+                }
+                leave(&mut page, menu..after, b"");
+                for r in &page.references.clone()[notes..] {
+                    bare(text, r, |part, new| leave(&mut page, part, new));
+                }
+            } else {
+                for r in &page.references.clone() {
+                    bare(text, r, |part, new| leave(&mut page, part, new));
+                }
+            }
         }
+        page.text.extend_from_slice(&text[from..]);
+        let mut references = std::mem::take(&mut page.references);
+        for r in &mut references {
+            // Without its mark, a reference starts with its label.
+            let start = if shape.bare { label(text, r) } else { r.start };
+            (r.start, r.label_end) = (page.at(start), page.at(r.label_end));
+            r.end = page.at(r.end);
+        }
+        page.references = references;
+        page
+    }
+
+    /// Where a byte of the node is in the page.
+    fn at(&self, place: usize) -> usize {
+        let mut gone = 0;
+        for (part, new) in &self.cuts {
+            if place < part.start {
+                break;
+            }
+            if place < part.end {
+                return part.start + (place - part.start).min(*new) - gone;
+            }
+            gone += part.len() - new;
+        }
+        place - gone
     }
 
     pub fn menu(&self) -> impl Iterator<Item = &Reference> {
         self.references.iter().filter(|r| r.menu)
     }
+}
+
+/// The line that a menu starts with.
+fn menu_line(text: &[u8], body: usize) -> Option<usize> {
+    let mut at = body;
+    while at < text.len() {
+        if is_menu(&text[at..]) {
+            return Some(at);
+        }
+        at = line_end(text, at);
+    }
+    None
+}
+
+pub fn is_menu(line: &[u8]) -> bool {
+    line.len() >= 7 && line[..7].eq_ignore_ascii_case(b"* Menu:")
+}
+
+/// Where the label of a reference starts.
+fn label(text: &[u8], r: &Reference) -> usize {
+    let mark = r.start + if r.menu { 2 } else { 6 };
+    let blanks = text[mark..].iter().take_while(|b| b.is_ascii_whitespace());
+    mark + blanks.count()
+}
+
+/// What does not show of a reference: the mark before it, and the node it leads to. An entry of a
+/// menu keeps its columns.
+fn bare(text: &[u8], r: &Reference, mut leave: impl FnMut(Range<usize>, &[u8])) {
+    if r.menu {
+        let end = r.end + usize::from(text.get(r.end) == Some(&b'.'));
+        let target = &text[r.label_end..end];
+        let blank = |&b: &u8| (b & 0xc0 != 0x80).then_some(if b == b'\n' { b } else { b' ' });
+        let blanks: Vec<u8> = target.iter().filter_map(blank).collect();
+        leave(r.label_end..end, &blanks);
+        return;
+    }
+    let target = &text[r.label_end..r.end];
+    let see: &[u8] = if text[r.start + 1] == b'N' {
+        b"See "
+    } else {
+        b""
+    };
+    leave(r.start..label(text, r), see);
+    // A line that ends in the target still ends.
+    let ends = target.contains(&b'\n') && text.get(r.end).is_some_and(|&b| b != b'\n');
+    leave(r.label_end..r.end, if ends { b"\n" } else { b"" });
 }
 
 /// Take out the marks between NUL backspace [ and NUL backspace ]. One says
@@ -489,7 +636,7 @@ fn references(text: &[u8], body: usize) -> Vec<Reference> {
                 });
             }
         };
-        if line.len() >= 7 && line[..7].eq_ignore_ascii_case(b"* Menu:") {
+        if is_menu(line) {
             in_menu = true;
         } else {
             if in_menu && line.starts_with(b"* ") {

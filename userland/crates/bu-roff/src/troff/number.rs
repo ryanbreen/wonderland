@@ -1,9 +1,6 @@
 //! Numeric expressions, registers, and their formats (groff(7), "Numerical
 //! expressions" and "Registers").
-use super::{
-    input::{text, Item, Tok},
-    Troff, HORIZONTAL, INCH, VERTICAL,
-};
+use super::{input::Tok, look::Mount, Troff, POINT};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Register {
@@ -168,12 +165,14 @@ impl Troff<'_> {
             }
         }
         let (times, over) = match unit {
-            'i' => (INCH, 1),
-            'c' => (INCH * 100, 254),
-            'p' => (INCH, 72),
-            'P' => (INCH, 6),
-            'm' | 'n' => (HORIZONTAL, 1),
-            'M' => (HORIZONTAL, 100),
+            'i' => (self.dev.inch, 1),
+            'c' => (self.dev.inch * 100, 254),
+            'p' => (self.dev.inch, 72),
+            'P' => (self.dev.inch, 6),
+            'm' => (self.em(), 1),
+            'n' => (self.en(), 1),
+            'M' => (self.em(), 100),
+            'z' if !self.dev.tty => (POINT, 1),
             'v' => (self.env.spacing, 1),
             'f' => (65536, 1),
             _ => (1, 1),
@@ -197,9 +196,7 @@ impl Troff<'_> {
         scale: char,
         old: Option<i64>,
     ) -> Option<i64> {
-        let mut items = text(expression);
-        items.push(Item::Char('\n'));
-        self.push_text(items);
+        self.push_str(format!("{expression}\n"));
         let tok = self.tok.clone();
         self.next();
         let value = self.number_from(scale, old);
@@ -226,7 +223,7 @@ impl Troff<'_> {
         // of a bad one is text.
         let closed = self.tok == open && self.level == level;
         if !closed && matches!(self.tok, Tok::Newline | Tok::Eof) {
-            self.push_text(text("\n"));
+            self.push_str("\n");
         }
         value
     }
@@ -255,13 +252,13 @@ impl Troff<'_> {
     }
 
     fn register(&mut self, name: &str) -> &mut Register {
-        let index = *self
-            .register_names
-            .entry(name.to_owned())
-            .or_insert_with(|| {
-                self.registers.push(Register::default());
-                self.registers.len() - 1
-            });
+        let known = self.register_names.get(name).copied();
+        let index = known.unwrap_or_else(|| {
+            self.registers.push(Register::default());
+            let index = self.registers.len() - 1;
+            self.register_names.insert(name.to_owned(), index);
+            index
+        });
         &mut self.registers[index]
     }
 
@@ -331,6 +328,10 @@ impl Troff<'_> {
 
     /// The registers that report the formatter's own state.
     fn computed(&self, name: &str) -> Option<String> {
+        // Those of a document seldom begin like these, or are as short and in small letters.
+        if !name.starts_with(['.', '%', '$', 'a', 'n', 't', 'c', 'y', 'm', 'd', 'h', 's']) {
+            return None;
+        }
         let env = &self.env;
         let yes = |b: bool| i64::from(b);
         let flow = self.diversions.last();
@@ -350,8 +351,9 @@ impl Troff<'_> {
                 .call()
                 .and_then(|f| f.args.as_ref())
                 .map_or(0, |a| a.len() as i64),
-            ".A" => yes(self.settings.device == super::Device::Ascii),
-            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" => {
+            ".A" => yes(self.settings.approximate),
+            ".U" => yes(self.settings.unsafer),
+            ".C" | ".O" | ".R" | ".P" => {
                 return Some(
                     match name {
                         ".R" => "10000",
@@ -360,18 +362,43 @@ impl Troff<'_> {
                     .into(),
                 )
             }
-            ".g" | ".x" | ".color" | ".vpt" | ".kern" | ".lg" | ".warn" => 1,
+            ".kern" => yes(self.kerning),
+            ".lg" => yes(self.ligatures),
+            ".g" | ".x" => 1,
+            "tbl*set" => yes(self.dev.tty && !self.is_web()),
+            ".color" => yes(self.colors),
+            ".vpt" => yes(!self.trapless),
+            ".linetabs" => yes(self.line_tabs),
+            ".nm" => yes(env.numbering.is_some()),
+            ".trunc" => self.top.truncated,
+            ".ne" => self.top.needed,
+            ".warn" => self.warnings.number(),
+            ".cp" => -1,
             ".y" => 23,
-            ".H" => HORIZONTAL,
-            ".V" => VERTICAL,
+            ".H" => self.dev.hor,
+            ".V" => self.dev.vert,
+            ".pvs" => env.after,
+            ".fp" if !self.dev.tty => self.free_position() as i64,
+            ".fp" => 5,
+            ".psr" if self.dev.tty => 10,
+            ".m" => return Some(self.color_name(env.color)),
+            ".M" => return Some(self.color_name(env.fill_color)),
+            ".height" if !self.dev.tty => i64::from(env.height),
+            ".slant" if !self.dev.tty => i64::from(env.slant),
             ".T" => 1,
             ".c" | "c." => self.line as i64,
             ".F" => return Some(self.file_name()),
             ".z" => return Some(flow.map_or(String::new(), |d| d.name.clone())),
             ".ev" => return Some(self.env_name.clone()),
-            ".sty" => return Some(String::new()),
-            ".fn" => return Some(env.font.name()),
-            ".fam" => return Some("T".into()),
+            ".sty" => {
+                return Some(match self.mounts.get(env.font.0 as usize) {
+                    Some(Some(Mount::Style(name))) => name.to_string(),
+                    _ => String::new(),
+                })
+            }
+            ".fn" if !self.dev.tty => return Some(self.face_at(env.face).name.into()),
+            ".fn" => return Some(env.font.name().into()),
+            ".fam" => return Some(env.family.to_string()),
             ".tabs" => return Some(env.tabs.to_string()),
             ".trap" => return Some(self.next_trap().map_or(String::new(), |(_, n)| n)),
             // Before the first page begins, the position is above it.
@@ -391,9 +418,8 @@ impl Troff<'_> {
             ".in" => env.temporary.unwrap_or(env.indent),
             ".v" => env.spacing,
             ".L" => env.line_spacing,
-            ".s" | ".ps" => {
-                return Some("10".into());
-            }
+            ".ps" | ".psr" if !self.dev.tty => env.size,
+            ".s" | ".sr" | ".ps" => return Some(self.points(env.size)),
             ".u" => yes(env.fill),
             ".j" => match (env.adjust, env.alignment) {
                 (_, 'l') => 0,
@@ -407,10 +433,12 @@ impl Troff<'_> {
             ".hla" => return Some(env.hyphen_language.clone()),
             ".hlm" => env.hyphen_limit,
             ".hlc" => env.hyphen_run,
-            ".f" => env.font.position(),
+            ".f" => i64::from(env.font.0),
             ".k" => env.partial.width + env.partial.pending as i64 * env.space,
             ".n" => env.last_width,
             ".w" => env.partial.nodes.last().map_or(0, |n| n.width()),
+            ".ss" if !self.dev.tty => env.word_space,
+            ".sss" if !self.dev.tty => env.sentence_space,
             ".ss" => env.space / 2,
             ".sss" => env.sentence / 2,
             ".int" => yes(env.partial.interrupted),
@@ -423,35 +451,27 @@ impl Troff<'_> {
         Some(value.to_string())
     }
 
-    /// The date and time, in UTC (time(7)).
+    /// The date and time, which stand still while the formatter runs.
     fn clock(&self, name: &str) -> i64 {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        let (days, second) = (now.div_euclid(86400), now.rem_euclid(86400));
-        // Count from 1 March 2000, so that a leap day ends its year.
-        let since = days - 11017;
-        let era = since.div_euclid(146_097);
-        let day = since.rem_euclid(146_097);
-        let year = (day - day / 1460 + day / 36524 - day / 146_096) / 365;
-        let of_year = day - (365 * year + year / 4 - year / 100);
-        let month = (5 * of_year + 2) / 153;
-        let year = 2000 + era * 400 + year + i64::from(month >= 10);
+        let now = self.clock.get_or_init(crate::clock::Clock::registers);
         match name {
-            "year" => year,
-            "yr" => year - 1900,
-            "mo" => (month + 2) % 12 + 1,
-            "dy" => of_year - (153 * month + 2) / 5 + 1,
-            "dw" => (days + 4).rem_euclid(7) + 1,
-            "hours" => second / 3600,
-            "minutes" => second / 60 % 60,
-            _ => second % 60,
+            "year" => now[0],
+            "yr" => now[0] - 1900,
+            "mo" => now[1],
+            "dy" => now[2],
+            "dw" => now[3],
+            "hours" => now[4],
+            "minutes" => now[5],
+            _ => now[6],
         }
     }
 }
 
 /// A number in one of the formats of `.af`: `1`, `01`, `i`, `I`, `a`, or `A`.
 pub(crate) fn formatted(value: i64, format: &str) -> String {
+    if format.is_empty() {
+        return value.to_string();
+    }
     let sign = if value < 0 { "-" } else { "" };
     let n = value.unsigned_abs();
     match format.chars().next() {

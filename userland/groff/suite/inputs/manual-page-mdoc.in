@@ -1,0 +1,15 @@
+.Dd January 2, 2026
+.Dt LAMP 1
+.Os
+.Sh NAME
+.Nm lamp
+.Nd turn a light on
+.Sh SYNOPSIS
+.Nm
+.Op Fl b Ar level
+.Ar room ...
+.Sh DESCRIPTION
+.Bl -tag -width Ds
+.It Fl b Ar level
+How bright it is.
+.El
