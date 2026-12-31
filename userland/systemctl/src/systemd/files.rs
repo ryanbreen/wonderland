@@ -7,9 +7,9 @@ use super::{
     Did, Options,
 };
 use crate::{list::table, safe};
-use bu_dbus::Value;
+use bu_dbus::{Properties, Value};
 use bu_json::Json;
-use bu_service::System;
+use bu_service::{Service, System};
 use bu_unit::{Change, How, Name, Outcome, Problem, Scope, State, Units};
 use std::{
     fs,
@@ -91,6 +91,23 @@ fn in_table(o: &Options) -> Did<System> {
             safe(&bu_sys::errno::reason(&e))
         ))
     })
+}
+
+/// The service of the table that a name stands for, in the order of init: a name in the table, then
+/// a unit file, and then another name of a service in the table.
+fn own<'a>(table: &'a System, units: &Units, name: &str) -> Option<&'a Service> {
+    let exact = table.exact(name.strip_suffix(".service").unwrap_or(name));
+    let has_file = || Name::new(name).is_some_and(|name| units.has(&name).unwrap_or(true));
+    exact.or_else(|| table.find(name).filter(|_| !has_file()))
+}
+
+/// The state of a service in the table, which can be masked as any other unit.
+fn state(units: &Units, service: &Service) -> &'static str {
+    let file = Name::new(&service.unit()).and_then(|name| units.state(&name).ok());
+    match file {
+        Some(state @ (State::Masked | State::MaskedRuntime)) => state.name(),
+        _ => service.enablement(),
+    }
 }
 
 fn units(o: &Options, what: &str) -> Did<Units> {
@@ -603,18 +620,22 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     } else {
         System::default()
     };
-    let (own, names): (Vec<&str>, Vec<&str>) = names
-        .into_iter()
-        .partition(|name| table.find(name).is_some());
-    if o.runtime && !own.is_empty() {
-        return fail(format!(
-            "Failed to {what}: {} is in the table of init, which has no list for one run of the system. Leave --runtime out.",
-            safe(own[0])
-        ));
+    let mut services = Vec::new();
+    let mut files = Vec::new();
+    for name in names {
+        match own(&table, &units, name) {
+            Some(_) if o.runtime => return fail(format!(
+                "Failed to {what}: {} is in the table of init, which has no list for one run of the system. Leave --runtime out.",
+                safe(name)
+            )),
+            Some(service) => services.push(service),
+            None => files.push(name),
+        }
     }
+    let names = files;
     let outcome = match verb {
         // All of them are in the table.
-        _ if names.is_empty() && !own.is_empty() => Outcome {
+        _ if names.is_empty() && !services.is_empty() => Outcome {
             installable: true,
             changes: Vec::new(),
         },
@@ -641,10 +662,7 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     if failed {
         return Err(1);
     }
-    for name in own {
-        let Some(service) = table.find(name) else {
-            continue;
-        };
+    for service in services {
         let on = verb != "disable";
         if let Err(e) = table.enable(&service.name, on) {
             return fail(format!(
@@ -742,10 +760,10 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
         .then(|| Manager::open(o))
         .transpose()?;
     for name in &names {
+        let service = units.as_ref().and_then(|units| own(&table, units, name));
         let state = match (&units, &mut manager) {
-            (Some(_), _) if table.find(name).is_some() => {
-                let service = table.find(name);
-                service.map_or("", bu_service::Service::enablement).into()
+            (Some(units), _) if service.is_some() => {
+                service.map_or("", |service| state(units, service)).into()
             }
             (Some(units), _) => {
                 let state = match Name::new(name) {
@@ -826,9 +844,11 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
         let units = units(o, "get unit file list")?;
         // Init starts each service of its table that nobody has disabled.
         for service in in_table(o)?.services {
-            if service.definition.is_some() && fits(&service.unit()) {
-                let state = service.enablement().to_owned();
-                found.push((service.unit(), state, Some("enabled".into())));
+            let state = state(&units, &service);
+            // What masks it is in the list of files.
+            let masked = state.starts_with("masked");
+            if service.definition.is_some() && !masked && fits(&service.unit()) {
+                found.push((service.unit(), state.into(), Some("enabled".into())));
             }
         }
         let table = found.len();
@@ -943,8 +963,28 @@ fn painted(
 /// nobody writes to, and no more than a unit file can have.
 fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     const MOST: u64 = 16 << 20;
+    // The link that masks a template.
+    if fs::canonicalize(path).is_ok_and(|real| real == Path::new("/dev/null")) {
+        return Ok(Vec::new());
+    }
     let below = bu_sys::below::Below::new(Path::new("/"))?;
     below.read(path, MOST)
+}
+
+/// Where the files of a template are, as a manager says it of a unit. One that is masked has the link.
+fn template(o: &Options, name: &Name) -> Did<Properties> {
+    let files = match units(o, "get unit files")?.files(name) {
+        Ok(files) => files,
+        Err(Problem::Masked(link)) => vec![link],
+        Err(_) => Vec::new(),
+    };
+    let mut files = files.iter().map(|path| path.to_string_lossy().into_owned());
+    let main = files.next().unwrap_or_default();
+    let more: Vec<_> = files.collect();
+    Ok(Properties(vec![
+        ("FragmentPath".into(), main.as_str().into()),
+        ("DropInPaths".into(), Value::strings(&more)),
+    ]))
 }
 
 pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
@@ -954,24 +994,42 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
     let mut text = String::new();
     let mut status = 0;
     let color = bu_page::colors();
+    // An empty line stands between files alone.
+    let mut some = false;
     manager.look(&names);
     for name in names {
-        let own = match manager.unit_properties(&name) {
+        // The manager knows only what is made from a template.
+        let own = match Name::new(&name).filter(Name::is_template) {
+            Some(name) => Ok(template(o, &name)?),
+            None => manager.unit_properties(&name),
+        };
+        let own = match own {
             Ok(own) => own,
             Err(e) => {
                 page(o, &text)?;
                 return refused("Failed to get properties", &e);
             }
         };
+        if own.text("LoadState") == "masked" {
+            let line = format!("# Unit {} is masked", safe(&name));
+            text += &match color {
+                true => format!("\x1b[0;35m{line}\x1b[0m.\n"),
+                false => line + ".\n",
+            };
+            continue;
+        }
         let mut paths = own.words("DropInPaths");
         let main = own.text("FragmentPath");
         if !main.is_empty() {
             paths.insert(0, main);
         }
         if !own.text("TableState").is_empty() {
-            let gap = if text.is_empty() { "" } else { "\n" };
+            let gap = if some { "\n" } else { "" };
             match crate::list::stanza(name.trim_end_matches(".service")) {
-                Ok(stanza) => text += &format!("{gap}{stanza}"),
+                Ok(stanza) => {
+                    text += &format!("{gap}{stanza}");
+                    some = true;
+                }
                 Err(e) => {
                     bu_sys::eprintln!(
                         "No files found for {}: {}",
@@ -1000,9 +1058,10 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
             );
         }
         for path in paths {
-            if !text.is_empty() {
+            if some {
                 text.push('\n');
             }
+            some = true;
             let head = format!("# {}", safe(path));
             text += &if color {
                 format!("\x1b[0;34m{head}\x1b[0m\n")

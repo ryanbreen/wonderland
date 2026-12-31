@@ -165,7 +165,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 All of these are for root.
 
 - **`--rotate`**\
-  Begin new files. On Breenix each log in `/var/log` that is not empty gets one, and the last four old files of each stay. When one of their names belongs to a file that is no log, the command says which one, and changes nothing.
+  Begin new files. On Breenix each log in `/var/log` that is not empty gets one, and the last four old files of each stay. When one of their names belongs to a file that is no log, or a log cannot be moved, the command says so, leaves that log as it is, does the others, and ends with status 1.
 
 - **`--sync`**\
   systemd: have journald write all messages to the disk.
@@ -179,7 +179,7 @@ All of these are for root.
 ### Which logs
 
 - **`-D`**, **`--directory=DIR`**\
-  The logs in this folder.
+  The logs in this folder. Links in it lead where they do for every other command.
 
 - **`-i`**, **`--file=PATTERN`**\
   systemd: these files of the journal.
@@ -188,7 +188,7 @@ All of these are for root.
   The logs of the system below DIR. Links there lead to places below DIR.
 
 - **`--image=FILE`**\
-  The logs of a system in a disk image, for root: in the partition whose type says that it is the root, by the Discoverable Partitions Specification, or in the only file system that is there. The image is mounted where this command alone sees it, for reading unless the command changes something, and is let go when the command ends, however that comes.
+  The logs of a system in a disk image, or on a disk, for root: in the partition whose type says that it is the root for this kind of machine, by the Discoverable Partitions Specification, or else in the only one of the type for Linux in general, or in a file system without partitions. The image is mounted where this command alone sees it, and is let go when the command ends, however that comes. A command that only reads changes nothing in it, and does not replay a journal. One that changes something has the image for itself.
 
 - **`-M`**, **`--machine=NAME`**\
   systemd: the journal of a container that systemd-machined(8) lists, for root. `.host` is this system.
@@ -228,6 +228,8 @@ This is about Breenix. A line that a service prints has no level, and counts as 
 With systemd, nothing here makes or checks the seals of files, so `--setup-keys` and `--verify-key` are refused, because the published format of the files leaves out how the keys are made. `--verify` checks without a key that the seals are all there and in their order.
 
 `--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and `--vacuum-*` are refused there.
+
+`--image` refuses an image that is in use: one that another program has locked, as a virtual machine does with its disk, or that a loop device shows, and a disk that is mounted, or a partition of which is. Several commands can read one at a time, also where a loop device shows it that takes no writes. When the file system was not unmounted, and its journal is to be replayed, a command can read it, and one that would change something is refused: mount it once first, or run [fsck(8)](fsck.md) on it.
 
 On Breenix, `-x` is refused, because there is no catalog of explanations. So are namespaces and the format short-delta. [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself.
 

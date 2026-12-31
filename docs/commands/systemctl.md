@@ -91,10 +91,10 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   With reboot, poweroff, and halt, do not stop the services first, and given twice, do not even ask the manager. With enable, link, and others, put links in the place of links that lead elsewhere, and with edit `--full` a file in the place of a link.
 
 - **`--root=DIR`**\
-  Work on the unit files, and with Breenix also the table and init's own targets, of the system below DIR. Nothing there runs, so commands that need a manager are refused. Links there lead to places below DIR.
+  Work on the unit files, and with Breenix also the table and init's own targets, of the system below DIR. Nothing there runs, so commands that need a manager are refused. Links there lead to places below DIR. A name stands for what it would there: a service of the table with exactly this name, then a unit file, and then the other name of a service in the table.
 
 - **`--image=FILE`**\
-  The same for the unit files of a system in a disk image, for root: in the partition whose type says that it is the root, by the Discoverable Partitions Specification, or in the only file system that is there. The image is mounted where this command alone sees it, for reading unless the command changes something, and is let go when the command ends, however that comes.
+  The same for the unit files of a system in a disk image, or on a disk, for root: in the partition whose type says that it is the root for this kind of machine, by the Discoverable Partitions Specification, or else in the only one of the type for Linux in general, or in a file system without partitions. The image is mounted where this command alone sees it, and is let go when the command ends, however that comes. A command that only reads changes nothing in it, and does not replay a journal. One that changes something has the image for itself.
 
 - **`-q`**, **`--quiet`**\
   Print less. The is- commands then only have a status.
@@ -168,7 +168,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   Properties, one to a line, for programs. Without a name, those of the manager.
 
 - **`cat NAME...`**\
-  The unit files with their drop-ins, each after a comment with its path. For a service of Breenix's table, its lines there.
+  The unit files with their drop-ins, each after a comment with its path. For a service of Breenix's table, its lines there. A unit that is masked has a comment that says so.
 
 - **`is-active`**, **`is-failed`**, **`is-enabled NAME...`**\
   Print a word for each unit. `is-failed` without a name is about the system.
@@ -317,6 +317,8 @@ The other end of the system's bus has to be root, or the account messagebus or d
 ## Limits
 
 `--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and a command that would change something there is refused. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
+
+`--image` refuses an image that is in use: one that another program has locked, as a virtual machine does with its disk, or that a loop device shows, and a disk that is mounted, or a partition of which is. Several commands can read one at a time, also where a loop device shows it that takes no writes. When the file system was not unmounted, and its journal is to be replayed, a command can read it, and one that would change something is refused: mount it once first, or run [fsck(8)](fsck.md) on it.
 
 Where the service manager makes the links, it decides by itself which of them it replaces.
 

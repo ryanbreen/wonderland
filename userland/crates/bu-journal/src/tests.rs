@@ -637,7 +637,7 @@ fn a_cursor_finds_its_message_again() {
         }
     };
     check();
-    assert_eq!(folder.journal().rotate().unwrap(), 2);
+    assert_eq!(folder.journal().rotate().unwrap().0, 2);
     assert!(folder.0.join("web.log.1").exists() && !folder.0.join("web.log").exists());
     check();
     // The message is gone, and its time is still there.
@@ -707,14 +707,14 @@ fn old_files_are_known_and_the_oldest_is_first() {
         )
     );
     assert_eq!(journal.newest(), Some(2));
-    assert_eq!(journal.rotate().unwrap(), 1);
+    assert_eq!(journal.rotate().unwrap().0, 1);
     assert_eq!(names(&mut journal).0.len(), 5);
     folder.put("web.log", &log(16));
-    assert_eq!(journal.rotate().unwrap(), 1);
+    assert_eq!(journal.rotate().unwrap().0, 1);
     assert_eq!(names(&mut journal).0.len(), 5, "the fifth one goes");
 }
 
-/// What has the name of an old file and is none stops the rotation of every log before anything has changed.
+/// What has the name of an old file and is none stops the rotation of its log before anything has changed.
 #[test]
 fn a_rotation_touches_only_logs() {
     let folder = Folder::new("foreign");
@@ -722,37 +722,45 @@ fn a_rotation_touches_only_logs() {
     for name in ["a.log", "a.log.1", "web.log", "web.log.1", "web.log.2"] {
         folder.put(name, &log);
     }
-    let names = || {
+    let web = || {
         let all = fs::read_dir(&folder.0).unwrap().map(|entry| entry.unwrap());
-        let mut all: Vec<_> = all.map(|entry| entry.file_name()).collect();
-        all.sort();
-        all
+        let names = all.map(|entry| entry.file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.filter(|name| name.starts_with("web")).collect();
+        names.sort();
+        names
     };
-    let before = names();
+    let before = web();
     let third = folder.0.join("web.log.3");
+    // The other log is turned over all the same.
     let refused = || {
-        let wrong = folder.journal().rotate().unwrap_err().to_string();
+        folder.put("a.log", &log);
+        let (done, wrong) = folder.journal().rotate().unwrap();
+        assert_eq!((done, wrong.len()), (1, 1));
+        let wrong = wrong[0].to_string();
         assert!(
             wrong.ends_with("web.log.3 is not a log of this system"),
             "{wrong}"
         );
+        assert!(!folder.0.join("a.log").exists());
         fs::remove_file(&third).unwrap();
-        assert_eq!(names(), before);
+        assert_eq!(web(), before);
     };
     fs::write(&third, "a report of mine\n").unwrap();
     refused();
     std::os::unix::fs::symlink(folder.0.join("web.log.1"), &third).unwrap();
     refused();
-    // Behind a gap nothing is in the way.
+    // Behind a gap nothing is in the way, and neither is a file with nothing in it.
     folder.put("web.log.4", "a report of mine\n");
-    assert_eq!(folder.journal().rotate().unwrap(), 2);
+    folder.put("web.log.1", "");
+    assert_eq!(folder.journal().rotate().unwrap().0, 1);
+    assert_eq!(fs::read(folder.0.join("web.log.2")).unwrap(), b"");
     assert_eq!(
         fs::read(folder.0.join("web.log.4")).unwrap(),
         b"a report of mine\n"
     );
     // The oldest one goes only if it is a log.
     folder.put("web.log", &log);
-    assert!(folder.journal().rotate().is_err());
+    assert_eq!(folder.journal().rotate().unwrap().1.len(), 1);
     // And no file goes as one of the journal that is none.
     folder.stored(1, &["mine\n".into()]);
     folder.stored(2, &[line(2, "aa-1", 5, 1_798_624_800, "two")]);

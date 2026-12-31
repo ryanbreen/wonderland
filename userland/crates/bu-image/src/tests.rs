@@ -39,7 +39,7 @@ fn image(name: &str, parts: &[(&str, &[u8], usize)]) -> File {
 }
 
 #[test]
-fn the_root_is_found_by_its_type_or_as_the_only_file_system() {
+fn the_root_is_found_by_its_type_or_as_the_only_plain_partition() {
     let own = kind(match std::env::consts::ARCH {
         "aarch64" => "Linux root (ARM-64)",
         _ => "Linux root (x86-64)",
@@ -68,17 +68,32 @@ fn the_root_is_found_by_its_type_or_as_the_only_file_system() {
         ]),
         at(3)
     );
-    assert_eq!(find(&[(ESP, b"", 0), (DATA, &rom, 0)]), at(2));
+    // Only a partition for Linux in general can be the root without saying so.
+    let boot = kind("Linux extended boot");
+    assert_eq!(
+        find(&[
+            (ESP, &rom, 0),
+            (boot, &rom, 0),
+            (DATA, b"", 0),
+            (DATA, &rom, 0)
+        ]),
+        at(4)
+    );
     // Nobody is to use the first one by itself.
     assert_eq!(find(&[(own, &rom, 1 << 63), (own, &rom, 0)]), at(2));
     for (parts, why) in [
-        (&[(ESP, &rom[..], 0), (DATA, &rom, 0)][..], "several"),
+        (&[(DATA, &rom[..], 0), (DATA, &rom, 0)][..], "several"),
+        (
+            &[(DATA, &rom, 0), (DATA, b"LUKS\xba\xbe\0\x01", 0)],
+            "several",
+        ),
+        (&[(ESP, &rom, 0), (boot, &rom, 0)], "no root of a system"),
         (&[(own, b"", 0), (DATA, &rom, 0)], "its root partition"),
         (
             &[(own, b"LUKS\xba\xbe\0\x01", 0), (DATA, &rom, 0)],
             "crypto_LUKS",
         ),
-        (&[(DATA, b"", 0)], "no partition table or file system"),
+        (&[(DATA, b"", 0)], "no root of a system"),
     ] {
         let wrong = find(parts).unwrap_err();
         assert!(wrong.contains(why), "{wrong}");
@@ -86,8 +101,32 @@ fn the_root_is_found_by_its_type_or_as_the_only_file_system() {
     let mut file = image("whole", &[]);
     file.rewind().unwrap();
     file.write_all(&vec![0; SECTORS * 512]).unwrap();
-    assert!(root(&mut file).unwrap_err().contains("no partition table"));
+    assert!(root(&mut file).unwrap_err().contains("no root of a system"));
     file.rewind().unwrap();
     file.write_all(&rom).unwrap();
     assert_eq!(root(&mut file).unwrap().start, 0);
+}
+
+/// macOS and FreeBSD, which have no loop devices, let the two kinds of lock exclude each other.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[test]
+fn an_image_that_somebody_has_is_refused() {
+    let path = std::env::temp_dir().join(format!("bu-image-lock-{}", std::process::id()));
+    fs::write(&path, b"image").unwrap();
+    let open = |write| super::open(&path, write).unwrap();
+    let (one, two) = (open(false), open(false));
+    lock(&one, false).unwrap();
+    lock(&two, false).unwrap();
+    assert!(is_busy(&lock(&open(true), true).unwrap_err()));
+    drop((one, two));
+    let one = open(true);
+    lock(&one, true).unwrap();
+    assert!(is_busy(&lock(&open(false), false).unwrap_err()));
+    drop(one);
+    lock(&open(true), true).unwrap();
+    fs::remove_file(&path).unwrap();
+    for (path, why) in [("/", "--root"), ("/dev/null", "not a file")] {
+        let wrong = super::open(Path::new(path), false).unwrap_err();
+        assert!(wrong.to_string().contains(why), "{wrong}");
+    }
 }

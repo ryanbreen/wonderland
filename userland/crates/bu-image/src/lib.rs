@@ -1,25 +1,35 @@
 //! The root of a system in a disk image, for the option --image: its file system is mounted through a
 //! loop device where this process alone sees it.
 //!
+//! The image is opened once, and all that follows goes by this open file, whatever its name leads to
+//! by then. It is locked for as long as it is in use, and nobody else may have it mounted meanwhile:
+//! two that write to one file system destroy it.
+//!
 //! The mount is in a mount namespace of its own, and the loop device lets go of the image with its last
 //! user (LO_FLAGS_AUTOCLEAR of loop(4)). So however the process ends, by a signal too, the kernel
-//! takes both away. mount_namespaces(7) tells of that.
+//! takes both away, and the lock with them. mount_namespaces(7) tells of that.
 #![forbid(unsafe_code)]
-use bu_loop::{Held, Loops, NoDevice, System};
+use bu_loop::{Loops, System};
 use bu_opt::{Parsed, Spec};
 use bu_part::{types, Table};
 use bu_probe::{identify, Signature, Window};
-use bu_sys::{disk, errno, loopdev, namespace, unmount};
+use bu_sys::{accounts, disk, errno, launch, loopdev, namespace, unmount};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io,
-    os::unix::{ffi::OsStrExt, fs::FileTypeExt},
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        },
+    },
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// How long somebody else may keep a loop device of the image that can only be read.
+/// How long somebody else may keep the image. A command that has just ended does for a moment.
 const TURN: Duration = Duration::from_secs(2);
 /// Where the file system is mounted.
 const PLACE: &str = "/run/systemd/mount-rootfs";
@@ -33,9 +43,13 @@ const RECURSIVE: u64 = 1 << 14;
 const PRIVATE: u64 = 1 << 18;
 /// Of umount2(2): the kernel finishes when the last user is gone.
 const DETACH: u32 = 2;
+// Of flock(2).
+const SHARED: i32 = 1;
+const EXCLUSIVE: i32 = 2;
+const NOT_WAITING: i32 = 4;
 
-/// An image that is mounted, until this goes.
-pub struct Image(());
+/// An image that is mounted, until this goes. A record lock is on it for as long as its file is open.
+pub struct Image(#[allow(dead_code)] File);
 
 impl Drop for Image {
     fn drop(&mut self) {
@@ -80,6 +94,9 @@ pub fn given(
     Ok(Some(image))
 }
 
+/// The type of a partition for Linux that says no more, which is 83 in the older kind of table.
+const PLAIN: &str = "Linux filesystem";
+
 /// A part of an image that has a file system: where it is, in bytes, and the kind.
 #[derive(Clone, Debug, PartialEq)]
 struct Part {
@@ -89,7 +106,7 @@ struct Part {
 }
 
 /// The one that has the root of a system: the image itself, the partition whose type says so by the
-/// Discoverable Partitions Specification, or the only one that has a file system.
+/// Discoverable Partitions Specification, or the only one of the type for Linux in general.
 fn root(file: &mut File) -> Result<Part, String> {
     let read = |e: io::Error| errno::reason(&e);
     let all = bu_probe::size(file).map_err(read)?;
@@ -101,7 +118,7 @@ fn root(file: &mut File) -> Result<Part, String> {
             kind,
         });
     }
-    let none = "there is no partition table or file system in it that is known here";
+    let none = "there is no root of a system in it that is known here";
     let table = Table::load(file).map_err(|e| errno::reason(&e))?;
     let table = table.ok_or(none)?;
     let sector = table.sector as u64;
@@ -118,7 +135,8 @@ fn root(file: &mut File) -> Result<Part, String> {
         let of = types::GPT.iter().filter(|_| table.gpt);
         let mut of = of.filter(|(id, _)| part.kind.eq_ignore_ascii_case(id));
         let name = of.next().map_or("", |(_, name)| name);
-        found.push((name, start, size));
+        let plain = !table.gpt && part.kind == "83";
+        found.push((if plain { PLAIN } else { name }, start, size));
     }
     let mut look = |(start, size): (u64, u64)| -> Result<Option<Part>, String> {
         let mut window = Window::new(&mut *file, start, size.min(all - start));
@@ -135,27 +153,122 @@ fn root(file: &mut File) -> Result<Part, String> {
         return part
             .ok_or_else(|| "its root partition has no file system that is known here".into());
     }
-    let mut systems = Vec::new();
-    for (_, start, size) in found {
-        // One that is encrypted is none that could be used.
-        systems.extend(look((start, size)).unwrap_or(None));
-    }
-    match &systems[..] {
-        [] => Err(none.into()),
-        [one] => Ok(one.clone()),
-        _ => Err("no partition says that it is the root, and several have a file system".into()),
+    // One that is encrypted counts, and what has no file system or FAT is not for a root.
+    let plain = found.iter().filter(|(name, ..)| *name == PLAIN);
+    let mut plain: Vec<_> = plain
+        .filter_map(|&(_, start, size)| look((start, size)).transpose())
+        .collect();
+    match (plain.pop(), plain.is_empty()) {
+        (None, _) => Err(none.into()),
+        (Some(one), true) => one,
+        _ => Err("no partition says that it is the root, and several could be".into()),
     }
 }
 
-/// The file system that these marks tell of.
+/// The file system that these marks tell of, if it can have the root of a system.
 fn system(marks: &[Signature]) -> Result<Option<&'static str>, String> {
     let Some(mark) = marks.iter().find(|mark| !mark.partition) else {
         return Ok(None);
     };
     match mark.usage() {
-        "filesystem" => Ok(Some(mark.kind)),
+        "filesystem" => Ok(Some(mark.kind).filter(|kind| *kind != "vfat")),
         "crypto" | "raid" => Err(format!("it is a {}, and no file system", mark.kind)),
         _ => Ok(None),
+    }
+}
+
+/// Tries again for a while as long as somebody else has it.
+fn patiently<T>(mut take: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let begun = Instant::now();
+    loop {
+        match take() {
+            Err(e) if is_busy(&e) && begun.elapsed() < TURN => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn is_busy(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::ResourceBusy | io::ErrorKind::WouldBlock
+    )
+}
+
+/// Opens an image or a disk. open(2) with O_EXCL refuses a disk that is mounted, or of which a
+/// partition is, and nobody can mount it while it is open.
+fn open(path: &Path, write: bool) -> io::Result<File> {
+    let wrong = |text: &str| io::Error::new(io::ErrorKind::InvalidInput, text);
+    let kind = fs::metadata(path)?.file_type();
+    if kind.is_dir() {
+        return Err(wrong("it is a folder, which --root takes"));
+    }
+    if !kind.is_file() && !kind.is_block_device() {
+        return Err(wrong("it is not a file or a disk"));
+    }
+    // Nothing that has come to its place since is waited for.
+    let mut flags = bu_sys::OpenFlags::NONBLOCK as i32;
+    if kind.is_block_device() {
+        flags |= bu_sys::OpenFlags::EXCL as i32;
+    }
+    let mut open = OpenOptions::new();
+    let file = open
+        .read(true)
+        .write(write)
+        .custom_flags(flags)
+        .open(path)?;
+    if file.metadata()?.file_type() != kind {
+        return Err(wrong("another file came to its place"));
+    }
+    Ok(file)
+}
+
+/// Has the image for this process alone, or with others that only read it: by flock(2), and by the
+/// record locks that virtual machines have on their disks.
+fn lock(file: &File, write: bool) -> io::Result<()> {
+    let how = if write { EXCLUSIVE } else { SHARED };
+    launch::lock_number(file.as_raw_fd(), how | NOT_WAITING)?;
+    let free = match write {
+        true => accounts::try_lock_whole_file(file.as_fd())?,
+        false => !accounts::is_record_locked(file.as_fd())?,
+    };
+    free.then_some(())
+        .ok_or_else(|| io::ErrorKind::WouldBlock.into())
+}
+
+/// A loop device of this process, open so that it stays until it is mounted.
+struct Device {
+    path: PathBuf,
+    open: File,
+}
+
+impl Device {
+    fn new(file: &File, setup: &loopdev::Setup) -> io::Result<Self> {
+        let mut loops = Loops {
+            root: Path::new("/"),
+            kernel: &mut System,
+        };
+        let (path, open) = loops.attach_open(file, setup)?;
+        Ok(Self { path, open })
+    }
+
+    /// Whether no other loop device changes what this one shows, or shows what this one changes.
+    fn is_alone(&self, file: &File, write: bool) -> io::Result<()> {
+        let own = bu_mount::device(self.open.metadata()?.rdev());
+        let (others, sure) = bu_probe::loops_over(file)?;
+        let mut others = others.iter().filter(|(number, _)| *number != own);
+        match sure && !others.any(|(_, writable)| write || *writable) {
+            true => Ok(()),
+            false => Err(io::ErrorKind::ResourceBusy.into()),
+        }
+    }
+
+    fn mount(&self, kind: &str, flags: u64, data: &str) -> io::Result<()> {
+        let flags = flags | NO_SUID | NO_DEVICES | NO_PROGRAMS;
+        let (device, place) = (self.path.as_os_str(), OsStr::new(PLACE));
+        disk::attach(device, place, OsStr::new(kind), flags, OsStr::new(data))
     }
 }
 
@@ -163,14 +276,15 @@ fn mount(path: &Path, write: bool) -> Result<Image, String> {
     let shown = bu_quote::diagnostic(path);
     let failed = |why: &str| format!("Failed to use the image {shown}: {why}");
     let wrong = |e: io::Error| failed(&errno::reason(&e));
-    let kind = fs::metadata(path).map_err(wrong)?.file_type();
-    if kind.is_dir() {
-        return Err(failed("it is a folder, which --root takes"));
-    }
-    if !kind.is_file() && !kind.is_block_device() {
-        return Err(failed("it is not a file or a disk"));
-    }
-    let mut file = File::open(path).map_err(wrong)?;
+    let mut file = patiently(|| open(path, write)).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidInput if e.raw_os_error().is_none() => failed(&e.to_string()),
+        io::ErrorKind::ResourceBusy => failed("it is in use, or a partition of it is"),
+        _ => wrong(e),
+    })?;
+    patiently(|| lock(&file, write)).map_err(|e| match is_busy(&e) {
+        true => failed("another program has it locked, as a virtual machine does with its disk"),
+        false => wrong(e),
+    })?;
     let part = root(&mut file).map_err(|why| failed(&why))?;
     // From here on nobody else sees what is mounted.
     let alone = namespace::unshare(namespace::NEWNS).and_then(|()| {
@@ -183,87 +297,75 @@ fn mount(path: &Path, write: bool) -> Result<Image, String> {
         io::ErrorKind::Unsupported => failed("this system has no loop devices"),
         _ => failed(&format!("no mount namespace: {}", errno::reason(&e))),
     })?;
-    let real: PathBuf = fs::canonicalize(path).map_err(wrong)?;
-    let setup = loopdev::Setup {
-        offset: part.start,
-        size_limit: if part.start == 0 { 0 } else { part.size },
-        flags: loopdev::AUTOCLEAR | if write { 0 } else { loopdev::READ_ONLY },
-        sector_size: 0,
-        reference: real.as_os_str().as_bytes().to_vec(),
+    // Only for people who look at the loop device.
+    let name = std::path::absolute(path).map_err(wrong)?;
+    let device = |write: bool| -> Result<Device, String> {
+        let setup = loopdev::Setup {
+            offset: part.start,
+            size_limit: if part.start == 0 { 0 } else { part.size },
+            flags: loopdev::AUTOCLEAR | if write { 0 } else { loopdev::READ_ONLY },
+            sector_size: 0,
+            reference: name.as_os_str().as_bytes().to_vec(),
+        };
+        let device = Device::new(&file, &setup)
+            .map_err(|e| failed(&format!("no loop device: {}", errno::reason(&e))))?;
+        patiently(|| device.is_alone(&file, write)).map_err(|e| match is_busy(&e) {
+            true => failed("another loop device has it too"),
+            false => wrong(e),
+        })?;
+        Ok(device)
     };
-    let mounted = || {
-        let active = bu_mount::mounts()?;
-        Ok(active.iter().filter_map(|mount| mount.device).collect())
+    let unusable = |e: io::Error| {
+        let why = errno::reason(&e);
+        failed(&format!("its {} cannot be mounted: {why}", part.kind))
     };
-    let mut loops = Loops {
-        root: Path::new("/"),
-        kernel: &mut System,
-    };
-    let mut share = || {
-        let held = loops.share(None, &real, &setup, &mounted);
-        held.map_err(|e| match e {
-            NoDevice::Overlap => failed("another loop device has a part of it"),
-            NoDevice::Failed(e) => failed(&format!("no loop device: {}", errno::reason(&e))),
-        })
-    };
-    let mut held = share()?;
-    if write && held.protected {
-        return Err(failed("it can only be read"));
-    }
     fs::create_dir_all(PLACE).map_err(|e| failed(&format!("{PLACE}: {}", errno::reason(&e))))?;
-    let flags = NO_SUID | NO_DEVICES | NO_PROGRAMS | if write { 0 } else { READ_ONLY };
-    let attach = |held: &Held, data: &str| {
-        let (device, place) = (held.device.as_os_str(), OsStr::new(PLACE));
-        disk::attach(
-            device,
-            place,
-            OsStr::new(part.kind),
-            flags,
-            OsStr::new(data),
-        )
-    };
-    let mut done = attach(&held, "");
-    let refused = |done: &io::Result<()>| {
-        let refused = [
-            io::ErrorKind::PermissionDenied,
-            io::ErrorKind::ReadOnlyFilesystem,
-        ];
-        done.as_ref().is_err_and(|e| refused.contains(&e.kind()))
-    };
-    // The device can be the read-only one of a command that has just ended, while udev still looks at it.
-    let begun = Instant::now();
-    while write && refused(&done) && begun.elapsed() < TURN {
-        drop(held);
-        std::thread::sleep(Duration::from_millis(20));
-        held = share()?;
-        done = attach(&held, "");
-    }
-    if write && refused(&done) {
-        return Err(failed("another loop device has it for reading alone"));
-    }
-    if done.is_err() && !write {
-        // One that was not unmounted wants to be repaired first, which needs a disk to write to. ext4(5) and
-        // xfs(5) have a word for a mount without that.
-        match part.kind {
-            "ext3" | "ext4" => done = attach(&held, "noload"),
-            "xfs" => done = attach(&held, "norecovery"),
-            _ => {}
+    let shown_only = device(false)?;
+    if !write {
+        // A journal stays as it is. ext4(5) and xfs(5) have a word for that, and with any other file
+        // system, or a kernel that does not know the word, the device takes no writes.
+        let word = match part.kind {
+            "ext3" | "ext4" => "noload",
+            "xfs" => "norecovery",
+            _ => "",
+        };
+        let mut done = shown_only.mount(part.kind, READ_ONLY, word);
+        if done.is_err() && !word.is_empty() {
+            done = shown_only.mount(part.kind, READ_ONLY, "");
         }
+        done.map_err(unusable)?;
+        return Ok(Image(file));
     }
-    done.map_err(|e| {
-        failed(&format!(
-            "its {} cannot be mounted: {}",
-            part.kind,
-            errno::reason(&e)
-        ))
-    })?;
-    let image = Image(());
+    // A file system that wants to write before it can be read was not unmounted. Whether what its
+    // journal has is still good is for whoever knows where the image comes from.
+    match shown_only.mount(part.kind, READ_ONLY, "") {
+        Ok(()) => unmount(OsStr::new(PLACE), 0).map_err(wrong)?,
+        Err(e) if is_refused(&e) => {
+            return Err(failed(&format!(
+                "its {} was not unmounted, and has a journal that is to be replayed first: mount it once, or run fsck on it",
+                part.kind
+            )))
+        }
+        // The mount for writing tells what is wrong.
+        Err(_) => {}
+    }
+    drop(shown_only);
+    device(true)?.mount(part.kind, 0, "").map_err(unusable)?;
+    let image = Image(file);
     // A kernel can mount what it only knows to read, as Breenix does with a journal of ext4.
-    if write && !is_writable().map_err(wrong)? {
+    if !is_writable().map_err(wrong)? {
         let why = format!("this system can only read its {}", part.kind);
         return Err(failed(&why));
     }
     Ok(image)
+}
+
+/// What a mount says of a device that takes no writes and would need one.
+fn is_refused(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    )
 }
 
 fn is_writable() -> io::Result<bool> {

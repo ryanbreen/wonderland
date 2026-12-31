@@ -3,11 +3,11 @@
 use bu_sys::{below::Below, Entry};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{File, Permissions},
+    fs::{self, File, OpenOptions, Permissions},
     io::{self, ErrorKind, Write},
     os::{
         fd::AsFd,
-        unix::fs::{fchown, MetadataExt, PermissionsExt},
+        unix::fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::Path,
     time::Duration,
@@ -19,60 +19,48 @@ pub const MOST: u64 = 16 << 20;
 const TRIES: usize = 500;
 const WAIT: Duration = Duration::from_millis(20);
 
-/// `.NAME.lock` beside the file, which goes with the lock. Only who may change the file can have it.
-struct Lock {
-    dir: File,
-    name: OsString,
-    _file: File,
-}
+/// Where root has its locks: a folder that this makes, and where nobody else can take one. A lock
+/// stays there as an empty file until the system starts again.
+const LOCKS: &str = "/run/settings-locks";
 
-impl Lock {
-    fn take(dir: &File, name: &OsStr) -> io::Result<Self> {
-        let name = beside(name, "lock");
-        let at = Entry {
+/// Takes the lock of one file, which ends when the result is closed.
+fn lock(dir: &File, name: &OsStr) -> io::Result<File> {
+    let file = if let Some(locks) = locks() {
+        let at = dir.metadata()?;
+        let mut own = OsString::from(format!("{}-{}-", at.dev(), at.ino()));
+        own.push(name);
+        let mut open = OpenOptions::new();
+        open.write(true).create(true).truncate(false).mode(0o600);
+        open.open(locks.join(own))?
+    } else {
+        // For anybody else, and where there is no /run, it is one on the folder that has the file.
+        let whole = Entry {
             parent: Some(dir),
-            name: Path::new(&name),
+            name: Path::new("."),
         };
-        for _ in 0..TRIES {
-            let file = match at.create_new(0o600) {
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => at.open_write_nofollow(),
-                made => made,
-            };
-            let file = match file {
-                // Its owner was done just now.
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                file => file?,
-            };
-            match bu_sys::lock_exclusive(file.as_fd()) {
-                Ok(()) => {
-                    let own = file.metadata()?;
-                    let there = at.status();
-                    if there
-                        .is_ok_and(|there| (there.st_dev, there.st_ino) == (own.dev(), own.ino()))
-                    {
-                        return Ok(Self {
-                            dir: dir.try_clone()?,
-                            name,
-                            _file: file,
-                        });
-                    }
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(WAIT),
-                Err(e) => return Err(e),
-            }
+        whole.open_read(false, true)?
+    };
+    for _ in 0..TRIES {
+        match bu_sys::lock_exclusive(file.as_fd()) {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(WAIT),
+            done => return done.map(|()| file),
         }
-        Err(io::Error::other("another process is changing it"))
     }
+    Err(io::Error::other("another process is changing it"))
 }
 
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let at = Entry {
-            parent: Some(&self.dir),
-            name: Path::new(&self.name),
-        };
-        let _ = at.remove(false);
+/// The folder of root's locks, if this is root and it is one of root's alone.
+fn locks() -> Option<&'static Path> {
+    let folder = Path::new(LOCKS);
+    if bu_sys::user_ids().1 != 0 {
+        return None;
     }
+    match fs::DirBuilder::new().mode(0o700).create(folder) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => return None,
+        _ => {}
+    }
+    let data = fs::symlink_metadata(folder).ok()?;
+    (data.is_dir() && data.uid() == 0 && data.mode() & 0o022 == 0).then_some(folder)
 }
 
 fn beside(name: &OsStr, what: &str) -> OsString {
@@ -141,7 +129,7 @@ fn spot(path: &Path) -> io::Result<(File, OsString)> {
 /// Writes a whole file of the system that all may read.
 pub fn publish(path: &Path, text: &[u8]) -> io::Result<()> {
     let (dir, name) = spot(path)?;
-    let _lock = Lock::take(&dir, &name)?;
+    let _lock = lock(&dir, &name)?;
     put(&dir, &name, text, Some(0o644))
 }
 
@@ -173,7 +161,7 @@ fn changed(
     read: impl FnOnce() -> io::Result<Vec<u8>>,
     change: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
-    let _lock = Lock::take(dir, name)?;
+    let _lock = lock(dir, name)?;
     let old = read()?;
     let new = change(&old)?;
     if keep || !new.is_empty() {
@@ -212,6 +200,12 @@ fn changes_at_the_same_time_are_all_there() {
     assert_eq!((text.len(), &text[..2]), (2 + 8 * 2, &b"\xff\n"[..]));
     let mode = std::fs::metadata(&path).unwrap().mode();
     assert_eq!(mode & 0o777, 0o640);
+    // A file of somebody else with such a name is no lock, and stays.
+    let theirs = dir.join(".info.lock");
+    std::fs::write(&theirs, "mine").unwrap();
+    rewrite(&path, |old| Ok(old.to_vec())).unwrap();
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"mine");
+    std::fs::remove_file(&theirs).unwrap();
     // Nothing is left beside the file.
     rewrite(&path, |_| Ok(Vec::new())).unwrap();
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);

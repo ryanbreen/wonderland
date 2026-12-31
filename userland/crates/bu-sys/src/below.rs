@@ -175,6 +175,15 @@ impl Folder {
             path: if whole { top.into() } else { top.join(inside) },
         })
     }
+    /// A folder that the caller names himself, so that the links in it lead where they do for all.
+    pub fn named(path: &Path) -> io::Result<Self> {
+        Below::new(path)?;
+        Ok(Self {
+            top: Rc::new(Below::new(Path::new("/"))?),
+            inside: std::path::absolute(path)?,
+            path: path.into(),
+        })
+    }
     /// One in it.
     pub fn join(&self, name: impl AsRef<Path>) -> Self {
         Self {
@@ -259,6 +268,15 @@ fn links_lead_below_the_folder() {
     }
     assert!(read("round").is_err() && read("lib").is_err());
     assert!(below.read(Path::new("name"), 5).is_err());
+    // In a folder that somebody names, they lead out of it.
+    let named = Folder::named(&root).unwrap();
+    let file = named.file(&root.join("out")).unwrap();
+    assert_eq!(read_regular(file, 7).unwrap(), b"outside");
+    assert!(named
+        .names(&root.join("away"))
+        .unwrap()
+        .contains(&"secret".into()));
+    assert!(Folder::named(&root.join("none")).is_err());
     // The link goes, and not what it leads to.
     below.remove(Path::new("name"), false).unwrap();
     assert_eq!(read("/lib/name").unwrap(), b"inside");

@@ -71,55 +71,53 @@ impl Journal {
         Ok((old, others))
     }
 
-    /// The logs that a rotation is for, each with how many files get the next number. Every file that would get one or
-    /// go has to be of such a log: an error says which one is not.
-    pub fn rows(&mut self) -> io::Result<Vec<(PathBuf, usize)>> {
-        let mut rows = Vec::new();
+    /// Has the logs of the services, of init, and of the kernel begin a new file each. The result is how many did, and
+    /// why each of the others did not: of those, every file is as it was.
+    pub fn rotate(&mut self) -> io::Result<(usize, Vec<io::Error>)> {
+        let (mut done, mut wrong) = (0, Vec::new());
         for family in self.families()? {
             // One without a message stays.
             let live = family.files.last().filter(|_| family.live);
             let Some(path) = live.filter(|path| self.head(path).len() > 1) else {
                 continue;
             };
-            let mut count = 0;
-            loop {
-                let old = numbered(path, count);
-                let data = match self.folder.status(&old) {
-                    // Only as far as there is no gap.
-                    Err(e) if e.kind() == io::ErrorKind::NotFound && count > 0 => break,
-                    data => data?,
-                };
-                if !data.is_file() || !is_log(&self.head(&old)) {
-                    let text = format!("{} is not a log of this system", old.display());
-                    return Err(io::Error::other(text));
-                }
-                if count == ARCHIVES {
-                    break;
-                }
-                count += 1;
+            match self.turn(path) {
+                Ok(()) => done += 1,
+                Err(e) => wrong.push(e),
             }
-            rows.push((path.clone(), count));
         }
-        Ok(rows)
+        Ok((done, wrong))
     }
 
-    /// Has the logs of the services, of init, and of the kernel begin a new file each, or none of them if a file is in
-    /// the way that is no log. The result is how many did.
-    pub fn rotate(&mut self) -> io::Result<usize> {
-        let rows = self.rows()?;
-        for (path, count) in &rows {
-            // The last one goes, as with blogd.
-            for index in (0..*count).rev() {
-                match self
-                    .folder
-                    .rename(&numbered(path, index), &numbered(path, index + 1))
-                {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                }
+    /// Gives each file of one log the next number. Every file that would get one or go has to be of such a log, or to
+    /// have nothing in it: an error says which one is not, before anything has changed.
+    fn turn(&self, path: &Path) -> io::Result<()> {
+        let mut count = 0;
+        loop {
+            let old = numbered(path, count);
+            let data = match self.folder.status(&old) {
+                // Only as far as there is no gap.
+                Err(e) if e.kind() == io::ErrorKind::NotFound && count > 0 => break,
+                data => data?,
+            };
+            if !data.is_file() || data.st_size != 0 && !is_log(&self.head(&old)) {
+                let text = format!("{} is not a log of this system", old.display());
+                return Err(io::Error::other(text));
+            }
+            if count == ARCHIVES {
+                break;
+            }
+            count += 1;
+        }
+        // The last one goes, as with blogd.
+        for index in (0..count).rev() {
+            let (old, new) = (numbered(path, index), numbered(path, index + 1));
+            match self.folder.rename(&old, &new) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
             }
         }
-        Ok(rows.len())
+        Ok(())
     }
 
     /// The first number of the newest file of the journal, which syslogd writes to if it runs.

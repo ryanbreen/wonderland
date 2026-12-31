@@ -261,7 +261,7 @@ impl Journal {
     pub fn open(folder: &Path) -> io::Result<Self> {
         match folder == Path::new(LOGS) {
             true => Self::of(Path::new("/")),
-            false => Self::start(Folder::new(folder, Path::new(""))?),
+            false => Self::start(Folder::named(folder)?),
         }
     }
 

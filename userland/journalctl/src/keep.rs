@@ -1,6 +1,6 @@
 //! --rotate, --vacuum-size, --vacuum-files, and --vacuum-time over the logs of Breenix. blogd and init open a log for each
 //! line, so its file only needs another name. syslogd begins the next file of the journal when SIGHUP asks it to.
-use crate::{systemd, Failed, Options, Wrong};
+use crate::{safe, systemd, Failed, Options, Wrong};
 use bu_journal::Journal;
 use std::{
     fs, io,
@@ -17,23 +17,27 @@ pub fn keep(o: &Options, journal: &mut Journal, folder: &Path) -> Result<u8, Fai
         let e = bu_sys::errno::reason(e);
         Wrong::Says(format!("Failed to {what}: {e}"))
     };
+    let mut status = 0;
     if o.rotate {
         if folder != Path::new(bu_journal::LOGS) {
             let text = "--rotate is for the journal of the running system.";
             return Err(Wrong::Says(text.into()).into());
         }
-        // What stands in the way is told before anything has changed. Then syslogd: without its answer nothing has
-        // changed yet either.
+        // What cannot begin a new file is told, and the others do.
         let what = "rotate the journal";
-        journal.rows().map_err(|e| failed(what, &e))?;
-        begin(journal).map_err(|e| failed(what, &e))?;
-        journal.rotate().map_err(|e| failed(what, &e))?;
+        let mut wrong: Vec<_> = begin(journal).err().into_iter().collect();
+        wrong.extend(journal.rotate().map_err(|e| failed(what, &e))?.1);
+        for e in &wrong {
+            let e = safe(&bu_sys::errno::reason(e));
+            bu_sys::eprintln!("Failed to {what}: {e}");
+            status = 1;
+        }
     }
     if o.limits.none() {
-        return Ok(0);
+        return Ok(status);
     }
     let old = journal.archived()?;
-    Ok(systemd::vacuum(&o.limits, old, journal.folder(), o.quiet))
+    Ok(status | systemd::vacuum(&o.limits, old, journal.folder(), o.quiet))
 }
 
 /// Has syslogd begin a new file, if it runs, and waits for that.

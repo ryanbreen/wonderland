@@ -53,7 +53,7 @@ fn machine(name: &str) -> Option<(Id, Option<&str>)> {
     id(machine).map(|id| (id, namespace))
 }
 
-/// The folders in a folder, by their names. A link counts if it leads to one below the same root.
+/// The folders in a folder, by their names. A link counts if it leads to one.
 fn below(folder: &Folder) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
     for name in folder.names(&folder.path)? {
@@ -126,7 +126,7 @@ impl Places {
             Ok(found)
         };
         if let Some(folder) = &self.folder {
-            return given(&Folder::new(folder, Path::new(""))?, None);
+            return given(&Folder::named(folder)?, None);
         }
         let mut all = Vec::new();
         let root = match Folder::new(&self.root, Path::new("")) {
