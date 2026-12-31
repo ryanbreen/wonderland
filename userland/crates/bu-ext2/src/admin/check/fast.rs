@@ -3,10 +3,11 @@
 //! documentation of the journal says which records there are and what they mean. It leaves out
 //! their numbers and fields, which were read from logs that Linux wrote on volumes made for that.
 //!
-//! What the records say is worked out in memory first: which inode, name, and blocks there are
-//! at the end. Only then are blocks given back and taken, because a block can go from one file to
-//! another in the same log.
-use super::super::files::{is_directory, is_inline, mode, Use};
+//! What the records say is worked out in memory first: they are followed in their order, and
+//! which inode, names, and blocks there are is asked at the end, and not before. Only then are
+//! blocks given back and taken, because a block can go from one file to another in the same log.
+//! The whole volume is checked after that.
+use super::super::files::{is_directory, is_inline, length, mode, Use};
 use super::super::htree::{NODE, ROOT};
 use super::super::layout::*;
 use super::super::*;
@@ -14,6 +15,7 @@ use super::inodes::kind;
 use super::journal::{Log, HELD};
 use super::maps::Blocks;
 use super::mend::Part;
+use super::orphans::List;
 use super::volume::Volume;
 use super::{Halt, Problem};
 use crate::crc::crc32c;
@@ -38,7 +40,6 @@ const EXTENT_LIST: usize = 0x8_0000;
 /// The names are in the inode.
 const INLINE: usize = 0x1000_0000;
 const FOLDS_CASE: usize = 0x4000_0000;
-const ENCRYPTED: usize = 0x800;
 const LARGE: usize = 1 << 31;
 
 /// The records of a block: the kind, and what it says. They stop at the end of a commit, and
@@ -140,10 +141,10 @@ pub(super) struct Commits {
 /// What becomes of the volume with them.
 pub(super) struct Changes {
     pub blocks: Vec<(usize, Vec<u8>)>,
-    /// The volume is as whole as it was before, and needs no check.
-    pub sure: bool,
     /// How many records were passed over because they cannot be true.
     pub passed: usize,
+    /// What is said of the orphans.
+    pub notes: Vec<String>,
 }
 
 /// What a record says cannot be true of this volume.
@@ -198,47 +199,43 @@ fn put_run(lay: &mut Lay, (first, count, block): Run) {
     }
 }
 
-/// An inode that the records speak of.
+/// An inode that the records speak of: how it is on the disk, and the last that they say of it.
+/// What becomes of it is settled once all of them are read.
 struct Side {
     /// As it is on the disk, where it is in use.
     was: Option<Vec<u8>>,
     /// The parts that lead to its blocks there.
     leads: Vec<Part>,
     old: Lay,
-    /// As it is by the records so far, also when it has no name.
-    inode: Option<Vec<u8>>,
-    /// It has no name now. Nobody has it open any more, so it goes, unless it gets one.
-    gone: bool,
-    /// It had no name at some time since its last record, so the number can have another file.
-    doubt: bool,
     /// It is the file that has the number on the disk, and not a new one.
     same: bool,
+    /// The last record of the inode.
+    told: Option<Vec<u8>>,
     lay: Lay,
-    /// The ranges since the last record of the inode in the commit with this number: those of a
-    /// file that is made without a name come before it.
+    /// The ranges since that record in the commit with this number: those of a file that is
+    /// made without a name come before it.
     recent: (usize, Vec<Run>),
+    /// How many names it has. What a directory has in itself does not count.
+    names: isize,
+    /// It had no name at some time since that record, so the number can have another file.
+    doubt: bool,
+    /// A record that would give it a name was left out, so that having none says nothing.
+    kept: bool,
     /// The list of its blocks is made again even where they are the same.
     moved: bool,
-    /// The commit with the last record of the inode, which tells it as it is at the end of that.
-    told: Option<usize>,
-    /// How many links came behind that in the same commit, which it counts already.
-    ahead: usize,
-    /// How many names a directory has.
-    names: usize,
+    /// As it is at the end. A file without a name goes: nobody has it open any more.
+    last: Option<Vec<u8>>,
 }
 impl Side {
-    fn live(&self) -> Option<&Vec<u8>> {
-        self.inode.as_ref().filter(|_| !self.gone)
-    }
     fn folder(&self) -> Option<&Vec<u8>> {
-        self.live().filter(|inode| is_directory(inode))
+        self.last.as_ref().filter(|inode| is_directory(inode))
     }
     fn changes(&self) -> bool {
         self.moved || !self.same || self.lay != self.old
     }
     /// Its blocks are those of the volume, and stay.
     fn stays(&self) -> bool {
-        self.same && self.live().is_some()
+        self.same && self.last.is_some()
     }
 }
 /// The names that change in each directory: which inode they led to, and lead to now.
@@ -252,19 +249,13 @@ struct Folder {
 struct Work {
     sides: BTreeMap<usize, Side>,
     folders: BTreeMap<usize, Folder>,
-    /// The volume needs a check for what the records do not say.
-    unsure: bool,
+    /// The inodes that the volume lists as orphans, unless that list is damaged.
+    orphans: Option<BTreeSet<usize>>,
     passed: usize,
     /// The number of the commit.
     turn: usize,
     /// About how many bytes all of this takes.
     held: usize,
-}
-impl Work {
-    fn pass(&mut self, count: usize) {
-        self.passed += count;
-        self.unsure |= count > 0;
-    }
 }
 
 impl Volume<'_> {
@@ -324,11 +315,14 @@ impl Volume<'_> {
         Ok((found.last > 0 || found.damaged).then_some(found))
     }
     /// Work out what fast commits say. A record that cannot be true is passed over, with what
-    /// hangs on it.
-    pub(super) fn do_fast(&mut self, log: &Log, last: usize) -> Result<Changes> {
+    /// hangs on it. The orphans are dealt with as well, or only those that the records speak of.
+    pub(super) fn do_fast(&mut self, log: &Log, last: usize, all: bool) -> Result<Changes> {
         self.counted = true;
-        self.learn_blocks()?;
-        let mut work = Work::default();
+        let mut work = Work {
+            orphans: self.listed()?,
+            ..Work::default()
+        };
+        work.held = 64 * work.orphans.as_ref().map_or(0, BTreeSet::len);
         for i in 1..=last {
             let block = self.log_blocks(log.places[log.end + i], 1)?;
             for (kind, value) in fields(&block).0 {
@@ -336,20 +330,26 @@ impl Volume<'_> {
                 let Some(record) = Record::of(kind, value) else {
                     continue;
                 };
+                // Which inode would get a name from it.
+                let named = match record {
+                    Record::Name { n, what, .. } if what != UNLINK => Some(n),
+                    _ => None,
+                };
                 match self.follow_record(&mut work, record) {
-                    Err(e) if is_unfit(&e) => work.pass(1),
+                    Err(e) if is_unfit(&e) => {
+                        work.passed += 1;
+                        match named.map(|n| self.side(&mut work, n)) {
+                            Some(Ok(side)) => side.kept = true,
+                            Some(Err(e)) if !is_unfit(&e) => return Err(e),
+                            _ => {}
+                        }
+                    }
                     done => done?,
                 }
-                if work.held > HELD {
-                    return Err(unfit());
-                }
+                self.afford(&work)?;
             }
         }
-        self.settle_fast(&mut work)?;
-        if self.disk.restrict() & QUOTA != 0 {
-            // The files of quota do not count this.
-            work.unsure = true;
-        }
+        let notes = self.settle_fast(&mut work, all)?;
         if !self.disk.copied.is_empty() || !self.blank.is_empty() {
             return Err(unfit());
         }
@@ -360,16 +360,29 @@ impl Volume<'_> {
             let len = self.disk.desc;
             block[at % size..][..len].copy_from_slice(&self.table[g * len..][..len]);
             self.stage(at / size, block);
+            self.afford(&work)?;
         }
+        // The whole volume is checked after this. The mark for that comes with the changes, so
+        // that the next start knows of it when this one is cut short.
+        let state = word(&self.disk.sb, 58);
+        put(&mut self.disk.sb, 58, state & !1 | 2);
         self.seal();
         let mut block = self.block(1024 / size)?;
         block[1024 % size..][..1024].copy_from_slice(&self.disk.sb);
         self.stage(1024 / size, block);
         Ok(Changes {
             blocks: std::mem::take(&mut self.disk.staged).into_iter().collect(),
-            sure: !work.unsure,
             passed: work.passed,
+            notes,
         })
+    }
+    /// An error where all this takes more memory than it may. A block that changes is held
+    /// twice, as the transaction has a copy of it.
+    fn afford(&self, work: &Work) -> Result<()> {
+        match work.held + 2 * self.disk.staged.len() * self.disk.size > HELD {
+            true => Err(unfit()),
+            false => Ok(()),
+        }
     }
     /// What is known of an inode so far.
     fn side<'w>(&mut self, work: &'w mut Work, n: usize) -> Result<&'w mut Side> {
@@ -385,16 +398,15 @@ impl Volume<'_> {
             was: None,
             leads: Vec::new(),
             old: Lay::new(),
-            inode: None,
-            gone: false,
-            doubt: false,
             same: false,
+            told: None,
             lay: Lay::new(),
             recent: (0, Vec::new()),
-            moved: false,
-            told: None,
-            ahead: 0,
             names: 0,
+            doubt: true,
+            kept: false,
+            moved: false,
+            last: None,
         };
         if self.is_in_use(n)? {
             let inode = self.inode(n)?;
@@ -411,10 +423,17 @@ impl Volume<'_> {
                 side.leads.retain(|part| part.first.is_none());
             }
             side.lay = side.old.clone();
-            side.gone = word(&inode, 26) == 0;
-            side.doubt = side.gone;
-            side.names = usize::from(is_directory(&inode) && !side.gone);
-            side.inode = Some(inode.clone());
+            let links = word(&inode, 26);
+            if links > 0 && kind(&inode) == 1 && work.orphans.iter().any(|all| all.contains(&n)) {
+                // Its end was being cut off, which comes before all that the records say.
+                let end = length(&inode).div_ceil(self.disk.size);
+                cut(&mut side.lay, end..usize::MAX);
+            }
+            side.names = match is_directory(&inode) {
+                true => links.min(1) as isize,
+                false => links as isize,
+            };
+            side.doubt = links == 0;
             side.was = Some(inode);
             side.same = true;
         }
@@ -422,17 +441,22 @@ impl Volume<'_> {
         Ok(entry.insert(side))
     }
     /// The names of a directory. One that is not on the disk begins without any, also where the
-    /// records did not tell its inode, because it is gone already.
+    /// records did not tell its inode, because it is gone already, or where a file had the
+    /// number.
     fn folder_of<'w>(&mut self, work: &'w mut Work, n: usize) -> Result<&'w mut Folder> {
         if !work.folders.contains_key(&n) {
             let side = self.side(work, n)?;
+            let was = side.was.as_ref().filter(|_| side.same);
+            let was = was.filter(|inode| is_directory(inode));
+            let (there, folds) = (was.is_some(), was.is_some_and(|inode| folds(inode)));
+            let blocks: usize = side.old.values().map(|run| run.0).sum();
+            if folds {
+                return Err(self.no_folding()?);
+            }
             let mut before = BTreeMap::new();
-            if let Some(inode) = side.was.as_ref().filter(|_| side.same) {
-                let flags = long(inode, 32);
-                if !is_directory(inode) || flags & FOLDS_CASE != 0 && flags & ENCRYPTED != 0 {
-                    // With both flags, each entry has a hash behind its name, which needs the key.
-                    return Err(unfit());
-                }
+            work.held += blocks * self.disk.size;
+            self.afford(work)?;
+            if there {
                 let entries = self.disk.entries(self.f, n, false)?.into_iter();
                 // A name can still stand where the first entry of a block was.
                 let entries = entries.filter(|e| e.inode != 0);
@@ -444,24 +468,33 @@ impl Volume<'_> {
         }
         work.folders.get_mut(&n).ok_or_else(unfit)
     }
+    /// A record has a name as it was typed, and the directory can have it with other letters.
+    /// Which of them are the same is known here of ASCII alone.
+    fn no_folding(&mut self) -> Result<Error> {
+        self.told(
+            "The fast commits of the journal change a directory that ignores case, which is not \
+             done here. Mount the filesystem with Linux, which replays them, and unmount it.",
+        )?;
+        Ok(self.no_journal())
+    }
     fn follow_record(&mut self, work: &mut Work, record: Record) -> Result<()> {
         let turn = work.turn;
         match record {
             Record::Inode { n, bytes } => {
-                let size = self.disk.inode_bytes();
-                if bytes.len() < 128 || bytes.len() > size {
+                if bytes.len() < 128 || bytes.len() > self.disk.inode_bytes() {
                     return Err(unfit());
+                }
+                if is_directory(&bytes) && folds(&bytes) {
+                    return Err(self.no_folding()?);
                 }
                 let side = self.side(work, n)?;
                 // A number that was free between has another generation.
-                let doubt = side.doubt;
-                let is_it = |inode: &&Vec<u8>| {
-                    (!doubt || inode[100..104] == bytes[100..104])
+                let is_it = |inode: &Vec<u8>| {
+                    (!side.doubt || inode[100..104] == bytes[100..104])
                         && mode(inode) >> 12 == mode(&bytes) >> 12
                 };
-                let old = side.inode.as_ref().filter(is_it).cloned();
-                if old.is_none() {
-                    (side.same, side.moved, side.names) = (false, false, 0);
+                if !side.told.as_ref().or(side.was.as_ref()).is_some_and(is_it) {
+                    side.same = false;
                     side.lay.clear();
                     if side.recent.0 == turn {
                         for run in &side.recent.1 {
@@ -470,52 +503,8 @@ impl Volume<'_> {
                     }
                 }
                 side.recent.1.clear();
-                side.gone = word(&bytes, 26) == 0;
-                side.doubt = side.gone;
-                (side.told, side.ahead) = (Some(turn), 0);
-                let mut inode = old.clone().unwrap_or_else(|| vec![0; size]);
-                inode[..bytes.len()].copy_from_slice(&bytes);
-                // The place of the next orphan is that on the disk.
-                let next = side.was.as_ref().map_or(0, |was| long(was, 20));
-                put32(&mut inode, 20, next);
-                let extents = |inode: &[u8]| long(inode, 32) & EXTENT_LIST;
-                if is_directory(&inode) {
-                    // What the records say of a directory is its names. It gets the blocks for
-                    // them later, and has what it had on the disk until then.
-                    if let Some(old) = &old {
-                        let form = INDEX | EXTENT_LIST | INLINE;
-                        let flags = long(&bytes, 32) & !form | long(old, 32) & form;
-                        put32(&mut inode, 32, flags);
-                        for part in [4..8, 28..32, 40..100, 108..112] {
-                            inode[part.clone()].copy_from_slice(&old[part]);
-                        }
-                    }
-                } else if self.has_list(&inode) {
-                    // Only the other records say where the blocks lie: an index in this one can
-                    // lead to blocks that were never written.
-                    match old.filter(|old| self.has_list(old) && extents(old) == extents(&bytes)) {
-                        Some(old) => {
-                            inode[40..100].copy_from_slice(&old[40..100]);
-                            inode[28..32].copy_from_slice(&old[28..32]);
-                        }
-                        None => {
-                            side.moved = true;
-                            inode[40..100].fill(0);
-                            if extents(&bytes) != 0 {
-                                put(&mut inode, 40, 0xf30a);
-                                put(&mut inode, 44, 4);
-                            }
-                        }
-                    }
-                } else {
-                    side.lay.clear();
-                }
-                side.inode = Some(inode);
-                if !side.same {
-                    // The names of a directory that had the number went with it.
-                    work.folders
-                        .retain(|&dir, folder| dir != n || folder.before.is_empty());
-                }
+                side.doubt = side.names <= 0;
+                side.told = Some(bytes);
             }
             Record::Range {
                 n,
@@ -548,8 +537,7 @@ impl Volume<'_> {
                     return Err(unfit());
                 }
                 if matches!(&name[..], b"." | b"..") {
-                    // The records do not name these, and a check puts them right.
-                    work.unsure = true;
+                    // The records do not name these, and the check puts them right.
                     return Ok(());
                 }
                 self.side(work, n)?;
@@ -559,87 +547,137 @@ impl Volume<'_> {
                     Some(now) => *now,
                     None => folder.before.get(&name).copied(),
                 };
-                if what != UNLINK && now != Some(n) {
-                    folder.now.insert(name, Some(n));
-                    if let Some(old) = now {
-                        self.count_name(work, old, UNLINK)?;
-                    }
-                    self.count_name(work, n, what)?;
-                } else if what == UNLINK && now == Some(n) {
-                    folder.now.insert(name, None);
-                    self.count_name(work, n, what)?;
+                if (what == UNLINK) != (now == Some(n)) {
+                    // The name is gone already, or there.
+                    return Ok(());
                 }
+                if let Some(old) = now {
+                    let side = self.side(work, old)?;
+                    side.names -= 1;
+                    side.doubt |= side.names <= 0;
+                }
+                let new = (what != UNLINK).then_some(n);
+                if new.is_some() {
+                    self.side(work, n)?.names += 1;
+                }
+                self.folder_of(work, above)?.now.insert(name, new);
             }
         }
         Ok(())
     }
-    /// Give an inode a link more, or take one from it, and the inode with the last one. A record
-    /// of the inode in the same commit has the names already that come behind it.
-    fn count_name(&mut self, work: &mut Work, n: usize, what: usize) -> Result<()> {
-        let turn = work.turn;
-        let side = self.side(work, n)?;
-        let Some(inode) = side.inode.as_mut().filter(|_| !side.gone) else {
-            return Ok(());
-        };
-        let count = |count: usize| match what {
-            UNLINK => count.saturating_sub(1),
-            _ => (count + 1).min(65000),
-        };
-        let left = if is_directory(inode) {
-            side.names = count(side.names);
-            side.names
-        } else if side.told == Some(turn) && (what != UNLINK || side.ahead > 0) {
-            side.ahead = match what {
-                LINK => side.ahead + 1,
-                MAKE => side.ahead,
-                _ => side.ahead - 1,
-            };
-            return Ok(());
-        } else {
-            let links = count(word(inode, 26));
-            put(inode, 26, links);
-            links
-        };
-        side.gone = left == 0;
-        side.doubt |= side.gone;
-        Ok(())
-    }
-    /// The inodes that the volume lists as orphans.
-    fn listed(&mut self) -> Result<BTreeSet<usize>> {
-        let mut all = BTreeSet::new();
-        if let Some(n) = self.orphan_file() {
-            all.extend(self.all_orphans(n)?);
+    /// The inodes that the volume lists as orphans, or nothing where that list is damaged. One
+    /// that is there twice is damage, so no list is longer than there are inodes.
+    fn listed(&mut self) -> Result<Option<BTreeSet<usize>>> {
+        match self.collect_orphans() {
+            Err(e) if is_unfit(&e) => Ok(None),
+            all => all.map(Some),
         }
+    }
+    fn collect_orphans(&mut self) -> Result<BTreeSet<usize>> {
+        let mut all = BTreeSet::new();
+        let limits = self.first_inode()..self.inodes() + 1;
+        let mut add = |n: usize| {
+            let fits = limits.contains(&n) && all.len() < HELD / 64 && all.insert(n);
+            fits.then_some(()).ok_or_else(unfit)
+        };
         let mut next = long(&self.disk.sb, 0xe8);
-        while next >= self.first_inode() && next <= self.inodes() && all.insert(next) {
+        while next != 0 {
+            add(next)?;
             next = long(&self.inode(next)?, 20);
+        }
+        let present = self.disk.restrict() & ORPHANS != 0;
+        if let Some(n) = self.orphan_file().filter(|_| present) {
+            let inode = self.inode(n)?;
+            for run in self.disk.map(self.f, n, &inode)? {
+                let Use::Data(_) = run.place else { continue };
+                for at in run.block..run.block + run.count {
+                    let List::Sound(list) = self.orphan_list(n, &inode, at)? else {
+                        return Err(unfit());
+                    };
+                    list.into_iter().try_for_each(&mut add)?;
+                }
+            }
         }
         Ok(all)
     }
+    /// What an inode is at the end, by the last record of it and by its names. The answer says
+    /// whether it has blocks that cannot be true of it.
+    fn end_side(&self, side: &mut Side) -> bool {
+        let was = side.was.clone().filter(|_| side.same);
+        if side.names <= 0 && !side.kept || was.is_none() && side.told.is_none() {
+            return false;
+        }
+        let mut inode = was
+            .clone()
+            .unwrap_or_else(|| vec![0; self.disk.inode_bytes()]);
+        if let Some(told) = &side.told {
+            inode[..told.len()].copy_from_slice(told);
+        }
+        // It is no orphan any more.
+        put32(&mut inode, 20, 0);
+        let mut odd = false;
+        if is_directory(&inode) {
+            // What the records say of a directory is its names. It has the blocks for them that
+            // it had on the disk, and gets more later, and its links are counted with them.
+            put(&mut inode, 26, 2);
+            if let Some(was) = &was {
+                let form = INDEX | EXTENT_LIST | INLINE;
+                let flags = long(&inode, 32) & !form | long(was, 32) & form;
+                put32(&mut inode, 32, flags);
+                for part in [4..8, 26..32, 40..100, 108..112] {
+                    inode[part.clone()].copy_from_slice(&was[part]);
+                }
+            }
+            side.lay = side.old.clone();
+        } else {
+            put(&mut inode, 26, side.names.clamp(1, 65000) as usize);
+            if self.has_list(&inode) {
+                // Only the other records say where the blocks lie: an index in this one can lead
+                // to blocks that were never written.
+                let extents = long(&inode, 32) & EXTENT_LIST;
+                let alike =
+                    |was: &&Vec<u8>| self.has_list(was) && long(was, 32) & EXTENT_LIST == extents;
+                if let Some(was) = was.as_ref().filter(alike) {
+                    inode[40..100].copy_from_slice(&was[40..100]);
+                    inode[28..32].copy_from_slice(&was[28..32]);
+                } else {
+                    side.moved = true;
+                    inode[40..100].fill(0);
+                    if extents != 0 {
+                        put(&mut inode, 40, 0xf30a);
+                        put(&mut inode, 44, 4);
+                    }
+                }
+            } else {
+                odd = !side.lay.is_empty();
+                side.lay.clear();
+            }
+        }
+        side.last = Some(inode);
+        odd
+    }
     /// The names that change in each directory, with what they led to and lead to now, and the
-    /// directory above each new one. One that would lead to nothing is passed over.
-    fn settle_names(&mut self, work: &mut Work) -> (Names, BTreeMap<usize, usize>) {
+    /// directory above each inode with a new one. One that would lead to nothing is passed over.
+    fn settle_names(&self, work: &mut Work) -> (Names, BTreeMap<usize, usize>) {
         let (mut names, mut above) = (Names::new(), BTreeMap::new());
-        let mut more: BTreeMap<usize, isize> = BTreeMap::new();
-        let mut passed = 0;
         for (dir, folder) in std::mem::take(&mut work.folders) {
-            let stays = work.sides.get(&dir).and_then(Side::folder).is_some();
+            let Some(side) = work.sides.get(&dir) else {
+                continue;
+            };
+            let (stays, same) = (side.folder().is_some(), side.same);
             let mut changes = Vec::new();
             for (name, new) in folder.now {
-                let before = folder.before.get(&name).copied();
+                // What a directory had that had the number went with it.
+                let before = folder.before.get(&name).copied().filter(|_| same);
                 let side = |n: &usize| work.sides.get(n).filter(|_| stays);
-                let now = new.filter(|n| side(n).and_then(Side::live).is_some());
-                passed += usize::from(now != new);
+                let now = new.filter(|n| side(n).is_some_and(|side| side.last.is_some()));
+                work.passed += usize::from(now != new);
                 // A new file with the number and the name of an old one can be of another type.
                 let same = |n: &usize| side(n).is_some_and(|side| side.same);
                 if now == before && now.as_ref().is_none_or(same) {
                     continue;
                 }
-                if let Some(n) = before.filter(same) {
-                    *more.entry(n).or_default() -= 1;
-                }
                 if let Some(n) = now {
-                    *more.entry(n).or_default() += 1;
                     above.insert(n, dir);
                 }
                 changes.push((name, before, now));
@@ -648,24 +686,29 @@ impl Volume<'_> {
                 names.insert(dir, changes);
             }
         }
-        work.pass(passed);
-        for (n, side) in &work.sides {
-            let was = side.was.as_ref().filter(|_| side.same);
-            let Some(inode) = side.live() else {
-                // The one above has a link less.
-                work.unsure |= was.is_some_and(|was| is_directory(was));
-                continue;
-            };
-            let links = was.map_or(0, |was| word(was, 26) as isize);
-            let links = links + more.get(n).copied().unwrap_or(0);
-            let values = |inode: &Vec<u8>| self.attributes_at(inode);
-            work.unsure |= match is_directory(inode) {
-                true => was != Some(inode) && !side.same || more.contains_key(n),
-                false => links != word(inode, 26) as isize,
-            };
-            work.unsure |= values(inode) != was.and_then(values);
-        }
         (names, above)
+    }
+    /// Free the orphans that no record speaks of, as a file that was closed since can have given
+    /// its blocks to another one. When one of them cannot be dealt with, all are left to the
+    /// check.
+    fn settle_others(&mut self, work: &Work) -> Result<Vec<String>> {
+        let mut said = Vec::new();
+        let Some(orphans) = &work.orphans else {
+            return Ok(said);
+        };
+        let others = orphans.iter().filter(|n| !work.sides.contains_key(n));
+        let others: BTreeSet<usize> = others.copied().collect();
+        let (table, changed) = (self.table.clone(), self.changed.clone());
+        let sb = self.disk.sb.clone();
+        match self.settle_orphans(Some(&others), &mut said) {
+            Ok(true) => return Ok(said),
+            Err(e) if !is_unfit(&e) => return Err(e),
+            _ => {}
+        }
+        // Nothing was staged before.
+        self.disk.staged.clear();
+        (self.table, self.changed, self.disk.sb) = (table, changed, sb);
+        Ok(Vec::new())
     }
     /// Leave out what a file would have of blocks that something else has.
     fn unshared(&mut self, lay: &mut Lay) -> usize {
@@ -687,62 +730,49 @@ impl Volume<'_> {
         }
         before - lay.len()
     }
-    /// Change the bitmaps, the inodes, and the directories.
-    fn settle_fast(&mut self, work: &mut Work) -> Result<()> {
+    /// Change the bitmaps, the inodes, and the directories. The answer is what is said of the
+    /// orphans.
+    fn settle_fast(&mut self, work: &mut Work, all: bool) -> Result<Vec<String>> {
+        for side in work.sides.values_mut() {
+            work.passed += usize::from(self.end_side(side));
+        }
         let (names, above) = self.settle_names(work);
-        let listed = match self.listed() {
-            Err(e) if is_unfit(&e) => {
-                work.unsure = true;
-                BTreeSet::new()
-            }
-            listed => listed?,
+        // What goes comes first, so that others can have its blocks.
+        let notes = match all {
+            true => self.settle_others(work)?,
+            false => Vec::new(),
         };
+        for (&n, side) in &work.sides {
+            if let Some(mut was) = side.was.clone().filter(|_| !side.stays()) {
+                put(&mut was, 26, 0);
+                self.stage_inode(n, was)?;
+                self.release_file(n, false)?;
+                self.afford(work)?;
+            }
+        }
+        self.learn_blocks()?;
         let none = || Blocks::none(&self.disk);
         let (mut left, mut wanted) = (none(), none());
-        let all = self.disk.first..self.disk.blocks;
-        for side in work.sides.values_mut() {
-            let Some(inode) = side.live() else { continue };
-            if is_directory(inode) {
-                side.lay = side.old.clone();
-            } else if !self.has_list(inode) && !side.lay.is_empty() {
-                work.passed += 1;
-                work.unsure = true;
-                side.lay.clear();
-            }
+        let every = self.disk.first..self.disk.blocks;
+        for side in work.sides.values() {
             if side.stays() && side.changes() {
                 for span in self.spans(&parts_of(&side.old)) {
                     left.claim(span.start, span.len(), |_| {});
                 }
             }
         }
-        for (&n, side) in &work.sides {
-            let Some(was) = side.was.as_ref().filter(|_| !side.stays()) else {
-                continue;
-            };
-            let mut was = was.clone();
-            let named = word(&was, 26) != 0;
-            put(&mut was, 26, 0);
-            self.stage_inode(n, was)?;
-            if side.live().is_some() || named && !listed.contains(&n) {
-                self.release_file(n, true)?;
-            } else {
-                // It goes with the other orphans.
-                work.unsure |= !listed.contains(&n);
-            }
-        }
         // A block that a file keeps is not given back between.
-        for run in left.within(all.clone()) {
+        for run in left.within(every.clone()) {
             self.blocks.remove(run);
         }
         // What each file has at the end. No two have the same block.
         let mut parts: BTreeMap<usize, Vec<Part>> = BTreeMap::new();
-        let mut passed = 0;
         for (&n, side) in &mut work.sides {
-            let Some(inode) = side.live() else { continue };
+            let Some(inode) = &side.last else { continue };
             if is_directory(inode) || !side.changes() {
                 continue;
             }
-            passed += self.unshared(&mut side.lay);
+            work.passed += self.unshared(&mut side.lay);
             let list = parts_of(&side.lay);
             for span in self.spans(&list) {
                 wanted.claim(span.start, span.len(), |_| {});
@@ -750,27 +780,49 @@ impl Volume<'_> {
             }
             parts.insert(n, list);
         }
-        work.pass(passed);
         for (from, others, used) in [(&left, &wanted, false), (&wanted, &left, true)] {
-            for run in from.within(all.clone()) {
+            for run in from.within(every.clone()) {
                 for run in without(run, others) {
                     self.enter_all(run, used)?;
                 }
             }
+            self.afford(work)?;
+        }
+        for (dir, changes) in &names {
+            let side = |n: &usize| work.sides.get(n);
+            let is_new = |n: &usize| side(n).is_some_and(|side| side.folder().is_some());
+            let was = |n: &usize| side(n).and_then(|side| side.was.as_ref());
+            let is_old = |n: &usize| was(n).is_some_and(|inode| is_directory(inode));
+            let new = changes
+                .iter()
+                .filter(|name| name.2.as_ref().is_some_and(is_new));
+            let old = changes
+                .iter()
+                .filter(|name| name.1.as_ref().is_some_and(is_old));
+            let (new, old) = (new.count(), old.count());
+            let side = work.sides.get_mut(dir).ok_or_else(unfit)?;
+            let Some(inode) = &mut side.last else {
+                continue;
+            };
+            // One says that there are too many to count.
+            let links = word(inode, 26);
+            if links > 1 {
+                put(inode, 26, (links + new).saturating_sub(old).clamp(2, 65000));
+            }
         }
         for (&n, side) in &work.sides {
-            let Some(inode) = side.live() else { continue };
+            let Some(inode) = &side.last else { continue };
             if !side.same {
                 self.use_inode(n, is_directory(inode))?;
             }
-            if super::super::files::length(inode) >= LARGE {
+            if length(inode) >= LARGE {
                 let features = self.disk.restrict() | LARGE_FILE;
                 put32(&mut self.disk.sb, 100, features);
             }
-            let changed = side.told.is_some() || side.was.as_ref() != Some(inode);
-            if changed {
+            if side.was.as_ref() != Some(inode) {
                 self.stage_inode(n, inode.clone())?;
             }
+            self.afford(work)?;
         }
         // All blocks that files have are known by now, so that what is taken is free.
         for (n, list) in parts {
@@ -782,18 +834,20 @@ impl Volume<'_> {
                 true => std::mem::take(&mut side.leads),
                 false => Vec::new(),
             };
-            let rest = match side.live().is_some_and(|inode| self.has_list(inode)) {
+            let rest = match side.last.as_ref().is_some_and(|inode| self.has_list(inode)) {
                 true => self.remake(n, &list, pool, true)?,
                 false => pool.iter().map(|part| part.block).collect(),
             };
             for at in rest {
                 self.release(at)?;
             }
+            self.afford(work)?;
         }
         for (&n, side) in &work.sides {
             if let Some(inode) = side.folder().filter(|_| !side.same) {
                 let above = above.get(&n).copied().unwrap_or(2);
                 self.begin_folder(n, inode.clone(), above)?;
+                self.afford(work)?;
             }
         }
         for (dir, changes) in names {
@@ -804,13 +858,14 @@ impl Volume<'_> {
                     gone.insert(name.clone(), before);
                 }
                 if let Some(n) = *now {
-                    let inode = work.sides.get(&n).and_then(Side::live);
+                    let inode = work.sides.get(&n).and_then(|side| side.last.as_ref());
                     new.push((&name[..], n, kind(inode.ok_or_else(unfit)?)));
                 }
             }
             self.rename_in(dir, &gone, &new)?;
+            self.afford(work)?;
         }
-        Ok(())
+        Ok(notes)
     }
     /// Give a new directory its first block.
     fn begin_folder(&mut self, n: usize, mut inode: Vec<u8>, above: usize) -> Result<()> {
@@ -856,7 +911,8 @@ impl Volume<'_> {
             let (mut i, mut before, mut changed) = (0, None, false);
             while let Some((n, length, len)) = super::folders::entry(&b, i) {
                 if n != 0 && gone.get(&b[i + 8..i + 8 + len]) == Some(&n) {
-                    left -= 1;
+                    // A damaged block can have the same entry twice.
+                    left = left.saturating_sub(1);
                     changed = true;
                     if let Some(before) = before {
                         // The entry before it gets its room.
@@ -957,6 +1013,9 @@ fn without(range: Range<usize>, others: &Blocks) -> Vec<Range<usize>> {
     found.push(at..range.end);
     found.retain(|run| !run.is_empty());
     found
+}
+fn folds(inode: &[u8]) -> bool {
+    long(inode, 32) & FOLDS_CASE != 0
 }
 fn parts_of(lay: &Lay) -> Vec<Part> {
     let part = |(&first, &(count, block, unwritten)): (&usize, &(usize, usize, bool))| Part {

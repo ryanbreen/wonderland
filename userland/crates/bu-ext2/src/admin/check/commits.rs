@@ -642,8 +642,8 @@ fn volumes() -> Vec<Case> {
     all.into_iter().map(case).collect()
 }
 
-/// Repair without questions: a check of the whole volume must not be needed for the files.
-fn replay(image: &mut Image) -> (std::result::Result<super::Report, String>, String) {
+/// Repair without questions, as a start does.
+pub(super) fn replay(image: &mut Image) -> (std::result::Result<super::Report, String>, String) {
     let mut said = String::new();
     let request = super::Request {
         force: false,
@@ -687,7 +687,6 @@ fn fast_commits_are_done() {
                     break;
                 }
             }
-            let folders = !model.folders.is_empty();
             let expected = model.end();
             if let Some(keep) = &keep {
                 fs::write(keep.join(format!("{}-{seed}", case.name)), image.bytes()).unwrap();
@@ -696,8 +695,8 @@ fn fast_commits_are_done() {
             let name = format!("{} {seed}: {said}", case.name);
             let done = done.unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(done.halted.is_none() && !done.errors, "{name}");
-            // Only quota is not counted with it, and the links of a directory with a new one in it.
-            let skips = case.name != "log-quota" && !folders;
+            // The check finds nothing but the quota.
+            let skips = case.name != "log-quota";
             assert_eq!(done.skipped, skips, "{name}");
             if skips {
                 assert!(said.is_empty(), "{name}");
@@ -710,12 +709,13 @@ fn fast_commits_are_done() {
 }
 
 /// The replay writes to the log before it writes to any place, and a commit that was not
-/// finished does not count.
+/// finished does not count. The start after a cut checks the volume, which the one with quota
+/// shows: what its files count is wrong until then.
 #[test]
 fn a_replay_of_fast_commits_that_is_cut_short_goes_on() {
     let folder = Folder::new();
     for case in volumes() {
-        if matches!(case.name, "log-large" | "log-quota") {
+        if case.name == "log-large" {
             continue;
         }
         let mut image = Image::new(case.name);
@@ -723,9 +723,9 @@ fn a_replay_of_fast_commits_that_is_cut_short_goes_on() {
         for _ in 0..12 {
             model.step(false);
         }
+        model.make_folder();
         model.commit();
         let expected = model.tree.clone();
-        let folders = !model.folders.is_empty();
         for _ in 0..5 {
             model.step(true);
         }
@@ -736,7 +736,9 @@ fn a_replay_of_fast_commits_that_is_cut_short_goes_on() {
         model.end();
         let start = image.bytes();
         let ((done, said), steps) = record(|| replay(&mut image));
-        assert!(done.is_ok() && (folders || said.is_empty()), "{said}");
+        let clean = case.name != "log-quota";
+        assert!(done.is_ok_and(|done| done.skipped == clean), "{said}");
+        image.at_start = true;
         image.whole(&expected).unwrap();
         let (cuts, bad) = cut(&mut image, &start, &steps, &expected, 1);
         assert!(cuts > 60, "{}: {cuts}", case.name);
@@ -859,6 +861,173 @@ fn a_record_that_does_not_fit_costs_no_other() {
         assert!(said.contains("3 records of the fast"), "{said}");
         image.whole(&expected).unwrap();
     }
+}
+
+/// Nothing is decided before the end: a file that has no name for a while is not gone, and it
+/// needs no record of its inode for that.
+#[test]
+fn a_file_can_lose_its_last_name_and_get_another() {
+    let folder = Folder::new();
+    for case in volumes() {
+        let mut image = Image::new(case.name);
+        let mut model = begin(&mut image, &case, &folder, 0xface);
+        let mut old = Vec::new();
+        for i in 0..4 {
+            // Those are on the disk, and have one name.
+            let path = format!("/zone/y-{i}").into_bytes();
+            old.push((model.numbers[&path], path));
+        }
+        // Another name, a name that comes back, and one in another commit.
+        for (i, (n, path)) in old.into_iter().enumerate() {
+            let new = [&b"/zone/again"[..], &path, b"/many/later", b""][i].to_vec();
+            model.say_name(UNLINK, &path, n);
+            if i == 2 {
+                model.commit();
+            }
+            let thing = model.tree.remove(&path).unwrap();
+            if new.is_empty() {
+                // This one has no directory that there is, and the file is not freed for it.
+                let name = [&[0xff; 4][..], &(n as u32).to_le_bytes(), b"lost"].concat();
+                model.say(LINK, &name);
+                continue;
+            }
+            model.say_name(LINK, &new, n);
+            model.tree.insert(new, thing);
+        }
+        // The number of a file goes to a directory that is gone at the end.
+        let (n, path) = (model.numbers[&b"/zone/y-4"[..]], b"/zone/y-4".to_vec());
+        model.unlink(&path);
+        let new = model.create();
+        let raw = model.nodes[&new].raw.clone();
+        let of = |dir: usize, name: &[u8]| {
+            let dir = (dir as u32).to_le_bytes();
+            [&dir[..], &(new as u32).to_le_bytes(), name].concat()
+        };
+        model.say(MAKE, &of(n, b"short"));
+        model.say(LINK, &of(model.numbers[&b"/zone"[..]], b"stays"));
+        model.say(UNLINK, &of(n, b"short"));
+        let first = model.numbers.iter().find(|(_, &m)| m == new).unwrap().0;
+        let thing = model.tree[&first.clone()].clone();
+        model.tree.insert(b"/zone/stays".to_vec(), thing);
+        put(&mut model.nodes.get_mut(&new).unwrap().raw, 26, 2);
+        assert_eq!(word(&raw, 26), 1);
+        model.say_inode(new);
+        model.commit();
+        let expected = model.end();
+        let (done, said) = replay(&mut image);
+        let done = done.unwrap_or_else(|e| panic!("{}: {e}: {said}", case.name));
+        // Where the last one goes is nothing that a start decides.
+        assert_eq!(done.halted, Some(Halt::Stopped), "{said}");
+        assert!(said.contains("1 record of the fast"), "{said}");
+        image
+            .whole(&expected)
+            .unwrap_or_else(|e| panic!("{}: {e}", case.name));
+        // The one without a directory is in /lost+found.
+        let disk = Disk::open(&mut image.f, How::default()).unwrap();
+        let lost = disk.find(&mut image.f, 2, b"lost+found").unwrap().unwrap();
+        let there = disk.entries(&mut image.f, lost, false).unwrap();
+        assert_eq!(there.iter().filter(|e| e.name.starts_with(b"#")).count(), 1);
+    }
+}
+
+/// A file that was open when it lost its name can be closed after the last transaction, and no
+/// record says so. Its blocks can go to another file, so it is freed before that has them.
+#[test]
+fn the_blocks_of_a_closed_file_go_to_another() {
+    let folder = Folder::new();
+    // It has no checksums.
+    let case = volumes().remove(0);
+    let gone = b"/many/file-11".to_vec();
+    for twice in [false, true] {
+        let mut image = Image::new(case.name);
+        let mut model = begin(&mut image, &case, &folder, 5);
+        let n = model.numbers.remove(&gone).unwrap();
+        model.tree.remove(&gone).unwrap();
+        let node = model.nodes.remove(&n).unwrap();
+        let (&first, &(place, _)) = node.lay.iter().next().unwrap();
+        assert_eq!((first, model.ratio), (0, 1));
+        model.clusters.push(place);
+        let new = model.create();
+        model.fill(new, 0, 1, false);
+        assert_eq!(model.nodes[&new].lay[&0].0, place);
+        model.commit();
+        let expected = model.end();
+        // The transaction before had it on the list, without its name.
+        let disk = Disk::open(&mut image.f, How::default()).unwrap();
+        let at = disk.inode_offset(&mut image.f, n).unwrap();
+        let mut bytes = image.bytes();
+        put(&mut bytes, at + 26, 0);
+        // One that leads to itself is no list, and the check puts that right.
+        put32(&mut bytes, at + 20, if twice { n } else { 0 });
+        put32(&mut bytes, 1024 + 0xe8, n);
+        // An older copy of the directory can be there as well.
+        for i in 8..bytes.len() - 7 {
+            if &bytes[i..i + 7] == b"file-11" && long(&bytes, i - 8) == n {
+                put32(&mut bytes, i - 8, 0);
+            }
+        }
+        image.hold(&bytes);
+        let (done, said) = replay(&mut image);
+        let done = done.unwrap_or_else(|e| panic!("{e}: {said}"));
+        if twice {
+            // The new file has a block that another still has: that is asked about.
+            assert_eq!(done.halted, Some(Halt::Stopped), "{said}");
+            let end = image.whole(&Tree::new()).unwrap_err();
+            assert!(!end.starts_with("e2fsck"), "{end}");
+            continue;
+        }
+        assert!(done.halted.is_none() && !done.errors, "{said}");
+        assert!(!said.contains("cannot be true"), "{said}");
+        image.whole(&expected).unwrap();
+    }
+}
+
+/// Which letters are the same is not known here, so the log stays for Linux.
+#[test]
+fn a_directory_that_ignores_case_stops_the_replay() {
+    let folder = Folder::new();
+    for case in volumes() {
+        let mut image = Image::new(case.name);
+        let mut model = begin(&mut image, &case, &folder, 7);
+        model.create();
+        let n = model.numbers[&b"/zone"[..]];
+        let mut raw = model.nodes.values().next().unwrap().raw.clone();
+        put(&mut raw, 0, 0o40755);
+        put32(&mut raw, 32, 1 << 30);
+        model.say_raw(n, &raw);
+        model.commit();
+        model.end();
+        for _ in 0..2 {
+            let (done, said) = replay(&mut image);
+            assert!(said.contains("ignores case"), "{said}");
+            assert!(done.is_ok_and(|done| done.halted == Some(Halt::Journal)));
+        }
+        let report = check(&mut image.f, asks(Mode::Yes), |_, _| Ok(true));
+        assert!(report.is_ok_and(|done| done.halted == Some(Halt::Journal)));
+    }
+}
+
+/// A damaged directory can have an entry twice.
+#[test]
+fn a_name_that_is_there_twice_can_go() {
+    let folder = Folder::new();
+    // Its directories have no checksums, and no index.
+    let case = volumes().remove(2);
+    let mut image = Image::new(case.name);
+    let mut model = begin(&mut image, &case, &folder, 3);
+    let path = b"/many/file-11".to_vec();
+    let n = model.numbers[&path];
+    model.say_name(UNLINK, &path, n);
+    model.commit();
+    model.end();
+    let mut bytes = image.bytes();
+    let entry = |name: &[u8]| bytes.windows(7).position(|b| b == name).unwrap() - 8;
+    let (from, to) = (entry(b"file-11"), entry(b"file-14"));
+    bytes.copy_within(from..from + 4, to);
+    bytes.copy_within(from + 8..from + 15, to + 8);
+    image.hold(&bytes);
+    let (done, said) = replay(&mut image);
+    assert!(done.is_ok(), "{said}");
 }
 
 /// A log of any length could be made of one block.

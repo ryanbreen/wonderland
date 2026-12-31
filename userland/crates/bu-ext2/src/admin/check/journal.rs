@@ -157,6 +157,15 @@ impl Log {
     ) -> Result<Vec<Vec<u8>>> {
         self.pages(number, blocks, &[], time)
     }
+    /// How many blocks a descriptor block lists at most.
+    fn listed(&self) -> usize {
+        let (short, tail) = self.tag_sizes();
+        (self.head.len() - tail - 12 - 16) / short
+    }
+    /// Whether the log can have a transaction that writes so many blocks.
+    fn has_room(&self, count: usize) -> bool {
+        count + count.div_ceil(self.listed()) < self.end - self.first
+    }
     /// The same, for one that says also of which blocks older copies count no more. The last
     /// block is the end of the transaction.
     fn pages(
@@ -178,7 +187,7 @@ impl Log {
         };
         let seed = crc32c(self.seed, &(number as u32).to_be_bytes());
         let mut pages = Vec::new();
-        for part in blocks.chunks((size - tail - 12 - 16) / short) {
+        for part in blocks.chunks(self.listed()) {
             let mut list = header(DESCRIPTOR);
             let mut at = 12;
             let mut data = Vec::new();
@@ -323,15 +332,6 @@ struct Found {
     unsure: bool,
     /// Where the next transaction would be, and how many blocks of the log are left for it.
     room: (usize, usize),
-}
-/// What became of the fast commits.
-#[derive(PartialEq)]
-enum Outcome {
-    None,
-    Done,
-    /// They are done, and the volume needs a check for something that they do not tell.
-    Unsure,
-    Lost,
 }
 /// The transactions after the place where the replay ends.
 #[derive(Default)]
@@ -707,14 +707,20 @@ impl Volume<'_> {
         self.replay(&log, &found.copies)?;
         let fast = match sound {
             true => self.fast_commits(&mut log, &found)?,
-            false => Outcome::None,
+            false => None,
         };
-        forced |= matches!(fast, Outcome::Unsure | Outcome::Lost);
-        let empty = found.next == high(&log.head, 24) && start != 0 && fast == Outcome::None;
-        let next = (found.next + rest + usize::from(fast != Outcome::None)) & 0xffff_ffff;
+        self.followed = fast.is_some() && !forced;
+        forced |= fast.is_some();
+        let empty = found.next == high(&log.head, 24) && start != 0 && fast.is_none();
+        let next = (found.next + rest + usize::from(fast.is_some())) & 0xffff_ffff;
         // Nor must a transaction that was cut short, which has the next number.
         let next = ((next + 1) & 0xffff_ffff).max(1);
         self.recovered(&mut log, next, failed, forced || !sound || empty)?;
+        if let Some(state) = fast {
+            // The mark on the disk is for a check that does not come to its end.
+            let failed = if failed { 2 } else { 0 };
+            put(&mut self.disk.sb, 58, state | failed);
+        }
         if !quiet && (!sound || empty) {
             // This has the check say why it runs.
             let state = word(&self.disk.sb, 58) & !1;
@@ -1033,13 +1039,24 @@ impl Volume<'_> {
     }
     /// Do what the fast commits say that follow the last transaction. All that changes with that
     /// goes to the log as one more transaction before anything is written to its place, so that
-    /// a cut leaves either the fast commits or that.
-    fn fast_commits(&mut self, log: &mut Log, found: &Found) -> Result<Outcome> {
+    /// a cut leaves either the fast commits or that. The answer is the state of the volume
+    /// before that, where there were some: a check of all of it has to follow.
+    fn fast_commits(&mut self, log: &mut Log, found: &Found) -> Result<Option<usize>> {
         let Some(commits) = self.find_fast(log, found.next)? else {
-            return Ok(Outcome::None);
+            return Ok(None);
         };
         self.read_again()?;
-        let changes = match self.do_fast(log, commits.last) {
+        let state = word(&self.disk.sb, 58);
+        let mut done = self.do_fast(log, commits.last, true);
+        if done
+            .as_ref()
+            .is_ok_and(|made| !log.has_room(made.blocks.len()))
+        {
+            // The orphans can wait for the check.
+            self.read_again()?;
+            done = self.do_fast(log, commits.last, false);
+        }
+        let changes = match done {
             Ok(changes) => changes,
             Err(e) if !is_unfit(&e) => return Err(e),
             Err(_) => {
@@ -1049,7 +1066,7 @@ impl Volume<'_> {
                 if !self.ask(problem.stop())? {
                     return Err(self.no_journal());
                 }
-                return Ok(Outcome::Lost);
+                return Ok(Some(state));
             }
         };
         if changes.passed > 0 {
@@ -1063,24 +1080,24 @@ impl Volume<'_> {
         self.append(log, found, &changes.blocks)?;
         self.is_ours()?;
         self.write_blocks(changes.blocks)?;
+        for text in changes.notes {
+            self.note(&text)?;
+        }
         if commits.damaged {
             (self.tell)(&self.label, Event::About("Journal corrupted in"))?;
         }
-        Ok(match changes.sure && !commits.damaged {
-            true => Outcome::Done,
-            false => Outcome::Unsure,
-        })
+        Ok(Some(state))
     }
     /// Write blocks to the log as a transaction behind those that it has, or as its first one
     /// where that is too long.
     fn append(&mut self, log: &mut Log, found: &Found, blocks: &[(usize, Vec<u8>)]) -> Result<()> {
+        if !log.has_room(blocks.len()) {
+            return Err(self.no_room_in_log()?);
+        }
         let pages = log.transaction(found.next, blocks, self.time)?;
         let (mut at, left) = found.room;
         let begins = pages.len() > left;
         if begins {
-            if pages.len() > log.end - log.first {
-                return Err(self.no_room_in_log()?);
-            }
             // All that the log has is in its place by now.
             at = log.first;
             self.point(log, found.next, 0)?;

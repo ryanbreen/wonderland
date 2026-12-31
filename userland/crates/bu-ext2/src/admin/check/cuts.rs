@@ -224,6 +224,8 @@ impl Case {
 pub(super) struct Image {
     pub f: File,
     pub path: PathBuf,
+    /// The repair is that of a start (-p), which has to know itself that it must check all.
+    pub at_start: bool,
 }
 impl Image {
     pub(super) fn new(name: &str) -> Self {
@@ -232,7 +234,8 @@ impl Image {
         let mut options = fs::OpenOptions::new();
         options.create(true).truncate(true).read(true).write(true);
         let f = options.open(&path).unwrap();
-        Self { f, path }
+        let at_start = false;
+        Self { f, path, at_start }
     }
     pub(super) fn hold(&mut self, bytes: &[u8]) {
         self.f.set_len(bytes.len() as u64).unwrap();
@@ -244,7 +247,11 @@ impl Image {
     }
     /// Repair what is there, and compare the files.
     pub(super) fn whole(&mut self, before: &Tree) -> std::result::Result<(), String> {
-        let repaired = repair(&mut self.f).map_err(|e| format!("e2fsck: {e}"))?;
+        let repaired = match self.at_start {
+            true => super::commits::replay(self).0,
+            false => repair(&mut self.f).map_err(|e| e.to_string()),
+        };
+        let repaired = repaired.map_err(|e| format!("e2fsck: {e}"))?;
         if let Some(halted) = repaired.halted {
             return Err(format!("e2fsck halted: {halted:?}"));
         }

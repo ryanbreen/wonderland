@@ -139,6 +139,8 @@ pub(super) struct Volume<'a> {
     pub written: usize,
     /// The check ends after the journal, unless that asks for more.
     pub replay: bool,
+    /// Fast commits were done, and are the only reason for the check so far.
+    pub followed: bool,
     /// Directories are made as short as they can be.
     pub pack: bool,
     /// Files get trees of extents.
@@ -346,6 +348,7 @@ impl<'a> Volume<'a> {
             given_up,
             time: request.time,
             replay: request.replay,
+            followed: false,
             pack: request.pack,
             convert: request.convert,
             listed: None,

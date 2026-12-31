@@ -208,11 +208,6 @@ fn those_with_numbers_that_agree() {
     check("xfs_external_log", &image(&log), &[("LOGUUID", UUID)]);
     let drbd = image(&[((2 << 20) - 4036, b"\x83\x74\x02\x6d")]);
     check("drbd", &drbd, &[("VERSION", "v09")]);
-    let mut later = drbd;
-    later[1028..1032].copy_from_slice(&2048u32.to_le_bytes());
-    later[1080..1082].copy_from_slice(b"\x53\xef");
-    let found = identify(&mut Cursor::new(&later)).unwrap();
-    assert!(found.len() == 1 && found[0].kind == "ext2");
     check(
         "bfs",
         &image(&[(0, b"\xce\xfa\xad\x1b\0\x0e\0\0\0\0\x10")]),
@@ -503,7 +498,8 @@ fn volumes_on_many_disks_and_refs() {
     ];
     let member = ddf(0x102 * 512);
     check("ddf_raid_member", &member, &tags);
-    // One that is damaged, or that a newer file system has in it, hides nothing.
+    // One that is damaged hides nothing. One that is whole is named also where there is a file
+    // system: nothing says which of them is older.
     let kind = |b: &[u8]| {
         let found = identify(&mut Cursor::new(b)).unwrap();
         assert!(probe(&mut Cursor::new(b))
@@ -517,16 +513,12 @@ fn volumes_on_many_disks_and_refs() {
         b[at] ^= 1;
         assert_eq!(kind(&b), None);
     }
-    for (blocks, name) in [
-        (2048u32, "ext2"),
-        (2047, "ddf_raid_member"),
-        (4096, "ddf_raid_member"),
-    ] {
-        let mut b = member.clone();
-        b[1024 + 4..1024 + 8].copy_from_slice(&blocks.to_le_bytes());
-        b[1024 + 56..1024 + 58].copy_from_slice(b"\x53\xef");
-        assert_eq!(kind(&b), Some(name));
-    }
+    let mut b = member.clone();
+    b[1024 + 4..1024 + 8].copy_from_slice(&2048u32.to_le_bytes());
+    b[1024 + 56..1024 + 58].copy_from_slice(b"\x53\xef");
+    assert_eq!(kind(&b), Some("ddf_raid_member"));
+    b[last + 200] ^= 1;
+    assert_eq!(kind(&b), Some("ext2"));
     assert!(probe(&mut Cursor::new(ddf(0x103 * 512)))
         .unwrap()
         .is_empty());

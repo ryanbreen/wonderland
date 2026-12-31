@@ -99,7 +99,7 @@ impl Volume<'_> {
         let mut said = Vec::new();
         let (table, changed) = (self.table.clone(), self.changed.clone());
         let sb = self.disk.sb.clone();
-        let done = match self.settle_orphans(head, present, &mut said) {
+        let done = match self.settle_orphans(None, &mut said) {
             Ok(done) => done,
             // An answer that could not be given ends the check.
             Err(e) if e.kind() == io::ErrorKind::Other || Fault::of(&e).is_some() => false,
@@ -126,14 +126,17 @@ impl Volume<'_> {
         }
         Ok(recount)
     }
-    fn settle_orphans(
+    /// Finish what was begun with the orphans, or with `some` of them where something else does
+    /// that with the others, and have the lists be empty.
+    pub(super) fn settle_orphans(
         &mut self,
-        head: usize,
-        present: bool,
+        some: Option<&BTreeSet<usize>>,
         said: &mut Vec<String>,
     ) -> Result<bool> {
+        let present = self.disk.restrict() & ORPHANS != 0;
+        let is_asked = |n| some.is_none_or(|some| some.contains(&n));
         let mut seen = BTreeSet::new();
-        let mut next = head;
+        let mut next = long(&self.disk.sb, 0xe8);
         while next != 0 {
             if next < self.first_inode() || next > self.inodes() {
                 said.push(format!("Illegal orphaned inode {next} in superblock."));
@@ -146,7 +149,7 @@ impl Volume<'_> {
             self.disk.check_inode(next, &inode)?;
             let n = next;
             next = long(&inode, 20);
-            if !self.settle_orphan(n, inode, said)? {
+            if is_asked(n) && !self.settle_orphan(n, inode, said)? {
                 return Ok(false);
             }
         }
@@ -178,7 +181,7 @@ impl Volume<'_> {
                         }
                         let inode = self.inode(orphan)?;
                         self.disk.check_inode(orphan, &inode)?;
-                        if !self.settle_orphan(orphan, inode, said)? {
+                        if is_asked(orphan) && !self.settle_orphan(orphan, inode, said)? {
                             return Ok(false);
                         }
                     }

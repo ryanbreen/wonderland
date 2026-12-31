@@ -524,7 +524,7 @@ enum Word {
 impl<'a> Volume<'a> {
     /// The whole check. The answer says whether the volume was clean and nothing
     /// asked for more.
-    fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
+    fn whole(&mut self, asked: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
         if let Some(moved) = self.switch.take() {
             self.end_switch(&moved)?;
@@ -533,7 +533,7 @@ impl<'a> Volume<'a> {
         self.tally.errors |= self.given_up && self.looks();
         self.tally.modified |= self.given_up && !self.looks();
         let lent = self.lend()?;
-        let mut force = self.journal()? || force;
+        let mut force = self.journal()? || asked;
         self.take_back(lent);
         if self.replay && !force {
             return Ok(true);
@@ -568,6 +568,12 @@ impl<'a> Volume<'a> {
             }
         }
         self.tally.repaired |= !self.looks() && (self.old || word(&self.disk.sb, 58) & 1 == 0);
+        // What was noted until now is no reason to say more of a volume that is clean.
+        let quiet = self.followed && !asked && self.mode == Mode::Preen && !self.tally.repaired;
+        if quiet {
+            self.totals()?;
+        }
+        let noted = quiet && std::mem::take(&mut self.tally.modified);
         let before = self.before();
         while let Err(e) = self.passes() {
             if Halt::of(&e) != Some(Halt::Restart) {
@@ -592,7 +598,9 @@ impl<'a> Volume<'a> {
         } else {
             End::Done
         })?;
-        Ok(false)
+        let found = self.tally.modified || self.tally.repaired || self.tally.errors;
+        self.tally.modified |= noted;
+        Ok(quiet && !found)
     }
     fn passes(&mut self) -> Result<()> {
         let passes: [fn(&mut Self) -> Result<()>; 7] = [
