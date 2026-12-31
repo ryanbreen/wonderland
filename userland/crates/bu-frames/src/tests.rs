@@ -40,7 +40,7 @@ fn section(data: &[u8]) -> Ctf<'_> {
     Ctf {
         name: b".ctf",
         data,
-        symbols: None,
+        symbols: Vec::new(),
         strings: None,
         parent: None,
     }

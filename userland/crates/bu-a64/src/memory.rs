@@ -450,7 +450,7 @@ pub(super) fn sequence_note(w: Word, pc: u64, inst: Option<&mut Inst>) {
     };
     let is_mops = w.0 & 0xfb200c00 == 0x19000400;
     let phase = if is_mops { mops_stage(w) } else { 3 };
-    let comment = |s: String| Token::Text(Style::Comment, s);
+    let comment = |s: String| Token::Text(Style::Comment, s.into());
     let mut operand = None;
     let message = if let Some(p) = prev {
         let last = mops_stage(p);

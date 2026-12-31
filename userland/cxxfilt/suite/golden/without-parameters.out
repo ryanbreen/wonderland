@@ -1,0 +1,596 @@
+global constructors keyed to a
+_GLOBAL__N__Z1fv
+_GLOBAL__sub_D_a
+_GLOBAL__sub_I__Z1fv
+_GLOBAL__sub_I_foo.cc
+_Z
+_Z0
+_Z1
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f<Foo<void (*)(int)> >
+f<int [3][4]>
+f<int [3]>
+f<int [3]>
+f<int [3]>
+f<int [3]>
+f<void (int)>
+f<void (int)>
+f<void ()>
+f<void ()>
+f<void ()>
+f<>
+f<>
+f<>
+f<, int>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char>
+f<int, char, long, short>
+f<int const>
+f<int const>
+f<(E)5>
+_Z1fILA3_KcEEvv
+f<(char32_t)5>
+f<(decltype(nullptr))0>
+f<decltype(nullptr)>
+f<(void*)0>
+f<g>
+f<g()>
+f<(signed char)5>
+f<false>
+f<(bool)2>
+f<(char)65>
+f<(float)[3f800000]>
+f<-5>
+f<-5>
+f<5u>
+f<5ul>
+_Z1fILn1E2EEvv
+f<(wchar_t)5>
+f<5ll>
+f<5ull>
+f<void (A::*)(int)>
+f<void (A::*)(int) const>
+f<int&&>
+f<int&&>
+f<int (*) [3]>
+f<void (*)()>
+f<void (*)()>
+f<void (*)()>
+f<int*>
+f<int&>
+f<int&>
+f<int&>
+_Z1fITk3BigiEvT_
+_Z1fITniLi5EEvv
+_Z1fITyiEvT_
+f<5>
+f<&g>
+f<&(g())>
+f<&A::g>
+f<(5)>=(6)>
+f<((5)>(6))>
+f<(5)+(6)>
+f<(5)>>=(6)>
+f<(5)>>(6)>
+_Z1fIXsr3FooIT_E5valueEEvv
+_Z1fIXsr3std3fooE_EvT_
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+f<int>
+_Z1fIiTnNSt9enable_ifIXgestT_Li4EEiE4typeELi0EEvS1_
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f@@V
+f
+f
+g
+a1
+a2
+dv<Q, int>
+e1<Q>
+e2<Q>
+e3<Q>
+e5<Q>
+e7<Q>
+en<int>
+f1<Q>
+f2<Q>
+f5<Q>
+f5<Q>
+f6<Q>
+f7<int const>
+fp
+fr
+li<Lit>
+mp<int>
+nx<int>
+pp<int, char, long, short>
+sh<5>
+ty
+ug
+vt<double>
+vt<int>
+con<int>
+e10<Q>
+e11<Q>
+e12<Q>
+e13<Q>
+e15<Q>
+e16<Q>
+e17<int, double>
+e18<int, double>
+e19<int, double>
+e20<int, double>
+e21<int, char>
+e22<int, char>
+e23<int>
+e24<3>
+e25<3>
+e26<HasT>
+e27<HasT>
+e28<int>
+e29<int>
+fnp<int, int, char>
+foo<>
+foo<int>
+foo<int, char>
+idx<Q>
+mpf<int>
+nx2<int>
+nx3
+tt1<Box, int>
+tt2<Tup, int, char>
+two
+un2<adl::A>
+upk
+utm
+vec
+__static_initialization_and_destruction_0
+arrn<char, 4>
+_Z4con2ITk3BigiEvT_
+con2<int>
+_Z4con3ITk3BigiEvT_
+con3<int>
+inst
+utls
+_Z5abc
+guard
+subst<int>
+tagvar[abi:t1]
+useLam
+[a, b]
+hidden alias for a
+initializer for module foo
+initializer for module foo:bar
+reference temporary #0 for ref_
+transaction clone for f()
+guard variable for a
+guard variable for guard()::s
+guard variable for A::f()::x
+foo
+foo
+_ZN
+(anonymous namespace)::f
+A::B::B
+A::B::f[friend]
+A::B<int>::C<char>::D
+A::f<int>
+A::foo[abi:cxx11][abi:ab]
+A[abi:tag]::f[abi:x]
+A[abi:tag]::A
+A[abi:tag]::~A
+A::A
+A::A
+_ZN1AC6Ev
+A::~A
+A::f[friend]
+A<int>::A<char>
+A<int>::operator A<char><char>
+A::foo
+A::f@foo
+A::operator B
+A::operator std::Foo<int>
+A::operator int (*) [3]
+A::operator void (*)()
+A::operator char const*
+A::operator B<B>
+A::operator int<int>
+A::operator bool[abi:tag]
+A::operator bool
+S::st
+S::S
+S::S
+S::S
+S::S
+S::~S
+S::~S
+S::operator&=
+S::operator&&
+S::operator&
+S::operator()
+S::operator,
+S::operator~
+S::operator int**<int*>
+S::operator char*<char>
+S::operator int
+S::operator/=
+S::operator delete[]
+S::operator*
+S::operator delete
+S::operator^=
+S::operator>=
+S::operator>
+S::operator[]
+S::operator<<=
+S::operator<=
+S::operator<<
+S::operator<
+S::operator--
+S::operator--
+S::operator new[]
+S::operator!=
+S::operator-
+S::operator!
+S::operator new
+S::operator|=
+S::operator||
+S::operator->*
+S::operator++
+S::operator++
+S::operator+
+S::operator->
+S::operator%=
+S::operator>>=
+S::operator>>
+S::operator<=>
+_ZN1a1b
+a::b::{lambda()#1}
+a::[a, b]
+a
+a::{lambda<typename $T0>($T0)#1}::operator()<int>
+a::{lambda(int)#5}::b
+a::{lambda()#1}::b
+a::{unnamed type#2}::b
+a::{unnamed type#1}::b
+n::(anonymous namespace)::Anon::m<n::v1::Tag>
+n::(anonymous namespace)::Anon::m<int>
+n::v1::tag
+Tm<int>::sv
+Tm<int>::loc
+Tm<int>::Tm
+Tm<int>::Tm
+Tm<int>::Tm
+VB::v
+VB::VB
+VB::VB
+VB::VB
+VB::~VB
+VB::~VB
+VB::~VB
+VC::v
+VC::VC
+VC::VC
+VC::~VC
+VC::~VC
+VC::~VC
+VD::v
+VD::cv
+VD::VD
+VD::~VD
+VD::~VD
+VD::~VD
+VE::v
+VE::cv
+VE::VE
+VE::~VE
+VE::~VE
+ns::baz<Q>
+Inh::S
+Inh::S
+Inh::S
+Inh::~Inh
+Inh::~Inh
+Inh::~Inh
+adl::foo
+foo[abi:cxx11]
+HasT::fn
+Pair<int, char>::In<short>::k<double>
+abcde::(anonymous namespace)::f
+boost::detail::foo
+_ZNE
+A::f
+A::f<int>
+A::operator B const&<B>
+S::f
+S::operator bool
+S::operator==
+a::{lambda<int $N0>()#1}::operator()<3>
+a::{lambda<typename... $T0>(($T0)...)#1}::operator()<int>
+a::{lambda<template<typename> class $TT0>($TT0)#1}::operator()<int>
+a::{lambda<typename $T0>($T0)#1}::operator()<int>
+a::{lambda<typename $T0, typename $T1>($T0, $T1)#1}::operator()<int>
+Tm<int>::t::{lambda()#1}::operator()
+lam::{lambda(int, auto:1)#1}::operator()<int>
+lam::{lambda(int, auto:1)#1}::operator()<int>
+_ZNKH1A1fEv
+S::hc
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::end
+A::foo
+S::h
+S::g
+std::allocator<char>::~allocator
+std::basic_ostream<char, std::char_traits<char> >::~basic_ostream
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::end
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::_Rep::_Rep
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string
+std::char_traits<char>::assign
+std::_Function_handler<void (int), f()::{lambda(int)#1}>::_M_invoke
+std::__1::vector
+std::foo
+std::deque<std::filesystem::__cxx11::path, std::allocator<std::filesystem::__cxx11::path> >::~deque
+std::vector<int, std::allocator<int> >::~vector
+std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string
+std::function<void (int)>::function<f()::{lambda(int)#1}, void>
+std::function<void (int)>::function<f()::{lambda(int)#1}, void>
+S::i
+std::allocator
+std::allocator<int>
+std::basic_string<char, std::char_traits<char>, std::allocator<char> >
+std::max<int>
+std::cout
+std::operator+<char, std::char_traits<char>, std::allocator<char> >
+template parameter object for A
+construction vtable for B-in-A
+construction vtable for VC-in-VD
+construction vtable for VC-in-VE
+construction vtable for VD-in-VE
+typeinfo fn for A
+TLS init function for a
+TLS init function for tls
+typeinfo for A
+typeinfo for S
+typeinfo for VB
+typeinfo for VC
+typeinfo for VD
+typeinfo for VE
+typeinfo for void ()
+typeinfo for (anonymous namespace)::A
+typeinfo for void (*)()
+typeinfo for char const*
+typeinfo for main::{lambda()#1}
+typeinfo for int
+java Class for A
+typeinfo name for A
+typeinfo name for S
+typeinfo name for VB
+typeinfo name for VC
+typeinfo name for VD
+typeinfo name for VE
+typeinfo name for f<int>(int)::{lambda()#1}
+typeinfo name for f()::A
+typeinfo name for A::f<int>(int)::{lambda(auto:1)#1}
+VTT for A
+VTT for VC
+VTT for VD
+VTT for VE
+vtable for A
+vtable for VB
+vtable for VC
+vtable for VD
+vtable for VE
+vtable for __cxxabiv1::__class_type_info
+vtable for __cxxabiv1::__vmi_class_type_info
+vtable for A::B<int>
+TLS wrapper function for a
+TLS wrapper function for tls
+covariant return thunk to A::f()
+covariant return thunk to VE::cv()
+covariant return thunk to A::f()
+non-virtual thunk to f()
+virtual thunk to A::f()
+virtual thunk to VC::~VC()
+virtual thunk to VC::~VC()
+virtual thunk to VD::~VD()
+virtual thunk to VD::~VD()
+virtual thunk to VE::~VE()
+virtual thunk to VE::~VE()
+virtual thunk to VC::v()
+virtual thunk to VD::v()
+virtual thunk to VE::v()
+f@foo
+f@foo
+f@foo.bar
+f@foo:bar
+f()::s
+f()::s
+f()::s
+f()::string literal
+f()::string literal
+e15<Q>(Q, int Q::*)::z
+guard()::s
+guard()::L::o
+useLam()::{lambda((auto:1)...)#1}::operator()<int, char>
+useLam()::{lambda()#1}::operator()
+A::f(int)::{default arg#1}::x
+Tm<int>::loc()::Loc::m
+Tm<int>::loc()::Loc::s
+lam::{lambda(int, auto:1)#1}::operator()<int>(int, int) const::{lambda((auto:1)...)#1}::operator()<int, int>
+f()::{lambda()#1}::operator()() const::x
+f()::{lambda()#1}::operator()() const::{lambda(int)#2}::operator()
+guard()::L::o()::g
+Tm<int>::loc()::Loc::s()::k
+operator delete
+operator"" x
+operator"" _ch
+operator"" _ld
+operator"" _pk<(char)49, (char)50>
+_ZliB3tag1x
+operator<<
+operator+[abi:tag]
+operator foo
+_Zv14@@@@i
+__Z1fv
+___Z1fv_block_invoke
+_____Z1fv_block_invoke_2
+foo

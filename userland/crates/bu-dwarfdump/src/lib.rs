@@ -19,6 +19,8 @@ pub struct Section<'a> {
     pub data: Cow<'a, [u8]>,
     pub addr: u64,
     pub relocated: bool,
+    /// The file has no data for it: another file does.
+    pub missing: bool,
 }
 /// The name that a section has when it is not compressed. GNU's older form of
 /// compression renames .debug_info to .zdebug_info. The titles keep the file's name.
@@ -34,6 +36,12 @@ pub struct Object<'a> {
     pub sections: Vec<Section<'a>>,
     pub machine: u16,
     pub relocatable: bool,
+    /// The address table of the file that names this one for its split units.
+    pub addresses: Cow<'a, [u8]>,
+    /// The numbers start with their high byte.
+    pub big: bool,
+    /// The size of an address, where the section does not say it.
+    pub addr: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -130,6 +138,8 @@ impl Options {
 
 enum Error {
     Bad,
+    /// The file keeps the header of the section without its bytes.
+    Missing,
     Io(io::Error),
 }
 use Error::Bad;
@@ -145,16 +155,18 @@ type Out<'a> = &'a mut dyn Write;
 struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    big: bool,
 }
 impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+    fn new(data: &'a [u8], big: bool) -> Self {
+        Self { data, pos: 0, big }
     }
-    fn at(data: &'a [u8], pos: u64) -> Res<Self> {
+    fn at(data: &'a [u8], pos: u64, big: bool) -> Res<Self> {
         let pos = usize::try_from(pos).map_err(|_| Bad)?;
         Ok(Self {
             data: data.get(pos..).ok_or(Bad)?,
             pos,
+            big,
         })
     }
     fn take(&mut self, n: usize) -> Res<&'a [u8]> {
@@ -165,7 +177,13 @@ impl<'a> Reader<'a> {
     }
     fn num(&mut self, n: usize) -> Res<u64> {
         let mut a = [0; 8];
-        a.get_mut(..n).ok_or(Bad)?.copy_from_slice(self.take(n)?);
+        let b = self.take(n)?;
+        if self.big {
+            let at = 8usize.checked_sub(n).ok_or(Bad)?;
+            a[at..].copy_from_slice(b);
+            return Ok(u64::from_be_bytes(a));
+        }
+        a.get_mut(..n).ok_or(Bad)?.copy_from_slice(b);
         Ok(u64::from_le_bytes(a))
     }
     fn byte(&mut self) -> Res<u64> {
@@ -211,11 +229,12 @@ impl<'a> Reader<'a> {
         } else {
             (n, 4)
         };
-        let pos = self.pos;
+        let (pos, big) = (self.pos, self.big);
         Ok((
             Self {
                 data: self.take(n as usize)?,
                 pos,
+                big,
             },
             w,
         ))
@@ -238,13 +257,14 @@ fn text(b: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(b)
 }
 fn string(data: &[u8], offset: u64) -> Res<&[u8]> {
-    Reader::at(data, offset)?.string()
+    Reader::at(data, offset, false)?.string()
 }
-fn indexed(data: &[u8], base: u64, index: u64, w: usize) -> Res<u64> {
+fn indexed(data: &[u8], base: u64, index: u64, w: usize, big: bool) -> Res<u64> {
     Reader::at(
         data,
         base.checked_add(index.checked_mul(w as u64).ok_or(Bad)?)
             .ok_or(Bad)?,
+        big,
     )?
     .num(w)
 }
@@ -262,10 +282,6 @@ impl Object<'_> {
             .map(|unit| (unit.file, unit.dir))
             .collect()
     }
-    // The pinned objdump uses its generic ELF backend for foreign objects.
-    fn generic(&self) -> bool {
-        self.machine == 0 && self.relocatable
-    }
     fn data(&self, name: &str, dwo: bool) -> &[u8] {
         let name = if dwo {
             format!("{name}.dwo")
@@ -275,7 +291,14 @@ impl Object<'_> {
         self.sections
             .iter()
             .find(|s| *plain(s.name) == *name.as_bytes())
-            .map_or(&[], |s| &s.data)
+            .map_or(
+                if name == ".debug_addr" {
+                    &self.addresses
+                } else {
+                    &[]
+                },
+                |s| &s.data,
+            )
     }
 }
 fn title(obj: &Object, out: Out, name: &str) -> Res {
@@ -318,11 +341,11 @@ fn dump(
         ".debug_str_offsets" => b'O',
         ".debug_line" => {
             for c in [b'l', b'L'] {
-                if opt.has(c) {
+                if opt.has(c) && !sec.missing {
                     line::dump(obj, sec, c == b'L', opt.wide, out)?;
                     if c == b'L'
                         && sec.name.ends_with(b".dwo")
-                        && sec.data.get(4..6) == Some(&[5, 0])
+                        && matches!(sec.data.get(4..6), Some([5, 0] | [0, 5]))
                     {
                         warn("Corrupt file name list")
                     }
@@ -348,13 +371,23 @@ fn dump(
     if !(opt.has(code) || tool == Tool::Readelf && code == b'O' && opt.has(b's')) {
         return Ok(());
     }
+    if sec.missing {
+        match tool {
+            Tool::Objdump => writeln!(out, "\nCan't get contents for section '{name}'."),
+            Tool::Readelf => writeln!(
+                out,
+                "section '{name}' has the NOBITS type - its contents are unreliable."
+            ),
+        }?;
+        return Err(Error::Missing);
+    }
     if code == b'c' {
         return index::package(obj, sec, out, warn);
     }
     if !matches!(code, b'i' | b'U') || opt.start.unwrap_or(0) == 0 {
         title(obj, out, &name)?;
     }
-    let r = Reader::new(&sec.data);
+    let r = Reader::new(&sec.data, obj.big);
     match code {
         b'g' => index::gdb(r, out),
         b'i' | b'U' => info::dump(obj, sec, opt, out, warn),
@@ -386,7 +419,12 @@ pub fn links(object: &Object, out: &mut dyn Write) -> io::Result<()> {
         writeln!(out, "  Name:      {}\n  Directory: {}", unit.file, unit.dir)?;
         if let Some(id) = unit.id {
             write!(out, "  ID:       ")?;
-            for b in id.to_le_bytes() {
+            let id = if object.big {
+                id.to_be_bytes()
+            } else {
+                id.to_le_bytes()
+            };
+            for b in id {
                 write!(out, " {b:02x}")?
             }
         }
@@ -394,36 +432,17 @@ pub fn links(object: &Object, out: &mut dyn Write) -> io::Result<()> {
     }
     Ok(())
 }
+/// Write what the options ask for. False if the bytes of a section are not in the file.
 pub fn report(
     object: &Object,
     options: &Options,
     tool: Tool,
     out: &mut dyn Write,
     warn: &mut dyn FnMut(&str),
-) -> io::Result<()> {
-    let foreign;
-    let object = if tool == Tool::Objdump && object.machine == 62 {
-        foreign = Object {
-            machine: 0,
-            origin: object.origin,
-            relocatable: object.relocatable,
-            sections: object
-                .sections
-                .iter()
-                .map(|s| Section {
-                    name: s.name,
-                    data: Cow::Borrowed(&s.data),
-                    addr: s.addr,
-                    relocated: s.relocated,
-                })
-                .collect(),
-        };
-        &foreign
-    } else {
-        object
-    };
+) -> io::Result<bool> {
+    let mut whole = true;
     for sec in &object.sections {
-        if sec.data.is_empty() {
+        if sec.data.is_empty() && !sec.missing {
             continue;
         }
         match dump(object, options, tool, sec, out, warn) {
@@ -432,8 +451,9 @@ pub fn report(
                 "Invalid or unsupported data in {}",
                 text(sec.name)
             )),
+            Err(Error::Missing) => whole = false,
             Err(Error::Io(e)) => return Err(e),
         }
     }
-    Ok(())
+    Ok(whole)
 }

@@ -4,7 +4,7 @@ ranlib \- refresh the symbol index of an archive
 .SH SYNOPSIS
 .B ranlib [\-D|\-U] [\-t] [@FILE] ARCHIVE ...
 .SH DESCRIPTION
-Rebuild each archive index with the same writer as ar s.
+Rebuild each archive index with the same writer as ar s, which replaces the archive as ar does.
 The index associates defined external names with the archive members that supply them.
 In messages on a terminal, control characters in names appear as backslash escapes.
 .SH OPTIONS
@@ -26,7 +26,7 @@ word. A name that cannot be read is an archive.
 ranlib does not have is named in a message and left out, which does not change the
 status, as with the original.
 .SH LIMITS
-The members of an index are little-endian ELF64 objects. There are no plugins,
+An index has the names of ELF objects only. There are no plugins,
 so \-\-plugin is refused.
 .SH SEE ALSO
 ar(1), nm(1)

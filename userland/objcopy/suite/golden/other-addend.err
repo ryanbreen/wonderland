@@ -1,0 +1,2 @@
+{prog}: out: .data+0: relocation addend 123456789 too large
+{prog}: out: bad value

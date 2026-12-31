@@ -1,0 +1,23 @@
+
+inline.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000 <.data>:
+   0:	00 00                	add    BYTE PTR [eax],al
+   2:	80 52 c0 03          	adc    BYTE PTR [edx-0x40],0x3
+   6:	5f                   	pop    edi
+   7:	d6                   	(bad)
+   8:	c0 03 5f             	rol    BYTE PTR [ebx],0x5f
+   b:	d6                   	(bad)
+   c:	01 08                	add    DWORD PTR [eax],ecx
+   e:	00 11                	add    BYTE PTR [ecx],dl
+  10:	20 7c 00 1b          	and    BYTE PTR [eax+eax*1+0x1b],bh
+  14:	00 78 1f             	add    BYTE PTR [eax+0x1f],bh
+  17:	53                   	push   ebx
+  18:	c0 03 5f             	rol    BYTE PTR [ebx],0x5f
+  1b:	d6                   	(bad)
+  1c:	1f                   	pop    ds
+  1d:	20 03                	and    BYTE PTR [ebx],al
+  1f:	d5                 	aad    0xff

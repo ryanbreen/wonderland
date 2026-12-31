@@ -3,18 +3,11 @@ use crate::View;
 use bu_elf::{
     cli::*,
     contents::{compression_header, gnu_compression},
+    targets,
     versions::Versions,
     Elf, Section,
 };
 use std::io::Write;
-
-pub fn format(e: &Elf) -> (&'static str, &'static str) {
-    match e.machine {
-        183 => ("elf64-littleaarch64", "aarch64"),
-        62 => ("elf64-x86-64", "i386:x86-64"),
-        _ => ("elf64-little", "UNKNOWN!"),
-    }
-}
 
 pub fn file(v: &View, w: &mut dyn Write) -> Result {
     let e = v.e;
@@ -35,15 +28,100 @@ pub fn file(v: &View, w: &mut dyn Write) -> Result {
     }
     writeln!(
         w,
-        "architecture: {}, flags 0x{flags:08x}:\n{}\nstart address {:#018x}",
-        format(e).1,
+        "architecture: {}, flags 0x{flags:08x}:\n{}\nstart address {:#0width$x}",
+        targets::architecture(e),
         names.join(", "),
-        e.entry
+        e.entry,
+        width = e.digits() + 2
     )
+}
+
+/// What the flags word says ("ELF for the Arm Architecture", "ELF header"). The bits of a
+/// file without a version of the ABI are those of the GNU tools before it.
+fn flags(e: &Elf) -> String {
+    let set = |bit: u32| e.flags & bit != 0;
+    let mut known = 0x21;
+    let mut words = Vec::new();
+    let mut names = |bits: &[(u32, &'static str)], words: &mut Vec<&'static str>| {
+        for &(bit, name) in bits {
+            known |= bit;
+            if set(bit) {
+                words.push(name)
+            }
+        }
+    };
+    if e.machine != 40 {
+        known = 0;
+    } else if e.flags >> 24 == 0 {
+        names(&[(4, "[interworking enabled]")], &mut words);
+        words.push(if set(8) { "[APCS-26]" } else { "[APCS-32]" });
+        words.push(if set(0x400) {
+            "[VFP float format]"
+        } else {
+            "[FPA float format]"
+        });
+        let rest = [
+            (8, ""),
+            (0x400, ""),
+            (0x10, "[floats passed in float registers]"),
+            (0x20, "[position independent]"),
+            (0x80, "[new ABI]"),
+            (0x100, "[old ABI]"),
+            (0x200, "[software FP]"),
+        ];
+        names(&rest, &mut words);
+    } else {
+        let sorted = if set(4) {
+            "[sorted symbol table]"
+        } else {
+            "[unsorted symbol table]"
+        };
+        match e.flags >> 24 {
+            1 => {
+                words.extend(["[Version1 EABI]", sorted]);
+                names(&[(4, "")], &mut words);
+            }
+            2 => {
+                words.extend(["[Version2 EABI]", sorted]);
+                let rest = [
+                    (4, ""),
+                    (8, "[dynamic symbols use segment index]"),
+                    (0x10, "[mapping symbols precede others]"),
+                ];
+                names(&rest, &mut words);
+            }
+            3 => words.push("[Version3 EABI]"),
+            n @ (4 | 5) => {
+                if n == 4 {
+                    words.push("[Version4 EABI]");
+                } else {
+                    words.push("[Version5 EABI]");
+                    let floats = [(0x200, "[soft-float ABI]"), (0x400, "[hard-float ABI]")];
+                    names(&floats, &mut words);
+                }
+                names(&[(0x80_0000, "[BE8]"), (0x40_0000, "[LE8]")], &mut words);
+            }
+            _ => words.push("<EABI version unrecognised>"),
+        }
+    }
+    if e.machine == 40 {
+        if set(1) {
+            words.push("[relocatable executable]")
+        }
+        if set(0x20) && e.flags >> 24 != 0 {
+            words.push("[position independent]")
+        }
+    }
+    if e.flags & 0xff_ffff & !known != 0 {
+        words.push("<Unrecognised flag bits set>")
+    }
+    words.retain(|w| !w.is_empty());
+    words.iter().map(|w| format!(" {w}")).collect()
 }
 
 pub fn private(v: &View, versions: &Versions, w: &mut dyn Write) -> Result {
     let e = v.e;
+    let width = e.digits() + 2;
     if !e.programs.is_empty() {
         writeln!(w, "\nProgram Header:")?
     }
@@ -58,10 +136,11 @@ pub fn private(v: &View, versions: &Versions, w: &mut dyn Write) -> Result {
             0x6474e550 => "EH_FRAME",
             0x6474e551 => "STACK",
             0x6474e552 => "RELRO",
-            // The pinned objdump prints PT_GNU_PROPERTY numerically.
-            0x6474e553 => "0x6474e553",
-            _ => "UNKNOWN",
+            // The rest have their numbers, PT_GNU_PROPERTY among them.
+            _ => "",
         };
+        let number = format!("{:#x}", p.kind);
+        let t = if t.is_empty() { &number } else { t };
         let flags: String = "rwx"
             .chars()
             .enumerate()
@@ -69,8 +148,8 @@ pub fn private(v: &View, versions: &Versions, w: &mut dyn Write) -> Result {
             .collect();
         writeln!(
             w,
-            "{t:>8} off    {:#018x} vaddr {:#018x} paddr {:#018x} align 2**{}
-         filesz {:#018x} memsz {:#018x} flags {flags}",
+            "{t:>8} off    {:#0width$x} vaddr {:#0width$x} paddr {:#0width$x} align 2**{}
+         filesz {:#0width$x} memsz {:#0width$x} flags {flags}",
             p.offset,
             p.addr,
             p.paddr,
@@ -101,7 +180,7 @@ pub fn private(v: &View, versions: &Versions, w: &mut dyn Write) -> Result {
             w.write_all(bu_elf::string(e.dynstr(&entries).map_err(bad)?, val).map_err(bad)?)?;
             writeln!(w)?
         } else {
-            writeln!(w, "{val:#018x}")?
+            writeln!(w, "{val:#0width$x}")?
         }
     }
     if !versions.definitions.is_empty() {
@@ -132,12 +211,8 @@ pub fn private(v: &View, versions: &Versions, w: &mut dyn Write) -> Result {
             }
         }
     }
-    if e.machine == 183 {
-        writeln!(
-            w,
-            "private flags = {:#x}:",
-            u32::from_le_bytes(e.bytes[48..52].try_into().unwrap())
-        )?
+    if matches!(e.machine, 40 | 183) {
+        writeln!(w, "private flags = {:#x}:{}", e.flags, flags(e))?
     }
     Ok(())
 }
@@ -158,6 +233,7 @@ pub fn debugging(s: &Section) -> bool {
 pub fn sections(v: &View, w: &mut dyn Write) -> Result {
     let e = v.e;
     let wide = v.a.has("wide");
+    let digits = e.digits();
     let listed = || {
         e.sections
             .iter()
@@ -173,8 +249,10 @@ pub fn sections(v: &View, w: &mut dyn Write) -> Result {
     .max(13);
     writeln!(
         w,
-        "Sections:\nIdx {:column$} Size      VMA               LMA               File off  Algn{}",
+        "Sections:\nIdx {:column$} Size      {:digits$}  {:digits$}  File off  Algn{}",
         "Name",
+        "VMA",
+        "LMA",
         if wide { "  Flags" } else { "" }
     )?;
     for (idx, (i, s)) in listed() {
@@ -191,7 +269,7 @@ pub fn sections(v: &View, w: &mut dyn Write) -> Result {
         let (size, align) = if let Some((size, _)) = gnu_compression(s.name, s.data) {
             (size, s.align)
         } else if packed {
-            let (_, size, align, _) = compression_header(s.data).map_err(bad)?;
+            let (_, size, align, _) = compression_header(e.layout, s.data).map_err(bad)?;
             (size, align)
         } else {
             (s.size, s.align)
@@ -200,7 +278,7 @@ pub fn sections(v: &View, w: &mut dyn Write) -> Result {
         field(w, &v.names.encode(s.name), column)?;
         write!(
             w,
-            " {size:08x}  {addr:016x}  {lma:016x}  {:08x}  2**{}",
+            " {size:08x}  {addr:0digits$x}  {lma:0digits$x}  {:08x}  2**{}",
             s.offset,
             align.max(1).ilog2()
         )?;

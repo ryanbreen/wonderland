@@ -41,8 +41,10 @@ pub(super) fn branch(w: Word, pc: u64, o: Options) -> Option<Inst> {
             if !OTHER[i].is_empty() {
                 for (j, alt) in OTHER[i].split(", ").enumerate() {
                     let sep = if j == 0 { "  // " } else { ", " };
-                    inst.tokens
-                        .push(Token::Text(Style::Comment, format!("{sep}{name}.{alt}")));
+                    inst.tokens.push(Token::Text(
+                        Style::Comment,
+                        format!("{sep}{name}.{alt}").into(),
+                    ));
                 }
             }
             Some(inst)

@@ -57,14 +57,9 @@ fn class(machine: u16) -> Option<u8> {
 
 /// Change the header of the file `label`.
 pub(super) fn update(data: &[u8], args: &Args, label: &[u8]) -> Result<Vec<u8>> {
-    if !data.starts_with(b"\x7fELF")
-        || data.len() < 52
-        || data[5] != 1
-        || !matches!(data[4], 1 | 2)
-        || (data[4] == 2 && data.len() < 64)
-    {
-        return Err(bad("invalid little-endian ELF header"));
-    }
+    let Some(l) = crate::Layout::of(data).filter(|l| data.len() >= l.file_header()) else {
+        return Err(bad("invalid ELF header"));
+    };
     let unmatched = |field: &str, is: u16, wanted: u16| {
         let why = format!(": Unmatched {field}: {is} is not {wanted}");
         args.report(&[b"Error: ", label, why.as_bytes()].concat())
@@ -88,22 +83,20 @@ pub(super) fn update(data: &[u8], args: &Args, label: &[u8]) -> Result<Vec<u8>> 
     ] {
         if let Some(v) = args.get(&format!("input-{name}")) {
             let wanted = code(name, v)?;
-            let mut is = [0; 2];
-            is[..size].copy_from_slice(&data[offset..offset + size]);
-            let is = u16::from_le_bytes(is);
+            let is = l.number(&data[offset..offset + size]) as u16;
             if is != wanted {
                 return Err(unmatched(field, is, wanted));
             }
         }
         if let Some(v) = args.get(&format!("output-{name}")) {
-            output[offset..offset + size].copy_from_slice(&code(name, v)?.to_le_bytes()[..size]);
+            l.put(&mut output[offset..offset + size], code(name, v)?.into());
             changed = true;
         }
     }
     if args.has("enable-x86-feature") || args.has("disable-x86-feature") {
         let elf = Elf::parse(data).map_err(bad)?;
-        if elf.machine != 62 || !matches!(elf.kind, 2 | 3) {
-            return Err(bad("expected x86-64 executable or shared library"));
+        if !matches!(elf.machine, 3 | 6 | 62) || !matches!(elf.kind, 2 | 3) {
+            return Err(bad("expected x86 executable or shared library"));
         }
         let sec = elf
             .section(b".note.gnu.property")
@@ -112,20 +105,20 @@ pub(super) fn update(data: &[u8], args: &Args, label: &[u8]) -> Result<Vec<u8>> 
         if note.len() < 16 || &note[..4] != b"\x04\0\0\0" || &note[8..16] != b"\x05\0\0\0GNU\0" {
             return Err(bad("invalid GNU property note"));
         }
-        let end = 16 + word(&note[4..]) as usize;
+        let end = 16 + l.word(note, 4) as usize;
         if end > note.len() {
             return Err(bad("truncated GNU property note"));
         }
         let mut at = 16;
         let mut found = false;
         while at + 8 <= end {
-            let size = word(&note[at + 4..]) as usize;
+            let size = l.word(note, at + 4) as usize;
             if at + 8 + size > end {
                 return Err(bad("truncated feature"));
             }
             // GNU_PROPERTY_X86_FEATURE_1_AND, AMD64 ABI chapter 5.
-            if word(&note[at..]) == 0xc0000002 && size == 4 {
-                let mut value = word(&note[at + 8..]);
+            if l.word(note, at) == 0xc0000002 && size == 4 {
+                let mut value = l.word(note, at + 8);
                 for field in args.values("enable-x86-feature") {
                     value |= u32::from(code("feature", field)?)
                 }
@@ -133,10 +126,10 @@ pub(super) fn update(data: &[u8], args: &Args, label: &[u8]) -> Result<Vec<u8>> 
                     value &= !u32::from(code("feature", field)?)
                 }
                 let start = sec.offset as usize + at + 8;
-                output[start..start + 4].copy_from_slice(&value.to_le_bytes());
+                l.put_word(&mut output, start, value);
                 found = true;
             }
-            at += 8 + size.next_multiple_of(8);
+            at += 8 + size.next_multiple_of(l.address_size());
         }
         if !found {
             return Err(bad("missing x86 feature word"));
