@@ -354,8 +354,9 @@ Some of these commands are big programs in their own right:
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
-  `debugfs` also copies whole directories out of them, writes and removes files in them, and
-  can bring back a file deleted from ext2 while nothing else has taken its blocks.
+  `debugfs` also copies whole directories out of them, writes and removes files in them, sets
+  extended attributes and any field, and can bring back a file deleted from ext2 while nothing
+  else has taken its blocks.
   **`e2image`** saves their metadata, or clones all that is in use, as a raw or QCOW2 image.
   After a crash, **`e2fsck`** replays the journal and repairs what is left. It finds a copy
   of a lost superblock by itself, and gives files that claim the same block a copy each.
@@ -470,9 +471,7 @@ either, it isn't here.
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md) | Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. |
-| [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |
-| [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. |
+| [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, VMFS, and the arrays of those RAID controllers that have a format of their own, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
@@ -745,13 +744,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,270 cases. bcapture records the 19,124 marked
-`"source":"gnu"`, and the 2,146 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,585 rows, for 642 commands: 20,443 name a pinned reference
-program (1,370 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,295 cases. bcapture records the 19,146 marked
+`"source":"gnu"`, and the 2,149 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,608 rows, for 642 commands: 20,466 name a pinned reference
+program (1,371 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,270
-cases have no ORACLE row (721 of the 2,146 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,295
+cases have no ORACLE row (723 of the 2,149 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

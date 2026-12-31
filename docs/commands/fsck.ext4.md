@@ -4,7 +4,7 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [5 test cases](../../userland/fsck-ext4/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 6 of its [8 test cases](../../userland/fsck-ext4/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -133,7 +133,7 @@ The repairs are written together at the end of the check. If the image has been 
   Nothing. It has no effect in the original either.
 
 - **`-z FILE`**\
-  Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is e2fsck-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it. What was kept is on the disk before anything is written over, so that it also serves after a check that was cut short, as e2undo `-f`. This option cannot stand with `-E` discard.
+  Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is e2fsck-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it. What was kept is on the disk before anything is written over, so that it also serves after a check that was cut short, as e2undo `-f`. A journal on a device of its own is not part of FILE, so with this option nothing is written to it, and a volume whose changes are still in such a journal is left as it is. This option cannot stand with `-E` discard.
 
 - **`--help`**\
   Show this guide
@@ -147,13 +147,17 @@ A volume that was not unmounted has changes in its journal that are not in their
 
 When a damaged journal may give up a block that a file has now, copying the older contents there could destroy the file. Then nothing is copied, the journal stays, and the check ends with status 4. The original copies the block. A file with a count of links of zero counts when a directory names it. The journal is also left when it asks for a feature that this check does not know, with status 8, and when the image has been mounted since the check began.
 
+The fast commits (`fast_commit`) that follow the last transaction are done as well, up to the first one that is not whole. All of their records together say which files, names, and blocks there are at the end, so a file can lose its last name and get another one. What they change goes to the journal as one more transaction before anything is written to its place. A full check always follows, in the same run, or in the next one when this one is cut short. A record in them that cannot be true of the volume is left out, with what hangs on it, and a line says how many there were: `-p` goes on, and the other modes ask first. When the volume is too damaged to follow them, `-p` stops with status 4, and the other modes ask whether to leave them all out.
+
+When they change a directory that ignores case (casefold), none of them is done in any mode. They stay in the journal, the status is 12, and a line says to mount the volume with Linux, which replays them.
+
 A journal on a device of its own is replayed and emptied in the same way, but only when it names this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID too. Else nothing is written to the volume or to the journal, also with `-y` and `-j`, and the check says to which volume the journal belongs. The same goes for a device that is not found, and for a journal whose superblock is of the first version, which does not say who uses it. A copy of a volume that has the same UUID cannot be told from it.
 
 A journal that cannot be read is taken away, and a new one is made. When the superblock says that there are changes in it, or is a copy that is too old to tell, those would be lost. Then `-p` stops with status 4 and changes nothing, and the other modes ask.
 
 ## Repairs
 
-A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be, and the status is 4. When that copy is damaged, or what leads to it is not right in each part, a backup of the superblock is used.
+A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be, and the status is 4. When that copy is damaged, the change is given up: the volume stays as it was before, as long as its old descriptors and tables are whole. Else a backup of the superblock is used whose descriptors belong to it, and when there is none, nothing is changed, and the check says so.
 
 These are found and repaired:
 
@@ -244,7 +248,7 @@ SIGUSR1 has a check show how far it is, as `-C` says, and SIGUSR2 has it stop th
 
 ## Limits
 
-A volume with a feature that this check does not know is refused, and nothing is written. So is one whose journal has fast commits (`fast_commit`) that are not in their places yet: Linux copies them there when it mounts the volume. A device that is only a journal is refused too.
+A volume with a feature that this check does not know is refused, and nothing is written. A device that is only a journal is refused too.
 
 The contents of encrypted files, and the trees of hashes of verity, are not looked at. A name that is no UTF-8 is left in a directory without case, also when the volume forbids it.
 

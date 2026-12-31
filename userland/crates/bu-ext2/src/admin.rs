@@ -15,6 +15,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -446,7 +447,7 @@ fn apply(
         if disk.compat() & layout::JOURNAL != 0 {
             users.push(own);
             // The volume comes first, and the list of the journal after it.
-            journal.announce(&own)?;
+            journal.announce(&before.sb[104..120], &own)?;
         }
         apart = Some((journal, users));
     }
@@ -563,8 +564,17 @@ fn number(arg: &OsStr) -> Result<usize> {
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| Error::other("invalid number"))
 }
+/// The time that a request of debugfs set, if one did.
+static GIVEN_TIME: AtomicUsize = AtomicUsize::new(usize::MAX);
+fn set_now(time: usize) {
+    GIVEN_TIME.store(time, Ordering::Relaxed);
+}
 /// The time, or the one that E2FSPROGS_FAKE_TIME sets.
 pub fn now() -> Result<usize> {
+    let given = GIVEN_TIME.load(Ordering::Relaxed);
+    if given != usize::MAX {
+        return Ok(given);
+    }
     if let Some(t) = env::var_os("E2FSPROGS_FAKE_TIME") {
         return number(&t);
     }
@@ -607,6 +617,8 @@ struct Disk {
     /// This is an image of the metadata alone.
     saved: Option<dump::Saved>,
     kept: layout::Kept,
+    /// The inodes that show a checksum which was asked for.
+    odd: std::collections::BTreeSet<usize>,
 }
 impl Disk {
     fn base(&self, g: usize) -> usize {

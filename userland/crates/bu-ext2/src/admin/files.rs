@@ -682,6 +682,8 @@ pub(super) struct Attribute {
     pub name: Vec<u8>,
     pub value: Vec<u8>,
     pub size: usize,
+    /// The inode with the value, or zero.
+    pub inode: usize,
 }
 /// Read the entries that begin at `at`, with values that are counted from
 /// `base`, and refuse those that do not fit.
@@ -702,6 +704,7 @@ pub(super) fn attributes(
             6 => "security.",
             7 => "system.",
             8 => "system.richacl",
+            10 => "gnu.",
             _ => "",
         };
         let mut full = prefix.as_bytes().to_vec();
@@ -719,12 +722,29 @@ pub(super) fn attributes(
             name: full,
             value,
             size,
+            inode: long(entry, 4),
         });
         at += (16 + name).next_multiple_of(4);
     }
     Ok(found)
 }
 impl Disk {
+    /// The value of an attribute that has an inode of its own.
+    pub(super) fn value(&self, f: &mut File, n: usize, size: usize) -> Result<Vec<u8>> {
+        let inode = self.inode(f, n)?;
+        if size > 1 << 24 || length(&inode) != size {
+            return Err(bad());
+        }
+        let mut value = Vec::with_capacity(size);
+        self.contents(f, n, &inode, |data, n| {
+            match data {
+                Some(data) => value.extend_from_slice(data),
+                None => value.resize(value.len() + n, 0),
+            }
+            Ok(())
+        })?;
+        Ok(value)
+    }
     /// The attributes that lie behind the fields of a large inode, when it has
     /// any.
     fn inner_attributes(&self, inode: &[u8]) -> Result<Vec<Attribute>> {

@@ -1,0 +1,4 @@
+dx_hash -h half_md4 Name
+dx_hash -h half_md4 -c -e utf8 Name
+dx_hash -h half_md4 name
+dx_hash -h tea -c -e utf8 -v NAME

@@ -30,6 +30,9 @@ pub(in crate::admin) struct Loaded {
     /// This is from the copy of a change that was cut short, which gives these inodes other
     /// numbers, or none.
     pub switch: Option<switch::Numbers>,
+    /// The superblock in use has no magic number, and is one all the same: the change that
+    /// took it out was cut short, and is given up.
+    pub given_up: bool,
 }
 pub(super) const ANY: How = How {
     any: true,
@@ -37,23 +40,60 @@ pub(super) const ANY: How = How {
     journal: false,
 };
 
+/// A change was cut short, and neither its copy nor a backup says all of the volume.
+const LOST: Fault = Fault(
+    "The copy of the change that was cut short is damaged, and there is no whole backup",
+    1,
+);
+
 /// Read the superblock and the descriptors, and say when copies must do.
 pub(in crate::admin) fn load(
     f: &mut File,
     source: Source,
     say: &mut dyn FnMut(Event) -> Result<bool>,
 ) -> Result<Loaded> {
+    let mut first = None;
+    let mut backups_only = false;
     if source.switched && source.asked.is_none() {
-        if let Some(loaded) = switch::pending(f)? {
+        let lead = switch::pending(f)?;
+        if !matches!(lead, switch::Lead::Nowhere) {
             say(Event::Line(
                 "A change of the inodes or of the group descriptors was cut short.",
             ))?;
-            return Ok(loaded);
+        }
+        match lead {
+            switch::Lead::Nowhere => {}
+            switch::Lead::Copy(loaded) => return Ok(loaded),
+            switch::Lead::Old(sb) => {
+                say(Event::Line(
+                    "The copy that it made is damaged, and the volume stays as it was.",
+                ))?;
+                let mut disk = Disk::of(sb, ANY)?;
+                disk.hold(f)?;
+                // What was done by then has to be looked at.
+                let state = word(&disk.sb, 58);
+                put(&mut disk.sb, 58, state & !1 | 2);
+                first = Some(disk);
+            }
+            switch::Lead::Backups => backups_only = true,
         }
     }
+    let given_up = first.is_some();
     let (disk, copy) = match source.asked {
         Some(block) => asked(f, block, source.size)?,
-        None => match Disk::open(f, ANY) {
+        None if backups_only => {
+            if !source.seek {
+                // This is for a check that asks.
+                return Err(Disk::open(f, ANY).err().unwrap_or_else(|| LOST.into()));
+            }
+            let whole = |(disk, _): &(Disk, usize)| switch::has_backups(disk);
+            let (disk, g) = found(f, source.size)?.filter(whole).ok_or(LOST)?;
+            say(Event::Line(
+                "The copy that it made is damaged, and a backup takes its place.",
+            ))?;
+            (disk, Some(g))
+        }
+        None => match first.map_or_else(|| Disk::open(f, ANY), Ok) {
             Ok(disk) => (disk, None),
             Err(e) => {
                 let damaged = Fault::of(&e).filter(|fault| fault.is_damage() && source.seek);
@@ -79,6 +119,9 @@ pub(in crate::admin) fn load(
     if let Some(what) = flaw.filter(|_| source.seek || copy.is_some()) {
         let others = (0..disk.count).filter(|&g| disk.backup(g) && Some(g) != copy);
         for g in others.filter(|&g| g > 0 || copy.is_some()) {
+            if !is_alike(f, &disk, g) {
+                continue;
+            }
             let Ok(other) = descriptors(f, &disk, Some(g)) else {
                 continue;
             };
@@ -100,6 +143,7 @@ pub(in crate::admin) fn load(
         copy,
         old,
         switch: None,
+        given_up,
     };
     if old {
         loaded.renew(f);
@@ -343,16 +387,28 @@ fn fits_first(f: &mut File, disk: &Disk) -> bool {
     let Ok(sb) = read(f, 1024, 1024) else {
         return false;
     };
-    let shape = |sb: &[u8]| {
-        let wide = long(sb, 96) & WIDE != 0;
-        (
-            long(sb, 76),
-            word(sb, 88),
-            wide,
-            word(sb, 254) * usize::from(wide),
-        )
-    };
     !switch::is_marked(&sb) && (word(&sb, 56) != 0xef53 || shape(&sb) == shape(&disk.sb))
+}
+/// What says how descriptors and inodes are read.
+fn shape(sb: &[u8]) -> (usize, usize, bool, usize) {
+    let wide = long(sb, 96) & WIDE != 0;
+    (
+        long(sb, 76),
+        word(sb, 88),
+        wide,
+        word(sb, 254) * usize::from(wide),
+    )
+}
+/// Whether the backups of a group are of the same form as a volume. While that changes, some
+/// are of the old one and some of the new one, and those that are written have no magic number.
+pub(super) fn is_alike(f: &mut File, disk: &Disk, g: usize) -> bool {
+    let first = read(f, 1024, 1024);
+    if g == 0 || !first.is_ok_and(|sb| switch::is_marked(&sb)) {
+        return true;
+    }
+    let at = disk.copies(g).superblock.unwrap_or(0) * disk.size;
+    let sb = read(f, at, 1024).unwrap_or_default();
+    !sb.is_empty() && word(&sb, 56) == 0xef53 && shape(&sb) == shape(&disk.sb)
 }
 impl Loaded {
     /// Copies of descriptors are from the time when the volume was made. What the
@@ -374,7 +430,9 @@ impl Loaded {
                 || now.is_some_and(|now| places(disk, g, now) != places(disk, g, old))
             {
                 let others = others.get_or_insert_with(|| {
-                    let groups = (1..disk.count).filter(|&g| disk.backup(g)).take(VOTES);
+                    let groups = (1..disk.count).filter(|&g| disk.backup(g));
+                    let groups: Vec<_> = groups.filter(|&g| is_alike(f, disk, g)).collect();
+                    let groups = groups.into_iter().take(VOTES);
                     groups
                         .filter_map(|g| descriptors(f, disk, Some(g)).ok())
                         .collect::<Vec<_>>()

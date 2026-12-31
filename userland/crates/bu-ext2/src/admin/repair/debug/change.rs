@@ -1,5 +1,6 @@
 //! The requests that change the image.
 use super::super::super::check::Editor;
+use super::fields::numbered;
 use super::*;
 
 /// How a field of an inode is set.
@@ -35,6 +36,8 @@ const FIELDS: &[(&str, Field)] = &[
     ("faddr", Number((112, 4), None)),
     ("frag", Number((116, 1), None)),
     ("fsize", Number((117, 1), None)),
+    ("checksum", Number((124, 2), Some((130, 2)))),
+    ("author", Number((124, 4), None)),
     ("extra_isize", Number((128, 2), None)),
     ("ctime_extra", Number((132, 4), None)),
     ("mtime_extra", Number((136, 4), None)),
@@ -58,7 +61,7 @@ fn set(inode: &mut [u8], (at, bytes): (usize, usize), value: u64) -> Result<()> 
 }
 /// A time as a request gives it: now, seconds after an @, or a date in UTC of 8, 10,
 /// 12, or 14 digits. Any other number is one of seconds as well.
-fn time(field: &str, text: &[u8]) -> Result<i64> {
+pub(super) fn time(field: &str, text: &[u8]) -> Result<i64> {
     let failed = || {
         Err(Error::other(Plain(format!(
             "Couldn't parse '{}' for field {field}.",
@@ -243,7 +246,7 @@ impl Session {
                 let path = one()?;
                 self.writable(ed)?;
                 let (d, f) = ed.view();
-                let n = d.resolve(f, self.cwd, path)?;
+                let n = d.resolve(f, self.here, path)?;
                 ed.change(|ed| ed.release(n))?;
                 writeln!(out)?;
             }
@@ -255,7 +258,7 @@ impl Session {
                 };
                 self.writable(ed)?;
                 let (d, f) = ed.view();
-                let n = d.resolve(f, self.cwd, path)?;
+                let n = d.resolve(f, self.here, path)?;
                 let inode = ed.inode(n)?;
                 if word(&inode, 26) != 0 || long(&inode, 20) == 0 {
                     let text = format!("{}: Inode is not marked as deleted", show(path));
@@ -271,7 +274,7 @@ impl Session {
                 let path = one()?;
                 self.writable(ed)?;
                 let (d, f) = ed.view();
-                let n = d.resolve(f, self.cwd, path)?;
+                let n = d.resolve(f, self.here, path)?;
                 ed.change(|ed| {
                     let mut inode = ed.inode(n)?;
                     inode[..128].fill(0);
@@ -297,7 +300,7 @@ impl Session {
             Some(at) => (&path[..at], &path[at + 1..]),
             None => (&b""[..], path),
         };
-        let dir = d.resolve(f, self.cwd, above).map_err(|e| {
+        let dir = d.resolve(f, self.here, above).map_err(|e| {
             let text = e.to_string();
             let why = text.rsplit(": ").next().unwrap_or(&text);
             Error::other(Plain(format!(
@@ -378,10 +381,10 @@ impl Session {
     }
     fn link(&self, ed: &mut Editor, from: &[u8], to: &[u8]) -> Result<()> {
         let (d, f) = ed.view();
-        let n = d.resolve(f, self.cwd, from)?;
+        let n = d.resolve(f, self.here, from)?;
         let exists = |_: &[u8]| "make_link: Ext2 file already exists ".into();
         // A directory gets the name that the file has already.
-        let (dir, name) = match d.resolve(f, self.cwd, to) {
+        let (dir, name) = match d.resolve(f, self.here, to) {
             Ok(dir) => {
                 if !is_directory(&d.load_inode(f, dir)?) {
                     let text = "make_link: Ext2 inode is not a directory ";
@@ -405,7 +408,7 @@ impl Session {
             }
             _ => e,
         };
-        let n = d.resolve(f, self.cwd, path).map_err(lost)?;
+        let n = d.resolve(f, self.here, path).map_err(lost)?;
         let folder = is_directory(&d.load_inode(f, n)?);
         let (above, name) = match path.iter().rposition(|&c| c == b'/') {
             Some(0) => (&path[..1], &path[1..]),
@@ -420,13 +423,13 @@ impl Session {
                 if n == 2 || entries.any(|e| e.inode != 0 && e.name != b"." && e.name != b"..") {
                     return refuse("directory not empty");
                 }
-                if n == self.cwd {
+                if n == self.here.dir || n == self.here.root {
                     return refuse("this is the current directory of the session");
                 }
             }
             _ => {}
         }
-        let dir = d.resolve(f, self.cwd, above)?;
+        let dir = d.resolve(f, self.here, above)?;
         if matches!(name, b"" | b"." | b"..") || d.find(f, dir, name)? != Some(n) {
             return refuse("this is not the name of a file");
         }
@@ -453,6 +456,7 @@ impl Session {
             writeln!(out, "Inode fields supported by the set_inode command:")?;
             for (name, how) in FIELDS {
                 let (halves, kind) = match how {
+                    Number(_, more) if name == &"checksum" => (more.is_some(), "unknown"),
                     Number(_, more) => (more.is_some(), "unsigned integer"),
                     Time(_, more) => (more.is_some(), "date/time"),
                 };
@@ -462,63 +466,27 @@ impl Session {
                     writeln!(out, "\t{:<25}\tunsigned integer", "block[12]")?;
                 }
             }
-            return Ok(());
+            return writeln!(out, "\t{:<25}\tset physical->logical block map", "bmap[]");
         }
         let &[path, field, text] = rest else {
             return Err(usage());
         };
         self.writable(ed)?;
         let (d, f) = ed.view();
-        let n = d.resolve(f, self.cwd, path)?;
+        let n = d.resolve(f, self.here, path)?;
+        if let Some((b"bmap", index)) = numbered(field) {
+            let block = field_value("bmap", text, u64::MAX)?;
+            return ed.change(|ed| ed.lead_block(n, index, block));
+        }
+        let sum = field.starts_with(b"checksum");
         ed.change(|ed| {
             let mut inode = ed.inode(n)?;
             set_field(&mut inode, field, text)?;
-            ed.stage_inode(n, inode)
+            if sum {
+                ed.keep_inode_sum(n, inode)
+            } else {
+                ed.stage_inode(n, inode)
+            }
         })
     }
-    fn set_super(&self, ed: &mut Editor, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
-        if rest == [b"-l"] {
-            return writeln!(
-                out,
-                "mnt_count       0 to 65535\n\
-                 max_mnt_count   -32768 to 32767\n\
-                 volume_name     at most 16 bytes\n\
-                 last_mounted    at most 64 bytes"
-            );
-        }
-        let &[field, text] = rest else {
-            return Err(usage());
-        };
-        self.writable(ed)?;
-        ed.change(|ed| set_super_field(ed.superblock(), field, text))
-    }
-}
-fn set_super_field(sb: &mut [u8], field: &[u8], text: &[u8]) -> Result<()> {
-    match field {
-        b"volume_name" | b"last_mounted" => {
-            let range = if field == b"volume_name" {
-                120..136
-            } else {
-                136..200
-            };
-            if text.len() > range.len() {
-                return Err(Error::other(Plain(format!(
-                    "Error maximum size for {} is {}.",
-                    show(field),
-                    range.len()
-                ))));
-            }
-            store(&mut sb[range], text)
-        }
-        b"mnt_count" => put(sb, 52, field_value("mnt_count", text, u64::from(u16::MAX))?),
-        b"max_mnt_count" => {
-            let value = match text.strip_prefix(b"-").and_then(natural) {
-                Some(n @ 0..=0x8000) => (n as usize).wrapping_neg() & 0xffff,
-                _ => field_value("max_mnt_count", text, i16::MAX as u64)?,
-            };
-            put(sb, 54, value)
-        }
-        _ => return refuse(format!("cannot set the field {}", show(field))),
-    }
-    Ok(())
 }

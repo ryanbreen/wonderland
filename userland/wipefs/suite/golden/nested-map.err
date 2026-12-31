@@ -1,0 +1,2 @@
+{prog}: mac: ignoring nested "mac" partition table on non-whole disk device
+{prog}: Use the --force option to force erase.

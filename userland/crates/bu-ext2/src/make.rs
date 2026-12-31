@@ -15,7 +15,7 @@ mod files;
 mod grow;
 mod lifetime;
 pub(crate) mod quota;
-mod source;
+pub(crate) mod source;
 mod space;
 pub use erase::{erase, Erased};
 pub use source::Source;

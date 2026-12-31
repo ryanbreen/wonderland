@@ -10,7 +10,6 @@ Usage: sif FILE FIELD VALUE, or sif -l to list the fields
 Usage: ssv FIELD VALUE, or ssv -l to list the fields
 stats: invalid option -- 'z'
 Usage: stats [-h]
-{prog}: the request zap_block is not supported
+zap_block: Bad block - note
 <0>: File not found by ext2_lookup 
 testb: Invalid block number 80
-ssv: cannot set the field uuid

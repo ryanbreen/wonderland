@@ -3,7 +3,7 @@ use super::super::layout::*;
 use super::super::*;
 use super::cuts::{cases, made, Case, Folder, Image};
 use super::journal::MAGIC;
-use super::switch::{is_marked, marked, parts, pending};
+use super::switch::{is_marked, marked, parts, pending, Lead, BACKED, NEW, OLD};
 use super::tests::{asks, repair};
 use super::{check, Event, Halt, Mode, Request};
 use crate::features::CLUSTERS;
@@ -179,12 +179,38 @@ fn a_journal_apart_is_only_for_the_volume_that_it_is_from() {
         volume.hold(&good);
         let mut log = log_of(said_before, None, &mut volume);
         Apart::open(&log.path, 1024)
-            .and_then(|mut log| log.announce(&OWN))
+            .and_then(|mut log| log.announce(&OTHER, &OWN))
             .unwrap();
         let before = log.bytes();
         let (halted, said) = look(&mut volume.f, &log, Mode::Read);
         assert_eq!(halted.is_none(), is_own, "{said}");
         assert!(log.bytes() == before);
+        if is_own {
+            // The next change of the UUID keeps the one that the volume has now.
+            let third = [9; 16];
+            let mut other = Apart::open(&log.path, 1024).unwrap();
+            other.announce(&OWN, &third).unwrap();
+            assert_eq!(other.users(), [OWN]);
+            assert_eq!(
+                (other.users_for(&OWN), other.users_for(&third)),
+                (vec![OWN], vec![third])
+            );
+            log.hold(&before);
+            // With an undo file for the volume, nothing is written to the other device.
+            let kept = Image::new("undo");
+            fs::remove_file(&kept.path).unwrap();
+            let place = [&kept.path, &volume.path].map(|path| path.as_os_str());
+            let mut undo = Undo::begin("e2fsck", place[0], place[1], &mut io::sink()).unwrap();
+            let request = Request {
+                journal: Some(log.path.clone()),
+                log: Some(&mut undo),
+                ..asks(Mode::Yes)
+            };
+            let report = check(&mut volume.f, request, |_, _| Ok(true)).unwrap();
+            assert!(report.halted.is_none() || report.halted == Some(Halt::Journal));
+            assert!(log.bytes() == before);
+            volume.hold(&good);
+        }
         let (halted, said) = look(&mut volume.f, &log, Mode::Yes);
         assert_eq!(halted.is_none(), is_own, "{said}");
         let users = Apart::open(&log.path, 1024).unwrap().users();
@@ -265,17 +291,108 @@ fn each_part_of_a_mark_counts() {
         if at * 1024 < bytes.len() {
             bytes[at * 1024..][..1024].copy_from_slice(&list);
         }
-        let mut sb = marked(&sb, &copy, &runs, numbers);
+        let mut sb = marked(&sb, &copy, &runs, numbers, OLD);
         put(&mut sb, 56, 0);
         bytes[1024..2048].copy_from_slice(&sb);
         image.hold(&bytes);
-        assert_eq!(pending(&mut image.f).unwrap().is_some(), counts, "{what}");
+        // The old form is there all the same.
+        match pending(&mut image.f).unwrap() {
+            Lead::Copy(_) => assert!(counts, "{what}"),
+            Lead::Old(_) => assert!(!counts, "{what}"),
+            _ => panic!("{what}: the mark is not seen"),
+        }
     }
     // The volume was mounted since then.
     let mut later = good.clone();
     later[1024 + 44] ^= 1;
     image.hold(&later);
-    assert!(pending(&mut image.f).unwrap().is_none());
+    assert!(matches!(pending(&mut image.f).unwrap(), Lead::Nowhere));
+}
+
+/// A mark can say that the inodes of a group are where nothing is, with all checksums right.
+/// The descriptors that are there say something else, and count.
+#[test]
+fn a_mark_cannot_take_a_group_from_its_inodes() {
+    let folder = Folder::new();
+    for name in ["wider", "narrower", "wider-meta", "inodes", "inodes-sums"] {
+        let case = cases().into_iter().find(|case| case.name == name).unwrap();
+        let mut image = Image::new("lead");
+        let before = made(&case, &folder, &mut image);
+        let mut good = image.bytes();
+        let first: &[&str] = match name {
+            "wider" | "wider-meta" => &["-b"],
+            "narrower" => &["-s"],
+            _ => &["-I", "256"],
+        };
+        let program = if first.len() == 1 {
+            "resize2fs"
+        } else {
+            "tune2fs"
+        };
+        let (done, steps) = record(|| tool(program, &image, first, &[]));
+        assert_eq!(done, None);
+        for step in steps {
+            if let Step::Write(at, data) = step {
+                good[at..at + data.len()].copy_from_slice(&data);
+            }
+            if is_marked(&good[1024..2048]) {
+                break;
+            }
+        }
+        let mut sb = good[1024..2048].to_vec();
+        put(&mut sb, 56, 0xef53);
+        let (runs, _) = parts(&sb);
+        let blocks: Vec<_> = runs.iter().cloned().flatten().collect();
+        let mut copy: Vec<u8> = Vec::new();
+        for at in &blocks {
+            copy.extend(&good[at * 1024..][..1024]);
+        }
+        let new = Disk::of(copy[..1024].to_vec(), How::default()).unwrap();
+        let mut lost = 0;
+        for g in 0..new.count {
+            // Where no file is, and nothing of the volume.
+            image.hold(&good);
+            let own = new.described(g, &copy[1024 + g * new.desc..][..new.desc]);
+            let map = new.block_map(&mut image.f, g, &own);
+            let Ok(map) = map.or_else(|_| read(&mut image.f, own.block_map * 1024, 1024)) else {
+                continue;
+            };
+            let span = new.span(g);
+            let is_free = |at: usize| {
+                (at..at + new.table).all(|at| {
+                    let i = at - span.start;
+                    map[i / 8] >> (i % 8) & 1 == 0 && !blocks.contains(&at)
+                })
+            };
+            let ends = span.end.saturating_sub(new.table);
+            let Some(to) = (span.start..ends).find(|&at| is_free(at)) else {
+                continue;
+            };
+            for stage in [OLD, BACKED, NEW] {
+                let mut bytes = good.clone();
+                let mut copy = copy.clone();
+                let d = &mut copy[1024 + g * new.desc..][..new.desc];
+                put32(d, 8, to);
+                if let Some(sum) = new.group_sum(g, d) {
+                    put(d, 30, sum);
+                }
+                for (at, block) in blocks.iter().zip(copy.chunks_exact(1024)) {
+                    bytes[at * 1024..][..1024].copy_from_slice(block);
+                }
+                bytes[to * 1024..(to + new.table) * 1024].fill(0);
+                let mut sb = marked(&sb, &copy, &runs, 0, stage);
+                put(&mut sb, 56, 0);
+                bytes[1024..2048].copy_from_slice(&sb);
+                image.hold(&bytes);
+                // Of a group without files, both tables can be empty.
+                lost += usize::from(!matches!(pending(&mut image.f).unwrap(), Lead::Copy(_)));
+                if let Err(text) = image.whole(&before) {
+                    panic!("{name}, group {g} at {stage}: {text}");
+                }
+            }
+        }
+        assert!(lost > 3, "{name}: {lost} marks were refused");
+    }
 }
 
 #[test]
