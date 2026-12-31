@@ -160,7 +160,8 @@ pub fn command(
         // The authority of the fixture asks here for the answers to its challenges.
         profile.push_str(
             r#"(allow network-bind network-inbound (local tcp "localhost:29495"))
-            (allow network-bind network-inbound (local ip "localhost:29496"))"#,
+            (allow network-bind network-inbound (local ip "localhost:29496"))
+            (allow network-outbound (remote udp "localhost:*"))"#,
         );
     }
     if program == "teapot" {
