@@ -246,7 +246,8 @@ Some of these commands are big programs in their own right:
   the line ends of files from Windows, asks before it opens a file that another `vi` has open,
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
-  dictionaries, and key mappings.
+  dictionaries, and key mappings. It loads the plug-ins and packages in `~/.vim`, and
+  `:help` opens a manual of its own.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -453,7 +454,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
+| [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
@@ -761,13 +762,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,003 cases. bcapture records the 18,916 marked
-`"source":"gnu"`, and the 2,087 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,321 rows, for 642 commands: 20,179 name a pinned reference
-program (1,314 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,081 cases. bcapture records the 19,002 marked
+`"source":"gnu"`, and the 2,079 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,399 rows, for 642 commands: 20,257 name a pinned reference
+program (1,306 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,003
-cases have no ORACLE row (718 of the 2,087 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,081
+cases have no ORACLE row (718 of the 2,079 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

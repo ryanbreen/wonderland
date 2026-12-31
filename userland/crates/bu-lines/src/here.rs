@@ -132,7 +132,10 @@ impl Editor {
             b"amatch>" => event(&self.events.about, NO_MATCH)?,
             b"abuf>" => {
                 let number = self.events.file.as_ref();
-                let number = number.map(|_| self.events.number.to_string());
+                let number = number.map(|_| match self.events.number {
+                    0 => String::new(),
+                    number => number.to_string(),
+                });
                 number.ok_or(NO_BUFFER)?.into_bytes()
             }
             _ => {
@@ -140,7 +143,8 @@ impl Editor {
                 match (name, &source.file, source.row) {
                     // Measured: the command of an event has no line, and its file is the one
                     // that has the command.
-                    (b"sfile>", ..) if self.sources.iter().any(|s| s.function) => self.trace(),
+                    (b"sfile>", None, _) if self.sources.iter().any(|s| s.function) => self.trace(),
+                    (b"sfile>", ..) if source.function => self.trace(),
                     (b"script>", ..) if source.function => {
                         let file = self.script.checked_sub(1);
                         let file = file.and_then(|at| self.scripts.get(at));

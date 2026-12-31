@@ -76,15 +76,24 @@ pub(crate) fn from_file(source: &Source) -> Option<Vec<u8>> {
 
 /// The places where a text is another.
 pub(crate) fn edits(buffer: &Buffer, hunks: &[Hunk]) -> Vec<u8> {
-    part(b'E', buffer.form, |part| {
-        for hunk in hunks {
+    let new = |hunk: &Hunk| buffer.lines.range(hunk.rows()).map(|line| &line.text[..]);
+    let hunks = hunks.iter().map(|hunk| (hunk.at, hunk.old, new(hunk)));
+    replaced(buffer.form, hunks)
+}
+/// The same of rows, how many others were there, and the lines that are there now.
+pub(crate) fn replaced<'a>(
+    form: Form,
+    hunks: impl Iterator<Item = (usize, usize, impl Iterator<Item = &'a [u8]>)>,
+) -> Vec<u8> {
+    part(b'E', form, |part| {
+        for (at, old, new) in hunks {
             let start = part.len();
-            part.extend((hunk.at as u64).to_le_bytes());
-            part.extend((hunk.old as u64).to_le_bytes());
+            part.extend((at as u64).to_le_bytes());
+            part.extend((old as u64).to_le_bytes());
             part.extend([0; 8]);
             let first = part.len();
-            for line in buffer.lines.range(hunk.rows()) {
-                part.extend_from_slice(&line.text);
+            for line in new {
+                part.extend_from_slice(line);
                 part.push(b'\n');
             }
             let length = (part.len() - first) as u64;

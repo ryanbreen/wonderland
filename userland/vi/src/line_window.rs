@@ -26,12 +26,22 @@ pub(crate) struct LineWindow {
 }
 
 pub(crate) const OPEN: &str = "The window of command lines is open";
+const VISIT: &str = "The window of command lines does not open from win_execute()";
 
 impl Visual {
     /// Open the window with the lines of a kind and one more, and the cursor in that.
-    pub(crate) fn open_line_window(&mut self, kind: u8, line: &[u8], col: usize) -> Result<()> {
+    pub(crate) fn open_line_window(
+        &mut self,
+        kind: u8,
+        line: &[u8],
+        col: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         if self.line_window.is_some() {
             return Err(OPEN);
+        }
+        if !self.visits.is_empty() {
+            return Err(VISIT);
         }
         self.reset();
         self.unselect();
@@ -71,30 +81,51 @@ impl Visual {
         } else {
             self.say([&[kind], line].concat());
         }
+        self.editor.aside_kind = Some(kind);
+        self.fire_prompt("CmdwinEnter", kind, out);
         Ok(())
     }
 
     /// Close the window, and leave everything else as it was. Returns the kind of its lines
     /// and the one with the cursor.
     fn close_line_window(&mut self, out: &mut dyn io::Write) -> Result<Option<(u8, Vec<u8>)>> {
+        if let Some(kind) = self.line_window.as_ref().map(|window| window.kind) {
+            self.fire_prompt("CmdwinLeave", kind, out);
+        }
+        self.editor.aside_kind = None;
         let Some(window) = self.line_window.take() else {
             return Ok(None);
         };
         let line = self.line(self.pos.row).to_vec();
+        // Meanwhile no command opens or closes a window.
+        self.leave_window(true, false, true, out);
         let text = self.editor.close_aside();
         let leave = crate::windows::Leave::Closed {
             force: true,
             hide: false,
         };
-        self.enter(window.home, leave, out)?;
+        self.switch(window.home, leave, out)?;
         self.editor.forget_aside(text);
-        self.windows.others = window.others;
         self.windows.before = window.before;
-        *self.layout() = window.layout;
-        self.take_place(&window.own);
+        if self.windows.current == window.home && self.editor.number() == window.own.file() {
+            self.take_place(&window.own);
+        }
+        // The other windows have the sizes and the places that they had, as far as they are the
+        // same.
+        let mut same = window.others.len() == self.windows.others.len();
+        for (id, own) in &mut self.windows.others {
+            match window.others.get(id).filter(|old| old.file() == own.file()) {
+                Some(old) => own.clone_from(old),
+                None => same = false,
+            }
+        }
+        if same && self.windows.current == window.home {
+            *self.layout() = window.layout;
+        }
         self.tell_files();
         self.fit();
         self.locate();
+        self.enter_window(true, false, out);
         if self.message == NOTICE.as_bytes() && self.editor.flag("ruler") {
             // The ruler covers its end.
             self.message.truncate(self.screen.1.saturating_sub(18));

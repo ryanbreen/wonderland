@@ -1,23 +1,31 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
-    files, kinds,
+    kinds,
     names::in_class,
-    recovery,
+    plugins::Part,
     script::{full_name, THROWN},
     seen,
     settings::Scope,
     startup::Source,
+    value::Value,
     Editor, Input, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
-    ffi::OsString,
-    fs,
     io::{self, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
+    os::unix::ffi::OsStrExt,
 };
+
+/// How sure it is what type a file has: Vim's reference manual, :setfiletype.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Typed {
+    #[default]
+    No,
+    /// FALLBACK: another rule can say so better.
+    Perhaps,
+    Surely,
+}
 
 /// The commands about events.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +33,7 @@ pub(crate) enum Events {
     Command,
     Group,
     Do,
+    DoAll,
     Types,
     Type,
     /// Make a command, take one away, or take all away.
@@ -35,131 +44,133 @@ pub(crate) enum Events {
 
 /// The events that are here. The other name that some have comes after the first.
 const EVENTS: &[(&str, &str)] = &[
+    ("BufAdd", "BufCreate"),
+    ("BufDelete", ""),
     ("BufEnter", ""),
+    ("BufFilePost", ""),
+    ("BufFilePre", ""),
+    ("BufHidden", ""),
     ("BufLeave", ""),
+    ("BufNew", ""),
     ("BufNewFile", ""),
+    ("BufReadCmd", ""),
     ("BufReadPost", "BufRead"),
+    ("BufReadPre", ""),
+    ("BufUnload", ""),
     ("BufWinEnter", ""),
     ("BufWinLeave", ""),
+    ("BufWipeout", ""),
+    ("BufWriteCmd", ""),
     ("BufWritePost", ""),
     ("BufWritePre", "BufWrite"),
+    ("CmdlineChanged", ""),
+    ("CmdlineEnter", ""),
+    ("CmdlineLeave", ""),
+    ("CmdUndefined", ""),
+    ("CmdwinEnter", ""),
+    ("CmdwinLeave", ""),
     ("ColorScheme", ""),
+    ("ColorSchemePre", ""),
+    ("CompleteChanged", ""),
+    ("CompleteDone", ""),
+    ("CompleteDonePre", ""),
+    ("CursorHold", ""),
+    ("CursorHoldI", ""),
+    ("CursorMoved", ""),
+    ("CursorMovedC", ""),
+    ("CursorMovedI", ""),
+    ("DirChanged", ""),
+    ("DirChangedPre", ""),
+    ("ExitPre", ""),
+    ("FileAppendCmd", ""),
+    ("FileAppendPost", ""),
+    ("FileAppendPre", ""),
+    ("FileChangedRO", ""),
+    ("FileReadCmd", ""),
+    ("FileReadPost", ""),
+    ("FileReadPre", ""),
     ("FileType", ""),
+    ("FileWriteCmd", ""),
+    ("FileWritePost", ""),
+    ("FileWritePre", ""),
+    ("FuncUndefined", ""),
+    ("InsertChange", ""),
+    ("InsertCharPre", ""),
     ("InsertEnter", ""),
     ("InsertLeave", ""),
+    ("InsertLeavePre", ""),
+    ("ModeChanged", ""),
+    ("OptionSet", ""),
+    ("QuitPre", ""),
+    ("SafeState", ""),
+    ("ShellCmdPost", ""),
+    ("ShellFilterPost", ""),
+    ("SourceCmd", ""),
+    ("SourcePost", ""),
+    ("SourcePre", ""),
+    ("Syntax", ""),
+    ("TabClosed", ""),
+    ("TabClosedPre", ""),
+    ("TabEnter", ""),
+    ("TabLeave", ""),
+    ("TabNew", ""),
+    ("TextChanged", ""),
+    ("TextChangedI", ""),
+    ("TextChangedP", ""),
+    ("TextYankPost", ""),
     ("User", ""),
     ("VimEnter", ""),
     ("VimLeave", ""),
     ("VimLeavePre", ""),
     ("VimResized", ""),
+    ("VimResume", ""),
+    ("VimSuspend", ""),
+    ("WinClosed", ""),
     ("WinEnter", ""),
     ("WinLeave", ""),
+    ("WinNew", ""),
+    ("WinNewPre", ""),
+    ("WinResized", ""),
+    ("WinScrolled", ""),
 ];
 
 /// The other events of Vim. Their commands are kept, for :doautocmd, but nothing leads to them.
 const NEVER: &[&str] = &[
-    "BufAdd",
-    "BufDelete",
-    "BufFilePost",
-    "BufFilePre",
-    "BufHidden",
-    "BufNew",
-    "BufReadCmd",
-    "BufReadPre",
-    "BufUnload",
-    "BufWipeout",
-    "BufWriteCmd",
-    "CmdlineChanged",
-    "CmdlineEnter",
-    "CmdlineLeave",
-    "CmdUndefined",
-    "CmdwinEnter",
-    "CmdwinLeave",
-    "ColorSchemePre",
-    "CompleteChanged",
-    "CompleteDone",
-    "CompleteDonePre",
-    "CursorHold",
-    "CursorHoldI",
-    "CursorMoved",
-    "CursorMovedC",
-    "CursorMovedI",
     "DiffUpdated",
-    "DirChanged",
-    "DirChangedPre",
     "EncodingChanged",
-    "ExitPre",
-    "FileAppendCmd",
-    "FileAppendPost",
-    "FileAppendPre",
-    "FileChangedRO",
     "FileChangedShell",
     "FileChangedShellPost",
-    "FileReadCmd",
-    "FileReadPost",
-    "FileReadPre",
-    "FileWriteCmd",
-    "FileWritePost",
-    "FileWritePre",
     "FilterReadPost",
     "FilterReadPre",
     "FilterWritePost",
     "FilterWritePre",
     "FocusGained",
     "FocusLost",
-    "FuncUndefined",
     "GUIEnter",
     "GUIFailed",
-    "InsertChange",
-    "InsertCharPre",
-    "InsertLeavePre",
     "KeyInputPre",
     "MenuPopup",
-    "ModeChanged",
-    "OptionSet",
     "QuickFixCmdPost",
     "QuickFixCmdPre",
-    "QuitPre",
     "RemoteReply",
-    "SafeState",
     "SafeStateAgain",
     "SessionLoadPost",
     "SessionWritePost",
-    "ShellCmdPost",
-    "ShellFilterPost",
-    "SourceCmd",
-    "SourcePost",
-    "SourcePre",
     "SpellFileMissing",
     "StdinReadPost",
     "StdinReadPre",
     "SwapExists",
-    "Syntax",
-    "TabClosed",
-    "TabClosedPre",
-    "TabEnter",
-    "TabLeave",
-    "TabNew",
     "TermChanged",
     "TerminalOpen",
     "TerminalWinOpen",
     "TermResponse",
     "TermResponseAll",
-    "TextChanged",
-    "TextChangedI",
-    "TextChangedP",
     "TextChangedT",
-    "TextYankPost",
-    "VimResume",
-    "VimSuspend",
-    "WinClosed",
-    "WinNew",
-    "WinNewPre",
-    "WinScrolled",
 ];
 
 pub(crate) const NO_GROUP: &str = "No such group";
 pub(crate) const NO_KIND: &str = "No such group or event";
+pub(crate) const NOT_FOR_ALL: &str = "Cannot define autocommands for ALL events";
 /// How deep events lead to others.
 const DEPTH: usize = 10;
 
@@ -183,8 +194,9 @@ struct Auto {
     file: Option<usize>,
     once: bool,
     nested: bool,
-    /// The file that has it.
+    /// The file that has it, and the number of the script whose own names it knows.
     from: Option<Vec<u8>>,
+    script: usize,
     action: Action,
 }
 
@@ -196,7 +208,11 @@ pub(crate) struct Registry {
     group: Vec<u8>,
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
+    /// The same with those that led to a command that waited, so that no ring of them goes on.
+    pub(crate) level: usize,
     typing: bool,
+    /// Whether these events have found out the type of the file.
+    typed: Typed,
     /// Whether a type gives no colors now.
     pub(crate) plain: bool,
     /// The files that got a type while that was so.
@@ -207,6 +223,16 @@ pub(crate) struct Registry {
     /// The number that the file had when the event came. A command can go to another one.
     pub number: usize,
     pub about: Option<Vec<u8>>,
+    /// Those whose commands wait, and the number and what else goes with the one that runs next.
+    /// Each has the level that it came at.
+    pub(crate) coming: std::collections::VecDeque<(usize, super::coming::Coming)>,
+    pub(crate) told: Option<(usize, Option<Vec<u8>>)>,
+    /// The number of a text that is there only until the file of its window is read, which
+    /// nobody is told of, and whether the next new file was told of already.
+    pub(crate) passing: Option<usize>,
+    pub(crate) known: bool,
+    /// Commands for an event read the file, or went to another one.
+    pub(crate) read: bool,
     /// The command that runs is one of an event, and leads to no other.
     off: bool,
     /// :noautocmd is in front of the command that runs. Measured: then the option filetype
@@ -214,12 +240,40 @@ pub(crate) struct Registry {
     pub none: bool,
 }
 
+impl Registry {
+    /// Whether a command of an event runs.
+    pub(crate) fn runs(&self) -> bool {
+        self.depth > 0
+    }
+    pub(crate) fn is_off(&self) -> bool {
+        self.off
+    }
+}
+
 /// The event that a name stands for.
 fn event(name: &[u8]) -> Option<&'static str> {
-    let same = |own: &str| own.as_bytes().eq_ignore_ascii_case(name);
+    // Most events have no other name.
+    let same = |own: &str| !own.is_empty() && own.as_bytes().eq_ignore_ascii_case(name);
     let known = EVENTS.iter().find(|(own, other)| same(own) || same(other));
     let never = NEVER.iter().find(|own| same(own));
     known.map(|(own, _)| *own).or(never.copied())
+}
+
+/// Measured: whether eventignorewin takes an event.
+fn of_window(name: &str) -> bool {
+    let kinds = [
+        "Buf", "Cursor", "File", "Filter", "Insert", "Text", "WinC", "WinE", "WinL", "WinR", "WinS",
+    ];
+    name == "ShellFilterPost" || kinds.iter().any(|kind| name.starts_with(kind))
+}
+/// Whether eventignore, or the option for one window, can have a value.
+pub(crate) fn can_ignore(value: &[u8], window: bool) -> bool {
+    let value = value.strip_suffix(b",").unwrap_or(value);
+    let fits = |word: &[u8]| {
+        word.eq_ignore_ascii_case(b"all")
+            || !word.is_empty() && event(word).is_some_and(|name| !window || of_window(name))
+    };
+    value.is_empty() || value.split(|&b| b == b',').all(fits)
 }
 
 /// The parts of a list between commas that are not in braces. Fails if a brace has no other one.
@@ -264,7 +318,7 @@ fn fits(pattern: &[u8], name: &[u8], full: &[u8]) -> bool {
 }
 /// Whether a pattern fits all of a name. All the ways to match go on side by side, so that
 /// braces do not multiply the work, however many alternatives they make together.
-fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
     // Where in the name the pattern can be so far.
     let mut here = vec![false; name.len() + 1];
     here[0] = true;
@@ -347,6 +401,22 @@ fn word<'a>(s: &mut &'a [u8]) -> &'a [u8] {
     word
 }
 
+/// The command that gives the options of a type the values again that they had.
+fn undone(settings: &str) -> Vec<u8> {
+    let mut command = b"setlocal".to_vec();
+    // A backslash keeps a blank in a value.
+    let settings = settings.replace("\\ ", "");
+    for word in settings.split_ascii_whitespace() {
+        let name = word.split(|c: char| !c.is_ascii_alphabetic()).next();
+        let name = name.unwrap_or_default();
+        let on = name
+            .strip_prefix("no")
+            .filter(|name| super::settings::is_flag(name));
+        command.extend([b" ", on.unwrap_or(name).as_bytes(), b"<"].concat());
+    }
+    command
+}
+
 impl Editor {
     pub(crate) fn has_event(&self, name: &[u8]) -> bool {
         if let Some(name) = name.strip_prefix(b"#") {
@@ -394,6 +464,14 @@ impl Editor {
         }
         events.group = args.to_vec();
         Ok(())
+    }
+
+    /// Whether a bar comes before :autocmd names a pattern.
+    pub(crate) fn bar_before_pattern(&self, args: &[u8]) -> bool {
+        let mut rest = args.trim_ascii_start();
+        self.group_first(&mut rest);
+        let names = word(&mut rest);
+        names.contains(&b'|') || rest.starts_with(b"|")
     }
 
     /// The group that a command names first, if it does.
@@ -450,6 +528,9 @@ impl Editor {
             }
             s = rest;
         }
+        if names == b"*" && !s.is_empty() {
+            return Err(NOT_FOR_ALL);
+        }
         let chosen_all = names.is_empty() || names == b"*";
         if !bang && s.is_empty() && unknown.is_none() {
             return self.list_events(named.as_deref(), &chosen, patterns, out);
@@ -474,6 +555,7 @@ impl Editor {
                         once,
                         nested,
                         from: from.clone(),
+                        script: self.script,
                         action: Action::Command(s.to_vec()),
                     });
                 }
@@ -539,9 +621,27 @@ impl Editor {
             && !events.none
             && self.options.ex
             && events.list.iter().any(|a| a.event == name)
+            && !self.ignores(name)
+    }
+    /// Whether eventignore or eventignorewin keeps the commands of an event from running.
+    fn ignores(&self, name: &str) -> bool {
+        let has = |option: &str| {
+            let mut words = self.value(option).split(|&b| b == b',');
+            words.any(|word| word.eq_ignore_ascii_case(b"all") || event(word) == Some(name))
+        };
+        has("eventignore") || of_window(name) && has("eventignorewin")
+    }
+    /// Whether it has some for this file.
+    pub(crate) fn awaits_for(&self, name: &str, file: &[u8]) -> bool {
+        let full = super::absolute(file);
+        let mut all = self.events.list.iter().filter(|auto| auto.event == name);
+        self.awaits(name) && all.any(|auto| fits(&auto.pattern, file, &full))
     }
     /// Run the commands for an event of a file.
     pub fn fire(&mut self, name: &str, file: &[u8], out: &mut dyn Write) -> Result<()> {
+        if self.has_coming() {
+            self.run_coming(out)?;
+        }
         match self.awaits(name) {
             true => self.run_event(name, None, file, out).map(drop),
             false => Ok(()),
@@ -574,7 +674,7 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
-        for event in ["BufWinLeave", "VimLeavePre", "VimLeave"] {
+        for event in ["BufWinLeave", "BufUnload", "VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
             if let Err(error) = self.fire(event, &name, out) {
                 // The editor ends all the same.
@@ -583,26 +683,59 @@ impl Editor {
         }
         self.quit = quit;
     }
-    fn run_event(
+    /// Run something that has nothing to do with the command that runs now, if one does.
+    pub(crate) fn apart_from_all<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let branches = std::mem::take(&mut self.branches);
+        let forced = std::mem::take(&mut self.forced);
+        let ended = std::mem::take(&mut self.ended);
+        let (here, frames) = (self.here.take(), std::mem::take(&mut self.frames));
+        let (script, trying) = (self.script, std::mem::take(&mut self.trying));
+        let (note, quiet, hushed) = (self.take_note(), self.quiet, self.hushed);
+        let result = run(self);
+        self.branches = branches;
+        (self.forced, self.ended) = (forced, ended);
+        (self.here, self.frames) = (here, frames);
+        (self.script, self.trying) = (script, trying);
+        if self.note.is_empty() || !note.is_empty() {
+            self.note = note;
+        }
+        (self.quiet, self.hushed) = (quiet, hushed);
+        self.reported = None;
+        result
+    }
+    pub(crate) fn run_event(
         &mut self,
         name: &str,
         group: Option<&[u8]>,
         file: &[u8],
         out: &mut dyn Write,
     ) -> Result<bool> {
-        let full = match name {
-            "FileType" | "User" => file.to_vec(),
+        let (number, about) = self.events.told.take().unwrap_or((self.number, None));
+        if self.ignores(name) {
+            return Ok(false);
+        }
+        let theme = name.starts_with("ColorScheme");
+        // What the patterns are for: the file, or what the event says of it.
+        let matched = about.clone();
+        let full = match (name, about) {
+            (_, Some(about)) => about,
+            ("FileType" | "User", _) => file.to_vec(),
+            _ if theme => file.to_vec(),
+            _ if file.is_empty() => Vec::new(),
             _ => super::absolute(file),
         };
-        if self.events.depth >= DEPTH {
+        if self.events.level >= DEPTH {
             return Err("Events lead to each other too deeply");
         }
-        let number = self.number;
+        if self.events.depth == 0 && name != "FileType" {
+            self.events.typed = Typed::No;
+        }
         let wanted = |auto: &Auto| {
             auto.event == name
                 && group.is_none_or(|group| auto.group == group)
                 && auto.file.is_none_or(|own| own == number)
-                && (auto.file.is_some() || fits(&auto.pattern, file, &full))
+                && (auto.file.is_some()
+                    || fits(&auto.pattern, matched.as_deref().unwrap_or(file), &full))
         };
         let list: Vec<Auto> = self
             .events
@@ -617,6 +750,7 @@ impl Editor {
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
         let own = match name {
             "FileType" => self.name.clone(),
+            _ if theme => self.name.clone(),
             _ => file.to_vec(),
         };
         let before = std::mem::replace(&mut self.events.file, Some(own));
@@ -633,10 +767,11 @@ impl Editor {
         let mut thrown = false;
         for auto in list {
             self.events.depth += 1;
+            self.events.level += 1;
             // Commands of an event lead to no other, if they do not say so.
             let off = std::mem::replace(&mut self.events.off, !auto.nested);
             let done = match &auto.action {
-                Action::Detect => self.find_type(out),
+                Action::Detect => self.find_type(true, out),
                 Action::Settings => self.set_type_options(file, true, out),
                 Action::Indent => self.set_type_options(file, false, out),
                 Action::Command(command) => {
@@ -649,10 +784,7 @@ impl Editor {
                     let mut nobody = io::empty();
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
-                    self.script = match &auto.from {
-                        Some(file) => self.number_of_script(file),
-                        None => 0,
-                    };
+                    self.script = auto.script;
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
                     let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
@@ -683,6 +815,7 @@ impl Editor {
             };
             self.events.off = off;
             self.events.depth -= 1;
+            self.events.level -= 1;
             result = result.and(done);
             if self.quit || self.aborted || thrown {
                 break;
@@ -725,6 +858,17 @@ impl Editor {
         Ok(())
     }
 
+    /// :doautoall, which runs them in each file that has its text here.
+    pub(crate) fn do_event_everywhere(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
+        for file in self.loaded() {
+            self.checkpoint()?;
+            let run = |editor: &mut Self| editor.do_event(args, out);
+            self.there_do(file, run).unwrap_or(Ok(()))?;
+            self.note.clear();
+        }
+        Ok(())
+    }
+
     /// :filetype.
     pub(crate) fn filetype(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let groups: [(&[u8], &'static str, Action); 4] = [
@@ -754,7 +898,7 @@ impl Editor {
                 b"off" => turn = Some(false),
                 b"detect" => {
                     turn = Some(true);
-                    self.find_type(out)?;
+                    self.find_type(true, out)?;
                 }
                 _ => return Err("Invalid argument"),
             }
@@ -768,6 +912,16 @@ impl Editor {
             };
             if !asked {
                 continue;
+            }
+            // Plug-ins ask for these.
+            let known: &[u8] = match action {
+                Action::Settings => b"g:did_load_ftplugin",
+                Action::Indent => b"g:did_indent_on",
+                _ => b"g:did_load_filetypes",
+            };
+            match on {
+                true => self.set_variable(known, Value::Number(1))?,
+                false => drop(self.forget_variable(known)),
             }
             if !on {
                 self.events.list.retain(|auto| auto.action != action);
@@ -785,6 +939,7 @@ impl Editor {
                     once: false,
                     nested: false,
                     from: None,
+                    script: 0,
                     action,
                 });
             }
@@ -795,55 +950,6 @@ impl Editor {
         Ok(())
     }
 
-    /// The folders of runtimepath.
-    pub(crate) fn runtime_folders(&self) -> Vec<PathBuf> {
-        if self.options.clean {
-            return Vec::new();
-        }
-        let folders = recovery::folders(self.value("runtimepath")).into_iter();
-        let whole = folders.map(|name| PathBuf::from(OsString::from_vec(files::expanded(&name))));
-        whole.filter(|folder| folder.is_absolute()).collect()
-    }
-    /// The files in the folders of runtimepath that are there for some use. Those of a place
-    /// that starts with after/ are in the folders with that name.
-    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        for (place, folder) in places
-            .iter()
-            .flat_map(|place| self.runtime_folders().into_iter().map(move |f| (place, f)))
-        {
-            let place = match (place.strip_prefix("after/"), folder.ends_with("after")) {
-                (Some(place), true) => place,
-                (None, false) => place,
-                _ => continue,
-            };
-            match place.strip_suffix("/*.vim") {
-                Some(inner) => {
-                    let entries = fs::read_dir(folder.join(inner)).into_iter().flatten();
-                    let names = entries.flatten().map(|entry| entry.path());
-                    let mut names: Vec<_> = names
-                        .filter(|name| name.extension().is_some_and(|end| end == "vim"))
-                        .collect();
-                    names.sort_unstable();
-                    found.extend(names);
-                }
-                None => found.extend(Some(folder.join(place)).filter(|file| file.is_file())),
-            }
-        }
-        found
-    }
-    fn read_own(&mut self, places: &[&str], out: &mut dyn Write) -> Result<()> {
-        for file in self.own_files(places) {
-            let mut nobody = io::empty();
-            let name = file.as_os_str().as_bytes();
-            let starting = std::mem::replace(&mut self.starting, false);
-            let result = self.source_own(name, &mut Input::typed(&mut nobody), out);
-            let result = result.and(self.say_pending(out));
-            self.starting = starting;
-            result?;
-        }
-        Ok(())
-    }
     /// The user's own rules for the types of files. Vim's reference manual, new-filetype.
     fn own_types(&mut self, out: &mut dyn Write) -> Result<()> {
         if self
@@ -855,31 +961,77 @@ impl Editor {
             return Ok(());
         }
         self.events.groups.push(b"filetypedetect".to_vec());
+        self.as_types(|editor| {
+            // The first rules that fit say what the type is, and the last ones what else it is.
+            editor.read_own(editor.own_files(&["filetype.vim"], Part::All), out)?;
+            let events = &mut editor.events.list;
+            let is_own = |auto: &Auto| auto.action == Action::Detect;
+            let (own, others): (Vec<_>, Vec<_>) = events.drain(..).partition(is_own);
+            events.extend(others.into_iter().chain(own));
+            editor.read_own(editor.own_files(&["ftdetect/*.vim"], Part::All), out)
+        })
+    }
+    /// Run something whose events are those that find out types.
+    pub(crate) fn as_types<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let before = std::mem::replace(&mut self.events.group, b"filetypedetect".to_vec());
-        let result = self.read_own(&["filetype.vim", "ftdetect/*.vim"], out);
+        let result = run(self);
         self.events.group = before;
         result
     }
+    /// Whether :filetype on is what holds.
+    pub(crate) fn finds_types(&self) -> bool {
+        self.events
+            .list
+            .iter()
+            .any(|auto| auto.action == Action::Detect)
+    }
 
     /// Find out what type the file is, if nothing has said so yet.
-    fn find_type(&mut self, out: &mut dyn Write) -> Result<()> {
-        if !self.value("filetype").is_empty() {
+    /// `own` says whether the user's own files that look at the text have a say.
+    pub(crate) fn find_type(&mut self, own: bool, out: &mut dyn Write) -> Result<()> {
+        if own && self.events.typed != Typed::No || !own && !self.value("filetype").is_empty() {
             return Ok(());
         }
-        let line = |row| self.buffer.line(row).unwrap_or_default();
-        match kinds::type_of(&self.name, line(1), line(2)) {
-            Some(kind) => self.set_type(kind.as_bytes(), out),
-            None if (1..=5).any(|row| line(row).starts_with(b"#")) => self.set_type(b"conf", out),
-            None => Ok(()),
+        if self.value("buftype") == b"help" {
+            return self.set_type(b"help", out);
         }
+        let nothing = self.name.is_empty() && self.buffer.is_empty();
+        if own && !nothing && kinds::type_of(&self.name, b"", b"").is_none() {
+            // Those of the user's own that look at the text.
+            self.read_own(self.own_files(&["scripts.vim"], Part::All), out)?;
+            if self.events.typed != Typed::No {
+                return Ok(());
+            }
+        }
+        let line = |row| self.buffer.line(row).unwrap_or_default();
+        let kind = kinds::type_of(&self.name, line(1), line(2));
+        let kind = kind.or_else(|| {
+            let comment = (1..=5).any(|row| line(row).starts_with(b"#"));
+            comment.then_some("conf")
+        });
+        let Some(kind) = kind else { return Ok(()) };
+        self.set_type(kind.as_bytes(), out)?;
+        // Another rule can know more than that.
+        if kind == "conf" && kinds::type_of(&self.name, b"", b"").is_none() {
+            self.events.typed = Typed::Perhaps;
+        }
+        Ok(())
+    }
+    /// Whether the events that run now have found out the type for sure.
+    pub(crate) fn has_type(&self) -> bool {
+        self.events.depth > 0 && self.events.typed == Typed::Surely
     }
     /// :setfiletype, which leaves a type that is known.
     pub(crate) fn set_new_type(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
-        let kind = args.strip_prefix(b"FALLBACK ").unwrap_or(args).trim_ascii();
-        match self.value("filetype").is_empty() {
-            true => self.set_type(kind, out),
-            false => Ok(()),
+        let kind = args.strip_prefix(b"FALLBACK ");
+        if self.has_type() {
+            return Ok(());
         }
+        self.set_type(kind.unwrap_or(args).trim_ascii(), out)?;
+        if kind.is_some() {
+            self.events.typed = Typed::Perhaps;
+        }
+        Ok(())
     }
     fn set_type(&mut self, kind: &[u8], out: &mut dyn Write) -> Result<()> {
         self.set_options(Scope::Local, &[b"filetype=", kind].concat(), out)
@@ -889,6 +1041,7 @@ impl Editor {
         if std::mem::replace(&mut self.events.typing, true) {
             return Ok(());
         }
+        self.events.typed = Typed::Surely;
         let off = std::mem::replace(&mut self.events.off, false);
         let kind = self.value("filetype").to_vec();
         if self.colors.on && self.events.plain {
@@ -897,42 +1050,94 @@ impl Editor {
             self.events.bare.remove(&self.number);
             self.set_text("syntax", kind.clone());
         }
+        // Measured: what is said of the option itself comes after these.
+        let waiting = std::mem::take(&mut self.events.coming);
+        if self.colors.on && !self.events.plain {
+            self.tell_syntax();
+        }
         let result = self.fire("FileType", &kind, out);
+        for (at, one) in waiting.into_iter().enumerate() {
+            self.events.coming.insert(at, one);
+        }
         self.events.off = off;
         self.events.typing = false;
         result
     }
-    /// The options that go with a type here, and after them the user's own files for it.
+    /// The options that go with a type here, and around them the user's own files for it. A type
+    /// with dots is one after the other.
     fn set_type_options(&mut self, kind: &[u8], plugin: bool, out: &mut dyn Write) -> Result<()> {
-        let Ok(name) = std::str::from_utf8(kind) else {
-            return Ok(());
-        };
-        if name.is_empty() || name.contains('/') {
-            return Ok(());
-        }
-        let folder = if plugin { "ftplugin" } else { "indent" };
-        let (first, last) = (
-            format!("{folder}/{name}.vim"),
-            format!("after/{folder}/{name}.vim"),
-        );
-        let settings = match plugin {
-            true => kinds::settings(name),
-            false => kinds::indents(name),
-        };
         // The user's own file can say that it is all there is.
-        let last_word: &[u8] = if plugin {
-            b"b:did_ftplugin"
-        } else {
-            b"b:did_indent"
+        let (last_word, undo): (&[u8], &[u8]) = match plugin {
+            true => (b"b:did_ftplugin", b"b:undo_ftplugin"),
+            false => (b"b:did_indent", b"b:undo_indent"),
         };
+        // What the last type did goes first: Vim's reference manual, undo_ftplugin.
+        if let Some(command) = self.variable(undo).and_then(|value| value.text().ok()) {
+            self.forget_variable(undo);
+            let mut nobody = io::empty();
+            self.execute(&command, &mut Input::typed(&mut nobody), out)?;
+        }
         self.forget_variable(last_word);
         if !plugin && !self.value("indentexpr").is_empty() {
             self.set_options(Scope::Local, b"indentexpr=", out)?;
         }
-        self.read_own(&[&first], out)?;
-        if !settings.is_empty() && !self.has_variable(last_word) {
-            self.set_options(Scope::Local, settings.as_bytes(), out)?;
+        let of_name = |b: &u8| b.is_ascii_alphanumeric() || b"_-".contains(b);
+        for name in kind.split(|&b| b == b'.') {
+            let Some(name) = std::str::from_utf8(name)
+                .ok()
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            if !name.bytes().all(|b| of_name(&b)) {
+                continue;
+            }
+            let (settings, places) = match plugin {
+                true => (
+                    kinds::settings(name),
+                    vec![
+                        format!("ftplugin/{name}.vim"),
+                        format!("ftplugin/{name}_*.vim"),
+                        format!("ftplugin/{name}/*.vim"),
+                    ],
+                ),
+                false => (kinds::indents(name), vec![format!("indent/{name}.vim")]),
+            };
+            let places: Vec<_> = places.iter().map(|place| &place[..]).collect();
+            self.read_own(self.own_files(&places, Part::Before), out)?;
+            if !settings.is_empty() && !self.has_variable(last_word) {
+                self.set_options(Scope::Local, settings.as_bytes(), out)?;
+                if plugin {
+                    self.set_text_here("commentstring", kinds::comment(name, settings));
+                }
+                self.set_variable(last_word, Value::Number(1))?;
+                let mut command = undone(settings);
+                if plugin {
+                    command.extend_from_slice(b" commentstring<");
+                }
+                if let Some(pairs) = kinds::pairs(name).filter(|_| plugin) {
+                    // The text is over more than one line there.
+                    let words = pairs.replace("\\\n", "").into_bytes();
+                    self.set_variable(b"b:match_words", Value::Text(words))?;
+                    command.extend_from_slice(b" | unlet! b:match_words");
+                }
+                self.set_variable(undo, Value::Text(command))?;
+            }
+            self.read_own(self.own_files(&places, Part::After), out)?;
         }
-        self.read_own(&[&last], out)
+        Ok(())
+    }
+}
+
+/// The names of all events, also of those that never happen here.
+pub(crate) fn names() -> Vec<&'static str> {
+    let own = EVENTS.iter().flat_map(|(name, other)| [*name, *other]);
+    let own = own.filter(|name| !name.is_empty());
+    own.chain(NEVER.iter().copied()).collect()
+}
+impl Editor {
+    /// The names of the groups of :augroup.
+    pub(crate) fn group_names(&self) -> Vec<Vec<u8>> {
+        self.events.groups.clone()
     }
 }

@@ -4,7 +4,7 @@
 //! again with times, and are left out.
 use super::{
     buffer::Text, files::expanded, recovery::key, seen, status::ILLEGAL, substitute::Substitution,
-    Editor, RegisterShape,
+    value::Value, Editor, RegisterShape,
 };
 use std::{
     collections::BTreeMap,
@@ -77,6 +77,9 @@ struct Wanted {
     commands: Option<usize>,
     searches: Option<usize>,
     dark: bool,
+    variables: bool,
+    /// How many files of the list of buffers stay.
+    buffers: Option<usize>,
     /// Files in these folders keep no marks.
     without: Vec<Vec<u8>>,
     name: Option<Vec<u8>>,
@@ -116,6 +119,8 @@ fn wanted(value: &[u8]) -> Result<Wanted, (&'static str, u8)> {
         commands: None,
         searches: None,
         dark: false,
+        variables: false,
+        buffers: None,
         without: Vec::new(),
         name: None,
     };
@@ -148,6 +153,9 @@ fn wanted(value: &[u8]) -> Result<Wanted, (&'static str, u8)> {
             // The lines of input that nothing here asks for.
             b'@' => drop(number()?),
             b'h' if part.is_empty() => wanted.dark = true,
+            b'!' if part.is_empty() => wanted.variables = true,
+            b'%' if part.is_empty() => wanted.buffers = Some(usize::MAX),
+            b'%' => wanted.buffers = Some(number()?),
             // The file is in UTF-8, and so is the text.
             b'c' if part.is_empty() => {}
             b',' => rest = tail,
@@ -192,6 +200,14 @@ fn put(out: &mut Vec<u8>, start: &[u8], text: &[u8]) {
     }
     out.extend(line);
     out.push(b'\n');
+}
+
+/// The same as the lines that a memory keeps.
+fn kept_line(start: &[u8], text: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    put(&mut out, start, text);
+    out.pop();
+    out.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect()
 }
 
 /// A name from the file, and a place before it in the same line.
@@ -326,6 +342,37 @@ impl Memory {
         }
         memory
     }
+    /// The lines of a kind that are kept as they are, without their sign.
+    fn of_kind(&self, kind: u8) -> Vec<Vec<u8>> {
+        let mut all: Vec<Vec<u8>> = Vec::new();
+        let mut long = false;
+        for line in &self.others {
+            match line.split_first() {
+                Some((b'<', rest)) if long => {
+                    if let Some(last) = all.last_mut() {
+                        *last = unescaped(rest);
+                    }
+                    long = false;
+                }
+                Some((sign, rest)) if *sign == kind => {
+                    long = rest.starts_with(b"\x16") && rest.get(1).is_some_and(u8::is_ascii_digit);
+                    all.push(unescaped(rest));
+                }
+                _ => long = false,
+            }
+        }
+        all
+    }
+    fn forget_kind(&mut self, kind: u8) {
+        let mut gone = false;
+        self.others.retain(|line| {
+            gone = match line.first() {
+                Some(b'<') => gone,
+                sign => sign == Some(&kind),
+            };
+            !gone
+        });
+    }
     /// A line like MSle0~/pattern: whether magic is on, whether case counts, whether an offset
     /// is of lines and whether it is from the end, its number, and whether this pattern is the
     /// last one.
@@ -429,6 +476,15 @@ impl Memory {
     }
 }
 
+/// Whether the session file keeps a global variable: Vim's reference manual, viminfo-!.
+fn is_kept(name: &[u8]) -> bool {
+    let letters = name.iter().any(u8::is_ascii_uppercase);
+    letters
+        && name
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
+}
+
 /// Add what is not there yet, up to some number.
 fn join<T: PartialEq + Clone>(new: &mut Vec<T>, old: &[T], most: usize) {
     for item in old {
@@ -522,6 +578,55 @@ impl Editor {
         if let Some(name) = given {
             self.set_text("viminfofile", name.as_bytes().to_vec());
         }
+        self.read_session(None);
+    }
+    /// :rviminfo and :wviminfo, with a file or with the one that the options name.
+    pub(crate) fn use_session_file(
+        &mut self,
+        write: bool,
+        bang: bool,
+        name: &[u8],
+    ) -> crate::Result<()> {
+        if self.value("viminfo").is_empty() {
+            // Measured.
+            return Ok(());
+        }
+        let file = match name.is_empty() {
+            true => None,
+            false => Some(self.filename(name)?),
+        };
+        if !write {
+            let (path, lines) = (self.session.path.clone(), self.session.lines.clone());
+            let start = self.session.start.clone();
+            self.read_session(file.as_deref());
+            if file.is_some() {
+                // The file of the session stays the one that it was.
+                (self.session.path, self.session.start) = (path, start);
+            }
+            if !bang {
+                // What was typed here comes first.
+                for (new, own) in self.session.lines.iter_mut().zip(lines) {
+                    let old = std::mem::replace(new, own);
+                    join(new, &old, usize::MAX);
+                }
+            }
+            return Ok(());
+        }
+        let path = file.map(|name| PathBuf::from(OsStr::from_bytes(&super::absolute(&name))));
+        let Some(path) = path.or_else(|| self.session.path.clone()) else {
+            return Ok(());
+        };
+        if bang {
+            let _ = fs::remove_file(&path);
+        }
+        let (own, lines) = (self.session.path.replace(path), self.session.lines.clone());
+        let start = self.session.start.clone();
+        self.remember();
+        (self.session.path, self.session.lines) = (own, lines);
+        self.session.start = start;
+        Ok(())
+    }
+    fn read_session(&mut self, file: Option<&[u8]>) {
         let value = self.value("viminfo").to_vec();
         // Measured: with -u the option is empty until something sets it.
         let unset = self.compatible && !self.has_text("viminfo");
@@ -530,6 +635,7 @@ impl Editor {
             return;
         }
         let name = match self.value("viminfofile") {
+            _ if file.is_some() => file.unwrap_or_default(),
             b"NONE" => return,
             b"" => wanted.name.as_deref().unwrap_or(b"~/.viminfo"),
             name => name,
@@ -551,6 +657,27 @@ impl Editor {
             return;
         };
         self.session.path = Some(path);
+        if wanted.variables {
+            memory
+                .of_kind(b'!')
+                .iter()
+                .for_each(|line| self.recall_variable(line));
+        }
+        if wanted.buffers.is_some() && self.opens_nothing {
+            // Vim's reference manual, viminfo-%: only a start without the name of a file.
+            for line in memory.of_kind(b'%') {
+                let mut parts = line.split(|&b| b == b'\t');
+                let name = whole_name(parts.next().unwrap_or_default());
+                let mut number = || {
+                    let part = std::str::from_utf8(parts.next()?).ok()?;
+                    part.parse::<usize>().ok()
+                };
+                let place = number().map(|row| (row.max(1), number().unwrap_or(0)));
+                if !name.is_empty() {
+                    self.expect(&name, place);
+                }
+            }
+        }
         self.session.lines = memory.lines.clone();
         self.session.dark = wanted.dark || memory.dark;
         for (key, register) in &memory.registers {
@@ -585,6 +712,58 @@ impl Editor {
         }
         self.start_jumps(memory.jumps.iter().rev());
         self.session.start = memory;
+    }
+    /// Take a variable from the session file, unless a startup file has given it a value.
+    fn recall_variable(&mut self, line: &[u8]) {
+        let mut parts = line.splitn(3, |&b| b == b'\t');
+        let (Some(name), Some(kind), Some(text)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return;
+        };
+        if !is_kept(name) {
+            return;
+        }
+        // Another user's file can lead here with -i: what it says is only a value.
+        self.sandboxes += 1;
+        let value = match kind {
+            b"STR" => Ok(Value::Text(text.to_vec())),
+            b"NUM" => Ok(Value::Number(super::value::number_of(text))),
+            b"FLO" | b"LIS" | b"DIC" | b"BLO" | b"XPL" => {
+                self.whole_value(text, &mut std::io::sink())
+            }
+            _ => Err(super::REFUSED),
+        };
+        self.sandboxes -= 1;
+        self.detail.clear();
+        if let Ok(value) = value {
+            let _ = self.set_variable(&[b"g:", name].concat(), value);
+        }
+    }
+    /// The global variables whose names have no lowercase letter, as lines of the file.
+    fn capital_variables(&self) -> Vec<Vec<u8>> {
+        let scope = self.scope_of(b'g', 0);
+        let items = scope.items.borrow();
+        let mut all = Vec::new();
+        for (name, value) in items.iter().filter(|(name, _)| is_kept(name)) {
+            let kind = match value {
+                Value::Text(_) => "STR",
+                Value::Number(_) => "NUM",
+                Value::Float(_) => "FLO",
+                Value::List(_) => "LIS",
+                Value::Dict(_) => "DIC",
+                Value::Blob(_) => "BLO",
+                Value::Special(_) => "XPL",
+                _ => continue,
+            };
+            let text = match value {
+                Value::Text(text) => Ok(text.clone()),
+                value => value.written(),
+            };
+            let Ok(text) = text else { continue };
+            let line = [&name[..], b"\t", kind.as_bytes(), b"\t", &text].concat();
+            all.extend(kept_line(b"!", &line));
+        }
+        all
     }
     /// The marks of a file that another session had open.
     pub(crate) fn known_marks(&self, name: &[u8]) -> Vec<Mark> {
@@ -649,6 +828,26 @@ impl Editor {
             now.lines[kind] = lines;
         }
         now.dark = self.session.dark;
+        if wanted.variables {
+            now.forget_kind(b'!');
+            now.others.extend(self.capital_variables());
+        }
+        if let Some(most) = wanted.buffers {
+            now.forget_kind(b'%');
+            let files = self.places_of_files();
+            for number in self.listed().into_iter().take(most) {
+                let name = self.name_of(number).unwrap_or_default();
+                if name.is_empty() {
+                    continue;
+                }
+                let name = super::absolute(name);
+                let marks = files.iter().find(|file| file.0 == name);
+                let mark = marks.and_then(|file| file.1.iter().find(|mark| mark.0 == b'"'));
+                let (row, col) = mark.map_or((1, 0), |mark| (mark.1, mark.2));
+                let line = [&short_name(&name)[..], format!("\t{row}\t{col}").as_bytes()].concat();
+                now.others.extend(kept_line(b"%", &line));
+            }
+        }
         // A pattern that this session did not change can be another one by now.
         let sub = self.last_sub.as_ref();
         let sub = sub.map(|sub| (sub.pattern.clone(), sub.replacement.clone()));

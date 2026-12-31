@@ -5,7 +5,9 @@ use super::{
     buffers::Leaving,
     find,
     recovery::same,
-    seen, Editor, Pattern, Result, ADDRESS, WRITE,
+    seen,
+    value::Value,
+    Editor, Pattern, Result, ADDRESS, WRITE,
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -54,6 +56,8 @@ pub(crate) struct Definition {
     /// Whether it is in the file that is edited, and has the name as it was given.
     pub(crate) here: bool,
     pub(crate) exact: bool,
+    /// Whether it is a name of the help.
+    help: bool,
 }
 
 impl Definition {
@@ -87,6 +91,38 @@ impl Definition {
         one
     }
 
+    /// A name of the help.
+    pub(crate) fn of_help(name: &[u8], path: Vec<u8>) -> Self {
+        Self {
+            name: name.to_vec(),
+            path,
+            address: [b"/*", name, b"*"].concat(),
+            exact: true,
+            help: true,
+            ..Self::default()
+        }
+    }
+
+    /// What taglist() says of it.
+    pub(crate) fn described(&self) -> Value {
+        let text = |text: &[u8]| Value::Text(text.to_vec());
+        let mut items = std::collections::BTreeMap::new();
+        for field in &self.fields {
+            let at = field.iter().position(|&b| b == b':').unwrap_or(field.len());
+            let value = field.get(at + 1..).unwrap_or_default();
+            items.insert(field[..at].to_vec(), text(value));
+        }
+        for (name, value) in [
+            ("name", text(&self.name)),
+            ("filename", text(&self.path)),
+            ("cmd", text(&self.address)),
+            ("kind", text(&self.kind)),
+            ("static", Value::Number(self.own.into())),
+        ] {
+            items.insert(name.as_bytes().to_vec(), value);
+        }
+        items.into()
+    }
     /// The text of its line as the pattern has it, or its address.
     pub(crate) fn shown(&self) -> Vec<u8> {
         let mut text = &self.address[..];
@@ -191,6 +227,9 @@ impl Editor {
             }
         }
         let n = count.unwrap_or(1).max(1);
+        if what != Tags::List && !force && self.flag("winfixbuf") {
+            return Err(crate::buffers::FIXED);
+        }
         let stack = &self.tag_stack;
         match what {
             Tags::List | Tags::Select | Tags::Jump => return self.list_tags(out),
@@ -284,6 +323,9 @@ impl Editor {
         }
         let all: Rc<[Definition]> = self.definitions(name).into();
         match all.is_empty() {
+            true if self.value("buftype") != b"help" && self.tag_files_there().is_empty() => {
+                Err("E433: No tags file")
+            }
             true => Err(self.blame(name.strip_prefix(b"/").unwrap_or(name), "Tag not found")),
             false => Ok((name.to_vec(), all, None, 0)),
         }
@@ -330,6 +372,9 @@ impl Editor {
 
     /// Open the file of a definition, and go to its line.
     fn open_tag(&mut self, to: &Definition, force: bool, out: &mut dyn Write) -> Result<()> {
+        if to.help {
+            return self.open_help(to, out);
+        }
         let Definition { path, address, .. } = to;
         if !self.is_here(path) {
             if self.number_of(path).is_none() && !Path::new(OsStr::from_bytes(path)).exists() {
@@ -358,6 +403,12 @@ impl Editor {
         Ok(())
     }
 
+    /// The files with tags that are there.
+    pub(crate) fn tag_files_there(&self) -> Vec<Vec<u8>> {
+        let mut files = find::tag_files(self.value("tags"), &self.name);
+        files.retain(|file| Path::new(OsStr::from_bytes(file)).exists());
+        files
+    }
     /// Whether a name is one of the file that is edited, however it is written.
     fn is_here(&self, path: &[u8]) -> bool {
         let about = |name: &[u8]| fs::metadata(OsStr::from_bytes(name));
@@ -408,6 +459,17 @@ impl Editor {
         let Some(wanted) = self.wanted_tags(tag) else {
             return Vec::new();
         };
+        if self.value("buftype") == b"help" {
+            let mut found = self.help_definitions(|name| wanted.rank(name));
+            if found.is_empty() && !tag.starts_with(b"/") {
+                // The name can be at the end of a sentence.
+                let end = tag.iter().rposition(|b| !b".,:;!?)'\"".contains(b));
+                let name = &tag[..end.map_or(0, |end| end + 1)];
+                let ends = |own: &[u8]| (own == name && !name.is_empty()).then_some(0);
+                found = self.help_definitions(ends);
+            }
+            return found;
+        }
         let mut found: Vec<(u8, Definition)> = Vec::new();
         let mut known = HashSet::new();
         let mut here = HashMap::new();

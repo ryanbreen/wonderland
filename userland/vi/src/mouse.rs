@@ -4,7 +4,6 @@
 use crate::edit::{control, Result, Visual};
 use crate::layout::Place;
 use crate::motion::{next, prev, Pos, Shape, BLANK};
-use crate::windows::Leave;
 use bu_lines::{RegisterShape, TabCommand, CLICK, MOUSE};
 use bu_screen::Key;
 use bu_sys::handlers::guard;
@@ -336,6 +335,40 @@ impl Visual {
         Spot::Nothing
     }
 
+    /// What a script can ask of the last place of the pointer: WindowCommand::Pointer.
+    pub(crate) fn pointed(&mut self) -> Vec<usize> {
+        let (row, col) = self.mouse.cell;
+        let mut all = vec![row + 1, col + 1, 0, 0, 0, 0, 0, 0];
+        let (id, down, across, there) = match self.spot() {
+            Spot::Nothing | Spot::Tabs => return all,
+            Spot::Text(place, down, across) => {
+                let there = self.in_window_of(&place, |vi| {
+                    let (at, goal) = vi.text_at(down, across);
+                    let line = vi.line(at.row);
+                    let cell = vi.rows().place(line, at.col);
+                    Some(match goal >= cell.end {
+                        true => [at.row, line.len() + 1, 0],
+                        false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
+                    })
+                });
+                (place.id, down, across, there)
+            }
+            Spot::Edge { id, .. } => {
+                let place = self.places().into_iter().find(|place| place.id == id);
+                let Some(place) = place else { return all };
+                let row = row.saturating_sub(self.tab_rows() + place.row);
+                (id, row, col.saturating_sub(place.col), None)
+            }
+        };
+        let window = crate::scripted::FIRST_WINDOW + id;
+        let rest = [window, down + 1, across + 1].into_iter();
+        let rest = rest.chain(there.unwrap_or_default());
+        for (cell, own) in all[2..].iter_mut().zip(rest) {
+            *cell = own;
+        }
+        all
+    }
+
     /// The character at a row and a column of the window, and the column of the text that is
     /// there. Below the text is its last line.
     fn text_at(&self, down: usize, across: usize) -> (Pos, usize) {
@@ -423,7 +456,7 @@ impl Visual {
         if self.inserting {
             self.leave_off();
         }
-        let result = self.enter(id, Leave::Open, out);
+        let result = self.enter(id, out);
         if self.inserting {
             self.go_on_at(self.pos);
         }
@@ -908,6 +941,9 @@ impl Visual {
     fn select_from(&mut self, anchor: Pos, shape: Shape) -> Result<()> {
         if self.inserting {
             self.pause_for_command()?;
+        }
+        if self.anchor.is_none() {
+            self.select_as_for(b"mouse");
         }
         self.anchor = Some((self.clamp(anchor, true), shape));
         self.show_selecting();

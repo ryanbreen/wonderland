@@ -206,6 +206,11 @@ impl Editor {
         }
         let plugins = chosen.is_none_or(|file| file != "NONE") && reads;
         self.starting = true;
+        if self.options.clean {
+            // Nothing of the user's own counts, if it is not named.
+            self.set_text("runtimepath", Vec::new());
+            self.set_text("packpath", Vec::new());
+        }
         let mut result = Ok(());
         for command in &before {
             result = result.and_then(|()| self.run_file(Source::other(BEFORE), command, out));
@@ -213,8 +218,16 @@ impl Editor {
         if reads && !self.done() {
             result = result.and_then(|()| self.startup_files(out));
         }
+        if plugins {
+            result = result.and_then(|()| self.load_plugins(out));
+        }
         self.starting = false;
+        let plugins = plugins && self.flag("loadplugins");
         self.colors.brackets = plugins && self.variable(b"g:loaded_matchparen").is_none();
+        if self.colors.brackets {
+            // Vim's reference manual, matchparen: a plug-in that does the same asks for this.
+            self.set_variable(b"g:loaded_matchparen", crate::value::Value::Number(1))?;
+        }
         self.sources.clear();
         self.buffer.forget_changes();
         self.buffer.keep_form();
@@ -486,6 +499,10 @@ impl Editor {
                     result.or_else(|error| self.mind(error, line))
                 }
                 None => self.command_from(line, &mut input.within(&mut after), out),
+            };
+            let result = match self.has_coming() {
+                true => result.and(self.run_coming(out)),
+                false => result,
             };
             let place = self.went.filter(|_| self.ask);
             if let Some((row, col)) = place.filter(|_| !self.loaded || place != went) {
@@ -761,6 +778,10 @@ impl Editor {
             self.explains = explains;
             return result;
         }
+        if self.awaits_for("SourceCmd", path) {
+            self.run_coming(out)?;
+            return self.fire("SourceCmd", path, out);
+        }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
         self.source_text(path, &text, input, out)
     }
@@ -800,11 +821,13 @@ impl Editor {
         if self.sources.is_empty() {
             self.reported = None;
         }
+        self.fire("SourcePre", path, out)?;
         let mut source = Source::file(path, Path::new(OsStr::from_bytes(path)));
         if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
             source.name.clone_from(whole);
         }
-        self.run_lines(source, text, 1, input, out)
+        self.run_lines(source, text, 1, input, out)?;
+        self.fire("SourcePost", path, out)
     }
 }
 

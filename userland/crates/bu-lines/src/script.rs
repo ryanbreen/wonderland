@@ -415,6 +415,18 @@ impl Editor {
         // The blanks before a command are named with it.
         let whole = whole.strip_suffix(b"\n").unwrap_or(whole);
         if self.skips() {
+            // A block opens and ends behind modifiers too, as in "silent! if".
+            let inside = match word {
+                None => ends::inner(line).filter(|inside| inside.len() < line.len()),
+                Some(_) => None,
+            };
+            let (line, word, args) = match inside {
+                Some(inside) => {
+                    let (name, args) = word_of(inside);
+                    (inside, Word::of(name), args)
+                }
+                None => (line, word, args),
+            };
             let result = self.skip(word, line, args, next, input, out);
             return Some(match result {
                 // Measured: nothing is wrong with the end of a block while an exception goes
@@ -1528,6 +1540,10 @@ impl Editor {
             }
             if let Value::Special(_) = new {
                 return Err(TEXT_WANTED);
+            }
+            if let (b"=", Value::Function(_)) = (sign, &new) {
+                // What an option calls: Vim's reference manual, option-value-function.
+                return self.set_value(&[scope, name].concat(), &new);
             }
             let (mut text, new) = (old.text()?, new.text()?);
             if sign == b"=" {

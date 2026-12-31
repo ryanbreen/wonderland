@@ -474,9 +474,14 @@ impl Visual {
             };
             let selected = match self.anchor {
                 _ if self.inserting => "",
-                Some((_, Shape::Lines)) => "VISUAL LINE",
-                Some((_, Shape::Block)) => "VISUAL BLOCK",
-                Some(_) => "VISUAL",
+                Some((_, shape)) => {
+                    let names = match shape {
+                        Shape::Lines => ["VISUAL LINE", "SELECT LINE"],
+                        Shape::Block => ["VISUAL BLOCK", "SELECT BLOCK"],
+                        _ => ["VISUAL", "SELECT"],
+                    };
+                    names[usize::from(self.is_replacing_selection())]
+                }
                 None => "",
             };
             let mut words = vec![&kind[..], selected];
@@ -1308,6 +1313,7 @@ impl Visual {
         } {
             cursor = at;
         }
+        self.drawn_below = lines[rows - below..].to_vec();
         (lines, cursor.0, cursor.1)
     }
 
@@ -1384,7 +1390,7 @@ impl Visual {
         }
         let name = self.editor.current_name();
         let mut title = match name {
-            b"" => b"[No Name]".to_vec(),
+            b"" => self.editor.called(self.editor.number()).to_vec(),
             _ => name[name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1)..].to_vec(),
         };
         let locked = !self.editor.flag("modifiable");

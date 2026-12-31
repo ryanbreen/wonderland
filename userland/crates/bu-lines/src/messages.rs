@@ -53,11 +53,6 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (
-        super::own::KNOWN,
-        "E174: Command already exists: add ! to replace it",
-        true,
-    ),
-    (
         super::own::NO_COMMAND,
         "E184: No such user-defined command",
         true,
@@ -65,10 +60,9 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         super::own::AMBIGUOUS,
         "E464: Ambiguous use of user-defined command",
-        false,
+        true,
     ),
-    (super::own::NO_BANG, "E477: No ! allowed", false),
-    (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
+    (super::own::NO_BANG, "E477: No ! allowed", true),
     (super::session::NO_NUMBER, "E526: Missing number", true),
     (
         super::session::NO_FILES,
@@ -77,6 +71,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (super::events::NO_GROUP, "E367: No such group", true),
     (super::events::NO_KIND, "E216: No such group or event", true),
+    (
+        super::events::NOT_FOR_ALL,
+        "E1155: Cannot define autocommands for ALL events",
+        false,
+    ),
     (
         super::settings::UNSUPPORTED,
         "E519: Option not supported",
@@ -100,6 +99,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "Hit the bottom",
         "E385: Search hit BOTTOM without match for",
         true,
+    ),
+    (
+        super::buffers::FIXED,
+        "E1513: Cannot switch buffer. 'winfixbuf' is enabled",
+        false,
     ),
     (
         MODIFIED,
@@ -132,6 +136,16 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         super::files::UNWRITTEN,
         "E142: File not written: Writing is disabled by 'write' option",
+        false,
+    ),
+    (
+        super::files::APART,
+        "E382: Cannot write, 'buftype' option is set",
+        false,
+    ),
+    (
+        super::files::NO_WRITER,
+        "E676: No matching autocommands for buftype=acwrite buffer",
         false,
     ),
     (super::format::NO_ENCODING, super::format::NO_ENCODING, true),
@@ -851,7 +865,8 @@ impl Editor {
     /// The file's name, its size, and where the cursor is in it, as Ctrl-G shows them.
     pub fn describe(&self) -> String {
         let name = if self.name.is_empty() {
-            "\"[No Name]\"".to_owned()
+            let name = String::from_utf8_lossy(self.called(self.number));
+            format!("\"{name}\"")
         } else {
             Self::quoted(&self.name)
         };

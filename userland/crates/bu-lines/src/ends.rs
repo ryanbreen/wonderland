@@ -234,7 +234,29 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
         More::Redirect if args[start..].starts_with(b"@") => {
             end(editor, args, start + 2, Ends::Comment)
         }
+        More::Help(super::help::Help::Show) => {
+            // Vim's reference manual, :help: a bar can be what is asked about.
+            let ends = |&at: &usize| match args[at] {
+                b'\n' | b'\r' => true,
+                b'|' => {
+                    let doubled = |at: usize| args.get(at) == Some(&b'|');
+                    let last = args[at + 1..].trim_ascii().is_empty();
+                    !last && !doubled(at + 1) && !(at > 0 && doubled(at - 1))
+                }
+                _ => false,
+            };
+            let at = (0..args.len()).find(ends);
+            End {
+                args: &args[..at.unwrap_or(args.len())],
+                next: at.map(|at| &args[at + 1..]),
+                quotes: false,
+            }
+        }
         More::Registers | More::Scripted => end(editor, args, 0, Ends::Bar),
+        // A bar before the pattern ends it, one after that is a part of the command.
+        More::Events(Events::Command) if editor.bar_before_pattern(args) => {
+            end(editor, args, 0, Ends::Bar)
+        }
         _ if takes_bars(command) => end(editor, args, 0, Ends::Line),
         _ if command.opens_files() => end(editor, args, after_first(args), Ends::Comment),
         _ => end(editor, args, 0, Ends::Comment),
