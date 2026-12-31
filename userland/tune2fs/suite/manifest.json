@@ -199,13 +199,13 @@
       }
     },
     {
-      "id": "ext4-refused",
+      "id": "ext4-short",
       "argv": [
         "-L",
         "NEW",
         "disk"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "ext4",
       "env": {
         "E2FSPROGS_FAKE_TIME": "1700000000",
@@ -466,6 +466,11 @@
     },
     {"id": "features", "argv": ["-O", "dir_nlink,^huge_file", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "feature-refused", "argv": ["-O", "bigalloc", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "journal-too-small", "argv": ["-j", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+    {"id": "journal-too-small", "argv": ["-j", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "checksums", "argv": ["-O", "metadata_csum", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "no-checksums", "argv": ["-O", "^metadata_csum", "disk"], "source": "gnu", "fixture": "ext4-whole", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "larger-inodes", "argv": ["-I", "256", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "smaller-inodes", "argv": ["-I", "128", "disk"], "source": "gnu", "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "to-other-uses", "argv": ["-O", "casefold,encrypt,verity,ea_inode,stable_inodes", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }

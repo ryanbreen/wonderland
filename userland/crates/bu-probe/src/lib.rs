@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod devices;
 pub mod entry;
+mod foreign;
 mod formats;
 mod held;
 mod lock;
@@ -45,26 +46,46 @@ pub struct Signature {
 const FLOPPY: u64 = 1440 << 10;
 
 /// The types `probe` can identify, in the order it looks for them.
-pub const KINDS: [&str; 21] = [
+pub const KINDS: [&str; 41] = [
     "crypto_LUKS",
     "linux_raid_member",
+    "bcache",
+    "drbd",
     "LVM2_member",
     "DM_verity_hash",
+    "ubi",
+    "vdo",
     "vfat",
     "swap",
     "xfs",
+    "xfs_external_log",
     "ext4",
     "ext3",
     "ext2",
     "jbd",
+    "reiserfs",
+    "jfs",
+    "udf",
     "iso9660",
+    "zfs_member",
+    "hfsplus",
+    "hfs",
+    "ufs",
     "ntfs",
+    "cramfs",
+    "romfs",
     "minix",
+    "gfs2",
+    "ocfs2",
     "squashfs",
     "squashfs3",
     "btrfs",
+    "ubifs",
+    "bfs",
+    "nilfs2",
     "exfat",
     "f2fs",
+    "apfs",
     "erofs",
     "breenfs",
 ];
@@ -74,8 +95,8 @@ impl Signature {
     pub fn usage(&self) -> &'static str {
         match self.kind {
             "crypto_LUKS" | "DM_verity_hash" => "crypto",
-            "linux_raid_member" | "LVM2_member" => "raid",
-            "swap" | "jbd" => "other",
+            "linux_raid_member" | "LVM2_member" | "drbd" | "ubi" => "raid",
+            "swap" | "jbd" | "bcache" | "vdo" | "xfs_external_log" => "other",
             _ => "filesystem",
         }
     }
@@ -250,7 +271,9 @@ fn swap(b: &[u8]) -> Option<Signature> {
     let page = [4096, 8192, 16384, 32768, 65536]
         .into_iter()
         .find(|&page| b.get(page - 10..page) == Some(b"SWAPSPACE2"))?;
-    if u32at(b, 1024) != 1 {
+    // The computer that made it has its own order of bytes.
+    let big = b[1024..1028] == [0, 0, 0, 1];
+    if !big && u32at(b, 1024) != 1 {
         return None;
     }
     let mut s = signature("swap", page as u64 - 10, b"SWAPSPACE2");
@@ -258,7 +281,14 @@ fn swap(b: &[u8]) -> Option<Signature> {
     s.label = label(&b[1052..1068]);
     s.version = "1".into();
     s.block = page as u64;
-    s.blocks = u64::from(u32at(b, 1028)) + 1;
+    s.blocks = u64::from(foreign::number(b, 1028, big)) + 1;
+    s.tag("ENDIANNESS", foreign::order(big));
+    s.number("FSBLOCKSIZE", s.block);
+    s.number("FSSIZE", (s.blocks - 1) * s.block);
+    s.number("FSLASTBLOCK", s.blocks);
+    s.tag("LABEL", s.label.clone());
+    s.tag("UUID", s.uuid.clone());
+    s.tag("VERSION", "1");
     Some(s)
 }
 /// What a device holds, of the kinds that `wanted` allows: one signature at
@@ -375,30 +405,6 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             }
             out.push(s);
         }
-        let version = match u16at(sb, 16) {
-            0x137f | 0x138f => "1",
-            0x2468 | 0x2478 => "2",
-            _ => "",
-        };
-        if !version.is_empty() && u16at(sb, 0) > 0 && u16at(sb, 4) > 0 && u16at(sb, 6) > 0 {
-            let mut s = signature("minix", 1040, &sb[16..18]);
-            s.version = version.into();
-            s.block = 1024;
-            out.push(s)
-        }
-    }
-    if b.len() >= 34816 && &b[32769..32774] == b"CD001" {
-        let mut s = signature("iso9660", 32769, b"CD001");
-        s.label = label(&b[32808..32840]);
-        s.block = 2048;
-        s.blocks = u32at(&b, 32848).into();
-        let date = &b[33581..33597];
-        if date.iter().all(u8::is_ascii_digit) && date.iter().any(|&c| c != b'0') {
-            let mut groups = vec![&date[..4]];
-            groups.extend(date[4..].chunks(2));
-            s.uuid = String::from_utf8(groups.join(&b'-')).unwrap();
-        }
-        out.push(s)
     }
     // A swap area has ten pages or more.
     if let Some(s) = swap(&b).filter(|_| size >= 40960) {
@@ -406,6 +412,7 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     }
     if whole {
         out.extend(formats::find(f, &b, size)?);
+        out.extend(foreign::find(f, &b, size)?);
     }
     let rank = |s: &Signature| KINDS.iter().position(|kind| *kind == s.kind);
     out.sort_by_key(rank);
@@ -446,7 +453,25 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         let first = out.iter().position(|s| s.partition && !protected);
         out.insert(first.unwrap_or(out.len()), s)
     }
+    if out.iter().any(fills_the_start) {
+        out.retain(|s| !by_chance(s));
+    }
     Ok(out)
+}
+/// Whether nothing but a number of two bytes speaks for a type. One in 8192 is right by
+/// chance. Every other type has a checksum, a longer number, or two bytes with a second field
+/// that can only be right together with them, as ext has the size of its blocks.
+fn by_chance(s: &Signature) -> bool {
+    s.kind == "minix" && s.version != "3"
+}
+/// Whether another type keeps something of its own where such a number would be, from byte 1024
+/// on. There it can be a count of free inodes, a UUID, an entry of a table, or data, which have
+/// any value. A header before that point has the rest of the device after it. What begins later
+/// leaves the start to others, as btrfs does, and there both can be real. A type that is damaged
+/// itself speaks against no other.
+fn fills_the_start(s: &Signature) -> bool {
+    let table = matches!(s.kind, "dos" | "PMBR");
+    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
     f.seek(SeekFrom::Start(s.offset))?;

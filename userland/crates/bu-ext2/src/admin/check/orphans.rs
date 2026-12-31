@@ -3,7 +3,7 @@
 //! goes on in their time of deletion, and ext4 can list them in a file: see
 //! "Orphan file" in the kernel.org ext4 documentation.
 use super::super::files::{
-    attribute_block, has_extents, is_directory, length, mode, Use, ATTRIBUTES,
+    attribute_block, has_extents, is_directory, is_inline, length, mode, Use, ATTRIBUTES,
 };
 use super::super::layout::*;
 use super::super::*;
@@ -205,14 +205,26 @@ impl Volume<'_> {
         // A directory and a symbolic link are never cut short.
         let keep = match named {
             false => 0,
-            true if kind != 8 => return Ok(self.unchain(n, inode).is_ok()),
+            true if kind != 8 || is_inline(&inode) => return Ok(self.unchain(n, inode).is_ok()),
             true => length(&inode).div_ceil(size),
         };
         let runs = self.disk.map(self.f, n, &inode)?;
+        // Blocks past the end stay with a cluster that has others before it.
+        let ratio = self.disk.ratio;
+        let half = keep / ratio * ratio..keep;
+        let shared = runs.iter().any(|run| match run.place {
+            Use::Data(first) => first < half.end && first + run.count > half.start,
+            _ => false,
+        });
+        let stays = if shared {
+            keep.next_multiple_of(ratio)
+        } else {
+            keep
+        };
         let mut free = Vec::new();
         for run in &runs {
             let gone = match run.place {
-                Use::Data(first) => keep.saturating_sub(first).min(run.count)..run.count,
+                Use::Data(first) => stays.saturating_sub(first).min(run.count)..run.count,
                 Use::Pointers(_) | Use::Node(_) if named => 0..0,
                 Use::Pointers(_) | Use::Node(_) => 0..run.count,
             };
@@ -238,6 +250,7 @@ impl Volume<'_> {
                 }
             }
         } else {
+            free.extend(self.count_values(&inode, false)?);
             let at = attribute_block(&inode);
             if at != 0 {
                 let mut block = self.block(at)?;
@@ -257,7 +270,8 @@ impl Volume<'_> {
             return Ok(false);
         }
         if named {
-            let blocks = self.held(&inode).saturating_sub(free.len());
+            free.dedup_by_key(|at| *at / ratio);
+            let blocks = self.held(&inode).saturating_sub(free.len() * ratio);
             self.hold(&mut inode, blocks);
             return self.unchain(n, inode).map(|_| true);
         }

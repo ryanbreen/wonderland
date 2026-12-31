@@ -1,6 +1,6 @@
 //! What resize2fs(8) says and refuses. `check::resize` changes the size of a volume,
 //! or the kernel does where it is mounted.
-use super::check::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
+use super::check::{resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY};
 use super::layout::*;
 use super::*;
 use std::os::fd::AsFd;
@@ -79,7 +79,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         [path] | [path, _] if !flag(&p, "h") => *path,
         _ => return Err(refused(USAGE)),
     };
-    if let Some(o) = p.options.iter().find(|o| "bsd".contains(o.name)) {
+    if let Some(o) = p.options.iter().find(|o| o.name == "d") {
         return Err(Error::other(format!("option -{} is not supported", o.name)));
     }
     let looks = flag(&p, "P");
@@ -109,10 +109,31 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         disk.writable().and_then(|()| disk.complete(f))?;
         Ok(disk)
     };
-    let disk = match whole(&mut f) {
-        Ok(disk) => disk,
-        Err(e) => return Err(open_failure("resize2fs", (path, None), e, out)),
+    let whole = |f: &mut File, out: &mut _| {
+        whole(f).map_err(|e| open_failure("resize2fs", (path, None), e, out))
     };
+    let disk = whole(&mut f, out)?;
+    if looks || mounted.is_some() {
+        return resized(&mut f, disk, (path, mounted), &p, out);
+    }
+    let held = sign::take(&mut f, &disk, path)
+        .map_err(|e| open_failure("resize2fs", (path, None), e, out))?;
+    if !held {
+        return resized(&mut f, disk, (path, mounted), &p, out);
+    }
+    // Another host can have changed it until now.
+    let done = whole(&mut f, out).and_then(|disk| resized(&mut f, disk, (path, mounted), &p, out));
+    let released = sign::release(&mut f, path);
+    done.and(released)
+}
+fn resized(
+    f: &mut File,
+    disk: Disk,
+    (path, mounted): (&OsStr, Option<(OsString, Result<File>)>),
+    p: &Parsed<'_>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let looks = flag(p, "P");
     let sb = &disk.sb;
     let checked = word(sb, 58) & 3 == 1
         && long(sb, 64) >= long(sb, 44)
@@ -120,21 +141,27 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
     if mounted.is_none() {
         // The journal can hold anything, so that not even -f passes over it.
         let must = disk.incompat() & NEEDS_RECOVERY != 0 && !looks;
-        if !checked && (must || !flag(&p, "f")) {
+        if !checked && (must || !flag(p, "f")) {
             return Err(unchecked(path));
         }
     }
-    let least = estimate(&disk);
+    let least = smallest(f, &disk)?;
     if looks {
         return writeln!(out, "Estimated minimum size of the filesystem: {least}");
     }
+    let wide = p.options.iter().rev().find_map(|o| match o.name {
+        "b" => Some(true),
+        "s" => Some(false),
+        _ => None,
+    });
     let size = disk.size;
-    let held = bu_probe::size(&f)? as usize;
+    let held = bu_probe::size(f)? as usize;
     // Without a size the original leaves out what is less than a page at the end, also
     // of an image file.
     let (held, whole_pages) = (held / size, held / 4096 * 4096 / size);
     let mut asked = match p.operands.get(1) {
-        _ if flag(&p, "M") => least,
+        _ if wide.is_some() => disk.blocks,
+        _ if flag(p, "M") => least,
         Some(arg) => blocks(arg, size)
             .ok_or_else(|| refused(about("resize2fs: Invalid new size: ", arg, "\n\n")))?,
         None => whole_pages,
@@ -144,17 +171,18 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         return no("New size too large to be expressed in 32 bits".into());
     }
     asked = match usable(&disk, asked) {
+        _ if wide.is_some() => asked,
         Err(e) if Fault::of(&e) == Some(TOO_MANY) => return no(TOO_MANY.to_string()),
         Err(_) | Ok(0) => 0,
         Ok(blocks) => blocks,
     };
-    if asked < least && !flag(&p, "f") || asked <= disk.first {
+    if wide.is_none() && asked < least && !flag(p, "f") || asked <= disk.first {
         return no(format!("New size smaller than minimum ({least})"));
     }
     let k = size / 1024;
     let device = !f.metadata()?.is_file();
     // What follows the first number does not count, as in the original.
-    let stride = value(&p, "S").map(|arg| {
+    let stride = value(p, "S").map(|arg| {
         let digits = arg.as_bytes().trim_ascii_start();
         let end = digits.iter().take_while(|b| b.is_ascii_digit()).count();
         let digits = digits[..end].iter().map(|b| usize::from(b - b'0'));
@@ -180,10 +208,26 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
             put32(&mut sb, 1020, sum);
         }
         write(f, 1024, &sb)?;
-        f.sync_all()
+        settle(f)
     };
-    if asked == disk.blocks {
-        return already(&mut f);
+    if let Some(wide) = wide {
+        let no = |text: &str| Err(refused(format!("{text}\n")));
+        let digits = if wide { "64" } else { "32" };
+        if mounted.is_some() {
+            return no(
+                "resize2fs: Cannot change the 64bit feature while the filesystem is mounted.\n",
+            );
+        } else if wide == (disk.incompat() & WIDE != 0) {
+            return no(&format!("The filesystem is already {digits}-bit.\n"));
+        } else if disk.blocks > u32::MAX as usize {
+            return no("resize2fs: The filesystem has too many blocks for 32 bits.\n");
+        } else if wide && disk.incompat() & EXTENTS == 0 {
+            return no(
+                "Please enable the extents feature with tune2fs before enabling the 64bit feature.",
+            );
+        }
+    } else if asked == disk.blocks {
+        return already(f);
     }
     if asked > held && (device || mounted.is_some()) {
         return Err(refused(format!(
@@ -195,53 +239,61 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         about("The filesystem on ", path, &after)
     };
     if let Some((at, dir)) = mounted {
-        if flag(&p, "z") {
+        if flag(p, "z") {
             return no("An undo file cannot hold what the kernel changes".into());
         }
         grow_mounted(&disk, asked, (path, &at, dir), out)?;
         return out.write_all(&done(asked));
     }
-    let mut log = match value(&p, "z") {
+    let mut log = match value(p, "z") {
         Some(log) => Some(Undo::begin("resize2fs", log, path, out)?),
         None => None,
     };
     let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
     let mut size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
         let after = format!(" to {shown} ({k}k) blocks.\n");
-        let title = about("Resizing the filesystem on ", path, &after);
-        let order = Order {
+        let title = match wide {
+            Some(true) => b"Converting the filesystem to 64-bit.\n".to_vec(),
+            Some(false) => b"Converting the filesystem to 32-bit.\n".to_vec(),
+            None => about("Resizing the filesystem on ", path, &after),
+        };
+        let shape = Shape {
             blocks,
+            wide: wide.unwrap_or(disk.incompat() & WIDE != 0),
+            ..Shape::of(&disk)
+        };
+        let order = Order {
+            shape,
             trusted,
             stride,
             time,
-            bars: flag(&p, "p"),
+            bars: flag(p, "p"),
             title: if shown > 0 { &title } else { b"" },
             log: log.as_mut(),
         };
         resize(f, order, out)
     };
     let full = |e: &Error| Fault::of(e) == Some(NO_ROOM);
-    let mut result = size_to(&mut f, asked, asked, out);
+    let mut result = size_to(f, asked, asked, out);
     let mut step = ((disk.blocks.saturating_sub(asked)) / 64).max(50);
-    while flag(&p, "M") && result.as_ref().is_err_and(full) && asked + step < disk.blocks {
+    while flag(p, "M") && result.as_ref().is_err_and(full) && asked + step < disk.blocks {
         // The estimate does not know where everything lies.
         asked = usable(&disk, asked + step)?;
         step *= 2;
-        result = size_to(&mut f, asked, asked, out);
+        result = size_to(f, asked, asked, out);
     }
     if let Some(first) = unmoved(&disk).filter(|&first| first < asked) {
         if result.as_ref().is_err_and(full) {
             // A full volume gets room for what must move first.
-            result =
-                size_to(&mut f, first, asked, out).and_then(|()| size_to(&mut f, asked, 0, out));
+            result = size_to(f, first, asked, out).and_then(|()| size_to(f, asked, 0, out));
         }
     }
     if let Some(log) = log {
-        let kept = log.finish(&mut f);
+        let kept = log.finish(f);
         result = result.and(kept);
     }
     match result {
-        Err(e) if flag(&p, "M") && full(&e) => already(&mut f),
+        Err(e) if flag(p, "M") && full(&e) => already(f),
         Ok(()) => out.write_all(&done(asked)),
         Err(e) if Fault::of(&e) == Some(DAMAGED) => Err(unchecked(path)),
         Err(e) if e.kind() == io::ErrorKind::Unsupported => {
