@@ -1,6 +1,7 @@
 //! The state of units and of the whole system, for people.
 use super::{
     fail, lists,
+    log::Log,
     manager::{changed_on_disk, refused, Manager, Properties},
     page, times, Did, Options,
 };
@@ -213,6 +214,7 @@ pub fn status(o: &Options, words: &[&str]) -> Did<u8> {
     names.extend(manager.names(o, &others, "service")?);
     let names = manager.with_dependencies(o, names)?;
     let paint = Paint::new();
+    let mut log = Log::open(o);
     let mut any = false;
     for name in names {
         let own = match manager.unit_properties(&name) {
@@ -245,6 +247,9 @@ pub fn status(o: &Options, words: &[&str]) -> Did<u8> {
         for line in unit.out {
             text += &cut(o, &line);
             text.push('\n');
+        }
+        if let Some(log) = &mut log {
+            text += &log.lines(&own);
         }
     }
     page(o, &text)?;

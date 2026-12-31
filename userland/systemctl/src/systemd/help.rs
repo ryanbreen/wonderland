@@ -67,7 +67,7 @@ The output:
   -p, --property=NAME      only these properties, and -P NAME only the values
       --value              no names before the values
       --show-types         the types of sockets
-  -n, --lines=N            lines of the log in status; none are shown yet
+  -n, --lines=N            lines of the log in status, and not 10
   -o, --output=FORMAT      json or json-pretty for lists
   -l, --full               do not cut lines; with edit, the whole unit file
       --plain              no marks, and no tree

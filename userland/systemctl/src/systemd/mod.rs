@@ -13,6 +13,7 @@ mod edit;
 mod files;
 pub mod help;
 mod lists;
+mod log;
 mod manager;
 mod other;
 mod power;
@@ -70,7 +71,6 @@ pub struct Options {
     all: bool,
     properties: Vec<String>,
     value: bool,
-    #[allow(dead_code, reason = "journalctl's reader will give status its lines")]
     lines: Option<usize>,
     output: String,
     full: bool,
