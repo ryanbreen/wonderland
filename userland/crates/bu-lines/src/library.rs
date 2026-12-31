@@ -5,7 +5,7 @@ use super::{
     json,
     maps::shown as shown_keys,
     texts::{about, in_utf16, number_at, text_at},
-    value::{blob, fits, fits_items, still_wanted, Change, Value, MOST_NESTED},
+    value::{blob, fits, fits_items, Change, Value},
     Result,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -122,7 +122,8 @@ pub(crate) fn call(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     format!("{:x}", place.addr()).into_bytes()
                 }),
             }),
-            (b"typename", Some(value)) => Text(kind_of(value, 0)?.into_bytes()),
+
+            (b"instanceof", _) => super::vim9::is_instance(given)?,
             (b"sha256", _) => {
                 let mut digest = bu_hash::new("sha256", None).ok_or(BAD_ARGUMENT)?;
                 digest.update(&text(0)?);
@@ -384,47 +385,6 @@ fn pattern_of_names(names: &[u8]) -> Result<Vec<u8>> {
     }
     out.extend(if open_end { &b""[..] } else { b"$" });
     Ok(out)
-}
-
-/// typename(): the type of a value as Vim9 script names it. Items of more than one are "any".
-fn kind_of(value: &Value, depth: usize) -> Result<String> {
-    let kind = known_kind(value, depth)?;
-    Ok(kind.replace('?', "any"))
-}
-/// The same with a question mark for items that are not there.
-fn known_kind(value: &Value, depth: usize) -> Result<String> {
-    still_wanted()?;
-    let items = |items: &mut dyn Iterator<Item = &Value>| -> Result<String> {
-        let mut common = "?".to_owned();
-        for item in items {
-            common = both(&common, &known_kind(item, depth + 1)?);
-        }
-        Ok(common)
-    };
-    Ok(match value {
-        Value::List(_) | Value::Dict(_) if depth >= MOST_NESTED / 10 => "any".to_owned(),
-        Value::List(list) => format!("list<{}>", items(&mut list.items.borrow().iter())?),
-        Value::Dict(dict) => format!("dict<{}>", items(&mut dict.items.borrow().values())?),
-        Value::Function(_) => "func(...): any".to_owned(),
-        value => value.kind_name().to_owned(),
-    })
-}
-fn both(a: &str, b: &str) -> String {
-    let inner = |kind: &str, of: &str| -> Option<String> {
-        Some(kind.strip_prefix(of)?.strip_suffix('>')?.to_owned())
-    };
-    if a == b || b == "?" {
-        return a.to_owned();
-    }
-    if a == "?" {
-        return b.to_owned();
-    }
-    for of in ["list<", "dict<"] {
-        if let (Some(a), Some(b)) = (inner(a, of), inner(b, of)) {
-            return format!("{of}{}>", both(&a, &b));
-        }
-    }
-    "any".to_owned()
 }
 
 thread_local! {

@@ -3,7 +3,7 @@
 use super::{
     events::Events,
     modifiers::sieve_pattern,
-    more::{Colors, More, LANGUAGE, SCRIPT, VIM9},
+    more::{Colors, More, LANGUAGE, SCRIPT},
     substitute::replacement_field,
     Editor,
 };
@@ -52,18 +52,28 @@ fn end<'a>(editor: &Editor, args: &'a [u8], from: usize, how: Ends) -> End<'a> {
         // One that is typed after a backslash is a part of them, as in the list of :g.
         b'\n' => editor.executes,
         b'|' => how != Ends::Break,
-        b'"' => how == Ends::Comment,
+        b'"' => how == Ends::Comment && !editor.speaks_new(),
         _ => false,
+    };
+    // In Vim9 script, a comment starts with # after a blank.
+    let new = how == Ends::Comment && editor.speaks_new();
+    let comment = |at: usize| {
+        let before = at.checked_sub(1).and_then(|at| args.get(at));
+        new && args[at] == b'#' && before.is_none_or(|b| matches!(b, b' ' | b'\t'))
     };
     let from = from.min(args.len());
     let mut places = from..args.len();
     let at = match how {
         Ends::Line => None,
-        _ => places.find(|&at| ends(args[at]) && (at == from || args[at - 1] != b'\\')),
+        _ => places.find(|&at| {
+            comment(at) || ends(args[at]) && (at == from || args[at - 1] != b'\\')
+        }),
     };
     End {
         args: &args[..at.unwrap_or(args.len())],
-        next: at.filter(|&at| args[at] != b'"').map(|at| &args[at + 1..]),
+        next: at
+            .filter(|&at| args[at] != b'"' && !comment(at))
+            .map(|at| &args[at + 1..]),
         quotes: how == Ends::Comment,
     }
 }
@@ -310,7 +320,8 @@ fn takes_bars(command: More) -> bool {
     matches!(
         command,
         More::Normal
-            | More::Refused(SCRIPT | LANGUAGE | VIM9)
+            | More::Refused(SCRIPT | LANGUAGE)
+            | More::Newer(_)
             | More::Events(Events::Command | Events::Own)
             | More::Each(_)
             | More::EachWindow

@@ -241,8 +241,11 @@ impl Visual {
             _ => to,
         };
         self.pos = from;
-        self.editor.buffer.mark(b'[', from.row, from.col)?;
-        self.editor.buffer.mark(b']', last.row, last.col)?;
+        // Measured: it also works in an empty buffer.
+        if self.editor.buffer.len() > 0 {
+            self.editor.buffer.mark(b'[', from.row, from.col)?;
+            self.editor.buffer.mark(b']', last.row, last.col)?;
+        }
         // The dot repeats this, and not what the function types.
         let keys = self.keys.clone();
         let result = self.run_unseen(|editor| editor.operate_asked(kind, &mut std::io::sink()));
