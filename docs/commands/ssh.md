@@ -405,7 +405,7 @@ These are missing too:
 It differs from the original here:
 
 - A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
-- SecurityKeyProvider and `SSH_SK_PROVIDER` name a device or a socket, and `-I` and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card has to be one for PIV (NIST SP 800-73).
+- SecurityKeyProvider names a device or a socket, and `-I` and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card has to be one for PIV (NIST SP 800-73).
 - A tunnel is made only on a connection to a host whose key is known, and `-w` on a shared connection says that it has no effect.
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.

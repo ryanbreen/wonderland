@@ -298,7 +298,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.
 
 - **`SecurityKeyProvider`**\
-  Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment. Without this line, `SSH_SK_PROVIDER` does so.
+  Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment.
 
 - **`PKCS11Provider`**\
   The smart card with keys for the login: internal, which takes the one in the reader, the beginning of the name of a reader, or the socket of a program that acts as one. It is none otherwise. The card has to be one for identities (PIV), and no library is loaded.

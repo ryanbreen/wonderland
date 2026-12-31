@@ -449,7 +449,7 @@ It differs from the original here:
 .IP \(bu 2
 A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
 .IP \(bu 2
-SecurityKeyProvider and SSH_SK_PROVIDER name a device or a socket, and \-I and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card
+SecurityKeyProvider names a device or a socket, and \-I and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card
 has to be one for PIV (NIST SP 800\-73).
 .IP \(bu 2
 A tunnel is made only on a connection to a host whose key is known, and \-w on a shared connection says that it has no effect.
