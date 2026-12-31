@@ -175,8 +175,7 @@ pub(crate) struct Partial {
     pub pending: usize,
     /// The background's color of the first of them.
     pub blank: Option<u16>,
-    /// How wide a space was when a typesetter read the first of them, and the
-    /// space after a sentence.
+    /// How wide they are on a typesetter, and how wide after a sentence.
     pub gap: (i64, i64),
     /// Where the current input line began, from which tabs count.
     pub start: i64,
@@ -186,6 +185,8 @@ pub(crate) struct Partial {
     pub spread: bool,
     /// A full line was just printed, so spaces before the next word go.
     pub fresh: bool,
+    /// The last glyph has a correction before it.
+    pub leaned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -461,15 +462,24 @@ impl Troff<'_> {
             _ => (),
         }
         if let (Node::Glyph(glyph), false) = (&mut node, self.dev.tty) {
-            let mut kern = self.joined(glyph);
-            if std::mem::take(&mut self.lean) {
-                let size = self.units(i64::from(glyph.style.size));
-                kern += super::faces::scaled(self.metric_of(glyph).left_italic, size);
-            }
+            let kern = self.joined(glyph);
             if kern != 0 {
                 self.env.partial.width += kern;
                 self.env.partial.nodes.push(Node::Kern(kern));
             }
+            self.env.partial.leaned = false;
+            if std::mem::take(&mut self.lean) {
+                let size = self.units(i64::from(glyph.style.size));
+                let lean = super::faces::scaled(self.metric_of(glyph).left_italic, size);
+                if lean != 0 {
+                    self.env.partial.width += lean;
+                    self.env.partial.nodes.push(Node::Kern(lean));
+                    self.env.partial.leaned = true;
+                }
+            }
+        } else if !matches!(node, Node::Dummy | Node::Kern(_)) {
+            self.lean = false;
+            self.env.partial.leaned = false;
         }
         self.env.partial.width += node.width();
         self.env.partial.nodes.push(node);
@@ -491,16 +501,18 @@ impl Troff<'_> {
         let count = std::mem::take(&mut self.env.partial.pending);
         if count > 0 && !self.env.partial.fresh {
             // After a sentence, the spaces after the first are as `.ss` says.
-            let (space, sentence) = if self.env.partial.gap == (0, 0) {
-                (self.env.space, self.env.sentence)
-            } else {
-                self.env.partial.gap
+            let (space, sentence) = (self.env.space, self.env.sentence);
+            let (mut width, wider) = match std::mem::take(&mut self.env.partial.gap) {
+                (0, 0) => (count as i64 * space, space + (count as i64 - 1) * sentence),
+                gap => gap,
             };
-            let mut width = count as i64 * space;
-            if sentence != space && self.ends_sentence() {
-                width = space + (count as i64 - 1) * sentence;
+            if wider != width && self.ends_sentence() {
+                width = wider;
             }
-            let node = self.env.space_node(width, true);
+            let mut node = self.env.space_node(width, true);
+            if let Node::Space { fixed, .. } = &mut node {
+                *fixed |= matches!(self.env.partial.nodes.last(), Some(Node::Break));
+            }
             self.ink(self.env.partial.blank);
             self.push_space(node);
         }
@@ -575,8 +587,16 @@ impl Troff<'_> {
                 }
             }
             Tok::Space => {
-                if self.env.partial.pending == 0 && !self.dev.tty {
-                    self.env.partial.gap = (self.env.space, self.env.sentence);
+                self.lean = false;
+                if !self.dev.tty {
+                    let (space, sentence) = (self.env.space, self.env.sentence);
+                    match self.env.partial.pending {
+                        0 => self.env.partial.gap = (space, space),
+                        _ => {
+                            self.env.partial.gap.0 += space;
+                            self.env.partial.gap.1 += sentence;
+                        }
+                    }
                 }
                 if self.env.partial.pending == 0 {
                     self.env.partial.blank = self.env.fill_color;
@@ -861,7 +881,6 @@ impl Troff<'_> {
 
     /// The last place where the line fits, or else the first one.
     fn find_break(&mut self, limit: i64) -> Option<(Point, bool)> {
-        let hyphen = self.hyphen_width();
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         let mut best: Option<Point> = None;
         let mut first: Option<Point> = None;
@@ -875,9 +894,13 @@ impl Troff<'_> {
             let word_width = width(word);
             if width_ + word_width > limit {
                 for mut point in self.inner_points(word) {
+                    let hyphen = match point.hyphen {
+                        true => self.hyphen_width(&word[..point.at]),
+                        false => 0,
+                    };
                     point.at += at;
                     point.width += width_;
-                    if point.width + if point.hyphen { hyphen } else { 0 } <= limit {
+                    if point.width + hyphen <= limit {
                         best = Some(point);
                     } else if first.is_none() {
                         first = Some(point);
@@ -907,14 +930,28 @@ impl Troff<'_> {
         best.map(|p| (p, true)).or(first.map(|p| (p, false)))
     }
 
-    /// The width of the hyphen that a divided word gets.
-    fn hyphen_width(&self) -> i64 {
+    /// How much wider the first part of a divided word is with its hyphen. The part
+    /// loses what brought its last letter closer to the next.
+    fn hyphen_width(&self, part: &[Node]) -> i64 {
         if self.dev.tty {
             return HORIZONTAL;
         }
-        let hyphen = super::faces::glyph_named("hy");
-        let metric = hyphen.and_then(|id| self.face_at(self.env.face).metric(id));
-        super::faces::scaled(metric.unwrap_or_default().width, self.em())
+        let ends = part.iter().rev();
+        let kern: i64 = ends
+            .take_while(|node| matches!(node, Node::Kern(_) | Node::Soft))
+            .map(Node::width)
+            .sum();
+        let last = part.iter().rev().find_map(|node| match node {
+            Node::Glyph(glyph) => Some(glyph),
+            _ => None,
+        });
+        let (Some(last), Some(hyphen)) = (last, super::faces::glyph_named("hy")) else {
+            return 0;
+        };
+        let face = self.face_at(last.style.font);
+        let width = face.metric(hyphen).unwrap_or_default().width;
+        let closer = if self.kerning { face.kern(last.id, hyphen) } else { 0 };
+        super::faces::scaled(width + closer, self.units(i64::from(last.style.size))) - kern
     }
 
     /// The places to break inside a word.
@@ -996,6 +1033,13 @@ impl Troff<'_> {
                         if node.width() == 0
                             && !matches!(node, Node::Dummy | Node::Transparent) => {}
                     _ => {
+                        // A letter that stands closer to the word's own hyphen is
+                        // a part of that.
+                        if matches!(node, Some(Node::Glyph(g)) if g.code == '-')
+                            && matches!(word.get(i.wrapping_sub(1)), Some(Node::Kern(_)))
+                        {
+                            run.pop();
+                        }
                         let letters: String = run.iter().map(|(_, c)| c).collect();
                         for position in self.divisions(&letters) {
                             let at = run[position].0;
@@ -1096,7 +1140,7 @@ impl Troff<'_> {
         let mut rest = self.env.partial.nodes.split_off(point.at);
         self.keep_divisions(&mut rest);
         let mut line = std::mem::take(&mut self.env.partial.nodes);
-        if let Some(Node::Kern(_)) = line.last() {
+        while matches!(line.last(), Some(Node::Kern(_) | Node::Soft)) {
             line.pop();
         }
         if point.hyphen {

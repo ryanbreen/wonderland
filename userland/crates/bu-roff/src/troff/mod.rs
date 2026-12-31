@@ -618,6 +618,8 @@ impl<'a> Troff<'a> {
             if let Some(name) = self.end_macro.take() {
                 self.spring(&name);
             }
+            // No page begins after the last line, unless man's one long page goes on.
+            self.done = !self.man.as_ref().is_some_and(|man| man.continuous);
             self.break_partial();
             if self.man.is_some() {
                 self.end_man();

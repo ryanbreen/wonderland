@@ -429,7 +429,11 @@ impl Line {
         let italic = italic && !self.terminal.bare && !(both && self.terminal.only_bold);
         // The layout counts a mark on its own as a column.
         let alone = is_mark(&cell.text);
-        for c in cell.text.chars() {
+        let mut shown = &*cell.text;
+        if self.terminal.single {
+            shown = shown.rsplit('\x08').next().unwrap_or(shown);
+        }
+        for c in shown.chars() {
             if c == '\x08' {
                 self.out.push(c);
                 self.column -= 1;

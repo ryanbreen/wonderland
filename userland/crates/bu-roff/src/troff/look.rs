@@ -550,7 +550,7 @@ impl Troff<'_> {
             '\x08' => return Some(Node::Motion(-self.env.space)),
             '\'' => return self.set_glyph("'", "cq", c),
             '"' => return self.set_glyph("\"", "dq", c),
-            '\\' => return self.set_glyph("rs", "rs", c),
+            '\\' => return self.set_glyph("\\", "rs", c),
             '\u{ad}' => return None,
             _ => (),
         }
@@ -708,7 +708,10 @@ impl Troff<'_> {
         if self.ligatures && last.code == 'f' && matches!(glyph.code, 'i' | 'l') {
             let name = if glyph.code == 'i' { "fi" } else { "fl" };
             let id = faces::glyph_named(name);
-            if let Some((id, metric)) = id.and_then(|id| Some((id, face.metric(id)?))) {
+            // Letters that are all as wide as each other stay apart.
+            let wider = |metric: &Metric| metric.width > face.metric(last.id).map_or(0, |m| m.width);
+            let joint = id.and_then(|id| Some((id, face.metric(id).filter(|m| wider(m))?)));
+            if let Some((id, metric)) = joint {
                 let size = self.units(i64::from(glyph.style.size));
                 glyph.width = scaled(metric.width, size);
                 glyph.id = id;
@@ -718,10 +721,32 @@ impl Troff<'_> {
                 let partial = &mut self.env.partial;
                 partial.width -= before;
                 partial.nodes.pop();
+                if self.drop_lean() {
+                    self.lean = true;
+                    self.env.partial.leaned = true;
+                }
                 return 0;
             }
         }
-        self.kern_before(glyph)
+        let kern = self.kern_before(glyph);
+        if kern != 0 && self.env.partial.leaned {
+            // A pair of letters has no correction before it.
+            let last = self.env.partial.nodes.pop();
+            self.drop_lean();
+            self.env.partial.nodes.extend(last);
+        }
+        kern
+    }
+
+    /// Take back the correction that ends the line.
+    fn drop_lean(&mut self) -> bool {
+        let partial = &mut self.env.partial;
+        let leaned = std::mem::take(&mut partial.leaned);
+        if let (true, Some(Node::Kern(lean))) = (leaned, partial.nodes.last()) {
+            partial.width -= lean;
+            partial.nodes.pop();
+        }
+        leaned
     }
 
     /// How much closer or further a glyph stands to the one before it.

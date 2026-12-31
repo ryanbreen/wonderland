@@ -514,7 +514,7 @@ impl Troff<'_> {
             '^' => Tok::Node(Rc::new(Node::Motion(self.em() / 12))),
             '/' if !self.dev.tty => {
                 let more = match self.env.partial.nodes.last() {
-                    Some(Node::Glyph(glyph)) => {
+                    Some(Node::Glyph(glyph)) if self.env.partial.pending == 0 => {
                         let size = self.units(i64::from(glyph.style.size));
                         super::faces::scaled(self.metric_of(glyph).italic, size)
                     }

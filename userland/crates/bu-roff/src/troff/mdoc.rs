@@ -10,7 +10,7 @@ use super::{
     man::strip_spaces,
     names,
     request::plain,
-    Font, Name, Node, Troff, HORIZONTAL,
+    Font, Name, Node, Tok, Troff,
 };
 
 /// Macros that can also follow another macro on its line.
@@ -69,8 +69,11 @@ const BLOCK: &[&str] = &[
     "doc-print-recursive",
 ];
 
-/// How far in the rest of a long `.Cd` stands.
-const HARDWARE: i64 = 6 * HORIZONTAL;
+/// How many columns in the rest of a long `.Cd` stands.
+const HARDWARE: i64 = 6;
+
+/// The dots after what may come again, a little apart on a typesetter.
+const DOTS: &str = "\\|.\\|.\\|.";
 
 /// The macros a page may start with.
 pub(crate) const FIRST: &str = "Dd";
@@ -206,6 +209,10 @@ struct Line {
     items: Vec<Item>,
     base: String,
     heading: bool,
+    /// Set for a typesetter, which has more fonts than a terminal has, and whether
+    /// the last word has letters of one width: the space after it is such a one.
+    typeset: bool,
+    typed: bool,
     begun: bool,
     /// The line before asked for no space after it.
     joined: bool,
@@ -240,12 +247,28 @@ impl Line {
             if self.keep && !self.rigid {
                 self.kept.push(self.items.len());
             }
-            self.items.extend(text(match (self.keep, self.rigid) {
+            let space = match (self.keep, self.rigid) {
                 (true, true) => "\\ ",
                 (true, false) => "\\~",
                 _ => " ",
-            }));
+            };
+            match self.typed {
+                true => {
+                    let line = format!("\\f[CR]{space}\\f[{}]", self.base);
+                    self.items.extend(text(&line));
+                }
+                false => self.items.extend(text(space)),
+            }
         }
+        self.typed = self.typeset && font.starts_with('C');
+        let font = match (self.typeset, font) {
+            (true, "C") => "CR",
+            (true, _) => font,
+            (false, "C") => "",
+            (false, "CB" | "CR") => "B",
+            (false, "CI") => "I",
+            _ => font,
+        };
         self.attached |= !self.begun && self.glue;
         if whole && (first || !self.glue) {
             self.items.extend(text("\\%"));
@@ -272,10 +295,11 @@ impl Line {
             return;
         }
         // A heading is bold throughout.
-        let font = if self.heading && font == "I" {
-            "BI"
-        } else {
-            font
+        let font = match font {
+            "I" if self.heading => "BI",
+            "CR" if self.heading => "CB",
+            "CI" if self.heading => "CBI",
+            _ => font,
         };
         self.items.extend(text(&format!("\\f[{font}]")));
         self.items.extend(items.iter().cloned());
@@ -361,11 +385,16 @@ fn callable(word: &str) -> Option<&'static str> {
     INLINE.iter().copied().find(|name| *name == word)
 }
 
-/// The font of a macro's arguments.
+/// The font of a macro's arguments on a typesetter. A terminal has bold for `CB` and
+/// `CR`, italic for `CI`, and nothing for `C`.
 fn font_of(name: &str) -> &'static str {
     match name {
-        "Fl" | "Cm" | "Ic" | "Li" | "Cd" | "Sy" | "Ms" | "Fd" | "Me" | "Nm" | "Dl" => "B",
-        "Ar" | "Pa" | "Va" | "Vt" | "Fa" | "Ft" | "Em" | "Ad" | "Mt" | "Fr" | "Ot" => "I",
+        "Ic" | "Cd" | "Fd" | "Me" | "Nm" => "CB",
+        "Fl" | "Cm" | "Li" | "Dl" => "CR",
+        "Sy" | "Ms" => "B",
+        "Ar" | "Vt" | "Fa" | "Ft" | "Fr" | "Ot" => "CI",
+        "Pa" | "Va" | "Em" | "Ad" | "Mt" => "I",
+        "Ev" | "Dv" | "Er" => "C",
         _ => "",
     }
 }
@@ -490,6 +519,11 @@ impl Troff<'_> {
             ("doc-default-operating-system", "Debian"),
         ] {
             self.define(name, text(value));
+        }
+        if !self.dev.tty {
+            self.define("Ba", text("\\fR|\\fP"));
+            // The asterisk of an expression stands lower than that of a note.
+            self.translations.insert("*".into(), Tok::Special("**".into()));
         }
         // groff_mdoc(7) itself shows these.
         for name in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
@@ -710,7 +744,12 @@ impl Troff<'_> {
     }
 
     fn new_line(&mut self) -> Line {
-        let base = self.env.font.name().to_owned();
+        let typeset = !self.dev.tty;
+        let mount = self.mounts.get(usize::from(self.env.font.0));
+        let base = match mount.and_then(|m| m.as_ref()).filter(|_| typeset) {
+            Some(mount) => mount.name().to_string(),
+            None => self.env.font.name().to_owned(),
+        };
         let heading = self.in_heading();
         // Whether the text so far goes on without a space.
         let last = self.env.partial.nodes.last();
@@ -719,6 +758,7 @@ impl Troff<'_> {
         Line {
             base,
             heading,
+            typeset,
             joined,
             glue: joined,
             rigid: doc.keep && doc.depth > 0,
@@ -789,9 +829,10 @@ impl Troff<'_> {
             "Nm" if synopsis && !args.first().is_some_and(|a| callable(&plain(a)).is_some()) => {
                 let first = args.first().filter(|a| !closing(&plain(a)));
                 if let Some(name) = first.cloned().or_else(|| doc.name.clone()) {
-                    let wide = width(&self.nodes_of(&[&text("\\f[B]"), &name[..]].concat()));
+                    let font = if self.dev.tty { "\\f[B]" } else { "\\f[CB]" };
+                    let wide = width(&self.nodes_of(&[&text(font), &name[..], &text("\\ ")].concat()));
                     self.doc().named = true;
-                    self.hang(wide + HORIZONTAL);
+                    self.hang(wide);
                 }
             }
             "Cd" if synopsis => {
@@ -799,7 +840,7 @@ impl Troff<'_> {
                 if !doc.named {
                     then = "doc-back";
                 }
-                self.hang(HARDWARE);
+                self.hang(self.ens(HARDWARE));
                 self.doc().hardware = true;
             }
             "In" | "Fd" | "Vt" | "Ft" | "Fn" | "Fo" if synopsis => {
@@ -860,7 +901,7 @@ impl Troff<'_> {
             self.paragraph_space();
         }
         if kind == Function {
-            self.hang(4 * HORIZONTAL);
+            self.hang(self.ens(4));
         }
         then
     }
@@ -1006,6 +1047,16 @@ impl Troff<'_> {
                     open.push(text(">"));
                     self.spell(line, "", own);
                 }
+                // A typesetter's own font shows what more than two characters are.
+                "Ql" if line.typeset
+                    && (next.is_some()
+                        || self.nodes_of(&words(&args[start.min(stop)..stop])).len() > 2) =>
+                {
+                    match next {
+                        Some(_) => self.spell(line, "", own),
+                        None => line.word(&words(own), "C"),
+                    }
+                }
                 _ if marks(name).is_some() => {
                     let (start, stop) = marks(name).unwrap_or_default();
                     // `Oo` and its like are rigid in what is kept together,
@@ -1024,7 +1075,7 @@ impl Troff<'_> {
                             open.push(text(stop));
                         }
                     }
-                    self.spell(line, "", own);
+                    self.spell(line, if name == "Ql" { "C" } else { "" }, own);
                 }
                 _ => {
                     loose = own.is_empty()
@@ -1064,6 +1115,11 @@ impl Troff<'_> {
             line.close(&mark);
         }
         line.rigid = false;
+        if last == "Xo" && line.typed {
+            // The next line goes on with a space of the same type.
+            let more = format!("\\f[CR] \\f[{}]\\c", line.base);
+            line.items.extend(text(&more));
+        }
         for (i, mark) in args.iter().skip(end).enumerate() {
             if apart && i == 0 {
                 line.text(mark, "");
@@ -1078,9 +1134,18 @@ impl Troff<'_> {
     fn spell(&mut self, line: &mut Line, font: &str, args: &[Text]) {
         for arg in args {
             match plain(arg).as_str() {
-                word if closing(word) => line.point(arg),
+                word if closing(word) => {
+                    let typed = line.typeset && font.starts_with('C');
+                    line.point(arg);
+                    line.typed = typed;
+                }
                 word if opening(word) => line.open(arg),
-                "|" => line.word(arg, ""),
+                "|" => {
+                    let typed = line.typeset && font.starts_with('C');
+                    line.word(arg, "");
+                    line.typed = typed;
+                }
+                "..." if line.typeset => line.word(&text(DOTS), font),
                 _ => line.word(arg, font),
             }
         }
@@ -1097,27 +1162,29 @@ impl Troff<'_> {
         match name {
             "Fl" => {
                 if word.is_some_and(|w| closing(w) || w == "|") {
-                    line.word(&text("\\-"), font);
+                    line.word(&text("\\|\\-"), font);
                 }
                 for arg in own {
                     match plain(arg).as_str() {
                         word if closing(word) || opening(word) || word == "|" => {
                             self.spell(line, "", std::slice::from_ref(arg));
+                            line.typed = line.typeset;
                         }
-                        _ => line.word(&[&text("\\-"), &arg[..]].concat(), font),
+                        _ => line.word(&[&text("\\|\\-"), &arg[..]].concat(), font),
                     }
                 }
                 if own.is_empty() {
-                    line.word(&text("\\-"), font);
+                    line.word(&text("\\|\\-"), font);
                     line.glue |= next.is_some();
                 }
             }
             "Ar" if own.is_empty() || word.is_some_and(closing) => {
-                line.word(&text("file\\ ..."), font);
+                let dots = if line.typeset { &DOTS[2..] } else { "..." };
+                line.word(&text(&format!("file\\ {dots}")), font);
                 self.spell(line, font, own);
             }
             "Pa" | "Mt" if own.is_empty() || word.is_some_and(closing) => {
-                line.word(&text("~"), font);
+                line.word(&text(if line.typeset { "\\[ti]" } else { "~" }), font);
                 self.spell(line, font, own);
             }
             "Nm" => {
@@ -1129,6 +1196,7 @@ impl Troff<'_> {
                 if own.is_empty() || word.is_some_and(closing) {
                     if let Some(name) = doc.name.clone() {
                         line.word(&name, font);
+                        line.typed = false;
                     }
                     return self.spell(line, "", own);
                 }
@@ -1169,7 +1237,7 @@ impl Troff<'_> {
             "In" => {
                 let Some(file) = own.first() else { return };
                 if synopsis {
-                    line.word(&[&text("#include <"), &file[..], &text(">")].concat(), "B");
+                    line.word(&[&text("#include <"), &file[..], &text(">")].concat(), "CB");
                 } else {
                     line.open(&text("<"));
                     line.word(file, "I");
@@ -1179,7 +1247,7 @@ impl Troff<'_> {
             }
             "Fn" | "Fo" => {
                 let Some(function) = own.first() else { return };
-                line.word(&parted(function), "B");
+                line.word(&parted(function), "CB");
                 line.close(&text("("));
                 let stop = rest.iter().position(|a| closing(&plain(a)));
                 let (given, after) = rest.split_at(stop.unwrap_or(rest.len()));
@@ -1190,10 +1258,14 @@ impl Troff<'_> {
                 }
                 for (i, arg) in given.iter().enumerate() {
                     if i > 0 {
-                        line.close(&text(","));
+                        line.close(&text("\\|,"));
                         line.glue = false;
                     }
-                    line.word(&unbroken(arg, if synopsis { "\\~" } else { " " }), "I");
+                    let arg = unbroken(arg, if synopsis { "\\~" } else { " " });
+                    match i {
+                        0 => line.word(&arg, "CI"),
+                        _ => line.word(&[&text("\\|"), &arg[..]].concat(), "CI"),
+                    }
                 }
                 line.close(&text(")"));
                 if synopsis {
@@ -1207,10 +1279,10 @@ impl Troff<'_> {
                 };
                 for arg in own.iter().filter(|a| !closing(&plain(a))) {
                     if count > 0 {
-                        line.point(&text(","));
+                        line.point(&text("\\|,"));
                         line.glue = false;
                     }
-                    line.word(&parted(&unbroken(arg, "\\ ")), "I");
+                    line.word(&parted(&unbroken(arg, "\\ ")), "CI");
                     count += 1;
                 }
                 line.glue = true;
@@ -1219,8 +1291,8 @@ impl Troff<'_> {
             "Fc" if doc.function.is_none() => (),
             "Fc" => {
                 let synopsis = doc.section == Section::Synopsis && doc.lists.is_empty();
-                doc.function = None;
-                line.point(&text(")"));
+                let given = doc.function.take() > Some(0);
+                line.point(&text(if given { "\\|)" } else { ")" }));
                 if synopsis {
                     line.close(&text(";"));
                 }
@@ -1231,7 +1303,12 @@ impl Troff<'_> {
                 if let Some(word) = word.filter(|word| !closing(word)) {
                     self.doc_version(name, word, used > 0);
                 }
-                line.word(&text(&said), "");
+                match name {
+                    "Bx" if line.typeset => {
+                        line.word(&text(&said.replace("BSD", "\\^BSD")), "");
+                    }
+                    _ => line.word(&text(&said), ""),
+                }
                 self.spell(line, "", &own[used..]);
             }
             "Bt" => line.say("is currently in beta test."),
@@ -1243,6 +1320,10 @@ impl Troff<'_> {
                     .clone()
                     .find(|(short, _)| wanted.strip_prefix('-') == Some(short))
                 {
+                    Some((_, full)) if line.typeset => {
+                        let full = full.replace(" X3", " X\\^3").replace("\\[lq]", "\\[lq]\\&");
+                        line.word(&text(&full), "");
+                    }
                     Some((_, full)) => line.word(&text(full), ""),
                     None => {
                         self.doc_warn(&format!(".St: Unknown standard abbreviation '{wanted}'"));
@@ -1306,10 +1387,18 @@ impl Troff<'_> {
                 self.roman();
                 self.env.fill = true;
                 self.realign();
+                let even = !matches!(self.doc().section, Section::Synopsis | Section::SeeAlso);
+                if !self.dev.tty && !even {
+                    self.env.adjust = false;
+                }
                 self.paragraph_space();
+                self.lines_needed(3);
                 self.env.indent = if name == "Sh" { 0 } else { indent.1 };
                 self.env.temporary = None;
                 self.doc().hung = false;
+                if !self.dev.tty {
+                    self.env.word_space = if name == "Sh" { 20 } else { 15 };
+                }
                 self.start_heading();
                 let mut line = self.new_line();
                 self.walk(&mut line, None, args);
@@ -1318,12 +1407,13 @@ impl Troff<'_> {
             "Pp" | "Lp" => {
                 self.break_line(false);
                 self.paragraph_space();
+                self.lines_needed(2);
             }
             "D1" | "Dl" => {
                 self.break_line(false);
                 self.save_display();
                 self.doc_tabs(5);
-                self.env.indent += 6 * HORIZONTAL;
+                self.env.indent += self.ens(6);
                 let mut line = self.new_line();
                 self.walk(&mut line, (name == "Dl").then_some("Dl"), args);
                 self.read_line(line, "Ed");
@@ -1353,22 +1443,25 @@ impl Troff<'_> {
                     self.env.adjust = display.adjust;
                     self.env.alignment = display.alignment;
                     (self.env.font, self.env.previous_font) = display.fonts;
+                    self.settle();
                 }
             }
             "Bf" => {
-                let font = match args.first().map(|a| plain(a)).as_deref() {
-                    Some("-emphasis" | "Em") => Font::ITALIC,
-                    Some("-literal" | "Li" | "-symbolic" | "Sy") => Font::BOLD,
-                    _ => self.env.font,
-                };
                 let old = (self.env.font, self.env.previous_font);
                 self.doc().fonts.push(old);
-                self.env.font = font;
+                match args.first().map(|a| plain(a)).as_deref() {
+                    Some("-emphasis" | "Em") => self.env.font = Font::ITALIC,
+                    Some("-literal" | "Li") if !self.dev.tty => self.select_face("CR"),
+                    Some("-literal" | "Li" | "-symbolic" | "Sy") => self.env.font = Font::BOLD,
+                    _ => (),
+                }
+                self.settle();
             }
             "Ef" => {
                 if let Some((font, previous)) = self.doc().fonts.pop() {
                     self.env.font = font;
                     self.env.previous_font = previous;
+                    self.settle();
                 }
             }
             "Bk" => self.doc().keep = true,
@@ -1465,7 +1558,8 @@ impl Troff<'_> {
             if i > 0 && i == last {
                 line.say("and");
             }
-            line.word(item, "B");
+            line.word(item, "CB");
+            line.typed = false;
             if name == "Rv" {
                 line.close(&text("()"));
             }
@@ -1497,8 +1591,14 @@ impl Troff<'_> {
     /// The columns for `-width` or `-offset`.
     fn doc_width(&mut self, arg: &Text) -> i64 {
         let source = plain(arg);
+        let tty = self.dev.tty;
         if let Some(columns) = usual_width(&source) {
-            return columns * HORIZONTAL;
+            // These are as wide as their names, and others as the usual text.
+            let named = source == "indent" || matches!(columns, 2 | 3);
+            return match named && !tty {
+                true => width(&self.nodes_of(&[&text("\\f[CR]"), &arg[..]].concat())),
+                false => self.ens(columns),
+            };
         }
         // A whole number of two or more digits is as wide as its text.
         let number = source.strip_suffix(|c| "cfimnpPsuvz".contains(c));
@@ -1520,20 +1620,23 @@ impl Troff<'_> {
             .filter(|n| *n != "It" && BLOCK.contains(n))
         {
             // Only text has a width.
-            return if found.starts_with('%') {
-                8 * HORIZONTAL
-            } else {
-                0
-            };
+            return self.ens(if found.starts_with('%') { 8 } else { 0 });
         }
         let found = name.strip_prefix('.').and_then(callable);
         if found.is_some() || name == ".It" {
             let mut line = self.new_line();
             line.tight = false;
             self.walk(&mut line, found, &args[1..]);
-            return width(&self.nodes_of(&line.items));
+            let nodes = self.nodes_of(&line.items);
+            if tty {
+                return width(&nodes);
+            }
+            // On a typesetter it is as wide as whole characters of a listing.
+            let one = width(&self.nodes_of(&text("\\f[CR]m"))).max(1);
+            return (width(&nodes) + one - 1) / one * one;
         }
-        width(&self.nodes_of(arg))
+        let font = text(if tty { "" } else { "\\f[CR]" });
+        width(&self.nodes_of(&[&font, &arg[..]].concat()))
     }
 
     fn begin_list(&mut self, args: &[Text]) {
@@ -1541,6 +1644,9 @@ impl Troff<'_> {
         let mut kind = None;
         let (mut compact, mut nested) = (false, false);
         let (mut offset, mut size) = (0, None);
+        // A typesetter needs less room between a tag and its text.
+        let tty = self.dev.tty;
+        let gap = self.ens(if tty { 2 } else { 1 });
         let mut columns = Vec::new();
         let mut rest = args.iter();
         while let Some(arg) = rest.next() {
@@ -1549,12 +1655,15 @@ impl Troff<'_> {
                 "-nested" => nested = true,
                 "-width" => {
                     if let Some(arg) = rest.next() {
-                        size = Some(self.doc_width(arg) + 2 * HORIZONTAL);
+                        size = Some(self.doc_width(arg) + gap);
                     }
                 }
                 "-offset" => {
                     if let Some(arg) = rest.next() {
-                        offset = self.doc_width(arg);
+                        offset = match plain(arg).as_str() {
+                            "indent" => self.ens(6),
+                            _ => self.doc_width(arg),
+                        }
                     }
                 }
                 word => match list_kind(word) {
@@ -1573,10 +1682,11 @@ impl Troff<'_> {
             Kind::Enum => 5,
             _ => 0,
         };
+        let usual = self.ens(usual - i64::from(!tty && usual > 0));
         let mut body = from
             + match kind {
                 Kind::Item | Kind::Inset | Kind::Ohang | Kind::Diag => 0,
-                _ => size.unwrap_or(usual * HORIZONTAL),
+                _ => size.unwrap_or(usual),
             };
         if kind == Kind::Column {
             let gap = match columns.len() {
@@ -1586,8 +1696,12 @@ impl Troff<'_> {
             };
             let mut stops = Vec::new();
             body = from;
+            let gap = self.ens(gap);
             for column in &columns {
-                body += self.doc_width(column) + gap * HORIZONTAL;
+                body += match tty {
+                    true => self.doc_width(column) + gap,
+                    false => width(&self.nodes_of(column)) + gap / 2,
+                };
                 stops.push((body - from, 'L'));
             }
             if !stops.is_empty() {
@@ -1597,7 +1711,7 @@ impl Troff<'_> {
                 };
             }
             if !compact {
-                self.paragraph_space();
+                self.display_space();
             }
         }
         let prefix = match self.doc().lists.last() {
@@ -1607,7 +1721,7 @@ impl Troff<'_> {
             _ => String::new(),
         };
         if size.is_none() {
-            body += prefix.chars().count() as i64 * HORIZONTAL;
+            body += self.ens(prefix.chars().count() as i64);
         }
         self.env.indent = body;
         let mut filled = None;
@@ -1642,8 +1756,13 @@ impl Troff<'_> {
         let (kind, compact, from, body) = (list.kind, list.compact, list.from, list.body);
         let filled = list.filled.take();
         let label = format!("{}{}.", list.prefix, list.count);
-        if !(compact || kind == Kind::Column || kind == Kind::Diag && bare) {
-            self.paragraph_space();
+        self.lines_needed(3);
+        match kind {
+            Kind::Column => (),
+            Kind::Diag if bare => (),
+            _ if compact => (),
+            Kind::Diag => self.paragraph_space(),
+            _ => self.display_space(),
         }
         self.env.indent = body;
         if let Some(fill) = filled {
@@ -1703,6 +1822,7 @@ impl Troff<'_> {
         strip_spaces(&mut self.env);
         let room = body - from - self.env.partial.width;
         let short = self.env.temporary.is_some();
+        let least = self.ens(if self.dev.tty { 2 } else { 1 });
         match kind {
             Kind::Inset => {
                 if let Some(space @ Node::Space { .. }) = space {
@@ -1710,8 +1830,8 @@ impl Troff<'_> {
                 }
             }
             Kind::Ohang => self.break_line(false),
-            Kind::Tag if !short || room < 2 * HORIZONTAL => self.break_line(false),
-            _ if short && room >= 2 * HORIZONTAL => {
+            Kind::Tag if !short || room < least => self.break_line(false),
+            _ if short && room >= least => {
                 // A tag's own spaces do not stretch with the line.
                 for node in &mut self.env.partial.nodes {
                     if let (Node::Space { width, .. }, true) = (&*node, kind != Kind::Hang) {
@@ -1759,9 +1879,10 @@ impl Troff<'_> {
                     let room = self.env.length - self.env.indent;
                     offset = match plain(arg).as_str() {
                         "left" => 0,
-                        "center" => super::layout::quantum(room / 4, HORIZONTAL),
-                        "right" => super::layout::quantum(self.env.length / 3, HORIZONTAL),
-                        "indent-two" => 12 * HORIZONTAL,
+                        "center" => super::layout::quantum(room / 4, self.dev.hor),
+                        "right" => super::layout::quantum(self.env.length / 3, self.dev.hor),
+                        "indent" => self.ens(6),
+                        "indent-two" => self.ens(12),
                         _ => self.doc_width(arg),
                     };
                 }
@@ -1773,8 +1894,9 @@ impl Troff<'_> {
             }
         }
         if !compact {
-            self.paragraph_space();
+            self.display_space();
         }
+        self.lines_needed(2);
         self.save_display();
         self.env.indent += offset;
         match kind.as_str() {
@@ -1794,15 +1916,24 @@ impl Troff<'_> {
             }
         }
         if kind == "-literal" {
-            self.doc_tabs(8);
+            if self.dev.tty {
+                self.doc_tabs(8);
+            } else {
+                self.select_face("CR");
+                self.doc_tabs(9);
+            }
         }
     }
 
     /// Tab stops stay as they are after a display, too.
     fn doc_tabs(&mut self, columns: i64) {
+        let apart = match (self.dev.tty, columns) {
+            (false, 5) => self.dev.inch / 2,
+            _ => self.ens(columns),
+        };
         self.env.tabs = Tabs {
             stops: vec![],
-            repeat: vec![(columns * HORIZONTAL, 'L')],
+            repeat: vec![(apart, 'L')],
         };
     }
 }
