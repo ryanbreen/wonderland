@@ -160,3 +160,11 @@ impl Properties {
         self.get(name).and_then(Value::truth).unwrap_or(false)
     }
 }
+
+#[test]
+fn no_host_is_an_option_of_ssh() {
+    for host in ["", "-oProxyCommand=x", "/box", "web/box", "a@web:22/box"] {
+        let e = Link::far(host, false).err().map(|e| e.to_string());
+        assert_eq!(e.as_deref(), Some("Invalid argument"), "{host}");
+    }
+}
