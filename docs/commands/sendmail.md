@@ -4,7 +4,7 @@
 
 Send a prepared message, run the mail server, or run and list the mail queue.
 
-Compared with **Sendmail 8.18.1**, the version in Debian 13, in 17 of its [19 test cases](../../userland/sendmail/suite).
+Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [19 test cases](../../userland/sendmail/suite).
 
 > [!NOTE]
 > **What's missing:** Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. [Limits](#limits) has more.
@@ -272,7 +272,7 @@ A user's own mailbox then gets the mail at once. Mail to another user waits for 
 
 ## Environment
 
-SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the message, and TZ is the time zone. In a process that got the rights of another user or group with the command, they are ignored, and `-C`, `-oQ`, and `-oA` are refused.
+SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the message, and TZ is the time zone. In a process that got the rights of another user or group with the command, they are ignored, and `-C`, `-oQ`, and `-oA` are refused. Root keeps them where the command only gives the rights of a group.
 
 ## Files
 

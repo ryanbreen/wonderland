@@ -63,10 +63,10 @@ fn shown(bytes: &[u8]) -> String {
 }
 
 /// Whether the caller got the rights of another user or group with the command. The
-/// environment then chooses no files and no hosts.
+/// environment then chooses no files and no hosts. No group gives root anything new.
 fn elevated() -> bool {
     let (real, effective) = bu_sys::user_ids();
-    real != effective || bu_sys::real_gid() != bu_sys::effective_gid()
+    real != effective || real != 0 && bu_sys::real_gid() != bu_sys::effective_gid()
 }
 
 fn seconds() -> i64 {
