@@ -66,9 +66,9 @@ no-folder	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c75
 explain	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -x; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
 field-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs _EXE=x; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
 starts	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --list-boots; the layout of Debian's; the reference sorts its records by the index of its journal	systemd 257.13-1~deb13u1
-rotate	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --rotate; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+rotate	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --rotate; a folder that is named is not the running system	systemd 257.13-1~deb13u1
 field	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -F PRIORITY; the original gives the values in no fixed order	systemd 257.13-1~deb13u1
-json-pretty	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json-pretty --output-fields=MESSAGE; the fields that our logs have; the original adds its cursor	systemd 257.13-1~deb13u1
+json-pretty	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json-pretty --output-fields=MESSAGE; the fields that our logs have	systemd 257.13-1~deb13u1
 json	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json; the fields that our logs have; the order of the fields is free in the original	systemd 257.13-1~deb13u1
 since-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
 back-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
@@ -152,3 +152,11 @@ sd-zstd	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 
 sd-compact	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
 sd-packed-match	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
 sd-packed-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+cursor	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -c i=4;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989 -n +2; a cursor of Breenix, where the order and the filters are those of the original	systemd 257.13-1~deb13u1
+after-cursor	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --after-cursor i=4;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989 -n +2; a cursor of Breenix, where the order and the filters are those of the original	systemd 257.13-1~deb13u1
+cursor-gone	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -c i=99;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989 -n +2; the time counts where the message is gone	systemd 257.13-1~deb13u1
+cursor-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+show-cursor	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd --show-cursor; a cursor of Breenix, where the order and the filters are those of the original	systemd 257.13-1~deb13u1
+export	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o export; the fields that our logs have	systemd 257.13-1~deb13u1
+vacuum-files	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --vacuum-files=1; the old logs of Breenix go, and those that are written to stay	systemd 257.13-1~deb13u1
+vacuum-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1

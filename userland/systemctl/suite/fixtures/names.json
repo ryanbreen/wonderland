@@ -1,0 +1,125 @@
+{
+ "entries": [
+  {
+   "kind": "directory",
+   "path": "etc"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system"
+  },
+  {
+   "kind": "directory",
+   "path": "usr"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/multi-user.target",
+   "text": "[Unit]\nDescription=Many users\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/app-web-blue.service",
+   "text": "[Service]\nExecStart=/usr/bin/web blue\n[Install]\nWantedBy=multi-user.target\nAlias=%j.service\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system/service.d"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/service.d/10-own.conf",
+   "text": "[Service]\nNice=1\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system/app-.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/app-.service.d/20-own.conf",
+   "text": "[Service]\nNice=2\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system/app-web-.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/app-web-.service.d/30-own.conf",
+   "text": "[Service]\nNice=3\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system/app-web-blue.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/app-web-blue.service.d/40-own.conf",
+   "text": "[Service]\nNice=4\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/service.d/40-own.conf",
+   "text": "[Service]\nNice=9\n"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/app-.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system/app-.service.d/30-own.conf",
+   "text": "[Service]\nNice=7\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/job@.service",
+   "text": "[Service]\nExecStart=/usr/bin/job %i\n[Install]\nWantedBy=%p-%i.target\nDefaultInstance=night\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/site.service",
+   "text": "[Service]\nExecStart=/usr/bin/site\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/page.service",
+   "target": "/usr/lib/systemd/system/site.service"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/site.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system/site.service.d/10-a.conf",
+   "text": "[Unit]\nDescription=A site\n"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/page.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system/page.service.d/20-b.conf",
+   "text": "[Service]\nNice=3\n"
+  }
+ ]
+}

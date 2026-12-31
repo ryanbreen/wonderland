@@ -286,6 +286,9 @@ impl Folder {
         fs::write(&path, bytes).unwrap();
         path
     }
+    fn open(&self) -> bu_sys::below::Folder {
+        bu_sys::below::Folder::new(&self.0, "".as_ref()).unwrap()
+    }
 }
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -368,12 +371,47 @@ fn each_form_of_a_file_gives_the_same_messages() {
 }
 
 #[test]
+fn seals_are_in_their_order() {
+    let folder = Folder::new("seals");
+    let sealed = |seals: &[(u64, u64)], told: u64| {
+        let mut bytes = write(&some(3), 0);
+        let get =
+            |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        for &(number, epoch) in seals {
+            bytes.resize(bytes.len().next_multiple_of(8), 0);
+            let at = bytes.len() as u64;
+            bytes.extend([7, 64, number, epoch].map(u64::to_le_bytes).concat());
+            bytes.extend([5; 32]);
+            let end = (bytes.len() - HEADER) as u64;
+            for (place, number) in [(96, end), (136, at), (144, get(&bytes, 144) + 1)] {
+                bytes[place..place + 8].copy_from_slice(&number.to_le_bytes());
+            }
+        }
+        bytes[8] |= 1;
+        bytes[224..232].copy_from_slice(&told.to_le_bytes());
+        let path = folder.file("one.journal", &bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(sealed(&[(1, 0), (2, 0), (3, 5)], 3), None);
+    for (seals, told) in [
+        (&[(1, 0), (1, 1)][..], 2),
+        (&[(2, 0), (1, 1)], 2),
+        (&[(1, 3), (2, 2)], 2),
+        (&[(1, 0)], 2),
+    ] {
+        assert!(sealed(seals, told).is_some(), "{seals:?}");
+    }
+}
+
+#[test]
 fn a_file_that_grows_is_followed() {
     let folder = Folder::new("grows");
     let messages = some(40);
     let path = folder.file("one.journal", &write(&messages[..25], ZSTD));
     let mut journal = Journal::new();
-    journal.add_folder(&folder.0, &Which::default()).unwrap();
+    journal
+        .add_folder(&folder.open(), &Which::default())
+        .unwrap();
     let ask = Ask {
         wants: Match::is("_PID", "100"),
         ..Ask::default()
@@ -413,7 +451,9 @@ fn a_folder_that_stays_as_it_is_is_not_listed_again() {
     };
     set();
     let mut journal = Journal::new();
-    journal.add_folder(&folder.0, &Which::default()).unwrap();
+    journal
+        .add_folder(&folder.open(), &Which::default())
+        .unwrap();
     let ask = Ask::default();
     read(&mut journal, &ask);
     assert!(journal.more(&ask).is_empty());
@@ -533,28 +573,63 @@ fn a_system_reads_the_journal_of_its_own_machine() {
     let mut places = Places::of(&folder.0);
     let names = |places: &Places| {
         let found = places.folders().unwrap().into_iter();
-        let below = found.filter_map(|path| Some(path.strip_prefix(&place).ok()?.to_owned()));
+        let below = found.filter_map(|one| Some(one.path.strip_prefix(&place).ok()?.to_owned()));
         let below = below.map(|path| path.display().to_string());
         below.filter(|name| !name.is_empty()).collect::<Vec<_>>()
     };
-    // Nobody says which machine it is.
+    // Nobody says which machine it is, so nothing of it is cleaned up.
     assert_eq!(names(&places), [own.clone(), other.clone()]);
+    assert!(places.cleaned().is_err());
     fs::create_dir_all(folder.0.join("etc")).unwrap();
-    fs::write(folder.0.join("etc/machine-id"), format!("{own}\n")).unwrap();
+    let id = folder.0.join("etc/machine-id");
+    fs::write(&id, format!("{own}\n")).unwrap();
     assert_eq!(names(&places), std::slice::from_ref(&own));
     assert_eq!(places.namespaces(), ["one"]);
     // Below /run stands only what this machine has written since its start.
     let early = folder.0.join("run/log/journal").join(&other);
     fs::create_dir_all(&early).unwrap();
-    assert!(places.folders().unwrap().contains(&early));
+    let has = |found: std::io::Result<Vec<bu_sys::below::Folder>>| {
+        found.unwrap().iter().any(|one| one.path == early)
+    };
+    assert!(has(places.folders()));
     // What somebody else has there all the same is read, and never cleaned up.
-    assert!(!places.cleaned().unwrap().contains(&early));
+    assert!(!has(places.cleaned()));
     places.merge = true;
-    assert!(places.cleaned().unwrap().contains(&early));
+    assert!(has(places.cleaned()));
     assert_eq!(names(&places), [own.clone(), other.clone()]);
     places.merge = false;
     places.folder = Some(place.clone());
     assert_eq!(names(&places), [own, other]);
+}
+
+/// What a container has in its own folders leads nobody out of it, and nobody waits for it.
+#[test]
+fn links_and_pipes_of_a_container_are_left() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new("hostile");
+    let own = hex(&[1; 16]);
+    let good = write(&some(3), 0);
+    let outside = folder.0.join("outside").join(&own);
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("system.journal"), &good).unwrap();
+    let root = folder.0.join("root");
+    let place = root.join("var/log/journal").join(&own);
+    fs::create_dir_all(&place).unwrap();
+    fs::create_dir_all(root.join("run/log")).unwrap();
+    symlink(folder.0.join("outside"), root.join("run/log/journal")).unwrap();
+    symlink(outside.join("system.journal"), place.join("out.journal")).unwrap();
+    let pipe = |path: &std::path::Path| {
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    };
+    pipe(&place.join("pipe.journal"));
+    fs::create_dir_all(root.join("etc")).unwrap();
+    pipe(&root.join("etc/machine-id"));
+    let places = Places::of(&root);
+    assert!(places.cleaned().is_err());
+    assert!(places.open().unwrap().is_empty());
+    fs::write(place.join("system.journal"), &good).unwrap();
+    assert_eq!(places.open().unwrap().files().count(), 1);
 }
 
 /// Everything that a command does with a file.

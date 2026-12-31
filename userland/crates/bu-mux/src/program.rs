@@ -64,7 +64,12 @@ impl Typed {
                 Err(_) => break,
             }
         }
-        if self.waiting.len() + rest.len() <= MOST { self.waiting.extend(rest); }
+        self.keep(rest);
+    }
+
+    /// Text for a program that comes later.
+    pub fn keep(&mut self, bytes: &[u8]) {
+        if self.waiting.len() + bytes.len() <= MOST { self.waiting.extend(bytes); }
     }
 
     /// The program can read again.

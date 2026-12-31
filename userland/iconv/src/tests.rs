@@ -138,3 +138,109 @@ fn the_tables_give_what_each_step_gives() {
         }
     }
 }
+
+/// Input in two parts.
+fn in_parts<'a>(text: &'a [u8], at: usize) -> impl Read + 'a {
+    io::Cursor::new(&text[..at]).chain(io::Cursor::new(&text[at..]))
+}
+
+/// Text with characters that a set has and lacks, among them many that can be the first or the
+/// second half of a pair: each is written, replaced, or reported, and none is just gone. Where a
+/// read ends changes nothing.
+#[test]
+fn no_character_is_lost_without_a_word() {
+    const SPECIAL: &str =
+        "かトㇷæɔʌəɚ˩˥\u{309a}\u{300}\u{301}கஸஷர\u{bc0}\u{bcd}\u{bc6}\u{bca}a\n日한ÿ";
+    let special: Vec<char> = SPECIAL.chars().collect();
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut random = move |end: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 32) as usize % end
+    };
+    let sets =
+        extra::names().filter_map(|name| extra::parse(name).filter(|set| set.name() == name));
+    let sets: Vec<_> = sets.collect();
+    assert_eq!(sets.len(), 19);
+    for charset in sets {
+        let set = charset.name();
+        let run = |mode: &str, input: &mut dyn Read| {
+            let mut cv = Converter::new("UTF-8", set).unwrap();
+            cv.discard = mode == "-c";
+            let replaces = mode == "//TRANSLIT";
+            cv.translit = replaces.then(|| Rc::new(Translit::BuiltIn { c_locale: true }));
+            let mut out = Vec::new();
+            let result = cv.convert(input, &mut out);
+            finish(&mut cv.to, &mut out).unwrap();
+            (out, result.map(|_| cv.discarded).map_err(|e| e.to_string()))
+        };
+        let back = |bytes: &[u8]| {
+            let mut out = Vec::new();
+            let mut cv = Converter::new(set, "UTF-8").unwrap();
+            let end = cv.convert(bytes, &mut out);
+            assert!(matches!(end, Ok(End::Whole)), "{set}: {bytes:x?}");
+            let mut chars: Vec<char> = String::from_utf8(out).unwrap().chars().collect();
+            // A sign on the left of a letter comes before it there, whichever letter that is.
+            if set == "TSCII" {
+                chars.sort_unstable();
+            }
+            chars
+        };
+        let known: Vec<char> = (0x20..0x3_0000)
+            .step_by(7)
+            .filter_map(char::from_u32)
+            .filter(|&c| Encoder::new(charset).push(c, &mut Vec::new()))
+            .collect();
+        // What becomes of a part, and whether the set lacks some of it.
+        let mut seen = std::collections::HashMap::new();
+        let mut alone = |mode: &'static str, text: &str| {
+            let known = seen.entry((mode, text.to_owned())).or_insert_with(|| {
+                let (out, end) = run(mode, &mut text.as_bytes());
+                (back(&out), end.unwrap())
+            });
+            known.clone()
+        };
+        for _ in 0..20 {
+            let count = 2 + random(10);
+            let one = |_| match random(8) {
+                0..5 => special[random(special.len())],
+                5 | 6 => known[random(known.len())],
+                _ => char::from_u32(0x100 + random(0x3000) as u32).unwrap(),
+            };
+            let text: String = (0..count).map(one).collect();
+            // A half that a set has only in a pair belongs to the character before it.
+            let (mut parts, mut rest) = (Vec::new(), &text[..]);
+            while let Some(c) = rest.chars().next() {
+                let mut taken = c.len_utf8();
+                if let Some(next) = rest[taken..].chars().next() {
+                    let both = taken + next.len_utf8();
+                    if alone("-c", &rest[taken..both]).1 && !alone("-c", &rest[..both]).1 {
+                        taken = both;
+                    }
+                }
+                parts.push(&rest[..taken]);
+                rest = &rest[taken..];
+            }
+            let lacks = parts.iter().any(|part| alone("-c", part).1);
+            for mode in ["", "-c", "//TRANSLIT"] {
+                let whole = run(mode, &mut text.as_bytes());
+                for at in 0..=text.len() {
+                    let cut = run(mode, &mut in_parts(text.as_bytes(), at));
+                    assert_eq!(cut, whole, "{set} {mode} {text:?} at {at}");
+                }
+                if mode.is_empty() && lacks {
+                    assert!(whole.1.is_err(), "{set} {text:?}");
+                    continue;
+                }
+                let mut expected: Vec<char> =
+                    parts.iter().flat_map(|part| alone(mode, part).0).collect();
+                if set == "TSCII" {
+                    expected.sort_unstable();
+                }
+                assert_eq!(back(&whole.0), expected, "{set} {mode} {text:?}");
+                assert_eq!(whole.1, Ok(mode == "-c" && lacks), "{set} {mode} {text:?}");
+            }
+        }
+    }
+}

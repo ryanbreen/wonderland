@@ -1,0 +1,18 @@
+[package]
+name = "bu-image"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-loop = { path = "../bu-loop" }
+bu-mount = { path = "../bu-mount" }
+bu-opt = { path = "../bu-opt" }
+bu-part = { path = "../bu-part" }
+bu-probe = { path = "../bu-probe" }
+bu-quote = { path = "../bu-quote" }
+bu-sys = { path = "../bu-sys" }
+
+[lints]
+workspace = true

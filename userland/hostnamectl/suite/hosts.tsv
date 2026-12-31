@@ -1,4 +1,7 @@
 name-wrong	linux-unsupported	host lacks the facility
 chassis	linux-unsupported	host lacks the facility
-pretty	linux-unsupported	host lacks the facility
 container	linux-unsupported	host lacks the facility
+chassis	macos-unsupported	host lacks the facility
+chassis	freebsd-unsupported	host lacks the facility
+name-wrong	macos-unsupported	host lacks the facility
+name-wrong	freebsd-unsupported	host lacks the facility

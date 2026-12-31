@@ -114,7 +114,7 @@ pub fn reload(options: &Options) -> u8 {
     }
 }
 
-/// Whether services start with the system. Init writes it down, or this with --root.
+/// Whether services start with the system. Init writes it down.
 pub fn enable(options: &Options, system: &System, enabled: bool, names: &[&str]) -> io::Result<u8> {
     let verb = if enabled { "enable" } else { "disable" };
     let found = named(system, names);
@@ -126,27 +126,17 @@ pub fn enable(options: &Options, system: &System, enabled: bool, names: &[&str])
         bu_sys::eprintln!("Failed to {verb} unit: Unit {unit} does not exist");
         return Ok(1);
     }
-    if options.now && options.root.is_some() {
-        bu_sys::eprintln!(
-            "{NAME}: no --now with --root: init has the services of this system alone"
-        );
-        return Ok(1);
-    }
     let mut status = 0;
     for name in found {
         let Named::Found(service) = name else {
             continue;
         };
         if service.enabled != enabled {
-            if options.root.is_some() {
-                system.enable(&service.name, enabled)?;
-            } else {
-                match request(options, verb, verb, service) {
-                    0 => {}
-                    failed => {
-                        status = failed;
-                        continue;
-                    }
+            match request(options, verb, verb, service) {
+                0 => {}
+                failed => {
+                    status = failed;
+                    continue;
                 }
             }
             if !options.quiet {

@@ -1,0 +1,177 @@
+simh-512:        SIMH tape data
+simh-one:        SIMH tape data
+simh-two:        SIMH tape data
+simh-noend:      SIMH tape data
+simh-first-mark: SIMH tape data
+simh-odd:        SIMH tape data
+simh-varied:     SIMH tape data
+simh-14:         SIMH tape data
+dc400:           Apple DiskCopy 4.2 image Disk One, 409600 bytes, 0x2580 tag size, GCR CLV ssdd (400k), 0x2 format
+dclisa:          Apple DiskCopy 4.2 image Lisa, 409600 bytes, 0x2580 tag size, GCR CLV ssdd (400k), 0x12 format
+mbnofork:        MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator SimpleText, type ASCII "x"
+rsrc-vers:       Mac OSX datafork font, 'vers', map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x76657273 'vers' * 1 resource offset 0xa
+rsrc-font:       Mac OSX datafork font, 'FOND', map offset 0x108, map length 0x5a, data length 0x8, list offset 0x1c, name offset 0x5a, 3 types, 0x464f4e44 'FOND' * 1 resource offset 0x1a
+rsrc-code:       Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x5a, data length 0x8, list offset 0x1c, name offset 0x5a, 3 types, 0x434f4445 'CODE' * 1 resource offset 0x1a
+rsrc-pict:       Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x50494354 'PICT' * 1 resource offset 0xa
+hlp31:           MS Windows 3.1 help, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+hlp30:           MS Windows 3.0 help, Thu Jan  1 00:16:40 1970, title "Title", 1114 bytes
+hlp95:           MS Windows 95 help, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+hlpgid:          MS Windows 95 help, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+hlpfree:         MS Windows 3.1 help, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+cnt:             MS Windows help file Content, based "myhelp.hlp", ASCII text, with CRLF line terminators
+cnt2:            MS Windows help file Content, based "myhelp.hlp", ASCII text, with CRLF line terminators
+perf2:           Linux perf recording, version 2. little endian
+perf1:           Linux perf recording, version 1
+perf2be:         Linux perf recording, version 2. big endian
+perfpipe:        Linux perf recording, version 2. little endian
+lx-exe:          MS-DOS executable, LX for OS/2 (EXE) (GUI), Intel i386
+lx-vio:          MS-DOS executable, LX for OS/2 (EXE) (console), Intel i386
+lx-full:         MS-DOS executable, LX for OS/2 (EXE) (full screen), Intel i386
+lx-dll:          MS-DOS executable, LX for OS/2 (DLL), Intel i386
+lx-pdd:          MS-DOS executable, LX for OS/2 (PDD), Intel i386
+lx-vdd:          MS-DOS executable, LX for OS/2 (VDD), Intel i386
+lx-486:          MS-DOS executable, LX for OS/2 (EXE), Intel i486
+lx-286:          MS-DOS executable, LX for OS/2 (EXE), Intel i286
+lx-586:          MS-DOS executable, LX for OS/2 (EXE), Intel i586
+lx-os0:          MS-DOS executable, LX for unknown OS 0 (EXE), Intel i386
+lx-bare:         LX executable for OS/2 (EXE), Intel i386
+t64:             Commodore Tape image Version:0x101 Entries:1 Name:DEMO TAPE MaxFiles:30, end address 0x1f85, at 0x400 "FIRST FILE" PRG type
+t64-two:         Commodore Tape image Version:0x101 Entries:2 Name:DEMO TAPE MaxFiles:30, end address 0x1f85, at 0x400 "FIRST FILE" PRG type
+t64-frz:         Commodore Tape image Version:0x101 Entries:1 Name:DEMO TAPE MaxFiles:30, C64 file type 0x3, end address 0x1f85, at 0x400 "FIRST FILE" Scratched type
+t64-seq:         Commodore Tape image Version:0x101 Entries:1 Name:DEMO TAPE MaxFiles:30, end address 0x1f85, at 0x400 "FIRST FILE" SEQ type
+crt0:            Commodore 64 cartridge: "CCSMON", 16 KB game, packet length 0x2010
+crt1:            Commodore 64 cartridge: "CCSMON", Action Replay, packet length 0x2010
+crt19:           Commodore 64 cartridge: "CCSMON", Magic Desk, Domark, HES Australia, packet length 0x2010
+crt27:           Commodore 64 cartridge: "CCSMON", Rex EP256, packet length 0x2010
+crt99:           Commodore 64 cartridge: "CCSMON", unknown type 0x63, packet length 0x2010
+crt-lines:       Commodore 64 cartridge: "CCSMON", RAM/disabled, packet length 0x2010
+p00:             PC64 Emulator file "HELLO WORLD"
+nes:             NES ROM image (iNES): 2x16k PRG, 1x8k CHR [H-mirror]
+nes-v:           NES ROM image (iNES): 2x16k PRG, 1x8k CHR [V-mirror]
+nes-bat:         NES ROM image (iNES): 2x16k PRG, 1x8k CHR [V-mirror] [SRAM]
+nes-tr:          NES ROM image (iNES): 2x16k PRG, 1x8k CHR [H-mirror] [Trainer]
+nes-2.0:         NES ROM image (iNES) (NES 2.0): 2x16k PRG, 1x8k CHR [H-mirror] [NTSC]
+nes-pc:          NES ROM image (iNES): 2x16k PRG, 1x8k CHR [H-mirror] [PC10]
+nes-nochr:       NES ROM image (iNES): 2x16k PRG, 0x8k CHR [H-mirror]
+iwad:            doom main IWAD data containing 2 lumps
+pwad:            doom patch PWAD data containing 2 lumps
+pak:             Quake I or II world or extension, 2 files, offset 0xc
+gltf:            glTF binary model, version 2, length 100 bytes
+blend279:        Blender3D, saved as 64-bits little endian with version 2.79
+blend-be:        Blender3D, saved as 32-bits big endian with version 2.48
+blend-4:         Blender3D, saved as 64-bits little endian with version 4.02
+wk1:             Lotus 1-2-3/Symphony worksheet, version 2, cell range5,20
+wks:             Lotus 1-2-3 WorKSheet, version 1, cell range5,20
+wr1:             Lotus Symphony WoRksheet, version 1.0, cell range5,20
+hunk:            AmigaOS loadseg()ble executable/binary
+hunkobj:         AmigaOS object/library data
+pp20:            Power Packer 2.0 compressed data, good compression
+pp11:            Power Packer 1.1 compressed data
+rnc1:            PRO-PACK archive data (compression 1)
+rnc2:            PRO-PACK archive data (compression 2)
+pi3:             Atari DEGAS Elite bitmap 640 x 400 x 2, color palette 0777 0766 0755 0744 0733 ...
+pi3e:            Atari DEGAS Elite bitmap 640 x 400 x 2, color palette 0777 0766 0755 0744 0733 ...
+ha:              HA archive data 1 file, first is type ASC
+lbr:             LBR archive data
+nufx:            NuFile archive (apple ][) data
+packit:          International EBCDIC text, with no line terminators
+applesingle:     AppleSingle encoded Macintosh file
+appledouble:     AppleDouble encoded Macintosh file
+binhex:          BinHex binary text, version 4.0, ASCII text, with CRLF line terminators
+sqz:             Squeeze It archive data
+evtx:            MS Windows Vista-8.1 Event Log, 3 chunks (no. 2 in use), next record no. 100
+evtx32:          MS Windows 10-11 Event Log, version  3.2, 3 chunks (no. 2 in use), next record no. 100
+regfdirty:       MS Windows registry file, NT/2000 or above
+reglog:          MS Windows registry file, NT/2000 or above
+creg:            MS Windows 95/98/ME registry file
+grp:             Windows 3.x .GRP file
+grp31:           Windows 3.x .GRP file
+mdmp:            Mini DuMP crash report, 9 streams, Tue Sep 12 06:06:56 2023, 0x2 type
+sdb:             Windows application compatibility Shim DataBase
+scf:             Windows Explorer Shell Command File
+pwsafe:          Password Safe V3 database
+java:            Java serialization data, version 5
+java-t:          Java serialization data, version 5
+javaks:          Java KeyStore
+seq6:            Apache Hadoop Sequence file version 6
+seq6c:           Apache Hadoop Sequence file version 6
+seq6r:           Apache Hadoop Sequence file version 6
+alias:           MacOS Alias file
+nifti:           NIfTI-1 neuroimaging data, little endian, int16 datatype, 3-dimensional (size 64x64x30, voxel size 0.000000 x 0.000000 x 0.000000)
+nifti-pair:      NIfTI-1 neuroimaging data header, little endian, int16 datatype, 3-dimensional (size 64x64x30, voxel size 0.000000 x 0.000000 x 0.000000)
+nifti-be:        NIfTI-1 neuroimaging data, big endian, float32 datatype, 4-dimensional (size 64x64x30x100, voxel size 0.000000 x 0.000000 x 0.000000 x 0.000000)
+nifti2:          NIfTI-2 neuroimaging data, little endian, int16 datatype, 3-dimensional (size 64x64x30, voxel size 0.000000 x 0.000000 x 0.000000)
+e57:             ASTM E57 three-dimensional model
+ppk2:            PuTTY Private Key File, version 2, algorithm ssh-rsa, Encryption none "me"
+ppk3:            PuTTY Private Key File, version 3, algorithm ssh-ed25519, Encryption aes256-cbc "me"
+cwk5:            AppleWorks/ClarisWorks CWK Document, version 5, 0x0
+cwk6:            AppleWorks CWK Document, version 6, 0x0
+cwk6b:           AppleWorks CWK Document, version 6, 792x612
+modulefile:      modulefile
+scsu:            Unicode text, SCSU (Standard Compression Scheme for Unicode)
+iffCMUS:         IFF data, CMUS complex music
+iffFANT:         IFF data, Fantavision animation
+iff8SVX:         IFF data, 8SVX 8-bit sampled sound voice
+iffSMUS:         IFF data, SMUS simple music
+iffANIM:         IFF data, ANIM animation
+iffACBM:         IFF data, ACBM continuous image
+iffYUVN:         IFF data
+iffFTXT:         IFF data, FTXT formatted text
+iffANBM:         IFF data
+iffPREF:         IFF data, PREF preferences
+iffMAUD:         IFF data, MAUD MacroSystem audio
+iffTDDD:         IFF data, TDDD 3-D rendering
+iffRGBN:         IFF data, RGBN 12-bit RGB image
+iffRGB8:         IFF data, RGB8 24-bit RGB image
+iffWORD:         IFF data, ProWrite document
+iffDR2D:         IFF data, DR2D 2-D object
+iffTRKR:         IFF data
+iffLWOB:         IFF data, LWOB 3-D object
+iffLWO2:         IFF data, LWO2 3-D object, v2
+iffLWSC:         IFF data
+iffFAXX:         IFF data, FAXX fax image
+iffCTLG:         IFF data, CTLG message catalog
+iffWTPG:         IFF data
+iffPBM:          IFF data
+iffXDIR:         IFF data
+iffDJVU:         IFF data
+iffAIFC:         IFF data, AIFF-C compressed audio
+iffICON:         IFF data
+iffHEAD:         IFF data
+iffTERM:         IFF data
+iffBANK:         IFF data
+iffUTXT:         IFF data
+iffEMOD:         IFF data
+iffIFRS:         IFF data, Blorb Interactive Fiction
+iffIFZS:         IFF data, Z-machine or Glulx saved game file (Quetzal)
+iffPDEF:         IFF data
+j-state0:        Journal file, Tue Nov 14 22:13:20 2023, offline, header size 0x110, entries 0xa
+j-state1:        Journal file, Tue Nov 14 22:13:20 2023, online, header size 0x110, entries 0xa
+j-state2:        Journal file, Tue Nov 14 22:13:20 2023, archived, header size 0x110, entries 0xa
+j-inc1:          Journal file, Tue Nov 14 22:13:20 2023, offline, compressed, header size 0x110, entries 0xa
+j-inc2:          Journal file, Tue Nov 14 22:13:20 2023, offline, compressed lz4, header size 0x110, entries 0xa
+j-inc4:          Journal file, Tue Nov 14 22:13:20 2023, offline, keyed hash siphash24, header size 0x110, entries 0xa
+j-inc8:          Journal file, Tue Nov 14 22:13:20 2023, offline, compressed zstd, header size 0x110, entries 0xa
+j-inc16:         Journal file, Tue Nov 14 22:13:20 2023, offline, compact, header size 0x110, entries 0xa
+j-all:           Journal file, Tue Nov 14 22:13:20 2023, online, sealed, compressed, compressed lz4, keyed hash siphash24, compressed zstd, compact, header size 0x110, entries 0xa
+j-none:          Journal file empty, offline, header size 0x110
+j-real:          Journal file, Tue Nov 14 22:13:20 2023, offline, keyed hash siphash24, compressed zstd, compact, header size 0x110, entries 0xa
+ev31d:           MS Windows Vista-8.1 Event Log, 3 chunks (no. 2 in use), next record no. 100, DIRTY
+ev31f:           MS Windows Vista-8.1 Event Log, 3 chunks (no. 2 in use), next record no. 100, FULL
+ev31b:           MS Windows Vista-8.1 Event Log, 3 chunks (no. 2 in use), next record no. 100, DIRTY, FULL
+hlp31c:          MS Windows Multimedia Viewer Book, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+rs-n:            Mac OSX datafork font, TrueType, map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x73666e74 'sfnt' * 1 resource offset 0xa
+rs-NF:           Mac OSX datafork font, 'NFNT', map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x4e464e54 'NFNT' * 1 resource offset 0xa
+rs-FONT:         Mac OSX datafork font, 'FONT', map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x464f4e54 'FONT' * 1 resource offset 0xa
+rs-icns:         Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x46, data length 0x8, list offset 0x1c, name offset 0x46, 2 types, 0x69636e73 'icns' * 1 resource offset 0x12
+rs-code:         Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x32, data length 0x8, list offset 0x1c, name offset 0x32, 1 type, 0x43555253 'CURS' * 1 resource offset 0xa
+rs-text:         Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x46, data length 0x8, list offset 0x1c, name offset 0x46, 2 types, 0x54455854 'TEXT' * 1 resource offset 0x12
+rs-attr:         Apple HFS/HFS+ resource fork, map offset 0x108, map length 0x46, data length 0x8, attributes 0x8000, list offset 0x1c, name offset 0x46, 2 types, 0x54455854 'TEXT' * 1 resource offset 0x12
+lc:              MS-DOS executable, LX for OS/2 (EXE) (GUI), Intel i386
+mcw:             spreadsheet interchange document, created by Excel
+gb:              Game Boy ROM image: "OUR GAME" (Rev.00) [MBC1+RAM+BATT], ROM: 256Kbit, RAM: 64Kbit
+gen:             Sega Mega Drive / Genesis ROM image: "MY GAME         " (GM 00001009-00, (C)SEGA 1991.APR)
+adf:             Amiga DOS disk
+dms:             DMS archive data
+pc1:             Atari DEGAS Elite compressed bitmap 320 x 200 x 16, color palette 0001 0203 0405 0607 0001 ...
+pc3:             Atari DEGAS Elite compressed bitmap 640 x 400 x 2, color palette 0001 0203 0405 0607 0001 ...

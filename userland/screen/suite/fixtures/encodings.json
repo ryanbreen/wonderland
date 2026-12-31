@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "stty -icanon -echo min 1\nshow() {\n  screen -X encoding $1\n  printf \"$1: $2|\\r\\n\\033[5n\"\n  dd bs=1 count=4 >/dev/null 2>&1\n}\nshow eucJP '\\306\\374\\313\\334\\270\\354\\245\\253\\245\\312\\216\\266\\216\\305\\264\\301\\273\\372'\nshow SJIS '\\223\\372\\226{\\214\\352\\203J\\203i\\266\\305\\212\\277\\216\\232'\nshow eucKR '\\307\\321\\261\\271\\276\\356\\371\\323\\355\\256'\nshow eucCN '\\326\\320\\316\\304\\272\\272\\327\\326'\nshow Big5 '\\244\\244\\244\\345\\272~\\246r'\nshow GBK '\\326\\320\\316\\304\\235h\\327\\326\\351F'\nshow KOI8-R '\\360\\322\\311\\327\\305\\324\\200\\201\\220'\nshow CP1251 '\\317\\360\\350\\342\\345\\362\\210\\271'\nshow ISO8859-2 '\\241\\263\\254\\360'\nshow ISO8859-3 '\\241\\370\\335'\nshow ISO8859-4 '\\242\\254\\376\\277'\nshow ISO8859-5 '\\277\\340\\330\\322\\325\\342\\360'\nshow ISO8859-6 '\\323\\344\\307\\345'\nshow ISO8859-7 '\\305\\353\\353\\334\\344\\341'\nshow ISO8859-8 '\\371\\354\\345\\355'\nshow ISO8859-9 '\\360\\375\\376\\336'\nshow ISO8859-10 '\\243\\244\\273\\277'\nshow ISO8859-15 '\\244\\246\\275'\nshow jis '\\033$BF|K\\134\\033(Babc\\033$B4A;z\\033(B'\nfor set in eucJP SJIS KOI8-R jis; do\n  count=6; [ $set = jis ] && count=8\n  screen -X encoding $set\n  printf \"\\r-- $set --\"\n  dd bs=1 count=$count >typed.$set 2>/dev/null\ndone\nprintf '\\r-- end --  '\nread -r _\n"
+    }
+  ]
+}

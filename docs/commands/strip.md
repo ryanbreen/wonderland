@@ -4,7 +4,7 @@
 
 Remove symbolic or debugging information from ELF files.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 28 of its [29 test cases](../../userland/strip/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [29 test cases](../../userland/strip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

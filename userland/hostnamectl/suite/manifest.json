@@ -2,7 +2,7 @@
   "format": 1,
   "program": "hostnamectl",
   "binary": "hostnamectl",
-  "provenance": "hostnamectl(1). Every case is a command line that is wrong or refused, so none reads or sets the name.",
+  "provenance": "hostnamectl(1). Every case is a command line that is wrong, or one that its user may not give, so none reads or sets the name.",
   "cases": [
     {"id": "verb-wrong", "argv": ["xyzzyxyzzyxyzzy"], "source": "manual"},
     {"id": "option-wrong", "argv": ["--frob"], "source": "gnu"},
@@ -10,8 +10,7 @@
     {"id": "json-wrong", "argv": ["--json=nosuch"], "source": "gnu"},
     {"id": "set-nothing", "argv": ["set-hostname"], "source": "manual"},
     {"id": "chassis", "argv": ["chassis", "laptop"], "source": "manual"},
-    {"id": "pretty", "argv": ["--pretty", "hostname"], "source": "manual"},
-    {"id": "name-wrong", "argv": ["hostname", "my machine"], "source": "manual"},
+    {"id": "name-wrong", "argv": ["--static", "hostname", "my.ma_chine"], "source": "manual"},
     {"id": "container", "argv": ["-M", "x", "status"], "source": "manual"}
   ]
 }

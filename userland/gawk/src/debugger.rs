@@ -13,7 +13,7 @@ use super::{
     finish,
     parser::Program,
     report::shown,
-    reports, syntax,
+    reports, syntax, trace,
     value::Value,
     vm::{Vm, STOP},
     Flow, Res,
@@ -76,6 +76,8 @@ enum Mode {
     Returned(usize),
     /// Where a function has just returned a value from the user.
     Given,
+    /// After so many instructions, also of functions that are called if true.
+    Instruction(bool, usize),
 }
 
 /// What a command does to the program.
@@ -130,6 +132,10 @@ pub(super) struct Debugger {
     /// The least functions that were active since then, and those at the last mark.
     lowest: usize,
     depth: usize,
+    /// Whether the last stop was at an instruction, and not at a mark before it.
+    inner: bool,
+    /// The line of the last instruction that was shown while each of them is.
+    traced: usize,
     /// Whether another function was active since the last stop, before steps that were passed.
     moved: bool,
     /// What the rules are for that the last stop was in.
@@ -328,6 +334,8 @@ impl Debugger {
             from: (0, 0),
             lowest: 0,
             depth: 0,
+            inner: false,
+            traced: 0,
             moved: false,
             kind: "",
             stopped_by: None,
@@ -620,7 +628,7 @@ impl Debugger {
                 let commands = self.watches.iter().find(|w| w.number == number);
                 let commands = commands.map_or_else(Vec::new, |w| w.commands.clone());
                 self.stopped_by = None;
-                let given = self.stop(vm, line, Some(&header), &commands)?;
+                let given = self.stop_at_mark(vm, line, Some(&header), &commands)?;
                 if given.is_some() {
                     return Ok(given);
                 }
@@ -635,7 +643,7 @@ impl Debugger {
                 };
                 self.stopped_by = Some(number);
                 let header = format!("Breakpoint {number}, ");
-                let given = self.stop(vm, line, Some(&header), &commands)?;
+                let given = self.stop_at_mark(vm, line, Some(&header), &commands)?;
                 if given.is_some() {
                     return Ok(given);
                 }
@@ -649,6 +657,7 @@ impl Debugger {
             Mode::Free => false,
             Mode::Returned(of) => returned && depth < of,
             Mode::Given => returned,
+            Mode::Instruction(..) => false,
             // The caller goes on with something that has a mark, maybe on another line.
             _ if returned => false,
             Mode::Line(true, _) => line != from || !same || back,
@@ -671,7 +680,7 @@ impl Debugger {
                 self.say(vm, &format!("Returned value = {value}"));
             }
             self.stopped_by = None;
-            let given = self.stop(vm, line, None, &[])?;
+            let given = self.stop_at_mark(vm, line, None, &[])?;
             if given.is_some() {
                 return Ok(given);
             }
@@ -687,6 +696,33 @@ impl Debugger {
             self.mode = Mode::Free;
         }
         Ok(None)
+    }
+    /// The program has come to an instruction. The result is as for `stopped`.
+    pub(super) fn comes_to(&mut self, vm: &mut Vm) -> Res<Option<Value>> {
+        let (line, depth) = (vm.code.line(vm.at), vm.frames.len());
+        if self.input.options.trace {
+            let source = (line != self.traced).then(|| self.source_line(line));
+            self.traced = line;
+            let text = trace::instruction(vm, vm.at);
+            self.say(vm, &source.map_or(text.clone(), |source| source + "\n" + &text));
+        }
+        // Where the user stood at a mark, this one was the next, and it runs now.
+        if !std::mem::replace(&mut self.inner, true) {
+            return Ok(None);
+        }
+        let Mode::Instruction(into, more) = self.mode else {
+            return Ok(None);
+        };
+        if !into && depth > self.from.1 {
+            return Ok(None);
+        }
+        if more > 1 {
+            self.mode = Mode::Instruction(into, more - 1);
+            return Ok(None);
+        }
+        self.lowest = self.lowest.min(depth);
+        self.stopped_by = None;
+        self.stop(vm, line, None, &[])
     }
     /// What to say of the watchpoint NUMBER, if its value has changed.
     fn changed(&mut self, vm: &mut Vm, number: usize) -> Res<Option<String>> {
@@ -780,6 +816,16 @@ impl Debugger {
     }
 
     /// Stop at LINE, and do what the user wants until the program goes on.
+    fn stop_at_mark(
+        &mut self,
+        vm: &mut Vm,
+        line: usize,
+        header: Option<&str>,
+        commands: &[Listed],
+    ) -> Res<Option<Value>> {
+        self.inner = false;
+        self.stop(vm, line, header, commands)
+    }
     fn stop(
         &mut self,
         vm: &mut Vm,
@@ -789,6 +835,7 @@ impl Debugger {
     ) -> Res<Option<Value>> {
         let depth = vm.frames.len();
         let moved = self.moved || depth != self.from.1 || self.lowest < depth;
+        let same = self.inner && self.from == (line, depth);
         self.moved = false;
         (self.from, self.lowest) = ((line, depth), depth);
         (self.mode, self.selected) = (Mode::Free, 0);
@@ -812,8 +859,14 @@ impl Debugger {
                 text += &self.active(vm, &levels[0]);
                 text.push('\n');
             }
-            text += &self.source_line(line);
-            self.say(vm, &text);
+            if !same {
+                text += &self.source_line(line);
+                text.push('\n');
+            }
+            if self.inner {
+                text += &trace::instruction(vm, vm.at);
+            }
+            self.say(vm, text.trim_end_matches('\n'));
             self.show_displays(vm);
         }
         let after = self.obey(vm, commands).unwrap_or_else(|| loop {
@@ -902,6 +955,7 @@ impl Debugger {
     fn execute(&mut self, vm: &mut Vm, command: Command) -> Go {
         self.repeated = match &command {
             Command::Step(into, _) => Some(Command::Step(*into, None)),
+            Command::Instruction(into, _) => Some(Command::Instruction(*into, None)),
             Command::Continue(_) => Some(Command::Continue(None)),
             Command::List(List::Before) => None,
             Command::List(_) => Some(Command::List(List::More)),
@@ -927,6 +981,7 @@ impl Debugger {
                 | Command::Frame(_)
                 | Command::Return(_)
                 | Command::Step(..)
+                | Command::Instruction(..)
                 | Command::Until(_)
                 | Command::Up(_)
         );
@@ -1052,6 +1107,10 @@ impl Debugger {
                 self.mode = Mode::Line(into, count.unwrap_or(1));
                 return Ok(Go::On);
             }
+            Command::Instruction(into, count) => {
+                self.mode = Mode::Instruction(into, count.unwrap_or(1));
+                return Ok(Go::On);
+            }
             Command::Until(place) => {
                 self.mode = Mode::Later;
                 if let Some(place) = place {
@@ -1116,7 +1175,13 @@ impl Debugger {
                 return Err("error: `silent' valid only in command `commands'".into())
             }
             Command::Source(name) => self.input.open(&name, false)?,
-            Command::Traceless => {}
+            Command::Trace(on) => self.input.options.trace = on,
+            Command::Dump(None) => {
+                let text = trace::listing(vm);
+                let lines: Vec<_> = text.lines().map(str::to_owned).collect();
+                self.page(vm, &lines);
+            }
+            Command::Dump(Some(name)) => self.input.keep_dump(&name, &trace::listing(vm))?,
             Command::Undisplay(ranges) => {
                 let all: Vec<_> = self.displays.iter().map(|d| d.number).collect();
                 let numbers = chosen(&all, &ranges, "error: no display item numbered #")?;
@@ -1526,7 +1591,7 @@ impl Debugger {
         let depth = level.depth;
         let above = vm.frames[depth..].iter();
         let marked = matches!(vm.code.ops.get(vm.at), Some(Op::Stop(_)));
-        if !marked || above.into_iter().any(|frame| frame.pc == STOP) {
+        if !(marked || self.inner) || above.into_iter().any(|frame| frame.pc == STOP) {
             // Its caller still runs, and waits for a value.
             return Err("error: cannot return past a function that the language called".into());
         }

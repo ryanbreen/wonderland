@@ -1,6 +1,9 @@
 //! Whether units start with the system, by the table of `is-enabled` in systemctl(1).
-use crate::{Entry, Found, Name, Place, Problem, Rule, Units};
-use std::collections::{HashMap, HashSet};
+use crate::{Entry, Found, Name, Place, Problem, Rule, Units, NULL};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -62,6 +65,8 @@ pub(crate) struct Links {
 impl Units {
     pub(crate) fn links(&self) -> Links {
         let mut links = Links::default();
+        // What a link to /dev/null takes away in the weaker folder.
+        let mut away = HashSet::new();
         for (dir, place) in &self.linked {
             // $SYSTEMD_UNIT_PATH can leave it out.
             if !self.is_folder(dir) {
@@ -71,12 +76,20 @@ impl Units {
             for name in self.names(dir) {
                 let path = dir.join(&name);
                 if hooks(&name) {
+                    let of = name;
                     for name in self.names(&path) {
                         let Some(name) = Name::new(&name) else {
                             continue;
                         };
-                        let link = self.metadata(&path.join(name.as_str()));
-                        if !link.is_ok_and(|data| data.is_symlink()) {
+                        let Ok(to) = self.target(&path, &path.join(name.as_str())) else {
+                            continue;
+                        };
+                        let key = (of.clone(), name.to_string());
+                        if to == Path::new(NULL) {
+                            away.insert(key);
+                            continue;
+                        }
+                        if away.contains(&key) {
                             continue;
                         }
                         if let (Some(template), Some(own)) = (name.template(), name.instance()) {
@@ -114,7 +127,13 @@ impl Units {
         }
         let alias = matches!(own, Some((Entry::Inside(_), ..))) && name.instance().is_none();
         let found = match self.find(name, false) {
-            Err(Problem::Missing(_)) => return Ok(State::NotFound),
+            Err(Problem::Missing(name)) => {
+                return Ok(match self.also.contains(&name) {
+                    true if alias => State::Alias,
+                    true => State::Static,
+                    false => State::NotFound,
+                });
+            }
             Err(Problem::Masked(_)) if alias => return Ok(State::Alias),
             Err(Problem::Masked(_)) => return Ok(State::Masked),
             found => found?,

@@ -149,6 +149,23 @@ def callers():
     expect("pam_rootok does not take a caller of su for root", is_asked and terminal.status() == 1, terminal.said)
 
 
+def refusals():
+    """sudo runs nothing if a required module of the session fails, whatever its answer is."""
+    good = "auth required pam_permit.so\naccount required pam_permit.so\nsession required pam_permit.so\n"
+    if os.path.exists("/etc/security/namespace.conf"):
+        os.unlink("/etc/security/namespace.conf")
+    for what, rule, runs in (
+        ("session_err", "session required pam_debug.so open_session=session_err", False), ("perm_denied", "session required pam_debug.so open_session=perm_denied", False),
+        ("pam_namespace without its file", "session required pam_namespace.so", False), ("session_err of an optional module", "session optional pam_debug.so open_session=session_err", True),
+        ("cred_err", "auth required pam_debug.so auth=success cred=cred_err", True)):
+        rules(good + rule + "\n", "sudo")
+        if os.path.exists("/t/ran"):
+            os.unlink("/t/ran")
+        terminal = Terminal(["sudo", "touch", "/t/ran"], 1001)
+        status = terminal.status()
+        expect(f"sudo {'runs' if runs else 'does not run'} the command after {what}", (status, os.path.exists("/t/ran")) == ((0, True) if runs else (1, False)), f"{status}\n{terminal.said}")
+
+
 def jobs():
     """The shell that su started can be stopped, and goes on."""
     rules("auth required pam_unix.so\naccount required pam_unix.so\nsession optional pam_unix.so\n")
@@ -176,6 +193,32 @@ def jobs():
     steps += [terminal.wait("ann> ")]
     expect("a job and the shell of su stop, and go on", all(steps), f"{steps}\n{terminal.said}")
     os.close(terminal.end)
+
+
+def ends():
+    """However a login ends, its shell ends, and the modules close the session, once."""
+    put("/t/note", '#!/bin/sh\necho "$PAM_TYPE" >> /t/seen\n', 0o755)
+    rules("auth required pam_permit.so\naccount required pam_permit.so\nsession required pam_exec.so /t/note\n")
+    for how in ("exit", "hang-up", signal.SIGTERM, signal.SIGHUP):
+        put("/t/seen", "")
+        terminal = Terminal([f"{OURS}/login", "-f", "ann"], 0)
+        time.sleep(0.5)
+        terminal.send("stty -echo; echo pid=$$.\n")
+        terminal.wait("pid=", 5)
+        terminal.wait("pid=", 5)
+        shell = int(re.match(r"(\d+)?", terminal.said)[0] or 0)
+        terminal.send("exit\n" if how == "exit" else "sleep 48\n")
+        time.sleep(0.5)
+        if how == "hang-up":
+            os.close(terminal.end)
+        elif how != "exit":
+            os.kill(terminal.pid, how)
+        status = os.waitstatus_to_exitcode(os.waitpid(terminal.pid, 0)[1])
+        time.sleep(0.2)
+        left = run("pgrep -f 'sleep 48'").strip()
+        seen = open("/t/seen").read()
+        is_good = status == 0 and shell and not os.path.exists(f"/proc/{shell}") and not left and seen == "open_session\nclose_session\n"
+        expect(f"a login that ends by {how} closes its session", is_good, f"{status} {shell} {left}\n{seen}{terminal.said}")
 
 
 def codes():
@@ -334,7 +377,7 @@ def main():
         sys.exit(__doc__)
     sys.stdout.reconfigure(line_buffering=True)
     prepare()
-    for part in (callers, jobs, codes, folders):
+    for part in (callers, refusals, jobs, ends, codes, folders):
         if not sys.argv[2:] or part.__name__ in sys.argv[2:]:
             part()
     print(f"{len(WRONG)} wrong")

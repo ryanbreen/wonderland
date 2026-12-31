@@ -14,7 +14,7 @@ pub(super) const COMMANDS: [(&str, &str, &str); 42] = [
     ("disable", "", "disable [N | N-M]... - pass over these breakpoints, or all"),
     ("display", "", "display [VARIABLE | $N] - show this at every stop, or show all of these now"),
     ("down", "", "down [N] - select the function N levels further in"),
-    ("dump", "", "dump - not supported"),
+    ("dump", "", "dump [FILE] - show the inner instructions of the program, or write them to a file"),
     ("enable", "e", "enable [once | del] [N | N-M]... - use these breakpoints, or all, or only for one stop"),
     ("end", "", "end - end the commands of a breakpoint, or the statements of eval"),
     ("eval", "", "eval \"STATEMENTS\" | eval [NAME, ...] - run statements of the language here, those of the lines up to one with end if none are given, with the names as their own variables"),
@@ -26,7 +26,7 @@ pub(super) const COMMANDS: [(&str, &str, &str); 42] = [
     ("info", "i", "info args | break | display | frame | functions | locals | source | sources | variables | watch - show what there is of these"),
     ("list", "l", "list [- | + | [FILE:]LINE | FIRST-LAST | FUNCTION] - show lines of the program"),
     ("next", "n", "next [N] - go on to the next line, N times, and run the functions it calls to their end"),
-    ("nexti", "ni", "nexti - not supported"),
+    ("nexti", "ni", "nexti [N] - run one inner instruction, or N, and the functions it calls to their end"),
     ("option", "o", "option [NAME[=VALUE]] - show or change the options of the debugger"),
     ("print", "p", "print VARIABLE | $N | @ARRAY ... - show values, or all the elements of an array"),
     ("printf", "", "printf FORMAT[, ITEM]... - print values as the statement of the language does"),
@@ -38,9 +38,9 @@ pub(super) const COMMANDS: [(&str, &str, &str); 42] = [
     ("silent", "", "silent - show nothing at a stop, as one of the commands of a breakpoint"),
     ("source", "", "source FILE - run the commands of a file"),
     ("step", "s", "step [N] - go on to the next line, N times, also into functions"),
-    ("stepi", "si", "stepi - not supported"),
+    ("stepi", "si", "stepi [N] - run one inner instruction, or N, also into functions"),
     ("tbreak", "t", "tbreak [[FILE:]LINE | [FILE:]FUNCTION] [\"CONDITION\"] - stop at this place once"),
-    ("trace", "", "trace off - tracing of instructions is not supported, and is always off"),
+    ("trace", "", "trace on | off - show each inner instruction before it runs, or stop that"),
     ("undisplay", "", "undisplay [N]... - show these items no longer, or none"),
     ("until", "u", "until [[FILE:]LINE | [FILE:]FUNCTION] - go on to a later line, or to this place, or until the function returns"),
     ("unwatch", "", "unwatch [N]... - delete these watchpoints, or all"),
@@ -158,6 +158,8 @@ pub(super) enum Command {
     List(List),
     /// Go on by lines, also into functions if true.
     Step(bool, Option<usize>),
+    /// The same for instructions.
+    Instruction(bool, Option<usize>),
     Option(Option<(String, Option<String>)>),
     Print(Vec<Item>),
     Printf(Vec<Argument>),
@@ -168,7 +170,8 @@ pub(super) enum Command {
     Set(Item, Constant),
     Silent,
     Source(String),
-    Traceless,
+    Trace(bool),
+    Dump(Option<String>),
     Undisplay(Ranges),
     Until(Option<Place>),
     Unwatch(Ranges),
@@ -614,9 +617,6 @@ pub(super) fn parse(line: &str, known: &Known) -> Read<Command> {
         return Err(format!("error: unknown command - `{word}', try help"));
     };
     match name {
-        "dump" | "nexti" | "stepi" => {
-            return Err(format!("error: command `{name}' is not supported"))
-        }
         "option" => return setting(rest),
         "eval" => return statements(rest),
         "display" => {
@@ -763,13 +763,16 @@ fn arguments(name: &str, words: &mut Words) -> Read<Command> {
         }),
         "next" => Command::Step(false, words.count()?),
         "step" => Command::Step(true, words.count()?),
+        "nexti" => Command::Instruction(false, words.count()?),
+        "stepi" => Command::Instruction(true, words.count()?),
+        "dump" => Command::Dump(words.next()),
         "run" => Command::Run,
         "save" => Command::Save(words.next().ok_or_else(syntax)?),
         "silent" => Command::Silent,
         "source" => Command::Source(words.next().ok_or_else(syntax)?),
         "trace" => match words.bare()?.as_deref() {
-            Some("off") => Command::Traceless,
-            Some("on") => return Err("error: command `trace on' is not supported".into()),
+            Some("off") => Command::Trace(false),
+            Some("on") => Command::Trace(true),
             _ => return Err(syntax()),
         },
         "undisplay" => Command::Undisplay(words.ranges()?),

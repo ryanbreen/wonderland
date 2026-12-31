@@ -121,7 +121,6 @@ impl Cmd {
                 | ZapLine
                 | Verbatim
                 | Spell
-                | Linter
                 | Formatter
         )
     }
@@ -409,6 +408,8 @@ pub(super) enum Menu {
     Browser,
     GoToDirectory,
     FindFile,
+    Spell,
+    Linter,
 }
 impl Menu {
     /// The menu by the names of a nanorc file.
@@ -427,6 +428,8 @@ impl Menu {
             Self::Browser => keymap::BROWSER,
             Self::GoToDirectory => keymap::GOTO_DIR,
             Self::FindFile => keymap::FIND_FILE,
+            Self::Spell => keymap::SPELL,
+            Self::Linter => keymap::LINTER,
         }
     }
 }
@@ -650,7 +653,13 @@ pub(super) fn hints(menu: Menu, o: &Config) -> Vec<Hint> {
             ("^V", "Last Line"),
             ("^T", "Go To Text"),
         ],
-        Menu::GoToDirectory => vec![("^G", "Help"), ("^C", "Cancel")],
+        Menu::Linter => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("^Y", "Previous Linter message"),
+            ("^V", "Next Linter message"),
+        ],
+        Menu::GoToDirectory | Menu::Spell => vec![("^G", "Help"), ("^C", "Cancel")],
         Menu::FindFile => vec![
             ("^G", "Help"),
             ("^C", "Cancel"),
@@ -735,7 +744,8 @@ pub(super) fn help_rows(menu: Menu, o: &Config, cols: usize) -> [view::Row; 2] {
     let mut rows = [view::Row::default(), view::Row::default()];
     let (all, count) = shown(menu, o);
     let (across, cell) = cells(menu, count, cols);
-    let key_style = o.key_style();
+    let key_style = o.style(options::Part::Key);
+    let label_style = o.style(options::Part::Function);
     for (i, (key, label)) in all.iter().take(across * 2).enumerate() {
         let start = i / 2 * cell;
         // The last pair has the rest of the line.
@@ -747,7 +757,7 @@ pub(super) fn help_rows(menu: Menu, o: &Config, cols: usize) -> [view::Row; 2] {
         let row = &mut rows[i % 2];
         let col = row.put(start, key.as_bytes(), end, key_style);
         if !label.is_empty() {
-            row.put(col + 1, label.as_bytes(), end, view::Style::PLAIN);
+            row.put(col + 1, label.as_bytes(), end, label_style);
         }
     }
     rows

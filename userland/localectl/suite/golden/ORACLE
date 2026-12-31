@@ -2,5 +2,5 @@ verb-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c7
 option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl	systemd 257.13-1~deb13u1
 too-many	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl manual: localectl status extra; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
 set-nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl manual: localectl set-locale; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
-keymap	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl manual: localectl set-keymap us; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+keymap	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl manual: localectl set-keymap us; only root sets it on Breenix	systemd 257.13-1~deb13u1
 layouts	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 localectl manual: localectl list-x11-keymap-layouts; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1

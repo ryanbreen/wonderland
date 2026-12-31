@@ -1,5 +1,5 @@
 //! Microsoft PE Format: images, and COFF object files.
-use crate::{date, le16, le32, Input, Match};
+use crate::{date, hex, le16, le32, Input, Match};
 
 /// Section "Machine Types".
 fn machine(id: u16) -> String {
@@ -41,7 +41,13 @@ pub fn image(input: &Input) -> Option<Match> {
     let coff = start.checked_add(4).and_then(|at| input.slice(at, 20));
     let Some(coff) = coff.filter(|_| signed) else {
         let old = input.slice(start, 64).and_then(|header| segmented(input, &header));
-        return old.or_else(|| {
+        let linear = || {
+            let header = input.slice(start, 20)?;
+            let (words, extensions) = linear(&header)?;
+            let words = format!("MS-DOS executable, {words}");
+            Some(Match::new(words, "application/x-dosexec").extensions(extensions))
+        };
+        return old.or_else(linear).or_else(|| {
             let answer = Match::new("MS-DOS executable, MZ for MS-DOS", "application/x-dosexec");
             Some(answer.extensions("exe/com/vlm/drv"))
         });
@@ -159,6 +165,59 @@ fn segmented(input: &Input, header: &[u8]) -> Option<Match> {
         "exe/scr"
     };
     Some(Match::new(text, "application/x-ms-ne-executable").extensions(extensions))
+}
+
+/// A linear executable without a program for MS-DOS before it.
+pub fn bare(head: &[u8]) -> Option<Match> {
+    if !head.starts_with(b"LX\0\0\0\0\0\0") {
+        return None;
+    }
+    let (words, extensions) = linear(head)?;
+    let words = words.replacen("LX", "LX executable", 1);
+    Some(Match::new(words, "application/x-lx-executable").extensions(extensions))
+}
+
+/// IBM, "LX - Linear eXecutable Module Format Description", "32-bit Linear EXE Header". The
+/// older LE, which the drivers of Windows 95 have too, starts in the same way.
+fn linear(header: &[u8]) -> Option<(String, &'static str)> {
+    let name = match header.get(..2)? {
+        b"LX" => "LX",
+        b"LE" => "LE",
+        _ => return None,
+    };
+    let (cpu, system, flags) = (le16(header, 8)?, le16(header, 10)?, le32(header, 16)?);
+    let mut text = format!("{name} for ");
+    text += &match system {
+        1 => "OS/2".to_owned(),
+        2 => "MS Windows".to_owned(),
+        3 => "MS-DOS 4.x".to_owned(),
+        4 => "MS Windows (VxD)".to_owned(),
+        _ => format!("unknown OS {}", hex(system)),
+    };
+    let (kind, extensions) = match flags & 0x38000 {
+        _ if system == 4 => ("", "vxd/pdr/mpd"),
+        0 => (" (EXE)", "exe"),
+        0x8000 => (" (DLL)", "dll"),
+        0x18000 => (" (PMDLL)", "dll"),
+        0x20000 => (" (PDD)", "sys"),
+        0x28000 => (" (VDD)", "sys"),
+        _ => (" (unknown kind)", ""),
+    };
+    text += kind;
+    text += match flags & 0x38700 {
+        0x100 => " (full screen)",
+        0x200 => " (console)",
+        0x300 => " (GUI)",
+        _ => "",
+    };
+    text += match cpu {
+        1 => ", Intel i286",
+        2 => ", Intel i386",
+        3 => ", Intel i486",
+        4 => ", Intel i586",
+        _ => ", unknown CPU",
+    };
+    Some((text, extensions))
 }
 
 /// An object starts with the COFF header and has no optional one. It lacks a
