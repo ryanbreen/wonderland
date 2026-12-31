@@ -35,16 +35,20 @@ impl Conf {
     /// The user with the name of someone from a realm. Only names of the usual realm say who
     /// someone is here, except by a rule.
     pub(crate) fn user(&self, who: &Principal) -> Option<String> {
-        let own = self.home().is_some_and(|home| home.as_bytes() == who.realm);
-        let bare = who.to_string();
-        let bare = bare
-            .strip_suffix(&format!("@{}", self.home()?))
-            .filter(|_| own);
-        if let Some(user) = bare.and_then(|name| self.user_of(name)) {
-            return Some(user.into());
+        let names = who.names.iter().map(|name| legible(name));
+        let names = names.collect::<Option<Vec<_>>>()?;
+        let realm = legible(&who.realm)?;
+        let own = self.home()? == realm;
+        if own {
+            // The names in the list are of this realm, and have none.
+            let mut listed = self.named_users().into_iter();
+            let own = |name: &str| Principal::parse(name.as_bytes()) == Some((who.names.clone(), None));
+            if let Some((_, user)) = listed.find(|(name, _)| own(name)) {
+                return Some(user.into());
+            }
         }
-        let plain = || match &who.names[..] {
-            [name] if own => String::from_utf8(name.clone()).ok(),
+        let plain = || match &names[..] {
+            [name] if own => Some((*name).to_owned()),
             _ => None,
         };
         let rules = self.of_home("auth_to_local");
@@ -54,7 +58,7 @@ impl Conf {
         rules
             .iter()
             .find_map(|rule| match rule.strip_prefix("RULE:") {
-                Some(rule) => by_rule(rule, who),
+                Some(rule) => by_rule(rule, &names, realm),
                 None if *rule == "DEFAULT" => plain(),
                 None => None,
             })
@@ -71,20 +75,25 @@ fn listed(file: fs::File, who: &Principal, uid: u32) -> Option<bool> {
     });
     let mut text = Vec::new();
     let read = good && file.take(MOST).read_to_end(&mut text).is_ok();
-    let who = who.to_string();
-    Some(
-        read && text
-            .split(|b| *b == b'\n')
-            .any(|line| line == who.as_bytes()),
-    )
+    let same = |line: &[u8]| match Principal::parse(line) {
+        Some((names, Some(realm))) => names == who.names && realm == who.realm,
+        _ => false,
+    };
+    Some(read && text.split(|b| *b == b'\n').any(same))
+}
+/// A part of a name that can decide about a user of this machine: it is a text, and all of it shows.
+/// U+FFFD stands in a file for what was no text.
+fn legible(name: &[u8]) -> Option<&str> {
+    let hidden = |c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER;
+    std::str::from_utf8(name).ok().filter(|name| !name.contains(hidden))
 }
 
 /// The name that a rule makes, such as `[2:$1;$2](.*;admin)s/;admin//`, if the rule is for a
-/// name like this.
-fn by_rule(rule: &str, who: &Principal) -> Option<String> {
-    let mut parts = Vec::with_capacity(who.names.len());
-    for name in &who.names {
-        parts.push(std::str::from_utf8(name).ok()?);
+/// name like this. A rule joins the parts of the name to one text. So none of them can have a mark
+/// in it that would look there like the end of a part.
+fn by_rule(rule: &str, parts: &[&str], realm: &str) -> Option<String> {
+    if parts.iter().any(|part| part.contains(['/', '@'])) || realm.contains(['/', '@']) {
+        return None;
     }
     let (mut name, mut rest) = match rule.strip_prefix('[') {
         None => (parts.join("/"), rule),
@@ -106,7 +115,7 @@ fn by_rule(rule: &str, who: &Principal) -> Option<String> {
                     number.push(digit);
                 }
                 name += match number.parse::<usize>().ok()? {
-                    0 => std::str::from_utf8(&who.realm).ok()?,
+                    0 => realm,
                     at => parts.get(at - 1)?,
                 };
             }

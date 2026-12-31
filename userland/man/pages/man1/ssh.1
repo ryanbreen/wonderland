@@ -342,7 +342,10 @@ GSSAPIAuthentication yes, or \-K, logs in with a ticket for the host once the co
 .IP \(bu 2
 GSSAPIKeyExchange yes has the ticket prove who the server is, so that its key does not have to be known. Then the ticket logs you in too.
 .PP
-The ticket is for host/NAME, with the name of the server as HostName has it. GSSAPITrustDns and GSSAPIServerIdentity in ssh_config(5) name another one, and
+The ticket is for host/NAME, with the name of the server as HostName has it, in small letters and without a dot at the end. A name without a dot can also get the domain
+that qualify_shortname in krb5.conf or /etc/resolv.conf names. No answer from DNS changes the name, whatever dns_canonicalize_hostname and rdns in krb5.conf say. When the server has its ticket under another
+name, GSSAPIServerIdentity in ssh_config(5) gives that one. With GSSAPITrustDns yes, DNS may name the host for a login. An exchange with a ticket still
+needs the name that you gave, and otherwise ssh checks the key of the host as always.
 GSSAPIClientIdentity picks one of several users of yours. With \-K or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you.
 .B Someone with root there can then act as you
 until it ends, so do that only for servers that you trust.

@@ -67,9 +67,16 @@ pub struct Context {
     /// proof, the first one tells where the server starts.
     next: u64,
     due: Option<u64>,
+    /// Whether the ticket has the name that was asked for.
+    pub(crate) exact: bool,
 }
 
 impl Context {
+    /// Whether the ticket is for the service and the host that were asked for, by these names. A realm
+    /// can give a ticket for a server that it knows by another name.
+    pub fn is_exact(&self) -> bool {
+        self.exact
+    }
     /// `mutual` asks the server for a proof at once. Without it, the first token with a text
     /// of the server is one.
     pub(crate) fn new(
@@ -117,6 +124,7 @@ impl Context {
             serves: false,
             next: number.into(),
             due: None,
+            exact: false,
         };
         Ok((context, frame(OPEN, &shown)))
     }
@@ -271,6 +279,7 @@ impl Context {
             proof,
             serves: true,
             due: Some(number.into()),
+            exact: false,
         }
     }
     /// The answer to the first token.

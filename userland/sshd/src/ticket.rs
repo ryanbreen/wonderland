@@ -7,19 +7,20 @@ use crate::{
     forward::{as_user, letters},
     journal::{fault, note},
     login::{Answer, Asker, Ends, Gate},
+    password::NOBODYS,
     steps::Method,
 };
 use bu_accounts::Account;
 use bu_krb5::{cache, conf::Conf, Client, Guest, Host, Principal, Ticket};
 use bu_login::session::{Secret, Status};
 use bu_ssh::{log::debug, serve::Server, ticket::Shown, Error, Line};
+use bu_sys::ScratchFile;
 use std::{
     cell::OnceCell,
     fs,
     io::{self, Write},
     net::IpAddr,
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 
@@ -139,20 +140,28 @@ impl Gate<'_> {
     }
 
     /// Have the realm say whether this is the password of the user there. None sends the caller to
-    /// the password of this machine.
-    pub(crate) fn sign_in(&self, asker: &Asker, secret: &Secret) -> Option<Held> {
+    /// the password of this machine. `status` is the account of a user who may log in with a password.
+    ///
+    /// The realm is asked about anybody, and in the same way, so that how long it takes says nothing
+    /// about this machine. Whoever would not get in with the right password is asked about with one
+    /// that is nobody's, because a right one takes the realm another question.
+    pub(crate) fn sign_in(&self, asker: &Asker, status: Option<&Status>, secret: &Secret) -> Option<Held> {
         if secret.0.is_empty() {
             return None;
         }
         let realm = self.kerberos.realm()?;
-        let client = Client::sign_in(&realm.conf, &asker.user, &secret.0, &realm.host);
+        let who = Principal::new(1, realm.conf.home()?.as_bytes(), &[asker.user.as_bytes()]);
+        let lets = |status: &Status| {
+            let account = &status.entry.account;
+            let home = Path::new(&account.home);
+            self.unlocked(status).is_ok() && realm.conf.lets(&who, &account.name, account.uid, home)
+        };
+        let may = status.is_some_and(lets);
+        let secret = if may { &secret.0[..] } else { NOBODYS };
+        let client = Client::sign_in(&realm.conf, &asker.user, secret, &realm.host);
         let client = client.map_err(|why| debug(&format!("Kerberos password: {why}"))).ok()?;
-        let cache = client.cache()?;
-        let status = crate::login::inspect(&asker.user).ok()?;
-        self.unlocked(&status).ok()?;
-        let account = status.entry.account;
-        let lets = realm.conf.lets(&cache.owner, &account.name, account.uid, Path::new(&account.home));
-        lets.then(|| Held {
+        let cache = client.cache().filter(|cache| may && cache.owner == who)?;
+        Some(Held {
             who: cache.owner.clone(),
             // The other one was only for the proof.
             tickets: cache.tickets.first().cloned().into_iter().collect(),
@@ -163,12 +172,13 @@ impl Gate<'_> {
 
 /// The file with the tickets of a session.
 pub struct Cache {
-    path: PathBuf,
+    path: String,
     who: Principal,
     account: Account,
-    /// Whether it goes with the session, and whether it follows what the client renews.
-    goes: bool,
+    /// Whether it follows what the client renews.
     follows: bool,
+    /// What removes the file at the end of this process, unless it is to stay.
+    _guard: Option<ScratchFile>,
 }
 impl Held {
     /// Write the tickets where the programs of the user find them.
@@ -177,37 +187,40 @@ impl Held {
             return None;
         }
         let make = || {
-            let name = format!("/tmp/krb5cc_{}_{}", account.uid, letters::<10>()?);
-            let cache = Cache {
-                path: name.into(),
+            let path = format!("/tmp/krb5cc_{}_{}", account.uid, letters::<10>()?);
+            let create = match config.says_yes(self.cleanup, None) {
+                true => ScratchFile::to_the_end,
+                false => ScratchFile::create,
+            };
+            let guard = as_user(account, || write(create(path.clone().into())?, &self.who, &self.tickets))?;
+            let guard = match config.says_yes(self.cleanup, None) {
+                true => Some(guard),
+                false => guard.keep().map(|()| None)?,
+            };
+            Ok(Cache {
+                path,
                 who: self.who.clone(),
                 account: account.clone(),
-                goes: config.says_yes(self.cleanup, None),
                 follows: config.says_yes("gssapistorecredentialsonrekey", None),
-            };
-            as_user(account, || write(&cache.path, &cache.who, &self.tickets))?;
-            Ok(cache)
+                _guard: guard,
+            })
         };
         let made: io::Result<_> = make();
         let said = |why| fault!("sshd: no file for the tickets of '{}': {}", account.name, bu_diag::file_error(&why));
         made.map_err(said).ok()
     }
 }
-fn write(path: &Path, who: &Principal, tickets: &[Ticket]) -> io::Result<()> {
-    let mut options = fs::File::options();
-    let mut file = options.write(true).create_new(true).mode(0o600).open(path)?;
+/// Write a new file. Half of one goes again.
+fn write((guard, mut file): (ScratchFile, fs::File), who: &Principal, tickets: &[Ticket]) -> io::Result<ScratchFile> {
     let mut bytes = cache::write(who, tickets);
     let done = file.write_all(&bytes);
     bu_sys::wipe(&mut bytes);
-    if done.is_err() {
-        let _ = fs::remove_file(path);
-    }
-    done
+    done.map(|()| guard)
 }
 impl Cache {
     /// The name as KRB5CCNAME has it.
     pub fn name(&self) -> String {
-        format!("FILE:{}", self.path.display())
+        format!("FILE:{}", self.path)
     }
     /// The client came with a new ticket. A program reads the old file or the new one.
     pub fn renew(&self, guest: Guest) {
@@ -215,20 +228,15 @@ impl Cache {
             return;
         };
         let replace = || {
-            let beside = PathBuf::from(format!("{}_{}", self.path.display(), letters::<6>()?));
-            write(&beside, &self.who, &[ticket])?;
-            fs::rename(&beside, &self.path).inspect_err(|_| drop(fs::remove_file(&beside)))
+            let beside = format!("{}_{}", self.path, letters::<6>()?);
+            let beside = write(ScratchFile::create(beside.into())?, &self.who, &[ticket])?;
+            fs::rename(beside.path(), &self.path)?;
+            // Nothing is at that name now.
+            beside.keep()
         };
         match as_user(&self.account, replace) {
             Ok(()) => debug("Rekeyed credentials stored successfully"),
-            Err(why) => fault!("sshd: {}: {}", self.path.display(), bu_diag::file_error(&why)),
-        }
-    }
-}
-impl Drop for Cache {
-    fn drop(&mut self) {
-        if self.goes {
-            let _ = as_user(&self.account, || fs::remove_file(&self.path));
+            Err(why) => fault!("sshd: {}: {}", self.path, bu_diag::file_error(&why)),
         }
     }
 }

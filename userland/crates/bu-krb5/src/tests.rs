@@ -6,7 +6,7 @@ use crate::{
     fixture::{accept, host, Realm},
     message::code,
     realm::now,
-    spnego, Ask, Client, Error, Give, Principal,
+    spnego, Ask, Client, Error, Give, Named, Principal,
 };
 use std::{
     net::UdpSocket,
@@ -93,6 +93,7 @@ fn ask(host: &str) -> Ask<'_> {
     Ask {
         service: "HTTP",
         host,
+        named: Named::Here,
         give: Give::Never,
         binding: b"",
         mutual: true,
@@ -109,7 +110,7 @@ fn a_ticket_opens_a_context() {
             let (guest, answer) = accept(&spnego::offer(&token), b"").unwrap();
             assert_eq!(guest.client, "alice@A.EXAMPLE", "{kind:?}");
             assert_eq!(guest.server, format!("{name}@A.EXAMPLE"));
-            assert!(!guest.gave && guest.bound);
+            assert!(!guest.gave && guest.bound && own.is_exact());
             spnego::finish(&mut own, &answer).unwrap();
         }
     });
@@ -420,9 +421,66 @@ fn users_of_this_machine() {
     assert_eq!(user(named, "ben").as_deref(), Some("una"));
     assert_eq!(user(named, "eve").as_deref(), Some("eve"));
     assert_eq!(user(named, "ben@B.EXAMPLE"), None);
-    // A name with the marks of others in it.
-    let odd = Principal::new(1, b"B.EXAMPLE", &[b"ben@A.EXAMPLE\n"]);
-    assert_eq!(odd.to_string(), "ben\\@A.EXAMPLE\\n@B.EXAMPLE");
+    // A name with the marks of others in it, and with bytes that do not show.
+    let odd = Principal::new(1, b"B.EXAMPLE", &[b"ben@A.EXAMPLE\n\xff\x1b\xc2\x85"]);
+    let shown = "ben\\@A.EXAMPLE\\n\\xff\\x1b\\xc2\\x85@B.EXAMPLE";
+    assert_eq!(odd.to_string(), shown);
+    assert_eq!(Principal::parse(shown.as_bytes()), None);
+    // None of these is a user, whatever the rule makes of it.
+    let any = "auth_to_local = RULE:[1:ben]\nauth_to_local = DEFAULT\n\
+               auth_to_local_names = {\nben\u{fffd} = ben\nben\\n = ben\n}";
+    let conf = format!("[libdefaults]\ndefault_realm = A.EXAMPLE\n[realms]\nA.EXAMPLE = {{\n{any}\n}}");
+    let conf = Conf::read(&conf).unwrap();
+    for name in [&b"ben\xff"[..], b"ben\0", b"ben\n", b"ben\x1b", "ben\u{fffd}".as_bytes(), b"ben@x", b"ben/x"] {
+        let who = Principal::new(1, b"A.EXAMPLE", &[name]);
+        let by_rule = conf.user(&who).filter(|user| user == "ben");
+        assert_eq!(by_rule, None, "{who}");
+    }
+    assert_eq!(conf.user(&Principal::new(1, b"A.EXAMPLE\xff", &[b"eve"])), None);
+    assert_eq!(conf.user(&person("eve")).as_deref(), Some("ben"));
+}
+#[test]
+fn names_in_files() {
+    let parse = |text: &str| {
+        let (names, realm) = Principal::parse(text.as_bytes())?;
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        Some((names.into_iter().map(text).collect::<Vec<_>>(), realm.map(text)))
+    };
+    for (text, names, realm) in [
+        ("ben", &["ben"][..], None),
+        ("host/one.a@A", &["host", "one.a"], Some("A")),
+        ("a\\/b\\@c\\\\\\n\\t\\b\\0@A\\@B", &["a/b@c\\\n\t\u{8}\0"], Some("A@B")),
+    ] {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(parse(text), Some((names, realm.map(str::to_owned))), "{text}");
+    }
+    for text in ["", "@A", "ben@", "ben/@A", "ben@A@B", "ben@A/B", "ben\\", "ben@A\\", "b\\x65n", "ben\0@A"] {
+        assert_eq!(parse(text), None, "{text:?}");
+    }
+}
+/// A server checks that the realm which said yes to a password knows this machine.
+#[test]
+fn a_realm_vouches_for_one_name_of_the_host() {
+    const KIND: Kind = Kind::Aes256Sha1;
+    let known = [("host/one.a.example", KIND), ("HTTP/one.a.example", KIND)];
+    let realm = realm("A.EXAMPLE", &known, &[]);
+    let cache = cache::read(&realm.cache("alice")).unwrap();
+    let realm = Served::new(realm);
+    let conf = format!("[realms]\nA.EXAMPLE = {{\nkdc = 127.0.0.1:{}\n}}\n", realm.port);
+    let vouches = |home: &str, names: &[&str]| {
+        let names: Vec<_> = names.iter().map(|name| (*name, KIND)).collect();
+        let mut client = Client::of(Conf::read(&conf).unwrap(), vec![cache.clone()]);
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        host(home, &names).vouches(&mut client, until).map_err(|why| why.to_string())
+    };
+    let good = ["host", "HTTP/one.a.example", "host/gone.a.example", "host/one.a.example"];
+    assert_eq!(vouches("A.EXAMPLE", &good), Ok(()));
+    let missing = "Server host/gone.a.example@A.EXAMPLE not found in Kerberos database";
+    assert_eq!(vouches("A.EXAMPLE", &good[..3]), Err(missing.into()));
+    // Whoever has the key of a web server proves nothing with it.
+    let none = "the keytab has no key for host/NAME";
+    assert_eq!(vouches("A.EXAMPLE", &good[..2]), Err(none.into()));
+    assert!(vouches("OLD.EXAMPLE", &good).is_err());
 }
 #[test]
 fn the_list_of_a_user() {
@@ -439,26 +497,38 @@ fn the_list_of_a_user() {
         conf.lets(who, "ben", uid, &home)
     };
     assert!(lets("", &ben) && !lets("", &eve));
-    let put = |text: &str, mode: u32| {
+    let put = |text: &[u8], mode: u32| {
         fs::write(&list, text).unwrap();
         fs::set_permissions(&list, fs::Permissions::from_mode(mode)).unwrap();
     };
-    put("x@Y\neve@B.EXAMPLE", 0o644);
+    put(b"x@Y\neve@B.EXAMPLE", 0o644);
     assert!(!lets("", &ben) && lets("", &eve));
     assert!(lets("k5login_authoritative = false", &ben));
     for (text, mode) in [
         ("eve@B.EXAMPLE \n", 0o644),
         ("eve\n", 0o644),
+        ("eve@B.EXAMPLE@B.EXAMPLE\neve@B.EXAMPLE\\\neve@\n\\eve@B.EXAMPLE\n", 0o644),
         ("", 0o644),
         ("eve@B.EXAMPLE\n", 0o664),
         ("eve@B.EXAMPLE\n", 0o646),
     ] {
-        put(text, mode);
+        put(text.as_bytes(), mode);
         assert!(!lets("", &ben) && !lets("", &eve), "{text:?} {mode:o}");
+    }
+    // A name with a byte that is no text, and what a page would show for it.
+    let odd = Principal::new(1, b"B.EXAMPLE", &[b"eve\xff"]);
+    let other = Principal::new(1, b"B.EXAMPLE", &["eve\u{fffd}".as_bytes()]);
+    for (line, is_odd, is_other) in [
+        (&b"eve\xff@B.EXAMPLE"[..], true, false),
+        ("eve\u{fffd}@B.EXAMPLE".as_bytes(), false, true),
+        (b"eve\\xff@B.EXAMPLE", false, false),
+    ] {
+        put(line, 0o644);
+        assert_eq!((lets("", &odd), lets("", &other)), (is_odd, is_other), "{line:?}");
     }
     fs::rename(&list, home.join("ben")).unwrap();
     fs::set_permissions(home.join("ben"), fs::Permissions::from_mode(0o600)).unwrap();
-    put("eve@B.EXAMPLE\n", 0o600);
+    put(b"eve@B.EXAMPLE\n", 0o600);
     fs::write(home.join("ben"), "ben@A.EXAMPLE\n").unwrap();
     let folder = format!("k5login_directory = {}", home.display());
     assert!(lets(&folder, &ben) && !lets(&folder, &eve));

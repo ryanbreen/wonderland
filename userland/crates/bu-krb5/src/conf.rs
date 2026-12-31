@@ -148,17 +148,18 @@ impl Conf {
         let own = realms.flat_map(|realms| realms.sections(home));
         own.flat_map(|realm| realm.texts(name)).collect()
     }
-    /// The user that the usual realm names for one of its own names.
-    pub(crate) fn user_of(&self, name: &str) -> Option<&str> {
-        let home = self.home()?;
-        let mut realms = self.0.sections("realms");
-        realms.find_map(|realms| {
-            let mut own = realms.sections(home);
-            own.find_map(|realm| {
-                let mut lists = realm.sections("auth_to_local_names");
-                lists.find_map(|list| list.texts(name).next())
-            })
-        })
+    /// The users that the usual realm names for some of its own names.
+    pub(crate) fn named_users(&self) -> Vec<(&str, &str)> {
+        let home = self.home().unwrap_or_default();
+        let realms = self.0.sections("realms");
+        let own = realms.flat_map(|realms| realms.sections(home));
+        let lists = own.flat_map(|realm| realm.sections("auth_to_local_names"));
+        let entries = lists.flat_map(|list| &list.entries);
+        let texts = entries.filter_map(|(name, value)| match value {
+            Value::Text(user) => Some((&name[..], &user[..])),
+            Value::Section(_) => None,
+        });
+        texts.collect()
     }
     /// The name of the cache that the user means.
     pub(crate) fn cache(&self) -> Result<Vec<u8>, Error> {

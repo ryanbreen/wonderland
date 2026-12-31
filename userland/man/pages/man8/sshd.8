@@ -66,14 +66,19 @@ its group may be able to read it. A keytab that is open to others is not used.
 .PP
 Somebody from the realm of this machine, which default_realm names, may log in as the user with the same name. With a file ~/.k5login, only the names in it
 may, one on each line, and it has to belong to the user or root, and to be writable by nobody else. In krb5.conf, auth_to_local, auth_to_local_names,
-k5login_directory, and k5login_authoritative change that.
+k5login_directory, and k5login_authoritative change that. A line of .k5login needs the realm too, as in una@EXAMPLE.COM, and a line that is no such name lets nobody in.
+Names are compared byte for byte. One with control characters, or with bytes that are not UTF\-8, is nobody's here unless .k5login lists it, and the log shows it with escapes such as \ex07.
 .PP
 A ticket only says who somebody is. All else holds as for a key: AllowUsers and its kin, PermitRootLogin, the shell, an account that has expired, /etc/nologin, the rules of
 PAM for accounts and sessions, and MaxAuthTries. Without PAM, a user whose password is locked does not get in with a ticket either.
 .PP
-Tickets that the user gives along go into a file of the user in /tmp, which KRB5CCNAME names in the session. It goes when the connection ends.
+Tickets that the user gives along go into a file of the user in /tmp, which KRB5CCNAME names in the session. It goes when the connection ends, also when a signal ends sshd's process for
+the connection. Only SIGKILL and a crash of the machine leave the file. It then holds the tickets, readable for the user and root, until someone removes it or /tmp is
+emptied. The tickets in it end at their own time.
 .PP
-With KerberosAuthentication yes, sshd asks the realm whether a password is right, and proves the answer with the key of the machine. The log
+With KerberosAuthentication yes, sshd asks the realm whether a password is right, and proves the answer with a key of the machine. Any host/NAME in the keytab will do, and the newest key
+is tried first. Other names in the keytab, such as HTTP/NAME, do not count for this. To refuse a password takes as long for every user and every reason: FAIL_DELAY of
+login.defs(5), or a multiple of it when the realm is slow. A module of PAM can ask for more. The log
 says why there are no logins with Kerberos, with a line for each connection that tries one.
 .PP
 sshd keeps no list of tickets that it has seen. It needs none: whoever repeats the ticket of somebody else cannot sign the connection with the key in it.

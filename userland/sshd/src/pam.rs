@@ -9,7 +9,7 @@ use crate::{
     file::{address, Config},
     journal::{fault, note},
     login::{leave, message, Answer, Asker, Failed, Gate, BANNER},
-    password::{ask, Gone},
+    password::{ask, Gone, NOBODYS},
     steps::Method,
 };
 use bu_accounts::{parse::PasswordAge, Account};
@@ -26,8 +26,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What a module gets for the answer of a user who cannot log in. Nobody can type it.
-const NOBODYS: &[u8] = b"\n\r\x7f nobody's password \n";
 /// The variables that tell modules of the connection, and of the steps that are done.
 const CONNECTION: &[u8] = b"SSH_CONNECTION";
 const STEPS: &[u8] = b"SSH_AUTH_INFO_0";
@@ -179,7 +177,6 @@ impl Pam {
     /// largest file are for what the user runs. From here on a signal that ends this process waits
     /// until the session is closed.
     pub fn open(mut self, account: &mut Account) -> (Option<Session>, Opened) {
-        watch(None);
         let ends = ENDS.map(|end| {
             let _ = signal::sigaction(end, Some(&Sigaction::counted()), None);
             caught(end)
@@ -286,7 +283,6 @@ impl Opened {
 impl Gate<'_> {
     /// Check a password that came without a question.
     pub(crate) fn ask_modules(&mut self, asker: &Asker, found: Result<Status, String>, secret: &Secret) -> Answer {
-        self.began = Some(Instant::now());
         let may_be_empty = self.config.says_yes("permitemptypasswords", Some(&asker.to));
         let Some(pam) = self.pam.as_mut().filter(|_| may_be_empty || !secret.0.is_empty()) else {
             return Answer::Bad("password".into());
@@ -309,6 +305,7 @@ impl Gate<'_> {
         };
         let mut user = User { line: Some(line), barred: found.is_err(), ..User::silent() };
         let code = pam.check(&mut user, !may_be_empty);
+        // The clock of this try begins with the last answer. How long the user typed says nothing.
         self.began = Some(user.answered);
         let (gone, texts) = (user.gone, user.texts);
         match gone {

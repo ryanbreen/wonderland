@@ -209,6 +209,41 @@ fn scratch_cleanup() -> io::Result<()> {
 }
 
 #[test]
+fn a_file_that_goes_in_each_way_to_end() -> io::Result<()> {
+    use bu_sys::signal;
+    if let Some(path) = std::env::var_os("BU_GOES") {
+        let path = std::path::PathBuf::from(path);
+        let (_file, _) = bu_sys::ScratchFile::to_the_end(path.clone())?;
+        // A program renews what is in it.
+        let new = path.with_extension("new");
+        fs::write(&new, "of another program")?;
+        fs::rename(&new, &path)?;
+        match std::env::var("BU_SIGNAL").unwrap().parse().unwrap() {
+            0 => return Ok(()),
+            sig => bu_sys::process::kill(std::process::id() as i32, sig)?,
+        }
+        panic!("the signal returned");
+    }
+    let path = std::env::temp_dir().join(format!("bu-goes-{}", std::process::id()));
+    let mut ends = vec![0, signal::SIGTERM, signal::SIGUSR1, signal::SIGVTALRM];
+    // macOS writes a report of each crash.
+    if !cfg!(target_os = "macos") {
+        ends.extend([signal::SIGABRT, signal::SIGSEGV, signal::SIGBUS]);
+    }
+    ends.extend(signal::real_time().last());
+    for sig in ends {
+        let status = Command::new(std::env::current_exe()?)
+            .env("BU_GOES", &path)
+            .env("BU_SIGNAL", sig.to_string())
+            .args(["--exact", "a_file_that_goes_in_each_way_to_end"])
+            .status()?;
+        assert_eq!(status.signal(), Some(sig).filter(|sig| *sig != 0), "{sig}");
+        assert!(!path.try_exists()?, "{sig}");
+    }
+    Ok(())
+}
+
+#[test]
 fn process_and_descriptors() -> io::Result<()> {
     if std::env::var_os("BU_CLOSED").is_some() {
         let error = bu_sys::stdout_ready().unwrap_err();

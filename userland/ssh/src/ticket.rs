@@ -1,7 +1,11 @@
 //! Kerberos: the tickets of the user, for the login and for the exchange of keys.
 use crate::{options::Plan, reach::Peer};
-use bu_krb5::{Ask, Client, Give};
-use bu_ssh::{config::shown, log, ticket::Begun};
+use bu_krb5::{Ask, Client, Error, Give, Named};
+use bu_ssh::{
+    config::shown,
+    log,
+    ticket::{Begun, Context},
+};
 use std::{
     net::IpAddr,
     time::{Duration, Instant},
@@ -10,11 +14,12 @@ use std::{
 /// Which host the tickets are for, and whose they are.
 #[derive(Clone)]
 pub struct Tickets {
-    host: String,
-    /// Whether DNS says what the host is called, and its address.
+    /// The name as the settings have it.
+    host: Vec<u8>,
+    /// Whether the user lets DNS say what the host at the address is called.
     trusts: bool,
     address: Option<IpAddr>,
-    who: Option<String>,
+    who: Option<Vec<u8>>,
     gives: bool,
 }
 impl Tickets {
@@ -22,37 +27,52 @@ impl Tickets {
         let settings = &plan.settings;
         let own = settings.some("gssapiserveridentity");
         Self {
-            host: shown(own.unwrap_or(settings.word("hostname"))),
+            host: own.unwrap_or(settings.word("hostname")).to_vec(),
             trusts: own.is_none() && settings.yes("gssapitrustdns"),
             address: peer.address.map(|address| address.ip().to_canonical()),
-            who: settings.some("gssapiclientidentity").map(shown),
+            who: settings.some("gssapiclientidentity").map(<[u8]>::to_vec),
             gives: settings.yes("gssapidelegatecredentials"),
         }
     }
-    fn client(&self) -> Result<Client, bu_krb5::Error> {
+    fn client(&self) -> Result<Client, Error> {
         Client::of_user(self.who.as_deref())
     }
-    /// Begin with a ticket for the host, or say why there is none.
+    /// Begin a login with a ticket for the host, or say why there is none. The server has shown its
+    /// key before.
     pub fn begin(&self) -> Begun {
-        const PATIENCE: Duration = Duration::from_secs(5);
-        let mut host = self.host.clone();
-        if let Some(address) = self.address.filter(|_| self.trusts) {
-            let name = bu_dns::name_of(address, PATIENCE);
-            host = name.map_or(host, |name| shown(&name));
+        let begun = self.token();
+        begun.map_err(|why| log::info(&shown(why.to_string().as_bytes()))).ok()
+    }
+    /// The same for an exchange of keys. There the ticket stands for the key of the server, which is
+    /// looked up nowhere then. So it has to be for the name that was asked for, and not for another one
+    /// that the realm has for it.
+    pub fn exchange(&self) -> Begun {
+        let begun = self.begin().filter(|(context, _)| context.is_exact());
+        if begun.is_none() {
+            log::debug("No ticket stands for the host key");
         }
+        begun
+    }
+    fn token(&self) -> Result<(Context, Vec<u8>), Error> {
+        const PATIENCE: Duration = Duration::from_secs(5);
+        let address = self.address.filter(|_| self.trusts);
+        let name = address.and_then(|address| bu_dns::name_of(address, PATIENCE));
+        let host = String::from_utf8(name.unwrap_or_else(|| self.host.clone()));
+        let host = host.map_err(|_| Error::Failed("the name of the host is not valid UTF-8".into()))?;
         if self.gives {
             log::debug("Delegating credentials");
         }
         let ask = Ask {
             service: "host",
             host: &host,
+            // A name from DNS would let whoever answers there choose the server that gets in.
+            named: Named::Here,
             give: if self.gives { Give::Always } else { Give::Never },
             binding: b"",
             mutual: true,
             until: None,
         };
-        let begun = self.client().and_then(|mut client| client.begin(&ask));
-        begun.map_err(|why| log::info(&shown(why.to_string().as_bytes()))).ok()
+        self.client()?.begin(&ask)
     }
 }
 

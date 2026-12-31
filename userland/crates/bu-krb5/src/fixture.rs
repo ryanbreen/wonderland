@@ -81,7 +81,7 @@ pub fn host(realm: &str, services: &[(&str, Kind)]) -> server::Host {
         let names: Vec<&[u8]> = name.split('/').map(str::as_bytes).collect();
         let owner = Principal::new(3, realm.as_bytes(), &names);
         let key = key(*kind, &owner.to_string());
-        crate::keytab::Entry { owner, key }
+        crate::keytab::Entry { owner, key, age: (0, 1) }
     });
     server::Host::of(entries.collect())
 }

@@ -8,7 +8,7 @@ use super::{
     transfer::{held, TIME},
     Result,
 };
-use bu_krb5::{gss::Context, Ask, Client, Error, Give};
+use bu_krb5::{gss::Context, Ask, Client, Error, Give, Named};
 use std::{sync::Mutex, time::Instant};
 
 /// The tickets, once a transfer needed them.
@@ -17,7 +17,8 @@ static TICKETS: Mutex<Option<Client>> = Mutex::new(None);
 /// Whom a sign-in is for, and how far it is.
 pub(crate) struct Entry {
     /// The first part of the server's name in its realm.
-    service: String,
+    service: Vec<u8>,
+    named: Named,
     give: Give,
     /// Whether the server has to answer the token with a proof.
     pub(crate) mutual: bool,
@@ -29,14 +30,22 @@ pub(crate) struct Entry {
 impl Entry {
     /// `name` is the option with the name of the service.
     pub(crate) fn new(opts: &Options, name: &str, usual: &str) -> Self {
-        let service = opts.get(name).map(String::from_utf8_lossy);
+        let give = match opts.get("delegation") {
+            Some(b"always") => Give::Always,
+            Some(b"policy") => Give::Policy,
+            _ => Give::Never,
+        };
+        // Nothing but the ticket says who the server is when its certificate is not checked, and one who
+        // gets the user's own ticket can do all that the user can. There no answer from DNS says for
+        // which host the ticket is.
+        let unchecked = opts.has("insecure") || opts.has("proxy-insecure");
         Self {
-            service: service.map_or(usual.into(), Into::into),
-            give: match opts.get("delegation") {
-                Some(b"always") => Give::Always,
-                Some(b"policy") => Give::Policy,
-                _ => Give::Never,
+            service: opts.get(name).unwrap_or(usual.as_bytes()).to_vec(),
+            named: match unchecked || give != Give::Never {
+                true => Named::Here,
+                false => Named::Dns,
             },
+            give,
             mutual: true,
             until: None,
             context: None,
@@ -47,13 +56,18 @@ impl Entry {
     /// is not supported ends the transfer, as the user would look for the reason elsewhere.
     pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
         let (service, give, until) = (self.service.clone(), self.give, self.until);
-        let mutual = self.mutual;
-        let (host, binding) = (String::from_utf8_lossy(host).into_owned(), binding.to_vec());
+        let (named, mutual) = (self.named, self.mutual);
+        let (host, binding) = (host.to_vec(), binding.to_vec());
         // The system looks up names for as long as it likes.
         let begun = HALT.within(until, move || {
+            let text = |name| {
+                let bad = |_| Error::Failed("the name of the server is not valid UTF-8".into());
+                std::str::from_utf8(name).map_err(bad)
+            };
             let ask = Ask {
-                service: &service,
-                host: &host,
+                service: text(&service)?,
+                host: text(&host)?,
+                named,
                 give,
                 binding: &binding,
                 mutual,

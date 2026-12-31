@@ -34,28 +34,45 @@ impl Client {
             let reply = own.exchange(realm, &question.message, until)?;
             Ok((question, reply))
         };
-        let (mut question, mut reply) = ask(None)?;
+        let (mut question, reply) = ask(None)?;
         let fault = Fault::read(&reply).map(|fault| fault.code);
-        if fault.is_none_or(|code| code == code::NEEDS_PROOF) {
-            let Some((kind, salt, more)) = message::recipe(&reply, &kinds) else {
-                return failed("the realm wants a proof that is not supported here");
-            };
-            let salt = salt.unwrap_or_else(|| [&user.realm[..], &user.names[0]].concat());
-            let Some(key) = Key::stretched(kind, password, &salt, &more) else {
-                return failed("the realm asks for a key that is too costly to make");
-            };
-            match fault {
-                Some(_) => (question, reply) = ask(Some(&key))?,
-                None => question.know(key),
-            }
+        let is_known = fault.is_none_or(|code| code == code::NEEDS_PROOF);
+        // A realm that does not know the user, or has something against them, names no key.
+        let recipe = message::recipe(&reply, &kinds).filter(|_| is_known);
+        let fits = recipe.is_some() || !is_known;
+        let recipe = recipe.or_else(|| Some((*kinds.first()?, None, Vec::new())));
+        let Some((kind, salt, more)) = recipe else {
+            return failed("krb5.conf permits no kind of encryption");
+        };
+        let salt = salt.unwrap_or_else(|| [&user.realm[..], &user.names[0]].concat());
+        let Some(key) = Key::stretched(kind, password, &salt, &more) else {
+            return failed("the realm asks for a key that is too costly to make");
+        };
+        let mut ticket = None;
+        if fault.is_none() {
+            // This realm wants no proof, and the key opens what it sent, or does not.
+            question.know(key.clone());
+            ticket = question.answer(&reply).ok();
         }
-        let ticket = question.answer(&reply)?;
+        let ticket = match ticket {
+            Some(ticket) => ticket,
+            // Each refusal takes one key and two questions, so that the time does not tell whether
+            // the realm knows the user, and whether it wants a proof from them.
+            None => {
+                let (question, reply) = ask(Some(&key))?;
+                let ticket = question.answer(&reply);
+                match fits {
+                    true => ticket?,
+                    false => return failed("the realm wants a proof that is not supported here"),
+                }
+            }
+        };
         own.caches.push(Cache {
             owner: user,
             tickets: vec![ticket],
             ..Cache::default()
         });
-        host.vouches(&mut own)?;
+        host.vouches(&mut own, until)?;
         Ok(own)
     }
     /// The first cache, which holds the tickets of someone who just signed in.

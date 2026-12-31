@@ -17,7 +17,7 @@ mod keytab;
 mod message;
 mod password;
 mod realm;
-pub use realm::{Ask, Client, Give};
+pub use realm::{Ask, Client, Give, Named};
 mod server;
 pub use server::{Denied, Guest, Host};
 pub mod spnego;
@@ -81,17 +81,25 @@ impl fmt::Display for Principal {
         escape(&self.realm, f)
     }
 }
-/// Write a name so that no part of it looks like the mark after one.
+/// Write a name for people, so that no part of it looks like the mark after one, and each byte that
+/// does not show has its number. No text of this kind is ever compared.
 fn escape(name: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    for c in String::from_utf8_lossy(name).chars() {
-        match c {
-            '/' | '@' | '\\' => write!(f, "\\{c}")?,
-            '\n' => f.write_str("\\n")?,
-            '\t' => f.write_str("\\t")?,
-            '\u{8}' => f.write_str("\\b")?,
-            '\0' => f.write_str("\\0")?,
-            c => write!(f, "{c}")?,
+    let numbers = |bytes: &[u8], f: &mut fmt::Formatter<'_>| {
+        bytes.iter().try_for_each(|byte| write!(f, "\\x{byte:02x}"))
+    };
+    for chunk in name.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '/' | '@' | '\\' => write!(f, "\\{c}")?,
+                '\n' => f.write_str("\\n")?,
+                '\t' => f.write_str("\\t")?,
+                '\u{8}' => f.write_str("\\b")?,
+                '\0' => f.write_str("\\0")?,
+                c if c.is_control() => numbers(c.encode_utf8(&mut [0; 4]).as_bytes(), f)?,
+                c => write!(f, "{c}")?,
+            }
         }
+        numbers(chunk.invalid(), f)?;
     }
     Ok(())
 }
@@ -106,26 +114,38 @@ impl Principal {
             names: names.iter().map(|name| name.to_vec()).collect(),
         }
     }
-    /// The name that a user typed, in the usual realm if it has none. A backslash takes the
-    /// meaning away from the character after it.
-    fn read(text: &str, usual: &str) -> Self {
-        let (mut parts, mut has_realm) = (vec![String::new()], false);
-        let mut rest = text.chars();
-        while let Some(c) = rest.next() {
-            match c {
-                '@' | '/' if !has_realm => {
-                    has_realm = c == '@';
-                    parts.push(String::new());
+    /// The parts of a name in a file or in a setting, and the realm if it has one. A backslash takes
+    /// the meaning away from a mark after it, and stands with `n`, `t`, `b`, and `0` for what they are
+    /// in C. A text that leaves a doubt is no name: it has a mark in its realm, an empty part, a zero
+    /// byte, or a backslash with something else after it.
+    pub fn parse(text: &[u8]) -> Option<(Vec<Vec<u8>>, Option<Vec<u8>>)> {
+        let (mut parts, mut part, mut has_realm) = (Vec::new(), Vec::new(), false);
+        let mut rest = text.iter().copied();
+        while let Some(byte) = rest.next() {
+            match byte {
+                b'@' | b'/' if has_realm => return None,
+                b'@' | b'/' => {
+                    has_realm = byte == b'@';
+                    parts.push(std::mem::take(&mut part));
                 }
-                c => {
-                    let c = if c == '\\' { rest.next() } else { Some(c) };
-                    parts.last_mut().unwrap_or(&mut String::new()).extend(c);
-                }
+                b'\\' => part.push(match rest.next()? {
+                    b'n' => b'\n',
+                    b't' => b'\t',
+                    b'b' => 8,
+                    b'0' => 0,
+                    other if other.is_ascii_alphanumeric() => return None,
+                    other => other,
+                }),
+                0 => return None,
+                byte => part.push(byte),
             }
         }
+        parts.push(part);
+        if parts.iter().any(Vec::is_empty) {
+            return None;
+        }
         let realm = if has_realm { parts.pop() } else { None };
-        let names: Vec<_> = parts.iter().map(String::as_bytes).collect();
-        Self::new(1, realm.as_deref().unwrap_or(usual).as_bytes(), &names)
+        Some((parts, realm))
     }
     /// The service that gives out tickets for `to` in the realm `at`.
     fn granting(to: &[u8], at: &[u8]) -> Self {

@@ -140,7 +140,7 @@ pub struct Gate<'a> {
     /// The last user who was refused, for btmp(5), if that does not have it yet.
     pub user: Option<String>,
     failures: u32,
-    /// When the check of the last password began.
+    /// When the last try with a password began.
     pub(crate) began: Option<Instant>,
     /// The keys that were a step of this login. One cannot be another step.
     used: Vec<Vec<u8>>,
@@ -589,7 +589,8 @@ impl<'a> Gate<'a> {
     }
 
     /// Record a try that failed. After a wrong password the client waits, and as long for a name
-    /// that is no account's.
+    /// that is no account's. A check that takes longer than that, such as one by a slow realm, ends
+    /// at the next full number of waits.
     fn refuse(&mut self, asker: &Asker, why: &str, secret: bool, method: Option<Method>) {
         let (user, peer) = (&asker.user, self.ends.peer);
         if asker.known.as_deref() != Some(why) && !["", "password"].contains(&why) {
@@ -610,10 +611,12 @@ impl<'a> Gate<'a> {
         // The check is a part of the wait, so that how long it took does not show whether there
         // is such an account, and how its password is kept.
         let wait = Duration::from_secs(LoginDefs::read(Path::new("/")).fail_delay.into());
-        let since = self.began.map_or(wait, |began| began.elapsed());
+        let since = self.began.map_or(Duration::ZERO, |began| began.elapsed());
         // The modules can want a longer one.
         let wait = self.pam.as_mut().map_or(wait, |pam| wait.max(std::mem::take(&mut pam.owed)));
-        std::thread::sleep(wait.max(LEAST).saturating_sub(since));
+        let wait = wait.max(LEAST);
+        let waits = since.as_nanos() / wait.as_nanos() + 1;
+        std::thread::sleep(wait.saturating_mul(waits.try_into().unwrap_or(u32::MAX)).saturating_sub(since));
     }
 
     /// The text of Banner, before anything else about the login.

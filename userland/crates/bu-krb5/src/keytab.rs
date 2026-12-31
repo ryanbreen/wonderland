@@ -8,6 +8,8 @@ use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
 pub struct Entry {
     pub owner: Principal,
     pub key: Key,
+    /// When it was written, and the number of the key. The newest key has the highest of both.
+    pub age: (u32, u32),
 }
 
 /// The keys in a file. Those of kinds that are not supported are left out.
@@ -29,13 +31,14 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Entry>> {
         let names = (0..count).map(|_| record.short().map(<[u8]>::to_vec));
         let names = names.collect::<Option<_>>()?;
         let kind = record.long()?;
-        // The time, and the number of the key, which the ticket shows too. Trying each key of
-        // the owner needs neither.
-        record.take(5)?;
+        let (time, number) = (record.long()?, record.take(1)?[0]);
         let sort = record.word()?;
         let bytes = record.short()?;
+        // A number above 255 stands after the key.
+        let long = record.long().filter(|number| *number != 0);
+        let age = (time, long.unwrap_or(number.into()));
         let owner = Principal { kind, realm, names };
-        entries.extend(Key::new(sort.into(), bytes).map(|key| Entry { owner, key }));
+        entries.extend(Key::new(sort.into(), bytes).map(|key| Entry { owner, key, age }));
     }
     Some(entries)
 }
@@ -116,6 +119,8 @@ fn keytabs() {
     };
     let want = ["host/one.example@A.EXAMPLE", "HTTP/x/y@A.EXAMPLE"];
     assert_eq!(names(&whole).unwrap(), want);
+    let ages: Vec<_> = read(&whole).unwrap().iter().map(|e| e.age).collect();
+    assert_eq!(ages, [(0x0102_0304, 0x107); 2]);
     for bad in [&b""[..], b"\x05\x01", b"garbage", &whole[..40]] {
         assert_eq!(names(bad), None);
     }

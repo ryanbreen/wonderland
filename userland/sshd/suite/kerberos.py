@@ -12,14 +12,16 @@ both of ours.
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import logins
-from logins import HOME, KEYS, PORT, Lab, clean, sh
+from logins import HOME, KEYS, PORT, Lab, children, clean, lives, sh
 
 SCENES = []
 REALM = "KRB.TEST"
@@ -415,6 +417,156 @@ def without(lab):
         lab.said(*LOG)
     sh("chown", "root", KEYTAB)
     KEYTAB.chmod(0o600)
+
+
+def answers(port, answer):
+    """Give each message that comes to this port over UDP to `answer`, and what that returns back."""
+    own = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    own.bind(("127.0.0.1", port))
+
+    def one(message, client):
+        reply = answer(message)
+        if reply:
+            own.sendto(reply, client)
+
+    def all_of_them():
+        while True:
+            try:
+                threading.Thread(target=one, args=own.recvfrom(1 << 16), daemon=True).start()
+            except OSError:
+                return
+    threading.Thread(target=all_of_them, daemon=True).start()
+    return own
+
+
+def name_server(message):
+    """What a false name server says: web.krb.test is another name of the server, and so is that of its address."""
+    def packed(name):
+        return b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0"
+    end = message.index(b"\0", 12) + 1
+    name, kind = message[12:end].lower(), int.from_bytes(message[end:end + 2], "big")
+    records = []
+    if name == packed("1.0.0.127.in-addr.arpa") and kind == 12:
+        records = [(name, 12, packed(HOST))]
+    elif name in (packed(HOST), packed("web.krb.test")):
+        records = [(name, 5, packed(HOST))] if name != packed(HOST) else []
+        records += [(packed(HOST), 1, bytes([127, 0, 0, 1]))] if kind == 1 else []
+    body = b"".join(own + bytes([0, kind, 0, 1, 0, 0, 0, 9]) + len(data).to_bytes(2, "big") + data for own, kind, data in records)
+    status = 0x8180 if name in (packed(HOST), packed("web.krb.test")) or records else 0x8183
+    return message[:2] + status.to_bytes(2, "big") + bytes([0, 1, 0, len(records), 0, 0, 0, 0]) + message[12:end + 4] + body
+
+
+@scene
+def resolver(lab):
+    """A name server that has the name of another host for the one that the user gave, and for its address."""
+    files = [(Path(path), Path(path).read_text()) for path in ("/etc/hosts", "/etc/resolv.conf")]
+    known = (HOME / "known").read_text()
+    server = answers(53, name_server)
+    try:
+        Path("/etc/hosts").write_text("127.0.0.9 elsewhere\n")
+        Path("/etc/resolv.conf").write_text("nameserver 127.0.0.1\noptions timeout:1 attempts:1\n")
+        key = known.splitlines()[0].split(" ", 1)[1]
+        for extra in ("dns_canonicalize_hostname = true\n    rdns = true", "dns_canonicalize_hostname = true\n    rdns = false",
+                      "dns_canonicalize_hostname = false"):
+            Path("/etc/krb5.conf").write_text(CONF.replace("    rdns = false\n", "").replace("EXTRA", f"    {extra}"))
+            lab.serve(*ON, "GSSAPIStrictAcceptorCheck no")
+            print("  krb5.conf:", " ".join(extra.split()))
+            for name, line in (("a known key", f"[web.krb.test]:{PORT} {key}\n"), ("no known key", "")):
+                (HOME / "known").write_text(line)
+                print(" ", name)
+                for more in ((), ("GSSAPITrustDns=yes",), (f"GSSAPIServerIdentity={HOST}",)):
+                    for options in (("GSSAPIAuthentication=yes",), KEX):
+                        lab.ticket("una")
+                        lab.log_in("una", options=[*options, *more, "StrictHostKeyChecking=yes"], host="web.krb.test")
+    finally:
+        server.close()
+        for path, text in files:
+            path.write_text(text)
+        (HOME / "known").write_text(known)
+        lab.conf()
+
+
+@scene
+def slow(lab):
+    """A KDC that takes longer than the wait after a wrong password: how long a refusal takes in all."""
+    def late(message):
+        time.sleep(0.7)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ask:
+            ask.connect(("127.0.0.1", 88))
+            ask.send(message)
+            return ask.recv(1 << 16)
+    # The KDC sends the others a ticket without a proof that they know the password.
+    for user in ("ben", "root", "stranger"):
+        lab.admin(f"modprinc +requires_preauth {user}")
+    server = answers(8888, late)
+    defs = Path("/etc/login.defs")
+    usual = defs.read_text()
+    # Two questions take longer than this wait, and three longer than two of them.
+    defs.write_text(f"{usual}\nFAIL_DELAY 1\n")
+    Path("/etc/krb5.conf").write_text(CONF.replace("EXTRA", "").replace("kdc = 127.0.0.1\n", "kdc = 127.0.0.1:8888\n"))
+    for lines in ([], ["KerberosOrLocalPasswd no"]):
+        for pam in (False, True):
+            lab.serve("KerberosAuthentication yes", "PermitRootLogin prohibit-password", "DenyUsers ben", *lines, pam=pam)
+            for user, password in (("una", "x"), ("ben", "ben-krb"), ("ben", "x"), ("root", "root-krb"), ("root", "x"), ("shut", "shut-krb"),
+                                   ("shut", "x"), ("stranger", "stranger-krb"), ("stranger", "x"), ("nobody-here", "x")):
+                sys.stdout, out = open(os.devnull, "w"), sys.stdout
+                status = lab.run(user, answers=[password], method="password", options=["NumberOfPasswordPrompts=1"])
+                sys.stdout = out
+                print(f"  {user} {password}: {status} after {lab.took:.1f} s")
+    server.close()
+    defs.write_text(usual)
+    lab.conf()
+
+
+@scene
+def ends(lab):
+    """What a connection leaves of the tickets that it got, however it ends."""
+    renew = "cp ${KRB5CCNAME#FILE:} /tmp/new && mv /tmp/new ${KRB5CCNAME#FILE:}"
+    for pam in (False, True):
+        lab.serve(*ON, pam=pam)
+        lab.ticket("una")
+        lab.log_in("una", renew, flags=("-K",))
+        lab.caches()
+        for number in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGUSR1", "SIGALRM", "SIGABRT", "SIGSEGV", "SIGKILL"):
+            command = [lab.ssh, "-F", "none", "-p", str(PORT), "-l", "una", "-K", "-o", "GSSAPIAuthentication=yes", "-o", "BatchMode=yes",
+                       "-o", f"UserKnownHostsFile={HOME}/known", HOST, f"{renew}; echo in; exec sleep 20"]
+            env = {"PATH": os.environ["PATH"], "HOME": "/root", "KRB5CCNAME": f"FILE:{CACHE}"}
+            with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as client:
+                client.stdout.readline()
+                below = children(lab.server.pid)
+                os.kill(below[0], getattr(signal, number))
+                print(" ", number)
+                time.sleep(0.6)
+                lab.caches()
+                client.kill()
+            for pid in below:
+                if lives(pid):
+                    os.kill(pid, signal.SIGKILL)
+            for left in Path("/tmp").glob("krb5cc*"):
+                left.unlink()
+
+
+@scene
+def keys(lab):
+    """A keytab with old names of the host and with other services, for passwords and for tickets."""
+    kept = KEYTAB.read_bytes()
+    for name in ("host/gone.krb.test", "host", "HTTP/server.krb.test"):
+        lab.admin(f"addprinc -randkey {name}")
+    lab.ticket("una")
+    for names in ((f"host/{HOST}", "HTTP/server.krb.test", "host", "host/gone.krb.test"), ("host/gone.krb.test", f"host/{HOST}"), ("HTTP/server.krb.test",)):
+        KEYTAB.unlink()
+        for name in names:
+            lab.admin(f"ktadd -norandkey -k {KEYTAB} {name}")
+        if "host/gone.krb.test" in names:
+            lab.admin("delprinc -force host/gone.krb.test")
+        print("  keytab:", *names)
+        for line in ("no", "yes"):
+            lab.serve(*ON, "KerberosAuthentication yes", "KerberosOrLocalPasswd no", f"GSSAPIStrictAcceptorCheck {line}")
+            lab.log_in("una")
+            lab.run("una", answers=["una-krb"], method="password", options=["NumberOfPasswordPrompts=1"])
+            lab.said(*LOG)
+        lab.admin("addprinc -randkey host/gone.krb.test")
+    KEYTAB.write_bytes(kept)
 
 
 @scene

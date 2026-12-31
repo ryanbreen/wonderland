@@ -32,7 +32,7 @@ use crate::{
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
-    pam::CLASSES,
+    pam::{self, CLASSES},
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
@@ -663,6 +663,9 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
         None
     });
+    if pam.is_some() {
+        pam::watch(None);
+    }
     let cache = tickets.and_then(|held| held.keep(config, &account));
     if let (Some(pam), Some(cache)) = (&mut pam, &cache) {
         pam.name_cache(&cache.name());

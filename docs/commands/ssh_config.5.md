@@ -286,13 +286,13 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes: give the server a ticket that it can use as you. It is no otherwise.
 
 - **`GSSAPIClientIdentity`**\
-  Which of your users in Kerberos to be, such as `una@EXAMPLE.COM`.
+  Which of your users in Kerberos to be, such as `una@EXAMPLE.COM`. A text that is not such a name is an error, and no ticket is used.
 
 - **`GSSAPIServerIdentity`**\
   The name of the host that the ticket is for, in the place of HostName.
 
 - **`GSSAPITrustDns`**\
-  yes: take the name that DNS has for the address of the server. It is no otherwise. Whoever can change the answers of DNS can then choose the server.
+  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then no answer from DNS chooses the name, whatever krb5.conf says. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked in any case, because GSSAPIKeyExchange takes no name from DNS.
 
 - **`GSSAPIRenewalForcesRekey`**\
   yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.

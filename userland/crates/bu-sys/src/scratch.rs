@@ -1,13 +1,14 @@
 //! Files that an error, or a signal that ends the program, removes again.
 use super::{
     set_disposition,
-    signal::{sigaction, Sigaction, SIG_DFL, SIG_IGN},
+    signal::{self, sigaction, Sigaction, SIG_DFL, SIG_IGN},
     Handler,
 };
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, CStr, CString};
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::{
     ffi::{OsStrExt, OsStringExt},
     fs::{MetadataExt, OpenOptionsExt},
@@ -21,6 +22,7 @@ extern "C" {
     fn link(old: *const c_char, new: *const c_char) -> i32;
     fn rename(old: *const c_char, new: *const c_char) -> i32;
     fn unlink(path: *const c_char) -> i32;
+    fn unlinkat(folder: i32, path: *const c_char, flags: i32) -> i32;
 }
 
 const IDLE: i32 = 0;
@@ -42,6 +44,9 @@ struct Held {
     /// The time of the last change and the length, once no descriptor holds the
     /// file. From then on a new file can get the same inode.
     settled: Option<(i64, i64, i64)>,
+    /// The folder and the name in it, of a file whose name is ours alone. What is there goes,
+    /// whoever wrote it.
+    place: Option<(File, CString)>,
 }
 impl Held {
     fn is_at(&self, path: &CStr) -> bool {
@@ -54,6 +59,15 @@ impl Held {
     /// Remove the file if it is still ours. The signal handler calls this, so it
     /// allocates nothing.
     fn remove(&self) -> io::Result<()> {
+        if let Some((folder, name)) = &self.place {
+            // SAFETY: unlinkat(2), and unlink(2) below, only read the terminated strings that self
+            // owns, and self holds the folder open.
+            let gone = checked(unsafe { unlinkat(folder.as_raw_fd(), name.as_ptr(), 0) });
+            // This process can have got other mounts since, with another folder at the path.
+            // SAFETY: as above.
+            let _ = checked(unsafe { unlink(self.path.as_ptr()) });
+            return gone;
+        }
         if self.is_at(&self.path) {
             return self.withdraw();
         }
@@ -109,6 +123,10 @@ static PATHS: Paths = Paths(UnsafeCell::new(Vec::new()));
 
 extern "C" fn terminate(sig: i32) {
     if STATE.swap(sig, Ordering::AcqRel) != IDLE {
+        if FAULTS.contains(&sig) {
+            // The instruction would fail again, for ever.
+            let _ = set_disposition(sig, SIG_DFL);
+        }
         return;
     }
     // A compressor between fork and exec inherits the handler, but must not
@@ -125,6 +143,52 @@ extern "C" fn terminate(sig: i32) {
     // raise(3) is async-signal-safe.
     crate::numbers::raise(sig);
     // The signal is normally masked until this handler returns.
+}
+
+/// The signals of an instruction that fails.
+const FAULTS: [i32; 5] = [
+    signal::SIGSEGV,
+    signal::SIGBUS,
+    signal::SIGILL,
+    signal::SIGFPE,
+    signal::SIGTRAP,
+];
+/// Those that do not end a program that says nothing about them, or that nobody can catch.
+const HARMLESS: &[i32] = &[
+    signal::SIGKILL,
+    signal::SIGSTOP,
+    signal::SIGCHLD,
+    signal::SIGCONT,
+    signal::SIGTSTP,
+    signal::SIGTTIN,
+    signal::SIGTTOU,
+    signal::SIGURG,
+    signal::SIGWINCH,
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    signal::SIGINFO,
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    signal::SIGIO,
+];
+/// Have each other signal that would end this process clean up first, too.
+fn guard_to_the_end() {
+    let more = signal::real_time();
+    // The C library keeps those between the two ranges for itself.
+    for sig in (1..32).chain(more) {
+        let mut old = Sigaction::default();
+        if HARMLESS.contains(&sig) || sigaction(sig, None, Some(&mut old)).is_err() {
+            continue;
+        }
+        // Rust's own handlers of two faults only tell of a stack that is too small.
+        if old.handler == SIG_DFL || FAULTS.contains(&sig) && old.handler != SIG_IGN {
+            let next = Sigaction {
+                handler: Handler::call(terminate),
+                // A stack for signals stays in use.
+                flags: old.flags | signal::SA_RESTART,
+                ..Sigaction::default()
+            };
+            let _ = sigaction(sig, Some(&next), None);
+        }
+    }
 }
 
 struct Edit;
@@ -231,6 +295,26 @@ impl ScratchFile {
         })
     }
 
+    /// Create a file that goes in each way in which this process can end, except SIGKILL. The name
+    /// has to be one that nobody else uses: what another program puts there in place of this file
+    /// goes as well. This is for a secret that other programs may renew.
+    pub fn to_the_end(path: PathBuf) -> io::Result<(Self, File)> {
+        let parent = path.parent().filter(|parent| *parent != Path::new(""));
+        let folder = File::open(parent.unwrap_or(Path::new(".")))?;
+        let name = CString::new(path.file_name().unwrap_or_default().as_bytes())?;
+        // The usual signals come first, so that this one adds the others.
+        edit(|_| Ok(()))?;
+        guard_to_the_end();
+        let (this, file) = Self::create(path)?;
+        edit(|paths| {
+            if let Some(i) = this.position(paths) {
+                paths[i].place = Some((folder, name));
+            }
+            Ok(())
+        })?;
+        Ok((this, file))
+    }
+
     /// Create the file as `entry`, so that a change of a directory in its
     /// path cannot redirect it. Cleanup removes it by `path`.
     pub fn create_at(entry: &crate::Entry, path: PathBuf) -> io::Result<(Self, File)> {
@@ -281,6 +365,7 @@ impl ScratchFile {
                 aside,
                 id,
                 settled: None,
+                place: None,
             });
             Ok((Self(path), file))
         })
@@ -374,6 +459,7 @@ mod tests {
             aside: name("aside"),
             id: identity(&ours).unwrap(),
             settled: None,
+            place: None,
         };
         let names = || {
             let mut names: Vec<_> = fs::read_dir(&dir)

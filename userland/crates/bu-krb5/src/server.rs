@@ -10,11 +10,11 @@ use crate::{
     gss::{self, wish, Context},
     keytab,
     message::{self, code, usage, Moment, Proof},
-    realm::{self, Client},
+    realm::{self, Client, Named},
     Error, Principal, Ticket,
 };
 use bu_cipher::der::Der;
-use std::net::IpAddr;
+use std::{net::IpAddr, time::Instant};
 
 /// The one kind of authorization data that a server may ignore (RFC 4120 section 5.2.6.1).
 const IF_RELEVANT: u32 = 1;
@@ -246,12 +246,13 @@ pub struct Host {
     skew: i64,
 }
 impl Host {
-    /// The service that is asked for as `service@host`, or any with a key for `None`.
+    /// The service that is asked for as `service@host`, or any with a key for `None`. Only the keys
+    /// of this machine are there to choose from, so its own name can come from DNS.
     pub fn new(conf: &Conf, named: Option<(&str, &str)>) -> Result<Self, Error> {
         let mut keys = keytab::load(conf)?;
         if let Some((service, host)) = named.filter(|_| !conf.on("ignore_acceptor_hostname", false))
         {
-            let names = realm::names(conf, host, realm::later());
+            let names = realm::names(conf, host, Named::Dns, realm::later());
             keys.retain(|key| match &key.owner.names[..] {
                 [own, host] => {
                     own == service.as_bytes() && names.iter().any(|n| n.as_bytes() == host)
@@ -281,22 +282,40 @@ impl Host {
     pub(crate) fn of(keys: Vec<keytab::Entry>) -> Self {
         Self { keys, skew: 300 }
     }
-    /// Whether the realm that a client got a ticket from knows a key of this service.
-    pub(crate) fn vouches(&self, client: &mut Client) -> Result<(), Error> {
-        let until = realm::later();
-        let own = &self.keys[0].owner;
-        let mut names = own.names.iter().map(|name| String::from_utf8_lossy(name));
-        let (Some(service), Some(host), None) = (names.next(), names.next(), names.next()) else {
-            return Err(Error::Failed(format!("{own} is no service of a host")));
-        };
-        let realm = String::from_utf8_lossy(&own.realm);
-        let ticket = client.ticket(0, &service, &host, Some(&realm), until)?;
-        let time = client.time(0);
-        let (_, token) = Context::new(&ticket, None, b"", time, false)?;
-        match self.accept(&token, None) {
-            Ok(_) => Ok(()),
-            Err(denied) => Err(Error::Failed(denied.to_string())),
+    /// Whether the realm that a client got a ticket from knows a key of this host. A keytab can have
+    /// old names of the host, whose keys the realm no longer knows. So each name is tried, that with the
+    /// newest key first. The keys of other services do not count: others than root may know them.
+    pub(crate) fn vouches(&self, client: &mut Client, until: Instant) -> Result<(), Error> {
+        let mut keys: Vec<_> = self.keys.iter().collect();
+        keys.sort_by_key(|key| std::cmp::Reverse(key.age));
+        let mut seen: Vec<&Principal> = Vec::new();
+        let mut trouble = None;
+        for own in keys.into_iter().map(|key| &key.owner) {
+            let [service, host] = &own.names[..] else {
+                continue;
+            };
+            if service != b"host" || seen.contains(&own) {
+                continue;
+            }
+            seen.push(own);
+            let mut vouched = || {
+                let ticket = client.ticket(0, service, host, Some(&own.realm), until)?;
+                let (_, token) = Context::new(&ticket, None, b"", client.time(0), false)?;
+                let keys = self.keys.iter().filter(|key| key.owner == *own);
+                let only = Self {
+                    keys: keys.cloned().collect(),
+                    skew: self.skew,
+                };
+                let shown = only.accept(&token, None);
+                shown.map_err(|denied| Error::Failed(denied.to_string()))
+            };
+            match vouched() {
+                Ok(_) => return Ok(()),
+                Err(error) => trouble = trouble.or(Some(error)),
+            }
         }
+        let none = || Error::Failed("the keytab has no key for host/NAME".into());
+        Err(trouble.unwrap_or_else(none))
     }
     /// Take the first token of a client at this address.
     pub fn accept(&self, token: &[u8], from: Option<IpAddr>) -> Result<(Guest, Vec<u8>), Denied> {

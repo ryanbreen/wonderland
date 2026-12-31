@@ -33,11 +33,23 @@ pub enum Give {
     Policy,
     Always,
 }
+/// Who says what a host is called in its realm. Whoever can send false answers of DNS can point it to
+/// any name, also to that of a server of theirs. So there is no usual value, and each caller says what
+/// a false name would do there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    /// The caller alone: the name is the one that it gives, whatever krb5.conf(5) says. A short one gets
+    /// the domain that the files of this machine have for it.
+    Here,
+    /// DNS too, as krb5.conf(5) has it: dns_canonicalize_hostname, and rdns.
+    Dns,
+}
 /// The server to sign in at.
 #[derive(Clone, Copy, Debug)]
 pub struct Ask<'a> {
     pub service: &'a str,
     pub host: &'a str,
+    pub named: Named,
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
@@ -62,7 +74,7 @@ impl Client {
     }
     /// The same for a user who has to read why there are none, and only the tickets of `who` if the
     /// user names someone.
-    pub fn of_user(who: Option<&str>) -> Result<Self, Error> {
+    pub fn of_user(who: Option<&[u8]>) -> Result<Self, Error> {
         let conf = Conf::load()?;
         let name = conf.cache()?;
         let mut caches = cache::find(&name, &conf).map_err(|error| match error {
@@ -73,7 +85,12 @@ impl Client {
             error => error,
         })?;
         if let Some(who) = who {
-            let who = Principal::read(who, conf.home().unwrap_or_default());
+            let Some((names, realm)) = Principal::parse(who) else {
+                let who = String::from_utf8_lossy(who);
+                return failed(format!("{who:?} is not the name of a principal"));
+            };
+            let realm = realm.unwrap_or_else(|| conf.home().unwrap_or_default().into());
+            let who = Principal { kind: 1, realm, names };
             caches.retain(|cache| cache.owner == who);
             if caches.is_empty() {
                 return failed(format!("Can't find client principal {who} in cache collection"));
@@ -103,7 +120,7 @@ impl Client {
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
         let until = ask.until.unwrap_or_else(later);
-        let names = names(&self.conf, ask.host, until);
+        let names = names(&self.conf, ask.host, ask.named, until);
         let mut trouble = None;
         for name in names {
             // The cache of the server's own realm comes first.
@@ -111,7 +128,8 @@ impl Client {
             let own =
                 |cache: &Cache| Some(&cache.owner.realm[..]) == realm.as_deref().map(str::as_bytes);
             let at = self.caches.iter().position(own).unwrap_or(0);
-            match self.ticket(at, ask.service, &name, realm.as_deref(), until) {
+            let (service, name) = (ask.service.as_bytes(), name.as_bytes());
+            match self.ticket(at, service, name, realm.as_deref().map(str::as_bytes), until) {
                 Ok(ticket) => {
                     let gift = match ask.give {
                         Give::Always => self.gift(at, until),
@@ -119,7 +137,10 @@ impl Client {
                         _ => None,
                     };
                     let time = self.time(at);
-                    return Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
+                    let begun = Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
+                    let (mut context, token) = begun?;
+                    context.exact = ticket.server.names == [service, name];
+                    return Ok((context, token));
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
             }
@@ -135,15 +156,14 @@ impl Client {
     pub(crate) fn ticket(
         &mut self,
         at: usize,
-        service: &str,
-        host: &str,
-        realm: Option<&str>,
+        service: &[u8],
+        host: &[u8],
+        realm: Option<&[u8]>,
         until: Instant,
     ) -> Result<Ticket, Error> {
         let (time, _) = self.time(at);
         let cache = &self.caches[at];
-        let realm = realm.map(str::as_bytes);
-        let mut server = Principal::new(HOST, b"", &[service.as_bytes(), host.as_bytes()]);
+        let mut server = Principal::new(HOST, b"", &[service, host]);
         let good = |ticket: &&Ticket| ticket.end > time && ticket.session().is_ok();
         let held = cache.tickets.iter().filter(good).find(|ticket| {
             let place = realm.is_none_or(|realm| ticket.server.realm == realm);
@@ -189,12 +209,11 @@ impl Client {
             let mut found = self.ask(at, &granting, &want, 0, until);
             // A realm that knows no such server may still know the one that is named like
             // the domain.
-            let domain = host
-                .split_once('.')
-                .map(|(_, domain)| domain.to_uppercase());
-            let domain = domain.filter(|domain| seen.len() == 1 && !domain.as_bytes().eq(&here));
+            let domain = host.iter().position(|b| *b == b'.');
+            let domain = domain.map(|at| host[at + 1..].to_ascii_uppercase());
+            let domain = domain.filter(|domain| seen.len() == 1 && *domain != here);
             if let (Err(_), None, None, Some(domain)) = (&found, realm, &goal, domain) {
-                let other = Principal::granting(domain.as_bytes(), &here);
+                let other = Principal::granting(&domain, &here);
                 found = self.ask(at, &granting, &other, 0, until).or(found);
             }
             let ticket = found?;
@@ -226,8 +245,10 @@ impl Client {
         let options = options | bits::CANONICALIZE | granting.flags & bits::FORWARDABLE;
         let kinds: Vec<Kind> = self.conf.kinds();
         let question = Question::new(granting, server, options, &kinds, self.time(at))?;
-        let realm = String::from_utf8_lossy(&server.realm);
-        let reply = self.exchange(&realm, &question.message, until)?;
+        let Ok(realm) = std::str::from_utf8(&server.realm) else {
+            return failed(format!("Cannot find a KDC for the realm of {server}"));
+        };
+        let reply = self.exchange(realm, &question.message, until)?;
         question.answer(&reply)
     }
     /// Send a message to a realm, and wait for its reply.
@@ -326,14 +347,35 @@ impl Client {
     }
 }
 /// The names under which a realm may know a host, in the order to try them.
-pub(crate) fn names(conf: &Conf, host: &str, until: Instant) -> Vec<String> {
+pub(crate) fn names(conf: &Conf, host: &str, named: Named, until: Instant) -> Vec<String> {
+    let look = |full: &str| resolve(host, full, until);
+    names_by(conf, host, named, look, |ip| bu_dns::name_of(ip, patience(until)))
+}
+/// The same with ways to ask for the canonical name and the addresses of the host, whose full name is
+/// given, and for the name of an address.
+fn names_by(
+    conf: &Conf,
+    host: &str,
+    named: Named,
+    look: impl FnOnce(&str) -> io::Result<(Vec<u8>, Vec<IpAddr>)>,
+    back: impl FnOnce(IpAddr) -> Option<Vec<u8>>,
+) -> Vec<String> {
     let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
     let own = || {
         let name = plain(host);
         let more = match conf.text("qualify_shortname") {
             Some(domain) => domain.to_owned(),
             None => {
-                let domain = Resolver::load(53).search.into_iter().next();
+                let files = match named {
+                    // Not what the kernel has from the network.
+                    Named::Here => {
+                        let mut files = Resolver::default();
+                        files.read(&bu_inet::config("/etc/resolv.conf").unwrap_or_default(), 53);
+                        files
+                    }
+                    Named::Dns => Resolver::load(53),
+                };
+                let domain = files.search.into_iter().next();
                 domain.map_or(String::new(), |d| String::from_utf8_lossy(&d).into())
             }
         };
@@ -343,14 +385,19 @@ pub(crate) fn names(conf: &Conf, host: &str, until: Instant) -> Vec<String> {
         }
     };
     let known = || {
-        let Ok((name, addresses)) = resolve(host, &own(), until) else {
+        let Ok((name, addresses)) = look(&own()) else {
             return own();
         };
-        let back = addresses.first().filter(|_| conf.on("rdns", true));
-        let back = back.and_then(|ip| bu_dns::name_of(*ip, patience(until)));
-        plain(&String::from_utf8_lossy(&back.unwrap_or(name)))
+        let first = addresses.first().filter(|_| conf.on("rdns", true));
+        let name = first.and_then(|ip| back(*ip)).unwrap_or(name);
+        // What is no text is no name of a host.
+        String::from_utf8(name).map_or_else(|_| own(), |name| plain(&name))
     };
-    match conf.canon() {
+    let canon = match named {
+        Named::Here => Canon::Never,
+        Named::Dns => conf.canon(),
+    };
+    match canon {
         Canon::Always => vec![known()],
         Canon::Never => vec![own()],
         Canon::Fallback => {
@@ -542,6 +589,31 @@ fn once(to: SocketAddr, tcp: bool, message: &[u8], wait: Duration) -> io::Result
             return Err(io::ErrorKind::TimedOut.into());
         }
         socket.set_read_timeout(Some(left))?;
+    }
+}
+
+/// A name server that has another name for the host, and one more for its address.
+#[test]
+fn only_who_asks_for_it_gets_a_name_from_dns() {
+    let names = |more: &str, host: &str, named| {
+        let conf = format!("[libdefaults]\nqualify_shortname = a.example\n{more}");
+        let look = |_: &str| Ok((b"alias.b.example".to_vec(), vec![IpAddr::from([192, 0, 2, 1])]));
+        let back = |_| Some(b"Address.B.example.".to_vec());
+        names_by(&Conf::read(&conf).unwrap(), host, named, look, back)
+    };
+    let own = "one.a.example";
+    for (more, of_dns) in [
+        ("", &["address.b.example"][..]),
+        ("dns_canonicalize_hostname = true\nrdns = true", &["address.b.example"]),
+        ("rdns = false", &["alias.b.example"]),
+        ("dns_canonicalize_hostname = fallback", &[own, "address.b.example"]),
+        ("dns_canonicalize_hostname = false", &[own]),
+    ] {
+        for host in ["one", "One.A.example."] {
+            assert_eq!(names(more, host, Named::Here), [own], "{more}");
+            assert_eq!(names(more, host, Named::Dns), of_dns, "{more}");
+        }
+        assert_eq!(names(more, "192.0.2.1", Named::Here), ["192.0.2.1"]);
     }
 }
 

@@ -126,7 +126,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
         let names = bu_ssh::ticket::exchanges(settings.word("gssapikexalgorithms"));
         offer.ticketed = names.unwrap_or_default();
         let tickets = tickets.clone();
-        offer.begin = Some(Box::new(move || tickets.begin()));
+        offer.begin = Some(Box::new(move || tickets.exchange()));
     }
     offer.ciphers = settings.list("ciphers");
     offer.macs = settings.list("macs");

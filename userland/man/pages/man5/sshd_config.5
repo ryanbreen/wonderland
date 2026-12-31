@@ -185,7 +185,7 @@ all addresses (yes), or on the address that the client names.
 Let users log in with a ticket of Kerberos (default no). See KERBEROS in sshd(8).
 .TP
 .B GSSAPICleanupCredentials yes|no
-Take away the tickets that a user gave to the session when the connection ends (default yes).
+Take away the tickets that a user gave to the session when the connection ends (default yes). KERBEROS in sshd(8) says when they stay all the same.
 .TP
 .B GSSAPIKexAlgorithms LIST
 The exchanges with a ticket (default gss\-group14\-sha256\-, gss\-group16\-sha512\-, gss\-nistp256\-sha256\-,
@@ -200,6 +200,7 @@ needs GSSAPIRenewalForcesRekey.
 .TP
 .B GSSAPIStrictAcceptorCheck yes|no
 Take only tickets for host/NAME with the name of this machine (default yes). With no, each key in the keytab counts, which a machine with several names needs.
+For a password, each host/NAME in the keytab counts with both.
 .TP
 .B HostCertificate FILE
 A certificate of a host key, for clients that know its authority (default none).

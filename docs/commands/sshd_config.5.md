@@ -128,7 +128,7 @@ Those with an asterisk may be in a Match block.
   Let users log in with a ticket of Kerberos (default no). See KERBEROS in [sshd(8)](sshd.md).
 
 - **`GSSAPICleanupCredentials yes|no`**\
-  Take away the tickets that a user gave to the session when the connection ends (default yes).
+  Take away the tickets that a user gave to the session when the connection ends (default yes). KERBEROS in [sshd(8)](sshd.md) says when they stay all the same.
 
 - **`GSSAPIKexAlgorithms LIST`**\
   The exchanges with a ticket (default gss-group14-sha256-, gss-group16-sha512-, gss-nistp256-sha256-, gss-curve25519-sha256-, gss-group14-sha1-, and gss-gex-sha1-). There is also gss-group1-sha1-, which is weak.
@@ -140,7 +140,7 @@ Those with an asterisk may be in a Match block.
   When a client that gave tickets comes with newer ones, put them in the place of the old (default no). The client needs GSSAPIRenewalForcesRekey.
 
 - **`GSSAPIStrictAcceptorCheck yes|no`**\
-  Take only tickets for host/NAME with the name of this machine (default yes). With no, each key in the keytab counts, which a machine with several names needs.
+  Take only tickets for host/NAME with the name of this machine (default yes). With no, each key in the keytab counts, which a machine with several names needs. For a password, each host/NAME in the keytab counts with both.
 
 - **`HostCertificate FILE`**\
   A certificate of a host key, for clients that know its authority (default none). There can be one for each key. A file that is missing, is not a certificate, or belongs to none of the host keys is named in the log and left out. sshd shows a certificate whatever its names, times, and type are, and leaves the judgment to the client.
