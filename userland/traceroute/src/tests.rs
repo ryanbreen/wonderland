@@ -2,7 +2,7 @@ use crate::{
     options::{parse, Options, Request},
     options::{Tcp, SYN},
     extensions,
-    packets::{echoed, hops_back, largest_of, meaning, ports, segment},
+    packets::{echoed, hops_back, largest_of, meaning, ports, request, request_of, segment, sequence},
     systems::origins,
     trace::Limits,
 };
@@ -42,6 +42,21 @@ fn an_answer_shortens_the_wait_of_the_others() {
     assert_eq!(next(&[None, None, None, None, ms(20), ms(900)]), 200);
     assert_eq!(next(&[None, None, None, ms(0)]), 10);
     assert_eq!(next(&[None, None, None, ms(900)]), 5000);
+}
+
+/// A router may quote no more of a packet than its first 8 bytes (RFC 792), which have no number.
+#[test]
+fn a_short_quote_tells_a_request_from_the_others() {
+    let ends = (Ipv4Addr::new(10, 0, 0, 1).into(), Ipv4Addr::new(10, 0, 9, 9).into());
+    let numbers = || (0..90).map(|at| 0x1234_ffd0 + at);
+    let find = |quote: &[u8]| request_of(quote, ends, (7000, 33434), numbers(), 5);
+    for (at, number) in numbers().enumerate() {
+        let packet = request(ends.0, ends.1, (7000, 33434), number, 5);
+        assert_eq!((find(&packet[..8]), sequence(&packet[..8], true)), (Some(at), None));
+        assert_eq!(sequence(&packet, true), Some(number));
+    }
+    let other = request(ends.0, ends.1, (7000, 33434), 7, 5);
+    assert_eq!((find(&other[..8]), find(&other[..7])), (None, None));
 }
 
 #[test]

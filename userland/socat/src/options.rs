@@ -293,7 +293,14 @@ impl Options {
                 show(name)
             ))
         };
+        let first = names.split(' ').next().unwrap_or_default();
+        // Only what counts bytes of a file or of the data can be longer than an integer of C.
+        let long = first.starts_with("seek") || matches!(first, "ftruncate" | "readbytes");
         let number = |bytes: &[u8]| match integer(bytes) {
+            Some(n) if !long && i32::try_from(n).is_err() => Err(fail(format!(
+                "parseopts(): the value of option \"{}\" is too large",
+                show(&text)
+            ))),
             Some(n) => Ok(Value::Number(n)),
             None if bytes.first().is_some_and(u8::is_ascii_digit) => Err(garbage()),
             None => Err(missing()),
@@ -325,8 +332,7 @@ impl Options {
             }
             (Count | Octal | Seconds, None) => return Err(missing()),
         };
-        self.0
-            .push((names.split(' ').next().unwrap_or_default(), parsed));
+        self.0.push((first, parsed));
         Ok(())
     }
     fn last(&self, name: &str) -> Option<&Value> {

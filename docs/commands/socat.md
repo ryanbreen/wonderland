@@ -115,13 +115,13 @@ An address is a name, arguments after colons, and options after commas. Names an
   Make a pseudo-terminal. Options: `link=file` for a symbolic link to it, `wait-slave`, `pty-interval`, `mode`, `raw`, `rawer`, and `echo=0`.
 
 - **`TCP:host:port`**, **`TCP-LISTEN:port`**\
-  Connect, or accept a client. TCP4 and TCP6 choose the version. The same two forms, and the four of datagrams below, exist for UDP.
+  Connect, or accept a client. TCP4 and TCP6 choose the version. The same two forms, and the four of datagrams below, exist for UDP. A port can also be the name of a service in services(5).
 
 - **`UDP-SENDTO`**, **`UDP-RECVFROM`**, **`UDP-RECV`**, **`UDP-DATAGRAM`**\
   Exchange packets with one address, answer the sender of one packet, only receive, or use a broadcast or multicast address.
 
 - **`SCTP:host:port`**, **`SCTP-LISTEN`**, **`DCCP`**, **`DCCP-LISTEN`**, **`UDPLITE`**\
-  The same with another protocol, where the system has it: the forms of TCP for SCTP and DCCP, and those of UDP for UDPLITE. SCTP cannot end one direction alone, so an answer to the end of the data needs `shut-none`.
+  The same with another protocol, where the system has it: the forms of TCP for SCTP and DCCP, and those of UDP for UDPLITE. SCTP cannot end one direction alone, so an answer to the end of the data needs `shut-none`. A service without a port of SCTP has the one of TCP, and one without a port of UDPLITE the one of UDP.
 
 - **`OPENSSL:host:port`**, **`OPENSSL-LISTEN:port`**\
   Connect or accept with TLS, version 1.2 or 1.3. A client checks the certificate of the server and its name, and a server the certificate of the client, against `cafile` or `capath`. `verify=0` takes any, or none. A listener needs a `cert`.
@@ -130,7 +130,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
 
 - **`INTERFACE:name`**\
-  Exchange whole frames of a network interface, with the headers of its link. Frames that this machine sends do not show. With `type=2` they come and go without the header, and `retrieve-vlan` puts the tag of a VLAN back into a frame.
+  Exchange whole frames of a network interface, with the headers of its link. Frames that this machine sends do not show. With `type=2` they come and go without the header, and `retrieve-vlan` puts the tag of a VLAN back into a frame. `promisc` and `allmulti` hold until socat ends. The other flags of netdevice(7), such as `up` or `up=0`, are set for good, and need the right to do so.
 
 - **`TUN`**, **`TUN:address/bits`**\
   Make a network interface whose packets are the data of this address. Options: `iff-up`, without which it carries nothing, `tun-name`, `tun-type=tap` for whole frames, `iff-no-pi`, `tun-device`, and the flags of netdevice(7), such as `iff-promisc`.
@@ -220,9 +220,9 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
-TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, a warning says so.
+TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS gets such a cut from socat, too.
 
-The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, and a tun-name into 15 characters.
+The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, the number of an option into 32 bits, unless it counts bytes, and a tun-name into 15 characters.
 
 With `pipes`, a program sees the end of its input at once. The reference leaves the pipe open until `-t` runs out. SIGPIPE keeps its usual action in a program, which the reference leaves ignored.
 

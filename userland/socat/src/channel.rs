@@ -62,8 +62,12 @@ impl Datagram {
                 .recv_from(buf)
                 .map(|(n, from)| (n, super::socket::Local::of(&from).map(Peer::Unix))),
             Self::Raw(s) => {
-                let (size, from) = s.recv_from(buf)?;
-                let size = if from.is_ipv4() { beheaded(buf, size) } else { size };
+                // The room is for the data, and the header of IPv4 comes ahead of them.
+                let mut whole = vec![0; buf.len() + 60];
+                let (size, from) = s.recv_from(&mut whole)?;
+                let size = if from.is_ipv4() { beheaded(&mut whole, size) } else { size };
+                let size = size.min(buf.len());
+                buf[..size].copy_from_slice(&whole[..size]);
                 Ok((size, Some(Peer::Udp(from))))
             }
             Self::Any { fd, tagged } => {
@@ -381,6 +385,14 @@ impl Writer {
             if let Ok(copy) = way.fd().try_clone_to_owned() {
                 let _ = TcpStream::from(copy).shutdown(Shutdown::Both);
             }
+        }
+    }
+    /// The data ended where someone may have cut the rest off. A peer behind TLS does not hear
+    /// that this was all.
+    pub fn cut(&mut self) {
+        match (self.shut, &self.way) {
+            (Shut::Down | Shut::Close(_), Some(Way::Secure(_, own))) => own.borrow_mut().cut(),
+            _ => self.finish(),
         }
     }
     /// The data has ended.

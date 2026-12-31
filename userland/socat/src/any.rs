@@ -492,9 +492,30 @@ pub(super) fn interface(ctx: &mut Context, a: &Address, way: Use) -> Result<End>
         kind: 3,
         protocol: ALL.into(),
     };
-    let index = interface_index(&a.words[0])?;
+    let name = &a.words[0];
+    let index = interface_index(name)?;
     let fd = shape.open(o)?;
     set_options(fd.as_fd(), o, Stage::Client)?;
+    let failed = |e: io::Error| {
+        fail(format!("interface \"{}\": {}", show(name), bu_inet::reason(&e)))
+    };
+    let mut others = FLAGS.to_vec();
+    // PACKET_MR_PROMISC and PACKET_MR_ALLMULTI of packet(7) end with the socket, so an interface
+    // that others use does not stay that way.
+    for (option, kind) in [("iff-promisc", 1u16), ("iff-allmulti", 2)] {
+        if o.on(option) {
+            others.retain(|(name, _)| *name != option);
+            let mut wish = [0; 16];
+            wish[..4].copy_from_slice(&index.to_ne_bytes());
+            wish[4..6].copy_from_slice(&kind.to_ne_bytes());
+            // PACKET_ADD_MEMBERSHIP of SOL_PACKET.
+            bu_sys::socket::set_bytes(fd.as_fd(), 263, 1, &wish).map_err(failed)?;
+        }
+    }
+    if others.iter().any(|(option, _)| o.number(option).is_some()) {
+        let mut net = Net::open().map_err(failed)?;
+        set_flags(&mut net, name, o, &others).map_err(failed)?;
+    }
     // struct sockaddr_ll after its family: the protocol, the number of the interface, and
     // nothing yet about its hardware.
     let mut bytes = [0; 18];
@@ -539,6 +560,23 @@ const FLAGS: &[(&str, u16)] = &[
     ("iff-portsel", 1 << 13),
     ("iff-automedia", 1 << 14),
 ];
+
+/// Set and clear the FLAGS of an interface that the options name.
+fn set_flags(net: &mut Net, name: &[u8], o: &Options, flags: &[(&str, u16)]) -> io::Result<()> {
+    let before = net.flags(name)?;
+    let mut after = before;
+    for (option, bit) in flags {
+        match o.number(option) {
+            Some(0) => after &= !bit,
+            Some(_) => after |= bit,
+            None => {}
+        }
+    }
+    match after == before {
+        true => Ok(()),
+        false => net.set_flags(name, after),
+    }
+}
 
 /// ADDRESS/BITS of an interface.
 fn network(text: &[u8]) -> Result<(Ipv4Addr, Ipv4Addr)> {
@@ -591,18 +629,7 @@ pub(super) fn tunnel(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     if let Some((address, mask)) = network {
         net.set_address(&name, address.into(), Some(mask.into())).map_err(failed)?;
     }
-    let mut flags = net.flags(&name).map_err(failed)?;
-    let before = flags;
-    for (option, bit) in FLAGS {
-        match o.number(option) {
-            Some(0) => flags &= !bit,
-            Some(_) => flags |= bit,
-            None => {}
-        }
-    }
-    if flags != before {
-        net.set_flags(&name, flags).map_err(failed)?;
-    }
+    set_flags(&mut net, &name, o, FLAGS).map_err(failed)?;
     let file = device.into_file();
     let mut end = End::default();
     if way.writing {

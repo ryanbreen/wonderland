@@ -118,7 +118,9 @@ and
 .TP
 .BR TCP:\fIhost\fR:\fIport\fR ", " TCP-LISTEN:\fIport\fR
 Connect, or accept a client. TCP4 and TCP6 choose the version. The same
-two forms, and the four of datagrams below, exist for UDP.
+two forms, and the four of datagrams below, exist for UDP. A port can also be
+the name of a service in
+.BR services (5).
 .TP
 .BR UDP-SENDTO ", " UDP-RECVFROM ", " UDP-RECV ", " UDP-DATAGRAM
 Exchange packets with one address, answer the sender of one packet, only
@@ -129,6 +131,8 @@ The same with another protocol, where the system has it: the forms of TCP for
 SCTP and DCCP, and those of UDP for UDPLITE. SCTP cannot end one direction
 alone, so an answer to the end of the data needs
 .BR shut-none .
+A service without a port of SCTP has the one of TCP, and one without a port of
+UDPLITE the one of UDP.
 .TP
 .BR OPENSSL:\fIhost\fR:\fIport\fR ", " OPENSSL-LISTEN:\fIport\fR
 Connect or accept with TLS, version 1.2 or 1.3. A client checks the
@@ -151,6 +155,16 @@ Frames that this machine sends do not show. With
 they come and go without the header, and
 .B retrieve-vlan
 puts the tag of a VLAN back into a frame.
+.B promisc
+and
+.B allmulti
+hold until socat ends. The other flags of
+.BR netdevice (7),
+such as
+.B up
+or
+.BR up=0 ,
+are set for good, and need the right to do so.
 .TP
 .BR TUN ", " TUN:\fIaddress\fR/\fIbits\fR
 Make a network interface whose packets are the data of this address. Options:
@@ -280,11 +294,13 @@ Linux.
 TLS has no versions before 1.2, and no ciphers without encryption or without a
 certificate. A certificate that has a list of names is not also known by its
 common name. When the other side closes the connection before it ends TLS,
-which someone in between can also do, a warning says so.
+which someone in between can also do, what came is handed on, and the status is
+1 with a message. A peer behind TLS gets such a cut from socat, too.
 .PP
 The value of a socket option that is set by number has at most four bytes, but
 for the few whose longer value is known to be plain data. A number in data has
-to fit into its type, and a tun-name into 15 characters.
+to fit into its type, the number of an option into 32 bits, unless it counts
+bytes, and a tun-name into 15 characters.
 .PP
 With
 .BR pipes ,

@@ -617,7 +617,10 @@ impl Show {
         let size = p.size(at)?;
         at += 2;
         if size == 0 && at == p.len {
-            self.o.s("\n\t  End-of-Rib Marker (empty NLRI)");
+            // One that only takes routes back is none (RFC 4724 section 2).
+            if gone == 0 {
+                self.o.s("\n\t  End-of-Rib Marker (empty NLRI)");
+            }
             return Ok(());
         }
         if size > 0 {
@@ -750,11 +753,17 @@ impl Show {
                 self.o.ip4(p.array(at)?);
             }
             8 => {
+                let mut named = false;
                 for at in (0..p.len).step_by(4) {
                     let value = p.u32(at)?;
-                    match name_of(COMMUNITIES, value) {
+                    let name = name_of(COMMUNITIES, value);
+                    let after_name = std::mem::replace(&mut named, name.is_some());
+                    match name {
                         Some(name) => self.o.s(name),
                         None => {
+                            if after_name {
+                                self.o.s(", ");
+                            }
                             say!(self, "{}:{}", value >> 16, value & 0xffff);
                             if at + 4 < p.len {
                                 self.o.s(", ");
@@ -1063,11 +1072,22 @@ impl Show {
         Ok(())
     }
 
+    /// Where the routes lead. The length says which address it is, as routes of IPv4 can lead over
+    /// IPv6 (RFC 8950 section 3), and the other way around (RFC 4798). Behind an address of IPv6
+    /// can be the one of its link.
     fn bgp_next_hops(&mut self, kind: Routes, p: Part<'_>) -> Done {
         let (address, private) = match kind {
             Routes::Plain(a) | Routes::Labeled(a) => (a, false),
             Routes::Private(a) => (a, true),
             _ => (Address::Four, false),
+        };
+        let (address, private) = match (address, p.len) {
+            (Address::Osi, _) => (address, private),
+            (_, 4) if !private => (Address::Four, false),
+            (_, 16 | 32) => (Address::Six, false),
+            (_, 12) if private => (Address::Four, true),
+            (_, 24 | 48) if private => (Address::Six, true),
+            _ => (address, private),
         };
         let mark = if private { 8 } else { 0 };
         let mut at = 0;

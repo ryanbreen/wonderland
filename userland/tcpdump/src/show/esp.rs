@@ -5,7 +5,12 @@ use super::{
     *,
 };
 use bu_cipher::{aes::Aes, des::Triple};
-use std::{ffi::OsStr, fs::File, io::Read, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::{self, Read},
+    os::unix::ffi::OsStrExt,
+};
 
 /// The most that is read of a file with keys.
 const FILE: u64 = 1 << 20;
@@ -35,21 +40,46 @@ struct Key {
     check: usize,
 }
 
-/// What `-E` said. It is read when the first such packet comes, after root's rights were given up.
+/// What `-E` said, and the files that it names, which only root may be able to read. What is wrong
+/// with them is told when the first such packet comes.
 #[derive(Default)]
 pub struct Keys {
     text: Vec<u8>,
+    /// Of each part that names one, in their order.
+    files: Vec<io::Result<Vec<u8>>>,
     list: Vec<Key>,
 }
 impl Drop for Keys {
     fn drop(&mut self) {
         bu_sys::wipe(&mut self.text);
+        for file in self.files.iter_mut().flatten() {
+            bu_sys::wipe(file);
+        }
     }
 }
+fn parts(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split(|b| matches!(b, b',' | b'\n'))
+}
+/// The name in a part of `-E` that has one.
+fn file(part: &[u8]) -> Option<&OsStr> {
+    part.strip_prefix(b"file ").map(|name| OsStr::from_bytes(name.trim_ascii()))
+}
+fn load(name: &OsStr) -> io::Result<Vec<u8>> {
+    let mut all = Vec::new();
+    let read = File::open(name).and_then(|f| f.take(FILE).read_to_end(&mut all));
+    if let Err(e) = read {
+        bu_sys::wipe(&mut all);
+        return Err(e);
+    }
+    Ok(all)
+}
 impl Keys {
+    /// Read the files. This comes ahead of the end of root's rights.
     pub fn new(text: &OsStr) -> Self {
+        let text = text.as_bytes().to_vec();
         Keys {
-            text: text.as_bytes().to_vec(),
+            files: parts(&text).filter_map(file).map(load).collect(),
+            text,
             list: Vec::new(),
         }
     }
@@ -57,25 +87,26 @@ impl Keys {
     /// What it says about wrong keys never has a word of them in it. An error ends the program.
     fn read(&mut self) -> Result<(), (u8, String)> {
         let mut text = std::mem::take(&mut self.text);
+        let mut files = std::mem::take(&mut self.files).into_iter();
         let mut done = Ok(());
-        for (number, part) in text.split(|b| matches!(b, b',' | b'\n')).enumerate() {
+        for (number, part) in parts(&text).enumerate() {
             let where_ = format!("-E, key {}", number + 1);
-            if let Some(name) = part.strip_prefix(b"file ") {
-                let name = OsStr::from_bytes(name.trim_ascii());
+            if let Some((name, all)) = file(part).zip(files.next()) {
                 let shown = bu_diag::option_value(name);
-                let mut all = Vec::new();
-                let read = File::open(name).and_then(|f| f.take(FILE).read_to_end(&mut all));
-                if let Err(e) = read {
-                    let why = bu_sys::errno::reason(&e);
-                    done = Err((13, format!("can't open {shown}: {why}")));
-                } else {
-                    for (number, line) in all.split(|b| *b == b'\n').enumerate() {
-                        if !line.starts_with(b"#") && done.is_ok() {
-                            done = self.add(line, &format!("{shown}, line {}", number + 1));
+                match all {
+                    Err(e) => {
+                        let why = bu_sys::errno::reason(&e);
+                        done = Err((13, format!("can't open {shown}: {why}")));
+                    }
+                    Ok(mut all) => {
+                        for (number, line) in all.split(|b| *b == b'\n').enumerate() {
+                            if !line.starts_with(b"#") && done.is_ok() {
+                                done = self.add(line, &format!("{shown}, line {}", number + 1));
+                            }
                         }
+                        bu_sys::wipe(&mut all);
                     }
                 }
-                bu_sys::wipe(&mut all);
             } else {
                 done = self.add(part, &where_);
             }
@@ -84,6 +115,9 @@ impl Keys {
             }
         }
         bu_sys::wipe(&mut text);
+        for mut rest in files.flatten() {
+            bu_sys::wipe(&mut rest);
+        }
         done
     }
 
@@ -157,7 +191,7 @@ impl Keys {
         };
         bu_sys::wipe(&mut key);
         let Some(cipher) = cipher else {
-            return warn(&format!("the secret has {size} bytes, and not {long}"));
+            return warn(&format!("the secret has {long} bytes, and not {size}"));
         };
         self.list.push(Key {
             whose,

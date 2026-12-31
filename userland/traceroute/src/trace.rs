@@ -384,7 +384,7 @@ impl<'a> Trace<'a> {
         }
         if !self.gateways.is_empty() && six {
             // IPV6_RTHDR of RFC 3542.
-            let option = if cfg!(target_os = "freebsd") { 51 } else { 57 };
+            let option = if LINUX { 57 } else { 51 };
             write(41, option, &self.gateways, "IPV6_RTHDR")?;
         } else if !self.gateways.is_empty() {
             socket.send_options(&self.gateways).map_err(call("IP_OPTIONS"))?;
@@ -672,10 +672,8 @@ impl<'a> Trace<'a> {
         // The probe that an error quotes, from the header after IP's on.
         let asked = |data: &[u8]| match method {
             Method::Icmp => self.find(packets::echoed(data, six, false)?),
-            Method::Tcp | Method::Dccp => {
-                let sequence = packets::sequence(data, method == Method::Dccp)?;
-                self.segment(packets::ports(data)?, Some(sequence))
-            }
+            Method::Tcp => self.segment(packets::ports(data)?, Some(packets::sequence(data, false)?)),
+            Method::Dccp => self.request(data),
             // One is on the way at a time.
             Method::Raw => self.latest(),
             _ => self.find(packets::ports(data)?),
@@ -750,6 +748,23 @@ impl<'a> Trace<'a> {
         let at = sequence.wrapping_sub(self.sequence) as usize;
         let probe = self.probes.get(at)?;
         (probe.key == key && matches!(probe.state, State::Under)).then_some(at)
+    }
+
+    /// The DCCP probe that starts as DATA. A router need not quote more than 8 bytes of it, which
+    /// are the ports and the checksum, and the number comes behind them.
+    fn request(&self, data: &[u8]) -> Option<usize> {
+        let key = packets::ports(data)?;
+        let sequence = packets::sequence(data, true);
+        if sequence.is_some() || self.o.from_port == 0 {
+            return self.segment(key, sequence);
+        }
+        let ends = (self.own, self.target.ip());
+        let numbers = (0..self.probes.len()).map(|at| self.sequence.wrapping_add(at as u32));
+        match packets::request_of(data, ends, key, numbers, self.o.details.service) {
+            Some(at) => self.segment(key, Some(self.sequence.wrapping_add(at as u32))),
+            // Someone on the way has changed it, and only one is on the way at a time.
+            None => self.find(key),
+        }
     }
 
     fn answer(&mut self, Found { at, message, note, largest }: Found) {

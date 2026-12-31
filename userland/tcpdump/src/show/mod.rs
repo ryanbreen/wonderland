@@ -471,6 +471,98 @@ mod tests {
             .collect()
     }
 
+    /// The text of DATA from this port over UDP or, for BGP, over TCP.
+    fn shown(port: u16, data: &[u8]) -> String {
+        let mut inner = [port.to_be_bytes(), 40000u16.to_be_bytes()].concat();
+        let protocol = if port == 179 {
+            inner.extend([0, 0, 0, 1, 0, 0, 0, 1, 0x50, 0x18, 0, 0, 0, 0, 0, 0]);
+            6
+        } else {
+            inner.extend((data.len() as u16 + 8).to_be_bytes());
+            inner.extend([0; 2]);
+            17
+        };
+        inner.extend(data);
+        let mut whole = vec![0x45, 0];
+        whole.extend((inner.len() as u16 + 20).to_be_bytes());
+        whole.extend([0, 0, 0, 0, 64, protocol, 0, 0, 192, 0, 2, 1, 192, 0, 2, 2]);
+        whole.extend(inner);
+        let opt = Options { verbose: 1, numeric: 1, ..Options::default() };
+        let stamp = Stamp::new(1, false, None);
+        let mut show = Show::new(opt, stamp, Lookup::default(), Keys::default());
+        let (seconds, fraction, length) = (0, 0, whole.len());
+        show.packet(101, &Packet { seconds, fraction, length, data: &whole });
+        String::from_utf8(show.o.0).unwrap()
+    }
+    /// An update of BGP (RFC 4271 section 4.3) with the routes that go, and an attribute.
+    fn update(gone: &[u8], kind: u8, value: &[u8]) -> String {
+        let mut rest = (gone.len() as u16).to_be_bytes().to_vec();
+        rest.extend(gone);
+        if value.is_empty() {
+            rest.extend([0; 2]);
+        } else {
+            rest.extend((value.len() as u16 + 3).to_be_bytes());
+            rest.extend([0xc0, kind, value.len() as u8]);
+            rest.extend(value);
+        }
+        let mut all = vec![0xff; 16];
+        all.extend((rest.len() as u16 + 19).to_be_bytes());
+        all.push(2);
+        all.extend(rest);
+        shown(179, &all)
+    }
+
+    #[test]
+    fn only_an_empty_update_ends_a_table() {
+        assert!(update(&[], 0, &[]).contains("End-of-Rib"));
+        let gone = update(&[24, 192, 0, 2], 0, &[]);
+        assert!(gone.contains("192.0.2.0/24") && !gone.contains("End-of-Rib"), "{gone}");
+    }
+
+    /// RFC 8950 section 3 and RFC 4364 section 4.3.2.
+    #[test]
+    fn the_length_of_a_next_hop_says_its_family() {
+        let (four, six) = (&[10, 0, 0, 1][..], &[&[0x20, 1, 0xd, 0xb8][..], &[0; 11], &[1]].concat()[..]);
+        let near = &[&[0xfe, 0x80][..], &[0; 13], &[1]].concat()[..];
+        let none = &[0; 8][..];
+        for (family, kind, hop, wanted) in [
+            (1, 1, vec![four], "nexthop: 10.0.0.1, nh-length: 4,"),
+            (1, 1, vec![six], "nexthop: 2001:db8::1, nh-length: 16,"),
+            (1, 1, vec![six, near], "nexthop: 2001:db8::1, fe80::1, nh-length: 32,"),
+            (2, 1, vec![four], "nexthop: 10.0.0.1, nh-length: 4,"),
+            (2, 1, vec![six], "nexthop: 2001:db8::1, nh-length: 16,"),
+            (1, 128, vec![none, four], "nexthop: RD: 0:0 (= 0.0.0.0), 10.0.0.1, nh-length: 12,"),
+            (1, 128, vec![none, six], "nexthop: RD: 0:0 (= 0.0.0.0), 2001:db8::1, nh-length: 24,"),
+            (2, 128, vec![none, four], "nexthop: RD: 0:0 (= 0.0.0.0), 10.0.0.1, nh-length: 12,"),
+        ] {
+            let hop = hop.concat();
+            let value = [&[0, family, kind, hop.len() as u8][..], &hop, &[0]].concat();
+            let text = update(&[], 14, &value);
+            assert!(text.contains(wanted), "{text}");
+        }
+    }
+
+    #[test]
+    fn communities_have_something_between_them() {
+        let (number, name) = ([0xfd, 0xe8, 0, 1], [0xff, 0xff, 0xff, 1]);
+        for (values, wanted) in [
+            ([name, number, number], " NO_EXPORT, 65000:1, 65000:1"),
+            ([number, name, name], "65000:1,  NO_EXPORT NO_EXPORT"),
+            ([name, name, number], " NO_EXPORT NO_EXPORT, 65000:1"),
+        ] {
+            let text = update(&[], 8, &values.concat());
+            assert!(text.contains(wanted), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_message_of_kerberos_has_its_version() {
+        for (first, wanted) in [(0x6a, " v5"), (0x6b, " v5"), (0x6c, " v5"), (0x6d, " v5"), (4, " v4"), (0x30, "")] {
+            let text = shown(88, &[first, 0x81, 0x10]);
+            assert!(text.contains(&format!("kerberos{wanted}\n")), "{text}");
+        }
+    }
+
     /// Whatever stands in a packet, or is missing from it, its text comes to an end, and is not
     /// far longer than that of a whole one.
     #[test]

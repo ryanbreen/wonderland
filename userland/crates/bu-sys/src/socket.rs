@@ -234,12 +234,13 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
 
 /// The options whose value can be longer than four bytes and holds no address in memory:
 /// IP_OPTIONS, IP_MULTICAST_IF, SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and
-/// IPV6_RTHDR of RFC 3542, whose value is the routing header itself, and the first three of ip(4)
-/// and setsockopt(2) on FreeBSD and macOS.
+/// IPV6_RTHDR of RFC 3542, whose value is the routing header itself, and PACKET_ADD_MEMBERSHIP of
+/// packet(7), and the first three and the routing header of ip(4), setsockopt(2), and ip6(4) on
+/// FreeBSD and macOS.
 const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    &[(0, 4), (0, 32), (1, 13), (1, 25), (41, 57)]
+    &[(0, 4), (0, 32), (1, 13), (1, 25), (41, 57), (263, 1)]
 } else {
-    &[(0, 1), (0, 9), (0xffff, 0x80)]
+    &[(0, 1), (0, 9), (0xffff, 0x80), (41, 51)]
 };
 /// The length of an integer. An address is longer on every system that this crate knows.
 const SHORT: usize = 4;

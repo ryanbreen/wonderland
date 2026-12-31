@@ -16,6 +16,7 @@ use std::{
         unix::{ffi::OsStrExt, process::CommandExt},
     },
     process::{Command, ExitCode},
+    time::Duration,
 };
 
 const NAME: &str = "rsync-ssl";
@@ -70,8 +71,17 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     let status = if error.kind() == ErrorKind::NotFound { 127 } else { 126 };
     diag.error(format!("cannot start rsync: {}", bu_inet::reason(&error)), status)
 }
+/// As rsync reads its arguments: two colons behind a host, and a slash ahead of them makes it the name of a file here.
 fn names_daemon(arg: &[u8]) -> bool {
-    arg.starts_with(b"rsync://") || !arg.starts_with(b"-") && arg.windows(2).any(|two| two == b"::")
+    if arg.starts_with(b"-") {
+        return false;
+    }
+    let user = arg.iter().position(|b| *b == b'@').map_or(0, |at| at + 1);
+    // The address of a host can have colons of its own.
+    let last = if arg.get(user) == Some(&b'[') { b']' } else { b':' };
+    let end = arg.iter().skip(user).position(|b| *b == last).map(|at| user + at + usize::from(last == b']'));
+    let named = end.is_some_and(|end| arg[end..].starts_with(b"::") && !arg[..end].contains(&b'/'));
+    named || arg.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"rsync://"))
 }
 /// The option that makes OWN the remote shell. rsync parts it at spaces, and knows quotes, which stand
 /// for themselves when they are doubled.
@@ -180,10 +190,23 @@ impl Waiting {
 struct Wire {
     stream: TcpStream,
     out: Waiting,
+    /// The server takes nothing more. What it said before that can still be read.
+    shut: bool,
+}
+impl Wire {
+    fn new(stream: TcpStream) -> Self {
+        Self { stream, out: Waiting::default(), shut: false }
+    }
+    fn push(&mut self) {
+        self.shut |= self.out.send(&mut self.stream).is_err();
+        if self.shut {
+            self.out = Waiting::default();
+        }
+    }
 }
 impl Read for Wire {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.out.send(&mut self.stream)?;
+        self.push();
         self.stream.read(buffer)
     }
 }
@@ -203,7 +226,7 @@ impl Write for Wire {
 impl Drop for Wire {
     /// The alert about a handshake that failed still goes out.
     fn drop(&mut self) {
-        let _ = self.out.send(&mut self.stream);
+        self.push();
     }
 }
 
@@ -235,8 +258,7 @@ fn carry(host: &[u8]) -> Result<()> {
         unnamed: terms.unnamed || terms.anyone,
         ..Settings::default()
     };
-    let wire = Wire { stream, out: Waiting::default() };
-    let mut client = Client::connect(wire, host, &settings).map_err(failed)?;
+    let mut client = Client::connect(Wire::new(stream), host, &settings).map_err(failed)?;
     client.get_ref().stream.set_nonblocking(true).map_err(failed)?;
     relay(&mut client).map_err(failed)
 }
@@ -247,64 +269,79 @@ fn relay(client: &mut Client<Wire>) -> io::Result<()> {
     bu_sys::nonblocking(output.as_fd())?;
     let mut back = Waiting::default();
     let mut buffer = vec![0; BLOCK];
-    let mut over = false;
+    // How the server ended, whether rsync has ended what it says, and whether it reads nothing more.
+    let (mut end, mut said, mut deaf) = (None, false, false);
     loop {
-        while !over && back.len() < ROOM {
+        let mut more = false;
+        while end.is_none() && back.len() < ROOM && !more {
             match client.read(&mut buffer) {
-                Ok(0) => over = true,
+                Ok(0) => end = Some(Ok(())),
+                // A server that goes on for ever may not keep it from what rsync still says.
+                Ok(_) if deaf => more = true,
                 Ok(size) => back.data.extend(&buffer[..size]),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) => {
-                    // What came ahead of it is still for rsync.
-                    let _ = back.send(&mut output);
-                    return Err(e);
-                }
+                Err(e) => end = Some(Err(e)),
             }
         }
-        back.send(&mut output)?;
-        let wire = client.get_mut();
-        wire.out.send(&mut wire.stream)?;
-        if over && back.len() == 0 {
-            return Ok(());
+        match back.send(&mut output) {
+            Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) => deaf = true,
+            result => result?,
         }
-        let takes = !over && wire.out.len() < ROOM;
-        let mut fds = [
-            Ready::new(wire.stream.as_fd(), !over && back.len() < ROOM, wire.out.len() > 0),
-            Ready::new(output.as_fd(), false, back.len() > 0),
-            Ready::new(input.as_fd(), takes, false),
-        ];
-        // A side that has ended is told of even if nobody asks, so only those that are asked for are looked at.
-        let count = if takes { 3 } else { 2 };
-        match wait_ready(&mut fds[..count], None) {
+        if deaf {
+            back = Waiting::default();
+        }
+        let wire = client.get_mut();
+        wire.push();
+        // What came ahead of an error is still for rsync.
+        if let Some(end) = end.take_if(|_| back.len() == 0) {
+            return end;
+        }
+        if said && deaf {
+            return farewell(wire);
+        }
+        let takes = end.is_none() && !said && !wire.shut && wire.out.len() < ROOM;
+        let hears = end.is_none() && back.len() < ROOM;
+        // A side that has ended is told of even if nobody asks, so only those that count are looked at.
+        let mut fds = Vec::with_capacity(3);
+        if !deaf {
+            fds.push(Ready::new(output.as_fd(), false, back.len() > 0));
+        }
+        if takes {
+            fds.push(Ready::new(input.as_fd(), true, false));
+        }
+        if hears || wire.out.len() > 0 {
+            fds.push(Ready::new(wire.stream.as_fd(), hears, wire.out.len() > 0));
+        }
+        match wait_ready(&mut fds, more.then_some(Duration::ZERO)) {
             Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
             Err(_) => continue,
             Ok(_) => {}
         }
-        if fds[1].ready && back.len() == 0 {
-            // rsync does not read any more.
-            return Ok(());
-        }
-        if !fds[2].ready {
+        let asks = takes && fds[usize::from(!deaf)].ready;
+        deaf |= fds[0].ready && back.len() == 0;
+        if !asks {
             continue;
         }
         match input.read(&mut buffer) {
-            Ok(0) => return farewell(client),
+            Ok(0) => {
+                // The server hears that this was all, and may still say how it went.
+                said = true;
+                client.finish()?;
+            }
             Ok(size) => client.write_all(&buffer[..size])?,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
 }
-/// rsync has ended, so what it wrote is the last that the server gets. What the server still sends is read,
+/// rsync has gone, so what it wrote is the last that the server gets. What the server still sends is read,
 /// since the system would otherwise take back what the server has not read yet.
-fn farewell(client: &mut Client<Wire>) -> io::Result<()> {
-    client.finish()?;
-    let wire = client.get_mut();
+fn farewell(wire: &mut Wire) -> io::Result<()> {
     wire.stream.set_nonblocking(false)?;
-    wire.out.send(&mut wire.stream)?;
-    wire.stream.shutdown(std::net::Shutdown::Write)?;
-    wire.stream.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
+    wire.push();
+    let _ = wire.stream.shutdown(std::net::Shutdown::Write);
+    wire.stream.set_read_timeout(Some(Duration::from_secs(1)))?;
     let mut rest = [0; 4096];
     for _ in 0..64 {
         if !matches!(wire.stream.read(&mut rest), Ok(1..)) {
@@ -320,10 +357,10 @@ mod tests {
 
     #[test]
     fn arguments_that_name_a_daemon() {
-        for arg in ["rsync://host/m", "host::m", "me@[::1]::m", "::1::m"] {
+        for arg in ["rsync://host/m", "RSYNC://host/m", "host::m", "me@[::1]::m", "[::1]::m/a::b", "::1::m"] {
             assert!(names_daemon(arg.as_bytes()), "{arg}");
         }
-        for arg in ["host:m", "dir/", "--exclude=a::b", "-a"] {
+        for arg in ["host:m", "dir/", "--exclude=a::b", "-a", "./old::tree/", "/a/old::tree", "host:a::b", "[::1]:m", "[::1"] {
             assert!(!names_daemon(arg.as_bytes()), "{arg}");
         }
     }

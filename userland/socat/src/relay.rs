@@ -32,6 +32,8 @@ struct Lane {
     held: Vec<u8>,
     sent: usize,
     ended: bool,
+    /// TLS did not say that this was the end.
+    cut: bool,
     /// A program that only takes data and has all of it, and the end of the
     /// time for its work.
     work: Option<(i32, Instant)>,
@@ -120,6 +122,7 @@ pub(super) fn transfer(
             held: Vec::new(),
             sent: 0,
             ended: false,
+            cut: false,
             work: None,
             gone: false,
             rest: None,
@@ -165,9 +168,10 @@ pub(super) fn transfer(
         }
     }
     result?;
+    let cut = lanes.iter().flatten().any(|l| l.cut);
     // Only now, for a program at a closed terminal would report an error.
     drop((lanes, keep));
-    if ctx.programs.failed {
+    if ctx.programs.failed || cut {
         return Err(Failure {
             text: Vec::new(),
             status: 1,
@@ -308,7 +312,10 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 }
             }
             if lane.ended && !lane.pending() {
-                lane.writer.finish();
+                match lane.cut {
+                    true => lane.writer.cut(),
+                    false => lane.writer.finish(),
+                }
                 lane.work = lane.writer.program.map(|id| (id, Instant::now() + WORK));
             }
         }
@@ -354,11 +361,11 @@ fn take(
         {
             return Ok(false)
         }
-        // Many servers close without a word, and what came is written. Only the log can say that
-        // someone else may have cut the rest off.
+        // Someone else may have cut the rest off. What came is written, and an answer can still
+        // go out, but the transfer is no good one.
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            lane.ended = true;
-            ctx.log.say(Warning, bu_inet::reason(&e));
+            (lane.ended, lane.cut) = (true, true);
+            ctx.log.say(Error, bu_inet::reason(&e));
             return Ok(true);
         }
         Err(e) => {

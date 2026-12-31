@@ -249,7 +249,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Give all files to this user, group, or both.
 
 - **`--copy-as=user[:group]`**\
-  As root, become this user, and the group or the user's own groups, before any file is read or written. It holds for this computer, and `-M--copy-as=user` does the same on the other one. In a copy on one computer it holds for both sides.
+  As root, become this user, and the group or the user's own groups, before any file is read or written. It holds for this computer, and `-M--copy-as=user` does the same on the other one. In a copy on one computer it holds for both sides. A batch that is written stays one of root.
 
 - **`--devices`**\
   As root, make devices.

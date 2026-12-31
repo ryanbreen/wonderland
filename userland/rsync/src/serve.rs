@@ -282,22 +282,29 @@ fn pid_file(name: &[u8]) -> Result<PidFile> {
     let (folder, base) = Tree::split(name);
     let folder = trust::open(if folder.is_empty() { b"." } else { folder }, trust::Want::Folder).map_err(failed)?;
     let entry = Entry { parent: Some(&folder), name: path(base) };
-    match entry.open_write_nofollow() {
+    // The old file stays open, and so locked, until the new one is in its place.
+    let old = match entry.open_write_nofollow() {
         Ok(old) => match try_lock_whole_file(old.as_fd()) {
             Ok(false) => return Err(wrong("another daemon has it".into())),
-            result => drop(result.map_err(failed)?),
+            // One that has lost its name since it was opened says nothing of who has the name now.
+            Ok(true) if !old.metadata().is_ok_and(|old| entry.status().is_ok_and(|there| Look::from(old).is_same(&Look::from(there)))) => {
+                return Err(wrong("another daemon has it".into()));
+            }
+            result => result.map(|_| Some(old)).map_err(failed)?,
         },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         // A link is no such file, and goes.
-        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(bu_sys::errno::ELOOP) => {}
+        Err(e) if e.raw_os_error() == Some(bu_sys::errno::ELOOP) => {
+            entry.remove(false).map_err(failed)?;
+            None
+        }
         Err(e) => return Err(failed(e)),
-    }
-    match entry.remove(false) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(e)),
-        _ => {}
-    }
-    let mut file = entry.create_new(0o644).map_err(failed)?;
+    };
+    let beside = trust::Fresh::beside(folder.try_clone().map_err(failed)?, base.to_vec(), 0o644);
+    let (mut file, new) = beside.map_err(failed)?;
     try_lock_whole_file(file.as_fd()).map_err(failed)?;
     writeln!(file, "{}", std::process::id()).map_err(failed)?;
+    if old.is_some() { new.settle() } else { new.settle_new() }.map_err(failed)?;
     Ok(PidFile { name: base.to_vec(), folder, file })
 }
 /// Go on in a process that no terminal and no shell knows of. The first one stays until the other says that all is well,

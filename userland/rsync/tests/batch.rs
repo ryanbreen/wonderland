@@ -199,6 +199,42 @@ fn a_run_that_fails_leaves_the_batch_of_before() {
     assert!((fs::read(lab.0.join("b")).unwrap(), lab.read("b.sh")) == good, "the older batch is gone");
     assert_eq!(names(&lab, "."), ["b", "b.sh", "part", "slow"]);
 }
+/// The same for a run that gives up root for a user who can change no name in the folder of the batch.
+#[test]
+fn a_run_as_another_user_leaves_the_batch_of_before() {
+    if bu_sys::user_ids().1 != 0 {
+        return;
+    }
+    let lab = Lab::new("before-as");
+    lab.write("src/f", &chars(&[(300_000, b'A')]), 5);
+    let from = format!("h:{}/src/", lab.0.display());
+    fs::write(lab.0.join("shell"), "shift\nexec sh -c \"$*\"\n").unwrap();
+    fs::write(lab.0.join("part"), "shift\nsh -c \"$*\" | dd bs=1 count=40000\n").unwrap();
+    fs::write(lab.0.join("slow"), "shift\nsh -c \"$*\" | { dd bs=1 count=40000; exec sleep 20; }\n").unwrap();
+    fs::set_permissions(&lab.0, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(lab.0.join("dst"), fs::Permissions::from_mode(0o777)).unwrap();
+    let path = format!("--rsync-path={RSYNC}");
+    let words = |shell: &'static str| ["-a", "--copy-as=daemon", "--write-batch=b", "-e", shell, &path, &from, "dst/"];
+    let all = || (fs::read(lab.0.join("b")).unwrap(), lab.read("b.sh"));
+    assert_eq!(lab.rsync(&words("sh part")).0, 12);
+    assert_eq!(names(&lab, "."), ["part", "slow"]);
+    let (status, said) = lab.rsync(&words("sh shell"));
+    assert_eq!((status, names(&lab, ".")), (0, ["b", "b.sh", "part", "slow"].map(String::from).to_vec()), "{said}");
+    let good = all();
+    assert_eq!((fs::metadata(lab.0.join("dst/f")).unwrap().uid(), fs::metadata(lab.0.join("b")).unwrap().uid()), (1, 0));
+    lab.write("src/f", &chars(&[(400_000, b'B')]), 4);
+    assert_eq!(lab.rsync(&words("sh part")).0, 12);
+    let child = lab.start(&words("sh slow"));
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    assert_eq!(lab.end(child, 5), 20);
+    assert!(all() == good, "the older batch is gone");
+    assert_eq!(names(&lab, "."), ["b", "b.sh", "part", "slow"]);
+    // A whole one takes its place, also in a copy on one computer.
+    let (status, said) = lab.rsync(&["-a", "--copy-as=daemon", "--write-batch=b", "src/", "dst/"]);
+    assert_eq!(status, 0, "{said}");
+    assert!(all().0 != good.0 && names(&lab, ".") == ["b", "b.sh", "part", "slow"]);
+}
 /// What is no file is written as it is.
 #[test]
 fn a_batch_can_go_to_a_pipe() {

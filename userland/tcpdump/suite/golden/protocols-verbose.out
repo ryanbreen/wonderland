@@ -80,9 +80,9 @@
 	    0x0000:  fde9 0a00 0003
 	  Aggregator (7), length: 8, Flags [OT]:  AS #70001, origin 10.0.0.3
 	    0x0000:  0001 1171 0a00 0003
-	  Community (8), length: 20, Flags [OTP]: 65000:1,  NO_EXPORT NO_ADVERTISE NO_EXPORT_SUBCONFED0:0
-	    0x0000:  fde8 0001 ffff ff01 ffff ff02 ffff ff03
-	    0x0010:  0000 0000
+	  Community (8), length: 20, Flags [OTP]: 65000:1, 0:0,  NO_EXPORT NO_ADVERTISE NO_EXPORT_SUBCONFED
+	    0x0000:  fde8 0001 0000 0000 ffff ff01 ffff ff02
+	    0x0010:  ffff ff03
 	  Originator ID (9), length: 4, Flags [O]: 10.9.9.9
 	    0x0000:  0a09 0909
 	  Cluster List (10), length: 8, Flags [O]: 10.1.1.1, 10.1.1.2
@@ -865,14 +865,15 @@
 	      (illegal prefix length)
 	    0x0000:  0001 8400 0000 0108 0a00 0111 7018 0a01
 	    0x0010:  0200 0000 0320 0a01 0203
-22:13:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 86)
-    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x7012), seq 0:46, ack 1, win 500, length 46: BGP
-	Update Message (2), length: 46
+22:13:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 90)
+    192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0x2f05), seq 0:50, ack 1, win 500, length 50: BGP
+	Update Message (2), length: 50
 	  Withdrawn routes:
 	    10.0.0.0/8   Path Id: 1
 	    10.1.2.0/24   Path Id: 70000
 	    10.1.2.3/32   Path Id: 3
-	  End-of-Rib Marker (empty NLRI)
+	  Origin (1), length: 1, Flags [T]: IGP
+	    0x0000:  00
 22:13:55.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 129)
     192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], cksum 0x0000 (incorrect -> 0xceb9), seq 0:89, ack 1, win 500, length 89: BGP
 	Update Message (2), length: 89

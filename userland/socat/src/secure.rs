@@ -16,7 +16,7 @@ use bu_tls::{
 use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
-    net::TcpStream,
+    net::{Shutdown, TcpStream},
     os::fd::AsFd,
     rc::Rc,
     time::Duration,
@@ -198,6 +198,8 @@ pub(super) struct Secure {
     /// tell of any more.
     more: bool,
     finished: bool,
+    /// The peer ended the connection before TLS did.
+    broken: bool,
 }
 impl Secure {
     fn wire(&mut self) -> &mut Wire {
@@ -225,6 +227,7 @@ impl Secure {
             Side::Server(own) => own.read(buffer),
         };
         self.more = matches!(result, Ok(1..));
+        self.broken |= result.as_ref().is_err_and(|e| e.kind() == ErrorKind::UnexpectedEof);
         // An answer of TLS itself can wait now.
         let _ = self.wire().push();
         result
@@ -238,6 +241,8 @@ impl Secure {
         let data = &data[..data.len().min(BLOCK)];
         match &mut self.side {
             _ if data.is_empty() => {}
+            // A server that did this is gone.
+            Side::Client(_) if self.broken => return Err(ErrorKind::BrokenPipe.into()),
             Side::Client(own) => {
                 for part in data.chunks(self.size) {
                     own.write_all(part)?;
@@ -267,6 +272,21 @@ impl Secure {
             }
         }
         let _ = self.wire().push();
+    }
+    /// End what goes out as a connection ends that someone cut: without a word of TLS.
+    pub fn cut(&mut self) {
+        if std::mem::replace(&mut self.finished, true) {
+            return;
+        }
+        if let Side::Client(own) = &mut self.side {
+            // It would say its end at the latest when it goes, so it believes that it has.
+            let said = own.get_ref().out.len();
+            let _ = own.finish();
+            own.get_mut().out.truncate(said);
+        }
+        let wire = self.wire();
+        let _ = wire.push();
+        let _ = wire.stream.shutdown(Shutdown::Write);
     }
     /// End the connection. What has come and nobody reads, such as a ticket for a next session,
     /// would make the system take back what the peer has not read yet.
@@ -553,12 +573,19 @@ impl Terms {
             let taken = own.take();
             ctx.check()?;
             match taken {
-                Ok(true) if !own.server.is_over() => {}
+                // The data of the client, and even its end, can come with the last of these.
+                Ok(true) if own.server.is_open() || !own.server.is_over() => {}
                 Ok(_) => return Err(failed("the client ended the connection".into())),
                 Err(e) => return Err(failed(reason(&e))),
             }
         }
-        own.wire.push().map_err(|e| failed(bu_inet::reason(&e)))?;
+        if let Err(e) = own.wire.push() {
+            // A client that has said all may be gone, and what it said still counts.
+            if own.server.plain.is_empty() {
+                return Err(failed(bu_inet::reason(&e)));
+            }
+            own.wire.out.clear();
+        }
         if self.verifies {
             if let Err(why) = judge(&own.server.agreed, o.text("openssl-commonname")) {
                 // 116 is certificate_required, and 42 bad_certificate (section 6.2).
@@ -599,6 +626,7 @@ impl Secure {
             // Data can have come with the end of the handshake.
             more: true,
             finished: false,
+            broken: false,
         }
     }
 }

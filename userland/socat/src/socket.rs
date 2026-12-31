@@ -99,8 +99,9 @@ fn versions(ctx: &Context, a: &Address) -> Result<Versions> {
 }
 
 /// A port number or the name of a service. Numbers wrap at 65536, as the
-/// original's do.
-fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
+/// original's do. A transport with ports of its own has names for them, and most
+/// of the others that it has are the ones of USUAL.
+fn port(transport: Transport, text: &[u8], usual: &[u8]) -> Result<u16> {
     if !text.is_empty() && text.iter().all(u8::is_ascii_digit) {
         let digits = std::str::from_utf8(text).unwrap_or_default();
         return digits
@@ -108,7 +109,15 @@ fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
             .map(|n| n as u16)
             .map_err(|_| fail(format!("port number too large: {digits}")));
     }
-    bu_inet::service(text, protocol).map_err(|_| {
+    let found = match transport {
+        Transport::Usual | Transport::Raw => bu_inet::service(text, usual),
+        Transport::Dccp => bu_inet::service(text, b"dccp"),
+        Transport::Sctp => bu_inet::service(text, b"sctp").or_else(|_| bu_inet::service(text, b"tcp")),
+        Transport::UdpLite => {
+            bu_inet::service(text, b"udplite").or_else(|_| bu_inet::service(text, b"udp"))
+        }
+    };
+    found.map_err(|_| {
         fail(format!(
             "getaddrinfo(NULL, \"{}\"): Servname not supported for ai_socktype",
             show(text)
@@ -309,7 +318,7 @@ fn local_address(a: &Address, remote: SocketAddr, protocol: &[u8]) -> Result<Opt
     if host.is_none() && chosen.is_none() {
         return Ok(None);
     }
-    let number = chosen.map_or(Ok(0), |p| port(p, protocol))?;
+    let number = chosen.map_or(Ok(0), |p| port(a.transport, p, protocol))?;
     let any: IpAddr = if remote.is_ipv4() {
         Ipv4Addr::UNSPECIFIED.into()
     } else {
@@ -508,20 +517,21 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
 fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     let (o, w) = (&a.options, &a.words);
     if matches!(a.kind, Kind::Connect | Kind::Secure) {
-        let number = port(&w[1], b"tcp")?;
+        let number = port(a.transport, &w[1], b"tcp")?;
         return reach(ctx, a, &w[0], number, &a.name).map(OwnedFd::from);
     }
     // The proxy's own port is the last word but two of SOCKS5, or an option.
-    let (host, target) = (&w[w.len() - 2], port(&w[w.len() - 1], b"tcp")?);
+    let port = |text: &[u8]| port(Transport::Usual, text, b"tcp");
+    let (host, target) = (&w[w.len() - 2], port(&w[w.len() - 1])?);
     let bare = host
         .strip_prefix(b"[")
         .and_then(|h| h.strip_suffix(b"]"))
         .unwrap_or(host);
     let server = match a.kind {
-        Kind::Proxy => o.text("proxyport").map_or(Ok(8080), |p| port(p, b"tcp"))?,
-        _ if w.len() == 4 => port(&w[1], b"tcp")?,
+        Kind::Proxy => o.text("proxyport").map_or(Ok(8080), port)?,
+        _ if w.len() == 4 => port(&w[1])?,
         _ => match o.text("socksport") {
-            Some(p) => port(p, b"tcp")?,
+            Some(p) => port(p)?,
             None => bu_inet::service(b"socks", b"tcp").unwrap_or(1080),
         },
     };
@@ -672,7 +682,7 @@ fn base64(data: &[u8]) -> Vec<u8> {
 fn passive(ctx: &Context, a: &Address, protocol: &[u8]) -> Result<(SocketAddr, bool)> {
     let number = match a.transport {
         Transport::Raw => 0,
-        _ => port(&a.words[0], protocol)?,
+        _ => port(a.transport, &a.words[0], protocol)?,
     };
     let versions = versions(ctx, a)?;
     if let Some(name) = bind_text(&a.options)? {
@@ -933,7 +943,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         false => Datagram::Udp(socket),
     };
     if matches!(a.kind, Kind::UdpConnect | Kind::Send | Kind::Exchange) {
-        let number = if raw { 0 } else { port(&a.words[1], b"udp")? };
+        let number = if raw { 0 } else { port(a.transport, &a.words[1], b"udp")? };
         let list = resolve(&versions(ctx, a)?, &a.words[0], number)?;
         // The first that the local address, if there is one, can reach.
         let fits = |peer: &&SocketAddr| local_address(a, **peer, b"udp").is_ok();

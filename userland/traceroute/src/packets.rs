@@ -109,6 +109,20 @@ pub fn request(own: IpAddr, target: IpAddr, ports: (u16, u16), sequence: u32, se
     data
 }
 
+/// Which request with one of these sequence numbers starts as DATA, by its checksum. Only the
+/// numbers on both sides of 0 have the same one, and the last is the one on the way.
+pub fn request_of(
+    data: &[u8],
+    (own, target): (IpAddr, IpAddr),
+    ports: (u16, u16),
+    numbers: impl Iterator<Item = u32>,
+    service: u32,
+) -> Option<usize> {
+    let start = data.get(..8)?;
+    let same = |number| request(own, target, ports, number, service)[..8] == *start;
+    numbers.enumerate().filter(|(_, number)| same(*number)).last().map(|(at, _)| at)
+}
+
 /// The checksum of a packet, which covers the addresses, the protocol, and the length too.
 fn sum(own: IpAddr, target: IpAddr, protocol: u8, data: &[u8]) -> u16 {
     let mut covered = Vec::new();

@@ -230,7 +230,8 @@ verified. A secret is text, or hex after 0x.
 A key without
 .IB spi @ address
 goes for all others. Other users of the host can read the arguments of a
-command, so a file is the better place for keys that matter.
+command, so a file is the better place for keys that matter. It is read before
+root becomes another user, so only root needs to be able to read it.
 .TP
 .BR \-l
 Write each line at once. When tcpdump takes packets from an interface, it does
@@ -323,6 +324,10 @@ that is in it already works on Linux.
 .IP \(bu 2
 Only network interfaces are on the list of \-D. The original also has devices
 of Linux for Bluetooth, netfilter, D\-Bus, and USB.
+.IP \(bu 2
+The length of a next hop of BGP says whether it is one of IPv4 or of IPv6,
+whatever the routes are, and an update that takes routes back is no
+End\-of\-Rib marker.
 .IP \(bu 2
 An expression that can match no packet, such as
 .BR "ip and arp" ,

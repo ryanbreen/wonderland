@@ -67,9 +67,9 @@ pub fn create<'a>(o: &Options, dest: &'a [u8]) -> Result<Option<Empty<'a>>, Quit
     let mut fresh = Vec::from_iter(new);
     let (file, new) = trust::fresh(name, 0o600).map_err(|e| failed(11, "batch.c(271)", name, &e))?;
     fresh.extend(new);
+    let mut fresh = trust::Pending::new(fresh);
     if o.copy_as.is_some() {
-        // The user that makes the copy may not be able to do this later.
-        fresh.drain(..).try_for_each(trust::Fresh::settle).map_err(|e| failed(11, "batch.c(271)", name, &e))?;
+        fresh = fresh.keep_apart().map_err(|e| failed(11, "batch.c(271)", name, &e))?;
     }
     Ok(Some(Empty { record: Record::new(file, fresh), script, beside, dest }))
 }

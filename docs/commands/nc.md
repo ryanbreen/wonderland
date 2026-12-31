@@ -71,7 +71,7 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
   Do not read standard input.
 
 - **`-F`**\
-  Hand the connected socket on, and end without copying anything. It goes with one zero byte to standard output, which has to be a Unix socket. OpenSSH takes it so with its setting ProxyUseFdpass.
+  Hand the connected socket on, and end without copying anything. It goes with one zero byte to standard output, which has to be a Unix socket. OpenSSH takes it so with its setting ProxyUseFdpass. With `-l` it changes nothing.
 
 - **`-I size`**, **`-O size`**\
   Set the size of the receive or send buffer of the socket.

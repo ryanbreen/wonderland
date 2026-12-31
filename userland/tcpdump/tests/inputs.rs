@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use std::{
     fs::{self, File},
+    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output, Stdio},
 };
@@ -30,6 +31,39 @@ fn file(link: u32, snap: u32, size: usize) -> Vec<u8> {
         .collect();
     bytes.resize(bytes.len() + size, 7);
     bytes
+}
+
+/// The file of `-E` is read with the rights that tcpdump starts with. What is wrong in it comes with
+/// the first packet that needs it.
+#[test]
+fn keys_that_only_their_owner_reads() {
+    let dir = folder("keys");
+    let mode = |name: &str, mode| fs::set_permissions(dir.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    // ESP (RFC 4303) without a cipher: UDP from port 1000 to 2000, no padding, and what comes next.
+    let mut packet = vec![0x45, 0, 0, 40, 0, 0, 0, 0, 64, 50, 0, 0, 192, 0, 2, 1, 192, 0, 2, 2];
+    packet.extend([0, 0, 0x12, 0x34, 0, 0, 0, 1, 3, 0xe8, 7, 0xd0, 0, 8, 0, 0, 1, 2, 2, 17]);
+    let mut bytes = file(101, 100, 40);
+    bytes.truncate(40);
+    bytes.extend(packet);
+    fs::write(dir.join("esp"), bytes).unwrap();
+    fs::write(dir.join("other"), file(1, 100, 60)).unwrap();
+    fs::write(dir.join("good"), "0x1234@192.0.2.2 none:\n").unwrap();
+    fs::write(dir.join("short"), "aes128:abc\n").unwrap();
+    mode("", 0o755);
+    ["good", "short"].map(|name| mode(name, 0o600));
+    for (keys, file, status, out, said) in [
+        ("file good", "esp", 0, "1000 > 2000: UDP, length 0", ""),
+        ("file short", "esp", 0, "length 20\n", "short, line 1: the secret has 3 bytes, and not 16"),
+        ("file none", "esp", 13, "length 20\n", "can't open none: No such file or directory"),
+        ("file none", "other", 0, "length", ""),
+    ] {
+        let output = run(&dir, &["-n", "-E", keys, "-r", file], Stdio::null());
+        let text = [&output.stdout, &output.stderr].map(|text| String::from_utf8_lossy(text));
+        assert_eq!(output.status.code(), Some(status), "{keys}: {text:?}");
+        assert!(text[0].contains(out) && text[1].contains(said), "{keys}: {text:?}");
+        assert_eq!(text[1].lines().count(), 1 + usize::from(!said.is_empty()), "{keys}: {text:?}");
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 /// By any name: the list on standard input, a descriptor, the file of the expression, and a

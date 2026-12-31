@@ -81,7 +81,7 @@ Every other argument goes to `rsync`.
 - **`126`**, **`127`**\
   `rsync` cannot be started, or is not there.
 
-Otherwise it is that of `rsync`. A server that is not to be trusted, or that is not there, gives 5.
+Otherwise it is that of `rsync`. A server that is not to be trusted, or that is not there, gives 5. When the connection ends before TLS says so, which someone in between can also do, that is an error, too.
 
 ## Notes
 

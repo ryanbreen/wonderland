@@ -39,7 +39,9 @@ Do not read standard input.
 .B \-F
 Hand the connected socket on, and end without copying anything. It goes with
 one zero byte to standard output, which has to be a Unix socket. OpenSSH takes
-it so with its setting ProxyUseFdpass.
+it so with its setting ProxyUseFdpass. With
+.B \-l
+it changes nothing.
 .TP
 .BI \-I " size\fR, " \-O " size"
 Set the size of the receive or send buffer of the socket.

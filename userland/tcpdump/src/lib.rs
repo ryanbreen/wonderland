@@ -178,6 +178,7 @@ impl Sink {
             .write
             .as_ref()
             .map(|name| rotate::Files::new(name, header, s, inputs, talks));
+        let keys = s.keys.as_deref().filter(|_| shown).map(Keys::new).unwrap_or_default();
         give_up_root(s, file.as_mut())?;
         if let Some(file) = &mut file {
             file.open()?;
@@ -190,7 +191,6 @@ impl Sink {
             } else {
                 Lookup::new(bu_dns::names::asker(std::time::Duration::from_secs(5)))
             };
-            let keys = s.keys.as_deref().map(Keys::new).unwrap_or_default();
             Show::new(look, stamp, lookup, keys)
         });
         Ok(Sink {
