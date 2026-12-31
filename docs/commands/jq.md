@@ -156,7 +156,7 @@ The option `--build-configuration`, with the variable `$JQ_BUILD_CONFIGURATION`,
 
 In a regular expression, \\y, \\Y, and (?\~|...) are errors. With the flag i, the German sharp s matches SS, but not in a class, and not where (?i) stands inside the pattern.
 
-JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, and in the reference the last digits can be others.
+JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's.
 
 ## Language
 
