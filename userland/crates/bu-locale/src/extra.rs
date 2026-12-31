@@ -73,7 +73,7 @@ macro_rules! host {
             is_plain: false,
             read: |state, input| read_host(&$table, state, input),
             write: |state, c, out| {
-                paired(state, c, out, |state, c, out| write_host(&$table, state, c, out))
+                paired(&$table, state, c, out, |state, c, out| write_host(&$table, state, c, out))
             },
             finish: |state, out| {
                 release(state, out, |state, c, out| write_host(&$table, state, c, out));
@@ -102,7 +102,7 @@ macro_rules! x0213 {
             names: &[$($name),+],
             is_plain: false,
             read: $read,
-            write: |state, c, out| paired(state, c, out, |_, c, out| $write(c, out)),
+            write: |state, c, out| paired(&X0213, state, c, out, |_, c, out| $write(c, out)),
             finish: |state, out| release(state, out, |_, c, out| $write(c, out)),
             goes_on: |_| false,
         }
@@ -315,16 +315,22 @@ fn waiting(state: &mut State) -> Option<(Option<char>, usize)> {
 
 type Put = fn(&mut State, u32, &mut Vec<u8>) -> bool;
 
-/// Write a character, which can be one half of a pair.
-fn paired(state: &mut State, c: char, out: &mut Vec<u8>, put: Put) -> bool {
+/// Write a character, which can be one half of a pair. It is held back only where the set has
+/// it by itself and as the first of a pair too, so what is held can always be written.
+fn paired(table: &Table, state: &mut State, c: char, out: &mut Vec<u8>, put: Put) -> bool {
+    let find = |is: &dyn Fn(char, char) -> bool| {
+        let mut pairs = (PAIR..).zip(PAIRS);
+        let found = pairs.find(|&(code, (a, b))| is(a, b) && table.cell(code).is_some());
+        found.map(|(code, _)| code)
+    };
     if let Some(first) = state.held.take() {
-        if let Some(at) = PAIRS.iter().position(|&pair| pair == (first, c)) {
-            return put(state, PAIR + at as u32, out);
+        if let Some(code) = find(&|a, b| (a, b) == (first, c)) {
+            return put(state, code, out);
         }
         put(state, first.into(), out);
     }
     let can_begin = matches!(c, 'æ' | 'ɔ'..='˩' | 'か'..='ㇷ');
-    if can_begin && PAIRS.iter().any(|pair| pair.0 == c) {
+    if can_begin && find(&|a, _| a == c).is_some() && table.cell(c.into()).is_some() {
         state.held = Some(c);
         return true;
     }

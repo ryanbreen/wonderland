@@ -114,16 +114,20 @@ fn disk(head: &[u8], size: Option<u64>) -> Option<Match> {
     Some(found.extensions("adf"))
 }
 
-/// The wiki, "HA": the number of files, and in the next byte the way the first is packed.
+/// The wiki, "HA": the number of files, and in the next byte the way the first is packed. That
+/// is little to go by, so a text is none, nor is one of very many files, as in the reference.
 fn archive(head: &[u8]) -> Option<Match> {
     let rest = head.strip_prefix(b"HA")?;
     let (count, kind) = (le16(rest, 0)?, *rest.get(2)?);
+    if !(1..=1024).contains(&count) || crate::readable(head) {
+        return None;
+    }
     let kind = match (kind >> 4, kind & 15) {
         (1 | 2, 0) => "CPY",
         (1 | 2, 1) => "ASC",
         (1 | 2, 2) => "HSC",
-        (1 | 2, 14) => "directory",
-        (1 | 2, 15) => "special",
+        (1 | 2, 14) => "DIR",
+        (1 | 2, 15) => "SPECIAL",
         _ => return None,
     };
     let files = if count == 1 { "file" } else { "files" };
@@ -207,7 +211,7 @@ fn tape(head: &[u8]) -> Option<Match> {
     let named = head.get(..32).is_some_and(|start| {
         start.starts_with(b"C64") && start.windows(4).any(|part| part == b"tape")
     });
-    if !named {
+    if !named || crate::readable(head) {
         return None;
     }
     let (version, most, used) = (le16(head, 32)?, le16(head, 34)?, le16(head, 36)?);
@@ -425,6 +429,10 @@ fn mega_drive(head: &[u8]) -> Option<Match> {
         },
         _ => return None,
     };
+    // The vectors of the processor come before it, so this is no text about the system.
+    if crate::readable(head) {
+        return None;
+    }
     let (here, abroad) = (&header[0x20..0x50], &header[0x50..0x80]);
     let name = if here.trim_ascii().is_empty() {
         abroad
@@ -456,7 +464,7 @@ fn game(head: &[u8]) -> Option<Match> {
     }
     if let Some(rest) = head.strip_prefix(b"PACK") {
         let (at, size) = (le32(rest, 0)?, le32(rest, 4)?);
-        if size == 0 || size % 64 != 0 || at < 12 {
+        if size == 0 || size % 64 != 0 || at < 12 || crate::readable(head) {
             return None;
         }
         let words = format!(
@@ -735,7 +743,8 @@ fn screen(head: &[u8], size: Option<u64>) -> Option<Match> {
     let colors: Vec<u16> = (0..16).map_while(|i| be16(head, 2 + 2 * i)).collect();
     let is_whole = matches!(size.unwrap_or(head.len() as u64), 32_034 | 32_066);
     let is_packed = kind & 0x8000 != 0;
-    if colors.len() < 16 || colors.iter().any(|color| color & 0xf000 != 0) {
+    let is_blank = colors.iter().all(|&color| color == 0);
+    if colors.len() < 16 || is_blank || colors.iter().any(|color| color & 0xf000 != 0) {
         return None;
     }
     // Nothing else tells a packed one, so its picture is unpacked.
@@ -850,13 +859,12 @@ fn table(head: &[u8]) -> Option<Match> {
 }
 
 /// Bob Supnik, "SIMH Magtape Representation and Handling": records with their length before
-/// and after them, and marks. The end of the file ends the tape too.
-pub fn reel(input: &Input) -> Option<Match> {
-    let (mut at, mut records) = (0u64, 0);
-    let end = input.size.unwrap_or(input.head.len() as u64);
-    while at < end && records < 64 {
-        let word = |at| le32(&input.slice(at, 4)?, 0);
-        let first = word(at)?;
+/// and after them, and marks. The end of the file ends the tape too, inside a record as well,
+/// and so does the end of the head.
+pub fn reel(head: &[u8]) -> Option<Match> {
+    let (mut at, mut records) = (0, 0);
+    while records < 64 {
+        let Some(first) = le32(head, at) else { break };
         at += 4;
         // The end of the medium, and a gap.
         if first == 0xffff_ffff {
@@ -869,9 +877,11 @@ pub fn reel(input: &Input) -> Option<Match> {
         if !matches!(first >> 28, 0 | 8 | 14) || length == 0 {
             return None;
         }
-        at += u64::from(length.next_multiple_of(2));
-        if word(at)? != first {
-            return None;
+        at += length.next_multiple_of(2) as usize;
+        match le32(head, at) {
+            Some(last) if last != first => return None,
+            None => break,
+            _ => (),
         }
         at += 4;
         records += 1;

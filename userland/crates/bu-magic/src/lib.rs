@@ -273,7 +273,7 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
         found.extend(readable.and_then(|text| language::objects(head, text)));
     }
     if tests.tapes && found.is_empty() {
-        found.extend(past::reel(input));
+        found.extend(past::reel(head));
     }
     if tests.csv && tests.encoding && found.is_empty() {
         found.extend(readable.and_then(|text| language::fields(head, text)));

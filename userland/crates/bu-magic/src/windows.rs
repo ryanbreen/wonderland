@@ -6,10 +6,10 @@ use crate::{date, le16, le32, le64, say, signed, string, Input, Match, Sign};
 const SIGNS: &[Sign] = &[
     // The list, "Windows 3.x Program Manager Program Group file".
     (0, b"PMCC", "Windows 3.x .GRP file", "", ""),
-    // The list, "Windows customized database".
+    // The list, "Windows customized database", and the tag of the indexes, which come first.
     (
         8,
-        b"sdbf",
+        b"sdbf\x02x",
         "Windows application compatibility Shim DataBase",
         "application/x-ms-sdb",
         "sdb",

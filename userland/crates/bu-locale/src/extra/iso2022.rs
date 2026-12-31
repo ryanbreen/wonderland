@@ -432,7 +432,9 @@ pub fn write(family: &'static Family, state: &mut State, c: char, out: &mut Vec<
         return put(family, state, c.into(), out);
     }
     if family.order.contains(&Second) {
-        return paired(state, c, out, |state, c, out| put(&JP_3, state, c, out));
+        return paired(&X0213, state, c, out, |state, c, out| {
+            put(&JP_3, state, c, out)
+        });
     }
     // The tags of Unicode say the language of a text (RFC 2482).
     match (c, state.letters) {

@@ -5,10 +5,17 @@ use crate::{be32, be64, date, hex, le32, le64, say, signed, string, Input, Match
 const SIGNS: &[Sign] = &[
     // The list, and Password Safe, "formatV3.txt", section 1.
     (0, b"PWS3", "Password Safe V3 database", "", ""),
-    // file-extensions.org, "LWP".
+    // file-extensions.org, "LWP". As in the reference, one of these follows the name.
     (
         0,
-        b"WordPro",
+        b"WordPro\0",
+        "Lotus WordPro",
+        "application/vnd.lotus-wordpro",
+        "lwp",
+    ),
+    (
+        0,
+        b"WordPro\r\xfb",
         "Lotus WordPro",
         "application/vnd.lotus-wordpro",
         "lwp",
@@ -230,7 +237,9 @@ fn packed(head: &[u8]) -> Option<Match> {
         return Some(found.extensions("bsdiff"));
     }
     if let Some(rest) = head.strip_prefix(b"BZ3v1") {
-        let words = format!("bzip3 compressed data, blocksize {}", le32(rest, 0)?);
+        // A block has 65 KiB to 511 MiB.
+        let size = le32(rest, 0).filter(|size| (65 << 10..=511 << 20).contains(size))?;
+        let words = format!("bzip3 compressed data, blocksize {size}");
         return Some(Match::new(words, "application/x-bzip3").extensions("bz3"));
     }
     let rest = head.strip_prefix(b"IsZ!")?;
@@ -260,7 +269,8 @@ fn store(head: &[u8]) -> Option<Match> {
 /// FasterXML, "Efficient JSON-compatible binary format: Smile", "High-level format".
 fn smile(head: &[u8]) -> Option<Match> {
     let &flags = head.strip_prefix(b":)\n")?.first()?;
-    if flags & 8 != 0 {
+    // The only version is 0, and a line of text can start with these two characters too.
+    if flags > 7 {
         return None;
     }
     let state = |bit| {
@@ -271,8 +281,7 @@ fn smile(head: &[u8]) -> Option<Match> {
         }
     };
     let words = format!(
-        "Smile binary data version {}: binary {}, shared String values {}, shared field names {}",
-        flags >> 4,
+        "Smile binary data version 0: binary {}, shared String values {}, shared field names {}",
         if flags & 4 != 0 { "raw" } else { "encoded" },
         state(2),
         state(1)
