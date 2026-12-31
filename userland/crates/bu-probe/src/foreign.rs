@@ -7,7 +7,7 @@
 //! Algorithms and Data Structures". The others were read off disks that their
 //! own programs made, with a label, a UUID, and sizes that were known.
 use crate::formats::{be16, be32, read, u64at};
-use crate::{label, signature, u16at, u32at, uuid, Signature};
+use crate::{label, many, signature, u16at, u32at, uuid, Signature};
 use bu_crc::crc32;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek};
@@ -24,9 +24,11 @@ pub(crate) fn find(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Resul
     found.extend(cramfs(f, b, size)?);
     found.extend(ufs(f, size)?);
     found.extend(drbd(f, size)?);
+    found.extend(many::ddf(f, size)?);
+    found.extend(many::bcachefs(f, size)?);
     let simple = [
         bcache, vdo, ubi, xfs_log, reiserfs, jfs, romfs, minix, gfs2, ocfs2, squashfs, ubifs, bfs,
-        apfs,
+        apfs, many::refs,
     ];
     found.extend(simple.iter().filter_map(|probe| probe(b)));
     Ok(found)
@@ -535,7 +537,7 @@ fn bcache(b: &[u8]) -> Option<Signature> {
 }
 
 /// The CRC-64 of ECMA-182 with the highest bit first, inverted at both ends.
-fn crc64_high(bytes: &[u8]) -> u64 {
+pub(crate) fn crc64_high(bytes: &[u8]) -> u64 {
     let step = |c: u64, &b: &u8| {
         (0..8).fold(c ^ u64::from(b) << 56, |c, _| {
             c << 1

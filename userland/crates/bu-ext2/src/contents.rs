@@ -71,7 +71,7 @@ pub fn contents(
             }
         }
     } else if let Some(s) = found.first() {
-        let kind = if s.kind == "dos" { "dos" } else { "gpt" };
+        let kind = if s.kind == "PMBR" { "gpt" } else { s.kind };
         let what = format!("Found a {kind} partition table in ");
         let line = [what.as_bytes(), path, place.as_bytes(), b"\n"];
         bu_sys::messages().write_all(&line.concat())?;
@@ -94,7 +94,7 @@ pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
         }
     }
     let magic = |at: usize, bytes: &[u8]| start[at..].starts_with(bytes);
-    let known: [(&str, usize, &[u8]); 10] = [
+    let known: [(&str, usize, &[u8]); 11] = [
         // An ext volume whose change by tune2fs -I or resize2fs was cut short. It has no magic
         // number until e2fsck has finished that, and all files are still there.
         ("ext4", 1024 + crate::CUT.0, crate::CUT.1),
@@ -106,13 +106,18 @@ pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
         ("apfs", 32, b"NXSB"),
         // "JFS Layout", IBM.
         ("jfs", 0x8000, b"JFS1"),
-        // Volumes that Debian 13's mkreiserfs, mkfs.nilfs2, and make-bcache wrote.
+        // Volumes that Debian 13's mkreiserfs, mkfs.nilfs2, make-bcache, and bcachefs wrote.
         ("reiserfs", 0x10034, b"ReIsEr"),
         ("nilfs2", 1030, b"44"),
         (
             "bcache",
             0x1018,
             b"\xc6\x85\x73\xf6\x4e\x1a\x45\xca\x82\x65\xf5\x7f\x48\xba\x6d\x81",
+        ),
+        (
+            "bcachefs",
+            0x1018,
+            b"\xc6\x85\x73\xf6\x66\xce\x90\xa9\xd9\x6a\x60\xcf\x80\x3d\xf7\xef",
         ),
         // "BitLocker Drive Encryption (BDE) format": the boot sector's name.
         ("BitLocker", 3, b"-FVE-FS-"),

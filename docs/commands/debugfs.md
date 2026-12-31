@@ -4,7 +4,7 @@
 
 Inspect and edit ext2, ext3, and ext4 images.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 31 of its [47 test cases](../../userland/debugfs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 44 of its [47 test cases](../../userland/debugfs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

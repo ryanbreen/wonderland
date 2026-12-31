@@ -7,6 +7,7 @@ mod formats;
 mod held;
 mod lock;
 mod loops;
+mod many;
 mod system;
 pub mod tags;
 mod target;
@@ -46,10 +47,12 @@ pub struct Signature {
 const FLOPPY: u64 = 1440 << 10;
 
 /// The types `probe` can identify, in the order it looks for them.
-pub const KINDS: [&str; 41] = [
+pub const KINDS: [&str; 44] = [
     "crypto_LUKS",
     "linux_raid_member",
+    "ddf_raid_member",
     "bcache",
+    "bcachefs",
     "drbd",
     "LVM2_member",
     "DM_verity_hash",
@@ -72,6 +75,7 @@ pub const KINDS: [&str; 41] = [
     "hfs",
     "ufs",
     "ntfs",
+    "ReFS",
     "cramfs",
     "romfs",
     "minix",
@@ -95,7 +99,7 @@ impl Signature {
     pub fn usage(&self) -> &'static str {
         match self.kind {
             "crypto_LUKS" | "DM_verity_hash" => "crypto",
-            "linux_raid_member" | "LVM2_member" | "drbd" | "ubi" => "raid",
+            "linux_raid_member" | "ddf_raid_member" | "LVM2_member" | "drbd" | "ubi" => "raid",
             "swap" | "jbd" | "bcache" | "vdo" | "xfs_external_log" => "other",
             _ => "filesystem",
         }
@@ -129,7 +133,7 @@ fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
         version: String::new(),
         block: 0,
         blocks: 0,
-        partition: matches!(kind, "dos" | "gpt" | "PMBR"),
+        partition: matches!(kind, "dos" | "gpt" | "PMBR" | "mac"),
         damaged: false,
         tags: Vec::new(),
     }
@@ -312,6 +316,11 @@ pub fn identify_as(
     if has(&found, "ntfs") || has(&found, "exfat") {
         found.retain(|s| s.kind != "dos");
     }
+    // The map of an old Mac beside another table is for the few that look for it, as on a disc
+    // that every computer starts from.
+    if found.iter().any(|s| s.partition && s.kind != "mac") {
+        found.retain(|s| s.kind != "mac");
+    }
     found.retain(|s| s.partition || wanted(s));
     // The data in an encrypted volume, or in a member of an array, starts
     // where it likes and can look like anything.
@@ -452,6 +461,12 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         }
         let first = out.iter().position(|s| s.partition && !protected);
         out.insert(first.unwrap_or(out.len()), s)
+    }
+    // "Inside Macintosh: Devices", 3: the driver descriptor map says how long a block is, and the
+    // next block has the first entry of the partition map, with the newer sign or the older one.
+    let block = usize::from(formats::be16(&b, 2));
+    if b.starts_with(b"ER") && matches!(b.get(block..block + 2), Some(b"PM" | b"TS")) && block > 0 {
+        out.push(signature("mac", 0, b"ER"));
     }
     if out.iter().any(fills_the_start) {
         out.retain(|s| !by_chance(s));

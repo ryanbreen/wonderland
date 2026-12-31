@@ -4,7 +4,7 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 5 of its [6 test cases](../../userland/fsck-ext4/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [6 test cases](../../userland/fsck-ext4/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

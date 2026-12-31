@@ -434,6 +434,95 @@ fn a_member_of_a_zfs_pool() {
     }
 }
 
+/// A superblock of bcachefs that says that it is at `at`, with one device of 512 buckets.
+fn bcachefs(at: usize, sum: &[u8]) -> Parts {
+    let magic = b"\xc6\x85\x73\xf6\x66\xce\x90\xa9\xd9\x6a\x60\xcf\x80\x3d\xf7\xef";
+    let parts: [(usize, &[u8]); 13] = [
+        (0, sum),
+        (16, b"\x0d\x04"),
+        (24, magic),
+        (56, &ID),
+        (72, b"label"),
+        (104, &(at as u64 / 512).to_le_bytes()),
+        (120, b"\x08\0\0\x01\x08"),
+        (144, b"\x04"),
+        (752, b"\x08\0\0\0\x01"),
+        (760, &ID),
+        (777, b"\x02"),
+        (787, b"\x01"),
+        (815, b"\0"),
+    ];
+    let place = |(i, b): &(usize, &[u8])| (at + i, b.to_vec());
+    parts.iter().map(place).collect()
+}
+const DDF: &[u8] = b"\xde\x11\xde\x11";
+
+#[test]
+fn volumes_on_many_disks_and_refs() {
+    let tags = [
+        ("UUID", UUID),
+        ("LABEL", "label"),
+        ("VERSION", "1.13"),
+        ("BLOCK_SIZE", "4096"),
+        ("UUID_SUB", UUID),
+        ("FSSIZE", "67108864"),
+    ];
+    let first = bcachefs(4096, b"\x98\x16\x08\x59");
+    summed("bcachefs", &owned(&first), &tags, 4096 + 800);
+    // The copy counts where the first one is gone, and only at its own place.
+    let copy = bcachefs(1 << 20, b"\x2a\xb3\xea\xcf");
+    summed("bcachefs", &owned(&copy), &tags, (1 << 20) + 800);
+    let both = owned(&[first, copy].concat());
+    assert_eq!(probe(&mut Cursor::new(&both)).unwrap().len(), 2);
+    check("bcachefs", &both, &tags);
+    let mut moved = owned(&bcachefs(4096, b"\x98\x16\x08\x59"));
+    moved.rotate_right(4096);
+    assert!(probe(&mut Cursor::new(moved)).unwrap().is_empty());
+
+    let last = (2 << 20) - 512;
+    let guid = b"MAKER   and sixteen more";
+    let ddf = |header| {
+        image(&[
+            (header, DDF),
+            (last, DDF),
+            (last + 8, guid),
+            (last + 32, b"01.02.00"),
+            (last + 102, b"\x01\x02"),
+        ])
+    };
+    let tags = [
+        ("UUID", "MAKER   and sixteen more"),
+        ("VERSION", "01.02.00"),
+    ];
+    check("ddf_raid_member", &ddf(0x102 * 512), &tags);
+    assert!(probe(&mut Cursor::new(ddf(0x103 * 512)))
+        .unwrap()
+        .is_empty());
+
+    check("ReFS", &image(&[(0, b"\0\0\0ReFS\0\0\0")]), &[]);
+}
+
+/// The size of a block says where the map of an old Mac begins.
+#[test]
+fn the_partition_map_of_an_old_mac() {
+    let kinds = |b: &[u8]| -> Vec<_> {
+        let found = identify(&mut Cursor::new(b)).unwrap();
+        found.iter().map(|s| s.kind).collect()
+    };
+    let map = |size: &[u8], at, sign: &[u8]| image(&[(0, b"ER"), (2, size), (at, sign)]);
+    assert_eq!(kinds(&map(b"\x02\0", 512, b"PM")), ["mac"]);
+    assert_eq!(kinds(&map(b"\x08\0", 2048, b"TS")), ["mac"]);
+    assert!(kinds(&map(b"\x08\0", 512, b"PM")).is_empty());
+    assert!(kinds(&map(b"\0\0", 512, b"PM")).is_empty());
+    // On a disk with another table that one counts, and wipefs finds both.
+    let mut both = map(b"\x02\0", 512, b"PM");
+    both[446..451].copy_from_slice(b"\x80\0\0\0\x83");
+    both[510..512].copy_from_slice(b"\x55\xaa");
+    assert_eq!(kinds(&both), ["dos"]);
+    let found = probe(&mut Cursor::new(&both)).unwrap();
+    assert!(found.iter().any(|s| s.kind == "mac"));
+}
+
 /// Whatever the numbers in a header are, the answer comes, and soon.
 #[test]
 fn damaged_headers() {
@@ -452,6 +541,12 @@ fn damaged_headers() {
         image(&[(1024, b"\x02\0\0\0\0\044\x18\x01\0\0\x07"), (1044, b"\x02")]),
         image(&[(4104, b"\x08"), (4302, b"\xff\xff")]),
         image(&[(32, b"NXSB\0\x10"), (0, b"UBI#")]),
+        owned(&bcachefs(4096, b"\x98\x16\x08\x59")),
+        image(&[
+            (512, DDF),
+            ((2 << 20) - 512, DDF),
+            ((2 << 20) - 409, b"\x01"),
+        ]),
     ];
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
     let mut random = move || {
