@@ -20,12 +20,12 @@ A connection can have many sessions at once, as with ControlMaster of OpenSSH's 
 It reads its settings from /etc/ssh/sshd_config, or from the file
 named with \-f, and then the options on its command line, which win.
 .PP
-A login takes a public key, a certificate, or a password, and AuthenticationMethods can ask for
+A login takes a public key, a certificate, a password, or a ticket of Kerberos, and AuthenticationMethods can ask for
 several of them, one after the other. With a key, the client must prove that it holds an
 Ed25519, ECDSA, or RSA key listed in the account's ~/.ssh/authorized_keys, in the files
 that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate
-of an authority that these lines or TrustedUserCAKeys name. There are no keys of security
-devices. root logs in with a key and not with a password, unless PermitRootLogin says
+of an authority that these lines or TrustedUserCAKeys name. A key
+can be in a security key. root logs in with a key and not with a password, unless PermitRootLogin says
 something else.
 .PP
 The client can send a password, or with UsePAM yes be asked for it by the method
@@ -47,7 +47,7 @@ matter. While /etc/nologin exists, only root logs in, and the clients of others 
 as before a machine is open to the Internet, write PasswordAuthentication no in the configuration,
 and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
 .SS With the rules of PAM
-With UsePAM yes, on a Linux or Breenix system that has rules, those in /etc/pam.d/sshd count too. See
+With UsePAM yes, on a system that has rules, those in /etc/pam.d/sshd count too. HOSTS says what is different on FreeBSD. See
 .BR pam.d (5).
 PAMServiceName names the file of another service. The modules check a password in place of what the text above says, and with keyboard\-interactive they
 ask their own questions, such as for a new password. They say whether the account may be used, also when a key logged in. They
@@ -59,7 +59,25 @@ hold as before. The modules are asked all the same, and get a password that is n
 .PP
 If the file of rules is damaged, or asks for a module that is not here, nobody logs in, with a key either. So keep a session open while you change it. pam.d(5) names the ways back.
 Without UsePAM yes, and on a system without rules, no module is asked.
+.SS Kerberos
+With GSSAPIAuthentication yes, a user can log in with a ticket of Kerberos, and with GSSAPIKeyExchange yes the ticket also proves to the client who the server
+is. The machine needs a keytab with the key of host/NAME, which is /etc/krb5.keytab or what default_keytab_name in krb5.conf says. Only root may own it, and nobody but root and
+its group may be able to read it. A keytab that is open to others is not used.
 .PP
+Somebody from the realm of this machine, which default_realm names, may log in as the user with the same name. With a file ~/.k5login, only the names in it
+may, one on each line, and it has to belong to the user or root, and to be writable by nobody else. In krb5.conf, auth_to_local, auth_to_local_names,
+k5login_directory, and k5login_authoritative change that.
+.PP
+A ticket only says who somebody is. All else holds as for a key: AllowUsers and its kin, PermitRootLogin, the shell, an account that has expired, /etc/nologin, the rules of
+PAM for accounts and sessions, and MaxAuthTries. Without PAM, a user whose password is locked does not get in with a ticket either.
+.PP
+Tickets that the user gives along go into a file of the user in /tmp, which KRB5CCNAME names in the session. It goes when the connection ends.
+.PP
+With KerberosAuthentication yes, sshd asks the realm whether a password is right, and proves the answer with the key of the machine. The log
+says why there are no logins with Kerberos, with a line for each connection that tries one.
+.PP
+sshd keeps no list of tickets that it has seen. It needs none: whoever repeats the ticket of somebody else cannot sign the connection with the key in it.
+.SS Sessions
 A command request runs as the account's shell with \-c and the client's
 command string, byte for byte; a command containing a NUL byte is refused
 with status 1. A program begins with the usual action for every signal, and with
@@ -172,7 +190,7 @@ its agent (ssh \-A) and to its display (ssh \-X). It does all of that as the acc
 options of a key say what is allowed. The file of a Unix socket stays when its
 forwarding ends, as with OpenSSH.
 .PP
-On Linux, and only when PermitTunnel in sshd_config(5) says so, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
+On Linux and Breenix, and only when PermitTunnel in sshd_config(5) says so, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
 between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before.
 Programs find the name of the device in SSH_TUNNEL.
 .PP
@@ -395,6 +413,9 @@ A server that runs with \-D ends with 0 at SIGTERM, and with 255 at SIGQUIT.
 .I /etc/pam.d/sshd
 The rules, with UsePAM yes. See pam.d(5).
 .TP
+.I /etc/krb5.conf, /etc/krb5.keytab, ~/.k5login
+The settings of Kerberos, the key of this machine, and who may log in as the user.
+.TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
 The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session
 ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are
@@ -405,11 +426,16 @@ On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords i
 HOSTS. An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets
 the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 .PP
-.B sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.
-This sshd does not ask PAM there. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or
-another rule that is set in /etc/pam.d, or in /etc/login.access, and that keeps somebody out there, does not hold for this server. With UsePAM yes,
-without the line, and without a configuration, sshd does not start, and \-t, \-T, and \-G fail with the same message and the status 255. Write
-UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same
+.B PAM decides there
+with UsePAM yes, and without a UsePAM line, as at the system's own sshd. The rules are those of FreeBSD's pam.conf(5): the first of /etc/pam.d/sshd, /etc/pam.conf,
+/usr/local/etc/pam.d/sshd, and /usr/local/etc/pam.conf that has some, or else those of other. These modules are here, in sshd itself: pam_deny, pam_google_authenticator, pam_group,
+pam_lastlog, pam_login_access, pam_nologin, pam_oath, pam_permit, pam_rootok, pam_self, and pam_unix without NIS. A rule that requires another one, such as pam_radius or pam_krb5, lets nobody
+in, and neither do rules with a mistake. The log says which rule it was. The modules only say who gets in. The limits, the umask, and the variables of a session come from the login class.
+.PP
+.B This part has not run on FreeBSD yet.
+It was built for it, and tests of the rules pass elsewhere. So try it beside the system's sshd first, and keep a session open.
+.PP
+With UsePAM no, no rule of /etc/pam.d and /etc/login.access holds, and only PasswordAuthentication yes lets users in with a password. The system's sshd reads the same
 /etc/ssh/sshd_config and would stop asking PAM too, so while it runs, leave that file alone and give this server
 .BR "\-o UsePAM=no" .
 .PP
@@ -418,7 +444,7 @@ The other defaults are those of the system's sshd: PasswordAuthentication and Pe
 .PP
 The file sshd/rc.d/wonderland_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222, also if a
 ListenAddress line in the configuration has a port. Put
-it into /usr/local/etc/rc.d, and set wonderland_sshd_enable to YES and wonderland_sshd_flags to "\-o UsePAM=no" with sysrc(8). The lines at its top say which other
+it into /usr/local/etc/rc.d, and set wonderland_sshd_enable to YES with sysrc(8). The lines at its top say which other
 settings there are. "service wonderland_sshd configtest" says whether sshd can start. A restart asks the same before it stops the server that runs.
 .SH LIMITS
 The modules of pam.d(5) are those of pam_modules(8), and no others. Without them sshd has no other way to check a password than shadow(5). It checks hashes of SHA512
@@ -443,7 +469,8 @@ sftp\-server(8) does.
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.
 .PP
-There is no login by host or with GSSAPI or Kerberos, and the key of the server cannot be in a security key. Tunnels are for Linux alone.
+There is no login by host, and the key of the server cannot be in a security key. Tunnels are for Linux and Breenix alone. Of Kerberos, only
+the kinds of encryption with AES work, and the tickets of a session go into files.
 .PP
 A user with a root directory, by ChrootDirectory or limits.conf(5), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel
 in a Match block and tunnel="N" are about the others.

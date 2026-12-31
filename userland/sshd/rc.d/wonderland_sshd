@@ -6,14 +6,13 @@
 #   sysrc wonderland_sshd_enable=YES
 #   service wonderland_sshd start
 #
-# This sshd does not ask PAM, so a rule in /etc/pam.d/sshd that keeps somebody out does not hold
-# for it. It starts only when its configuration says UsePAM no, which means that you know this.
-# The system's sshd reads /etc/ssh/sshd_config too, and would stop asking PAM with that line. So
-# leave the file as it is, and say it for this server alone:
+# The rules in /etc/pam.d/sshd hold for this sshd too. One that requires a module that is not in
+# sshd(8), under HOSTS, lets nobody in. To do without the rules, leave /etc/ssh/sshd_config as it
+# is, because the system's sshd reads it too, and say it for this server alone:
 #
 #   sysrc wonderland_sshd_flags="-o UsePAM=no"
 #
-# If people log in with passwords, add -o PasswordAuthentication=yes there.
+# If people log in with passwords then, add -o PasswordAuthentication=yes there.
 # `service wonderland_sshd configtest` shows whether it can start. A restart and a reload test
 # the same first, and leave a server that runs alone if the answer is no.
 #

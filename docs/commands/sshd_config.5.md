@@ -80,7 +80,7 @@ Those with an asterisk may be in a Match block.
   The same for the groups of a user. sshd looks at DenyUsers, AllowUsers, DenyGroups, and AllowGroups, in this order.
 
 - **`AuthenticationMethods LIST ... | any *`**\
-  What a login takes (default any, which is any one method). A LIST has methods with commas between them, and the client must do all of one LIST, in its order. The methods are publickey, password, keyboard-interactive, and none. publickey,publickey asks for two different keys. Certificates count as publickey, and options of all the keys hold. keyboard-interactive:pam is the same as keyboard-interactive, and with another word after the colon nobody gets past the step. A LIST with a method that is turned off is named in the log and left out, and with no LIST left sshd does not start.
+  What a login takes (default any, which is any one method). A LIST has methods with commas between them, and the client must do all of one LIST, in its order. The methods are publickey, password, keyboard-interactive, gssapi-with-mic, gssapi-keyex, and none. publickey,publickey asks for two different keys. Certificates count as publickey, and options of all the keys hold. keyboard-interactive:pam is the same as keyboard-interactive, and with another word after the colon nobody gets past the step. A LIST with a method that is turned off is named in the log and left out, and with no LIST left sshd does not start.
 
 - **`AuthorizedKeysCommand COMMAND *`**, **`AuthorizedKeysCommandUser USER *`**\
   A program that prints lines like those of an `authorized_keys` file, and the user who runs it (defaults none). sshd runs it for each key that a client offers and that neither the files of AuthorizedKeysFile nor TrustedUserCAKeys let in, and passes the name of the user when COMMAND has no arguments. The path of the program must be absolute, belong to root, and be writable by no one else. It runs without a shell, in /, with USER, LOGNAME, HOME, and PATH as its whole environment, and with its standard error in the log. When it ends with a status that is not 0, what it printed does not count. It ends with the time to log in. The command without a line for its user stops the start. In a Match block it does not, as in OpenSSH: then the command does not run, and the log of each login that needs it says so.
@@ -124,6 +124,24 @@ Those with an asterisk may be in a Match block.
 - **`GatewayPorts yes|no|clientspecified *`**\
   Where a forwarded port listens: on the loopback addresses (no, the default), on all addresses (yes), or on the address that the client names.
 
+- **`GSSAPIAuthentication yes|no *`**\
+  Let users log in with a ticket of Kerberos (default no). See KERBEROS in [sshd(8)](sshd.md).
+
+- **`GSSAPICleanupCredentials yes|no`**\
+  Take away the tickets that a user gave to the session when the connection ends (default yes).
+
+- **`GSSAPIKexAlgorithms LIST`**\
+  The exchanges with a ticket (default gss-group14-sha256-, gss-group16-sha512-, gss-nistp256-sha256-, gss-curve25519-sha256-, gss-group14-sha1-, and gss-gex-sha1-). There is also gss-group1-sha1-, which is weak.
+
+- **`GSSAPIKeyExchange yes|no`**\
+  Let a ticket prove who the server is, in the place of its host key (default no).
+
+- **`GSSAPIStoreCredentialsOnRekey yes|no`**\
+  When a client that gave tickets comes with newer ones, put them in the place of the old (default no). The client needs GSSAPIRenewalForcesRekey.
+
+- **`GSSAPIStrictAcceptorCheck yes|no`**\
+  Take only tickets for host/NAME with the name of this machine (default yes). With no, each key in the keytab counts, which a machine with several names needs.
+
 - **`HostCertificate FILE`**\
   A certificate of a host key, for clients that know its authority (default none). There can be one for each key. A file that is missing, is not a certificate, or belongs to none of the host keys is named in the log and left out. sshd shows a certificate whatever its names, times, and type are, and leaves the judgment to the client.
 
@@ -138,6 +156,15 @@ Those with an asterisk may be in a Match block.
 
 - **`KbdInteractiveAuthentication yes|no *`**\
   Whether clients can use the method keyboard-interactive (default yes). As in OpenSSH, it asks something only with UsePAM yes: for the password, and for a new one when the old one is too old. On a system with rules in [pam.d(5)](pam.d.5.md), their modules ask. Without that, nobody logs in with it, whatever this line says.
+
+- **`KerberosAuthentication yes|no *`**\
+  Ask the realm whether a password is right (default no). It has to be on together with PasswordAuthentication. The user is the one of the same name in the realm of this machine.
+
+- **`KerberosOrLocalPasswd yes|no`**\
+  When the realm says no, check the password here too (default yes).
+
+- **`KerberosTicketCleanup yes|no`**\
+  Take away the tickets of such a login when the connection ends (default yes).
 
 - **`ListenAddress ADDRESS[:PORT]`**\
   An address to listen on, or a name for one or several (default every address). An IPv6 address with a port has brackets, as in \[::1]:22. Without a port of its own, sshd listens there on every port that `-p` or Port gives.
@@ -194,7 +221,7 @@ Those with an asterisk may be in a Match block.
   How root logs in, which here is every account with the user ID 0: with everything that others can, with a key only (prohibit-password, the default, and its old name without-password), with a key only that has a command in `authorized_keys` or its certificate, or not at all. A refusal looks like that of a wrong password or key.
 
 - **`PermitTunnel yes|point-to-point|ethernet|no *`**\
-  Which tunnels a client can have (ssh `-w`, default no): of packets, by a tun device, with point-to-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the device as the user, on Linux only. See Forwarding in [sshd(8)](sshd.md).
+  Which tunnels a client can have (ssh `-w`, default no): of packets, by a tun device, with point-to-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the device as the user, on Linux and Breenix only. See Forwarding in [sshd(8)](sshd.md).
 
 - **`PermitTTY yes|no *`**\
   With no, a session gets no terminal.
@@ -297,8 +324,6 @@ HostbasedAcceptedAlgorithms restricts what sshd never does, and so always holds:
 
 - **`HostbasedAuthentication yes`**, **`HostbasedUsesNameFromPacketOnly`**, **`IgnoreRhosts`**, **`IgnoreUserKnownHosts`**
 
-- **`GSSAPI* and Kerberos*`**
-
 - **`IPQoS`**, **`ModuliFile`**, **`SecurityKeyProvider`**, **`SshdSessionPath`**, **`SshdAuthPath`**
 
 - **`UseBlocklist yes`**\
@@ -311,8 +336,8 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 
 ## Lines that stop the start
 
-- **`UsePAM yes`**, **`on FreeBSD`**\
-  sshd does not ask PAM, so the rules in `/etc/pam.d/sshd` would not be applied. A configuration without a UsePAM line stops the start there too, because the system's own sshd then asks PAM. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
+- **`UsePAM yes`**, **`on FreeBSD without rules`**\
+  The system has no rules of PAM, neither in `/etc` nor in `/usr/local/etc`. A configuration without a UsePAM line stops the start there too, because it means yes on FreeBSD. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
 
 - **`HostKeyAlgorithms`**\
   A list without any algorithm that sshd has. The message names those.
@@ -329,7 +354,7 @@ An unknown keyword, a value that is not one, and a Match block with a keyword th
 
 ## Where it works
 
-On FreeBSD some defaults are other ones, as the sshd of that system has them: PasswordAuthentication no, PermitRootLogin no, PidFile `/var/run/sshd.pid`, and XAuthLocation `/usr/local/bin/xauth`. sshd starts only with the line UsePAM no, and then the rules in `/etc/pam.d/sshd` are not applied, and only PasswordAuthentication yes lets users in with a password. [sshd(8)](sshd.md) says more under [Where it works](#where-it-works).
+On FreeBSD some defaults are other ones, as the sshd of that system has them: PasswordAuthentication no, PermitRootLogin no, UsePAM yes, PidFile `/var/run/sshd.pid`, and XAuthLocation `/usr/local/bin/xauth`. So passwords come with the questions of PAM. With UsePAM no the rules in `/etc/pam.d/sshd` are not applied, and only PasswordAuthentication yes lets users in with a password. [sshd(8)](sshd.md) says more under [Where it works](#where-it-works).
 
 ## Files
 
