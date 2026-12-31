@@ -4,7 +4,7 @@
 
 Copy ELF objects and transform sections or symbols.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 45 of its [49 test cases](../../userland/objcopy/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [49 test cases](../../userland/objcopy/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

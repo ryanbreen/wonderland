@@ -4,7 +4,7 @@
 
 Convert text between character encodings.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 70 of its [105 test cases](../../userland/iconv/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [105 test cases](../../userland/iconv/suite).
 
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.

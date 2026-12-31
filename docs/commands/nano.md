@@ -4,7 +4,7 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 81 of its [95 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 89 of its [95 test cases](../../userland/nano/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
