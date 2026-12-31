@@ -63,7 +63,7 @@ Without any setting a password needs 8 characters, and must not be the old one, 
   Refuse one with so many letters of that name in a row (0, not at all).
 
 - **`gecoscheck = 0|1`**\
-  Refuse one with a word of more than three letters from the comment of the account, such as the real name (0).
+  Refuse one with a word of more than three letters from the comment of the account, such as the real name (0). A space ends a word there, and a comma does not.
 
 - **`badwords = WORD ...`**\
   Refuse one with one of these words, if it has more than three letters.

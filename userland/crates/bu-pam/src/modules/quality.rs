@@ -205,10 +205,9 @@ impl Settings {
                 return wrong("contains the user name in some form");
             }
         }
-        let is_wide = |c: &u8| c.is_ascii_whitespace() || *c == b',';
         let has_any = |words: &[u8]| {
             let words = words.to_ascii_lowercase();
-            let found = words.split(is_wide).any(|word| word.len() >= WORD && has_word(&low, word));
+            let found = words.split(|c| *c == b' ').any(|word| word.len() >= WORD && has_word(&low, word));
             found
         };
         if self.gecoscheck != 0 && has_any(gecos) {
@@ -343,7 +342,7 @@ fn look_up(new: &[u8], name: &[u8], gecos: &[u8], dictionary: &Path) -> Result<(
             if is(&[second, first]) {
                 return Err("it's derived from your password entry");
             }
-            if is(&[&first[..1], second]) {
+            if is(&[&first[..1], second]) || is(&[&second[..1], first]) {
                 return Err("it is derivable from your password entry");
             }
         }
@@ -481,7 +480,7 @@ mod tests {
             own
         };
         let own = settings(&[]);
-        let say = |own: &Settings, new: &str| own.judge(new.as_bytes(), Some(b"Newer-word-9"), b"frederick", b"Ann Smith,,").err().unwrap_or_default();
+        let say = |own: &Settings, new: &str| own.judge(new.as_bytes(), Some(b"Newer-word-9"), b"frederick", b"Ann Smith ,,").err().unwrap_or_default();
         for (new, why) in [
             ("xq7zkm9w", ""),
             ("Newer-word-9", "same as"),
