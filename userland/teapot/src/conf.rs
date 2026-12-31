@@ -576,6 +576,7 @@ settings! {
     image_filter_buffer: usize = 1 << 20;
     image_filter_interlace: bool = false;
     image_filter_jpeg_quality: Value = Value::text(b"75");
+    image_filter_max_memory: usize = 1 << 29;
     image_filter_max_pixels: usize = 1 << 26;
     image_filter_sharpen: Value = Value::text(b"0");
     image_filter_transparency: bool = true;

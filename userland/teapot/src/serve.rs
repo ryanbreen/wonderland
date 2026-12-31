@@ -18,6 +18,7 @@ use crate::{
     reads::{Ahead, Crews, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    room::Place,
     session::Talk,
     slice::{Slice, Slices},
     spool::Spool,
@@ -138,6 +139,8 @@ pub struct Body {
     pub window: Option<(u64, u64)>,
     /// All of it, where it comes in slices.
     pub slices: Option<Box<Slices>>,
+    /// The memory for pictures that it takes until the client has it.
+    pub place: Option<Place>,
 }
 impl Body {
     pub fn text(text: Vec<u8>) -> Self {
@@ -308,6 +311,8 @@ pub struct Exchange {
     pub slice: Option<Box<Slice>>,
     /// An answer whose body has to be here as a whole, and is not yet.
     pub whole: Option<Box<Whole>>,
+    /// Whether another answer was made of one that had to wait, or the code of the error.
+    pub made: Option<Result<(), u16>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -416,6 +421,7 @@ impl Exchange {
             attempts: Vec::new(),
             slice: None,
             whole: None,
+            made: None,
             kept: None,
             known: [None, None],
             update: None,

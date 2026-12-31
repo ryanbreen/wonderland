@@ -445,6 +445,7 @@ table! {
     "image_filter_jpeg_quality" ALL_PLACES, 1..1, Simple(|r, _, w| {
         pictures::value(r, w, true, |s| &mut s.image_filter_jpeg_quality)
     });
+    "image_filter_max_memory" ALL_PLACES, 1..1, Bytes(|s| &mut s.image_filter_max_memory);
     "image_filter_max_pixels" ALL_PLACES, 1..1, Number(|s| &mut s.image_filter_max_pixels);
     "image_filter_sharpen" ALL_PLACES, 1..1, Simple(|r, _, w| {
         pictures::value(r, w, false, |s| &mut s.image_filter_sharpen)

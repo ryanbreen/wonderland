@@ -277,6 +277,11 @@ impl Site {
     fn has(&self, version: Version) -> bool {
         self.versions.contains(&version)
     }
+    /// Whether one of its suites goes with a version before TLS 1.3.
+    pub fn suits(&self, version: Version) -> bool {
+        let mut own = OLDER.iter().filter(|suite| self.suites.contains(&suite.id));
+        own.any(|suite| suite.under(version).is_some())
+    }
     /// The suites of a version that both sides have, the one to try first ahead.
     fn suites(&self, version: Version, asked: Codes) -> Vec<Suite> {
         let all: &[Suite] = match version {

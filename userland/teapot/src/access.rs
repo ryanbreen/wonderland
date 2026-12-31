@@ -180,11 +180,20 @@ mod tests {
                 .is_some_and(|(field, is_own)| { field.starts_with(b"{") && !is_own }));
         }
         assert_eq!(stored(b"#a:x\n", b"a"), None);
-        assert_eq!((is_right(b"{PLAIN}p w", b"p w"), is_right(b"{PLAIN}", b"x")), (Ok(true), Ok(false)));
-        assert_eq!((is_right(b"$none$x", b"x"), is_right(b"none", b"x")), (Err(bu_crypt::UNCHECKED), Ok(false)));
+        assert_eq!(
+            (is_right(b"{PLAIN}p w", b"p w"), is_right(b"{PLAIN}", b"x")),
+            (Ok(true), Ok(false))
+        );
+        assert_eq!(
+            (is_right(b"$none$x", b"x"), is_right(b"none", b"x")),
+            (Err(bu_crypt::UNCHECKED), Ok(false))
+        );
         // The digest of "abc" in RFC 3174.
         assert_eq!(is_right(stored(file, b"b").unwrap().0, b"abc"), Ok(true));
-        assert_eq!(is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"), Ok(false));
+        assert_eq!(
+            is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"),
+            Ok(false)
+        );
         assert_eq!(
             credentials(b"bAsic YTpiOmM="),
             Some((b"a".to_vec(), b"b:c".to_vec()))

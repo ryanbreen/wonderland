@@ -686,8 +686,12 @@ impl Maker<'_> {
                 if !is_quic && (has_h2 || secure.has_h2) {
                     site.protocols.insert(0, b"h2".to_vec());
                 }
-                // The versions and the groups are settled before the name of the client counts.
-                site.versions.clone_from(&first.versions);
+                // The versions and the groups are settled before the name of the client counts. But
+                // an old version also needs the word and the suites of the server itself.
+                let suits = |own: &Version| secure.versions.contains(own) && site.suits(*own);
+                let versions = first.versions.iter().copied();
+                let versions = versions.filter(|own| *own >= Version::Tls12 || suits(own));
+                site.versions = versions.collect();
                 if is_quic {
                     if !secure.versions.contains(&Version::Tls13) {
                         return fail(format!(

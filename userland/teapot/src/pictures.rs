@@ -17,18 +17,19 @@ pub fn number(text: &[u8]) -> Option<usize> {
 }
 
 impl Exchange {
-    /// Make another answer of one with a picture. Nothing means that it has none, or that this
-    /// goes wrong.
-    pub fn picture(&mut self, own: &Pictures, mut reply: Reply, body: Vec<u8>) -> Option<Reply> {
-        let kind = Kind::of(&body);
+    /// Make another answer of one with a picture. Nothing means that this goes wrong.
+    pub fn picture(
+        &mut self,
+        own: &Pictures,
+        how: Option<Change>,
+        mut reply: Reply,
+        body: Vec<u8>,
+    ) -> Option<Reply> {
         reply.has_ranges = false;
-        match own.does {
-            PictureWork::Off => (),
-            PictureWork::Test => {
-                kind?;
-            }
-            PictureWork::Size => {
-                self.forget_file(&mut reply);
+        match (own.does, how) {
+            (PictureWork::Size, _) => {
+                self.forget_file(&mut reply, false);
+                self.become_words(&mut reply);
                 let text = match size(&body) {
                     None => "{}\r\n".into(),
                     Some((kind, width, height)) => format!(
@@ -36,14 +37,13 @@ impl Exchange {
                         kind.name()
                     ),
                 };
-                (reply.status, reply.kind) = (200, Some(b"application/json".to_vec()));
                 reply.length = Some(text.len() as u64);
                 reply.body = Body::text(text.into());
                 return Some(reply);
             }
-            PictureWork::Rotate | PictureWork::Resize | PictureWork::Crop => {
-                let kind = kind?;
-                let how = self.change_of(own, kind)?;
+            (_, None) => (),
+            (_, Some(how)) => {
+                let kind = Kind::of(&body)?;
                 let new = match change(&body, &how) {
                     Ok(new) => new,
                     Err(error) => {
@@ -68,7 +68,22 @@ impl Exchange {
         reply.body = Body::text(body);
         Some(reply)
     }
-    fn change_of(&mut self, own: &Pictures, kind: Kind) -> Option<Change> {
+    /// The answer says in words what a picture is.
+    pub fn become_words(&mut self, reply: &mut Reply) {
+        self.kind = None;
+        self.leave_code();
+        (reply.status, reply.kind) = (200, Some(b"application/json".to_vec()));
+    }
+    /// What to do to a picture, if anything. Nothing at all means that it is none, or that what is
+    /// asked for makes no sense.
+    pub fn change_of(&mut self, own: &Pictures, body: &[u8]) -> Option<Option<Change>> {
+        let kind = Kind::of(body);
+        match own.does {
+            PictureWork::Off | PictureWork::Size => return Some(None),
+            PictureWork::Test => return kind.map(|_| None),
+            PictureWork::Rotate | PictureWork::Resize | PictureWork::Crop => (),
+        }
+        let kind = kind?;
         let settings = self.settings();
         let mut limit = |value: &Value| match &self.expand(value)[..] {
             b"-" => Some(None),
@@ -93,7 +108,7 @@ impl Exchange {
         };
         let quality = quality.filter(|quality| *quality > 0)?.min(100) as u8;
         let sharpen = number(&self.expand(&settings.image_filter_sharpen)).unwrap_or(0);
-        Some(Change {
+        Some(Some(Change {
             fit,
             angle: u32::try_from(angle).unwrap_or(1),
             sharpen: sharpen.min(100_000) as u32,
@@ -104,18 +119,19 @@ impl Exchange {
                 0 => u64::MAX,
                 most => most as u64,
             },
-        })
+        }))
     }
-    /// The answer is no longer about the file that it came from.
-    pub fn forget_file(&mut self, reply: &mut Reply) {
+    /// The answer is no longer about the file that it came from, except for its time.
+    pub fn forget_file(&mut self, reply: &mut Reply, keeps_time: bool) {
         self.become_another(reply, &mut None);
-        (reply.etag, reply.modified) = (None, None);
-        self.kind = None;
-        self.leave_code();
+        reply.etag = None;
+        let mut names = vec!["etag", "content-range"];
+        if !keeps_time {
+            reply.modified = None;
+            names.push("last-modified");
+        }
         if let Some(theirs) = &mut reply.theirs {
-            for name in ["last-modified", "etag", "content-range"] {
-                theirs.remove(name);
-            }
+            names.iter().for_each(|name| theirs.remove(name));
         }
     }
 }

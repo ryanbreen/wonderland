@@ -49,6 +49,7 @@ mod relay;
 mod reply;
 mod request;
 mod resolver;
+mod room;
 mod saving;
 mod serve;
 mod session;

@@ -413,7 +413,7 @@ impl Exchange {
     /// something has to happen first.
     pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
         if let Some(whole) = self.whole.take() {
-            return self.go_on_whole(*whole);
+            return self.go_on_whole(whole);
         }
         if let Some(outcome) = self.go_first(net, owner) {
             return outcome;
@@ -451,7 +451,8 @@ impl Exchange {
     /// When to go on even if nothing happens.
     pub fn wake(&self) -> Option<Instant> {
         let own = self.upstream.iter().flat_map(|own| [own.until, own.stuck]);
-        own.flatten().chain(self.wake_beside()).min()
+        let whole = self.whole.as_ref().and_then(|own| own.until);
+        own.flatten().chain(whole).chain(self.wake_beside()).min()
     }
     pub fn is_late(&self) -> bool {
         self.wake().is_some_and(|until| until <= Instant::now())
@@ -459,6 +460,10 @@ impl Exchange {
     /// Whether more of the answer may come.
     pub fn is_relaying(&self) -> bool {
         self.has_part() || self.has_server()
+    }
+    /// Whether the answer to HEAD is from another server, which leaves its body out.
+    pub fn has_only_head(&self) -> bool {
+        self.is_head() && self.upstream.as_deref().is_some_and(|own| own.is_head)
     }
     fn has_server(&self) -> bool {
         let is_open = |own: &Relay| !matches!(own.stage, Stage::Over | Stage::Broken);

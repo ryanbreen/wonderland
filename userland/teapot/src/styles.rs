@@ -161,7 +161,7 @@ impl Exchange {
                     etag.insert_str(0, "W/");
                 }
             }
-            false => self.forget_file(&mut reply),
+            false => self.forget_file(&mut reply, false),
         }
         self.kind = None;
         reply.kind = Some(kind);

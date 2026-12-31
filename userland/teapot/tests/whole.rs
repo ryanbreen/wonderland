@@ -32,7 +32,10 @@ fn answer(mut stream: TcpStream) {
         }
     }
     let head = String::from_utf8_lossy(&head).into_owned();
-    let (body, kind) = match head.contains("/gif/") {
+    let (mut body, kind) = match ["/gif/", "/room/", "/late/", "/small/"]
+        .iter()
+        .any(|own| head.contains(own))
+    {
         true => (GIF, "image/gif"),
         false => (XML, "text/xml"),
     };
@@ -42,7 +45,20 @@ fn answer(mut stream: TcpStream) {
     };
     send(format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: {kind}\r\n").as_bytes());
     let length = format!("Content-Length: {}\r\n\r\n", body.len());
-    if head.contains("/slow") {
+    if head.to_ascii_lowercase().contains("\r\nrange:") {
+        body = &body[..1];
+    }
+    if head.starts_with("HEAD") {
+        send(b"ETag: \"a\"\r\nLast-Modified: Mon, 06 Oct 2025 00:00:00 GMT\r\n");
+        send(b"Accept-Ranges: bytes\r\n");
+        send(length.as_bytes());
+    } else if head.contains("/unsized") {
+        send(b"\r\n");
+        for piece in body.chunks(9) {
+            send(piece);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    } else if head.contains("/slow") {
         send(length.as_bytes());
         for piece in body.chunks(9) {
             send(piece);
@@ -64,15 +80,19 @@ fn answer(mut stream: TcpStream) {
     }
 }
 fn ask(port: u16, path: &str) -> (u16, String) {
+    let (head, body) = say(port, &format!("GET {path} HTTP/1.0\r\n\r\n"));
+    (head[9..12].parse().unwrap(), body)
+}
+fn say(port: u16, request: &str) -> (String, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let time = Some(Duration::from_secs(20));
     stream.set_read_timeout(time).unwrap();
-    write!(stream, "GET {path} HTTP/1.0\r\n\r\n").unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer).expect("an answer");
     let answer = String::from_utf8_lossy(&answer).into_owned();
     let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-    (head[9..12].parse().unwrap(), body.into())
+    (head.into(), body.into())
 }
 fn sheet(body: &str) -> String {
     format!(
@@ -100,6 +120,7 @@ fn bodies_that_have_to_be_whole() {
     let long = "<xsl:for-each select='//c'>".repeat(4) + &"</xsl:for-each>".repeat(4);
     put("long.xsl", &sheet(&long));
     put("many.xml", &format!("<a>{}</a>", "<c/>".repeat(2000)));
+    put("404.xml", "<b/>");
     put("docs/in.xml", "<x>inside</x>");
     put("out.xml", "<x>outside</x>");
     std::os::unix::fs::symlink(folder.join("out.xml"), folder.join("docs/link.xml")).unwrap();
@@ -125,6 +146,14 @@ fn bodies_that_have_to_be_whole() {
             location /plain {{ return 200 here; }}
             location /gif/ {{ proxy_pass http://127.0.0.1:{back}; image_filter size; }}
             location /xml/ {{ proxy_pass http://127.0.0.1:{back}; xslt_stylesheet count.xsl; }}
+            location /room/ {{ proxy_pass http://127.0.0.1:{back}; image_filter rotate 90;
+                image_filter_max_memory 100k; }}
+            location /late/ {{ proxy_pass http://127.0.0.1:{back}; image_filter test;
+                image_filter_max_memory 100k; send_timeout 200ms; }}
+            location /small/ {{ proxy_pass http://127.0.0.1:{back}; image_filter rotate 90;
+                image_filter_max_memory 200; }}
+            location /gone/ {{ return 404; error_page 404 /404.xml; }}
+            location = /404.xml {{ xslt_stylesheet count.xsl; }}
             location /none/ {{ alias {shown}/; xslt_stylesheet read.xsl; }}
             location /docs/ {{ alias {shown}/; xslt_stylesheet read.xsl; xslt_documents docs; }}
             location /long/ {{ alias {shown}/; xslt_stylesheet long.xsl; xslt_max_time 300ms; }}
@@ -154,12 +183,38 @@ fn bodies_that_have_to_be_whole() {
         ("/gif/declared", 415, ""),
         ("/xml/declared", 500, ""),
         ("/none/out.xml", 200, "<r>,,,,</r>\n"),
+        ("/gone/", 404, "<r>1</r>\n"),
+        ("/room/plain", 200, ""),
+        ("/small/plain", 415, ""),
         ("/docs/out.xml", 200, "<r>inside,,,,</r>\n"),
     ] {
         let (status, own) = ask(port, path);
         assert_eq!(status, code, "{path}");
         assert!(body.is_empty() || own == body, "{path}: {own}");
     }
+    // Of an answer to HEAD there is only the head, and nothing in it is about another body.
+    for (path, kind) in [
+        ("/gif/plain", "content-type: application/json"),
+        ("/room/plain", "content-type: image/gif"),
+        ("/xml/plain", ""),
+    ] {
+        let (head, body) = say(port, &format!("HEAD {path} HTTP/1.0\r\n\r\n"));
+        let head = head.to_ascii_lowercase();
+        assert!(
+            head.contains(" 200 ") && head.contains(kind),
+            "{path}: {head}"
+        );
+        for name in ["content-length", "etag", "accept-ranges"] {
+            assert!(!head.contains(name), "{path}: {head}");
+        }
+        assert_eq!(head.contains("last-modified"), path.starts_with("/room"));
+        assert_eq!(head.contains("content-type"), !kind.is_empty());
+        assert_eq!(body, "");
+    }
+    // Nothing can be made of a part, so nobody asks for one.
+    let part = "HTTP/1.0\r\nRange: bytes=0-0\r\nIf-Range: \"a\"\r\n\r\n";
+    let (head, body) = say(port, &format!("GET /xml/plain {part}"));
+    assert!(head.contains(" 200 ") && body == count, "{head}: {body}");
     let begun = Instant::now();
     assert_eq!(ask(port, "/long/many.xml").0, 500);
     assert!(begun.elapsed() < Duration::from_secs(5));
@@ -178,9 +233,20 @@ fn bodies_that_have_to_be_whole() {
     assert_eq!(slow[0].0, (200, size.into()));
     assert_eq!(slow[1].0, (200, count.into()));
     assert!(slow.iter().all(|(_, time)| other < *time));
+    // One without a size may be as large as image_filter_buffer, and there is only room for one.
+    let both = |path: &'static str| {
+        let all = [0, 1].map(|_| std::thread::spawn(move || ask(port, path).0));
+        let mut all = all.map(|own| own.join().unwrap());
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(both("/room/unsized"), [200, 200]);
+    assert_eq!(both("/late/unsized"), [200, 503]);
     let log = fs::read_to_string(folder.join("logs/error.log")).unwrap();
     assert!(log.contains("it is not below the folder of xslt_documents"));
     assert!(log.contains("more time than is allowed"));
+    assert!(log.contains("which is more than image_filter_max_memory"));
+    assert!(log.contains("no memory within image_filter_max_memory got free in time"));
     drop(server);
     fs::remove_dir_all(&folder).unwrap();
 }

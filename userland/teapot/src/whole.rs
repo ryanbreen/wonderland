@@ -3,15 +3,26 @@
 use crate::{
     conf::*,
     relay::Pulled,
+    room::{Place, Use},
     serve::{Body, Exchange, Outcome, Reply},
 };
-use std::rc::Rc;
+use bu_picture::Change;
+use std::{rc::Rc, time::Instant};
 
-/// An answer whose body is still on its way.
+/// An answer whose body is still on its way, or that waits for memory.
 pub struct Whole {
     reply: Reply,
     body: Vec<u8>,
     most: usize,
+    work: Work,
+    /// The code of the answer where there is no other one.
+    code: u16,
+    /// The memory of the file, and that of the change.
+    places: [Option<Place>; 2],
+    /// What to do to the picture, once that is known.
+    how: Option<Option<Change>>,
+    /// Until when it waits for memory.
+    pub until: Option<Instant>,
 }
 /// What makes another answer.
 enum Work {
@@ -26,25 +37,34 @@ pub enum Stop {
 }
 
 impl Exchange {
+    /// What image_filter asks for, unless that is nothing.
+    fn pictures(&self) -> Option<Rc<Pictures>> {
+        let own = self.settings().image_filter.clone();
+        own.filter(|own| !matches!(own.does, PictureWork::Off))
+    }
+    /// Whether another answer is made of the whole of one, so that a part of it is of no use.
+    pub fn needs_whole(&self) -> bool {
+        !self.settings().xslt_stylesheet.0.is_empty() || self.pictures().is_some()
+    }
     /// Make another answer of one, where the configuration says so.
     pub fn remake(&mut self, reply: Reply) -> Result<Reply, Stop> {
+        if let Some(made) = self.made.take() {
+            return made.map(|()| reply).map_err(Stop::Code);
+        }
         let settings = self.settings();
         let kind = self.kind.as_ref().or(reply.kind.as_ref());
-        let pictures = settings.image_filter.as_ref();
-        let pictures = pictures.filter(|own| !matches!(own.does, PictureWork::Off));
         let styles = &settings.xslt_stylesheet;
-        let (work, most, code) = match pictures {
-            _ if !styles.0.is_empty() && kind.is_some_and(|kind| settings.xslt_types.has(kind)) => {
+        let is_styled =
+            !styles.0.is_empty() && kind.is_some_and(|kind| settings.xslt_types.has(kind));
+        let (work, most, code) = match self.pictures() {
+            _ if is_styled => {
                 let most = match settings.xslt_max_size {
                     0 => usize::MAX,
                     most => most,
                 };
                 (Work::Styles(styles.clone()), most, 500)
             }
-            Some(own) => {
-                let own = Work::Pictures(own.clone());
-                (own, settings.image_filter_buffer, 415)
-            }
+            Some(own) => (Work::Pictures(own), settings.image_filter_buffer, 415),
             None => return Ok(reply),
         };
         // Nobody sees the body of such a request, or it is a part of what is made whole later.
@@ -53,47 +73,156 @@ impl Exchange {
         if is_unseen || reply.is_silent || matches!(status, 101 | 304) {
             return Ok(reply);
         }
-        let too_large = |x: &Self, size: u64| {
-            let what = if code == 415 { "image filter" } else { "xslt" };
-            x.log(Level::Error, &format!("{what}: too big response: {size}"));
-            Stop::Code(code)
-        };
-        if let Some(size) = reply.length.filter(|size| *size > most as u64) {
-            return Err(too_large(self, size));
+        if self.has_only_head() {
+            return Ok(self.bare(&work, reply));
         }
-        let (reply, body) = self.gather(reply, Vec::new(), most)?;
-        if body.len() > most {
-            return Err(too_large(self, body.len() as u64));
+        if reply.status == 206 && reply.theirs.is_some() {
+            let text = "only a part of the response came, and nothing can be made of that";
+            self.log(Level::Error, text);
+            return Err(Stop::Code(code));
         }
-        let made = match &work {
-            Work::Pictures(own) => self.picture(own, reply, body),
-            Work::Styles(own) => self.restyle(own, reply, body),
+        let whole = Whole {
+            reply,
+            body: Vec::new(),
+            most,
+            work,
+            code,
+            places: [None, None],
+            how: None,
+            until: None,
         };
-        made.ok_or(Stop::Code(code))
+        self.go_whole(Box::new(whole))
     }
-    /// Take what is here of a body, up to one byte more than MOST.
-    fn gather(
-        &mut self,
-        mut reply: Reply,
-        mut body: Vec<u8>,
-        most: usize,
-    ) -> Result<(Reply, Vec<u8>), Stop> {
+    /// An answer to HEAD from another server, of which there is only the head. What a GET would
+    /// bring is not known, so nothing is said of its size, its parts, and its ETag.
+    fn bare(&mut self, work: &Work, mut reply: Reply) -> Reply {
+        let keeps_time = match work {
+            Work::Styles(_) => {
+                (self.kind, reply.kind) = (None, None);
+                self.settings().xslt_last_modified
+            }
+            Work::Pictures(own) if own.does == PictureWork::Size => {
+                self.become_words(&mut reply);
+                false
+            }
+            Work::Pictures(_) => true,
+        };
+        self.forget_file(&mut reply, keeps_time);
+        reply
+    }
+    /// Wait for a part of the memory for pictures. False means that there is none yet.
+    fn takes_place(&mut self, whole: &mut Whole, at: Use, size: u64) -> Result<bool, Stop> {
+        let settings = self.settings();
+        let most = match settings.image_filter_max_memory {
+            0 => u64::MAX,
+            most => most as u64,
+        };
+        let (crews, token) = (&self.link.crews, self.link.token.get());
+        let place = &mut whole.places[at as usize];
+        let place = place.get_or_insert_with(|| Place::new(crews, token, at, size));
+        if place.enter(most) {
+            whole.until = None;
+            return Ok(true);
+        }
+        let now = Instant::now();
+        let until = *whole.until.get_or_insert(now + settings.send_timeout);
+        if until > now {
+            return Ok(false);
+        }
+        let text = "image filter: no memory within image_filter_max_memory got free in time";
+        self.log(Level::Error, text);
+        Err(Stop::Code(503))
+    }
+    /// Go as far with an answer as goes now.
+    fn go_whole(&mut self, mut whole: Box<Whole>) -> Result<Reply, Stop> {
+        let is_picture = matches!(whole.work, Work::Pictures(_));
+        let too_large = |x: &Self, size: u64| {
+            let what = if is_picture { "image filter" } else { "xslt" };
+            x.log(Level::Error, &format!("{what}: too big response: {size}"));
+        };
+        if whole.how.is_none() {
+            let most = whole.most as u64;
+            let size = whole.reply.length;
+            if let Some(size) = size.filter(|size| *size > most) {
+                too_large(self, size);
+                return Err(Stop::Code(whole.code));
+            }
+            if is_picture && !self.takes_place(&mut whole, Use::Coming, size.unwrap_or(most))? {
+                // The server behind goes on as long as its buffers have room.
+                self.absorb();
+                self.whole = Some(whole);
+                return Err(Stop::Wait);
+            }
+            if !self.gather(&mut whole)? {
+                self.whole = Some(whole);
+                return Err(Stop::Wait);
+            }
+            if whole.body.len() > whole.most {
+                too_large(self, whole.body.len() as u64);
+                return Err(Stop::Code(whole.code));
+            }
+        }
+        let size = whole.body.len() as u64;
+        let Work::Pictures(own) = &whole.work else {
+            let Work::Styles(own) = whole.work else {
+                return Err(Stop::Code(whole.code));
+            };
+            let made = self.restyle(&own, whole.reply, whole.body);
+            return made.ok_or(Stop::Code(whole.code));
+        };
+        let own = Rc::clone(own);
+        let how = match whole.how {
+            Some(how) => how,
+            None => {
+                whole.places[Use::Coming as usize]
+                    .iter_mut()
+                    .for_each(|place| place.shrink(size));
+                let how = self.change_of(&own, &whole.body);
+                *whole.how.insert(how.ok_or(Stop::Code(whole.code))?)
+            }
+        };
+        let need = how.map_or(0, |how| bu_picture::need(&whole.body, &how));
+        let need = need.max(size);
+        let most = self.settings().image_filter_max_memory as u64;
+        if most > 0 && need > most {
+            let text = format!(
+                "image filter: the picture takes {need} bytes of memory, which is more than image_filter_max_memory"
+            );
+            self.log(Level::Error, &text);
+            return Err(Stop::Code(whole.code));
+        }
+        if !self.takes_place(&mut whole, Use::Going, need)? {
+            self.whole = Some(whole);
+            return Err(Stop::Wait);
+        }
+        let [_, place] = whole.places;
+        let made = self.picture(&own, how, whole.reply, whole.body);
+        let mut reply = made.ok_or(Stop::Code(whole.code))?;
+        reply.body.place = place.map(|mut place| {
+            place.shrink(reply.length.unwrap_or(0));
+            place
+        });
+        Ok(reply)
+    }
+    /// Take what is here of a body, up to one byte more than it may have. False means that more of
+    /// it is on its way.
+    fn gather(&mut self, whole: &mut Whole) -> Result<bool, Stop> {
+        let Whole {
+            reply, body, most, ..
+        } = whole;
         if let Some(slices) = &mut reply.body.slices {
             slices.settle(self);
         }
-        while body.len() <= most {
+        while body.len() <= *most {
             let room = most.saturating_add(1) - body.len();
             let room = if reply.body.is_open {
                 room.min(1 << 16)
             } else {
                 room
             };
-            match reply.body.read(self, &mut body, room) {
+            match reply.body.read(self, body, room) {
                 Ok(Pulled::Some) => (),
-                Ok(Pulled::Dry) => {
-                    self.whole = Some(Box::new(Whole { reply, body, most }));
-                    return Err(Stop::Wait);
-                }
+                Ok(Pulled::Dry) => return Ok(false),
                 Ok(Pulled::End) => break,
                 Ok(Pulled::Broken) => return Err(Stop::Code(502)),
                 Err(error) => {
@@ -103,18 +232,17 @@ impl Exchange {
             }
         }
         reply.body = Body::default();
-        Ok((reply, body))
+        Ok(true)
     }
-    /// Go on with an answer that waits for its body. Nothing means that it still does.
-    pub fn go_on_whole(&mut self, whole: Whole) -> Option<Outcome> {
-        match self.gather(whole.reply, whole.body, whole.most) {
-            Ok((mut reply, body)) => {
-                reply.length = Some(body.len() as u64);
-                reply.body = Body::text(body);
-                Some(Outcome::Reply(reply))
-            }
-            Err(Stop::Wait) => None,
-            Err(Stop::Code(code)) => Some(Outcome::Status(code)),
-        }
+    /// Go on with an answer that waits. Nothing means that it still does.
+    pub fn go_on_whole(&mut self, whole: Box<Whole>) -> Option<Outcome> {
+        let (reply, made) = match self.go_whole(whole) {
+            Ok(reply) => (reply, Ok(())),
+            Err(Stop::Wait) => return None,
+            Err(Stop::Code(code)) => (Reply::default(), Err(code)),
+        };
+        // This is what `remake` finds now.
+        self.made = Some(made);
+        Some(Outcome::Reply(reply))
     }
 }

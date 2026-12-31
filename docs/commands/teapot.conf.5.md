@@ -781,11 +781,16 @@ These stand in events.
 
   WIDTH or HEIGHT can be `-`, which leaves it to the other one. The numbers can have variables, as in `image_filter` resize `$arg_width` `-`. An answer that is no such picture, is damaged, or is too large, and a number that is none, become an error (415), which `error_page` can answer with a picture of its own. A picture that has nothing to change goes out as it came. Of an animated GIF or WebP, a changed picture shows the first image.
 
+  Many cameras keep a photo as the sensor saw it, and say in a mark of EXIF how to turn it. A changed JPEG is turned that way first, so that it stands upright, and WIDTH, HEIGHT, and ANGLE are for the upright picture. The new one has no EXIF, and so no such mark. The original leaves out the mark too, but does not turn the picture. size says the numbers that the file has.
+
 - **`image_filter_buffer SIZE`**\
   The largest answer to take as a picture (default 1M). A larger one becomes 415.
 
 - **`image_filter_max_pixels NUMBER`**\
   The most points that a picture may have, its width by its height, before it is read (default 67108864, and 0 for no limit). A small file can stand for a very large picture, and a worker does nothing else while it changes one, for some 30 milliseconds with a photo of a million points. The original has no such directive.
+
+- **`image_filter_max_memory SIZE`**\
+  The most memory that all pictures of a worker take at the same time (default 512m, and 0 for no limit). A quarter of it is for files that are still on their way here, and the rest for pictures that are being made or go out. One alone may have all of it. A request that finds no room waits for its turn, up to `send_timeout`, and then gets 503. A picture that needs more than all of it gets 415. The original has no such directive.
 
 - **`image_filter_jpeg_quality NUMBER`**, **`image_filter_webp_quality NUMBER`**\
   From 1 to 100, how close a changed picture stays to the first one, and so how large it is (default 75 and 80). It can have variables.
@@ -797,9 +802,9 @@ These stand in events.
   Write a changed JPEG as a progressive one, and a PNG or GIF in passes, so that a client sees all of it early (default off).
 
 - **`image_filter_transparency on|off`**\
-  Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. The transparency of other pictures always stays.
+  Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. A PNG with a palette keeps each degree of it, not only all or nothing. The transparency of other pictures always stays.
 
-A changed picture has no parts to ask for, and its ETag is a weak one. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
+A changed picture has no parts to ask for, and its ETag is a weak one. Another server is asked for the whole picture, without the Range of the client. Where its answer to HEAD has no body to make a picture from, the client gets the status and the type, without a length and an ETag, since only a GET can tell them. The same goes for the style sheets below. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
 
 ### Style sheets
 
@@ -1227,7 +1232,7 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   How many bytes of an answer are read from the server in a second (default 0 for any number), with `proxy_buffering` on.
 
 - **`proxy_bind ADDRESS [transparent]|off`**\
-  The address that connections to the server come from. With transparent it can be one that this system does not have, such as `$remote_addr`, and then the way back from the server has to lead through this system. Linux asks for the right `CAP_NET_ADMIN` or `CAP_NET_RAW`. teapot starts with it as root, and its workers keep `CAP_NET_RAW` and nothing else when they become another user. Without the right, a request gets 500. The kernel of Breenix does not have `IP_TRANSPARENT` yet, and neither does macOS, so there transparent is an error in the configuration.
+  The address that connections to the server come from. With transparent it can be one that this system does not have, such as `$remote_addr`, and then the way back from the server has to lead through this system. Linux asks for the right `CAP_NET_ADMIN` or `CAP_NET_RAW`. teapot starts with it as root, and its workers keep `CAP_NET_RAW` and nothing else when they become another user. Without the right, a request gets 500. Breenix has it since its pull request 4762. macOS does not have it, so there transparent is an error in the configuration. In ADDRESS, use only `$remote_addr` or a fixed address: with a variable that a client sets, such as `$http_x_real_ip`, the client chooses the address that the server sees.
 
 - **`proxy_socket_keepalive on|off`**, **`proxy_force_ranges on|off`**\
   Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
@@ -1453,7 +1458,7 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them. Of their own, only `ssl_buffer_size` and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of `ssl_conf_command`. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them. Of their own, only `ssl_buffer_size` and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` (but see there for TLSv1.1 and TLSv1) and `ssl_ecdh_curve` come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of `ssl_conf_command`. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 
@@ -1493,7 +1498,7 @@ The master reads all of these files at the start and at a reload, before its wor
   }
   ```
 
-  Where several servers share an address, the word of its default server counts for all of them.
+  Where several servers share an address, the word of its default server counts for all of them. For TLSv1.1 and TLSv1, the server that the client asks for by name has to allow them too, with a line of its own or one in http, and with its own `ssl_ciphers`. Otherwise the client gets the alert `protocol_version`, also when it takes up a session again.
 
 - **`ssl_ciphers LIST`**\
   The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`. Ciphersuites of `ssl_conf_command` takes some of them away, or adds `TLS_AES_128_CCM_SHA256`.

@@ -1,7 +1,7 @@
 //! What proxy_pass and its directives say, the request that goes to the other server, and the
 //! head of its answer as the client gets it.
 use crate::{
-    caching::{is_ours, Caching},
+    caching::{is_of_part, is_ours, Caching},
     conf::*,
     listen::Address,
     outward::{self, Own, Safety},
@@ -680,6 +680,7 @@ impl Exchange {
         // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
         // them: RFC 9113 section 8.2.3.
         let mut cookies: Vec<&[u8]> = Vec::new();
+        let needs_whole = self.needs_whole();
         for (name, lower, value) in self.request.raw_fields() {
             const OURS: [&[u8]; 9] = [
                 b"host",
@@ -692,7 +693,11 @@ impl Exchange {
                 b"content-length",
                 b"http2-settings",
             ];
-            if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
+            if OURS.contains(&lower)
+                || is_set(lower)
+                || cache.is_some() && is_ours(lower)
+                || needs_whole && is_of_part(lower)
+            {
                 continue;
             }
             match lower == b"cookie" && self.request.is_framed() {
