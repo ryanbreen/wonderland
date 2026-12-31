@@ -106,7 +106,7 @@ shows the card and takes notice of its keys, and
 makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
 .PP
 On Linux and Breenix, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks
-pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
+pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts. On Breenix, root and whoever is logged in at the desktop may use a reader, and nobody else.
 .PP
 The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a
 few of them. What you type for pinentry always goes to the card, and counts. With
