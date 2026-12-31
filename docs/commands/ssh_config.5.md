@@ -216,7 +216,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   yes: write hashes in place of the names of new hosts, so that nobody can read them in the file. It is no otherwise.
 
 - **`HostKeyAlias`**\
-  The name under which the key of the host is written and looked up.
+  The name under which the key of the host is written and looked up. When HostName is an address, a login with a ticket of Kerberos tries this name first.
 
 - **`HostKeyAlgorithms`**\
   The kinds of host keys to accept, the best one first. Kinds that the files have for the host come first otherwise.
@@ -271,13 +271,34 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes: give the agent each key that ssh opens from a file, so that you type its passphrase once. ask: ask before that, by the program of `SSH_ASKPASS`. confirm: the agent asks before each use of the key, and confirm with a time after it lets the agent forget the key after that. A time alone, such as 1h, does only that. It is no otherwise. A certificate stays with its file.
 
 - **`PreferredAuthentications`**\
-  What to try, in this order: publickey, keyboard-interactive, and password.
+  What to try, in this order: gssapi-keyex, gssapi-with-mic, publickey, keyboard-interactive, and password.
 
 - **`PubkeyAuthentication`**, **`KbdInteractiveAuthentication`**, **`PasswordAuthentication`**\
   yes, or no. With yes, a login with a key also names the key of the host in what it signs, when the server knows such logins. An agent needs that for keys that [ssh-add(1)](ssh-add.md) limits to some hosts. PubkeyAuthentication can also be host-bound, which is the same as yes, and unbound, which leaves the host out.
 
+- **`GSSAPIAuthentication`**\
+  yes: log in with a ticket of Kerberos, as KERBEROS in [ssh(1)](ssh.md) says. It is no otherwise.
+
+- **`GSSAPIKeyExchange`**\
+  yes: have a ticket prove who the server is, in the place of its key, and log in with it. It is no otherwise.
+
+- **`GSSAPIDelegateCredentials`**\
+  yes: give the server a ticket that it can use as you, if its key or an exchange with a ticket proves who it is. It is no otherwise. KERBEROS in [ssh(1)](ssh.md) says more.
+
+- **`GSSAPIClientIdentity`**\
+  Which of your users in Kerberos to be, such as `una@EXAMPLE.COM`. A text that is not such a name is an error, and no ticket is used.
+
+- **`GSSAPIServerIdentity`**\
+  The name of the host that the ticket is for, in the place of HostName, HostKeyAlias, and what DNS says.
+
+- **`GSSAPITrustDns`**\
+  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then DNS names the server only as KERBEROS in [ssh(1)](ssh.md) says: a login at a server that is proven follows an alias, but not the name of an address. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked first in any case, unless GSSAPIKeyExchange has a ticket for the name that you gave.
+
+- **`GSSAPIRenewalForcesRekey`**\
+  yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.
+
 - **`SecurityKeyProvider`**\
-  Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment. Without this line, `SSH_SK_PROVIDER` does so.
+  Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment.
 
 - **`PKCS11Provider`**\
   The smart card with keys for the login: internal, which takes the one in the reader, the beginning of the name of a reader, or the socket of a program that acts as one. It is none otherwise. The card has to be one for identities (PIV), and no library is loaded.
@@ -408,6 +429,7 @@ The usual lists:
 - MACs: `umac-64-etm@openssh.com`, `umac-128-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512-etm@openssh.com`, `hmac-sha1-etm@openssh.com`, `umac-64@openssh.com`, `umac-128@openssh.com`, hmac-sha2-256, hmac-sha2-512, and hmac-sha1
 - KexAlgorithms: mlkem768x25519-sha256 and sntrup761x25519-sha512, which also hold against quantum computers, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, ecdh-sha2-nistp521, diffie-hellman-group-exchange-sha256, diffie-hellman-group16-sha512, diffie-hellman-group18-sha512, and diffie-hellman-group14-sha256
 - Keys: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, rsa-sha2-512, and rsa-sha2-256, and certificates of each
+- GSSAPIKexAlgorithms, which counts with GSSAPIKeyExchange: gss-group14-sha256-, gss-group16-sha512-, gss-nistp256-sha256-, gss-curve25519-sha256-, gss-group14-sha1-, and gss-gex-sha1-. ssh also has gss-group1-sha1-, which is weak. The list takes no +, ^, or `-`.
 
 Old servers and devices can need one of these. Each is weak, so name it only in the block of the host that has nothing better:
 
@@ -453,9 +475,9 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- GSSAPIKeyExchange, HostbasedAuthentication, and ProxyUseFdpass
+- HostbasedAuthentication and ProxyUseFdpass
 
-These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start with GSSAPI, and HostbasedAcceptedAlgorithms. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+These only shape the first of them, and change nothing: EnableSSHKeysign and HostbasedAcceptedAlgorithms.
 
 Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
 

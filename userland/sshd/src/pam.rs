@@ -9,7 +9,7 @@ use crate::{
     file::{address, Config},
     journal::{fault, note},
     login::{leave, message, Answer, Asker, Failed, Gate, BANNER},
-    password::{ask, Gone},
+    password::{ask, Gone, NOBODYS},
     steps::Method,
 };
 use bu_accounts::{parse::PasswordAge, Account};
@@ -21,13 +21,18 @@ use bu_sys::{
     shell::{self, Limit},
     signal::{self, Itimerval, Sigaction, Timeval},
 };
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
-/// What a module gets for the answer of a user who cannot log in. Nobody can type it.
-const NOBODYS: &[u8] = b"\n\r\x7f nobody's password \n";
 /// The variables that tell modules of the connection, and of the steps that are done.
 const CONNECTION: &[u8] = b"SSH_CONNECTION";
 const STEPS: &[u8] = b"SSH_AUTH_INFO_0";
+
+/// Whether the login class of a user, and no module, gives a session its limits, its mask, and its
+/// variables. The modules of FreeBSD only say who gets in.
+pub const CLASSES: bool = cfg!(target_os = "freebsd");
 
 /// The signals that end a connection.
 const ENDS: [i32; 4] = [signal::SIGTERM, signal::SIGHUP, signal::SIGINT, signal::SIGQUIT];
@@ -120,7 +125,11 @@ impl Pam {
     pub fn start(config: &Config, asker: &Asker, gate: &Gate) -> Result<Self, Code> {
         let service = config.word("pamservicename", Some(&asker.to));
         let service = String::from_utf8_lossy(service);
-        let mut handle = Handle::start("sshd", &service, Some(asker.user.as_bytes()))?;
+        let user = Some(asker.user.as_bytes());
+        let mut handle = match CLASSES {
+            true => Handle::start_on_freebsd(Path::new("/"), "sshd", &service, user)?,
+            false => Handle::start("sshd", &service, user)?,
+        };
         let peer = address(gate.ends.peer.ip());
         handle.set(Item::RemoteHost, Some(asker.to.host().unwrap_or(peer.as_bytes())));
         // There is no terminal yet, and may never be one.
@@ -129,6 +138,11 @@ impl Pam {
         handle.set_variable(CONNECTION, Some(format!("{from} {to}").as_bytes()));
         handle.set_variable(STEPS, Some(b""));
         Ok(Self { handle, account: None, asked: false, spent: false, texts: Vec::new(), owed: Duration::ZERO })
+    }
+
+    /// Tell the modules where the tickets of the user are.
+    pub fn name_cache(&mut self, name: &str) {
+        self.handle.set_variable(b"KRB5CCNAME", Some(name.as_bytes()));
     }
 
     /// Tell the modules what the client has shown, a line for each step.
@@ -163,7 +177,6 @@ impl Pam {
     /// largest file are for what the user runs. From here on a signal that ends this process waits
     /// until the session is closed.
     pub fn open(mut self, account: &mut Account) -> (Option<Session>, Opened) {
-        watch(None);
         let ends = ENDS.map(|end| {
             let _ = signal::sigaction(end, Some(&Sigaction::counted()), None);
             caught(end)
@@ -270,7 +283,6 @@ impl Opened {
 impl Gate<'_> {
     /// Check a password that came without a question.
     pub(crate) fn ask_modules(&mut self, asker: &Asker, found: Result<Status, String>, secret: &Secret) -> Answer {
-        self.began = Some(Instant::now());
         let may_be_empty = self.config.says_yes("permitemptypasswords", Some(&asker.to));
         let Some(pam) = self.pam.as_mut().filter(|_| may_be_empty || !secret.0.is_empty()) else {
             return Answer::Bad("password".into());
@@ -293,6 +305,7 @@ impl Gate<'_> {
         };
         let mut user = User { line: Some(line), barred: found.is_err(), ..User::silent() };
         let code = pam.check(&mut user, !may_be_empty);
+        // The clock of this try begins with the last answer. How long the user typed says nothing.
         self.began = Some(user.answered);
         let (gone, texts) = (user.gone, user.texts);
         match gone {

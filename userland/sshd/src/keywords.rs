@@ -4,9 +4,9 @@
 //! The table is in the order of `-T`. The diagnostics are the original's,
 //! except for the values that it can carry out and this server cannot.
 use crate::{config::Startups, patterns};
-use bu_login::pam::governs;
 use bu_ssh::{
     algorithms::Family,
+    ticket,
     config::{port_number, seconds, shown, timeout},
 };
 use std::{
@@ -87,8 +87,6 @@ pub enum Form {
     Rest,
     /// A command with an absolute path, or `none`.
     Command,
-    /// One word that nothing here reads.
-    Unread,
     /// Names out of a set of algorithms.
     Algorithms(&'static Family, Shown),
     /// Several words, or a form of its own. The function reads all words.
@@ -142,10 +140,12 @@ const KEX_SPEC: Shown = ("SSH2 KexAlgorithms", "{k} missing argument.");
 const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
-const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 
 
+/// The key exchanges with a ticket that the server has without a line.
+const TICKETED: &str = "gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,\
+    gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-";
 /// The algorithms of the server that it offers without a line, in the original's order.
 const CIPHERS: &str = "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,\
     aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
@@ -193,7 +193,7 @@ const fn there(freebsd: &'static str, usual: &'static str) -> &'static str {
 }
 
 use Able::{Every, Judge, Only};
-use Form::{Algorithms, Choice, Command, File, Number, Own, Rest, Time, TimeOrNone, Unread, Word};
+use Form::{Algorithms, Choice, Command, File, Number, Own, Rest, Time, TimeOrNone, Word};
 
 pub const TABLE: &[Keyword] = &[
     global("port", Own(port), "22", Every),
@@ -266,25 +266,15 @@ pub const TABLE: &[Keyword] = &[
         Only(&[], HOSTBASED),
     ),
     matched("pubkeyauthentication", FLAG, "yes", Every),
-    matched(
-        "kerberosauthentication",
-        FLAG,
-        "no",
-        Only(&["no"], KERBEROS),
-    ),
-    global("kerberosorlocalpasswd", FLAG, "", Only(&[], KERBEROS)),
-    global("kerberosticketcleanup", FLAG, "", Only(&[], KERBEROS)),
-    matched("gssapiauthentication", FLAG, "no", Only(&["no"], KERBEROS)),
-    global("gssapicleanupcredentials", FLAG, "", Only(&[], KERBEROS)),
-    global("gssapikeyexchange", FLAG, "no", Only(&["no"], KERBEROS)),
-    global("gssapistrictacceptorcheck", FLAG, "", Only(&[], KERBEROS)),
-    global(
-        "gssapistorecredentialsonrekey",
-        FLAG,
-        "",
-        Only(&[], KERBEROS),
-    ),
-    global("gssapikexalgorithms", Unread, "", Only(&[], KERBEROS)),
+    matched("kerberosauthentication", FLAG, "no", Every),
+    global("kerberosorlocalpasswd", FLAG, "yes", Every),
+    global("kerberosticketcleanup", FLAG, "yes", Every),
+    matched("gssapiauthentication", FLAG, "no", Every),
+    global("gssapicleanupcredentials", FLAG, "yes", Every),
+    global("gssapikeyexchange", FLAG, "no", Every),
+    global("gssapistrictacceptorcheck", FLAG, "yes", Every),
+    global("gssapistorecredentialsonrekey", FLAG, "no", Every),
+    global("gssapikexalgorithms", Own(ticketed), TICKETED, Every),
     matched("passwordauthentication", FLAG, there("no", "yes"), Every),
     matched("kbdinteractiveauthentication", FLAG, "yes", Every),
     global("printmotd", FLAG, "yes", Every),
@@ -649,10 +639,6 @@ impl Keyword {
                 b"" => return fatal(said(missing)),
                 _ => words.one(),
             },
-            Unread => match words.first() {
-                b"" => return fatal("Missing argument."),
-                _ => words.one(),
-            },
             Algorithms(family, (what, missing)) => {
                 if words.first().is_empty() {
                     return fatal(said(missing));
@@ -724,15 +710,23 @@ impl Keyword {
     }
 }
 
-/// It takes rules, which not every system has. On FreeBSD, whose own sshd asks PAM without the line,
-/// whoever writes it counts on the rules and modules there, which are not ours.
+/// Whether this system has rules of pam.d(5) for sshd. Those of FreeBSD have a form and modules of
+/// their own.
+pub fn governs() -> bool {
+    match cfg!(target_os = "freebsd") {
+        true => bu_pam::openpam::governs(std::path::Path::new("/")),
+        false => bu_login::pam::governs(),
+    }
+}
+/// It takes rules, which not every system has. Whoever writes the line on FreeBSD, whose own sshd
+/// asks PAM without it too, counts on them.
 fn pam(values: &[Vec<u8>]) -> Verdict {
     if values[0] == b"no" || governs() {
         Verdict::Done
     } else if cfg!(target_os = "freebsd") {
         Verdict::Stop(
-            "there is no PAM, and nothing in /etc/pam.d/sshd would count. Write UsePAM no in its place, \
-             and PasswordAuthentication yes if people log in with passwords"
+            "the system has no rules of pam.d(5). Write UsePAM no in its place, and \
+             PasswordAuthentication yes if people log in with passwords"
                 .into(),
         )
     } else {
@@ -1030,6 +1024,22 @@ fn set_env(words: &Words) -> Result<Values, Fault> {
     Ok(found)
 }
 
+/// Key exchanges with a ticket. Neither a sign nor a pattern has a meaning here.
+fn ticketed(words: &Words) -> Result<Values, Fault> {
+    let list = words.first();
+    if list.is_empty() {
+        return fatal(format!("no argument after keyword \"{}\"", words.typed));
+    }
+    let Err(odd) = ticket::exchanges(list) else {
+        return Ok(words.one());
+    };
+    let text = format!("Bad GSSAPI KexAlgorithms '{}'.", shown(list));
+    match shown(odd) {
+        odd if odd.contains("gss-") => after(format!("Unsupported KEX algorithm \"{odd}\""), text),
+        _ => fatal(text),
+    }
+}
+
 fn methods(words: &Words) -> Result<Values, Fault> {
     let typed = words.typed;
     let invalid = |before: String| after(before, format!("invalid {typed} method list."));
@@ -1045,12 +1055,13 @@ fn methods(words: &Words) -> Result<Values, Fault> {
     for list in words.all {
         for method in list.split(|b| *b == b',') {
             let name = method.split(|b| *b == b':').next().unwrap_or(method);
-            let known: [&[u8]; 6] = [
+            let known: [&[u8]; 7] = [
                 b"none",
                 b"publickey",
                 b"password",
                 b"keyboard-interactive",
                 b"gssapi-with-mic",
+                b"gssapi-keyex",
                 b"hostbased",
             ];
             if !known.contains(&name) {

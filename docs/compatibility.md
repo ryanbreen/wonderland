@@ -289,7 +289,7 @@ runs.
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
-| `sshd` | FreeBSD | 5 | unknown | No record says. |
+| `sshd` | FreeBSD | 4 | unknown | No record says. |
 | `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |

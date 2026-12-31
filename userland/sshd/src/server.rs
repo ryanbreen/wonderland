@@ -32,10 +32,12 @@ use crate::{
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
+    pam::{self, CLASSES},
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
     session::{self, origin, Visit},
+    ticket::Kerberos,
     Exit,
 };
 use bu_login::runtime::Runtime;
@@ -44,6 +46,7 @@ use bu_ssh::{
     certificate,
     log::debug,
     serve::{self, Server, Signer, Terms},
+    ticket,
     Error, Line,
 };
 use bu_sys::{
@@ -173,6 +176,8 @@ fn terms(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Terms {
             .filter(|(.., names)| !names.is_empty())
             .collect(),
         exchanges: of("kexalgorithms", Family::EXCHANGE.ours),
+        ticketed: ticket::exchanges(config.word("gssapikexalgorithms", None)).unwrap_or_default(),
+        judge: None,
         ciphers: of("ciphers", Family::CIPHER.ours),
         macs: of("macs", Family::MAC.ours),
         packed: config.says_yes("compression", None),
@@ -593,7 +598,12 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
             return 255;
         }
     };
-    let mut line = match Server::open(line, terms(config, house.keys)) {
+    let kerberos = Kerberos::new(config);
+    let mut terms = terms(config, house.keys);
+    if config.says_yes("gssapikeyexchange", None) {
+        terms.judge = kerberos.realm().map(|realm| (realm.host.clone(), ends.address()));
+    }
+    let mut line = match Server::open(line, terms) {
         Ok(line) => line,
         Err(error) => {
             over(&error, &format!("sshd: no session with {peer}"));
@@ -605,14 +615,15 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
             .status();
         }
     };
-    let mut gate = Gate::new(config, ends, end);
+    let mut gate = Gate::new(config, ends, end, &kerberos);
     let Login {
         mut account,
         to,
         grant,
         stale,
         steps,
-        pam,
+        mut pam,
+        tickets,
     } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
@@ -652,9 +663,17 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
         None
     });
+    if pam.is_some() {
+        pam::watch(None);
+    }
+    let cache = tickets.and_then(|held| held.keep(config, &account));
+    if let (Some(pam), Some(cache)) = (&mut pam, &cache) {
+        pam.name_cache(&cache.name());
+    }
     let (pam, opened) = pam.map(|pam| pam.open(&mut account)).unzip();
     let (rules, barred) = match (&opened, &pam) {
         (None, _) => session::rules(&account),
+        (_, Some(Some(_))) if CLASSES => session::rules(&account),
         (_, Some(Some(_))) => (None, None),
         (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
     };
@@ -676,6 +695,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         steps,
         width: house.width,
         opened,
+        cache,
     };
     let served = Connection::new(line, &visit).run();
     // Every program has lost its terminal and its client by now.
@@ -728,6 +748,7 @@ fn reason(error: &Error) -> String {
         }
         Error::Apart(what, _) => format!("no {what} that both sides have"),
         Error::Altered => "a packet was altered on its way".into(),
+        Error::Ticket(why) => format!("a ticket that is no good: {why}"),
         Error::Wrong(what) => format!("the client sent {what}"),
         Error::Left(_, why) => {
             let why = bu_ssh::config::shown(why.as_bytes());

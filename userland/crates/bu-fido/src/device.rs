@@ -33,8 +33,8 @@ fn is_key(descriptor: &[u8]) -> bool {
     }
     false
 }
-/// The keys that this system knows. Linux gives each device of HID a file in /dev, and the folder of
-/// the same name in /sys/class/hidraw has its descriptor. No other system here has such files.
+/// The keys that this system knows. Linux and Breenix give each device of HID a file in /dev, and the
+/// folder of the same name in /sys/class/hidraw has its descriptor. No other system here has such files.
 pub fn all() -> Vec<PathBuf> {
     let list = fs::read_dir("/sys/class/hidraw").into_iter().flatten();
     let mut found: Vec<PathBuf> = list
@@ -49,7 +49,7 @@ pub fn all() -> Vec<PathBuf> {
     found
 }
 /// Whether this system has a way to its security keys at all.
-pub const HERE: bool = cfg!(target_os = "linux");
+pub const HERE: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 
 /// An open key: a file of /dev, or a socket behind which a program acts as one.
 pub enum Device {

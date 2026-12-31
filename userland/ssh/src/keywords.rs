@@ -3,6 +3,7 @@
 use bu_ssh::{
     algorithms::Family,
     config::{port_number, seconds, timeout},
+    ticket,
     tunnel::{unit, ANY},
 };
 
@@ -30,7 +31,7 @@ pub enum Form {
     Time(&'static str),
     /// A list of algorithms, and what a wrong one is called.
     List(&'static Family, &'static str),
-    /// The key exchanges of GSSAPI, of which none is here.
+    /// The key exchanges of GSSAPI.
     Gssapi,
     /// Values that add up, one for each line. The word is one that stands for none.
     Many,
@@ -362,15 +363,13 @@ pub fn value(row: &Row, word: &[u8]) -> Result<Vec<u8>, String> {
         }
         List(family, what) => list(family, what, word)?,
         Gssapi => {
-            let known = row_of(row.name).usual;
-            let list = shown.trim_start_matches(['+', '-', '^']);
-            let odd = list
-                .split(',')
-                .find(|one| !known.split(',').any(|own| own == *one));
-            if let Some(odd) = odd {
-                return Err(format!(
-                    "Unsupported KEX algorithm \"{odd}\"\nBad GSSAPI KexAlgorithms '{shown}'."
-                ));
+            if let Err(odd) = ticket::exchanges(word) {
+                let odd = text(odd);
+                let first = match odd.contains("gss-") {
+                    true => format!("Unsupported KEX algorithm \"{odd}\"\n"),
+                    false => String::new(),
+                };
+                return Err(format!("{first}Bad GSSAPI KexAlgorithms '{shown}'."));
             }
             word.to_vec()
         }

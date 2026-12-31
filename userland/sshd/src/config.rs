@@ -658,7 +658,8 @@ pub mod tests {
         assert_eq!(quiet.config.said.len(), 1);
     }
 
-    /// Only on FreeBSD, where it takes a line to do without PAM, and only one that counts.
+    /// Only on FreeBSD, where it takes a line to do without PAM, and only one that counts. It
+    /// stops there on a system without rules.
     #[test]
     fn a_configuration_that_asks_for_pam() {
         let status = |args: &[&str], text: &str| {
@@ -666,7 +667,8 @@ pub mod tests {
             let done = settings.config.file(b"c", text.as_bytes());
             done.and_then(|()| settings.config.finish()).err()
         };
-        let stops = cfg!(target_os = "freebsd").then_some(255);
+        let governs = crate::keywords::governs();
+        let stops = (cfg!(target_os = "freebsd") && !governs).then_some(255);
         for text in ["UsePAM yes\nUsePAM no\n", "Port 22\n", "#UsePAM no\n", ""] {
             assert_eq!(status(&[], text), stops, "{text}");
             assert_eq!(status(&["-oUsePAM=no"], text), None, "{text}");
@@ -675,7 +677,7 @@ pub mod tests {
         // A system without rules says so, and goes on.
         if stops.is_none() {
             let said = settings(&[], "UsePAM yes\n").config.said;
-            assert_eq!(said.is_empty(), bu_login::pam::governs());
+            assert_eq!(said.is_empty(), governs);
             assert!(said.iter().all(|line| String::from_utf8_lossy(line).contains("no rules of pam.d(5)")));
         }
     }

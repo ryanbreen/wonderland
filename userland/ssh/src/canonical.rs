@@ -4,12 +4,13 @@ use crate::{
     log::{self, Level},
     reach::family,
 };
+use bu_krb5::Name;
 use bu_ssh::{config::shown, patterns};
 use std::net::{IpAddr, SocketAddr};
 
 /// The name of a host, and the addresses that were found for it here. A second look, without the
 /// dot at the end, could find another host.
-type Whole = (Vec<u8>, Option<Vec<SocketAddr>>);
+type Whole = (Name, Option<Vec<SocketAddr>>);
 
 /// Look for the whole name. An error says why the host cannot be reached under any.
 pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
@@ -21,7 +22,7 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
     let always = settings.word("canonicalizehostname") == b"always";
     // A name that only the host in between knows is not one to look up here.
     if number || (indirect.is_some() && !always) {
-        return Ok((name.to_vec(), None));
+        return Ok((Name::given(name), None));
     }
     let whole = name.strip_suffix(b".");
     let dots = name.iter().filter(|b| **b == b'.').count();
@@ -38,7 +39,7 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
         match look(settings, &[&one[..], b"."].concat()) {
             Ok((found, addresses)) => {
                 let own = alias(settings, one.clone(), found);
-                if own == one {
+                if own.is_given() {
                     let (name, one) = (shown(name), shown(&one));
                     log::debug(&format!("Canonicalized hostname \"{name}\" => \"{one}\""));
                 }
@@ -54,7 +55,7 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
         return Err(format!("ssh: Could not resolve host \"{}\"", shown(name)));
     }
     if rules(settings).next().is_none() {
-        return Ok((name.to_vec(), None));
+        return Ok((Name::given(name), None));
     }
     let (found, addresses) = look(settings, name).map_err(|why| {
         let name = shown(name);
@@ -107,12 +108,12 @@ fn is_name(name: &[u8]) -> bool {
     let fine = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
     !name.is_empty() && !name.starts_with(b"-") && name.iter().all(fine)
 }
-/// The name that this one is an alias of, if the user lets it be one for that.
-fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
+/// The name that this one is an alias of, if the user lets it be one for that. It is from DNS then.
+fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Name {
     let mut rules = rules(settings);
     let fits = rules.any(|(from, to)| patterns::host(from, &name) && patterns::host(to, &found));
     if !fits || !is_name(&found) || found.eq_ignore_ascii_case(&name) {
-        return name;
+        return Name::given(name);
     }
     let line = format!(
         "Canonicalized DNS aliased hostname \"{}\" => \"{}\"",
@@ -120,7 +121,7 @@ fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
         shown(&found)
     );
     log::at(Level::Verbose, &line);
-    found.to_ascii_lowercase()
+    Name::found(found.to_ascii_lowercase())
 }
 
 #[test]
@@ -144,6 +145,7 @@ fn an_alias_leads_only_to_what_can_be_a_name() {
         ("", false),
     ] {
         let name = alias(&settings, b"web.corp.example".into(), found.into());
-        assert_eq!(name == found.as_bytes(), fine, "{found}");
+        assert_eq!(name.text() == found.as_bytes(), fine, "{found}");
+        assert_eq!(name.is_given(), !fine, "{found}");
     }
 }
