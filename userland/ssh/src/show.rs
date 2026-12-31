@@ -4,7 +4,7 @@ use crate::{
     options::Plan,
     place::Way,
 };
-use bu_ssh::{algorithms::Family, certificate};
+use bu_ssh::{algorithms::Family, certificate, ticket};
 
 /// The settings as lines of ssh_config(5), in the order of the original.
 pub fn settings(plan: &Plan) -> Vec<u8> {
@@ -90,7 +90,7 @@ pub fn names(query: &[u8]) -> Option<Vec<&'static str>> {
         | "hostbasedacceptedalgorithms"
         | "hostbasedkeytypes" => family(&Family::KEY),
         "sig" | "key-ca-sign" | "casignaturealgorithms" => family(&Family::SIGNATURE),
-        "kex-gss" => Vec::new(),
+        "kex-gss" => ticket::known().collect(),
         "compression" => vec!["none", "zlib@openssh.com"],
         "protocol-version" => vec!["2"],
         "help" => vec![

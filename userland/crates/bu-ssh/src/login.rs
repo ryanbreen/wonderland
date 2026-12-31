@@ -29,6 +29,9 @@ pub enum Method {
     Key,
     Password,
     Interactive,
+    /// A ticket of Kerberos, which comes now, or came with the exchange of keys.
+    Ticket,
+    Exchanged,
 }
 impl Method {
     fn named(name: &[u8]) -> Option<Self> {
@@ -36,6 +39,8 @@ impl Method {
             b"publickey" => Self::Key,
             b"password" => Self::Password,
             b"keyboard-interactive" => Self::Interactive,
+            b"gssapi-with-mic" => Self::Ticket,
+            b"gssapi-keyex" => Self::Exchanged,
             _ => return None,
         })
     }
@@ -43,13 +48,13 @@ impl Method {
 
 /// A session with the right server, in which no one is logged in.
 pub struct Login<S> {
-    line: Transport<S>,
+    pub(crate) line: Transport<S>,
     user: Vec<u8>,
     /// What the server last said can go on, with the names as it gave them.
     names: Vec<u8>,
     inside: bool,
     /// Whether the last method was right, but is not enough.
-    partial: bool,
+    pub(crate) partial: bool,
     /// Whether no login names the key of the server.
     free: bool,
     /// Who gets what the server has to say to the user before the login.
@@ -73,7 +78,12 @@ impl Bond {
     }
     /// Show it to an agent. `forwards` says that the server gets to use the connection to the
     /// agent. The answer is whether the agent took it; older ones do not know what it is.
+    ///
+    /// A server that a ticket vouches for signed nothing with a key of its own.
     pub fn show(&self, agent: &mut Agent<impl Read + Write>, forwards: bool) -> Result<bool> {
+        if self.proof.is_empty() {
+            return Ok(false);
+        }
         agent.bind(&self.host, &self.session, &self.proof, forwards)
     }
 }
@@ -127,7 +137,7 @@ impl<S: Stream> Login<S> {
     pub fn offers(&self, method: Method) -> bool {
         names(&self.names).any(|name| Method::named(name) == Some(method))
     }
-    fn request(&self, method: &str) -> Vec<u8> {
+    pub(crate) fn request(&self, method: &str) -> Vec<u8> {
         let mut message = vec![REQUEST];
         message.string(&self.user);
         message.string(b"ssh-connection");
@@ -148,7 +158,7 @@ impl<S: Stream> Login<S> {
         self.verdict()
     }
     /// What the server says to a request, or the message that is not about its end.
-    fn verdict(&mut self) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn verdict(&mut self) -> Result<Option<Vec<u8>>> {
         loop {
             let message = self.line.recv()?;
             match message[0] {
@@ -192,7 +202,7 @@ impl<S: Stream> Login<S> {
     /// The request with a key, and what is signed: the session, and then the
     /// request (RFC 4252 section 7).
     fn keyed(&self, key: &[u8], algorithm: &str, signed: bool) -> (Vec<u8>, Vec<u8>) {
-        let bound = self.line.bound && !self.free;
+        let bound = self.line.bound && !self.free && !self.line.host.is_empty();
         let mut message = self.request(if bound { METHOD } else { "publickey" });
         message.push(u8::from(signed));
         message.string(algorithm.as_bytes());

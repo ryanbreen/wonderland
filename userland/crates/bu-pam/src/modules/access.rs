@@ -5,8 +5,17 @@ use std::{
     net::{IpAddr, Ipv4Addr, ToSocketAddrs},
 };
 
-const FILE: &str = "/etc/security/access.conf";
-const FOLDER: &str = "/etc/security/access.d";
+/// What is different in the two systems that have such rules.
+pub(super) struct Way {
+    file: &'static str,
+    /// The folder with more files.
+    folder: Option<&'static str>,
+    /// Whether the own group of a user counts like the others.
+    own_group: bool,
+}
+const LINUX: Way = Way { file: "/etc/security/access.conf", folder: Some("/etc/security/access.d"), own_group: true };
+/// login.access(5).
+pub(super) const FREEBSD: Way = Way { file: "/etc/login.access", folder: None, own_group: false };
 
 struct Who<'a, 'b> {
     call: &'a Call<'b>,
@@ -19,6 +28,7 @@ struct Who<'a, 'b> {
     names: bool,
     /// Whether a name without brackets can be that of a group.
     groups: bool,
+    own_group: bool,
     separators: Vec<u8>,
     /// The file and the line of the rule.
     rule: String,
@@ -68,6 +78,14 @@ impl Who<'_, '_> {
         let found = own.iter().any(|word| one(self, word).unwrap_or(unsure));
         found && !(rest.len() > 1 && self.listed(&rest[1..].join(&self.separators[0]), one, !unsure))
     }
+    fn is_in(&self, group: Wanted) -> Option<bool> {
+        if self.own_group {
+            return member(self.call, &self.user, &group);
+        }
+        let Wanted::Name(name) = group else { return Some(false) };
+        let has = |group: Group| group.members.contains(&self.user.name);
+        known(self.call, database::find_group(&name).map(|group| group.is_some_and(has)))
+    }
     fn is_user(&self, word: &[u8]) -> Option<bool> {
         if let Some(group) = word.strip_prefix(b"@") {
             // With two signs, the triple has to be for this host too.
@@ -79,14 +97,14 @@ impl Who<'_, '_> {
         }
         let id = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u32>().ok();
         if let Some(group) = word.strip_prefix(b"(").and_then(|word| word.strip_suffix(b")")) {
-            let number = id(group).map(|gid| member(self.call, &self.user, &Wanted::Number(gid)));
-            return any(number.into_iter().chain([member(self.call, &self.user, &Wanted::Name(group.to_vec()))]));
+            let number = id(group).map(|gid| self.is_in(Wanted::Number(gid)));
+            return any(number.into_iter().chain([self.is_in(Wanted::Name(group.to_vec()))]));
         }
         // Ann is not ann: only the names of hosts have no case.
         if word.eq_ignore_ascii_case(b"ALL") || word == self.user.name || id(word) == Some(self.user.uid) {
             return Some(true);
         }
-        if self.groups { member(self.call, &self.user, &Wanted::Name(word.to_vec())) } else { Some(false) }
+        if self.groups { self.is_in(Wanted::Name(word.to_vec())) } else { Some(false) }
     }
     fn is_origin(&self, word: &[u8]) -> Option<bool> {
         if let Some(group) = word.strip_prefix(b"@") {
@@ -127,17 +145,20 @@ impl Who<'_, '_> {
 }
 
 pub fn check(call: &mut Call) -> Code {
+    check_in(call, &LINUX)
+}
+pub(super) fn check_in(call: &mut Call, way: &Way) -> Code {
     let user = match user(call) {
         Ok(user) => user,
         Err(code) => return code,
     };
     let own = call.value("accessfile=").map(|file| PathBuf::from(OsStr::from_bytes(file)));
-    let mut files = vec![own.clone().unwrap_or(FILE.into())];
-    if own.is_none() {
-        match drop_ins(FOLDER) {
+    let mut files = vec![own.clone().unwrap_or(way.file.into())];
+    if let Some(folder) = way.folder.filter(|_| own.is_none()) {
+        match drop_ins(folder) {
             Ok(more) => files.extend(more),
             Err(error) => {
-                call.log(ERROR, &why(FOLDER, &error));
+                call.log(ERROR, &why(folder, &error));
                 return Code::Abort;
             }
         }
@@ -155,7 +176,7 @@ pub fn check(call: &mut Call) -> Code {
     let separators = call.value("listsep=").filter(|sep| !sep.is_empty()).unwrap_or(b", \t").to_vec();
     let field = call.value("fieldsep=").and_then(<[u8]>::first).copied().unwrap_or(b':');
     let remote = host.is_some();
-    let mut who = Who { call, user, from: host.unwrap_or(local), remote, addresses, names, groups: !call.has("nodefgroup"), separators, rule: String::new() };
+    let mut who = Who { call, user, from: host.unwrap_or(local), remote, addresses, names, groups: !call.has("nodefgroup"), own_group: way.own_group, separators, rule: String::new() };
     let mut yes = None;
     for file in files {
         let text = rules::bytes(&file);

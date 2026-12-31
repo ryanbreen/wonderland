@@ -8,7 +8,7 @@ use crate::{
 };
 use bu_accounts::parse::PasswordAge;
 use bu_login::{
-    session::{Secret, Status},
+    session::{Secret, Status, NOLOGIN},
     su,
 };
 use bu_ssh::{
@@ -20,6 +20,10 @@ use std::time::Instant;
 
 const QUESTION: u8 = 60;
 const ANSWER: u8 = 61;
+
+/// What is checked in the place of a password that cannot let the user in, so that this takes as long
+/// as any other. Nobody can type it.
+pub(crate) const NOBODYS: &[u8] = b"\n\r\x7f nobody's password \n";
 
 /// What the client did instead of an answer.
 pub(crate) enum Gone {
@@ -57,8 +61,13 @@ pub(crate) fn ask(line: &mut Server<Line>, hidden: bool, prompt: &str) -> Result
 }
 
 impl Gate<'_> {
-    /// The account, if this user can log in by this method.
+    /// The account, if this user can log in by this method. While nologin(5) keeps the user out, nobody's
+    /// password is asked about, here, in the realm, and by the modules, so that the answer to a right
+    /// one is that to any other, and takes as long.
     fn may(&self, asker: &Asker, method: Method) -> Result<Status, String> {
+        if login::closed(&asker.user) {
+            return Err(format!("{NOLOGIN} exists"));
+        }
         let status = self.candidate(asker)?;
         self.root(asker, &status.entry.account, method, false)?;
         Ok(status)
@@ -91,14 +100,13 @@ impl Gate<'_> {
     }
 
     /// Check a password. A refusal takes the same time whatever its reason is, also for a name
-    /// that is no account's.
+    /// that is no account's. The caller has set the clock.
     fn prove(
         &mut self,
         asker: &Asker,
         found: Result<Status, String>,
         secret: &Secret,
     ) -> Result<Status, String> {
-        self.began = Some(Instant::now());
         let found = match found {
             Ok(status) if secret.0.is_empty() => {
                 if self.open(asker, &status) {
@@ -111,14 +119,30 @@ impl Gate<'_> {
         su::check(found, secret)
     }
 
+    /// A password that came without a question. The one clock of this try begins here, and runs on
+    /// whoever is asked about the password.
     pub fn password(&mut self, asker: &Asker, mut fields: Fields) -> Result<Answer, Error> {
+        self.began = Some(Instant::now());
         let change = fields.flag()?;
         let secret = Secret(fields.string()?.to_vec());
         // No client was asked for a new one. A session changes it.
-        let found = match change {
-            true => Err("a new password came with the old one".into()),
+        let mut found = match change {
+            true => self.may(asker, Method::Password).and(Err("a new password came with the old one".into())),
             false => self.may(asker, Method::Password),
         };
+        if !change && self.config.says_yes("kerberosauthentication", Some(&asker.to)) {
+            let held = self.sign_in(asker, found.as_ref().ok(), &secret);
+            let is_last = !self.config.says_yes("kerberosorlocalpasswd", None);
+            match (held, found) {
+                (Some(held), Ok(status)) => {
+                    self.tickets = Some(held);
+                    return Ok(Self::good(status));
+                }
+                (_, Err(why)) if is_last => return Ok(Answer::Bad(why)),
+                _ if is_last => return Ok(Answer::Bad("password".into())),
+                (_, still) => found = still,
+            }
+        }
         if self.pam.is_some() {
             return Ok(self.ask_modules(asker, found, &secret));
         }
@@ -144,6 +168,8 @@ impl Gate<'_> {
             Err(Gone::Asks(request)) => return Ok(Answer::Left(request)),
             Err(Gone::Lost(error)) => return Err(error),
         };
+        // How long the user typed is no part of the check.
+        self.began = Some(Instant::now());
         let status = match self.prove(asker, found, &typed) {
             Ok(status) if status.age == PasswordAge::ChangeRequired => status,
             Ok(status) => return Ok(Self::good(status)),
