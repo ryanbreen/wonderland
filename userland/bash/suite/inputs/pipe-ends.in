@@ -1,0 +1,6 @@
+mkfifo ack
+( read -r reply ) >/dev/null <ack | { cat; echo ready >ack; }
+{ read -r reply; } >/dev/null <ack | { cat; echo ready >ack; }
+read -r reply >/dev/null <ack | { cat; echo ready >ack; }
+f() { read -r reply; }; f >/dev/null <ack | { cat; echo ready >ack; }
+echo done

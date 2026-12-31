@@ -27,7 +27,7 @@ base32	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	un
 base64	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basenc	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	325	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown); macos 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
+bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	329	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown); macos 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 batch	at	3.2.5	at 3.2.5-2.2	1	https://tracker.debian.org/pkg/at	unknown	3	none	3.2.5	at 3.2.5-2.2	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	60	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	1.4.9	beep 1.4.9-1.1+b1	4	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	same
@@ -92,6 +92,7 @@ ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.ker
 curl	curl	8.14.1	curl 8.14.1-2+deb13u7	1076	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	14	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
+dash	dash	0.5.12	dash 0.5.12-12	89	https://tracker.debian.org/pkg/dash	unknown	0	macos 1 (unknown)	0.5.12	dash 0.5.12-12	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	57	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 dc	GNU bc	1.07.1	dc 1.07.1-4+b1	46	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	dc 1.07.1-4+b1	same
 dd	GNU Coreutils	9.7	coreutils 9.7-3	63	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -427,7 +428,7 @@ psfaddtable	kbd	2.7.1	kbd 2.7.1-2	13	https://www.kernel.org/pub/linux/utils/kbd/
 psfgettable	kbd	2.7.1	kbd 2.7.1-2	15	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfstriptable	kbd	2.7.1	kbd 2.7.1-2	11	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfxtable	kbd	2.7.1	kbd 2.7.1-2	19	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
-psh	GNU Bash; util-linux	5.2.37; 2.41.5	bash 5.2.37-2+b10; util-linux 2.41.5-0+deb13u1	173; 1	https://ftp.gnu.org/gnu/bash/; https://www.kernel.org/pub/linux/utils/util-linux/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
+psh	GNU Bash; util-linux	5.2.37; 2.41.5	bash 5.2.37-2+b10; util-linux 2.41.5-0+deb13u1	175; 1	https://ftp.gnu.org/gnu/bash/; https://www.kernel.org/pub/linux/utils/util-linux/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
 pslog	psmisc	23.7	psmisc 23.7-2	1	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 pstree	psmisc	23.7	psmisc 23.7-2	8	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 ptx	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -438,7 +439,7 @@ pwd	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unkno
 pwdx	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 pwunconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 ranlib	GNU Binutils	2.44	binutils 2.44-3	10	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-rbash	GNU Bash	5.2.37	bash 5.2.37-2+b10	325	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown); macos 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
+rbash	GNU Bash	5.2.37	bash 5.2.37-2+b10	329	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown); macos 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 rdate	rdate	1.11	rdate 1:1.11-3+b1	17	https://github.com/resurrecting-open-source-projects/openrdate/tags	unknown	0	none	1.11	rdate 1:1.11-3+b1	same
 readelf	GNU Binutils	2.44	binutils 2.44-3	60	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 readlink	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -524,7 +525,7 @@ ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	1	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 5 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
+sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 4 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -552,7 +553,7 @@ tail	GNU Coreutils	9.7	coreutils 9.7-3	40	https://ftp.gnu.org/gnu/coreutils/	unk
 tar	GNU tar	1.35	tar 1.35+dfsg-3.1	415	https://ftp.gnu.org/gnu/tar/	1.35	0	none	1.35	tar 1.35+dfsg-3.1	same
 taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 tbl	GNU groff	none	none	0	https://ftp.gnu.org/gnu/groff/	unknown	9	none	1.23.0	groff-base 1.23.0-9	not compared
-tcpdump	tcpdump	4.99.5	tcpdump 4.99.5-2	61	https://www.tcpdump.org/release/	unknown	0	none	4.99.5	tcpdump 4.99.5-2	same
+tcpdump	tcpdump	4.99.5	tcpdump 4.99.5-2	65	https://www.tcpdump.org/release/	unknown	0	none	4.99.5	tcpdump 4.99.5-2	same
 teapot	nginx	1.26.3	nginx 1.26.3-3+deb13u12	123	https://nginx.org/en/CHANGES-1.26	unknown	0	none	1.26.3	nginx 1.26.3-3+deb13u12	same
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	3.14	sysvinit-core 3.14-4	6	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same

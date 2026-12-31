@@ -1,0 +1,40 @@
+#1
+{prog}: 1: Syntax error: end of file unexpected
+#2
+{prog}: 1: Syntax error: end of file unexpected (expecting "done")
+#3
+{prog}: 1: Syntax error: end of file unexpected
+#4
+{prog}: 1: Syntax error: Bad fd number
+#5
+#6
+#7
+{prog}: 1: Syntax error: word unexpected (expecting "then")
+#8
+#9
+{prog}: 1: Syntax error: word unexpected (expecting "}")
+#10
+#11
+#12
+#13
+#14
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#15
+#16
+#17
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#18
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#19
+#20
+#21
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#22
+{prog}: 1: Syntax error: word unexpected (expecting ")")
+#23
+#24
+{prog}: 1: Syntax error: end of file unexpected (expecting "then")
+#25
+{prog}: 1: Syntax error: Bad fd number
+#26
+{prog}: 1: Syntax error: Bad fd number

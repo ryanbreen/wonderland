@@ -173,9 +173,15 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "strace" if cfg!(target_os = "linux") => &["calls"],
         _ => &[],
     };
-    if matches!(program, "bash" | "psh") {
+    if matches!(program, "bash" | "dash" | "psh") {
         // Scripts name these in their input, not in argv.
         names.extend(["cat", "env", "kill", "sleep"]);
+    }
+    if program == "dash" {
+        names.extend([
+            "chmod", "cut", "echo", "false", "grep", "head", "ln", "ls", "mkdir", "mkfifo", "od", "printf", "pwd", "rm",
+            "sed", "sort", "tail", "touch", "true", "wc",
+        ]);
     }
     if matches!(program, "screen" | "tmux") {
         // The programs in their windows.
@@ -219,6 +225,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("bsh", "fifo-order" | "history-pipe" | "lines-jobs") => names.push("mkfifo"),
         ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
+        ("bash", "hash-current-folder") => names.extend(["chmod", "mkdir"]),
+        ("bash", "pipe-ends") => names.push("mkfifo"),
         ("bash", "editor-specials" | "prompt-reads" | "search-turns" | "terminal-without-size") => {
             names.push("stty");
         }

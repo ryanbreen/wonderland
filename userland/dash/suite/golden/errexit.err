@@ -1,0 +1,52 @@
+#1
+#2
+#3
+#4
+#5
+#6
+#7
+#8
++ echo xe
+#9
+#10
+#11
+#12
+#13
+#14
+#15
+#16
+{prog}: 1: .: cannot open ./nofile: No such file
+#17
+#18
+#19
+{prog}: 1: z: bad
+#20
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
+#21
++ set -
+#22
+{prog}: 1: cannot create /nosuch/a: Directory nonexistent
+{prog}: 1: cannot create /nosuch/a: Directory nonexistent
+#23
+#24
+#25
+#26
+#27
+#28
+#29
+#30
+#31
+#32
+#33
+#34
+#35
+#36
+#37
+#38
+#39
+#40
+#41
+#42
+#43
+#44
+#45

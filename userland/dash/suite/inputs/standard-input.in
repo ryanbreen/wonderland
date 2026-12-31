@@ -1,0 +1,13 @@
+read -r x
+: payload
+printf '<%s>\n' "$x"
+%%
+head -n 1
+: payload
+echo end
+%%
+cat
+echo rest
+%%
+read x <&0; echo $?; read y; echo "[$x] [$y]"
+line

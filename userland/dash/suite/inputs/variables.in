@@ -1,0 +1,87 @@
+local x
+%%
+f() { local x=5 y; echo "$x-$y-$z"; local; }; y=7; z=3; f; echo "$x$y"
+%%
+f() { local 1x; }; f; echo $?
+%%
+export 1x; echo $?
+%%
+export a-b=1; echo $?
+%%
+export -x; echo $?
+%%
+unset 1x; echo $?
+%%
+unset -f nofunc; echo $?; unset nov; echo $?
+%%
+f() { echo $#; return 4; echo; }; f a b; echo $?; f() { return; }; false; f; echo $?; unset -f f; f; echo $?
+%%
+export() { :; }; echo ok
+%%
+unset; echo $?; export -; echo no
+%%
+export -n x; echo no
+%%
+x="a b"; echo export y=$x; f() { echo "$#"; }; f y=$x; export y$n=$x; echo "$y"; export "y"=$x; echo "$y"; export y="$x"$x; echo "$y"; export 1y=$x
+%%
+(a=1 exec env | grep ^a=); (a=1 exec; env | grep ^a=; echo $a); (a=1 exec 3>&1; env | grep ^a=); unset a; echo 'env | grep ^a=' > f; a=2 . ./f; echo $a; env | grep ^a=
+%%
+f() { local v=1; v=2 eval 'echo $v'; v=3 :; echo $v; }; f; echo $v; v=4 f; echo $v
+%%
+local; echo $?; local a; echo $?
+%%
+echo ``$(if echo'';then echo b;I;local'';fi)
+%%
+if echo'';then I;local'';fi
+%%
+f(){ (local''); $(I;local''); }; f; $(I;local''); $(local'')
+%%
+$(I;local); echo; $(I;local a); echo; (I;local); (local); local
+%%
+local "$"; echo $?; local ''; echo $?; local a; echo $?
+%%
+local 'a b'; echo $?; local =; echo $?; local a=1; echo $?; local -; echo $?; local - a; echo $?; local a ''; echo $?; local '' a; echo $?
+%%
+f() { local ''; echo $?; local '=1'; echo $?; local 1; echo no; }; f
+%%
+f() { local a ''  b=2; echo $? $b; }; f
+%%
+while false; do ]; done
+$(if echo;then I;local'';fi)
+%%
+while ]; do :; done
+$(local a)
+%%
+]
+$(local a)
+%%
+nosuch
+$(local a); $(local a); local a
+%%
+nosuch
+echo $(local a)
+%%
+$(nosuch; local a)
+%%
+$(i3=0;while [ $i3 -lt 1 ];do((1));local "$";done)
+%%
+if :; then nosuch; fi
+$(if echo'';then I;local'';fi)
+%%
+$(echo$(); local a)
+%%
+$(i=0; while [ $i -lt 1 ]; do i=1; nosuch;  local a; done)
+%%
+$(i=0; while [ $i -lt 1 ]; do i=1; local a; done)
+%%
+$(if :; then local a; fi)
+%%
+x=1 $(if :; then local a; fi)
+%%
+(if :; then local a; fi)
+%%
+$({ local a; })
+%%
+$(:; local a)
+%%
+$(local a || local a)

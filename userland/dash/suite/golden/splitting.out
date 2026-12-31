@@ -1,0 +1,49 @@
+#1
+[a]
+[b]
+[c]
+[]
+[d]
+[a]
+[b]
+[c]
+[]
+[d]
+[a]
+[b]
+[c]
+[]
+[d]
+[ a : b  c: :d ]
+[a]
+[b]
+[c]
+[]
+[d]
+=0
+#2
+16
+[a  b]
+[a  b  c  d]
+[one two three x]
+[*]
+[one]
+[two three]
+[one]
+[two three]
+[one]
+[two three]
+[x]
+[a]
+[b]
+[a]
+[b]
+[c.txt]
+=0
+#3
+two three
+two three
+0
+0
+0
+=2

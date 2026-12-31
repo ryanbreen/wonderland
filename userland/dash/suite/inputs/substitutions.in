@@ -1,0 +1,93 @@
+echo `abc
+%%
+echo $(abc
+%%
+x=1 > /nonexistent/y; echo $? $x; x=$(echo 5) >/dev/null; echo $x
+%%
+echo `echo a\\\\b` `echo '\$x'` "`echo \"q w\"`" `echo \`echo n\`` "$(echo "a b" 'c')" $(echo ')' ; echo "(" )
+%%
+echo "`echo \$x \\$x \\\$x`"; x=1; echo `echo \$x \\$x`
+%%
+echo `echo unclosed
+%%
+echo $(echo a
+%%
+echo $(<c.txt)x; cat c.txt; echo $(<c.txt cat)
+%%
+echo $(a
+b
+%%
+echo `a
+b
+%%
+echo "`a
+b
+%%
+x=$(echo b >&2) >f; echo $?; cat f
+%%
+x=$(echo b >&2) 2>f; echo $?; cat f
+%%
+case x in $(echo a>&2)x
+) echo;; esac; echo a
+%%
+echo a
+
+`x`; $(x)
+echo `
+
+x`
+%%
+x=`
+
+if`
+%%
+x=$(
+
+if)
+%%
+: "`
+if`"
+%%
+echo a
+
+a\
+b
+"
+"
+ \
+nosuch
+echo a \
+   $(nosuch)
+nosuch1 \
+  $(nosuch)
+>f \
+nosuch
+>'f
+' nosuch
+x=1 \
+nosuch
+%%
+echo `echo 'a\
+b'` "`echo 'a\
+b'`"
+echo `echo a\
+b; nosuch`; nosuch
+%%
+echo `echo a) echo b`; echo c
+%%
+echo `echo a;) echo b`; echo c
+%%
+echo `(echo a)) echo b`; echo c
+%%
+echo $(echo a
+) ; echo `if :; ) then echo a`; echo c
+%%
+echo `echo a; ;; echo b`; echo c
+%%
+echo `echo a; } echo b`; echo c
+%%
+echo `echo a; fi`; echo c
+%%
+echo
+x=$(: >&n)
+echo $(: >&n) `: >&n`

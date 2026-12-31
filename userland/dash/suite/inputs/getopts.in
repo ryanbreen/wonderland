@@ -1,0 +1,65 @@
+set -- -a -b val -c rest; while getopts ab: o; do echo "$o $OPTARG $OPTIND"; done; echo $? $o $OPTIND
+%%
+set -- -b; while getopts ab: o; do echo "$o $OPTARG $OPTIND"; done; echo $? $o $OPTIND
+%%
+set -- -b; while getopts :ab: o; do echo "$o $OPTARG $OPTIND"; done; echo $? $o $OPTIND
+%%
+set -- -z -ab; while getopts :ab: o; do echo "$o $OPTARG $OPTIND"; done; echo $? $o $OPTIND
+%%
+getopts ab o -ab -- x; echo $o $OPTIND; getopts ab o -ab -- x;echo $o $OPTIND; getopts ab o -ab -- x; echo $? $o $OPTIND
+%%
+getopts a 1x -a; echo $?
+%%
+readonly r=1; getopts a r -a; echo $?; command export r=2; echo $?; command : ${nn?x}; echo $?; echo end
+%%
+set -- -ab -c; getopts abc x; echo $x $OPTIND; getopts abc x; echo $x $OPTIND; getopts abc x; echo $x $OPTIND; getopts abc x; echo $? $x $OPTIND; getopts abc x; echo $? $x $OPTIND; OPTIND=2; getopts abc x; echo $x; f() { local OPTIND=1; getopts q x -q; echo $x; }; f; getopts abc x; echo $? $x
+%%
+getopts c a -o; echo $OPTIND; getopts a a;echo "$OPTIND"
+%%
+set -- -a -b -c; getopts abc o; getopts abc o; echo $OPTIND; set -- -x; echo $OPTIND; getopts x o; echo $? $o $OPTIND
+%%
+set -- -abc; getopts abc o; getopts abc o; echo $o $OPTIND; set --; echo $OPTIND; getopts abc o -c; echo $? $o $OPTIND; shift 0; echo $OPTIND; set -f; echo $OPTIND; set -- x; echo $OPTIND
+%%
+set -- -a -b -c; getopts abc o; getopts abc o; shift; echo $OPTIND; getopts abc o; echo $? $o $OPTIND; shift; shift; getopts abc o; echo $? $o $OPTIND
+%%
+f() { getopts abc o "$@"; echo $? $o $OPTIND; getopts abc o; echo $? $o $OPTIND; }; set -- -a -b -c; getopts abc o; f -c -b; echo $OPTIND; getopts abc o; echo $? $o $OPTIND
+%%
+set -- -a -b -c; getopts abc o; shift 0; getopts abc o; echo $o $OPTIND; set -f; getopts abc o; echo $o $OPTIND; getopts abc o; echo $? $o $OPTIND; getopts abc o; echo $? $o $OPTIND
+%%
+set -- -ab -c; getopts abc o; OPTIND=1; getopts abc o; echo $o $OPTIND; OPTIND=2; getopts abc o; echo $o $OPTIND;  OPTIND=2; getopts abc o; echo $o $OPTIND; OPTIND=9; getopts abc o; echo $? $o $OPTIND; unset OPTIND; getopts abc o; echo $? $o $OPTIND; OPTIND=; getopts abc o;  echo $? $o $OPTIND
+%%
+OPTIND=x; echo $OPTIND; getopts ab o -a; echo $OPTIND
+%%
+f() { local OPTIND; getopts ab o "$@"; echo $o $OPTIND; getopts ab o "$@"; echo $o $OPTIND; }; f -a -b; echo $OPTIND; f -b -a; echo $OPTIND; f -ab; f -ab
+%%
+f() { while getopts ab: o "$@"; do echo "$o$OPTARG$OPTIND"; done; shift $((OPTIND-1)); echo "$@"; }; f -a -b x y z; f -bq r; f; f -a; f -- -a; f -a - b; f -b
+%%
+f() { OPTIND=1; while getopts :ab: o; do echo "$o$OPTARG$OPTIND"; done; shift $((OPTIND-1)); echo "$@"; }; f -a -b x y z; f -bq r; f; f -a; f -- -a; f -a - b; f -b; f -zq
+%%
+set -- -a x -b; while getopts ab o; do echo $o; done; shift $((OPTIND-1)); echo $1; shift; while getopts ab o; do echo $o; done
+%%
+set -- -a; getopts a o; getopts a o; echo $? $OPTIND; getopts a o; echo $? $OPTIND; getopts a o; echo $? $OPTIND
+%%
+(getopts a o -a; echo $OPTIND); echo $OPTIND; x=$(getopts a o -aa; getopts a o -aa; echo $OPTIND); echo $x $OPTIND; getopts a o -aa; getopts a o -aa;  echo $OPTIND; getopts a o -aa; echo $? $OPTIND
+%%
+getopts a:b o -a; echo $o "$OPTARG"; getopts :a:b o -a; echo $o "$OPTARG" $OPTIND; getopts : o -a -: ; echo $o "$OPTARG" $OPTIND; getopts :a o -a+ ; echo $o "$OPTARG" $OPTIND;  getopts a o +a ; echo $? $o "$OPTARG" $OPTIND
+%%
+readonly OPTIND; getopts a o -a; echo $?
+%%
+readonly o; getopts a o -a; echo $?; getopts a 1x -a; echo $?
+%%
+printf 'getopts abc o; echo $o $OPTIND; set -- -c; getopts abc o; echo $o\n' > s; set -- -a -b; getopts abc o; . ./s; getopts abc o; echo $o $OPTIND
+%%
+read a=b </dev/null; echo hi | { read a=b; echo "$a"; echo $?; }; read = </dev/null; echo $?; getopts a x=y; getopts a =; export a-b
+%%
+set a b c; getopts a o -x -a; echo $o $OPTIND; getopts a o -x -a; echo $o $OPTIND; getopts a o; echo $? $o $OPTIND
+%%
+set a b c; getopts a o -x -a; getopts a o -x -a; getopts a o -x -a;  echo $? $o $OPTIND; getopts a o; echo $? $o $OPTIND
+%%
+set a b c; getopts a o -x -a; getopts a 1x -x -a; getopts a 1x;  echo $? $o $OPTIND; getopts a o; echo $? $o $OPTIND
+%%
+set -- -a b c; getopts a o -x -a; echo $OPTIND; getopts a o -x -a; echo $OPTIND; getopts a o;  echo $? $o $OPTIND; getopts a o; echo $? $o $OPTIND
+%%
+set -- -a -b -c; getopts abc o; echo $OPTIND; getopts abc 1x; echo $OPTIND; getopts abc o; echo $? $o $OPTIND
+%%
+set -- a -b -c; OPTIND=2; getopts abc o; echo $o $OPTIND; getopts abc o; echo $? $o $OPTIND; getopts abc o; echo $? $o $OPTIND; getopts abc o; echo $? $o $OPTIND; set -- -c; getopts abc o; echo $? $o $OPTIND

@@ -1,0 +1,81 @@
+#1
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#2
+{prog}: 4: Syntax error: end of file unexpected (expecting "then")
+#3
+{prog}: 4: Syntax error: end of file unexpected (expecting "then")
+#4
+{prog}: 2: Syntax error: end of file unexpected (expecting "then")
+#5
+{prog}: 3: Syntax error: end of file unexpected (expecting "fi")
+#6
+{prog}: 3: Syntax error: end of file unexpected (expecting "fi")
+#7
+{prog}: 3: Syntax error: end of file unexpected (expecting ")")
+#8
+{prog}: 3: Syntax error: end of file unexpected (expecting ")")
+#9
+{prog}: 3: Syntax error: end of file unexpected (expecting ")")
+#10
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#11
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#12
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#13
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#14
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#15
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#16
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#17
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#18
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#19
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#20
+{prog}: 3: Syntax error: end of file unexpected (expecting ")")
+#21
+{prog}: 3: Syntax error: EOF in backquote substitution
+#22
+{prog}: 2: Syntax error: Missing '}'
+#23
+{prog}: 4: \: not found
+#24
+{prog}: 4: h: not found
+#25
+{prog}: 5: h: not found
+#26
+{prog}: 4: h: not found
+#27
+{prog}: 4: h: not found
+#28
+{prog}: 5: h: not found
+#29
+{prog}: 5: h: not found
+#30
+{prog}: 3: E: not found
+#31
+{prog}: 2: E: not found
+#32
+{prog}: 4: Syntax error: Missing '}'
+#33
+#34
+#35
+{prog}: 3: E: not found
+#36
+#37
+#38
+#39
+#40
+#41
+{prog}: 5: h: not found
+#42
+{prog}: 2: Syntax error: newline unexpected
+#43
+#44
+#45
+{prog}: 2: Syntax error: newline unexpected

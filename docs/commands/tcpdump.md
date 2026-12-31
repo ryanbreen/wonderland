@@ -4,7 +4,7 @@
 
 Show the packets of a network interface or of a file.
 
-Compared with **tcpdump 4.99.5**, the version in Debian 13, in 61 of its [68 test cases](../../userland/tcpdump/suite).
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in 65 of its [68 test cases](../../userland/tcpdump/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

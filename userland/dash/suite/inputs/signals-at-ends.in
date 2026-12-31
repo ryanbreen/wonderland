@@ -1,0 +1,154 @@
+trap 'echo caught' USR1
+( kill -USR1 "$$" )
+%%
+trap 'echo caught' USR1
+( kill -USR1 "$$"; exit 3 )
+%%
+trap 'echo caught $?' USR1
+kill -USR1 $$
+%%
+trap 'echo caught $?; exit 9' USR1
+( kill -USR1 "$$" )
+%%
+trap 'echo caught' USR1
+{ kill -USR1 "$$"; }
+%%
+trap 'echo caught' USR1
+if kill -USR1 "$$"; then :; fi
+%%
+trap 'echo caught' USR1
+f() { ( kill -USR1 "$$" ); }
+f
+%%
+trap 'echo caught' USR1
+f() { ( kill -USR1 "$$" ); echo in; }
+f; echo out
+%%
+trap 'echo caught' USR1
+( kill -USR1 "$$" ) && echo x
+%%
+trap 'echo caught' USR1
+( kill -USR1 "$$" ) | cat
+%%
+trap 'echo caught' USR1
+! ( kill -USR1 "$$" )
+%%
+trap 'echo caught' USR1
+x=$(kill -USR1 "$$")
+%%
+trap 'echo caught' USR1
+eval '( kill -USR1 "$$" )'
+%%
+trap 'echo caught' USR1; trap 'echo bye' EXIT
+( kill -USR1 "$$" )
+%%
+trap 'echo caught' USR1; trap 'echo bye; kill -USR1 $$; echo more' EXIT
+( kill -USR1 "$$" ); exit 4
+%%
+trap 'echo caught' USR1; trap 'echo bye; ( kill -USR1 $$ )' EXIT
+exit 4
+%%
+trap 'echo caught $?' USR1
+( kill -USR1 "$$"; exit 3 ); echo $?
+%%
+set -e; trap 'echo caught $?' USR1
+( kill -USR1 "$$"; exit 3 ); echo $?
+%%
+#@ c
+trap 'echo caught' USR1; ( kill -USR1 "$$" )
+%%
+( trap 'echo caught' USR1; ( kill -USR1 "$(dash -c 'echo $PPID')" ) ); echo x
+%%
+trap 'echo caught; false' USR1
+( kill -USR1 "$$" )
+%%
+trap 'echo caught; exit' USR1
+( kill -USR1 "$$"; exit 5 )
+%%
+trap 'echo caught; return 6' USR1
+( kill -USR1 "$$"; exit 5 )
+%%
+trap 'echo caught; ( kill -TERM $$ )' USR1; trap 'echo term' TERM
+( kill -USR1 "$$"; exit 5 )
+%%
+trap 'echo caught' USR1
+echo '( kill -USR1 "$$" )' >f
+. ./f
+%%
+trap 'echo caught; exit 4' TERM; trap 'echo bye $?' EXIT; (kill -TERM $$; exit 5)
+%%
+trap 'echo caught $?; exit' TERM; (kill -TERM $$; exit 5)
+%%
+#@ c
+trap 'echo caught $?' TERM; (kill -TERM $$; exit 5)
+%%
+#@ c
+( trap 'echo caught $?' TERM; dash -c 'kill -TERM $PPID'; ) ; echo $?
+%%
+( trap 'echo caught $?' TERM; ( dash -c 'kill -TERM $PPID'; exit 3 ) ) ; echo $?
+%%
+f() { trap 'echo caught $?' TERM; (kill -TERM $$; exit 3); return 4; }; f; echo $?
+%%
+trap 'echo caught' TERM; trap 'echo hup1; echo hup2; echo hup3' HUP; (kill -TERM $$; kill -HUP $$; sleep .1); :
+%%
+trap 'echo caught' TERM; trap 'echo hup1; kill -TERM $$; echo hup2; echo hup3' HUP; kill -HUP $$; :
+%%
+trap 'echo caught' TERM; trap 'echo hup1; (kill -TERM $$); echo hup2; echo hup3' HUP; kill -HUP $$; :
+%%
+trap 'echo caught' HUP; trap 'echo hup1; (kill -HUP $$); echo hup2; echo hup3' TERM; kill -TERM $$; :
+%%
+trap 'echo caught; exit 3' TERM; trap 'echo hup1; { (kill -TERM $$); echo hup2; }; echo hup3' HUP; kill -HUP $$; :
+%%
+trap 'echo a $n; [ $n -gt 3 ] || { n=$((n+1)); kill -USR1 $$; echo b; }; echo c' USR1; n=0; kill -USR1 $$; echo d
+%%
+trap 'echo caught' TERM; trap 'echo e1; echo e2; (kill -TERM $$); echo e3' EXIT; (kill -TERM $$); echo x; (kill -TERM $$)
+%%
+trap 'echo caught' TERM; for i in 1 2; do (kill -TERM $$); done; echo x; if (kill -TERM $$); then echo y; fi; while (kill -TERM $$); do echo z; break; done; ! (kill -TERM $$); echo $?
+%%
+trap 'echo caught' TERM; (kill -TERM $$) && echo a; (kill -TERM $$) || echo b; { (kill -TERM $$); }; echo c; case $( (kill -TERM $$) ) in *) echo d;; esac
+%%
+trap 'echo caught' TERM; f() { (kill -TERM $$); echo in; }; f; x=$( (kill -TERM $$); echo v ); echo $x; echo "$(kill -TERM $$)"; echo end
+%%
+trap 'echo caught' TERM; trap 'echo hup' HUP; trap 'echo usr' INT; (kill -TERM $$; kill -HUP $$; kill -INT $$; sleep .1); echo a
+%%
+while :; do trap 'echo b; break' TERM; (kill -TERM $$); echo no; done; echo c
+%%
+for i in 1 2 3; do trap 'echo b; continue' TERM; (kill -TERM $$); echo no; done; echo c
+%%
+trap 'echo caught $?; false' TERM; (kill -TERM $$; exit 4); echo $?
+%%
+set -e; trap 'echo caught $?; false; echo on' TERM; (kill -TERM $$); echo $?
+%%
+set -e; trap 'echo caught $?; false; echo on' TERM; if (kill -TERM $$); then echo $?; fi
+%%
+trap 'echo caught $?; [ "$n" ] || { n=1; (kill -TERM $$; exit 7); }' TERM; (kill -TERM $$; exit 5); echo $?
+%%
+trap 'echo caught $?; [ "$n" ] || { n=1; (kill -TERM $$; exit 7); }' TERM; (kill -TERM $$; exit 5)
+%%
+trap 'echo caught $?; [ "$n" ] || { n=1; (kill -TERM $$; exit 7); }' TERM; kill -TERM $$; echo $?
+%%
+trap 'echo caught $?; [ "$n" ] || { n=1; kill -TERM $$; }' TERM; kill -TERM $$; echo $?
+%%
+trap 'echo caught $?; [ "$n" ] || { n=1; dash -c "kill -TERM $$; exit 7"; }' TERM; kill -TERM $$; echo $?
+%%
+trap 'echo caught $?; if [ "$n" ]; then exit; else n=1; (kill -TERM $$; exit 7); fi' TERM; (kill -TERM $$; exit 5); echo $?
+%%
+trap 'echo caught $?' TERM; trap 'echo bye $?; (kill -TERM $$; exit 7)' EXIT; (kill -TERM $$; exit 5)
+%%
+trap 'echo caught $?' TERM; trap 'echo bye $?; (exit 9); echo q; (kill -TERM $$; exit 7)' EXIT; exit 3
+%%
+trap 'echo caught $?; exit' TERM; trap 'echo bye $?; (kill -TERM $$; exit 7)' EXIT; exit 3
+%%
+trap 'echo caught $?; exit 8' TERM; trap 'echo bye $?; (kill -TERM $$; exit 7)' EXIT; exit 3
+%%
+trap 'echo caught $?; return 8' TERM; trap 'echo bye $?; (kill -TERM $$; exit 7)' EXIT; exit 3
+%%
+f() { trap 'echo hup $?; return' HUP; (kill -HUP $$; exit 5); }; f; echo $?
+%%
+f() { trap 'echo hup $?; return 3' HUP; (kill -HUP $$; exit 5); }; f; echo $?
+%%
+f() { trap 'echo hup $?' HUP; return $(kill -HUP $$; echo 5); }; f; echo $?
+%%
+trap 'echo stopped; exit 9' TERM
+trap 'trap - HUP; kill -TERM "$$"; echo continued; exit 0' HUP
+kill -HUP "$$"

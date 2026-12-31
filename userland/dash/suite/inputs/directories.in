@@ -1,0 +1,14 @@
+unset HOME; cd; echo $?
+%%
+cd -z; echo $?
+%%
+echo 'echo in; nosuchx; cd /nosuch; fi' > ./f; . ./f; echo after $?
+%%
+f() {
+nosuch1
+eval 'nosuch2
+cd /nosuch3'
+}
+
+f
+nosuch4

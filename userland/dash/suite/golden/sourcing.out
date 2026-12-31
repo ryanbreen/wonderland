@@ -1,0 +1,48 @@
+#1
+=2
+#2
+=2
+#3
+after 127
+=0
+#4
+=2
+#5
+0
+=0
+#6
+1
+=0
+#7
+=127
+#8
+a
+=3
+#9
+127
+dash: 1: nosuch: not found
+dash: 1: /nosuch/x: not found
+dash: 1: ./a: Permission denied
+dash: 1: ./: Permission denied
+dash: 1: ..: Permission denied
+dash: 1: : Permission denied
+127
+=0
+#10
+=2
+#11
+=2
+#12
+=2
+#13
+=2
+#14
+
+=2
+#15
+
+a
+=2
+#16
+
+=2

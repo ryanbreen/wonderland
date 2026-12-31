@@ -1,0 +1,43 @@
+. nofile; echo after
+%%
+. ./nofile; echo after
+%%
+. ./a; echo after $?
+%%
+eval 'echo a; if'; echo after
+%%
+eval; echo $?
+%%
+eval "false"; echo $?
+%%
+echo 'x=$(nosuchy); eval "nosuchz
+nosuchw"' > ./f; . ./f; nosuchv
+%%
+eval 'echo a; return 3; echo b'; echo $?
+%%
+(exec nosuch); echo $?; exec 2>&1; nosuch; /nosuch/x; ./a; ./ ; . ; .. ; '' ; echo $?
+%%
+. -x; echo no
+%%
+. '' ; echo no
+%%
+touch f; echo a > f/x; cat < f/x; echo a >> f/x; echo <> f/x; . f/x
+%%
+. ./nosuch
+%%
+echo
+echo ': >&n
+echo a' >s
+. ./s
+%%
+echo
+echo '(: >&n)
+echo a
+(: >&n)
+' >s
+. ./s
+(: >&n)
+%%
+echo
+eval '
+(: >&n)'

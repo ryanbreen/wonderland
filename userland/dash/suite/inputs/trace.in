@@ -1,0 +1,98 @@
+unset -x; echo $?
+%%
+set -x; . ./a; eval 'echo b'; exec 3>/dev/null; x= ; echo "a
+b"
+%%
+set -v; echo a
+%%
+f() { echo a; }
+f() { echo b; } ; f; unset f; f; f=1; f() { :; }; unset f; echo [$f]; f; unset -f f; f; unset -v f
+%%
+unset PS4; set -x; echo a; PS4='$x> '; x=5; echo b; x=1 echo $x; y=$(echo c); set +x; echo d
+%%
+set -x; a="b c" echo "d e" '' f; x= ; x='a b'; [ a = b ]; f() { echo in; }; f 1; for i in 1; do :; done; case a in a) :;; esac; (echo s); echo r > f; { echo g; } 2>/dev/null; exec 3>&1
+%%
+set -v; echo a
+echo b
+%%
+unset -f nosuch; echo $?; unset nosuch; echo $?; f() { echo f; }; f=1; unset f; f; unset -f f; f; echo $?; unset -v f; unset 1x; echo no
+%%
+unset -x a; echo no
+%%
+set -x; echo a 2>f; cat f
+%%
+set -x; echo a >$(echo f >&2; echo g); cat g
+%%
+set -x; echo a >/nosuch/x; x=$(echo q) y=$(echo w) echo $(echo a) 2>f; cat f
+%%
+set -x; read a <<E
+$(echo b)
+E
+%%
+set -x; { read a; echo $a; } <<E
+$(echo b)
+E
+%%
+set -x; $(exit 3); $u; $u >f; x=5 $u; "" ; : ; >f; x=1 >f
+%%
+set -x; x=$(echo b) 2>f; echo $?; cat f
+%%
+set -x; f() { echo a; }; f 2>f; echo $?; cat f
+%%
+set -x; { echo a; } 2>f; echo $?; cat f
+%%
+set -x; exec 2>f; echo $?; cat f
+%%
+set -x; : 2>f; cat 2>f <f; readonly q=1 2>f; q=2 echo a; echo b
+%%
+set -x; q=1; readonly q; q=2; echo b
+%%
+set -x; q=1; readonly q; q=2 env; echo b
+%%
+set -x; echo ${q?a}; echo b
+%%
+set -x; q=${q?a} echo c; echo b
+%%
+set -x; . /nosuch; echo b
+%%
+set -x; command echo a; command -v echo; x=1 command echo b; exec echo a
+%%
+set -x; x=$(echo a
+echo b); echo "$x" 'a b' "" \$ '	' "'"; y=$x; z="a b" w=
+%%
+set -x; echo ''; echo; x=''; case a in a) echo b;; esac; for i in 1 2; do :; done; if :; then :; fi; [ a = b ] || ! :; f() { :; }; (:); { :; }; : | : 
+%%
+set -x; x=1 y=$(echo $x) echo $x; echo $x; x=2 y=$x; echo $y
+%%
+set -x; : >/nosuch/x; echo b
+%%
+set -x; x=1 echo >/nosuch/x; echo b
+%%
+set -x; x=1 y=2 >/nosuch/x; echo b
+%%
+set -x; $u >/nosuch/x; echo b
+%%
+set -x; nosuch >/nosuch/x; echo b
+%%
+set -x; f() { :; }; f >/nosuch/x; x=1 f >/nosuch/y; echo b
+%%
+set -x; exec >/nosuch/x; echo b
+%%
+set -x; echo a 2>/nosuch/x >f; cat <<E
+${x?n}
+E
+x=1 cat <<E
+${x?n}
+E
+%%
+set -x; echo a >f 2>&1; cat f; cat 2>&1 <f; x=1 cat f 2>&1
+%%
+set -x; echo a 2>&-; cat f 2>&-; echo b
+%%
+set -x; exec 2>&-; echo a; echo b
+%%
+set -x; echo $(echo a 2>f) >g; cat f g
+%%
+set -x; cd / 2>/dev/null; exec 3>&2; echo x >&3; exec 3>&-; echo y
+%%
+set -x; (echo a) >f; { echo a; } >f; (echo b) 2>f; cat f
