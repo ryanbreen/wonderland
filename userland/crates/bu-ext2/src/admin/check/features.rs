@@ -74,7 +74,7 @@ pub(in crate::admin) fn rework(
                 write(v.f, first * v.disk.size, &v.table[..bytes])?;
             }
         }
-        v.f.sync_all()?;
+        settle(v.f)?;
     }
     Ok(())
 }
@@ -196,7 +196,7 @@ impl Editor<'_> {
                     }
                 }
                 if ed.v.disk.has_sums() {
-                    ed.sum_inodes(&found, old.has_sums())?;
+                    ed.sum_inodes(&found, had)?;
                 }
             }
             Ok(())

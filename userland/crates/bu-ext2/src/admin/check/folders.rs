@@ -1,5 +1,6 @@
 //! The second pass: the entries of directories, and the index of a large one.
 use super::super::files::{attribute_block, has_extents, is_inline, mode};
+use super::super::htree::{Flaw, Way, ALL, NODE, ROOT};
 use super::super::layout::*;
 use super::super::*;
 use super::copies::copied_seed;
@@ -65,6 +66,10 @@ enum Place {
 struct Named<'a> {
     dir: usize,
     name: &'a [u8],
+}
+
+fn invalid_count(number: usize, count: usize) -> String {
+    format!("block #{number} has invalid count ({count})")
 }
 
 impl Volume<'_> {
@@ -192,23 +197,24 @@ impl Volume<'_> {
         };
         let mut wrong = Vec::new();
         let root = self.block(blocks[0])?;
+        let mut way = Way::new(blocks);
         // The nodes that are left to read, and the first hash that is not in each.
-        let mut nodes = vec![(root[30], root, 32, 0, u32::MAX as usize)];
-        while let Some((below, b, at, least, most)) = nodes.pop() {
-            let count = word(&b, at + 2);
-            for i in 0..count {
-                let from = if i == 0 { least } else { long(&b, at + 8 * i) };
-                let to = if i + 1 < count {
-                    long(&b, at + 8 * (i + 1))
-                } else {
-                    most
-                };
-                let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
+        let mut nodes = vec![(root[30], root, ROOT, ALL, u32::MAX as usize)];
+        while let Some((below, b, at, range, most)) = nodes.pop() {
+            // What was left of a damaged one was asked about before.
+            let Ok(leads) = way.leads(&b, at, range) else {
+                continue;
+            };
+            for lead in leads {
+                let (from, to) = (lead.range.0, lead.next.unwrap_or(most));
                 if below > 0 {
-                    nodes.push((below - 1, self.block(blocks[next])?, 8, from, to));
+                    nodes.push((below - 1, self.block(lead.place)?, NODE, lead.range, to));
                     continue;
                 }
-                let Some(&(low, high)) = hashes.spans.get(next).filter(|(low, high)| low <= high)
+                let Some(&(low, high)) = hashes
+                    .spans
+                    .get(lead.number)
+                    .filter(|(low, high)| low <= high)
                 else {
                     continue;
                 };
@@ -218,7 +224,7 @@ impl Volume<'_> {
                     ("max", high as usize >= to),
                 ] {
                     if bad {
-                        wrong.push((next, what));
+                        wrong.push((lead.number, what));
                     }
                 }
             }
@@ -331,65 +337,51 @@ impl Volume<'_> {
         let sound = |b: &[u8], at: usize| {
             !sums || index_sum(b, seed, at).is_some_and(|(sum, tail)| sum == long(b, tail))
         };
-        if !sound(&root, 32) {
+        if !sound(&root, ROOT) {
             return Ok(within("root node fails checksum."));
         }
-        // The nodes that are left to read, with the least hash of each.
-        let mut nodes = vec![(0, root, 32, levels, 0, 0x1_0000_0000)];
-        let mut seen = vec![false; blocks.len()];
-        seen[0] = true;
-        while let Some((number, b, at, below, least, most)) = nodes.pop() {
-            let (limit, count) = (word(&b, at), word(&b, at + 2));
+        let mut way = Way::new(blocks);
+        // The nodes that are left to read, with the hashes of each.
+        let mut nodes = vec![(0, root, ROOT, levels, ALL)];
+        while let Some((number, b, at, below, range)) = nodes.pop() {
+            let limit = word(&b, at);
             if limit != (size - at) / 8 - usize::from(sums) {
                 return Ok(within(&format!(
                     "block #{number} has invalid limit ({limit})"
                 )));
             }
-            if !(1..=limit).contains(&count) {
-                return Ok(within(&format!(
-                    "block #{number} has invalid count ({count})"
-                )));
-            }
-            let mut last = least;
-            for i in 0..count {
-                let hash = if i == 0 { least } else { long(&b, at + 8 * i) };
-                // The lowest bit marks a hash that goes on from the block before.
-                if hash & !1 < last & !1 || hash >= most {
+            let leads = match way.leads(&b, at, range) {
+                Ok(leads) if leads.len() <= limit => leads,
+                Ok(leads) => return Ok(within(&invalid_count(number, leads.len()))),
+                Err(Flaw::Count(count)) => return Ok(within(&invalid_count(number, count))),
+                Err(Flaw::Unordered) => {
                     return Ok(within(&format!(
                         "block #{number} has an unordered hash table"
-                    )));
+                    )))
                 }
-                last = hash;
-                let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
-                if next >= seen.len() {
+                Err(Flaw::Number(next)) => {
                     let path = self.path(n);
                     return Ok(Some(format!(
                         "Problem in HTREE directory inode {n} ({path}): bad block number {next}."
                     )));
                 }
-                if std::mem::replace(&mut seen[next], true) {
-                    return Ok(within(&format!("block #{next} referenced twice")));
+                Err(Flaw::Twice(next)) => {
+                    return Ok(within(&format!("block #{next} referenced twice")))
                 }
-                if below > 0 {
-                    let node = self.block(blocks[next])?;
-                    if !is_node(&node) {
-                        return Ok(within(&format!("block #{next} is no part of an index")));
-                    }
-                    if !sound(&node, 8) {
-                        return Ok(within("internal node fails checksum."));
-                    }
-                    let end = if i + 1 < count {
-                        long(&b, at + 8 * (i + 1)) + 1
-                    } else {
-                        most
-                    };
-                    nodes.push((next, node, 8, below - 1, hash, end));
+            };
+            for lead in leads.into_iter().filter(|_| below > 0) {
+                let (next, node) = (lead.number, self.block(lead.place)?);
+                if !is_node(&node) {
+                    return Ok(within(&format!("block #{next} is no part of an index")));
                 }
+                if !sound(&node, NODE) {
+                    return Ok(within("internal node fails checksum."));
+                }
+                nodes.push((next, node, NODE, below - 1, lead.range));
             }
         }
-        Ok(seen
-            .iter()
-            .position(|&seen| !seen)
+        Ok(way
+            .missed()
             .and_then(|block| within(&format!("block #{block} not referenced"))))
     }
     /// Turn the blocks of an index into blocks of entries. The entries are found

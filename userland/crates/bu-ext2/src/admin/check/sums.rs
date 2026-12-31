@@ -1,6 +1,7 @@
 //! Checksums of all metadata, given to a volume that had none, taken away, or made to
 //! start from another number, as tune2fs does. From the kernel.org ext4 documentation.
 use super::super::files::{attribute_block, is_directory, is_inline, mode, Use, ATTRIBUTES};
+use super::super::htree::{Way, ALL, NODE, ROOT};
 use super::super::layout::*;
 use super::super::*;
 use super::edit::{refuse, Editor};
@@ -8,11 +9,8 @@ use super::folders::{entry, TAIL, TAIL_KIND};
 use super::volume::Volume;
 use crate::crc::{crc32c, inode_sum};
 
-/// Where the pairs of an index begin, in its root and in a block below it.
-const ROOT: usize = 32;
-const NODE: usize = 8;
 /// How much of a table of inodes is read at once.
-const STEP: usize = 1 << 20;
+pub(super) const STEP: usize = 1 << 20;
 
 /// What a survey of all inodes finds.
 #[derive(Default)]
@@ -32,7 +30,7 @@ fn old_state(ed: &Editor<'_>) -> Disk {
 }
 /// Whether an inode has blocks that count. Those of a file that was deleted may be in use
 /// by another one.
-fn lives(inode: &[u8]) -> bool {
+pub(super) fn lives(inode: &[u8]) -> bool {
     mode(inode) != 0 && word(inode, 26) != 0
 }
 /// A block of names with room for a checksum at its end, which takes the place of an entry
@@ -72,6 +70,17 @@ fn with_tail(b: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Volume<'_> {
+    /// How many inodes of a group can hold something. The others were never used.
+    pub(super) fn ever_used(&self, g: usize) -> usize {
+        let group = self.group(g);
+        if group.expected.is_none() {
+            self.disk.ipg
+        } else if group.says(INODES_UNUSED) {
+            0
+        } else {
+            self.disk.ipg.saturating_sub(group.unused)
+        }
+    }
     /// Go through the inodes that were ever used. `act` can change each, and says whether it
     /// did. What was staged stays that, and the rest is written.
     fn each_inode(
@@ -82,14 +91,7 @@ impl Volume<'_> {
         let mut data = Vec::new();
         for g in 0..self.count() {
             let group = self.group(g);
-            let used = if group.expected.is_none() {
-                ipg
-            } else if group.says(INODES_UNUSED) {
-                0
-            } else {
-                ipg.saturating_sub(group.unused)
-            };
-            let count = (used * bytes).div_ceil(size);
+            let count = (self.ever_used(g) * bytes).div_ceil(size);
             let step = STEP / size;
             for from in (0..count).step_by(step) {
                 let blocks = step.min(count - from);
@@ -128,20 +130,17 @@ impl Volume<'_> {
     /// The blocks of an index, the root first, in a directory that has one.
     fn index_nodes(&mut self, blocks: &[usize]) -> Result<Vec<usize>> {
         let root = self.block(blocks[0])?;
+        let (levels, mut way) = (root[30], Way::new(blocks));
         let mut nodes = vec![blocks[0]];
-        let mut level = vec![blocks[0]];
-        for depth in 0..root[30].min(3) {
-            let mut below = Vec::new();
-            let at = if depth == 0 { ROOT } else { NODE };
-            for node in level {
-                let b = self.block(node)?;
-                for i in 0..word(&b, at + 2).min((b.len() - at) / 8) {
-                    let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
-                    below.push(*blocks.get(next).ok_or_else(bad)?);
-                }
+        let mut open = vec![(root, ROOT, levels, ALL)];
+        while let Some((b, at, below, range)) = open.pop() {
+            if below == 0 {
+                continue;
             }
-            nodes.extend(&below);
-            level = below;
+            for lead in way.leads(&b, at, range)? {
+                nodes.push(lead.place);
+                open.push((self.block(lead.place)?, NODE, below - 1, lead.range));
+            }
         }
         Ok(nodes)
     }
@@ -198,7 +197,10 @@ impl Volume<'_> {
             if self.root_flaw(n, &root).is_some() {
                 return damaged();
             }
-            self.index_nodes(&blocks)?
+            match self.index_nodes(&blocks) {
+                Ok(nodes) => nodes,
+                Err(_) => return damaged(),
+            }
         } else {
             Vec::new()
         };
@@ -335,12 +337,12 @@ impl Editor<'_> {
     }
     /// Give all inodes and all that they lead to new checksums. This is written at once: a
     /// volume without checksums does not look at them, and one that has them says that it
-    /// needs a check until this is done.
+    /// has none until this is done.
     pub(super) fn sum_inodes(&mut self, found: &Found, had: bool) -> Result<()> {
         let v = &mut self.v;
         v.is_ours()?;
         if had {
-            v.write_marked()?;
+            v.do_without_sums()?;
         }
         for &at in &found.attributes {
             let mut b = v.block(at)?;
@@ -369,10 +371,40 @@ impl Editor<'_> {
                 put(inode, 0x82, sum >> 16);
             }
             Ok(true)
-        })
+        })?;
+        settle(v.f)
     }
 }
 impl Volume<'_> {
+    /// Have the superblock say that nothing has a checksum, until the volume is written. If
+    /// that is cut short, some of them are the old ones, and others the new ones.
+    fn do_without_sums(&mut self) -> Result<()> {
+        // Then nothing says either which inodes were never used.
+        let bytes = self.disk.inode_bytes();
+        let zeros = vec![0; STEP];
+        for g in 0..self.count() {
+            let group = self.group(g);
+            if group.says(TABLE_ZEROED) {
+                continue;
+            }
+            let start = group.table * self.disk.size + self.ever_used(g) * bytes;
+            let end = group.table * self.disk.size + self.disk.ipg * bytes;
+            self.keep([start / self.disk.size..end.div_ceil(self.disk.size)])?;
+            for at in (start..end).step_by(STEP) {
+                write(self.f, at, &zeros[..STEP.min(end - at)])?;
+            }
+            self.describe(g, |d| d.set(TABLE_ZEROED));
+        }
+        settle(self.f)?;
+        let mut sb = self.disk.sb.clone();
+        let restrict = long(&sb, 100) & !(METADATA_SUMS | GROUP_SUMS);
+        put32(&mut sb, 100, restrict);
+        let incompat = long(&sb, 96) & !SEED;
+        put32(&mut sb, 96, incompat);
+        put32(&mut sb, 1020, 0);
+        self.meanwhile = Some(sb);
+        self.write_marked()
+    }
     fn sum_folder(&mut self, n: usize, inode: &[u8], seed: u32) -> Result<()> {
         let blocks = self.data_blocks(inode, n)?;
         let nodes = if self.is_indexed(inode) {

@@ -1,5 +1,6 @@
 //! htree_dump: the index of a directory, by "Hash Tree Directories" in the
 //! kernel.org ext4 documentation, and dx_hash: the hash of a name.
+use super::super::super::htree::{Flaw, Way};
 use super::*;
 use crate::hash;
 
@@ -8,22 +9,12 @@ const INDEXED: usize = 0x1000;
 
 struct Index<'a> {
     d: &'a Disk,
-    /// Where each block of the directory lies.
-    blocks: Vec<usize>,
-    /// Those that were shown.
-    seen: Vec<bool>,
+    /// The blocks that were not shown yet.
+    way: Way<'a>,
     /// By which kind of hash the names are in order.
     kind: u8,
 }
 impl Index<'_> {
-    /// Where a block lies that nothing led to before.
-    fn place(&mut self, n: usize) -> Result<usize> {
-        let place = self.blocks.get(n).copied().ok_or_else(bad)?;
-        if std::mem::replace(&mut self.seen[n], true) {
-            return refuse(format!("the index leads to block {n} twice"));
-        }
-        Ok(place)
-    }
     /// Show a block of the index, whose room and count are at `at`, and all below it.
     fn node(
         &mut self,
@@ -58,7 +49,10 @@ impl Index<'_> {
         writeln!(out)?;
         for (i, (hash, next)) in entries.iter().enumerate() {
             writeln!(out, "Entry #{i}: Hash 0x{hash:08x}, block {next}")?;
-            let place = self.place(*next)?;
+            let place = self.way.go(*next).map_err(|flaw| match flaw {
+                Flaw::Twice(n) => Error::other(format!("the index leads to block {n} twice")),
+                _ => bad(),
+            })?;
             let below = self.d.block(f, place)?;
             if levels > 0 {
                 self.node(f, &below, 8, levels - 1, out)?;
@@ -197,15 +191,12 @@ impl Session {
                 blocks.extend(run.block..run.block + run.count);
             }
         }
-        let seen = vec![false; blocks.len()];
+        let root = d.block(f, *blocks.first().ok_or_else(bad)?)?;
         let mut index = Index {
             d,
-            blocks,
-            seen,
-            kind: 0,
+            way: Way::new(&blocks),
+            kind: kind(d, root[28]),
         };
-        let root = d.block(f, index.place(0)?)?;
-        index.kind = kind(d, root[28]);
         let levels = usize::from(root[30]);
         writeln!(
             out,

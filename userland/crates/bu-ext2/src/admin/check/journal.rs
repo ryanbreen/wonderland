@@ -3,6 +3,7 @@
 //! documentation. Only whole transactions count. A block of data that is damaged
 //! stays in the journal, and the replay ends before a transaction that does not
 //! say for sure what it holds. The volume is checked then.
+use super::super::apart;
 use super::super::files::{mode, Use};
 use super::super::layout::*;
 use super::super::*;
@@ -53,6 +54,7 @@ enum Damage {
     Sense,
 }
 /// The copy of a block that the last transaction with it holds.
+#[derive(Clone, Copy)]
 struct Copy {
     /// Its place in the log.
     at: usize,
@@ -164,6 +166,8 @@ impl Log {
 /// What the log holds.
 struct Found {
     copies: BTreeMap<usize, Copy>,
+    /// Every copy of the superblock, also those that a later one takes the place of.
+    supers: Vec<Copy>,
     /// The number of the first transaction that is not replayed.
     next: usize,
     damage: Option<Damage>,
@@ -330,14 +334,21 @@ impl Volume<'_> {
             self.tally.errors = true;
             return Err(Error::other(Halt::Elsewhere));
         };
-        if disk.sb[104..120] != uuid[..] {
-            self.told("External journal does not belong to this filesystem")?;
-            self.tally.errors = true;
-            return Err(Error::other(Halt::Elsewhere));
-        }
         // Its superblock is in the block after that of the device.
         let at = 1024 / disk.size + 1;
         let head = read(&mut f, at * disk.size, disk.size)?;
+        // What waits in it goes to no other volume than the one that it is from, and it is
+        // not written to either. A copy of a volume names the same journal as the volume.
+        let users = apart::users_of(&head);
+        let owners = apart::owners(&users);
+        if disk.sb[104..120] != uuid[..] {
+            let text = format!("External journal does not belong to this filesystem, but {owners}");
+            return Err(self.not_ours(&text)?);
+        }
+        if users.len() != 1 || users[0] != self.disk.sb[104..120] {
+            let text = format!("External journal belongs {owners}, and not to this one alone");
+            return Err(self.not_ours(&text)?);
+        }
         let end = (bu_probe::size(&f)? as usize / disk.size).min(disk.blocks);
         if high(&head, 0) != MAGIC || end <= at + 1024 || end > MOST {
             return Err(self.no_journal());
@@ -346,6 +357,13 @@ impl Volume<'_> {
         places[0] = at;
         self.apart = Some(f);
         Ok((head, places))
+    }
+    /// Say why the journal on another device is not the one of this volume, which ends the
+    /// check before anything is written.
+    fn not_ours(&mut self, text: &str) -> Result<Error> {
+        self.told(text)?;
+        self.tally.errors = true;
+        Ok(Error::other(Halt::Elsewhere))
     }
     /// Blocks of the journal, by their place on the device that has it.
     fn log_blocks(&mut self, at: usize, count: usize) -> Result<Vec<u8>> {
@@ -483,6 +501,20 @@ impl Volume<'_> {
         }
         (self.tell)(&self.label, Event::Named("recovering journal"))?;
         let found = self.read_log(&log, start)?;
+        if self.apart.is_some() {
+            // Another volume can have had the journal before, or have it by the same name.
+            for copy in &found.supers {
+                let sb = self.logged(&log, copy)?;
+                let user = &sb[1024 % self.disk.size..][104..120];
+                if *user != self.disk.sb[104..120] {
+                    let user = Uuid(user.try_into().unwrap());
+                    let text = format!(
+                        "External journal holds changes of the filesystem with the UUID {user}, and not of this one"
+                    );
+                    return Err(self.not_ours(&text)?);
+                }
+            }
+        }
         if found.unsure && self.reused(&log, &found.copies)? {
             let text = "The journal is damaged, and may give up a block that a file has now.";
             self.leave(Problem::new(text).line().run())?;
@@ -542,6 +574,7 @@ impl Volume<'_> {
     fn read_log(&mut self, log: &Log, start: usize) -> Result<Found> {
         let mut found = Found {
             copies: BTreeMap::new(),
+            supers: Vec::new(),
             next: high(&log.head, 24),
             damage: None,
             spoiled: Vec::new(),
@@ -644,6 +677,9 @@ impl Volume<'_> {
                         revoked.insert(target, turn);
                     }
                     for (target, copy) in copies.drain(..) {
+                        if target == 1024 / size {
+                            found.supers.push(copy);
+                        }
                         found.copies.insert(target, copy);
                     }
                     state = u32::MAX;
@@ -823,7 +859,7 @@ impl Volume<'_> {
             write(self.f, target * size, &data)?;
         }
         self.written += copies.len() * size / 1024;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Mark the journal as empty, once all it held is in its place.
     fn empty(&mut self, log: &mut Log, next: usize) -> Result<()> {
@@ -843,13 +879,13 @@ impl Volume<'_> {
         let at = log.places[0];
         if let Some(f) = &mut self.apart {
             write(f, at * self.disk.size, &log.head)?;
-            f.sync_all()?;
+            settle(f)?;
             return Ok(());
         }
         self.keep([at..at + 1])?;
         write(self.f, at * self.disk.size, &log.head)?;
         self.written += self.disk.size / 1024;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Read the volume again after the replay, empty the journal, and note that it
     /// is done. Once the journal is empty, nothing but the superblock tells that
@@ -882,7 +918,7 @@ impl Volume<'_> {
             return self.write_marked();
         }
         self.write_superblock()?;
-        self.f.sync_all()
+        settle(self.f)
     }
 }
 

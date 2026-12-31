@@ -54,6 +54,7 @@ impl<'a> Editor<'a> {
             table,
             copy: None,
             old: false,
+            switch: None,
         };
         let request = Request {
             log,

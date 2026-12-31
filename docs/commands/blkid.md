@@ -81,7 +81,7 @@ Print the type, label, UUID, and other tags of the file system, swap area, or pa
 
 ## What counts as a result
 
-A header whose checksum is wrong does not count, and neither do two that contradict each other, such as those of two file systems on one device. The data in an encrypted volume, or in a member of an array or of a volume group, can look like anything, so only the container is shown. [wipefs(1)](wipefs.md) lists every signature, those of damaged headers included.
+A header whose checksum is wrong does not count, and neither do two that contradict each other, such as those of two file systems on one device. The data in an encrypted volume, or in a member of an array or of a volume group, can look like anything, so only the container is shown. The first two versions of MINIX have no more than a number of two bytes, which a count, a UUID, or data can be by chance. It does not count where another type has its header or its data, not even in [wipefs(1)](wipefs.md). wipefs lists every other signature, those of damaged headers included.
 
 ## Exit status
 

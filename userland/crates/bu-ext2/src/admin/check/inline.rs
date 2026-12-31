@@ -344,11 +344,13 @@ impl Volume<'_> {
         Ok(())
     }
     /// Ask about the size of an inode with its own data. The attribute can have more room than
-    /// a file needs, and a directory has all of it.
+    /// a file needs, and a directory has all of it. A file that is longer than its data ends
+    /// with zeros, as one does whose last blocks are holes.
     pub fn inline_size(&mut self, n: usize, inode: &mut [u8]) -> Result<()> {
         let most = SMALL + rest(inode).map_or(0, |(_, value)| value.len());
         let said = long(inode, 4) | long(inode, 108) << 32;
-        if said > most || is_directory(inode) && said != most {
+        let is_file = kind(inode) == 1;
+        if said > most && !is_file || is_directory(inode) && said != most {
             let text = format!("Inode {n}, i_size is {said}, should be {most}.");
             if self.ask(Problem::new(text))? {
                 put32(inode, 4, most);

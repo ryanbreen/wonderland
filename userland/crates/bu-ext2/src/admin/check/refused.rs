@@ -1,0 +1,371 @@
+//! What is refused before anything is written, and what a damaged volume must not do.
+use super::super::layout::*;
+use super::super::*;
+use super::cuts::{cases, made, Case, Folder, Image};
+use super::journal::MAGIC;
+use super::tests::{asks, repair};
+use super::{check, Event, Halt, Mode, Request};
+use crate::features::CLUSTERS;
+use crate::{Format, Ground, Medium};
+use bu_uuid::Uuid;
+
+/// The volume, the journal, and two others.
+const OWN: [u8; 16] = [1; 16];
+const LOG: [u8; 16] = [2; 16];
+const OTHER: [u8; 16] = [3; 16];
+
+fn make(name: &str, options: Format) -> Image {
+    let mut image = Image::new(name);
+    image
+        .f
+        .set_len((options.blocks * options.size) as u64)
+        .unwrap();
+    let mut ground = Ground::fresh(&mut image.f);
+    ground.medium = Medium::Fresh;
+    options.plan().unwrap().write(ground).unwrap();
+    image
+}
+/// Run a tool with words around the name of the image. The answer is why it ended, if not well.
+fn tool(name: &str, image: &Image, first: &[&str], last: &[&str]) -> Option<String> {
+    let place = image.path.clone().into_os_string();
+    let args: Vec<_> = first.iter().map(OsString::from).chain([place]).collect();
+    let args: Vec<_> = args
+        .into_iter()
+        .chain(last.iter().map(OsString::from))
+        .collect();
+    let e = run(name, "", &args, &mut io::sink()).err()?;
+    let said = e.get_ref().and_then(|e| e.downcast_ref::<Reported>());
+    Some(said.map_or(e.to_string(), |said| {
+        String::from_utf8_lossy(&said.text).into_owned()
+    }))
+}
+/// Write a superblock with its checksum.
+fn seal(image: &mut Image, mut sb: Vec<u8>) {
+    let sum = crate::crc::crc32c(u32::MAX, &sb[..1020]);
+    put32(&mut sb, 1020, sum as usize);
+    write(&mut image.f, 1024, &sb).unwrap();
+}
+/// The inode that each name leads to.
+fn numbers(f: &mut File) -> BTreeMap<Vec<u8>, usize> {
+    let disk = Disk::open(f, How::default()).unwrap();
+    let mut found = BTreeMap::new();
+    let mut open = vec![(2, Vec::new())];
+    while let Some((n, path)) = open.pop() {
+        for entry in disk.entries(f, n, false).unwrap() {
+            if entry.inode == 0 || matches!(&entry.name[..], b"." | b"..") {
+                continue;
+            }
+            let path = [&path[..], b"/", &entry.name].concat();
+            let inode = disk.inode(f, entry.inode).unwrap();
+            if files::is_directory(&inode) {
+                open.push((entry.inode, path.clone()));
+            }
+            found.insert(path, entry.inode);
+        }
+    }
+    found
+}
+
+/// A journal with one change for block 4000, and one before it for the superblock of a volume.
+fn log_of(users: &[[u8; 16]], logged: Option<[u8; 16]>, volume: &mut Image) -> Image {
+    let device = Format {
+        blocks: 2048,
+        incompat: JOURNAL_DEVICE,
+        uuid: Uuid(LOG),
+        ..Format::default()
+    };
+    let log = make("log", device);
+    let mut apart = Apart::open(&log.path, 1024).unwrap();
+    apart.set_users(users).unwrap();
+    let words = |block: usize, at: usize, words: &[u32]| {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+        log.f
+            .write_all_at(&bytes, (block * 1024 + at) as u64)
+            .unwrap();
+    };
+    let magic = MAGIC as u32;
+    words(2, 24, &[1, 3]);
+    let mut at = 3;
+    if let Some(uuid) = logged {
+        let mut sb = read(&mut volume.f, 1024, 1024).unwrap();
+        sb[104..120].copy_from_slice(&uuid);
+        words(at, 0, &[magic, 1, 1, 1, 8 | 2]);
+        volume_block(&log, at + 1, &sb);
+        // The same comes again, as it is.
+        sb[104..120].copy_from_slice(&OWN);
+        words(at + 2, 0, &[magic, 2, 1, 0]);
+        words(at + 3, 0, &[magic, 1, 2, 1, 8 | 2]);
+        volume_block(&log, at + 4, &sb);
+        words(at + 5, 0, &[magic, 2, 2, 0]);
+        at += 6;
+    }
+    let number = if logged.is_some() { 3 } else { 1 };
+    words(at, 0, &[magic, 1, number, 4000, 8 | 2]);
+    volume_block(&log, at + 1, &[b'l'; 1024]);
+    words(at + 2, 0, &[magic, 2, number, 0]);
+    log
+}
+fn volume_block(log: &Image, block: usize, data: &[u8]) {
+    log.f.write_all_at(data, block as u64 * 1024).unwrap();
+}
+
+#[test]
+fn a_journal_apart_is_only_for_the_volume_that_it_is_from() {
+    let mut volume = make(
+        "with-log",
+        Format {
+            blocks: 4096,
+            count: Some(128),
+            compat: JOURNAL,
+            uuid: Uuid(OWN),
+            apart: Some((LOG, 0)),
+            ..Format::default()
+        },
+    );
+    // It has to be replayed.
+    write(&mut volume.f, 1024 + 96, &[2 | 4]).unwrap();
+    let good = volume.bytes();
+    let look = |f: &mut File, log: &Image, mode| {
+        let mut said = String::new();
+        let request = Request {
+            journal: Some(log.path.clone()),
+            ..asks(mode)
+        };
+        let report = check(f, request, |_, event| {
+            if let Event::Told(text) = event {
+                said.push_str(text);
+            }
+            Ok(true)
+        });
+        (report.unwrap().halted, said)
+    };
+    let (own, other) = (Uuid(OWN).to_string(), Uuid(OTHER).to_string());
+    for (users, logged, names) in [
+        (&[OTHER][..], None, vec![&other]),
+        (&[OWN, OTHER], None, vec![&own, &other]),
+        (&[], None, vec![]),
+        (&[OWN], Some(OTHER), vec![&other]),
+    ] {
+        let mut log = log_of(users, logged, &mut volume);
+        let before = log.bytes();
+        for mode in [Mode::Yes, Mode::Preen, Mode::Ask, Mode::Read] {
+            if mode == Mode::Read && logged.is_some() {
+                // It is not read then.
+                continue;
+            }
+            let (halted, said) = look(&mut volume.f, &log, mode);
+            assert_eq!(halted, Some(Halt::Elsewhere), "{users:?}");
+            assert!(names.iter().all(|name| said.contains(*name)), "{said}");
+            assert!(volume.bytes() == good, "{users:?}: the volume changed");
+            assert!(log.bytes() == before, "{users:?}: the journal changed");
+        }
+    }
+    // Its own is replayed.
+    let mut log = log_of(&[OWN], Some(OWN), &mut volume);
+    let (halted, said) = look(&mut volume.f, &log, Mode::Yes);
+    assert!(halted.is_none(), "{said}");
+    assert_eq!(
+        read(&mut volume.f, 4000 * 1024, 1024).unwrap(),
+        [b'l'; 1024]
+    );
+    assert!(Apart::open(&log.path, 1024).unwrap().is_empty());
+    assert_eq!(Apart::open(&log.path, 1024).unwrap().users(), [OWN]);
+    assert!(log.bytes().len() == 2048 * 1024);
+}
+
+#[test]
+fn stable_inodes_keep_their_numbers() {
+    let folder = Folder::new();
+    let mut case: Case = cases()
+        .into_iter()
+        .find(|case| case.name == "less-orphans")
+        .unwrap();
+    case.format.compat |= STABLE_INODES;
+    let mut image = Image::new("stable");
+    made(&case, &folder, &mut image);
+    let (before, all) = (image.bytes(), numbers(&mut image.f));
+    let why = tool("resize2fs", &image, &["-f"], &["2048"]).expect("it needs other numbers");
+    assert!(why.contains("stable_inodes"), "{why}");
+    assert!(image.bytes() == before);
+    assert_eq!(tool("resize2fs", &image, &["-M"], &[]), None);
+    assert!(numbers(&mut image.f) == all);
+    assert!(!repair(&mut image.f).unwrap().repaired);
+    // The least size is the one with the last inode in use.
+    let blocks = Disk::open(&mut image.f, How::default()).unwrap().blocks;
+    let less = (blocks - 1).to_string();
+    let before = image.bytes();
+    if tool("resize2fs", &image, &["-f"], &[&less]).is_some() {
+        assert!(image.bytes() == before);
+    }
+    assert!(numbers(&mut image.f) == all);
+    // Without the feature, the same volume gets smaller.
+    case.format.compat &= !STABLE_INODES;
+    let mut image = Image::new("unstable");
+    made(&case, &folder, &mut image);
+    let all = numbers(&mut image.f);
+    assert_eq!(tool("resize2fs", &image, &["-f"], &["2048"]), None);
+    assert!(numbers(&mut image.f) != all);
+}
+
+/// Descriptors of 32 bytes count with 16 bits, and a group with blocks of 8 KiB can have 65536.
+#[test]
+fn counts_that_do_not_fit_keep_long_descriptors() {
+    let options = Format {
+        size: 8192,
+        inode: 256,
+        blocks: 4000,
+        count: Some(512),
+        incompat: FILETYPE | EXTENTS | WIDE,
+        restrict: SPARSE | METADATA_SUMS,
+        ..Format::default()
+    };
+    for (per, fits) in [(65536, false), (65528, true)] {
+        let mut image = make("counts", options.clone());
+        // Ours makes no group above 65528 blocks, and others do.
+        let mut sb = read(&mut image.f, 1024, 1024).unwrap();
+        put32(&mut sb, 32, per);
+        put32(&mut sb, 36, per);
+        seal(&mut image, sb);
+        // The checksum of the bitmap is over one more byte then.
+        repair(&mut image.f).unwrap();
+        assert!(!repair(&mut image.f).unwrap().repaired);
+        let before = image.bytes();
+        let why = tool("resize2fs", &image, &["-s"], &[]);
+        assert_eq!(why.is_none(), fits, "{why:?}");
+        assert_eq!(image.bytes() == before, !fits);
+    }
+}
+
+#[test]
+fn quotas_of_a_volume_in_use_stop_a_resize_before_it() {
+    let folder = Folder::new();
+    let case = cases()
+        .into_iter()
+        .find(|case| case.name == "smaller-new")
+        .unwrap();
+    let mut image = Image::new("unclean");
+    made(&case, &folder, &mut image);
+    let mut sb = read(&mut image.f, 1024, 1024).unwrap();
+    sb[58] &= !1;
+    seal(&mut image, sb);
+    let before = image.bytes();
+    assert!(tool("resize2fs", &image, &["-f"], &["3000"]).is_some());
+    assert!(image.bytes() == before);
+}
+
+/// Numbers in descriptors that no feature speaks of, and the checksum of an inode that is kept
+/// for later, which other programs look at.
+#[test]
+fn what_nothing_uses_is_right_as_well() {
+    let case = |sums| Format {
+        blocks: 4096,
+        count: Some(128),
+        inode: 256,
+        restrict: SPARSE | if sums { METADATA_SUMS } else { 0 },
+        ..Format::default()
+    };
+    for (sums, wanted) in [
+        (false, "without feature set"),
+        (true, "does not match inode"),
+    ] {
+        let mut image = make("unused", case(sums));
+        let disk = Disk::open(&mut image.f, How::default()).unwrap();
+        let at = if sums {
+            disk.inode_offset(&mut image.f, 4).unwrap() + 0x7c
+        } else {
+            2048 + 28
+        };
+        write(&mut image.f, at, &[5, 0]).unwrap();
+        let mut said = String::new();
+        let report = check(&mut image.f, asks(Mode::Yes), |_, event| {
+            if let Event::Problem(problem) = event {
+                said.push_str(&problem.text);
+            }
+            Ok(true)
+        });
+        assert!(report.is_ok() && said.contains(wanted), "{said}");
+        assert!(read(&mut image.f, at, 2).unwrap() != [5, 0]);
+        assert!(!repair(&mut image.f).unwrap().repaired);
+    }
+}
+
+/// The index of a folder that leads past the end of it, or back to a block again and again.
+#[test]
+fn a_damaged_index_ends_in_every_tool() {
+    let folder = Folder::new();
+    let case = cases()
+        .into_iter()
+        .find(|case| case.name == "inodes")
+        .unwrap();
+    let mut image = Image::new("index");
+    made(&case, &folder, &mut image);
+    let disk = Disk::open(&mut image.f, How::default()).unwrap();
+    let many = disk.find(&mut image.f, 2, b"many").unwrap().unwrap();
+    let inode = disk.inode(&mut image.f, many).unwrap();
+    assert!(long(&inode, 32) & 0x1000 != 0, "it has an index");
+    let runs = disk.map(&mut image.f, many, &inode).unwrap();
+    let blocks: Vec<_> = runs
+        .iter()
+        .flat_map(|run| run.block..run.block + run.count)
+        .collect();
+    let good = image.bytes();
+    let root = good[blocks[0] * 1024..][..1024].to_vec();
+    let entries = word(&root, 34);
+    let mut far = root.clone();
+    (far[29], far[30]) = (7, 1);
+    put32(&mut far, 36, 5000);
+    // Each entry of the root leads to a node, whose entries all lead to one block.
+    let mut again = root.clone();
+    again[30] = 1;
+    for i in 0..entries {
+        put32(&mut again, 36 + 8 * i, 1);
+    }
+    let mut node = vec![0; 1024];
+    node[4..6].copy_from_slice(&1024u16.to_le_bytes());
+    node[8..12].copy_from_slice(&[127, 0, 127, 0]);
+    for i in 0..127 {
+        put32(&mut node, 12 + 8 * i, 1);
+        if i > 0 {
+            put32(&mut node, 8 + 8 * i, 2 * i);
+        }
+    }
+    for (root, node) in [(far, None), (again, Some(node))] {
+        let mut bad = good.clone();
+        bad[blocks[0] * 1024..][..1024].copy_from_slice(&root);
+        if let Some(node) = node {
+            bad[blocks[1] * 1024..][..1024].copy_from_slice(&node);
+        }
+        image.hold(&bad);
+        let mut found = false;
+        let report = check(&mut image.f, asks(Mode::Read), |_, event| {
+            found |= matches!(event, Event::Problem(_));
+            Ok(false)
+        });
+        assert!(report.unwrap().errors && found);
+        assert!(image.bytes() == bad);
+        for (name, first, last) in [
+            ("tune2fs", &["-O", "metadata_csum"][..], &[][..]),
+            ("tune2fs", &["-I", "256"], &[]),
+            ("resize2fs", &["-f"], &["2049"]),
+        ] {
+            image.hold(&bad);
+            let _ = tool(name, &image, first, last);
+            assert!(repair(&mut image.f).is_ok(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_cluster_is_at_most_what_mounts() {
+    for (cluster, fits) in [(1 << 18, true), (1 << 19, false)] {
+        let options = Format {
+            blocks: 1 << 30,
+            count: Some(128),
+            cluster,
+            incompat: FILETYPE | EXTENTS,
+            restrict: SPARSE | CLUSTERS,
+            ..Format::default()
+        };
+        assert_eq!(options.plan().is_ok(), fits, "{cluster}");
+    }
+}

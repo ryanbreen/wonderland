@@ -67,7 +67,8 @@ Without a unit, N counts days. 0 turns that off.
 .BI \-I " BYTES"
 Make every inode this large, a power of 2 up to the size of a block, which makes room for more
 attributes and for exact times, also on a disk with flex_bg. The disk must not be mounted, and inodes never become smaller. When
-there is no room for that, nothing is changed.
+there is no room for that, nothing is changed. When it is cut short, the disk is not mounted until
+e2fsck(8) from this package has finished it, as resize2fs(8) says under INTERRUPTIONS.
 .TP
 .B \-j
 Add a journal, which makes ext2 into ext3.
@@ -117,7 +118,8 @@ Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
 .BI \-U " UUID"
 Replace the identifier with a UUID, or with one that random, time, or clear
 makes. Checksums that start from the UUID are written again when the disk is not mounted, and a
-journal on another device is told the new one.
+journal on another device is told the new one. That is refused when the journal holds changes that
+this disk does not know of, as it does when another disk with the same UUID uses it.
 .TP
 .BI \-z " FILE"
 Keep what blocks hold before they are written in the new file FILE, from which
@@ -131,7 +133,9 @@ fast_commit, has_journal, huge_file, large_file, metadata_csum, metadata_csum_se
 project, quota, and read\-only. It can add but not remove casefold, ea_inode, encrypt, extent, flex_bg,
 large_dir, stable_inodes, uninit_bg, and verity, and it can remove
 resize_inode. metadata_csum gives every part of the disk its checksum, or takes these away, after
-a check of the whole disk. filetype can be added and removed; with this, and without resize_inode, large_file,
+a check of the whole disk. While checksums are written, also for \-U, the superblock says that there
+are none. When that is cut short, the disk is whole but has no checksums: run e2fsck \-f, and then
+tune2fs \-O metadata_csum again. filetype can be added and removed; with this, and without resize_inode, large_file,
 or huge_file, the disk needs a check by e2fsck \-f before it is mounted. dir_index stays on a disk
 with metadata_csum. 64bit is a matter of resize2fs(8).
 .PP

@@ -220,7 +220,7 @@ impl<'a> Settings<'a> {
                     set.size = Some(size);
                 }
                 "C" => {
-                    let size = length(s, 1).filter(|n| (2048..=1 << 29).contains(n));
+                    let size = length(s, 1).filter(|n| (2048..=1 << 28).contains(n));
                     let size = size.ok_or_else(|| invalid("invalid cluster size"))?;
                     set.cluster = Some(1 << size.ilog2());
                 }
@@ -639,6 +639,10 @@ impl<'a> Settings<'a> {
         if bytes < size {
             let text = "The cluster size may not be smaller than the block size.\n";
             return Err(Error::other(text));
+        }
+        // mke2fs(8) of the original has this limit as well, and nothing mounts more.
+        if bytes > 1 << 28 {
+            return Err(Error::other("The cluster size may not be above 256 MiB.\n"));
         }
         if bytes > 16 * size {
             let text = "Warning: bigalloc file systems with a cluster size greater than\n\

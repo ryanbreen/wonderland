@@ -542,6 +542,10 @@ impl Volume<'_> {
                 return Ok(true);
             }
             if !expected {
+                // One that nobody has written yet has no checksum.
+                if inode.iter().any(|&b| b != 0) {
+                    self.checksum(n, inode)?;
+                }
                 return Ok(false);
             }
         }

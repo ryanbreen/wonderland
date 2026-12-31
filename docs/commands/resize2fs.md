@@ -52,17 +52,23 @@ Everything is worked out first. Without room for all files at the new size, an e
 - **`-z UNDO`**\
   Save each block that will change to a new file, for [e2undo(8)](e2undo.md). An empty word stands for resize2fs-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. An image file keeps its new length when that is undone, and with this option it is not made shorter, because its end is part of what comes back. The original cuts it off. A mounted filesystem is refused with this option.
 
+## Interruptions
+
+When this is cut short, at any write, no file is lost. Run e2fsck `-fy` from this package. The filesystem then has its old size and form or its new one. Everything in the way is copied to free blocks and inodes first, and what leads to it is changed after that.
+
+With `-b` or `-s`, and where files get other inodes, many blocks have to change together. A copy of what the filesystem will be goes to free blocks before that, and the superblock says for the time of the change where that is. Such a filesystem is not mounted, and [blkid(1)](blkid.md) does not know it. e2fsck finishes the change. A check of another package does not know of the copy, and may go by a backup of the superblock. When there is no room for the copy, nothing is changed.
+
 ## Limits
 
-The option `-d` is refused, and so is a filesystem whose files share blocks (`shared_blocks`), until e2fsck `-E` `unshare_blocks` has given each its own. A filesystem with clusters (bigalloc) changes its size without `-f`, which the original asks for. With `-b` or `-s` it must not be mounted. With `stable_inodes`, it does not get so small that files would need other inodes.
+The option `-d` is refused, and so is a filesystem whose files share blocks (`shared_blocks`), until e2fsck `-E` `unshare_blocks` has given each its own. A filesystem with clusters (bigalloc) changes its size without `-f`, which the original asks for. With `-b` or `-s` it must not be mounted.
+
+With `stable_inodes`, a file never gets another inode. A SIZE that would need that is refused before anything is written, also with `-f`, and `-M` and `-P` stop at the group with the last inode in use.
+
+`-s` is refused, and nothing is changed, when a group has more than 65535 blocks, clusters, or inodes, which descriptors of 32 bytes cannot count.
 
 With `flex_bg`, the estimate of `-P` is lower than that of the original, which counts metadata of groups that go away. The groups added to a filesystem that is not mounted keep their bitmaps and inodes in themselves, also with `flex_bg`.
 
 The original goes on with a journal to replay when `-f` is given, which can lose what the journal holds.
-
-## Interruptions
-
-When this is cut short, the filesystem has its old size or its new one, and is marked for a check. Run e2fsck `-f`. First, everything in the way is copied to free blocks and inodes, and what leads to it is changed after that. Between two of these writes, a directory whose inode number changes can have two inodes, and e2fsck puts one of them into lost+found with the files in it.
 
 ## Exit status
 

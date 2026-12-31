@@ -376,6 +376,7 @@ impl<'a> Format<'a> {
             || !(0.0..=50.0).contains(&self.percent)
             || !self.cluster.is_power_of_two()
             || self.cluster > 1 && self.restrict & CLUSTERS == 0
+            || self.cluster > (1 << 28) / size
             || self.incompat & INLINE != 0 && self.inode == 128
         {
             return Err(bad());

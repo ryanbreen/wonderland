@@ -6,12 +6,11 @@ use super::super::files::{attribute_block, extra, has_extents, mode, ATTRIBUTES}
 use super::super::layout::*;
 use super::super::*;
 use super::inodes::kind;
-use super::maps::USED;
 use super::volume::Volume;
 use super::Problem;
 use crate::crc::crc32c;
 use crate::hash::{attribute, attribute_signed};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// How long a value can be.
 const LONGEST: usize = 1 << 24;
@@ -26,7 +25,7 @@ pub(super) fn entries(data: &[u8], mut at: usize) -> Vec<usize> {
     found
 }
 /// Give the entries of a list the new numbers of inodes, and say whether one changed.
-fn renamed(data: &mut [u8], at: usize, moved: &BTreeMap<usize, usize>) -> bool {
+pub(super) fn renamed(data: &mut [u8], at: usize, moved: &BTreeMap<usize, usize>) -> bool {
     let mut some = false;
     for at in entries(data, at) {
         if let Some(&to) = moved.get(&long(data, at + 4)) {
@@ -392,37 +391,6 @@ impl Volume<'_> {
                     put32(inode, 36, found);
                     put32(inode, 12, 0);
                 })?;
-            }
-        }
-        Ok(())
-    }
-    /// Have attributes lead to the inodes that values moved to.
-    pub fn lead_to_values(&mut self, last: usize, moved: &BTreeMap<usize, usize>) -> Result<()> {
-        let mut done = BTreeSet::new();
-        // The state of a new place does not say yet that something is there.
-        let new: BTreeSet<_> = moved.values().copied().collect();
-        for n in 1..=last {
-            if self.nodes.state(n) & USED == 0 && !new.contains(&n) {
-                continue;
-            }
-            let mut inode = self.inode(n)?;
-            let was = inode.clone();
-            let inner = 128 + extra(&inode)?;
-            if inode
-                .get(inner..inner + 4)
-                .is_some_and(|m| long(m, 0) == ATTRIBUTES)
-            {
-                renamed(&mut inode, inner + 4, moved);
-            }
-            if inode != was {
-                self.stage_inode(n, inode.clone())?;
-            }
-            let Some(at) = self.attributes_at(&inode).filter(|&at| done.insert(at)) else {
-                continue;
-            };
-            let mut block = self.block(at)?;
-            if renamed(&mut block, 32, moved) {
-                self.stage_attributes(at, block);
             }
         }
         Ok(())

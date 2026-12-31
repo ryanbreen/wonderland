@@ -2,8 +2,10 @@
 //! damage did not hit is whole after the repair, and a second look finds nothing.
 use super::super::layout::*;
 use super::super::*;
+use super::resize::estimate;
 use super::tests::{asks, image, repair};
-use super::{check, estimate, resize, Event, Mode, Order, Request, Shape};
+use super::{check, resize, Event, Mode, Order, Request, Shape};
+use crate::crc::inode_sum;
 use crate::Format;
 
 const BLOCK: usize = 1024;
@@ -437,8 +439,13 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
         (3, 1, 0x80, false),
     ] {
         let node = inode_at(&mut f, n);
-        write(&mut f, node, &[0; 256]).unwrap();
-        write(&mut f, node + at, &[value]).unwrap();
+        // The checksum is right, so that nothing but the number is odd.
+        let mut inode = vec![0; 256];
+        inode[at] = value;
+        let disk = Disk::open(&mut f, How::default()).unwrap();
+        let sum = inode_sum(disk.seed, n, &inode);
+        put(&mut inode, 0x7c, sum & 0xffff);
+        write(&mut f, node, &inode).unwrap();
         assert_eq!(repair(&mut f).unwrap().repaired, wrong, "{n} {at} {value}");
         assert_eq!(read(&mut f, node + at, 1).unwrap()[0] == 0, wrong);
         write(&mut f, node, &[0; 256]).unwrap();

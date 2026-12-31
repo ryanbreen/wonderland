@@ -267,6 +267,65 @@ fn hfs_and_what_it_wraps() {
     );
 }
 
+/// The two bytes of MINIX are right by chance in one of 8192 numbers, and many headers have
+/// one that can be anything there. What is left when it is zero says what the device is.
+#[test]
+fn a_number_by_chance_is_no_minix() {
+    let number = (1040, &b"\x7f\x13"[..]);
+    // The free inodes of an ext volume, which also counts when its checksum is wrong.
+    let ext: Parts = vec![
+        (1024, vec![0, 0x20, 1, 0, 0, 0x90, 4, 0]),
+        (1028, vec![1, 0x90, 1, 0]),
+        (1080, b"\x53\xef".to_vec()),
+    ];
+    // The next block that HFS gives to a file, the UUID of a swap area, and the data of an
+    // image that is packed.
+    let hfs: Parts = vec![
+        (1024, b"BD\x01\x01\x01\x01\x01\x01".to_vec()),
+        (1046, b"\x10".to_vec()),
+    ];
+    let swap: Parts = vec![
+        (1024, vec![1, 0, 0, 0, 1, 1, 1, 0]),
+        (1036, vec![9; 16]),
+        (4086, b"SWAPSPACE2".to_vec()),
+    ];
+    let squash: Parts = vec![
+        (0, b"hsqs".to_vec()),
+        (12, vec![0, 0, 2, 0]),
+        (28, vec![4, 0, 0, 0]),
+        (1024, vec![5; 32]),
+    ];
+    for (kind, parts) in [
+        ("ext2", &ext),
+        ("hfs", &hfs),
+        ("swap", &swap),
+        ("squashfs", &squash),
+    ] {
+        let mut b = owned(parts);
+        assert_eq!(only(&b).kind, kind);
+        b[number.0..number.0 + 2].copy_from_slice(number.1);
+        assert_eq!(only(&b).kind, kind);
+        let found = probe(&mut Cursor::new(&b)).unwrap();
+        assert!(found.iter().all(|s| s.kind != "minix"), "{kind}");
+        // Without its own number, MINIX is what is left.
+        if kind == "ext2" {
+            b[1080] = 0;
+            assert_eq!(only(&b).kind, "minix");
+            b[1080] = 0x53;
+            b[1024 + 101] = 4;
+            assert!(identify(&mut Cursor::new(&b)).unwrap().is_empty());
+        }
+    }
+    // What leaves the start of the device to others can be a real one that is older.
+    let mut both = image(&[(1024, b"\x20\0\0\x04\x02\0\x02\0"), number]);
+    both[1042..1048].copy_from_slice(&[0; 6]);
+    assert_eq!(only(&both).kind, "minix");
+    both[32768..32772].copy_from_slice(b"JFS1");
+    both[32784..32790].copy_from_slice(&[0, 16, 0, 0, 12, 0]);
+    both[32792..32798].copy_from_slice(&[0, 2, 0, 0, 9, 0]);
+    assert!(identify(&mut Cursor::new(&both)).unwrap().is_empty());
+}
+
 /// A descriptor of UDF in block `at` of 2 KiB.
 fn descriptor(kind: u8, at: u8, fields: &[(usize, &[u8])]) -> (usize, Vec<u8>) {
     // Only the anchor is as far as block 256.

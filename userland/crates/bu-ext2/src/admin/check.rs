@@ -4,6 +4,8 @@
 //! format is from the kernel.org ext4 documentation.
 mod copies;
 #[cfg(test)]
+mod cuts;
+#[cfg(test)]
 mod damage;
 mod edit;
 mod features;
@@ -20,9 +22,12 @@ mod orphans;
 mod pack;
 mod pages;
 mod quota;
+#[cfg(test)]
+mod refused;
 mod remade;
 mod resize;
 mod sums;
+mod switch;
 mod tree;
 mod types;
 mod values;
@@ -40,7 +45,7 @@ pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
 pub(super) use resize::{
-    estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
+    resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
 };
 use std::io::ErrorKind;
 use volume::{End, Volume};
@@ -425,6 +430,7 @@ pub fn check(
         asked: request.superblock,
         size: request.size,
         seek: request.mode != Mode::Preen,
+        switched: true,
     };
     let loaded = load(f, source, &mut |event| tell(&[], event)).map_err(|e| {
         match Fault::of(&e) {
@@ -513,6 +519,9 @@ impl<'a> Volume<'a> {
     /// asked for more.
     fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
+        if let Some(moved) = self.switch.take() {
+            self.end_switch(&moved)?;
+        }
         let lent = self.lend()?;
         let mut force = self.journal()? || force;
         self.take_back(lent);
@@ -810,12 +819,15 @@ impl<'a> Volume<'a> {
                 }
             }
             let Some(expected) = group.expected else {
-                if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 {
+                if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 || group.unused != 0 {
                     let text =
                         format!("Group descriptor {g} marked uninitialized without feature set.");
                     let fixed = self.ask(Problem::new(text).line().quiet())?;
                     if fixed {
-                        self.describe(g, |d| d.clear(INODES_UNUSED | BLOCKS_UNUSED));
+                        self.describe(g, |d| {
+                            d.clear(INODES_UNUSED | BLOCKS_UNUSED);
+                            d.unused(0);
+                        });
                     }
                     settle(fixed);
                 }

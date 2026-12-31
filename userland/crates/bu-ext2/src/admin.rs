@@ -24,6 +24,7 @@ mod check;
 mod dump;
 mod files;
 mod header;
+mod htree;
 mod layout;
 mod repair;
 mod report;
@@ -431,6 +432,14 @@ fn apply(
     let mut apart = None;
     if let Some((place, user)) = work.apart.take() {
         let journal = Apart::open(&place, disk.size)?;
+        // This volume has nothing in it any more, unless that is given up.
+        if !journal.is_empty() && !work.given_up {
+            return Err(tune::refused(format!(
+                "the journal on another device belongs {}, and holds changes that this filesystem \
+                 does not know of",
+                apart::owners(&journal.users())
+            )));
+        }
         let mut users = journal.users();
         users.retain(|other| other[..] != user[..] && other[..] != disk.sb[104..120]);
         if disk.compat() & layout::JOURNAL != 0 {

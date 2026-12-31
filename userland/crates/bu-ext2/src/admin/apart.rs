@@ -82,9 +82,18 @@ impl Apart {
     }
     /// The volumes that use it.
     pub fn users(&self) -> Vec<[u8; 16]> {
-        let count = high(&self.head, COUNT).min(48);
-        let users = self.head[USERS..].chunks_exact(16).take(count);
-        users.map(|user| user.try_into().unwrap()).collect()
+        users_of(&self.head)
+    }
+    /// Whether this open file is the device that has the journal, whatever the names are
+    /// that led to both.
+    pub fn is_on(&self, file: &File) -> Result<bool> {
+        let (own, other) = (self.f.metadata()?, file.metadata()?);
+        let is_device = |meta: &fs::Metadata| meta.file_type().is_block_device();
+        Ok(match (is_device(&own), is_device(&other)) {
+            (true, true) => own.rdev() == other.rdev(),
+            (false, false) => (own.dev(), own.ino()) == (other.dev(), other.ino()),
+            _ => false,
+        })
     }
     /// Have these volumes use it.
     pub fn set_users(&mut self, users: &[[u8; 16]]) -> Result<()> {
@@ -114,6 +123,26 @@ impl Apart {
             ))),
             None => Ok(()),
         }
+    }
+}
+/// The volumes that the superblock of a journal names. The one of version 1 has no room for
+/// that.
+pub fn users_of(head: &[u8]) -> Vec<[u8; 16]> {
+    let count = if high(head, 4) == 4 {
+        high(head, COUNT).min(48)
+    } else {
+        0
+    };
+    let users = head[USERS..].chunks_exact(16).take(count);
+    users.map(|user| user.try_into().unwrap()).collect()
+}
+/// To whom a journal belongs, for a message.
+pub fn owners(users: &[[u8; 16]]) -> String {
+    let names: Vec<_> = users.iter().map(|user| Uuid(*user).to_string()).collect();
+    match names.as_slice() {
+        [] => "to no filesystem".into(),
+        [one] => format!("to the filesystem with the UUID {one}"),
+        _ => format!("to the filesystems with the UUIDs {}", names.join(" and ")),
     }
 }
 /// The number of a device as the kernel keeps it in volumes: that of old where it fits.

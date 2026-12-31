@@ -287,6 +287,13 @@ fn run<'a>(
         return Err(stopped());
     }
     let mut file = bu_probe::image(image, !dry)?;
+    if let Some(apart) = &apart {
+        if apart.is_on(&file)? {
+            return Err(Error::other(
+                "the journal device is the device of the filesystem itself",
+            ));
+        }
+    }
     if !dry {
         file = bu_ext2::writable(file)?;
     }
@@ -589,4 +596,38 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
         writeln!(out)?;
     }
     writeln!(out)
+}
+
+/// The journal on the device of the filesystem itself, by each name that it can have, and
+/// clusters that nothing mounts.
+#[test]
+fn what_cannot_be_is_refused_before_it_is_written() {
+    let top = std::env::temp_dir().join(format!("mke2fs-refused-{}", std::process::id()));
+    std::fs::create_dir(&top).unwrap();
+    let place = |name: &str| top.join(name).into_os_string().into_string().unwrap();
+    let make = |args: &[&str]| {
+        let args = ["mke2fs", "-q", "-F", "-b", "1024"].iter().chain(args);
+        run_with_args("", args.map(OsString::from))
+    };
+    let (log, link, other) = (place("log"), place("link"), place("other"));
+    let soft = place("soft");
+    make(&["-O", "journal_dev", &log, "2M"]);
+    std::fs::hard_link(&log, &link).unwrap();
+    std::os::unix::fs::symlink("log", &soft).unwrap();
+    let before = std::fs::read(&log).unwrap();
+    assert!(before.len() == 2 << 20 && before[1024 + 56..][..2] == [0x53, 0xef]);
+    let device = format!("device={log}");
+    for name in [&log, &link, &soft] {
+        make(&["-J", &device, name, "2M"]);
+        assert!(std::fs::read(&log).unwrap() == before, "{name}");
+    }
+    std::fs::write(&other, vec![7; 2 << 20]).unwrap();
+    make(&["-O", "bigalloc,extent", "-C", "512M", &other]);
+    assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    // Another device can have it.
+    make(&["-J", &device, &other]);
+    let made = std::fs::read(&other).unwrap();
+    assert_eq!(made[1024 + 0xd0..][..16], before[1024 + 104..][..16]);
+    assert!(std::fs::read(&log).unwrap() != before);
+    std::fs::remove_dir_all(&top).unwrap();
 }

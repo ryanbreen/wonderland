@@ -61,7 +61,7 @@ const HASHES: [&str; 3] = ["legacy", "half_md4", "tea"];
 pub(super) fn usage(text: &str) -> Error {
     reported(format!("tune2fs: {text}\n{USAGE}").into_bytes(), 1)
 }
-fn refused(text: impl std::fmt::Display) -> Error {
+pub(super) fn refused(text: impl std::fmt::Display) -> Error {
     Error::other(text.to_string())
 }
 /// A whole number as strtol(3) reads it: decimal, hexadecimal after 0x, or
@@ -686,9 +686,16 @@ impl Disk {
             ..Request::new(Mode::Yes, now()?)
         };
         // What is damaged is left for a check that asks.
+        let mut why = None;
         let report = check(f, request, |_, event| {
+            if let Event::Told(text) = event {
+                why = Some(text.to_string());
+            }
             Ok(!matches!(event, Event::Problem(_)))
         })?;
+        if let (Some(check::Halt::Elsewhere), Some(why)) = (report.halted, why) {
+            return Err(refused(why));
+        }
         if report.errors || report.halted.is_some() {
             return Err(refused("the journal is damaged: run e2fsck first"));
         }
@@ -760,7 +767,7 @@ impl Disk {
         for (at, copy) in copies {
             write(f, at, &copy)?;
         }
-        f.sync_all()?;
+        settle(f)?;
         // The kernel writes to the superblock of a mounted disk as well.
         let mut now = read(f, 1024, 1024)?;
         for i in (0..1020).filter(|&i| self.sb[i] != old[i]) {
@@ -772,7 +779,7 @@ impl Disk {
             put32(&mut self.sb, 1020, sum);
         }
         write(f, 1024, &self.sb)?;
-        f.sync_all()
+        settle(f)
     }
 }
 

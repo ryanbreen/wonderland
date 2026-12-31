@@ -453,7 +453,24 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         let first = out.iter().position(|s| s.partition && !protected);
         out.insert(first.unwrap_or(out.len()), s)
     }
+    if out.iter().any(fills_the_start) {
+        out.retain(|s| !by_chance(s));
+    }
     Ok(out)
+}
+/// Whether nothing but a number of two bytes speaks for a type. One in 8192 is right by
+/// chance. Every other type has a checksum, a longer number, or two bytes with a second field
+/// that can only be right together with them, as ext has the size of its blocks.
+fn by_chance(s: &Signature) -> bool {
+    s.kind == "minix" && s.version != "3"
+}
+/// Whether another type keeps something of its own where such a number would be, from byte 1024
+/// on. There it can be a count of free inodes, a UUID, an entry of a table, or data, which have
+/// any value. A header before that point has the rest of the device after it. What begins later
+/// leaves the start to others, as btrfs does, and there both can be real.
+fn fills_the_start(s: &Signature) -> bool {
+    let table = matches!(s.kind, "dos" | "PMBR");
+    !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
     f.seek(SeekFrom::Start(s.offset))?;

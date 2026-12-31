@@ -39,7 +39,50 @@ fn put32(b: &mut [u8], p: usize, v: usize) {
 }
 fn write(f: &mut File, pos: usize, b: &[u8]) -> Result<()> {
     MOVED[1].fetch_add(b.len(), Relaxed);
+    #[cfg(test)]
+    tape::note(|| tape::Event::Write(pos, b.to_vec()));
     f.write_all_at(b, pos as u64)
+}
+/// Wait until all that was written is on the disk.
+fn settle(f: &File) -> Result<()> {
+    #[cfg(test)]
+    tape::note(|| tape::Event::Settle);
+    if cfg!(test) {
+        return Ok(());
+    }
+    f.sync_all()
+}
+fn set_length(f: &File, len: usize) -> Result<()> {
+    #[cfg(test)]
+    tape::note(|| tape::Event::Length(len));
+    f.set_len(len as u64)
+}
+/// What a test has done to the disk, in its order, to do it again up to any point.
+#[cfg(test)]
+mod tape {
+    use std::cell::RefCell;
+
+    pub enum Event {
+        Write(usize, Vec<u8>),
+        /// All before it is on the disk.
+        Settle,
+        Length(usize),
+    }
+    thread_local!(static TAPE: RefCell<Option<Vec<Event>>> = const { RefCell::new(None) });
+
+    pub fn note(event: impl FnOnce() -> Event) {
+        TAPE.with_borrow_mut(|tape| {
+            if let Some(tape) = tape {
+                tape.push(event());
+            }
+        });
+    }
+    /// Everything that `act` writes.
+    pub fn record<T>(act: impl FnOnce() -> T) -> (T, Vec<Event>) {
+        TAPE.set(Some(Vec::new()));
+        let done = act();
+        (done, TAPE.take().unwrap())
+    }
 }
 fn read(f: &mut File, pos: usize, n: usize) -> Result<Vec<u8>> {
     let mut b = vec![0; n];

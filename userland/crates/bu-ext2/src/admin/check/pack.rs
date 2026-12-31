@@ -2,6 +2,7 @@
 //! extents in the place of blocks of pointers. Both are written to free blocks,
 //! so that the old ones are whole until the inode leads to the new ones.
 use super::super::files::{has_extents, is_inline};
+use super::super::htree::{Way, ALL, NODE, ROOT};
 use super::super::layout::*;
 use super::super::*;
 use super::folders::{entry, TAIL, TAIL_KIND};
@@ -13,10 +14,6 @@ use crate::hash;
 
 /// The flag of an inode that a directory has an index.
 const INDEX: usize = 0x1000;
-/// Where the pairs of an index begin, in its root and in a block below it.
-const ROOT: usize = 32;
-const NODE: usize = 8;
-
 /// An entry with its name, and without room behind it.
 struct Name {
     n: usize,
@@ -384,20 +381,18 @@ impl Volume<'_> {
             return Ok(None);
         }
         let mut leaves: Vec<Leaf> = Vec::new();
+        let mut way = Way::new(blocks);
         // The blocks that are left to read, the next one last.
-        let mut open = vec![(0, 0, root[30] as usize + 1)];
+        let mut open = vec![(ALL, blocks[0], ROOT, usize::from(root[30]) + 1)];
         let most = (size - TAIL) * 4 / 5;
-        while let Some((hash, block, below)) = open.pop() {
-            let b = self.block(blocks[block])?;
+        while let Some((range, place, at, below)) = open.pop() {
+            let b = self.block(place)?;
             if below > 0 {
-                let at = if block == 0 { ROOT } else { NODE };
-                for i in (0..word(&b, at + 2)).rev() {
-                    let own = if i == 0 { hash } else { long(&b, at + 8 * i) };
-                    let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
-                    open.push((own, next, below - 1));
-                }
+                let leads = way.leads(&b, at, range)?.into_iter().rev();
+                open.extend(leads.map(|lead| (lead.range, lead.place, NODE, below - 1)));
                 continue;
             }
+            let hash = range.0;
             let more = names(&b);
             match leaves.last_mut() {
                 Some(last) if length(&last.names) + length(&more) <= most => {

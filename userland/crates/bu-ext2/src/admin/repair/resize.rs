@@ -1,6 +1,6 @@
 //! What resize2fs(8) says and refuses. `check::resize` changes the size of a volume,
 //! or the kernel does where it is mounted.
-use super::check::{estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY};
+use super::check::{resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY};
 use super::layout::*;
 use super::*;
 use std::os::fd::AsFd;
@@ -145,7 +145,7 @@ fn resized(
             return Err(unchecked(path));
         }
     }
-    let least = estimate(&disk);
+    let least = smallest(f, &disk)?;
     if looks {
         return writeln!(out, "Estimated minimum size of the filesystem: {least}");
     }
@@ -208,7 +208,7 @@ fn resized(
             put32(&mut sb, 1020, sum);
         }
         write(f, 1024, &sb)?;
-        f.sync_all()
+        settle(f)
     };
     if let Some(wide) = wide {
         let no = |text: &str| Err(refused(format!("{text}\n")));

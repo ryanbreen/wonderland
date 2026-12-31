@@ -35,7 +35,7 @@ is the least size, and mke2fs.conf may give a larger one. Most systems cannot
 mount blocks that are larger than a page of memory
 .TP
 .B \-C BYTES
-With the feature bigalloc, give files clusters of this size, a power of 2 from 2 blocks to 32768 (default 16 blocks). It takes shorter maps and lists to say where a large file is, and even the smallest file has a whole cluster
+With the feature bigalloc, give files clusters of this size, a power of 2 from the size of a block to 256 MiB (default 16 blocks). It takes shorter maps and lists to say where a large file is, and even the smallest file has a whole cluster
 .TP
 .B \-c
 Read every block first, and stop when one is bad, before anything is written or discarded
@@ -65,7 +65,7 @@ Set the inode size, a power of 2 from 128 to the size of a block. Inodes of 128 
 Make one inode for this many bytes, from 1024 to 67108864
 .TP
 .B \-J LIST
-Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of the file system. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses. location=BLOCK puts it at this block, or at a byte with a unit such as 512M. device=NAME uses the journal on another device, or in a file, that \-O journal_dev made before with blocks of the same size. It must be empty, and no other file system may use it
+Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of the file system. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses. location=BLOCK puts it at this block, or at a byte with a unit such as 512M. device=NAME uses the journal on another device, or in a file, that \-O journal_dev made before with blocks of the same size. It must be empty, no other file system may use it, and it cannot be the device of the new file system itself
 .TP
 .B \-j
 Add a journal, which makes ext2 into ext3. Its size follows from that of the file system

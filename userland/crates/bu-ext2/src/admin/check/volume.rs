@@ -126,6 +126,8 @@ pub(super) struct Volume<'a> {
     pub copy: Option<usize>,
     /// The descriptors are copies.
     pub old: bool,
+    /// The volume is that of a change which was cut short.
+    pub switch: Option<super::switch::Numbers>,
     pub time: usize,
     pub mode: Mode,
     pub tell: Tell<'a>,
@@ -242,6 +244,8 @@ pub(super) struct Volume<'a> {
     pub census: Census,
     /// The blocks that a change by hand replaced, as they were staged before.
     pub replaced: Option<BTreeMap<usize, Option<Vec<u8>>>>,
+    /// The superblock that is in use while the volume gets other checksums.
+    pub meanwhile: Option<Vec<u8>>,
     /// Gets what blocks hold before they are written.
     pub log: Option<&'a mut Undo>,
 }
@@ -258,6 +262,7 @@ impl<'a> Volume<'a> {
             table,
             copy,
             old,
+            switch,
         } = loaded;
         let label = disk.sb[120..136]
             .split(|&b| b == 0)
@@ -312,6 +317,7 @@ impl<'a> Volume<'a> {
             in_pieces: None,
             census: Census::default(),
             replaced: None,
+            meanwhile: None,
             log: request.log,
             remake_sign: false,
             journal_path: request.journal,
@@ -329,6 +335,7 @@ impl<'a> Volume<'a> {
             source,
             copy,
             old,
+            switch,
             time: request.time,
             replay: request.replay,
             pack: request.pack,
@@ -347,7 +354,7 @@ impl<'a> Volume<'a> {
         // The journal can hold a sound superblock in the place of a damaged one.
         let loaded = load(self.f, self.source, &mut |_| Ok(true))?;
         (self.disk, self.table, self.old) = (loaded.disk, loaded.table, loaded.old);
-        self.copy = loaded.copy;
+        (self.copy, self.switch) = (loaded.copy, loaded.switch);
         self.changed.clear();
         if self.old {
             self.changed.extend(0..self.disk.count);
@@ -810,7 +817,7 @@ impl<'a> Volume<'a> {
             edits.into_iter().partition(|&(n, _)| self.taken.has(n));
         self.write_blocks(new)?;
         if copied {
-            self.f.sync_all()?;
+            settle(self.f)?;
         }
         let mut tables: Vec<_> = (0..self.count()).map(|g| self.group(g).table).collect();
         tables.sort_unstable();
@@ -835,7 +842,7 @@ impl<'a> Volume<'a> {
                 &self.table[at..at + len],
             )?;
         }
-        self.f.sync_all()?;
+        settle(self.f)?;
         let sb = &mut self.disk.sb;
         // What was left has the next check run without being asked for.
         let after = match end {
@@ -858,7 +865,7 @@ impl<'a> Volume<'a> {
         }
         self.stamp();
         self.write_superblock()?;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Tell the device about the blocks that nothing uses, if a check found
     /// nothing that it left. A device that does not want to know is no error.
@@ -896,7 +903,7 @@ impl<'a> Volume<'a> {
             run.1.extend(block);
         }
         write(self.f, run.0 * self.disk.size, &run.1)?;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Before anything is written: the questions wait for answers, and the image
     /// can be mounted meanwhile.
@@ -912,11 +919,16 @@ impl<'a> Volume<'a> {
     /// Write the superblock with a mark that has the next check run, in case this
     /// one does not come to its end.
     pub fn write_marked(&mut self) -> Result<()> {
+        let other = self.meanwhile.clone();
+        let sb = other.map(|other| std::mem::replace(&mut self.disk.sb, other));
         let state = word(&self.disk.sb, 58);
         put(&mut self.disk.sb, 58, state & !1 | 2);
         self.write_superblock()?;
         put(&mut self.disk.sb, 58, state);
-        self.f.sync_all()
+        if let Some(sb) = sb {
+            self.disk.sb = sb;
+        }
+        settle(self.f)
     }
     /// Note in the superblock when it was written, and how much was.
     pub fn stamp(&mut self) {

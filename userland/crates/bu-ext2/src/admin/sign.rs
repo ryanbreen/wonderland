@@ -145,7 +145,7 @@ pub(super) fn take(f: &mut File, disk: &Disk, name: &OsStr) -> Result<bool> {
             seen = u32::from_le_bytes(seed) as usize % (CHECKED - 1) + 1;
             block = signed(disk, block, seen, name)?;
             write(f, at * disk.size, &block)?;
-            f.sync_all()?;
+            settle(f)?;
         }
         std::thread::sleep(wait);
         block = read(f)?;
@@ -155,7 +155,7 @@ pub(super) fn take(f: &mut File, disk: &Disk, name: &OsStr) -> Result<bool> {
     }
     let block = signed(disk, block, CHECKED, name)?;
     write(f, at * disk.size, &block)?;
-    f.sync_all()?;
+    settle(f)?;
     Ok(true)
 }
 /// Let others have the volume. Its superblock says where the block is by now.
@@ -175,7 +175,7 @@ pub(super) fn release(f: &mut File, name: &OsStr) -> Result<()> {
     if long(&block, 4) == CHECKED {
         let block = signed(&disk, block, CLEAN, name)?;
         write(f, at * disk.size, &block)?;
-        f.sync_all()?;
+        settle(f)?;
     }
     Ok(())
 }
@@ -187,5 +187,5 @@ pub(super) fn clear(f: &mut File, disk: &Disk, name: &OsStr) -> Result<()> {
     };
     let block = disk.protector(f, at).or_else(|_| fresh(disk, name))?;
     write(f, at * disk.size, &signed(disk, block, CLEAN, name)?)?;
-    f.sync_all()
+    settle(f)
 }
