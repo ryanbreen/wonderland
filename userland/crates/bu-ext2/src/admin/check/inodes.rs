@@ -83,8 +83,9 @@ enum Flaw {
     Room,
 }
 /// Check the entries that begin at `at`, whose values are counted from `base`.
-fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
-    let mut values = Vec::new();
+/// With `values` one can name an inode that has its value.
+fn flaw(data: &[u8], mut at: usize, base: usize, values: bool) -> Option<Flaw> {
+    let mut places = Vec::new();
     loop {
         let Some(head) = data.get(at..at + 4) else {
             return Some(Flaw::Room);
@@ -100,8 +101,13 @@ fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
             return Some(Flaw::Name);
         }
         let next = at + (16 + usize::from(entry[0])).next_multiple_of(4);
-        if next + 4 > data.len() || long(entry, 4) != 0 {
+        let apart = long(entry, 4) != 0;
+        if next + 4 > data.len() || apart && !values {
             return Some(Flaw::Room);
+        }
+        if apart {
+            at = next;
+            continue;
         }
         let (start, size) = (base + word(entry, 2), long(entry, 8));
         if size > 0 {
@@ -109,13 +115,13 @@ fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
                 return Some(Flaw::Size(size));
             }
             // The kernel fills each value up to four bytes.
-            values.push((start, start + size.next_multiple_of(4)));
+            places.push((start, start + size.next_multiple_of(4)));
         }
         at = next;
     }
-    values.sort_unstable();
+    places.sort_unstable();
     let mut free = at + 4;
-    for (start, end) in values {
+    for (start, end) in places {
         if start < free || end > data.len() {
             return Some(Flaw::Room);
         }
@@ -126,7 +132,7 @@ fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
 
 /// Take the entries out of a list of attributes that cannot be true, and say
 /// whether any are left.
-fn sift(data: &mut [u8], at: usize, base: usize) -> bool {
+fn sift(data: &mut [u8], at: usize, base: usize, values: bool) -> bool {
     let mut entries: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> = Vec::new();
     let (mut next, mut ended) = (at, false);
     while let Some(head) = data.get(next..next + 4) {
@@ -142,13 +148,14 @@ fn sift(data: &mut [u8], at: usize, base: usize) -> bool {
             break;
         }
         let (start, size) = (base + word(entry, 2), long(entry, 8));
-        // An attribute without a value lies nowhere.
-        let value = if size == 0 {
+        let apart = long(entry, 4) != 0;
+        // An attribute without a value, or with one elsewhere, lies nowhere.
+        let value = if size == 0 || apart {
             0..0
         } else {
             start..start.saturating_add(size.next_multiple_of(4))
         };
-        if long(entry, 4) == 0 && value.end <= data.len() && (base > 0 || entry[1] != 0) {
+        if (!apart || values) && value.end <= data.len() && (base > 0 || entry[1] != 0) {
             entries.push((next..end, value));
         }
         next = end;
@@ -257,6 +264,7 @@ impl Volume<'_> {
         self.step(self.count(), self.count())?;
         self.folders.sort_unstable_by_key(|folder| folder.node);
         self.shared_attributes()?;
+        self.settle_values()?;
         self.settle_blocks()?;
         if self.nodes.state(2) & KIND != 2 && !self.looks() && !self.tally.hidden {
             self.make_root()?;
@@ -755,7 +763,7 @@ impl Volume<'_> {
         let inline = flags & INLINE != 0
             && !has_extents(&inode)
             && word(&inode, 40) != 0xf30a
-            && self.held(&inode) == usize::from(attribute_block(&inode) != 0)
+            && self.is_bare(&inode)
             && long(&inode, 4) <= inode.len();
         let foreign = flags & self.foreign() & !if inline { INLINE } else { 0 };
         if foreign != 0 {
@@ -798,8 +806,8 @@ impl Volume<'_> {
             let text = format!("Inode {n} has invalid mode (0{:o}).", mode(&inode));
             return self.hide(Problem::new(text).line().clear().stop());
         }
-        self.inner_attributes(n, &mut inode)?;
-        let own = self.attribute_block(n, &mut inode, &mut state)?;
+        let inner = self.inner_attributes(n, &mut inode)?;
+        let own = inner + self.attribute_block(n, &mut inode, &mut state)?;
         let link = kind == 7 && self.disk.fast_link(&inode).is_some();
         let short = kind == 7 && !has_extents(&inode) && self.held(&inode) == own;
         let mut walk = Walk {
@@ -966,14 +974,14 @@ impl Volume<'_> {
             );
             problems.push((FOLDS_CASE, Problem::new(text).verb("Clear flag", "CLEARED")));
         }
-        if flags & HOLDS_VALUE != 0 {
-            // The kernel does not open such a file.
-            let text = format!(
-                "Inode {n} is marked as the value of an attribute, and the filesystem has no such inodes."
-            );
+        if flags & HOLDS_VALUE != 0 && kind == 1 {
+            // Whether something leads to it is known when all others were read.
+            self.marked.push(n);
+        } else if flags & HOLDS_VALUE != 0 {
+            let text = format!("Inode {n} has the ea_inode flag set but is not a regular file.");
             problems.push((
                 HOLDS_VALUE,
-                Problem::new(text).line().verb("Clear flag", "CLEARED"),
+                Problem::new(text).verb("Clear flag", "CLEARED"),
             ));
         }
         if flags & INLINE != 0 && flags & EXTENT_MAP != 0 && tree {
@@ -1149,6 +1157,14 @@ impl Volume<'_> {
             }
             let table = self.run(group.table, self.disk.table)?;
             for (i, inode) in table.chunks_exact(bytes).take(self.disk.ipg).enumerate() {
+                if self.has_values() && kind(inode) != 0 && !self.is_gone(inode) {
+                    // An attribute leads to its value as a name does to a file.
+                    for v in self.values_of(inode).0 {
+                        if let Some(kinds) = named.get_mut(v) {
+                            *kinds |= 1 << 1;
+                        }
+                    }
+                }
                 if kind(inode) != 2 {
                     continue;
                 }
@@ -1392,7 +1408,7 @@ impl Volume<'_> {
         for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
             self.follow(n, pointer, depth - 1, 0, &mut own)?;
         }
-        let attributes = usize::from(attribute_block(&inode) != 0);
+        let attributes = usize::from(attribute_block(&inode) != 0) + self.values_of(&inode).1;
         if others + 1 + own.count + attributes != self.held(&inode) {
             return Ok(false);
         }
@@ -1540,7 +1556,7 @@ impl Volume<'_> {
         let fits = sound && (count == 0 || self.fitting(&root, Some(depth))?.0 > 0);
         if !fits {
             let mut other = self.rescue(&root, None)?;
-            let bare = self.held(inode) == usize::from(self.attributes_at(inode).is_some());
+            let bare = self.is_bare(inode);
             if other.is_none() && word(&root, 0) == 0xf30a && bare && length(inode) == 0 {
                 // An empty file leads nowhere, whatever else its header says.
                 let mut empty = vec![0; root.len()];
@@ -1818,16 +1834,18 @@ impl Volume<'_> {
     }
 
     /// Check the attributes behind the fields of a large inode.
-    fn inner_attributes(&mut self, n: usize, inode: &mut [u8]) -> Result<()> {
+    /// The answer is how many blocks values take that have inodes.
+    fn inner_attributes(&mut self, n: usize, inode: &mut [u8]) -> Result<usize> {
         if inode.len() <= 128 {
-            return Ok(());
+            return Ok(0);
         }
         let at = 128 + word(inode, 128);
         if at + 8 > inode.len() || at % 4 != 0 || long(inode, at) != ATTRIBUTES {
-            return Ok(());
+            return Ok(0);
         }
-        let text = match flaw(inode, at + 4, at + 4) {
-            None => return Ok(()),
+        let values = self.leads_to_values(n, inode, at + 4)?;
+        let text = match flaw(inode, at + 4, at + 4, values) {
+            None => return self.inner_values(n, inode, at),
             Some(Flaw::Size(size)) => format!(
                 "Extended attribute in inode {n} has a value size ({size}) which is invalid"
             ),
@@ -1837,14 +1855,23 @@ impl Volume<'_> {
         };
         // What can be told from the rest stays.
         let mut new = inode.to_vec();
-        let left = sift(&mut new, at + 4, at + 4);
+        let left = sift(&mut new, at + 4, at + 4, values);
         if self.ask(Problem::new(text).sift(left).stop())? {
             if !left {
                 new[at..].fill(0);
             }
             inode.copy_from_slice(&new);
+            return self.inner_values(n, inode, at);
         }
-        Ok(())
+        Ok(0)
+    }
+    fn inner_values(&mut self, n: usize, inode: &mut [u8], at: usize) -> Result<usize> {
+        let (values, blocks, _) = self.check_values(n, inode, at + 4, at + 4, true)?;
+        if long(inode, at + 4) == 0 {
+            inode[at..].fill(0);
+        }
+        self.uses(&values);
+        Ok(blocks)
     }
     /// The block of attributes that an inode names. Its upper half counts only where
     /// blocks have 64 bits.
@@ -1872,18 +1899,21 @@ impl Volume<'_> {
         }
         if let Some(shared) = self.shared.get_mut(&at) {
             shared.found += 1;
-            return Ok(1);
+            let (values, blocks) = (shared.values.clone(), shared.blocks);
+            self.uses(&values);
+            return Ok(1 + blocks);
         }
         let block = self.block(at)?;
         let mut new = block.clone();
+        let values = long(&block, 0) == ATTRIBUTES && self.leads_to_values(n, &block, 32)?;
         let (problem, left) = if long(&block, 0) != ATTRIBUTES {
             let text = format!("Inode {n} has a bad extended attribute block {at}.");
             (Some(text), false)
         } else {
             // The rest of the block says whether there is more than one of them.
             put32(&mut new, 8, 1);
-            let damaged = flaw(&block, 32, 0);
-            let left = damaged.is_none() || sift(&mut new, 32, 0);
+            let damaged = flaw(&block, 32, 0, values);
+            let left = damaged.is_none() || sift(&mut new, 32, 0, values);
             let text = if long(&block, 8) != 1 {
                 Some(format!("Extended attribute block {at} has h_blocks > 1."))
             } else {
@@ -1898,7 +1928,8 @@ impl Volume<'_> {
             };
             (text, left)
         };
-        let sound = problem.is_none();
+        let mut sound = problem.is_none();
+        let (mut values, mut blocks) = (Vec::new(), 0);
         if let Some(text) = problem {
             if !self.ask(Problem::new(text).sift(left).stop())? {
                 self.claim(at, 1);
@@ -1913,7 +1944,23 @@ impl Volume<'_> {
             }
             // The hash of all attributes: zero stands for one that is not known.
             put32(&mut new, 12, 0);
-            self.stage_attributes(at, new);
+            self.stage_attributes(at, new.clone());
+        }
+        if long(&new, 0) == ATTRIBUTES {
+            let proved = self.disk.has_sums() && self.attribute_sum(at, &block) == long(&block, 16);
+            let changed;
+            (values, blocks, changed) = self.check_values(n, &mut new, 32, 0, proved)?;
+            if long(&new, 32) == 0 && changed {
+                put32(inode, 104, 0);
+                put(inode, 118, 0);
+                return Ok(0);
+            }
+            if changed {
+                put32(&mut new, 12, 0);
+                self.stage_attributes(at, new.clone());
+                sound = false;
+            }
+            self.uses(&values);
         }
         self.claim(at, 1);
         if sound && self.disk.has_sums() && self.attribute_sum(at, &block) != long(&block, 16) {
@@ -1929,9 +1976,11 @@ impl Volume<'_> {
             Shared {
                 said: long(&block, 4),
                 found: 1,
+                values,
+                blocks,
             },
         );
-        Ok(1)
+        Ok(1 + blocks)
     }
     /// Compare how many inodes share each block of attributes with what it says.
     fn shared_attributes(&mut self) -> Result<()> {
@@ -1978,20 +2027,20 @@ fn values_of_attributes_do_not_overlap() {
         put32(&mut block, at + 8, size);
         block[at + 16] = b'a';
     }
-    assert!(flaw(&block, 32, 0).is_none());
+    assert!(flaw(&block, 32, 0, false).is_none());
     put32(&mut block, 60, 13);
-    assert!(matches!(flaw(&block, 32, 0), Some(Flaw::Room)));
+    assert!(matches!(flaw(&block, 32, 0, false), Some(Flaw::Room)));
     put32(&mut block, 60, 500);
-    assert!(matches!(flaw(&block, 32, 0), Some(Flaw::Size(500))));
+    assert!(matches!(flaw(&block, 32, 0, false), Some(Flaw::Size(500))));
     put32(&mut block, 60, 12);
     // A value inside the list of entries, and a list without an end.
     put(&mut block, 54, 60);
-    assert!(matches!(flaw(&block, 32, 0), Some(Flaw::Room)));
-    assert!(matches!(flaw(&[1; 256], 32, 0), Some(Flaw::Room)));
+    assert!(matches!(flaw(&block, 32, 0, false), Some(Flaw::Room)));
+    assert!(matches!(flaw(&[1; 256], 32, 0, false), Some(Flaw::Room)));
     // One without a prefix goes, and the other one stays.
     put(&mut block, 54, 240);
     block[53] = 0;
-    assert!(matches!(flaw(&block, 32, 0), Some(Flaw::Name)));
-    assert!(sift(&mut block, 32, 0) && flaw(&block, 32, 0).is_none());
+    assert!(matches!(flaw(&block, 32, 0, false), Some(Flaw::Name)));
+    assert!(sift(&mut block, 32, 0, false) && flaw(&block, 32, 0, false).is_none());
     assert_eq!((long(&block, 52), block[33]), (0, 1));
 }

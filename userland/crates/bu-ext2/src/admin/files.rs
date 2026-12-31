@@ -112,11 +112,14 @@ impl Disk {
         } else {
             self.ratio * self.size / 512
         };
-        (mode(inode) >> 12 == 10
-            && !is_inline(inode)
-            && !has_extents(inode)
-            && len <= 60
-            && long(inode, 28) == sectors)
+        // The blocks of long attributes count for the link as well, and nothing here says how
+        // many those are.
+        let bare = if self.incompat() & EA_INODES != 0 {
+            len < 60
+        } else {
+            len <= 60 && long(inode, 28) == sectors
+        };
+        (mode(inode) >> 12 == 10 && !is_inline(inode) && !has_extents(inode) && bare)
             .then(|| &inode[40..40 + len])
     }
     /// Every block the inode uses, each block of pointers and each node before
@@ -447,22 +450,25 @@ impl Disk {
         if !self.verifies() {
             return Ok(());
         }
-        let sound = if let Some(sum) = self.tail(block) {
-            crc32c(seed, &block[..self.size - 12]) as usize == sum
-        } else if hashed {
-            // A block of the index: the pairs of hash and block begin behind
-            // one empty entry, or in the root behind "." and "..".
-            let at = if word(block, 4) == self.size { 8 } else { 32 };
-            let (room, count) = (word(block, at), word(block, at + 2));
-            let tail = at + room * 8;
-            count <= room && tail + 8 <= self.size && {
-                let state = crc32c(seed, &block[..at + count * 8]);
-                let state = crc32c(crc32c(state, &block[tail..tail + 4]), &[0; 4]);
-                state as usize == long(block, tail + 4)
-            }
-        } else {
-            false
-        };
+        let tail = self.tail(block);
+        // The first block of an index can keep the end that it had as one of names.
+        let sound =
+            if tail.is_some_and(|sum| crc32c(seed, &block[..self.size - 12]) as usize == sum) {
+                true
+            } else if hashed {
+                // A block of the index: the pairs of hash and block begin behind
+                // one empty entry, or in the root behind "." and "..".
+                let at = if word(block, 4) == self.size { 8 } else { 32 };
+                let (room, count) = (word(block, at), word(block, at + 2));
+                let tail = at + room * 8;
+                count <= room && tail + 8 <= self.size && {
+                    let state = crc32c(seed, &block[..at + count * 8]);
+                    let state = crc32c(crc32c(state, &block[tail..tail + 4]), &[0; 4]);
+                    state as usize == long(block, tail + 4)
+                }
+            } else {
+                false
+            };
         if sound {
             Ok(())
         } else {

@@ -471,6 +471,7 @@ impl Volume<'_> {
                     }
                 }
                 let (said, found) = (self.nodes.said(n), self.nodes.found(n));
+                self.count_users(n)?;
                 if state & KIND != 2 {
                     self.census.links += found.saturating_sub(1);
                 }

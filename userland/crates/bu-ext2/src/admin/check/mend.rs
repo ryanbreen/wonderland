@@ -558,7 +558,7 @@ impl Volume<'_> {
     ) -> Result<Vec<usize>> {
         let mut inode = self.inode(n)?;
         let blocks: usize = data.iter().map(|part| part.count).sum();
-        let own = usize::from(self.attributes_at(&inode).is_some());
+        let own = usize::from(self.attributes_at(&inode).is_some()) + self.values_of(&inode).1;
         let mut pool = Pool {
             rest: pool
                 .iter()

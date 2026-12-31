@@ -701,6 +701,9 @@ impl Volume<'_> {
         for (&n, &to) in &moved {
             self.move_inode(n, to, &moved, plan)?;
         }
+        if self.values.keys().any(|v| moved.contains_key(v)) {
+            self.lead_to_values(last, &moved)?;
+        }
         for i in 0..self.folders.len() {
             let n = self.folders[i].node;
             if moved.contains_key(&n) && self.disk.has_sums() {

@@ -668,6 +668,14 @@ impl Volume<'_> {
             }
             return Ok(changed || gone);
         }
+        if !own && !up && self.values.contains_key(&n) {
+            let text = self.about(&named, &format!("references EA inode {n}."));
+            let gone = self.ask(Problem::new(text).line().clear().stop())?;
+            if gone {
+                put32(b, at, 0);
+            }
+            return Ok(changed || gone);
+        }
         self.reached(&named, n)?;
         let (mut state, mut sure) = (self.nodes.state(n), true);
         if state & USED == 0 {

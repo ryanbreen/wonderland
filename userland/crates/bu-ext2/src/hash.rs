@@ -101,6 +101,41 @@ pub(crate) fn hash(kind: u8, seed: &[u8; 16], name: &[u8]) -> Option<(u32, u32)>
     Some((major & !1, minor))
 }
 
+/// The hash of an attribute: the bytes of its name, and then the words of its value, each on what
+/// was there turned by 5 or by 16 bits. The last word is filled with zeros. This shows in what
+/// debugfs writes (ea_set) for names and values of a few bytes.
+pub(crate) fn attribute(name: &[u8], value: &[u8]) -> u32 {
+    turned(name.iter().map(|&c| u32::from(c)), value)
+}
+/// The same where bytes above 127 of the name are taken for negative ones.
+pub(crate) fn attribute_signed(name: &[u8], value: &[u8]) -> u32 {
+    turned(name.iter().map(|&c| c as i8 as u32), value)
+}
+fn turned(name: impl Iterator<Item = u32>, value: &[u8]) -> u32 {
+    let hash = name.fold(0u32, |hash, c| hash.rotate_left(5) ^ c);
+    value.chunks(4).fold(hash, |hash, part| {
+        let mut word = [0; 4];
+        word[..part.len()].copy_from_slice(part);
+        hash.rotate_left(16) ^ u32::from_le_bytes(word)
+    })
+}
+
+/// What debugfs of e2fsprogs 1.47.2 writes.
+#[test]
+fn the_hash_of_an_attribute_is_that_of_debugfs() {
+    let cases: [(&[u8], &[u8], u32); 6] = [
+        (b"ab", b"", 0xc42),
+        (b"abcdefgh", b"", 0x4073_1798),
+        (b"a", b"\x01", 0x61_0001),
+        (b"a", &[0; 8], 0x61),
+        (b"a", b"\x01\x02\x03\x04\x05", 0x201_0467),
+        (b"\xc3\xa9", b"", 0x18c9),
+    ];
+    for (name, value, hash) in cases {
+        assert_eq!(attribute(name, value), hash);
+    }
+}
+
 /// What debugfs of e2fsprogs 1.47.2 says (dx_hash), on ARM64.
 #[test]
 fn the_hash_of_a_name_is_that_of_debugfs() {

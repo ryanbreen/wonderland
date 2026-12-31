@@ -1,7 +1,7 @@
 //! Inodes whose type cannot be right. What the names say, and what the blocks
 //! hold, shows which one it was, so that no file is read as a directory and none
 //! is thrown away because a few bits are wrong.
-use super::super::files::{attribute_block, has_extents, length, mode};
+use super::super::files::{has_extents, length, mode};
 use super::super::layout::*;
 use super::super::*;
 use super::folders::entry;
@@ -59,7 +59,8 @@ impl Volume<'_> {
         let size = long(inode, 4) | long(inode, 108) << 32;
         let signs = [
             kind(inode) == 0,
-            flags & (UNUSUAL | HOLDS_VALUE | self.foreign()) != 0
+            flags & (UNUSUAL | self.foreign()) != 0
+                || flags & HOLDS_VALUE != 0 && !self.has_values()
                 || flags & VERIFIED != 0 && self.disk.restrict() & VERITY == 0,
             long(inode, 20) != 0,
             self.held(inode) > blocks,
@@ -80,7 +81,7 @@ impl Volume<'_> {
         }
         let kind = kind(inode);
         let size = long(inode, 4);
-        let bare = self.held(inode) == usize::from(attribute_block(inode) != 0);
+        let bare = self.is_bare(inode);
         let fast = self.disk.fast_link(inode).is_some();
         Ok(match kind {
             0 => true,
@@ -136,10 +137,7 @@ impl Volume<'_> {
                     let fast = self.disk.fast_link(&link).is_some();
                     self.is_link(&link, fast)?
                 }
-                _ => {
-                    length(inode) == 0
-                        && self.held(inode) == usize::from(attribute_block(inode) != 0)
-                }
+                _ => length(inode) == 0 && self.is_bare(inode),
             };
             if fits {
                 return Ok(Some(named));

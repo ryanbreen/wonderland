@@ -238,6 +238,7 @@ impl Volume<'_> {
                 }
             }
         } else {
+            free.extend(self.count_values(&inode, false)?);
             let at = attribute_block(&inode);
             if at != 0 {
                 let mut block = self.block(at)?;

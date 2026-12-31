@@ -31,6 +31,9 @@ pub(super) struct Page {
 pub(super) struct Shared {
     pub said: usize,
     pub found: usize,
+    /// The inodes that have the values of some, and how many blocks they take.
+    pub values: Vec<usize>,
+    pub blocks: usize,
 }
 /// The hashes in an indexed directory.
 pub(super) struct Hashes {
@@ -190,6 +193,10 @@ pub(super) struct Volume<'a> {
     pub folders: Vec<Folder>,
     pub pages: Vec<Page>,
     pub shared: BTreeMap<usize, Shared>,
+    /// Inodes with the value of an attribute, and how many lead to each.
+    pub values: BTreeMap<usize, usize>,
+    /// Those that say of themselves that they are one.
+    pub marked: Vec<usize>,
     /// Which types the names of each inode give, once that is asked.
     pub named: Option<Vec<u8>>,
     /// Directories with names that may have changed without a trace.
@@ -267,6 +274,8 @@ impl<'a> Volume<'a> {
             folders: Vec::new(),
             pages: Vec::new(),
             shared: BTreeMap::new(),
+            values: BTreeMap::new(),
+            marked: Vec::new(),
             named: None,
             unsure: BTreeSet::new(),
             reseeded: false,
@@ -427,6 +436,8 @@ impl<'a> Volume<'a> {
         self.folders.clear();
         self.pages.clear();
         self.shared.clear();
+        self.values.clear();
+        self.marked.clear();
         self.named = None;
         self.unsure.clear();
         self.hashes.clear();

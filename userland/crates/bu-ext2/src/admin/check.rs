@@ -23,6 +23,7 @@ mod remade;
 mod resize;
 mod tree;
 mod types;
+mod values;
 mod volume;
 mod worn;
 
@@ -324,6 +325,7 @@ const INCOMPAT: usize = FILETYPE
     | FLEX
     | SEED
     | LARGE_FOLDERS
+    | EA_INODES
     | ENCRYPT
     | CASEFOLD;
 const RESTRICT: usize = SPARSE
@@ -1415,6 +1417,7 @@ pub(super) mod tests {
         put32(&mut block, 4, 1);
         put32(&mut block, 8, 1);
         block[32..34].copy_from_slice(&[1, 1]);
+        put32(&mut block, 44, usize::from(b'a'));
         block[48] = b'a';
         write(&mut f, 3000 * 1024, &block).unwrap();
         let mut pipe = vec![0; 128];

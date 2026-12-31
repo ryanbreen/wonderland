@@ -410,6 +410,7 @@ impl<'a> Editor<'a> {
         for run in self.v.disk.map(self.v.f, n, &inode)? {
             blocks.extend(run.block..run.block + run.count);
         }
+        blocks.extend(self.v.count_values(&inode, false)?);
         let at = attribute_block(&inode);
         if at != 0 {
             let mut block = self.v.block(at)?;
