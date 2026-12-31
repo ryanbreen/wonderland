@@ -16,7 +16,7 @@ Compared with **at 3.2.5**, the version in Debian 13, in 4 of its [11 test cases
 >
 > atd runs as root and does not read what a job says. For each job it starts itself again, and that process becomes the owner for good before it reads the job. The owner is that of the file, as the kernel keeps it. A file that is no regular file, that its group or others can write to, that has a second name, or whose first lines name another owner never runs. Of the files that atd has open, a job gets only its own two.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -44,7 +44,7 @@ Wait in the background, and run each job of [at(1)](at.md) when its time comes, 
 
 Each job runs as its owner, with the groups that the owner has now, with `/bin/sh`, and with nothing from atd but its input and a file for what it prints. When it ends, that output is mailed as the owner through `/usr/sbin/sendmail`.
 
-On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service atd are asked first, and they need no password. A job whose owner they refuse does not run and stays, and the log says why. atd tries it again when it gets the signal HUP, and when it starts again. They open a session, which is closed when the job's shell has ended, and the limits and the umask that they set are for the job.
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service atd are asked first, and they need no password. A job whose owner they refuse does not run and stays, and the log says why. atd tries it again when it gets the signal HUP, and when it starts again. They open a session, which is closed when the job's shell has ended, and the groups, the limits, and the umask that they set are for the job.
 
 The log has a line for each start. atd writes it to the system log with the facility cron.
 
@@ -90,18 +90,6 @@ When it gets the signal HUP, atd looks at the folder again, and tries at once wh
 - **`-V`**, **`--version`**\
   Show the version.
 
-## Limits
-
-The original starts a job again that a crash ended.
-
-If the system stops in the instant between the mark that a job has started and the start of its shell, the job did not run and does not run later. Its mail says that it may not have done all of its work.
-
-While the load of the system cannot be read, jobs of [batch(1)](batch.md) wait, and the log says why.
-
-What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
-
-A job has the limits of resources that atd has, or those that the modules of [pam.d(5)](pam.d.5.md) set. As with the original, the variables and the groups of the modules do not reach it. The modules run as root, so in their lines in the log the session is opened by the user ID 0.
-
 ## Files
 
 - **`/var/spool/cron/atjobs`**\
@@ -119,6 +107,18 @@ A job has the limits of resources that atd has, or those that the modules of [pa
 ## Exit status
 
 0 in the background, or when all went well with `-s`. 1 for an error, and with `-s` also when a job that is due could not run or its output was not sent.
+
+## Limits
+
+The original starts a job again that a crash ended.
+
+If the system stops in the instant between the mark that a job has started and the start of its shell, the job did not run and does not run later. Its mail says that it may not have done all of its work.
+
+While the load of the system cannot be read, jobs of [batch(1)](batch.md) wait, and the log says why.
+
+What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
+
+A job has the limits of resources that atd has, or those that the modules of [pam.d(5)](pam.d.5.md) set. As with the original, the variables of the modules do not reach it. The groups that they give do, and with the original they do not. The modules run as root, so in their lines in the log the session is opened by the user ID 0.
 
 ## Where it works
 

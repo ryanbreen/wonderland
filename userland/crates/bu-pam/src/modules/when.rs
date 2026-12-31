@@ -108,7 +108,7 @@ fn span(word: &[u8], (day, minute): (usize, u32)) -> Option<bool> {
 
 /// Whether the first three fields of a rule are about this session. What nobody can judge is
 /// `unsure`.
-fn about(call: &Call, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) -> bool {
+fn about(call: &Call, file: &str, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) -> bool {
     let service = call.pam.service().as_bytes();
     let terminal = terminal(call);
     let is = |list: &[u8], own: &[u8]| logic(list, &|word| Some(named(word, own))).unwrap_or_else(|| {
@@ -117,7 +117,10 @@ fn about(call: &Call, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) 
     });
     let users = row[2].trim_ascii();
     let user = || match users.first() {
-        Some(b'@') => in_netgroup(call, &users[1..], None, Some(name)).unwrap_or(unsure),
+        Some(b'@') => {
+            let rule = format!("{file}: {}", row.join(&b';').escape_ascii());
+            in_netgroup(call, &rule, &users[1..], None, Some(name)).unwrap_or(unsure)
+        }
         Some(b'%') if groups => named_member(call, name, &users[1..]).unwrap_or(unsure),
         _ => is(users, name),
     };
@@ -148,7 +151,7 @@ pub fn time(call: &mut Call) -> Code {
             call.log(ERROR, &format!("{file}: a rule has {} fields, and not 4", row.len()));
             continue;
         }
-        if about(call, &name, &row, false, true) && logic(&row[3], &|word| span(word, now)) != Some(true) {
+        if about(call, &file, &name, &row, false, true) && logic(&row[3], &|word| span(word, now)) != Some(true) {
             return Code::PermDenied;
         }
     }
@@ -179,7 +182,7 @@ pub fn groups(call: &mut Call) -> Code {
             call.log(ERROR, &format!("{file}: a rule has {} fields, and not 5", row.len()));
             continue;
         }
-        if about(call, &name, &row, true, false) && logic(&row[3], &|word| span(word, now)) == Some(true) {
+        if about(call, file, &name, &row, true, false) && logic(&row[3], &|word| span(word, now)) == Some(true) {
             for group in row[4].split(|b| b.is_ascii_whitespace() || *b == b',').filter(|group| !group.is_empty()) {
                 match database::group(group) {
                     Some(group) => more.push(group.gid),

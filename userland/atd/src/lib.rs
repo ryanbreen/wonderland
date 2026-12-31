@@ -741,7 +741,7 @@ fn run(name: &OsStr, is_private: bool, log: Log) -> io::Result<ExitCode> {
             let refused = |why| refusal(format!("PAM says of {}: {why}", bu_diag::option_value(bu_sys::os_str(&head.account))));
             let session = pam::Unattended::open(NAME, NAME, None, &head.account, &account.groups).map_err(refused)?;
             let status = session.run(|| {
-                let error = become_owner(&head, account).and_then(|()| turn_into(shell, &file)).err();
+                let error = become_owner(&head, account, true).and_then(|()| turn_into(shell, &file)).err();
                 let why = error.map_or(String::new(), |e| bu_diag::file_error(&e));
                 log.say(&format!("{}: {why}", name.display()));
                 1
@@ -752,7 +752,7 @@ fn run(name: &OsStr, is_private: bool, log: Log) -> io::Result<ExitCode> {
                 (None, code) => code.map_or(1, |code| code as u8).into(),
             });
         }
-        become_owner(&head, account)?;
+        become_owner(&head, account, false)?;
     }
     turn_into(shell, &file)?;
     Ok(ExitCode::FAILURE)
@@ -776,9 +776,10 @@ fn owner(head: &Head) -> io::Result<bu_sys::identity::Account> {
         .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))
 }
 /// Take the user ID and the groups of a job's owner, and give up root for good. The groups are
-/// those that the account has now. The one that the job was made with is its first if the account
+/// those that the account has now, or with `has_groups` those that this process has, to which the
+/// rules of PAM can have added some. The one that the job was made with is its first if the account
 /// still has it.
-fn become_owner(head: &Head, account: bu_sys::identity::Account) -> io::Result<()> {
+fn become_owner(head: &Head, account: bu_sys::identity::Account, has_groups: bool) -> io::Result<()> {
     let (uid, gid) = (head.uid, head.gid);
     use bu_sys::process::{setresgid, setresuid, take_account_groups};
     if bu_sys::user_ids() != (0, 0) {
@@ -786,7 +787,9 @@ fn become_owner(head: &Head, account: bu_sys::identity::Account) -> io::Result<(
     }
     let first = if account.groups.contains(&gid) { gid } else { account.gid };
     let name: &OsStr = account.name.as_ref();
-    take_account_groups(name.as_encoded_bytes(), first, &account.groups)?;
+    if !has_groups {
+        take_account_groups(name.as_encoded_bytes(), first, &account.groups)?;
+    }
     setresgid(first, first, first)?;
     setresuid(uid, uid, uid)?;
     if bu_sys::user_ids() != (uid, uid)
@@ -801,7 +804,7 @@ fn become_owner(head: &Head, account: bu_sys::identity::Account) -> io::Result<(
 /// owner. sendmail then writes to nothing that the owner cannot.
 fn send(name: &OsStr) -> io::Result<()> {
     let (job, _, head) = given(name)?;
-    become_owner(&head, owner(&head)?)?;
+    become_owner(&head, owner(&head)?, false)?;
     let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     if head.mail == Mail::Never || output.metadata()?.len() == 0 && head.mail == Mail::Output {
         return Ok(());

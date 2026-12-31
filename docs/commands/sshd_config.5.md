@@ -254,7 +254,7 @@ Those with an asterisk may be in a Match block.
   Whether sshd looks up the name of a client (default no). The name counts only when its own addresses have that of the client. AllowUsers, DenyUsers, and from= then match it as well as the address. Match Host matches the name alone, and the address only of a client without one, so that a rule for an address belongs in Match Address. utmp(5) and "Last login" have the name, as far as `-u` of sshd allows. The log keeps the address. A name service that does not answer makes logins slow.
 
 - **`UsePAM yes|no`**\
-  Whether the rules of [pam.d(5)](pam.d.5.md) decide who gets in, beside sshd's own checks (default no). [sshd(8)](sshd.md) says how, under "With the rules of PAM".
+  Whether the rules of [pam.d(5)](pam.d.5.md) decide who gets in, beside sshd's own checks (default no). [sshd(8)](sshd.md) says how, under "With the rules of PAM". If the modules cannot give more groups or other credentials to a user who came in with a key, the log says so and the login goes on, because it is the account step that refuses a key.
 
 - **`VersionAddendum TEXT|none`**\
   Text after the version that sshd tells each client (default none).

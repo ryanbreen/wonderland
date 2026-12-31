@@ -12,6 +12,8 @@ enum Member {
     /// An empty field matches anything.
     Triple([Vec<u8>; 3]),
     Group(Vec<u8>),
+    /// A triple that is not whole. It and the rest of the line do not count.
+    Broken,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -19,21 +21,24 @@ pub struct Netgroups {
     groups: BTreeMap<Vec<u8>, Vec<Member>>,
     /// The NIS domain of this host. Without one, no domain is compared.
     domain: Option<Vec<u8>>,
+    /// Whether the file has a byte that is zero, which no text has.
+    is_damaged: bool,
 }
 
-/// The members in the rest of a line. A triple without its end is the last one,
-/// and it does not count.
+/// The members in the rest of a line, up to a triple that is not whole.
 fn members(mut text: &[u8]) -> Vec<Member> {
     let mut found = Vec::new();
     loop {
         text = text.trim_ascii_start();
         if let Some(rest) = text.strip_prefix(b"(") {
             let Some(end) = rest.iter().position(|&b| b == b')') else {
+                found.push(Member::Broken);
                 return found;
             };
             let mut fields = rest[..end].splitn(3, |&b| b == b',');
             let mut field = || fields.next().map(|own| own.trim_ascii().to_vec());
             let (Some(host), Some(user), Some(domain)) = (field(), field(), field()) else {
+                found.push(Member::Broken);
                 return found;
             };
             found.push(Member::Triple([host, user, domain]));
@@ -93,15 +98,18 @@ impl Netgroups {
                 groups.insert(name.to_vec(), members(rest));
             }
         }
-        Self { groups, domain }
+        Self { groups, domain, is_damaged: text.contains(&0) }
     }
 
     pub fn knows(&self, name: &[u8]) -> bool {
         self.groups.contains_key(name)
     }
-    /// The hosts and the users of a netgroup, with those of the groups in it, as
-    /// far as they are for this domain.
-    fn pairs(&self, name: &[u8]) -> Vec<(&[u8], &[u8])> {
+    /// Whether the file is damaged where it says who is in a netgroup, so that somebody can be missing.
+    pub fn is_damaged(&self, name: &[u8]) -> bool {
+        self.is_damaged || self.members(name).any(|member| *member == Member::Broken)
+    }
+    /// The members of a netgroup and of those in it.
+    fn members<'a>(&'a self, name: &'a [u8]) -> impl Iterator<Item = &'a Member> {
         let mut found = Vec::new();
         let mut seen = BTreeSet::new();
         let mut left = vec![name];
@@ -112,26 +120,31 @@ impl Netgroups {
             for member in self.groups.get(name).into_iter().flatten() {
                 match member {
                     Member::Group(name) => left.push(name),
-                    Member::Triple([host, user, domain]) => {
-                        let mut own = self.domain.iter();
-                        if domain.is_empty() || own.all(|own| own == domain) {
-                            found.push((&host[..], &user[..]));
-                        }
-                    }
+                    member => found.push(member),
                 }
             }
         }
-        found
+        found.into_iter()
+    }
+    /// The hosts and the users of a netgroup, with those of the groups in it, as
+    /// far as they are for this domain.
+    fn pairs<'a>(&'a self, name: &'a [u8]) -> impl Iterator<Item = (&'a [u8], &'a [u8])> {
+        self.members(name).filter_map(|member| match member {
+            Member::Triple([host, user, domain]) => {
+                let is_ours = domain.is_empty() || self.domain.iter().all(|own| own == domain);
+                is_ours.then_some((&host[..], &user[..]))
+            }
+            _ => None,
+        })
     }
     /// Whether a netgroup has a triple for this host and this user. A field that is
     /// not known, or does not count, matches.
     pub fn has(&self, name: &[u8], host: impl Fn(&[u8]) -> bool, own: Option<&[u8]>) -> bool {
         let user = |user: &[u8]| user.is_empty() || own.is_none_or(|own| own == user);
-        let mut pairs = self.pairs(name).into_iter();
-        pairs.any(|(h, u)| user(u) && (h.is_empty() || host(h)))
+        self.pairs(name).any(|(h, u)| user(u) && (h.is_empty() || host(h)))
     }
-    pub fn hosts(&self, name: &[u8]) -> Vec<&[u8]> {
-        self.pairs(name).into_iter().map(|(host, _)| host).collect()
+    pub fn hosts<'a>(&'a self, name: &'a [u8]) -> Vec<&'a [u8]> {
+        self.pairs(name).map(|(host, _)| host).collect()
     }
 }
 
@@ -175,6 +188,10 @@ fn members_of_netgroups() {
         let own = groups.has(name, |own| own.eq_ignore_ascii_case(b"box"), None);
         assert_eq!(own, host, "{}", String::from_utf8_lossy(name));
     }
+    let damaged = ["admins", "half", "nested", "missing"].map(|name| groups.is_damaged(name.as_bytes()));
+    assert_eq!(damaged, [false, true, false, false]);
+    let cut = Netgroups::parse(b"in half\nhalf (,ann,) (,bo\n\0", None);
+    assert!(cut.is_damaged(b"in") && cut.is_damaged(b"missing") && cut.has(b"in", |_| true, Some(b"ann")));
     for (domain, ann) in [("other.dom", true), ("my.dom", false)] {
         let groups = Netgroups::parse(text, Some(domain.into()));
         let has = |name: &[u8]| groups.has(name, |_| true, Some(b"ann"));

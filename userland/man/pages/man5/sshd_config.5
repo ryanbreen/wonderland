@@ -420,7 +420,7 @@ sshd allows.
 The log keeps the address. A name service that does not answer makes logins slow.
 .TP
 .B UsePAM yes|no
-Whether the rules of pam.d(5) decide who gets in, beside sshd's own checks (default no). sshd(8) says how, under "With the rules of PAM".
+Whether the rules of pam.d(5) decide who gets in, beside sshd's own checks (default no). sshd(8) says how, under "With the rules of PAM". If the modules cannot give more groups or other credentials to a user who came in with a key, the log says so and the login goes on, because it is the account step that refuses a key.
 .TP
 .B VersionAddendum TEXT|none
 Text after the version that sshd tells each client (default none).

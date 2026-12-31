@@ -7,7 +7,7 @@ The modules that the rules in `/etc/pam.d` can name.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Description](#description) · [Limits](#limits) · [Passwords and accounts](#passwords-and-accounts) · [Who may](#who-may) · [What a session gets](#what-a-session-gets) · [Others](#others) · [Files](#files) · [Related](#related)
+**On this page:** [Description](#description) · [Passwords and accounts](#passwords-and-accounts) · [Who may](#who-may) · [What a session gets](#what-a-session-gets) · [Others](#others) · [Limits](#limits) · [Files](#files) · [Related](#related)
 
 ## Description
 
@@ -20,14 +20,6 @@ What a module cannot find out counts against whoever wants in: a file that canno
 Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann. In access.conf and for `item=rhost` of `pam_listfile` the case of a host's name does not matter. The modules see the name of a service in small letters, whatever the program gave, so a line of access.conf, time.conf, or group.conf names it in small letters too.
 
 If a source of groups that nsswitch.conf(5) names cannot be asked, it is not known whether a user is in a group in which no other source has them. A rule that lets in, or gives something, then takes them for no member. A rule that refuses, and a limit, takes them for one. For root only the sources that answer count, so root is not locked out.
-
-## Limits
-
-These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace` (a `/tmp` of its own for each user), `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota` (disk quotas for a new user), `pam_stress`, `pam_timestamp`, `pam_tty_audit`, and `pam_userdb`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor.
-
-In Debian's own files, `pam_systemd` is optional and `pam_selinux` may be missing, so all programs work with these files. Without `pam_systemd`, logind(8) does not hear of a session.
-
-Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in `pam_succeed_if` the condition does not hold.
 
 ## Passwords and accounts
 
@@ -70,7 +62,7 @@ Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5)
   Yes or no for what a file lists, a line for each: `item=user`, tty, rhost, ruser, group, or shell, `sense=allow` or deny, `file=FILE`, `onerr=succeed` or fail, for a file that is not there, `apply=USER` or `apply=@GROUP`, and quiet.
 
 - **`pam_access.so (all)`**\
-  Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. `@NETGROUP` stands for the users of a netgroup, or as an origin for its hosts, and @@NETGROUP for its users on this host. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
+  Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. `@NETGROUP` stands for the users of a netgroup, or as an origin for its hosts, and @@NETGROUP for its users on this host. Nobody is in a netgroup that `/etc/netgroup` does not define, but while that file cannot be read or is damaged, a line that refuses one holds for everybody. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
 
 - **`pam_time.so (account)`**\
   When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. SERVICES are in small letters. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file. The USERS here and in group.conf can also be one netgroup, as `@NETGROUP`.
@@ -87,7 +79,7 @@ Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5)
 ## What a session gets
 
 - **`pam_env.so (auth, session)`**\
-  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user.
+  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user, and what it says is for the session alone: no program that a rule starts gets it.
 
 - **`pam_limits.so (session)`**\
   The limits of [limits.conf(5)](limits.conf.5.md), and how many sessions there can be. `conf=FILE` names another file. A line that is wrong is left out, but a file that cannot be read ends the session.
@@ -122,7 +114,7 @@ Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5)
 ## Others
 
 - **`pam_exec.so (all)`**\
-  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, and `PAM_TYPE`, and nothing of the caller's environment. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
+  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, `PAM_TYPE`, and the variables that the rules have set. It gets nothing of the caller's environment, nothing from a user's own file, and no variable that changes how a program is loaded, such as `LD_PRELOAD`. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
 
 - **`pam_echo.so (all)`**\
   Shows a text, in which %u is the user, %U the caller, %s the service, %t the terminal, %h this host, and %H the other one. `file=FILE` takes it from a file. sudo shows it only with the setting `!pam_silent`.
@@ -132,6 +124,14 @@ Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5)
 
 - **`pam_debug.so (all)`**\
   Gives the answer that an argument names, to try rules: auth=, cred=, acct=, `open_session=`, `close_session=`, prechauthtok=, and chauthtok=, with a name of [pam.d(5)](pam.d.5.md).
+
+## Limits
+
+These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace` (a `/tmp` of its own for each user), `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota` (disk quotas for a new user), `pam_stress`, `pam_timestamp`, `pam_tty_audit`, and `pam_userdb`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor. `pam_exec` can run a program of your own in the place of one.
+
+In Debian's own files, `pam_systemd` is optional and `pam_selinux` may be missing, so all programs work with these files. Without `pam_systemd`, logind(8) does not hear of a session.
+
+Netgroups are those of `/etc/netgroup`, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, or the file cannot be read or is damaged, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in `pam_succeed_if` the condition does not hold. Nobody is in a netgroup that the file does not define, or if there is no file, and the log names the rule.
 
 ## Files
 

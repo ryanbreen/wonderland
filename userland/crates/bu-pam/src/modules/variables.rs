@@ -37,8 +37,9 @@ fn parsed(line: &[u8]) -> Option<Line> {
     }
 }
 
-/// Put in what `${NAME}` and `@{ITEM}` stand for. Nothing if one does not end.
-fn expanded(call: &Call, user: Option<&User>, text: &[u8]) -> Option<Vec<u8>> {
+/// Put in what `${NAME}` and `@{ITEM}` stand for. Nothing if one does not end. `users` becomes true
+/// with a variable in which a user has a part.
+fn expanded(call: &Call, user: Option<&User>, text: &[u8], users: &mut bool) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some((&byte, after)) = rest.split_first() {
@@ -53,6 +54,7 @@ fn expanded(call: &Call, user: Option<&User>, text: &[u8]) -> Option<Vec<u8>> {
                 let name = &after[1..end];
                 rest = &after[end + 1..];
                 let found = if byte == b'$' {
+                    *users |= call.pam.is_users(name);
                     call.pam.variable(name).map(<[u8]>::to_vec)
                 } else {
                     match name {
@@ -99,8 +101,9 @@ fn lines(text: &[u8]) -> Vec<Vec<u8>> {
     found
 }
 
-/// Set what a file in the form of pam_env.conf(5) says. The error is a value that does not end.
-fn configured(call: &mut Call, user: Option<&User>, file: &str, text: &[u8]) -> Result<(), Code> {
+/// Set what a file in the form of pam_env.conf(5) says, which can be the user's own. The error is a
+/// value that does not end.
+fn configured(call: &mut Call, user: Option<&User>, file: &str, text: &[u8], is_own: bool) -> Result<(), Code> {
     for line in lines(text) {
         let line = line.trim_ascii();
         if line.is_empty() {
@@ -111,7 +114,8 @@ fn configured(call: &mut Call, user: Option<&User>, file: &str, text: &[u8]) -> 
             call.log(ERROR, &format!("{file}: the line of {} is wrong", name.escape_ascii()));
             continue;
         };
-        let [default, over] = values.map(|value| value.map(|value| expanded(call, user, &value).ok_or(value)));
+        let mut users = is_own;
+        let [default, over] = values.map(|value| value.map(|value| expanded(call, user, &value, &mut users).ok_or(value)));
         let failed = [&default, &over].into_iter().flatten().any(Result::is_err);
         if failed {
             call.log(ERROR, &format!("{file}: a value of {} is wrong", name.escape_ascii()));
@@ -124,20 +128,24 @@ fn configured(call: &mut Call, user: Option<&User>, file: &str, text: &[u8]) -> 
             call.log(ERROR, &format!("{file}: there is no variable {} to take away", name.escape_ascii()));
             return Err(Code::Abort);
         }
-        store(call, &name, value.as_deref());
+        store(call, &name, value.as_deref(), users);
     }
     Ok(())
 }
 /// The value goes on behind a sign in the name.
-fn store(call: &mut Call, name: &[u8], value: Option<&[u8]>) {
+fn store(call: &mut Call, name: &[u8], value: Option<&[u8]>, users: bool) {
+    let mut set = |name: &[u8], value: Option<&[u8]>| match users {
+        true => call.pam.set_users_variable(name, value),
+        false => call.pam.set_variable(name, value),
+    };
     match (name.iter().position(|&b| b == b'='), value) {
         (Some(at), Some(value)) if at > 0 => {
             let more = [&name[at + 1..], b"=", value].concat();
-            call.pam.set_variable(&name[..at], Some(&more));
+            set(&name[..at], Some(&more));
         }
-        (Some(at), None) if at > 0 => call.pam.set_variable(&name[..at], Some(&name[at + 1..])),
+        (Some(at), None) if at > 0 => set(&name[..at], Some(&name[at + 1..])),
         (Some(_), _) => {}
-        (None, value) => call.pam.set_variable(name, value),
+        (None, value) => set(name, value),
     }
 }
 
@@ -197,7 +205,7 @@ pub fn set(call: &mut Call) -> Code {
         Ok(None) => {}
         Ok(Some(text)) => {
             found = true;
-            if let Err(code) = configured(call, user.as_ref(), &first, &text) {
+            if let Err(code) = configured(call, user.as_ref(), &first, &text, false) {
                 return code;
             }
         }
@@ -218,7 +226,7 @@ pub fn set(call: &mut Call) -> Code {
             Ok(None) => {}
             Ok(Some(text)) => {
                 found = true;
-                if let Err(code) = configured(call, Some(user), &own, &text) {
+                if let Err(code) = configured(call, Some(user), &own, &text, true) {
                     return code;
                 }
             }

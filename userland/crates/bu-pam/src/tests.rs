@@ -176,6 +176,30 @@ fn a_refusal_waits_and_forgets_the_password() {
 }
 
 #[test]
+fn a_program_of_the_rules_gets_nothing_that_a_user_wrote() {
+    let root = Root::new("variables", &[("other", b"")]);
+    let conf = root.0.join("env.conf");
+    fs::write(&conf, "MIXED DEFAULT=${MINE}-more\nWHOLE DEFAULT=${OURS}-more\nLD_PRELOAD DEFAULT=/ours.so\nPYTHONPATH DEFAULT=/ours\n").unwrap();
+    let env = format!("session required pam_env.so readenv=0 conffile={}\n", conf.display());
+    fs::write(root.0.join("etc/pam.d/t"), env + "session required pam_exec.so stdout /usr/bin/env\n").unwrap();
+    let mut pam = root.start().unwrap();
+    for (name, value) in [("OURS", "1"), ("PATH", "/ours"), ("GONE", "1"), ("CODE", "() { :; }")] {
+        pam.set_variable(name.as_bytes(), Some(value.as_bytes()));
+    }
+    for (name, value) in [("MINE", Some("2")), ("PATH", Some("/mine")), ("LD_AUDIT", Some("/mine.so")), ("GONE", None)] {
+        pam.set_users_variable(name.as_bytes(), value.map(str::as_bytes));
+    }
+    let mut talk = Nobody::default();
+    assert_eq!(pam.open(&mut talk, Flags::default()), Code::Success);
+    let mut got: Vec<_> = talk.shown.lines().filter(|line| !line.starts_with("PAM_") && !line.starts_with("__CF")).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["GONE=1", "OURS=1", "PATH=/ours", "WHOLE=1-more"]);
+    // The session gets all of it.
+    let own = ["OURS", "PATH", "GONE", "MINE", "MIXED", "WHOLE", "LD_PRELOAD", "LD_AUDIT"].map(|name| pam.variable(name.as_bytes()).unwrap_or(b"-"));
+    assert_eq!(own.map(|value| std::str::from_utf8(value).unwrap()), ["1", "/mine", "-", "2", "2-more", "1-more", "/ours.so", "/mine.so"]);
+}
+
+#[test]
 fn a_name_is_asked_for_once() {
     let rules = b"auth required pam_permit.so\nauth required pam_permit.so\n";
     let root = Root::new("name", &[("t", rules)]);

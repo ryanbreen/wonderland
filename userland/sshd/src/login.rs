@@ -447,7 +447,7 @@ impl<'a> Gate<'a> {
                     let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
                     let is_last = steps.done(method);
                     if is_last {
-                        self.admit(line, asker, &mut status)?;
+                        self.admit(line, asker, &mut status, method)?;
                     }
                     if let Some(pam) = &mut self.pam {
                         pam.learn(&self.done);

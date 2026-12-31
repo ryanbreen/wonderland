@@ -199,12 +199,21 @@ fn named_member(call: &Call, name: &[u8], group: &[u8]) -> Option<bool> {
     let wanted = Wanted::Name(group.to_vec());
     known(call, database::find_user(name).and_then(|user| user.map_or(Ok(false), |user| Member::new(&user).is_in(&wanted))))
 }
-/// Whether a netgroup has a triple for a host and a user, or None if that cannot be found out.
-/// One that is not named matches.
-fn in_netgroup(call: &Call, group: &[u8], host: Option<&[u8]>, user: Option<&[u8]>) -> Option<bool> {
+/// Whether a netgroup has a triple for a host and a user, or None if that cannot be found out. One
+/// that is not given matches. Nobody is in a netgroup that is not there, and the log names the `rule`.
+fn in_netgroup(call: &Call, rule: &str, group: &[u8], host: Option<&[u8]>, user: Option<&[u8]>) -> Option<bool> {
     let known = Netgroups::read(Path::new("/"));
     let groups = known.map_err(|why| call.log(ERROR, &format!("cannot look up the netgroups: {why}"))).ok()?;
-    Some(groups.has(group, |own| host.is_none_or(|host| own.eq_ignore_ascii_case(host)), user))
+    let (is_in, is_damaged) = (groups.has(group, |own| host.is_none_or(|host| own.eq_ignore_ascii_case(host)), user), groups.is_damaged(group));
+    let shown = group.escape_ascii();
+    if is_damaged && !is_in {
+        call.log_once(ERROR, &format!("{rule}: /etc/netgroup is damaged, and so it is not known who is in {shown}"));
+        return None;
+    }
+    if !groups.knows(group) {
+        call.log_once(ERROR, &format!("{rule}: there is no netgroup {shown}"));
+    }
+    Some(is_in)
 }
 /// The name of this host.
 fn host_name() -> Vec<u8> {

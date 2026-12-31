@@ -18,6 +18,7 @@ pub mod netgroup;
 pub mod parse;
 pub mod session;
 mod store;
+pub mod variables;
 mod way;
 pub use carry::mounted_in;
 pub use home::*;

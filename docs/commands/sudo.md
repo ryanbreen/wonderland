@@ -9,7 +9,7 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 19 of its [34 test
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Modules of PAM other than [our own](pam_modules.md), such as those for a second factor, a directory server, disk quotas, or a `/tmp` of its own for each user. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian). [Limits](#limits) has more.
+> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in. [Limits](#limits) has more.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.

@@ -437,6 +437,15 @@ for where in ("set rhost far.example", "set rhost FAR.example", "set rhost near.
 for name, source in {"nis": "netgroup: nis\n", "no line": "", "two": "netgroup: nis files\n"}.items():
     for sign in "+-":
         net(f"{sign}:@people:ALL", "ann", f"set tty {name[:3].strip()};", {**NETS, "/etc/nsswitch.conf": "passwd: files\ngroup: files\n" + source})
+HALF = {**NETS, "/etc/netgroup": "people (,ann,) (,bob\nmore people\n"}
+for sign in "+-":
+    for name in ("people", "more", "missing"):
+        for user in ("ann", "bob"):
+            net(f"{sign}:@{name}:ALL", user, "set tty damaged;", HALF)
+case("netgroups, the log of a missing one", "account required pam_access.so", "set tty tty1;call m;call m", "ann", files={"/etc/security/access.conf": "# a rule\n-:@missing:ALL\n", **NETS}, log=True)
+for name, there in {"no file": {}, "a folder": {"/etc/netgroup/": ""}}.items():
+    for sign in "+-":
+        net(f"{sign}:@people:ALL", "ann", f"set tty {name[-4:]};", {**NETS, "/etc/netgroup": None, **there})
 case("access.d is no folder", "account required pam_access.so", "call m", "ann", files={"/etc/security/access.d": "x"})
 case("limits.d is no folder", "session required pam_limits.so", "call o", "ann", files={"/etc/security/limits.d": "x"})
 # Where the rules are, and where the names in them lead.
@@ -499,6 +508,8 @@ for args in ("/w0/s a b", "quiet /w0/s", "stdout /w0/s a", "expose_authtok stdou
     case(f"exec {args}", f"auth optional pam_unix.so\nauth required pam_exec.so {args}\naccount required pam_exec.so {args}\nsession required pam_exec.so {args}", "set tty pts/1;set rhost far;answer good-secret;call a;call c;call m;call o;call x", "ann",
          files={"/w0/s": SH, "/w0/f": "#!/bin/sh\necho out\nexit 3\n", "/w0/k": "#!/bin/sh\nkill -9 $$\n", "/w0/noexec": "x"}, before="chmod 755 /w0/s /w0/f /w0/k", look=["/w0/log"], log=True)
 case("exec environment", "session required pam_env.so\nsession required pam_exec.so stdout /w0/s", "call o", "ann", files={"/w0/s": SH, "/etc/environment": "AA=1\nPATH=/bin:/usr/bin\n"}, before="chmod 755 /w0/s")
+OWN = {"/w0/s": '#!/bin/sh\nenv | grep -e ^A -e ^PATH -e ^LD_ | sort\n', "/etc/environment": "A1=system\nPATH=/usr/bin:/bin\nLD_BIND_NOW=1\n", "/home/ann/.pam_environment": "A1=own\nA2=own\nPATH=/own:/usr/bin:/bin\nLD_PRELOAD=/own.so\n"}
+case("exec with a user's file", "auth required pam_env.so user_readenv=1\nsession required pam_env.so user_readenv=1\nsession required pam_exec.so stdout /w0/s", "call c;call o;env", "ann", files=OWN, before="chmod 755 /w0/s")
 case("exec long output", "session required pam_exec.so stdout /w0/s", "call o", "ann", files={"/w0/s": "#!/bin/sh\nprintf '%01000d\\n' 5\nprintf 'no newline'\n"}, before="chmod 755 /w0/s")
 
 for args in ("hello", "hello %u on %t from %H as %U at %s", "a  b", "%%x%n", "file=/w0/e", "file=/none", "", "file=/w0/e extra", "[a  b]", "100%", "%"):
@@ -653,6 +664,9 @@ MEANT = {
     "unix password remember": "the file of old passwords is made if it is missing",
     "unix account no expiry must": "no warning that 0 days are left",
     "env conf line 13": "a comment behind a value does not take the value away",
+    "exec with a user's file": ("a program of the rules gets nothing that a user wrote", "4<A1=system> 4<PATH=/usr/bin:/bin>\n"),
+    "netgroups, the log of a missing one": ("the log names the rule", "/etc/security/access.conf: line 2: there is no netgroup missing"),
+    **{f"netgroups, {user} -:@{name}:ALL set tty {tty};": ("with a file that is damaged or cannot be read, a rule that refuses holds", "m=6") for user, name, tty in (("bob", "people", "damaged"), ("bob", "more", "damaged"), ("ann", "people", "lder"))},
     "loginuid require_auditd": "refused before the number is set",
     "faillock success clears": "each refusal has its line in the log at once",
     **{name: "not here yet, and so unknown" for name in ("canonicalize_user", "issue", "setquota")},

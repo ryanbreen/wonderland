@@ -8,7 +8,7 @@ form of the files of PAM on other systems, so the files that a Debian system has
 .PP
 The names of the modules in a rule stand for modules of Wonderland, which are a part of each of these programs.
 .BR pam_modules (8)
-lists them. No file of a module is ever loaded. A rule with a module that is not in that list is not left out: it
+lists them. That is a choice: these programs have the rights of root, and load no code of others. No file of a module is ever loaded. For something that is not in the list, such as a directory server, pam_exec runs a program of your own. A rule with a module that is not in that list is not left out: it
 answers with the error module_unknown, and its control says what comes of that. With required, for example, nobody gets in.
 The log says which module it was.
 .PP

@@ -302,6 +302,69 @@ def variables(lab):
 
 
 @scene
+def own_file(lab):
+    """What a user writes is for the session, and a program of the rules gets nothing of it."""
+    more = "{} required pam_env.so conffile=%s/env envfile=%s/environment user_readenv=1\n" % (HOME, HOME)
+    lab.rules(rules(auth=more.format("auth") + AUTH.format(unix=""), session=more.format("session") + f"session required pam_exec.so quiet {HOME}/got\n"))
+    names = "PATH LD_PRELOAD MINE AA"
+    (HOME / "env").write_text("")
+    (HOME / "environment").write_text("AA=ours\nPATH=/ours:/usr/bin:/bin\n")
+    (HOME / "got").write_text(f'#!/bin/sh\necho "  $PAM_TYPE $(id -u) gets $PATH, $LD_PRELOAD, $MINE, $AA" >> {SEEN}\n')
+    (HOME / "got").chmod(0o755)
+    own = lab.home("una") / ".pam_environment"
+    own.write_text("LD_PRELOAD=/none/own.so\nPATH=/own:/usr/bin:/bin\nMINE=own\n")
+    try:
+        lab.serve()
+        show = 'echo "$PATH, $LD_PRELOAD, $MINE, $AA"'
+        lab.run("una", show, keys=["one"])
+        lab.run("una", show, answers=["una-pw"], method="password", options=ONE)
+        lab.run("una", show, answers=["una-pw"], method="keyboard-interactive", options=ONE)
+    finally:
+        own.unlink()
+
+
+@scene
+def credentials(lab):
+    """A module that cannot give its groups, with the rules of Debian's package and with others."""
+    groups = Path("/etc/security/group.conf")
+    before = groups.read_text()
+    try:
+        for kind in ("a file", "a folder"):
+            groups.unlink()
+            groups.write_text("sshd;*;una;Al0000-2400;games\n") if kind == "a file" else groups.mkdir()
+            for name, text in (("the package's", lab.usual), ("ours", rules())):
+                for control in ("required", "optional"):
+                    lab.rules(f"auth {control} pam_group.so\n" + text)
+                    lab.serve()
+                    print("\n ", kind, name, control)
+                    lab.run("una", "id", keys=["one"])
+                    lab.run("una", "id", answers=["una-pw"], method="password", options=ONE)
+                    lab.run("una", "id", answers=["una-pw"], method="keyboard-interactive", options=ONE)
+                    lab.said(*logins.LOG)
+    finally:
+        if groups.is_dir():
+            groups.rmdir()
+        groups.write_text(before)
+
+
+@scene
+def revoked(lab):
+    """An account that is closed between the steps of one login."""
+    flag = HOME / "closed"
+    (HOME / "closes").write_text(f"#!/bin/sh\n[ $PAM_TYPE = account ] && [ ! -e {flag} ] && touch {flag}\n")
+    (HOME / "closes").chmod(0o755)
+    text = "account optional pam_echo.so seen by the account step\n"
+    for name, account in (("stays open", text + ACCOUNT), ("closes", text + f"account required pam_exec.so quiet {HOME}/closes\n" + ACCOUNT)):
+        lab.rules(rules(account=account))
+        for methods in ("keyboard-interactive,publickey", "keyboard-interactive,password", "publickey,keyboard-interactive"):
+            flag.unlink(missing_ok=True)
+            lab.serve(f"AuthenticationMethods {methods}")
+            print("\n ", name)
+            lab.run("una", keys=["one"], answers=["una-pw", "una-pw"], options=ONE)
+    flag.unlink(missing_ok=True)
+
+
+@scene
 def packaged(lab):
     """The rules of Debian's package."""
     Path("/etc/pam.d/sshd").write_text(lab.usual)

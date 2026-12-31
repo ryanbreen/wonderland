@@ -11,6 +11,9 @@ from pathlib import Path
 T = Path("/t")
 SEEN, TABLES = T / "seen", Path("/var/spool/cron/crontabs")
 USERS = ["plain", "table", "refused", "late", "old", "twice", "behind", "wrong", "root"]
+OWN = f"""#!/bin/sh
+echo "$PAM_USER: $PAM_TYPE gets PATH=$PATH LD_PRELOAD=$LD_PRELOAD MINE=$MINE AA=$AA" >> {SEEN}
+"""
 NOTE = f"""#!/bin/sh
 echo "$PAM_USER: $PAM_TYPE tty=$PAM_TTY ruser=$PAM_RUSER rhost=$PAM_RHOST service=$PAM_SERVICE as $(id -ru):$(id -u) umask $(umask) nofile $(ulimit -n)" >> {SEEN}
 """
@@ -38,6 +41,7 @@ RULES = {
     "main": MAIN,
     "credentials": "auth required pam_debug.so cred=cred_err\n" + MAIN,
     "groups": f"auth required pam_group.so\n" + MAIN,
+    "own": f"auth required pam_env.so user_readenv=1\n{MAIN}session required pam_env.so user_readenv=1\nsession required pam_exec.so quiet {T}/own\n",
     "session": MAIN + "session required pam_debug.so open_session=session_err\n",
     "account": "account required pam_debug.so acct=new_authtok_reqd\n" + MAIN,
     "text": MAIN + "account optional pam_echo.so an account of %u\nsession optional pam_echo.so a session of %u\n",
@@ -91,6 +95,9 @@ def prepare(name):
     put("/etc/shadow", "".join(lines), 0o640)
     put(T / "note", NOTE, 0o755)
     put(T / "job", JOB, 0o755)
+    put(T / "own", OWN, 0o755)
+    if name == "own":
+        put("/home/plain/.pam_environment", "LD_PRELOAD=/none/own.so\nPATH=/own:/usr/bin:/bin\nMINE=own\n")
     put(SEEN, "", 0o666)
     put("/etc/security/limits.conf", "* hard nofile 321\n* soft nofile 123\nroot hard nofile 555\nroot soft nofile 555\n")
     put("/etc/security/group.conf", "cron;*;plain;Al0000-2400;games\natd;*;plain;Al0000-2400;games\n")

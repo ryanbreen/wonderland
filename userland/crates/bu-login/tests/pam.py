@@ -37,6 +37,8 @@ def reset(rules, files):
     for name, (uid, *_) in USERS.items():
         home = "/root" if not uid else f"/home/{name}"
         os.makedirs(home, exist_ok=True)
+        if os.path.exists(f"{home}/.pam_environment"):
+            os.unlink(f"{home}/.pam_environment")
         os.chown(home, uid, uid)
     shutil.rmtree("/etc/pam.d", ignore_errors=True)
     shutil.copytree("/t/pam.d", "/etc/pam.d")
@@ -62,7 +64,7 @@ def reset(rules, files):
     shutil.rmtree("/etc/sudoers.d", ignore_errors=True)
     os.makedirs("/etc/sudoers.d")
     for path, text in files.items():
-        put(path, text, 0o440 if "sudoers" in path else 0o644)
+        put(path, text, 0o440 if "sudoers" in path else 0o755 if text.startswith("#!") else 0o644)
 
 
 def play(argv, uid, steps, env):
@@ -286,6 +288,15 @@ case("umask of the rules, laxer, sudo", ["sudo", "sh", "-c", "umask"], 1001, (),
 case("groups of the rules, sudo", ["sudo", "-u", "bob", "id"], 0, (), {"sudo": "auth optional pam_group.so\n" + UNIX}, {"/etc/security/group.conf": "sudo;*;bob;Al0000-2400;more\n"})
 case("a text of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "good-secret\n"),), {"sudo": "auth required pam_echo.so hello auth\naccount required pam_echo.so hello account\nsession required pam_echo.so hello session\n" + UNIX})
 case("a second question of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "good-secret\n"), (":", "good-secret\n")), {"sudo": UNIX + UNIX})
+# What a user writes is for the session alone, and not for a program that the rules start.
+OWN_FILE = "LD_PRELOAD=/none/own.so\nPATH=/own:/usr/bin:/bin\nMINE=own\n"
+OWN_RULES = "auth required pam_env.so user_readenv=1\nsession required pam_env.so user_readenv=1\nsession required pam_exec.so /t/env\n"
+OWN_FILES = {"/t/env": '#!/bin/sh\necho "program: $PATH, $LD_PRELOAD, $MINE, $OURS" >> /t/got\n', "/t/got": "", "/home/bob/.pam_environment": OWN_FILE, "/etc/environment": "PATH=/usr/bin:/bin\nOURS=1\n"}
+OWN_SHOW = 'echo "session: $PATH, $LD_PRELOAD, $MINE, $OURS"; cat /t/got'
+for _name, _argv, _steps in (("su", ["su", "bob", "-c", OWN_SHOW], ()), ("su login", ["su", "-", "bob", "-c", OWN_SHOW], ()), ("sudo", ["sudo", "-u", "bob", "sh", "-c", OWN_SHOW], ()),
+                             ("login", ["login", "-f", "bob"], (("$ ", OWN_SHOW + "\n"), ("$ ", "exit\n")))):
+    case(f"a user's file, {_name}", _argv, 0, _steps, {"su su-l sudo login": OWN_RULES + "auth sufficient pam_permit.so\naccount required pam_permit.so\nsession required pam_permit.so\n"}, OWN_FILES)
+    MEANT[f"a user's file, {_name}"] = ("a program of the rules gets nothing that a user wrote", "program: /usr/bin:/bin, , , 1\n", "/none/own.so, own, 1\n")
 case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
 
 

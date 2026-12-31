@@ -10,6 +10,7 @@ use crate::{
     journal::{fault, note},
     login::{leave, message, Answer, Asker, Failed, Gate, BANNER},
     password::{ask, Gone},
+    steps::Method,
 };
 use bu_accounts::{parse::PasswordAge, Account};
 use bu_login::session::Status;
@@ -148,7 +149,7 @@ impl Pam {
                     note!("sshd: password changed");
                 }
             }
-            // One that said no is asked again, should a key log in after this.
+            // Another step after this one asks again.
             self.account = Some(code).filter(|code| code.is_success());
             self.asked = code.is_success();
         }
@@ -320,19 +321,29 @@ impl Gate<'_> {
         }
     }
 
-    /// The last step is done: ask whether the account may be used, if nobody has, and show what the
-    /// modules had to say. The status says whether the password has to be changed first.
-    pub(crate) fn admit(&mut self, line: &mut Server<Line>, asker: &Asker, status: &mut Status) -> Result<(), Failed> {
+    /// The last step is done: ask whether the account may be used, unless that step was one of
+    /// questions, which asks it too, and show what the modules had to say. The status says whether the
+    /// password has to be changed first.
+    pub(crate) fn admit(
+        &mut self,
+        line: &mut Server<Line>,
+        asker: &Asker,
+        status: &mut Status,
+        last: Method,
+    ) -> Result<(), Failed> {
         let Some(pam) = &mut self.pam else {
             return Ok(());
         };
         let mut user = User::silent();
         let code = match pam.account {
-            Some(code) => code,
-            None => pam.handle.account(&mut user, Flags::default()),
+            Some(code) if last == Method::Interactive => code,
+            _ => pam.handle.account(&mut user, Flags::default()),
         };
-        pam.texts.extend(user.texts);
-        let texts = std::mem::take(&mut pam.texts);
+        let mut texts = std::mem::take(&mut pam.texts);
+        // What the account step said before, the client gets once.
+        let mut lines: Vec<_> = user.texts.split_inclusive(|&b| b == b'\n').collect();
+        lines.retain(|line| pam.account.is_none() || !texts.split_inclusive(|&b| b == b'\n').any(|old| old == *line));
+        texts.extend(lines.concat());
         if !texts.is_empty() {
             show(line, &texts)?;
         }

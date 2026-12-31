@@ -9,8 +9,6 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Modules of PAM other than [our own](pam_modules.md). The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
->
 > **Limits:** The options `-l`, `-u`, and `-d` of one run exclude each other here.
 
 > [!WARNING]

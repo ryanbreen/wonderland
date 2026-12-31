@@ -15,7 +15,7 @@ its input and a file for what it prints. When it ends, that output is mailed as 
 On a Linux or Breenix system with rules in
 .BR pam.d (5),
 those of the service atd are asked first, and they need no password. A job whose owner they refuse does not run and stays, and the log says why. atd tries it again when it gets the signal HUP, and when it starts again.
-They open a session, which is closed when the job's shell has ended, and the limits and the umask that they set are for the job.
+They open a session, which is closed when the job's shell has ended, and the groups, the limits, and the umask that they set are for the job.
 .PP
 The log has a line for each start. atd writes it to the system log with the facility cron.
 .SS When something goes wrong
@@ -95,7 +95,7 @@ While the load of the system cannot be read, jobs of batch(1) wait, and the log 
 .PP
 What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
 .PP
-A job has the limits of resources that atd has, or those that the modules of pam.d(5) set. As with the original, the variables and the groups of the modules do not reach it.
+A job has the limits of resources that atd has, or those that the modules of pam.d(5) set. As with the original, the variables of the modules do not reach it. The groups that they give do, and with the original they do not.
 The modules run as root, so in their lines in the log the session is opened by the user ID 0.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not put it in place of the system's own.

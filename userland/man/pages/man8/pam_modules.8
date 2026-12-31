@@ -77,7 +77,7 @@ that is not there, apply=USER or apply=@GROUP, and quiet.
 .BR pam_access.so " (all)"
 Who may come from where, by the lines of /etc/security/access.conf and of the .conf files in /etc/security/access.d. A line is
 .IR "+ or \-" : USERS : ORIGINS ,
-and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. @NETGROUP stands for the users of a netgroup, or as an origin for its hosts, and @@NETGROUP for its users on this host. ORIGINS are terminals, services, hosts, domains with a dot
+and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. @NETGROUP stands for the users of a netgroup, or as an origin for its hosts, and @@NETGROUP for its users on this host. Nobody is in a netgroup that /etc/netgroup does not define, but while that file cannot be read or is damaged, a line that refuses one holds for everybody. ORIGINS are terminals, services, hosts, domains with a dot
 in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: accessfile=FILE, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and quiet_log.
 .TP
 .BR pam_time.so " (account)"
@@ -101,7 +101,7 @@ The variables of /etc/security/pam_env.conf and /etc/environment. A line of the 
 .I NAME
 DEFAULT=VALUE OVERRIDE=VALUE, where ${NAME} is another variable and @{HOME}, @{SHELL}, @{PAM_USER}, and the like are about the user. A line of the second is NAME=VALUE.
 Arguments: conffile=FILE, envfile=FILE, readenv=0 (leave the second one out), and user_readenv=1, for the file .pam_environment in the home,
-which user_envfile=FILE renames. That file is read with the rights of the user.
+which user_envfile=FILE renames. That file is read with the rights of the user, and what it says is for the session alone: no program that a rule starts gets it.
 .TP
 .BR pam_limits.so " (session)"
 The limits of limits.conf(5), and how many sessions there can be. conf=FILE names another file. A line that is wrong is left out, but a file that cannot be read ends the session.
@@ -143,7 +143,8 @@ user those from whom one is taken. Without the files anybody may, but root gives
 .SH OTHERS
 .TP
 .BR pam_exec.so " (all)"
-Runs a program, and says yes if its status is 0. The program gets PAM_USER, PAM_RUSER, PAM_RHOST, PAM_TTY, PAM_SERVICE, and PAM_TYPE, and nothing of the caller's environment.
+Runs a program, and says yes if its status is 0. The program gets PAM_USER, PAM_RUSER, PAM_RHOST, PAM_TTY, PAM_SERVICE, PAM_TYPE, and the variables that the rules have set.
+It gets nothing of the caller's environment, nothing from a user's own file, and no variable that changes how a program is loaded, such as LD_PRELOAD.
 Arguments in front of its name: expose_authtok (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), log=FILE, type=TYPE, quiet, and quiet_log.
 .TP
 .BR pam_echo.so " (all)"
@@ -156,11 +157,12 @@ Writes who asked for what to the log.
 Gives the answer that an argument names, to try rules: auth=, cred=, acct=, open_session=, close_session=, prechauthtok=, and chauthtok=, with a name of pam.d(5).
 .SH LIMITS
 These modules of Linux\-PAM are not here, and so a rule that names one answers module_unknown: pam_canonicalize_user, pam_filter, pam_ftp, pam_issue, pam_namespace (a /tmp of its own for each user), pam_rhosts, pam_selinux, pam_sepermit, pam_setquota (disk quotas for a new user), pam_stress, pam_timestamp, pam_tty_audit, and pam_userdb. The same goes for
-modules of others, such as pam_systemd, pam_cap, pam_sss, pam_ldap, pam_krb5, and those for a second factor.
+modules of others, such as pam_systemd, pam_cap, pam_sss, pam_ldap, pam_krb5, and those for a second factor. pam_exec can run a program of your own in the place of one.
 .PP
 In Debian's own files, pam_systemd is optional and pam_selinux may be missing, so all programs work with these files. Without pam_systemd, logind(8) does not hear of a session.
 .PP
-Netgroups are those of /etc/netgroup, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in pam_succeed_if the condition does not hold.
+Netgroups are those of /etc/netgroup, if the line netgroup of nsswitch.conf(5) names files. If it names another source, such as sss, or the file cannot be read or is damaged, it is not known who is in one. A rule for one in access.conf, time.conf, or group.conf then counts as the one that lets in fewer, and in pam_succeed_if the condition does not hold.
+Nobody is in a netgroup that the file does not define, or if there is no file, and the log names the rule.
 .SH FILES
 .TP
 .I /etc/security
