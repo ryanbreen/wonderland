@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 386 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 392 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -118,7 +118,7 @@ the one that these cases were run from.
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
 | [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 107 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 131 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 731 | `openssl` |
 | [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 696 | `gpg gpgv` |
 | [nftables](https://www.netfilter.org/projects/nftables/) | 1.1.3 | same | nftables 1.1.3-1 | 486 | `nft` |
@@ -138,7 +138,7 @@ the one that these cases were run from.
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 56 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
-| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 17 | `mailq newaliases sendmail` |
+| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 19 | `mailq newaliases sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 301 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 304 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
@@ -350,7 +350,7 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
-| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
+| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
 | `nft` | nftables 1.1.3 | 486 | `change-reset-after-list change-reset-beside change-reset-counters change-reset-monitor change-reset-range change-reset-rules help monitor-xml optimize option-wrong own-bits own-dscp own-families own-get-absent own-get-mistake own-interface own-kept own-knows own-listed-json own-listed-numbers own-listed-text own-longer own-lost own-messages own-name own-names own-narrow own-protocols own-reset-counters own-reset-rules own-times version version-build` |

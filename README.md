@@ -321,9 +321,11 @@ Some of these commands are big programs in their own right:
   the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
   doing.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
-  follows aliases and `.forward` files, and queues what a relay does not take. It signs in to
-  the relay over TLS.
-- **`mail`** sends messages through `sendmail`, and reads the ones that came. A message cannot
+  follows aliases and `.forward` files, and sends the rest to a relay, which it signs in to
+  over TLS, or straight to the mail servers of each domain. It is a mail server too, with TLS,
+  limits, a queue, and reports. It relays for nobody unless you say so.
+- **`mail`** sends messages through `sendmail`, and reads the ones that came. It attaches
+  files and saves the ones it gets, and shows HTML and text in any character set. A message cannot
   drive your terminal, because its control characters are shown as text. **`at`** and
   **`batch`** save commands for later, and **`atd`** runs each job as its owner and sends what
   it prints by mail.
@@ -460,8 +462,7 @@ either, it isn't here.
 | [`rsync`](docs/commands/rsync.md) | `rsync-ssl`, `--copy-as`, and the flags of `--debug`. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
-| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. |
-| [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
+| [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`nft`](docs/commands/nft.md) | Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -761,13 +762,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,169 cases. bcapture records the 18,262 marked
-`"source":"gnu"`, and the 1,907 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,475 rows, for 624 commands: 19,333 name a pinned reference
-program (1,128 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,177 cases. bcapture records the 18,264 marked
+`"source":"gnu"`, and the 1,913 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,483 rows, for 624 commands: 19,341 name a pinned reference
+program (1,134 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 20,169
-cases have no ORACLE row (730 of the 1,907 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 20,177
+cases have no ORACLE row (730 of the 1,913 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

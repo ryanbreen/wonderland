@@ -2,19 +2,20 @@
 
 # sendmail
 
-Send a prepared message, or run and list the mail queue.
+Send a prepared message, run the mail server, or run and list the mail queue.
 
-Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [17 test cases](../../userland/sendmail/suite).
+Compared with **Sendmail 8.18.1**, the version in Debian 13, in 17 of its [19 test cases](../../userland/sendmail/suite).
 
 > [!NOTE]
-> **What's missing:** Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. [Limits](#limits) has more.
+> **What's missing:** Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. [Limits](#limits) has more.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [The mail server](#the-mail-server) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
 ## Usage
 
 ```
 sendmail [OPTION ...] [RECIPIENT ...]
+sendmail -bd [-qTIME] [OPTION ...]
 sendmail -q [TIME] [-qI ID] [-qR PART] [-qS PART]
 mailq [-qI ID] [-qR PART] [-qS PART]
 newaliases
@@ -23,6 +24,8 @@ newaliases
 Read a message from standard input and send it. The options and what they print follow the sendmail command of Sendmail 8.18.1.
 
 The message goes to the mail server of SMTPHOST and SMTPPORT, to the relay of `/etc/mail/sendmail.cf`, or else to the server of this host on port 25. A mail server on this host gets every message. When it does not answer, or when the relay is another host, mail for this host goes to its mailboxes, and mail for other hosts goes to the relay. What the relay does not take now waits in the queue, and `sendmail -q` tries it again. A relay that has TLS gets the message over TLS.
+
+With `-bd` it is the mail server itself, which takes mail over the network and gives it to the mail servers of other domains. See [The mail server](#the-mail-server) below.
 
 Mail is for this host if its address has no domain, or has the name of this host, its name without the domain, localhost, a loopback address in brackets, or a name in `/etc/mail/local-host-names`. The part of a name after a plus sign is left out when no alias and no account has the whole name. While `/etc/mail/local-host-names` or `/etc/hosts` exists and cannot be read, mail with another domain waits in the queue, unless a mail server on this host takes it.
 
@@ -54,13 +57,22 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Send nothing, and say where mail for the recipients would go.
 
 - **`-bp`**\
-  List the messages in the queue: the ID, the size without the header, the time, the sender, why the message waits, and its recipients. An asterisk marks a message that is being sent. With `-qI`, `-qR`, or `-qS`, list only those. With `-v` the list is the same, and has no priorities. There is one queue here, so the mailq of Debian's package, which lists that of the mail server too, has a line above each of the two.
+  List the messages in the queue: the ID, the size without the header, the time, the sender, why the message waits, and its recipients. An asterisk marks a message that is being sent. With `-qI`, `-qR`, or `-qS`, list only those. With `-v` the list is the same, and has no priorities. When there is a queue of the mail server too, both are listed, with a line above each. `-Ac` and `-Am` choose one of them.
+
+- **`-bd`**, **`-bD`**\
+  Run the mail server, in the background or in the foreground. The name smtpd does the first.
+
+- **`-bs`**\
+  Talk SMTP over standard input and output. When that is a connection, as [inetd(8)](inetd.md) makes one, the other end is a client of the mail server. Otherwise it is a program of this host, whose messages go the same way as others of its user.
+
+- **`-bh`**, **`-bH`**\
+  Print nothing. The original keeps notes about the hosts that it could not reach, and this command does not.
 
 - **`-bi`**\
   Read the aliases, name the lines that are wrong, and count the rest. The aliases need no other form, so nothing is written.
 
 - **`-q[TIME]`**\
-  Try each message in the queue once. With a time, such as 15m or 1h30m, do so again and again in the background. A number alone counts minutes.
+  Try each message in the queue once. With a time, such as 15m or 1h30m, do so again and again in the background. A number alone counts minutes. When root does it, that is the queue of the mail server as well. `-qp` is the same as `-q`, with five seconds when no time follows. There is one process for it in any case.
 
 - **`-qI ID`**, **`-qR PART`**, **`-qS PART`**\
   Try only the messages with this in their ID, in a recipient, or in the sender. The text follows the letter without a space. With ! before the letter, try only the others.
@@ -78,7 +90,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Choose what happens when a recipient is refused. With m, p, and w, as by default, a report goes to the sender. With e, the exit status is then zero. With q, there is no report and only the exit status tells.
 
 - **`-N WHEN`**\
-  Choose when the sender gets a report: never, or success, failure, or both with a comma between them. A relay that offers DSN (RFC 3461) reports a success itself, and otherwise sendmail does.
+  Choose when the sender gets a report: never, or success, failure, delay, or several of them with commas between them. Without it the sender hears of failures and delays. A relay that offers DSN (RFC 3461) reports a success itself, and otherwise sendmail does.
 
 - **`-R full`**, **`-R hdrs`**\
   Return the whole message with a report on a failure, or only its header.
@@ -102,20 +114,20 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Show the conversation with the relay. When it cannot be shown, the message still goes out.
 
 - **`-O NAME=VALUE`**, **`-oXVALUE`**\
-  Set an option by its name or its letter: AliasFile (A), DeliveryMode (d), ErrorMode (e), IgnoreDots (i), MeToo (m), QueueDirectory (Q), and Verbose (v). The queue needs an absolute path. MeToo can only be on, as with `-m`.
+  Set an option by its name or its letter: AliasFile (A), DeliveryMode (d), ErrorMode (e), IgnoreDots (i), MeToo (m), QueueDirectory (Q), and Verbose (v). The queue needs an absolute path. MeToo can only be on, as with `-m`. The options of the mail server below can follow `-O` by their names.
 
 - **`-C FILE`**\
   Read this file in place of `/etc/mail/sendmail.cf`.
 
 - **`-Ac`**, **`-Am`**\
-  Choose the configuration for submission or for a mail server. There is one here, and both choose it.
+  Give the message to the mail server, as without them, or do what that server does. With `-Am` the queue is `/var/spool/mqueue`, and unless a relay is named, mail for other domains goes to their mail servers.
 
 - **`-m`**\
   Send to the caller too when an alias names the caller, which is always done.
 
 ## Relay
 
-These lines of `/etc/mail/sendmail.cf` name a relay that is used for all users, and its port, which is 25 without the second line:
+These lines of `/etc/mail/sendmail.cf` name a relay that is used for all users, and its port, which is 25 without the second line. At port 465 the relay speaks TLS from the first byte:
 
 ```
     DS[mail.example.org]
@@ -133,7 +145,7 @@ A name before the host and a colon, such as esmtp:, chooses another line with M.
 - **`Kauthinfo hash FILE`**\
   The file with the logins, in place of `/etc/mail/authinfo`.
 
-No other line of that file has any effect here. The original reads all of them.
+Besides these, only the options of the mail server count. The original reads all lines.
 
 A line of `/etc/mail/authinfo` has a relay, by its name or its address, and how to sign in there:
 
@@ -146,6 +158,70 @@ A line without a name counts for all relays that have none of their own. I: is t
 The password goes only over TLS, to a relay whose certificate is for that name and comes from an authority that counts, or to this host. Otherwise, and when the login fails, the message waits in the queue. A file that everybody can read is refused. Give it to root and the group mail, with the mode 640, if this command is installed with the rights of that group. Otherwise mail of other users to a relay waits until root runs the queue.
 
 Without a login, TLS keeps others from listening, but the certificate is not looked at, as in the original.
+
+## The mail server
+
+`sendmail -bd -q15m` waits at port 25 for mail and tries the queue every fifteen minutes. Without `-q` it tries it once when it starts. Without a line that names a port, only this host reaches it, at 127.0.0.1. This line of `/etc/mail/sendmail.cf` opens it to others, and the next one adds port 465:
+
+```
+    O DaemonPortOptions=Port=25
+    O DaemonPortOptions=Port=465, Modifier=s
+    O ServerCertFile=/etc/mail/tls/server.pem
+    O ServerKeyFile=/etc/mail/tls/server.key
+```
+
+Every client gets a process of its own. That process reads the settings, the aliases, and the certificate again, so a change of them counts for the next client. Then it takes the rights of the owner of the queue, or of the user mail, or else nobody, if root owns it. What it takes goes into `/var/spool/mqueue` before it says so, and other processes, which root starts, deliver it.
+
+The server takes mail from everybody for the aliases and accounts of this host, and for postmaster, which means root if there is no such name. It passes mail on to other domains only for this host and for clients that these files name, or to domains that they name:
+
+- **`/etc/mail/relay-domains`**\
+  Domains, addresses, and the first parts of addresses, one on each line. A domain stands for all that are in it. A client has the name that the name servers give for its address, if that name leads back to the address.
+
+- **`/etc/mail/access`**\
+  A client, a sender, or a recipient, and what holds for it: OK, [Relay](#relay), REJECT, DISCARD, SKIP, or a reply such as ERROR:5.7.1:550 text. Connect:, From:, and To: before it say which of the three is meant, and a line without one counts for each. It is read as text, and not from the table that makemap makes of it. A value that is not known counts as REJECT.
+
+```
+    Connect:192.0.2           RELAY
+    Connect:bad.example       REJECT
+    From:offers@far.example   550 No offers here
+    To:old@example.org        ERROR:5.1.1:550 Ann has left
+```
+
+When one of these files cannot be read, clients are told to come back later. A sender needs a domain that exists, unless the client may send to everybody. Each line of a client ends with a carriage return and a line feed, and one that ends in another way ends the connection.
+
+These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
+
+- **`DaemonPortOptions=NAME=VALUE`**, **`...`**\
+  A port to wait at: Port, Addr, Family (inet or inet6), Name, and Modifier, with s for TLS from the first byte, S for no STARTTLS, and O for a port that the server can do without. Each such line adds one. The modifier a, which asks for a login, is an error.
+
+- **`ServerCertFile=FILE`**, **`ServerKeyFile=FILE`**\
+  The certificate and its key. With them the server offers STARTTLS.
+
+- **`MaxMessageSize=BYTES`**\
+  The largest message, 100 MiB by default, or 0 for any.
+
+- **`MaxRecipientsPerMessage=N`**, **`BadRcptThrottle=N`**, **`MaxHopCount=N`**\
+  How many recipients a message can have (1000), after how many refused ones each other answer waits for a second (3), and how many mail servers can have had the message (25).
+
+- **`MaxDaemonChildren=N`**, **`ConnectionRateThrottle=N`**\
+  How many clients there can be at once (40), and how many new ones in a second (any). One address can have ten connections. Others are told to come back later.
+
+- **`MinFreeBlocks=N`**\
+  How many blocks have to be free on the disk of the queue (100).
+
+- **`Timeout.command=TIME`**, **`Timeout.datablock=TIME`**\
+  How long the server waits for a command (5m) and for more of a message (3m). A client that sends no message for an hour has to go in any case.
+
+- **`Timeout.queuewarn=TIME`**, **`Timeout.queuereturn=TIME`**\
+  When the sender hears that a message still waits (4h, or 0 for never), and when it goes back (5d). These two count for the queue of all users too.
+
+- **`PrivacyOptions=WORD`**, **`...`**\
+  needmailhelo, novrfy, noexpn, noreceipts, nobodyreturn, goaway, and public. By default a client has to greet, and EXPN is refused. VRFY answers only those who may send to everybody.
+
+- **`PidFile=FILE`**\
+  Where the number of the server's process is, `/run/sendmail.pid` by default.
+
+Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. One that cannot be reached leaves it to the next. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer, and a host that puts the message off, get it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
 
 ## Aliases
 
@@ -207,18 +283,26 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
   More names of this host, one on each line.
 
 - **`/etc/mail/sendmail.cf`**, **`/etc/mail/authinfo`**\
-  The relay, and how to sign in there.
+  The relay, and how to sign in there. The first has the options of the mail server too.
+
+- **`/etc/mail/relay-domains`**, **`/etc/mail/access`**\
+  Who may send through the mail server.
+
+- **`/var/spool/mqueue`**\
+  The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail.
 
 - **`/var/spool/mqueue-client`**\
-  The queue. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. Their format is that of this command, and files of the original are refused.
+  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. Their format is that of this command, and files of the original are refused.
 
 ## Limits
 
-Refused with an error: the modes `-ba`, `-bd`, `-bD`, `-bh`, `-bH`, `-bP`, `-bs`, and `-bt`, `-N` delay, `-qp`, `-qG`, `-qQ`, the options `-c`, `-d`, `-D`, `-e`, `-M`, `-p`, `-P`, `-Q`, `-s`, `-T`, `-U`, and `-X`, and all other names and letters of `-O` and `-o`.
+Refused with an error: the modes `-ba`, `-bP`, and `-bt`, `-qG`, `-qQ`, the options `-c`, `-d`, `-D`, `-e`, `-M`, `-p`, `-P`, `-Q`, `-s`, `-T`, `-U`, and `-X`, and all other names and letters of `-O` and `-o`.
 
-Mail does not go straight to the mail servers of other domains: a relay has to do that. The host in DS is called itself, and never a mail exchanger of its domain. A relay that starts with TLS, as on port 465, is not reached. Addresses in the message's own fields get a domain and are otherwise sent as written.
+The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable, virtusertable, and genericstable. An address with a character outside ASCII is refused. In `/etc/mail/access`, a recipient with DISCARD loses the message, and the others get it.
 
-A message waits for at most five days, and then the sender gets it back. A report that cannot be delivered goes to postmaster, or to root when nobody has that name. If root refuses it too, the message is tried until it is five days old and then dropped, which the system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is refused, with a report to the sender.
+The host in DS is called itself, and never a mail exchanger of its domain. Addresses in the message's own fields get a domain and are otherwise sent as written.
+
+A message waits for five days unless an option says otherwise, and then the sender gets it back. A report that cannot be delivered goes to postmaster, or to root when nobody has that name. If root refuses it too, the message is tried until that time is over and then dropped, which the system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is refused, with a report to the sender.
 
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
 
@@ -232,6 +316,6 @@ Zero means that every recipient got the message, that the relay took it, or that
 
 ## Related
 
-[mail(1)](mail.md), [cron(8)](cron.md), [logger(1)](logger.md), [syslogd(8)](syslogd.md)
+[mail(1)](mail.md), [cron(8)](cron.md), [inetd(8)](inetd.md), [logger(1)](logger.md), [syslogd(8)](syslogd.md)
 
 [Manual page](../../userland/man/pages/man8/sendmail.8) · [All commands](README.md)
