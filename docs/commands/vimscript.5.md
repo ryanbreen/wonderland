@@ -7,7 +7,7 @@ The script language of [vi(1)](vi.md).
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Description](#description) · [Values](#values) · [Variables](#variables) · [Expressions](#expressions) · [Commands](#commands) · [Functions](#functions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Description](#description) · [Values](#values) · [Variables](#variables) · [Expressions](#expressions) · [Commands](#commands) · [Vim9 script](#vim9-script) · [Functions](#functions) · [Limits](#limits) · [Related](#related)
 
 ## Description
 
@@ -143,6 +143,76 @@ From the weakest to the strongest:
 
 `<sfile>`, `<script>`, `<stack>`, `<slnum>`, and `<sflnum>` in `expand()` and in a command stand for the place that runs now, and `<SID>` in a mapping for the `s:` of its file.
 
+## Vim9 script
+
+A file whose first command is `:vim9script` has the newer language: a comment starts with `#`, a line goes on without a `\` where it cannot end yet, variables have types, and functions of `:def` are checked and made into steps before they run. Its names belong to the file, and other files see only those that it exports. The first error ends the file. The two languages can be mixed in one file and across files.
+
+```
+vim9script
+import './shapes.vim' as shapes
+
+const LIMIT = 10
+var seen: dict<number> = {}
+
+export def Count(words: list<string>, least = 1): list<string>
+  for word in words
+    seen[word] = seen->get(word, 0) + 1
+  endfor
+  return seen->keys()->filter((_, word) => seen[word] >= least)
+enddef
+
+class Point
+  var x: number
+  var y = 0
+  def Far(): bool
+    return this.x > LIMIT
+  enddef
+endclass
+
+echo Count(['a', 'b', 'a'], 2) Point.new(12).Far()
+```
+
+- **`:vim9s[cript] [noclear]`**, **`:vim9[cmd] COMMAND`**, **`:leg[acy] COMMAND`**\
+  Start a file of this language, run one command in it from elsewhere, and run one in the older language. With noclear a file that is read again keeps its names.
+
+- **`:var NAME: TYPE = VALUE`**, **`:final NAME = VALUE`**, **`:cons[t] NAME = VALUE`**\
+  Make a variable, one that always has the same list or other value, and one whose value cannot change either. Without a type it gets that of its value. After that `NAME = VALUE` changes it, without `:let`. `[a, b; rest] = LIST` takes a list apart, and `+=` and the like work as with `:let`. A name ends with the block in `{ }`, the loop, or the function that has it.
+
+- **`bool`**, **`number`**, **`float`**, **`string`**, **`blob`**, **`any`**, **`func`**, **`job`**, **`channel`**, **`list<TYPE>`**, **`dict<TYPE>`**, **`func(TYPE, ?TYPE, ...list<TYPE>): TYPE`**, **`object<NAME>`**\
+  The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. true, false, null, `null_list`, and the like are values.
+
+- **`:def[!] NAME(NAME: TYPE, NAME = VALUE, ...NAME: list<TYPE>): TYPE`**, **`:enddef`**\
+  Make a function. An argument with a value can be left out, or given as v:none. A function in a function sees the variables around it, also after that one ended. `:function` makes one of the older language.
+
+- **`(a, b) => EXPRESSION`**, **`(a: number): string => { COMMANDS }`**\
+  A function without a name.
+
+- **`LIST->NAME(ARGUMENTS)`**, **`LIST->((l) => EXPRESSION)()`**\
+  A call with the value as the first argument.
+
+- **`:exp[ort] def`**, **`var`**, **`final`**, **`const`**, **`class`**, **`interface`**, **`enum`**, **`type`**\
+  Let other files see a name.
+
+- **`:imp[ort] [autoload] "FILE" [as NAME]`**\
+  Read a file once, and have what it exports as `NAME.ITEM`. A name that starts with `./` or `../` is looked for from the file that imports, one that starts with `/` is a whole path, and another one is looked for in the folders import below those of runtimepath. With autoload the file is read when something of it is used first, and other names are looked for in the folders autoload. `<ScriptCmd>` in a mapping sees the names of the file that made it.
+
+- **`:class NAME [extends NAME] [implements NAME`**, **`NAME]`**, **`:endclass`**\
+  Make a class. `:var`, `:final`, and `:const` in it are the variables of its objects, a name with `_` in front can be used only in the class and those that extend it, and one of the others can be changed from outside only with `public`. `static` gives a variable or a function to the class itself. `NAME.new()` makes an object: the class has a `:def` `new()` of its own, or gets one that takes the values of all variables. `this` is the object, and `super` stands for what the class above it has. With `:abstract class`, only classes that extend it have objects. `string()`, `len()`, and `empty()` of an object call functions of these names in it.
+
+- **`:interface NAME`**, **`:endinterface`**\
+  Say which variables and functions a class that implements it has to have.
+
+- **`:enum NAME`**, **`:endenum`**\
+  Make a type with a few values, each with the variables `name` and `ordinal`, and with others and functions as in a class. `NAME.values` is the list of them.
+
+- **`:type NAME = TYPE`**\
+  Give a type a name.
+
+- **`:defc[ompile] [NAME]`**, **`:disa[ssemble] NAME`**\
+  Make functions that no call made yet, to see their errors, and show the steps of one with the lines that they come from. The steps are those of vi, with names of their own.
+
+As in Vim 9.1 of Debian 13, there are no tuples and no generic functions.
+
 ## Functions
 
 ### Texts
@@ -167,7 +237,7 @@ chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filere
 
 ### Functions and variables
 
-call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, has, id, islocked, type, and typename.
+call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, has, id, instanceof, islocked, type, and typename. `exists_compiled` is there in functions of `:def`.
 
 ### Tests of scripts
 
@@ -195,21 +265,20 @@ clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, ge
 
 ## Limits
 
-- Vim9 script is missing: `:vim9script` ends the file with a message, and `:def`, `:vim9cmd`, `:import`, `:class`, and `:enum` are errors.
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, signs, prompts, and balloons: `popup_`, `prop_`, `sign_`, `prompt_`, and `balloon_`; lists of errors, spelling, comparing texts, and sounds: getqflist, setqflist, getloclist, setloclist, spellbadword, spellsuggest, soundfold, diff, `diff_filler`, `diff_hlID`, and `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and arglistid, `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, signs, prompts, and balloons: `popup_`, `prop_`, `sign_`, `prompt_`, and `balloon_`; lists of errors, spelling, comparing texts, and sounds: getqflist, setqflist, getloclist, setloclist, spellbadword, spellsuggest, soundfold, diff, `diff_filler`, `diff_hlID`, and `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and arglistid, `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
 - The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString. There are no rules of a script's own for them: see [vi(1)](vi.md). `hlID()` and `synID()` give other numbers than Vim's.
 - The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.
 - `getcompletion()` offers what vi has, which is less than Vim has among types of files, color schemes, and commands. `getwininfo()` always has 0 for quickfix, loclist, and terminal, and `getmousepos()` knows of no pop-up windows.
 - The marks \`\[ and \`] can be elsewhere than in Vim after `append()` and after lines were copied. The functions about the screen say what was drawn last, and nothing before the first time.
-- A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes. A pattern that would need too long is an error, whatever the option maxmempattern says.
+- A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes, and those of `:def` as deep as 5 MB of memory for calls allow. An expression with more than 200 parts inside each other, and more than 10 loops inside each other in a `:def`, are errors. A pattern that would need too long is an error, whatever the option maxmempattern says.
 - The commands of one line, with the scripts that it runs, can take half of the machine's memory, but no more than 4 GiB, or half of what `ulimit -v` allows. The next command is then the error E342, which no `:catch` takes, and the text stays.
 - `Ctrl-C` can be caught once for each command line that is typed. After the next one the script ends, whatever it catches, so that every script can be stopped.
 - The items of a dictionary come in the order of their keys, where Vim has them in no order that a script can count on.
 - A function that runs for each item of a list cannot make that list longer with a slice, and one that compares for `sort()` or `uniq()` cannot change the list at all: the error is E741 or E742, and the list stays as it was.
 - A letter that `writefile()`, `readfile()`, or `mkdir()` does not know among its flags is the error E475, before the file is opened.
 - b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
-- Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and `typename()` of a function says only that it is one.
+- Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and after a mistake in a class or a function vi says the first one and no more. `typename()` of a function of the older language says only that it is one.
 - An expression in the status line can only read.
 - When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.
 
