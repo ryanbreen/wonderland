@@ -773,7 +773,7 @@ impl<'a> Compiler<'a> {
         }
         let signature = Rc::new(signature);
         let def = Rc::new(Def {
-            name: name.to_vec(),
+            name: name.into(),
             short: name.to_vec(),
 
             signature: RefCell::new(signature.clone()),
@@ -830,8 +830,9 @@ impl Editor {
         }
         def.state.replace(State::Starts);
         self.sources.push(Source {
+            name: def.name.clone(),
             function: true,
-            ..Source::other(&def.name)
+            ..Source::default()
         });
         let script = std::mem::replace(&mut self.script, def.scope.script);
         let before = self.speak(Some(def.scope.clone()));

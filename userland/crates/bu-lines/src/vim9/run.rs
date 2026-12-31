@@ -2,7 +2,7 @@
 //! a look at any text.
 use super::{
     builtins,
-    classes::First,
+    classes::{Field, First},
     code::{
         Closure, Code, Def, Expr, Found, Goal, Order, Part, Says, State, Step, Target, Try, What,
     },
@@ -45,7 +45,9 @@ pub(crate) struct Held {
     cell_base: usize,
     outer: Option<Rc<[Slot]>>,
     given: Option<Value>,
+    /// What :defer keeps, and where that of this function starts.
     deferred: Vec<(Value, Vec<Value>)>,
+    deferred_base: usize,
     pub scope: Rc<Scope>,
     /// Whether a command of a script runs, and not one of a function.
     pub loose: bool,
@@ -1024,30 +1026,38 @@ impl<'a> Machine<'a> {
         maker: Option<&Rc<Def>>,
         given: &[Expr],
     ) -> Result<Value> {
-        let given = self.all(given)?;
-        self.made_of(class, maker, given, true)
+        let given = match maker {
+            // Nobody can tell whether the object or the arguments are there first.
+            Some(_) if !class.fields.borrow().iter().any(Field::runs) => Given::Codes(given),
+            _ => Given::Ready(self.all(given)?),
+        };
+        self.made_of(class, maker, given)
     }
-    /// The same with values, and whether the compiler checked those that a method gets.
+    /// The same with other arguments.
     pub fn made_of(
         &mut self,
         class: &Rc<super::Class>,
         maker: Option<&Rc<Def>>,
-        given: Vec<Value>,
-        checked: bool,
+        given: Given,
     ) -> Result<Value> {
         let fields = class.fields.borrow().clone();
-        let firsts = fields.iter().map(|field| field.kind.first());
+        let firsts = fields.iter().map(|field| match field.plain() {
+            Some(first) => first.clone(),
+            None => field.kind.first(),
+        });
         let object = super::Object::new(class, firsts.collect());
-
         let value = Value::Object(Some(object.clone()));
-        let (mut values, given) = match maker {
-            Some(_) => (Vec::new(), given),
-            None => (given, Vec::new()),
+        let (mut values, given) = match (maker, given) {
+            (None, Given::Values(values) | Given::Ready(values)) => (values, None),
+            (_, given) => (Vec::new(), Some(given)),
         };
         let mut values = values.drain(..);
         for (place, field) in fields.iter().enumerate() {
             let own = values.next();
             let own = own.filter(|own| !matches!(own, Value::Special(Special::None)));
+            if own.is_none() && field.plain().is_some() {
+                continue;
+            }
             // The first value is worked out though a call gives another one.
             let first = match &field.first {
                 Some(First::Value(first)) => Some(again(first)),
@@ -1063,16 +1073,8 @@ impl<'a> Machine<'a> {
             // This function has it twice.
             drop(object.put(place, new, 2));
         }
-        if let Some(maker) = maker {
-            self.call_def(
-                maker,
-                None,
-                Some(value.clone()),
-                match checked {
-                    true => Given::Ready(given),
-                    false => Given::Values(given),
-                },
-            )?;
+        if let Some((maker, given)) = maker.zip(given) {
+            self.call_def(maker, None, Some(value.clone()), given)?;
         }
         object.young.set(false);
         Ok(value)
@@ -1216,9 +1218,8 @@ struct Around {
     cell_base: usize,
     cells: usize,
     outer: Option<Rc<[Slot]>>,
-    given: Option<Value>,
     loose: bool,
-    deferred: Vec<(Value, Vec<Value>)>,
+    deferred: usize,
     scope: Option<(Rc<Scope>, usize)>,
 }
 
@@ -1284,22 +1285,28 @@ impl Machine<'_> {
             return Err(DEEP);
         }
         let base = self.own.stack.len();
-        let pushed = self.push_all(def, this, given);
-        if let Err(error) = pushed {
-            self.own.stack.truncate(base);
-            return Err(error);
+        let there = match self.push_all(def, this, given) {
+            Ok(()) => self.own.stack.len() - base,
+            Err(error) => {
+                self.own.stack.truncate(base);
+                return Err(error);
+            }
+        };
+        for _ in there..code.slots {
+            self.own.stack.push(Number(0));
         }
-        let count = pushed?;
-        let first = usize::from(super::members::has_object(def));
-        self.own
-            .stack
-            .resize(base + code.slots.max(first + count), Number(0));
-        let mut name = self.editor.nine.names.pop().unwrap_or_default();
-        name.extend_from_slice(&def.name);
+        // Many methods and lambdas do nothing but give a value.
+        let alone = match &code.steps[..] {
+            [Step {
+                row,
+                what: What::Return(Some(value)),
+            }] if code.cells == 0 && code.usual.is_empty() => Some((*row, value)),
+            _ => None,
+        };
         self.editor.sources.push(Source {
-            name,
+            name: def.name.clone(),
             file: None,
-            row: 0,
+            row: alone.map_or(0, |(row, _)| row as usize),
             function: true,
         });
         self.editor.nine.depth += 1;
@@ -1308,42 +1315,57 @@ impl Machine<'_> {
             cell_base: std::mem::replace(&mut self.own.cell_base, self.own.cells.len()),
             cells: self.own.cells.len(),
             outer: std::mem::replace(&mut self.own.outer, outer),
-            given: self.own.given.take(),
             loose: std::mem::replace(&mut self.own.loose, false),
-            deferred: std::mem::take(&mut self.own.deferred),
+            deferred: std::mem::replace(&mut self.own.deferred_base, self.own.deferred.len()),
             scope: self.enter_scope(&def.scope),
         };
         let failed = std::mem::take(&mut self.own.failed);
-        let mut result = self.body(def, &code, first + count);
+        let mut result = match alone {
+            Some((_, value)) => self.value(value),
+            None => {
+                let before = self.own.given.take();
+                let result = self.body(&code, there);
+                let given = std::mem::replace(&mut self.own.given, before);
+                result.map(|()| given.unwrap_or(Number(0)))
+            }
+        };
         if std::mem::replace(&mut self.own.failed, failed) && result.is_ok() {
             result = Err(ALREADY);
         }
         let result = result.map_err(|error| self.editor.fail_def(error, b"", false, self.out));
-        if !self.own.deferred.is_empty() {
+        if self.own.deferred.len() > self.own.deferred_base {
             self.run_deferred();
         }
-        let value = self.own.given.take();
         self.leave_scope(around.scope);
         self.own.stack.truncate(base);
         self.own.cells.truncate(around.cells);
         (self.own.base, self.own.cell_base) = (around.base, around.cell_base);
-        (self.own.outer, self.own.given) = (around.outer, around.given);
-        (self.own.loose, self.own.deferred) = (around.loose, around.deferred);
+        self.own.outer = around.outer;
+        (self.own.loose, self.own.deferred_base) = (around.loose, around.deferred);
         self.editor.nine.depth -= 1;
-        if let Some(Source { mut name, .. }) = self.editor.sources.pop() {
-            name.clear();
-            self.editor.nine.names.push(name);
-        }
-        result?;
-        Ok(value.unwrap_or(Number(0)))
+        self.editor.sources.pop();
+        result
     }
-    /// Put the arguments of a call on the stack. Returns how many places they take.
-    fn push_all(&mut self, def: &Rc<Def>, this: Option<Value>, given: Given) -> Result<usize> {
-        let signature = def.signature.borrow().clone();
-        let most = signature.params.len();
+    /// Put the arguments of a call on the stack, behind the object that it is for.
+    fn push_all(&mut self, def: &Rc<Def>, this: Option<Value>, given: Given) -> Result<()> {
         if super::members::has_object(def) {
             self.own.stack.push(this.unwrap_or(Value::Object(None)));
         }
+        if let Given::Codes(codes) = &given {
+            let signature = def.signature.borrow();
+            let most = signature.params.len();
+            let fits = !signature.rest && (signature.least..=most).contains(&codes.len());
+            drop(signature);
+            if fits {
+                for code in *codes {
+                    let value = self.value(code)?;
+                    self.own.stack.push(value);
+                }
+                return Ok(());
+            }
+        }
+        let signature = def.signature();
+        let most = signature.params.len();
         let first = self.own.stack.len();
         let (checks, count) = match &given {
             Given::Codes(codes) => (false, codes.len()),
@@ -1352,7 +1374,7 @@ impl Machine<'_> {
             Given::Ready(values) => (false, values.len()),
         };
         if count < signature.least || count > most && !signature.rest {
-            return self.count(def, count, signature.least, most).map(|()| 0);
+            return self.count(def, count, signature.least, most);
         }
         match given {
             Given::Codes(codes) | Given::Checked(codes) => {
@@ -1392,10 +1414,10 @@ impl Machine<'_> {
             }
             self.own.stack.push(Value::List(list));
         }
-
-        Ok(self.own.stack.len() - first)
+        Ok(())
     }
-    fn body(&mut self, def: &Def, code: &Code, there: usize) -> Result<()> {
+    /// Run a function, of whose variables that many have a value.
+    fn body(&mut self, code: &Code, there: usize) -> Result<()> {
         for _ in 0..code.cells {
             self.own.cells.push(Rc::new(RefCell::new(Number(0))));
         }
@@ -1411,7 +1433,6 @@ impl Machine<'_> {
             }
         }
         self.share(code);
-        let _ = def;
         self.steps(&code.steps).map(drop)
     }
     /// Copy the parameters that functions in this one use to where those find them.
@@ -1425,7 +1446,10 @@ impl Machine<'_> {
     fn run_deferred(&mut self) {
         let thrown = self.editor.thrown.take();
         let detail = std::mem::take(&mut self.editor.detail);
-        while let Some((callee, given)) = self.own.deferred.pop() {
+        while self.own.deferred.len() > self.own.deferred_base {
+            let Some((callee, given)) = self.own.deferred.pop() else {
+                break;
+            };
             let result = self.outside(|editor, out| editor.call_value(&callee, given, out));
             if let Err(error) = result {
                 if error != THROWN {
@@ -1462,6 +1486,17 @@ impl Machine<'_> {
                     return Ok(Flow::Next);
                 }
                 let value = self.value(code)?;
+                if let (Target::Field(of, field), None, false) =
+                    (&goal.target, &goal.check, self.own.loose)
+                {
+                    if let Expr::Local(at) = **of {
+                        if let Value::Object(Some(object)) = self.local(at) {
+                            // Those that make it have it twice, and the method has it.
+                            drop(object.put(*field, value, 3));
+                            return Ok(Flow::Next);
+                        }
+                    }
+                }
                 self.set(goal, value)?;
             }
             What::Declare(at, code) => {

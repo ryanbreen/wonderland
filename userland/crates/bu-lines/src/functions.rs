@@ -1701,7 +1701,7 @@ impl Editor {
     /// Whether a function is one of those that run.
     fn runs(&self, name: &[u8]) -> bool {
         let mut sources = self.sources.iter();
-        sources.any(|source| source.function && source.name == name)
+        sources.any(|source| source.function && *source.name == *name)
     }
     pub(crate) fn delete_function(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let force = args.starts_with(b"!");

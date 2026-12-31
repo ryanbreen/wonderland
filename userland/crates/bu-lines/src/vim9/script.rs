@@ -824,7 +824,7 @@ impl Compiler<'_> {
             return self.fail("E1057: Missing :enddef");
         }
         Ok(Rc::new(Def {
-            name: name.to_vec(),
+            name: name.into(),
             short: short.to_vec(),
 
             signature: RefCell::new(Rc::new(signature)),

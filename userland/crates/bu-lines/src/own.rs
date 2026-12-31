@@ -141,7 +141,7 @@ impl Editor {
             function: Vec::new(),
             command: Vec::new(),
             script: Some(self.script),
-            from: from.map_or(Vec::new(), |source| source.name.clone()),
+            from: from.map_or(Vec::new(), |source| source.name.to_vec()),
             reading: self.reading,
         };
         let mut s = args.trim_ascii_start();

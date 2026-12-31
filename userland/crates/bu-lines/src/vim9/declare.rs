@@ -803,7 +803,7 @@ impl Compiler<'_> {
             ]
             .concat();
             let def = Def {
-                name,
+                name: name.into(),
                 short: b"new".to_vec(),
                 signature: RefCell::new(Rc::new(Signature {
                     params: Vec::new(),
@@ -898,7 +898,7 @@ impl Compiler<'_> {
             }
             let mut machine = Machine::loose(self.editor, self.out, &self.scope);
             let maker = maker.as_ref().map(|maker| &maker.def);
-            let made = machine.made_of(class, maker, given, false);
+            let made = machine.made_of(class, maker, super::run::Given::Values(given));
             machine.end();
             let value = made?;
             if let Value::Object(Some(object)) = &value {

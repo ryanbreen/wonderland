@@ -35,6 +35,23 @@ pub(crate) struct Field {
     pub fixed: bool,
     pub first: Option<First>,
 }
+impl Field {
+    /// The first value, where that is one that all objects can have as it is.
+    pub fn plain(&self) -> Option<&Value> {
+        let Some(First::Value(first)) = &self.first else {
+            return None;
+        };
+        let fits = matches!(
+            (&self.kind, first),
+            (Type::Number, Value::Number(_)) | (Type::Object(_), Value::Object(None))
+        );
+        fits.then_some(first)
+    }
+    /// Whether a method of the script gives the first value.
+    pub fn runs(&self) -> bool {
+        matches!(self.first, Some(First::Code(_)))
+    }
+}
 /// What a variable of an object has at the start.
 #[derive(Clone, Debug)]
 pub(crate) enum First {

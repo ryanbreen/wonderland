@@ -1980,7 +1980,7 @@ impl Editor {
         let early = self
             .sources
             .first()
-            .is_some_and(|source| source.name == super::startup::BEFORE);
+            .is_some_and(|source| *source.name == *super::startup::BEFORE);
         let line = |name: &[u8]| (Link::Line, name.to_vec(), 0);
         let mut steps = Vec::new();
         // The errors of the start have the short name of the user's file.
@@ -1996,10 +1996,10 @@ impl Editor {
                 .windows(14)
                 .any(|part| part == b" Autocommands ");
             steps.push(match &source.file {
-                _ if source.function => (Link::Function, source.name.clone(), source.row),
-                Some(_) if short && !event => (Link::File, source.name.clone(), source.row),
+                _ if source.function => (Link::Function, source.name.to_vec(), source.row),
+                Some(_) if short && !event => (Link::File, source.name.to_vec(), source.row),
                 Some(file) if !event => (Link::File, file.clone(), source.row),
-                _ => (Link::Line, source.name.clone(), source.row),
+                _ => (Link::Line, source.name.to_vec(), source.row),
             });
         }
         let mut place = Vec::new();

@@ -842,7 +842,7 @@ impl Editor {
         self.fire("SourcePre", path, out)?;
         let mut source = Source::file(path, Path::new(OsStr::from_bytes(path)));
         if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
-            source.name.clone_from(whole);
+            source.name = whole[..].into();
         }
         self.run_lines(source, text, 1, input, out)?;
         self.fire("SourcePost", path, out)
@@ -853,7 +853,7 @@ impl Editor {
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Source {
     /// What errors call it.
-    pub name: Vec<u8>,
+    pub name: Rc<[u8]>,
     /// Its whole name, if it is a file. That of an event's command is the file that has it.
     pub file: Option<Vec<u8>>,
     /// The line that runs.
@@ -873,7 +873,7 @@ impl Source {
     /// One that is no file.
     pub(crate) fn other(name: &[u8]) -> Self {
         Self {
-            name: name.to_vec(),
+            name: name.into(),
             ..Self::default()
         }
     }

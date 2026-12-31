@@ -275,7 +275,7 @@ pub(crate) enum State {
 #[derive(Debug)]
 pub(crate) struct Def {
     /// The name that messages have, and the one that a script gave it.
-    pub name: Vec<u8>,
+    pub name: Rc<[u8]>,
     pub short: Vec<u8>,
 
     pub signature: RefCell<Rc<Signature>>,

@@ -60,8 +60,6 @@ pub(crate) struct Nine {
     parked: Option<run::Parked>,
     /// The room of functions that ended, for the next ones.
     spare: Vec<run::Held>,
-    /// The room of the names of such functions.
-    names: Vec<Vec<u8>>,
     /// Where the room for calls starts.
     floor: Floor,
     /// How deep functions call each other, and how deep they did without a look at the option.
@@ -142,7 +140,7 @@ fn function_of(def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Rc<Func
 fn value_of(def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
     Value::Function(Rc::new(Callee {
         boxed: false,
-        name: def.name.clone(),
+        name: def.name.to_vec(),
         function: Some(function_of(def, outer, this)),
         given: Vec::new(),
         own: None,
@@ -313,7 +311,7 @@ impl Editor {
             return None;
         }
         if let Some(Entry::Function(def)) = scope.find(name) {
-            return Some(def.name.clone());
+            return Some(def.name.to_vec());
         }
         let own = [format!("<SNR>{}_", scope.script).as_bytes(), name].concat();
         self.functions.contains_key(&own).then_some(own)
