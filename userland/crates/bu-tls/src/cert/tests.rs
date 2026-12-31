@@ -382,7 +382,7 @@ fn rsa_signatures_rfc7520() {
         ),
         (
             "eyJhbGciOiJQUzM4NCIsImtpZCI6ImJpbGJvLmJhZ2dpbnNAaG9iYml0b24uZXhhbXBsZSJ9.",
-            Algorithm::Pss(384),
+            Algorithm::Pss(Terms::usual(384)),
             pss,
         ),
     ] {
@@ -553,6 +553,7 @@ fn one_name_for_two() {
             lists: super::examine::Lists::None,
             now: Some(now),
             partial: false,
+            whole: true,
             depth: None,
             level: 0,
             purpose: None,
@@ -575,7 +576,7 @@ fn keys_of_every_kind() {
     let every: Vec<&str> = text
         .split_inclusive("-----END PRIVATE KEY-----\n")
         .collect();
-    let schemes: [(&[u16], &[u16]); 7] = [
+    let schemes: [(&[u16], &[u16]); 8] = [
         (&[0x807], &[0x807]),
         (&[0x808], &[0x808]),
         (&[0x603], &[0x303, 0x403, 0x503, 0x603]),
@@ -586,6 +587,7 @@ fn keys_of_every_kind() {
         ),
         (&[0x809, 0x80a, 0x80b], &[0x809, 0x80a, 0x80b]),
         (&[0x80a], &[0x80a]),
+        (&[0x904], &[]),
     ];
     assert_eq!(every.len(), schemes.len());
     for (at, (text, schemes)) in every.iter().zip(schemes).enumerate() {
@@ -663,4 +665,27 @@ fn questions_to_a_responder() {
     forged[last] ^= 1;
     assert_eq!(read(&forged, true).0, Status::Unsigned);
     assert_eq!(read(&forged, false), (Status::Good, Some(true)));
+}
+
+/// A scheme for keys for RSASSA-PSS alone fixes the digest, that of the mask, and the salt, so a key
+/// with other limits has none (RFC 8446 section 4.2.3).
+#[test]
+fn schemes_of_limited_keys() {
+    let schemes = |only: Option<Terms>| -> Vec<u16> {
+        let key = Key::Pss(&[1; 256], &[1, 0, 1], only);
+        let all = [true, false].map(|modern| {
+            let fits = |scheme: &u16| fitting(*scheme, &key, modern).is_some();
+            (0..=u16::MAX).filter(fits).collect::<Vec<_>>()
+        });
+        assert_eq!(all[0], all[1]);
+        all[0].clone()
+    };
+    let usual = Terms::usual(256);
+    assert_eq!(schemes(None), [0x809, 0x80a, 0x80b]);
+    assert_eq!(schemes(Some(usual)), [0x809]);
+    assert_eq!(schemes(Some(Terms { salt: 20, ..usual })), [0x809]);
+    assert_eq!(schemes(Some(Terms { salt: 33, ..usual })), []);
+    assert_eq!(schemes(Some(Terms { mask: 160, ..usual })), []);
+    assert_eq!(schemes(Some(Terms { mask: 384, ..usual })), []);
+    assert_eq!(schemes(Some(Terms::LEFT_OUT)), []);
 }

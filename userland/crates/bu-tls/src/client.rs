@@ -178,6 +178,9 @@ pub struct Settings<'a> {
     pub status: bool,
     /// Take this up again if the server still knows it.
     pub session: Option<&'a Session>,
+    /// Say that a ticket of TLS 1.2 is welcome too (RFC 5077), which lets a server that keeps
+    /// nothing go on with a session.
+    pub tickets: bool,
     /// What a session that allows it sends ahead of the handshake, where
     /// someone could send it once more (RFC 8446 section 8). The server need not
     /// take it, which `Client::early` tells.
@@ -240,6 +243,7 @@ impl Default for Settings<'_> {
             depth: None,
             status: false,
             session: None,
+            tickets: false,
             early: None,
             watch: None,
             keys: None,
@@ -620,9 +624,11 @@ impl<S: Read + Write> Client<S> {
             group,
             secret: keys.resumption(&hs.log),
             name: Vec::new(),
+            ticket: Vec::new(),
             mask: 0,
             life: Default::default(),
             since: Instant::now(),
+            past: Default::default(),
             early: 0,
             extended: true,
             protocol,

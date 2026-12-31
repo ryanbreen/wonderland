@@ -99,6 +99,7 @@ impl Key {
             | Private::Exchange(_)
             | Private::Longer(_)
             | Private::Field(_)
+            | Private::Pss(..)
             | Private::Quantum(_) => return None,
             Private::Curve(name, own) => {
                 let kinds = [Kind::P256, Kind::P384, Kind::P521];
@@ -232,9 +233,7 @@ impl Key {
                     public.string().ok()?;
                     out.extend(public.0);
                 }
-                let mut secret = own.secret();
-                out.integer(&secret);
-                bu_sys::wipe(&mut secret);
+                out.integer(&own.secret().0);
             }
             Private::Rsa(own) => {
                 let parts = own.parts()?;
@@ -249,6 +248,7 @@ impl Key {
             Private::Exchange(_)
             | Private::Longer(_)
             | Private::Field(_)
+            | Private::Pss(..)
             | Private::Quantum(_) => return None,
         }
         Some(out)

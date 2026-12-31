@@ -19,6 +19,11 @@ fixture for each kind of work, again of our own and made with Debian's command:
 | `stamps.json` | An authority for times, its settings, requests, and answers |
 | `groups.json`, `kem.json`, `quantum.json` | Keys of DH and DSA, X448, RSA, ML-KEM, ML-DSA, and SLH-DSA |
 | `folder.json` | Folders of certificates and lists, with links that are right, old, and dead |
+| `whole.json`, `few.json` | Certificates with Ed25519, Ed448, X25519, and ML-DSA, messages that they signed, and one whose own signature is wrong |
+| `pss.json`, `sm2.json` | Keys for RSA-PSS alone and for SM2, their certificates, and signatures |
+| `session.json` | Sessions of TLS 1.2 and 1.3, one of them with a certificate that is not trusted |
+| `srp.json` | Files with verifiers of passwords, and their settings |
+| `cmp.json`, `cmpfiles.json` | An authority for `cmp` with its settings, and the messages of several transactions with Debian's command on both sides |
 | `unfit.json` | Parameters that make no group, a digest that is too short for its name, and a file with the name of a link |
 
 | Cases | What they hold |
@@ -47,13 +52,19 @@ fixture for each kind of work, again of our own and made with Debian's command:
 | `next-*` | A block that is damaged, or that the password does not open, ahead of one that holds |
 | `last-*`, `names-*` | Options that exclude each other, and several names of ciphers and digests |
 | `trust-*` | Which authorities count |
+| `pss-*`, `sm2-*` | Keys for RSA-PSS alone with their limits, and keys, certificates, signatures, and sealed text of SM2 |
+| `sess-*` | What a file with a session says |
+| `whole-*`, `check-itself*` | Messages by keys other than RSA and EC, and the signature of a root |
+| `srp-*` | The file of verifiers: names that come, change, and go |
+| `cmp-*` | Asking for certificates, keys, revocations, and lists, each with the server in the same program or with messages from files, and what is refused |
+| `engine*`, `errstr*`, `fips-*`, `skeyutl*` | The commands around modules, with nothing loaded, and the numbers of errors |
 | `nothing`, `help*`, `unknown-*`, `not-built`, `speed` | Mistakes, and what is not here |
 
 Signatures with fixed bytes are RSA with PKCS #1 v1.5, Ed25519, and those of ML-DSA and SLH-DSA that
 are asked for without chance. For what is random (new keys, ECDSA, PSS, salts, and serial numbers) the cases hold what does not change, such as a signature of
 the reference that is checked here.
 
-186 cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
+232 cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
 the reference ends them with lines that name a thread and a place in its source, which are left out.
 The others are lists where the reference has more digests, ciphers, and curves, its version, a
 damaged Base64 text, which is a mistake here, and rules of our own: an output file keeps its old content

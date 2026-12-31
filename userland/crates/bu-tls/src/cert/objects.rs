@@ -5,7 +5,7 @@
 use std::sync::RwLock;
 
 /// The number, the short name, and the long name of each.
-pub const OBJECTS: [(&str, &str, &str); 690] = [
+pub const OBJECTS: [(&str, &str, &str); 695] = [
     ("0.3.4401.5.3.1.9.1", "CAMELLIA-128-ECB", "camellia-128-ecb"),
     ("0.3.4401.5.3.1.9.3", "CAMELLIA-128-OFB", "camellia-128-ofb"),
     ("0.3.4401.5.3.1.9.4", "CAMELLIA-128-CFB", "camellia-128-cfb"),
@@ -32,6 +32,7 @@ pub const OBJECTS: [(&str, &str, &str); 690] = [
     ("0.9.2342.19200300.100.1.5", "favouriteDrink", "favouriteDrink"),
     ("0.9.2342.19200300.100.1.25", "DC", "domainComponent"),
     ("0.9.2342.19200300.100.1.43", "friendlyCountryName", "friendlyCountryName"),
+    ("1.2.156.10197.1.301", "SM2", "sm2"),
     ("1.2.156.10197.1.401", "SM3", "sm3"),
     ("1.2.156.10197.1.501", "SM2-SM3", "SM2-with-SM3"),
     ("1.2.392.200011.61.1.1.1.2", "CAMELLIA-128-CBC", "camellia-128-cbc"),
@@ -251,6 +252,10 @@ pub const OBJECTS: [(&str, &str, &str); 690] = [
     ("1.3.6.1.4.1.311.60.2.1.1", "jurisdictionL", "jurisdictionLocalityName"),
     ("1.3.6.1.4.1.311.60.2.1.2", "jurisdictionST", "jurisdictionStateOrProvinceName"),
     ("1.3.6.1.4.1.311.60.2.1.3", "jurisdictionC", "jurisdictionCountryName"),
+    ("1.3.6.1.4.1.1722.12.2.1", "BLAKE2BMAC", "blake2bmac"),
+    ("1.3.6.1.4.1.1722.12.2.1.16", "BLAKE2b512", "blake2b512"),
+    ("1.3.6.1.4.1.1722.12.2.2", "BLAKE2SMAC", "blake2smac"),
+    ("1.3.6.1.4.1.1722.12.2.2.8", "BLAKE2s256", "blake2s256"),
     ("1.3.6.1.4.1.11129.2.4.2", "ct_precert_scts", "CT Precertificate SCTs"),
     ("1.3.6.1.4.1.11129.2.4.3", "ct_precert_poison", "CT Precertificate Poison"),
     ("1.3.6.1.4.1.11129.2.4.4", "ct_precert_signer", "CT Precertificate Signer"),

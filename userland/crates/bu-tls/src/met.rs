@@ -35,7 +35,7 @@ impl Met {
             Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
             Some(0x807) => "ED25519",
             Some(0x808) => "ED448",
-            Some(_) => "rsaEncryption",
+            Some(own) => lattice::name(own).unwrap_or("rsaEncryption"),
             None => "UNDEF",
         };
         (suite, names::group(self.session.group), kind)
@@ -52,6 +52,12 @@ impl Met {
     /// What the server said when it asked for a certificate, if it did.
     pub fn asked(&self) -> Option<&Asked> {
         self.asked.as_ref()
+    }
+    /// The session of TLS up to 1.2, if the server keeps it or gave a ticket for it. Those of TLS
+    /// 1.3 come later, and `Watch::session` hears of them.
+    pub fn session(&self) -> Option<&Session> {
+        let own = &self.session;
+        (own.version < Version::Tls13 && !own.name.is_empty()).then_some(own)
     }
     /// The number of the session, which TLS 1.3 does not have, and whether its secret is bound
     /// to the whole handshake (RFC 7627).

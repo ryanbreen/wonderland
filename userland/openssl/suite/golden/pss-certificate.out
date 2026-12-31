@@ -1,0 +1,55 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            6b:38:41:27:e4:f2:2a:e4:34:94:aa:fc:6e:61:bb:65:4a:b6:58:61
+        Signature Algorithm: rsassaPss        
+        Hash Algorithm: sha384
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x14 (default)
+        Trailer Field: 0x01 (default)
+        Issuer: CN=Limits
+        Validity
+            Not Before: Dec 31 03:16:46 2026 GMT
+            Not After : Dec  7 03:16:46 2126 GMT
+        Subject: CN=Limits
+        Subject Public Key Info:
+            Public Key Algorithm: rsassaPss
+                Public-Key: (1024 bit)
+                Modulus:
+                    00:c1:4e:70:cb:43:92:d4:c9:88:72:f8:43:a3:91:
+                    c4:1b:83:91:b6:0e:c5:f5:32:53:f7:ec:1c:eb:81:
+                    8e:08:fd:a4:13:50:d8:e2:ec:49:fb:7f:80:51:b4:
+                    d1:f2:bf:32:c6:84:f5:01:61:97:9e:92:83:c4:33:
+                    81:cf:23:de:53:89:3f:da:06:fe:df:2e:d6:25:d9:
+                    d6:68:ff:19:af:c5:40:1a:97:47:94:16:bd:95:89:
+                    ce:d0:08:1a:3d:95:e9:f3:50:f1:e5:87:9c:31:be:
+                    8d:4f:a8:99:98:5e:24:82:12:e1:ed:3d:69:38:1d:
+                    0e:e1:a6:8b:4a:2b:ff:19:61
+                Exponent: 65537 (0x10001)
+                PSS parameter restrictions:
+                  Hash Algorithm: SHA2-384
+                  Mask Algorithm: MGF1 with SHA2-256
+                  Minimum Salt Length: 20 (default)
+                  Trailer Field: 0x1 (default)
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                DE:62:E9:E3:D3:52:CC:65:D9:8A:CF:68:7C:41:2D:7A:CE:2F:AF:AF
+            X509v3 Authority Key Identifier: 
+                DE:62:E9:E3:D3:52:CC:65:D9:8A:CF:68:7C:41:2D:7A:CE:2F:AF:AF
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha384
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x14 (default)
+        Trailer Field: 0x01 (default)
+        94:63:39:a0:12:23:09:14:7a:e1:93:76:1f:96:3b:42:f0:11:
+        3c:c2:1c:6d:4b:04:b5:ba:ca:e3:d1:67:3b:11:22:bd:9d:3b:
+        0d:05:e5:73:0d:d2:1b:b4:f1:ed:60:c0:f3:2a:94:18:12:84:
+        86:fa:aa:80:b3:ed:19:53:5a:ad:f6:e7:ac:fb:e2:c5:95:15:
+        6f:35:03:6f:b4:af:b7:82:56:02:d1:49:96:bb:5d:b0:c5:22:
+        24:99:2d:96:26:0d:f8:08:5a:69:86:3a:78:fa:98:cb:1b:12:
+        05:79:5d:50:a5:d2:cb:7c:a7:95:35:ef:86:8c:b0:62:46:c0:
+        9c:51

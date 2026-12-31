@@ -1,0 +1,44 @@
+primary:
+  SEED-SRC @ default
+  state = ready
+public:
+  SEED-SRC @ default
+  state = ready
+private:
+  SEED-SRC @ default
+  state = ready
+
+Provided RNGs and seed sources:
+  SEED-SRC @ default
+
+ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:ecdsa_sha224:ecdsa_brainpoolP256r1tls13_sha256:ecdsa_brainpoolP384r1tls13_sha384:ecdsa_brainpoolP512r1tls13_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512:rsa_pkcs1_sha224:mldsa44:mldsa65:mldsa87
+
+secp256r1:secp384r1:secp521r1:x25519:x448
+
+Providers:
+  default
+    name: Wonderland
+    version: 3.5.0
+    status: active
+
+Disabled algorithms:
+ARIA
+BF
+BROTLI
+CAST
+DTLS
+IDEA
+MD2
+MD4
+MDC2
+QUIC
+RC2
+RC4
+RC5
+SCTP
+SEED
+SM4
+SSL3
+WHIRLPOOL
+ZLIB
+ZSTD

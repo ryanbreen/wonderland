@@ -118,6 +118,8 @@ pub enum Flaw {
 }
 /// The most bits of a prime that a key here can have.
 pub const MOST: usize = 10_000;
+/// The fewest bits of the order of a generator, as DSA has always had them (FIPS 186-4 section 4.2).
+const LEAST_ORDER: usize = 160;
 
 /// The bits of a number without zeros in front.
 pub fn bits(own: &[u8]) -> usize {
@@ -269,7 +271,8 @@ impl Group {
         })
     }
     /// What is wrong with a group so that no key can be made in it. Without an order that is less
-    /// than the above: nothing tells how many numbers the generator makes.
+    /// than the above: nothing tells how many numbers the generator makes, but for one whose order
+    /// has no large factor.
     pub fn unfit(&self) -> Option<Flaw> {
         if self.name().is_some() {
             return None;
@@ -285,10 +288,16 @@ impl Group {
         if !inside(&self.p, &self.g) {
             return Some(Flaw::Generator);
         }
-        if self.q.is_empty() {
-            return None;
-        }
         let less = number(&self.p).sub(&Natural::from(1u64));
+        if self.q.is_empty() {
+            let small = bytes(&smooth(&less));
+            let last = dh::public_power(&self.p, &self.g, &small);
+            return (number(&last) == Natural::from(1u64)).then_some(Flaw::Generator);
+        }
+        // Finding a private number takes as many steps as the root of the order.
+        if bits(&self.q) < LEAST_ORDER {
+            return Some(Flaw::Order);
+        }
         if !prime(&self.q) || !less.div_rem(&number(&self.q)).1.is_zero() {
             return Some(Flaw::Order);
         }
@@ -376,6 +385,22 @@ impl Group {
         });
         Ok(Some(own))
     }
+}
+/// The part of an even number whose prime factors are all below 2^13.
+fn smooth(own: &Natural) -> Natural {
+    let mut rest = own.clone();
+    let mut out = Natural::from(1u64);
+    let small = small_primes().into_iter().flat_map(|(_, own)| own);
+    for prime in [2].into_iter().chain(small).map(Natural::from) {
+        loop {
+            let (next, over) = rest.div_rem(&prime);
+            if !over.is_zero() {
+                break;
+            }
+            (rest, out) = (next, out.mul(&prime));
+        }
+    }
+    out
 }
 /// How a group is made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -617,6 +642,10 @@ impl Group {
     /// Whether a public number is in the part of the group that the generator makes, as far as that
     /// is known.
     fn has(&self, y: &[u8]) -> bool {
+        let (p, q) = (number(&self.p), number(&self.q));
+        if q.shl(1).add(&Natural::from(1u64)) == p {
+            return dh::is_square(&self.p, y);
+        }
         self.q.is_empty() || number(&dh::public_power(&self.p, y, &self.q)) == Natural::from(1u64)
     }
     /// The parameters and the number of a public key, from the two parts of its
@@ -815,5 +844,47 @@ fn new_groups() {
             changes[at](&mut own);
         }
         assert!(Own::new(own, None).unwrap().is_none(), "{at}");
+    }
+}
+/// A generator that makes only a few numbers, with its order beside it and without.
+#[test]
+fn groups_that_are_too_small() {
+    // The prime less one is a multiple of 2, 3, 5, 7, 11, 13, and 8191, and of a large prime.
+    let one = Natural::from(1u64);
+    let small = [2, 3, 5, 7, 11, 13, 8191u64];
+    let factor = small.iter().fold(one.clone(), |all, own| all.mul(&(*own).into()));
+    let own = Making {
+        seed: Some([vec![0; 31], vec![40]].concat()),
+        index: Some(1),
+        ..Making::default()
+    };
+    let known = Group::ordered(Kind::Dsa, 2048, 224, &own, &mut |_| {});
+    let large = number(&known.unwrap().unwrap().q);
+    let mut times = one.shl(600);
+    let p = loop {
+        times = times.add(&one);
+        let p = large.mul(&factor).mul(&times).add(&one);
+        if is_prime(&bytes(&p)) == Some(true) {
+            break p;
+        }
+    };
+    let less = p.sub(&one);
+    // What makes only as many numbers as `order` says.
+    let made = |order: &Natural| {
+        let most = bytes(&less.div_rem(order).0);
+        let mut all = (2..200u8).map(|base| dh::public_power(&bytes(&p), &[base], &most));
+        bytes(&number(&all.find(|own| number(own) != one).unwrap()))
+    };
+    let new = |q: Vec<u8>, g: Vec<u8>| {
+        [Kind::Dsa, Kind::Ordered, Kind::Exchange].map(|kind| {
+            let own = Group::new(kind, bytes(&p), q.clone(), g.clone());
+            Own::new(own, None).unwrap().is_some()
+        })
+    };
+    assert_eq!(new(bytes(&large), made(&large)), [true; 3]);
+    assert!(new(Vec::new(), made(&large))[2]);
+    for order in [3, 5, 7, 8191, 15, 3 * 13 * 8191, 2 * 7u64].map(Natural::from) {
+        assert_eq!(new(bytes(&order), made(&order)), [false; 3]);
+        assert!(!new(Vec::new(), made(&order))[2]);
     }
 }
