@@ -80,6 +80,7 @@ fn ask(boot: Option<&str>, back: bool, most: usize) -> Ask<'static> {
         boot: boot.map(Rc::from),
         back,
         most,
+        from: None,
     }
 }
 
@@ -577,4 +578,150 @@ fn the_last_words_of_a_service_come_before_its_end() {
             "up"
         ]
     );
+}
+
+/// A later call begins where an earlier one ended, also after a rotation, and finds the time of what is gone.
+#[test]
+fn a_cursor_finds_its_message_again() {
+    let folder = Folder::new("cursor");
+    let two = |name: &str, end: &str| {
+        let head = format!("BREENIX-LOG 1 boot=aa-1 source={name} limit=1 archives=4\n");
+        format!("{head}[time] 2026-12-30T10:00:05Z 5.000000\n[stdout] {name}1\n[stdout] {name}1\n[stdout] {name}2{end}\n")
+    };
+    folder.put(
+        "web.log",
+        &two(
+            "web",
+            "\n[time] 2026-12-30T10:00:09Z 9.000000\n[stdout] late",
+        ),
+    );
+    folder.put("a b.log", &two("a b", ""));
+    let at = 1_798_624_800;
+    let lines = [
+        line(1, "aa-1", 4, at + 4, "one"),
+        line(2, "aa-1", 5, at + 5, "two"),
+        line(3, "aa-1", 7, at + 7, "three"),
+    ];
+    folder.stored(1, &lines);
+    let all: Vec<_> = folder
+        .journal()
+        .read(ask(None, false, usize::MAX))
+        .unwrap()
+        .collect();
+    let texts_from = |cursor: &str, inclusive, back| {
+        let cursor = Cursor::read(cursor).unwrap();
+        let mut journal = folder.journal();
+        let ask = Ask {
+            from: Some((&cursor, inclusive)),
+            ..ask(None, back, usize::MAX)
+        };
+        let mut found = texts(&journal.read(ask).unwrap().collect::<Vec<_>>());
+        if back {
+            found.reverse();
+        }
+        found
+    };
+    let want = texts(&all);
+    assert_eq!(want.len(), 10);
+    let cursors: Vec<_> = all.iter().map(Entry::cursor).collect();
+    let check = || {
+        for (index, cursor) in cursors.iter().enumerate() {
+            for back in [false, true] {
+                assert_eq!(texts_from(cursor, true, back), want[index..], "{cursor}");
+                assert_eq!(
+                    texts_from(cursor, false, back),
+                    want[index + 1..],
+                    "{cursor}"
+                );
+            }
+        }
+    };
+    check();
+    assert_eq!(folder.journal().rotate().unwrap(), 2);
+    assert!(folder.0.join("web.log.1").exists() && !folder.0.join("web.log").exists());
+    check();
+    // The message is gone, and its time is still there.
+    fs::remove_file(folder.0.join("web.log.1")).unwrap();
+    let last = cursors
+        .iter()
+        .zip(&want)
+        .find(|(_, text)| *text == "late")
+        .unwrap()
+        .0;
+    assert_eq!(texts_from(last, true, false), [""; 0]);
+    let first = cursors
+        .iter()
+        .find(|cursor| cursor.starts_with("l=web"))
+        .unwrap();
+    assert!(texts_from(first, false, false).contains(&"three".into()));
+    assert_eq!(texts_from("i=1;b=zz-9", true, false).len(), 6);
+    for wrong in [
+        "",
+        "x",
+        "i=",
+        "i=+1",
+        "l=;n=1",
+        "l=%4;b=aa-1",
+        "q=1",
+        "b=aa-1",
+        "i=11111111111111111",
+    ] {
+        assert_eq!(Cursor::read(wrong), None, "{wrong}");
+    }
+}
+
+#[test]
+fn old_files_are_known_and_the_oldest_is_first() {
+    let folder = Folder::new("old");
+    let head = "BREENIX-LOG 1 boot=aa-1 source=web limit=1 archives=4\n";
+    let log = |hour: u32| format!("{head}[time] 2026-12-30T{hour}:00:00Z 5.000000\n[stdout] x\n");
+    // Somebody set the clock back after web.log.3.
+    for (name, hour) in [
+        ("web.log.3", 14),
+        ("web.log.2", 12),
+        ("web.log.1", 13),
+        ("web.log", 15),
+    ] {
+        folder.put(name, &log(hour));
+    }
+    folder.put("new.log", head);
+    let at = 1_798_624_800;
+    folder.stored(1, &[line(1, "aa-1", 4, at + 9000, "one")]);
+    folder.stored(2, &[line(2, "aa-1", 5, at + 9001, "two")]);
+    let mut journal = folder.journal();
+    let names = |journal: &mut Journal| {
+        let (old, others) = journal.archived().unwrap();
+        let name = |old: &Old| old.path.file_name().unwrap().to_string_lossy().into_owned();
+        (old.iter().map(name).collect::<Vec<_>>(), others)
+    };
+    assert_eq!(
+        names(&mut journal),
+        (
+            vec![
+                "web.log.3".into(),
+                "web.log.2".into(),
+                "messages-00000000000000000001".into(),
+                "web.log.1".into()
+            ],
+            3
+        )
+    );
+    assert_eq!(journal.newest(), Some(2));
+    assert_eq!(journal.rotate().unwrap(), 1);
+    assert_eq!(names(&mut journal).0.len(), 5);
+    folder.put("web.log", &log(16));
+    assert_eq!(journal.rotate().unwrap(), 1);
+    assert_eq!(names(&mut journal).0.len(), 5, "the fifth one goes");
+}
+
+/// No cursor makes a program crash.
+#[test]
+fn damaged_cursors_do_no_harm() {
+    let good = [
+        b"i=2f;b=aa-1;m=4c4b40;t=6639dc".to_vec(),
+        b"l=a%20b;n=3;b=aa-1;m=0;t=1".to_vec(),
+    ];
+    bu_damage::run("cursors", 100_000, 1 << 20, &good, |text| {
+        let _ = Cursor::read(&String::from_utf8_lossy(text));
+    });
 }

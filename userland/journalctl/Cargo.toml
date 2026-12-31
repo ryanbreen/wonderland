@@ -13,6 +13,7 @@ bu-json = { path = "../crates/bu-json" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-page = { path = "../crates/bu-page" }
 bu-pcre = { path = "../crates/bu-pcre" }
+bu-proc = { path = "../crates/bu-proc" }
 bu-quote = { path = "../crates/bu-quote" }
 bu-sdjournal = { path = "../crates/bu-sdjournal" }
 bu-service = { path = "../crates/bu-service" }

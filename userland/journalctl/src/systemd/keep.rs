@@ -1,12 +1,9 @@
 //! --vacuum-size, --vacuum-files, and --vacuum-time: old files go, the oldest first. Those that
 //! journald writes to stay.
 use super::{Error, Options};
+use bu_journal::Old;
 use bu_sdjournal::Namespace;
-use std::{
-    fs,
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 /// None is no limit, as a zero is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -82,12 +79,6 @@ fn begun(name: &str) -> Option<u64> {
     hex(time, 16)
 }
 
-struct Old {
-    begun: u64,
-    path: PathBuf,
-    size: u64,
-}
-
 /// The old files of a folder with the oldest first, and how many others there are.
 fn look(folder: &Path) -> (Vec<Old>, u64) {
     let (mut old, mut others) = (Vec::new(), 0);
@@ -103,7 +94,7 @@ fn look(folder: &Path) -> (Vec<Old>, u64) {
         };
         match begun(&name) {
             Some(begun) => old.push(Old {
-                begun,
+                begun: i64::try_from(begun).unwrap_or(i64::MAX),
                 path: entry.path(),
                 size: data.blocks() * 512,
             }),
@@ -120,49 +111,55 @@ pub fn clean(o: &Options) -> Result<u8, Error> {
             "--vacuum-size, --vacuum-files, and --vacuum-time are for whole folders.",
         )?;
     }
-    let now = bu_service::now() * 1000;
     let mut status = 0;
     for folder in o.places().cleaned().unwrap_or_default() {
         if !folder.is_dir() {
             continue;
         }
-        let (old, others) = look(&folder);
-        let mut size: u64 = old.iter().map(|old| old.size).sum();
-        let mut count = old.len() as u64;
-        let mut freed = 0;
-        for old in old {
-            let limits = &o.limits;
-            let many = limits.files > 0 && count + others > limits.files;
-            let big = limits.size > 0 && size > limits.size;
-            let late = limits.age > 0 && now.saturating_sub(old.begun) > limits.age;
-            if !(many || big || late) {
-                break;
-            }
-            let shown = crate::safe(&old.path.display().to_string());
-            size -= old.size;
-            count -= 1;
-            match fs::remove_file(&old.path) {
-                Ok(()) => {
-                    freed += old.size;
-                    if !o.quiet {
-                        let size = bu_table::size(old.size);
-                        bu_sys::eprintln!("Deleted archived journal {shown} ({size}).");
-                    }
-                }
-                Err(e) => {
-                    let e = bu_sys::errno::reason(&e);
-                    bu_sys::eprintln!("Failed to delete archived journal {shown}: {e}");
-                    status = 1;
-                }
-            }
-        }
-        if !o.quiet {
-            let folder = crate::safe(&folder.display().to_string());
-            let size = bu_table::size(freed);
-            bu_sys::eprintln!("Vacuuming done, freed {size} of archived journals from {folder}.");
-        }
+        status |= vacuum(&o.limits, look(&folder), &folder, o.quiet);
     }
     Ok(status)
+}
+
+/// Removes old files of a folder as far as the limits say. The status is 1 if one could not go.
+pub fn vacuum(limits: &Limits, (old, others): (Vec<Old>, u64), folder: &Path, quiet: bool) -> u8 {
+    let now = i64::try_from(bu_service::now()).unwrap_or(0) * 1000;
+    let mut status = 0;
+    let mut size: u64 = old.iter().map(|old| old.size).sum();
+    let mut count = old.len() as u64;
+    let mut freed = 0;
+    for old in old {
+        let many = limits.files > 0 && count + others > limits.files;
+        let big = limits.size > 0 && size > limits.size;
+        let age = u64::try_from(now.saturating_sub(old.begun)).unwrap_or(0);
+        let late = limits.age > 0 && age > limits.age;
+        if !(many || big || late) {
+            break;
+        }
+        let shown = crate::safe(&old.path.display().to_string());
+        size -= old.size;
+        count -= 1;
+        match fs::remove_file(&old.path) {
+            Ok(()) => {
+                freed += old.size;
+                if !quiet {
+                    let size = bu_table::size(old.size);
+                    bu_sys::eprintln!("Deleted archived journal {shown} ({size}).");
+                }
+            }
+            Err(e) => {
+                let e = bu_sys::errno::reason(&e);
+                bu_sys::eprintln!("Failed to delete archived journal {shown}: {e}");
+                status = 1;
+            }
+        }
+    }
+    if !quiet {
+        let folder = crate::safe(&folder.display().to_string());
+        let size = bu_table::size(freed);
+        bu_sys::eprintln!("Vacuuming done, freed {size} of archived journals from {folder}.");
+    }
+    status
 }
 
 #[test]

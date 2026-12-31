@@ -5,11 +5,7 @@ use bu_sdjournal::{show::value, Ask, Cursor, Form, Found, From, Journal, Look, N
 use std::{
     fs,
     io::{self, IsTerminal, Write},
-    os::{
-        fd::AsFd,
-        unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
-    },
-    path::Path,
+    os::{fd::AsFd, unix::fs::FileTypeExt},
     rc::Rc,
     time::Duration,
 };
@@ -77,54 +73,6 @@ fn cursor(text: &str) -> Did<Cursor> {
     Cursor::read(text).map_or_else(|| fail("Failed to seek to cursor: Invalid argument"), Ok)
 }
 
-/// The cursor that an earlier call left. There can be none yet.
-fn stored(path: &Path) -> Did<Option<Cursor>> {
-    let what = || {
-        let path = crate::safe(&path.display().to_string());
-        format!("Failed to read cursor file {path}")
-    };
-    let mut text = Vec::new();
-    let read = fs::File::open(path).and_then(|file| {
-        // A cursor has some 150 bytes.
-        io::Read::read_to_end(&mut io::Read::take(file, 4096), &mut text)
-    });
-    match read {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return super::failed(&what(), &e),
-        Ok(_) => {}
-    }
-    match String::from_utf8_lossy(&text).trim() {
-        "" => Ok(None),
-        text => cursor(text).map(Some),
-    }
-}
-
-/// Puts the cursor in the place of the one before, whole or not at all.
-fn store(path: &Path, cursor: &str) -> Did<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let staged = path.with_file_name(format!(".{name}.{}", std::process::id()));
-    let mode = fs::metadata(path).map_or(0o644, |data| data.permissions().mode() & 0o777);
-    // What is no regular file, as /dev/stdout, is written to as it is.
-    let write = || {
-        if fs::metadata(path).is_ok_and(|data| !data.is_file()) {
-            return fs::write(path, format!("{cursor}\n"));
-        }
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&staged)?;
-        writeln!(file, "{cursor}")?;
-        file.sync_all()?;
-        fs::rename(&staged, path)
-    };
-    write().or_else(|e| {
-        let _ = fs::remove_file(&staged);
-        let path = crate::safe(&path.display().to_string());
-        super::failed(&format!("Failed to write new cursor to {path}"), &e)
-    })
-}
-
 /// What is found so far: how many messages to go, and the last one's cursor.
 struct Tally {
     left: usize,
@@ -134,7 +82,10 @@ struct Tally {
 
 pub fn messages(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
     let stored = match &o.cursor_file {
-        Some(path) => stored(path)?,
+        Some(path) => crate::cursors::stored(path)?
+            .as_deref()
+            .map(cursor)
+            .transpose()?,
         None => None,
     };
     let given = o.cursor.as_deref().map(cursor).transpose()?;
@@ -204,7 +155,7 @@ pub fn messages(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
     }
     if let Some(path) = &o.cursor_file {
         if let Some(cursor) = &tally.last {
-            store(path, cursor)?;
+            crate::cursors::store(path, cursor)?;
         }
     }
     Ok(u8::from(tally.shown == 0 && o.pattern.is_some()))
@@ -294,7 +245,7 @@ fn follow(
         if !more.is_empty() {
             out.flush()?;
             if let Some((path, cursor)) = o.cursor_file.as_ref().zip(tally.last.as_ref()) {
-                store(path, cursor)?;
+                crate::cursors::store(path, cursor)?;
             }
         }
         if pipe && bu_sys::terminal::poll_inputs(&[output.as_fd()], 0).is_ok_and(|ready| ready[0]) {

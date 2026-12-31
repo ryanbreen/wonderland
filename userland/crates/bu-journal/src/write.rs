@@ -79,6 +79,11 @@ impl Writer {
         }
     }
 
+    /// Begin a new file with the next entry, unless this one has none yet.
+    pub fn rotate(&mut self) {
+        self.live = self.live.take().filter(|live| live.size == 0);
+    }
+
     /// Give an entry its number, its times, and its boot, and write it. After an error the next entry that can be
     /// written comes with one that tells how many are missing.
     pub fn put(&mut self, entry: Record<'_>) -> io::Result<()> {

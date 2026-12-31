@@ -366,6 +366,7 @@ impl Logs {
         };
         let ask = Ask {
             logs: &|name| [service, INIT, STORE].contains(&name),
+            from: None,
             takes: &|entry: &Entry| entry.concerns(&|name| name == service.as_bytes()),
             boot: journal.boots.last().map(|boot| boot.id.clone()),
             back: true,

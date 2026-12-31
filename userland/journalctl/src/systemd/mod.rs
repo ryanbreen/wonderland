@@ -22,6 +22,8 @@ type Did<T> = Result<T, Wrong>;
 fn fail<T>(text: impl Into<String>) -> Did<T> {
     Err(Wrong::Says(text.into()))
 }
+pub use keep::{vacuum, Limits};
+
 fn failed<T>(what: &str, e: &io::Error) -> Did<T> {
     fail(format!("{what}: {}", bu_sys::errno::reason(e)))
 }

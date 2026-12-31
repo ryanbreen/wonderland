@@ -1,6 +1,6 @@
 //! What journalctl prints: messages, those that come while it waits, and what there is to ask for.
-use crate::{Do, Lines, Options};
-use bu_journal::{Ask, Entry, Format, Journal, Look};
+use crate::{cursors, Do, Failed, Lines, Options, Wrong};
+use bu_journal::{Ask, Cursor, Entry, Format, Journal, Look};
 use bu_json::Json;
 use std::{
     collections::BTreeSet,
@@ -53,7 +53,15 @@ fn start(o: &Options, journal: &Journal) -> Result<Option<Rc<str>>, String> {
     ))
 }
 
-pub fn show(o: &Options, journal: &mut Journal) -> io::Result<u8> {
+/// Where to begin: the text of a cursor, and whether its message is asked for too.
+fn place(o: &Options) -> Result<Option<(String, bool)>, Wrong> {
+    match &o.cursor_file {
+        Some(path) => Ok(cursors::stored(path)?.map(|text| (text, false))),
+        None => Ok(o.from.clone()),
+    }
+}
+
+pub fn show(o: &Options, journal: &mut Journal) -> Result<u8, Failed> {
     if matches!(o.what, Do::Usage) {
         let size = bu_table::size(journal.size);
         bu_sys::println!("Archived and active journals take up {size} in the file system.");
@@ -79,18 +87,19 @@ pub fn show(o: &Options, journal: &mut Journal) -> io::Result<u8> {
         boot: start.clone(),
         back,
         most,
+        from: None,
     };
     let status = match &o.what {
-        Do::Show | Do::Usage => messages(o, journal, &ask),
-        Do::Boots => boots(o, journal, &ask),
+        Do::Show | Do::Usage | Do::Keep => messages(o, journal, &ask),
+        Do::Boots => boots(o, journal, &ask).map_err(Failed::from),
         Do::Fields => {
             let mut names = BTreeSet::new();
             for entry in journal.read(ask(false, usize::MAX))? {
                 names.extend(entry.fields().into_iter().map(|(name, _)| name));
             }
-            page(o, |out| {
-                names.iter().try_for_each(|name| writeln!(out, "{name}"))
-            })
+            let write =
+                |out: &mut dyn Write| names.iter().try_for_each(|name| writeln!(out, "{name}"));
+            page(o, write).map_err(Failed::from)
         }
         Do::Values(field) => {
             let mut values = BTreeSet::new();
@@ -105,6 +114,7 @@ pub fn show(o: &Options, journal: &mut Journal) -> io::Result<u8> {
                 }
                 Ok(())
             })
+            .map_err(Failed::from)
         }
     };
     tell(journal);
@@ -134,18 +144,23 @@ fn look(o: &Options) -> Look {
 }
 
 /// The messages that -n leaves in the order in which they are shown. Only those that wait for their turn are in memory:
-/// the last ones are read from the end.
+/// the last ones are read from the end. From a cursor on, the first ones are counted.
 fn chosen<'b, 'a: 'b>(
     o: &Options,
     journal: &'b mut Journal,
     ask: &dyn Fn(bool, usize) -> Ask<'a>,
+    from: Option<(&'a Cursor, bool)>,
 ) -> io::Result<Box<dyn Iterator<Item = Entry> + 'b>> {
     let (back, most) = match o.lines {
+        Some(Lines::Last(wanted) | Lines::First(wanted)) if from.is_some() => (o.reverse, wanted),
         Some(Lines::Last(wanted)) => (true, wanted),
         Some(Lines::First(wanted)) => (false, wanted),
         _ => (o.reverse, usize::MAX),
     };
-    let found = journal.read(ask(back, most))?;
+    let found = journal.read(Ask {
+        from,
+        ..ask(back, most)
+    })?;
     if back == o.reverse {
         return Ok(Box::new(found));
     }
@@ -157,23 +172,63 @@ fn messages<'a>(
     o: &Options,
     journal: &mut Journal,
     ask: &dyn Fn(bool, usize) -> Ask<'a>,
-) -> io::Result<u8> {
+) -> Result<u8, Failed> {
     let mut look = look(o);
+    let place = place(o)?;
+    let wrong = || Wrong::Says("Failed to seek to cursor: Invalid argument".into());
+    let cursor = place
+        .as_ref()
+        .map(|(text, _)| Cursor::read(text).ok_or_else(wrong));
+    let cursor = cursor.transpose()?;
+    let from = cursor
+        .as_ref()
+        .zip(place.as_ref().map(|(_, inclusive)| *inclusive));
+    // The last message that was shown.
+    let mut last = None;
     if o.follow {
-        return follow(o, journal, &mut look, ask);
+        return follow(o, journal, &mut look, ask, from, &mut last);
     }
     let words = !matches!(
         o.format,
-        Format::Cat | Format::Json | Format::JsonPretty | Format::JsonSse | Format::JsonSeq
+        Format::Cat
+            | Format::Json
+            | Format::JsonPretty
+            | Format::JsonSse
+            | Format::JsonSeq
+            | Format::Export
     );
-    let mut found = chosen(o, journal, ask)?.peekable();
-    if found.peek().is_none() {
-        if words && !o.quiet {
-            bu_sys::println!("-- No entries --");
+    let ask = |back, most| {
+        let ask = ask(back, most);
+        Ask { from: None, ..ask }
+    };
+    let mut found = chosen(o, journal, &ask, from)?.peekable();
+    let some = found.peek().is_some();
+    page(o, |out| {
+        if !some && words && !o.quiet {
+            writeln!(out, "-- No entries --")?;
         }
-        return Ok(u8::from(o.pattern.is_some()));
+        for entry in found {
+            look.show(out, &entry)?;
+            last = Some(entry);
+        }
+        // Where nothing is new, the place is still the one that was given.
+        let last = last.as_ref().map(Entry::cursor);
+        let last = last.or_else(|| place.as_ref().map(|(text, _)| text.clone()));
+        if let Some(cursor) = last.filter(|_| o.show_cursor) {
+            writeln!(out, "-- cursor: {}", crate::safe(&cursor))?;
+        }
+        Ok(())
+    })?;
+    keep(o, last.as_ref())?;
+    Ok(u8::from(!some && o.pattern.is_some()))
+}
+
+/// Leaves the place for the next call.
+fn keep(o: &Options, last: Option<&Entry>) -> Result<(), Wrong> {
+    match o.cursor_file.as_ref().zip(last) {
+        Some((path, last)) => cursors::store(path, &last.cursor()),
+        None => Ok(()),
     }
-    page(o, |out| found.try_for_each(|entry| look.show(out, &entry)))
 }
 
 /// Show what comes, until somebody ends this.
@@ -182,25 +237,38 @@ fn follow<'a>(
     journal: &mut Journal,
     look: &mut Look,
     ask: &dyn Fn(bool, usize) -> Ask<'a>,
-) -> io::Result<u8> {
+    from: Option<(&Cursor, bool)>,
+    last: &mut Option<Entry>,
+) -> Result<u8, Failed> {
     let mut out = io::BufWriter::new(bu_sys::stdout());
+    let mut show = |entry: Entry, out: &mut dyn Write| {
+        look.show(out, &entry)?;
+        *last = Some(entry);
+        io::Result::Ok(())
+    };
     match o.lines {
         // The others are read too: what comes is after them.
-        Some(Lines::First(wanted)) => {
-            for (index, entry) in journal.read(ask(false, usize::MAX))?.enumerate() {
+        Some(Lines::First(wanted) | Lines::Last(wanted))
+            if from.is_some() || matches!(o.lines, Some(Lines::First(_))) =>
+        {
+            let ask = Ask {
+                from,
+                ..ask(false, usize::MAX)
+            };
+            for (index, entry) in journal.read(ask)?.enumerate() {
                 if index < wanted {
-                    look.show(&mut out, &entry)?;
+                    show(entry, &mut out)?;
                 }
             }
         }
-        _ => chosen(o, journal, ask)?.try_for_each(|entry| look.show(&mut out, &entry))?,
+        _ => chosen(o, journal, ask, None)?.try_for_each(|entry| show(entry, &mut out))?,
     }
     out.flush()?;
     loop {
         tell(journal);
         std::thread::sleep(PAUSE);
         for entry in journal.more(&ask(false, 0))? {
-            look.show(&mut out, &entry)?;
+            show(entry, &mut out)?;
         }
         out.flush()?;
     }

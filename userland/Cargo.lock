@@ -961,6 +961,7 @@ dependencies = [
 name = "bu-journal"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-flate",
  "bu-json",
  "bu-quote",
@@ -3764,6 +3765,7 @@ dependencies = [
  "bu-opt",
  "bu-page",
  "bu-pcre",
+ "bu-proc",
  "bu-quote",
  "bu-sdjournal",
  "bu-service",

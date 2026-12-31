@@ -12,10 +12,14 @@ use std::{
     rc::Rc,
 };
 
+mod cursor;
+mod keep;
 mod line;
 pub mod record;
 mod show;
 mod write;
+pub use cursor::Cursor;
+pub use keep::Old;
 use record::Record;
 pub use record::{parts, FOLDER};
 pub use show::{plain, visible, Format, Look, FORMATS, REFUSED};
@@ -54,6 +58,8 @@ pub struct Entry {
     /// The service whose output it is, or whose process sent it.
     pub service: Option<Rc<str>>,
     pub text: Vec<u8>,
+    /// Which one it is of those of its log with the same time.
+    nth: u32,
 }
 
 /// A start of the system.
@@ -75,6 +81,8 @@ struct State {
     boot: Option<Rc<str>>,
     at: Option<i64>,
     since: Option<i64>,
+    /// How many messages came since that time.
+    nth: u32,
     key: Key,
 }
 
@@ -86,7 +94,7 @@ struct Source {
 }
 
 /// A place in the journal: in the file that begins with `first`, before the entry `next`.
-struct Cursor {
+struct Tail {
     first: u64,
     next: u64,
     source: Option<Source>,
@@ -110,7 +118,7 @@ pub struct Journal {
     /// What is wrong with logs that were read.
     pub wrong: Vec<String>,
     /// Where more will come: in the journal, and in each other log.
-    cursor: Option<Cursor>,
+    tail: Option<Tail>,
     places: BTreeMap<String, Source>,
     /// The size of all of the logs, with what a disk has for them.
     pub size: u64,
@@ -133,6 +141,8 @@ pub struct Ask<'a> {
     /// The newest message comes first.
     pub back: bool,
     pub most: usize,
+    /// Only what comes after this place, and with `true` the message there too. Where it is gone, what is as late.
+    pub from: Option<(&'a Cursor, bool)>,
 }
 
 impl Ask<'_> {
@@ -248,7 +258,7 @@ impl Journal {
             denied: Vec::new(),
             packed: Vec::new(),
             wrong: Vec::new(),
-            cursor: None,
+            tail: None,
             places: BTreeMap::new(),
             size: 0,
             logs: 0,
@@ -455,7 +465,7 @@ impl Journal {
         });
         let store = Log {
             name: STORE.into(),
-            left: parts.flatten().collect(),
+            left: parts.flatten().enumerate().collect(),
             held: VecDeque::new(),
         };
         let first = families
@@ -467,7 +477,9 @@ impl Journal {
             let parts = family.files.into_iter().enumerate();
             Log {
                 left: parts
-                    .map(|(index, path)| Part::Output(path, family.live && index + 1 == count))
+                    .map(|(index, path)| {
+                        (index, Part::Output(path, family.live && index + 1 == count))
+                    })
                     .collect(),
                 name: family.name,
                 held: VecDeque::new(),
@@ -475,10 +487,14 @@ impl Journal {
         });
         let mut logs: Vec<_> = logs.collect();
         logs.insert(first, store);
-        self.cursor = None;
+        self.tail = None;
+        let from = ask
+            .from
+            .map(|(cursor, inclusive)| (self.find(cursor, &logs), inclusive));
         self.places.clear();
         let mut walk = Walk {
             left: ask.most,
+            from,
             logs,
             ask,
             journal: self,
@@ -490,6 +506,63 @@ impl Journal {
         Ok(walk)
     }
 
+    /// Where the message of a cursor is among those of the logs.
+    fn find(&mut self, cursor: &Cursor, logs: &[Log]) -> Spot {
+        let name = |log: &Log| match cursor.number() {
+            Some(_) => log.name == STORE,
+            None => {
+                cursor.log.as_deref() == Some(service(&log.name).as_bytes()) && log.name != STORE
+            }
+        };
+        let mut found = None;
+        for (index, log) in logs.iter().enumerate().filter(|(_, log)| name(log)) {
+            for (file, part) in &log.left {
+                let mut count = 0;
+                let mut take = |key, entry: Entry| {
+                    if cursor.is(&entry) {
+                        found = Some((key, index, *file, count));
+                    }
+                    count += 1;
+                    found.is_none()
+                };
+                match part {
+                    // The file that begins with a later number does not have it.
+                    Part::Stored(_, Some(after)) if cursor.number() >= Some(*after) => {}
+                    Part::Stored(first, after) => {
+                        let mut at = self.begin(*first);
+                        self.read_stored(&mut at, *after, &mut take);
+                    }
+                    Part::Output(path, _) => {
+                        if let Ok(mut source) = Source::open(path) {
+                            self.read_output(&log.name, path, &mut source, &mut take);
+                        }
+                    }
+                }
+                if let Some(found) = found {
+                    return found;
+                }
+            }
+        }
+        // A start that the logs do not know any more was before all others, unless the clock says something else.
+        let start = |boot: &Boot| Some(cursor.at? - boot.start?);
+        let id = cursor.boot.as_deref();
+        let known = self.boots.iter().position(|boot| Some(&*boot.id) == id);
+        let key = match known {
+            Some(boot) => {
+                let since = cursor.since.or_else(|| start(&self.boots[boot]));
+                (boot + 1, since.unwrap_or(0))
+            }
+            None => {
+                let late = |boot: &Boot| start(boot).is_some_and(|since| since >= 0);
+                let boot = self.boots.iter().rposition(late);
+                boot.map_or((0, 0), |boot| {
+                    (boot + 1, start(&self.boots[boot]).unwrap_or(0))
+                })
+            }
+        };
+        (key, 0, 0, 0)
+    }
+
     /// Say what is wrong with a file, once.
     fn note(&mut self, path: &Path, what: impl Display) {
         let text = format!("{}: {what}", path.display());
@@ -499,14 +572,14 @@ impl Journal {
     }
 
     /// The beginning of a file of the journal.
-    fn begin(&self, first: u64) -> Cursor {
+    fn begin(&self, first: u64) -> Tail {
         let (source, why) = match Source::open(&self.path(first)) {
             Ok(source) => (Some(source), None),
             // It was one of the oldest, and went away. The numbers tell what is missing.
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
             Err(e) => (None, Some(e)),
         };
-        Cursor {
+        Tail {
             first,
             next: first,
             source,
@@ -516,7 +589,7 @@ impl Journal {
 
     /// Read what a file of the journal has from here on. `after` is the first number of the next file, and with one
     /// there, nothing comes to this file anymore.
-    fn read_stored(&mut self, at: &mut Cursor, after: Option<u64>, take: Take<'_>) {
+    fn read_stored(&mut self, at: &mut Tail, after: Option<u64>, take: Take<'_>) {
         // Entries that are not there, and lines that are none.
         let (mut lost, mut bad, mut on) = (0, 0, true);
         if let Some(source) = &mut at.source {
@@ -607,6 +680,7 @@ impl Journal {
             transport: "syslog",
             service: record.service.map(Into::into),
             text: record.text.into(),
+            nth: 0,
         })
     }
 
@@ -614,11 +688,11 @@ impl Journal {
     fn output(&self, name: &str, line: &[u8], state: &mut State) -> Option<Entry> {
         if line.starts_with(HEADER) {
             state.boot = Some(line::boot(line)?.into());
-            (state.at, state.since) = (None, None);
+            (state.at, state.since, state.nth) = (None, None, 0);
             return None;
         }
         if let Some((at, since)) = line::mark(line) {
-            (state.at, state.since) = (Some(at), since);
+            (state.at, state.since, state.nth) = (Some(at), since, 0);
             return None;
         }
         let name = service(name);
@@ -636,6 +710,7 @@ impl Journal {
             _ => (6, 3, OUTPUT, line::service(line)),
         };
         self.place(state, since, state.at);
+        state.nth = state.nth.wrapping_add(1);
         let own = name != KERNEL && name != INIT;
         Some(Entry {
             at: state.at,
@@ -648,6 +723,7 @@ impl Journal {
             transport,
             service: own.then(|| name.into()),
             text: text.to_vec(),
+            nth: state.nth,
             ..Entry::default()
         })
     }
@@ -730,7 +806,7 @@ impl Journal {
         let store = self.store.get_or_insert(store);
         // Without the folder there is the rest of the file that is open.
         let files = record::files(store).unwrap_or_default();
-        let mut at = self.cursor.take();
+        let mut at = self.tail.take();
         loop {
             let after = at.as_ref().map_or(0, |at| at.first + 1);
             let mut after = files.iter().copied().find(|&first| first >= after);
@@ -744,7 +820,7 @@ impl Journal {
             let Some(after) = after else { break };
             at = Some(self.begin(after));
         }
-        self.cursor = at;
+        self.tail = at;
     }
 }
 
@@ -759,9 +835,12 @@ enum Part {
 /// A log while it is read, and what is left of it.
 struct Log {
     name: String,
-    left: VecDeque<Part>,
+    left: VecDeque<(usize, Part)>,
     held: VecDeque<(Key, Entry)>,
 }
+
+/// Where a message is among all: its key, the log, the file of that, and the place in the file.
+type Spot = (Key, usize, usize, usize);
 
 /// The messages that were asked for, one after the other.
 pub struct Walk<'a> {
@@ -769,6 +848,7 @@ pub struct Walk<'a> {
     ask: Ask<'a>,
     logs: Vec<Log>,
     left: usize,
+    from: Option<(Spot, bool)>,
 }
 
 impl Walk<'_> {
@@ -781,10 +861,17 @@ impl Walk<'_> {
             } else {
                 log.left.pop_front()
             };
-            let Some(part) = part else { return };
+            let Some((file, part)) = part else { return };
             let (ask, held, most) = (&self.ask, &mut log.held, self.left);
+            let from = &self.from;
+            let mut count = 0;
             let mut take = |key, entry| {
-                if ask.wants(&entry) {
+                let spot = (key, index, file, count);
+                count += 1;
+                let late = |(from, inclusive): &(Spot, bool)| {
+                    spot > *from || (*inclusive && spot == *from)
+                };
+                if from.as_ref().is_none_or(late) && ask.wants(&entry) {
                     held.push_back((key, entry));
                 }
                 if ask.back && held.len() > most {
@@ -797,7 +884,7 @@ impl Walk<'_> {
                     let mut at = self.journal.begin(first);
                     self.journal.read_stored(&mut at, after, &mut take);
                     if after.is_none() {
-                        self.journal.cursor = Some(at);
+                        self.journal.tail = Some(at);
                     }
                 }
                 Part::Output(path, live) => match Source::open(&path) {

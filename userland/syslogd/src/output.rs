@@ -214,7 +214,10 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
                 .open(path)?;
             if out.is_terminal() {
                 out.write_all(&visible(line))?;
-            } else if !line.is_empty() && out.metadata()?.is_file() && is_torn(path).unwrap_or(false) {
+            } else if !line.is_empty()
+                && out.metadata()?.is_file()
+                && is_torn(path).unwrap_or(false)
+            {
                 // A full disk had room for a part of the last line only. The part stays: others
                 // write here too, and what is cut off could be theirs by now.
                 out.write_all(&[b"\n", line].concat())?;
