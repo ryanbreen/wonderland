@@ -212,7 +212,7 @@ fn a_run_as_another_user_leaves_the_batch_of_before() {
     fs::write(lab.0.join("part"), "shift\nsh -c \"$*\" | dd bs=1 count=40000\n").unwrap();
     fs::write(lab.0.join("slow"), "shift\nsh -c \"$*\" | { dd bs=1 count=40000; exec sleep 20; }\n").unwrap();
     fs::set_permissions(&lab.0, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::set_permissions(lab.0.join("dst"), fs::Permissions::from_mode(0o777)).unwrap();
+    std::os::unix::fs::chown(lab.0.join("dst"), Some(1), Some(1)).unwrap();
     let path = format!("--rsync-path={RSYNC}");
     let words = |shell: &'static str| ["-a", "--copy-as=daemon", "--write-batch=b", "-e", shell, &path, &from, "dst/"];
     let all = || (fs::read(lab.0.join("b")).unwrap(), lab.read("b.sh"));
