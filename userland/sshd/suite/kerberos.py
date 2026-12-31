@@ -442,19 +442,24 @@ def answers(port, answer):
 
 
 def name_server(message):
-    """What a false name server says: web.krb.test is another name of the server, and so is that of its address."""
+    """What a false name server says: web.krb.test and other.krb.test are other names of the server, and so is that of
+    its address. far.krb.test leads to lb.krb.test, whose address is called like the server, in capitals."""
     def packed(name):
         return b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0"
     end = message.index(b"\0", 12) + 1
     name, kind = message[12:end].lower(), int.from_bytes(message[end:end + 2], "big")
     records = []
+    hosts = {packed(own): to for own, to in ((HOST, (HOST, 1)), ("web.krb.test", (HOST, 1)), ("other.krb.test", (HOST, 1)),
+                                             ("lb.krb.test", ("lb.krb.test", 4)), ("far.krb.test", ("lb.krb.test", 4)))}
     if name == packed("1.0.0.127.in-addr.arpa") and kind == 12:
         records = [(name, 12, packed(HOST))]
-    elif name in (packed(HOST), packed("web.krb.test")):
-        records = [(name, 5, packed(HOST))] if name != packed(HOST) else []
-        records += [(packed(HOST), 1, bytes([127, 0, 0, 1]))] if kind == 1 else []
+    elif name == packed("4.0.0.127.in-addr.arpa") and kind == 12:
+        records = [(name, 12, packed("Server.KRB.Test"))]
+    elif name in hosts:
+        records = [(name, 5, packed(hosts[name][0]))] if name != packed(hosts[name][0]) else []
+        records += [(packed(hosts[name][0]), 1, bytes([127, 0, 0, hosts[name][1]]))] if kind == 1 else []
     body = b"".join(own + bytes([0, kind, 0, 1, 0, 0, 0, 9]) + len(data).to_bytes(2, "big") + data for own, kind, data in records)
-    status = 0x8180 if name in (packed(HOST), packed("web.krb.test")) or records else 0x8183
+    status = 0x8180 if name in hosts or records else 0x8183
     return message[:2] + status.to_bytes(2, "big") + bytes([0, 1, 0, len(records), 0, 0, 0, 0]) + message[12:end + 4] + body
 
 
@@ -501,6 +506,16 @@ def origins(lab):
     cases = [
         ("the name of the ticket", HOST, (), ""),
         ("a CNAME", "web.krb.test", (), ""),
+        ("a CNAME, rdns = false", "web.krb.test", (), "", "rdns = false"),
+        ("a CNAME, dns_canonicalize_hostname = fallback", "web.krb.test", (), "", "dns_canonicalize_hostname = fallback"),
+        ("a CNAME, dns_canonicalize_hostname = false", "web.krb.test", (), "", "dns_canonicalize_hostname = false"),
+        ("a CNAME with a ticket of its own", "other.krb.test", (), ""),
+        ("a CNAME of a host whose address has another name", "far.krb.test", (), ""),
+        ("a CNAME of a host whose address has another name, GSSAPITrustDns", "far.krb.test", ("GSSAPITrustDns=yes",), ""),
+        ("a name whose address has another name", "lb.krb.test", (), ""),
+        ("a short name that is a CNAME, search", "web", (), "search krb.test"),
+        ("HostName with a CNAME", "box", ("HostName=web.krb.test",), ""),
+        ("an alias of /etc/hosts", "table.krb.test", (), ""),
         ("a CNAME, GSSAPITrustDns", "web.krb.test", ("GSSAPITrustDns=yes",), ""),
         ("a CNAME, GSSAPIServerIdentity", "web.krb.test", (f"GSSAPIServerIdentity={HOST}",), ""),
         ("a CNAME, CanonicalizeHostname alone", "web.krb.test", ("CanonicalizeHostname=yes",), ""),
@@ -519,6 +534,10 @@ def origins(lab):
         ("HostName with an address, HostKeyAlias for people", "box", ("HostName=127.0.0.1", "HostKeyAlias=our-box"), ""),
         ("HostName, HostKeyAlias", "box", ("HostName=web.krb.test", f"HostKeyAlias={HOST}"), ""),
         ("an address", "127.0.0.1", (), ""),
+        ("an address with a name in capitals", "127.0.0.4", (), ""),
+        ("an address with a name in capitals, GSSAPITrustDns", "127.0.0.4", ("GSSAPITrustDns=yes",), ""),
+        ("an address with a short name, search", "127.0.0.5", (), "search krb.test"),
+        ("an address with a short name, search, GSSAPITrustDns", "127.0.0.5", ("GSSAPITrustDns=yes",), "search krb.test"),
         ("an address that has no name", "127.0.0.3", (), ""),
     ]
     trust = [
@@ -554,14 +573,17 @@ def origins(lab):
     (HOME / "yes").chmod(0o755)
     try:
         Path("/etc/hosts").write_text("127.0.0.9 elsewhere\n")
-        lab.serve(*ON, "GSSAPIStrictAcceptorCheck no", "ListenAddress 127.0.0.3")
+        lab.serve(*ON, "GSSAPIStrictAcceptorCheck no", *(f"ListenAddress 127.0.0.{at}" for at in (3, 4, 5)))
         for what, host, options, search, *extra in cases:
+            line = {"table.krb.test": f"127.0.0.3 {HOST} table.krb.test\n", "127.0.0.5": "127.0.0.5 Server\n"}.get(host, "")
+            Path("/etc/hosts").write_text(f"127.0.0.9 elsewhere\n{line}")
             Path("/etc/resolv.conf").write_text(f"nameserver 127.0.0.1\n{search}\noptions timeout:1 attempts:1\n")
             Path("/etc/krb5.conf").write_text(CONF.replace("    rdns = false\n", "").replace("EXTRA", "".join(f"    {line}" for line in extra)))
             for way in ("AUTH", "KEX"):
                 one(what, host, ("StrictHostKeyChecking=yes", *options), way=way)
+        Path("/etc/hosts").write_text("127.0.0.9 elsewhere\n")
         Path("/etc/resolv.conf").write_text("nameserver 127.0.0.1\nsearch krb.test\noptions timeout:1 attempts:1\n")
-        for host in (HOST, "server"):
+        for host in (HOST, "server", "web.krb.test"):
             for what, options, is_known in trust:
                 for way in ("AUTH", "KEX"):
                     one(f"{host}, {what}", host, options, is_known, way)

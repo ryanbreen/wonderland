@@ -38,21 +38,23 @@ impl Host {
     /// The names to ask for, in the order to try them, and whether the tickets are handed on. This is
     /// the one place that decides it. Whoever answers for DNS can choose a name from the network, so
     /// such a one never says who the server is: it is only for a login at a server that is proven.
-    /// `whole` gives a short name its domain, and `called` knows what an address is called, which krb5.conf
-    /// lets it say with `rdns`.
+    /// `whole` gives a short name its domain, `called` knows what an address is called, which krb5.conf
+    /// lets it say with `rdns`, and `leads` knows what a name that is an alias leads to.
     fn names(
         &self,
         what: Use,
         rdns: bool,
         whole: impl Fn(&Name) -> Name,
         called: impl Fn(IpAddr) -> Option<Vec<u8>>,
+        leads: impl Fn(&Name) -> Option<Vec<u8>>,
     ) -> (Vec<Name>, bool) {
         let name = whole(self.own.as_ref().unwrap_or(&self.name));
         if what != (Use::Login { proven: true }) {
             let names = Some(name).filter(Name::is_given).into_iter().collect();
             return (names, self.gives && what == Use::Exchange);
         }
-        let called = |ip: IpAddr| called(ip).map(Name::found);
+        let found = |name: Vec<u8>| whole(&Name::found(name));
+        let called = |ip: IpAddr| called(ip).map(found);
         let names = if self.own.is_some() {
             vec![name]
         } else if let Some(name) = self.address.filter(|_| self.trusts).and_then(called) {
@@ -60,13 +62,12 @@ impl Host {
         } else if let Some(ip) = name.address() {
             // The alias is what the files of keys call the host, which can be no more than a label. So it
             // is not one that was given for this.
-            let alias = self.alias.clone().map(Name::found);
-            let alias = alias.filter(|alias| alias.address().is_none());
-            let alias = alias.map(|alias| whole(&alias));
+            let alias = self.alias.clone().map(found).filter(|alias| alias.address().is_none());
             let own = Some(ip.to_canonical()).filter(|_| rdns).and_then(called);
             alias.into_iter().chain(own).chain([name]).collect()
         } else {
-            vec![name]
+            let end = leads(&name).map(found).filter(|end| end.text() != name.text());
+            [name].into_iter().chain(end).collect()
         };
         (names, self.gives)
     }
@@ -116,7 +117,9 @@ impl Tickets {
         let mut client = self.client()?;
         let whole = |name: &Name| client.whole(name);
         let called = |ip| bu_dns::name_of(ip, PATIENCE);
-        let (names, gives) = self.host.names(what, client.names_addresses(), whole, called);
+        let leads = |name: &Name| client.alias(name, Instant::now() + PATIENCE);
+        let rdns = client.names_addresses();
+        let (names, gives) = self.host.names(what, rdns, whole, called, leads);
         if names.is_empty() {
             let why = "The whole name of the host is from the network, so no ticket is asked for";
             match what {
@@ -173,15 +176,26 @@ impl Watch {
 }
 
 /// Each way to name a host, and what an exchange, a login at a server that is proven, and one at another
-/// server ask for. A name server that is asked says `dns.example` for each address, and the search domain
-/// is `net.example`.
+/// server ask for. A name server that is asked says `Dns.example.` for each address, and that the names
+/// with `alias` lead to `End.example.`, or to a short name. The search domain is `net.example`.
 #[test]
 fn a_name_from_the_network_never_says_who_the_server_is() {
-    let whole = |name: &Name| match name.address() {
-        None if !name.text().contains(&b'.') => {
-            Name::found([name.text(), b".net.example"].concat())
+    let whole = |name: &Name| {
+        let text = name.text().strip_suffix(b".").unwrap_or(name.text()).to_ascii_lowercase();
+        match name.is_given() {
+            _ if !text.contains(&b'.') => Name::found([&text, &b".net.example"[..]].concat()),
+            true => Name::given(text),
+            false => Name::found(text),
         }
-        _ => name.clone(),
+    };
+    let leads = |name: &Name| {
+        let end = match name.text() {
+            b"alias.example" | b"alias.net.example" => "End.example.",
+            b"alias.short.example" => "End",
+            // A name that is no alias leads to itself.
+            own => return Some(own.to_ascii_uppercase()),
+        };
+        Some(end.into())
     };
     let ip = "192.0.2.1";
     let base = Host {
@@ -201,6 +215,12 @@ fn a_name_from_the_network_never_says_who_the_server_is() {
     // one that is.
     for (what, host, unproven, proven) in [
         ("a typed name, HostName, or CanonicalDomains", given("web.example"), "web.example", "web.example"),
+        ("an alias", given("alias.example"), "alias.example", "alias.example end.example"),
+        ("an alias of a short name", given("alias.short.example"), "alias.short.example", "alias.short.example end.net.example"),
+        ("a short name that is an alias", given("alias"), "", "alias.net.example end.example"),
+        ("an alias with HostKeyAlias", alias("alias.example", "a.example"), "alias.example", "alias.example end.example"),
+        ("an alias and GSSAPITrustDns", trusts(given("alias.example")), "alias.example", "dns.example"),
+        ("an alias as GSSAPIServerIdentity", own("alias.example"), "alias.example", "alias.example"),
         ("a permitted CNAME", of(Name::found("cname.example")), "", "cname.example"),
         ("a short name with a search domain", given("web"), "", "web.net.example"),
         ("an address", given(ip), ip, "dns.example 192.0.2.1"),
@@ -216,10 +236,14 @@ fn a_name_from_the_network_never_says_who_the_server_is() {
         ("a short GSSAPIServerIdentity", own("own"), "", "own.net.example"),
     ] {
         let names = |host: &Host, what| {
-            let (names, gives) = host.names(what, true, whole, |_| Some(b"dns.example".to_vec()));
+            let called = |_| Some(b"Dns.example.".to_vec());
+            let (names, gives) = host.names(what, true, whole, called, leads);
             // Nothing from the network is asked for before the server is proven.
             let proven = what == Use::Login { proven: true };
             assert!(proven || names.iter().all(Name::is_given), "{names:?}");
+            // What DNS says stays a found name.
+            let dns = |name: &&Name| name.text().starts_with(b"dns") || name.text().starts_with(b"end");
+            assert!(!names.iter().filter(dns).any(Name::is_given), "{names:?}");
             let names: Vec<_> = names.iter().map(|name| shown(name.text())).collect();
             (names.join(" "), gives)
         };
@@ -231,13 +255,21 @@ fn a_name_from_the_network_never_says_who_the_server_is() {
         let keeps = Host { gives: false, ..host };
         assert!(![Use::Exchange, login, other].map(|what| names(&keeps, what).1).contains(&true));
     }
-    // An address without a name, one whose name krb5.conf does not want, and a way to the host that shows
-    // no address.
+    // An address without a name, one whose name krb5.conf does not want, an alias that it does not want to
+    // be followed, one with GSSAPITrustDns whose address has no name, an address with a short name, and a
+    // way to the host that shows no address.
     let login = Use::Login { proven: true };
-    let nameless = |host: Host| host.names(login, true, whole, |_| None).0;
+    let nameless = |host: Host| host.names(login, true, whole, |_| None, leads).0;
     assert_eq!(nameless(trusts(given("web.example"))), [Name::given("web.example")]);
     assert_eq!(nameless(given(ip)), [Name::given(ip)]);
-    let named = |host: Host| host.names(login, false, whole, |_| Some(b"dns.example".to_vec())).0;
+    let both = [Name::given("alias.example"), Name::found("end.example")];
+    assert_eq!(nameless(trusts(given("alias.example"))), both);
+    let still = given("alias.example").names(login, true, whole, |_| None, |_| None).0;
+    assert_eq!(still, both[..1]);
+    let short = |host: Host| host.names(login, true, whole, |_| Some(b"Box".to_vec()), leads).0;
+    assert_eq!(short(trusts(given("web.example"))), [Name::found("box.net.example")]);
+    assert_eq!(short(given(ip)), [Name::found("box.net.example"), Name::given(ip)]);
+    let named = |host: Host| host.names(login, false, whole, |_| Some(b"dns.example".to_vec()), leads).0;
     assert_eq!(named(given(ip)), [Name::given(ip)]);
     assert_eq!(named(trusts(given(ip))), [Name::found("dns.example")]);
     let far = Host { address: None, ..trusts(given("web.example")) };

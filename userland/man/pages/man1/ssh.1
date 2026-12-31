@@ -349,10 +349,11 @@ a search domain of /etc/resolv.conf, which a name without a dot gets when qualif
 In an exchange, a ticket takes the place of the key only for a given name, whatever GSSAPITrustDns says. Otherwise ssh checks the key of the host as always.
 .IP \(bu 2
 A login can use a found name too, but only at a server that is proven, by its key or by such an exchange. Found names are a name that CanonicalizePermittedCNAMEs allows, a short name with a search domain, and, with
-GSSAPITrustDns yes, what DNS calls the address of the server. When HostName is an address, ssh tries HostKeyAlias, if that is a name, then what the address is called, unless rdns or dns_canonicalize_hostname
+GSSAPITrustDns yes, what DNS calls the address of the server. When the name is an alias in DNS or /etc/hosts, ssh asks for a ticket under the name itself, and if the realm has none, under the one that the alias leads to,
+unless dns_canonicalize_hostname in krb5.conf is false. When HostName is an address, ssh tries HostKeyAlias, if that is a name, then what the address is called, unless rdns or dns_canonicalize_hostname
 in krb5.conf is false, and then the address.
 .PP
-A given name that is only an alias in DNS stays as it is. When the server has its ticket under another name, GSSAPIServerIdentity gives that one.
+The first name that the realm has a ticket for is the only one that the server sees. When the server goes by another name, such as the one that DNS has for its address, GSSAPIServerIdentity gives that one.
 GSSAPIClientIdentity picks one of several users of yours.
 .PP
 With \-K or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you.

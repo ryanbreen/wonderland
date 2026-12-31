@@ -292,7 +292,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   The name of the host that the ticket is for, in the place of HostName, HostKeyAlias, and what DNS says.
 
 - **`GSSAPITrustDns`**\
-  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then DNS names the server only as KERBEROS in [ssh(1)](ssh.md) says. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked first in any case, unless GSSAPIKeyExchange has a ticket for the name that you gave.
+  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then DNS names the server only as KERBEROS in [ssh(1)](ssh.md) says: a login at a server that is proven follows an alias, but not the name of an address. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked first in any case, unless GSSAPIKeyExchange has a ticket for the name that you gave.
 
 - **`GSSAPIRenewalForcesRekey`**\
   yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.

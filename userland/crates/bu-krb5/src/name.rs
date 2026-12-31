@@ -82,12 +82,25 @@ impl Client {
     pub fn names_addresses(&self) -> bool {
         self.conf.canon() != Canon::Never && self.conf.on("rdns", true)
     }
+    /// The name that DNS or /etc/hosts has for a host whose own one may be an alias, unless krb5.conf(5)
+    /// says dns_canonicalize_hostname = false.
+    pub fn alias(&self, name: &Name, until: Instant) -> Option<Vec<u8>> {
+        alias(&self.conf, name, |name| resolve(name, name, until).ok().map(|(name, _)| name))
+    }
     /// The names that krb5.conf(5) has for a server, in the order to try them: those of DNS too, unless
     /// dns_canonicalize_hostname and rdns say otherwise. Whoever can send false answers of DNS can point
     /// to any server here.
     pub fn canonical(&self, name: &Name, until: Option<Instant>) -> Vec<Name> {
         canonical(&self.conf, name, until.unwrap_or_else(crate::realm::later))
     }
+}
+fn alias(
+    conf: &Conf,
+    name: &Name,
+    look: impl FnOnce(&str) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let name = std::str::from_utf8(&name.text).ok().filter(|_| conf.canon() != Canon::Never)?;
+    look(name).filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic))
 }
 /// Whether there is a host of this whole name.
 fn is_there(name: &Name) -> bool {
@@ -168,6 +181,23 @@ fn a_name_from_dns_is_a_found_one() {
         let look = || Ok((b"alias.b.example".to_vec(), vec![IpAddr::from([192, 0, 2, 1])]));
         let back = |_| Some(b"Address.B.example.".to_vec());
         assert_eq!(by_dns(&conf, own.clone(), look, back), want, "{more}");
+    }
+}
+#[test]
+fn an_alias_is_followed_unless_the_file_says_no() {
+    let name = Name::given("web.example");
+    for (more, answer, want) in [
+        ("", "host.example", Some("host.example")),
+        ("rdns = false", "host.example", Some("host.example")),
+        ("dns_canonicalize_hostname = fallback", "host.example", Some("host.example")),
+        ("dns_canonicalize_hostname = false", "host.example", None),
+        ("", "", None),
+        ("", "a host.example", None),
+        ("", "h\u{f6}st.example", None),
+    ] {
+        let conf = Conf::read(&format!("[libdefaults]\n{more}")).unwrap();
+        let look = |name: &str| Some(answer.into()).filter(|_| name == "web.example");
+        assert_eq!(alias(&conf, &name, look), want.map(Vec::from), "{more} {answer}");
     }
 }
 #[test]
