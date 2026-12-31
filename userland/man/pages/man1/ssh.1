@@ -11,6 +11,7 @@ ssh \- log in on another computer, and run commands there
 .RB [ \-E " FILE" ]
 .RB [ \-e " KEY" ]
 .RB [ \-F " FILE" ]
+.RB [ \-I " READER" ]
 .RB [ \-i " FILE" ]
 .RB [ \-J " HOSTS" ]
 .RB [ \-L " FORWARD" ]
@@ -62,6 +63,9 @@ read it, it is not used. A certificate for a key is in the file with the same na
 .PP
 A key whose kind ends in \-sk is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks
 for its PIN when the key needs it. This works on Linux. ssh\-keygen(1) makes such keys.
+.PP
+A smart card for identities (PIV) has keys too. \-I internal, or PKCS11Provider in ssh_config(5), offers those of the card in the reader, and ssh asks for its PIN when one of them
+has to sign. A wrong PIN goes to the card once, because a few of them lock it. The ways to a reader are those in gpg\-agent(1).
 .PP
 ssh tells the agent which server it is connected to, for keys that ssh\-add(1) limits to some hosts.
 .PP
@@ -192,6 +196,9 @@ Show the settings that count for HOST, and do not connect.
 .TP
 .B \-g
 Let other computers use the ports of \-L and \-D.
+.TP
+.BI \-I " READER"
+Log in with a key of the smart card for identities (PIV) in this reader, or internal for the one that is there. It is PKCS11Provider in ssh_config(5).
 .TP
 .BI \-i " FILE"
 Log in with the key in FILE. The file can also be a public key whose private one the agent has. It can be
@@ -410,11 +417,11 @@ This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
 \-O proxy
 .IP \(bu 2
-Logins with Kerberos (\-K), and keys of a token or a smart card (\-I).
+Logins with Kerberos (\-K).
 .PP
 These are missing too:
 .IP \(bu 2
-Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+Security keys and tunnels on macOS, FreeBSD, and Breenix, and readers of smart cards on Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
 .IP \(bu 2
 Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 .IP \(bu 2
@@ -424,7 +431,8 @@ It differs from the original here:
 .IP \(bu 2
 A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
 .IP \(bu 2
-SecurityKeyProvider and SSH_SK_PROVIDER name a device or a socket, and not a library, which would run in ssh and see what it sees.
+SecurityKeyProvider and SSH_SK_PROVIDER name a device or a socket, and \-I and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card
+has to be one for PIV (NIST SP 800\-73).
 .IP \(bu 2
 A tunnel is made only on a connection to a host whose key is known, and \-w on a shared connection says that it has no effect.
 .IP \(bu 2

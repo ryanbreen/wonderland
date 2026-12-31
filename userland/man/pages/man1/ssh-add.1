@@ -17,6 +17,15 @@ ssh-add \- give private keys to the agent, and list or remove those that it has
 .RB [ \-H " KNOWN" ]
 .RB [ \-S " PATH" ]
 .br
+.BI "ssh\-add \-s " READER
+.RB [ \-cqv ]
+.RB [ \-t " LIFE" ]
+.RB [ \-h " HOST" ]
+.RB [ \-H " KNOWN" ]
+[CERTIFICATE...]
+.br
+.BI "ssh\-add \-e " READER
+.br
 .B ssh\-add \-d
 .RB [ \-Ckqv ]
 [FILE...]
@@ -64,6 +73,15 @@ Take the keys that a security key keeps, which ssh\-keygen(1) makes with \-O res
 .BI \-S " PATH"
 The security key for the keys: the path of a device, or the socket of a program that acts as one. Without it, SSH_SK_PROVIDER names one, or else it is the one that
 is plugged in. The agent takes only a path that its option \-P allows.
+.TP
+.BI \-s " READER"
+Give the agent the keys of a smart card for identities (PIV), and the CERTIFICATEs in the files for them. READER is internal for the card that is in a reader, the beginning of the name of a reader,
+or the socket of a program that acts as one, which the option \-P of the agent has to allow. ssh\-add asks for the PIN, and the agent keeps that as long as the keys. With an empty answer, the agent
+asks each time.
+With \-C, it takes the CERTIFICATEs alone.
+.TP
+.BI \-e " READER"
+Remove the keys of that card.
 .TP
 .B \-C
 Only the certificates of the FILEs, for adding and for removing.
@@ -145,13 +163,11 @@ Lock the agent while you are away.
 ssh\-add \-x
 .EE
 .SH LIMITS
-This is missing. Each of these options ends ssh\-add with an error that says so.
-.IP \(bu 2
-Keys of tokens and smart cards (\-s and \-e).
-.PP
-A security key works on Linux only.
+A security key works on Linux only, and a reader for smart cards not on Breenix.
 .PP
 It differs from the original here:
+.IP \(bu 2
+\-s and \-e take a reader, and no library, which would run in the agent and see its keys.
 .IP \(bu 2
 \-C with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
 .IP \(bu 2

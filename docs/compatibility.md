@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 531 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 530 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -121,7 +121,7 @@ the one that these cases were run from.
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 92 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 131 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 856 | `openssl` |
-| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpg-agent 2.4.7-21+deb13u1+b5, gpgconf 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 754 | `gpg gpg-agent gpg-connect-agent gpgconf gpgv` |
+| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpg-agent 2.4.7-21+deb13u1+b5, gpgconf 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 775 | `gpg gpg-agent gpg-connect-agent gpgconf gpgv` |
 | [nftables](https://www.netfilter.org/projects/nftables/) | 1.1.3 | same | nftables 1.1.3-1 | 486 | `nft` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
@@ -343,7 +343,7 @@ written by hand.
 | `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
-| `gpg` | GnuPG 2.4.7 | 427 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody` |
+| `gpg` | GnuPG 2.4.7 | 448 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody algorithms` |
 | `gpg-agent` | GnuPG 2.4.7 | 25 | `help version bogus no-value nobody test-bad no-options nobody-asks` |
 | `gpg-connect-agent` | GnuPG 2.4.7 | 22 | `help version no-server no-program last answers too-long` |
 | `gpgconf` | GnuPG 2.4.7 | 6 | `help version no-name kill-none options` |
@@ -389,6 +389,7 @@ written by hand.
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
 | `showkey` | kbd 2.7.1 | 4 | `keys scan` |
 | `soelim` | GNU groff 1.23.0 | 16 | `option help version loop` |
+| `ssh-keygen` | OpenSSH 10.0p1 | 49 | `card-library` |
 | `sshd` | OpenSSH 10.0p1 | 44 | `unsupported-keyword` |
 | `strace` | strace 6.13 | 100 | `help version stack-too stack-lines bad-frame-limit tip tip-alone stack` |
 | `su` | util-linux 2.41.5 | 19 | `no-set-id` |

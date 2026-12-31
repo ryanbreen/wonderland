@@ -33,6 +33,8 @@ A key that is there, in the file of -f:
   -B            print its fingerprint as words
   -e            print the public key in the form of -m
   -i            read a public key in the form of -m
+  -D READER     print the public keys of the smart card in this reader, or internal for
+                the one that is there; with -l, their fingerprints
   -r HOST       print its records for DNS; with -g, in the general form
   -O hashalg=HASH   the one hash of these records: sha1 or sha256
 
@@ -46,6 +48,7 @@ Certificates:
   -O LIMIT      what it allows: clear, no-pty, no-port-forwarding,
                 force-command=COMMAND, source-address=LIST, and more
   -U            the private KEY is in ssh-agent
+  -D READER     the private KEY is in the smart card in this reader
   -t ALGORITHM  how a key of RSA signs: rsa-sha2-512 or rsa-sha2-256
   -L            print what is in the certificates of a file
 

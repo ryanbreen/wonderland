@@ -14,13 +14,25 @@ use bu_pgp::{
     packet::{tag, written},
     private,
     ring::Who,
-    say::{hex, shown, Console, Failure, Result},
+    say::{hex, shown, unhex, Console, Failure, Result},
     signature::{mailbox, sub, Signature},
+    store::Loose,
 };
 use bu_secret::Secret;
+use bu_ssh::{
+    key::Key,
+    wire::{Fields, Put},
+};
 use std::{collections::HashMap, ffi::OsString, ops::Range};
 
 const OWN: u32 = 2 << 24;
+
+fn no_ssh(key: &PublicKey) -> Failure {
+    match key.algorithm {
+        algorithm::ECDSA | algorithm::EDDSA => Failure::new("Unknown elliptic curve", OWN + 188),
+        _ => Failure::new("Unsupported algorithm", OWN + 84),
+    }
+}
 
 /// Whether a signature is for one place only.
 pub fn is_local(sig: &Signature) -> bool {
@@ -124,6 +136,98 @@ impl Gpg {
         let [name] = operands else {
             return Err(self.usage("--export-ssh-key <user-id>"));
         };
+        let (block, at) = self.part_for_ssh(name)?;
+        let key = block.keys().nth(at).ok_or_else(Failure::no_key)?;
+        let raw = key.ssh().ok_or_else(|| no_ssh(key))?;
+        let kind = raw.get(4..).and_then(|own| own.split(|b| *b == 0).next());
+        let kind = String::from_utf8_lossy(kind.unwrap_or_default());
+        let text = bu_dns::text::base64(&raw);
+        let id = key.long_id();
+        let line = format!("{kind} {text} openpgp:0x{}\n", &id[id.len() - 8..]);
+        let mut to = self.output(None)?;
+        to.write_all(line.as_bytes())?;
+        Ok(to.finish()?)
+    }
+    /// The private key of the same part, as ssh reads it from a file. It has no passphrase there.
+    pub fn export_private_for_ssh(&self, operands: &[OsString]) -> Result<()> {
+        let [name] = operands else {
+            return Err(self.usage("--export-secret-ssh-key <user-id>"));
+        };
+        // A bare keygrip looks like a fingerprint.
+        let grip = unhex(name.as_encoded_bytes()).filter(|own| own.len() == 20);
+        let is_grip = grip.is_some_and(|own| {
+            let mut all = self.rings.keys().flat_map(Keyblock::keys);
+            all.any(|one| one.keygrip().is_some_and(|one| one[..] == own[..]))
+        });
+        let name = match is_grip {
+            true => OsString::from(format!("&{}", name.to_string_lossy())),
+            false => name.clone(),
+        };
+        let (block, at) = self.part_for_ssh(&name)?;
+        let key = block.keys().nth(at).ok_or_else(Failure::no_key)?;
+        if key.ssh().is_none() {
+            return Err(no_ssh(key));
+        }
+        let place = self.place(None)?;
+        let text = self.private_for_ssh(block, key).map_err(|e| {
+            Failure::new(format!("export as ssh key failed: {}", e.text), e.code)
+        })?;
+        self.con.log("Note: the key in this file has no passphrase. ssh-keygen -p gives it one.");
+        if place == "-" || self.set.dry_run {
+            let mut to = self.target(&place)?;
+            to.write_all(&text)?;
+            return Ok(to.finish()?);
+        }
+        crate::generate::private_file(place.as_ref(), &text)
+    }
+    fn private_for_ssh(&self, block: &Keyblock, key: &PublicKey) -> Result<Secret> {
+        let guarded = match self.store.read(key) {
+            Ok(own) => own.is_none_or(|own| own.form.is_guarded()),
+            Err(_) => true,
+        };
+        let own = match guarded && self.agent_opens(key) {
+            true => match self.given_away(block, key, &mut String::new(), true)? {
+                Loose::Open(own) => own,
+                Loose::Locked(_) => return Err(crate::unlock::no_private()),
+            },
+            false => self.unlocked(block, key)?.0,
+        };
+        // The fields of RFC 9987, 3.2, of which some are those of the public key.
+        let public = key.ssh().ok_or_else(|| no_ssh(key))?;
+        let mut fields = Secret(Vec::with_capacity(8192));
+        let to = &mut fields.0;
+        let numbers = own.numbers();
+        match (key.algorithm, numbers) {
+            (algorithm::RSA | algorithm::RSA_SIGNS, [d, p, q, u]) => {
+                to.string(b"ssh-rsa");
+                to.integer(&key.numbers[0]);
+                to.integer(&key.numbers[1]);
+                // The inverse is that of p here, so p and q change their places.
+                [d, u, q, p].iter().for_each(|own| to.integer(own));
+            }
+            (algorithm::EDDSA, [seed]) => {
+                to.extend(&public);
+                let point = public.get(public.len().saturating_sub(32)..);
+                let seed = private::filled(seed, 32).ok_or_else(Failure::general)?;
+                let both = Secret([&seed[..], point.unwrap_or_default()].concat());
+                to.string(&both);
+            }
+            (_, [own]) => {
+                to.extend(&public);
+                to.integer(own);
+            }
+            _ => return Err(no_ssh(key)),
+        }
+        let made = Key::given(&mut Fields(&fields)).ok().flatten();
+        let (made, _) = made.ok_or_else(|| no_ssh(key))?;
+        let id = key.long_id();
+        let note = format!("openpgp:0x{}", &id[id.len() - 8..]);
+        let text = bu_ssh::sealed::write(&made, note.as_bytes(), None)?;
+        text.map(|own| Secret(own.into_bytes()))
+            .ok_or_else(|| no_ssh(key))
+    }
+    /// The part of a key that ssh uses.
+    fn part_for_ssh(&self, name: &OsString) -> Result<(&Keyblock, usize)> {
         self.need_trust()?;
         let raw = name.as_encoded_bytes();
         let fails = |e: Failure| {
@@ -149,7 +253,8 @@ impl Gpg {
             [own] => own,
             _ => return Err(fails(Failure::new("Ambiguous name", OWN + 107))),
         };
-        let exactly = who.fits(block).filter(|_| matches!(who, Who::Exactly(_)));
+        let is_exact = matches!(who, Who::Exactly(_) | Who::Grip(_));
+        let exactly = who.fits(block).filter(|_| is_exact);
         let state = self.state(block);
         // Whoever names a part knows what for.
         let usage = if exactly.is_some() {
@@ -160,21 +265,7 @@ impl Gpg {
         let Fit::Good(at) = self.fit(block, &state, usage, exactly) else {
             return Err(fails(Failure::new("Unusable public key", OWN + 53)));
         };
-        let key = block.keys().nth(at).ok_or_else(Failure::no_key)?;
-        let raw = key.ssh().ok_or_else(|| match key.algorithm {
-            algorithm::ECDSA | algorithm::EDDSA => {
-                Failure::new("Unknown elliptic curve", OWN + 188)
-            }
-            _ => Failure::new("Unsupported algorithm", OWN + 84),
-        })?;
-        let kind = raw.get(4..).and_then(|own| own.split(|b| *b == 0).next());
-        let kind = String::from_utf8_lossy(kind.unwrap_or_default());
-        let text = bu_dns::text::base64(&raw);
-        let id = key.long_id();
-        let line = format!("{kind} {text} openpgp:0x{}\n", &id[id.len() - 8..]);
-        let mut to = self.output(None)?;
-        to.write_all(line.as_bytes())?;
-        Ok(to.finish()?)
+        Ok((block, at))
     }
     /// The packets for the private parts of a key. None if one of them could not be had, which is
     /// told.
@@ -219,6 +310,9 @@ impl Gpg {
             Ok(own) => own.is_none_or(|own| own.form.is_guarded()),
             Err(_) => true,
         };
+        if let Some(own) = self.card_of(key) {
+            return Ok(private::in_card(key, &own));
+        }
         if is_guarded && self.agent_opens(key) {
             return self.exported(block, key, nonce);
         }

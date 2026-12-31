@@ -98,6 +98,36 @@ ssh does not tell the agent which terminal it runs on. This says that it is the 
 .EX
 gpg\-connect\-agent updatestartuptty /bye
 .EE
+.SS "Smart cards"
+The agent also speaks with cards for OpenPGP, which keep private keys and never give them away.
+.B "gpg \-\-card\-status"
+shows the card and takes notice of its keys, and
+.B "gpg \-\-edit\-card"
+makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
+.PP
+On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks
+pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
+.PP
+The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a
+few of them. When a program gives the PIN in your place, as gpg does with
+.BR "\-\-pinentry\-mode loopback" ,
+the agent sends the card nothing that it refused before. When you type it yourself, it counts again. A PIN is for one card: if another one is in the reader by the time you have typed it, that one does not get it.
+The agent keeps no PIN: the card remembers that it was right until it is taken out or
+.B card\-timeout
+is over.
+.PP
+The login key of a card is for ssh without a line in
+.IR sshcontrol .
+If it has one, that counts for it as for any other key.
+.PP
+While you think about a PIN, a second ssh still gets the list of your keys, with those of the card. If it wants the card itself, it waits up to two minutes. A card that another program uses is waited for as well, for up to 20 seconds. SIGHUP does not wait: the card is let go of after the command that has it.
+.PP
+A new key replaces one in a card only if the command names the old one, by its fingerprint, or by its keygrip where the card has no fingerprint. gpg does so with the one that it showed you in its question.
+In a command for the agent, such as SCD GENKEY, it is
+.BI \-\-replaces= FINGERPRINT\fR.
+If the card has another key there by then, nothing changes.
+.B \-\-force
+alone replaces no key.
 .SH OPTIONS
 All but the commands can stand in
 .IR gpg\-agent.conf ,
@@ -205,6 +235,9 @@ Do not add certificates of authorities to
 .TP
 .B \-\-batch
 Ask nothing.
+.TP
+.B \-\-disable\-scdaemon
+Use no smart cards.
 .SS Sockets
 .TP
 .B \-\-enable\-ssh\-support
@@ -226,8 +259,8 @@ The same for a browser.
 .BR \-\-help ", " \-\-version ", " \-\-dump\-options
 Show a summary, the version, or the names of all options.
 .PP
-These are accepted and have no effect here: the options for smartcards (\-\-scdaemon\-program, \-\-disable\-scdaemon) and for keys in a
-chip of the computer (\-\-tpm2daemon\-program), \-\-max\-passphrase\-days, \-\-enable\-passphrase\-history, \-\-grab, \-\-debug and its kind, and those for Emacs, PuTTY, and Windows.
+These are accepted and have no effect here: \-\-scdaemon\-program, since the agent speaks with cards itself, \-\-tpm2daemon\-program, for keys in a
+chip of the computer, \-\-max\-passphrase\-days, \-\-enable\-passphrase\-history, \-\-grab, \-\-debug and its kind, and those for Emacs, PuTTY, and Windows.
 .SH SIGNALS
 SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
 .SH ENVIRONMENT
@@ -244,6 +277,15 @@ Whether the line with SSH_AUTH_SOCK is for csh.
 .TP
 .I ~/.gnupg/gpg\-agent.conf
 The options. A number sign begins a comment.
+.TP
+.I ~/.gnupg/scdaemon.conf
+The options for smart cards, in the same form:
+.BI "reader\-port " name
+takes the reader whose name begins so, or the program at this socket that acts as a reader,
+.BI "card\-timeout " seconds
+gives the card free after this time without use, and
+.B deny\-admin
+refuses all commands that need the Admin PIN. The others are read and change nothing.
 .TP
 .I ~/.gnupg/private\-keys\-v1.d
 A file for each private key, named by its keygrip. The original reads and writes the same files.
@@ -283,7 +325,13 @@ ssh \-R "/run/user/1000/gnupg/S.gpg\-agent:$socket" build.example.org
 .SH LIMITS
 This is missing:
 .IP \(bu 2
-Smartcards, and keys in a chip of the computer.
+Keys in a chip of the computer.
+.IP \(bu 2
+Smart cards for other things than OpenPGP. Those for identities (PIV) are for ssh(1) and its programs, which read them themselves.
+.IP \(bu 2
+The keys of a reader with a display and a keypad. The PIN is typed on the computer.
+.IP \(bu 2
+Readers on Breenix, which gives a program no USB device, and those on FreeBSD that no pcscd has. A socket works on each system.
 .IP \(bu 2
 New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
 .IP \(bu 2
@@ -305,6 +353,10 @@ Whoever comes by the socket for other computers gets no list of the keys, and no
 The word confirm in
 .I sshcontrol
 counts for gpg as well, and a use for which both this and the file of the key want a question has one.
+.IP \(bu 2
+A key in a card goes only for a new one if the command names it, as described above. The original takes
+.B \-\-force
+for that.
 .IP \(bu 2
 The words of the questions are our own.
 .IP \(bu 2

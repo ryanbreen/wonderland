@@ -4,10 +4,10 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [49 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [50 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** New keys in security keys, and signatures with them, work on Linux only, and readers for smart cards not on Breenix. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -94,8 +94,9 @@ ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -y | -B | -l [-v] [-E HASH] [-f FILE]
 ssh-keygen -e | -i [-m FORM] [-f FILE]
-ssh-keygen -s KEY -I ID [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER] [-O LIMIT] [-t ALGORITHM]
-           [-P PASSPHRASE] FILE...
+ssh-keygen -D READER [-lBv] [-E HASH]
+ssh-keygen -s KEY -I ID [-D READER] [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER]
+           [-O LIMIT] [-t ALGORITHM] [-P PASSPHRASE] FILE...
 ssh-keygen -L [-E HASH] [-f FILE]
 ssh-keygen -k -f LIST [-u] [-s KEY] [-z NUMBER] [-C COMMENT] FILE...
 ssh-keygen -Q -f LIST [-l] [FILE...]
@@ -218,6 +219,9 @@ These take the file of `-f`, or ask for one.
 
 - **`-i`**\
   Read a public key in that form, and print the line for `authorized_keys`.
+
+- **`-D READER`**\
+  Print the public keys of a smart card for identities (PIV), as lines for `authorized_keys`. With `-l` or `-B`, print their fingerprints. READER is internal for the card that is in a reader, the beginning of the name of a reader, or the socket of a program that acts as one. With `-s`, the key of the authority is in the card, KEY is its public one, and ssh-keygen asks for the PIN.
 
 - **`-r HOST`**\
   Print the records of the key for DNS, by which ssh can know HOST (SSHFP). Without `-f`, these are those of the keys in `/etc/ssh`.
@@ -436,10 +440,9 @@ The options are these:
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
 - Primes for a key exchange (`-M`).
-- Keys of tokens and smart cards (`-D`).
 - `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
 
-Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` takes no library, which would run in ssh-keygen and see the keys. The signatures and certificates of such keys are checked and shown on all systems.
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73), and Breenix has no way to a reader yet. The signatures and certificates of such keys are checked and shown on all systems.
 
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 

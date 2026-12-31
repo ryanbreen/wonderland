@@ -11,5 +11,8 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
 
+[dev-dependencies]
+bu-testcard = { path = "../crates/bu-testcard" }
+
 [lints]
 workspace = true

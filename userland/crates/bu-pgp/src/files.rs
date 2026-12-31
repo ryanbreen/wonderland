@@ -98,6 +98,7 @@ enum Rest {
     /// Its content goes into the open file.
     Copy(ScratchFile, File),
 }
+const SMALL: u64 = 1 << 20;
 /// Something to write to in the place of a file, which stays as it is until then.
 fn opened(path: &Path) -> io::Result<(File, Rest)> {
     let old = match std::fs::metadata(path) {
@@ -148,7 +149,12 @@ impl Named {
         match std::mem::replace(&mut self.rest, Rest::None) {
             Rest::None => Ok(()),
             Rest::Rename(scratch, path) => {
-                self.to.get_ref().sync_all()?;
+                // A small one can be a key that is nowhere else. What a large one was made from is
+                // still there, and the disk would take longer for it than all of the work.
+                let to = self.to.get_ref();
+                if to.metadata()?.len() <= SMALL {
+                    to.sync_all()?;
+                }
                 std::fs::rename(scratch.path(), path)?;
                 scratch.keep()
             }

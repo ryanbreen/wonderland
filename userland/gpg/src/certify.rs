@@ -1,10 +1,11 @@
 //! The signatures of an owner over the own key: for its names, for its subkeys, and for the end of
 //! either (RFC 9580, 5.2.1 and 5.2.3).
+use crate::signing::Note;
 use bu_pgp::{
     algorithm::Hash,
     cipher::Cipher,
     key::PublicKey,
-    keyblock::{Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
+    keyblock::{Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SHARES, SIGNS},
     private::Holder,
     say::{now, Result},
     sign::{fits, Draft, Subs},
@@ -72,6 +73,37 @@ impl Likes {
         }
         Some(own)
     }
+    /// What a signature says of it.
+    pub fn of(sig: &Signature) -> Self {
+        let list = |kind: u8| sig.sub(kind).unwrap_or_default().to_vec();
+        Self {
+            ciphers: list(CIPHERS),
+            hashes: list(HASHES),
+            packings: list(PACKINGS),
+            digest: list(FEATURES).first().is_some_and(|own| own & 1 != 0),
+        }
+    }
+    /// With numbers, as `Likes::read` takes them.
+    pub fn short(&self) -> String {
+        let lists = [('S', &self.ciphers), ('H', &self.hashes), ('Z', &self.packings)];
+        let all = lists.iter().flat_map(|(front, own)| own.iter().map(move |own| format!("{front}{own}")));
+        let mut all: Vec<String> = all.collect();
+        all.extend(self.digest.then(|| "[mdc]".into()));
+        all.join(" ")
+    }
+    pub fn told(&self) -> String {
+        let names = |own: &[u8], name: fn(u8) -> &'static str| {
+            let own: Vec<_> = own.iter().map(|own| name(*own)).collect();
+            own.join(", ")
+        };
+        format!(
+            "     Ciphers: {}\n     Hashes: {}\n     Compression: {}\n     Data with a digest: {}",
+            names(&self.ciphers, |own| Cipher(own).name()),
+            names(&self.hashes, |own| Hash(own).name()),
+            names(&self.packings, crate::options::packing_name),
+            if self.digest { "yes" } else { "no" }
+        )
+    }
     fn write(&self, to: &mut Subs) {
         let lists = [
             (CIPHERS, &self.ciphers),
@@ -109,7 +141,10 @@ pub struct Facts<'a> {
     pub likes: &'a Likes,
     pub server: Option<&'a str>,
 }
-fn flags(usage: u8) -> u8 {
+fn flags(usage: u8) -> Vec<u8> {
+    if usage & SHARES != 0 {
+        return vec![0, 4];
+    }
     let all = [
         (CERTIFIES, 1),
         (SIGNS, 2),
@@ -117,7 +152,7 @@ fn flags(usage: u8) -> u8 {
         (AUTHENTICATES, 32),
     ];
     let all = all.iter().filter(|own| usage & own.0 != 0);
-    all.fold(0, |all, own| all | own.1)
+    vec![all.fold(0, |all, own| all | own.1)]
 }
 /// The time of a signature that takes the place of another one, so that it is the later one.
 fn after(old: Option<&Signature>) -> u32 {
@@ -137,7 +172,7 @@ pub fn name(
     facts: &Facts<'_>,
 ) -> Result<Signature> {
     let mut draft = by.draft(0x13, created);
-    draft.subs.add(sub::FLAGS, &[flags(facts.usage)]);
+    draft.subs.add(sub::FLAGS, &flags(facts.usage));
     if let Some(own) = facts.expires {
         draft.subs.word(sub::KEY_EXPIRES, own);
     }
@@ -169,6 +204,11 @@ pub enum Change<'a> {
     First(bool),
     /// What the owner likes others to use.
     Likes(&'a Likes),
+    /// The server where the owner puts what is new, or none.
+    Server(Option<&'a str>),
+    Notes(&'a [Note]),
+    /// What the key is for.
+    Uses(u8),
 }
 /// The same signature again, with another word on one thing.
 fn again<'a>(by: &'a Owner<'a>, old: &Signature, change: Change<'_>) -> Draft<'a> {
@@ -177,6 +217,9 @@ fn again<'a>(by: &'a Owner<'a>, old: &Signature, change: Change<'_>) -> Draft<'a
         Change::Ends(_) => &[sub::KEY_EXPIRES],
         Change::First(_) => &[sub::PRIMARY],
         Change::Likes(_) => &[CIPHERS, HASHES, PACKINGS, FEATURES, SERVER],
+        Change::Server(_) => &[sub::KEYSERVER],
+        Change::Notes(_) => &[sub::NOTATION],
+        Change::Uses(_) => &[sub::FLAGS],
     };
     let mut but = vec![sub::CREATED, sub::FINGERPRINT, sub::ISSUER];
     but.extend(kinds);
@@ -185,6 +228,9 @@ fn again<'a>(by: &'a Owner<'a>, old: &Signature, change: Change<'_>) -> Draft<'a
         Change::Ends(Some(own)) => draft.subs.word(sub::KEY_EXPIRES, own),
         Change::First(true) => draft.subs.add(sub::PRIMARY, &[1]),
         Change::Likes(own) => own.write(&mut draft.subs),
+        Change::Server(Some(own)) => draft.subs.add(sub::KEYSERVER, own.as_bytes()),
+        Change::Notes(own) => own.iter().for_each(|own| own.write(&own.text, &mut draft.subs)),
+        Change::Uses(own) => draft.subs.add(sub::FLAGS, &flags(own)),
         _ => {}
     }
     draft
@@ -212,12 +258,25 @@ pub fn subkey_again(
     own: &Subkey,
     old: &Signature,
     change: Change<'_>,
+    signs: Option<&dyn Holder>,
 ) -> Result<Signature> {
     let mut draft = again(by, old, change);
-    // What the subkey itself signed stays, wherever it stands.
-    let embedded = bu_pgp::signature::subs(&old.unhashed).filter(|own| own.kind == sub::EMBEDDED);
-    embedded.for_each(|own| draft.loose.add(own.kind, own.body));
-    draft.over(&[&block.primary.hashed(), &own.key.hashed()])
+    let parts = [block.primary.hashed(), own.key.hashed()];
+    let parts = [&parts[0][..], &parts[1]];
+    match signs {
+        // The subkey signs for its key anew.
+        Some(own) => {
+            let back = Draft::new(own, 0x19, draft.created).over(&parts)?;
+            draft.loose.add(sub::EMBEDDED, &back.body);
+        }
+        // What it signed before stays, wherever it stands.
+        None => {
+            let all = bu_pgp::signature::subs(&old.unhashed);
+            let all = all.filter(|own| own.kind == sub::EMBEDDED);
+            all.for_each(|own| draft.loose.add(own.kind, own.body));
+        }
+    }
+    draft.over(&parts)
 }
 /// The signature that binds a subkey to its key.
 pub fn subkey(
@@ -231,7 +290,7 @@ pub fn subkey(
     let mut draft = by.draft(0x18, created);
     let parts = [block.primary.hashed(), own.key().hashed()];
     let parts = [&parts[0][..], &parts[1]];
-    draft.subs.add(sub::FLAGS, &[flags(usage)]);
+    draft.subs.add(sub::FLAGS, &flags(usage));
     if let Some(own) = expires {
         draft.subs.word(sub::KEY_EXPIRES, own);
     }
@@ -242,25 +301,57 @@ pub fn subkey(
     }
     draft.over(&parts)
 }
+/// The signature that lets a key of somebody else open what is encrypted to this one.
+pub fn shared(block: &Keyblock, by: &Owner<'_>, own: &PublicKey, end: Option<u32>) -> Result<Signature> {
+    let mut draft = by.draft(0x18, after(None));
+    draft.subs.add(sub::FLAGS, &flags(SHARES));
+    if let Some(own) = end {
+        draft.subs.word(sub::KEY_EXPIRES, own);
+    }
+    draft.over(&[&block.primary.hashed(), &own.hashed()])
+}
 /// The word that a key is not to be used any more, with the number of the reason and a text.
 pub fn end(key: &PublicKey, by: &Owner<'_>, reason: u8, text: &[u8]) -> Result<Signature> {
     let mut draft = by.draft(0x20, after(None));
     draft.subs.add(sub::REASON, &[&[reason], text].concat());
     draft.over(&[&key.hashed()])
 }
+/// The same for a subkey, whose last signature this has to follow.
+pub fn end_subkey(
+    block: &Keyblock,
+    by: &Owner<'_>,
+    own: &Subkey,
+    (reason, text): (u8, &[u8]),
+) -> Result<Signature> {
+    let last = own.sigs.iter().filter(|own| block.is_own(own));
+    let mut draft = by.draft(0x28, after(last.max_by_key(|own| own.created)));
+    draft.subs.add(sub::REASON, &[&[reason], text].concat());
+    draft.over(&[&block.primary.hashed(), &own.key.hashed()])
+}
 /// The same for a name, whose last signature this has to follow.
 pub fn end_name(
     block: &Keyblock,
     by: &Owner<'_>,
     own: &User,
-    last: Option<&Signature>,
+    (reason, text): (u8, &[u8]),
 ) -> Result<Signature> {
-    let mut draft = by.draft(0x30, after(last));
-    draft.subs.add(sub::REASON, &[32]);
+    let last = own.sigs.iter().filter(|own| block.is_own(own));
+    let mut draft = by.draft(0x30, after(last.max_by_key(|own| own.created)));
+    draft.subs.add(sub::REASON, &[&[reason], text].concat());
     user(block, own, &draft)
 }
-/// The word of another key that a name belongs to this one. It follows the `last` one, and `local`
-/// is for one that stays with whoever made it.
+/// What is special about the word of another key.
+#[derive(Clone, Default)]
+pub struct Vouch {
+    /// It stays with whoever made it.
+    pub local: bool,
+    /// It is never taken back.
+    pub fixed: bool,
+    /// The owner of the key may vouch for others: how many steps far, how much this counts, and
+    /// for the names in which domain.
+    pub trust: Option<(u8, u8, String)>,
+}
+/// The word of another key that a name belongs to this one. It follows the `last` one.
 pub fn vouched(
     block: &Keyblock,
     by: &Owner<'_>,
@@ -268,12 +359,21 @@ pub fn vouched(
     class: u8,
     last: Option<&Signature>,
     subs: Subs,
-    local: bool,
+    how: &Vouch,
 ) -> Result<Signature> {
     let mut draft = by.draft(class, after(last));
     draft.subs = subs;
-    if local {
+    if how.local {
         draft.subs.add(sub::EXPORTABLE, &[0]);
+    }
+    if how.fixed {
+        draft.subs.add(sub::REVOCABLE, &[0]);
+    }
+    if let Some((depth, amount, domain)) = &how.trust {
+        draft.subs.add(sub::TRUST, &[*depth, *amount]);
+        if !domain.is_empty() {
+            draft.subs.any(sub::REGEX, true, &within(domain));
+        }
     }
     user(block, own, &draft)
 }
@@ -283,14 +383,26 @@ pub fn taken_back(
     by: &Owner<'_>,
     own: &User,
     last: &Signature,
-    local: bool,
+    (reason, text): (u8, &[u8]),
 ) -> Result<Signature> {
     let mut draft = by.draft(0x30, after(Some(last)));
-    if local {
+    if crate::export::is_local(last) {
         draft.subs.add(sub::EXPORTABLE, &[0]);
     }
-    draft.subs.add(sub::REASON, &[0]);
+    draft.subs.add(sub::REASON, &[&[reason], text].concat());
     user(block, own, &draft)
+}
+/// The pattern of the addresses in a domain, with its end (RFC 9580, 5.2.3.22).
+pub fn within(domain: &str) -> Vec<u8> {
+    let mut own = String::from("<[^>]+[@.]");
+    for one in domain.chars() {
+        if !(one.is_alphanumeric() || one == '-') {
+            own.push('\\');
+        }
+        own.push(one);
+    }
+    own.push_str(">$\0");
+    own.into_bytes()
 }
 /// Whether another key may take this one back.
 pub fn revoker(

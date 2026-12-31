@@ -35,16 +35,16 @@ impl<R: Read, W: Write> Talk<R, W> {
         }
     }
     fn send(&mut self, line: &str) -> io::Result<()> {
+        self.send_all(&[line])
+    }
+    fn send_all(&mut self, parts: &[&str]) -> io::Result<()> {
         // An answer is one line, whatever is in it.
-        let mut own: Vec<u8> = line
-            .bytes()
-            .filter(|b| !matches!(b, b'\n' | b'\r'))
-            .collect();
-        own.truncate(wire::LINE - 1);
-        own.push(b'\n');
-        let done = self.to.write_all(&own).and_then(|()| self.to.flush());
-        bu_sys::wipe(&mut own);
-        done
+        let mut own = Secret::with_room(wire::LINE);
+        let all = parts.iter().flat_map(|own| own.bytes());
+        let all = all.filter(|b| !matches!(b, b'\n' | b'\r'));
+        own.0.extend(all.take(wire::LINE - 1));
+        own.0.push(b'\n');
+        self.to.write_all(&own).and_then(|()| self.to.flush())
     }
     pub fn ok(&mut self, text: &str) -> io::Result<()> {
         match text {
@@ -68,8 +68,8 @@ impl<R: Read, W: Write> Talk<R, W> {
     }
     pub fn status(&mut self, word: &str, rest: &str) -> io::Result<()> {
         match rest {
-            "" => self.send(&format!("S {word}")),
-            _ => self.send(&format!("S {word} {rest}")),
+            "" => self.send_all(&["S ", word]),
+            _ => self.send_all(&["S ", word, " ", rest]),
         }
     }
     pub fn remark(&mut self, text: &str) -> io::Result<()> {
