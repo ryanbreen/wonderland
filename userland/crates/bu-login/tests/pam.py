@@ -271,7 +271,6 @@ def sets(*more):
     return "what the policy sets, and what the caller may keep, stays", *OWN, "SUDO_UID=0", "SUDO_GID=0", "CC=", *more
 RESET = ["HOME=/root", "MAIL=/var/mail/root", "CC=c\n"]
 MEANT = {
-    **{f"places, login, {place}, yes": ("login does not say what the end of the session answers", "open_session user=ann", "$ exit") for place in ("usr/lib", "pam.conf")},
     "variables of the rules, sudo": sets(*RESET, "SUDO_COMMAND=env", "AA=1"),
     "variables of the rules, sudo with values": sets(*RESET, "SUDO_COMMAND=env", "AA=1"),
     "variables of the rules, sudo -i": sets(*RESET, "SUDO_COMMAND=sh -c env", "AA=1"),
@@ -315,6 +314,32 @@ for _when, _rules in TWO_RULES.items():
         if _meant:
             MEANT[f"two files, {_when}, {_name}"] = (TWO_SUDO, _meant)
 case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
+
+
+# What the pages say of each program, and the ends that cannot be the same.
+NO_NEWS = "the programs in /etc/update-motd.d do not run"
+MEANT |= {
+    **{name: ("login asks for the name before the modules, and its end is the end of the input", text) for name, text in {
+        "login prompt": "login: ann\nauth=success\n", "login no rules": "Login incorrect\n", "packaged login nobody": "Login incorrect\n",
+        **{f"login auth {code}": f"auth={code}\n" for code in ("auth_err", "user_unknown", "authinfo_unavail", "cred_insufficient")}}.items()},
+    **{f"packaged login{name}": (NO_NEWS, *texts) for name, *texts in (
+        ("", "hello\nYou have mail.\n", "uid=1000(ann)", "/var/mail/ann C.UTF-8"), (" wrong", "Login incorrect\n", "$ exit"), (" must", "Retype new password: ", "$ exit"),
+        (" limits", "\n77\n"), (" too many", "too many logins for 'ann'.\n", "Permission denied"), (" environment", "MOTD_SHOWN=pam", "XDG_RUNTIME_DIR=/run/user/1000", "TERM=vt100"))},
+    "su unknown": ("su does not tell who exists", "auth user=nobody-here", "su: Authentication failure"),
+    "packaged su nobody": ("su does not tell who exists", "Password: ", "su: Authentication failure"),
+    **{f"packaged su {signal} at the password": ("a signal first ends the line of the question", "Password: \n") for signal in ("INT", "HUP")},
+    "packaged sudo INT at the password": ("sudo ends by the signal, without a word", "[sudo] password for ann: "),
+    "packaged sudo environment": ("sudo names the terminal and the whole path of the command", "SUDO_TTY=/dev/pts/N", "SUDO_COMMAND=env"),
+    "packaged sudo login environment": ("sudo names the terminal and the whole path of the command", "SUDO_TTY=/dev/pts/N", "SUDO_COMMAND=sh -c env"),
+    **{f"sudo {name}": ("sudo refuses, says why, takes the credentials away, and ends with 1", *texts) for name, *texts in (
+        # Whatever its code, a required module of the session that fails keeps the command from running.
+        ("open_session session_err", "open_session=session_err", "cred=success\nsudo: pam_open_session: Cannot make/remove an entry for the specified session\n"),
+        ("without a password open_session session_err", "open_session=session_err", "cred=success\nsudo: pam_open_session: Cannot make/remove an entry for the specified session\n"),
+        ("open_session perm_denied", "open_session=perm_denied", "cred=success\nsudo: pam_open_session: Permission denied\n"),
+        ("without a password open_session perm_denied", "open_session=perm_denied", "cred=success\nsudo: pam_open_session: Permission denied\n"),
+        ("a folder's worth", "cred=success\nsudo: pam_open_session: Module is unknown\n"), ("without a password a folder's worth", "cred=success\nsudo: pam_open_session: Module is unknown\n"))},
+    "packaged sudo too many": ("sudo refuses, says why, takes the credentials away, and ends with 1", "too many logins for 'ann'.\nsudo: pam_open_session: Permission denied\n"),
+}
 
 
 def clean(text, folder):

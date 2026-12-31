@@ -17,7 +17,7 @@ mod status;
 mod systemd;
 mod timers;
 
-pub use systemd::{all_well, can_reload};
+pub use systemd::{all_well, can_reload, has};
 
 const NAME: &str = "systemctl";
 const HELP: &str = "\
@@ -63,6 +63,7 @@ Options:
       --no-wall, --no-ask-password, --no-reload, --no-warn, -i
                            nothing here sends, asks, reloads, warns, or inhibits
       --root=DIR           read the files below DIR, and enable and disable there
+      --image=FILE         the same in a disk image, which only root can mount
   -q, --quiet              fewer messages
       --no-pager           no pager
       --system             the services of the system, the only ones here
@@ -94,6 +95,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("no-warn", None, Arg::Flag),
     Spec::short_only("i", 'i'),
     Spec::new("root", None, Arg::Required),
+    Spec::new("image", None, Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("no-pager", None, Arg::Flag),
     Spec::new("system", None, Arg::Flag),
@@ -117,10 +119,6 @@ const FOREIGN: &[(Spec, &str)] = &[
     (
         Spec::new("recursive", Some('r'), Arg::Flag),
         "Breenix has no containers",
-    ),
-    (
-        Spec::new("image", None, Arg::Required),
-        "use --root for a mounted system",
     ),
     (
         Spec::new("runtime", None, Arg::Flag),
@@ -235,7 +233,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("switch-root", "use 'systemctl reboot'"),
     (
         "daemon-reexec",
-        "init runs until the next start of the system; daemon-reload reads the tables again",
+        "init runs until the next start of the system; daemon-reload reads the files again",
     ),
     ("exit", "use 'systemctl poweroff'"),
     ("log-level", "init has no levels for its log"),
@@ -419,7 +417,7 @@ fn options(args: &[OsString]) -> Result<(Options, Vec<&OsStr>), Wrong> {
             "root" => o.root = Some(PathBuf::from(option.value.unwrap_or_default())),
             "quiet" => o.quiet = true,
             "no-pager" => o.pager = false,
-            // What these ask for is how it is here.
+            // The image is mounted by now, and --root names it. What others ask for is how it is here.
             _ => {}
         }
     }
@@ -448,7 +446,15 @@ fn told(code: ExitCode) -> u8 {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let args: Vec<_> = argv.skip(1).collect();
+    let mut args: Vec<_> = argv.skip(1).collect();
+    // It is mounted until this function ends.
+    let _image = match bu_image::given(&systemd::table(), &mut args, systemd::writes) {
+        Ok(image) => image,
+        Err(text) => {
+            bu_sys::eprintln!("{text}");
+            return ExitCode::FAILURE;
+        }
+    };
     if systemd::speaks(&args) {
         return ExitCode::from(systemd::main(&args));
     }
@@ -537,14 +543,14 @@ fn run(options: &Options, operands: &[&OsStr]) -> io::Result<u8> {
         "status" => status::status(options, &system, names),
         "show" => show::show(options, &system, names),
         "cat" => list::cat(options, &system, names),
-        "enable" | "disable" | "reenable" => {
-            act::enable(options, &system, verb != "disable", names)
-        }
         _ if options.root.is_some() => {
             bu_sys::eprintln!(
                 "{NAME}: no {verb} with --root: init has the services of this system alone"
             );
             Ok(1)
+        }
+        "enable" | "disable" | "reenable" => {
+            act::enable(options, &system, verb != "disable", names)
         }
         "daemon-reload" => Ok(act::reload(options)),
         "reboot" | "poweroff" | "halt" | "rescue" => act::down(options, verb),

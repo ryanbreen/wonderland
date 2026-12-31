@@ -1,1 +1,0 @@
-{prog}: no mask: use 'systemctl disable --now NAME'; root can still start it by hand

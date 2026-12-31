@@ -151,6 +151,17 @@ pub fn read_password(fd: BorrowedFd<'_>, prompt: &str) -> Result<Secret, String>
 pub fn set_controlling_terminal(fd: BorrowedFd<'_>) -> io::Result<()> {
     imp::set_controlling_terminal(fd.as_raw_fd())
 }
+/// The same for root, who gets the terminal also from another session. That one gets no signal.
+/// A system without such a request refuses it as above.
+pub fn take_over_terminal(fd: BorrowedFd<'_>) -> io::Result<()> {
+    imp::take_over_terminal(fd.as_raw_fd())
+}
+/// Give up the caller's controlling terminal, which `fd` is (TIOCNOTTY). From the leader of a
+/// session this is for the whole session, and the foreground group gets SIGHUP and SIGCONT. A host
+/// where no program of ours does that reports `Unsupported`.
+pub fn give_up_terminal(fd: BorrowedFd<'_>) -> io::Result<()> {
+    imp::give_up_terminal(fd.as_raw_fd())
+}
 
 /// The foreground process group of the terminal on `fd`.
 pub fn foreground_group(fd: BorrowedFd<'_>) -> io::Result<i32> {
@@ -296,6 +307,19 @@ mod imp {
     }
     pub fn set_controlling_terminal(raw: i32) -> io::Result<()> {
         libbreenix::termios::set_controlling_terminal(fd(raw)).map_err(os)
+    }
+    fn request(raw: i32, number: u64, argument: u64) -> io::Result<()> {
+        use libbreenix::syscall::{nr, raw};
+        // SAFETY: both requests of the callers take an integer, not a pointer.
+        let result = unsafe { raw::syscall3(nr::IOCTL, raw as u64, number, argument) };
+        Error::from_syscall(result as i64).map(drop).map_err(os)
+    }
+    pub fn take_over_terminal(raw: i32) -> io::Result<()> {
+        request(raw, libbreenix::termios::request::TIOCSCTTY, 1)
+    }
+    pub fn give_up_terminal(raw: i32) -> io::Result<()> {
+        const TIOCNOTTY: u64 = 0x5422;
+        request(raw, TIOCNOTTY, 0)
     }
     pub fn foreground_group(raw: i32) -> io::Result<i32> {
         libbreenix::termios::tcgetpgrp(fd(raw)).map_err(os)
@@ -460,6 +484,20 @@ mod imp {
     pub fn set_controlling_terminal(fd: i32) -> io::Result<()> {
         // SAFETY: TIOCSCTTY takes an integer, not a pointer.
         checked(unsafe { ioctl(fd, TIOCSCTTY, 0i32) }).map(drop)
+    }
+    pub fn take_over_terminal(fd: i32) -> io::Result<()> {
+        // SAFETY: TIOCSCTTY takes an integer, not a pointer. The BSDs take no notice of it.
+        checked(unsafe { ioctl(fd, TIOCSCTTY, 1i32) }).map(drop)
+    }
+    #[cfg(target_os = "linux")]
+    pub fn give_up_terminal(fd: i32) -> io::Result<()> {
+        const TIOCNOTTY: Request = 0x5422;
+        // SAFETY: TIOCNOTTY takes no argument and passes no pointer.
+        checked(unsafe { ioctl(fd, TIOCNOTTY, 0i32) }).map(drop)
+    }
+    #[cfg(not(target_os = "linux"))]
+    pub fn give_up_terminal(_: i32) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
     }
     pub fn foreground_group(fd: i32) -> io::Result<i32> {
         checked(numbers::tcgetpgrp(fd))

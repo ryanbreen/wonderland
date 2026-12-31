@@ -1,9 +1,14 @@
 //! The service manager at the other end of a bus, by org.freedesktop.systemd1(5).
-use super::{fail, Did, Options};
+use super::{
+    fail,
+    init::{self, Said},
+    Did, Options,
+};
 use crate::safe;
 pub use bu_dbus::Properties;
-use bu_dbus::{told, Bus, Error, Link, Object, Value, Watch};
+use bu_dbus::{place, told, Bus, Error, Link, Object, Place, Value, Watch};
 use std::{
+    collections::HashMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -19,8 +24,16 @@ pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 /// How long a manager can take to start anew.
 const BACK: Duration = Duration::from_secs(60);
 
+/// Who starts and stops the units.
+enum Side {
+    Bus(Box<Link>),
+    /// Breenix's init, which takes requests on a socket of its own, with what was asked at once for
+    /// many units.
+    Init(HashMap<String, Said>),
+}
+
 pub struct Manager {
-    pub link: Link,
+    side: Side,
     user: bool,
     /// The manager alone is at the other end, and no bus with other services.
     alone: bool,
@@ -58,8 +71,15 @@ fn scope(user: bool) -> &'static str {
 impl Manager {
     /// The manager that the options mean.
     pub fn open(o: &Options) -> Did<Self> {
-        if let Some(host) = o.host() {
-            return Self::far(host, o.user());
+        if let super::Machine::Far(place) = &o.place.machine {
+            return Self::at(place, o.user());
+        }
+        if o.breenix() {
+            return Ok(Self {
+                side: Side::Init(HashMap::new()),
+                user: false,
+                alone: true,
+            });
         }
         if !o.user() && !super::booted() {
             bu_sys::eprintln!(
@@ -74,7 +94,7 @@ impl Manager {
         };
         match bus {
             Ok(bus) => Ok(Self {
-                link: Link::near(bus),
+                side: Side::Bus(Box::new(Link::near(bus))),
                 user: o.user(),
                 alone,
             }),
@@ -119,46 +139,130 @@ impl Manager {
         }
     }
 
-    /// The manager of another machine, over ssh(1).
-    fn far(host: &str, user: bool) -> Did<Self> {
-        match Link::far(host, user) {
-            Ok(link) => Ok(Self {
-                link,
-                user,
-                alone: false,
-            }),
-            Err(e) => fail(format!(
-                "Failed to connect to {} scope bus via remote transport: {}",
+    /// The manager of another machine, over ssh(1), or that of a container or a capsule.
+    fn at(place: &Place, user: bool) -> Did<Self> {
+        let way = match place {
+            Place::Host(_) => "remote",
+            Place::Machine(_) => "machine",
+            Place::Capsule(_) => "capsule",
+            Place::Here => "local",
+        };
+        Self::reach(place, user).or_else(|e| {
+            fail(format!(
+                "Failed to connect to {} scope bus via {way} transport: {}",
                 scope(user),
                 safe(&e.to_string())
+            ))
+        })
+    }
+
+    fn reach(place: &Place, user: bool) -> bu_dbus::Result<Self> {
+        let link = match place {
+            Place::Host(host) => Link::far(host, user)?,
+            Place::Machine(name) => Link::near(place::inside(name, user)?),
+            Place::Capsule(name) => Link::near(place::capsule(name)?),
+            Place::Here => Link::near(Bus::system()?),
+        };
+        Ok(Self {
+            side: Side::Bus(Box::new(link)),
+            user,
+            alone: matches!(place, Place::Capsule(_)),
+        })
+    }
+
+    /// The containers that systemd-machined(8) knows, each with its manager if that can be asked. Without that service
+    /// there are none.
+    pub fn containers(o: &Options) -> Vec<(String, bu_dbus::Result<Self>)> {
+        let names = o.here() && !o.breenix() && super::booted();
+        let names = names.then(|| Bus::system().and_then(|mut bus| place::machines(&mut bus)));
+        let names = names.and_then(Result::ok).unwrap_or_default();
+        let manager = |name: String| {
+            let found = Self::reach(&Place::Machine(name.clone()), o.user());
+            (name, found)
+        };
+        names.into_iter().map(manager).collect()
+    }
+
+    /// The manager that the options mean, and with --recursive those of the containers. Each has what comes before the
+    /// names of its units.
+    pub fn all(o: &Options) -> Did<Vec<(String, Self)>> {
+        let mut all = vec![(String::new(), Self::open(o)?)];
+        for (name, found) in o.recursive.then(|| Self::containers(o)).unwrap_or_default() {
+            match found {
+                Ok(manager) => all.push((name + ":", manager)),
+                Err(e) => bu_sys::eprintln!("{name} is left out: {}", safe(&e.to_string())),
+            }
+        }
+        Ok(all)
+    }
+
+    /// Whether this is Breenix's init.
+    pub fn is_init(&self) -> bool {
+        matches!(self.side, Side::Init(_))
+    }
+    pub fn bus(&mut self) -> bu_dbus::Result<&mut Bus> {
+        match &mut self.side {
+            Side::Bus(link) => Ok(&mut link.bus),
+            Side::Init(_) => Err(Error::Says(
+                "NotSupported".into(),
+                "There is no message bus on this system".into(),
             )),
+        }
+    }
+
+    /// Asks init for units at once whose properties are wanted next. A command that changes units
+    /// has no use for this, for they stay as they are now.
+    pub fn look(&mut self, names: &[String]) {
+        if let Side::Init(known) = &mut self.side {
+            let mut new = names.to_vec();
+            new.retain(|name| !known.contains_key(name));
+            let found = if new.is_empty() {
+                Vec::new()
+            } else {
+                init::all(&new).unwrap_or_default()
+            };
+            // What init refuses is asked for again, and has its reason then.
+            let pairs = new.into_iter().zip(found);
+            known.extend(pairs.filter_map(|(name, said)| Some((name, said.ok()?))));
+        }
+    }
+    /// What init says of a unit or a job.
+    pub fn said(&self, path: &str) -> bu_dbus::Result<Said> {
+        match &self.side {
+            Side::Init(known) if known.contains_key(path) => Ok(known[path].clone()),
+            _ => init::of(path),
         }
     }
 
     /// Has the signals of the manager sent here, and with `units` those about changed units.
     pub fn listen(&mut self, units: bool) -> bu_dbus::Result<()> {
         let of = MANAGER;
-        self.link.bus.listen(Watch { of, below: false })?;
+        self.bus()?.listen(Watch { of, below: false })?;
         if units {
             let of = Object {
                 path: "/org/freedesktop/systemd1/unit",
                 interface: bu_dbus::PROPERTIES,
                 ..MANAGER
             };
-            self.link.bus.listen(Watch { of, below: true })?;
+            self.bus()?.listen(Watch { of, below: true })?;
         }
         Ok(())
     }
 
     /// Lets the manager ask a person who may do this.
     pub fn ask(&mut self, o: &Options) {
-        if !o.no_ask {
-            self.link.ask(!o.user());
+        if let Side::Bus(link) = &mut self.side {
+            if !o.no_ask {
+                link.ask(!o.user());
+            }
         }
     }
 
     pub fn call(&mut self, member: &str, body: Vec<Value>) -> bu_dbus::Result<Vec<Value>> {
-        self.link.bus.call(MANAGER, member, body)
+        match &mut self.side {
+            Side::Bus(link) => link.bus.call(MANAGER, member, body),
+            Side::Init(_) => init::call(member, &body),
+        }
     }
 
     /// The one string or path that a method answers.
@@ -169,29 +273,39 @@ impl Manager {
     }
 
     pub fn property(&mut self, name: &str) -> bu_dbus::Result<Value> {
-        self.link.bus.get(MANAGER, name)
+        if self.is_init() {
+            let own = init::own()?.typed();
+            return Ok(own.get(name).cloned().unwrap_or_else(|| "".into()));
+        }
+        self.bus()?.get(MANAGER, name)
     }
     pub fn set(&mut self, name: &str, value: Value) -> bu_dbus::Result<()> {
-        self.link.bus.set(MANAGER, name, value)
+        self.bus()?.set(MANAGER, name, value)
     }
     pub fn properties(&mut self, path: &str) -> bu_dbus::Result<Properties> {
+        if self.is_init() {
+            return Ok(self.said(path)?.typed());
+        }
         let object = Object {
             at: SYSTEMD,
             path,
             interface: "",
         };
-        self.link.bus.all(object).map(Properties)
+        self.bus()?.all(object).map(Properties)
     }
     /// The properties of the manager itself.
     pub fn own(&mut self) -> bu_dbus::Result<Properties> {
-        self.link.bus.all(MANAGER).map(Properties)
+        if self.is_init() {
+            return Ok(init::own()?.typed());
+        }
+        self.bus()?.all(MANAGER).map(Properties)
     }
 
     /// After the manager was lost, as when it starts anew: waits for the next one, and asks for its
     /// signals. False if there is none after a time.
     pub fn back(&mut self) -> bu_dbus::Result<bool> {
         let deadline = Instant::now() + BACK;
-        if !self.link.bus.back(SYSTEMD, deadline)? {
+        if !self.bus()?.back(SYSTEMD, deadline)? {
             return Ok(false);
         }
         match self.call("Subscribe", vec![]) {
@@ -207,7 +321,7 @@ impl Manager {
             path,
             interface: "org.freedesktop.systemd1.Job",
         };
-        match self.link.bus.get(job, "State") {
+        match self.bus()?.get(job, "State") {
             Ok(_) => Ok(true),
             Err(Error::Says(..)) => Ok(false),
             Err(e) => Err(e),
@@ -228,12 +342,16 @@ impl Manager {
         self.get(&path, property)
     }
     pub fn get(&mut self, path: &str, property: &str) -> bu_dbus::Result<Value> {
+        if self.is_init() {
+            let own = self.said(path)?.typed();
+            return Ok(own.get(property).cloned().unwrap_or_else(|| "".into()));
+        }
         let object = Object {
             at: SYSTEMD,
             path,
             interface: UNIT,
         };
-        self.link.bus.get(object, property)
+        self.bus()?.get(object, property)
     }
     pub fn active(&mut self, name: &str) -> bu_dbus::Result<String> {
         let state = self.ask_unit(name, "ActiveState")?;
@@ -242,11 +360,21 @@ impl Manager {
 
     /// The units that the manager has in one of the states, and under one of the patterns.
     pub fn units(&mut self, states: &[String], patterns: &[String]) -> Did<Vec<Row>> {
-        let body = vec![Value::strings(states), Value::strings(patterns)];
-        match self.call("ListUnitsByPatterns", body) {
-            Ok(found) => Ok(rows(&found)),
-            Err(e) => fail(format!("Failed to list units: {}", safe(&e.to_string()))),
-        }
+        let found = if self.is_init() {
+            init::units().map(|mut rows| {
+                let is =
+                    |state: &String, row: &Row| [&row.load, &row.active, &row.sub].contains(&state);
+                rows.retain(|row| states.is_empty() || states.iter().any(|state| is(state, row)));
+                let fits = |glob: &String, row: &Row| super::matches(glob, &row.name);
+                rows.retain(|row| patterns.is_empty() || patterns.iter().any(|p| fits(p, row)));
+                rows
+            })
+        } else {
+            let body = vec![Value::strings(states), Value::strings(patterns)];
+            self.call("ListUnitsByPatterns", body)
+                .map(|found| rows(&found))
+        };
+        found.or_else(|e| refused("Failed to list units", &e))
     }
 
     /// The names that words mean: first those of single units, and then those that patterns find
@@ -313,16 +441,17 @@ impl Manager {
     /// A connection to the bus with the other services of the system.
     pub fn others(&mut self) -> bu_dbus::Result<&mut Bus> {
         if self.alone {
-            let interactive = self.link.bus.interactive;
-            self.link.bus = if self.user {
+            let interactive = self.bus()?.interactive;
+            let mut other = if self.user {
                 Bus::session()?
             } else {
                 Bus::system()?
             };
-            self.link.bus.interactive = interactive;
+            other.interactive = interactive;
+            *self.bus()? = other;
             self.alone = false;
         }
-        Ok(&mut self.link.bus)
+        self.bus()
     }
 
     /// Tells a unit's reader that its files are newer than what the manager knows.
@@ -390,5 +519,6 @@ fn rows(found: &[Value]) -> Vec<Row> {
 
 /// Prints why the manager did not do a thing.
 pub fn refused<T>(what: impl std::fmt::Display, e: &Error) -> Did<T> {
+    init::tell(e);
     fail(format!("{what}: {}", safe(&e.to_string())))
 }
