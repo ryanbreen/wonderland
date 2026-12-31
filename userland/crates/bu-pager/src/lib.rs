@@ -632,8 +632,9 @@ fn view(
         }
         let len = src.len;
         let arrived = if src.pipe || following {
-            // A wait can have read it.
-            src.update()? | std::mem::take(&mut src.fresh) | rotated
+            // What a wait has read is shown before more is read, so that the first screen never
+            // knows the end of a pipe that has more text than it.
+            std::mem::take(&mut src.fresh) || src.update()? || rotated
         } else {
             false
         };

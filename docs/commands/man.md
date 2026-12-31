@@ -250,11 +250,11 @@ Any other `.so` request puts a file in the page. Its name is one such as man1/ls
 
 Somebody else can have written a page, so what it names must be a regular file below the hierarchy of the page, or, for `.so`, below another one of the search path. This holds for the requests `.so`, `.cf`, and `.trf`, for include of eqn, for copy of pic, and for pictures. An absolute name, a name with .. in it, and a link that lead elsewhere are errors, and the rest of the page is shown. A page that is itself a link to a file elsewhere is shown.
 
-The hierarchy of a file that was given itself is the folder above the one of its section, such as man1, man3p, or mann, and for any other file it is its own folder. A home folder, /, and the folders for temporary files, such as `/tmp`, are none, so a page that lies directly in one of these includes nothing from there. Neither does a page from standard input. The hierarchies of `-M`, MANPATH, and the configuration count as they are given.
+The hierarchy of a file that was given itself is the folder above the one of its section, such as man1, man3p, or mann, and for any other file it is its own folder. A home folder, /, and the folders for temporary files, such as `/tmp`, are none, so a page that lies directly in one of these includes nothing from there, however its name was written. Neither does a page from standard input. The hierarchies of `-M`, MANPATH, and the configuration count as they are given, even when one of them is such a folder.
 
 With `-T` and `-H`, a page has no HTML, PostScript, or marks for pdf of its own, but for a place, an entry of the outline, and a link to an address of http, https, ftp, or mailto, or, in HTML, to a manual page. The rest is left out with a warning, and in HTML so are pictures from files. The variables of the environment, which \\V names, are empty for a page.
 
-A loop in a page, or a macro that calls itself, ends with an error after some 20 million steps, and such a page is not shown. Each byte of a file that `.so`, `.cf`, `.trf`, include, or copy reads is a step, too. That takes a few seconds and some gigabytes of memory, and no real page comes near.
+A loop in a page, or a macro that calls itself, ends with an error after some 20 million steps, and such a page is not shown. Each byte of a file that `.so`, `.cf`, `.trf`, include, or copy reads is a step, too. What a page writes and keeps, such as its strings, its tables, and its finished lines, has a limit as well, so that no page takes more than 256 MB of memory. No real page comes near either of them.
 
 A page may begin with a byte order mark. In the original, the line behind one does not name the programs that prepare the page, so its tables and pictures stay as they are written.
 

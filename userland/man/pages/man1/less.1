@@ -569,8 +569,9 @@ A link with one of the control characters U+0080 to U+009F in its address is lef
 on them. The original sends it.
 .IP \(bu 2
 In a handler of LESS_OSC8_xxx, the address is in a variable, as the name of a file is, and less puts that variable, in
-quotes, where the whole address stands in what the handler writes. The rest runs as it is written. If it has a part of the
-address with a character that a shell acts on, such as an & without quotes, the link is not opened. A handler that has a
+quotes, where the whole address stands in what the handler writes. The rest runs as it is written. If the whole address
+does not stand there, and the rest has a character of the address that a shell acts on, such as an & or a ; without
+quotes, the link is not opened, wherever in the address that character is. A handler that has a
 third shell read the address, as sh \-c \(aq... %o\(aq does, has to quote it. A link with a quote or a control character
 is not opened, and a handler gets none with a backslash, or with a \- at its start.
 .IP \(bu 2

@@ -329,6 +329,18 @@ class Pager(unittest.TestCase):
                 self.until(shown)
                 os.write(self.master, b"\r")
                 self.quit()
+            # One character of an address can also come from it.
+            for character in ";", "|", "&", "`", "$", "(", "<", ">":
+                (Path(root) / "text").write_text(self.link(f"telnet://{character}:reboot") + "\n")
+                with self.subTest(character=character):
+                    self.launch("-R", "text", folder=root, LESS_OSC8_telnet=f"x=%o; echo 'echo {character} touch y'")
+                    self.until(b"text")
+                    os.write(self.master, b"\x0f\x0e")
+                    self.until(b"Link: ")
+                    os.write(self.master, b"\x0f\x0f")
+                    self.until(b"does not quote a part")
+                    os.write(self.master, b"\r")
+                    self.quit()
             (Path(root) / "text").write_text(self.link("h:\\0047;touch y;") + "\n")
             self.launch("-R", "text", folder=root, LESS_OSC8_h=handlers[1])
             self.until(b"text")
@@ -725,6 +737,19 @@ class Pager(unittest.TestCase):
         self.until(b"Waiting for data")
         self.child.stdin.close()
         self.assertIn(b"\x1b[4;1Hone", self.until(b"first"))
+        os.write(self.master, b"q")
+        self.assertEqual(self.status(), 0)
+
+    def test_first_prompt_of_a_pipe_that_ends_at_once(self):
+        # The text and the end come together to a less that waits. As for the original, the end
+        # is behind what the first screen has read.
+        self.launch("-P?LLast %L:More.", pipe=True)
+        time.sleep(0.3)
+        os.kill(self.child.pid, signal.SIGSTOP)
+        self.child.stdin.write(self.lines(1, 7))
+        self.child.stdin.close()
+        os.kill(self.child.pid, signal.SIGCONT)
+        self.until(b"More")
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
 
