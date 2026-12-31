@@ -71,6 +71,15 @@ pub enum WindowCommand {
     /// window where the user types are as they were.
     Visit(usize),
     Return,
+    /// Make a pop-up window with a file, which Editor::popped names then.
+    Pop(usize),
+    /// Take one away, and its text if nobody else has it.
+    Unpop(usize),
+    /// Show another file in one.
+    Fill {
+        popup: usize,
+        file: usize,
+    },
     /// Go to the first window that shows a file. Fails if there is none.
     Find {
         file: usize,
@@ -118,6 +127,11 @@ pub enum WindowCommand {
     Options(usize),
     /// Give a row of the screen to Editor::screen_row.
     Screen(usize),
+    /// Say with a number in Editor::cells how a cell of the screen looks.
+    ScreenLook {
+        row: usize,
+        col: usize,
+    },
     /// Draw the screen while the command goes on.
     Redraw,
     /// Give the histories to Editor::histories, or take them back from there.
@@ -211,6 +225,7 @@ impl Editor {
             WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
             // What is done there says itself what it changes.
             WindowCommand::Visit(_) | WindowCommand::Return => {}
+            WindowCommand::Unpop(_) => {}
             WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
             _ => self.may(Changes::Windows)?,
         }

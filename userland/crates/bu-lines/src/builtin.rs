@@ -148,6 +148,7 @@ impl Editor {
             Self::on_windowing,
             Self::on_lists,
             Self::on_signs,
+            Self::on_popups,
             Self::on_properties,
             Self::on_spelling,
             Self::on_comparing,
@@ -1160,10 +1161,9 @@ impl Editor {
             b"line" => {
                 if given.len() > 1 {
                     let id = given[1].number()?;
-                    let there = self
-                        .windows_now(out)?
-                        .into_iter()
-                        .find(|window| window.id as i64 == id);
+                    let all = self.windows_now(out)?;
+                    let all = all.iter().chain(&self.popup_shapes);
+                    let there = all.clone().find(|window| window.id as i64 == id);
                     let Some(window) = there else {
                         return Ok(Some(Number(0)));
                     };
@@ -1728,6 +1728,8 @@ impl Editor {
     /// Ask the screen where the windows are.
     pub(crate) fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
         self.shapes.clear();
+        self.popup_shapes.clear();
+        self.placed.clear();
         let went = self.went;
         if self.ask && self.aside.is_none() && self.typist.is_some() {
             self.window_command(WindowCommand::Describe, out)?;
@@ -1840,6 +1842,7 @@ impl Editor {
                             .find(|shape| shape.last)
                             .map_or(0, |shape| shape.number),
                     ),
+                    b"" if self.in_popup() => Number(0),
                     b"" => number(
                         here.clone()
                             .find(|shape| shape.current)
@@ -1880,6 +1883,7 @@ impl Editor {
                 let all = self.windows_now(out)?;
                 let current = |shape: &&Shape| shape.current;
                 let found = match given.first() {
+                    None if self.in_popup() => return Ok(Some(number(self.window_id))),
                     None => all.iter().find(current),
                     Some(at) => {
                         let (at, page) = (at.number()?, number_at(given, 1, page as i64)?);
@@ -2092,7 +2096,13 @@ impl Editor {
             0 => self.tab.max(1),
             page => usize::try_from(page).unwrap_or(0),
         };
-        let all = self.windows_now(out)?;
+        let mut all = self.windows_now(out)?;
+        if wanted >= FIRST_WINDOW as i64 || wanted == 0 && self.in_popup() {
+            all.extend(self.popup_shapes.iter().cloned());
+        }
+        if wanted == 0 && self.in_popup() {
+            return Ok(all.into_iter().find(|shape| shape.id == self.window_id));
+        }
         Ok(all.into_iter().find(|shape| match wanted {
             0 => shape.page == page && (shape.current || shape.waits),
             1000.. => shape.id as i64 == wanted,
@@ -2385,6 +2395,7 @@ impl Editor {
             None => {}
         }
         let shapes = self.windows_now(out)?;
+        let shown = self.popup_shapes.clone();
         let mut known: Vec<Value> = Vec::new();
         for file in all {
             let windows: Vec<_> = shapes.iter().filter(|shape| shape.file == file).collect();
@@ -2411,13 +2422,24 @@ impl Editor {
             put("listed", listed.contains(&file).into());
             put("loaded", loads.into());
             put("changed", self.is_unsaved(file).into());
-            put("changedtick", Number(self.change_tick_of(file).unwrap_or(0)));
-            put("hidden", (loads && windows.is_empty()).into());
+            put(
+                "changedtick",
+                Number(self.change_tick_of(file).unwrap_or(0)),
+            );
+            let popups: Vec<_> = shown.iter().filter(|shape| shape.file == file).collect();
+            put(
+                "hidden",
+                (loads && windows.is_empty() && popups.is_empty()).into(),
+            );
             put("linecount", number(count.max(1)));
             put("lnum", number(row));
             put(
                 "windows",
                 numbers(&windows.iter().map(|shape| shape.id).collect::<Vec<_>>()),
+            );
+            put(
+                "popups",
+                numbers(&popups.iter().map(|shape| shape.id).collect::<Vec<_>>()),
             );
             put("variables", Value::Dict(self.scope_of(b'b', file)));
             known.push(items.into());

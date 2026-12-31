@@ -575,6 +575,55 @@ pub(crate) fn bare(row: &[u8]) -> Vec<u8> {
     text
 }
 
+/// A number for how a cell of a drawn row looks: the signs of ECMA-48's SGR, then the two colors.
+pub(crate) fn look_at(row: &[u8], col: usize) -> usize {
+    let (mut signs, mut colors) = (0, [0, 0]);
+    let (mut rest, mut used) = (row, 0);
+    while let Some(unit) = rest.units().next() {
+        if let Some(sign) = rest.strip_prefix(b"\x1b[") {
+            let end = sign.iter().position(|&b| b == b'm').unwrap_or(sign.len());
+            let number = |part: &[u8]| {
+                let text = std::str::from_utf8(part).unwrap_or_default();
+                text.parse::<u8>().map_or(0, usize::from)
+            };
+            let mut codes = sign[..end].split(|b| matches!(b, b';' | b':')).map(number);
+            while let Some(code) = codes.next() {
+                let mut color = || match codes.next() {
+                    Some(5) => 1 + codes.next().unwrap_or(0),
+                    Some(2) => {
+                        let mut next = || codes.next().unwrap_or(0);
+                        1 << 24 | next() << 16 | next() << 8 | next()
+                    }
+                    _ => 0,
+                };
+                match code {
+                    0 => (signs, colors) = (0, [0, 0]),
+                    1..=9 => signs |= 1 << code,
+                    22 => signs &= !0b110,
+                    23..=29 => signs &= !(1 << (code - 20)),
+                    30..=37 => colors[0] = code - 29,
+                    40..=47 => colors[1] = code - 39,
+                    90..=97 => colors[0] = code - 81,
+                    100..=107 => colors[1] = code - 91,
+                    38 => colors[0] = color(),
+                    48 => colors[1] = color(),
+                    39 => colors[0] = 0,
+                    49 => colors[1] = 0,
+                    _ => {}
+                }
+            }
+            rest = sign.get(end + 1..).unwrap_or_default();
+            continue;
+        }
+        used += PLAIN.cells(unit, used);
+        if used > col {
+            return colors[1] << 35 | colors[0] << 10 | signs;
+        }
+        rest = &rest[unit.width()..];
+    }
+    0
+}
+
 /// How a message looks: an error, a warning, or neither.
 pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
     let numbered = |sign: u8| {
@@ -1609,6 +1658,7 @@ impl Visual {
         }
         let here = shown.unwrap_or(self.pos);
         let mut drawn = self.draw(here);
+        self.draw_popups(&mut drawn.lines, 0..rows - below, true);
         self.draw_matches(&mut drawn);
         if self.inserting && self.completing().is_some() {
             drawn.ruler = None;
@@ -1707,6 +1757,11 @@ impl Visual {
             _ => self.message_area(&mut lines[rows - below..], &ruler, (rows, cols)),
         } {
             cursor = at;
+        }
+        self.draw_popups(&mut lines, rows - below..rows, true);
+        self.draw_popups(&mut lines, 0..rows, false);
+        if !self.editor.popups().is_empty() {
+            self.drawn = lines[..rows - below].to_vec();
         }
         self.drawn_below = lines[rows - below..].to_vec();
         (lines, cursor.0, cursor.1)
@@ -2105,6 +2160,37 @@ pub(crate) struct Drawn {
 
 /// The part of a drawn row that fits in some columns, with a blank for a character that is cut.
 /// Its marks take none.
+/// Some cells of a row with their looks.
+pub(crate) fn cells_from(row: &[u8], from: usize, cells: usize) -> Vec<u8> {
+    let (mut out, mut rest, mut used) = (Vec::new(), row, 0);
+    let end = from + cells;
+    while let Some(unit) = rest.units().next() {
+        let sign = match rest.starts_with(b"\x1b[") {
+            true => rest.iter().position(|&b| b == b'm').map(|at| at + 1),
+            false => None,
+        };
+        if let Some(length) = sign {
+            if used < end {
+                out.extend_from_slice(&rest[..length]);
+            }
+            rest = &rest[length..];
+            continue;
+        }
+        let own = PLAIN.cells(unit, used);
+        if used >= from && used + own <= end {
+            out.extend_from_slice(&rest[..unit.width()]);
+        } else if used < end {
+            // A half of a wide character is blank.
+            let shown = (used + own).min(end).saturating_sub(used.max(from));
+            out.resize(out.len() + shown, b' ');
+        }
+        (rest, used) = (&rest[unit.width()..], used + own);
+    }
+    let missing = end.saturating_sub(used.max(from));
+    out.extend(b"\x1b[m");
+    out.resize(out.len() + missing, b' ');
+    out
+}
 pub(crate) fn clip(row: &[u8], cols: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(row.len());
     let (mut rest, mut used) = (row, 0);

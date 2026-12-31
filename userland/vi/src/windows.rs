@@ -2,12 +2,13 @@
 //! the editor itself, and what the others have of their own waits here.
 use crate::{
     again::Line,
-    display::{one_row, Drawn, Ruler, PLAIN},
+    display::{one_row, Drawn, Painted, Ruler, PLAIN},
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
     motion::Pos,
     paint::dressed,
     places::Where,
+    popups::tinted,
     status::{asked_width, show, Key, Shown, Value},
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -56,6 +57,20 @@ pub(crate) struct Window {
 }
 
 impl Window {
+    pub(crate) fn of_popup(file: usize, options: Local) -> Self {
+        Self {
+            file,
+            options,
+            line: Line { id: None, row: 1 },
+            top: Line { id: None, row: 1 },
+            height: 1,
+            cols: 1,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn options(&self) -> &Local {
+        &self.options
+    }
     pub(crate) fn file(&self) -> usize {
         self.file
     }
@@ -99,8 +114,12 @@ pub(crate) struct Windows {
     /// The windows were there from the start, which moves the keys of a command.
     pub early: bool,
     pub before: usize,
-    made: usize,
+    pub made: usize,
+    pages_made: usize,
     pub others: BTreeMap<usize, Window>,
+    /// The pop-up windows, and the window below them while one of them is the current one.
+    pub popups: BTreeMap<usize, Window>,
+    pub under: Option<usize>,
     /// The tab pages, if there are more than one, and which of them is current.
     pages: Vec<tabs::Page>,
     pub page: usize,
@@ -118,11 +137,35 @@ pub(crate) struct Windows {
 
 impl Windows {
     pub fn count(&self) -> usize {
-        self.others.len() + 1
+        self.others.len() + 1 - usize::from(self.under.is_some())
     }
 
     pub fn are_many(&self) -> bool {
-        !self.others.is_empty()
+        self.count() > 1
+    }
+    /// Leave a window that was the current one.
+    pub fn put(&mut self, id: usize, window: Window) {
+        match self.under {
+            Some(_) => self.popups.insert(id, window),
+            None => self.others.insert(id, window),
+        };
+    }
+    /// Take a window to be the current one instead of another, which was put away.
+    pub fn take(&mut self, id: usize) -> Option<Window> {
+        let old = std::mem::replace(&mut self.current, id);
+        if let Some(window) = self.others.remove(&id) {
+            self.under = None;
+            return Some(window);
+        }
+        let window = self.popups.remove(&id);
+        match window.is_some() {
+            true => self.under = Some(self.under.unwrap_or(old)),
+            false => self.current = old,
+        }
+        window
+    }
+    pub fn window(&self, id: usize) -> Option<&Window> {
+        self.others.get(&id).or_else(|| self.popups.get(&id))
     }
 }
 
@@ -192,7 +235,7 @@ impl Visual {
 
     pub(crate) fn layout(&mut self) -> &mut Layout {
         let (rows, cols) = self.room();
-        let current = self.windows.current;
+        let current = self.windows.under.unwrap_or(self.windows.current);
         let layout = self.windows.layout.take();
         let layout = layout.filter(|_| self.windows.are_many());
         let mut layout = layout.unwrap_or_else(|| Layout::new(current, rows, cols));
@@ -218,16 +261,15 @@ impl Visual {
     pub(crate) fn tell_files(&mut self) {
         let others = self.windows.others.values().map(|window| window.file);
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
-        self.editor.elsewhere = others.chain(pages).collect();
+        let popups = self.windows.popups.values().map(|window| window.file);
+        self.editor.elsewhere = others.chain(pages).chain(popups).collect();
         let here = self.windows.others.keys().chain([&self.windows.current]);
         self.editor.windows_here = here.map(|id| id + crate::scripted::FIRST_WINDOW).collect();
         let windows = &self.windows;
         let there = |id: usize| {
             let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
             let paged = |page: &tabs::Page| page.has(id);
-            id == windows.current
-                || windows.others.contains_key(&id)
-                || windows.pages.iter().any(paged)
+            id == windows.current || windows.window(id).is_some() || windows.pages.iter().any(paged)
         };
         self.editor.keep_folds(there);
         self.editor.keep_lists(there);
@@ -350,12 +392,12 @@ impl Visual {
 
     /// Go to another window of this page, and leave the current one as it is.
     pub(crate) fn enter(&mut self, id: usize, out: &mut dyn io::Write) -> Result<()> {
-        let Some(window) = self.windows.others.get(&id) else {
+        let Some(window) = self.windows.window(id) else {
             return Ok(());
         };
         self.leave_window(window.file != self.editor.number(), false, false, out);
         // Those commands can have closed it, or gone there.
-        let Some(window) = self.windows.others.get(&id) else {
+        let Some(window) = self.windows.window(id) else {
             return Ok(());
         };
         let other = window.file != self.editor.number();
@@ -383,21 +425,21 @@ impl Visual {
         leave: Leave,
         out: &mut dyn io::Write,
     ) -> Result<()> {
-        let Some(next) = self.windows.others.remove(&id) else {
+        if self.windows.window(id).is_none() {
             return Ok(());
-        };
+        }
         let old = self.windows.current;
         let (own, trail) = self.leave_for(id);
         let (force, hide) = match leave {
             Leave::Open => {
                 self.editor.trails.insert(old, trail);
-                self.windows.others.insert(old, own);
+                self.windows.put(old, own);
                 (false, false)
             }
             Leave::Closed { force, hide } => (force, hide),
         };
         self.windows.before = old;
-        self.windows.current = id;
+        let next = self.windows.take(id).unwrap_or_default();
         self.arrive_in(&next, force, hide, out)
     }
 
@@ -673,8 +715,35 @@ impl Visual {
     /// What a command of the command line wants of the windows. Returns whether there was a
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
+        if self.windows.under.is_some() {
+            use WindowCommand::{
+                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Split,
+            };
+            match command {
+                Only { .. } | Resize { .. } => return Ok(true),
+                Close { .. }
+                | Enter(_)
+                | Find { .. }
+                | Forget(_)
+                | Go(_)
+                | Join { .. }
+                | Keep(_)
+                | Key { .. }
+                | Split { .. }
+                | WindowCommand::Line { .. } => {
+                    return Err(bu_lines::IN_POPUP);
+                }
+                WindowCommand::Tab(ref tab) if !matches!(tab, bu_lines::TabCommand::List) => {
+                    return Err(bu_lines::IN_POPUP);
+                }
+                _ => {}
+            }
+        }
         match command {
             WindowCommand::Describe | WindowCommand::Nest | WindowCommand::Options(_) => {}
+            WindowCommand::Pop(file) => self.make_popup(file),
+            WindowCommand::Unpop(id) => self.drop_popup(id),
+            WindowCommand::Fill { popup, file } => self.fill_popup(popup, file),
             WindowCommand::Enter(id) => {
                 return self.go_to_window(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
             }
@@ -683,7 +752,10 @@ impl Visual {
             }
             WindowCommand::Return => return self.end_visit(out),
             WindowCommand::Trails | WindowCommand::Indentation(_) | WindowCommand::Compare => {}
-            WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
+            WindowCommand::Cells { .. }
+            | WindowCommand::Screen(_)
+            | WindowCommand::ScreenLook { .. }
+            | WindowCommand::Pointer => {}
             WindowCommand::Redraw => {}
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
@@ -1118,6 +1190,7 @@ impl Visual {
         let asks = match command {
             WindowCommand::Describe => {
                 self.editor.shapes = self.describe();
+                self.describe_popups();
                 true
             }
             WindowCommand::Compare => {
@@ -1156,7 +1229,7 @@ impl Visual {
             WindowCommand::Options(id) => {
                 let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
                 let paged = self.windows.pages.iter().find_map(|page| page.window(id));
-                let window = self.windows.others.get(&id).or(paged);
+                let window = self.windows.window(id).or(paged);
                 self.editor.options_there = window.map(|window| window.options.clone());
                 true
             }
@@ -1176,6 +1249,14 @@ impl Visual {
                 let mut lines = self.drawn.iter().chain(&self.drawn_below);
                 let line = lines.nth(row).map(|line| crate::display::bare(line));
                 self.editor.screen_row = line.unwrap_or_default();
+                true
+            }
+            WindowCommand::ScreenLook { row, col } => {
+                let mut lines = self.drawn.iter().chain(&self.drawn_below);
+                let look = lines
+                    .nth(row)
+                    .map(|line| crate::display::look_at(line, col));
+                self.editor.cells = vec![look.unwrap_or(0)];
                 true
             }
             WindowCommand::Indentation(row) => {
@@ -1224,7 +1305,7 @@ impl Visual {
 
     /// The row in the window, the first and the last column, and the column of the cursor for a
     /// character that is on the screen.
-    fn cells_of(&mut self, at: Pos, height: usize) -> Option<[usize; 4]> {
+    pub(crate) fn cells_of(&mut self, at: Pos, height: usize) -> Option<[usize; 4]> {
         let here = (self.pos, self.top, self.skip, self.left, self.aim);
         let own = std::mem::replace(&mut self.height, height);
         self.follow(self.pos);
@@ -1505,7 +1586,23 @@ impl Visual {
             }
             None => self.text_rows(here, current),
         };
-        let mut text = text.into_iter();
+        let behind = match self.editor.value("wincolor") {
+            b"" => Look::NONE,
+            name => self.editor.colors.named(name),
+        };
+        let tint = |row: Painted| match behind == Look::NONE {
+            true => row,
+            false => Painted {
+                text: tinted(
+                    &row.text,
+                    behind,
+                    Look::NONE,
+                    place.width.saturating_sub(row.cells),
+                ),
+                cells: place.width,
+            },
+        };
+        let mut text = text.into_iter().map(tint);
         for line in &mut drawn.lines[place.row..][..place.height] {
             let row = text.next().unwrap_or_default();
             line.extend(row.text);

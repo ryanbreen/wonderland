@@ -68,6 +68,7 @@ pub mod pattern;
 mod picks;
 mod pieces;
 mod plugins;
+mod popups;
 mod props;
 mod recovery;
 mod redirect;
@@ -132,6 +133,7 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use popups::{Beside, Closes, Corner, Placed, Popup, NOT_HERE as IN_POPUP};
 pub use props::{Floating, Marked};
 pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
@@ -477,6 +479,15 @@ pub struct Editor {
     echoes_on: Option<bool>,
     /// Where the windows are, after WindowCommand::Describe.
     pub shapes: Vec<Shape>,
+    /// The pop-up windows, as they were made, and where they and their windows are, after
+    /// WindowCommand::Describe.
+    popups: Vec<Popup>,
+    pub placed: Vec<Placed>,
+    pub popup_shapes: Vec<Shape>,
+    /// The window that WindowCommand::Pop made.
+    pub popped: usize,
+    /// The identities of the tab pages in their order.
+    pub page_ids: Vec<usize>,
     /// How the windows of each page share it, after WindowCommand::Nest.
     pub nests: Vec<Nest>,
     /// The lines that were typed after each sign, while a function has them.

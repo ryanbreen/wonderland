@@ -62,6 +62,9 @@ impl Visual {
         self.watch_completion(out);
         self.watch_prompt(out);
         self.watch_mode(out);
+        if !self.normal {
+            self.watch_popups(out);
+        }
         // Measured: what :normal types is a part of its command.
         let ready = self.idle() || self.is_selecting();
         if self.normal || !ready || !self.waiting.is_empty() {

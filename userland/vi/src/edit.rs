@@ -210,6 +210,9 @@ pub struct Visual {
     /// The top of the screen and the rows above it before it showed where the search that is
     /// being typed goes.
     pub(crate) previewed: Option<(usize, usize)>,
+    /// What the mouse holds of a pop-up window, and where the cursor was when they were told.
+    pub(crate) popup_held: Option<crate::popups::Held>,
+    pub(crate) popup_place: Option<(usize, usize)>,
     /// What a message that is too long loses.
     pub(crate) cut: Cut,
     /// The commands of the command line run, which the message line does not show.
@@ -639,7 +642,7 @@ impl Visual {
     pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
         self.watch_line();
         self.failed = false;
-        if self.command_key(&key, out) || self.program_key(&key, out) {
+        if self.popup_key(&key, out) || self.command_key(&key, out) || self.program_key(&key, out) {
             return;
         }
         self.moved = false;

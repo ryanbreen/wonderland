@@ -46,14 +46,18 @@ impl Editor {
         let next = waits
             .map(|timer| timer.next)
             .min()
-            .filter(|_| !self.timers.runs)?;
-        Some(next.saturating_duration_since(Instant::now()))
+            .map(|next| next.saturating_duration_since(Instant::now()));
+        next.into_iter()
+            .chain(self.next_popup())
+            .min()
+            .filter(|_| !self.timers.runs)
     }
     /// Call those whose time has come. Returns whether there were some.
     pub fn run_timers(&mut self, out: &mut dyn Write) -> bool {
         if self.next_timer().is_none_or(|time| !time.is_zero()) {
             return false;
         }
+        self.end_popups(out);
         let now = Instant::now();
         let due = |timer: &&Timer| timer.paused.is_none() && timer.next <= now;
         // Measured: the newest is the first.

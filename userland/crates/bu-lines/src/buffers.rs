@@ -589,6 +589,7 @@ impl Editor {
 
     /// Fail in a window that keeps its file, as winfixbuf says.
     fn may_switch(&self, how: Leaving) -> Result<()> {
+        self.not_in_popup()?;
         match self.flag("winfixbuf") && !how.force && !how.anyway {
             true => Err(FIXED),
             false => Ok(()),

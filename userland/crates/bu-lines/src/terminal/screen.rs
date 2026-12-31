@@ -46,6 +46,11 @@ impl Terminal {
 impl Editor {
     /// The screen of a program for a window with so many rows and columns, if the program has
     /// it now. A window that is too small has the lower left part.
+    /// The rows and columns of a program that runs.
+    pub fn terminal_size(&self, file: usize) -> Option<(usize, usize)> {
+        let terminal = self.terminals.get(&file)?;
+        (terminal.phase == Phase::Runs).then(|| terminal.size())
+    }
     pub fn terminal_screen(&self, file: usize, rows: usize, cols: usize) -> Option<Shown> {
         let terminal = self.terminals.get(&file)?;
         if terminal.phase != Phase::Runs {

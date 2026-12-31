@@ -99,6 +99,15 @@ fn file_at(line: &[u8], col: usize) -> (usize, usize) {
     (start, end)
 }
 
+/// What popup_create() calls a word, a WORD, or an expression.
+pub(crate) fn part_at(name: &[u8], line: &[u8], col: usize) -> (usize, usize) {
+    match name {
+        b"word" => word_at(line, col),
+        b"WORD" => run_at(line, col, |b| !b.is_ascii_whitespace()),
+        _ => expression_at(line, col),
+    }
+}
+
 impl Editor {
     /// Whether one of the names starts after a <.
     pub(crate) fn is_special(rest: &[u8]) -> bool {

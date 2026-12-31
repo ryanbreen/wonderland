@@ -62,13 +62,20 @@ impl Windows {
     pub(crate) fn page_id(&self) -> usize {
         self.pages.get(self.page).map_or(self.alone, |page| page.id)
     }
+    pub(crate) fn has_page(&self, id: usize) -> bool {
+        self.page_id() == id || self.page_at(id).is_some()
+    }
+    /// The number of a page in the list, from 1.
+    pub(crate) fn page_number(&self, id: usize) -> usize {
+        self.page_at(id).unwrap_or(0) + 1
+    }
     /// Where a page is in the list now, if it is still there.
     fn page_at(&self, id: usize) -> Option<usize> {
         self.pages.iter().position(|page| page.id == id)
     }
     /// The page that has a window.
     pub(crate) fn page_of(&self, window: usize) -> Option<usize> {
-        if self.current == window || self.others.contains_key(&window) {
+        if self.current == window || self.window(window).is_some() {
             return Some(self.page_id());
         }
         let page = self.pages.iter().find(|page| page.has(window))?;
@@ -134,6 +141,10 @@ impl Visual {
         self.editor.windows = self.windows.count();
         self.editor.tab = self.windows.page + 1;
         self.editor.page_id = self.windows.page_id();
+        self.editor.page_ids = match self.windows.pages.is_empty() {
+            true => vec![self.windows.page_id()],
+            false => self.windows.pages.iter().map(|page| page.id).collect(),
+        };
         self.editor.tabs = self.page_count();
         self.editor.last_tab = last.map_or(0, |at| at + 1);
     }
@@ -254,11 +265,11 @@ impl Visual {
     /// Make the current window the only one of a new page, which comes after some others.
     /// The page that it was on is parked already.
     fn add_page(&mut self, after: usize, id: usize) {
-        self.windows.made += 1;
+        self.windows.pages_made += 1;
         let windows = &mut self.windows;
         windows.last_page = windows.pages[windows.page].id;
         let page = Page {
-            id: windows.made,
+            id: windows.pages_made,
             ..Page::default()
         };
         let at = after.min(windows.pages.len());

@@ -160,7 +160,8 @@ impl Visual {
             return None;
         }
         let asks = self.editor.question().is_some() || self.editor.picks();
-        if asks || self.is_taking_a_character() {
+        let filtered = self.editor.has_filters() == Some(false);
+        if asks || filtered || self.is_taking_a_character() {
             return None;
         }
         Some(match () {

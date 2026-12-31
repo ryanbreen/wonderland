@@ -145,6 +145,26 @@ impl Editor {
         self.props.all.iter().find(like).cloned()
     }
     /// The type that a property of a file means by a name.
+    /// The first property of a type, and of a number where that is not 0, in some lines: its line
+    /// and its bytes from one to another.
+    pub fn property_among(
+        &self,
+        name: &[u8],
+        id: i64,
+        rows: std::ops::Range<usize>,
+    ) -> Option<(usize, usize, usize)> {
+        let kind = self.kind_for(name, self.number).ok()?;
+        rows.into_iter().find_map(|row| {
+            let line = self.buffer.shared_line(row)?;
+            let own = line.properties().iter().find(|own| {
+                Rc::ptr_eq(&own.kind, &kind) && (id == 0 || own.id == id) && own.shown.is_none()
+            })?;
+            Some((row, own.from, own.to))
+        })
+    }
+    pub(crate) fn knows_property(&self, name: &[u8], file: usize) -> bool {
+        self.kind_for(name, file).is_ok()
+    }
     fn kind_for(&self, name: &[u8], file: usize) -> Result<Rc<Kind>> {
         let own = self.property_kind(name, file);
         own.or_else(|| self.property_kind(name, 0))
@@ -336,7 +356,7 @@ impl Editor {
         Ok(())
     }
     /// prop_add()
-    fn place_property(&mut self, given: &[Value]) -> Result<Value> {
+    pub(crate) fn place_property(&mut self, given: &[Value]) -> Result<Value> {
         let (row, col, what) = (given[0].number()?, given[1].number()?, &given[2]);
         let (file, _) = self.property_file(Some(what))?;
         let named = item(what, "type").ok_or(NO_NAME)?.text()?;

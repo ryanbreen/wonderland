@@ -124,6 +124,11 @@ impl Visual {
         self.editor.keys_to_type.clear();
     }
 
+    /// Whether a key belongs to the command of a mapping with <Cmd>, or stands for a part of a
+    /// mapping.
+    pub(crate) fn in_command_key(&self, key: &Key) -> bool {
+        self.commanding.is_some() || [PLUG, SCRIPT, COMMAND].contains(key)
+    }
     /// Take a key of the command of a mapping with <Cmd>. Returns whether it was one.
     pub(crate) fn command_key(&mut self, key: &Key, out: &mut dyn io::Write) -> bool {
         let Some(mut line) = self.commanding.take() else {
@@ -274,23 +279,29 @@ impl Visual {
         place: &Place,
         act: impl FnOnce(&mut Self) -> T,
     ) -> Option<T> {
-        let window = self.windows.others.remove(&place.id)?;
-        let current = self.windows.current;
+        self.in_other(place.id, |vi| {
+            vi.resized(place.height, place.width);
+            act(vi)
+        })
+    }
+    /// The same for a pop-up window too, whose size is not known yet.
+    pub(crate) fn in_other<T>(&mut self, id: usize, act: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        self.windows.window(id)?;
+        let (current, under) = (self.windows.current, self.windows.under);
         let inserting = std::mem::take(&mut self.inserting);
         let fired = std::mem::take(&mut self.fired);
         let own = self.parked();
+        self.windows.put(current, own);
+        let window = self.windows.take(id).unwrap_or_default();
         let home = self.editor.swap_text(window.file());
-        self.windows.others.insert(current, own);
-        self.windows.current = place.id;
         self.take_place(&window);
-        self.resized(place.height, place.width);
         let result = act(self);
         let parked = self.parked();
-        self.windows.current = current;
-        self.windows.others.insert(place.id, parked);
+        self.windows.put(id, parked);
+        let own = self.windows.take(current).unwrap_or_default();
+        self.windows.under = under;
         self.editor.swap_text(home);
         (self.inserting, self.fired) = (inserting, fired);
-        let own = self.windows.others.remove(&current).unwrap_or_default();
         self.take_place(&own);
         Some(result)
     }

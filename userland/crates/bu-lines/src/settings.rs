@@ -1132,6 +1132,14 @@ pub struct Local {
 }
 
 impl Local {
+    /// What a pop-up window has at first: all options are as they are without any settings.
+    /// Measured: only signs are off.
+    pub fn of_popup() -> Self {
+        let mut local = Self::default();
+        local.strings.insert("signcolumn", Held::plain(b"no"));
+        local.own.numbers.insert("scrolloff", 0);
+        local
+    }
     /// Take the values that another one has too.
     pub(crate) fn take(&mut self, from: &Self) {
         self.own = from.own.clone();

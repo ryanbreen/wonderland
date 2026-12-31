@@ -363,19 +363,14 @@ impl Visual {
     /// What a script can ask of the last place of the pointer: WindowCommand::Pointer.
     pub(crate) fn pointed(&mut self) -> Vec<usize> {
         let (row, col) = self.mouse.cell;
+        if let Some(all) = self.popup_pointed() {
+            return all;
+        }
         let mut all = vec![row + 1, col + 1, 0, 0, 0, 0, 0, 0];
         let (id, down, across, there) = match self.spot() {
             Spot::Nothing | Spot::Tabs => return all,
             Spot::Text(place, down, across) => {
-                let there = self.in_window_of(&place, |vi| {
-                    let (at, goal) = vi.text_at(down, across);
-                    let line = vi.line(at.row);
-                    let cell = vi.rows_of(at.row).place(line, at.col);
-                    Some(match goal >= cell.end {
-                        true => [at.row, line.len() + 1, 0],
-                        false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
-                    })
-                });
+                let there = self.in_window_of(&place, |vi| Some(vi.column_at(down, across)));
                 (place.id, down, across, there)
             }
             Spot::Edge { id, .. } => {
@@ -392,6 +387,21 @@ impl Visual {
             *cell = own;
         }
         all
+    }
+
+    /// The cell of the screen where the mouse was last.
+    pub(crate) fn pointer(&self) -> (usize, usize) {
+        self.mouse.cell
+    }
+    /// The line and the column at a row and a column of the window, and the cells after that.
+    pub(crate) fn column_at(&self, down: usize, across: usize) -> [usize; 3] {
+        let (at, goal) = self.text_at(down, across);
+        let line = self.line(at.row);
+        let cell = self.rows_of(at.row).place(line, at.col);
+        match goal >= cell.end {
+            true => [at.row, line.len() + 1, 0],
+            false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
+        }
     }
 
     /// The character at a row and a column of the window, and the column of the text that is

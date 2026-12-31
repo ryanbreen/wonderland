@@ -45,10 +45,15 @@ impl Editor {
         run: impl FnOnce(&mut Self, &mut dyn Write) -> Result<T>,
     ) -> Result<T> {
         let shapes = self.windows_now(out)?;
-        let Some(home) = shapes.iter().find(|shape| shape.current).cloned() else {
+        let home = shapes
+            .iter()
+            .find(|shape| shape.current)
+            .map(|shape| shape.id);
+        let home = home.or(self.in_popup().then_some(self.window_id));
+        let Some(home) = home else {
             return run(self, out);
         };
-        if home.id == shape.id {
+        if home == shape.id {
             return run(self, out);
         }
         let silent = std::mem::replace(&mut self.events.none, true);
@@ -237,6 +242,7 @@ impl Editor {
                 let shape = self.window_named(&one(given, 0), out)?;
                 let kind = match shape {
                     None => "unknown",
+                    Some(shape) if self.popup(shape.id).is_some() => "popup",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
                     Some(shape) => match self.shows_list(shape.file) {
                         Some(true) => "loclist",
@@ -261,7 +267,8 @@ impl Editor {
                 let id = given.first().map(Value::number).transpose()?;
                 let all = self.windows_now(out)?;
                 let wanted = |shape: &&Shape| id.is_none_or(|id| shape.id as i64 == id);
-                let known = all.iter().filter(wanted);
+                let popups = self.popup_shapes.iter().filter(|_| id.is_some());
+                let known = all.iter().chain(popups).filter(wanted);
                 let known: Vec<Value> = known.map(|shape| self.window_known(shape)).collect();
                 known.into()
             }
@@ -392,6 +399,25 @@ impl Editor {
                             None => Number(-1),
                         }),
                 }
+            }
+            b"screenattr" => {
+                let cell = |at: usize| {
+                    given[at]
+                        .number()
+                        .map(|n| usize::try_from(n.saturating_sub(1)).ok())
+                };
+                let place = cell(0)?.zip(cell(1)?);
+                let within = |(row, col): &(usize, usize)| {
+                    *row < self.rows.unwrap_or(24) && *col < self.cols.unwrap_or(80)
+                };
+                let Some((row, col)) = place.filter(within) else {
+                    return Ok(Some(Number(-1)));
+                };
+                self.cells.clear();
+                if self.ask && self.typist.is_some() {
+                    self.window_command(WindowCommand::ScreenLook { row, col }, out)?;
+                }
+                number(self.cells.first().copied().unwrap_or(0))
             }
             b"getmousepos" => {
                 self.cells.clear();
