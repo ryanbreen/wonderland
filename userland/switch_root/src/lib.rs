@@ -26,7 +26,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                bu_sys::println!("Usage: switch_root NEWROOT INIT [ARG]...\nFor initial boot only.\nMove the mounted proc, dev, sys, and run trees under NEWROOT, move that mount over the old root, change root, and execute INIT.\nThis implementation leaves the old root contents intact.\nA handoff can leave mounts moved even if INIT fails.\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: switch_root NEWROOT INIT [ARG]...\nFor initial boot only.\nMove the mounted proc, dev, sys, and run trees under NEWROOT, move that mount over the old root, change root, delete what the old root holds if it is in memory (tmpfs or ramfs), and execute INIT.\nA handoff can leave mounts moved even if INIT fails.\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -81,6 +81,8 @@ fn handoff(root: &OsStr, command: &[&OsStr]) -> std::io::Result<()> {
             OsStr::new(""),
         )
     };
+    // Where the system does not tell all of it, the old root stays as it is.
+    let old = Old::to_empty().ok().flatten();
     env::set_current_dir(&root)?;
     let mut moved = Vec::new();
     for (from, to) in moves
@@ -98,5 +100,65 @@ fn handoff(root: &OsStr, command: &[&OsStr]) -> std::io::Result<()> {
     }
     bu_sys::process::chroot(c".")?;
     env::set_current_dir("/")?;
+    if let Some(Err(e)) = old.map(|old| old.empty()) {
+        bu_sys::eprintln!("{NAME}: the old root still holds files: {}", bu_run::file_error(&e));
+    }
     bu_run::exec(NAME, bu_run::command(NAME, command))
+}
+
+/// The root that is left, where its files are only in memory, and nobody can reach them anymore.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+struct Old {
+    root: std::fs::File,
+    mount: u64,
+}
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+impl Old {
+    /// The root, if its contents are to go: the first process hands over, the root is a file system in memory, and
+    /// that is mounted nowhere else. Another mount of it, as `mount --bind` makes, shows the same files, and the new
+    /// root can be one.
+    fn to_empty() -> std::io::Result<Option<Self>> {
+        const TMPFS: i64 = 0x0102_1994;
+        const RAMFS: i64 = 0x8584_58f6;
+        use std::os::fd::AsFd;
+        let root = std::fs::File::open("/")?;
+        if std::process::id() != 1 || !matches!(bu_sys::fstatfs(root.as_fd())?.f_type, TMPFS | RAMFS) {
+            return Ok(None);
+        }
+        let Some(mount) = bu_sys::mount_of(&root)? else {
+            return Ok(None);
+        };
+        // proc_pid_mountinfo(5): a line begins with the number of the mount, and its third field is the device.
+        let mounts = std::fs::read("/proc/self/mountinfo")?;
+        let mounts = String::from_utf8_lossy(&mounts);
+        let device = |line: &&str| line.split(' ').nth(2).map(str::to_owned);
+        let own = mounts.lines().find(|line| line.split(' ').next() == Some(&mount.to_string()));
+        let is_alone = own.is_some_and(|own| mounts.lines().filter(|line| device(line) == device(&own)).count() == 1);
+        Ok(is_alone.then_some(Self { root, mount }))
+    }
+    /// Deletes everything in it, except what is mounted there. The first error is told, after the rest is gone.
+    fn empty(&self) -> std::io::Result<()> {
+        self.folder(&self.root)
+    }
+    fn folder(&self, folder: &std::fs::File) -> std::io::Result<()> {
+        use bu_sys::{directory_names, Entry};
+        let mut result = Ok(());
+        for name in directory_names(folder)? {
+            let entry = Entry { parent: Some(folder), name: name.as_ref() };
+            // Names are looked up in the open folder, and no symbolic link is followed.
+            let done = match entry.status() {
+                Ok(status) if status.is_dir() => entry.open_directory().and_then(|inner| {
+                    if bu_sys::mount_of(&inner)? != Some(self.mount) {
+                        return Ok(());
+                    }
+                    self.folder(&inner)?;
+                    entry.remove(true)
+                }),
+                Ok(_) => entry.remove(false),
+                Err(e) => Err(e),
+            };
+            result = result.and(done);
+        }
+        result
+    }
 }
