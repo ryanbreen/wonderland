@@ -86,7 +86,13 @@ impl Keys {
     fn of_files() -> Result<Option<Self>, Failure> {
         let place = |name: &str, usual: &str| {
             let own = variable(name).map(PathBuf::from);
-            own.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".aws").join(usual)))
+            own.or_else(|| {
+                Some(
+                    PathBuf::from(std::env::var_os("HOME")?)
+                        .join(".aws")
+                        .join(usual),
+                )
+            })
         };
         let named = variable("AWS_PROFILE").or_else(|| variable("AWS_DEFAULT_PROFILE"));
         let name = named.as_deref().unwrap_or("default");
@@ -195,10 +201,7 @@ impl Keys {
             answer.ok().filter(|answer| answer.status == 200)
         };
         let body = |answer: Answer| String::from_utf8_lossy(&answer.body).trim().to_string();
-        let life = (
-            "X-aws-ec2-metadata-token-ttl-seconds",
-            "300".to_string(),
-        );
+        let life = ("X-aws-ec2-metadata-token-ttl-seconds", "300".to_string());
         // On another machine nobody is there.
         let Some(token) = ask("PUT", "api/token", life).map(body) else {
             return stop::check().map(|()| None);
@@ -388,9 +391,7 @@ impl Route53<'_> {
         // Nothing in a name or in a text of ours has a meaning in XML.
         let records: String = texts
             .iter()
-            .map(|text| {
-                format!("<ResourceRecord><Value>\"{text}\"</Value></ResourceRecord>")
-            })
+            .map(|text| format!("<ResourceRecord><Value>\"{text}\"</Value></ResourceRecord>"))
             .collect();
         let body = format!(
             "<ChangeResourceRecordSetsRequest xmlns=\"{SPACE}\"><ChangeBatch><Comment>{} certificate \
@@ -478,7 +479,10 @@ mod tests {
     }
     #[test]
     fn parts_of_an_answer() {
-        assert_eq!(tag("<A><Id>/hostedzone/Z1</Id></A>", "Id"), Some("/hostedzone/Z1"));
+        assert_eq!(
+            tag("<A><Id>/hostedzone/Z1</Id></A>", "Id"),
+            Some("/hostedzone/Z1")
+        );
         for bad in ["", "<Id>", "</Id><Id>", "<Id/>"] {
             assert_eq!(tag(bad, "Id"), None, "{bad}");
         }

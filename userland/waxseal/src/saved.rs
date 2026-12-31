@@ -1,17 +1,18 @@
 //! Changes to the settings of a web server that can be taken back. Copies of the files are on
 //! the disk before the first of them changes, so also a run that is cut off can be undone.
+use crate::site::Kind;
 use crate::{files, talk::shown, Failure, Run};
 use bu_json::Json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// Changes that are not finished, in the folder for work.
-const OPEN: &str = "temp_checkpoint";
+const OPEN: &str = "changes/unfinished";
 /// Those that are, each in a folder with the time as its name.
-const DONE: &str = "backups";
-/// What is in such a folder: the paths with the names of their copies.
+const DONE: &str = "changes";
+/// What is in such a folder: the web server, and the paths with the names of their copies.
 const LIST: &str = "files.json";
 
 /// The files that change together, with their new contents.
@@ -79,13 +80,13 @@ pub fn mend(run: &Run) -> Result<bool, Failure> {
 }
 
 /// Put new files in the place of old ones. Links are followed, so that they stay links.
-pub fn change<'r>(run: &'r Run<'r>, changes: &Changes) -> Result<Open<'r>, Failure> {
+pub fn change<'r>(run: &'r Run<'r>, kind: Kind, changes: &Changes) -> Result<Open<'r>, Failure> {
     let folder = run.folders.work.join(OPEN);
     let wrong = |path: &Path| {
         let path = shown(path);
         move |error: io::Error| Failure::io(&path, &error)
     };
-    let begun = begin(&folder, changes);
+    let begun = begin(&folder, kind, changes);
     if let Err(error) = begun {
         let _ = std::fs::remove_dir_all(&folder);
         return Err(wrong(&folder)(error));
@@ -95,12 +96,14 @@ pub fn change<'r>(run: &'r Run<'r>, changes: &Changes) -> Result<Open<'r>, Failu
         folder,
         kept: false,
     };
-    for (path, new) in changes {
-        put(path, new).map_err(wrong(path))?;
-    }
-    Ok(open)
+    // The processes of the server can belong to another user, whatever our umask.
+    let mask = bu_sys::replace_umask(0o022);
+    let mut all = changes.iter();
+    let made = all.try_for_each(|(path, new)| put(path, new).map_err(wrong(path)));
+    bu_sys::replace_umask(mask);
+    made.map(|()| open)
 }
-fn begin(folder: &Path, changes: &Changes) -> io::Result<()> {
+fn begin(folder: &Path, kind: Kind, changes: &Changes) -> io::Result<()> {
     files::make(folder, 0o700)?;
     let mut list = Vec::new();
     for (index, path) in changes.keys().enumerate() {
@@ -118,12 +121,9 @@ fn begin(folder: &Path, changes: &Changes) -> io::Result<()> {
         };
         list.push(Json::object([("path", name.into()), ("copy", copy)]));
     }
+    let list = Json::object([("server", kind.name().into()), ("files", Json::Array(list))]);
     // Without the list there is nothing to go back to, and nothing has changed yet.
-    files::write_new(
-        &folder.join(LIST),
-        Json::Array(list).to_string().as_bytes(),
-        0o600,
-    )?;
+    files::write_new(&folder.join(LIST), list.to_string().as_bytes(), 0o600)?;
     files::sync(folder)
 }
 fn put(path: &Path, new: &New) -> io::Result<()> {
@@ -153,21 +153,28 @@ fn put(path: &Path, new: &New) -> io::Result<()> {
     }
     Ok(())
 }
-/// Put the copies back, and delete them.
-fn back(folder: &Path) -> io::Result<()> {
+/// Put the copies back, and delete them. The web server whose settings they are comes back.
+fn back(folder: &Path) -> io::Result<Option<Kind>> {
     let list = match files::read(&folder.join(LIST)) {
         // It was cut off before the first change.
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            return std::fs::remove_dir_all(folder);
+            return std::fs::remove_dir_all(folder).map(|()| None);
         }
         list => list?,
     };
     let odd = || io::Error::new(ErrorKind::InvalidData, "the list of its files is damaged");
     let list = std::str::from_utf8(&list).ok();
-    let Some(Json::Array(list)) = list.and_then(|list| Json::parse(list).ok()) else {
+    let Some(Json::Object(list)) = list.and_then(|list| Json::parse(list).ok()) else {
         return Err(odd());
     };
-    for one in &list {
+    let kind = match list.get("server") {
+        Some(Json::String(name)) => Kind::named(name).ok_or_else(odd)?,
+        _ => return Err(odd()),
+    };
+    let Some(Json::Array(list)) = list.get("files") else {
+        return Err(odd());
+    };
+    for one in list {
         let Json::Object(one) = one else {
             return Err(odd());
         };
@@ -183,16 +190,22 @@ fn back(folder: &Path) -> io::Result<()> {
             },
         }
     }
-    std::fs::remove_dir_all(folder)
+    std::fs::remove_dir_all(folder).map(|()| Some(kind))
 }
 
-/// Take back the last changes that were kept, as many as wished.
-pub fn rollback(run: &Run, count: usize) -> Result<(), Failure> {
+/// Take back the last changes that were kept, as many as wished. The web servers that they
+/// were for come back.
+pub fn rollback(run: &Run, count: usize) -> Result<BTreeSet<Kind>, Failure> {
     let done = run.folders.work.join(DONE);
     let entries = std::fs::read_dir(&done).into_iter().flatten().flatten();
     let mut all: Vec<_> = entries
         .filter(|entry| entry.path().join(LIST).is_file())
-        .filter_map(|entry| Some((entry.file_name().to_str()?.parse::<i64>().ok()?, entry.path())))
+        .filter_map(|entry| {
+            Some((
+                entry.file_name().to_str()?.parse::<i64>().ok()?,
+                entry.path(),
+            ))
+        })
         .collect();
     all.sort();
     if all.is_empty() {
@@ -200,24 +213,29 @@ pub fn rollback(run: &Run, count: usize) -> Result<(), Failure> {
             "There is nothing to take back: {} has changed no settings of a web server.",
             crate::title()
         ));
-        return Ok(());
-    }
-    if all.len() < count {
+    } else if all.len() < count {
         run.talk.warning(&format!(
-            "There are {} changes to take back, and not {count}.",
+            "Of the last {count} changes, only {} can be taken back.",
             all.len()
         ));
     }
+    let mut kinds = BTreeSet::new();
     for (_, folder) in all.iter().rev().take(count) {
-        back(folder).map_err(|error| Failure::Plain(format!("{}: {error}", shown(folder))))?;
+        let kind = back(folder);
+        let kind = kind.map_err(|error| Failure::Plain(format!("{}: {error}", shown(folder))))?;
+        kinds.extend(kind);
     }
-    Ok(())
+    Ok(kinds)
 }
 
 #[test]
 fn changes_go_back() {
     let place = std::env::temp_dir().join(format!("waxseal-saved-{}", std::process::id()));
-    let (site, link, new) = (place.join("site"), place.join("link"), place.join("more/new"));
+    let (site, link, new) = (
+        place.join("site"),
+        place.join("link"),
+        place.join("more/new"),
+    );
     std::fs::create_dir_all(&place).unwrap();
     std::fs::write(&site, "old").unwrap();
     std::os::unix::fs::symlink("site", &link).unwrap();
@@ -225,13 +243,13 @@ fn changes_go_back() {
     let text = |text: &str| New::Text(text.into());
     let changes = Changes::from([(link.clone(), text("new")), (new.clone(), text("more"))]);
     let folder = place.join("open");
-    begin(&folder, &changes).unwrap();
+    begin(&folder, Kind::Apache, &changes).unwrap();
     for (path, new) in &changes {
         put(path, new).unwrap();
     }
     assert_eq!(std::fs::read(&site).unwrap(), b"new");
     assert!(link.is_symlink() && new.exists());
-    back(&folder).unwrap();
+    assert_eq!(back(&folder).unwrap(), Some(Kind::Apache));
     assert_eq!(std::fs::read(&site).unwrap(), b"old");
     assert_eq!(std::fs::metadata(&site).unwrap().mode() & 0o777, 0o640);
     assert!(link.is_symlink() && !new.exists() && !folder.exists());

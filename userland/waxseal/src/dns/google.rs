@@ -77,8 +77,9 @@ fn of_file(api: &mut Api, path: &std::path::Path) -> Result<(String, Option<Stri
     })?;
     let text = String::from_utf8(text).map_err(|_| wrong("not JSON"))?;
     let json = Json::parse(&text).map_err(|_| wrong("not JSON"))?;
-    let get =
-        |name: &str| field(&json, name).ok_or_else(|| wrong(&format!("the field {name} is not there")));
+    let get = |name: &str| {
+        field(&json, name).ok_or_else(|| wrong(&format!("the field {name} is not there")))
+    };
     let kind = get("type")?;
     let (server, form) = match kind.as_str() {
         "service_account" => {
@@ -89,7 +90,10 @@ fn of_file(api: &mut Api, path: &std::path::Path) -> Result<(String, Option<Stri
             let own = assertion(&key, number, &get("client_email")?, &server, clock::now());
             let own = own.ok_or_else(|| wrong("the private key cannot sign"))?;
             let form = [
-                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer".into()),
+                (
+                    "grant_type",
+                    "urn:ietf:params:oauth:grant-type:jwt-bearer".into(),
+                ),
                 ("assertion", own),
             ];
             (server, form.to_vec())
@@ -103,13 +107,11 @@ fn of_file(api: &mut Api, path: &std::path::Path) -> Result<(String, Option<Stri
             ];
             (TOKENS.into(), form.to_vec())
         }
-        kind => {
-            return Err(wrong(&format!(
-                "waxseal knows the credentials of a service account and of a user, and not those of \
+        kind => return Err(wrong(&format!(
+            "waxseal knows the credentials of a service account and of a user, and not those of \
                  the type {}",
-                clean(kind)
-            )))
-        }
+            clean(kind)
+        ))),
     };
     let body: Vec<_> = form
         .iter()
@@ -146,7 +148,9 @@ fn assertion(
 ) -> Option<String> {
     let mut header = vec![("alg", "RS256".into()), ("typ", "JWT".into())];
     header.extend(number.map(|number| ("kid", number.into())));
-    let header = header.into_iter().map(|(name, own)| (name.to_string(), own));
+    let header = header
+        .into_iter()
+        .map(|(name, own)| (name.to_string(), own));
     let claims = Json::object([
         ("iss", name.into()),
         ("scope", SCOPE.into()),

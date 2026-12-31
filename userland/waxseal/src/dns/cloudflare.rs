@@ -22,33 +22,30 @@ pub fn begin<'r>(run: &'r Run<'r>, plugin: &Plugin) -> Result<Box<dyn Provider +
     let own = Credentials::read(run, plugin)?;
     let mut api = Api::new(run.talk, "Cloudflare", BASE)?;
     let wrong = |why: &str| Err(own.wrong(why));
-    api.fields = match (own.get("api_token"), own.get("email"), own.get("api_key")) {
-        (Some(token), None, None) => vec![("Authorization", format!("Bearer {token}"))],
-        (Some(_), ..) => {
-            return wrong(
+    api.fields =
+        match (own.get("api_token"), own.get("email"), own.get("api_key")) {
+            (Some(token), None, None) => vec![("Authorization", format!("Bearer {token}"))],
+            (Some(_), ..) => return wrong(
                 "dns_cloudflare_email and dns_cloudflare_api_key are not needed when using an API \
                  Token",
-            )
-        }
-        (None, Some(email), Some(key)) => vec![("X-Auth-Email", email), ("X-Auth-Key", key)],
-        (None, Some(_), None) => {
-            return wrong(&format!(
+            ),
+            (None, Some(email), Some(key)) => vec![("X-Auth-Email", email), ("X-Auth-Key", key)],
+            (None, Some(_), None) => {
+                return wrong(&format!(
                 "dns_cloudflare_api_key is required when using a Global API Key. (see {TOKENS})"
             ))
-        }
-        (None, None, Some(_)) => {
-            return wrong(
+            }
+            (None, None, Some(_)) => return wrong(
                 "dns_cloudflare_email is required when using a Global API Key. (should be email \
                  address associated with Cloudflare account)",
-            )
-        }
-        (None, None, None) => {
-            return wrong(&format!(
-                "Either dns_cloudflare_api_token (recommended), or dns_cloudflare_email and \
+            ),
+            (None, None, None) => {
+                return wrong(&format!(
+                    "Either dns_cloudflare_api_token (recommended), or dns_cloudflare_email and \
                  dns_cloudflare_api_key are required. (see {TOKENS})"
-            ))
-        }
-    };
+                ))
+            }
+        };
     Ok(Box::new(of(api)))
 }
 pub fn of(api: Api) -> Cloudflare {

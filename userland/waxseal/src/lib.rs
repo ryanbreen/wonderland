@@ -5,6 +5,7 @@
 mod accounts;
 mod acme;
 mod answer;
+mod apache;
 mod cert;
 mod clock;
 mod conf;
@@ -17,15 +18,18 @@ mod lineage;
 mod log;
 mod manage;
 mod manual;
+mod nginx;
 mod obtain;
 mod options;
 mod renew;
+mod saved;
+mod site;
 mod stop;
 mod talk;
 mod web;
 
 use options::{Options, Wrong};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::Path;
@@ -100,6 +104,10 @@ struct Run<'a> {
     asked: RefCell<Vec<(String, String)>>,
     /// The file with credentials that the user named when asked.
     credentials: RefCell<Option<String>>,
+    /// The web server that is to have the certificate.
+    installer: Cell<Option<site::Kind>>,
+    /// What keeps others out of the settings of web servers.
+    locks: RefCell<Vec<files::Lock>>,
 }
 impl<'a> Run<'a> {
     /// Which server to go to. A test does not go to the server of the certificate.
@@ -140,11 +148,12 @@ impl<'a> Run<'a> {
             .text("user_agent_comment")
             .map(|text| format!("; {text}"));
         format!(
-            "{NAME}/{} (Wonderland; {}{}) Authenticator/{} ({verb}; flags: {})",
+            "{NAME}/{} (Wonderland; {}{}) Authenticator/{} Installer/{} ({verb}; flags: {})",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             comment.unwrap_or_default(),
             options.text("authenticator").unwrap_or("None"),
+            self.installer.get().map_or("None", site::Kind::name),
             flags.join(" "),
         )
     }
@@ -241,32 +250,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 
 fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
     let verb = options.verb.as_str();
-    // These have nothing to do without a plug-in for a web server.
-    let hopeless = match verb {
-        "run" | "install" => Some(format!(
-            "{} doesn't know how to automatically configure the web server on this system. \
-             However, it can still get a certificate for you. Please run \"{} certonly\" to do \
-             so. You'll need to manually configure your web server to use the resulting \
-             certificate.",
-            title(),
-            called()
-        )),
-        "enhance" => Some(format!(
-            "{} has no plug-in for a web server that it could enhance.",
-            title()
-        )),
-        "rollback" => Some(format!(
-            "{} has no plug-in for a web server, so there is no change of its settings to take \
-             back.",
-            title()
-        )),
-        _ => None,
-    };
-    if let Some(reason) = hopeless {
-        return Err(Failure::Plain(reason));
-    }
     let hooks = match verb {
-        "certonly" | "renew" | "reconfigure" => hooks::validate(options)?,
+        "run" | "certonly" | "renew" | "reconfigure" => hooks::validate(options)?,
         _ => hooks::Hooks::default(),
     };
     let folders = files::Folders::new(options).map_err(|error| Failure::io("folder", &error))?;
@@ -294,8 +279,14 @@ fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
         server: Run::server(options, options),
         asked: RefCell::default(),
         credentials: RefCell::default(),
+        installer: Cell::default(),
+        locks: RefCell::default(),
     };
     let done = match verb {
+        "run" => obtain::run(&run),
+        "install" => site::install_only(&run),
+        "enhance" => site::enhance_only(&run),
+        "rollback" => site::rollback(&run),
         "certonly" => obtain::certonly(&run),
         "renew" => renew::renew(&run),
         "reconfigure" => renew::reconfigure(&run),

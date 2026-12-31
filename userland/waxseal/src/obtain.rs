@@ -6,14 +6,24 @@ use crate::conf::{Conf, Item, FOLDERS, OPTIONS};
 use crate::keys::{self, Kind};
 use crate::lineage::{self, Fresh, Lineage, VERSION};
 use crate::options::{Value, Wrong};
-use crate::{accounts, clock, files, stop, talk::shown, Failure, Run};
+use crate::{accounts, clock, files, site, stop, talk::shown, Failure, Run};
 use bu_cipher::{ec, pem, private::Private};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// What answers the challenges, in the words of its help. The plug-ins for the DNS follow.
-const PLUGINS: [(&str, &str); 3] = [
+const PLUGINS: [(&str, &str); 5] = [
+    (
+        "apache",
+        "Answers the challenges through an Apache web server that runs, and installs certificates \
+         in it.",
+    ),
+    (
+        "nginx",
+        "Answers the challenges through an nginx or teapot web server that runs, and installs \
+         certificates in it.",
+    ),
     (
         "standalone",
         "Answers the challenges with a small web server of its own, which listens on port 80 until \
@@ -62,14 +72,10 @@ pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
         return Ok(name);
     }
     if run.talk.alone() {
-        return Err(Failure::Plain(
-            "Missing command line flags. For non-interactive execution, you will need to specify a \
-             plugin on the command line.  Run with '--help plugins' to see a list of options, and \
-             see https://eff.org/letsencrypt-plugins for more detail on what the plugins do and \
-             how to use them."
-                .into(),
-        ));
+        return Err(no_plugin());
     }
+    let there = |name| site::Kind::named(name).is_none_or(|kind| kind.usable(run));
+    let plugins = || plugins().filter(|(name, _)| there(name));
     let choices: Vec<_> = plugins()
         .map(|(name, about)| format!("{about} ({name})"))
         .collect();
@@ -81,6 +87,23 @@ pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
     chosen.map(|(name, _)| name).ok_or_else(|| {
         Failure::Plain("authenticator could not be determined or is not installed".into())
     })
+}
+
+pub fn no_plugin() -> Failure {
+    Failure::Plain(
+        "Missing command line flags. For non-interactive execution, you will need to specify a \
+         plugin on the command line.  Run with '--help plugins' to see a list of options, and see \
+         https://eff.org/letsencrypt-plugins for more detail on what the plugins do and how to use \
+         them."
+            .into(),
+    )
+}
+pub fn no_names() -> Failure {
+    Failure::Plain(
+        "Please specify --domains, or --installer that will help in domain names autodiscovery, or \
+         --cert-name for an existing certificate name."
+            .into(),
+    )
 }
 
 /// "A", "A and B", or "A and 2 more domains".
@@ -221,12 +244,7 @@ fn authorize(
         refused.into_iter().map(|(name, _)| name).collect(),
     )))
 }
-fn report(
-    run: &Run,
-    plugin: &str,
-    refused: &[(String, Problem)],
-    wanted: &[Wanted],
-) -> String {
+fn report(run: &Run, plugin: &str, refused: &[(String, Problem)], wanted: &[Wanted]) -> String {
     let own = crate::title();
     let mut text = format!(
         "\n{own} failed to authenticate some domains (authenticator: {plugin}). The Certificate \
@@ -242,6 +260,13 @@ fn report(
         crate::manual::hint(run, wanted)
     } else if let Some(plugin) = crate::dns::plugin(plugin) {
         plugin.hint(run)
+    } else if let Some(kind) = site::Kind::named(plugin) {
+        let server = kind.title();
+        format!(
+            "verify the temporary {server} configuration changes made by {own}. Ensure that the \
+             listed domains point to this {server} server and that it is accessible from the \
+             internet."
+        )
     } else if plugin == "standalone" {
         format!(
             "download the challenge files from the temporary standalone webserver started by {own} on \
@@ -546,7 +571,7 @@ const SAVED: [&str; 18] = [
 pub fn remember(conf: &mut Conf, run: &Run, account: &str, answers: Option<(&str, &[String])>) {
     let typed = run.typed;
     conf.set(&[], "version", VERSION.into());
-    if typed.verb == "certonly" {
+    if matches!(&*typed.verb, "run" | "certonly") {
         // The options of this run take the place of all that were there.
         let gone = |key: &str| !matches!(key, "account" | "key_type" | "webroot_path");
         let old: Vec<_> = conf
@@ -594,6 +619,7 @@ pub fn remember(conf: &mut Conf, run: &Run, account: &str, answers: Option<(&str
             conf.set(OPTIONS, key, hook.into());
         }
     }
+    site::remember(conf, run);
     if conf.get(OPTIONS, "key_type").is_none() {
         conf.set(OPTIONS, "key_type", "ecdsa".into());
     }
@@ -650,27 +676,99 @@ enum Plan {
     /// A certificate that is not there yet, with this name.
     New(String),
     Renew(Box<Lineage>),
-    Keep,
+    Keep(Box<Lineage>),
 }
 
 /// waxseal certonly
 pub fn certonly(run: &Run) -> Result<(), Failure> {
     let plugin = plugin(run)?;
-    run.talk.info(&format!(
-        "Plugins selected: Authenticator {plugin}, Installer None"
-    ));
+    run.installer
+        .set(run.options.text("installer").and_then(site::Kind::named));
+    selected(run, plugin);
     if let Some(path) = run.options.path("csr") {
         return with_request(run, plugin, &path);
     }
-    let mut acme = run.connect("certonly")?;
+    let got = get(run, plugin)?;
+    match got {
+        Got::New(_) => reload(run),
+        Got::Old(_) => {
+            run.talk
+                .framed("Certificate not yet due for renewal; no action taken.");
+            Ok(())
+        }
+        Got::Nothing => Ok(()),
+    }
+}
+fn selected(run: &Run, plugin: &str) {
+    let installer = run.installer.get().map_or("None", site::Kind::name);
+    run.talk.info(&format!(
+        "Plugins selected: Authenticator {plugin}, Installer {installer}"
+    ));
+}
+/// Have the web server read a new certificate, if the settings of the certificate name one.
+fn reload(run: &Run) -> Result<(), Failure> {
+    match run.installer.get() {
+        Some(kind) => kind.reload(run).map_err(Failure::Plain),
+        None => Ok(()),
+    }
+}
+
+/// waxseal run
+pub fn run(run: &Run) -> Result<(), Failure> {
+    let kind = site::installer(run)?;
+    run.installer.set(Some(kind));
+    // The same server answers, unless an option says something else.
+    let plugin = match run.options.given("authenticator") {
+        true => plugin(run)?,
+        false => kind.name(),
+    };
+    selected(run, plugin);
+    let lineage = match get(run, plugin)? {
+        Got::New(lineage) => {
+            run.talk.notice("");
+            lineage
+        }
+        Got::Old(lineage) => lineage,
+        Got::Nothing => return Ok(()),
+    };
+    let names = match run.options.domains.is_empty() {
+        true => lineage.certificate().map_err(Failure::Plain)?.names,
+        false => run.options.domains.clone(),
+    };
+    let files = site::Files::of(&lineage);
+    site::install(run, kind, &files, &names, Some(&lineage.name))?;
+    let sites: Vec<_> = names.iter().map(|name| format!("https://{name}")).collect();
+    let sites = match &sites[..] {
+        [one, two] => format!("{one} and {two}"),
+        [some @ .., last] if !some.is_empty() => format!("{}, and {last}", some.join(", ")),
+        _ => sites.concat(),
+    };
+    run.talk.notice(&format!(
+        "Congratulations! You have successfully enabled HTTPS on {sites}"
+    ));
+    Ok(())
+}
+
+/// What came of asking for a certificate.
+enum Got {
+    New(Box<Lineage>),
+    /// It is there already, and not due.
+    Old(Box<Lineage>),
+    /// It was only a test.
+    Nothing,
+}
+fn get(run: &Run, plugin: &str) -> Result<Got, Failure> {
+    // Trouble with the settings of a server comes out before the authority has work.
+    for kind in site::ALL {
+        if kind.name() == plugin || run.installer.get() == Some(kind) {
+            kind.open(run)?;
+        }
+    }
+    let mut acme = run.connect(&run.options.verb)?;
     let account = accounts::enter(run, &mut acme)?;
     let names = names(run)?;
     let old = match plan(run, &names)? {
-        Plan::Keep => {
-            run.talk
-                .framed("Certificate not yet due for renewal; no action taken.");
-            return Ok(());
-        }
+        Plan::Keep(old) => return Ok(Got::Old(old)),
         Plan::New(name) => Err(name),
         Plan::Renew(old) => Ok(old),
     };
@@ -692,7 +790,7 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
         }
         run.hooks.after(run.talk);
         run.talk.notice("The dry run was successful.");
-        return Ok(());
+        return Ok(Got::Nothing);
     }
     let fresh = Fresh {
         cert: &issued.cert,
@@ -752,7 +850,7 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
         shown(&lineage.link("privkey")),
         clock::format(issued.leaf.ends, "%Y-%m-%d"),
     ));
-    Ok(())
+    Ok(Got::New(Box::new(lineage)))
 }
 fn announce(run: &Run, names: &[String], new: bool) {
     let what = match (run.options.on("dry_run"), new) {
@@ -775,17 +873,16 @@ fn names(run: &Run) -> Result<Vec<String>, Failure> {
             return Ok(old.certificate().map_err(Failure::Plain)?.names);
         }
     }
+    if let Some(kind) = run.installer.get() {
+        if let Some(names) = site::names(run, kind)? {
+            return Ok(names);
+        }
+    }
     loop {
         let question = "Please enter the domain name(s) you would like on your certificate (comma \
                         and/or space separated)";
         let answer = run.talk.input(question, "--domains")?;
-        let answer = answer.ok_or_else(|| {
-            Failure::Plain(
-                "Please specify --domains, or --installer that will help in domain names \
-                            autodiscovery, or --cert-name for an existing certificate name."
-                    .into(),
-            )
-        })?;
+        let answer = answer.ok_or_else(no_names)?;
         let mut names: Vec<String> = Vec::new();
         let mut wrong = None;
         for part in answer.split([',', ' ']).filter(|part| !part.is_empty()) {
@@ -916,7 +1013,7 @@ fn due(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failu
     }
     talk.notice("Certificate not yet due for renewal");
     if options.on("keep") || talk.alone() {
-        return Ok(Plan::Keep);
+        return Ok(Plan::Keep(Box::new(old)));
     }
     let question = format!(
         "You have an existing certificate that has exactly the same domains or certificate name you \
@@ -924,11 +1021,14 @@ fn due(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failu
         shown(&old.conf_path)
     );
     let choices = [
-        "Keep the existing certificate for now".to_string(),
+        match &*options.verb {
+            "run" => "Attempt to reinstall this existing certificate".to_string(),
+            _ => "Keep the existing certificate for now".to_string(),
+        },
         "Renew & replace the certificate (may be subject to CA rate limits)".to_string(),
     ];
     match talk.menu(&question, &choices)? {
-        Some(0) => Ok(Plan::Keep),
+        Some(0) => Ok(Plan::Keep(Box::new(old))),
         Some(_) => renew(run, old, certificate),
         None => Err(Failure::Plain(
             "Operation canceled. You may re-run the client.".into(),
@@ -1001,6 +1101,13 @@ pub fn again(
     let new = (&*lineage.live, &names[..], false);
     run.hooks.deploy(run.talk, run.options, config, new);
     saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
+    if let Some(kind) = run.installer.get() {
+        run.talk.notice(&format!(
+            "Reloading {} server after certificate renewal",
+            kind.name()
+        ));
+        reload(run)?;
+    }
     Ok(names)
 }
 

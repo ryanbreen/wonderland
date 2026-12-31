@@ -300,12 +300,7 @@ impl<'a> Web<'a> {
         self.secure(line, &url.host).map(BufReader::new)
     }
 
-    fn once(
-        &mut self,
-        url: &Url,
-        call: &Call,
-        input: &mut BufReader<Line>,
-    ) -> io::Result<Answer> {
+    fn once(&mut self, url: &Url, call: &Call, input: &mut BufReader<Line>) -> io::Result<Answer> {
         let mut request = Request::new(call.method.as_bytes(), &url.authority, &url.target)?;
         if self.agent.is_empty() {
             request.remove(b"User-Agent");

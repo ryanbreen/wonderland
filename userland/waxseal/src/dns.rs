@@ -61,7 +61,8 @@ pub const PLUGINS: [Plugin; 7] = [
     },
     Plugin {
         name: "dns-rfc2136",
-        about: "Answers DNS challenges with updates (RFC 2136) that a key signs, as BIND, Knot, and \
+        about:
+            "Answers DNS challenges with updates (RFC 2136) that a key signs, as BIND, Knot, and \
                 PowerDNS take them.",
         owner: "RFC 2136",
         wait: 60,
@@ -76,7 +77,8 @@ pub const PLUGINS: [Plugin; 7] = [
     },
     Plugin {
         name: "dns-standalone",
-        about: "Answers DNS challenges with a small name server of its own, to which an NS record of \
+        about:
+            "Answers DNS challenges with a small name server of its own, to which an NS record of \
                 _acme-challenge has to lead.",
         owner: "",
         wait: 0,
@@ -97,7 +99,13 @@ impl Plugin {
     }
     /// Put the options that it goes by into the settings of a certificate.
     pub fn remember(&self, conf: &mut Conf, run: &Run) {
-        for option in ["propagation_seconds", "project", "address", "ipv6_address", "port"] {
+        for option in [
+            "propagation_seconds",
+            "project",
+            "address",
+            "ipv6_address",
+            "port",
+        ] {
             let key = self.key(option);
             match run.options.value(&key) {
                 Some(Value::Number(number)) => {
@@ -261,7 +269,10 @@ impl Credentials {
         Ok(Self { path, conf, prefix })
     }
     fn ask(run: &Run, plugin: &Plugin) -> Result<String, Failure> {
-        let question = format!("Input the path to your {} credentials INI file", plugin.owner);
+        let question = format!(
+            "Input the path to your {} credentials INI file",
+            plugin.owner
+        );
         loop {
             let answer = run.talk.input(&question, "")?.ok_or_else(|| {
                 Failure::Plain(format!(

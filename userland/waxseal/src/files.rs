@@ -93,6 +93,9 @@ pub struct Lock {
     _file: File,
 }
 impl Lock {
+    pub fn is_in(&self, folder: &Path) -> bool {
+        self.path == folder.join(LOCK)
+    }
     /// None if somebody else has it. It is a record lock on the whole file, which is what
     /// the original takes.
     fn take(folder: &Path) -> io::Result<Option<Self>> {
@@ -128,21 +131,24 @@ impl Drop for Lock {
 pub fn lock(folders: &Folders) -> Result<Vec<Lock>, Failure> {
     let mut locks: Vec<Lock> = Vec::new();
     for folder in [&folders.logs, &folders.config, &folders.work] {
-        if locks.iter().any(|lock| lock.path == folder.join(LOCK)) {
-            continue;
-        }
-        match Lock::take(folder).map_err(|error| denied(folder, &error))? {
-            Some(lock) => locks.push(lock),
-            None => {
-                // Scripts look for the words of the original.
-                return Err(Failure::Plain(format!(
-                    "Another instance of {} is already running.",
-                    crate::title()
-                )));
-            }
+        if !locks.iter().any(|lock| lock.is_in(folder)) {
+            let lock = Lock::take(folder).map_err(|error| denied(folder, &error))?;
+            locks.push(lock.ok_or_else(taken)?);
         }
     }
     Ok(locks)
+}
+fn taken() -> Failure {
+    // Scripts look for the words of the original.
+    Failure::Plain(format!(
+        "Another instance of {} is already running.",
+        crate::title()
+    ))
+}
+/// Keep other runs out of the settings of a web server.
+pub fn lock_one(folder: &Path) -> Result<Lock, Failure> {
+    let lock = Lock::take(folder).map_err(|error| Failure::io(&shown(folder), &error))?;
+    lock.ok_or_else(taken)
 }
 
 /// Write a file that is not there yet, and wait until the disk has it.

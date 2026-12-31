@@ -225,7 +225,12 @@ mod tests {
         let names: Vec<_> = server.inner.iter().map(|own| &own.words[0][..]).collect();
         assert_eq!(
             names,
-            [&b"listen"[..], b"server_name", b"root", b"content_by_lua_block"]
+            [
+                &b"listen"[..],
+                b"server_name",
+                b"root",
+                b"content_by_lua_block"
+            ]
         );
         assert_eq!(server.inner[1].words[2], b"b.test");
         assert_eq!(server.inner[2].words[1], b"/x${y}z");
@@ -242,7 +247,10 @@ mod tests {
             ("a \"b", 1),
         ] {
             let why = read(text.as_bytes()).unwrap_err();
-            assert!(why.starts_with(&format!("line {line}: ")), "{text:?}: {why}");
+            assert!(
+                why.starts_with(&format!("line {line}: ")),
+                "{text:?}: {why}"
+            );
         }
         assert!(read("a {".repeat(100_000).as_bytes()).is_err());
     }

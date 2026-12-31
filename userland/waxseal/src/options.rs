@@ -11,8 +11,12 @@ pub enum Take {
     Off,
     /// One more each time.
     Count,
-    /// The option of a plug-in, which chooses it.
+    /// The option of a plug-in, which chooses it to answer challenges.
     Plugin(&'static str),
+    /// The same for one that installs certificates.
+    Installer,
+    /// One that does both.
+    Server(&'static str),
     Text,
     Number,
     /// One of these.
@@ -55,8 +59,7 @@ const fn spec(
     }
 }
 
-const NO_WEB_SERVER: &str =
-    "waxseal has no plug-in for a web server whose settings it could change";
+const DEBIAN: &str = "waxseal finds the modules and sites by the folders of the server";
 pub const CURVES: &[&str] = &["secp256r1", "secp384r1", "secp521r1"];
 pub const REASONS: &[&str] = &[
     "unspecified",
@@ -101,7 +104,7 @@ pub const SPECS: &[Spec] = &[
     spec("renewal", &["--renew-with-new-domains"], "renew_with_new_domains", On, "", "replace the certificate of --cert-name if it has other names"),
     spec("renewal", &["--no-random-sleep-on-renew"], "no_random_sleep_on_renew", On, "", "begin at once; without a terminal, renew waits up to 8 minutes"),
     spec("renewal", &["--no-autorenew"], "autorenew", Off, "", "leave this certificate out when renew runs"),
-    spec("renewal", &["--disable-renew-updates"], "disable_renew_updates", On, "", "change no settings of a web server, which waxseal never does"),
+    spec("renewal", &["--disable-renew-updates"], "disable_renew_updates", On, "", "do not improve the settings of a web server at a renewal, which waxseal never does"),
 
     spec("hooks", &["--pre-hook"], "pre_hook", Text, "COMMAND", "run this in a shell before the first certificate is asked for"),
     spec("hooks", &["--post-hook"], "post_hook", Text, "COMMAND", "run this in a shell after the last one"),
@@ -141,10 +144,10 @@ pub const SPECS: &[Spec] = &[
     spec("plugins", &["--installers"], "installers", On, "", "plugins lists what installs certificates"),
     spec("plugins", &["--init"], "init", Refused("the plug-ins here need no preparation"), "", ""),
     spec("plugins", &["--prepare"], "prepare", Refused("the plug-ins here need no preparation"), "", ""),
-    spec("plugins", &["-i", "--installer"], "installer", Plugin("?"), "", ""),
-    spec("plugins", &["--configurator"], "configurator", Plugin("?"), "", ""),
-    spec("plugins", &["--apache"], "authenticator", Plugin("apache"), "", ""),
-    spec("plugins", &["--nginx"], "authenticator", Plugin("nginx"), "", ""),
+    spec("install", &["-i", "--installer"], "installer", Installer, "NAME", "the plug-in that installs the certificate: apache or nginx"),
+    spec("install", &["--configurator"], "configurator", Server(""), "NAME", "the plug-in that does both"),
+    spec("install", &["--apache"], "apache", Server("apache"), "", "answer the challenges through Apache, and install the certificate there"),
+    spec("install", &["--nginx"], "nginx", Server("nginx"), "", "answer the challenges through nginx or teapot, and install the certificate there"),
     spec("plugins", &["--manual"], "authenticator", Plugin("manual"), "", "show the answers to the challenges, for you or a command of yours to put in place"),
     spec("plugins", &["--manual-auth-hook"], "manual_auth_hook", Text, "COMMAND", "run this in a shell for each challenge, with the name in CERTBOT_DOMAIN and the answer in CERTBOT_VALIDATION"),
     spec("plugins", &["--manual-cleanup-hook"], "manual_cleanup_hook", Text, "COMMAND", "run this for each challenge once the authority has looked, also with what the first hook said in CERTBOT_AUTH_OUTPUT"),
@@ -193,14 +196,28 @@ pub const SPECS: &[Spec] = &[
     spec("paths", &["--fullchain-path"], "fullchain_path", Text, "FILE", "where --csr puts the certificate with its chain"),
     spec("paths", &["--strict-permissions"], "strict_permissions", On, "", "stop if somebody else owns one of the folders"),
 
-    spec("install", &["--redirect"], "redirect", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--no-redirect"], "redirect", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--hsts"], "hsts", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--auto-hsts"], "auto_hsts", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--uir"], "uir", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--staple-ocsp"], "staple", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--https-port"], "https_port", Refused(NO_WEB_SERVER), "", ""),
-    spec("install", &["--checkpoints"], "checkpoints", Refused(NO_WEB_SERVER), "", ""),
+    spec("install", &["--redirect"], "redirect", On, "", "send who asks for HTTP to HTTPS, which run and install do unless told otherwise"),
+    spec("install", &["--no-redirect"], "redirect", Off, "", "leave HTTP as it is"),
+    spec("install", &["--hsts"], "hsts", On, "", "have browsers use only HTTPS for a year (Strict-Transport-Security)"),
+    spec("install", &["--uir"], "uir", On, "", "have browsers use HTTPS for all that a page names (Content-Security-Policy); for Apache only"),
+    spec("install", &["--staple-ocsp"], "staple", On, "", "have the server send the answer of the authority's OCSP server along"),
+    spec("install", &["--auto-hsts"], "auto_hsts", Refused("waxseal does not raise the time of Strict-Transport-Security in steps; --hsts sets it to a year"), "", ""),
+    spec("install", &["--https-port"], "https_port", Number, "PORT", "the port that a site gets for HTTPS (443)"),
+    spec("install", &["--checkpoints"], "checkpoints", Number, "N", "rollback takes the last N changes back (1)"),
+    spec("install", &["--nginx-ctl"], "nginx_ctl", Text, "PROGRAM", "the program of nginx (nginx, or else teapot)"),
+    spec("install", &["--nginx-server-root"], "nginx_server_root", Text, "FOLDER", "the folder with nginx.conf (/etc/nginx)"),
+    spec("install", &["--nginx-sleep-seconds"], "nginx_sleep_seconds", Number, "SECONDS", "give the server this long to take new settings (1)"),
+    spec("install", &["--apache-ctl"], "apache_ctl", Text, "PROGRAM", "the control program of Apache (apache2ctl, or else apachectl)"),
+    spec("install", &["--apache-server-root"], "apache_server_root", Text, "FOLDER", "the folder with the settings of Apache (/etc/apache2)"),
+    spec("install", &["--apache-vhost-root"], "apache_vhost_root", Text, "FOLDER", "where new sites go (beside the old ones)"),
+    spec("install", &["--apache-le-vhost-ext"], "apache_le_vhost_ext", Text, "TEXT", "what the file of a new site has at the end of its name (-le-ssl.conf)"),
+    spec("install", &["--apache-challenge-location"], "apache_challenge_location", Text, "FOLDER", "accepted; waxseal writes the answers to challenges into the sites themselves"),
+    spec("install", &["--apache-handle-modules"], "apache_handle_modules", Text, "YES", "whether waxseal turns on the modules that it needs (true)"),
+    spec("install", &["--apache-handle-sites"], "apache_handle_sites", Text, "YES", "whether waxseal turns on the sites that it makes (true)"),
+    spec("install", &["--apache-enmod"], "apache_enmod", Refused(DEBIAN), "", ""),
+    spec("install", &["--apache-dismod"], "apache_dismod", Refused(DEBIAN), "", ""),
+    spec("install", &["--apache-bin"], "apache_bin", Refused("--apache-ctl names the program"), "", ""),
+    spec("install", &["--apache-logs-root"], "apache_logs_root", Refused("waxseal has no use for the logs of the server"), "", ""),
 ];
 /// The --deploy-hook of renewals, which the help of the original leaves out.
 const RENEW_HOOK: Spec = spec("hooks", &["--renew-hook"], "renew_hook", Text, "", "");
@@ -295,6 +312,26 @@ impl Options {
     pub fn set(&mut self, key: &'static str, value: Value) {
         self.values.insert(key, value);
     }
+    /// Choose a plug-in, of which there is one for each purpose.
+    fn choose(&mut self, key: &'static str, plugin: &str) -> Result<(), Wrong> {
+        if let Some(earlier) = self.text(key).filter(|earlier| *earlier != plugin) {
+            return plain(format!(
+                "Too many flags setting configurators/installers/authenticators '{earlier}' -> \
+                 '{plugin}'"
+            ));
+        }
+        let known = match key {
+            "installer" => crate::site::Kind::named(plugin).is_some(),
+            _ => crate::obtain::plugins().any(|(own, _)| own == plugin),
+        };
+        if !known {
+            return plain(format!(
+                "The requested {plugin} plugin does not appear to be installed"
+            ));
+        }
+        self.set(key, Value::Text(plugin.into()));
+        Ok(())
+    }
     pub fn unset(&mut self, key: &str) {
         self.values.remove(key);
     }
@@ -345,7 +382,7 @@ fn short(letter: char) -> Option<&'static Spec> {
 fn wants(take: Take) -> bool {
     matches!(
         take,
-        Text | Number | Choice(_) | Domains | Webroot | Map | Plugin("" | "?")
+        Text | Number | Choice(_) | Domains | Webroot | Map | Plugin("") | Server("") | Installer
     )
 }
 /// Whether a word looks like an option, so that it is no value. One with a space is one
@@ -489,20 +526,20 @@ fn settings(
                     &name[2..]
                 ));
             }
-            On | Off | Plugin(_) if !matches!(spec.take, Plugin("" | "?")) => match &*value
-                .to_ascii_lowercase()
-            {
-                "true" | "yes" | "on" | "1" | "" => None,
-                // It takes nothing back that another file turns on.
-                "false" | "no" | "off" | "0" => continue,
-                _ => {
-                    return usage(format!(
+            On | Off | Plugin(_) | Server(_) if !wants(spec.take) => {
+                match &*value.to_ascii_lowercase() {
+                    "true" | "yes" | "on" | "1" | "" => None,
+                    // It takes nothing back that another file turns on.
+                    "false" | "no" | "off" | "0" => continue,
+                    _ => {
+                        return usage(format!(
                         "Unexpected value for {}: '{value}'. Expecting 'true', 'false', 'yes', \
                          'no', 'on', 'off', '1' or '0'",
                         &name[2..]
                     ))
+                    }
                 }
-            },
+            }
             Count | Topic => {
                 for _ in 1..value.parse::<usize>().unwrap_or(1).min(9) {
                     let name = name.clone();
@@ -595,10 +632,6 @@ pub fn read(args: impl Iterator<Item = OsString>) -> Result<Options, Wrong> {
     Ok(options)
 }
 
-/// Whether a plug-in is there that answers challenges.
-fn known_plugin(name: &str) -> bool {
-    crate::obtain::plugins().any(|(own, _)| own == name)
-}
 /// Give each key its value.
 fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
     let mut maps = Vec::new();
@@ -631,21 +664,17 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
                 );
                 return Err(argument(spec, reason));
             }
-            Plugin(own) => {
-                let plugin = if matches!(own, "" | "?") { &text } else { own };
-                let earlier = options.text("authenticator");
-                if let Some(earlier) = earlier.filter(|earlier| *earlier != plugin) {
-                    return plain(format!(
-                        "Too many flags setting configurators/installers/authenticators \
-                         '{earlier}' -> '{plugin}'"
-                    ));
+            Plugin(own) | Server(own) => {
+                let plugin = if own.is_empty() { &text } else { own };
+                options.choose("authenticator", plugin)?;
+                if matches!(spec.take, Server(_)) {
+                    options.choose("installer", plugin)?;
                 }
-                if own == "?" || !known_plugin(plugin) {
-                    return plain(format!(
-                        "The requested {plugin} plugin does not appear to be installed"
-                    ));
-                }
-                Value::Text(plugin.into())
+                continue;
+            }
+            Installer => {
+                options.choose("installer", &text)?;
+                continue;
             }
             Domains => {
                 options.named = true;
@@ -849,9 +878,17 @@ fn check(options: &Options) -> Result<(), Wrong> {
     {
         return plain("--http-01-port takes a number from 1 to 65535".into());
     }
-    let port = options.number("dns_standalone_port");
-    if port.is_some_and(|port| !(1..=65535).contains(&port)) {
-        return plain("--dns-standalone-port takes a number from 1 to 65535".into());
+    for (key, name) in [
+        ("dns_standalone_port", "--dns-standalone-port"),
+        ("https_port", "--https-port"),
+    ] {
+        let port = options.number(key);
+        if port.is_some_and(|port| !(1..=65535).contains(&port)) {
+            return plain(format!("{name} takes a number from 1 to 65535"));
+        }
+    }
+    if options.number("checkpoints").is_some_and(|count| count < 1) {
+        return usage("argument --checkpoints: must be 1 or more".into());
     }
     if options
         .number("issuance_timeout")

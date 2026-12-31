@@ -236,9 +236,10 @@ fn answer(query: &[u8], texts: &Texts, datagram: bool) -> Option<Vec<u8>> {
     let mut asked = question.name.clone();
     asked.extend(question.ty.to_be_bytes());
     asked.extend(question.class.to_be_bytes());
-    let found = texts.read().ok().and_then(|texts| {
-        texts.get(&question.name.to_ascii_lowercase()).cloned()
-    });
+    let found = texts
+        .read()
+        .ok()
+        .and_then(|texts| texts.get(&question.name.to_ascii_lowercase()).cloned());
     let Some(found) = found.filter(|_| question.class == 1) else {
         let mut out = head(REFUSED, [1, 0, 0, extra]);
         out.extend(asked);
@@ -328,7 +329,10 @@ mod tests {
         assert_eq!((both.flags, both.counts), (0x8400, [1, 2, 0, 1]));
         assert_eq!(both.sections[0][1].data[..5], *b"\x2b0000");
         // The question comes back in its own letters.
-        assert_eq!(wire::name_text(&both.questions[0].name), "_aCME-challenge.A.test.");
+        assert_eq!(
+            wire::name_text(&both.questions[0].name),
+            "_aCME-challenge.A.test."
+        );
         let other = ask(name, 28, &own, true);
         assert_eq!((other.flags, other.counts), (0x8400, [1, 0, 1, 1]));
         for name in ["a.test", "b._acme-challenge.a.test"] {

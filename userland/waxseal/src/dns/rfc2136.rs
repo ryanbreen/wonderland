@@ -124,9 +124,8 @@ impl Server {
             let question = bu_dns::query(number()?, zone.as_bytes(), SOA, false, false);
             let answer = self.ask(question.map_err(wrong)?, self.signs_all)?;
             let own = wire::name(zone.as_bytes(), &[0]).unwrap_or_default();
-            let is = |record: &wire::Record| {
-                record.ty == SOA && record.name.eq_ignore_ascii_case(&own)
-            };
+            let is =
+                |record: &wire::Record| record.ty == SOA && record.name.eq_ignore_ascii_case(&own);
             if answer.rcode() == 0 && answer.sections[0].iter().any(is) {
                 self.zones.insert(name.into(), zone.into());
                 return Ok(zone.into());

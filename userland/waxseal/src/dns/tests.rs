@@ -106,7 +106,11 @@ fn desec_keeps_what_others_put_there() {
             200,
             r#"[{"name":"zone.test","minimum_ttl":3600}]"#,
         ),
-        ("GET /domains/zone.test/rrsets/_acme-challenge.a/TXT/", 404, "{}"),
+        (
+            "GET /domains/zone.test/rrsets/_acme-challenge.a/TXT/",
+            404,
+            "{}",
+        ),
         (
             r#"PATCH /domains/zone.test/rrsets/ [{"records":["\"text\""],"subname":"_acme-challenge.a","ttl":3600,"type":"TXT"}]"#,
             200,
@@ -129,7 +133,10 @@ fn desec_keeps_what_others_put_there() {
     all_well(own.add(NAME, "text"));
     all_well(own.remove(NAME, "text"));
     let why = own.add("_acme-challenge.b.test", "x").unwrap_err().text();
-    assert!(why.contains("no domain that _acme-challenge.b.test is in"), "{why}");
+    assert!(
+        why.contains("no domain that _acme-challenge.b.test is in"),
+        "{why}"
+    );
     server.join().unwrap();
 }
 
@@ -137,7 +144,11 @@ fn desec_keeps_what_others_put_there() {
 fn google_changes_a_name_as_a_whole() {
     const HAS: &str = r#"{"rrsets":[{"name":"_acme-challenge.a.zone.test.","rrdatas":["\"other\""],"ttl":30,"type":"TXT"}]}"#;
     let (base, server) = expect(vec![
-        ("GET /projects/p/managedZones?dnsName=a.zone.test.", 200, "{}"),
+        (
+            "GET /projects/p/managedZones?dnsName=a.zone.test.",
+            200,
+            "{}",
+        ),
         (
             "GET /projects/p/managedZones?dnsName=zone.test.",
             200,
@@ -153,7 +164,11 @@ fn google_changes_a_name_as_a_whole() {
             200,
             r#"{"id":"9","status":"pending"}"#,
         ),
-        ("GET /projects/p/managedZones/out/changes/9", 200, r#"{"id":"9","status":"done"}"#),
+        (
+            "GET /projects/p/managedZones/out/changes/9",
+            200,
+            r#"{"id":"9","status":"done"}"#,
+        ),
         (
             "GET /projects/p/managedZones/out/rrsets?name=_acme-challenge.a.zone.test.&type=TXT",
             200,
@@ -197,7 +212,10 @@ fn damaged_answers() {
                     bad[at] = b"[]{}\",: 0\xff"[random() % 10];
                 }
                 let status = [200, 200, 200, 404, 500][random() % 5];
-                let head = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\n\r\n", bad.len());
+                let head = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\n\r\n",
+                    bad.len()
+                );
                 let whole = [head.as_bytes(), &bad].concat();
                 if stream.get_mut().write_all(&whole).is_err() {
                     break;

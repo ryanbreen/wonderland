@@ -4,8 +4,8 @@ use crate::cert::Certificate;
 use crate::conf::OPTIONS;
 use crate::lineage::{self, Lineage};
 use crate::options::{Options, Take, Value};
-use crate::{clock, obtain, stop, talk::shown, Failure, Run};
-use std::cell::RefCell;
+use crate::{clock, obtain, site, stop, talk::shown, Failure, Run};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -32,7 +32,8 @@ fn merge(typed: &Options, lineage: &Lineage) -> Options {
             "reuse_key" | "must_staple" | "allow_subset_of_names" | "autorenew" => {
                 Value::On(text.eq_ignore_ascii_case("true"))
             }
-            _ if matches!(spec.take, Take::Number) && crate::dns::owns(key)
+            _ if matches!(spec.take, Take::Number)
+                && (crate::dns::owns(key) || site::owns(key))
                 || matches!(key, "http01_port" | "rsa_key_size") =>
             {
                 match text.parse() {
@@ -40,13 +41,26 @@ fn merge(typed: &Options, lineage: &Lineage) -> Options {
                     Err(_) => continue,
                 }
             }
-            _ if crate::dns::owns(key) && text != "None" => {
+            _ if (crate::dns::owns(key) || site::owns(key)) && text != "None" => {
                 Value::Text(item.text().map_or(text, String::from))
             }
-            "account" | "pre_hook" | "post_hook" | "renew_hook" | "http01_address" | "server"
-            | "authenticator" | "user_agent" | "preferred_chain" | "preferred_profile"
-            | "required_profile" | "pref_challs" | "key_type" | "elliptic_curve"
-            | "manual_auth_hook" | "manual_cleanup_hook"
+            "account"
+            | "pre_hook"
+            | "post_hook"
+            | "renew_hook"
+            | "http01_address"
+            | "server"
+            | "authenticator"
+            | "installer"
+            | "user_agent"
+            | "preferred_chain"
+            | "preferred_profile"
+            | "required_profile"
+            | "pref_challs"
+            | "key_type"
+            | "elliptic_curve"
+            | "manual_auth_hook"
+            | "manual_cleanup_hook"
                 if text != "None" =>
             {
                 // A text with commas has them whether it is in quotes or not.
@@ -77,7 +91,9 @@ fn turn<'a>(run: &Run<'a>, options: &'a mut Options, lineage: Lineage, server: S
         // The account is one with another server.
         options.unset("account");
     }
-    if let Some(installer) = lineage.option("installer").filter(|own| *own != "None") {
+    let installer = options.text("installer").filter(|own| *own != "None");
+    let kind = installer.and_then(site::Kind::named);
+    if let (None, Some(installer)) = (kind, installer) {
         run.talk.warning(&format!(
             "The settings of {} name the installer {installer}, which waxseal does not have. \
              Give the certificate a --deploy-hook that tells the web server to read its files again.",
@@ -94,6 +110,8 @@ fn turn<'a>(run: &Run<'a>, options: &'a mut Options, lineage: Lineage, server: S
             server,
             asked: RefCell::default(),
             credentials: RefCell::default(),
+            installer: Cell::new(kind),
+            locks: RefCell::default(),
         },
         lineage,
     }

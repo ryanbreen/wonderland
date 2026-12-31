@@ -1,7 +1,7 @@
 //! The answers to the challenges (RFC 8555 section 8). For http-01, files for a web server
 //! that runs, or a server of our own while the authority asks. Records in the DNS, and what
 //! the user does by hand, are in modules of their own.
-use crate::{dns, manual, stop, talk::shown, talk::Talk, Failure, Run};
+use crate::{dns, manual, site, stop, talk::shown, talk::Talk, Failure, Run};
 use bu_cipher::pem;
 use bu_sys::socket::{self, Setting};
 use bu_sys::Entry;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where the authority asks.
-const PATH: &str = ".well-known/acme-challenge";
+pub const PATH: &str = ".well-known/acme-challenge";
 
 /// The answers of one order. They are gone once this is dropped.
 #[derive(Default)]
@@ -27,6 +27,7 @@ pub struct Answers<'r> {
     server: Option<Server>,
     by_hand: Option<manual::Manual<'r>>,
     records: Option<dns::Records<'r>>,
+    settings: Option<site::Held<'r>>,
 }
 /// A file or a folder that we made, by the open folder that it is in.
 struct Made {
@@ -126,11 +127,7 @@ pub fn is_token(token: &str) -> bool {
     (1..=200).contains(&token.len()) && token.chars().all(digit)
 }
 
-pub fn put<'r>(
-    run: &'r Run<'r>,
-    plugin: &str,
-    wanted: &[Wanted],
-) -> Result<Answers<'r>, Failure> {
+pub fn put<'r>(run: &'r Run<'r>, plugin: &str, wanted: &[Wanted]) -> Result<Answers<'r>, Failure> {
     let talk = run.talk;
     let mut answers = Answers::default();
     talk.info("Performing the following challenges:");
@@ -139,6 +136,10 @@ pub fn put<'r>(
     }
     if plugin == "manual" {
         answers.by_hand = Some(manual::put(run, wanted)?);
+        return Ok(answers);
+    }
+    if let Some(kind) = site::Kind::named(plugin) {
+        answers.settings = Some(site::put(run, kind, wanted)?);
         return Ok(answers);
     }
     if let Some(plugin) = dns::plugin(plugin) {

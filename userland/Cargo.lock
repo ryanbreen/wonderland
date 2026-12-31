@@ -7216,14 +7216,18 @@ dependencies = [
 name = "waxseal"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-fixture",
+ "bu-glob",
  "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-json",
+ "bu-pcre",
  "bu-sys",
  "bu-time",
  "bu-tls",
