@@ -339,6 +339,17 @@ fn forwards(home: &Path, host: &[u8]) -> [PathBuf; 2] {
         .map(|name| home.join(OsStr::from_bytes(name)))
 }
 
+/// Whether the user may put files into this directory.
+pub fn may_fill(user: &User, directory: &Path) -> io::Result<()> {
+    // Write and search.
+    let may = || bu_sys::check_access(directory.as_os_str().as_bytes(), 3).is_ok();
+    if act(user, || u8::from(!may()))? == Some(0) {
+        return Ok(());
+    }
+    let name = String::from_utf8_lossy(&user.name);
+    Err(io::Error::other(format!("the user {name}, who receives mail, cannot write here")))
+}
+
 /// Refuse to act for a user who may have a .forward file that only somebody else can follow.
 pub fn unforwarded(name: &[u8], host: &[u8]) -> Result<(), Reply> {
     let Some(user) = accounts::user(name) else {

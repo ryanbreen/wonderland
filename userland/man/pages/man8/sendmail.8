@@ -412,7 +412,8 @@ Who may send through the mail server.
 .TP
 .B /var/spool/mqueue
 The queue of the mail server. When root starts the server and there is none, it is made for root
-and the group of the user mail.
+and the group of the user mail. So is a queue that \-oQ names. The server does not start with a
+queue that this user cannot write.
 .TP
 .B /var/spool/mqueue-client
 The queue of the users. It must exist, and its user must have the right to write it. Each message has two

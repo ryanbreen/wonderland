@@ -277,9 +277,9 @@ impl Queue {
         File::open(&self.directory)?.sync_all()
     }
 
-    /// Make the directory, if root asks for it and there is none. That of the server belongs to
-    /// the user that receives mail too.
-    pub fn prepare(&self) -> io::Result<()> {
+    /// Make the directory, if root asks for it and there is none. That of a server is also for
+    /// the user that receives mail.
+    pub fn prepare(&self, server: bool) -> io::Result<()> {
         if self.directory.exists() || bu_sys::user_ids().1 != 0 {
             return Ok(());
         }
@@ -287,7 +287,7 @@ impl Queue {
             .mode(0o700)
             .recursive(true)
             .create(&self.directory)?;
-        if self.directory == Path::new(SERVER) {
+        if server {
             if let Some(user) = rights::usual() {
                 chown(&self.directory, None, Some(user.gid))?;
                 fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o770))?;
@@ -298,7 +298,7 @@ impl Queue {
 
     /// Keep a message. After this it waits also when the system stops.
     pub fn keep(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<()> {
-        self.prepare()?;
+        self.prepare(self.directory == Path::new(SERVER))?;
         let path = self.path("df", &envelope.id);
         let mut file = OpenOptions::new()
             .write(true)

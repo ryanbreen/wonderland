@@ -246,9 +246,11 @@ pub fn run(set: &Options, front: bool) -> io::Result<u8> {
     identity(&rules)?;
     let root = bu_sys::user_ids().1 == 0;
     let queue = queue(set);
-    queue.prepare().map_err(|e| address::named(&queue.directory, &e))?;
+    queue.prepare(true).map_err(|e| address::named(&queue.directory, &e))?;
     if root {
-        owner(&queue).map_err(|e| address::named(&queue.directory, &e))?;
+        owner(&queue)
+            .and_then(|user| rights::may_fill(&user, &queue.directory))
+            .map_err(|e| address::named(&queue.directory, &e))?;
     }
     Service::server(set)?;
     let doors = open(&rules)?;

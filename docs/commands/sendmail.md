@@ -289,7 +289,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
   Who may send through the mail server.
 
 - **`/var/spool/mqueue`**\
-  The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail.
+  The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail. So is a queue that `-oQ` names. The server does not start with a queue that this user cannot write.
 
 - **`/var/spool/mqueue-client`**\
   The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. Their format is that of this command, and files of the original are refused.
