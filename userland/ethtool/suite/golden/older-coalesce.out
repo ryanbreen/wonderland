@@ -1,0 +1,33 @@
+Coalesce parameters for eth0:
+Adaptive RX: on  TX: on
+stats-block-usecs:	9
+sample-interval:	22
+pkt-rate-low:		12
+pkt-rate-high:		17
+
+rx-usecs:	1
+rx-frames:	2
+rx-usecs-irq:	3
+rx-frames-irq:	4
+
+tx-usecs:	5
+tx-frames:	6
+tx-usecs-irq:	7
+tx-frames-irq:	8
+
+rx-usecs-low:	13
+rx-frame-low:	14
+tx-usecs-low:	15
+tx-frame-low:	16
+
+rx-usecs-high:	18
+rx-frame-high:	19
+tx-usecs-high:	20
+tx-frame-high:	21
+
+CQE mode RX: n/a  TX: n/a
+
+tx-aggr-max-bytes:	n/a
+tx-aggr-max-frames:	n/a
+tx-aggr-time-usecs:	n/a
+

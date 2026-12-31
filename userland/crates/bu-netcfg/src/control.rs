@@ -362,6 +362,43 @@ impl Net {
         }
         Ok(())
     }
+    /// Make one request of SIOCETHTOOL about a network port. A transcript has
+    /// the name, of 16 bytes, before the record. Its answer is the record, or the
+    /// number of an error, with the record behind it if the kernel changed that.
+    pub fn port(&mut self, dev: &[u8], record: &mut [u8]) -> Result<()> {
+        const SIOCETHTOOL: u32 = 0x8946;
+        let mut device = [0; 16];
+        device[..existing(dev)?.len()].copy_from_slice(dev);
+        let asked = [&device[..], record].concat();
+        if let Some(r) = &self.replay {
+            let kernel = r.kernel.as_ref().ok_or_else(invalid)?;
+            let answer = kernel.lock().unwrap().answer(SIOCETHTOOL, &asked)?;
+            if let Ok(errno) = <[u8; 4]>::try_from(&answer[..]) {
+                return Err(io::Error::from_raw_os_error(i32::from_le_bytes(errno)));
+            }
+            if answer.len() == record.len() + 4 {
+                let (errno, changed) = answer.split_at(4);
+                record.copy_from_slice(changed);
+                let errno = i32::from_le_bytes(errno.try_into().unwrap());
+                return Err(io::Error::from_raw_os_error(errno));
+            }
+            let n = answer.len().min(record.len());
+            record[..n].copy_from_slice(&answer[..n]);
+            return Ok(());
+        }
+        live()?;
+        let result = bu_sys::netcfg::port(&device, record);
+        let answer = match &result {
+            Ok(()) => record.to_vec(),
+            Err(e) => {
+                let errno = e.raw_os_error().unwrap_or(0).to_le_bytes();
+                let changed = asked[16..] != *record;
+                [&errno[..], if changed { &record[..] } else { b"" }].concat()
+            }
+        };
+        kernel::note(SIOCETHTOOL, &asked, &answer)?;
+        result
+    }
     fn interface(&mut self, op: u32, buf: &mut [u8; 40]) -> Result<()> {
         self.send(op, buf, |b| bu_sys::netcfg::interface(op, b))
     }
