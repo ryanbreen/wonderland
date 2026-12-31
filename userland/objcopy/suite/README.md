@@ -12,7 +12,7 @@ No captured case holds these options:
 - `--binary-symbol-prefix` is not an option of the pinned reference.
   `binary_symbols_take_a_prefix` in `bu-elf` tests it.
 - The flag `large` of `--set-section-flags` needs an x86-64 object, for which the
-  pinned reference has no target. `large_is_a_section_flag_of_x86_64_alone` in `bu-elf`
+  reference of the first cases has no target. `large_is_a_section_flag_of_x86_64_alone` in `bu-elf`
   tests it.
 - `--merge-notes` is accepted, but the notes are not merged.
 - `--change-leading-char` and `--remove-leading-char` have no effect on ELF files.
@@ -37,3 +37,6 @@ unchanged input. `tests/files.rs` tests what no captured case shows:
 
 `--interleave` refuses to write an ELF object with relocations. The reference crashed on
 the one that we tried.
+
+The cases whose names start with `other` read files of other machines: x86 of 64 and 32
+bits, and big-endian A64. The README of objdump's suite tells how they were built.

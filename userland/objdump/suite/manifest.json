@@ -481,6 +481,8 @@
     {"id": "other-headers", "source": "gnu", "argv": ["-x", "i386.so", "x64.so"], "fixture": "other-code"},
     {"id": "other-big-endian", "source": "gnu", "argv": ["-d", "-r", "-t", "big.o", "big.so"], "fixture": "other-big"},
     {"id": "other-dwarf", "source": "gnu", "argv": ["-W", "big.o"], "fixture": "other-big"},
-    {"id": "other-archive", "source": "gnu", "argv": ["-a", "-h", "-s", "-j", ".text", "other.a"], "fixture": "other-big"}
+    {"id": "other-archive", "source": "gnu", "argv": ["-a", "-h", "-s", "-j", ".text", "other.a"], "fixture": "other-big"},
+    {"id": "vector-instructions", "source": "gnu", "argv": ["-d", "sve.o"], "fixture": "sve"},
+    {"id": "vector-instructions-plain", "source": "gnu", "argv": ["-d", "-M", "no-aliases", "--disassembler-color=extended", "sve.o"], "fixture": "sve"}
   ]
 }

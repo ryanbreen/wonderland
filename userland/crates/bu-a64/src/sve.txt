@@ -142,24 +142,24 @@
 100000000001xxx01000001xxx0110xx - smop4s za{u0.2}.s, (z{u6.3*4}.h-z{u6.3*4+1}.h), (z{u17.3*4}.h-z{u17.3*4+1}.h)
 100000010001xxx01000001xxx0110xx - umop4s za{u0.2}.s, (z{u6.3*4}.h-z{u6.3*4+1}.h), (z{u17.3*4}.h-z{u17.3*4+1}.h)
 1100000000000100xxx001xxx00000xx a mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.2*4}:{u0.2*4+3}], (z{u7.3*4}.b-z{u7.3*4+3}.b)
-1100000000000100xxx001xxx00000xx - mova za0{c15.1:h|v}.b[w{u13.2+12}, {u0.2*4}:{u0.2*4+3}], (z{u7.3*4}.b-z{u7.3*4+3}.b)
+1100000000000100xxx001xxx00000xx - mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.2*4}:{u0.2*4+3}], (z{u7.3*4}.b-z{u7.3*4+3}.b)
 1100000001000100xxx001xxx00000xx a mov za{u1.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.1*4}:{u0.1*4+3}], (z{u7.3*4}.h-z{u7.3*4+3}.h)
-1100000001000100xxx001xxx00000xx - mova za{u1.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.1*4}:{u0.1*4+3}], (z{u7.3*4}.h-z{u7.3*4+3}.h)
+1100000001000100xxx001xxx00000xx - mov za{u1.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.1*4}:{u0.1*4+3}], (z{u7.3*4}.h-z{u7.3*4+3}.h)
 1100000010000100xxx001xxx00000xx a mov za{u0.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3], (z{u7.3*4}.s-z{u7.3*4+3}.s)
-1100000010000100xxx001xxx00000xx - mova za{u0.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3], (z{u7.3*4}.s-z{u7.3*4+3}.s)
+1100000010000100xxx001xxx00000xx - mov za{u0.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3], (z{u7.3*4}.s-z{u7.3*4+3}.s)
 11000000000001000xx011xxx0000xxx a mov za.d[w{u13.2+8}, {u0.3}, vgx4], (z{u7.3*4}.d-z{u7.3*4+3}.d)
-11000000000001000xx011xxx0000xxx - mova za.d[w{u13.2+8}, {u0.3}, vgx4], (z{u7.3*4}.d-z{u7.3*4+3}.d)
+11000000000001000xx011xxx0000xxx - mov za.d[w{u13.2+8}, {u0.3}, vgx4], (z{u7.3*4}.d-z{u7.3*4+3}.d)
 1100000000000110xxx001000xxxxx00 a mov (z{u2.3*4}.b-z{u2.3*4+3}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.2*4}:{u5.2*4+3}]
-1100000000000110xxx001000xxxxx00 - mova (z{u2.3*4}.b-z{u2.3*4+3}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.2*4}:{u5.2*4+3}]
+1100000000000110xxx001000xxxxx00 - mov (z{u2.3*4}.b-z{u2.3*4+3}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.2*4}:{u5.2*4+3}]
 1100000001000110xxx001000xxxxx00 a mov (z{u2.3*4}.h-z{u2.3*4+3}.h), za{u6.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.1*4}:{u5.1*4+3}]
-1100000001000110xxx001000xxxxx00 - mova (z{u2.3*4}.h-z{u2.3*4+3}.h), za{u6.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.1*4}:{u5.1*4+3}]
+1100000001000110xxx001000xxxxx00 - mov (z{u2.3*4}.h-z{u2.3*4+3}.h), za{u6.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.1*4}:{u5.1*4+3}]
 1100000010000110xxx001000xxxxx00 a mov (z{u2.3*4}.s-z{u2.3*4+3}.s), za{u5.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3]
-1100000010000110xxx001000xxxxx00 - mova (z{u2.3*4}.s-z{u2.3*4+3}.s), za{u5.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3]
+1100000010000110xxx001000xxxxx00 - mov (z{u2.3*4}.s-z{u2.3*4+3}.s), za{u5.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3]
 11000000000001100xx01100xxxxxx00 a mov (z{u2.3*4}.d-z{u2.3*4+3}.d), za.d[w{u13.2+8}, {u5.3}, vgx4]
-11000000000001100xx01100xxxxxx00 - mova (z{u2.3*4}.d-z{u2.3*4+3}.d), za.d[w{u13.2+8}, {u5.3}, vgx4]
-1100000000000110xxx001100xxxxx00 - movaz (z{u2.3*4}.b-z{u2.3*4+3}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.2*4}:{u5.2*4+3}]
-1100000001000110xxx001100xxxxx00 - movaz (z{u2.3*4}.h-z{u2.3*4+3}.h), za{u6.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.1*4}:{u5.1*4+3}]
-1100000010000110xxx001100xxxxx00 - movaz (z{u2.3*4}.s-z{u2.3*4+3}.s), za{u5.2}{c15.1:h|v}.s[w{u13.2+12}, 0:3]
+11000000000001100xx01100xxxxxx00 - mov (z{u2.3*4}.d-z{u2.3*4+3}.d), za.d[w{u13.2+8}, {u5.3}, vgx4]
+1100000000000110xxx001100xxxxx00 - movaz (z{u2.3*4}.b-z{u2.3*4+3}.b), za0{c15.1:h|v}.b [w{u13.2+12}, {u5.2*4}:{u5.2*4+3}]
+1100000001000110xxx001100xxxxx00 - movaz (z{u2.3*4}.h-z{u2.3*4+3}.h), za{u6.1}{c15.1:h|v}.h [w{u13.2+12}, {u5.1*4}:{u5.1*4+3}]
+1100000010000110xxx001100xxxxx00 - movaz (z{u2.3*4}.s-z{u2.3*4+3}.s), za{u5.2}{c15.1:h|v}.s [w{u13.2+12}, 0:3]
 11000000000001100xx01110xxxxxx00 - movaz (z{u2.3*4}.d-z{u2.3*4+3}.d), za.d[w{u13.2+8}, {u5.3}, vgx4]
 110000000000100000000000xxxxxxxx - zero ({Z0.8})
 11000000010011000xxx0011111xxxxx - movt {X0.5}, zt0[{u12.3*8}]
@@ -254,14 +254,14 @@
 101000011101xxx00000001xxx011xxx - usmop4s za{u0.3}.d, (z{u6.3*4}.h-z{u6.3*4+1}.h), (z{u17.3*4}.h-z{u17.3*4+1}.h)
 101000011111xxx00000001xxx011xxx - umop4s za{u0.3}.d, (z{u6.3*4}.h-z{u6.3*4+1}.h), (z{u17.3*4}.h-z{u17.3*4+1}.h)
 1100000011000100xxx001xxx0000xxx a mov za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3], (z{u7.3*4}.d-z{u7.3*4+3}.d)
-1100000011000100xxx001xxx0000xxx - mova za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3], (z{u7.3*4}.d-z{u7.3*4+3}.d)
+1100000011000100xxx001xxx0000xxx - mov za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3], (z{u7.3*4}.d-z{u7.3*4+3}.d)
 11000000000001000xx010xxxx000xxx a mov za.d[w{u13.2+8}, {u0.3}, vgx2], (z{u6.4*2}.d-z{u6.4*2+1}.d)
-11000000000001000xx010xxxx000xxx - mova za.d[w{u13.2+8}, {u0.3}, vgx2], (z{u6.4*2}.d-z{u6.4*2+1}.d)
+11000000000001000xx010xxxx000xxx - mov za.d[w{u13.2+8}, {u0.3}, vgx2], (z{u6.4*2}.d-z{u6.4*2+1}.d)
 1100000011000110xxx00100xxxxxx00 a mov (z{u2.3*4}.d-z{u2.3*4+3}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3]
-1100000011000110xxx00100xxxxxx00 - mova (z{u2.3*4}.d-z{u2.3*4+3}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3]
+1100000011000110xxx00100xxxxxx00 - mov (z{u2.3*4}.d-z{u2.3*4+3}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3]
 11000000000001100xx01000xxxxxxx0 a mov (z{u1.4*2}.d-z{u1.4*2+1}.d), za.d[w{u13.2+8}, {u5.3}, vgx2]
-11000000000001100xx01000xxxxxxx0 - mova (z{u1.4*2}.d-z{u1.4*2+1}.d), za.d[w{u13.2+8}, {u5.3}, vgx2]
-1100000011000110xxx00110xxxxxx00 - movaz (z{u2.3*4}.d-z{u2.3*4+3}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:3]
+11000000000001100xx01000xxxxxxx0 - mov (z{u1.4*2}.d-z{u1.4*2+1}.d), za.d[w{u13.2+8}, {u5.3}, vgx2]
+1100000011000110xxx00110xxxxxx00 - movaz (z{u2.3*4}.d-z{u2.3*4+3}.d), za{u5.3}{c15.1:h|v}.d [w{u13.2+12}, 0:3]
 11000000000001100xx01010xxxxxxx0 - movaz (z{u1.4*2}.d-z{u1.4*2+1}.d), za.d[w{u13.2+8}, {u5.3}, vgx2]
 110000001000101100xx00xxxx0xxx00 - luti4 (z{u2.3*4}.b-z{u2.3*4+3}.b), zt0, (z{u6.4*2}-z{u6.4*2+1})
 110000001001101100xx00xxxx0x00xx - luti4 (z{r4.1,0.2+0}.b, z{r4.1,0.2+4}.b, z{r4.1,0.2+8}.b, z{r4.1,0.2+12}.b), zt0, (z{u6.4*2}-z{u6.4*2+1})
@@ -319,11 +319,11 @@
 0000010000100000101111xxxxxxxxxx - movprfx z{u0.5}, z{u5.5}
 0000010111100000001110xxxxxxxxxx a mov z{u0.5}.d, {x5.5}
 0000010111100000001110xxxxxxxxxx - dup z{u0.5}.d, {x5.5}
-00000101001011x0001110xxxxx0xxxx - pmov p{u0.4}.h, z{u5.5}[{u17.1}]
-00000101001011x10011100xxxxxxxxx - pmov z{u0.5}[{u17.1}], p{u5.4}.h
+00000101001011x0001110xxxxx0xxxx - pmov p{u0.4}.h, z{u5.5}{e17.1}
+00000101001011x10011100xxxxxxxxx - pmov z{u0.5}{e17.1}, p{u5.4}.h
 00000101xx1101000100000xxxx0xxxx - rev p{u0.4}.{T22.2:bhsd}, p{u5.4}.{T22.2:bhsd}
 00100101xx0110011100010xxxx0xxxx - pnext p{u0.4}.{T22.2:bhsd}, p{u5.4}, p{u0.4}.{T22.2:bhsd}
-00100101xx1000000111010xxxx1xxxx - pext (p{u0.4}.{T22.2:bhsd}, p{u0.4+1%16}.{T22.2:bhsd}), pn{u5.3+8}[{u8.1}]
+00100101xx1000000111010xxxx1xxxx - pext (p{u0.4}.{T22.2:bhsd}-p{u0.4+1%16}.{T22.2:bhsd}), pn{u5.3+8}[{u8.1}]
 0100010100100010111000xxxxxxxxxx - aese z{u0.5}.b, z{u0.5}.b, z{u5.5}.b
 0100010100100010111001xxxxxxxxxx - aesd z{u0.5}.b, z{u0.5}.b, z{u5.5}.b
 0100010100100011111000xxxxxxxxxx - sm4e z{u0.5}.s, z{u0.5}.s, z{u5.5}.s
@@ -340,25 +340,25 @@
 0110010100001001001110xxxxxxxxxx - bf1cvtlt z{u0.5}.h, z{u5.5}.b
 0110010100001001001111xxxxxxxxxx - bf2cvtlt z{u0.5}.h, z{u5.5}.b
 1100000000000100xxx000xxxx000xxx a mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.3*2}:{u0.3*2+1}], (z{u6.4*2}.b-z{u6.4*2+1}.b)
-1100000000000100xxx000xxxx000xxx - mova za0{c15.1:h|v}.b[w{u13.2+12}, {u0.3*2}:{u0.3*2+1}], (z{u6.4*2}.b-z{u6.4*2+1}.b)
+1100000000000100xxx000xxxx000xxx - mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.3*2}:{u0.3*2+1}], (z{u6.4*2}.b-z{u6.4*2+1}.b)
 1100000001000100xxx000xxxx000xxx a mov za{u2.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.2*2}:{u0.2*2+1}], (z{u6.4*2}.h-z{u6.4*2+1}.h)
-1100000001000100xxx000xxxx000xxx - mova za{u2.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.2*2}:{u0.2*2+1}], (z{u6.4*2}.h-z{u6.4*2+1}.h)
+1100000001000100xxx000xxxx000xxx - mov za{u2.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.2*2}:{u0.2*2+1}], (z{u6.4*2}.h-z{u6.4*2+1}.h)
 1100000010000100xxx000xxxx000xxx a mov za{u1.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.1*2}:{u0.1*2+1}], (z{u6.4*2}.s-z{u6.4*2+1}.s)
-1100000010000100xxx000xxxx000xxx - mova za{u1.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.1*2}:{u0.1*2+1}], (z{u6.4*2}.s-z{u6.4*2+1}.s)
+1100000010000100xxx000xxxx000xxx - mov za{u1.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.1*2}:{u0.1*2+1}], (z{u6.4*2}.s-z{u6.4*2+1}.s)
 1100000011000100xxx000xxxx000xxx a mov za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1], (z{u6.4*2}.d-z{u6.4*2+1}.d)
-1100000011000100xxx000xxxx000xxx - mova za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1], (z{u6.4*2}.d-z{u6.4*2+1}.d)
+1100000011000100xxx000xxxx000xxx - mov za{u0.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1], (z{u6.4*2}.d-z{u6.4*2+1}.d)
 1100000000000110xxx00000xxxxxxx0 a mov (z{u1.4*2}.b-z{u1.4*2+1}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.3*2}:{u5.3*2+1}]
-1100000000000110xxx00000xxxxxxx0 - mova (z{u1.4*2}.b-z{u1.4*2+1}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.3*2}:{u5.3*2+1}]
+1100000000000110xxx00000xxxxxxx0 - mov (z{u1.4*2}.b-z{u1.4*2+1}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.3*2}:{u5.3*2+1}]
 1100000001000110xxx00000xxxxxxx0 a mov (z{u1.4*2}.h-z{u1.4*2+1}.h), za{u7.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.2*2}:{u5.2*2+1}]
-1100000001000110xxx00000xxxxxxx0 - mova (z{u1.4*2}.h-z{u1.4*2+1}.h), za{u7.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.2*2}:{u5.2*2+1}]
+1100000001000110xxx00000xxxxxxx0 - mov (z{u1.4*2}.h-z{u1.4*2+1}.h), za{u7.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.2*2}:{u5.2*2+1}]
 1100000010000110xxx00000xxxxxxx0 a mov (z{u1.4*2}.s-z{u1.4*2+1}.s), za{u6.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.1*2}:{u5.1*2+1}]
-1100000010000110xxx00000xxxxxxx0 - mova (z{u1.4*2}.s-z{u1.4*2+1}.s), za{u6.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.1*2}:{u5.1*2+1}]
+1100000010000110xxx00000xxxxxxx0 - mov (z{u1.4*2}.s-z{u1.4*2+1}.s), za{u6.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.1*2}:{u5.1*2+1}]
 1100000011000110xxx00000xxxxxxx0 a mov (z{u1.4*2}.d-z{u1.4*2+1}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1]
-1100000011000110xxx00000xxxxxxx0 - mova (z{u1.4*2}.d-z{u1.4*2+1}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1]
-1100000000000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.b-z{u1.4*2+1}.b), za0{c15.1:h|v}.b[w{u13.2+12}, {u5.3*2}:{u5.3*2+1}]
-1100000001000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.h-z{u1.4*2+1}.h), za{u7.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.2*2}:{u5.2*2+1}]
-1100000010000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.s-z{u1.4*2+1}.s), za{u6.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.1*2}:{u5.1*2+1}]
-1100000011000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.d-z{u1.4*2+1}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1]
+1100000011000110xxx00000xxxxxxx0 - mov (z{u1.4*2}.d-z{u1.4*2+1}.d), za{u5.3}{c15.1:h|v}.d[w{u13.2+12}, 0:1]
+1100000000000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.b-z{u1.4*2+1}.b), za0{c15.1:h|v}.b [w{u13.2+12}, {u5.3*2}:{u5.3*2+1}]
+1100000001000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.h-z{u1.4*2+1}.h), za{u7.1}{c15.1:h|v}.h [w{u13.2+12}, {u5.2*2}:{u5.2*2+1}]
+1100000010000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.s-z{u1.4*2+1}.s), za{u6.2}{c15.1:h|v}.s [w{u13.2+12}, {u5.1*2}:{u5.1*2+1}]
+1100000011000110xxx00010xxxxxxx0 - movaz (z{u1.4*2}.d-z{u1.4*2+1}.d), za{u5.3}{c15.1:h|v}.d [w{u13.2+12}, 0:1]
 1100000011001000010000xxxxxxxxxx - luti6 z{u0.5}.b, zt0, z{u5.5}
 110000011x1000000xx111xxxx000xxx - fadd za.{T22.1:sd}[w{u13.2+8}, {u0.3}, vgx2], (z{u6.4*2}.{T22.1:sd}-z{u6.4*2+1}.{T22.1:sd})
 110000011x1000000xx111xxxx001xxx - fsub za.{T22.1:sd}[w{u13.2+8}, {u0.3}, vgx2], (z{u6.4*2}.{T22.1:sd}-z{u6.4*2+1}.{T22.1:sd})
@@ -407,8 +407,8 @@
 11000001001xxxx1111010xxx00xxx00 - bfmul (z{u2.3*4}.h-z{u2.3*4+3}.h), (z{u7.3*4}.h-z{u7.3*4+3}.h), z{u17.4}.h
 000001001011111101010xxxxxxxxxxx - rdvl {X0.5}, #{s5.6}
 000001001011111101011xxxxxxxxxxx - rdsvl {X0.5}, #{s5.6}
-0000010101101xx0001110xxxxx0xxxx - pmov p{u0.4}.s, z{u5.5}[{u17.2}]
-0000010101101xx10011100xxxxxxxxx - pmov z{u0.5}[{u17.2}], p{u5.4}.s
+0000010101101xx0001110xxxxx0xxxx - pmov p{u0.4}.s, z{u5.5}{e17.2}
+0000010101101xx10011100xxxxxxxxx - pmov z{u0.5}{e17.2}, p{u5.4}.s
 00100101xx011000111000xxxxx0xxxx - ptrue p{u0.4}.{T22.2:bhsd}{P5.5}
 00100101xx011001111000xxxxx0xxxx - ptrues p{u0.4}.{T22.2:bhsd}{P5.5}
 00100101xx100000011100xxxxx1xxxx - pext p{u0.4}.{T22.2:bhsd}, pn{u5.3+8}[{u8.2}]
@@ -468,8 +468,8 @@
 00000101xx100000001110xxxxxxxxxx a mov z{u0.5}.{T22.2:bhs.}, {w5.5}
 00000101xx100000001110xxxxxxxxxx - dup z{u0.5}.{T22.2:bhs.}, {w5.5}
 00000101xx100100001110xxxxxxxxxx - insr z{u0.5}.{T22.2:bhsd}, {c22.2:w|w|w|x}{z5.5}
-000001011x101xx0001110xxxxx0xxxx - pmov p{u0.4}.d, z{u5.5}[{u22.1,17.2}]
-000001011x101xx10011100xxxxxxxxx - pmov z{u0.5}[{u22.1,17.2}], p{u5.4}.d
+000001011x101xx0001110xxxxx0xxxx - pmov p{u0.4}.d, z{u5.5}{e22.1,17.2}
+000001011x101xx10011100xxxxxxxxx - pmov z{u0.5}{e22.1,17.2}, p{u5.4}.d
 00000101xx110000001110xxxxxxxxxx - sunpklo z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.bhs}
 00000101xx110001001110xxxxxxxxxx - sunpkhi z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.bhs}
 00000101xx110010001110xxxxxxxxxx - uunpklo z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.bhs}
@@ -490,11 +490,11 @@
 01100101xx001100001111xxxxxxxxxx - ucvtflt z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.bhs}
 01100101xx001110001100xxxxxxxxxx - frecpe z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.hsd}
 01100101xx001111001100xxxxxxxxxx - frsqrte z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.hsd}
-1100000000000010xxx0001xxxxxxxxx - movaz z{u0.5}.b, za0{c15.1:h|v}.b[w{u13.2+12}, {u5.4}]
-1100000001000010xxx0001xxxxxxxxx - movaz z{u0.5}.h, za{u8.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.3}]
-1100000010000010xxx0001xxxxxxxxx - movaz z{u0.5}.s, za{u7.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.2}]
-1100000011000010xxx0001xxxxxxxxx - movaz z{u0.5}.d, za{u6.3}{c15.1:h|v}.d[w{u13.2+12}, {u5.1}]
-1100000011000011xxx0001xxxxxxxxx - movaz z{u0.5}.q, za{u5.4}{c15.1:h|v}.q[w{u13.2+12}, 0]
+1100000000000010xxx0001xxxxxxxxx - movaz z{u0.5}.b, za0{c15.1:h|v}.b [w{u13.2+12}, {u5.4}]
+1100000001000010xxx0001xxxxxxxxx - movaz z{u0.5}.h, za{u8.1}{c15.1:h|v}.h [w{u13.2+12}, {u5.3}]
+1100000010000010xxx0001xxxxxxxxx - movaz z{u0.5}.s, za{u7.2}{c15.1:h|v}.s [w{u13.2+12}, {u5.2}]
+1100000011000010xxx0001xxxxxxxxx - movaz z{u0.5}.d, za{u6.3}{c15.1:h|v}.d [w{u13.2+12}, {u5.1}]
+1100000011000011xxx0001xxxxxxxxx - movaz z{u0.5}.q, za{u5.4}{c15.1:h|v}.q [w{u13.2+12}, 0]
 11000000100011xx10xx00xxxxxxxx00 - luti2 (z{u2.3*4}.{T12.2:bhs.}-z{u2.3*4+3}.{T12.2:bhs.}), zt0, z{u5.5}[{u16.2}]
 11000000100111xx10xx00xxxxxx00xx - luti2 (z{r4.1,0.2+0}.{T12.2:bh..}, z{r4.1,0.2+4}.{T12.2:bh..}, z{r4.1,0.2+8}.{T12.2:bh..}, z{r4.1,0.2+12}.{T12.2:bh..}), zt0, z{u5.5}[{u16.2}]
 110000010010xxxx0xx000xxxxx0010x - usmlall za.s[w{u13.2+8}, {u0.1*4}:{u0.1*4+3}, vgx2], (z{u5.5}.b-z{u5.5+1%32}.b), z{u16.4}.b
@@ -876,8 +876,8 @@
 11000001001xxxxx110101xxxxxxxxx1 - uzp (z{u1.4*2}.q-z{u1.4*2+1}.q), z{u5.5}.q, z{u16.5}.q
 11000001xx1xxxx0111001xxxx0xxxx0 - fmul (z{u1.4*2}.{T22.2:.hsd}-z{u1.4*2+1}.{T22.2:.hsd}), (z{u6.4*2}.{T22.2:.hsd}-z{u6.4*2+1}.{T22.2:.hsd}), (z{u17.4*2}.{T22.2:.hsd}-z{u17.4*2+1}.{T22.2:.hsd})
 11000001xx1xxxx0111010xxxx0xxxx0 - fmul (z{u1.4*2}.{T22.2:.hsd}-z{u1.4*2+1}.{T22.2:.hsd}), (z{u6.4*2}.{T22.2:.hsd}-z{u6.4*2+1}.{T22.2:.hsd}), z{u17.4}.{T22.2:.hsd}
-110000010x1xxxxx111101xxxxxxxx00 - luti6 (z{u2.3*4}.h-z{u2.3*4+3}.h), (z{u5.5}.h, z{u5.5+1%32}.h), (z{u16.5}-z{u16.5+1%32})[{u22.1}]
-110000010x1xxxxx111111xxxxxx00xx - luti6 (z{r4.1,0.2+0}.h, z{r4.1,0.2+4}.h, z{r4.1,0.2+8}.h, z{r4.1,0.2+12}.h), (z{u5.5}.h, z{u5.5+1%32}.h), (z{u16.5}-z{u16.5+1%32})[{u22.1}]
+110000010x1xxxxx111101xxxxxxxx00 - luti6 (z{u2.3*4}.h-z{u2.3*4+3}.h), (z{u5.5}.h-z{u5.5+1%32}.h), (z{u16.5}-z{u16.5+1%32})[{u22.1}]
+110000010x1xxxxx111111xxxxxx00xx - luti6 (z{r4.1,0.2+0}.h, z{r4.1,0.2+4}.h, z{r4.1,0.2+8}.h, z{r4.1,0.2+12}.h), (z{u5.5}.h-z{u5.5+1%32}.h), (z{u16.5}-z{u16.5+1%32})[{u22.1}]
 00000100xx000000000xxxxxxxxxxxxx - add z{u0.5}.{T22.2:bhsd}, p{u10.3}/m, z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}
 00000100xx000001000xxxxxxxxxxxxx - sub z{u0.5}.{T22.2:bhsd}, p{u10.3}/m, z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}
 00000100xx000011000xxxxxxxxxxxxx - subr z{u0.5}.{T22.2:bhsd}, p{u10.3}/m, z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}
@@ -1001,7 +1001,7 @@
 00000101xx101010100xxxxxxxxxxxxx - clasta {T22.2:bhsd}{u0.5}, p{u10.3}, {T22.2:bhsd}{u0.5}, z{u5.5}.{T22.2:bhsd}
 00000101xx101011100xxxxxxxxxxxxx - clastb {T22.2:bhsd}{u0.5}, p{u10.3}, {T22.2:bhsd}{u0.5}, z{u5.5}.{T22.2:bhsd}
 00000101xx101100100xxxxxxxxxxxxx - splice z{u0.5}.{T22.2:bhsd}, p{u10.3}, z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}
-00000101xx101101100xxxxxxxxxxxxx - splice z{u0.5}.{T22.2:bhsd}, p{u10.3}, (z{u5.5}.{T22.2:bhsd}, z{u5.5+1%32}.{T22.2:bhsd})
+00000101xx101101100xxxxxxxxxxxxx - splice z{u0.5}.{T22.2:bhsd}, p{u10.3}, (z{u5.5}.{T22.2:bhsd}-z{u5.5+1%32}.{T22.2:bhsd})
 00000101xx100000101xxxxxxxxxxxxx - lasta {c22.2:w|w|w|x}{z0.5}, p{u10.3}, z{u5.5}.{T22.2:bhsd}
 00000101xx100001101xxxxxxxxxxxxx - lastb {c22.2:w|w|w|x}{z0.5}, p{u10.3}, z{u5.5}.{T22.2:bhsd}
 00000101xx101000101xxxxxxxxxxxxx a mov z{u0.5}.{T22.2:bhs.}, p{u10.3}/m, {w5.5}
@@ -1009,14 +1009,14 @@
 00000101xx110000101xxxxxxxxxxxxx - clasta {c22.2:w|w|w|x}{z0.5}, p{u10.3}, {c22.2:w|w|w|x}{z0.5}, z{u5.5}.{T22.2:bhsd}
 00000101xx110001101xxxxxxxxxxxxx - clastb {c22.2:w|w|w|x}{z0.5}, p{u10.3}, {c22.2:w|w|w|x}{z0.5}, z{u5.5}.{T22.2:bhsd}
 00000101xx110001100xxxxxxxxxxxxx - expand z{u0.5}.{T22.2:bhsd}, p{u10.3}, z{u5.5}.{T22.2:bhsd}
-00100101xx1xxxxx010100xxxxx1xxx0 - whilege (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010110xxxxx1xxx0 - whilehs (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010100xxxxx1xxx1 - whilegt (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010110xxxxx1xxx1 - whilehi (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010101xxxxx1xxx0 - whilelt (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010111xxxxx1xxx0 - whilelo (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010101xxxxx1xxx1 - whilele (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
-00100101xx1xxxxx010111xxxxx1xxx1 - whilels (p{u1.3*2}.{T22.2:bhsd}, p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010100xxxxx1xxx0 - whilege (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010110xxxxx1xxx0 - whilehs (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010100xxxxx1xxx1 - whilegt (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010110xxxxx1xxx1 - whilehi (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010101xxxxx1xxx0 - whilelt (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010111xxxxx1xxx0 - whilelo (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010101xxxxx1xxx1 - whilele (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
+00100101xx1xxxxx010111xxxxx1xxx1 - whilels (p{u1.3*2}.{T22.2:bhsd}-p{u1.3*2+1}.{T22.2:bhsd}), {X5.5}, {X16.5}
 00100101xx10000010xxxx0xxxxxxxxx - cntp {X0.5}, p{u10.4}, p{u5.4}.{T22.2:bhsd}
 00100101xx10000110xxxx0xxxxxxxxx - firstp {X0.5}, p{u10.4}, p{u5.4}.{T22.2:bhsd}
 00100101xx10001010xxxx0xxxxxxxxx - lastp {X0.5}, p{u10.4}, p{u5.4}.{T22.2:bhsd}
@@ -1105,7 +1105,7 @@
 01000101000xxxxx100110xxxxxxxxxx - smmla z{u0.5}.s, z{u5.5}.b, z{u16.5}.b
 01000101100xxxxx100110xxxxxxxxxx - usmmla z{u0.5}.s, z{u5.5}.b, z{u16.5}.b
 01000101110xxxxx100110xxxxxxxxxx - ummla z{u0.5}.s, z{u5.5}.b, z{u16.5}.b
-01000101001xxxxx101011xxxxxxxxxx - luti6 z{u0.5}.b, (z{u5.5}.b, z{u5.5+1%32}.b), z{u16.5}
+01000101001xxxxx101011xxxxxxxxxx - luti6 z{u0.5}.b, (z{u5.5}.b-z{u5.5+1%32}.b), z{u16.5}
 01000101001xxxxx111100xxxxxxxxxx - sm4ekey z{u0.5}.s, z{u5.5}.s, z{u16.5}.s
 01000101001xxxxx111101xxxxxxxxxx - rax1 z{u0.5}.d, z{u5.5}.d, z{u16.5}.d
 01100100xx000000111xxxxxxxxxxxxx - fmaxinm z{u0.5}.{T22.2:.hsd}, p{u10.3}/m, z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.hsd}
@@ -1247,25 +1247,25 @@
 10000001010xxxxx000xxxxxxxxx100x - ftmopa za{u0.1}.h, (z{u6.4*2}.h-z{u6.4*2+1}.h), z{u16.5}.h, z{k12.1,10.2}[{u4.2}]
 10000001011xxxxx000xxxxxxxxx100x - bftmopa za{u0.1}.h, (z{u6.4*2}.h-z{u6.4*2+1}.h), z{u16.5}.h, z{k12.1,10.2}[{u4.2}]
 1100000000000000xxxxxxxxxxx0xxxx a mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.4}], p{u10.3}/m, z{u5.5}.b
-1100000000000000xxxxxxxxxxx0xxxx - mova za0{c15.1:h|v}.b[w{u13.2+12}, {u0.4}], p{u10.3}/m, z{u5.5}.b
+1100000000000000xxxxxxxxxxx0xxxx - mov za0{c15.1:h|v}.b[w{u13.2+12}, {u0.4}], p{u10.3}/m, z{u5.5}.b
 1100000001000000xxxxxxxxxxx0xxxx a mov za{u3.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.3}], p{u10.3}/m, z{u5.5}.h
-1100000001000000xxxxxxxxxxx0xxxx - mova za{u3.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.3}], p{u10.3}/m, z{u5.5}.h
+1100000001000000xxxxxxxxxxx0xxxx - mov za{u3.1}{c15.1:h|v}.h[w{u13.2+12}, {u0.3}], p{u10.3}/m, z{u5.5}.h
 1100000010000000xxxxxxxxxxx0xxxx a mov za{u2.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.2}], p{u10.3}/m, z{u5.5}.s
-1100000010000000xxxxxxxxxxx0xxxx - mova za{u2.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.2}], p{u10.3}/m, z{u5.5}.s
+1100000010000000xxxxxxxxxxx0xxxx - mov za{u2.2}{c15.1:h|v}.s[w{u13.2+12}, {u0.2}], p{u10.3}/m, z{u5.5}.s
 1100000011000000xxxxxxxxxxx0xxxx a mov za{u1.3}{c15.1:h|v}.d[w{u13.2+12}, {u0.1}], p{u10.3}/m, z{u5.5}.d
-1100000011000000xxxxxxxxxxx0xxxx - mova za{u1.3}{c15.1:h|v}.d[w{u13.2+12}, {u0.1}], p{u10.3}/m, z{u5.5}.d
+1100000011000000xxxxxxxxxxx0xxxx - mov za{u1.3}{c15.1:h|v}.d[w{u13.2+12}, {u0.1}], p{u10.3}/m, z{u5.5}.d
 1100000011000001xxxxxxxxxxx0xxxx a mov za{u0.4}{c15.1:h|v}.q[w{u13.2+12}, 0], p{u10.3}/m, z{u5.5}.q
-1100000011000001xxxxxxxxxxx0xxxx - mova za{u0.4}{c15.1:h|v}.q[w{u13.2+12}, 0], p{u10.3}/m, z{u5.5}.q
+1100000011000001xxxxxxxxxxx0xxxx - mov za{u0.4}{c15.1:h|v}.q[w{u13.2+12}, 0], p{u10.3}/m, z{u5.5}.q
 1100000000000010xxxxxx0xxxxxxxxx a mov z{u0.5}.b, p{u10.3}/m, za0{c15.1:h|v}.b[w{u13.2+12}, {u5.4}]
-1100000000000010xxxxxx0xxxxxxxxx - mova z{u0.5}.b, p{u10.3}/m, za0{c15.1:h|v}.b[w{u13.2+12}, {u5.4}]
+1100000000000010xxxxxx0xxxxxxxxx - mov z{u0.5}.b, p{u10.3}/m, za0{c15.1:h|v}.b[w{u13.2+12}, {u5.4}]
 1100000001000010xxxxxx0xxxxxxxxx a mov z{u0.5}.h, p{u10.3}/m, za{u8.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.3}]
-1100000001000010xxxxxx0xxxxxxxxx - mova z{u0.5}.h, p{u10.3}/m, za{u8.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.3}]
+1100000001000010xxxxxx0xxxxxxxxx - mov z{u0.5}.h, p{u10.3}/m, za{u8.1}{c15.1:h|v}.h[w{u13.2+12}, {u5.3}]
 1100000010000010xxxxxx0xxxxxxxxx a mov z{u0.5}.s, p{u10.3}/m, za{u7.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.2}]
-1100000010000010xxxxxx0xxxxxxxxx - mova z{u0.5}.s, p{u10.3}/m, za{u7.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.2}]
+1100000010000010xxxxxx0xxxxxxxxx - mov z{u0.5}.s, p{u10.3}/m, za{u7.2}{c15.1:h|v}.s[w{u13.2+12}, {u5.2}]
 1100000011000010xxxxxx0xxxxxxxxx a mov z{u0.5}.d, p{u10.3}/m, za{u6.3}{c15.1:h|v}.d[w{u13.2+12}, {u5.1}]
-1100000011000010xxxxxx0xxxxxxxxx - mova z{u0.5}.d, p{u10.3}/m, za{u6.3}{c15.1:h|v}.d[w{u13.2+12}, {u5.1}]
+1100000011000010xxxxxx0xxxxxxxxx - mov z{u0.5}.d, p{u10.3}/m, za{u6.3}{c15.1:h|v}.d[w{u13.2+12}, {u5.1}]
 1100000011000011xxxxxx0xxxxxxxxx a mov z{u0.5}.q, p{u10.3}/m, za{u5.4}{c15.1:h|v}.q[w{u13.2+12}, 0]
-1100000011000011xxxxxx0xxxxxxxxx - mova z{u0.5}.q, p{u10.3}/m, za{u5.4}{c15.1:h|v}.q[w{u13.2+12}, 0]
+1100000011000011xxxxxx0xxxxxxxxx - mov z{u0.5}.q, p{u10.3}/m, za{u5.4}{c15.1:h|v}.q[w{u13.2+12}, 0]
 110000001100101xxxxx00xxxxxxxxxx - luti4 z{u0.5}.{T12.2:bhs.}, zt0, z{u5.5}[{u14.3}]
 110000010001xxxx0xx0xxxxxx000xxx - smlall za.s[w{u13.2+8}, {u0.1*4}:{u0.1*4+3}, vgx2], (z{u6.4*2}.b-z{u6.4*2+1}.b), z{u16.4}.b[{u10.2,1.2}]
 110000010001xxxx0xx0xxxxxx100xxx - usmlall za.s[w{u13.2+8}, {u0.1*4}:{u0.1*4+3}, vgx2], (z{u6.4*2}.b-z{u6.4*2+1}.b), z{u16.4}.b[{u10.2,1.2}]
@@ -1448,7 +1448,7 @@
 010001010x1xxxxx001101xxxxxxxxxx - uqshrnt z{u0.5}.{h22.1,19.2:bhs}, z{u5.5}.{h22.1,19.2:hsd}, #{>22.1,19.2,16.3:1}
 010001010x1xxxxx001111xxxxxxxxxx - uqrshrnt z{u0.5}.{h22.1,19.2:bhs}, z{u5.5}.{h22.1,19.2:hsd}, #{>22.1,19.2,16.3:1}
 01000101x11xxxxx101001xxxxxxxxxx - luti4 z{u0.5}.b, (z{u5.5}.b), z{u16.5}[{u23.1}]
-01000101x11xxxxx101011xxxxxxxxxx - luti6 z{u0.5}.h, (z{u5.5}.h, z{u5.5+1%32}.h), z{u16.5}[{u23.1}]
+01000101x11xxxxx101011xxxxxxxxxx - luti6 z{u0.5}.h, (z{u5.5}.h-z{u5.5+1%32}.h), z{u16.5}[{u23.1}]
 01100100xx00000x100xxxxxxxxxxxxx - fcadd z{u0.5}.{T22.2:.hsd}, p{u10.3}/m, z{u0.5}.{T22.2:.hsd}, z{u5.5}.{T22.2:.hsd}, #{c16.1:90|270}
 011001000x1xxxxx000000xxxxxxxxxx - fmla z{u0.5}.h, z{u5.5}.h, z{u16.3}.h[{u22.1,19.2}]
 011001000x1xxxxx000010xxxxxxxxxx - bfmla z{u0.5}.h, z{u5.5}.h, z{u16.3}.h[{u22.1,19.2}]
@@ -1588,7 +1588,7 @@
 00000101xx1xxxxx001000xxxxxxxxxx a1 mov z{u0.5}.{l16.5:bhsdq}, {l16.5:bhsdq}{u5.5}
 00000101xx1xxxxx001000xxxxxxxxxx a2 mov z{u0.5}.{l16.5:bhsdq}, z{u5.5}.{l16.5:bhsdq}[{j22.2,16.5:16.5}]
 00000101xx1xxxxx001000xxxxxxxxxx - dup z{u0.5}.{l16.5:bhsdq}, z{u5.5}.{l16.5:bhsdq}[{j22.2,16.5:16.5}]
-00000101xx1xxxxx001010xxxxxxxxxx - tbl z{u0.5}.{T22.2:bhsd}, (z{u5.5}.{T22.2:bhsd}, z{u5.5+1%32}.{T22.2:bhsd}), z{u16.5}.{T22.2:bhsd}
+00000101xx1xxxxx001010xxxxxxxxxx - tbl z{u0.5}.{T22.2:bhsd}, (z{u5.5}.{T22.2:bhsd}-z{u5.5+1%32}.{T22.2:bhsd}), z{u16.5}.{T22.2:bhsd}
 00000101xx1xxxxx001011xxxxxxxxxx - tbx z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}, z{u16.5}.{T22.2:bhsd}
 00000101xx1xxxxx001100xxxxxxxxxx - tbl z{u0.5}.{T22.2:bhsd}, (z{u5.5}.{T22.2:bhsd}), z{u16.5}.{T22.2:bhsd}
 00000101xx1xxxxx001101xxxxxxxxxx - tbxq z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}, z{u16.5}.{T22.2:bhsd}
@@ -1695,7 +1695,7 @@
 01000101xx1xxxxx011111xxxxxxxxxx - rsubhnt z{u0.5}.{T22.2:.bhs}, z{u5.5}.{T22.2:.hsd}, z{u16.5}.{T22.2:.hsd}
 01000101xx1xxxxx101000xxxxxxxxxx - histseg z{u0.5}.b, z{u5.5}.b, z{u16.5}.b
 01000101xx1xxxxx101100xxxxxxxxxx - luti2 z{u0.5}.b, (z{u5.5}.b), z{u16.5}[{u22.2}]
-01000101xx1xxxxx101101xxxxxxxxxx - luti4 z{u0.5}.h, (z{u5.5}.h, z{u5.5+1%32}.h), z{u16.5}[{u22.2}]
+01000101xx1xxxxx101101xxxxxxxxxx - luti4 z{u0.5}.h, (z{u5.5}.h-z{u5.5+1%32}.h), z{u16.5}[{u22.2}]
 01000101xx1xxxxx101111xxxxxxxxxx - luti4 z{u0.5}.h, (z{u5.5}.h), z{u16.5}[{u22.2}]
 01100100101xxxxx0001xxxxxxxxxxxx - fcmla z{u0.5}.h, z{u5.5}.h, z{u16.3}.h[{u19.2}], #{u10.2*90}
 01100100111xxxxx0001xxxxxxxxxxxx - fcmla z{u0.5}.s, z{u5.5}.s, z{u16.4}.s[{u20.1}], #{u10.2*90}
@@ -1766,21 +1766,21 @@
 101001001000xxxx111xxxxxxxxxxxxx - ldnt1h (z{u0.5}.h), p{u10.3}/z, [{x5.5}{i16.4*1:mul}]
 101001010000xxxx111xxxxxxxxxxxxx - ldnt1w (z{u0.5}.s), p{u10.3}/z, [{x5.5}{i16.4*1:mul}]
 101001011000xxxx111xxxxxxxxxxxxx - ldnt1d (z{u0.5}.d), p{u10.3}/z, [{x5.5}{i16.4*1:mul}]
-101001000010xxxx111xxxxxxxxxxxxx - ld2b (z{u0.5}.b, z{u0.5+1%32}.b), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
-101001000100xxxx111xxxxxxxxxxxxx - ld3b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
-101001000110xxxx111xxxxxxxxxxxxx - ld4b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b, z{u0.5+3%32}.b), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
-101001001010xxxx111xxxxxxxxxxxxx - ld2h (z{u0.5}.h, z{u0.5+1%32}.h), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
-101001001100xxxx111xxxxxxxxxxxxx - ld3h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
-101001001110xxxx111xxxxxxxxxxxxx - ld4h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h, z{u0.5+3%32}.h), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
-101001010010xxxx111xxxxxxxxxxxxx - ld2w (z{u0.5}.s, z{u0.5+1%32}.s), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
-101001010100xxxx111xxxxxxxxxxxxx - ld3w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
-101001010110xxxx111xxxxxxxxxxxxx - ld4w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s, z{u0.5+3%32}.s), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
-101001011010xxxx111xxxxxxxxxxxxx - ld2d (z{u0.5}.d, z{u0.5+1%32}.d), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
-101001011100xxxx111xxxxxxxxxxxxx - ld3d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
-101001011110xxxx111xxxxxxxxxxxxx - ld4d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d, z{u0.5+3%32}.d), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
-101001001001xxxx111xxxxxxxxxxxxx - ld2q (z{u0.5}.q, z{u0.5+1%32}.q), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
-101001010001xxxx111xxxxxxxxxxxxx - ld3q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
-101001011001xxxx111xxxxxxxxxxxxx - ld4q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q, z{u0.5+3%32}.q), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
+101001000010xxxx111xxxxxxxxxxxxx - ld2b (z{u0.5}.b-z{u0.5+1%32}.b), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
+101001000100xxxx111xxxxxxxxxxxxx - ld3b (z{u0.5}.b-z{u0.5+2%32}.b), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
+101001000110xxxx111xxxxxxxxxxxxx - ld4b (z{u0.5}.b-z{u0.5+3%32}.b), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
+101001001010xxxx111xxxxxxxxxxxxx - ld2h (z{u0.5}.h-z{u0.5+1%32}.h), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
+101001001100xxxx111xxxxxxxxxxxxx - ld3h (z{u0.5}.h-z{u0.5+2%32}.h), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
+101001001110xxxx111xxxxxxxxxxxxx - ld4h (z{u0.5}.h-z{u0.5+3%32}.h), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
+101001010010xxxx111xxxxxxxxxxxxx - ld2w (z{u0.5}.s-z{u0.5+1%32}.s), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
+101001010100xxxx111xxxxxxxxxxxxx - ld3w (z{u0.5}.s-z{u0.5+2%32}.s), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
+101001010110xxxx111xxxxxxxxxxxxx - ld4w (z{u0.5}.s-z{u0.5+3%32}.s), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
+101001011010xxxx111xxxxxxxxxxxxx - ld2d (z{u0.5}.d-z{u0.5+1%32}.d), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
+101001011100xxxx111xxxxxxxxxxxxx - ld3d (z{u0.5}.d-z{u0.5+2%32}.d), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
+101001011110xxxx111xxxxxxxxxxxxx - ld4d (z{u0.5}.d-z{u0.5+3%32}.d), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
+101001001001xxxx111xxxxxxxxxxxxx - ld2q (z{u0.5}.q-z{u0.5+1%32}.q), p{u10.3}/z, [{x5.5}{i16.4*2:mul}]
+101001010001xxxx111xxxxxxxxxxxxx - ld3q (z{u0.5}.q-z{u0.5+2%32}.q), p{u10.3}/z, [{x5.5}{i16.4*3:mul}]
+101001011001xxxx111xxxxxxxxxxxxx - ld4q (z{u0.5}.q-z{u0.5+3%32}.q), p{u10.3}/z, [{x5.5}{i16.4*4:mul}]
 11000100000xxxxx111xxxxxxxx0xxxx - prfb {p0.4}, p{u10.3}, [z{u5.5}.d{o16.5*1}]
 11000100100xxxxx111xxxxxxxx0xxxx - prfh {p0.4}, p{u10.3}, [z{u5.5}.d{o16.5*2}]
 11000101000xxxxx111xxxxxxxx0xxxx - prfw {p0.4}, p{u10.3}, [z{u5.5}.d{o16.5*4}]
@@ -1789,9 +1789,9 @@
 11000100011xxxxx101xxxxxxxx0xxxx - prfh {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, lsl #1]
 11000100011xxxxx110xxxxxxxx0xxxx - prfw {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, lsl #2]
 11000100011xxxxx111xxxxxxxx0xxxx - prfd {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, lsl #3]
-111001000100xxxx000xxxxxxxxxxxxx - st2q (z{u0.5}.q, z{u0.5+1%32}.q), p{u10.3}, [{x5.5}{i16.4*2:mul}]
-111001001000xxxx000xxxxxxxxxxxxx - st3q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q), p{u10.3}, [{x5.5}{i16.4*3:mul}]
-111001001100xxxx000xxxxxxxxxxxxx - st4q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q, z{u0.5+3%32}.q), p{u10.3}, [{x5.5}{i16.4*4:mul}]
+111001000100xxxx000xxxxxxxxxxxxx - st2q (z{u0.5}.q-z{u0.5+1%32}.q), p{u10.3}, [{x5.5}{i16.4*2:mul}]
+111001001000xxxx000xxxxxxxxxxxxx - st3q (z{u0.5}.q-z{u0.5+2%32}.q), p{u10.3}, [{x5.5}{i16.4*3:mul}]
+111001001100xxxx000xxxxxxxxxxxxx - st4q (z{u0.5}.q-z{u0.5+3%32}.q), p{u10.3}, [{x5.5}{i16.4*4:mul}]
 111001010000xxxx111xxxxxxxxxxxxx - st1w (z{u0.5}.q), p{u10.3}, [{x5.5}{i16.4*1:mul}]
 111001011100xxxx111xxxxxxxxxxxxx - st1d (z{u0.5}.q), p{u10.3}, [{x5.5}{i16.4*1:mul}]
 111001011110xxxx111xxxxxxxxxxxxx - st1d (z{u0.5}.d), p{u10.3}, [{x5.5}{i16.4*1:mul}]
@@ -1799,18 +1799,18 @@
 111001001001xxxx111xxxxxxxxxxxxx - stnt1h (z{u0.5}.h), p{u10.3}, [{x5.5}{i16.4*1:mul}]
 111001010001xxxx111xxxxxxxxxxxxx - stnt1w (z{u0.5}.s), p{u10.3}, [{x5.5}{i16.4*1:mul}]
 111001011001xxxx111xxxxxxxxxxxxx - stnt1d (z{u0.5}.d), p{u10.3}, [{x5.5}{i16.4*1:mul}]
-111001000011xxxx111xxxxxxxxxxxxx - st2b (z{u0.5}.b, z{u0.5+1%32}.b), p{u10.3}, [{x5.5}{i16.4*2:mul}]
-111001000101xxxx111xxxxxxxxxxxxx - st3b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b), p{u10.3}, [{x5.5}{i16.4*3:mul}]
-111001000111xxxx111xxxxxxxxxxxxx - st4b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b, z{u0.5+3%32}.b), p{u10.3}, [{x5.5}{i16.4*4:mul}]
-111001001011xxxx111xxxxxxxxxxxxx - st2h (z{u0.5}.h, z{u0.5+1%32}.h), p{u10.3}, [{x5.5}{i16.4*2:mul}]
-111001001101xxxx111xxxxxxxxxxxxx - st3h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h), p{u10.3}, [{x5.5}{i16.4*3:mul}]
-111001001111xxxx111xxxxxxxxxxxxx - st4h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h, z{u0.5+3%32}.h), p{u10.3}, [{x5.5}{i16.4*4:mul}]
-111001010011xxxx111xxxxxxxxxxxxx - st2w (z{u0.5}.s, z{u0.5+1%32}.s), p{u10.3}, [{x5.5}{i16.4*2:mul}]
-111001010101xxxx111xxxxxxxxxxxxx - st3w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s), p{u10.3}, [{x5.5}{i16.4*3:mul}]
-111001010111xxxx111xxxxxxxxxxxxx - st4w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s, z{u0.5+3%32}.s), p{u10.3}, [{x5.5}{i16.4*4:mul}]
-111001011011xxxx111xxxxxxxxxxxxx - st2d (z{u0.5}.d, z{u0.5+1%32}.d), p{u10.3}, [{x5.5}{i16.4*2:mul}]
-111001011101xxxx111xxxxxxxxxxxxx - st3d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d), p{u10.3}, [{x5.5}{i16.4*3:mul}]
-111001011111xxxx111xxxxxxxxxxxxx - st4d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d, z{u0.5+3%32}.d), p{u10.3}, [{x5.5}{i16.4*4:mul}]
+111001000011xxxx111xxxxxxxxxxxxx - st2b (z{u0.5}.b-z{u0.5+1%32}.b), p{u10.3}, [{x5.5}{i16.4*2:mul}]
+111001000101xxxx111xxxxxxxxxxxxx - st3b (z{u0.5}.b-z{u0.5+2%32}.b), p{u10.3}, [{x5.5}{i16.4*3:mul}]
+111001000111xxxx111xxxxxxxxxxxxx - st4b (z{u0.5}.b-z{u0.5+3%32}.b), p{u10.3}, [{x5.5}{i16.4*4:mul}]
+111001001011xxxx111xxxxxxxxxxxxx - st2h (z{u0.5}.h-z{u0.5+1%32}.h), p{u10.3}, [{x5.5}{i16.4*2:mul}]
+111001001101xxxx111xxxxxxxxxxxxx - st3h (z{u0.5}.h-z{u0.5+2%32}.h), p{u10.3}, [{x5.5}{i16.4*3:mul}]
+111001001111xxxx111xxxxxxxxxxxxx - st4h (z{u0.5}.h-z{u0.5+3%32}.h), p{u10.3}, [{x5.5}{i16.4*4:mul}]
+111001010011xxxx111xxxxxxxxxxxxx - st2w (z{u0.5}.s-z{u0.5+1%32}.s), p{u10.3}, [{x5.5}{i16.4*2:mul}]
+111001010101xxxx111xxxxxxxxxxxxx - st3w (z{u0.5}.s-z{u0.5+2%32}.s), p{u10.3}, [{x5.5}{i16.4*3:mul}]
+111001010111xxxx111xxxxxxxxxxxxx - st4w (z{u0.5}.s-z{u0.5+3%32}.s), p{u10.3}, [{x5.5}{i16.4*4:mul}]
+111001011011xxxx111xxxxxxxxxxxxx - st2d (z{u0.5}.d-z{u0.5+1%32}.d), p{u10.3}, [{x5.5}{i16.4*2:mul}]
+111001011101xxxx111xxxxxxxxxxxxx - st3d (z{u0.5}.d-z{u0.5+2%32}.d), p{u10.3}, [{x5.5}{i16.4*3:mul}]
+111001011111xxxx111xxxxxxxxxxxxx - st4d (z{u0.5}.d-z{u0.5+3%32}.d), p{u10.3}, [{x5.5}{i16.4*4:mul}]
 10100000000xxxxx000xxxxxxxxxxxx0 - ld1b (z{u1.4*2}.b-z{u1.4*2+1}.b), pn{u10.3+8}/z, [{x5.5}, {X16.5}]
 10100000000xxxxx000xxxxxxxxxxxx1 - ldnt1b (z{u1.4*2}.b-z{u1.4*2+1}.b), pn{u10.3+8}/z, [{x5.5}, {X16.5}]
 10100000000xxxxx001xxxxxxxxxxxx0 - ld1h (z{u1.4*2}.h-z{u1.4*2+1}.h), pn{u10.3+8}/z, [{x5.5}, {X16.5}, lsl #1]
@@ -1871,7 +1871,7 @@
 00000101110000xxxxxxxxxxxxxxxxxx am mov z{u0.5}.{E5.13}, {L5.13}
 00000101110000xxxxxxxxxxxxxxxxxx - dupm z{u0.5}.{E5.13}, {L5.13}
 00000101001xxxxx000xxxxxxxxxxxxx - ext z{u0.5}.b, z{u0.5}.b, z{u5.5}.b, #{u16.5,10.3}
-00000101011xxxxx000xxxxxxxxxxxxx - ext z{u0.5}.b, (z{u5.5}.b, z{u5.5+1%32}.b), #{u16.5,10.3}
+00000101011xxxxx000xxxxxxxxxxxxx - ext z{u0.5}.b, (z{u5.5}.b-z{u5.5+1%32}.b), #{u16.5,10.3}
 010001010x1xxxxx100xxxxxxxx0xxxx - match p{u0.4}.{T22.1:bh}, p{u10.3}/z, z{u5.5}.{T22.1:bh}, z{u16.5}.{T22.1:bh}
 010001010x1xxxxx100xxxxxxxx1xxxx - nmatch p{u0.4}.{T22.1:bh}, p{u10.3}/z, z{u5.5}.{T22.1:bh}, z{u16.5}.{T22.1:bh}
 01000101xx1xxxxx101x10xxxxxxxxxx - luti2 z{u0.5}.h, (z{u5.5}.h), z{u16.5}[{u22.2,12.1}]
@@ -1887,11 +1887,11 @@
 1000010111xxxxxx001xxxxxxxx0xxxx - prfh {p0.4}, p{u10.3}, [{x5.5}{i16.6:mul}]
 1000010111xxxxxx010xxxxxxxx0xxxx - prfw {p0.4}, p{u10.3}, [{x5.5}{i16.6:mul}]
 1000010111xxxxxx011xxxxxxxx0xxxx - prfd {p0.4}, p{u10.3}, [{x5.5}{i16.6:mul}]
-10000100000xxxxx100xxxxxxxxxxxxx - ldnt1sb (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{Y16.5:}]
-10000100100xxxxx100xxxxxxxxxxxxx - ldnt1sh (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{Y16.5:}]
-10000101000xxxxx101xxxxxxxxxxxxx - ldnt1w (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{Y16.5:}]
-10000100000xxxxx101xxxxxxxxxxxxx - ldnt1b (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{Y16.5:}]
-10000100100xxxxx101xxxxxxxxxxxxx - ldnt1h (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{Y16.5:}]
+10000100000xxxxx100xxxxxxxxxxxxx - ldnt1sb (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{y16.5:}]
+10000100100xxxxx100xxxxxxxxxxxxx - ldnt1sh (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{y16.5:}]
+10000101000xxxxx101xxxxxxxxxxxxx - ldnt1w (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{y16.5:}]
+10000100000xxxxx101xxxxxxxxxxxxx - ldnt1b (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{y16.5:}]
+10000100100xxxxx101xxxxxxxxxxxxx - ldnt1h (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{y16.5:}]
 10000100001xxxxx100xxxxxxxxxxxxx - ld1sb (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{o16.5*1}]
 10000100101xxxxx100xxxxxxxxxxxxx - ld1sh (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{o16.5*2}]
 10000101001xxxxx110xxxxxxxxxxxxx - ld1w (z{u0.5}.s), p{u10.3}/z, [z{u5.5}.s{o16.5*4}]
@@ -1944,37 +1944,37 @@
 10100101111xxxxx011xxxxxxxxxxxxx - ldff1d (z{u0.5}.d), p{u10.3}/z, [{x5.5}{Y16.5:lsl #3}]
 10100101000xxxxx100xxxxxxxxxxxxx - ld1w (z{u0.5}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
 10100101100xxxxx100xxxxxxxxxxxxx - ld1d (z{u0.5}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
-10100100101xxxxx100xxxxxxxxxxxxx - ld2q (z{u0.5}.q, z{u0.5+1%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
-10100101001xxxxx100xxxxxxxxxxxxx - ld3q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
-10100101101xxxxx100xxxxxxxxxxxxx - ld4q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q, z{u0.5+3%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
+10100100101xxxxx100xxxxxxxxxxxxx - ld2q (z{u0.5}.q-z{u0.5+1%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
+10100101001xxxxx100xxxxxxxxxxxxx - ld3q (z{u0.5}.q-z{u0.5+2%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
+10100101101xxxxx100xxxxxxxxxxxxx - ld4q (z{u0.5}.q-z{u0.5+3%32}.q), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #4]
 10100100000xxxxx110xxxxxxxxxxxxx - ldnt1b (z{u0.5}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
 10100100100xxxxx110xxxxxxxxxxxxx - ldnt1h (z{u0.5}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
 10100101000xxxxx110xxxxxxxxxxxxx - ldnt1w (z{u0.5}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
 10100101100xxxxx110xxxxxxxxxxxxx - ldnt1d (z{u0.5}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
-10100100001xxxxx110xxxxxxxxxxxxx - ld2b (z{u0.5}.b, z{u0.5+1%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
-10100100010xxxxx110xxxxxxxxxxxxx - ld3b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
-10100100011xxxxx110xxxxxxxxxxxxx - ld4b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b, z{u0.5+3%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
-10100100101xxxxx110xxxxxxxxxxxxx - ld2h (z{u0.5}.h, z{u0.5+1%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
-10100100110xxxxx110xxxxxxxxxxxxx - ld3h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
-10100100111xxxxx110xxxxxxxxxxxxx - ld4h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h, z{u0.5+3%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
-10100101001xxxxx110xxxxxxxxxxxxx - ld2w (z{u0.5}.s, z{u0.5+1%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
-10100101010xxxxx110xxxxxxxxxxxxx - ld3w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
-10100101011xxxxx110xxxxxxxxxxxxx - ld4w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s, z{u0.5+3%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
-10100101101xxxxx110xxxxxxxxxxxxx - ld2d (z{u0.5}.d, z{u0.5+1%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
-10100101110xxxxx110xxxxxxxxxxxxx - ld3d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
-10100101111xxxxx110xxxxxxxxxxxxx - ld4d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d, z{u0.5+3%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
+10100100001xxxxx110xxxxxxxxxxxxx - ld2b (z{u0.5}.b-z{u0.5+1%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
+10100100010xxxxx110xxxxxxxxxxxxx - ld3b (z{u0.5}.b-z{u0.5+2%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
+10100100011xxxxx110xxxxxxxxxxxxx - ld4b (z{u0.5}.b-z{u0.5+3%32}.b), p{u10.3}/z, [{x5.5}, {X16.5}]
+10100100101xxxxx110xxxxxxxxxxxxx - ld2h (z{u0.5}.h-z{u0.5+1%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
+10100100110xxxxx110xxxxxxxxxxxxx - ld3h (z{u0.5}.h-z{u0.5+2%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
+10100100111xxxxx110xxxxxxxxxxxxx - ld4h (z{u0.5}.h-z{u0.5+3%32}.h), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #1]
+10100101001xxxxx110xxxxxxxxxxxxx - ld2w (z{u0.5}.s-z{u0.5+1%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
+10100101010xxxxx110xxxxxxxxxxxxx - ld3w (z{u0.5}.s-z{u0.5+2%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
+10100101011xxxxx110xxxxxxxxxxxxx - ld4w (z{u0.5}.s-z{u0.5+3%32}.s), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #2]
+10100101101xxxxx110xxxxxxxxxxxxx - ld2d (z{u0.5}.d-z{u0.5+1%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
+10100101110xxxxx110xxxxxxxxxxxxx - ld3d (z{u0.5}.d-z{u0.5+2%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
+10100101111xxxxx110xxxxxxxxxxxxx - ld4d (z{u0.5}.d-z{u0.5+3%32}.d), p{u10.3}/z, [{x5.5}, {X16.5}, lsl #3]
 110001000x1xxxxx000xxxxxxxx0xxxx - prfb {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, {c22.1:uxtw|sxtw}]
 110001000x1xxxxx001xxxxxxxx0xxxx - prfh {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, {c22.1:uxtw|sxtw} #1]
 110001000x1xxxxx010xxxxxxxx0xxxx - prfw {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, {c22.1:uxtw|sxtw} #2]
 110001000x1xxxxx011xxxxxxxx0xxxx - prfd {p0.4}, p{u10.3}, [{x5.5}, z{u16.5}.d, {c22.1:uxtw|sxtw} #3]
-11000100000xxxxx100xxxxxxxxxxxxx - ldnt1sb (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000100100xxxxx100xxxxxxxxxxxxx - ldnt1sh (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000101000xxxxx100xxxxxxxxxxxxx - ldnt1sw (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000101100xxxxx110xxxxxxxxxxxxx - ldnt1d (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000100000xxxxx110xxxxxxxxxxxxx - ldnt1b (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000100100xxxxx110xxxxxxxxxxxxx - ldnt1h (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000101000xxxxx110xxxxxxxxxxxxx - ldnt1w (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
-11000100000xxxxx101xxxxxxxxxxxxx - ld1q (z{u0.5}.q), p{u10.3}/z, [z{u5.5}.d{Y16.5:}]
+11000100000xxxxx100xxxxxxxxxxxxx - ldnt1sb (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000100100xxxxx100xxxxxxxxxxxxx - ldnt1sh (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000101000xxxxx100xxxxxxxxxxxxx - ldnt1sw (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000101100xxxxx110xxxxxxxxxxxxx - ldnt1d (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000100000xxxxx110xxxxxxxxxxxxx - ldnt1b (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000100100xxxxx110xxxxxxxxxxxxx - ldnt1h (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000101000xxxxx110xxxxxxxxxxxxx - ldnt1w (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
+11000100000xxxxx101xxxxxxxxxxxxx - ld1q (z{u0.5}.q), p{u10.3}/z, [z{u5.5}.d{y16.5:}]
 11000100001xxxxx100xxxxxxxxxxxxx - ld1sb (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{o16.5*1}]
 11000100101xxxxx100xxxxxxxxxxxxx - ld1sh (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{o16.5*2}]
 11000101001xxxxx100xxxxxxxxxxxxx - ld1sw (z{u0.5}.d), p{u10.3}/z, [z{u5.5}.d{o16.5*4}]
@@ -2013,38 +2013,38 @@
 11000101111xxxxx111xxxxxxxxxxxxx - ldff1d (z{u0.5}.d), p{u10.3}/z, [{x5.5}, z{u16.5}.d, lsl #3]
 11000100111xxxxx111xxxxxxxxxxxxx - ldff1h (z{u0.5}.d), p{u10.3}/z, [{x5.5}, z{u16.5}.d, lsl #1]
 11000101011xxxxx111xxxxxxxxxxxxx - ldff1w (z{u0.5}.d), p{u10.3}/z, [{x5.5}, z{u16.5}.d, lsl #2]
-11100100011xxxxx000xxxxxxxxxxxxx - st2q (z{u0.5}.q, z{u0.5+1%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
-11100100101xxxxx000xxxxxxxxxxxxx - st3q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
-11100100111xxxxx000xxxxxxxxxxxxx - st4q (z{u0.5}.q, z{u0.5+1%32}.q, z{u0.5+2%32}.q, z{u0.5+3%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
+11100100011xxxxx000xxxxxxxxxxxxx - st2q (z{u0.5}.q-z{u0.5+1%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
+11100100101xxxxx000xxxxxxxxxxxxx - st3q (z{u0.5}.q-z{u0.5+2%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
+11100100111xxxxx000xxxxxxxxxxxxx - st4q (z{u0.5}.q-z{u0.5+3%32}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #4]
 1110010110xxxxxx000xxxxxxxx0xxxx - str p{u0.4}, [{x5.5}{i16.6,10.3:mul}]
 11100101000xxxxx010xxxxxxxxxxxxx - st1w (z{u0.5}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
 11100101110xxxxx010xxxxxxxxxxxxx - st1d (z{u0.5}.q), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
 11100101111xxxxx010xxxxxxxxxxxxx - st1d (z{u0.5}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
 11100101110xxxxx000xxxxxxxxxxxxx - stlro z{u0.5}, [{x5.5}{i16.5,10.3}]
-11100100000xxxxx001xxxxxxxxxxxxx - stnt1b (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{Y16.5:}]
-11100100100xxxxx001xxxxxxxxxxxxx - stnt1h (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{Y16.5:}]
-11100101000xxxxx001xxxxxxxxxxxxx - stnt1w (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{Y16.5:}]
-11100101100xxxxx001xxxxxxxxxxxxx - stnt1d (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{Y16.5:}]
-11100100010xxxxx001xxxxxxxxxxxxx - stnt1b (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{Y16.5:}]
-11100100110xxxxx001xxxxxxxxxxxxx - stnt1h (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{Y16.5:}]
-11100101010xxxxx001xxxxxxxxxxxxx - stnt1w (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{Y16.5:}]
-11100100001xxxxx001xxxxxxxxxxxxx - st1q (z{u0.5}.q), p{u10.3}, [z{u5.5}.d{Y16.5:}]
+11100100000xxxxx001xxxxxxxxxxxxx - stnt1b (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{y16.5:}]
+11100100100xxxxx001xxxxxxxxxxxxx - stnt1h (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{y16.5:}]
+11100101000xxxxx001xxxxxxxxxxxxx - stnt1w (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{y16.5:}]
+11100101100xxxxx001xxxxxxxxxxxxx - stnt1d (z{u0.5}.d), p{u10.3}, [z{u5.5}.d{y16.5:}]
+11100100010xxxxx001xxxxxxxxxxxxx - stnt1b (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{y16.5:}]
+11100100110xxxxx001xxxxxxxxxxxxx - stnt1h (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{y16.5:}]
+11100101010xxxxx001xxxxxxxxxxxxx - stnt1w (z{u0.5}.s), p{u10.3}, [z{u5.5}.s{y16.5:}]
+11100100001xxxxx001xxxxxxxxxxxxx - st1q (z{u0.5}.q), p{u10.3}, [z{u5.5}.d{y16.5:}]
 11100100000xxxxx011xxxxxxxxxxxxx - stnt1b (z{u0.5}.b), p{u10.3}, [{x5.5}, {X16.5}]
 11100100100xxxxx011xxxxxxxxxxxxx - stnt1h (z{u0.5}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
 11100101000xxxxx011xxxxxxxxxxxxx - stnt1w (z{u0.5}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
 11100101100xxxxx011xxxxxxxxxxxxx - stnt1d (z{u0.5}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
-11100100001xxxxx011xxxxxxxxxxxxx - st2b (z{u0.5}.b, z{u0.5+1%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
-11100100010xxxxx011xxxxxxxxxxxxx - st3b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
-11100100011xxxxx011xxxxxxxxxxxxx - st4b (z{u0.5}.b, z{u0.5+1%32}.b, z{u0.5+2%32}.b, z{u0.5+3%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
-11100100101xxxxx011xxxxxxxxxxxxx - st2h (z{u0.5}.h, z{u0.5+1%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
-11100100110xxxxx011xxxxxxxxxxxxx - st3h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
-11100100111xxxxx011xxxxxxxxxxxxx - st4h (z{u0.5}.h, z{u0.5+1%32}.h, z{u0.5+2%32}.h, z{u0.5+3%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
-11100101001xxxxx011xxxxxxxxxxxxx - st2w (z{u0.5}.s, z{u0.5+1%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
-11100101010xxxxx011xxxxxxxxxxxxx - st3w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
-11100101011xxxxx011xxxxxxxxxxxxx - st4w (z{u0.5}.s, z{u0.5+1%32}.s, z{u0.5+2%32}.s, z{u0.5+3%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
-11100101101xxxxx011xxxxxxxxxxxxx - st2d (z{u0.5}.d, z{u0.5+1%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
-11100101110xxxxx011xxxxxxxxxxxxx - st3d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
-11100101111xxxxx011xxxxxxxxxxxxx - st4d (z{u0.5}.d, z{u0.5+1%32}.d, z{u0.5+2%32}.d, z{u0.5+3%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
+11100100001xxxxx011xxxxxxxxxxxxx - st2b (z{u0.5}.b-z{u0.5+1%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
+11100100010xxxxx011xxxxxxxxxxxxx - st3b (z{u0.5}.b-z{u0.5+2%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
+11100100011xxxxx011xxxxxxxxxxxxx - st4b (z{u0.5}.b-z{u0.5+3%32}.b), p{u10.3}, [{x5.5}, {X16.5}]
+11100100101xxxxx011xxxxxxxxxxxxx - st2h (z{u0.5}.h-z{u0.5+1%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
+11100100110xxxxx011xxxxxxxxxxxxx - st3h (z{u0.5}.h-z{u0.5+2%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
+11100100111xxxxx011xxxxxxxxxxxxx - st4h (z{u0.5}.h-z{u0.5+3%32}.h), p{u10.3}, [{x5.5}, {X16.5}, lsl #1]
+11100101001xxxxx011xxxxxxxxxxxxx - st2w (z{u0.5}.s-z{u0.5+1%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
+11100101010xxxxx011xxxxxxxxxxxxx - st3w (z{u0.5}.s-z{u0.5+2%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
+11100101011xxxxx011xxxxxxxxxxxxx - st4w (z{u0.5}.s-z{u0.5+3%32}.s), p{u10.3}, [{x5.5}, {X16.5}, lsl #2]
+11100101101xxxxx011xxxxxxxxxxxxx - st2d (z{u0.5}.d-z{u0.5+1%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
+11100101110xxxxx011xxxxxxxxxxxxx - st3d (z{u0.5}.d-z{u0.5+2%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
+11100101111xxxxx011xxxxxxxxxxxxx - st4d (z{u0.5}.d-z{u0.5+3%32}.d), p{u10.3}, [{x5.5}, {X16.5}, lsl #3]
 11100100000xxxxx101xxxxxxxxxxxxx - st1b (z{u0.5}.d), p{u10.3}, [{x5.5}, z{u16.5}.d]
 11100100100xxxxx101xxxxxxxxxxxxx - st1h (z{u0.5}.d), p{u10.3}, [{x5.5}, z{u16.5}.d]
 11100101000xxxxx101xxxxxxxxxxxxx - st1w (z{u0.5}.d), p{u10.3}, [{x5.5}, z{u16.5}.d]
@@ -2108,7 +2108,7 @@
 00100101xx0xxxxx000xxxxxxxx1xxxx - cmpgt p{u0.4}.{T22.2:bhsd}, p{u10.3}/z, z{u5.5}.{T22.2:bhsd}, #{s16.5}
 00100101xx0xxxxx100xxxxxxxx1xxxx - cmpne p{u0.4}.{T22.2:bhsd}, p{u10.3}/z, z{u5.5}.{T22.2:bhsd}, #{s16.5}
 00100101xx0xxxxx001xxxxxxxx1xxxx - cmple p{u0.4}.{T22.2:bhsd}, p{u10.3}/z, z{u5.5}.{T22.2:bhsd}, #{s16.5}
-00100101xx1xxxxx01xxxx0xxxx0xxxx - psel p{u0.4}, p{u10.4}, p{u5.4}.{l22.1,18.3:bhsd}[w{u16.2+12}, {u23.1,22.1,18.3}]
+00100101xx1xxxxx01xxxx0xxxx0xxxx - psel p{u0.4}, p{u10.4}, p{u5.4}.{l22.1,18.3:bhsd}[w{u16.2+12}, {j23.1,22.1,18.3:22.1,18.3}]
 01000100xx0xxxxx0001xxxxxxxxxxxx - cdot z{u0.5}.{T22.2:..sd}, z{u5.5}.{T22.2:..bh}, z{u16.5}.{T22.2:..bh}, #{u10.2*90}
 01000100xx0xxxxx0010xxxxxxxxxxxx - cmla z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}, z{u16.5}.{T22.2:bhsd}, #{u10.2*90}
 01000100xx0xxxxx0011xxxxxxxxxxxx - sqrdcmlah z{u0.5}.{T22.2:bhsd}, z{u5.5}.{T22.2:bhsd}, z{u16.5}.{T22.2:bhsd}, #{u10.2*90}

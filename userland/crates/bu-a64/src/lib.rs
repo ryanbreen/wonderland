@@ -128,11 +128,18 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
             break;
         }
         let sep = |c: char| " ,[]{}!\t".contains(c);
-        let (end, style) = if rest.starts_with(sep) || rest.starts_with('-') {
+        let number = rest.starts_with(|c: char| c.is_ascii_digit());
+        let (end, style) = if rest.starts_with(sep) || rest.starts_with(['-', ':']) {
             (1, Style::Text)
+        } else if rest.starts_with("mul vl") {
+            (6, Style::SubMnemonic)
         } else {
             let end = rest
-                .find(|c| sep(c) || (c == '-' && rest.starts_with('v')))
+                .find(|c| {
+                    sep(c)
+                        || (c == '-' && rest.starts_with(['v', 'z', 'p']))
+                        || (c == ':' && number)
+                })
                 .unwrap_or(rest.len());
             let part = &rest[..end];
             let style = if part.starts_with('#') || part.starts_with(|c: char| c.is_ascii_digit()) {
@@ -157,7 +164,15 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
                     | "cpp"
                     | "rprfm"
             ) || part.starts_with(['x', 'w'])
-                || matches!(part, "sp" | "wsp")
+                || matches!(
+                    part,
+                    "sp" | "wsp" | "zt0" | "pow2" | "all" | "mul3" | "mul4"
+                )
+                || matches!(part.as_bytes(), [b'v', b'l', b'0'..=b'9', ..])
+                || matches!(name, "prfb" | "prfh" | "prfw" | "prfd") && part.starts_with('p')
+                || part == "za" && !matches!(name, "smstart" | "smstop")
+                || matches!(part.as_bytes(), [b'z', b'a', b'.' | b'0'..=b'9', ..])
+                || matches!(part.as_bytes(), [b'p', b'n', b'0'..=b'9', ..])
                 || (part.starts_with(['s', 'h', 'b', 'q', 'd', 'v', 'z', 'p'])
                     && part.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
             {

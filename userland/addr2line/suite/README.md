@@ -6,3 +6,6 @@ function has an inline call at line 30. The end address is exclusive.
 The ELF layout follows the System V gABI. DWARF 5 sections 3.3, 6.2,
 and 7 define the debug records. See the man7.org addr2line(1) page
 for the interface. The pinned Linux bcapture oracle supplies the outputs.
+
+The cases whose names start with `other` read files of other machines: x86 of 64 and 32
+bits, and big-endian A64. The README of objdump's suite tells how they were built.

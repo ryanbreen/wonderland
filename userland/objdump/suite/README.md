@@ -17,7 +17,19 @@ in `dated.a`.
 - `stabs.s` has a few stabs.
 - `isa.s` has one word for each A64 mnemonic, and several for the instructions with the
   most operand forms. The words were picked at random from those that the reference
-  could name, without SVE and SME, of which objdump decodes two groups only.
+  could name, without SVE and SME.
+- `sve.s` has one word for each SVE and SME instruction that the reference can name, with
+  random operands.
+- `isa64.s` and `isa32.s` have x86 instructions of 64 bits and of 32 bits: one or more
+  words for each opcode, prefix, and operand form, picked at random from those that both
+  programs name. The same bytes are also read as 16-bit code.
+
+The files of the `other-code`, `other-big`, and `other-isa` fixtures are for x86 of 64 and
+32 bits and for big-endian A64. `sources/other.sh` built them from `lines.c` and the
+assembler files with the compilers in the image of `tools/bcapture/binutils.Dockerfile`,
+which also has the programs of Debian's binutils-multiarch that read them. The suites of
+nm, size, strip, objcopy, addr2line, elfedit, and readelf use the same results, and
+readelf's has 32-bit Arm too.
 
 The `sources` in `lines.json` are older than the objects, because the reference warns
 about a source file that is newer.

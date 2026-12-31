@@ -225,6 +225,9 @@ fn operand(w: Word, code: &str, out: &mut String) -> Option<()> {
         }
         "x" => write!(out, "{}", base(value)),
         "w" => write!(out, "{}", reg(value, false, true)),
+        // An index that is left out when it is zero.
+        "e" if value == 0 => Ok(()),
+        "e" => write!(out, "[{value}]"),
         "X" => write!(out, "{}", x(value)),
         "W" => write!(out, "{}", reg(value, false, false)),
         "z" if value == 31 => write!(out, "zr"),
@@ -277,8 +280,9 @@ fn operand(w: Word, code: &str, out: &mut String) -> Option<()> {
                 ),
             }
         }
-        "Y" => match (value, &more[1..]) {
-            (31, "") => Ok(()),
+        // The register beside a vector of addresses is left out when it is zero.
+        "y" if value == 31 => Ok(()),
+        "Y" | "y" => match (value, &more[1..]) {
             (_, "") => write!(out, ", {}", x(value)),
             (_, shift) => write!(out, ", {}, {shift}", x(value)),
         },
@@ -295,7 +299,7 @@ fn operand(w: Word, code: &str, out: &mut String) -> Option<()> {
                 29 => write!(out, ", mul4"),
                 30 => write!(out, ", mul3"),
                 31 => write!(out, ", all"),
-                _ => write!(out, ", #0x{value:x}"),
+                _ => write!(out, ", #{value}"),
             };
             match times {
                 1 => Ok(()),
