@@ -12,7 +12,7 @@ const ORDER: [u32; 43] = [
     26, 27, 28, 29, 38, 39, 30, 31, 32, 33, 35, 43, 36, 37, 40, 41, 42,
 ];
 /// Those of which each record says how many items they have.
-const COUNTED: [&str; 16] = [
+pub(super) const COUNTED: [&str; 16] = [
     "CPU",
     "intr",
     "serial",
@@ -32,11 +32,61 @@ const COUNTED: [&str; 16] = [
 ];
 /// The version of sysstat whose form this is.
 const VERSION: [u8; 4] = [12, 7, 5, 0];
-const COMMENT: usize = 64;
+/// How a file that was converted says by which version it was: 12.7.5 has 7 and 5 + 1.
+const CONVERTED: u32 = 0x706;
+pub(super) const COMMENT: usize = 64;
+
+/// The start of a file, before the table of its reports.
+pub(super) struct Start<'a> {
+    /// Whether it had another form before.
+    pub converted: bool,
+    /// The version of the program that wrote it first.
+    pub version: [u8; 4],
+    pub time: u64,
+    pub hertz: u64,
+    /// The processors and one, the reports, and the years since 1900.
+    pub numbers: [u32; 3],
+    /// The day, and the months since January.
+    pub date: [u8; 2],
+    /// The kernel, the host, the release, and the machine.
+    pub names: Vec<&'a [u8]>,
+    pub zone: &'a [u8],
+}
+impl Start<'_> {
+    /// The start and the table.
+    pub fn bytes(&self, table: &[Listed]) -> Vec<u8> {
+        let mut out = [&MAGIC[..], &FORMAT.to_le_bytes(), &self.version].concat();
+        // How long the start is, and how many fields of 8, 4, and 8 bytes it has.
+        let converted = if self.converted { CONVERTED } else { 0 };
+        let head = [336, converted, 1, 1, 12];
+        out.extend(head.iter().flat_map(|n| n.to_le_bytes()));
+        out.resize(76, 0);
+        out.extend([self.time, self.hertz].iter().flat_map(|n| n.to_le_bytes()));
+        let fields = [0, 0, 9, 2, 0, 1, 36, 24, 0];
+        let numbers = self.numbers.iter().chain(&fields);
+        out.extend(numbers.flat_map(|n| n.to_le_bytes()));
+        out.extend(self.date);
+        out.push(8);
+        let names = self.names.iter().map(|&name| (65, name));
+        for (room, name) in names.chain([(8, self.zone)]) {
+            let end = out.len() + room;
+            out.extend(&name[..name.len().min(room - 1)]);
+            out.resize(end, 0);
+        }
+        out.resize(76 + 336, 0);
+        for report in table {
+            let (id, magic, size, types) = report.form;
+            let [items, parts] = report.count;
+            let head = [id, magic, items, parts, report.counted.into(), size];
+            out.extend(head.iter().chain(&types).flat_map(|n| n.to_le_bytes()));
+        }
+        out
+    }
+}
 
 /// An item of a report: its fields of 8 and of 4 bytes, and its text by the place of each.
 #[derive(Default)]
-struct Item<'a> {
+pub(super) struct Item<'a> {
     wide: Vec<u64>,
     ints: Vec<u64>,
     text: Vec<(usize, usize, &'a [u8])>,
@@ -66,6 +116,30 @@ impl<'a> Item<'a> {
     fn byte(mut self, at: usize, n: u64) -> Self {
         self.bytes.push((at, n));
         self
+    }
+    /// The number at a place, where those of 4 bytes follow those of 8.
+    pub fn number(&self, n: usize) -> u64 {
+        let number = self.wide.get(n);
+        let number = number.or_else(|| self.ints.get(n - self.wide.len()));
+        number.copied().unwrap_or(0)
+    }
+    /// The first text of an item.
+    pub fn name(&self) -> &'a [u8] {
+        self.text_of(0)
+    }
+    pub fn text_of(&self, n: usize) -> &'a [u8] {
+        self.text.get(n).map_or(&[], |(_, _, text)| text)
+    }
+    pub fn byte_at(&self, at: usize) -> u64 {
+        let found = self.bytes.iter().find(|(place, _)| *place == at);
+        found.map_or(0, |(_, n)| *n)
+    }
+    pub fn same(&self, other: &Item) -> bool {
+        self.wide == other.wide && self.ints == other.ints
+    }
+    /// Whether nothing was counted, as for a processor that is off line.
+    pub fn idle(&self) -> bool {
+        self.wide.iter().chain(&self.ints).all(|&n| n == 0)
     }
     fn bytes(&self, (_, _, size, _): Form) -> Vec<u8> {
         let mut data = Vec::with_capacity(size as usize);
@@ -121,7 +195,7 @@ fn empty<'a>(count: usize) -> Vec<Item<'a>> {
 }
 
 /// What a record is written for.
-struct Sample<'a> {
+pub(super) struct Sample<'a> {
     record: &'a Record,
     /// The processors, those that are off line among them, and all of them together.
     cpus: usize,
@@ -129,7 +203,7 @@ struct Sample<'a> {
     partitions: bool,
 }
 impl<'a> Sample<'a> {
-    fn new(record: &'a Record, partitions: bool) -> Self {
+    pub fn new(record: &'a Record, partitions: bool) -> Self {
         let numbers = lines(record.get(b"stat"))
             .filter_map(|line| words(line).next()?.strip_prefix(b"cpu"))
             .filter_map(|id| parse::<u16>(id).ok());
@@ -173,8 +247,23 @@ impl<'a> Sample<'a> {
         });
         table.collect()
     }
+    /// The name of the disk with these numbers.
+    pub fn disk(&self, numbers: [u64; 2]) -> &'a [u8] {
+        let mut rows = lines(self.get("diskstats")).map(words);
+        let name = rows.find_map(|mut row| {
+            let own = [row.next()?, row.next()?].map(|n| parse(n).ok());
+            row.next().filter(|_| own == numbers.map(Some))
+        });
+        name.unwrap_or_default()
+    }
     /// What the disks that are hardware did together.
     fn transfers(&self) -> [u64; 7] {
+        // A record of a file of sysstat has it.
+        if self.has("io") {
+            let sums = words(self.get("io")).map_while(|n| parse(n).ok());
+            let sums: [u64; 7] = array(&sums.collect::<Vec<_>>());
+            return [0, 1, 2, 4, 5, 3, 6].map(|n| sums[n]);
+        }
         let physical = self.record.fields.get(history::PHYSICAL);
         let disks = self.disks();
         let names: BTreeSet<_> = disks.iter().map(|(_, name, _)| *name).collect();
@@ -234,7 +323,7 @@ impl<'a> Sample<'a> {
     }
     /// The items of a report, those of each processor or state one after the other, and how
     /// many parts each item has.
-    fn items(&self, kind: &str) -> (Vec<Item<'a>>, usize) {
+    pub fn items(&self, kind: &str) -> (Vec<Item<'a>>, usize) {
         if kind == "intr" {
             let items = match self.has("interrupts") {
                 true => self.interrupts(),
@@ -359,7 +448,10 @@ impl<'a> Sample<'a> {
             "paging" => one("vmstat", &|| {
                 Item::wide(&self.numbers("vmstat", &a::PAGING))
             }),
-            "io" => one("diskstats", &|| Item::wide(&self.transfers())),
+            "io" => {
+                let source = if self.has("io") { "io" } else { "diskstats" };
+                one(source, &|| Item::wide(&self.transfers()))
+            }
             "memory" => one("meminfo", &|| {
                 Item::wide(&self.numbers("meminfo", &sysstat::MEMORY))
             }),
@@ -593,7 +685,7 @@ impl Table {
     pub fn of(reports: Vec<Listed>) -> Option<Self> {
         let known = reports.iter().all(|report| {
             let counted = |kind| COUNTED.contains(&kind) == report.counted;
-            report.known().is_some_and(counted)
+            report.same() && report.known().is_some_and(counted)
         });
         // A damaged number of items would take all memory.
         let size = |report: &Listed| {
@@ -609,39 +701,28 @@ impl Table {
     }
     /// The start of a file that this record begins.
     pub fn start(&self, record: &Record, sample: &Record) -> Result<Vec<u8>> {
-        let mut out = [&MAGIC[..], &FORMAT.to_le_bytes(), &VERSION].concat();
-        // How long the start is, and how many fields of 8, 4, and 8 bytes it has.
-        out.extend([336u32, 0, 1, 1, 12].iter().flat_map(|n| n.to_le_bytes()));
-        out.resize(76, 0);
         let local = record
             .time
             .saturating_add_signed(record.offset().unwrap_or(0));
         let date = |form: &str| -> Result<u32> { parse(export::at(local, form)?.as_bytes()) };
-        out.extend([record.time, 100].iter().flat_map(|n| n.to_le_bytes()));
+        let system = record.system().ok_or_else(invalid)?;
+        let zone = record.zone().unwrap_or_default().into_bytes();
         let numbers = [
             Sample::new(sample, false).cpus as u32,
             self.0.len() as u32,
             date("%Y")?.saturating_sub(1900),
         ];
-        let fields = [0, 0, 9, 2, 0, 1, 36, 24, 0];
-        out.extend(numbers.iter().chain(&fields).flat_map(|n| n.to_le_bytes()));
-        out.extend([date("%d")? as u8, date("%m")?.saturating_sub(1) as u8, 8]);
-        let system = record.system().ok_or_else(invalid)?;
-        let zone = record.zone().unwrap_or_default().into_bytes();
-        let names = system.iter().map(|name| (65, name)).chain([(8, &zone)]);
-        for (room, name) in names {
-            let end = out.len() + room;
-            out.extend(&name[..name.len().min(room - 1)]);
-            out.resize(end, 0);
-        }
-        out.resize(76 + 336, 0);
-        for report in &self.0 {
-            let (id, magic, size, types) = report.form;
-            let [items, parts] = report.count;
-            let head = [id, magic, items, parts, report.counted.into(), size];
-            out.extend(head.iter().chain(&types).flat_map(|n| n.to_le_bytes()));
-        }
-        Ok(out)
+        let start = Start {
+            converted: false,
+            version: VERSION,
+            time: record.time,
+            hertz: 100,
+            numbers,
+            date: [date("%d")? as u8, date("%m")?.saturating_sub(1) as u8],
+            names: system.iter().map(Vec::as_slice).collect(),
+            zone: &zone,
+        };
+        Ok(start.bytes(&self.0))
     }
     /// A record: a sample, a comment, or a restart.
     pub fn record(&self, record: &Record, partitions: bool) -> Result<Vec<u8>> {

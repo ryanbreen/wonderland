@@ -21,6 +21,8 @@ mod disk;
 mod export;
 mod history;
 mod look;
+mod old;
+mod raw;
 mod report;
 mod sar;
 mod source;
@@ -293,10 +295,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
     match result {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
-            if let Some(f) = e
-                .get_ref()
-                .and_then(|v| v.downcast_ref::<history::FileError>())
-            {
+            if let Some(f) = history::FileError::of(&e) {
                 return f.print();
             }
             bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));

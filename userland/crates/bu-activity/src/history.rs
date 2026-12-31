@@ -41,6 +41,10 @@ pub(super) enum FileError {
     Absent(PathBuf),
     /// Nothing can be added to the file as it is.
     Fixed(PathBuf),
+    /// The file has the form of another version.
+    Old(PathBuf, u16, [u8; 4]),
+    /// No program can bring the file into the form of now.
+    Strange,
 }
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,6 +53,9 @@ impl fmt::Display for FileError {
 }
 impl std::error::Error for FileError {}
 impl FileError {
+    pub fn of(e: &io::Error) -> Option<&Self> {
+        e.get_ref()?.downcast_ref()
+    }
     pub(super) fn print(&self) -> ExitCode {
         let (start, path, end, status) = match self {
             Self::Missing(path) => ("Cannot open ", Some(path), ": No such file or directory", 2),
@@ -59,6 +66,16 @@ impl FileError {
                 (start, Some(path), "", 1)
             }
             Self::Fixed(path) => ("Cannot append data to that file (", Some(path), ")", 1),
+            Self::Strange => ("Cannot convert the format of this file", None, "", 2),
+            Self::Old(path, form, version) => {
+                let _ = Self::Invalid(path.clone()).print();
+                let (path, version) = (path.display(), sysstat::numbers(*version));
+                bu_sys::eprintln!(
+                    "The form {form:#x} of sysstat {version} is not that of now.\n\
+                     This makes a file that can be read:\n\n    sadf -c {path} > {path}.new"
+                );
+                return ExitCode::from(3);
+            }
         };
         let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
         let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
@@ -382,7 +399,11 @@ impl Samples {
             sources: BTreeSet::new(),
         };
         let file = &mut samples.file;
-        if sysstat::begins(io::BufRead::fill_buf(file)?) {
+        let start = io::BufRead::fill_buf(file)?;
+        if sysstat::begins(start) {
+            if let Some((form, version)) = old::version(start) {
+                return Err(io::Error::other(FileError::Old(path.into(), form, version)));
+            }
             let reader = sysstat::Reader::new(file);
             samples.other = Some(reader.map_err(|e| match e.kind() {
                 io::ErrorKind::Other => io::Error::other(format!("{}: {e}", path.display())),
@@ -415,6 +436,18 @@ impl Samples {
             }
         }
         ([start, end], None)
+    }
+    /// What sadf -r -O debug says of a report: how many items the sample has of it, and how
+    /// many the file.
+    pub fn composition(&self, kind: &str, now: &store::Sample) -> String {
+        let of = if kind == "swap" { "memory" } else { kind };
+        let (items, parts) = now.items(of);
+        let here = items.len() / parts;
+        let there = self.other.as_ref().and_then(|other| other.count(of));
+        let there = there.unwrap_or(here);
+        let most = here.max(there);
+        let name = sysstat::name(of);
+        format!("# name; {name}; nr_curr; {here}; nr_alloc; {most}; nr_ini; {there}")
     }
     pub fn read(&mut self) -> Result<Option<Record>> {
         let Some(other) = &mut self.other else {
@@ -457,6 +490,59 @@ impl Samples {
         let asked = |kind: &&str| list.iter().any(|activity| activity.kind == *kind);
         unknown.copied().filter(asked).collect()
     }
+}
+/// Writes a file in the form of now, where its form is another. Files of the older versions of
+/// sysstat change, and so do ours, which only have what sysstat has a place for.
+pub(super) fn convert(path: &Path, hertz: u64, w: &mut impl Write) -> Result<bool> {
+    let failed = |e: io::Error| match e.kind() {
+        io::ErrorKind::UnexpectedEof => io::Error::other(FileError::Torn),
+        io::ErrorKind::InvalidData => failure(path, true),
+        _ => e,
+    };
+    let file = Samples::open(path);
+    let error = file.as_ref().err().and_then(FileError::of);
+    if let Some(FileError::Old(..)) = error {
+        let mut file = io::BufReader::new(fs::File::open(path)?);
+        return old::convert(&mut file, hertz, w)
+            .map_err(failed)
+            .map(|_| true);
+    }
+    let mut file = file?;
+    if file.other.is_some() {
+        return Ok(false);
+    }
+    // The first sample says which reports there are, and it can follow other records.
+    let mut first = vec![];
+    let is_sample = |rec: &Record| rec.fields.contains_key(b"stat".as_slice());
+    while !first.last().is_some_and(is_sample) {
+        match file.read().map_err(failed)? {
+            Some(rec) => first.push(rec),
+            None => break,
+        }
+    }
+    let Some((sample, before)) = first.split_last_mut().filter(|(last, _)| is_sample(last)) else {
+        return Err(io::Error::other("the file has no sample to convert"));
+    };
+    if !store::fits(sample) {
+        let why = "the file is not from Linux, whose counters the form of sysstat has";
+        return Err(io::Error::other(why));
+    }
+    // Older comments and restarts do not say which system they are from.
+    let known = sample.clone();
+    for rec in before.iter_mut() {
+        rec.complete(&known, known.cpus());
+    }
+    let partitions = file.sources.contains("filesystems");
+    let table = store::Table::new(sample, &every(), partitions);
+    w.write_all(&table.start(before.first().unwrap_or(sample), sample)?)?;
+    for rec in &first {
+        w.write_all(&table.record(rec, partitions)?)?;
+    }
+    while let Some(mut rec) = file.read().map_err(failed)? {
+        rec.complete(&known, known.cpus());
+        w.write_all(&table.record(&rec, partitions)?)?;
+    }
+    Ok(true)
 }
 fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
     w.write_all(MAGIC)?;
@@ -583,12 +669,16 @@ impl Form {
     /// The form of a file that is there, and the year and the month that it is of.
     pub fn read(file: &mut impl Read, path: &Path) -> Result<(Self, String)> {
         let mut file = io::BufReader::new(file);
-        if !sysstat::begins(io::BufRead::fill_buf(&mut file)?) {
+        let start = io::BufRead::fill_buf(&mut file)?;
+        if let Some((form, version)) = old::version(start).filter(|_| sysstat::begins(start)) {
+            return Err(io::Error::other(FileError::Old(path.into(), form, version)));
+        }
+        if !sysstat::begins(start) {
             let (day, flags) = read_header(&mut file)?;
             return Ok((Self::Own(flags), String::from_utf8_lossy(&day[..6]).into()));
         }
         let (month, reports) = sysstat::Reader::new(&mut file)?.reports();
-        let table = store::Table::of(reports);
+        let table = reports.and_then(store::Table::of);
         let table = table.ok_or_else(|| io::Error::other(FileError::Fixed(path.into())))?;
         Ok((Self::Shared(table), month))
     }

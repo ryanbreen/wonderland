@@ -485,7 +485,19 @@ impl Choice {
         ];
         self.busy && LISTS.contains(&activity.kind)
     }
-    fn cpu(&self, id: &[u8]) -> bool {
+    /// Whether the memory has all of its columns.
+    pub fn all_memory(&self) -> bool {
+        self.all_memory || self.every
+    }
+    /// Whether an interrupt is shown, or their `sum`.
+    pub fn interrupt(&self, name: &[u8]) -> bool {
+        match &self.interrupts {
+            Some(list) if list.has(name) => true,
+            _ if self.sum => name == b"sum",
+            list => list.is_none(),
+        }
+    }
+    pub fn cpu(&self, id: &[u8]) -> bool {
         match &self.cpus {
             Some(cpus) => cpus.has(id),
             None => self.every || id == b"all",
@@ -1074,12 +1086,7 @@ fn processors(i: &Interval) -> Vec<Row> {
     rows
 }
 fn interrupts(i: &Interval) -> Vec<Row> {
-    let shown = |name: &[u8]| {
-        i.choice
-            .interrupts
-            .as_ref()
-            .is_none_or(|list| list.has(name))
-    };
+    let shown = |name: &[u8]| i.choice.interrupt(name);
     let [now, old] = i.maps("interrupts");
     let columns = i.interrupt_columns();
     let mut sum = vec![0.; columns.len()];
@@ -1112,7 +1119,7 @@ fn interrupts(i: &Interval) -> Vec<Row> {
             *sum = n.saturating_add(*sum);
         }
         sum.iter_mut().zip(&values).for_each(|(sum, n)| *sum += n);
-        if !i.choice.sum && shown(name) {
+        if shown(name) {
             rows.push(Row::new(name, values));
         }
     }

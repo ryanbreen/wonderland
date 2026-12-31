@@ -108,6 +108,12 @@ pub fn kind(name: &[u8]) -> Option<&'static str> {
     FORMS.iter().find(of).map(|(_, kind, _)| *kind)
 }
 
+/// The original's name of a report, by ours.
+pub fn name(kind: &str) -> &'static str {
+    let found = FORMS.iter().find(|(_, known, _)| *known == kind);
+    found.map_or("unknown", |(.., name)| name)
+}
+
 /// Our reports that a report of a file is for. The swap space is in that of the memory.
 fn shown(kind: &'static str) -> &'static [&'static str] {
     match FORMS.iter().find(|(_, known, _)| *known == kind) {
@@ -125,10 +131,56 @@ pub(super) struct Listed {
     pub counted: bool,
 }
 impl Listed {
-    pub fn known(&self) -> Option<&'static str> {
-        let mut known = FORMS.iter().filter(|(form, ..)| *form == self.form);
-        known.next().map(|(_, kind, _)| *kind)
+    /// The form of now for these items. Another version may have fewer or more fields of
+    /// each kind.
+    fn form(&self) -> Option<&'static (Form, &'static str, &'static str)> {
+        let (id, magic, size, _) = self.form;
+        let mut known = FORMS.iter();
+        let known = known.find(|((of, form, ..), ..)| (*of, *form) == (id, magic))?;
+        // An item has room for its fields.
+        let [a, b, c] = self.form.3.map(u64::from);
+        let whole = size > 0 && 8 * (a + b) + 4 * c <= size.into();
+        whole.then_some(known)
     }
+    pub fn known(&self) -> Option<&'static str> {
+        self.form().map(|(_, kind, _)| *kind)
+    }
+    /// Whether items have just the form of now.
+    pub fn same(&self) -> bool {
+        self.form().is_some_and(|(form, ..)| *form == self.form)
+    }
+    /// Items as they are now: the fields that both have, zeros for others, and the text.
+    fn renew(&self, data: Vec<u8>, now: &Form) -> Vec<u8> {
+        if self.form == *now {
+            return data;
+        }
+        let ends = |[a, b, c]: [u32; 3]| [0, 8 * a, 8 * (a + b), 8 * (a + b) + 4 * c, u32::MAX];
+        let (from, to) = (ends(self.form.3), ends(now.3));
+        let mut out = Vec::new();
+        for old in data.chunks_exact(self.form.2 as usize) {
+            let start = out.len();
+            out.resize(start + now.2 as usize, 0);
+            let item = &mut out[start..];
+            for (from, to) in from.windows(2).zip(to.windows(2)) {
+                let part = |ends: &[u32], len: usize| {
+                    let [start, end] = [ends[0], ends[1]].map(|n| len.min(n as usize));
+                    start..end
+                };
+                let (from, to) = (&old[part(from, old.len())], part(to, item.len()));
+                let len = from.len().min(to.len());
+                item[to][..len].copy_from_slice(&from[..len]);
+            }
+        }
+        out
+    }
+}
+/// A version such as 12.7.5.
+pub(super) fn numbers([major, minor, patch, more]: [u8; 4]) -> String {
+    let more = match more {
+        0 => String::new(),
+        n => format!(".{n}"),
+    };
+    format!("{major}.{minor}.{patch}{more}")
 }
 /// A file, after its start.
 pub(super) struct Reader {
@@ -137,6 +189,11 @@ pub(super) struct Reader {
     /// The time of the start of the file.
     time: u64,
     version: [u8; 4],
+    /// The program that brought the file into this form, where another did.
+    converted: u32,
+    /// How many bytes the head of a record has after its times. The first files of this form
+    /// had 11, which are now 12.
+    tail: u32,
     /// The ticks of the processors' clocks in a second.
     hertz: u64,
     reports: Vec<Listed>,
@@ -150,18 +207,18 @@ pub(super) struct Reader {
     /// The names of the disks by their numbers.
     disks: BTreeMap<[u32; 2], Vec<u8>>,
 }
-fn text(bytes: &[u8]) -> &[u8] {
+pub(super) fn text(bytes: &[u8]) -> &[u8] {
     bytes.split(|&b| b == 0).next().unwrap_or_default()
 }
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
+pub(super) fn u32_at(bytes: &[u8], at: usize) -> u32 {
     let part = bytes.get(at..at + 4).and_then(|part| part.try_into().ok());
     part.map_or(0, u32::from_le_bytes)
 }
-fn u64_at(bytes: &[u8], at: usize) -> u64 {
+pub(super) fn u64_at(bytes: &[u8], at: usize) -> u64 {
     let part = bytes.get(at..at + 8).and_then(|part| part.try_into().ok());
     part.map_or(0, u64::from_le_bytes)
 }
-fn read(r: &mut impl Read, n: usize) -> Result<Vec<u8>> {
+pub(super) fn read(r: &mut impl Read, n: usize) -> Result<Vec<u8>> {
     if n > LIMIT {
         return Err(invalid());
     }
@@ -186,19 +243,21 @@ impl Reader {
             return Err(other("from a machine with another order of bytes"));
         }
         if head[2..4] != FORMAT.to_le_bytes() {
-            return Err(other(
-                "in the form of another version, which sadf -c of a newer sysstat converts",
-            ));
+            return Err(other("in the form of another version"));
         }
         let size = u32_at(&head, 8) as usize;
         let start = read(r, size)?;
         // How many fields of each kind there are, in the start and in the head of a record.
         let forms = [16, 20, 24].map(|at| u32_at(&head, at));
         let counts: [u32; 9] = array::from_fn(|n| u32_at(&start, 28 + 4 * n));
-        if size < 336 || forms != [1, 1, 12] || counts != [0, 0, 9, 2, 0, 1, 36, 24, 0] {
+        let tail = forms[2];
+        // The date and the names follow, one field earlier in the first files of this form.
+        let after = if tail == 11 { 60 } else { 64 };
+        let known = [counts[..5] == [0, 0, 9, 2, 0], counts[6..8] == [36, 24]];
+        if size < 328 || forms[..2] != [1, 1] || !matches!(tail, 11 | 12) || known != [true; 2] {
             return Err(other("in a form that is not known"));
         }
-        if start[66] != 8 {
+        if start[after + 2] != 8 {
             return Err(other("from a machine of 32 bits"));
         }
         let number = u32_at(&start, 20) as usize;
@@ -211,53 +270,52 @@ impl Reader {
                 counted: at(4) != 0,
             }
         });
-        let names = [67, 132, 197, 262].map(|at| text(&start[at..at + 65]));
+        let zone = after + 3 + 4 * 65;
+        let names: Vec<_> = start[after + 3..zone].chunks(65).map(text).collect();
         let time = u64_at(&start, 0);
         // The date of the start is a local one, so a time of day with it says how far ahead
         // of UTC the clock was. The first record gives that time.
-        let (day, month) = (start[64], start[65]);
+        let (day, month) = (start[after], start[after + 1]);
         let year = i64::from(u32_at(&start, 24)) + 1900;
         let date = days(year, i64::from(month) + 1, day.into());
         Ok(Self {
             month: format!("{year:04}{:02}", u16::from(month) + 1),
             time,
             version: array::from_fn(|n| head[4 + n]),
+            converted: u32_at(&head, 12),
+            tail,
             hertz: u64_at(&start, 8),
             reports: reports.collect(),
             system: names.join(&0),
-            zone: text(&start[327..335]).to_vec(),
+            zone: text(&start[zone..size.min(zone + 8)]).to_vec(),
             cpus: u32_at(&start, 16),
             // Of the middle of that day, until a record gives the time of day.
             ahead: (date * 86400 + 43199).saturating_sub_unsigned(time),
             disks: BTreeMap::new(),
         })
     }
-    /// The year and the month of the file, and its reports.
-    pub fn reports(self) -> (String, Vec<Listed>) {
-        (self.month, self.reports)
+    /// The year and the month of the file, and its reports if a record of now can follow.
+    pub fn reports(self) -> (String, Option<Vec<Listed>>) {
+        (self.month, (self.tail == 12).then_some(self.reports))
     }
     /// What sadf -H says of a file, before and after its host and its time.
     pub fn about(&self, path: &Path) -> [String; 2] {
-        let [major, minor, patch, more] = self.version;
-        let more = match more {
-            0 => String::new(),
-            n => format!(".{n}"),
-        };
+        let genuine = if self.converted == 0 { "yes" } else { "no" };
         let start = format!(
-            "System activity data file: {} ({FORMAT:#x})
-File created by sar/sadc from sysstat version {major}.{minor}.{patch}{more}
-Genuine sa datafile: yes (0)
-",
-            path.display()
+            "{}Genuine sa datafile: {genuine} ({:x})\n",
+            created(path, FORMAT, self.version),
+            self.converted
         );
         let mut end = format!(
-            "File composition: (1,1,12),(0,0,9),(2,0,1)
+            "File composition: (1,1,{}),(0,0,9),(2,0,{})
 Size of a long int: 8
 HZ = {}
 Number of activities in file: {}
 Extra structures available: N
 List of activities:
 ",
+            self.tail,
+            self.tail - 11,
             self.hertz,
             self.reports.len()
         );
@@ -272,7 +330,14 @@ List of activities:
                 n => format!("x{n}"),
             };
             let line = format!("{id:02}: [{magic:02x}] {name:<20} {many}:{items:>4}{parts}");
-            let _ = writeln!(end, "{line}\t({a},{b},{c})");
+            let form = match FORMS
+                .iter()
+                .any(|(form, ..)| (form.0, form.1) == (id, magic))
+            {
+                true => "",
+                false => " \t[Unknown format]",
+            };
+            let _ = writeln!(end, "{line}\t({a},{b},{c}){form}");
         }
         [start, end]
     }
@@ -287,6 +352,12 @@ List of activities:
     pub fn has(&self, kind: &str) -> bool {
         let mut known = self.reports.iter().filter_map(Listed::known);
         known.any(|known| shown(known).contains(&kind))
+    }
+    /// How many items of a report the file began with.
+    pub fn count(&self, kind: &str) -> Option<usize> {
+        let mut found = self.reports.iter();
+        let found = found.find(|report| report.known() == Some(kind))?;
+        Some(found.count[0] as usize)
     }
     /// The reports that the file has in a form that is not known here.
     pub fn unknown(&self) -> impl Iterator<Item = &'static &'static str> + '_ {
@@ -307,18 +378,22 @@ List of activities:
         }
         r.read_exact(&mut head[1..])?;
         let [hundredths, time] = [0, 8].map(|at| u64_at(&head, at));
-        let clock = head[21..].iter().fold(0, |sum, &n| sum * 60 + i64::from(n));
+        // What sort of record it is, and the time of day.
+        let kind = if self.tail == 11 { 16 } else { 20 };
+        let clock = head[kind + 1..kind + 4]
+            .iter()
+            .fold(0, |sum, &n| sum * 60 + i64::from(n));
         // The clock says the time of day, and the last record about how far ahead it was.
         let ahead = clock - (time % 86400) as i64;
         let turns = (self.ahead - ahead + 43200).div_euclid(86400);
         self.ahead = ahead + turns * 86400;
         // No file that the original writes here has more after its records.
-        if u32_at(&head, 16) != 0 || self.ahead.abs() > 86400 {
+        if self.tail == 12 && u32_at(&head, 16) != 0 || self.ahead.abs() > 86400 {
             return Err(invalid());
         }
         let mut cpus = self.cpus;
         let mut rec = Record::new(time);
-        match head[20] {
+        match head[kind] {
             1 => {
                 let mut fields = Fields::default();
                 for report in &self.reports {
@@ -330,10 +405,16 @@ List of activities:
                     let all = (items as usize).checked_mul(parts as usize);
                     let all = all.and_then(|all| all.checked_mul(size));
                     let data = read(r, all.ok_or_else(invalid)?)?;
-                    if let Some(kind) = report.known() {
+                    if let Some((form, kind, _)) = report.form() {
+                        let size = form.2 as usize;
+                        let all = (items as usize).saturating_mul(parts as usize);
+                        if all > LIMIT / size {
+                            return Err(invalid());
+                        }
+                        let data = report.renew(data, form);
                         let items = data.chunks_exact(size).map(|data| Item {
                             data,
-                            wide: 8 * (report.form.3[0] + report.form.3[1]) as usize,
+                            wide: 8 * (form.3[0] + form.3[1]) as usize,
                         });
                         fields.report(
                             kind,
@@ -354,7 +435,7 @@ List of activities:
         }
         // A record has a time that a clock can show, and a sample one since the start.
         export::at(time, "%T")?;
-        if head[20] == 1 {
+        if head[kind] == 1 {
             rec.uptime()?;
         }
         // The first is for all of them together.
@@ -362,6 +443,15 @@ List of activities:
         rec.is_from(&self.system, self.ahead, &self.zone, cpus);
         Ok(Some(rec))
     }
+}
+/// The first lines of sadf -H, which a file of another form has alone.
+pub(super) fn created(path: &Path, form: u16, version: [u8; 4]) -> String {
+    let (path, version) = (path.display(), numbers(version));
+    format!(
+        "System activity data file: {path} ({form:#x})
+File created by sar/sadc from sysstat version {version}
+"
+    )
 }
 /// The days from 1970 to a date.
 fn days(year: i64, month: i64, day: i64) -> i64 {

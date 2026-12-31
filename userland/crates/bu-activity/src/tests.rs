@@ -233,7 +233,9 @@ fn a_data_file_is_that_of_the_reference() {
         report::run("sadf", &Args::parse("sadf", words).unwrap(), &mut read).unwrap();
         // The file has only the numbers of a disk, which are nobody's here.
         let read = String::from_utf8(read).unwrap();
-        let read = read.replace("dev259-0", "nvme0n1").replace("dev253-0", "dm-0");
+        let read = read
+            .replace("dev259-0", "nvme0n1")
+            .replace("dev253-0", "dm-0");
         let read = masked(&read);
         let expected = masked(expected);
         let first = (0..read.len().max(expected.len())).find(|&n| read.get(n) != expected.get(n));
@@ -261,6 +263,43 @@ fn a_damaged_data_file_is_refused_or_added_to() {
         if let Ok(mut reader) = sysstat::Reader::new(&mut rest) {
             while let Ok(Some(_)) = reader.read(&mut rest) {}
         }
+    });
+}
+/// The files of a fixture of a suite.
+fn fixture(name: &str) -> Vec<Vec<u8>> {
+    let json = fs::read_to_string(Path::new("../..").join(name)).unwrap();
+    let files = json.split("\"hex\": \"").skip(1);
+    let digit = |b: &u8| char::from(*b).to_digit(16).unwrap() as u8;
+    let bytes = |hex: &str| {
+        let pairs = hex.as_bytes().chunks(2);
+        pairs
+            .map(|pair| 16 * digit(&pair[0]) + digit(&pair[1]))
+            .collect()
+    };
+    files
+        .map(|file| bytes(file.split('"').next().unwrap()))
+        .collect()
+}
+/// The suite of sadf has what these files become. A damaged one gives nothing worse than an
+/// error.
+#[test]
+fn a_damaged_old_file_is_refused_or_converted() {
+    let files = fixture("sadf/suite/fixtures/old.json");
+    assert_eq!(files.len(), 2);
+    for file in &files {
+        let mut out = vec![];
+        old::convert(&mut &file[..], 100, &mut out).unwrap();
+        let mut rest = &out[..];
+        let mut reader = sysstat::Reader::new(&mut rest).unwrap();
+        let mut samples = 0;
+        while let Some(rec) = reader.read(&mut rest).unwrap() {
+            samples += usize::from(!rec.get(b"stat").is_empty());
+        }
+        assert!(samples > 0);
+    }
+    bu_damage::run("sadf-old", 3000, 64 << 20, &files, |bytes| {
+        let mut rest = bytes;
+        let _ = old::convert(&mut rest, 100, &mut io::sink());
     });
 }
 /// What sysstat 12.7.5 (Debian 13) prints when processor 1 comes on line before the last
@@ -1221,13 +1260,7 @@ fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
 /// report of something else.
 #[test]
 fn a_file_of_sysstat_says_what_it_cannot_give() {
-    let json = fs::read_to_string("../../sar/suite/fixtures/sysstat.json").unwrap();
-    let hex = json.split("\"hex\": \"").nth(1).unwrap();
-    let hex = hex.split('"').next().unwrap();
-    let digits = hex.as_bytes().chunks(2);
-    let file: Vec<u8> = digits
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect();
+    let file = fixture("sar/suite/fixtures/sysstat.json").remove(0);
     let dir = scratch("sysstat");
     let path = dir.join("day");
     let report = |args: &[&str], change: &[(usize, u8)]| {
@@ -1249,14 +1282,18 @@ fn a_file_of_sysstat_says_what_it_cannot_give() {
     // after the records.
     let start = 76;
     for (change, why) in [
-        (vec![(0, 0xd5), (1, 0x96)], "order of bytes"),
-        (vec![(2, 0x71)], "another version"),
+        (vec![(0, 0xd5), (1, 0x96), (2, 0x21), (3, 0x75)], "order of bytes"),
         (vec![(start + 66, 4)], "32 bits"),
         (vec![(start + 60, 1)], "not known"),
     ] {
         let error = report(&["-p"], &change).unwrap_err().to_string();
         assert!(error.contains(why), "{error}");
     }
+    let error = report(&["-p"], &[(2, 0x71)]).unwrap_err();
+    assert!(matches!(
+        history::FileError::of(&error),
+        Some(history::FileError::Old(_, 0x2171, [12, 7, 5, 0]))
+    ));
     // The form of the second report, of -w, is a later one. The others are still there.
     let table = start + 336;
     let place = |id: usize| {
