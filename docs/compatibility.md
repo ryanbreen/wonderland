@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 660 installed names stand like this:
+Debian's package can differ. The 661 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 632 | Debian stable's version, in every recorded case |
+| 633 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 660 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 660 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 651 of them have such records,
+expected output, or that read ours back, and its version. 661 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 652 of them have such records,
 from 115 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
@@ -126,7 +126,7 @@ the one that these cases were run from.
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
-| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 7 | `traceroute` |
+| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 10 | `traceroute` |
 | [wtmpdb](https://github.com/thkukuk/wtmpdb/releases) | 0.73.0 | same | wtmpdb 0.73.0-3+deb13u1 | 8 | `last` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 231 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
@@ -161,8 +161,8 @@ the one that these cases were run from.
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
-| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
-| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 168 | `rsync` |
+| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 61 | `tcpdump` |
+| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 175 | `rsync rsync-ssl` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
 | [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
 | [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 39 | `mail mailx` |
@@ -295,6 +295,7 @@ runs.
 | `sulogin` | macOS | 1 | unknown | No record says. |
 | `sysctl` | FreeBSD | 1 | unknown | No record says. |
 | `timeout` | Breenix | 1 | unknown | No record says. |
+| `traceroute` | Breenix | 1 | unknown | No record says. |
 | `uname` | Linux | 2 | unknown | No record says. |
 | `utmpdump` | x86-64 | 1 | util-linux 2.38.1-5+deb12u3 | The original on x86-64, where a record is shorter. |
 | `xzcmp` | FreeBSD | 6 | unknown | The original's output with the system's own name for a pipe. |
@@ -410,7 +411,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 599 names the
+own manuals' options, and `psh` has no original manual. For the other 600 names the
 version is unknown.
 
 | Project | Manual | Commands |

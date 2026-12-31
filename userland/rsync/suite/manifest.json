@@ -207,6 +207,11 @@
     {"id": "served-help", "argv": ["--daemon", "--help"], "source": "manual"},
     {"id": "served-unknown-option", "argv": ["--daemon", "--fish"], "source": "manual"},
     {"id": "served-dparam", "argv": ["--daemon", "--dparam=port"], "source": "manual"},
-    {"id": "served-no-file", "argv": ["--daemon", "--no-detach", "--config=nothing"], "source": "manual"}
+    {"id": "served-no-file", "argv": ["--daemon", "--no-detach", "--config=nothing"], "source": "manual"},
+    {"id": "debug-sender", "argv": ["-a", "--debug=SEND,DELTASUM2,PROTO,NSTR,FILTER", "--exclude=old", "-e", "sh ./over", "src/", "host:copy"], "source": "gnu", "fixture": "project"},
+    {"id": "debug-delete", "argv": ["-ab", "--debug=DEL3,BACKUP", "--delete", "--existing", "--ignore-existing", "src/", "copy"], "source": "gnu", "fixture": "project"},
+    {"id": "debug-off", "argv": ["-avv", "--debug=none,del", "--info=stats0,flist0", "--delete-before", "src/", "copy"], "source": "gnu", "fixture": "project"},
+    {"id": "debug-unknown", "argv": ["-a", "--debug=del,nothing2", "src/", "new"], "source": "gnu", "fixture": "project"},
+    {"id": "copy-as-unknown", "argv": ["-a", "--copy-as=nobody-here:", "-e", "sh ./over", "host:src/", "new"], "source": "gnu", "fixture": "project"}
   ]
 }

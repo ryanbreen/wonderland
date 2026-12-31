@@ -830,6 +830,7 @@ Keys, certificates, digests, and tests of TLS.
 ### rsync
 
 - [`rsync`](rsync.md): Make files the same in two places, and send only what differs
+- [`rsync-ssl`](rsync-ssl.md): Copy files to and from an rsync daemon behind TLS
 
 ### nftables
 

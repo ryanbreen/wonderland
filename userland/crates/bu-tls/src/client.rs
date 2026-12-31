@@ -168,6 +168,9 @@ pub struct Settings<'a> {
     pub unnamed: bool,
     /// Do not tell the server which name it is asked for (RFC 6066 section 3).
     pub silent: bool,
+    /// Ask for records with at most this much data, which is 512, 1024, 2048, or 4096 (RFC 6066
+    /// section 4). A server need not grant it. The caller keeps to it for what it sends.
+    pub fragment: Option<u16>,
     /// How many certificates may come between that of the server and its authority, for one
     /// that these settings trust.
     pub depth: Option<usize>,
@@ -190,6 +193,12 @@ pub struct Settings<'a> {
 }
 pub type Login<'a> = (&'a [u8], &'a [u8]);
 impl Settings<'_> {
+    /// The number that stands for the size of `fragment`.
+    pub(super) fn fragment(&self) -> Option<u8> {
+        let sizes = [512, 1024, 2048, 4096];
+        let at = sizes.iter().position(|size| Some(*size) == self.fragment)?;
+        Some(at as u8 + 1)
+    }
     /// The suites of TLS up to 1.2 to offer.
     pub(super) fn older(&self) -> impl Iterator<Item = &'static Suite> + '_ {
         let older = OLDER.iter().filter(|_| self.oldest <= Version::Tls12);
@@ -227,6 +236,7 @@ impl Default for Settings<'_> {
             revoked: None,
             unnamed: false,
             silent: false,
+            fragment: None,
             depth: None,
             status: false,
             session: None,
@@ -347,6 +357,7 @@ pub struct Client<S: Read + Write> {
     plain: Range<usize>,
     post: Vec<u8>,
     closed: bool,
+    finished: bool,
     failed: bool,
 }
 /// The most records in a row that can carry no data.
@@ -561,7 +572,8 @@ impl<S: Read + Write> Client<S> {
         keys.server.watch.clone_from(&hs.watch);
 
         let offered = settings.protocols;
-        let (protocol, taken) = Self::extensions(stream, hs, &mut keys, offered).await?;
+        let fragment = settings.fragment();
+        let (protocol, taken) = Self::extensions(stream, hs, &mut keys, offered, fragment).await?;
         // A server takes early data only with the ticket that goes with it.
         let sound = ticket.is_some_and(|t| t.suite == suite && t.protocol == protocol);
         ensure(!taken || early.is_some() && sound)?;
@@ -592,7 +604,12 @@ impl<S: Read + Write> Client<S> {
             keys.say(&mut out, &end)?;
             hs.log.extend(end);
         }
-        for own in answers(&mut hs.log, requested.as_ref(), settings.identity, &keys.client)? {
+        for own in answers(
+            &mut hs.log,
+            requested.as_ref(),
+            settings.identity,
+            &keys.client,
+        )? {
             keys.client.say(&mut out, &own)?;
         }
         stream.write_all(&out)?;
@@ -667,6 +684,7 @@ impl<S: Read + Write> Client<S> {
             plain: 0..0,
             post: Vec::new(),
             closed: false,
+            finished: false,
             failed: false,
         }
     }
@@ -677,6 +695,7 @@ impl<S: Read + Write> Client<S> {
         hs: &mut Handshake,
         keys: &mut Schedule,
         offered: &[&[u8]],
+        fragment: Option<u8>,
     ) -> io::Result<(Option<Vec<u8>>, bool)> {
         let ee = hs.next(stream, Some(&mut keys.server), 8).await?;
         let mut body = &ee[4..];
@@ -691,6 +710,7 @@ impl<S: Read + Write> Client<S> {
             seen.push(kind);
             match kind {
                 0 if value.is_empty() => {}
+                1 if fragment.is_some_and(|own| value == [own]) => {}
                 10 => {
                     codes(&mut value)?;
                     ensure(value.is_empty())?;
@@ -724,6 +744,15 @@ impl<S: Read + Write> Client<S> {
     /// still to be sent.
     pub fn early(&self) -> usize {
         self.early
+    }
+    /// Say that no more data follows, and go on with reading (RFC 8446 section 6.1). Nothing can
+    /// be written after this.
+    pub fn finish(&mut self) -> io::Result<()> {
+        if self.finished || self.failed {
+            return Ok(());
+        }
+        self.finished = true;
+        self.tx.send(&mut self.stream, 21, &[1, 0])
     }
     /// End TLS and leave the stream to the caller, which goes on in the clear.
     /// With `first` this side says so before the server does.
@@ -915,7 +944,7 @@ impl<S: Read + Write> Drop for Client<S> {
     /// Say that no more data follows, so the server can tell this end from a
     /// connection that someone cut (RFC 8446 section 6.1).
     fn drop(&mut self) {
-        if self.failed {
+        if self.failed || self.finished {
             return;
         }
         let watch = self.tx.watch.take();
@@ -1020,8 +1049,8 @@ pub(super) fn request(mut body: &[u8]) -> io::Result<Asked> {
             names = authorities(vector(&mut data, 2)?)?;
         }
     }
-    let schemes = schemes
-        .ok_or_else(|| invalid("a certificate request without signature schemes"))?;
+    let schemes =
+        schemes.ok_or_else(|| invalid("a certificate request without signature schemes"))?;
     Ok(Asked {
         kinds: Vec::new(),
         schemes,
@@ -1043,7 +1072,9 @@ impl<S: Read + Write> Read for Client<S> {
 }
 impl<S: Read + Write> Write for Client<S> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        ensure(!self.failed && !self.closed)?;
+        // The end of what the server says ends only that way with TLS 1.3 (section 6.1).
+        let ended = self.closed && self.session.version < Version::Tls13;
+        ensure(!self.failed && !ended && !self.finished)?;
         let n = data.len().min(16384);
         if n > 0 {
             self.failed = true;

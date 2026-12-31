@@ -1,5 +1,6 @@
 //! The address types of socat(1): what each takes, and how it opens.
 use super::{
+    any,
     channel::{Datagram, End, Filter, Peer, Reader, Shut, Way, Writer},
     lex::word,
     log::*,
@@ -78,6 +79,30 @@ pub(super) enum Kind {
     Socks4a,
     Socks5,
     Proxy,
+    Secure,
+    SecureListen,
+    AcceptFd,
+    AnyConnect,
+    AnyListen,
+    AnySend,
+    AnyExchange,
+    AnyReceive,
+    AnyReceiveFrom,
+    VsockConnect,
+    VsockListen,
+    Interface,
+    Tunnel,
+}
+/// What socket(2) makes for an address of IP.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Transport {
+    /// TCP for a stream, and UDP for datagrams.
+    Usual,
+    Sctp,
+    Dccp,
+    UdpLite,
+    /// Packets of a protocol that the last word names by its number.
+    Raw,
 }
 
 pub(super) struct Address {
@@ -85,6 +110,7 @@ pub(super) struct Address {
     pub name: String,
     pub kind: Kind,
     pub family: Option<Family>,
+    pub transport: Transport,
     /// A UNIX name that has no entry in the file system.
     pub hidden: bool,
     pub words: Vec<Vec<u8>>,
@@ -92,21 +118,36 @@ pub(super) struct Address {
 }
 
 const NETWORK: u32 = FD | SOCKET | IP4 | IP6;
-const ANY_FILE: u32 = FD | REG | SOCKET | TERMIOS | IP4 | IP6 | UDP | TCP;
+const ANY_IP: u32 = IP4 | IP6 | UDP | TCP | SCTP | DCCP | UDPLITE;
+const ANY_FILE: u32 = FD | REG | SOCKET | TERMIOS | ANY_IP;
 const PROGRAM: u32 = FD | SOCKET | EXEC | FORK | TERMIOS | PTY;
 
 /// The address types for -h, with what each takes.
 pub(super) const TYPES: &[&str] = &[
     "ABSTRACT-CLIENT:<name>, and -CONNECT, -LISTEN, -RECV, -RECVFROM, and -SENDTO",
+    "ACCEPT-FD:<fdnum>",
     "CREATE:<filename>",
+    "DCCP-CONNECT:<host>:<port> and DCCP-LISTEN:<port>, and DCCP4 and DCCP6",
     "EXEC:<command-line>",
     "FD:<fdnum>",
     "GOPEN:<filename>",
+    "INTERFACE:<interface>",
+    "IP-DATAGRAM:<host>:<protocol>, and IP4 and IP6 for each IP type",
+    "IP-RECV:<protocol>",
+    "IP-RECVFROM:<protocol>",
+    "IP-SENDTO:<host>:<protocol>",
     "OPEN:<filename>",
+    "OPENSSL:<host>:<port>",
+    "OPENSSL-LISTEN:<port>",
     "PIPE[:<filename>]",
     "PROXY:<proxy-server>:<host>:<port>",
     "PTY",
+    "SCTP-CONNECT:<host>:<port> and SCTP-LISTEN:<port>, and SCTP4 and SCTP6",
     "SHELL:<shell-command>",
+    "SOCKET-CONNECT:<domain>:<protocol>:<remote-address>",
+    "SOCKET-DATAGRAM:<domain>:<type>:<protocol>:<remote-address>, and SOCKET-SENDTO",
+    "SOCKET-LISTEN:<domain>:<protocol>:<local-address>",
+    "SOCKET-RECV:<domain>:<type>:<protocol>:<local-address>, and SOCKET-RECVFROM",
     "SOCKETPAIR",
     "SOCKS4:<socks-server>:<host>:<port>, and SOCKS4A",
     "SOCKS5-CONNECT:<socks-server>[:<socks-port>]:<target-host>:<target-port>",
@@ -114,19 +155,24 @@ pub(super) const TYPES: &[&str] = &[
     "SYSTEM:<shell-command>",
     "TCP-CONNECT:<host>:<port>, and TCP4 and TCP6",
     "TCP-LISTEN:<port>, and TCP4 and TCP6",
+    "TUN[:<ip-addr>/<bits>]",
     "UDP-CONNECT:<host>:<port>, and UDP4 and UDP6 for each UDP type",
     "UDP-DATAGRAM:<host>:<port>",
     "UDP-LISTEN:<port>",
     "UDP-RECV:<port>",
     "UDP-RECVFROM:<port>",
     "UDP-SENDTO:<host>:<port>",
+    "UDPLITE-CONNECT:<host>:<port>, and the other types of UDP",
     "UNIX-CLIENT:<filename>, and -CONNECT, -LISTEN, -RECV, -RECVFROM, and -SENDTO",
+    "VSOCK-CONNECT:<cid>:<port>",
+    "VSOCK-LISTEN:<port>",
 ];
 
 struct Type {
     name: String,
     kind: Kind,
     family: Option<Family>,
+    transport: Transport,
     hidden: bool,
     takes: &'static str,
     least: usize,
@@ -143,6 +189,7 @@ fn named(word: &[u8]) -> Option<Type> {
             name: name.to_owned(),
             kind,
             family: None,
+            transport: Transport::Usual,
             hidden: false,
             takes,
             least: count,
@@ -155,6 +202,16 @@ fn named(word: &[u8]) -> Option<Type> {
         most,
         ..plain(name, kind, takes, groups | NETWORK | TCP | CHILD | RETRY)
     };
+    let any = |name: &str, kind, takes: &'static str, groups| {
+        let count = takes.split(':').count();
+        Type {
+            least: count,
+            most: count,
+            ..plain(name, kind, takes, groups | FD | SOCKET)
+        }
+    };
+    const REMOTE: &str = "<domain>:<type>:<protocol>:<remote-address>";
+    const LOCAL: &str = "<domain>:<type>:<protocol>:<local-address>";
     Some(match text {
         "-" | "STDIO" => plain("STDIO", Kind::Stdio, "", ANY_FILE),
         "STDIN" => plain("STDIN", Kind::Stdin, "", ANY_FILE),
@@ -181,6 +238,41 @@ fn named(word: &[u8]) -> Option<Type> {
         "SYSTEM" => plain("SYSTEM", Kind::System, "<shell-command>", PROGRAM),
         "SHELL" => plain("SHELL", Kind::Shell, "<shell-command>", PROGRAM | SHELL),
         "PTY" => plain("PTY", Kind::Pty, "", FD | NAMED | TERMIOS | PTY),
+        "ACCEPT-FD" | "ACCEPT" => any(
+            "ACCEPT-FD",
+            Kind::AcceptFd,
+            "<fdnum>",
+            CHILD | RETRY | RANGE | ANY_IP,
+        ),
+        "INTERFACE" | "IF" => any("INTERFACE", Kind::Interface, "<interface>", INTERFACE),
+        "TUN" => Type {
+            least: 0,
+            ..plain("TUN", Kind::Tunnel, "<ip-addr>/<bits>", FD | OPEN | INTERFACE)
+        },
+        "SOCKET-CONNECT" => any(
+            "SOCKET-CONNECT",
+            Kind::AnyConnect,
+            "<domain>:<protocol>:<remote-address>",
+            CHILD | RETRY,
+        ),
+        "SOCKET-LISTEN" => any(
+            "SOCKET-LISTEN",
+            Kind::AnyListen,
+            "<domain>:<protocol>:<local-address>",
+            LISTEN | CHILD | RETRY | RANGE,
+        ),
+        "SOCKET-SENDTO" => any("SOCKET-SENDTO", Kind::AnySend, REMOTE, 0),
+        "SOCKET-DATAGRAM" => any("SOCKET-DATAGRAM", Kind::AnyExchange, REMOTE, RANGE),
+        "SOCKET-RECV" => any("SOCKET-RECV", Kind::AnyReceive, LOCAL, RANGE),
+        "SOCKET-RECVFROM" => {
+            any("SOCKET-RECVFROM", Kind::AnyReceiveFrom, LOCAL, CHILD | RANGE)
+        }
+        "VSOCK" | "VSOCK-CONNECT" => {
+            any("VSOCK-CONNECT", Kind::VsockConnect, "<cid>:<port>", CHILD | RETRY)
+        }
+        "VSOCK-LISTEN" | "VSOCK-L" => {
+            any("VSOCK-LISTEN", Kind::VsockListen, "<port>", LISTEN | CHILD | RETRY)
+        }
         "SOCKS" | "SOCKS4" => far(
             "SOCKS4",
             Kind::Socks4,
@@ -205,6 +297,13 @@ fn named(word: &[u8]) -> Option<Type> {
             3,
             4,
         ),
+        "OPENSSL" | "OPENSSL-CONNECT" | "SSL" => {
+            far("OPENSSL", Kind::Secure, "<host>:<port>", OPENSSL, 2, 2)
+        }
+        "OPENSSL-LISTEN" | "SSL-LISTEN" | "SSL-L" | "OPENSSL-L" => {
+            let groups = OPENSSL | LISTEN | RANGE;
+            far("OPENSSL-LISTEN", Kind::SecureListen, "<port>", groups, 1, 1)
+        }
         "PROXY" | "PROXY-CONNECT" => far(
             "PROXY",
             Kind::Proxy,
@@ -236,13 +335,20 @@ fn named(word: &[u8]) -> Option<Type> {
                     ..plain(&name, kind, "<filename>", groups)
                 });
             }
-            let (udp, tail) = match text.strip_prefix("UDP") {
-                Some(tail) => (true, tail),
-                None => (
-                    false,
-                    text.strip_prefix("TCP").or(text.strip_prefix("INET"))?,
-                ),
-            };
+            let (label, transport, tail) = [
+                ("UDPLITE", "UDPLITE", Transport::UdpLite),
+                ("UDP", "UDP", Transport::Usual),
+                ("TCP", "TCP", Transport::Usual),
+                ("INET", "TCP", Transport::Usual),
+                ("SCTP", "SCTP", Transport::Sctp),
+                ("DCCP", "DCCP", Transport::Dccp),
+                ("IP", "IP", Transport::Raw),
+            ]
+            .into_iter()
+            .find_map(|(prefix, label, transport)| {
+                Some((label, transport, text.strip_prefix(prefix)?))
+            })?;
+            let udp = matches!(label, "UDP" | "UDPLITE" | "IP");
             let (family, digit, tail) = if let Some(tail) = tail.strip_prefix('4') {
                 (Some(Family::V4), "4", tail)
             } else if let Some(tail) = tail.strip_prefix('6') {
@@ -257,8 +363,18 @@ fn named(word: &[u8]) -> Option<Type> {
                     Some(_) => IP6,
                     None => IP4 | IP6,
                 }
-                | if udp { UDP } else { TCP };
+                | match (transport, udp) {
+                    (Transport::Usual, true) => UDP,
+                    (Transport::Usual, false) => TCP,
+                    (Transport::UdpLite, _) => UDP | UDPLITE,
+                    (Transport::Sctp, _) => SCTP,
+                    (Transport::Dccp, _) => DCCP,
+                    (Transport::Raw, _) => 0,
+                };
+            let raw = transport == Transport::Raw;
             let (tail, kind, groups) = match (tail, udp) {
+                ("" | "-SENDTO" | "-SEND", _) if raw => ("-SENDTO", Kind::Send, base),
+                ("-CONNECT" | "-LISTEN" | "-L", _) if raw => return None,
                 ("" | "-CONNECT", false) => ("-CONNECT", Kind::Connect, base | CHILD | RETRY),
                 ("-LISTEN" | "-L", false) => {
                     let groups = base | LISTEN | CHILD | RETRY | RANGE;
@@ -281,16 +397,18 @@ fn named(word: &[u8]) -> Option<Type> {
             let least = if two { 2 } else { 1 };
             // The original's messages call a connection by the protocol.
             let shown = if tail == "-CONNECT" { "" } else { tail };
+            let takes = match (two, raw) {
+                (true, false) => "<host>:<port>",
+                (true, true) => "<host>:<protocol>",
+                (false, false) => "<port>",
+                (false, true) => "<protocol>",
+            };
             Type {
                 family,
+                transport,
                 least,
                 most: least,
-                ..plain(
-                    &format!("{}{digit}{shown}", if udp { "UDP" } else { "TCP" }),
-                    kind,
-                    if two { "<host>:<port>" } else { "<port>" },
-                    groups,
-                )
+                ..plain(&format!("{label}{digit}{shown}"), kind, takes, groups)
             }
         }
     })
@@ -361,6 +479,7 @@ fn parse(input: &[u8]) -> Result<(Address, &[u8])> {
         name: kind.name,
         kind: kind.kind,
         family: kind.family,
+        transport: kind.transport,
         hidden: kind.hidden,
         words,
         options,
@@ -479,13 +598,25 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         | Kind::Socks4
         | Kind::Socks4a
         | Kind::Socks5
-        | Kind::Proxy => socket::stream(ctx, a, way),
+        | Kind::Proxy
+        | Kind::Secure
+        | Kind::SecureListen => socket::stream(ctx, a, way),
         Kind::UdpConnect
         | Kind::UdpListen
         | Kind::Send
         | Kind::Exchange
         | Kind::Receive
         | Kind::ReceiveFrom => socket::datagram(ctx, a, way),
+        Kind::AcceptFd
+        | Kind::AnyConnect
+        | Kind::AnyListen
+        | Kind::VsockConnect
+        | Kind::VsockListen => any::stream(ctx, a, way),
+        Kind::AnySend | Kind::AnyExchange | Kind::AnyReceive | Kind::AnyReceiveFrom => {
+            any::datagram(ctx, a, way)
+        }
+        Kind::Interface => any::interface(ctx, a, way),
+        Kind::Tunnel => any::tunnel(ctx, a, way),
         Kind::UnixConnect
         | Kind::UnixListen
         | Kind::UnixClient

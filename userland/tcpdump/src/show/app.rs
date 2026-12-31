@@ -215,6 +215,20 @@ impl Show {
         }
     }
 
+    /// Kerberos (RFC 4120 section 5.10) as far as its first byte, the tag of a request for a
+    /// first or a further ticket or of its answer. Version 4 starts with its number.
+    pub(super) fn kerberos(&mut self, p: Part<'_>) -> Done {
+        self.proto = "kerberos";
+        self.o.s("kerberos");
+        match p.u8(0)? {
+            0x6a..=0x6d => self.o.s(" v5"),
+            version @ 1..=4 => say!(self, " v{version}"),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The facility and the severity of a message (RFC 5424 section 6.2.1).
     pub(super) fn syslog(&mut self, p: Part<'_>) -> Done {
         self.proto = "syslog";
         if p.u8(0)? != b'<' {
