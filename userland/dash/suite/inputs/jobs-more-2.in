@@ -23,7 +23,7 @@ false & true & wait %1; echo $?; wait %2 %1; echo $?; wait %+ ; echo $?
 echo a & echo b; wait
 %%
 echo a &
-echo b; wait; echo a & wait; { echo c & } ; wait; (echo d &) ; sleep 0.1
+wait; echo b; echo a & wait; { echo c & } ; wait; (echo d &) ; sleep 0.1
 %%
 echo a &&
 

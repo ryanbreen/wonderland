@@ -700,6 +700,13 @@ impl Traps {
         })
     }
 
+    /// Whether no signal waits.
+    #[inline]
+    pub fn has_none(&self) -> bool {
+        let new = |&number: &i32| caught(number) != self.states[number as usize].seen;
+        !self.numbers.iter().any(new)
+    }
+
     /// The next signal that was caught and not yet acted on.
     fn take(&mut self) -> Option<i32> {
         let number = self.pending().next()?;

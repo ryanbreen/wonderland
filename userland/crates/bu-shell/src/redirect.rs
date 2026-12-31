@@ -407,30 +407,40 @@ impl Shell {
     /// shells, so that a program can seek in it. In dash, and where no file can be, a process
     /// writes it to a pipe.
     fn here_document(&mut self, text: &Bytes) -> io::Result<File> {
-        if text.len() > PIPE_ROOM {
-            let file = (!self.dash).then(|| nameless_file(text));
-            return match file {
-                Some(Ok(file)) => Ok(file),
-                _ => self.feed(text),
-            };
+        if text.len() > PIPE_ROOM && !self.dash {
+            if let Ok(file) = nameless_file(text) {
+                return Ok(file);
+            }
         }
         let (reader, mut writer) = io::pipe()?;
-        writer.write_all(text)?;
-        Ok(File::from(OwnedFd::from(reader)))
-    }
-
-    /// The end of a pipe that a process of its own writes the text to. It ends with the last
-    /// reader, and nobody has to wait for it.
-    fn feed(&mut self, text: &Bytes) -> io::Result<File> {
-        let (reader, writer) = io::pipe()?;
+        if text.len() <= PIPE_ROOM {
+            writer.write_all(text)?;
+            return Ok(File::from(OwnedFd::from(reader)));
+        }
+        // Most pipes have room for more than that. A process of its own writes the rest. It ends
+        // with the last reader, and nobody has to wait for it.
+        bu_sys::nonblocking(writer.as_fd())?;
+        let mut rest = &text[..];
+        while !rest.is_empty() {
+            match writer.write(rest) {
+                Ok(count) => rest = &rest[count..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+        if rest.is_empty() {
+            return Ok(File::from(OwnedFd::from(reader)));
+        }
         let started = self.start_apart(false, |_| {
             // It holds nothing that a reader could wait for. No handle of a number closes it
             // later, because the process ends here.
             let _ = sys::replace(writer.as_raw_fd(), 1);
             [0, 2].into_iter().for_each(sys::close);
             let _ = bu_sys::accounts::session::close_from(3);
+            sys::wait_again(1);
             // This fails if the reader ends early.
-            let _ = crate::shell::write_all(1, text);
+            let _ = crate::shell::write_all(1, rest);
             sys::leave(0)
         });
         match started {

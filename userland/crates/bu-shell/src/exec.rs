@@ -480,8 +480,11 @@ impl Shell {
     }
 
     fn check_signals(&mut self) -> Flow {
+        if !self.traps.handles_any() || !self.bash && self.traps.has_none() {
+            return Ok(());
+        }
         let waits = self.dash && self.trapped.is_some() && self.traps.is_calm();
-        if self.traps.handles_any() && !waits {
+        if !waits {
             self.run_traps()?;
         }
         Ok(())
