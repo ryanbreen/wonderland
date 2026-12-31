@@ -356,7 +356,11 @@ impl Shown<'_> {
             }
         }
     }
-    fn process(pid: u64) -> String {
+    fn process(&self, pid: u64) -> String {
+        // The numbers of another system are not those of this one.
+        if self.o.far() {
+            return String::new();
+        }
         let proc = bu_proc::Proc::new("/");
         let stat = u32::try_from(pid).ok().and_then(|pid| proc.stat(pid).ok());
         stat.map_or(String::new(), |stat| {
@@ -635,7 +639,7 @@ impl Shown<'_> {
         let main = own.number("MainPID").filter(|&pid| pid > 0);
         let control = own.number("ControlPID").filter(|&pid| pid > 0);
         if let Some(pid) = main {
-            self.add("Main PID", format!("{pid}{}", Self::process(pid)));
+            self.add("Main PID", format!("{pid}{}", self.process(pid)));
         } else if let Some(pid) = own.number("ExecMainPID").filter(|&pid| pid > 0) {
             let code = number("ExecMainCode").unwrap_or(0);
             let status = number("ExecMainStatus").unwrap_or(0);
@@ -644,7 +648,7 @@ impl Shown<'_> {
             }
         }
         if let Some(pid) = control {
-            self.add("Cntrl PID", format!("{pid}{}", Self::process(pid)));
+            self.add("Cntrl PID", format!("{pid}{}", self.process(pid)));
         }
         let text = own.text("StatusText");
         if !text.is_empty() {

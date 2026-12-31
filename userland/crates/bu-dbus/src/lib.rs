@@ -19,8 +19,10 @@ use std::{
 };
 
 mod link;
+pub mod place;
 mod wire;
 pub use link::{booted, Link, Properties};
+pub use place::Place;
 pub use wire::{valid_path, valid_signature, Kind, Message, Value, Wrong, INTERACTIVE, NO_START};
 
 pub const BUS: &str = "org.freedesktop.DBus";
@@ -292,7 +294,12 @@ impl Bus {
 
     /// A bus at the other end of a stream, and a name there.
     pub fn over(stream: UnixStream) -> Result<Self> {
-        let mut bus = Self::open(stream)?;
+        Self::over_as(stream, bu_sys::user_ids().1)
+    }
+
+    /// The same for a stream that a process of another user has opened.
+    pub fn over_as(stream: UnixStream, uid: u32) -> Result<Self> {
+        let mut bus = Self::open_as(stream, uid)?;
         bus.hello()?;
         Ok(bus)
     }
@@ -306,6 +313,10 @@ impl Bus {
 
     /// Log in over a stream, as the user who runs this.
     pub fn open(stream: UnixStream) -> Result<Self> {
+        Self::open_as(stream, bu_sys::user_ids().1)
+    }
+
+    fn open_as(stream: UnixStream, uid: u32) -> Result<Self> {
         let mut bus = Self {
             stream,
             serial: 0,
@@ -317,8 +328,11 @@ impl Bus {
             timeout: wanted().unwrap_or(Duration::from_secs(90)),
             interactive: false,
         };
-        let uid = bu_sys::user_ids().1.to_string();
-        let hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
+        let hex: String = uid
+            .to_string()
+            .bytes()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         // The end of the login goes along. The service manager without a bus can overlook a call
         // that comes right behind it, and there is only one way to log in anyway.
         let hello = format!("\0AUTH EXTERNAL {hex}\r\nBEGIN\r\n");

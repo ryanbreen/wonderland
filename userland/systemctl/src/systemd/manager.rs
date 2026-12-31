@@ -6,7 +6,7 @@ use super::{
 };
 use crate::safe;
 pub use bu_dbus::Properties;
-use bu_dbus::{told, Bus, Error, Link, Object, Value, Watch};
+use bu_dbus::{place, told, Bus, Error, Link, Object, Place, Value, Watch};
 use std::{
     collections::HashMap,
     path::Path,
@@ -71,8 +71,8 @@ fn scope(user: bool) -> &'static str {
 impl Manager {
     /// The manager that the options mean.
     pub fn open(o: &Options) -> Did<Self> {
-        if let Some(host) = o.host() {
-            return Self::far(host, o.user());
+        if let super::Machine::Far(place) = &o.place.machine {
+            return Self::at(place, o.user());
         }
         if o.breenix() {
             return Ok(Self {
@@ -139,20 +139,61 @@ impl Manager {
         }
     }
 
-    /// The manager of another machine, over ssh(1).
-    fn far(host: &str, user: bool) -> Did<Self> {
-        match Link::far(host, user) {
-            Ok(link) => Ok(Self {
-                side: Side::Bus(Box::new(link)),
-                user,
-                alone: false,
-            }),
-            Err(e) => fail(format!(
-                "Failed to connect to {} scope bus via remote transport: {}",
+    /// The manager of another machine, over ssh(1), or that of a container or a capsule.
+    fn at(place: &Place, user: bool) -> Did<Self> {
+        let way = match place {
+            Place::Host(_) => "remote",
+            Place::Machine(_) => "machine",
+            Place::Capsule(_) => "capsule",
+            Place::Here => "local",
+        };
+        Self::reach(place, user).or_else(|e| {
+            fail(format!(
+                "Failed to connect to {} scope bus via {way} transport: {}",
                 scope(user),
                 safe(&e.to_string())
-            )),
+            ))
+        })
+    }
+
+    fn reach(place: &Place, user: bool) -> bu_dbus::Result<Self> {
+        let link = match place {
+            Place::Host(host) => Link::far(host, user)?,
+            Place::Machine(name) => Link::near(place::inside(name, user)?),
+            Place::Capsule(name) => Link::near(place::capsule(name)?),
+            Place::Here => Link::near(Bus::system()?),
+        };
+        Ok(Self {
+            side: Side::Bus(Box::new(link)),
+            user,
+            alone: matches!(place, Place::Capsule(_)),
+        })
+    }
+
+    /// The containers that systemd-machined(8) knows, each with its manager if that can be asked. Without that service
+    /// there are none.
+    pub fn containers(o: &Options) -> Vec<(String, bu_dbus::Result<Self>)> {
+        let names = o.here() && !o.breenix() && super::booted();
+        let names = names.then(|| Bus::system().and_then(|mut bus| place::machines(&mut bus)));
+        let names = names.and_then(Result::ok).unwrap_or_default();
+        let manager = |name: String| {
+            let found = Self::reach(&Place::Machine(name.clone()), o.user());
+            (name, found)
+        };
+        names.into_iter().map(manager).collect()
+    }
+
+    /// The manager that the options mean, and with --recursive those of the containers. Each has what comes before the
+    /// names of its units.
+    pub fn all(o: &Options) -> Did<Vec<(String, Self)>> {
+        let mut all = vec![(String::new(), Self::open(o)?)];
+        for (name, found) in o.recursive.then(|| Self::containers(o)).unwrap_or_default() {
+            match found {
+                Ok(manager) => all.push((name + ":", manager)),
+                Err(e) => bu_sys::eprintln!("{name} is left out: {}", safe(&e.to_string())),
+            }
         }
+        Ok(all)
     }
 
     /// Whether this is Breenix's init.

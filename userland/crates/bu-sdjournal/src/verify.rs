@@ -11,6 +11,29 @@ struct Data {
     users: u64,
 }
 
+/// Whether a message can have this hash. A field that a program sent more than once is in the message once, and in the hash
+/// as often as it was sent: so any of them may be missing from it.
+fn repeated(difference: u64, hashes: &[u64]) -> bool {
+    let mut basis = [0u64; 64];
+    let reduce = |mut value: u64, basis: &[u64; 64]| {
+        while value != 0 {
+            let top = basis[value.ilog2() as usize];
+            if top == 0 {
+                break;
+            }
+            value ^= top;
+        }
+        value
+    };
+    for &hash in hashes {
+        let left = reduce(hash, &basis);
+        if left != 0 {
+            basis[left.ilog2() as usize] = left;
+        }
+    }
+    reduce(difference, &basis) == 0
+}
+
 /// What is wrong with a file, and where. None if it is whole.
 pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut data: HashMap<u64, Data> = HashMap::new();
@@ -35,7 +58,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             },
             ENTRY => file.entry(at).map(|entry| {
                 entries.push(at);
-                let mut hash = 0;
+                let mut hashes = Vec::with_capacity(entry.items.len());
                 for item in &entry.items {
                     let Some(data) = data.get_mut(item) else {
                         return Some(format!(
@@ -43,14 +66,15 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
                         ));
                     };
                     data.users += 1;
-                    hash ^= data.hash;
+                    hashes.push(data.hash);
                 }
+                let hash = hashes.iter().fold(0, |all, hash| all ^ hash);
                 let before = std::mem::replace(&mut number, entry.number);
                 if entry.number <= before {
                     Some("the numbers of the messages do not go up".into())
                 } else if entry.real == 0 || entry.boot == [0; 16] {
                     Some("a message has no time or no start of the system".into())
-                } else if hash != entry.hash {
+                } else if hash != entry.hash && !repeated(hash ^ entry.hash, &hashes) {
                     Some("a message's hash is not that of its fields".into())
                 } else {
                     None
@@ -117,4 +141,18 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         }
     }
     Ok(None)
+}
+
+#[test]
+fn a_field_sent_twice_is_in_the_hash_twice() {
+    let hashes = [
+        0xdead_beef_0123_4567,
+        0x1357_9bdf_2468_ace0,
+        0x0f0f_1234_5678_9abc,
+    ];
+    assert!(repeated(0, &hashes));
+    assert!(repeated(hashes[1], &hashes));
+    assert!(repeated(hashes[0] ^ hashes[2], &hashes));
+    assert!(!repeated(hashes[1] ^ 1, &hashes));
+    assert!(!repeated(1, &[]));
 }

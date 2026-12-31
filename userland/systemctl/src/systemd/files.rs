@@ -687,7 +687,7 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
         };
         let asked = manager.is_init();
         // The manager does not tell this with a list. The files of this system do.
-        let units = o.here().then(|| Units::new(None, o.place.scope).ok());
+        let units = (o.here() || o.capsule()).then(|| Units::new(None, o.place.scope).ok());
         let units = units.flatten();
         let presets = units.as_ref().map(Units::presets);
         for row in rows.first().map(Value::items).unwrap_or_default() {

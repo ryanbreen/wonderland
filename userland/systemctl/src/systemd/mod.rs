@@ -2,6 +2,7 @@
 //! org.freedesktop.systemd1(5), and with the unit files alone where it does not. On Breenix, init
 //! is the service manager, and takes requests on a socket of its own.
 use crate::{safe, NAME};
+use bu_dbus::Place as At;
 use bu_opt::{Arg, Spec};
 use bu_unit::Scope;
 use std::{
@@ -73,8 +74,8 @@ enum Machine {
     /// The one that this runs in, or its files if no systemd runs there.
     #[default]
     This,
-    /// Another one, over ssh: --host.
-    Far(String),
+    /// Another one, or a part of this one, with a bus of its own: --host, --machine, and --capsule.
+    Far(At),
     /// The files below another root alone: --root.
     Root(PathBuf),
 }
@@ -88,12 +89,22 @@ struct Place {
 }
 
 impl Options {
-    /// The machine at the other end of ssh.
+    /// What the lists call the system, if it is not this one.
     fn host(&self) -> Option<&str> {
         match &self.place.machine {
-            Machine::Far(host) => Some(host),
+            Machine::Far(At::Host(name) | At::Capsule(name)) => Some(name),
+            Machine::Far(At::Machine(name)) => {
+                bu_dbus::place::machine(name).and_then(|(_, name)| name)
+            }
             _ => None,
         }
+    }
+    /// Whether the files and the processes are those of another system, and not of this one.
+    fn far(&self) -> bool {
+        self.host().is_some() && !self.capsule()
+    }
+    fn capsule(&self) -> bool {
+        matches!(self.place.machine, Machine::Far(At::Capsule(_)))
     }
     /// The root with the files that are worked on, if it is not the one of this system.
     fn root(&self) -> Option<&Path> {
@@ -231,7 +242,7 @@ impl Options {
 
     /// Refuses what a verb cannot do at this place.
     fn allow(&self, verb: &str, on: On, words: &[&str]) -> Did<()> {
-        let far = self.host().is_some();
+        let far = self.far();
         if far && self.global() {
             return fail("Cannot access user instance remotely.");
         }
@@ -272,6 +283,7 @@ pub struct Options {
     plain: bool,
     legend: Option<bool>,
     stamp: Stamp,
+    recursive: bool,
     now: bool,
     no_block: bool,
     wait: bool,
@@ -394,7 +406,7 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
         pager: true,
         ..Options::default()
     };
-    let (mut host, mut root) = (None, None);
+    let (mut far, mut root) = (None, None);
     for option in &parsed.options {
         let value = option.value.unwrap_or_default().to_string_lossy();
         let value = &*value;
@@ -495,13 +507,16 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
             "user" => o.place.scope = Scope::User,
             "system" => o.place.scope = Scope::System,
             "global" => o.place.scope = Scope::Global,
-            "host" => host = own(),
-            "machine" | "capsule" | "recursive" => {
-                return fail(format!(
-                    "{NAME}: no --{}: use --host, or run systemctl in the container",
-                    option.name
-                ))
+            "host" => far = own().map(At::Host),
+            "machine" => far = own().map(At::Machine),
+            "capsule" if !bu_dbus::place::valid(value) => {
+                return fail(format!("Invalid capsule name: {}", safe(value)))
             }
+            "capsule" => {
+                far = own().map(At::Capsule);
+                o.place.scope = Scope::User;
+            }
+            "recursive" => o.recursive = true,
             "image" | "image-policy" => {
                 return fail(format!(
                     "{NAME}: no --{}: mount the image, and use --root",
@@ -580,11 +595,18 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
         }
     }
     let root = root.filter(|root| !root.as_os_str().is_empty());
-    o.place.machine = match (host, root) {
+    let here = |far: &At| match far {
+        At::Machine(name) => bu_dbus::place::machine(name) == Some((None, None)),
+        _ => false,
+    };
+    o.place.machine = match (far.filter(|far| !here(far)), root) {
         (Some(_), Some(_)) => {
-            return fail("--host= and --root= name two systems, and a command works on one.")
+            return fail("--host=, --machine=, --capsule=, and --root= name two systems, and a command works on one.")
         }
-        (Some(host), None) => Machine::Far(host),
+        (Some(At::Capsule(_)), None) if o.place.scope != Scope::User => {
+            return fail("Cannot access system instance with --capsule=/-C.")
+        }
+        (Some(far), None) => Machine::Far(far),
         (None, Some(root)) => Machine::Root(root),
         (None, None) => Machine::This,
     };

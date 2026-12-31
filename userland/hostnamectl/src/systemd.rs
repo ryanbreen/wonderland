@@ -1,6 +1,6 @@
 //! hostnamectl over D-Bus, by org.freedesktop.hostname1(5), where systemd runs.
 use crate::{good, layout, sign, simple, NAMES};
-use bu_dbus::{Error, Link, Object, Properties, Value};
+use bu_dbus::{Error, Link, Object, Place, Properties, Value};
 use bu_opt::{Arg, Spec};
 use bu_service::{length, safe, Program};
 use bu_time::{Timestamp, Zone};
@@ -29,6 +29,7 @@ Show and set the name of the machine, and what it is.
   -j                   --json=pretty on a terminal, else --json=short
       --no-ask-password  do not ask for a password
   -H, --host=HOST      do it on another machine, over ssh(1)
+  -M, --machine=NAME   do it in a container that systemd-machined(8) knows
   -h, --help
       --version
 ";
@@ -45,13 +46,11 @@ const PROGRAM: Program = Program {
         Spec::short_only("j", 'j'),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("host", Some('H'), Arg::Required),
+        Spec::new("machine", Some('M'), Arg::Required),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[(
-        Spec::new("machine", Some('M'), Arg::Required),
-        "use --host, or run hostnamectl in the container",
-    )],
+    foreign: &[],
     refused: &[],
     verbs: &[
         ("status", 0, 0),
@@ -101,7 +100,8 @@ pub fn main(args: &[OsString]) -> ExitCode {
 
 fn run(args: &[OsString]) -> Result<(), ExitCode> {
     let line = PROGRAM.read(args)?;
-    let (mut names, mut json, mut ask, mut host) = ([false; 3], None, true, None);
+    let (mut names, mut json, mut ask) = ([false; 3], None, true);
+    let mut place = Place::Here;
     for (name, value) in &line.options {
         match *name {
             "static" => names[0] = true,
@@ -110,11 +110,12 @@ fn run(args: &[OsString]) -> Result<(), ExitCode> {
             "j" => json = Some(io::stdout().is_terminal()),
             "json" => json = crate::form(&value.to_string_lossy())?,
             "no-ask-password" => ask = false,
-            "host" => host = Some(value.to_string_lossy()),
+            "host" => place = Place::Host(value.to_string_lossy().into_owned()),
+            "machine" => place = Place::Machine(value.to_string_lossy().into_owned()),
             _ => {}
         }
     }
-    let mut link = match Link::system(host.as_deref()) {
+    let mut link = match Link::system(&place) {
         Ok(link) => link,
         Err(why) => {
             why.lines()
@@ -147,7 +148,7 @@ fn run(args: &[OsString]) -> Result<(), ExitCode> {
             return describe(&mut link, pretty);
         }
         if own.is_none() {
-            return status(&mut link, host.is_none());
+            return status(&mut link, place == Place::Here);
         }
     }
     let (_, property) = NAMES[own.unwrap_or(1)];

@@ -77,10 +77,11 @@ Which journal:
   -D, --directory=DIR      the files in this folder
   -i, --file=PATTERN       these files
       --root=DIR           the journal of the system below DIR
+  -M, --machine=NAME       that of a container, for root
   -h, --help
       --version
 
 Refused:
       --setup-keys, --interval=TIME, --force, --verify-key=KEY  there are no seals here
-  -M, --machine=NAME, --image=FILE, --image-policy=TEXT  use -D, or --root
+      --image=FILE, --image-policy=TEXT  mount the image, and use --root
 ";

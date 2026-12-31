@@ -136,7 +136,7 @@ pub fn vacuum(limits: &Limits, (old, others): (Vec<Old>, u64), folder: &Path, qu
         if !(many || big || late) {
             break;
         }
-        let shown = crate::safe(&old.path.display().to_string());
+        let shown = super::shown(&old.path);
         size -= old.size;
         count -= 1;
         match fs::remove_file(&old.path) {
@@ -155,7 +155,7 @@ pub fn vacuum(limits: &Limits, (old, others): (Vec<Old>, u64), folder: &Path, qu
         }
     }
     if !quiet {
-        let folder = crate::safe(&folder.display().to_string());
+        let folder = super::shown(folder);
         let size = bu_table::size(freed);
         bu_sys::eprintln!("Vacuuming done, freed {size} of archived journals from {folder}.");
     }

@@ -189,7 +189,7 @@ pub fn usage(journal: &mut Journal) -> u8 {
 pub fn verify(journal: &mut Journal) -> u8 {
     let mut status = 0;
     for file in journal.files() {
-        let path = safe(&file.path.display().to_string());
+        let path = super::shown(&file.path);
         match check(file) {
             Ok(None) => bu_sys::eprintln!("PASS: {path}"),
             Ok(Some((at, text))) => {
@@ -252,7 +252,7 @@ pub fn header(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
             _ => "UNKNOWN",
         };
         let mut lines = vec![
-            ("File path", safe(&file.path.display().to_string())),
+            ("File path", super::shown(&file.path)),
             ("File ID", hex(&header.file)),
             ("Machine ID", hex(&header.machine)),
             ("Boot ID", hex(&header.tail_boot)),

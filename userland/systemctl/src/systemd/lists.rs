@@ -269,16 +269,21 @@ fn dash(text: String) -> String {
 }
 
 pub fn units(o: &Options, words: &[&str]) -> Did<u8> {
-    let mut manager = Manager::open(o)?;
-    let patterns: Vec<_> = if o.with_dependencies {
-        let names = manager.names(o, words, "service")?;
-        manager.with_dependencies(o, names)?
-    } else {
-        words.iter().map(|&word| word.to_owned()).collect()
-    };
-    let mut found = manager.units(&o.states, &patterns)?;
-    found.retain(|row| shown(o, row));
-    found.sort_by(order);
+    let mut found = Vec::new();
+    for (within, mut manager) in Manager::all(o)? {
+        let patterns: Vec<_> = if o.with_dependencies {
+            let names = manager.names(o, words, "service")?;
+            manager.with_dependencies(o, names)?
+        } else {
+            words.iter().map(|&word| word.to_owned()).collect()
+        };
+        let mut rows = manager.units(&o.states, &patterns)?;
+        rows.retain(|row| shown(o, row));
+        rows.sort_by(order);
+        rows.iter_mut()
+            .for_each(|row| row.name.insert_str(0, &within));
+        found.extend(rows);
+    }
     let jobs = found.iter().any(|row| row.job > 0);
     if json(o) {
         let row = |row: &Row| {
@@ -415,17 +420,30 @@ fn fit(o: &Options, rows: &mut [Vec<String>], heads: &[&str], edge: usize) {
     }
 }
 
-/// The units of one type with their properties, for the lists of what they do.
-fn typed(o: &Options, words: &[&str], kind: &str) -> Did<(Manager, Vec<Row>)> {
-    let mut manager = Manager::open(o)?;
+/// A unit for the lists of what they do: its name there, its properties, and which manager has it.
+type Unit = (String, super::manager::Properties, usize);
+
+/// The units of one type.
+fn typed(o: &Options, words: &[&str], kind: &str) -> Did<(Vec<Manager>, Vec<Unit>)> {
     let meant = words.iter().map(|&word| match super::is_glob(word) {
         true => word.to_owned(),
         false => super::meant(o, word, kind),
     });
-    let mut found = manager.units(&o.states, &meant.collect::<Vec<_>>())?;
-    found.retain(|row| row.kind() == kind && shown(o, row));
-    found.sort_by(order);
-    Ok((manager, found))
+    let meant = meant.collect::<Vec<_>>();
+    let mut managers = Vec::new();
+    let mut found = Vec::new();
+    for (within, mut manager) in Manager::all(o)? {
+        let mut rows = manager.units(&o.states, &meant)?;
+        rows.retain(|row| row.kind() == kind && shown(o, row));
+        rows.sort_by(order);
+        for row in rows {
+            if let Ok(own) = manager.properties(&row.path) {
+                found.push((within.clone() + &row.name, own, managers.len()));
+            }
+        }
+        managers.push(manager);
+    }
+    Ok((managers, found))
 }
 
 fn listed(value: &[Value]) -> Vec<(String, String)> {
@@ -452,15 +470,12 @@ fn or_null(text: &str) -> Json {
 
 /// Rows for what sockets listen on, and for what paths wait for.
 fn watched(o: &Options, words: &[&str], kind: &str, property: &str) -> Did<Vec<[String; 4]>> {
-    let (mut manager, found) = typed(o, words, kind)?;
+    let (_, found) = typed(o, words, kind)?;
     let mut rows = Vec::new();
-    for unit in &found {
-        let Ok(properties) = manager.properties(&unit.path) else {
-            continue;
-        };
+    for (unit, properties, _) in &found {
         let triggers = joined(&properties.words("Triggers"));
         for (how, what) in listed(properties.items(property)) {
-            rows.push([safe(&what), how, safe(&unit.name), triggers.clone()]);
+            rows.push([safe(&what), how, safe(unit), triggers.clone()]);
         }
     }
     // Paths come after everything else, in the order of their parts.
@@ -521,20 +536,17 @@ pub fn paths(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 pub fn automounts(o: &Options, words: &[&str]) -> Did<u8> {
-    let (mut manager, found) = typed(o, words, "automount")?;
+    let (mut managers, found) = typed(o, words, "automount")?;
     let mut rows = Vec::new();
-    for unit in &found {
-        let Ok(own) = manager.properties(&unit.path) else {
-            continue;
-        };
+    for (unit, own, manager) in &found {
         let place = own.text("Where").to_owned();
         let idle = own.number("TimeoutIdleUSec");
-        let stem = unit.name.trim_end_matches("automount");
-        let mount = manager.unit_properties(&format!("{stem}mount"));
+        let stem = own.text("Id").trim_end_matches("automount");
+        let mount = managers[*manager].unit_properties(&format!("{stem}mount"));
         let mount = mount.unwrap_or_default();
         let what = mount.text("What").to_owned();
         let mounted = mount.text("ActiveState") == "active";
-        rows.push((place, what, mounted, idle, unit.name.clone()));
+        rows.push((place, what, mounted, idle, unit.clone()));
     }
     rows.sort();
     if json(o) {
@@ -578,14 +590,11 @@ pub fn next(properties: &super::manager::Properties) -> Option<u64> {
 }
 
 pub fn timers(o: &Options, words: &[&str]) -> Did<u8> {
-    let (mut manager, found) = typed(o, words, "timer")?;
+    let (managers, found) = typed(o, words, "timer")?;
     let mut rows = Vec::new();
-    for unit in &found {
-        let Ok(own) = manager.properties(&unit.path) else {
-            continue;
-        };
+    for (unit, own, _) in &found {
         let triggers = joined(&own.words("Triggers"));
-        let next = next(&own);
+        let next = next(own);
         // A timer without a time comes last.
         let key = next.unwrap_or(u64::MAX);
         let last = own.time("LastTriggerUSec");
@@ -593,7 +602,7 @@ pub fn timers(o: &Options, words: &[&str]) -> Did<u8> {
         // time yet has 0. How long it is since the last time counts from the start of the system.
         let ends = own.get("NextElapseUSecMonotonic") == Some(&u64::MAX.into());
         let since = own.time("LastTriggerUSecMonotonic");
-        rows.push((key, unit.name.clone(), next, last, triggers, ends, since));
+        rows.push((key, unit.clone(), next, last, triggers, ends, since));
     }
     rows.sort();
     if json(o) {
@@ -614,7 +623,7 @@ pub fn timers(o: &Options, words: &[&str]) -> Did<u8> {
         }
         return print_json(o, &all);
     }
-    if manager.is_init() {
+    if managers[0].is_init() {
         // For people, the jobs of cron are among them.
         for (next, table, command) in crate::timers::cron(o.all, words) {
             let next = next.map(|at| at * times::SECOND);
@@ -723,42 +732,49 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
         Err(e) => return refused("Failed to query machine state", &e),
     };
     let host = o.host().map_or_else(super::status::hostname, str::to_owned);
-    let state = own.text("SystemState").to_owned();
-    let count = |name: &str| own.number(name).unwrap_or(0);
-    let (failed, jobs) = (count("NFailedUnits"), count("NJobs"));
-    let name = format!("{} (host)", safe(&host));
-    let wanted = words.is_empty() || words.iter().any(|word| super::matches(word, &host));
+    let mut found = vec![(host.clone(), format!("{host} (host)"), own)];
+    let mut silent = false;
+    for (name, manager) in Manager::containers(o) {
+        // Without the right to ask, all that is known is that it is there.
+        let own = manager.and_then(|mut manager| manager.own());
+        silent |= own.is_err();
+        found.push((name.clone(), name, own.unwrap_or_default()));
+    }
+    let wanted = |name: &str| words.is_empty() || words.iter().any(|w| super::matches(w, name));
+    found.retain(|(name, ..)| wanted(name));
+    let count = |own: &super::manager::Properties, name| own.number(name).unwrap_or(0);
+    let state = |own: &super::manager::Properties| match own.text("SystemState") {
+        "" => "n/a".to_owned(),
+        state => state.to_owned(),
+    };
     if json(o) {
-        let row = vec![
-            ("name", Json::from(name)),
-            ("state", Json::from(&*state)),
-            ("failed", Json::number(failed)),
-            ("jobs", Json::number(jobs)),
-        ];
-        return print_json(
-            o,
-            if wanted {
-                std::slice::from_ref(&row)
-            } else {
-                &[]
-            },
-        );
+        let row = |(_, name, own): &(String, String, super::manager::Properties)| {
+            vec![
+                ("name", Json::from(&**name)),
+                ("state", Json::from(state(own))),
+                ("failed", Json::number(count(own, "NFailedUnits"))),
+                ("jobs", Json::number(count(own, "NJobs"))),
+            ]
+        };
+        return print_json(o, &found.iter().map(row).collect::<Vec<_>>());
     }
     let paint = super::status::Paint::new();
-    // Only a machine where something is wrong has a sign.
-    let mark = match () {
-        () if o.plain => "",
-        () if state == "running" => " ",
-        () => super::dot(),
-    };
-    let gap = if o.plain { "" } else { " " };
-    let row = vec![
-        format!("{mark}{gap}{name}"),
-        state.clone(),
-        failed.to_string(),
-        jobs.to_string(),
-    ];
-    let rows = if wanted { vec![row] } else { Vec::new() };
+    let rows = found.iter().map(|(_, name, own)| {
+        let state = state(own);
+        // Only a machine where something is wrong has a sign.
+        let mark = match () {
+            () if o.plain => "",
+            () if state == "running" => "  ",
+            () => &format!("{} ", super::dot()),
+        };
+        vec![
+            format!("{mark}{}", safe(name)),
+            state,
+            count(own, "NFailedUnits").to_string(),
+            count(own, "NJobs").to_string(),
+        ]
+    });
+    let rows: Vec<_> = rows.collect();
     let first = if o.plain { "NAME" } else { "  NAME" };
     let mut out = Vec::new();
     let heads = [first, "STATE", "FAILED", "JOBS"];
@@ -766,13 +782,21 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
         return Err(1);
     }
     let mut text = String::from_utf8_lossy(&out).into_owned();
-    if paint.on() && !mark.trim().is_empty() {
-        text = text.replacen(mark, &paint.state("failed", mark), 1);
+    if paint.on() {
+        let dot = super::dot();
+        let lines = text.lines().map(|line| match line.strip_prefix(dot) {
+            Some(rest) => paint.state("failed", dot) + rest + "\n",
+            None => format!("{line}\n"),
+        });
+        text = lines.collect();
     }
     if legend(o) {
         text += &format!("\n{} machines listed.\n", rows.len());
     }
     page(o, &text)?;
+    if silent && !o.quiet && bu_sys::user_ids().1 != 0 {
+        bu_sys::eprintln!("{}: only root can ask a container how it is", crate::NAME);
+    }
     Ok(0)
 }
 
