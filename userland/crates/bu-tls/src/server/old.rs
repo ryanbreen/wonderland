@@ -2,8 +2,16 @@
 //! list of signature schemes, since the key alone says how somebody signs.
 use super::*;
 
-/// The version that goes on: the newest one of the site that the client has too.
-pub(super) fn version(site: &Site, asked: &Asked) -> Option<Version> {
+/// The version that goes on: the newest one of the site that the client has too. Over datagrams
+/// that is TLS 1.2 or none.
+pub(super) fn version(site: &Site, asked: &Asked, is_datagram: bool) -> Option<Version> {
+    if is_datagram {
+        let has = match asked.versions {
+            Some(versions) => versions.has(u16::from_be_bytes(DATAGRAMS)),
+            None => asked.version >= 0x0303,
+        };
+        return (has && site.has(Version::Tls12)).then_some(Version::Tls12);
+    }
     let fits = |version: &Version| {
         let code = 0x300 | u16::from(version.minor());
         match asked.versions {

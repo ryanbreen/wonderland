@@ -625,6 +625,8 @@ struct Carrier {
 pub struct Server {
     phase: Phase,
     carrier: Option<Box<Carrier>>,
+    /// What it shares with the records of DTLS.
+    link: Option<dtls::Link>,
     /// The part of a record that is here.
     raw: Vec<u8>,
     /// The part of a handshake message that is here.
@@ -652,6 +654,7 @@ impl Default for Server {
         Self {
             phase: Phase::Hello(None),
             carrier: None,
+            link: None,
             raw: Vec::new(),
             pending: Vec::new(),
             log: Vec::new(),
@@ -683,6 +686,28 @@ impl Server {
                 needs_protocol: true,
             })),
             ..Self::default()
+        }
+    }
+    /// One whose records are those of DTLS, which go through a stream of `dtls`.
+    pub(super) fn over_datagrams(link: dtls::Link) -> Self {
+        Self {
+            link: Some(link),
+            ..Self::default()
+        }
+    }
+    /// The messages so far, as the hashes of TLS 1.2 have them.
+    fn past(&self) -> Cow<'_, [u8]> {
+        dtls::past(self.link.as_ref(), &self.log)
+    }
+    /// The keys for what comes in and for what goes out in TLS 1.2.
+    fn keys(&self, past: &Past, randoms: &[[u8; 32]; 2], outside: bool) -> (Traffic, Traffic) {
+        let (rx, tx) = keys(past, randoms, outside);
+        match &self.link {
+            Some(link) => {
+                let (tx, rx) = link.exchange(tx, rx);
+                (rx, tx)
+            }
+            None => (rx, tx),
         }
     }
     /// Break the rule about the protocol.
@@ -1080,9 +1105,10 @@ impl Server {
         rx: Box<Traffic>,
         whole: Vec<u8>,
     ) -> Result<(), Failure> {
-        let text = std::mem::take(&mut self.log);
+        let log = std::mem::take(&mut self.log);
+        let text = dtls::past(self.link.as_ref(), &log).into_owned();
         self.proven(&own.site, &whole[4..], &text)?;
-        self.log = text;
+        self.log = log;
         self.log.extend(whole);
         own.past.caller.clone_from(&self.agreed.caller);
         self.phase = Phase::Change(own, rx);
@@ -1104,7 +1130,7 @@ impl Server {
         self.agreed.groups = groups.take(KEPT).collect();
         let site = sites.site(asked.name.as_deref());
         let site = site.ok_or(Failure(112, "unrecognized name"))?;
-        let version = old::version(&site, &asked);
+        let version = old::version(&site, &asked, self.link.is_some());
         let version = version.ok_or(Failure(70, "unsupported protocol"))?;
         let modern = version == Version::Tls13;
         // RFC 7507: the client offers less than it could, since something kept the better one
@@ -1547,7 +1573,7 @@ impl Server {
         }
         let randoms = [asked.random, own];
         let suites = site.suites(version, asked.suites);
-        let has_ticket = site.tickets.is_some() && asked.ticket.is_some();
+        let has_ticket = site.tickets.is_some() && asked.ticket.is_some() && self.link.is_none();
         let state = match asked
             .ticket
             .filter(|ticket| has_ticket && !ticket.is_empty())
@@ -1555,7 +1581,8 @@ impl Server {
             Some(ticket) => site.unsealed(ticket),
             None => {
                 let sessions = site.sessions.as_ref();
-                let sessions = sessions.filter(|_| !asked.session.is_empty());
+                let sessions =
+                    sessions.filter(|_| !asked.session.is_empty() && self.link.is_none());
                 sessions.and_then(|own| own.get(asked.session))
             }
         };
@@ -1654,7 +1681,7 @@ impl Server {
             self.agreed.caller.clone_from(&past.caller);
             self.agreed.session = asked.session.to_vec();
             self.log.extend(reply(&own, asked.session, suite, &ext));
-            let (rx, tx) = keys(&past, &randoms, outside);
+            let (rx, tx) = self.keys(&past, &randoms, outside);
             let own = Older {
                 site,
                 past,
@@ -1735,7 +1762,10 @@ impl Server {
             suite,
             half,
             randoms,
-            version: asked.version,
+            version: match self.link {
+                Some(_) => u16::from_be_bytes(DATAGRAMS),
+                None => asked.version,
+            },
             extended: asked.extended,
             outside,
             has_ticket,
@@ -1767,7 +1797,7 @@ impl Server {
         };
         ensure(body.is_empty())?;
         self.log.extend(&whole);
-        let log = own.extended.then_some(&self.log[..]);
+        let log = own.extended.then(|| self.past());
         let [client, server] = &own.randoms;
         let past = Past {
             version: own.suite.version,
@@ -1778,9 +1808,9 @@ impl Server {
             site: own.site.id.clone(),
             caller: None,
             ahead: None,
-            secret: master(own.suite.bits, &shared, log, client, server),
+            secret: master(own.suite.bits, &shared, log.as_deref(), client, server),
         };
-        let (rx, tx) = keys(&past, &own.randoms, own.outside);
+        let (rx, tx) = self.keys(&past, &own.randoms, own.outside);
         let own = Older {
             site: own.site,
             past,
@@ -1822,7 +1852,7 @@ impl Server {
         let mut change = CHANGE;
         change[2] = self.minor();
         self.out.extend(change);
-        let end = finished(tx.suite.bits, &own.past.secret, "server", &self.log);
+        let end = finished(tx.suite.bits, &own.past.secret, "server", &self.past());
         let end = message(20, &end);
         tx.put(&mut self.out, 22, &end)?;
         self.log.extend(end);
@@ -1832,7 +1862,7 @@ impl Server {
     fn older_finished(&mut self, mut own: Older, whole: Vec<u8>) -> Result<(), Failure> {
         self.is_between()?;
         let past = &own.past;
-        let want = finished(past.suite.bits, &past.secret, "client", &self.log);
+        let want = finished(past.suite.bits, &past.secret, "client", &self.past());
         if !ct_eq(&want, &whole[4..]) {
             return Err(Failure(51, "digest check failed"));
         }

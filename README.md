@@ -469,9 +469,6 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only, and readers for smart cards not on Breenix. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only, and readers for smart cards not on Breenix. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`socat`](docs/commands/socat.md) | DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener. |
-| [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
-| [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
 
@@ -742,12 +739,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,509 cases. bcapture records the 19,340 marked
+The suites' manifests hold 21,513 cases. bcapture records the 19,344 marked
 `"source":"gnu"`, and the 2,169 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,822 rows, for 643 commands: 20,680 name a pinned reference
+ORACLE files hold 20,826 rows, for 643 commands: 20,684 name a pinned reference
 program (1,391 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,509
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,513
 cases have no ORACLE row (723 of the 2,169 marked `manual`).
 <!-- goldens: end -->
 

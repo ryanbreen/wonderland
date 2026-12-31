@@ -1,5 +1,6 @@
 //! TCP (RFC 9293) and UDP (RFC 768).
 use super::{
+    appletalk::port_of_socket,
     ip::{corrected, Address, Hosts},
     *,
 };
@@ -141,7 +142,7 @@ impl Show {
         }
         if head > 20 {
             self.o.s(", options [");
-            match self.tcp_options(p, head, flags, base) {
+            match self.tcp_options(p, h, head, flags, base) {
                 Ok(Ending::Good) => {}
                 Ok(Ending::Bad) => return Ok(()),
                 Err(cut) => {
@@ -210,6 +211,9 @@ impl Show {
         if has(6379) {
             return self.resp(p);
         }
+        if has(6653) || has(6633) {
+            return self.openflow(p);
+        }
         if has(2049) {
             return self.nfs_over_tcp(p, if to == 2049 { from } else { to });
         }
@@ -219,6 +223,7 @@ impl Show {
     fn tcp_options(
         &mut self,
         p: Part<'_>,
+        h: &Hosts,
         head: usize,
         flags: u8,
         base: (u32, u32),
@@ -290,6 +295,10 @@ impl Show {
                         }
                         good && self.multipath(p.slice(at, size), flags)?
                     }
+                    19 => {
+                        self.tcp_digest(p.slice(at, fixed).get(2, 16)?, p, h, head);
+                        true
+                    }
                     254 => size >= 4 && self.experiment(p.slice(at, size))?,
                     _ => {
                         self.option(p.slice(at, fixed), kind, base)?;
@@ -308,6 +317,23 @@ impl Show {
             at += fixed;
         }
         Ok(Ending::Good)
+    }
+
+    /// The digest of a segment (RFC 2385).
+    fn tcp_digest(&mut self, given: &[u8], p: Part<'_>, h: &Hosts, head: usize) {
+        let data = p.d.get(head..).filter(|_| p.d.len() == p.len && !h.fragment);
+        let why = match (&self.opt.secret, data) {
+            (None, _) => "shared secret not supplied with -M",
+            (_, None) => "snaplen too short",
+            (Some(secret), Some(data)) => {
+                // The header is without its options, and its checksum is 0.
+                let parts = [&h.pseudo(6, p.len), &p.d[..16], &[0; 2], &p.d[18..20], data, secret];
+                let right = bu_mac::digest("md5", &parts) == given;
+                return self.o.s(if right { " valid" } else { "  (invalid)" });
+            }
+        };
+        say!(self, " {why}, can't check - ");
+        self.o.hexes(given);
     }
 
     fn option(&mut self, p: Part<'_>, kind: u8, base: (u32, u32)) -> Done {
@@ -344,11 +370,6 @@ impl Show {
                 self.o.dec(p.u32(2)?);
                 self.o.s(" ecr ");
                 self.o.dec(p.u32(6)?);
-            }
-            19 => {
-                self.o
-                    .s(" shared secret not supplied with -M, can't check - ");
-                self.o.hexes(p.get(2, 16)?);
             }
             20 => say!(self, " cap {:02x} id {}", p.u8(2)?, p.u8(3)?),
             28 => {
@@ -672,6 +693,17 @@ impl Show {
             self.l2tp(p)?;
         } else if has(646) {
             self.ldp(p)?;
+        } else if has(6696) || has(6697) {
+            self.babel(p)?;
+        } else if (7000..7010).contains(&to) || (7000..7010).contains(&from) {
+            self.rx(p, h, from, to)?;
+        } else if has(6343) {
+            self.sflow(p)?;
+        } else if has(4342) {
+            self.lisp(p)?;
+        } else if has(319) || has(320) {
+            self.ptp(p)?;
+        } else if (port_of_socket(from) || port_of_socket(to)) && self.kip(p)? {
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
         } else if has(500) {

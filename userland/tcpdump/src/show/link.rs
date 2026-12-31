@@ -18,6 +18,7 @@ pub fn known(link: u16) -> bool {
             | PPP_ETHER
             | WIFI
             | RADIOTAP
+            | LOCALTALK
     )
 }
 
@@ -40,6 +41,7 @@ impl Show {
             PPP_ETHER => self.pppoe(p).map(|()| 0),
             WIFI => self.wifi(p, false).map(|n| n.min(p.d.len())),
             RADIOTAP => self.radiotap(p),
+            LOCALTALK => self.localtalk(p),
             _ => Err(Cut),
         }
     }
@@ -151,7 +153,7 @@ impl Show {
         }
         self.o.s("length ");
         self.o.dec(if kind <= 1500 {
-            kind.into()
+            length.saturating_sub(14).min(kind.into()) as u64
         } else {
             length as u64
         });
@@ -173,6 +175,12 @@ impl Show {
             }
             0x888e => self.eapol(p)?,
             0x88cc => self.lldp(p)?,
+            0x88f7 => self.ptp(p)?,
+            0x00fe => self.iso(p)?,
+            0x6003 => self.decnet(p)?,
+            0x809b => self.ethertalk(p)?,
+            0x80f3 => self.aarp(p)?,
+            0x8137 => self.ipx(p, "(NOV-ETHII) ")?,
             0x9000 => self.loopback(p)?,
             _ => return Ok(false),
         }
@@ -193,7 +201,7 @@ impl Show {
         let (dsap, ssap) = (p.u8(0)?, p.u8(1)?);
         // Novell puts its packets into frames without LLC.
         if (dsap, ssap) == (0xff, 0xff) {
-            return Ok(self.llc_unknown(p, frame, dsap, ssap, 0));
+            return self.ipx(p, "IPX 802.3: ").map(|()| true);
         }
         let first = p.u8(2)?;
         let unnumbered = first & 3 == 3;
@@ -243,9 +251,18 @@ impl Show {
                 self.behind(size);
                 self.stp(inner).map(|()| true)
             }
+            (0xe0, 0xe0, 3) => {
+                self.behind(size);
+                self.ipx(inner, "IPX 802.2: ").map(|()| true)
+            }
             (0x06, 0x06, 3) => {
                 self.behind(size);
                 self.ipv4(inner).map(|()| true)
+            }
+            // The number of the protocol follows, also where LLC says that it has none (RFC 1142, section 8.4).
+            (0xfe, 0xfe, 3) => {
+                self.behind(size);
+                self.iso(inner).map(|()| true)
             }
             _ => Ok(self.llc_unknown(p, frame, dsap, ssap, control)),
         }
@@ -337,10 +354,11 @@ impl Show {
             self.snap_kind(p)?;
         }
         match (oui, pid) {
-            (0 | 0xf8, _) => self.ethertype(pid, inner),
+            (0 | 0xf8, _) | (0x08_0007, 0x809b) => self.ethertype(pid, inner),
             (0xc, 0x010b | 0x010c) | (0x80c2, 0xe) => self.stp(inner).map(|()| true),
             (0xc, 0x0111) => self.udld(inner).map(|()| true),
             (0xc, 0x2000) => self.cdp(inner).map(|()| true),
+            (0xc, 0x2004) => self.dtp(inner).map(|()| true),
             // Two bytes fill the header up in front of the frame (RFC 2427).
             (0x80c2, 1 | 7) => self.ethernet(inner.skip(2)).map(|_| true),
             _ => Ok(false),
@@ -395,7 +413,7 @@ impl Show {
             24 | 28 | 30 => "IPv6",
             _ => "Unknown",
         };
-        let decoded = matches!(family, 2 | 24 | 28 | 30);
+        let decoded = matches!(family, 2 | 7 | 24 | 28 | 30);
         if self.opt.ether || !decoded {
             if self.opt.quiet {
                 say!(
@@ -415,6 +433,7 @@ impl Show {
         match family {
             2 => self.ipv4(rest)?,
             24 | 28 | 30 => self.ipv6(rest)?,
+            7 => self.iso(rest)?,
             _ => self.undecoded(rest),
         }
         Ok(4)

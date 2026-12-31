@@ -7,7 +7,12 @@
 //! the "sem." out: no other program would find the semaphore. macOS and FreeBSD
 //! keep them elsewhere, so there the C library's calls do it. A queue has
 //! system calls of its own on Linux and Breenix, and no other host here has any.
-use std::{ffi::CString, io};
+use crate::calls::{call, descriptor, number};
+use std::{
+    ffi::CString,
+    io,
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Named {
@@ -34,12 +39,80 @@ pub fn remove(kind: Named, name: &[u8]) -> io::Result<()> {
     }
 }
 
+/// mq_open(3): a name starts with a slash, which the system calls leave out.
+fn bare(name: &[u8]) -> io::Result<CString> {
+    let name = name.strip_prefix(b"/").ok_or(io::ErrorKind::InvalidInput)?;
+    Ok(CString::new(name)?)
+}
+
+/// How a queue opens that may not be there yet.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Making {
+    pub mode: u32,
+    /// Fail when the queue is there already.
+    pub is_new: bool,
+    /// The most messages that it holds, and the most bytes of one, unless they are the usual ones.
+    pub limits: Option<(i64, i64)>,
+}
+
+/// A message queue that is open, whose descriptor wait_ready can wait for (mq_overview(7)). Nothing
+/// here waits: a queue without a message, or without room, is ErrorKind::WouldBlock.
+#[derive(Debug)]
+pub struct Queue(OwnedFd);
+impl Queue {
+    pub fn open(name: &[u8], reads: bool, writes: bool, making: Option<Making>) -> io::Result<Self> {
+        let name = bare(name)?;
+        // O_CLOEXEC and O_NONBLOCK, then O_CREAT and O_EXCL (open(2)).
+        let mut flags = 0o2000000 | 0o4000 | if writes { 1 + usize::from(reads) } else { 0 };
+        let mut record = [0i64; 8];
+        let (mut mode, mut limits) = (0, 0);
+        if let Some(making) = making {
+            flags |= 0o100 | if making.is_new { 0o200 } else { 0 };
+            mode = making.mode as usize;
+            if let Some((messages, size)) = making.limits {
+                [record[1], record[2]] = [messages, size];
+                limits = record.as_ptr() as usize;
+            }
+        }
+        let address = name.as_ptr() as usize;
+        // SAFETY: the call reads the terminated name and, unless the pointer is null, the struct
+        // mq_attr of mq_getattr(3): four longs, in a record with room for the four that follow
+        // them. Both live through the call, which returns a new descriptor.
+        unsafe { descriptor(call(number::MQ_OPEN, [address, flags, mode, limits, 0, 0])) }.map(Self)
+    }
+    /// The most bytes of a message, and how many messages there are now.
+    pub fn state(&self) -> io::Result<(usize, usize)> {
+        let mut record = [0i64; 8];
+        let place = record.as_mut_ptr() as usize;
+        // SAFETY: mq_getsetattr(2) writes a struct mq_attr, which the record has room for, and a
+        // null pointer in place of new attributes changes nothing.
+        unsafe { call(number::MQ_GETSETATTR, [self.0.as_raw_fd() as usize, 0, place, 0, 0, 0]) }?;
+        Ok((record[2].max(0) as usize, record[3].max(0) as usize))
+    }
+    /// Take the oldest message of the highest priority. BUFFER needs room for the longest one.
+    pub fn receive(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        let (place, size) = (buffer.as_mut_ptr() as usize, buffer.len());
+        // SAFETY: the call writes at most SIZE bytes to the buffer. The null pointers stand for a
+        // priority that nobody asks for and for no limit of time.
+        unsafe { call(number::MQ_TIMEDRECEIVE, [self.0.as_raw_fd() as usize, place, size, 0, 0, 0]) }
+    }
+    pub fn send(&self, message: &[u8], priority: u32) -> io::Result<()> {
+        let (place, size) = (message.as_ptr() as usize, message.len());
+        let words = [self.0.as_raw_fd() as usize, place, size, priority as usize, 0, 0];
+        // SAFETY: the call reads SIZE bytes of the message. The null pointer stands for no limit
+        // of time.
+        unsafe { call(number::MQ_TIMEDSEND, words) }.map(drop)
+    }
+}
+impl AsFd for Queue {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
 /// mq_open(2) with a mode, and mq_unlink(2) without one.
 fn queue(name: &[u8], mode: Option<u32>) -> io::Result<()> {
-    use crate::calls::{call, descriptor, number};
-    // mq_open(3): a name starts with a slash, which the system calls leave out.
-    let name = name.strip_prefix(b"/").ok_or(io::ErrorKind::InvalidInput)?;
-    let name = CString::new(name)?;
+    let name = bare(name)?;
     let address = name.as_ptr() as usize;
     let Some(mode) = mode else {
         // SAFETY: the call reads the terminated name, which lives through it.
