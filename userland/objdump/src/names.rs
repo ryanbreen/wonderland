@@ -62,11 +62,13 @@ impl Labels {
             }
             labels.push(Label {
                 name,
-                value: s.value.wrapping_add(match placed && e.kind == 1 {
-                    // --adjust-vma moves the sections of a linked file, not its symbols.
-                    true => v.adjust,
-                    false => 0,
-                }),
+                value: s
+                    .start(e.machine)
+                    .wrapping_add(match placed && e.kind == 1 {
+                        // --adjust-vma moves the sections of a linked file, not its symbols.
+                        true => v.adjust,
+                        false => 0,
+                    }),
                 size: s.size,
                 section: s.shndx.into(),
                 class: match s.kind() {
@@ -209,7 +211,7 @@ pub fn relocated(e: &Elf, versions: &Versions, r: &Relocation) -> Vec<u8> {
     }
     let mut name = symbol.name.to_vec();
     if e.kind != 1 {
-        let index = (r.info >> 32) as usize;
+        let index = r.index as usize;
         let raw = e
             .sections
             .iter()

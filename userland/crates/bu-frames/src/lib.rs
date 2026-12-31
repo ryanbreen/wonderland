@@ -15,11 +15,20 @@ pub enum Tool {
 pub struct Ctf<'a> {
     pub name: &'a [u8],
     pub data: &'a [u8],
-    /// ELF64 little-endian symbols and their string table.
-    pub symbols: Option<&'a [u8]>,
+    /// The symbols, and the string table that their names are in.
+    pub symbols: Vec<Symbol>,
     pub strings: Option<&'a [u8]>,
     /// Name passed to --ctf-parent.
     pub parent: Option<&'a [u8]>,
+}
+
+/// What a dictionary needs of an ELF symbol.
+pub struct Symbol {
+    /// The place of the name in the string table.
+    pub name: u32,
+    /// STT_OBJECT is 1, and STT_FUNC is 2.
+    pub kind: u8,
+    pub defined: bool,
 }
 
 enum Error {

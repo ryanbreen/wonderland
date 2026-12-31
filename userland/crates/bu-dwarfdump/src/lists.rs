@@ -82,6 +82,7 @@ fn ranges(
     out: Out,
     warn: &mut dyn FnMut(&str),
 ) -> Res {
+    let big = r.big;
     writeln!(out)?;
     if !modern {
         writeln!(out, "{RANGE}")?;
@@ -98,6 +99,7 @@ fn ranges(
             r.take(off as usize - r.pos)?;
             let mut base = cu.low;
             let n = cu.addr;
+            let digits = 2 * n;
             loop {
                 let a = r.num(n)?;
                 let b = r.num(n)?;
@@ -108,11 +110,11 @@ fn ranges(
                 }
                 if a == u64::MAX >> (64 - n * 8) {
                     base = b;
-                    writeln!(out, "{a:016x} {b:016x} (base address)")?
+                    writeln!(out, "{a:0digits$x} {b:0digits$x} (base address)")?
                 } else {
                     writeln!(
                         out,
-                        "{:016x} {:016x}{}",
+                        "{:0digits$x} {:0digits$x}{}",
                         a.wrapping_add(base),
                         b.wrapping_add(base),
                         ordering(a, b)
@@ -125,6 +127,7 @@ fn ranges(
     while !r.data.is_empty() {
         let (mut p, n) = header(&mut r, false, out)?;
         writeln!(out, "{RANGE}")?;
+        let digits = 2 * n;
         let cu = units.iter().find(|u| {
             u.ranges
                 .iter()
@@ -133,7 +136,7 @@ fn ranges(
         let mut base = cu.map_or(0, |u| u.low);
         let addr_base = cu.or_else(|| units.first()).map_or(0, |u| u.addr_base);
         let mut lookup = |index| {
-            indexed(addr, addr_base, index, n).unwrap_or_else(|_| {
+            indexed(addr, addr_base, index, n, big).unwrap_or_else(|_| {
                 warn("Cannot fetch indexed address: the .debug_addr section is missing");
                 0
             })
@@ -148,7 +151,7 @@ fn ranges(
                 }
                 1 | 5 => {
                     base = if op == 1 { lookup(p.u()?) } else { p.num(n)? };
-                    writeln!(out, "{base:016x} (base address)")?;
+                    writeln!(out, "{base:0digits$x} (base address)")?;
                     continue;
                 }
                 2 => (lookup(p.u()?), lookup(p.u()?)),
@@ -164,7 +167,7 @@ fn ranges(
                 }
                 _ => return Err(Bad),
             };
-            writeln!(out, "{a:016x} {b:016x} {}", ordering(a, b))?;
+            writeln!(out, "{a:0digits$x} {b:0digits$x} {}", ordering(a, b))?;
         }
     }
     Ok(())
@@ -179,7 +182,9 @@ fn location(
     out: Out,
 ) -> Res {
     let n = cu.addr;
-    let lookup = |i| indexed(obj.data(".debug_addr", false), cu.addr_base, i, n);
+    let digits = 2 * n;
+    let short = digits.saturating_sub(1);
+    let lookup = |i| indexed(obj.data(".debug_addr", false), cu.addr_base, i, n, obj.big);
     let mut base = cu.low;
     let mut pairs = Vec::new();
     if let Some(v) = views {
@@ -192,7 +197,10 @@ fn location(
             let pos = r.pos;
             let a = r.u()?;
             let b = r.u()?;
-            writeln!(out, "    {pos:08x} v{a:015x} v{b:015x} location view pair")?;
+            writeln!(
+                out,
+                "    {pos:08x} v{a:0short$x} v{b:0short$x} location view pair"
+            )?;
             pairs.push((pos, a, b))
         }
         writeln!(out)?;
@@ -206,7 +214,7 @@ fn location(
                 0 => break,
                 1 => {
                     base = lookup(r.u()?)?;
-                    writeln!(out, "{base:016x} (base address)")?;
+                    writeln!(out, "{base:0digits$x} (base address)")?;
                     continue;
                 }
                 2 => (lookup(r.u()?)?, lookup(r.u()?)?),
@@ -218,7 +226,7 @@ fn location(
                 5 => (0, u64::MAX),
                 6 => {
                     base = r.num(n)?;
-                    writeln!(out, "{base:016x} (base address)")?;
+                    writeln!(out, "{base:0digits$x} (base address)")?;
                     continue;
                 }
                 7 => (r.num(n)?, r.num(n)?),
@@ -237,7 +245,7 @@ fn location(
             }
             if a == u64::MAX >> (64 - 8 * n) {
                 base = b;
-                writeln!(out, "{a:016x} {b:016x} (base address)")?;
+                writeln!(out, "{a:0digits$x} {b:0digits$x} (base address)")?;
                 continue;
             }
             (base.wrapping_add(a), base.wrapping_add(b))
@@ -245,10 +253,10 @@ fn location(
         if let Some((pos, x, y)) = pairs.next() {
             write!(
                 out,
-                "v{x:015x} v{y:015x} views at {pos:08x} for:\n             "
+                "v{x:0short$x} v{y:0short$x} views at {pos:08x} for:\n             "
             )?
         }
-        write!(out, "{a:016x} {b:016x} (")?;
+        write!(out, "{a:0digits$x} {b:0digits$x} (")?;
         let len = if modern { r.u()? } else { r.num(2)? };
         expr::dump(r.take(len as usize)?, cu, obj.machine, out, 0)?;
         writeln!(out, ")")?
@@ -266,7 +274,7 @@ pub(super) fn dump(
 ) -> Res {
     let dwo = sec.name.ends_with(b".dwo");
     let units = info::units(obj, dwo)?;
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     let modern = text(sec.name).contains("lists");
     match code {
         b'A' => addresses(r, &units, out, warn)?,

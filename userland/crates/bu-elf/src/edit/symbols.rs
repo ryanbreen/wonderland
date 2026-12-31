@@ -63,6 +63,7 @@ pub(super) fn select(
         }
     }
     let mut out: Vec<Entry> = Vec::new();
+    let mut missing = std::collections::HashMap::new();
     for (i, sym) in input.iter().enumerate().skip(1) {
         let (kind, binding) = (sym.info & 15, sym.info >> 4);
         let place = match sym.shndx {
@@ -87,7 +88,8 @@ pub(super) fn select(
             _ => &name,
         };
         let local = !matches!(binding, GLOBAL | WEAK);
-        let mapping = object && elf.machine == 183 && kind == 0 && sym.mapping();
+        let mapping =
+            object && matches!(elf.machine, 40 | 183) && matches!(kind, 0 | 6) && sym.mapping();
         let named = |key| args.matches(key, own);
         let mut keep = if mode.all {
             false
@@ -121,14 +123,18 @@ pub(super) fn select(
             || (kind == SECTION && args.has("keep-section-symbols") && !mode.all && !mode.debug);
         if !keep || gone {
             if needed[i] && !mode.all {
-                return Err(required(args, dest, own));
+                missing.insert(i as u32, own.to_vec());
             }
             continue;
         }
         let mut entry = Entry {
             name: name.clone(),
             binding,
-            kind,
+            // What a section of thread-local storage holds is thread-local.
+            kind: match home {
+                Some(p) if kind == 0 && p.flags & 0x400 != 0 => 6,
+                _ => kind,
+            },
             other: sym.other,
             section: place,
             value: sym.value,
@@ -152,6 +158,18 @@ pub(super) fn select(
         }
         out.push(entry);
     }
+    // The report names the symbol that the first of the relocations is without.
+    if let Some(name) = parts
+        .iter()
+        .filter(|p| p.live() && !missing.is_empty())
+        .flat_map(|p| {
+            let rows = p.rows.iter().flat_map(|r| r.rows.iter().map(|r| r.symbol));
+            rows.chain((p.kind == 17).then_some(p.info))
+        })
+        .find_map(|n| missing.get(&n))
+    {
+        return Err(required(args, dest, name));
+    }
     for spec in args.values("add-symbol") {
         add(&mut out, parts, args, spec, object)?;
     }
@@ -169,7 +187,7 @@ pub(super) fn select(
             }
         }
     }
-    order(&mut out, parts, object);
+    order(&mut out, parts, object || matches!(elf.machine, 3 | 62));
     Ok(out)
 }
 
@@ -278,10 +296,11 @@ fn add(out: &mut Vec<Entry>, parts: &[Part], args: &Args, spec: &[u8], object: b
 }
 
 /// Locals come first (gABI, "Symbol Table"). An image names each of its sections,
-/// so a section whose symbol went missing gets a new one after the other locals.
-fn order(out: &mut Vec<Entry>, parts: &[Part], object: bool) {
+/// so a section whose symbol went missing gets a new one after the other locals. An
+/// object does not, and neither does an image for x86.
+fn order(out: &mut Vec<Entry>, parts: &[Part], bare: bool) {
     out.sort_by_key(|e| e.binding != LOCAL);
-    if out.is_empty() || object {
+    if out.is_empty() || bare {
         return;
     }
     let mut named = vec![false; parts.len()];

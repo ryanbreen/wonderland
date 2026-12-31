@@ -8,7 +8,13 @@ pub(super) fn segments(v: &View, headers: bool, w: &mut dyn Write) -> Result {
         writeln!(w,"\nElf file type is {}\nEntry point {:#x}\nThere are {} program headers, starting at offset {}",file_kind(e),e.entry,e.programs.len(),e.phoff)?
     }
     writeln!(w, "\nProgram Headers:")?;
-    if wide {
+    let small = !e.layout.wide;
+    if small {
+        writeln!(
+            w,
+            "  Type           Offset   VirtAddr   PhysAddr   FileSiz MemSiz  Flg Align"
+        )?
+    } else if wide {
         writeln!(w,"  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align")?
     } else {
         writeln!(w,"  Type           Offset             VirtAddr           PhysAddr\n                 FileSiz            MemSiz              Flags  Align")?
@@ -26,6 +32,7 @@ pub(super) fn segments(v: &View, headers: bool, w: &mut dyn Write) -> Result {
             0x6474e551 => "GNU_STACK",
             0x6474e552 => "GNU_RELRO",
             0x6474e553 => "GNU_PROPERTY",
+            0x70000001 if e.machine == machine::ARM => "ARM_EXIDX",
             _ => "UNKNOWN",
         };
         let flags: String = "RWE"
@@ -33,7 +40,13 @@ pub(super) fn segments(v: &View, headers: bool, w: &mut dyn Write) -> Result {
             .enumerate()
             .map(|(i, c)| if p.flags & (4 >> i) != 0 { c } else { ' ' })
             .collect();
-        if wide {
+        if small {
+            writeln!(
+                w,
+                "  {t:14} {:#08x} {:#010x} {:#010x} {:#07x} {:#07x} {flags} {:#x}",
+                p.offset, p.addr, p.paddr, p.filesz, p.memsz, p.align
+            )?
+        } else if wide {
             writeln!(
                 w,
                 "  {t:14} {:#08x} {:#018x} {:#018x} {:#08x} {:#08x} {flags} {:#x}",
@@ -98,7 +111,8 @@ pub(super) fn dynamic(v: &View, w: &mut dyn Write) -> Result {
             (_, 0x6ffffef7) => "TLSDESC_GOT",
             _ => bu_elf::dynamic_tag(tag),
         };
-        write!(w, " {tag:#018x} {:20} ", format!("({kind})"))?;
+        let (digits, width) = if e.layout.wide { (18, 20) } else { (10, 28) };
+        write!(w, " {tag:#0digits$x} {:width$} ", format!("({kind})"))?;
         match tag {
             0x70000001 | 0x70000003 if e.machine == 183 => writeln!(w)?,
             1 | 14 | 15 | 29 => {

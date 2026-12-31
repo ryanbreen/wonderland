@@ -104,7 +104,10 @@ impl<'a> Source<'a> {
             }
         }
         // A variable has no code, but it has a declaration.
-        let variable = || self.debug.declaration(place.wrapping_sub(v.adjust), false);
+        let variable = || {
+            self.debug
+                .declaration(place.wrapping_sub(v.adjust), Some(b""))
+        };
         if let Some((file, line)) = Some(())
             .filter(|_| frames.is_empty())
             .and_then(|()| variable())

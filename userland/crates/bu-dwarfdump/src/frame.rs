@@ -22,8 +22,9 @@ fn encoded(r: &mut Reader, enc: u64, width: usize) -> Res<u64> {
         v
     })
 }
-fn header(sec: &Section, out: Out) -> Res {
-    let mut r = Reader::new(&sec.data);
+fn header(obj: &Object, sec: &Section, out: Out) -> Res {
+    let width = obj.addr;
+    let mut r = Reader::new(&sec.data, obj.big);
     writeln!(out, "  Version:                 {}", r.byte()?)?;
     let enc = [r.byte()?, r.byte()?, r.byte()?];
     for (label, v) in ["Pointer", "Count", "Table"].into_iter().zip(enc) {
@@ -54,13 +55,13 @@ fn header(sec: &Section, out: Out) -> Res {
             hex(v)
         )?
     }
-    let delta = encoded(&mut r, enc[0], 8)?;
+    let delta = encoded(&mut r, enc[0], width)?;
     let start = if enc[0] & 112 == 16 {
         sec.addr.wrapping_add(4).wrapping_add(delta)
     } else {
         delta
     };
-    let count = encoded(&mut r, enc[1], 8)?;
+    let count = encoded(&mut r, enc[1], width)?;
     writeln!(
         out,
         "  Start of frame section:  {} (offset: {})\n  Entries in search table: {}",
@@ -69,8 +70,8 @@ fn header(sec: &Section, out: Out) -> Res {
         hex(count)
     )?;
     for _ in 0..count {
-        let a = encoded(&mut r, enc[2], 8)?;
-        let b = encoded(&mut r, enc[2], 8)?;
+        let a = encoded(&mut r, enc[2], width)?;
+        let b = encoded(&mut r, enc[2], width)?;
         writeln!(
             out,
             "  {} (offset: {}) -> {} fde=[{:6x}]",
@@ -135,7 +136,7 @@ impl Cie {
         }
         if z {
             let b = r.block()?;
-            let mut a = Reader::new(b);
+            let mut a = Reader::new(b, r.big);
             for &c in aug {
                 match c {
                     b'R' => enc = a.byte()?,
@@ -388,12 +389,12 @@ fn augmentation(b: &[u8], out: Out) -> Res {
 }
 pub(super) fn dump(obj: &Object, sec: &Section, interp: bool, out: Out) -> Res {
     if sec.name == b".eh_frame_hdr" {
-        return header(sec, out);
+        return header(obj, sec, out);
     }
     let eh = sec.name == b".eh_frame";
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     let mut cies = BTreeMap::<u64, Cie>::new();
-    let addr = if obj.machine == 0 { 4 } else { 8 };
+    let addr = obj.addr;
     while !r.data.is_empty() {
         let start = r.pos as u64;
         let (mut f, w) = r.unit()?;
@@ -430,11 +431,7 @@ pub(super) fn dump(obj: &Object, sec: &Section, interp: bool, out: Out) -> Res {
                 0
             };
             let value = encoded(&mut f, cie.enc, cie.addr)?;
-            let pc = if obj.generic() && sec.relocated {
-                base
-            } else {
-                base.wrapping_add(value)
-            };
+            let pc = base.wrapping_add(value);
             let end = pc.wrapping_add(encoded(&mut f, cie.enc, cie.addr)?);
             writeln!(
                 out,

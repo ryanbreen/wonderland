@@ -1,6 +1,6 @@
 //! LSB Core, Symbol Versioning. The versym array parallels dynsym.
 //! Definition and requirement chains use offsets relative to each record.
-use super::{half, string, word, Elf, Result, Section, BAD};
+use super::{string, Elf, Layout, Result, Section, BAD};
 use std::collections::HashMap;
 
 pub const VERDEF: u32 = 0x6fff_fffd;
@@ -52,6 +52,7 @@ impl Version<'_> {
 
 #[derive(Default)]
 pub struct Versions<'a> {
+    layout: Layout,
     pub definitions: Vec<Definition<'a>>,
     pub needs: Vec<Need<'a>>,
     indices: HashMap<u16, (&'a [u8], bool)>,
@@ -63,13 +64,16 @@ pub struct Versions<'a> {
 impl<'a> Versions<'a> {
     /// Read a chain of `count` definitions, or of requirements.
     fn read(&mut self, defined: bool, data: &'a [u8], count: u32, names: &'a [u8]) -> Result<()> {
+        let l = self.layout;
+        let half = |row: &[u8], at| l.half(row, at);
+        let word = |row: &[u8], at| l.word(row, at);
         let name = |row: &[u8], at| string(names, word(row, at) as u64);
         let width = if defined { 20 } else { 16 };
         // lld groups the headers before the auxiliary arrays. Bound total
         // work even if malformed headers point at the same array.
         let child_width = if defined { 8 } else { 16 };
         let mut remaining = data.len();
-        records(data, count, width, |offset, row| {
+        records(l, data, count, width, |offset, row| {
             let revision = half(row, 0);
             let aux = word(row, width - 8) as usize;
             if revision != 1 || aux < width {
@@ -82,7 +86,7 @@ impl<'a> Versions<'a> {
             let children = data.get(offset + aux..).ok_or(BAD)?;
             if defined {
                 let mut parents = Vec::new();
-                records(children, count.into(), child_width, |i, item| {
+                records(l, children, count.into(), child_width, |i, item| {
                     parents.push((offset + aux + i, name(item, 0)?));
                     Ok(())
                 })?;
@@ -100,7 +104,7 @@ impl<'a> Versions<'a> {
                 });
             } else {
                 let mut requirements = Vec::new();
-                records(children, count.into(), child_width, |i, item| {
+                records(l, children, count.into(), child_width, |i, item| {
                     let index = half(item, 6) & 0x7fff;
                     let name = name(item, 8)?;
                     self.indices.insert(index, (name, true));
@@ -145,18 +149,19 @@ impl<'a> Versions<'a> {
             return None;
         }
         let row = data.chunks_exact(2).nth(i)?;
-        Some(half(row, 0))
+        Some(self.layout.half(row, 0))
     }
     /// The version of a symbol that the dynamic segment leads to.
     pub fn dynamic(&self, i: usize) -> Option<Version<'a>> {
         let row = self.symbols?.1.chunks_exact(2).nth(i)?;
-        self.lookup(half(row, 0))
+        self.lookup(self.layout.half(row, 0))
     }
 }
 
 // Validate the minimum size, strictly forward links, and containing
 // record before following a relative offset, including the last entry.
 fn records(
+    l: Layout,
     data: &[u8],
     count: u32,
     width: usize,
@@ -168,7 +173,7 @@ fn records(
         if rest.len() < width {
             return Err(BAD);
         }
-        let next = word(rest, width - 4) as usize;
+        let next = l.word(rest, width - 4) as usize;
         if (next == 0) != (i + 1 == count) || (next != 0 && next < width) {
             return Err(BAD);
         }
@@ -180,7 +185,10 @@ fn records(
 }
 impl<'a> Elf<'a> {
     pub fn versions(&self) -> Result<Versions<'a>> {
-        let mut versions = Versions::default();
+        let mut versions = Versions {
+            layout: self.layout,
+            ..Versions::default()
+        };
         for s in self
             .sections
             .iter()
@@ -189,9 +197,9 @@ impl<'a> Elf<'a> {
             let link = self.sections.get(s.link as usize).ok_or(BAD)?;
             if s.kind == VERSYM {
                 if link.kind != 11
-                    || link.entsize != 24
+                    || link.entsize != self.layout.symbol() as u64
                     || s.data.len() % 2 != 0
-                    || s.size / 2 != link.size / 24
+                    || s.size / 2 != link.size / self.layout.symbol() as u64
                 {
                     return Err(BAD);
                 }
@@ -207,7 +215,10 @@ impl<'a> Elf<'a> {
     }
     /// The versions that the dynamic linker finds, which need no section headers.
     pub fn dynamic_versions(&self) -> Result<Versions<'a>> {
-        let mut versions = Versions::default();
+        let mut versions = Versions {
+            layout: self.layout,
+            ..Versions::default()
+        };
         let entries = self.dynamic()?;
         let get = |tag| entries.iter().find(|e| e.0 == tag).map(|e| e.1);
         let table = |address| self.image(address).map(|(_, data)| data).ok_or(BAD);

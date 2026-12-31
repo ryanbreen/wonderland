@@ -1,5 +1,6 @@
 //! The sections of the object under construction, and every option that changes one.
 use super::*;
+use crate::Layout;
 
 pub(super) const ALLOC: u64 = 2;
 const WRITE: u64 = 1;
@@ -125,7 +126,8 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
                 if table != Some(s.link as usize) {
                     return Err(bad("invalid relocation symbols"));
                 }
-                let step = if s.kind == 4 { 24 } else { 16 };
+                let l = elf.layout;
+                let (step, size) = (l.relocation(s.kind == 4), l.address_size());
                 if !s.data.len().is_multiple_of(step) {
                     return Err(bad("invalid relocations"));
                 }
@@ -134,11 +136,18 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
                     .filter(|p| !matches!(p.kind, 4 | 9))
                     .filter(|p| p.rows.is_none())
                     .ok_or_else(|| bad("invalid relocation target"))?;
-                let rows = s.data.chunks_exact(step).map(|r| Row {
-                    offset: long(r),
-                    kind: word(&r[8..]),
-                    symbol: word(&r[12..]),
-                    addend: if step == 24 { long(&r[16..]) } else { 0 },
+                let rows = s.data.chunks_exact(step).map(|r| {
+                    let (symbol, kind) = l.split(l.address(r, size));
+                    Row {
+                        offset: l.address(r, 0),
+                        kind,
+                        symbol,
+                        addend: if s.kind == 4 {
+                            l.signed(r, 2 * size) as u64
+                        } else {
+                            0
+                        },
+                    }
                 });
                 target.rows = Some(Rows {
                     kind: s.kind,
@@ -196,7 +205,7 @@ pub(super) fn ungroup(elf: &Elf, parts: &mut [Part], args: &Args, mode: &Mode) -
             .data
             .chunks_exact(4)
             .skip(1)
-            .map(|m| word(m) as usize)
+            .map(|m| elf.layout.word(m, 0) as usize)
             .collect();
         if members.iter().any(|&m| m >= parts.len()) {
             return Err(bad("invalid group member"));
@@ -315,7 +324,7 @@ pub(super) fn address(option: &[u8]) -> Result<(&[u8], Change)> {
 }
 
 /// The later options win, as they do for a repeated `--change-section-address`.
-fn addresses(parts: &mut [Part], args: &Args) -> Result<()> {
+fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
     if let Some(all) = args.get("change-addresses") {
         let change = Change::delta(all)?;
         for p in parts.iter_mut().filter(|p| p.live()) {
@@ -361,11 +370,17 @@ fn addresses(parts: &mut [Part], args: &Args) -> Result<()> {
             }
         }
     }
+    if !l.wide {
+        for p in parts {
+            p.addr &= u64::from(u32::MAX);
+            p.lma &= u64::from(u32::MAX);
+        }
+    }
     Ok(())
 }
 
 /// Append the sections that `--add-section` and `--add-gnu-debuglink` ask for.
-fn append(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
+fn append(parts: &mut Vec<Part>, args: &Args, to: Layout, dest: &[u8]) -> Result<()> {
     let mut add = |name: &[u8], data: Vec<u8>, align| {
         if parts.iter().any(|p| p.live() && p.name == name) {
             return Err(args.report(
@@ -406,14 +421,16 @@ fn append(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
             .to_vec();
         link.push(0);
         link.resize(link.len().next_multiple_of(4), 0);
-        link.extend(bu_crc::crc32(0, &bytes).to_le_bytes());
+        let at = link.len();
+        link.resize(at + 4, 0);
+        to.put_word(&mut link, at, bu_crc::crc32(0, &bytes));
         add(b".gnu_debuglink", link, 4)?;
     }
     Ok(())
 }
 
 /// Replace, reverse, thin out, compress, and expand contents.
-fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
+fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result<()> {
     for spec in args.values("update-section") {
         let (name, file) = pair(spec)?;
         let part = parts
@@ -434,8 +451,12 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
     let live = || |p: &&mut Part| p.live() && !matches!(p.kind, 8 | 17);
     for p in parts.iter_mut().filter(live()) {
         if let Some(form) = args.compress {
-            compression::expand(p, form)?;
-            compression::compress(p, form)?;
+            compression::expand(from, p, form)?;
+            compression::compress(to, p, form)?;
+        } else if from != to && p.flags & crate::contents::COMPRESSED != 0 {
+            let (kind, size, align, stream) =
+                crate::contents::compression_header(from, &p.data).map_err(bad)?;
+            p.data = [&compression::gabi(to, kind, size, align), stream].concat();
         }
     }
     if let Some(v) = args.get("reverse-bytes") {
@@ -472,9 +493,15 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
 }
 
 /// Apply every option that changes a section in place, then the new names.
-pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u8]) -> Result<()> {
-    contents(parts, args)?;
-    append(parts, args, dest)?;
+pub(super) fn modify(
+    parts: &mut Vec<Part>,
+    args: &Args,
+    (from, to): (Layout, Layout),
+    machine: u16,
+    dest: &[u8],
+) -> Result<()> {
+    contents(parts, args, from, to)?;
+    append(parts, args, to, dest)?;
     for spec in args.values("set-section-flags") {
         let (name, value) = pair(spec)?;
         for p in parts.iter_mut().filter(|p| glob(name, &p.name)) {
@@ -494,7 +521,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u
             p.align = align
         }
     }
-    addresses(parts, args)?;
+    addresses(parts, args, from)?;
     for p in parts.iter_mut().filter(|p| p.live()) {
         let mut name = p.name.clone();
         for spec in args.values("rename-section") {

@@ -3,7 +3,7 @@
 use super::*;
 use std::borrow::Cow;
 
-/// SHF_COMPRESSED. The contents start with an Elf64_Chdr (gABI, "Compression Header").
+/// SHF_COMPRESSED. The contents start with a header (gABI, "Compression Header").
 pub const COMPRESSED: u64 = 0x800;
 const ZLIB: u32 = 1;
 const ZSTD: u32 = 2;
@@ -26,9 +26,16 @@ impl std::io::Write for Bounded {
 }
 
 /// The compression type, the size and the alignment of the original, and the stream.
-pub fn compression_header(data: &[u8]) -> Result<(u32, u64, u64, &[u8])> {
-    let (header, stream) = data.split_at_checked(24).ok_or(BAD)?;
-    Ok((word(header, 0), long(header, 8), long(header, 16), stream))
+pub fn compression_header(l: Layout, data: &[u8]) -> Result<(u32, u64, u64, &[u8])> {
+    let (header, stream) = data.split_at_checked(l.compression_header()).ok_or(BAD)?;
+    let (size, align) = (l.at((8, 4)), l.at((16, 8)));
+    let kind = l.word(header, 0);
+    Ok((
+        kind,
+        l.address(header, size),
+        l.address(header, align),
+        stream,
+    ))
 }
 
 /// The size of the original and the stream, in GNU's older form of compression: the
@@ -40,8 +47,8 @@ pub fn gnu_compression<'a>(name: &[u8], data: &'a [u8]) -> Option<(u64, &'a [u8]
         .then_some((u64::from_be_bytes(*size), stream))
 }
 
-pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
-    let (kind, size, _, stream) = compression_header(data)?;
+pub fn decompress(l: Layout, data: &[u8]) -> Result<Vec<u8>> {
+    let (kind, size, _, stream) = compression_header(l, data)?;
     expand(kind, size, stream)
 }
 
@@ -70,8 +77,14 @@ fn expand(kind: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// The width of an absolute or relative data relocation, and whether it is relative.
-fn data_relocation(machine: u16, kind: u32) -> Option<(usize, bool)> {
-    // AAELF64 "Data relocations", and AMD64 psABI "Relocation Types".
+fn data_relocation(machine: u16, wide: bool, kind: u32) -> Option<(usize, bool)> {
+    // "Data relocations" of AAELF64 and AAELF32, and "Relocation Types" of the AMD64 and
+    // Intel386 psABIs.
+    if machine == 183 && !wide {
+        return [(4, false), (2, false), (4, true), (2, true)]
+            .get(kind.checked_sub(1)? as usize)
+            .copied();
+    }
     Some(match (machine, kind) {
         (183, 257) | (62, 1) => (8, false),
         (183, 258) | (62, 10 | 11) => (4, false),
@@ -81,6 +94,12 @@ fn data_relocation(machine: u16, kind: u32) -> Option<(usize, bool)> {
         (183, 261) | (62, 2) => (4, true),
         (183, 262) | (62, 13) => (2, true),
         (62, 15) => (1, true),
+        (3 | 6, 1) | (40, 2) => (4, false),
+        (3 | 6, 2) | (40, 3) => (4, true),
+        (3 | 6, 20) | (40, 5) => (2, false),
+        (3 | 6, 21) => (2, true),
+        (3 | 6, 22) | (40, 8) => (1, false),
+        (3 | 6, 23) => (1, true),
         _ => return None,
     })
 }
@@ -93,12 +112,24 @@ impl Section<'_> {
     }
 }
 
+/// Addresses of 32 bits have no room for the number of a section, so the sections get
+/// places one after another.
+pub(crate) fn bases(sections: &[Section]) -> Vec<u64> {
+    let mut next = 0;
+    let place = |s: &Section| {
+        let base = next;
+        next = (next + s.size.min(1 << 32) + 16).next_multiple_of(16);
+        base
+    };
+    sections.iter().map(place).collect()
+}
+
 impl<'a> Elf<'a> {
     /// The contents of a section, expanded if they are compressed.
     pub fn contents(&self, index: usize) -> Result<Cow<'a, [u8]>> {
         let section = self.sections.get(index).ok_or(BAD)?;
         if section.flags & COMPRESSED != 0 && section.kind != 8 {
-            decompress(section.data).map(Cow::Owned)
+            decompress(self.layout, section.data).map(Cow::Owned)
         } else if let Some((size, stream)) = gnu_compression(section.name, section.data) {
             decompress_gnu(size, stream).map(Cow::Owned)
         } else {
@@ -110,7 +141,10 @@ impl<'a> Elf<'a> {
     /// sections all start at zero.
     pub fn spread(&self, section: usize) -> u64 {
         match self.sections.get(section) {
-            Some(s) if self.kind == 1 && s.flags & 2 != 0 => (section as u64) << 40,
+            Some(s) if self.kind == 1 && s.flags & 2 != 0 => match self.bases.get(section) {
+                Some(base) => *base,
+                None => (section as u64) << 40,
+            },
             _ => 0,
         }
     }
@@ -118,6 +152,7 @@ impl<'a> Elf<'a> {
     /// The contents with the relocations against them applied. `base` places the
     /// section of each symbol.
     pub fn relocated(&self, index: usize, base: impl Fn(usize) -> u64) -> Result<Cow<'a, [u8]>> {
+        let l = self.layout;
         let mut data = self.contents(index)?;
         if self.kind != 1 {
             return Ok(data);
@@ -129,14 +164,14 @@ impl<'a> Elf<'a> {
         {
             let links = self.sections.get(table.link as usize).ok_or(BAD)?;
             let symbols = self.symbols(links)?;
-            let step = if table.kind == 4 { 24 } else { 16 };
-            for row in table.data.chunks_exact(step) {
-                let info = long(row, 8);
-                let Some((width, relative)) = data_relocation(self.machine, info as u32) else {
+            let addend = table.kind == 4;
+            for row in table.data.chunks_exact(l.relocation(addend)) {
+                let (index, code) = l.split(l.address(row, l.address_size()));
+                let Some((width, relative)) = data_relocation(self.machine, l.wide, code) else {
                     continue;
                 };
-                let symbol = symbols.get((info >> 32) as usize).ok_or(BAD)?;
-                let place = long(row, 0);
+                let symbol = symbols.get(index as usize).ok_or(BAD)?;
+                let place = l.address(row, 0);
                 let at = usize::try_from(place).map_err(|_| BAD)?;
                 let Some(field) = at
                     .checked_add(width)
@@ -149,17 +184,15 @@ impl<'a> Elf<'a> {
                 } else {
                     0
                 });
-                if step == 24 {
-                    value = value.wrapping_add(long(row, 16));
+                value = value.wrapping_add(if addend {
+                    l.signed(row, 2 * l.address_size()) as u64
                 } else {
-                    let mut old = [0; 8];
-                    old[..width].copy_from_slice(field);
-                    value = value.wrapping_add(u64::from_le_bytes(old));
-                }
+                    l.number(field)
+                });
                 if relative {
                     value = value.wrapping_sub(place);
                 }
-                field.copy_from_slice(&value.to_le_bytes()[..width]);
+                l.put(field, value);
             }
         }
         Ok(data)
@@ -167,18 +200,19 @@ impl<'a> Elf<'a> {
 
     /// The types of the relocations against a section that `relocated` leaves alone.
     pub fn unsupported(&self, index: usize) -> Vec<u32> {
+        let l = self.layout;
         let tables = self
             .sections
             .iter()
             .filter(|s| self.kind == 1 && s.info as usize == index);
         tables
             .flat_map(|table| match table.kind {
-                4 => table.data.chunks_exact(24),
-                9 => table.data.chunks_exact(16),
+                4 => table.data.chunks_exact(l.relocation(true)),
+                9 => table.data.chunks_exact(l.relocation(false)),
                 _ => [].chunks_exact(1),
             })
-            .map(|row| word(row, 8))
-            .filter(|kind| *kind != 0 && data_relocation(self.machine, *kind).is_none())
+            .map(|row| l.split(l.address(row, l.address_size())).1)
+            .filter(|kind| *kind != 0 && data_relocation(self.machine, l.wide, *kind).is_none())
             .collect()
     }
 
@@ -225,9 +259,9 @@ fn refuse_a_section_that_expands_past_its_header() {
         0,
     )
     .unwrap();
-    assert!(decompress(&data).is_err());
+    assert!(decompress(Layout::default(), &data).is_err());
     data[8] = 5;
-    assert_eq!(decompress(&data).unwrap(), b"12345");
+    assert_eq!(decompress(Layout::default(), &data).unwrap(), b"12345");
     data.truncate(header - 1);
-    assert!(decompress(&data).is_err());
+    assert!(decompress(Layout::default(), &data).is_err());
 }

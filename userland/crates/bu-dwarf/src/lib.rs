@@ -1,11 +1,13 @@
-//! DWARF 5 §6.2 line tables and §3.3 subprograms.
+//! DWARF 5 §6.2 line tables, §3.3 subprograms, and §2.17 ranges.
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
-struct Reader<'a>(&'a [u8]);
+/// What is left to read, and whether the numbers start with their high byte.
+#[derive(Clone, Copy)]
+struct Reader<'a>(&'a [u8], bool);
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
@@ -15,7 +17,12 @@ impl<'a> Reader<'a> {
     }
     fn num(&mut self, n: usize) -> Option<u64> {
         let mut bytes = [0; 8];
-        bytes.get_mut(..n)?.copy_from_slice(self.take(n)?);
+        let data = self.take(n)?;
+        if self.1 {
+            bytes[8usize.checked_sub(n)?..].copy_from_slice(data);
+            return Some(u64::from_be_bytes(bytes));
+        }
+        bytes.get_mut(..n)?.copy_from_slice(data);
         Some(u64::from_le_bytes(bytes))
     }
     fn string(&mut self) -> Option<&'a [u8]> {
@@ -49,7 +56,7 @@ impl<'a> Reader<'a> {
         } else {
             (size, 4)
         };
-        Some((Self(self.take(n as usize)?), width))
+        Some((Self(self.take(n as usize)?, self.1), width))
     }
 
     // DWARF 5 §7.5.4. Consume the entire form even for unneeded attributes.
@@ -71,11 +78,26 @@ impl<'a> Reader<'a> {
                 };
                 return Some((len, self.take(len as usize)?));
             }
-            5 | 18 | 38 | 42 => self.num(2)?,
-            6 | 19 | 28 | 40 | 44 => self.num(4)?,
+            // Strings and addresses that the unit numbers, in tables of their own.
+            26 | 37..=40 | 0x1f02 => {
+                let i = match form {
+                    26 | 0x1f02 => self.uleb()?,
+                    _ => self.num(form as usize - 36)?,
+                };
+                return Some((i, strings.numbered(i, width).unwrap_or(b"")));
+            }
+            27 | 41..=44 | 0x1f01 => {
+                let i = match form {
+                    27 | 0x1f01 => self.uleb()?,
+                    _ => self.num(form as usize - 40)?,
+                };
+                strings.address(i, address).unwrap_or(0)
+            }
+            5 | 18 => self.num(2)?,
+            6 | 19 | 28 => self.num(4)?,
             7 | 20 | 32 | 36 => self.num(8)?,
             8 => return Some((0, self.string()?)),
-            11 | 12 | 17 | 37 | 41 => self.num(1)?,
+            11 | 12 | 17 => self.num(1)?,
             13 => self.leb(true)?,
             14 | 31 => {
                 let i = self.num(width)?;
@@ -84,25 +106,104 @@ impl<'a> Reader<'a> {
                 } else {
                     strings.lines
                 };
-                return Some((i, Reader(source.get(i as usize..)?).string()?));
+                return Some((i, Reader(source.get(i as usize..)?, false).string()?));
             }
-            15 | 21 | 26 | 27 | 34 | 35 => self.uleb()?,
-            16 | 23 | 29 => self.num(width)?,
+            15 | 21 | 34 | 35 => self.uleb()?,
+            16 | 23 | 29 | 0x1f20 | 0x1f21 => self.num(width)?,
             25 => 1,
             30 => {
                 self.take(16)?;
                 0
             }
-            39 | 43 => self.num(3)?,
             _ => return None,
         };
         Some((n, b""))
     }
 }
 
+/// The tables that a unit's values lead to, and where the unit's part of each starts.
+#[derive(Clone, Copy)]
 struct Strings<'a> {
     debug: &'a [u8],
     lines: &'a [u8],
+    offsets: &'a [u8],
+    addresses: &'a [u8],
+    big: bool,
+    first_offset: u64,
+    first_address: u64,
+}
+impl<'a> Strings<'a> {
+    fn entry(&self, table: &'a [u8], first: u64, i: u64, width: usize) -> Option<u64> {
+        let at = first.checked_add(i.checked_mul(width as u64)?)?;
+        Reader(table.get(usize::try_from(at).ok()?..)?, self.big).num(width)
+    }
+    fn numbered(&self, i: u64, width: usize) -> Option<&'a [u8]> {
+        let at = self.entry(self.offsets, self.first_offset, i, width)?;
+        Reader(self.debug.get(usize::try_from(at).ok()?..)?, false).string()
+    }
+    fn address(&self, i: u64, width: usize) -> Option<u64> {
+        self.entry(self.addresses, self.first_address, i, width)
+    }
+}
+/// The sections that list the ranges of what is not in one piece.
+#[derive(Clone, Copy)]
+struct Ranges<'a> {
+    old: &'a [u8],
+    new: &'a [u8],
+}
+/// DWARF 5 §2.17.3 and §7.25, and DWARF 4 §2.17.3.
+fn ranges(
+    data: &[u8],
+    at: u64,
+    modern: bool,
+    address: usize,
+    mut base: u64,
+    strings: &Strings,
+) -> Option<Vec<(u64, u64)>> {
+    let mut r = Reader(data.get(usize::try_from(at).ok()?..)?, strings.big);
+    let mut out = vec![];
+    let lookup = |i| strings.address(i, address);
+    loop {
+        let (lo, hi) = if modern {
+            match r.num(1)? {
+                0 => break,
+                1 => {
+                    base = lookup(r.uleb()?)?;
+                    continue;
+                }
+                2 => (lookup(r.uleb()?)?, lookup(r.uleb()?)?),
+                3 => {
+                    let lo = lookup(r.uleb()?)?;
+                    (lo, lo.checked_add(r.uleb()?)?)
+                }
+                4 => (base.wrapping_add(r.uleb()?), base.wrapping_add(r.uleb()?)),
+                5 => {
+                    base = r.num(address)?;
+                    continue;
+                }
+                6 => (r.num(address)?, r.num(address)?),
+                7 => {
+                    let lo = r.num(address)?;
+                    (lo, lo.checked_add(r.uleb()?)?)
+                }
+                _ => return None,
+            }
+        } else {
+            let (lo, hi) = (r.num(address)?, r.num(address)?);
+            if (lo, hi) == (0, 0) {
+                break;
+            }
+            if lo == u64::MAX >> (64 - 8 * address) {
+                base = hi;
+                continue;
+            }
+            (base.wrapping_add(lo), base.wrapping_add(hi))
+        };
+        if lo < hi {
+            out.push((lo, hi));
+        }
+    }
+    Some(out)
 }
 struct Source<'a> {
     name: &'a [u8],
@@ -129,6 +230,8 @@ struct Row {
 struct Function<'a> {
     lo: u64,
     hi: u64,
+    /// The parts of a function that is not in one piece.
+    parts: Vec<(u64, u64)>,
     name: &'a [u8],
     call_file: usize,
     call_line: u64,
@@ -136,6 +239,23 @@ struct Function<'a> {
     line: u64,
     origin: u64,
     inline: bool,
+}
+
+impl Function<'_> {
+    fn holds(&self, pc: u64) -> bool {
+        if self.parts.is_empty() {
+            return self.lo <= pc && pc < self.hi;
+        }
+        self.parts.iter().any(|&(lo, hi)| lo <= pc && pc < hi)
+    }
+    fn size(&self) -> u64 {
+        if self.parts.is_empty() {
+            return self.hi - self.lo;
+        }
+        self.parts
+            .iter()
+            .fold(0, |n, (lo, hi)| n.saturating_add(hi - lo))
+    }
 }
 
 fn sources<'a>(
@@ -197,17 +317,13 @@ fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> O
     if !(2..=5).contains(&version) {
         return None;
     }
-    let address = if version == 5 {
-        let n = data.num(1)?;
-        if data.num(1)? != 0 {
-            return None;
-        }
-        n as usize
-    } else {
-        8
-    };
+    // Neither the address size nor the segment size is needed: the operand of each
+    // address has a length.
+    if version == 5 {
+        data.take(2)?;
+    }
     let len = data.num(width)?;
-    let mut h = Reader(data.take(len as usize)?);
+    let mut h = Reader(data.take(len as usize)?, data.1);
     let step = h.num(1)?;
     if version >= 4 && h.num(1)? != 1 {
         return None;
@@ -236,11 +352,11 @@ fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> O
             }
             0 => {
                 let len = data.uleb()?;
-                let mut ext = Reader(data.take(len as usize)?);
+                let mut ext = Reader(data.take(len as usize)?, data.1);
                 match ext.num(1)? {
                     1 => end = true,
                     2 => {
-                        pc = ext.num(address)?;
+                        pc = ext.num(ext.0.len())?;
                         continue;
                     }
                     3 => {
@@ -321,22 +437,30 @@ fn info_unit<'a>(
     mut data: Reader<'a>,
     width: usize,
     abbrev: &[u8],
+    lists: Ranges,
     strings: &Strings<'a>,
     units: &mut BTreeMap<usize, Unit<'a>>,
 ) -> Option<()> {
     let size = data.0.len() + if width == 4 { 4 } else { 12 };
     let version = data.num(2)?;
     let (address, offset) = if version == 5 {
-        if data.num(1)? != 1 {
-            return None;
+        let kind = data.num(1)?;
+        let head = (data.num(1)? as usize, data.num(width)?);
+        match kind {
+            1 | 3 => {}
+            // The ID of the file that holds the rest.
+            4 => {
+                data.take(8)?;
+            }
+            _ => return None,
         }
-        (data.num(1)? as usize, data.num(width)?)
+        head
     } else {
         let off = data.num(width)?;
         (data.num(1)? as usize, off)
     };
     let mut codes = BTreeMap::new();
-    let mut table = Reader(abbrev.get(offset as usize..)?);
+    let mut table = Reader(abbrev.get(offset as usize..)?, data.1);
     loop {
         let code = table.uleb()?;
         if code == 0 {
@@ -359,6 +483,21 @@ fn info_unit<'a>(
     let mut variables = vec![];
     let mut line_table = None;
     let mut base = b"".as_slice();
+    // The tables that the first entry names serve its own attributes too.
+    let mut strings = *strings;
+    let (mut first_range, mut low) = (0, 0);
+    let mut first = data;
+    if let Some((_, attrs)) = first.uleb().and_then(|code| codes.get(&code)) {
+        for &(key, form, _) in attrs.iter().filter(|a| a.1 != 33) {
+            let (value, _) = first.value(form, width, address, &strings)?;
+            match key {
+                0x72 => strings.first_offset = value,
+                0x73 | 0x2133 => strings.first_address = value,
+                0x74 | 0x2132 => first_range = value,
+                _ => {}
+            }
+        }
+    }
     while !data.0.is_empty() {
         let cursor = data.0.len();
         let code = data.uleb()?;
@@ -376,24 +515,54 @@ fn info_unit<'a>(
             let (value, text) = if form == 33 {
                 (constant, b"".as_slice())
             } else {
-                data.value(form, width, address, strings)?
+                data.value(form, width, address, &strings)?
             };
             match key {
                 3 if function.name.is_empty() => function.name = text,
                 110 | 0x2007 => function.name = text,
-                16 if *tag == 17 => line_table = Some(value as usize),
-                17 => function.lo = value,
+                16 if matches!(tag, 17 | 0x4a) => line_table = Some(value as usize),
+                17 => {
+                    function.lo = value;
+                    if matches!(tag, 17 | 0x4a) {
+                        low = value
+                    }
+                }
+                // DW_AT_ranges, of a function or a call that is in more than one place.
+                0x55 if matches!(tag, 29 | 46) => {
+                    let modern = version == 5;
+                    let list = if modern { lists.new } else { lists.old };
+                    // DW_FORM_rnglistx counts in a table of offsets.
+                    let at = if form == 35 {
+                        let offset = strings.entry(list, first_range, value, width)?;
+                        first_range.checked_add(offset)?
+                    } else {
+                        value
+                    };
+                    function.parts =
+                        ranges(list, at, modern, address, low, &strings).unwrap_or_default();
+                }
                 18 => {
                     function.hi = value;
-                    relative = form != 1
+                    relative = !matches!(form, 1 | 27 | 41..=44 | 0x1f01)
                 }
-                27 if *tag == 17 => base = text,
+                27 if matches!(tag, 17 | 0x4a) => base = text,
                 49 | 71 => function.origin = value,
                 58 => function.file = value as usize,
                 59 => function.line = value,
                 // DW_OP_addr, alone in the location of a variable.
                 2 if *tag == 52 && text.len() == 1 + address && text[0] == 3 => {
-                    function.lo = Reader(&text[1..]).num(address)?;
+                    function.lo = Reader(&text[1..], data.1).num(address)?;
+                    function.hi = function.lo;
+                    fixed = true;
+                }
+                // DW_OP_const4u or DW_OP_const8u, and the operation that finds the
+                // storage of the thread.
+                2 if *tag == 52
+                    && text.len() == 2 + address
+                    && matches!(text[0], 12 | 14)
+                    && matches!(text[1 + address], 0x9b | 0xe0) =>
+                {
+                    function.lo = Reader(&text[1..], data.1).num(address)?;
                     function.hi = function.lo;
                     fixed = true;
                 }
@@ -411,8 +580,11 @@ fn info_unit<'a>(
                 variables.push(function);
                 continue;
             }
-            if relative {
+            if relative && function.parts.is_empty() {
                 function.hi = function.lo.checked_add(function.hi)?
+            }
+            if let Some(&(lo, hi)) = function.parts.first() {
+                (function.lo, function.hi) = (lo, hi);
             }
             if function.hi > function.lo {
                 functions.push(function)
@@ -443,13 +615,23 @@ pub struct Frame<'a> {
 }
 
 impl<'a> Debug<'a> {
-    pub fn parse(section: impl Fn(&[u8]) -> &'a [u8]) -> Self {
+    /// Read the sections. `big` says that the numbers start with their high byte.
+    pub fn parse(big: bool, section: impl Fn(&[u8]) -> &'a [u8]) -> Self {
         let strings = Strings {
             debug: section(b".debug_str"),
             lines: section(b".debug_line_str"),
+            offsets: section(b".debug_str_offsets"),
+            addresses: section(b".debug_addr"),
+            big,
+            first_offset: 0,
+            first_address: 0,
+        };
+        let lists = Ranges {
+            old: section(b".debug_ranges"),
+            new: section(b".debug_rnglists"),
         };
         let lines = section(b".debug_line");
-        let mut data = Reader(lines);
+        let mut data = Reader(lines, big);
         let mut units = BTreeMap::new();
         while !data.0.is_empty() {
             let pos = lines.len() - data.0.len();
@@ -460,24 +642,31 @@ impl<'a> Debug<'a> {
                 units.insert(pos, parsed);
             }
         }
-        let mut info = Reader(section(b".debug_info"));
+        let mut info = Reader(section(b".debug_info"), big);
         let abbrev = section(b".debug_abbrev");
         while let Some((unit, width)) = info.unit() {
-            info_unit(unit, width, abbrev, &strings, &mut units);
+            info_unit(unit, width, abbrev, lists, &strings, &mut units);
         }
         Self(units)
     }
 
-    /// The file and line that declare the function or the variable at an address.
-    pub fn declaration(&self, address: u64, function: bool) -> Option<(Vec<u8>, u64)> {
+    /// The file and line that declare the function at an address, or the variable with a
+    /// name there. An empty name stands for any.
+    pub fn declaration(&self, address: u64, variable: Option<&[u8]>) -> Option<(Vec<u8>, u64)> {
         self.0.values().find_map(|unit| {
-            let list = if function {
-                &unit.functions
-            } else {
-                &unit.variables
+            let list = match variable {
+                None => &unit.functions,
+                Some(_) => &unit.variables,
             };
+            // A compiler puts a number after the name of a variable that a function keeps.
+            let own = |name: &[u8], f: &Function| {
+                let rest = name.strip_prefix(f.name);
+                rest.is_some_and(|r| r.is_empty() || r[0] == b'.')
+            };
+            let named = |f: &&Function| variable.is_none_or(|name| name.is_empty() || own(name, f));
             let found = list
                 .iter()
+                .filter(named)
                 .find(|f| f.lo == address && !f.inline && f.line != 0)?;
             Some((unit.path(found.file), found.line))
         })
@@ -492,9 +681,9 @@ impl<'a> Debug<'a> {
             let mut functions = unit
                 .functions
                 .iter()
-                .filter(|f| f.lo <= pc && pc < f.hi)
+                .filter(|f| f.holds(pc))
                 .collect::<Vec<_>>();
-            functions.sort_by_key(|f| f.hi - f.lo);
+            functions.sort_by_key(|f| f.size());
             let mut output = vec![];
             let (mut file, mut line, mut disc) =
                 (row.file, row.line.max(0) as u64, row.discriminator);

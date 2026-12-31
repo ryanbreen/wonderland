@@ -6,7 +6,8 @@ use bu_elf::{
         Arg::{Flag, Optional, Required},
         Args, Spec,
     },
-    Elf, Symbol,
+    contents::Debugging,
+    Elf, Section, Symbol,
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -65,55 +66,33 @@ fn address(word: &[u8], symbols: &[Symbol<'_>], decoder: &Options) -> Option<u64
     symbol.value.checked_add(offset)
 }
 
-// Apply the absolute relocations used for .debug_line and .debug_info
-// in ELF64 relocatable objects. The file itself stays read-only.
-fn relocate(bytes: &mut [u8]) -> io::Result<()> {
-    let elf = Elf::parse(bytes).map_err(bad)?;
-    if elf.kind != 1 {
-        return Ok(());
+/// The sections that the source positions come from: those of the file, or of the file
+/// that holds its debugging information. In an object that has not been linked, each
+/// section starts at zero, and `spread` keeps their addresses apart.
+struct Source<'a> {
+    elf: Elf<'a>,
+    data: Debugging<'a>,
+}
+impl Source<'_> {
+    fn debug(&self) -> bu_dwarf::Debug<'_> {
+        bu_dwarf::Debug::parse(!self.elf.layout.little, |name| self.data.get(name))
     }
-    let mut changes = vec![];
-    for rel in elf.sections.iter().filter(|s| s.kind == 4) {
-        let Some(target) = elf
-            .sections
-            .get(rel.info as usize)
-            .filter(|s| s.name.starts_with(b".debug_"))
-        else {
-            continue;
+    /// The places that a number may mean: in the section with a name, or in any.
+    fn places(&self, n: u64, section: Option<usize>) -> Vec<(usize, u64)> {
+        let sections = self.elf.sections.iter().enumerate();
+        let inside = |s: &Section| {
+            let start = if section.is_some() { 0 } else { s.addr };
+            n.checked_sub(start).filter(|n| *n < s.size)
         };
-        let symbols = elf
-            .symbols(
-                elf.sections
-                    .get(rel.link as usize)
-                    .ok_or_else(|| bad("bad relocation table"))?,
-            )
-            .map_err(bad)?;
-        for entry in rel.data.chunks_exact(24) {
-            let field = |i: usize| u64::from_le_bytes(entry[i..i + 8].try_into().unwrap());
-            let info = field(8);
-            let len = match (elf.machine, info as u32) {
-                (183, 257) | (62, 1) => 8,
-                (183, 258) | (62, 10 | 11) => 4,
-                _ => continue,
-            };
-            let symbol = symbols
-                .get((info >> 32) as usize)
-                .ok_or_else(|| bad("bad relocation symbol"))?;
-            let offset = field(0) as usize;
-            if offset > target.data.len() || target.data.len() - offset < len {
-                return Err(bad("invalid debug relocation"));
-            }
-            changes.push((
-                target.offset as usize + offset,
-                len,
-                symbol.value.wrapping_add(field(16)),
-            ));
-        }
+        let base = |i: usize, s: &Section| match self.elf.kind {
+            1 => self.elf.spread(i),
+            _ => s.addr,
+        };
+        sections
+            .filter(|(i, s)| section.map_or(s.flags & 2 != 0, |section| section == *i))
+            .filter_map(|(i, s)| Some((i, base(i, s).wrapping_add(inside(s)?))))
+            .collect()
     }
-    for (offset, len, value) in changes {
-        bytes[offset..offset + len].copy_from_slice(&value.to_le_bytes()[..len])
-    }
-    Ok(())
 }
 
 fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
@@ -121,14 +100,14 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     let mut bytes = Vec::new();
     let read = (|| {
         cli::open(path)?.read_to_end(&mut bytes)?;
-        cli::target(a)?;
-        relocate(&mut bytes)
+        cli::target(a).map(drop)
     })();
     if let Err(e) = read {
         cli::complain("addr2line", path, &e);
         return Err(bad(""));
     }
     let elf = Elf::parse(&bytes).map_err(bad)?;
+    let digits = elf.digits();
     if let Some(style) = a.get("demangle") {
         if !matches!(style, b"auto" | b"gnu-v3") {
             return Err(bad("unsupported demangling style"));
@@ -136,13 +115,33 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     }
     let section = a
         .get("section")
-        .map(|name| elf.section(name).ok_or_else(|| bad("section not found")))
+        .map(|name| {
+            let found = elf.sections.iter().position(|s| s.name == name);
+            found.ok_or_else(|| bad("section not found"))
+        })
         .transpose()?;
     let mut symbols = vec![];
     for s in elf.sections.iter().filter(|s| matches!(s.kind, 2 | 11)) {
         symbols.extend(elf.symbols(s).map_err(bad)?)
     }
-    let debug = bu_dwarf::Debug::parse(|name| elf.section(name).map_or(&[][..], |s| s.data));
+    let data = elf.debugging();
+    let linked = if data.get(b".debug_line").is_empty() {
+        bu_elf::debug::debuglink(&elf, path.as_ref()).0
+    } else {
+        None
+    };
+    let other = linked.as_ref().and_then(|l| Elf::parse(&l.bytes).ok());
+    if let Some(other) = &other {
+        for s in other.sections.iter().filter(|s| s.kind == 2) {
+            symbols.extend(other.symbols(s).map_err(bad)?)
+        }
+    }
+    let source = Source { elf, data };
+    let other = other.map(|elf| Source {
+        data: elf.debugging(),
+        elf,
+    });
+    let debug = other.as_ref().unwrap_or(&source).debug();
     let pretty = a.has("pretty-print");
     let decoder = Options {
         extended: matches!(
@@ -158,13 +157,21 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     };
     let mut show = |word: &[u8]| -> io::Result<()> {
         let n = address(word, &symbols, &decoder).unwrap_or(0);
-        let pc = n.wrapping_add(section.map_or(0, |s| s.addr));
         if a.has("addresses") {
-            write!(out, "0x{n:016x}")?;
+            write!(out, "0x{n:0digits$x}")?;
             out.write_all(if pretty { b": " } else { b"\n" })?
         }
-        let inside = section.is_none_or(|s| n < s.size);
-        let mut frames = if inside { debug.frames(pc) } else { vec![] };
+        let places = source.places(n, section);
+        let with = |(i, pc): &(usize, u64)| Some((*i, *pc, debug.frames(*pc)));
+        let found = places.iter().filter_map(with).find(|f| !f.2.is_empty());
+        let (index, pc, mut frames) = match (found, places.first()) {
+            (Some(found), _) => found,
+            (None, Some(&(index, pc))) => (index, pc, vec![]),
+            (None, None) => (0, 0, vec![]),
+        };
+        let inside = !places.is_empty();
+        let pc = pc.wrapping_sub(source.elf.spread(index));
+        let relocatable = source.elf.kind == 1;
         if frames.is_empty() {
             frames.push(bu_dwarf::Frame {
                 file: b"??".to_vec(),
@@ -173,8 +180,8 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
                 discriminator: 0,
             })
         }
-        for (index, frame) in frames.into_iter().enumerate() {
-            if index != 0 {
+        for (depth, frame) in frames.into_iter().enumerate() {
+            if depth != 0 {
                 if !a.has("inlines") {
                     break;
                 }
@@ -189,6 +196,7 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
                         .iter()
                         .filter(|s| {
                             s.shndx != 0
+                                && (!relocatable || usize::from(s.shndx) == index)
                                 && s.info & 15 == 2
                                 && pc >= s.value
                                 && (s.size == 0 || pc - s.value < s.size)

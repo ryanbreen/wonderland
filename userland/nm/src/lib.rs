@@ -2,6 +2,7 @@
 use bu_elf::{
     cli::*,
     names::{self, Names},
+    targets,
     versions::Versions,
     Elf, Section, Symbol,
 };
@@ -173,8 +174,8 @@ struct Listing<'a> {
 }
 
 impl Listing<'_> {
-    fn number(&self, value: u64, wide: bool) -> String {
-        let width = if wide { 16 } else { 0 };
+    /// A number with at least `width` digits.
+    fn number(&self, value: u64, width: usize) -> String {
         match self.radix {
             b'd' => format!("{value:0width$}"),
             b'o' => format!("{value:0width$o}"),
@@ -186,7 +187,9 @@ impl Listing<'_> {
         let a = self.a;
         let ifunc = a.get("ifunc-chars").unwrap_or_default();
         // The generic format has no marker symbols of its own to hide.
-        let markers = a.has("special-syms") || a.get("target") == Some(b"elf64-little");
+        let markers = a.has("special-syms")
+            || a.get("target")
+                .is_some_and(|t| targets::generic(t, elf.layout));
         let mut rows = Vec::new();
         for (index, symbol) in elf
             .symbols(table)
@@ -203,11 +206,12 @@ impl Listing<'_> {
             };
             if raw.is_empty() && symbol.kind() != 4
                 || !a.has("debug-syms") && matches!(symbol.kind(), 3 | 4)
-                || !markers && elf.machine == 183 && symbol.mapping()
+                || !markers && matches!(elf.machine, 40 | 183) && symbol.mapping()
             {
                 continue;
             }
             let mut symbol = symbol;
+            symbol.value = symbol.start(elf.machine);
             if symbol.shndx == COMMON {
                 symbol.value = symbol.size;
             }
@@ -243,7 +247,10 @@ impl Listing<'_> {
                 && (!a.has("size-sort") || s.size != 0 && s.shndx != 0)
         });
         if a.has("size-sort") {
-            rows.sort_by(|a, b| (a.symbol.size, &a.name).cmp(&(b.symbol.size, &b.name)));
+            rows.sort_by(|a, b| {
+                let key = |r: &Row| (r.symbol.size, r.name.to_vec(), r.symbol.value);
+                key(a).cmp(&key(b))
+            });
         } else if a.has("no-sort") {
             return Ok(rows);
         } else if a.has("numeric-sort") {
@@ -258,7 +265,7 @@ impl Listing<'_> {
         Ok(rows)
     }
 
-    fn heading(&self, file: &[u8], archive: Option<&[u8]>, w: &mut dyn Write) -> Result {
+    fn heading(&self, elf: &Elf, file: &[u8], archive: Option<&[u8]>, w: &mut dyn Write) -> Result {
         let path = match archive {
             Some(archive) => [archive, b"[", file, b"]"].concat(),
             None => file.to_vec(),
@@ -272,10 +279,11 @@ impl Listing<'_> {
                 };
                 write!(w, "\n\n{what} from ")?;
                 w.write_all(&path)?;
+                let width = elf.digits();
                 writeln!(
                     w,
-                    ":\n\nName                  Value           Class        Type         \
-                     Size             Line  Section\n"
+                    ":\n\nName                  {:width$}Class        Type         {:width$} Line  Section\n",
+                    "Value", "Size"
                 )
             }
             _ if self.a.has("print-file-name")
@@ -299,6 +307,7 @@ impl Listing<'_> {
     fn columns(&self, elf: &Elf, row: &Row, name: &[u8], w: &mut dyn Write) -> Result {
         let s = &row.symbol;
         let class = row.class as char;
+        let digits = elf.digits();
         match self.format {
             Format::Just => w.write_all(name),
             Format::Posix => {
@@ -307,19 +316,19 @@ impl Listing<'_> {
                 if s.shndx == 0 {
                     return write!(w, "        ");
                 }
-                write!(w, "{} ", self.number(s.value, false))?;
+                write!(w, "{} ", self.number(s.value, 0))?;
                 if s.size != 0 {
-                    write!(w, "{}", self.number(s.size, false))?
+                    write!(w, "{}", self.number(s.size, 0))?
                 }
                 Ok(())
             }
             Format::Sysv => {
                 field(w, name, 20)?;
-                let blank = " ".repeat(16);
+                let blank = " ".repeat(digits);
                 let value = if s.shndx == 0 {
                     blank.clone()
                 } else {
-                    self.number(s.value, true)
+                    self.number(s.value, digits)
                 };
                 write!(w, "|{value}|   {class}  |")?;
                 // Sections and PLT entries have no symbol of their own to describe.
@@ -339,7 +348,7 @@ impl Listing<'_> {
                 let size = if s.size == 0 {
                     blank
                 } else {
-                    self.number(s.size, true)
+                    self.number(s.size, digits)
                 };
                 write!(w, "{kind:>18}|{size}|     |")?;
                 if described {
@@ -350,14 +359,14 @@ impl Listing<'_> {
             Format::Bsd => {
                 let a = self.a;
                 if s.shndx == 0 {
-                    write!(w, "{:16}", "")?
+                    write!(w, "{:digits$}", "")?
                 } else if a.has("size-sort") && !a.has("print-size") {
-                    write!(w, "{}", self.number(s.size, true))?
+                    write!(w, "{}", self.number(s.size, digits))?
                 } else {
-                    write!(w, "{}", self.number(s.value, true))?
+                    write!(w, "{}", self.number(s.value, digits))?
                 }
                 if a.has("print-size") && s.size > 0 {
-                    write!(w, " {}", self.number(s.size, true))?
+                    write!(w, " {}", self.number(s.size, digits))?
                 }
                 write!(w, " {class} ")?;
                 w.write_all(name)
@@ -370,7 +379,7 @@ impl Listing<'_> {
         let kind = if a.has("dynamic") { 11 } else { 2 };
         let table = elf.sections.iter().find(|s| s.kind == kind);
         if table.is_some() || self.format != Format::Sysv {
-            self.heading(file, archive, w)?;
+            self.heading(elf, file, archive, w)?;
         }
         let Some(table) = table else {
             if !a.has("quiet") {
@@ -391,7 +400,7 @@ impl Listing<'_> {
         let sections = a.has("line-numbers").then(|| elf.debugging());
         let lines = sections.as_ref().map(|d| Lines {
             elf,
-            debug: bu_dwarf::Debug::parse(|name| d.get(name)),
+            debug: bu_dwarf::Debug::parse(!elf.layout.little, |name| d.get(name)),
         });
         for row in self.rows(elf, table)? {
             if a.has("print-file-name") {
@@ -459,7 +468,7 @@ impl Lines<'_> {
                 let base = self.elf.spread(table.info as usize);
                 let rows = self.elf.relocations(table).ok()?;
                 rows.iter()
-                    .filter(|r| (r.info >> 32) as usize == index)
+                    .filter(|r| r.index as usize == index)
                     .find_map(|r| self.code(base.wrapping_add(r.offset)))
             });
         }
@@ -468,7 +477,7 @@ impl Lines<'_> {
         }
         let address = self.elf.spread(s.shndx.into()).wrapping_add(s.value);
         self.debug
-            .declaration(address, s.kind() == 2)
+            .declaration(address, (s.kind() != 2).then_some(s.name))
             .or_else(|| self.code(address))
     }
 }

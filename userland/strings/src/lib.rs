@@ -85,7 +85,6 @@ fn is_target(name: &OsStr) -> bool {
 fn sections(search: &Search, bytes: &[u8], name: &[u8], out: &mut impl Write) -> io::Result<bool> {
     let elf = match Elf::parse(bytes) {
         Ok(elf) => elf,
-        Err(bu_elf::CLASS) => return Err(io::Error::other(bu_elf::CLASS)),
         Err(_) => return Ok(false),
     };
     const LOADED: u64 = 2;

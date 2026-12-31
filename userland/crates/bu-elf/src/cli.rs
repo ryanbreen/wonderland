@@ -187,24 +187,13 @@ pub fn run(
         }
     }
 }
-/// The names of the ELF formats that the reference reads. Any of them finds the
-/// file's own format, so only an unknown name matters.
-pub const TARGETS: [&[u8]; 10] = [
-    b"default",
-    b"elf64-littleaarch64",
-    b"elf64-bigaarch64",
-    b"elf32-littleaarch64",
-    b"elf32-bigaarch64",
-    b"elf64-little",
-    b"elf64-big",
-    b"elf32-little",
-    b"elf32-big",
-    b"elf64-x86-64",
-];
-/// Check the value of --target.
+/// Check the value of --target. Any known name finds the file's own format, so only an
+/// unknown one matters.
 pub fn target(a: &Args) -> Result {
     match a.get("target") {
-        Some(name) if !TARGETS.contains(&name) => Err(bad("invalid bfd target")),
+        Some(name) if name != b"default" && crate::targets::named(name).is_none() => {
+            Err(bad("invalid bfd target"))
+        }
         _ => Ok(()),
     }
 }
@@ -299,7 +288,7 @@ fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
     }
     match size {
         Some(..8) => bad("Failed to read file's magic number"),
-        Some(..64) => bad("Failed to read file header"),
+        Some(..52) => bad("Failed to read file header"),
         _ => {
             bu_sys::eprintln!(
                 "readelf: Error: Not an ELF file - it has the wrong magic bytes at the start"

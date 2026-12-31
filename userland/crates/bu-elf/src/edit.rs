@@ -1,5 +1,5 @@
 //! The three ELF editors validate the entire new image before publishing.
-use crate::{Elf, Section};
+use crate::{targets, Elf, Section};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -23,12 +23,6 @@ use args::{glob, Args};
 use rewrite::{pair, Mode};
 fn bad(s: &str) -> Error {
     Error::new(std::io::ErrorKind::InvalidData, s.to_owned())
-}
-fn word(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes(bytes[..4].try_into().unwrap())
-}
-fn long(bytes: &[u8]) -> u64 {
-    u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 fn number(bytes: &[u8]) -> Result<u64> {
     let s = std::str::from_utf8(bytes).map_err(|_| bad("invalid number"))?;
@@ -138,22 +132,12 @@ fn dump(target: &Path, data: &[u8]) -> Result<()> {
     publish(target, |f| f.write_all(data), None, None, false)
 }
 
-/// The formats that this editor reads and writes.
-fn target(machine: u16) -> Option<&'static [u8]> {
-    Some(match machine {
-        183 => b"elf64-littleaarch64",
-        62 => b"elf64-x86-64",
-        0 => b"elf64-little",
-        _ => return None,
-    })
-}
-
 /// Edit one object. `label` and `dest` are the names for messages.
 fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Result<Vec<u8>> {
     let unknown = |file: &[u8]| args.report(&[file, b": invalid bfd target"].concat());
     let input = args.get("input-target");
     let output = args.get("output-target");
-    let known = |t: &[u8]| t == b"binary" || [0, 62, 183].iter().any(|&m| target(m) == Some(t));
+    let known = |t: &[u8]| t == b"binary" || targets::named(t).is_some();
     if input.is_some_and(|t| !known(t)) {
         return Err(unknown(label));
     }
@@ -181,12 +165,18 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         return rewrite::from_binary(data, label, args, cmd == "strip", dest);
     }
     let elf = Elf::parse(data).map_err(bad)?;
-    let own = target(elf.machine).ok_or_else(|| bad("unsupported ELF target"))?;
-    if input.is_some_and(|t| t != own && t != b"elf64-little") {
+    let own = targets::of(&elf).name.as_bytes();
+    if input.is_some_and(|t| t != own && !targets::generic(t, elf.layout)) {
         return Err(bad(crate::FORMAT));
     }
-    if output.is_some_and(|t| t != own && t != b"elf64-little" && t != b"binary") {
-        return Err(bad("cannot convert between machines"));
+    if let Some(to) = output.and_then(targets::named) {
+        if elf.layout.little != to.layout.little {
+            let text = b"unable to change endianness of '";
+            return Err(args.report(&[&text[..], label, b"'"].concat()));
+        }
+        if !targets::converts(elf.machine, to.machine) {
+            return Err(bad("cannot convert between machines"));
+        }
     }
     if args.has("binary-architecture") {
         args.report(
@@ -317,12 +307,7 @@ fn execute(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Re
         return bu_diag::print_version(cmd, version);
     }
     if args.has("info") {
-        return bu_sys::stdout().write_all(
-            b"elf64-littleaarch64\n (header little endian, data little endian)\n  aarch64\n\
-              elf64-x86-64\n (header little endian, data little endian)\n  i386:x86-64\n\
-              elf64-little\n (header little endian, data little endian)\n  aarch64\n  i386:x86-64\n\
-              binary\n (header endianness unknown, data endianness unknown)\n  aarch64\n  i386:x86-64\n",
-        );
+        return bu_sys::stdout().write_all(targets::info().as_bytes());
     }
     let files = &args.files;
     if files.is_empty() {

@@ -112,7 +112,7 @@ pub fn debuglink(e: &Elf, path: &Path) -> (Option<Linked>, Vec<String>) {
     let Some((name, crc)) = e.section(b".gnu_debuglink").and_then(|s| {
         let name = string(s.data, 0).ok()?;
         let crc = s.data.get((name.len() + 1).next_multiple_of(4)..)?;
-        Some((name, u32::from_le_bytes(crc.get(..4)?.try_into().ok()?)))
+        Some((name, e.layout.word(crc.get(..4)?, 0)))
     }) else {
         return (None, notes);
     };
@@ -231,6 +231,8 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
         sections,
         machine: e.machine,
         relocatable: e.kind == 1,
+        big: !e.layout.little,
+        addr: e.layout.address_size(),
     })
 }
 
@@ -274,12 +276,18 @@ pub fn ctf(
 ) -> Result<std::result::Result<(), String>> {
     let data = |i: usize| e.contents(i).map_err(bad);
     let own = data(index)?;
-    let symbols = symbols.map(data).transpose()?;
+    let l = e.layout;
+    let symbols = symbols.map(data).transpose()?.unwrap_or_default();
+    let symbols = symbols.chunks_exact(l.symbol()).map(|s| bu_frames::Symbol {
+        name: l.word(s, 0),
+        kind: s[l.at(crate::layout::symbol::INFO)] & 15,
+        defined: l.half(s, l.at(crate::layout::symbol::SHNDX)) != 0,
+    });
     let strings = strings.map(data).transpose()?;
     let section = bu_frames::Ctf {
         name: e.sections[index].name,
         data: &own,
-        symbols: symbols.as_deref(),
+        symbols: symbols.collect(),
         strings: strings.as_deref(),
         parent: a.get("ctf-parent"),
     };

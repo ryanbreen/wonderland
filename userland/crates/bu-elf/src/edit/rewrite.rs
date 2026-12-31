@@ -5,6 +5,11 @@ use super::{
     symbols::{Entry, Place},
     *,
 };
+use crate::{
+    layout::{file, section, symbol},
+    targets::{self, Target},
+    Layout,
+};
 use std::collections::HashMap;
 
 pub(super) fn pair(spec: &[u8]) -> Result<(&[u8], &[u8])> {
@@ -159,25 +164,36 @@ pub(super) fn from_binary(
     strip: bool,
     dest: &[u8],
 ) -> Result<Vec<u8>> {
-    let machine: u16 = match args.get("output-target") {
-        Some(b"elf64-littleaarch64") => 183,
-        Some(b"elf64-x86-64") => 62,
-        None | Some(b"elf64-little" | b"binary") => 0,
-        Some(_) => return Err(args.report(&[dest, b": invalid bfd target"].concat())),
+    let Target {
+        layout: l, machine, ..
+    } = match args.get("output-target") {
+        None | Some(b"binary") => targets::GENERIC,
+        Some(name) => targets::named(name)
+            .ok_or_else(|| args.report(&[dest, b": invalid bfd target"].concat()))?,
     };
     if let Some(arch) = args.get("binary-architecture").filter(|_| !args.flat()) {
-        match (machine, arch) {
-            (_, b"aarch64") | (62, b"i386:x86-64" | b"x86-64") => {}
-            _ => return Err(args.report(&[b"architecture ", arch, b" unknown"].concat())),
+        if !targets::takes(machine, arch) {
+            return Err(args.report(&[b"architecture ", arch, b" unknown"].concat()));
         }
     }
-    let mut header = [0; 64];
-    header[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
-    header[16] = 1;
-    header[18..20].copy_from_slice(&machine.to_le_bytes());
-    header[20] = 1;
-    header[52] = 64;
-    header[58] = 64;
+    let mut header = vec![0; l.file_header()];
+    header[..4].copy_from_slice(b"\x7fELF");
+    header[4] = if l.wide { 2 } else { 1 };
+    header[5] = if l.little { 1 } else { 2 };
+    header[6] = 1;
+    if machine == 40 {
+        // ELF for the Arm Architecture: ELFOSABI_ARM marks a file of no EABI version.
+        header[7] = 97
+    }
+    l.put_half(&mut header, 16, 1);
+    l.put_half(&mut header, 18, machine);
+    l.put_word(&mut header, 20, 1);
+    l.put_half(&mut header, l.at(file::EHSIZE), l.file_header() as u16);
+    l.put_half(
+        &mut header,
+        l.at(file::SHENTSIZE),
+        l.section_header() as u16,
+    );
     let mut default = b"_binary_".to_vec();
     default.extend(
         filename
@@ -186,7 +202,7 @@ pub(super) fn from_binary(
     );
     let prefix = args.get("binary-symbol-prefix").unwrap_or(&default);
     let mut names = vec![0];
-    let mut records = vec![0; 24];
+    let mut records = vec![0; l.symbol()];
     for (suffix, index, value) in [
         (b"_start".as_slice(), 1u16, 0),
         (b"_end", 1, input.len()),
@@ -194,11 +210,7 @@ pub(super) fn from_binary(
     ] {
         let offset = names.len() as u32;
         names.extend([prefix, suffix, b"\0"].concat());
-        records.extend(offset.to_le_bytes());
-        records.extend([0x10, 0]);
-        records.extend(index.to_le_bytes());
-        records.extend((value as u64).to_le_bytes());
-        records.extend(0u64.to_le_bytes());
+        records.extend(record(l, offset, (0x10, 0), index, value as u64, 0));
     }
     let sections = vec![
         Section::default(),
@@ -216,8 +228,8 @@ pub(super) fn from_binary(
             kind: 2,
             link: 3,
             info: 1,
-            align: 8,
-            entsize: 24,
+            align: l.address_size() as u64,
+            entsize: l.symbol() as u64,
             data: &records,
             size: records.len() as u64,
             ..Default::default()
@@ -239,7 +251,9 @@ pub(super) fn from_binary(
     ];
     let elf = Elf {
         bytes: &header,
+        layout: l,
         machine,
+        flags: 0,
         kind: 1,
         entry: 0,
         shoff: 0,
@@ -247,11 +261,33 @@ pub(super) fn from_binary(
         shstrndx: 4,
         sections,
         programs: Vec::new(),
+        bases: Vec::new(),
     };
     transform(&elf, args, strip, dest)
 }
 
+/// One entry of a symbol table.
+fn record(
+    l: Layout,
+    name: u32,
+    (info, other): (u8, u8),
+    section: u16,
+    value: u64,
+    size: u64,
+) -> Vec<u8> {
+    let mut row = vec![0; l.symbol()];
+    l.put_word(&mut row, 0, name);
+    row[l.at(symbol::INFO)] = info;
+    row[l.at(symbol::OTHER)] = other;
+    l.put_half(&mut row, l.at(symbol::SHNDX), section);
+    l.put_address(&mut row, l.at(symbol::VALUE), value);
+    l.put_address(&mut row, l.at(symbol::SIZE), size);
+    row
+}
+
 pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Vec<u8>> {
+    let target = args.get("output-target").and_then(targets::named);
+    let to = target.map_or(elf.layout, |t| t.layout);
     if elf.shstrndx == 0 || elf.sections.len() >= 0xff00 {
         return Err(bad("missing or extended section table"));
     }
@@ -260,7 +296,7 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     parts::select(&mut parts, args, &mode)?;
     parts::ungroup(elf, &mut parts, args, &mode)?;
     let gone: Vec<bool> = parts.iter().map(|p| p.mapped && p.gone).collect();
-    parts::modify(&mut parts, args, elf.machine, dest)?;
+    parts::modify(&mut parts, args, (elf.layout, to), elf.machine, dest)?;
     if args.flat() {
         return binary(&parts, args);
     }
@@ -272,10 +308,17 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
         return Err(bad("padding requires binary output"));
     }
     let entries = symbols::select(elf, table, &mut parts, args, &mode, dest)?;
-    Output::number(elf, parts, entries)?.write(elf, args, &gone)
+    let machine = target.map_or(elf.machine, |t| t.machine);
+    // Both forms of x86-64 files share their relocation types.
+    let same = machine == elf.machine && (to == elf.layout || machine == 62);
+    if !same && machine != 0 && parts.iter().any(related) {
+        return Err(bad("relocations cannot change to those of another format"));
+    }
+    Output::number(elf, parts, entries, to)?.write(elf, args, &gone, machine)
 }
 
 struct Output {
+    to: Layout,
     parts: Vec<Part>,
     entries: Vec<Entry>,
     /// The output index of each part, and of its relocations.
@@ -290,7 +333,7 @@ struct Output {
 }
 
 impl Output {
-    fn number(elf: &Elf, parts: Vec<Part>, entries: Vec<Entry>) -> Result<Self> {
+    fn number(elf: &Elf, parts: Vec<Part>, entries: Vec<Entry>, to: Layout) -> Result<Self> {
         let (mut index, mut relocations) = (vec![0; parts.len()], vec![0; parts.len()]);
         let mut next = 1;
         for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.live()) {
@@ -321,6 +364,7 @@ impl Output {
             }
         }
         Ok(Self {
+            to,
             parts,
             entries,
             index,
@@ -335,46 +379,56 @@ impl Output {
         let mut strings = Strings::default();
         let names: Vec<usize> = self.entries.iter().map(|e| strings.add(&e.name)).collect();
         let (strings, offsets) = strings.finish()?;
-        let mut records = vec![0; 24];
+        let mut records = vec![0; self.to.symbol()];
         for (e, name) in self.entries.iter().zip(names) {
-            records.extend(offsets[name].to_le_bytes());
-            records.extend([e.binding << 4 | e.kind, e.other]);
             let section = match e.section {
                 Place::Undefined => 0,
                 Place::Reserved(n) => n,
                 Place::Part(n) => self.index[n] as u16,
             };
-            records.extend(section.to_le_bytes());
-            records.extend(e.value.to_le_bytes());
-            records.extend(e.size.to_le_bytes());
+            let marks = (e.binding << 4 | e.kind, e.other);
+            records.extend(record(
+                self.to,
+                offsets[name],
+                marks,
+                section,
+                e.value,
+                e.size,
+            ));
         }
         Ok((records, strings))
     }
 
     /// Repair the section and symbol indices that contents hold.
-    fn contents(&self, p: &Part) -> Result<Vec<u8>> {
+    fn contents(&self, p: &Part, from: Layout) -> Result<Vec<u8>> {
         let mut data = p.data.clone();
         match p.kind {
             // The dynamic symbols name sections too.
             11 => {
-                for sym in data.chunks_exact_mut(24) {
-                    let old = u16::from_le_bytes([sym[6], sym[7]]);
+                let at = from.at(symbol::SHNDX);
+                for sym in data.chunks_exact_mut(from.symbol()) {
+                    let old = from.half(sym, at);
                     if old < 0xff00 {
                         let new = *self
                             .index
                             .get(old as usize)
                             .ok_or_else(|| bad("invalid table reference"))?;
-                        sym[6..8].copy_from_slice(&(new as u16).to_le_bytes());
+                        from.put_half(sym, at, new as u16);
                     }
                 }
             }
             17 if !data.is_empty() => {
-                data.truncate(4);
+                let flags = data.get(..4).ok_or_else(|| bad("invalid group"))?;
+                let flags = from.word(flags, 0);
+                data = vec![0; 4];
+                self.to.put_word(&mut data, 0, flags);
                 for member in p.data.chunks_exact(4).skip(1) {
-                    let new = self.index.get(word(member) as usize);
+                    let new = self.index.get(from.word(member, 0) as usize);
                     let new = *new.ok_or_else(|| bad("invalid group member"))?;
                     if new != 0 {
-                        data.extend(new.to_le_bytes())
+                        let at = data.len();
+                        data.resize(at + 4, 0);
+                        self.to.put_word(&mut data, at, new)
                     }
                 }
             }
@@ -388,26 +442,54 @@ impl Output {
         let Some(rows) = &p.rows else {
             return data;
         };
-        for r in &rows.rows {
-            data.extend(r.offset.to_le_bytes());
-            data.extend(r.kind.to_le_bytes());
-            data.extend(self.symbols[r.symbol as usize].to_le_bytes());
-            if rows.kind == 4 {
-                data.extend(r.addend.to_le_bytes())
+        let (to, addend) = (self.to, rows.kind == 4);
+        let size = to.address_size();
+        data = vec![0; rows.rows.len() * to.relocation(addend)];
+        for (r, row) in rows
+            .rows
+            .iter()
+            .zip(data.chunks_exact_mut(to.relocation(addend)))
+        {
+            to.put_address(row, 0, r.offset);
+            let info = to.join(self.symbols[r.symbol as usize], r.kind);
+            to.put_address(row, size, info);
+            if addend {
+                to.put_address(row, 2 * size, r.addend)
             }
         }
         data
     }
 
-    fn write(mut self, elf: &Elf, args: &Args, gone: &[bool]) -> Result<Vec<u8>> {
+    fn write(mut self, elf: &Elf, args: &Args, gone: &[bool], machine: u16) -> Result<Vec<u8>> {
+        let to = self.to;
+        let head = to.file_header();
         let empty = args.has("extract-symbol");
         let mut data = if elf.programs.is_empty() {
-            elf.bytes[..64].to_vec()
+            elf.bytes[..elf.layout.file_header()].to_vec()
         } else {
-            segments::image(elf, &mut self.parts, gone, args.has("only-keep-debug"))?
+            segments::image(elf, &mut self.parts, gone, args.has("only-keep-debug"), to)?
         };
+        if to != elf.layout {
+            if elf.programs.is_empty() {
+                data.resize(head, 0);
+                data[16..].fill(0);
+            }
+            data[4] = if to.wide { 2 } else { 1 };
+            data[5] = if to.little { 1 } else { 2 };
+            to.put_half(&mut data, 16, elf.kind);
+            to.put_word(&mut data, 20, 1);
+            to.put_word(&mut data, to.at(file::FLAGS), elf.flags);
+            to.put_half(&mut data, to.at(file::EHSIZE), head as u16);
+            to.put_half(
+                &mut data,
+                to.at(file::SHENTSIZE),
+                to.section_header() as u16,
+            );
+        }
+        to.put_half(&mut data, 18, machine);
         if empty {
-            let end = (elf.phoff as usize + elf.programs.len() * 56).max(64);
+            let table = to.address(&data, to.at(file::PHOFF)) as usize;
+            let end = (table + elf.programs.len() * to.program_header()).max(head);
             data.get_mut(end..)
                 .ok_or_else(|| bad("program headers extend beyond the output"))?
                 .fill(0);
@@ -418,14 +500,10 @@ impl Output {
             None => elf.entry,
         };
         let entry = args.start.map_or(entry, |change| change.apply(entry));
-        data[24..32].copy_from_slice(&entry.to_le_bytes());
-        if args.output() == Some(b"elf64-little") {
-            // The generic target has no machine of its own.
-            data[18..20].fill(0);
-        }
+        to.put_address(&mut data, to.at(file::ENTRY), entry);
         if let Some(machine) = args.get("alt-machine-code") {
             let machine = number(machine)? as u16;
-            data[18..20].copy_from_slice(&machine.to_le_bytes());
+            to.put_half(&mut data, 18, machine);
         }
 
         let headers = !args.has("strip-section-headers");
@@ -437,7 +515,7 @@ impl Output {
             .filter(|(_, p)| p.live() && (headers || p.flags & ALLOC != 0))
         {
             if p.kind != 8 {
-                p.data = self.contents(p)?;
+                p.data = self.contents(p, elf.layout)?;
                 p.size = p.data.len() as u64;
             }
             if p.mapped {
@@ -446,7 +524,7 @@ impl Output {
                     let place = at
                         .checked_add(p.data.len())
                         .and_then(|end| data.get_mut(at..end))
-                        .filter(|_| at >= 64)
+                        .filter(|_| at >= head)
                         .ok_or_else(|| bad("invalid mapped section extent"))?;
                     if elf.sections[i].size != p.size || elf.sections[i].kind == 8 {
                         return Err(bad("cannot resize a mapped section"));
@@ -455,7 +533,7 @@ impl Output {
                 }
                 continue;
             }
-            p.offset = align(&mut data, p.align)?;
+            p.offset = align(&mut data, p.align.min(to.address_size() as u64))?;
             if p.kind != 8 {
                 data.extend(&p.data);
             }
@@ -470,7 +548,8 @@ impl Output {
             let t = self.table as usize;
             names[t] = strings.add(b".symtab");
             names[t + 1] = strings.add(b".strtab");
-            let at = align(&mut data, 8)?;
+            let size = to.address_size() as u64;
+            let at = align(&mut data, size)?;
             data.extend(&records);
             directory[t] = [
                 2,
@@ -480,8 +559,8 @@ impl Output {
                 records.len() as u64,
                 t as u64 + 1,
                 locals,
-                8,
-                24,
+                size,
+                to.symbol() as u64,
                 0,
             ];
             directory[t + 1] = [3, 0, 0, data.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
@@ -520,9 +599,10 @@ impl Output {
             if let (Some(name), Some(rows)) = (p.relocation_name(), &p.rows) {
                 let (n, bytes) = (self.relocations[i] as usize, self.rows(p));
                 names[n] = strings.add(&name);
-                let at = align(&mut data, 8)?;
+                let size = to.address_size() as u64;
+                let at = align(&mut data, size)?;
                 data.extend(&bytes);
-                let step = if rows.kind == 4 { 24 } else { 16 };
+                let step = to.relocation(rows.kind == 4) as u64;
                 directory[n] = [
                     rows.kind.into(),
                     0x40 | (p.flags & 0x200),
@@ -531,36 +611,47 @@ impl Output {
                     bytes.len() as u64,
                     self.table.into(),
                     self.index[i].into(),
-                    8,
+                    size,
                     step,
                     0,
                 ];
             }
         }
         if !headers {
-            data[40..48].fill(0);
-            data[58..64].fill(0);
+            to.put_address(&mut data, to.at(file::SHOFF), 0);
+            data[to.at(file::SHENTSIZE)..head].fill(0);
             return Ok(data);
         }
         let (text, offsets) = strings.finish()?;
         directory[last] = [3, 0, 0, data.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
         data.extend(text);
-        let start = align(&mut data, 8)?;
-        data[40..48].copy_from_slice(&start.to_le_bytes());
-        data[58..60].copy_from_slice(&64u16.to_le_bytes());
-        data[60..62].copy_from_slice(&(directory.len() as u16).to_le_bytes());
-        data[62..64].copy_from_slice(&(last as u16).to_le_bytes());
+        let start = align(&mut data, to.address_size() as u64)?;
+        to.put_address(&mut data, to.at(file::SHOFF), start);
+        for (place, value) in [
+            (file::SHENTSIZE, to.section_header()),
+            (file::SHNUM, directory.len()),
+            (file::SHSTRNDX, last),
+        ] {
+            to.put_half(&mut data, to.at(place), value as u16);
+        }
         for (row, name) in directory.iter().zip(names) {
             let [kind, flags, addr, offset, size, link, info, align, entsize, _] = *row;
-            data.extend(offsets[name].to_le_bytes());
-            data.extend((kind as u32).to_le_bytes());
-            for value in [flags, addr, offset, size] {
-                data.extend(value.to_le_bytes())
+            let mut header = vec![0; to.section_header()];
+            to.put_word(&mut header, 0, offsets[name]);
+            to.put_word(&mut header, 4, kind as u32);
+            to.put_word(&mut header, to.at(section::LINK), link as u32);
+            to.put_word(&mut header, to.at(section::INFO), info as u32);
+            for (place, value) in [
+                (section::FLAGS, flags),
+                (section::ADDR, addr),
+                (section::OFFSET, offset),
+                (section::SIZE, size),
+                (section::ALIGN, align),
+                (section::ENTSIZE, entsize),
+            ] {
+                to.put_address(&mut header, to.at(place), value);
             }
-            data.extend((link as u32).to_le_bytes());
-            data.extend((info as u32).to_le_bytes());
-            data.extend(align.to_le_bytes());
-            data.extend(entsize.to_le_bytes());
+            data.extend(header);
         }
         let result = Elf::parse(&data).map_err(bad)?;
         for section in &result.sections {

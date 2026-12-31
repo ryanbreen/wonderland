@@ -50,6 +50,8 @@ fn truncated_unit_does_not_hide_next_section() -> io::Result<()> {
         ],
         machine: 183,
         relocatable: true,
+        big: false,
+        addr: 8,
     };
     let mut opt = Options::default();
     opt.all();

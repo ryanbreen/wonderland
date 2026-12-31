@@ -7,7 +7,7 @@ use crate::{
     View,
 };
 use bu_a64::{Style, Token};
-use bu_elf::{cli::*, versions::Versions};
+use bu_elf::{cli::*, kinds::older_name, versions::Versions};
 use std::{borrow::Cow, io::Write};
 
 /// The most memory that a section without contents may take.
@@ -338,7 +338,7 @@ impl<'a, 'v> Code<'a, 'v> {
                 let value = r.symbol.as_ref().map_or(0, |s| s.value);
                 fixes.push(Fix {
                     address: r.offset.wrapping_add(self.v.adjust),
-                    kind: r.kind,
+                    kind: older_name(e.machine, r.code).unwrap_or(r.kind),
                     name: names::relocated(e, versions, &r),
                     addend: r.addend.unwrap_or(0),
                     value: (!undefined).then(|| value.wrapping_add(self.v.adjust)),

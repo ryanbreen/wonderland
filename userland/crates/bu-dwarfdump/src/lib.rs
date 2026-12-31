@@ -34,6 +34,10 @@ pub struct Object<'a> {
     pub sections: Vec<Section<'a>>,
     pub machine: u16,
     pub relocatable: bool,
+    /// The numbers start with their high byte.
+    pub big: bool,
+    /// The size of an address, where the section does not say it.
+    pub addr: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -145,16 +149,18 @@ type Out<'a> = &'a mut dyn Write;
 struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    big: bool,
 }
 impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+    fn new(data: &'a [u8], big: bool) -> Self {
+        Self { data, pos: 0, big }
     }
-    fn at(data: &'a [u8], pos: u64) -> Res<Self> {
+    fn at(data: &'a [u8], pos: u64, big: bool) -> Res<Self> {
         let pos = usize::try_from(pos).map_err(|_| Bad)?;
         Ok(Self {
             data: data.get(pos..).ok_or(Bad)?,
             pos,
+            big,
         })
     }
     fn take(&mut self, n: usize) -> Res<&'a [u8]> {
@@ -165,7 +171,13 @@ impl<'a> Reader<'a> {
     }
     fn num(&mut self, n: usize) -> Res<u64> {
         let mut a = [0; 8];
-        a.get_mut(..n).ok_or(Bad)?.copy_from_slice(self.take(n)?);
+        let b = self.take(n)?;
+        if self.big {
+            let at = 8usize.checked_sub(n).ok_or(Bad)?;
+            a[at..].copy_from_slice(b);
+            return Ok(u64::from_be_bytes(a));
+        }
+        a.get_mut(..n).ok_or(Bad)?.copy_from_slice(b);
         Ok(u64::from_le_bytes(a))
     }
     fn byte(&mut self) -> Res<u64> {
@@ -211,11 +223,12 @@ impl<'a> Reader<'a> {
         } else {
             (n, 4)
         };
-        let pos = self.pos;
+        let (pos, big) = (self.pos, self.big);
         Ok((
             Self {
                 data: self.take(n as usize)?,
                 pos,
+                big,
             },
             w,
         ))
@@ -238,13 +251,14 @@ fn text(b: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(b)
 }
 fn string(data: &[u8], offset: u64) -> Res<&[u8]> {
-    Reader::at(data, offset)?.string()
+    Reader::at(data, offset, false)?.string()
 }
-fn indexed(data: &[u8], base: u64, index: u64, w: usize) -> Res<u64> {
+fn indexed(data: &[u8], base: u64, index: u64, w: usize, big: bool) -> Res<u64> {
     Reader::at(
         data,
         base.checked_add(index.checked_mul(w as u64).ok_or(Bad)?)
             .ok_or(Bad)?,
+        big,
     )?
     .num(w)
 }
@@ -261,10 +275,6 @@ impl Object<'_> {
             .filter(|unit| !unit.file.is_empty())
             .map(|unit| (unit.file, unit.dir))
             .collect()
-    }
-    // The pinned objdump uses its generic ELF backend for foreign objects.
-    fn generic(&self) -> bool {
-        self.machine == 0 && self.relocatable
     }
     fn data(&self, name: &str, dwo: bool) -> &[u8] {
         let name = if dwo {
@@ -322,7 +332,7 @@ fn dump(
                     line::dump(obj, sec, c == b'L', opt.wide, out)?;
                     if c == b'L'
                         && sec.name.ends_with(b".dwo")
-                        && sec.data.get(4..6) == Some(&[5, 0])
+                        && matches!(sec.data.get(4..6), Some([5, 0] | [0, 5]))
                     {
                         warn("Corrupt file name list")
                     }
@@ -354,7 +364,7 @@ fn dump(
     if !matches!(code, b'i' | b'U') || opt.start.unwrap_or(0) == 0 {
         title(obj, out, &name)?;
     }
-    let r = Reader::new(&sec.data);
+    let r = Reader::new(&sec.data, obj.big);
     match code {
         b'g' => index::gdb(r, out),
         b'i' | b'U' => info::dump(obj, sec, opt, out, warn),
@@ -386,7 +396,12 @@ pub fn links(object: &Object, out: &mut dyn Write) -> io::Result<()> {
         writeln!(out, "  Name:      {}\n  Directory: {}", unit.file, unit.dir)?;
         if let Some(id) = unit.id {
             write!(out, "  ID:       ")?;
-            for b in id.to_le_bytes() {
+            let id = if object.big {
+                id.to_be_bytes()
+            } else {
+                id.to_le_bytes()
+            };
+            for b in id {
                 write!(out, " {b:02x}")?
             }
         }
@@ -401,27 +416,6 @@ pub fn report(
     out: &mut dyn Write,
     warn: &mut dyn FnMut(&str),
 ) -> io::Result<()> {
-    let foreign;
-    let object = if tool == Tool::Objdump && object.machine == 62 {
-        foreign = Object {
-            machine: 0,
-            origin: object.origin,
-            relocatable: object.relocatable,
-            sections: object
-                .sections
-                .iter()
-                .map(|s| Section {
-                    name: s.name,
-                    data: Cow::Borrowed(&s.data),
-                    addr: s.addr,
-                    relocated: s.relocated,
-                })
-                .collect(),
-        };
-        &foreign
-    } else {
-        object
-    };
     for sec in &object.sections {
         if sec.data.is_empty() {
             continue;

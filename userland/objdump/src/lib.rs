@@ -3,7 +3,7 @@ use bu_elf::{
     cli::*,
     debug::{self, Request, Tool},
     names::{self as spelling, Names},
-    Elf, Section,
+    targets, Elf, Section,
 };
 use std::{
     borrow::Cow, cell::RefCell, collections::HashSet, ffi::OsStr, ffi::OsString, fs, io::Write,
@@ -110,8 +110,6 @@ const REPORTS: [&str; 23] = [
     "ctf",
     "sframe",
 ];
-const INFO: &str = "Formats: elf64-littleaarch64 and elf64-x86-64, in ELF files and in ar archives.
-Disassembly: aarch64 (the A64 instructions).";
 
 fn options() -> Vec<Spec> {
     [&TABLE[..], &spelling::SPECS, &debug::SPECS].concat()
@@ -183,7 +181,7 @@ impl<'a> View<'a, '_> {
 
 /// The sections that the reports are about, which leave out the file's own tables.
 fn shown(s: &Section) -> bool {
-    s.visible() || s.kind == 17
+    s.visible()
 }
 
 fn refused(a: &Args, option: &str, message: &str) -> std::io::Error {
@@ -232,7 +230,7 @@ impl Setup {
 
 fn execute(a: &Args, w: &mut dyn Write) -> Result {
     if a.has("info") {
-        return writeln!(w, "{INFO}");
+        return write!(w, "{}", targets::info());
     }
     let links = a.has("process-links");
     if a.last(&REPORTS).is_none() && !links {
@@ -340,7 +338,7 @@ fn object(
     if banner {
         writeln!(w)?;
         w.write_all(file)?;
-        writeln!(w, ":     file format {}", headers::format(e).0)?;
+        writeln!(w, ":     file format {}", targets::of(e).name)?;
     }
     if all || a.has("archive-headers") {
         match &archive {
@@ -421,7 +419,7 @@ fn object(
         let Some(data) = &data else {
             return Ok(None);
         };
-        let debug = bu_dwarf::Debug::parse(|name| data.get(name));
+        let debug = bu_dwarf::Debug::parse(!e.layout.little, |name| data.get(name));
         source::Source::new(a, debug, age).map(Some)
     };
     let disassembly = ["disassemble", "disassemble-all", "source", "source-comment"];

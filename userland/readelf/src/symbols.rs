@@ -66,7 +66,13 @@ fn rows(v: &View, version: Finder, symbols: &[Symbol], w: &mut dyn Write) -> Res
     } else {
         "Vis      Ndx Name"
     };
-    writeln!(w, "   Num:    Value          Size Type    Bind   {columns}")?;
+    let digits = v.e.digits();
+    let gap = digits - 6;
+    writeln!(
+        w,
+        "   Num:    Value{:gap$}Size Type    Bind   {columns}",
+        ""
+    )?;
     let width = if v.wide || extra { None } else { Some(21) };
     for (i, sym) in symbols.iter().enumerate() {
         let bind = match sym.bind() {
@@ -96,7 +102,7 @@ fn rows(v: &View, version: Finder, symbols: &[Symbol], w: &mut dyn Write) -> Res
         };
         write!(
             w,
-            "{i:6}: {:016x} {size:>5} {kind:7} {bind:6} {vis:7}",
+            "{i:6}: {:0digits$x} {size:>5} {kind:7} {bind:6} {vis:7}",
             sym.value
         )?;
         // STO_AARCH64_VARIANT_PCS, AAELF64 "Symbol Table".
@@ -190,8 +196,8 @@ pub(super) fn lto(v: &View, w: &mut dyn Write) -> Result {
                 String::from_utf8_lossy(key),
                 word(&kind, row[0]),
                 word(&vis, row[1]),
-                u64::from_le_bytes(row[2..10].try_into().unwrap()),
-                u32::from_le_bytes(row[10..].try_into().unwrap())
+                v.e.layout.long(row, 2),
+                v.e.layout.word(row, 10)
             )?;
             w.write_all(name)?;
             writeln!(w)?;
