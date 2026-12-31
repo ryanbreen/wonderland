@@ -339,8 +339,6 @@ impl<'a> Opened<'a> {
                     }
                 },
                 code if code.is_success() => None,
-                // sudo goes on without a session, but only after this.
-                Code::SessionErr if is_sudo => return Ok(()),
                 code => Some(Refused::Session(code)),
             };
             if let Some(refused) = refused {

@@ -332,6 +332,9 @@ MEANT |= {
     "packaged sudo environment": ("sudo names the terminal and the whole path of the command", "SUDO_TTY=/dev/pts/N", "SUDO_COMMAND=env"),
     "packaged sudo login environment": ("sudo names the terminal and the whole path of the command", "SUDO_TTY=/dev/pts/N", "SUDO_COMMAND=sh -c env"),
     **{f"sudo {name}": ("sudo refuses, says why, takes the credentials away, and ends with 1", *texts) for name, *texts in (
+        # Whatever its code, a required module of the session that fails keeps the command from running.
+        ("open_session session_err", "open_session=session_err", "cred=success\nsudo: pam_open_session: Cannot make/remove an entry for the specified session\n"),
+        ("without a password open_session session_err", "open_session=session_err", "cred=success\nsudo: pam_open_session: Cannot make/remove an entry for the specified session\n"),
         ("open_session perm_denied", "open_session=perm_denied", "cred=success\nsudo: pam_open_session: Permission denied\n"),
         ("without a password open_session perm_denied", "open_session=perm_denied", "cred=success\nsudo: pam_open_session: Permission denied\n"),
         ("a folder's worth", "cred=success\nsudo: pam_open_session: Module is unknown\n"), ("without a password a folder's worth", "cred=success\nsudo: pam_open_session: Module is unknown\n"))},
