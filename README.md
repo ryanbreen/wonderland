@@ -264,7 +264,8 @@ Some of these commands are big programs in their own right:
 - **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
   sockets, the agent, and your X11 display, serves as a SOCKS proxy, and goes by way of other
-  hosts. Several sessions can share one connection.
+  hosts. Several sessions can share one connection, also with an `ssh` of OpenSSH. On Linux, it
+  logs in with security keys, and joins two networks with a tunnel.
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
   and hold to a speed limit. `scp` also copies from one server to another, and speaks
   the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
@@ -273,14 +274,17 @@ Some of these commands are big programs in their own right:
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
   your known hosts. It also signs files and checks their signatures, as git does with
-  `gpg.format=ssh`. **`ssh-copy-id`** adds your key to your account on a server, and
-  **`ssh-keyscan`** collects the keys of the servers. **`ssh-agent`** keeps keys in memory, on
-  request with a time limit or a question before each use, and **`ssh-add`** gives them to it.
+  `gpg.format=ssh`, makes keys in security keys, and keeps lists of revoked keys.
+  **`ssh-copy-id`** adds your key to your account on a server, and **`ssh-keyscan`** collects
+  the keys of the servers. **`ssh-agent`** keeps keys in memory, on request with a
+  time limit, a question before each use, or only for some hosts, and **`ssh-add`** gives them
+  to it.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
   sessions in one connection. Users log in with a password, or with public keys or
-  certificates, which a revocation list can take back, or with several of these in turn. It
-  forwards ports, Unix sockets, and the client's agent and X11 display, and refuses an address
-  for a while after repeated failed logins.
+  certificates, which a revocation list can take back, or with several of these in turn. The
+  keys can be in security keys. It forwards ports, Unix sockets, and the client's agent and
+  X11 display, makes tunnels where you allow them, and refuses an address for a while after
+  repeated failed logins.
 - **`teapot`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of nginx: the Wonderland equivalent of nginx. It serves files over HTTP,
   HTTPS, HTTP/2, and HTTP/3 by a configuration written for the original: servers by name,
@@ -448,10 +452,10 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
-| [`ssh`](docs/commands/ssh.md) | Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
-| [`sshd`](docs/commands/sshd.md) | Logins with security keys, tunnels, a second factor by codes, disk quotas at login, and a `/tmp` for each user. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
+| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Keys on smart cards. Security keys work on Linux only. |
+| [`sshd`](docs/commands/sshd.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
 | [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`rsync`](docs/commands/rsync.md) | `rsync-ssl`, `--copy-as`, and the flags of `--debug`. |
@@ -755,13 +759,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,156 cases. bcapture records the 18,250 marked
-`"source":"gnu"`, and the 1,906 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,462 rows, for 624 commands: 19,320 name a pinned reference
-program (1,127 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,169 cases. bcapture records the 18,262 marked
+`"source":"gnu"`, and the 1,907 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,475 rows, for 624 commands: 19,333 name a pinned reference
+program (1,128 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 20,156
-cases have no ORACLE row (730 of the 1,906 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 20,169
+cases have no ORACLE row (730 of the 1,907 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

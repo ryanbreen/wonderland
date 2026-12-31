@@ -167,7 +167,11 @@ sshd connects to hosts, ports, and Unix sockets for the client (ssh \-L, \-D, an
 \-W), listens on ports and Unix sockets for it (ssh \-R), and leads programs to
 its agent (ssh \-A) and to its display (ssh \-X). It does all of that as the account. sshd_config(5) and the
 options of a key say what is allowed. The file of a Unix socket stays when its
-forwarding ends, as with OpenSSH. sshd makes no tunnels.
+forwarding ends, as with OpenSSH.
+.PP
+On Linux, and only when PermitTunnel in sshd_config(5) says so, sshd also makes a network device for a tunnel of the client (ssh \-w), and carries packets
+between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before.
+Programs find the name of the device in SSH_TUNNEL.
 .PP
 For a client's display, sshd listens at port 6010, or at the next one that is free, and gives
 the programs DISPLAY and a cookie in ~/.Xauthority that is good for this one session. Other users of
@@ -202,7 +206,11 @@ Only for clients whose address the list has, or whose name with UseDNS yes.
 Only before this time, YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z].
 .TP
 .BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding ", " no\-X11\-forwarding ", " no\-user\-rc
-No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no ~/.ssh/rc.
+No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no ~/.ssh/rc. A key without the
+forwarding of ports gets no tunnel either, unless it has tunnel.
+.TP
+.B tunnel="N"
+The number of the only device that a tunnel can have, or any. A client that asks for another one gets none. PermitTunnel has to allow the tunnel all the same.
 .TP
 .B restrict
 All five of them. pty, port\-forwarding, agent\-forwarding, X11\-forwarding, and user\-rc after it allow one
@@ -226,9 +234,12 @@ The only places that a forwarding may lead to, or listen on. Each can be
 there several times. They count beside PermitOpen and PermitListen. A key with
 permitopen connects to no Unix socket, and one with permitlisten listens on none.
 OpenSSH does the same for permitopen only.
+.TP
+.BR no\-touch\-required ", " verify\-required
+For a key in a security key: take a signature for which nobody touched the device, or only one for which the user gave the PIN. Without them, somebody has to touch it. What a
+certificate says counts too: both the line and the certificate must do without the touch, and either can ask for the PIN. PubkeyAuthOptions can ask for more of all keys.
 .PP
-no\-touch\-required, verify\-required, and tunnel change nothing, because sshd has neither the keys nor the
-tunnels that they are about. A line with an unknown option is left
+A line with an unknown option is left
 out. What a certificate limits counts beside the options of its line, and ~/.ssh/rc runs only
 when it has permit\-user\-rc. When both name a command, it must be the same, or nobody logs in.
 .SH OPTIONS
@@ -336,10 +347,10 @@ address, and end after 45 seconds. Logins need a key as always.
 With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
 sshd_config(5) describes the file. sshd reads all that OpenSSH's sshd does. It
-warns about a line that asks for a comfort that it lacks, such as PermitTunnel,
+warns about a line that asks for a comfort that it lacks, such as IPQoS,
 and goes on. It does not start with a line that restricts or protects something
-in a way that it cannot, such as HostKeyAlgorithms with only keys of security
-devices. The page lists the lines of both kinds.
+in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it
+has. The page lists the lines of both kinds.
 .SH EXAMPLES
 See on another port why a login fails, while the server of the system goes on:
 .IP
@@ -429,8 +440,10 @@ sftp\-server(8) does.
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.
 .PP
-There is no tunnel, no key of a security device, and no login by host or with
-GSSAPI or Kerberos.
+There is no login by host or with GSSAPI or Kerberos, and the key of the server cannot be in a security key. Tunnels are for Linux alone.
+.PP
+A user with a root directory, by ChrootDirectory or limits.conf(5), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel
+in a Match block and tunnel="N" are about the others.
 .PP
 OpenSSH's sshd runs /etc/ssh/sshrc for its internal SFTP server too. This one does not: what the file prints would
 break the transfer.

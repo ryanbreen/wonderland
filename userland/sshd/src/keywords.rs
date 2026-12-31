@@ -142,7 +142,6 @@ const KEX_SPEC: Shown = ("SSH2 KexAlgorithms", "{k} missing argument.");
 const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
-const TUNNELS: &str = "this server makes no tunnels";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 
@@ -159,12 +158,13 @@ const EXCHANGES: &str = "mlkem768x25519-sha256,\
     ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521";
 pub const KEYS: &str = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,\
     ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,\
+    sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,\
     rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,\
     ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
-    rsa-sha2-512,rsa-sha2-256";
+    sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256";
 /// Those for the signature of an authority.
 const PLAIN: &str = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
-    rsa-sha2-512,rsa-sha2-256";
+    sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256";
 
 const fn global(name: &'static str, form: Form, usual: &'static str, able: Able) -> Keyword {
     Keyword {
@@ -386,7 +386,7 @@ pub const TABLE: &[Keyword] = &[
         "securitykeyprovider",
         File,
         "",
-        Only(&[], "this server has no security keys"),
+        Only(&[], "the key of the server cannot be in a security key"),
     ),
     matched(
         "authorizedprincipalsfile",
@@ -498,7 +498,7 @@ pub const TABLE: &[Keyword] = &[
             ("bad {k} argument {v}", "{k} missing argument."),
         ),
         "no",
-        Only(&["no"], TUNNELS),
+        Every,
     ),
     matched(
         "ipqos",

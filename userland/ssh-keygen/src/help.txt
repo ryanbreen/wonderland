@@ -4,7 +4,8 @@ or look after known hosts.
 Without another task, this makes a key, and asks where to and for a passphrase.
 
 New keys:
-  -t KIND       ed25519, which is usual, ecdsa, or rsa
+  -t KIND       ed25519, which is usual, ecdsa, or rsa, or ed25519-sk or ecdsa-sk
+                for a key in a security key
   -b BITS       the size: 256, 384, or 521 for ecdsa, or 1024 to 8192 for rsa
   -C COMMENT    what stands beside the key; usually USER@HOST
   -f FILE       the file of the private key; the public one is in FILE.pub
@@ -15,6 +16,12 @@ New keys:
   -Z CIPHER     what locks the file; usually aes256-ctr
   -m FORM       the form of the file: RFC4716, which is usual, PKCS8, or PEM
   -q            say nothing
+
+New keys in a security key:
+  -O OPTION     resident, verify-required, no-touch-required, application=ssh:NAME,
+                user=NAME, device=PATH, challenge=FILE, or write-attestation=FILE
+  -w PATH       the security key: the path of a device, and not of a library
+  -K            save the keys that it keeps into files here
 
 A key that is there, in the file of -f:
   -p            change its passphrase
@@ -41,6 +48,16 @@ Certificates:
   -U            the private KEY is in ssh-agent
   -t ALGORITHM  how a key of RSA signs: rsa-sha2-512 or rsa-sha2-256
   -L            print what is in the certificates of a file
+
+Lists of keys and certificates that are not good any more:
+  -k -f LIST FILE...
+                make a LIST from public keys, certificates, and lines such as
+                serial: 7-9 or id: una@laptop
+  -u            add to the LIST that is there
+  -s KEY        the authority whose numbers and names a FILE has, or none for any
+  -z NUMBER     the version of the LIST; -C COMMENT stands in it too
+  -Q -f LIST FILE...
+                tell whether each key is on the LIST; with -l, print the LIST
 
 Signatures of files, for a use that -n names, such as file or git:
   -Y sign -f KEY -n USE [FILE...]

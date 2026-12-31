@@ -3,12 +3,11 @@
 //! to the server allows.
 use super::{
     wire::{Fields, Put},
-    Session,
+    Session, Stream,
 };
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
-    io::{Read, Write},
     ops::Range,
 };
 
@@ -153,7 +152,7 @@ pub trait Carrier {
     }
     fn flush(&mut self) -> super::Result<()>;
 }
-impl<S: Read + Write> Carrier for Session<S> {
+impl<S: Stream> Carrier for Session<S> {
     fn wait(&mut self, least: usize) -> super::Result<&[u8]> {
         self.wait(least)
     }
@@ -336,7 +335,7 @@ pub struct Sftp<C> {
     pub version: u32,
     extras: Vec<Extra>,
 }
-impl<S: Read + Write> Sftp<Session<S>> {
+impl<S: Stream> Sftp<Session<S>> {
     pub fn new(mut session: Session<S>) -> Result<Self> {
         session.subsystem("sftp")?;
         let swapped = session.server().windows(7).any(|part| part == b"OpenSSH");

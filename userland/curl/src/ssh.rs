@@ -25,7 +25,7 @@ use bu_ssh::{
 use std::{
     cell::Cell,
     ffi::OsStr,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, net::UnixStream},
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -51,10 +51,56 @@ const RANGELESS: Error = (
     "The server does not tell the size of the file, and this range needs it",
 );
 
+/// What a session goes over, with the socket below it.
+struct Road {
+    cable: Cable,
+    line: Connection,
+}
+impl Road {
+    /// Whether a tunnel on the way keeps some for which its window has no room.
+    fn kept(&mut self) -> bool {
+        self.line.at_once(|| self.cable.waits())
+    }
+}
+impl Read for Road {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.cable.read(bytes)
+    }
+}
+impl Write for Road {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.cable.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.cable.flush()
+    }
+}
+impl bu_ssh::Stream for Road {
+    fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.line.at_once(|| self.cable.read(bytes))
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.rest_now()?;
+        self.line.at_once(|| self.cable.dash(bytes))
+    }
+    fn rest_now(&mut self) -> io::Result<()> {
+        // What a tunnel kept until its window grew can stay at the socket after that.
+        match self.line.owes()? || self.kept() || self.line.owes()? {
+            true => Err(io::ErrorKind::WouldBlock.into()),
+            false => Ok(()),
+        }
+    }
+    fn either(&mut self) -> io::Result<()> {
+        // For a window of a tunnel, there is only something to read.
+        let write = self.line.owes()? || !self.kept();
+        self.line.either(write)
+    }
+}
+
 /// What a session is used for.
 enum Talk {
-    Sftp(Box<Sftp<Session<Cable>>>),
-    Scp(Box<Session<Cable>>),
+    Sftp(Box<Sftp<Session<Road>>>),
+    Scp(Box<Session<Road>>),
 }
 /// The connection of a session, which can serve several transfers.
 pub(crate) struct Kept {
@@ -201,7 +247,11 @@ fn found(this: &mut Try, url: &Url, name: &str) -> Result<(Kept, bool)> {
     let (address, port) = &line.remote;
     let address = String::from_utf8_lossy(address);
     trace::info(&format!("Connected to {host} ({address}) port {port}"));
-    let session = enter(this, url, cable.clone(), &key.login)?;
+    let road = Road {
+        cable: cable.clone(),
+        line: line.clone(),
+    };
+    let session = enter(this, url, road, &key.login)?;
     let mut talk = match name {
         "sftp" => {
             let sftp = Sftp::new(session).map_err(|error| match error {
@@ -248,9 +298,9 @@ fn home(rest: &str) -> Option<PathBuf> {
 fn enter(
     this: &Try,
     url: &Url,
-    cable: Cable,
+    road: Road,
     (user, password): &(Vec<u8>, Vec<u8>),
-) -> Result<Session<Cable>> {
+) -> Result<Session<Road>> {
     let opts = this.opts;
     trace::info(&format!("User: '{}'", String::from_utf8_lossy(user)));
     let host = String::from_utf8_lossy(&url.host).into_owned();
@@ -289,7 +339,7 @@ fn enter(
         offer.hosts = [kinds, others].concat();
     }
     offer.packed = opts.has("compressed-ssh");
-    let session = Unproven::open(cable, offer).map_err(|error| ended(UNOPENED, error))?;
+    let session = Unproven::open(road, offer).map_err(|error| ended(UNOPENED, error))?;
     let key = session.key();
     let verdict = known.map(|known| known.check(host, url.port, key));
     trusted(opts, key, sums, verdict)?;
@@ -438,7 +488,7 @@ fn private(opts: &Options) -> std::result::Result<Key, (String, bool)> {
 }
 /// Log in with a key, a password, a key of the agent, or the answer to what the
 /// server asks, in this order.
-fn prove(this: &Try, login: &mut Login<Cable>, password: &[u8]) -> Result<()> {
+fn prove(this: &Try, login: &mut Login<Road>, password: &[u8]) -> Result<()> {
     let mut why = None;
     if login.offers(Method::Key) {
         match private(this.opts) {
@@ -481,7 +531,7 @@ fn prove(this: &Try, login: &mut Login<Cable>, password: &[u8]) -> Result<()> {
     }
 }
 /// Log in with one of the keys that the agent of the user has.
-fn agent(this: &Try, login: &mut Login<Cable>) -> Result<()> {
+fn agent(this: &Try, login: &mut Login<Road>) -> Result<()> {
     let path = std::env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty());
     let stream = path.and_then(|path| UnixStream::connect(Path::new(&path)).ok());
     let Some(stream) = stream else {
@@ -590,7 +640,7 @@ pub(crate) fn ssh(this: &mut Try, url: &Url, name: &str) -> Result<()> {
 /// command that it cannot get twice.
 fn files(
     this: &mut Try,
-    sftp: &mut Sftp<Session<Cable>>,
+    sftp: &mut Sftp<Session<Road>>,
     line: &Connection,
     path: &[u8],
     heard: &mut bool,
@@ -657,7 +707,7 @@ fn word(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     }
 }
 /// Do what a command of -Q says.
-fn quote(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8], text: &[u8]) -> Result<()> {
+fn quote(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8], text: &[u8]) -> Result<()> {
     let fail = |text: String| Err(message(21, text));
     // A star lets the command fail.
     let (free, text) = match text.strip_prefix(b"*") {
@@ -854,7 +904,7 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     this.info.size = written.get();
     result.map(|()| written.get())
 }
-fn download(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
+fn download(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open remote file for reading";
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
@@ -940,7 +990,7 @@ fn download(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Res
     }
     this.sink.finish()
 }
-fn list(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
+fn list(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open directory for reading";
     let names = this.opts.has("list-only");
     let handle = sftp.open_dir(path).map_err(|error| refused(WHAT, error))?;
@@ -1035,7 +1085,7 @@ fn mode(opts: &Options) -> u32 {
 }
 fn upload(
     this: &mut Try,
-    sftp: &mut Sftp<Session<Cable>>,
+    sftp: &mut Sftp<Session<Road>>,
     line: &Connection,
     path: &[u8],
 ) -> Result<()> {
@@ -1128,12 +1178,7 @@ fn upload(
 }
 
 /// One transfer with scp. The original has no use for most options here.
-fn copy(
-    this: &mut Try,
-    session: &mut Session<Cable>,
-    line: &Connection,
-    path: &[u8],
-) -> Result<()> {
+fn copy(this: &mut Try, session: &mut Session<Road>, line: &Connection, path: &[u8]) -> Result<()> {
     let opts = this.opts;
     let failed = |error, other: Error| match error {
         scp::Failed::Ssh(error) => broken(error),
@@ -1218,4 +1263,142 @@ fn ranges() {
     ] {
         assert_eq!(range(text.as_bytes(), None), want, "{text}");
     }
+}
+
+/// Two ends of a connection that has room for little.
+#[cfg(test)]
+fn narrow() -> (UnixStream, UnixStream) {
+    use bu_sys::socket::{set, Setting};
+    use std::os::fd::AsFd;
+    let (near, far) = UnixStream::pair().unwrap();
+    for end in [&near, &far] {
+        set(end.as_fd(), Setting::SendBuffer, 4096).unwrap();
+    }
+    (near, far)
+}
+#[test]
+fn what_does_not_go_out_at_once_goes_first_later() {
+    let (near, mut far) = narrow();
+    let soon = Instant::now() + Duration::from_secs(60);
+    let mut line = Connection::lone(near, Some(soon));
+    let bytes: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+    let mut all = Vec::new();
+    while !line.owes().unwrap() {
+        assert_eq!(
+            line.at_once(|| line.clone().write(&bytes)).unwrap(),
+            bytes.len()
+        );
+        all.extend(&bytes);
+    }
+    let error = line.write(b"ahead").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    let total = all.len();
+    let reader = std::thread::spawn(move || {
+        let mut came = vec![0; total + 5];
+        far.read_exact(&mut came).unwrap();
+        came
+    });
+    while line.owes().unwrap() {
+        line.either(true).unwrap();
+    }
+    line.write_all(b"after").unwrap();
+    all.extend(b"after");
+    assert!(reader.join().unwrap() == all);
+}
+/// What the server with TLS has below it.
+#[cfg(test)]
+struct Below(UnixStream);
+#[cfg(test)]
+impl Read for Below {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.0.read(bytes)
+    }
+}
+#[cfg(test)]
+impl Write for Below {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[cfg(test)]
+impl bu_tls::fixture::Local for Below {
+    fn local(&self) -> io::Result<bool> {
+        Ok(true)
+    }
+}
+/// A server with TLS that reads nothing while it writes.
+#[cfg(test)]
+struct Busy {
+    tls: bu_tls::fixture::Server<Below>,
+    line: UnixStream,
+    /// The rest of a record.
+    came: io::Cursor<Vec<u8>>,
+}
+#[cfg(test)]
+impl Read for Busy {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.came.position() == self.came.get_ref().len() as u64 {
+            let mut record = vec![0; 1 << 15];
+            let size = self.tls.read(&mut record)?;
+            record.truncate(size);
+            self.came = io::Cursor::new(record);
+        }
+        self.came.read(bytes)
+    }
+}
+#[cfg(test)]
+impl Write for Busy {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.tls.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.tls.flush()
+    }
+}
+#[cfg(test)]
+impl bu_ssh::Stream for Busy {
+    fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        use bu_sys::accounts::session::{wait_ready, Ready};
+        use std::os::fd::AsFd;
+        let ready = &mut [Ready::new(self.line.as_fd(), true, false)];
+        let has = self.came.position() < self.came.get_ref().len() as u64;
+        match has || wait_ready(ready, Some(Duration::ZERO))? > 0 {
+            true => self.read(bytes),
+            false => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write(bytes)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn new_keys_inside_tls_while_both_ends_write() {
+    const COUNT: u32 = 60;
+    const LIMIT: u64 = 300 << 10;
+    let (near, far) = narrow();
+    let soon = Some(Duration::from_secs(60));
+    far.set_read_timeout(soon).unwrap();
+    far.set_write_timeout(soon).unwrap();
+    let server = std::thread::spawn(move || {
+        let line = far.try_clone().unwrap();
+        let tls = bu_tls::fixture::accept(Below(far), &bu_tls::fixture::Site::default()).unwrap();
+        let came = io::Cursor::default();
+        bu_ssh::fixture::crowd(Busy { tls, line, came }, true, COUNT, LIMIT)
+    });
+    let line = Connection::lone(near, soon.map(|time| Instant::now() + time));
+    let settings = bu_tls::Settings {
+        trust: bu_tls::Trust::Anyone,
+        ..Default::default()
+    };
+    let wire: connect::Wire = Box::new(line.clone());
+    let tls = bu_tls::Client::connect(wire, b"localhost", &settings).unwrap();
+    let cable = Cable::new(Box::new(tls));
+    let rounds = bu_ssh::fixture::crowd(Road { cable, line }, false, COUNT, LIMIT);
+    assert_eq!(server.join().unwrap().unwrap(), rounds.unwrap());
 }

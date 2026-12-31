@@ -13,5 +13,8 @@ bu-inet = { path = "../crates/bu-inet" }
 bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
 
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+
 [lints]
 workspace = true

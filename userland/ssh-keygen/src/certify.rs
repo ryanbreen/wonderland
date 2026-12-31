@@ -1,10 +1,12 @@
 //! Certificates: a public key that an authority signs, for users or for hosts, and what is in one.
 use crate::{
-    fatal, load, make::write_public, options::Options, print, shown, wanted, why, Exit, Result,
+    fatal, hard, load, make::write_public, options::Options, print, shown, wanted, why, Exit,
+    Result,
 };
 use bu_ssh::{
     certificate::{self, Certificate, MARK},
     config, file,
+    hard::{Person, Place},
     key::{self, title},
     log, patterns,
     wire::{Fields, Put},
@@ -230,7 +232,8 @@ pub struct Authority {
     pub by: By,
 }
 pub enum By {
-    Key(Box<Key>),
+    /// A key, and where to look for the security key if that has it.
+    Key(Box<Key>, Option<Place>),
     /// An agent, and the name that it has for the key: the key itself, or a certificate of it.
     Agent(Agent<UnixStream>, Vec<u8>),
 }
@@ -240,6 +243,14 @@ pub fn agent() -> Option<io::Result<Agent<UnixStream>>> {
     Some(UnixStream::connect(socket).map(Agent))
 }
 impl Authority {
+    pub fn with(options: &Options, key: Key) -> Result<Self> {
+        let place = key.hard().map(|_| hard::place(options)).transpose();
+        let place = place.map_err(|why| fatal(&why.to_string()))?;
+        Ok(Self {
+            public: key.public().to_vec(),
+            by: By::Key(Box::new(key), place),
+        })
+    }
     fn new(options: &Options) -> Result<Self> {
         let path = &options.wish.authority;
         if !options.wish.kept {
@@ -247,10 +258,7 @@ impl Authority {
             let prompt = format!("Enter passphrase for \"{name}\": ");
             let failed = format!("Load key \"{name}\"");
             let (key, _) = load(path, options.old.as_deref(), &prompt, &failed)?;
-            return Ok(Self {
-                public: key.public().to_vec(),
-                by: By::Key(Box::new(key)),
-            });
+            return Self::with(options, key);
         }
         let name = path.display();
         let public = public(path, &format!("Cannot load CA public key {name}"))?.0;
@@ -293,7 +301,12 @@ impl Authority {
     }
     pub fn sign(&mut self, algorithm: &str, message: &[u8]) -> bu_ssh::Result<Vec<u8>> {
         let signature = match &mut self.by {
-            By::Key(key) => key.sign(algorithm, message)?,
+            By::Key(key, Some(place)) => {
+                let mut user = Person::signs(key, "");
+                let made = bu_ssh::hard::sign(key, place, message, &mut user);
+                made.map_err(|why| io::Error::other(why.to_string()))?
+            }
+            By::Key(key, None) => key.sign(algorithm, message)?,
             By::Agent(agent, name) => agent
                 .sign(name, algorithm, message)?
                 .ok_or_else(|| io::Error::other("agent refused operation"))?,

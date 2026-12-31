@@ -6,15 +6,16 @@ use crate::{
     ahead::{Ahead, ENDS},
     ask::ask,
     channel::{Channel, Sink, Source, State, PIECE, ROOM},
-    config::shell,
+    config::{shell, Settings},
     escape::{self, Escape, Step},
     forward::{
         self, dial, listen, socks, wanted, Caller, Ear, Reached, Socks, Terms, FROM_TCP, FROM_UNIX,
         TO_AGENT,
     },
-    keywords::key_of,
+    keywords::{devices, key_of},
     log::{self, Level},
     login,
+    mux::Guest,
     options::{Exit, Plan},
     place::{Forward, Place, Way},
     reach::Peer,
@@ -34,13 +35,14 @@ use bu_ssh::{
         OPENED, OPEN_NO, WINDOW, YES,
     },
     patterns,
+    tunnel::{self, Layer, Tunnel},
     wire::{Fields, Put},
     Beat, Error, Pulse,
 };
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
-    shell::Fork,
+    shell::{self, Fork},
     signal::{self, sigaction, Sigaction, SIGINT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN},
 };
 use std::{
@@ -50,7 +52,7 @@ use std::{
     io::{self, ErrorKind, Write},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::ffi::OsStrExt,
+        unix::ffi::OsStringExt,
     },
     path::PathBuf,
     rc::Rc,
@@ -86,6 +88,8 @@ enum Stop {
     Parent,
     /// The same, and it shares the connection with this one.
     Share(Pipe),
+    /// This process is one of its own for a client of OpenSSH, and has a way to the master.
+    Guest(Box<Guest>, Pipe),
     /// The server gives this process no session on the connection of another one.
     Alone,
     /// The connection is gone.
@@ -162,6 +166,8 @@ enum Main {
 }
 
 pub struct Client<'a> {
+    /// The device of a tunnel that has no channel yet.
+    pub tunnel: Option<Tunnel>,
     plan: &'a Plan,
     book: Book,
     trusted: Trusted,
@@ -195,6 +201,10 @@ pub struct Client<'a> {
     /// The display that programs on the far side may reach, once somebody has asked for it. For
     /// those that are not trusted, it is there once for each session, whose time begins with it.
     displays: Vec<Display>,
+    /// The client of OpenSSH that this process stands in for.
+    guest: Option<Guest>,
+    /// The processes of the master that stand in for such clients.
+    kin: Vec<i32>,
     terminal: Terminal,
     /// The session has a terminal.
     typed: bool,
@@ -238,9 +248,32 @@ fn let_go() -> io::Result<()> {
 fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
 }
-fn count() -> [u32; 5] {
+/// How often each signal came that ends this program, and the one for a new size.
+pub fn count() -> [u32; 5] {
     let [a, b, c, d] = ENDS;
     [a, b, c, d, SIGWINCH].map(caught)
+}
+pub fn ends() -> [i32; 4] {
+    ENDS
+}
+/// The variables that the settings have for the session.
+pub fn variables(settings: &Settings) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let patterns = settings.all("sendenv");
+    let sent = env::vars_os().map(|(name, value)| (name.into_vec(), value.into_vec()));
+    let sent = sent.filter(|(name, _)| patterns.iter().any(|one| patterns::matches(one, name)));
+    let set = settings.all("setenv").iter().filter_map(|pair| {
+        let at = pair.iter().position(|b| *b == b'=')?;
+        Some((pair[..at].to_vec(), pair[at + 1..].to_vec()))
+    });
+    sent.chain(set).collect()
+}
+/// The kind of the terminal, for the far side.
+pub fn term(plan: &Plan) -> Vec<u8> {
+    let mut set = plan.settings.all("setenv").iter();
+    let set = set.find_map(|pair| pair.strip_prefix(b"TERM="));
+    let own = || env::var_os("TERM").unwrap_or_default().into_vec();
+    let set = plan.term.clone().or(set.map(<[u8]>::to_vec));
+    set.unwrap_or_else(own)
 }
 /// Whether a read failed because the terminal is gone. Nobody types there any more, so that this
 /// is the end of the input, and nothing of it is lost.
@@ -275,6 +308,7 @@ impl<'a> Client<'a> {
             path => Some(PathBuf::from(bu_sys::os_str(path))),
         };
         let mut this = Self {
+            tunnel: None,
             plan,
             book,
             trusted,
@@ -298,6 +332,8 @@ impl<'a> Client<'a> {
             // Without an agent there is nothing to reach.
             agent: agent.filter(|path| forward::local(path).is_ok()),
             displays: Vec::new(),
+            guest: None,
+            kin: Vec::new(),
             terminal: Terminal::new(),
             typed: plan.terminal,
             veil: Veil::new(settings.word("obscurekeystroketiming")),
@@ -315,7 +351,7 @@ impl<'a> Client<'a> {
             keyed: now,
             renew: renew.and_then(seconds),
             began: now,
-            piece: vec![0; PIECE + 9],
+            piece: vec![0; PIECE + 10],
         };
         this.limit = this.timeout("global");
         this.line.stream().be_patient(this.pulse.patience());
@@ -343,6 +379,12 @@ impl<'a> Client<'a> {
                 let plan = self.plan;
                 drop(self);
                 return Self::shared(plan, pipe);
+            }
+            Err(Stop::Guest(guest, pipe)) => {
+                let plan = self.plan;
+                drop(self);
+                guest.serve(plan, pipe);
+                return Some(0);
             }
             Err(Stop::Alone) => {
                 // The user can end the login that follows.
@@ -405,7 +447,7 @@ impl<'a> Client<'a> {
         if stays || forks {
             // What becomes of -R is for the user, whom a process without streams cannot reach.
             let waits = silent || settings.yes("exitonforwardfailure");
-            while waits && !self.wanted.is_empty() {
+            while waits && (!self.wanted.is_empty() || self.digs()) {
                 self.turn()?;
             }
             self.line.flush()?;
@@ -429,6 +471,11 @@ impl<'a> Client<'a> {
         loop {
             self.turn()?;
         }
+    }
+    /// Whether the server has yet to say something about a tunnel.
+    fn digs(&self) -> bool {
+        let mut all = self.channels.values();
+        all.any(|channel| channel.tunnel.is_some() && !channel.answered)
     }
     /// Go on in a process of its own, away from the terminal. The answer is whether this is the
     /// old one, which leaves the connection to the new one.
@@ -465,6 +512,8 @@ impl<'a> Client<'a> {
         // New keys can bring messages with them, which must not lie there during the wait.
         self.messages()?;
         self.requests()?;
+        self.kin
+            .retain(|kin| matches!(shell::wait(*kin, false, false), Ok(None)));
         self.signals()?;
         self.settle()?;
         self.line.push()?;
@@ -515,7 +564,7 @@ impl<'a> Client<'a> {
         }
         match stop {
             // `run` goes on after these.
-            Stop::Share(_) | Stop::Alone => {}
+            Stop::Share(_) | Stop::Guest(..) | Stop::Alone => {}
             Stop::Parent => {
                 self.terminal.leave();
                 return 0;
@@ -583,12 +632,25 @@ impl<'a> Client<'a> {
         let strict = settings.yes("exitonforwardfailure");
         if !self.trusted.sure {
             // It was said that this does not happen.
-            if strict && (!settings.forwards.is_empty() || self.plan.straight.is_some()) {
+            let tunnel = Layer::named(settings.word("tunnel")).is_some();
+            let any = !settings.forwards.is_empty() || self.plan.straight.is_some() || tunnel;
+            if strict && any {
                 log::error("Error: forwarding disabled due to host key check failure");
                 self.typed = false;
                 return Err(Stop::Exit(255));
             }
             return Ok(());
+        }
+        let layer = Layer::named(settings.word("tunnel"));
+        if let Some((tunnel, layer)) = self.tunnel.take().zip(layer) {
+            let (_, unit) = devices(settings.word("tunneldevice"));
+            let mut channel = Channel::new(State::Asked, tunnel::KIND.into());
+            channel.tunnel = Some(tunnel);
+            let own = self.open_far(channel, tunnel::KIND, &tunnel::wanted(layer, unit))?;
+            let limit = self.timeout(tunnel::TIMEOUT);
+            if let Some(channel) = self.channels.get_mut(&own) {
+                channel.limit = limit;
+            }
         }
         let all = &settings.forwards;
         let (far, near): (Vec<_>, Vec<_>) = all.iter().partition(|one| one.way == Way::Remote);
@@ -784,39 +846,24 @@ impl<'a> Client<'a> {
             log::debug("Requesting authentication agent forwarding.");
             self.line.say(&ask("auth-agent-req@openssh.com", false))?;
         }
-        let mut own_term = settings.all("setenv").iter();
-        let own_term = own_term.find_map(|pair| pair.strip_prefix(b"TERM="));
         if plan.terminal {
-            let term = env::var_os("TERM").unwrap_or_default();
             let mut message = ask("pty-req", true);
-            message.string(own_term.unwrap_or(term.as_bytes()));
+            message.string(&term(plan));
             message.extend(self.terminal.size());
             message.string(&self.terminal.modes(self.line.is_shared()));
             self.line.say(&message)?;
             self.asked.push_back("PTY allocation");
         }
-        let mut send = |name: &[u8], value: &[u8]| {
+        for (name, value) in variables(settings) {
             log::debug(&format!(
                 "channel {own}: setting env {} = \"{}\"",
-                shown(name),
-                shown(value)
+                shown(&name),
+                shown(&value)
             ));
             let mut message = ask("env", false);
-            message.string(name);
-            message.string(value);
-            self.line.say(&message)
-        };
-        let patterns = settings.all("sendenv");
-        for (name, value) in env::vars_os() {
-            let name = name.as_bytes();
-            if patterns.iter().any(|one| patterns::matches(one, name)) {
-                send(name, value.as_bytes())?;
-            }
-        }
-        for pair in settings.all("setenv") {
-            if let Some(at) = pair.iter().position(|b| *b == b'=') {
-                send(&pair[..at], &pair[at + 1..])?;
-            }
+            message.string(&name);
+            message.string(&value);
+            self.line.say(&message)?;
         }
         let command = &plan.command;
         let kind = match settings.word("sessiontype") {
@@ -919,6 +966,9 @@ impl<'a> Client<'a> {
                     return Err(WRONG.into());
                 }
                 channel.agree(fields.number()?, fields.number()?, fields.number()?);
+                if channel.tunnel.is_some() {
+                    channel.most = channel.most.min(channel.room as usize);
+                }
                 channel.state = State::Open;
                 channel.answered = true;
                 channel.at = Instant::now();
@@ -928,6 +978,10 @@ impl<'a> Client<'a> {
                     self.start(own)?;
                 } else if is_main {
                     self.status = Some(0);
+                }
+                // By now the modes of its terminal are known, which it is free to change.
+                if let Some(guest) = self.guest.as_mut().filter(|_| is_main) {
+                    guest.opened();
                 }
             }
             OPEN_NO => {
@@ -948,7 +1002,18 @@ impl<'a> Client<'a> {
                     if shared { Level::Debug } else { Level::Error },
                     &format!("channel {own}: open failed: {reason}{end}{why}"),
                 );
-                self.channels.remove(&own);
+                let gone = self.channels.remove(&own);
+                if gone.is_some_and(|channel| channel.tunnel.is_some()) {
+                    log::error("Tunnel forwarding failed");
+                    if self.plan.settings.yes("exitonforwardfailure") {
+                        self.typed = false;
+                        return Err(Stop::Exit(255));
+                    }
+                }
+                if let Some(guest) = self.guest.as_mut().filter(|_| is_main) {
+                    guest.refused();
+                    return Err(Stop::Leave);
+                }
                 if is_main {
                     const REFUSED: &str = "request failed: Session open refused by peer";
                     if shared && self.plan.straight.is_none() {
@@ -980,6 +1045,12 @@ impl<'a> Client<'a> {
                 channel.at = Instant::now();
                 match (&channel.state, channel.sinks.get_mut(kind)) {
                     _ if channel.ended => channel.used += size,
+                    _ if channel.tunnel.is_some() => {
+                        if let Some(tunnel) = channel.tunnel.as_ref().filter(|_| kind == 0) {
+                            tunnel.write(bytes);
+                        }
+                        channel.used += size;
+                    }
                     // The answer to the question where it goes is not here yet.
                     (State::Asking { .. } | State::Dialing(_), _) if kind == 0 => {
                         channel.said.extend(bytes);
@@ -1020,6 +1091,9 @@ impl<'a> Client<'a> {
                     let forced =
                         matches!(self.plan.settings.word("requesttty"), b"true" | b"force");
                     self.terminal.leave();
+                    if let Some(guest) = self.guest.as_mut().filter(|_| what == "PTY allocation") {
+                        guest.no_terminal();
+                    }
                     if what != "PTY allocation" || forced {
                         self.typed = false;
                         return Err(Stop::Exit(255));
@@ -1177,7 +1251,10 @@ impl<'a> Client<'a> {
                     return self.refuse(theirs, PROHIBITED, "no agent is forwarded");
                 };
                 channel.limit = self.timeout("agent-connection");
-                (forward::local(path).map(Reached::Now), None)
+                (
+                    forward::agent(path, self.line.bond()).map(Reached::Now),
+                    None,
+                )
             }
             FROM_TCP | FROM_UNIX => {
                 let name = fields.string()?;
@@ -1455,10 +1532,12 @@ impl<'a> Client<'a> {
                 channel.deaf = true;
             }
             if channel.ended && channel.is_open() && !channel.hears() {
+                channel.tunnel = None;
                 channel.finish();
             }
             if channel.is_open()
                 && channel.source.is_none()
+                && channel.tunnel.is_none()
                 && channel.said.is_empty()
                 && !channel.quiet
                 && !channel.closed
@@ -1514,6 +1593,9 @@ impl<'a> Client<'a> {
         }
         if now[4] != before[4] {
             self.resize()?;
+            for kin in &self.kin {
+                let _ = signal::kill(*kin, SIGWINCH);
+            }
         }
         Ok(())
     }
@@ -1627,6 +1709,8 @@ impl<'a> Client<'a> {
             Dial(u32),
             Sink(u32, usize),
             Source(u32),
+            Tunnel(u32),
+            Guest,
         }
         if !self.ahead.is_empty() && self.line.waiting() < CROWDED {
             if let (Main::Open(own), Some(true)) = (self.main, self.typing().map(Channel::speaks)) {
@@ -1651,6 +1735,9 @@ impl<'a> Client<'a> {
         if let Some(door) = &self.door {
             add(Ready::new(door.as_fd(), true, false), Token::Door);
         }
+        if let Some(guest) = &self.guest {
+            add(Ready::new(guest.as_fd(), true, false), Token::Guest);
+        }
         for (id, share) in &self.shares {
             let pipe = &share.pipe;
             let entry = Ready::new(pipe.as_fd(), room, pipe.waiting() > 0);
@@ -1667,6 +1754,13 @@ impl<'a> Client<'a> {
                     let entry = Ready::new(file.as_fd(), false, true);
                     add(entry, Token::Sink(*own, at));
                 }
+            }
+            if let Some(tunnel) = channel
+                .tunnel
+                .as_ref()
+                .filter(|_| room && channel.carries())
+            {
+                add(Ready::new(tunnel.as_fd(), true, false), Token::Tunnel(*own));
             }
             let asks = matches!(channel.state, State::Asking { here: true, .. });
             if let Some(source) = &channel.source {
@@ -1714,6 +1808,12 @@ impl<'a> Client<'a> {
                     }
                 }
                 Token::Source(own) => self.carry(own)?,
+                Token::Tunnel(own) => self.carry_packets(own)?,
+                Token::Guest => {
+                    if self.guest.as_mut().is_some_and(|guest| !guest.is_there()) {
+                        return Err(Stop::Leave);
+                    }
+                }
             }
         }
         if beat == Some(true) && self.veil.over(Instant::now()) {
@@ -1777,6 +1877,36 @@ impl<'a> Client<'a> {
         message.push(1);
         self.line.say(&message)?;
         self.asked.push_back(VEIL);
+        Ok(())
+    }
+    /// Bring what the network here has for a tunnel to the far side.
+    fn carry_packets(&mut self, own: u32) -> Result<()> {
+        let Some(channel) = self.channels.get_mut(&own) else {
+            return Ok(());
+        };
+        while channel.carries() && self.line.waiting() < CROWDED {
+            let Some(tunnel) = &channel.tunnel else { break };
+            // A byte more than one message can have shows that a packet is too long.
+            let size = match tunnel.read(&mut self.piece[9..channel.most + 10]) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                // Somebody took the device away.
+                Err(_) => {
+                    channel.tunnel = None;
+                    break;
+                }
+                Ok(size) => size,
+            };
+            if size == 0 {
+                continue;
+            }
+            self.piece[0] = DATA;
+            self.piece[1..5].copy_from_slice(&channel.theirs.to_be_bytes());
+            self.piece[5..9].copy_from_slice(&(size as u32).to_be_bytes());
+            self.line.say(&self.piece[..9 + size])?;
+            channel.room -= size as u32;
+            channel.at = Instant::now();
+        }
         Ok(())
     }
     /// Bring what is typed, or what a socket has, to the far side.

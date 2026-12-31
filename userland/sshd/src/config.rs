@@ -583,17 +583,17 @@ pub mod tests {
         for (args, text, line) in [
             (
                 &["-oHostKeyAlgorithms=+ssh-rsa"][..],
-                "HostKeyAlgorithms sk-*",
+                "HostKeyAlgorithms webauthn-*",
                 None,
             ),
             (
                 &[],
-                "HostKeyAlgorithms ssh-rsa\nHostKeyAlgorithms sk-*",
+                "HostKeyAlgorithms ssh-rsa\nHostKeyAlgorithms webauthn-*",
                 None,
             ),
             (
                 &[],
-                "HostKeyAlgorithms sk-*\nHostKeyAlgorithms ssh-rsa",
+                "HostKeyAlgorithms webauthn-*\nHostKeyAlgorithms ssh-rsa",
                 Some(1),
             ),
             (
@@ -654,7 +654,7 @@ pub mod tests {
                 assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
             }
         }
-        let quiet = settings(&["-oX11Forwarding=no"], "PermitTunnel yes\nX11Forwarding yes\n");
+        let quiet = settings(&["-oX11Forwarding=no"], "IPQoS ef\nX11Forwarding yes\n");
         assert_eq!(quiet.config.said.len(), 1);
     }
 
@@ -715,7 +715,7 @@ pub mod tests {
             let pam = shown("UsePAM yes\nUsePAM no\n");
             assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
         }
-        let none = shown("PubkeyAcceptedAlgorithms sk-*");
+        let none = shown("PubkeyAcceptedAlgorithms webauthn-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
 

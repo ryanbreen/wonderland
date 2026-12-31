@@ -1,0 +1,58 @@
+{
+  "entries": [
+    {
+      "path": "ca.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOxvUXoXsvd+XaWjqitW8ArYKtALxhSMleRyfnyneebC ca@web\n"
+    },
+    {
+      "path": "ec",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAfwAAACJzay1lY2\nRzYS1zaGEyLW5pc3RwMjU2QG9wZW5zc2guY29tAAAACG5pc3RwMjU2AAAAQQQMeTPGikrJ\n7NehaLBdCITrXD7EpceGYXvfZ8lsCOrVnLw3W7bjSOrjSPcmTrevEpFCMouopXIo6Do7e1\neKIbnyAAAABHNzaDoAAADQN1dmSjdXZkoAAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBv\ncGVuc3NoLmNvbQAAAAhuaXN0cDI1NgAAAEEEDHkzxopKyezXoWiwXQiE61w+xKXHhmF732\nfJbAjq1Zy8N1u240jq40j3Jk63rxKRQjKLqKVyKOg6O3tXiiG58gAAAARzc2g6AQAAADK2\nabaBe/Ek0HcH07adr/GqAAGJMroU0QuUfzwsplLLsVD91an39g59ENpVcdFYq5E8LAAAAA\nAAAAAGZWNAd2ViAQIDBA==\n-----END OPENSSH PRIVATE KEY-----\n"
+    },
+    {
+      "path": "ec.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBAx5M8aKSsns16FosF0IhOtcPsSlx4Zhe99nyWwI6tWcvDdbtuNI6uNI9yZOt68SkUIyi6ilcijoOjt7V4ohufIAAAAEc3NoOg== ec@web\n"
+    },
+    {
+      "path": "ec.sig",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAH8AAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBvcGVuc3NoLmNvbQ\nAAAAhuaXN0cDI1NgAAAEEEDHkzxopKyezXoWiwXQiE61w+xKXHhmF732fJbAjq1Zy8N1u2\n40jq40j3Jk63rxKRQjKLqKVyKOg6O3tXiiG58gAAAARzc2g6AAAABGZpbGUAAAAAAAAABn\nNoYTUxMgAAAHkAAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBvcGVuc3NoLmNvbQAAAEoA\nAAAhAKVKQ5cM/q0LGezvE3U2S1+WSKxWVijARhEMfOWvFrgwAAAAIQDx8KTiv3MIaWfZVU\nK3KkD+WJ4ZOaHWS3mFXacCwn6sVgEAAAI6\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "path": "signers",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk@web sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDo=\nec@web sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBAx5M8aKSsns16FosF0IhOtcPsSlx4Zhe99nyWwI6tWcvDdbtuNI6uNI9yZOt68SkUIyi6ilcijoOjt7V4ohufIAAAAEc3NoOg==\n"
+    },
+    {
+      "path": "sk",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAASgAAABpzay1zc2\ngtZWQyNTUxOUBvcGVuc3NoLmNvbQAAACAgEYmOYOdLZGncw+wKDIhoz/4gEgrgpHHJJ/QX\ncAby4gAAAARzc2g6AAAAmP0Hhiz9B4YsAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY2\n9tAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDoBAAAAMltH\n9aqTFP+o9nCbdfzhcl4BAaaydU4l2i3RfSqDaSAaFGS5JsAlRcoAvHhgJ2m/bUWvAAAAAA\nAAAAZza0B3ZWIB\n-----END OPENSSH PRIVATE KEY-----\n"
+    },
+    {
+      "path": "sk-cert.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk-ssh-ed25519-cert-v01@openssh.com AAAAI3NrLXNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIPcJ/6ua4gTuFuEbHH9yCYVJ40P8aLdvKGOHoTMIOI3ZAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDoAAAAAAAAAAAAAAAEAAAAEc2sgMQAAAAcAAAADdW5hAAAAAAAAAAD//////////wAAABcAAAAPdmVyaWZ5LXJlcXVpcmVkAAAAAAAAAJsAAAARbm8tdG91Y2gtcmVxdWlyZWQAAAAAAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIOxvUXoXsvd+XaWjqitW8ArYKtALxhSMleRyfnyneebCAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECeftbxX+n+/6qFA/xQnZkVHQSh2JE/7gD4T5lip8wQzIHV8Gsya1l3/NUfkVxfu/eN8j95frEhJsCNT9kTzwIM sk@web\n"
+    },
+    {
+      "path": "sk.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDo= sk@web\n"
+    },
+    {
+      "path": "sk.sig",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgIBGJjm\nDnS2Rp3MPsCgyIaM/+IBIK4KRxySf0F3AG8uIAAAAEc3NoOgAAAARmaWxlAAAAAAAAAAZz\naGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQFeAgBmY41LRH7\nBorUyTv03byGwhMc/EnXtH/w2MkEwfiRBiw7NyjeWnwzsEb9eSHnS1Qq9Z5wjK9Qa+Ssuw\nnwwBAAACOA==\n-----END SSH SIGNATURE-----\n"
+    }
+  ]
+}

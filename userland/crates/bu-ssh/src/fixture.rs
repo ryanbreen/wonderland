@@ -10,12 +10,13 @@ use super::{
         Own, Transport,
     },
     wire::{names, Fields, Put},
-    Error, Key, Offer, Result, Session,
+    Error, Key, Line, Link, Offer, Result, Session, Stream,
 };
 use std::{
     collections::{BTreeMap, HashMap},
-    io::{Read, Write},
+    os::fd::OwnedFd,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 const ODD: Error = Error::Wrong("something that a client does not send");
@@ -124,14 +125,82 @@ fn item(node: Node, mode: u32) -> Item {
     }
 }
 
-/// Serve one client until it leaves.
-pub fn serve<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
+/// One end of a connection.
+pub(crate) fn line(stream: impl Into<OwnedFd>) -> Line {
+    Line::new(stream.into(), None).unwrap()
+}
+/// Serve one client until it leaves, or says nothing for a minute.
+pub fn serve(stream: impl Into<OwnedFd>, site: &Site) -> Result<()> {
+    let stream = line(stream);
+    stream.be_patient(Some(Duration::from_secs(60)));
     match attend(stream, site) {
         Err(Error::Left(..) | Error::Cut) => Ok(()),
         result => result,
     }
 }
-fn attend<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
+/// One end of a connection on which the user is logged in, without a login.
+pub(crate) fn inner<S: Stream>(stream: S, serves: bool, limit: u64) -> Result<Transport<S>> {
+    let offer = Offer {
+        limit,
+        ..Offer::default()
+    };
+    let mut line = Transport::new(stream, offer);
+    line.serves = serves;
+    if serves {
+        let key = known_key(Kind::Ed25519).ok_or(ODD)?;
+        line.own = vec![Own::new(Arc::new(key))];
+        line.versions.swap(0, 1);
+    }
+    line.greet()?;
+    line.exchange(None)?;
+    line.enter();
+    Ok(line)
+}
+/// One end of a connection whose ends both write `count` messages of 32 KB at once, with new keys
+/// after `limit` bytes. The result is how often they agreed on keys.
+pub fn crowd<S: Stream>(stream: S, serves: bool, count: u32, limit: u64) -> Result<u32> {
+    let mut link = Link(inner(stream, serves, limit)?);
+    let mut message = vec![100; 32 << 10];
+    let (mut sent, mut came) = (0, 0);
+    // Each one comes once, and in its place.
+    let mut take = |link: &mut Link<S>, message: Vec<u8>| {
+        assert_eq!(message[1..5], u32::to_be_bytes(came));
+        came += 1;
+        link.done(message);
+        came == count
+    };
+    let mut all = count == 0;
+    loop {
+        while sent < count && link.waiting() < 256 << 10 {
+            message[1..5].copy_from_slice(&sent.to_be_bytes());
+            link.say(&message)?;
+            sent += 1;
+        }
+        if sent == count && all {
+            link.flush()?;
+            return Ok(link.0.rounds);
+        }
+        if link.due() && sent < count {
+            link.renew()?;
+            continue;
+        }
+        link.push()?;
+        while let Some(message) = link.come()? {
+            all = take(&mut link, message);
+        }
+        // The other end can be gone once both have all.
+        if sent == count && all || link.fill()? {
+            continue;
+        }
+        if link.waiting() > 0 {
+            link.0.stream.either()?;
+        } else if sent == count && !all {
+            let message = link.recv()?;
+            all = take(&mut link, message);
+        }
+    }
+}
+fn attend<S: Stream>(stream: S, site: &Site) -> Result<()> {
     let mut offer = (site.offer)();
     offer.hosts = site.keys.iter().map(|key| key.kind()).collect();
     let mut line = Transport::new(stream, offer);
@@ -150,7 +219,7 @@ fn attend<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
     inside(line, site)
 }
 /// Go on once there are keys, or without them.
-pub(crate) fn inside<S: Read + Write>(mut line: Transport<S>, site: &Site) -> Result<()> {
+pub(crate) fn inside<S: Stream>(mut line: Transport<S>, site: &Site) -> Result<()> {
     if !login(&mut line, site)? {
         return Ok(());
     }
@@ -165,7 +234,7 @@ pub(crate) fn inside<S: Read + Write>(mut line: Transport<S>, site: &Site) -> Re
         session.over(status)?;
     }
 }
-fn login<S: Read + Write>(line: &mut Transport<S>, site: &Site) -> Result<bool> {
+fn login<S: Stream>(line: &mut Transport<S>, site: &Site) -> Result<bool> {
     let message = line.recv()?;
     if message[0] != SERVICE_REQUEST {
         return Err(ODD);
@@ -246,7 +315,7 @@ fn login<S: Read + Write>(line: &mut Transport<S>, site: &Site) -> Result<bool> 
     }
 }
 /// Wait until the client opens a channel and says what for.
-fn begin<S: Read + Write>(session: &mut Session<S>) -> Result<(Vec<u8>, Vec<u8>)> {
+fn begin<S: Stream>(session: &mut Session<S>) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut peer = 0;
     loop {
         let message = session.line.recv()?;
@@ -379,7 +448,7 @@ impl<'a> Files<'a> {
             last: 0,
         }
     }
-    fn serve<S: Read + Write>(mut self, session: &mut Session<S>) -> Result<u32> {
+    fn serve<S: Stream>(mut self, session: &mut Session<S>) -> Result<u32> {
         loop {
             let Some(size) = session.wait(4)?.first_chunk::<4>().copied() else {
                 return Ok(0);
@@ -675,7 +744,7 @@ fn words(line: &[u8]) -> Vec<Vec<u8>> {
     words
 }
 /// The program of scp on the server.
-fn copy<S: Read + Write>(session: &mut Session<S>, site: &Site, command: &[u8]) -> Result<u32> {
+fn copy<S: Stream>(session: &mut Session<S>, site: &Site, command: &[u8]) -> Result<u32> {
     let words = words(command);
     let [name, flags, path] = &words[..] else {
         return Err(ODD);
@@ -763,7 +832,7 @@ fn copy<S: Read + Write>(session: &mut Session<S>, site: &Site, command: &[u8]) 
     }
 }
 /// The zero byte of the client. Some clients leave the last one out.
-fn ready<S: Read + Write>(session: &mut Session<S>) -> Result<()> {
+fn ready<S: Stream>(session: &mut Session<S>) -> Result<()> {
     match session.wait(1)?.first() {
         Some(0) => session.done(1),
         Some(_) => Err(ODD),

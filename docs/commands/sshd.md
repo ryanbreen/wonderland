@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 44 of its [45 tes
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys, tunnels, a second factor by codes, disk quotas at login, and a `/tmp` for each user. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -110,7 +110,9 @@ The SFTP server is part of sshd, and serves version 3 of the protocol. The words
 
 ### Forwarding
 
-sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`) and to its display (ssh `-X`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH. sshd makes no tunnels.
+sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`) and to its display (ssh `-X`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH.
+
+On Linux, and only when PermitTunnel in [sshd\_config(5)](sshd_config.5.md) says so, sshd also makes a network device for a tunnel of the client (ssh `-w`), and carries packets between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before. Programs find the name of the device in `SSH_TUNNEL`.
 
 For a client's display, sshd listens at port 6010, or at the next one that is free, and gives the programs DISPLAY and a cookie in `~/.Xauthority` that is good for this one session. Other users of the machine reach the port too, but have no cookie, and the client turns them away. root can read the cookie. The display is there until the session ends or the client closes it. As with OpenSSH, connections that programs have to it by then stay. With AddressFamily inet or inet6, sshd also takes the port at the addresses of the other family, and does not listen there. A program of another user cannot have it then, and so gets no cookie from a program that tries that address first. With OpenSSH's sshd it can.
 
@@ -130,7 +132,10 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
   Only before this time, YYYYMMDD\[Z] or YYYYMMDDHHMM\[SS]\[Z].
 
 - **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**, **`no-X11-forwarding`**, **`no-user-rc`**\
-  No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no `~/.ssh/rc`.
+  No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no `~/.ssh/rc`. A key without the forwarding of ports gets no tunnel either, unless it has tunnel.
+
+- **`tunnel="N"`**\
+  The number of the only device that a tunnel can have, or any. A client that asks for another one gets none. PermitTunnel has to allow the tunnel all the same.
 
 - **`restrict`**\
   All five of them. pty, port-forwarding, agent-forwarding, X11-forwarding, and user-rc after it allow one again.
@@ -147,7 +152,10 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
 - **`permitopen="HOST:PORT"`**, **`permitlisten="[HOST:]PORT"`**\
   The only places that a forwarding may lead to, or listen on. Each can be there several times. They count beside PermitOpen and PermitListen. A key with permitopen connects to no Unix socket, and one with permitlisten listens on none. OpenSSH does the same for permitopen only.
 
-no-touch-required, verify-required, and tunnel change nothing, because sshd has neither the keys nor the tunnels that they are about. A line with an unknown option is left out. What a certificate limits counts beside the options of its line, and `~/.ssh/rc` runs only when it has permit-user-rc. When both name a command, it must be the same, or nobody logs in.
+- **`no-touch-required`**, **`verify-required`**\
+  For a key in a security key: take a signature for which nobody touched the device, or only one for which the user gave the PIN. Without them, somebody has to touch it. What a certificate says counts too: both the line and the certificate must do without the touch, and either can ask for the PIN. PubkeyAuthOptions can ask for more of all keys.
+
+A line with an unknown option is left out. What a certificate limits counts beside the options of its line, and `~/.ssh/rc` runs only when it has permit-user-rc. When both name a command, it must be the same, or nobody logs in.
 
 ## Options
 
@@ -226,7 +234,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Configuration
 
-[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as PermitTunnel, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms with only keys of security devices. The page lists the lines of both kinds.
+[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as IPQoS, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it has. The page lists the lines of both kinds.
 
 ## Exit status
 
@@ -264,7 +272,9 @@ With UsePAM yes, a client has as many tries with keyboard-interactive as MaxAuth
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 
-There is no tunnel, no key of a security device, and no login by host or with GSSAPI or Kerberos.
+There is no login by host or with GSSAPI or Kerberos, and the key of the server cannot be in a security key. Tunnels are for Linux alone.
+
+A user with a root directory, by ChrootDirectory or [limits.conf(5)](limits.conf.5.md), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel in a Match block and `tunnel="N"` are about the others.
 
 OpenSSH's sshd runs `/etc/ssh/sshrc` for its internal SFTP server too. This one does not: what the file prints would break the transfer.
 

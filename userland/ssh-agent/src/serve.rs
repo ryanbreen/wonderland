@@ -1,6 +1,6 @@
 //! Whoever knocks at the socket, and what ends the agent.
-use crate::store::{now, Reply, Store, MOST};
-use bu_ssh::{ask::Question, door::Door, log};
+use crate::store::{now, Job, Reply, Store, MOST};
+use bu_ssh::{agent::message::FAILURE, ask::Question, bound::Path, door::Door, hard::Problem, log};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     shell::{self, Limit},
@@ -10,6 +10,7 @@ use std::{
     convert::Infallible,
     io::{self, ErrorKind, Read, Write},
     os::{fd::AsFd, unix::net::UnixStream},
+    sync::mpsc::{channel, Receiver, TryRecvError},
     thread,
     time::Duration,
 };
@@ -24,8 +25,31 @@ enum Wait {
     Nothing,
     /// The user has to say something. One question is on the screen at a time.
     User(String, Option<Question>),
+    /// The same for a security key, which wants a touch or a PIN from the user.
+    Hard(Box<Job>),
+    Works(Work),
     /// The answer goes out at this time. Without one, the message is looked at again then.
     Until(Duration, Option<Vec<u8>>),
+}
+
+/// A security key at work.
+struct Work {
+    shown: Vec<u8>,
+    /// This ends when there is a result.
+    end: UnixStream,
+    result: Receiver<Result<Vec<u8>, Problem>>,
+}
+impl Work {
+    fn new(job: Job) -> io::Result<Self> {
+        let shown = job.shown.clone();
+        let (end, other) = UnixStream::pair()?;
+        let (tell, result) = channel();
+        thread::Builder::new().spawn(move || {
+            let _ = tell.send(job.work());
+            drop(other);
+        })?;
+        Ok(Self { shown, end, result })
+    }
 }
 
 /// Someone at the socket, who gets an answer to one message after the other.
@@ -37,6 +61,8 @@ struct Caller {
     message: Vec<u8>,
     answer: Vec<u8>,
     wait: Wait,
+    /// The way that this one came.
+    path: Path,
 }
 impl Drop for Caller {
     fn drop(&mut self) {
@@ -54,17 +80,19 @@ impl Caller {
             message: Vec::new(),
             answer: Vec::new(),
             wait: Wait::Nothing,
+            path: Path::default(),
         })
     }
     fn waits(&self) -> bool {
         !matches!(self.wait, Wait::Nothing)
     }
     fn is_asked(&self) -> bool {
-        matches!(self.wait, Wait::User(_, Some(_)))
+        matches!(self.wait, Wait::User(_, Some(_)) | Wait::Works(_))
     }
     fn take(&mut self, reply: Reply) {
         self.wait = match reply {
             Reply::Ask(prompt) => Wait::User(prompt, None),
+            Reply::Hard(job) => Wait::Hard(job),
             Reply::Late(time, answer) if time > now() => Wait::Until(time, answer),
             Reply::Late(time, None) => Wait::Until(time, None),
             Reply::Now(answer) | Reply::Late(_, Some(answer)) => {
@@ -79,9 +107,19 @@ impl Caller {
     /// Go on if the wait is over, and say whether there can be more.
     fn outlives(&mut self, store: &mut Store) -> bool {
         let mut allowed = None;
+        if let Wait::Works(work) = &self.wait {
+            let done = match work.result.try_recv() {
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => Err(Problem::Missing),
+                Ok(done) => done,
+            };
+            let reply = store.signed(&work.shown, done);
+            self.take(reply);
+            return self.stays(store);
+        }
         match &mut self.wait {
             Wait::Until(time, _) if *time > now() => return true,
-            Wait::User(_, None) | Wait::Nothing => return true,
+            Wait::User(_, None) | Wait::Hard(_) | Wait::Works(_) | Wait::Nothing => return true,
             Wait::User(_, Some(question)) => match question.allowed() {
                 None => return true,
                 answer => allowed = answer,
@@ -90,7 +128,7 @@ impl Caller {
         }
         let reply = match std::mem::replace(&mut self.wait, Wait::Nothing) {
             Wait::Until(_, Some(answer)) => Reply::Now(answer),
-            _ => store.answer(&self.message, allowed),
+            _ => store.answer(&mut self.path, &self.message, allowed),
         };
         self.take(reply);
         self.stays(store)
@@ -126,7 +164,7 @@ impl Caller {
                 // It has its whole size at once, so that no copy of a key stays behind.
                 self.message = vec![0; size];
             } else if self.got == size + self.message.len() && self.got > size {
-                let reply = store.answer(&self.message, None);
+                let reply = store.answer(&mut self.path, &self.message, None);
                 self.take(reply);
             }
         }
@@ -136,22 +174,33 @@ impl Caller {
 /// Put the next question on the screen, unless one is there. Where none can be, that is a no.
 fn ask(callers: &mut Vec<Caller>, store: &mut Store) {
     while !callers.iter().any(Caller::is_asked) {
-        let mut asks = callers.iter_mut().enumerate();
-        let Some((at, prompt)) = asks.find_map(|(at, caller)| match &caller.wait {
-            Wait::User(prompt, None) => Some((at, prompt)),
-            _ => None,
-        }) else {
+        let mut asks = callers.iter();
+        let Some(at) = asks.position(|one| matches!(one.wait, Wait::User(_, None) | Wait::Hard(_)))
+        else {
             return;
         };
-        let question = Question::new(prompt);
         let caller = &mut callers[at];
-        if question.is_some() {
-            if let Wait::User(_, asked) = &mut caller.wait {
-                *asked = question;
+        let reply = match std::mem::replace(&mut caller.wait, Wait::Nothing) {
+            Wait::Hard(job) => match Work::new(*job) {
+                Ok(work) => {
+                    caller.wait = Wait::Works(work);
+                    return;
+                }
+                Err(error) => {
+                    log::error(&format!("sign: {}", bu_diag::file_error(&error)));
+                    Reply::Now(vec![FAILURE])
+                }
+            },
+            Wait::User(prompt, _) => {
+                let question = Question::new(&prompt);
+                if question.is_some() {
+                    caller.wait = Wait::User(prompt, question);
+                    return;
+                }
+                store.answer(&mut caller.path, &caller.message, Some(false))
             }
-            return;
-        }
-        let reply = store.answer(&caller.message, Some(false));
+            _ => return,
+        };
         caller.take(reply);
         if !caller.stays(store) {
             callers.remove(at);
@@ -207,7 +256,8 @@ pub fn serve(door: &Door, store: &mut Store, parent: Option<u32>) -> io::Result<
         }));
         for caller in &callers {
             match &caller.wait {
-                Wait::Nothing | Wait::User(_, None) => {}
+                Wait::Nothing | Wait::User(_, None) | Wait::Hard(_) => {}
+                Wait::Works(work) => ready.push(Ready::new(work.end.as_fd(), true, false)),
                 Wait::User(_, Some(question)) => match question.input() {
                     Some(input) => ready.push(Ready::new(input, true, false)),
                     None => left.push(SOON),

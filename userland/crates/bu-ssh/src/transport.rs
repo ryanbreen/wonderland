@@ -3,20 +3,19 @@
 //! (draft-ietf-sshm-strict-kex) no packet can be added or lost before the first
 //! keys.
 use super::{
-    certificate::{Certificate, MARK},
+    bound::OFFER,
+    certificate::{plain, Certificate},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
     log::{self, Level},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
+    link::later,
     serve::Signer,
+    windows::{Held, Windows, ALL, TOO_MUCH},
     wire::{names, Fields, Put},
-    Error, Result,
+    Error, Result, Stream,
 };
 use bu_flate::{Packer, Unpacker, Work};
-use std::{
-    collections::VecDeque,
-    io::{Read, Write},
-};
 
 pub mod number {
     //! The numbers of the messages here.
@@ -59,9 +58,14 @@ const KEYS_LAST: u64 = 1 << 30;
 const PACKETS_LAST: u32 = 1 << 31;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
-/// What the other side can send at most between our lists for new keys and its own.
-/// The windows allow half of it, and each message counts for what it takes here.
-const HELD: usize = 16 << 20;
+/// What the other side can send beside the data of channels while we write, or wait for its lists: the
+/// packets of new keys, windows, and requests.
+const BESIDE: usize = 16 << 20;
+/// What a byte of a channel can take when it is held: a message with only that byte has 10 bytes, and
+/// its length is ahead of it.
+const EACH: usize = 16;
+/// The room for what comes from the stream: a packet, and a part of what follows it.
+const ROOM: usize = MOST + (64 << 10);
 
 /// What a client asks for.
 pub struct Offer {
@@ -139,6 +143,10 @@ pub(crate) struct Transport<S> {
     pub(crate) session: Vec<u8>,
     pub(crate) offer: Offer,
     pub(crate) host: Vec<u8>,
+    /// What the host signed the first exchange with.
+    pub(crate) proof: Vec<u8>,
+    /// Whether the server takes a login that names its key.
+    pub(crate) bound: bool,
     /// The keys of the host on the side of a server.
     pub(crate) own: Vec<Own>,
     /// Whether this is that side.
@@ -147,10 +155,14 @@ pub(crate) struct Transport<S> {
     pub(crate) informed: bool,
     /// Whether the client takes one in the middle of the login too.
     pub(crate) retold: bool,
-    /// What `held` can have at most.
-    pub(crate) most: usize,
-    /// What came while this side was waiting for new keys.
-    held: VecDeque<Vec<u8>>,
+    /// What the other side may still send of the data of channels.
+    windows: Windows,
+    /// What came while this side was waiting for new keys, or for its output to go out.
+    held: Held,
+    /// The packet behind all that is held, if this layer has to act on it.
+    turn: Option<Vec<u8>>,
+    /// Whether the lists of both sides are here, so that only the rest of the exchange may come.
+    agreeing: bool,
     /// A message that is done, whose memory the next one gets.
     pub(crate) spare: Vec<u8>,
     /// The signatures that the server takes from a user (RFC 8308 section 3.1).
@@ -163,7 +175,7 @@ pub(crate) struct Transport<S> {
 
 /// A server that said its name.
 pub struct Greeted<S>(Transport<S>);
-impl<S: Read + Write> Greeted<S> {
+impl<S: Stream> Greeted<S> {
     /// Begin a session over a stream.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
         let mut this = Transport::new(stream, offer);
@@ -179,7 +191,7 @@ impl<S: Read + Write> Greeted<S> {
         let mut this = self.0;
         this.exchange(None)?;
         if this.informed {
-            this.inform(RETOLD, b"0")?;
+            this.inform(&[(RETOLD, b"0")])?;
         }
         Ok(Unproven(this))
     }
@@ -188,7 +200,7 @@ impl<S: Read + Write> Greeted<S> {
 /// A server that has a key, and signed the exchange with it. Whether that key is
 /// the right one is for the caller to say.
 pub struct Unproven<S>(Transport<S>);
-impl<S: Read + Write> Unproven<S> {
+impl<S: Stream> Unproven<S> {
     /// Begin a session over a stream, and agree on keys.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
         Greeted::open(stream, offer)?.agree()
@@ -207,7 +219,7 @@ impl<S: Read + Write> Unproven<S> {
     }
 }
 
-impl<S: Read + Write> Transport<S> {
+impl<S: Stream> Transport<S> {
     pub(crate) fn new(stream: S, offer: Offer) -> Self {
         let mut version = VERSION.to_vec();
         if !offer.addendum.is_empty() {
@@ -216,7 +228,7 @@ impl<S: Read + Write> Transport<S> {
         }
         Self {
             stream,
-            room: vec![0; MOST + (64 << 10)],
+            room: vec![0; ROOM],
             from: 0,
             to: 0,
             out: Vec::new(),
@@ -232,12 +244,16 @@ impl<S: Read + Write> Transport<S> {
             session: Vec::new(),
             offer,
             host: Vec::new(),
+            proof: Vec::new(),
+            bound: false,
             own: Vec::new(),
             serves: false,
             informed: false,
             retold: false,
-            most: HELD,
-            held: VecDeque::new(),
+            windows: Windows::default(),
+            held: Held::default(),
+            turn: None,
+            agreeing: false,
             spare: Vec::new(),
             signatures: None,
             agreed: None,
@@ -246,8 +262,11 @@ impl<S: Read + Write> Transport<S> {
     }
     /// Read more, after what waits is out.
     fn more(&mut self) -> Result<()> {
-        self.flush()?;
-        self.fill(S::read)
+        // What came during that can be all that comes for now.
+        match self.drain()? {
+            true => Ok(()),
+            false => self.fill(S::read),
+        }
     }
     /// Read once, as `read` does it.
     pub(crate) fn fill(
@@ -259,6 +278,10 @@ impl<S: Read + Write> Transport<S> {
             self.to -= self.from;
             self.from = 0;
         }
+        // Only `drain` reads on when a whole packet is there.
+        if self.to == self.room.len() {
+            self.room.resize(self.to + ROOM, 0);
+        }
         match read(&mut self.stream, &mut self.room[self.to..])? {
             0 => Err(Error::Cut),
             n => {
@@ -267,14 +290,66 @@ impl<S: Read + Write> Transport<S> {
             }
         }
     }
+    /// Read once what there is. The answer is whether there was something.
+    pub(crate) fn glance(&mut self) -> Result<bool> {
+        match self.fill(S::read_now) {
+            Err(Error::Io(e)) if later(&e) => Ok(false),
+            done => done.map(|()| true),
+        }
+    }
     pub(crate) fn flush(&mut self) -> Result<()> {
+        self.drain().map(drop)
+    }
+    /// What can be here at most of what came and nobody has taken. Up to `ALL` it is more than all
+    /// that the other side was allowed to send, so one that keeps to that does not come to the end of
+    /// it, however much waits to go out, and this side need not stop reading to save memory.
+    ///
+    /// The windows are those of the channels that are open here: 8 MB for curl, which has one channel,
+    /// and 2 MB for each channel of ssh and sshd. Nobody has a window before the login.
+    pub(crate) fn most(&self) -> usize {
+        match self.inside {
+            true => ALL.min(BESIDE + EACH * (self.windows.sum() + self.held.used)),
+            false => ROOM,
+        }
+    }
+    /// Write all that waits. The other side can be doing the same, and then takes nothing until this
+    /// one reads. So this reads too, and leaves what came to whoever asks for the next packet. The
+    /// answer is whether something came.
+    fn drain(&mut self) -> Result<bool> {
+        let mut came = false;
+        loop {
+            let wrote = match self.gone < self.out.len() {
+                true => self.stream.write_now(&self.out[self.gone..]).map(Some),
+                false => self.stream.rest_now().map(|()| None),
+            };
+            match wrote {
+                Ok(None) => break,
+                Ok(Some(0)) => return Err(Error::Cut),
+                Ok(Some(n)) => {
+                    self.gone += n;
+                    continue;
+                }
+                Err(e) if later(&e) => {}
+                Err(e) => return Err(e.into()),
+            }
+            // A small packet takes several times more as it came than when it is held.
+            if self.inside && !self.agreeing && self.to - self.from > ROOM / 2 {
+                self.store()?;
+            }
+            if self.held.len() + self.to - self.from > self.most() {
+                return Err(TOO_MUCH);
+            }
+            match self.glance()? {
+                true => came = true,
+                false => self.stream.either()?,
+            }
+        }
         if !self.out.is_empty() {
-            self.stream.write_all(&self.out[self.gone..])?;
             self.stream.flush()?;
             self.out.clear();
             self.gone = 0;
         }
-        Ok(())
+        Ok(came)
     }
     /// Exchange the names of both sides (section 4.2).
     pub(crate) fn greet(&mut self) -> Result<()> {
@@ -335,55 +410,91 @@ impl<S: Read + Write> Transport<S> {
         &self.versions[usize::from(!self.serves)]
     }
 
-    /// Whether a whole packet has come.
-    pub(crate) fn there(&mut self) -> Result<bool> {
-        let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
-        Ok(known && self.to - self.from >= size)
+    /// The next packet that is here as a whole, whatever it is.
+    fn opened(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.turn.is_some() {
+            return Ok(self.turn.take());
+        }
+        loop {
+            let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
+            if !known || self.to - self.from < size {
+                return Ok(None);
+            }
+            let packet = &mut self.room[self.from..self.from + size];
+            let inside = match self.gets.open(packet) {
+                Err(_) if self.gets.waits() => continue,
+                inside => inside?,
+            };
+            let payload = &packet[inside];
+            let payload = match &mut self.unpacks {
+                Some(unpacker) => {
+                    // A small packet can stand for a lot of bytes.
+                    let mut work = Work::limited(4 * MOST as u64);
+                    unpacker
+                        .unpack(payload, &mut work)
+                        .map_err(|_| Error::Altered)?
+                }
+                None => {
+                    let mut own = std::mem::take(&mut self.spare);
+                    own.clear();
+                    own.extend(payload);
+                    own
+                }
+            };
+            // It can be a password until the user is logged in.
+            if self.serves && !self.inside {
+                bu_sys::wipe(&mut self.room[self.from..self.from + size]);
+            }
+            self.from += size;
+            if self.from == self.to {
+                (self.from, self.to) = (0, 0);
+                self.room.truncate(ROOM);
+                self.room.shrink_to_fit();
+            }
+            if payload.is_empty() {
+                return Err(Error::SHORT);
+            }
+            if log::shows(Level::Debug3) {
+                log::at(Level::Debug3, &format!("receive packet: type {}", payload[0]));
+            }
+            return Ok(Some(payload));
+        }
     }
     /// The next packet, whatever it is.
     fn packet(&mut self) -> Result<Vec<u8>> {
         loop {
-            let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
-            if known && self.to - self.from >= size {
-                let packet = &mut self.room[self.from..self.from + size];
-                let inside = match self.gets.open(packet) {
-                    Err(_) if self.gets.waits() => continue,
-                    inside => inside?,
-                };
-                let payload = &packet[inside];
-                let payload = match &mut self.unpacks {
-                    Some(unpacker) => {
-                        // A small packet can stand for a lot of bytes.
-                        let mut work = Work::limited(4 * MOST as u64);
-                        unpacker
-                            .unpack(payload, &mut work)
-                            .map_err(|_| Error::Altered)?
-                    }
-                    None => {
-                        let mut own = std::mem::take(&mut self.spare);
-                        own.clear();
-                        own.extend(payload);
-                        own
-                    }
-                };
-                // It can be a password until the user is logged in.
-                if self.serves && !self.inside {
-                    bu_sys::wipe(&mut self.room[self.from..self.from + size]);
-                }
-                self.from += size;
-                if self.from == self.to {
-                    (self.from, self.to) = (0, 0);
-                }
-                if payload.is_empty() {
-                    return Err(Error::SHORT);
-                }
-                if log::shows(Level::Debug3) {
-                    log::at(Level::Debug3, &format!("receive packet: type {}", payload[0]));
-                }
-                return Ok(payload);
+            if let Some(packet) = self.opened()? {
+                return Ok(packet);
             }
             self.more()?;
         }
+    }
+    /// Open what is here and hold it, up to a packet that is for this layer to act on.
+    fn store(&mut self) -> Result<()> {
+        while self.turn.is_none() {
+            let Some(packet) = self.opened()? else {
+                break;
+            };
+            if matches!(packet[0], DISCONNECT | KEXINIT..=49) {
+                self.turn = Some(packet);
+            } else if let Some(packet) = self.sift(packet, false)? {
+                self.hold(packet)?;
+            }
+        }
+        Ok(())
+    }
+    fn hold(&mut self, mut packet: Vec<u8>) -> Result<()> {
+        self.held.used += self.windows.used(&packet);
+        if self.held.with(&packet) > self.most() {
+            return Err(TOO_MUCH);
+        }
+        self.held.push(&packet);
+        // It can be a password, as above.
+        if !self.inside {
+            bu_sys::wipe(&mut packet);
+        }
+        self.spare = packet;
+        Ok(())
     }
     /// The next packet that is not only about the transport (section 11). `bare`
     /// lets nothing through but what belongs to the exchange.
@@ -421,30 +532,40 @@ impl<S: Read + Write> Transport<S> {
                         self.signatures = Some(value.to_vec());
                     }
                     self.retold |= name == RETOLD;
+                    self.bound |= name == OFFER && value == b"0";
                 }
                 Ok(None)
             }
-            _ => Ok(Some(packet)),
+            _ => {
+                if self.windows.hear(&packet)? {
+                    return Ok(Some(packet));
+                }
+                self.spare = packet;
+                Ok(None)
+            }
         }
     }
-    /// Tell the other side about one extension.
-    pub(crate) fn inform(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+    /// Tell the other side about extensions.
+    pub(crate) fn inform(&mut self, all: &[(&[u8], &[u8])]) -> Result<()> {
         let mut message = vec![EXT_INFO];
-        message.number(1);
-        message.string(name);
-        message.string(value);
+        message.number(all.len() as u32);
+        for (name, value) in all {
+            message.string(name);
+            message.string(value);
+        }
         self.say(&message)
     }
     /// The next message for the layers above, of those that have come.
     pub(crate) fn come(&mut self) -> Result<Option<Vec<u8>>> {
         loop {
-            if let Some(held) = self.held.pop_front() {
-                return Ok(Some(held));
+            if self.held.len() > 0 {
+                let mut message = std::mem::take(&mut self.spare);
+                self.held.pop(&mut message, !self.inside);
+                return Ok(Some(message));
             }
-            if !self.there()? {
+            let Some(packet) = self.opened()? else {
                 return Ok(None);
-            }
-            let packet = self.packet()?;
+            };
             if let Some(packet) = self.sift(packet, false)? {
                 if let Some(message) = self.above(packet)? {
                     return Ok(Some(message));
@@ -465,13 +586,10 @@ impl<S: Read + Write> Transport<S> {
     /// The next message for the layers above.
     pub(crate) fn recv(&mut self) -> Result<Vec<u8>> {
         loop {
-            if let Some(held) = self.held.pop_front() {
-                return Ok(held);
-            }
-            let packet = self.next(false)?;
-            if let Some(message) = self.above(packet)? {
+            if let Some(message) = self.come()? {
                 return Ok(message);
             }
+            self.more()?;
         }
     }
     /// Send a message, or keep it for `flush`. New keys come first when they are
@@ -496,6 +614,7 @@ impl<S: Read + Write> Transport<S> {
         if log::shows(Level::Debug3) {
             log::at(Level::Debug3, &format!("send packet: type {}", message[0]));
         }
+        self.windows.say(message);
         match &mut self.packs {
             Some(packer) => self.sends.seal(&packer.pack(message)?, &mut self.out),
             None => self.sends.seal(message, &mut self.out),
@@ -587,6 +706,7 @@ impl<S: Read + Write> Transport<S> {
     /// did.
     pub(crate) fn exchange(&mut self, theirs: Option<Vec<u8>>) -> Result<()> {
         let ours = self.lists()?;
+        self.agreeing = theirs.is_some();
         self.say(&ours)?;
         log::debug("SSH2_MSG_KEXINIT sent");
         // The other side finds out from them when there is nothing in common, even if its own
@@ -596,6 +716,7 @@ impl<S: Read + Write> Transport<S> {
             Some(theirs) => theirs,
             None => self.begun()?,
         };
+        self.agreeing = true;
         log::debug("SSH2_MSG_KEXINIT received");
         let sides = ["client", "server"];
         let own = usize::from(self.serves);
@@ -612,7 +733,6 @@ impl<S: Read + Write> Transport<S> {
     }
     /// How the other side begins an exchange that we began.
     fn begun(&mut self) -> Result<Vec<u8>> {
-        let mut size = 0;
         loop {
             let packet = self.next(false)?;
             match packet[0] {
@@ -622,11 +742,8 @@ impl<S: Read + Write> Transport<S> {
                 }
                 // It was on its way when we began.
                 _ => {
-                    size += packet.len() + 64;
-                    if size > self.most {
-                        return Err(Error::Wrong("too much instead of its new keys"));
-                    }
-                    self.held.push_back(packet);
+                    let held = self.hold(packet);
+                    held.map_err(|_| Error::Wrong("too much instead of its new keys"))?;
                 }
             }
         }
@@ -717,15 +834,16 @@ impl<S: Read + Write> Transport<S> {
         let shared = secret.shared(theirs)?;
         let hash = self.told(agreed, begun, key, &group, [&half, theirs], &shared);
         // A certificate comes in place of the key when both sides agreed on one.
-        match agreed.host.strip_suffix(MARK) {
-            Some(plain) => {
-                let certificate = Certificate::read(key)?;
-                host::check(&certificate.key, plain.as_bytes(), &hash, signature)?;
-            }
-            None => host::check(key, agreed.host.as_bytes(), &hash, signature)?,
-        }
+        let algorithm = agreed.host.as_bytes();
+        let certificate = match plain(algorithm) == algorithm {
+            true => None,
+            false => Some(Certificate::read(key)?),
+        };
+        let own = certificate.as_ref().map_or(key, |own| &own.key);
+        host::check(own, plain(algorithm), &hash, signature)?;
         if self.session.is_empty() {
             self.host = key.to_vec();
+            self.proof = signature.to_vec();
         } else if self.host != key {
             return Err(Error::Wrong(
                 "another host key in the middle of the session",
@@ -801,6 +919,7 @@ impl<S: Read + Write> Transport<S> {
         self.agreed = Some(agreed.clone());
         self.pack();
         self.rounds += 1;
+        self.agreeing = false;
         Ok(())
     }
 }

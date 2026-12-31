@@ -12,6 +12,11 @@ ssh-keygen \- make, show, change, convert, and certify keys for SSH, and sign fi
 .RB [ \-m " FORM" ]
 .RB [ \-a " ROUNDS" ]
 .RB [ \-Z " CIPHER" ]
+.RB [ \-O " OPTION" ]
+.RB [ \-w " PATH" ]
+.br
+.B ssh\-keygen \-K
+.RB [ \-w " PATH" ]
 .br
 .B ssh\-keygen \-A
 .RB [ \-f " FOLDER" ]
@@ -54,6 +59,17 @@ ssh-keygen \- make, show, change, convert, and certify keys for SSH, and sign fi
 .RB [ \-E " HASH" ]
 .RB [ \-f " FILE" ]
 .br
+.BI "ssh\-keygen \-k \-f " LIST
+.RB [ \-u ]
+.RB [ \-s " KEY" ]
+.RB [ \-z " NUMBER" ]
+.RB [ \-C " COMMENT" ]
+.IR FILE ...
+.br
+.BI "ssh\-keygen \-Q \-f " LIST
+.RB [ \-l ]
+.RI [ FILE ...]
+.br
 .BI "ssh\-keygen \-F " HOST
 .RB [ \-l ]
 .RB [ \-f " FILE" ]
@@ -94,7 +110,7 @@ The other options look at a key that is there, change it, sign with it, or look 
 .SS New keys
 .TP
 .BI \-t " KIND"
-ed25519, which is usual, ecdsa, or rsa. rsa\-sha2\-256 and rsa\-sha2\-512 are the same as rsa.
+ed25519, which is usual, ecdsa, or rsa, or ed25519\-sk or ecdsa\-sk for a key in a security key. rsa\-sha2\-256 and rsa\-sha2\-512 are the same as rsa.
 .TP
 .BI \-b " BITS"
 The size. For ecdsa it chooses the curve: 256, which is usual, 384, or 521. For rsa it is from 1024 to 8192, and 3072 is usual. A key of
@@ -127,6 +143,45 @@ aes192\-cbc, aes128\-cbc, 3des\-cbc, aes256\-gcm@openssh.com, aes128\-gcm@openss
 .TP
 .B \-q
 Say nothing.
+.SS Keys in security keys
+A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519\-sk or ecdsa\-sk has its private half in
+the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an
+authority, as each other key. This works on Linux with devices for FIDO2 on USB. Your user has to be able to write to the /dev/hidraw file of the device, as systemd arranges it for whoever sits at the computer.
+.TP
+.B \-K
+Save the keys that the security key keeps for SSH into files in this folder, such as id_ed25519_sk_rk. It asks for the PIN.
+.TP
+.BI \-w " PATH"
+The security key, if it is not the one that is plugged in: the path of a device, or the socket of a program that acts as one. SSH_SK_PROVIDER can name it too.
+.TP
+.BI \-O " OPTION"
+For a new key of these kinds:
+.RS
+.TP
+.B resident
+Let the security key keep the key, so that \-K of this program and of ssh\-add(1) find it on another computer. Whoever has the device and its PIN can do that too.
+.TP
+.B verify\-required
+Ask for the PIN for each signature.
+.TP
+.B no\-touch\-required
+Sign without a touch. Servers refuse such a signature, except where a line of authorized_keys has no\-touch\-required.
+.TP
+.BI application= NAME
+What the key is for. It begins with ssh:, which is also the usual one. A security key keeps one key of each kind for an application and a user.
+.TP
+.BI user= NAME
+The user that a resident key belongs to, for several of them.
+.TP
+.BI device= PATH
+The same as \-w.
+.TP
+.BI challenge= FILE
+What the maker's certificate of the device is to sign: the bytes of FILE, and not a number by chance.
+.TP
+.BI write\-attestation= FILE
+Save what the device says about itself, for those who want to check which device made the key.
+.RE
 .SS Keys that are there
 These take the file of \-f, or ask for one.
 .TP
@@ -223,7 +278,7 @@ Run only this command.
 Take the certificate only from these addresses and networks, such as 192.0.2.7,2001:db8::/32.
 .TP
 .BR verify\-required ", " no\-touch\-required
-For security keys, which this ssh does not have.
+For a key in a security key: servers want its PIN for each login, or let it log in without a touch.
 .TP
 .BI critical: NAME = VALUE "\fR, \fPextension:" NAME = VALUE
 Something else, with or without a value. A server that does not know NAME refuses the certificate for critical, and ignores extension.
@@ -237,6 +292,25 @@ How a key of RSA signs: rsa\-sha2\-512, which is usual, rsa\-sha2\-256, or ssh\-
 .TP
 .B \-L
 Print what is in each certificate of a file, or of the standard input for \-f \-. A certificate whose signature is wrong is not shown.
+.SS Lists of revoked keys
+Such a list takes keys and certificates away before their time, for example after somebody lost a laptop. sshd(8) reads one with RevokedKeys, ssh(1) with
+RevokedHostKeys, and \-Y verify with \-r.
+.TP
+.BI "\-k \-f " "LIST FILE" ...
+Make LIST. Each FILE has public keys and certificates, one on each line, as a .pub file does, or lines that say more, which LINES OF REVOKED KEYS describes. \- is the
+standard input. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
+.TP
+.B \-u
+With \-k, add to the LIST that is there.
+.TP
+.BI \-s " KEY"
+The public key of the authority whose certificates the serial numbers and the IDs in FILE are about. none stands for every authority.
+.TP
+.BI \-z " NUMBER"
+The version of LIST, which is for you alone. \-C puts a comment into it.
+.TP
+.BI "\-Q \-f " LIST " \fR[\fPFILE\fR...]\fP"
+Tell whether the first public key or certificate in each FILE is on LIST. The status is 0 only when none is. With \-l, print what is on LIST first.
 .SS Signatures of files
 A signature shows who made a file, and that nobody changed it since. The key can be any one of these, also with a certificate, and git
 uses them when gpg.format is ssh. Each signature is for one use, which \-n names: one that was made for file is no good for git.
@@ -300,6 +374,23 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt\-pbkdf, from 
 secret that locks the key out of the passphrase. ssh\-keygen looks for it in the folders of PATH, as ssh(1) does. Without it, ssh\-keygen
 says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of
 PKCS8 instead, which needs no other program.
+.SH LINES OF REVOKED KEYS
+A FILE of \-k can have these lines beside plain keys. What follows a # does not count, and a word can have capital letters.
+.TP
+.BI serial: " NUMBER" "\fR[\fP" \- "NUMBER" "\fR]\fP"
+The certificates with this serial number, or with the numbers from the first to the last. It is decimal, octal after 0, or hexadecimal after 0x.
+.TP
+.BI id: " ID"
+The certificates with this ID.
+.TP
+.BI key: " KEY"
+A public key. If KEY is a certificate, the key in it.
+.TP
+.BI sha1: " KEY" "\fR, \fPsha256:" " KEY"
+The same, but the list gets only the hash of the key, which is shorter.
+.TP
+.BI hash: " FINGERPRINT"
+The key with this fingerprint, as \-l and the logs of sshd(8) print it: SHA256: and the letters after it.
 .SH ALLOWED SIGNERS
 The file for \-Y has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
 .IP \(bu 2
@@ -334,6 +425,9 @@ second one, it asks when there is no terminal and DISPLAY or WAYLAND_DISPLAY has
 .TP
 .B PATH
 The folders where ssh\-keygen looks for bcrypt\-pbkdf.
+.TP
+.B SSH_SK_PROVIDER
+The security key, as with \-w.
 .SH FILES
 .TP
 .B ~/.ssh/id_ed25519, ~/.ssh/id_ecdsa, ~/.ssh/id_rsa
@@ -395,20 +489,23 @@ git config gpg.ssh.allowedSignersFile ~/.ssh/signers
 git commit \-S \-m 'Say more'
 git log \-\-show\-signature
 .EE
+.PP
+Take back the certificates 7 to 9 and a lost key, for a server with "RevokedKeys /etc/ssh/revoked" in sshd_config(5).
+.EX
+echo 'serial: 7-9' | ssh\-keygen \-k \-f revoked \-s ca.pub \- lost.pub
+ssh\-keygen \-Q \-f revoked id_ed25519\-cert.pub
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh\-keygen with an error that says so.
 .IP \(bu 2
-Lists of revoked keys (\-k, \-u, and \-Q).
-.IP \(bu 2
 Primes for a key exchange (\-M).
 .IP \(bu 2
-Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and tokens and smart cards (\-D).
+Keys of tokens and smart cards (\-D).
 .IP \(bu 2
-\-O without \-r, \-s, or \-Y, and \-U without \-s or \-Y sign.
-.IP \(bu 2
-Signatures of files by security keys. \-Y does not check them either.
-.IP \(bu 2
-Certificates of security keys. \-L does not show them either.
+\-O without a task that it is about, and \-U without \-s or \-Y sign.
+.PP
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. \-w takes no library, which would run in ssh\-keygen and
+see the keys. The signatures and certificates of such keys are checked and shown on all systems.
 .PP
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 .IP \(bu 2
@@ -467,6 +564,9 @@ The original takes it.
 \-Y find\-principals leaves out a name of a certificate that the line takes out with !, as \-Y verify does. The original prints it.
 .IP \(bu 2
 \-Y prints control characters in names as octal numbers, and tells why the list of \-r cannot be read. The original refuses the signer then without a word.
+.IP \(bu 2
+\-k takes no serial number with a minus sign in front, and names the file and the line of each mistake. A large list has several maps of numbers, so that
+OpenSSH reads it too.
 .IP \(bu 2
 A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 .SH SECURITY

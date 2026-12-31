@@ -101,7 +101,7 @@ Those with an asterisk may be in a Match block.
   The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and ssh-rsa when LIST names it.
 
 - **`ChannelTimeout TYPE=TIME ... *`**\
-  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, and x11-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long. The program of a session that is closed so goes on without a reader, or gets a hangup if it has a terminal, and the client gets no status.
+  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, x11-connection, and tun-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long. The program of a session that is closed so goes on without a reader, or gets a hangup if it has a terminal, and the client gets no status.
 
 - **`ChrootDirectory DIRECTORY *`**\
   Make DIRECTORY the root directory of the sessions (default none). Each part of the path must belong to root and be writable by no one else, or the session does not start. A shell or command must be there with what it needs. internal-sftp needs nothing there. The paths of forwarded Unix sockets, and the socket of the client's agent, are in DIRECTORY too. The server must run as root.
@@ -193,6 +193,9 @@ Those with an asterisk may be in a Match block.
 - **`PermitRootLogin yes|prohibit-password|forced-commands-only|no *`**\
   How root logs in, which here is every account with the user ID 0: with everything that others can, with a key only (prohibit-password, the default, and its old name without-password), with a key only that has a command in `authorized_keys` or its certificate, or not at all. A refusal looks like that of a wrong password or key.
 
+- **`PermitTunnel yes|point-to-point|ethernet|no *`**\
+  Which tunnels a client can have (ssh `-w`, default no): of packets, by a tun device, with point-to-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the device as the user, on Linux only. See Forwarding in [sshd(8)](sshd.md).
+
 - **`PermitTTY yes|no *`**\
   With no, a session gets no terminal.
 
@@ -209,10 +212,13 @@ Those with an asterisk may be in a Match block.
   Whether a login shell first shows the last login and `/etc/motd` (default yes). An account with a file `~/.hushlogin` sees neither.
 
 - **`PubkeyAcceptedAlgorithms LIST *`**\
-  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. When `-` leaves none, sshd does not start, and ends at SIGHUP, where OpenSSH's goes on with the defaults. That is so for each list of algorithms, also in a Match block. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. When LIST names them, it also takes ssh-rsa and `ssh-rsa-cert-v01@openssh.com`, whose hash SHA-1 is broken. `-T` prints none when no key can log in.
+  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. When `-` leaves none, sshd does not start, and ends at SIGHUP, where OpenSSH's goes on with the defaults. That is so for each list of algorithms, also in a Match block. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, those of security keys, which are `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com`, and for certificates each of them with `-cert-v01@openssh.com` after it. When LIST names them, it also takes ssh-rsa and `ssh-rsa-cert-v01@openssh.com`, whose hash SHA-1 is broken. `-T` prints none when no key can log in.
 
 - **`PubkeyAuthentication yes|no *`**\
   Whether keys and certificates log in (default yes).
+
+- **`PubkeyAuthOptions none|touch-required|verify-required ... *`**\
+  What a login with a key in a security key takes besides what the key and its certificate say (default none): that somebody touched the device, whatever no-touch-required says, or that the user gave its PIN.
 
 - **`RefuseConnection yes|no *`**\
   End the connection once it is known who logs in.
@@ -224,7 +230,7 @@ Those with an asterisk may be in a Match block.
   Refuse smaller RSA keys, of users, of the host, and of authorities, which OpenSSH takes at any size (default 1024).
 
 - **`RevokedKeys FILE *`**\
-  Refuse the keys in FILE, and the certificates that authorities among them signed (default none). FILE has one key on each line, where a certificate stands for its key, or is a key revocation list as ssh-keygen `-k` makes it, which can also name certificates by serial number and by name, and keys by their hashes. When FILE cannot be read, a line is not a key, or a list is damaged, every key is refused.
+  Refuse the keys in FILE, and the certificates that authorities among them signed (default none). FILE has one key on each line, where a certificate stands for its key, or is a key revocation list as ssh-keygen `-k` makes it, which can also name certificates by serial number and by name, and keys by their hashes. When FILE cannot be read, a line is not a key, or a list is damaged, every key is refused. An empty text file, or one with comments alone, revokes nothing, while a revocation list that is cut off, even after its first bytes, is damaged.
 
 - **`SetEnv NAME=VALUE ... *`**\
   Variables for the sessions. They take the place of others with the same name, but for `SSH_CLIENT`, `SSH_CONNECTION`, `SSH_TTY`, and `SSH_ORIGINAL_COMMAND`.
@@ -276,15 +282,12 @@ Those with an asterisk may be in a Match block.
 
   When a list names them, sshd also has the exchanges diffie-hellman-group-exchange-sha256, diffie-hellman-group14-sha256, diffie-hellman-group16-sha512, and diffie-hellman-group18-sha512, and for old clients some that are weak: the ciphers aes128-cbc, aes192-cbc, aes256-cbc, and 3des-cbc; the MACs hmac-sha1-96, hmac-md5, and hmac-md5-96, and the `-etm@openssh.com` form of each; the exchanges diffie-hellman-group14-sha1, diffie-hellman-group-exchange-sha1, and diffie-hellman-group1-sha1; and the signature ssh-rsa. The group of an exchange that leaves it to the server is one of RFC 7919.
 
-HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does, and so always hold: there are no logins by host, and none with the keys of security devices, as keys or as authorities.
+HostbasedAcceptedAlgorithms restricts what sshd never does, and so always holds: there are no logins by host.
 
 ## Lines that get a warning
 
 - **`UsePAM yes`**, **`PAMServiceName`**, **`without rules`**\
   On a system without the rules of [pam.d(5)](pam.d.5.md), sshd makes its own checks of an account and its password, as [login(1)](login.md) does. All that UsePAM yes changes there is that keyboard-interactive asks for the password.
-
-- **`PermitTunnel yes`**\
-  sshd makes no tunnels.
 
 - **`DebianBanner yes`**\
   The version of the server does not name Debian.

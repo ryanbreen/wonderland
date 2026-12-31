@@ -4,10 +4,10 @@
 
 Log in on another computer, and run commands there.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [21 test cases](../../userland/ssh/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 21 of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
+> **What's missing:** Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -61,13 +61,22 @@ ssh -S ~/.ssh/%C web.example.com 'df -h /'
 ssh -S ~/.ssh/%C -O exit web.example.com
 ```
 
+Reach the network 10.1.0.0/24 behind a server, as root at both ends. With `-f`, the prompt is there once the tunnel is.
+
+```sh
+ssh -f -w 0:0 root@gate.example.com 'ip addr add 10.9.0.2 peer 10.9.0.1 dev tun0; ip link set tun0 up; sleep 5'
+ip addr add 10.9.0.1 peer 10.9.0.2 dev tun0
+ip link set tun0 up
+ip route add 10.1.0.0/24 via 10.9.0.2
+```
+
 ## Usage
 
 ```
 ssh [-46AaCfGgkMNnqsTtVvxy] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
     [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
     [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
-    [-S PATH] [-W HOST:PORT] [USER@]HOST [COMMAND [ARGUMENT...]]
+    [-S PATH] [-W HOST:PORT] [-w TUNNEL] [USER@]HOST [COMMAND [ARGUMENT...]]
 ssh -Q KIND
 ```
 
@@ -91,7 +100,11 @@ When a server has another key than the file says, ssh warns and does not connect
 
 ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a password.
 
-The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
+The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, and `~/.ssh/id_ed25519_sk`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
+
+A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. This works on Linux. [ssh-keygen(1)](ssh-keygen.md) makes such keys.
+
+ssh tells the agent which server it is connected to, for keys that [ssh-add(1)](ssh-add.md) limits to some hosts.
 
 A passphrase, a password, and the answer to a question come from the terminal and are not shown there. No option takes one. Without a terminal, or as `SSH_ASKPASS_REQUIRE` says, the program that `SSH_ASKPASS` names asks for it.
 
@@ -131,7 +144,7 @@ With a terminal, ssh reads some keys itself: \~ as the first key in a line, and 
 
 ### Shared connections
 
-Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. `-M` makes ssh a master, which listens at the socket of `-S` or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no master is there. With ControlMaster auto in [ssh\_config(5)](ssh_config.5.md), each ssh does what is right by itself, and with ControlPersist the connection stays in the background after the first session.
+Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. `-M` makes ssh a master, which listens at the socket of `-S` or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no master is there. With ControlMaster auto in [ssh\_config(5)](ssh_config.5.md), each ssh does what is right by itself, and with ControlPersist the connection stays in the background after the first session. The other ssh, or the master, can also be that of OpenSSH.
 
 Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody else can write to, with %C in its name, so that each server and user has one of its own.
 
@@ -157,6 +170,14 @@ An ssh that ControlPersist, or `-f` with `-N`, keeps in the background writes no
 ```
 
 A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it. Without ADDRESS, only programs on the same computer can connect. An empty ADDRESS or \* lets everyone connect.
+
+### Tunnels
+
+`-w` makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other. It works on Linux, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in [sshd\_config(5)](sshd_config.5.md). At both ends, making the device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
+
+ssh and sshd give the devices no addresses. Do that with [ip(8)](ip.md) when they are there, as under EXAMPLES. The devices are gone when the connection ends, except those that were there before. ssh stays until then, also when the command has ended.
+
+Tunnel ethernet in [ssh\_config(5)](ssh_config.5.md) carries whole Ethernet frames, between devices with the names tap0, tap1, and so on, that a bridge can take in.
 
 ## Options
 
@@ -286,6 +307,9 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 - **`-W HOST:PORT`**\
   Connect the standard input and output with HOST from the server, and run no command.
 
+- **`-w LOCAL[:REMOTE]`**\
+  Make a tunnel between the device tunLOCAL here and tunREMOTE on the server. Each is a number, or any for the next free one, which counts for REMOTE when it is missing. It is TunnelDevice and Tunnel point-to-point in one, but Tunnel ethernet before it stays.
+
 - **`-X`**, **`-Y`**\
   Let programs with windows, which run on the server, use your display (X11 forwarding). The server puts a display of its own into DISPLAY for them. It needs X11Forwarding yes in [sshd\_config(5)](sshd_config.5.md) and xauth(1) there, and here DISPLAY and xauth(1). When the server says no, ssh says so and goes on without.
 
@@ -340,7 +364,7 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 - **`~/.ssh/known_hosts`**, **`/etc/ssh/ssh_known_hosts`**\
   The keys of servers.
 
-- **`~/.ssh/id_rsa`**, **`~/.ssh/id_ecdsa`**, **`~/.ssh/id_ed25519`**\
+- **`~/.ssh/id_rsa`**, **`~/.ssh/id_ecdsa`**, **`~/.ssh/id_ecdsa_sk`**, **`~/.ssh/id_ed25519`**, **`~/.ssh/id_ed25519_sk`**\
   Your keys. The public one of each has `.pub` at the end of its name.
 
 ## Limits
@@ -348,18 +372,19 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 This is missing. Each of these options ends ssh with an error that says so.
 
 - `-O` proxy
-- Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), and tunnels (`-w`).
+- Logins with Kerberos (`-K`), and keys of a token or a smart card (`-I`).
 
 These are missing too:
 
-- Keys of security devices (ed25519-sk and ecdsa-sk).
-- Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
+- Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+- Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 
 It differs from the original here:
 
 - A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
-- This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and makes a connection of its own.
+- SecurityKeyProvider and `SSH_SK_PROVIDER` name a device or a socket, and not a library, which would run in ssh and see what it sees.
+- A tunnel is made only on a connection to a host whose key is known, and `-w` on a shared connection says that it has no effect.
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
 - A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen, GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
@@ -375,7 +400,6 @@ It differs from the original here:
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
-- `-G` shows a list of algorithms without those that ssh lacks, which are the ones for security devices.
 - When a server wants a new password, the end of the input (ctrl-D) in place of that password ends the request. The original then sends an empty one, although it says that this is how to quit.
 - A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original waits without an end.
 

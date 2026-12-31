@@ -7,7 +7,7 @@ Give private keys to the agent, and list or remove those that it has.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [2 test cases](../../userland/ssh-add/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). [Limits](#limits) has more.
+> **What's missing:** Keys on smart cards. Security keys work on Linux only. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -44,7 +44,8 @@ ssh-add -x
 ## Usage
 
 ```
-ssh-add [-cCkqv] [-t LIFE] [FILE...]
+ssh-add [-cCkqv] [-t LIFE] [-h HOST] [-H KNOWN] [-S PATH] [FILE...]
+ssh-add -K [-cqv] [-t LIFE] [-h HOST] [-H KNOWN] [-S PATH]
 ssh-add -d [-Ckqv] [FILE...]
 ssh-add -D | -x | -X | -L | -l [-E HASH]
 ssh-add -T PUBLIC-KEY...
@@ -52,7 +53,7 @@ ssh-add -T PUBLIC-KEY...
 
 ssh-add gives your private keys to [ssh-agent(1)](ssh-agent.md), which then signs with them for [ssh(1)](ssh.md). It asks for the passphrase of a key once. The next file is tried with the same passphrase first.
 
-Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, as far as they are there. The FILE `-` stands for the standard input. A FILE has to be yours alone: when others can read it, it is not used. When there is a certificate for a key, in the file with the same name and `-cert.pub` at its end, the agent gets it too.
+Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, and `~/.ssh/id_ed25519_sk`, as far as they are there. The FILE `-` stands for the standard input. A FILE has to be yours alone: when others can read it, it is not used. When there is a certificate for a key, in the file with the same name and `-cert.pub` at its end, the agent gets it too.
 
 `SSH_AUTH_SOCK` names the socket of the agent. ssh-add gives keys and passwords only to an agent that is yours or root's: someone else could have taken the path of one that ended.
 
@@ -63,6 +64,20 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25
 
 - **`-t LIFE`**\
   Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. With 0, the time of `-t` of ssh-agent counts, as without this option.
+
+- **`-h [HOST>][USER@]HOST`**\
+  Let the agent use the keys only to log in to HOST, and as USER if there is one. With HOST> in front, the keys are good for the step from the first host to the second one, for an ssh that runs there with the forwarded agent (`-A`). Without it, the step begins at this computer. For several steps, give the option several times.
+
+  `ssh-add -h gate -h 'gate>una@web'` lets you log in to gate, and from there to web as una, and nowhere else. The agent knows a host by its key, and looks for that in the known hosts now, so HOST has to be there. All programs on the way have to tell the agent where they are. Those of OpenSSH do since version 8.9, and those of Wonderland do.
+
+- **`-H KNOWN`**\
+  A file of known hosts for `-h`. It can be given several times. Without it, the files are the usual ones of [ssh(1)](ssh.md).
+
+- **`-K`**\
+  Take the keys that a security key keeps, which [ssh-keygen(1)](ssh-keygen.md) makes with `-O` resident, in place of FILEs. It asks for the PIN.
+
+- **`-S PATH`**\
+  The security key for the keys: the path of a device, or the socket of a program that acts as one. Without it, `SSH_SK_PROVIDER` names one, or else it is the one that is plugged in. The agent takes only a path that its option `-P` allows.
 
 - **`-C`**\
   Only the certificates of the FILEs, for adding and for removing.
@@ -110,13 +125,16 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25
 
 This is missing. Each of these options ends ssh-add with an error that says so.
 
-- Limits of where a key can be used (`-h` and `-H`).
-- Keys in hardware: security keys (`-K` and `-S`), and tokens and smart cards (`-s` and `-e`).
+- Keys of tokens and smart cards (`-s` and `-e`).
+
+A security key works on Linux only.
 
 It differs from the original here:
 
 - `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
 - An agent of another user gets no key and no password, also from root. The original gives it both.
+- A key of a host that a line with `@revoked` takes back does not count for `-h`.
+- `-K` ends with 0 when the security key keeps no key for SSH, and says so.
 - `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
 - When a FILE is not a key, ssh-add says what is wrong with it.
 

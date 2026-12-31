@@ -70,6 +70,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-fido"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
@@ -257,6 +265,7 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-fido",
  "bu-flate",
  "bu-hash",
  "bu-inet",

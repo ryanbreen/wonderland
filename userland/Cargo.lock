@@ -712,6 +712,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-fido"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-damage",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-filter"
 version = "0.1.0"
 dependencies = [
@@ -1407,6 +1416,7 @@ dependencies = [
  "bu-cipher",
  "bu-damage",
  "bu-diag",
+ "bu-fido",
  "bu-flate",
  "bu-hash",
  "bu-inet",
@@ -6041,6 +6051,7 @@ name = "ssh"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-inet",
@@ -6085,6 +6096,7 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-fido",
  "bu-hash",
  "bu-ssh",
  "bu-sys",
