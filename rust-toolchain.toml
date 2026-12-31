@@ -1,3 +1,4 @@
+# Another version can have other crates or another musl inside: then look at NOTICE-LIBRARIES too.
 [toolchain]
 channel = "nightly-2025-06-24"
 components = ["rust-src"]

@@ -8,6 +8,10 @@ Cargo.toml declares
 
     license = "MIT OR Apache-2.0"
 
+A program that is built from it has parts of Rust's standard library inside, and a
+static one for Linux has parts of the C library musl. NOTICE-LIBRARIES has the notices
+for those, and belongs to every copy of a program that is passed on, as this file does.
+
 This notice covers the whole repository. Two directories also carry their own
 notice: userland/NOTICE covers the packages listed in userland/core.tsv, the
 Unicode data in userland, and its hyphenation patterns, and libs/libvt/NOTICE
@@ -163,7 +167,8 @@ userland/crates/bu-http/data/public_suffix_list.dat is the public suffix list
 20250328.1952-0.1. curl(1) and wget(1) contain it, so that no site can set a cookie
 for a domain that others share. It is under the Mozilla Public License, Version 2.0,
 and not under the terms of this repository. LICENSE-MPL-2.0.txt beside it has the
-license, and the file itself is the source form of what the programs contain.
+license, and the file itself is the source form of what the programs contain. It is at
+https://github.com/ryanbreen/wonderland/blob/main/userland/crates/bu-http/data/public_suffix_list.dat
 
 Real-world test scripts
 -----------------------

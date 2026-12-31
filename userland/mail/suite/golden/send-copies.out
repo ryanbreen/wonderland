@@ -1,5 +1,5 @@
 sendmail -i -t
-To: ben, gus
+To: ben, gil
 Subject: x
 Cc: carl,dan
 Bcc: eve
