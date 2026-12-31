@@ -265,6 +265,7 @@ fn resized(
         let order = Order {
             shape,
             trusted,
+            any: flag(p, "M"),
             stride,
             time,
             bars: flag(p, "p"),

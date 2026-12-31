@@ -681,7 +681,13 @@ impl Volume<'_> {
                 let known = last.filter(|last| last.0 == step);
                 let mut count = ratio - off.max(block - from);
                 let asked = known.is_none_or(|(_, before, _)| before != from);
-                let (shared, end) = if asked { moves(from) } else { (false, 0) };
+                // Where a part does not lie as it should, one cluster of the disk has blocks of
+                // two of the file, and all of them move.
+                let again = done > 0 && last.is_some_and(|(_, before, _)| before == from);
+                let (shared, end) = match (asked, again) {
+                    (true, false) => moves(from),
+                    (_, again) => (again, 0),
+                };
                 let to = match known {
                     Some((_, _, to)) => to,
                     None if !shared && block - from == off => {

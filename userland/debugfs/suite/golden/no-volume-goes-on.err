@@ -1,0 +1,4 @@
+debugfs 1.47.2 (1-Jan-2025)
+{prog}: No such file or directory while trying to open nofile
+ls: Filesystem not open
+{prog}: Command not found xyzzy

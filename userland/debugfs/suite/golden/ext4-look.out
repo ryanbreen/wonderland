@@ -1,0 +1,229 @@
+debugfs: params
+Open mode: read-only
+Filesystem in use: disk
+debugfs: extents numbers
+Level Entries       Logical      Physical Length Flags
+ 0/ 0   1/  1     0 -     1    49 -    50      2 
+debugfs: ex -l parts
+Level Entries       Logical      Physical Length Flags
+ 1/ 1   1/  5     0 -     0    52 -    52      1 
+ 1/ 1   2/  5     3 -     3    53 -    53      1 
+ 1/ 1   3/  5     6 -     6    54 -    54      1 
+ 1/ 1   4/  5     9 -     9    55 -    55      1 
+ 1/ 1   5/  5    12 -    12    56 -    56      1 
+debugfs: ex -n parts
+Level Entries       Logical      Physical Length Flags
+ 0/ 1   1/  1     0 -    12    57             13
+debugfs: filefrag numbers
+numbers: 1 contiguous extents
+
+debugfs: filefrag -v parts
+
+parts has 6 block(s), i_size is 12296
+ ext logical physical expected  length
+   0       0       52                1
+   1       3       53                1
+   2       6       54                1
+   3       9       55                1
+   4      12       56                1
+parts: 5 contiguous extents
+
+debugfs: filefrag -r
+./lost+found: 1 contiguous extents (dir)
+./ahead: 2 contiguous extents
+./chr: 0 contiguous extents
+./dir: 0 contiguous extents (dir)
+./long: 0 contiguous extents
+./many: 2 contiguous extents (dir)
+./small: 0 contiguous extents
+./middle: 0 contiguous extents
+./numbers: 1 contiguous extents
+./parts: 5 contiguous extents
+./pipe: 0 contiguous extents
+./short: 0 contiguous extents
+./dir/deep: 0 contiguous extents (dir)
+./many/a-file-with-a-name-118: 0 contiguous extents
+./many/a-file-with-a-name-108: 0 contiguous extents
+./many/a-file-with-a-name-104: 0 contiguous extents
+./many/a-file-with-a-name-102: 0 contiguous extents
+./many/a-file-with-a-name-130: 0 contiguous extents
+./many/a-file-with-a-name-147: 0 contiguous extents
+./many/a-file-with-a-name-115: 0 contiguous extents
+./many/a-file-with-a-name-137: 0 contiguous extents
+./many/a-file-with-a-name-107: 0 contiguous extents
+./many/a-file-with-a-name-149: 0 contiguous extents
+./many/a-file-with-a-name-125: 0 contiguous extents
+./many/a-file-with-a-name-116: 0 contiguous extents
+./many/a-file-with-a-name-136: 0 contiguous extents
+./many/a-file-with-a-name-101: 0 contiguous extents
+./many/a-file-with-a-name-124: 0 contiguous extents
+./many/a-file-with-a-name-121: 0 contiguous extents
+./many/a-file-with-a-name-103: 0 contiguous extents
+./many/a-file-with-a-name-123: 0 contiguous extents
+./many/a-file-with-a-name-142: 0 contiguous extents
+./many/a-file-with-a-name-132: 0 contiguous extents
+./many/a-file-with-a-name-143: 0 contiguous extents
+./many/a-file-with-a-name-111: 0 contiguous extents
+./many/a-file-with-a-name-129: 0 contiguous extents
+./many/a-file-with-a-name-139: 0 contiguous extents
+./many/a-file-with-a-name-106: 0 contiguous extents
+./many/a-file-with-a-name-110: 0 contiguous extents
+./many/a-file-with-a-name-127: 0 contiguous extents
+./many/a-file-with-a-name-145: 0 contiguous extents
+./many/a-file-with-a-name-134: 0 contiguous extents
+./many/a-file-with-a-name-150: 0 contiguous extents
+./many/a-file-with-a-name-148: 0 contiguous extents
+./many/a-file-with-a-name-114: 0 contiguous extents
+./many/a-file-with-a-name-133: 0 contiguous extents
+./many/a-file-with-a-name-120: 0 contiguous extents
+./many/a-file-with-a-name-105: 0 contiguous extents
+./many/a-file-with-a-name-135: 0 contiguous extents
+./many/a-file-with-a-name-109: 0 contiguous extents
+./many/a-file-with-a-name-119: 0 contiguous extents
+./many/a-file-with-a-name-112: 0 contiguous extents
+./many/a-file-with-a-name-117: 0 contiguous extents
+./many/a-file-with-a-name-126: 0 contiguous extents
+./many/a-file-with-a-name-138: 0 contiguous extents
+./many/a-file-with-a-name-113: 0 contiguous extents
+./many/a-file-with-a-name-144: 0 contiguous extents
+./many/a-file-with-a-name-128: 0 contiguous extents
+./many/a-file-with-a-name-122: 0 contiguous extents
+./many/a-file-with-a-name-100: 0 contiguous extents
+./many/a-file-with-a-name-146: 0 contiguous extents
+./many/a-file-with-a-name-131: 0 contiguous extents
+./many/a-file-with-a-name-141: 0 contiguous extents
+./many/a-file-with-a-name-140: 0 contiguous extents
+./dir/deep/file: 0 contiguous extents
+
+debugfs: filefrag dir
+dir/deep: 0 contiguous extents (dir)
+
+debugfs: freefrag
+Device: disk
+Blocksize: 1024 bytes
+Total blocks: 24576
+Free blocks: 24509 (99.7%)
+
+Min. free extent: 8128 KB 
+Max. free extent: 16381 KB
+Avg. free extent: 12254 KB
+Num. free extent: 2
+
+HISTOGRAM OF FREE EXTENT SIZES:
+Extent Size Range :  Free extents   Free Blocks  Percent
+    4M...    8M-  :             1          8128   33.16%
+    8M...   16M-  :             1         16381   66.84%
+debugfs: freefrag -c 4
+Device: disk
+Blocksize: 1024 bytes
+Total blocks: 24576
+Free blocks: 24509 (99.7%)
+
+Chunksize: 4096 bytes (4 blocks)
+Total chunks: 6145
+Free chunks: 6126 (99.7%)
+
+Min. free extent: 8128 KB 
+Max. free extent: 16381 KB
+Avg. free extent: 12254 KB
+Num. free extent: 2
+
+HISTOGRAM OF FREE EXTENT SIZES:
+Extent Size Range :  Free extents   Free Blocks  Percent
+    4M...    8M-  :             1          8128   33.16%
+    8M...   16M-  :             1         16381   66.84%
+debugfs: dirsearch many none
+debugfs: dirsearch dir deep
+debugfs: dirsearch many a-long-name-number-1
+debugfs: ffb
+Free blocks found: 65 
+debugfs: ffb 4 9000
+Free blocks found: 9000 9001 9002 9003 
+debugfs: ffi
+Free inode found: 25
+debugfs: ffi dir
+debugfs: orphan
+Orphan inode list empty
+debugfs: ea_list small
+Extended attributes:
+  system.data (0)
+  user.one (5) = "value"
+debugfs: ea_list long
+Extended attributes:
+  system.data (10)
+debugfs: ea_get small user.none
+debugfs: id short
+0000  ffa1 0000 0500 0000 a55d 0d5e 953d 2d6b  .........].^.=-k
+0020  a55d 0d5e 0000 0000 0000 0100 0000 0000  .].^............
+0040  0000 0000 0000 0000 736d 616c 6c00 0000  ........small...
+0060  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+0160  0000 0000 0000 0000 0000 0000 d648 0000  .............H..
+0200  2000 0752 0000 0000 0000 0000 0000 0000   ..R............
+0220  00f1 5365 0000 0000 0000 0000 0000 0000  ..Se............
+0240  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+
+debugfs: id -b short
+0000  736d 616c 6c00 0000 0000 0000 0000 0000  small...........
+0020  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+
+debugfs: id -e short
+0000  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+
+debugfs: id -x short
+magic = 00000000, length = 96, value_start =4 
+
+debugfs: bd 9
+0000  0000 0000 0000 0000 00f1 5365 00f1 5365  ..........Se..Se
+0020  00f1 5365 0000 0000 0000 0000 0000 0000  ..Se............
+0040  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+0160  0000 0000 0000 0000 0000 0000 cefd 0000  ................
+0200  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+0400  ed41 0000 0004 0000 00f1 5365 00f1 5365  .A........Se..Se
+0420  00f1 5365 0000 0000 0000 0500 0200 0000  ..Se............
+0440  0000 0800 0000 0000 0af3 0100 0400 0000  ................
+0460  0000 0000 0000 0000 0100 0000 2100 0000  ............!...
+0500  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+0560  0000 0000 0000 0000 0000 0000 1546 0000  .............F..
+0600  2000 6a9a 0000 0000 0000 0000 0000 0000   .j.............
+0620  00f1 5365 0000 0000 0000 0000 0000 0000  ..Se............
+0640  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+1160  0000 0000 0000 0000 0000 0000 3dd6 0000  ............=...
+1200  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+1560  0000 0000 0000 0000 0000 0000 d771 0000  .............q..
+1600  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+
+debugfs: bd -f long 0
+debugfs: supported_features extents
+Supported feature: extents
+debugfs: supported_features nothing
+debugfs: feature
+Filesystem features: ext_attr dir_index filetype extent 64bit flex_bg metadata_csum_seed inline_data sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+debugfs: lq user
+debugfs: dump_mmp
+debugfs: testb 1 5
+Block 1 marked in use
+Block 2 marked in use
+Block 3 marked in use
+Block 4 marked in use
+Block 5 marked in use
+debugfs: imap many
+Inode 18 is part of block group 0
+	located at block 13, offset 0x0100
+debugfs: bmap parts 0
+52
+debugfs: set_current_time 20240102030405
+Setting current time to Tue Jan  2 03:04:05 2024
+
+debugfs: mkdir x
+debugfs: ea_set small user.a b
+debugfs: freeb 100

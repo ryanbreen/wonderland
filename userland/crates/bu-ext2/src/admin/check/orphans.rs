@@ -53,6 +53,23 @@ impl Volume<'_> {
         let list = block[..end].chunks_exact(4).map(|e| long(e, 0));
         Ok(List::Sound(list.filter(|&n| n != 0).collect()))
     }
+    /// All that the file lists.
+    pub fn all_orphans(&mut self, n: usize) -> Result<Vec<usize>> {
+        let inode = self.inode(n)?;
+        let mut all = Vec::new();
+        for run in self.disk.map(self.f, n, &inode)? {
+            if !matches!(run.place, Use::Data(_)) {
+                continue;
+            }
+            for at in run.block..run.block + run.count {
+                match self.orphan_list(n, &inode, at)? {
+                    List::Sound(list) => all.extend(list),
+                    List::Damaged => return Err(bad()),
+                }
+            }
+        }
+        Ok(all)
+    }
     /// Empty a block of that file.
     pub fn empty_list(&mut self, n: usize, inode: &[u8], at: usize) {
         let mut block = vec![0; self.disk.size];
@@ -82,7 +99,7 @@ impl Volume<'_> {
         let mut said = Vec::new();
         let (table, changed) = (self.table.clone(), self.changed.clone());
         let sb = self.disk.sb.clone();
-        let done = match self.settle_orphans(head, present, &mut said) {
+        let done = match self.settle_orphans(None, &mut said) {
             Ok(done) => done,
             // An answer that could not be given ends the check.
             Err(e) if e.kind() == io::ErrorKind::Other || Fault::of(&e).is_some() => false,
@@ -109,14 +126,17 @@ impl Volume<'_> {
         }
         Ok(recount)
     }
-    fn settle_orphans(
+    /// Finish what was begun with the orphans, or with `some` of them where something else does
+    /// that with the others, and have the lists be empty.
+    pub(super) fn settle_orphans(
         &mut self,
-        head: usize,
-        present: bool,
+        some: Option<&BTreeSet<usize>>,
         said: &mut Vec<String>,
     ) -> Result<bool> {
+        let present = self.disk.restrict() & ORPHANS != 0;
+        let is_asked = |n| some.is_none_or(|some| some.contains(&n));
         let mut seen = BTreeSet::new();
-        let mut next = head;
+        let mut next = long(&self.disk.sb, 0xe8);
         while next != 0 {
             if next < self.first_inode() || next > self.inodes() {
                 said.push(format!("Illegal orphaned inode {next} in superblock."));
@@ -129,7 +149,7 @@ impl Volume<'_> {
             self.disk.check_inode(next, &inode)?;
             let n = next;
             next = long(&inode, 20);
-            if !self.settle_orphan(n, inode, said)? {
+            if is_asked(n) && !self.settle_orphan(n, inode, said)? {
                 return Ok(false);
             }
         }
@@ -161,7 +181,7 @@ impl Volume<'_> {
                         }
                         let inode = self.inode(orphan)?;
                         self.disk.check_inode(orphan, &inode)?;
-                        if !self.settle_orphan(orphan, inode, said)? {
+                        if is_asked(orphan) && !self.settle_orphan(orphan, inode, said)? {
                             return Ok(false);
                         }
                     }
@@ -271,7 +291,7 @@ impl Volume<'_> {
         }
         if named {
             free.dedup_by_key(|at| *at / ratio);
-            let blocks = self.held(&inode).saturating_sub(free.len() * ratio);
+            let blocks = self.disk.held(&inode).saturating_sub(free.len() * ratio);
             self.hold(&mut inode, blocks);
             return self.unchain(n, inode).map(|_| true);
         }
@@ -284,26 +304,8 @@ impl Volume<'_> {
         put32(&mut inode, 20, 0);
         self.stage_inode(n, inode)
     }
-    /// How many blocks an inode says it has, whatever unit it counts in.
-    pub fn held(&self, inode: &[u8]) -> usize {
-        let high = if self.disk.restrict() & HUGE_FILE != 0 {
-            word(inode, 0x74)
-        } else {
-            0
-        };
-        let count = long(inode, 28) | high << 32;
-        if self.whole_blocks(inode) {
-            count
-        } else {
-            count / (self.disk.size / 512)
-        }
-    }
-    /// Whether an inode counts blocks, and not sectors of 512 bytes.
-    pub fn whole_blocks(&self, inode: &[u8]) -> bool {
-        self.disk.restrict() & HUGE_FILE != 0 && long(inode, 32) & 0x4_0000 != 0
-    }
     pub fn hold(&self, inode: &mut [u8], blocks: usize) {
-        let unit = if self.whole_blocks(inode) {
+        let unit = if self.disk.whole_blocks(inode) {
             1
         } else {
             self.disk.size / 512

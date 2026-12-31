@@ -1,0 +1,121 @@
+debugfs: copy_inode <12> <13>
+debugfs: sif <12> bmap[2] 77
+debugfs: stat <12>
+Inode: 12   Type: regular    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User: 70000   Group: 100000   Project:     0   Size: 14500
+File ACL: 0
+Links: 1   Blockcount: 32
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0-1):26-27, (2):77, (3-11):29-37, (IND):38, (12-14):39-41
+TOTAL: 16
+
+debugfs: stat <13>
+Inode: 13   Type: regular    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User: 70000   Group: 100000   Project:     0   Size: 14500
+File ACL: 0
+Links: 1   Blockcount: 32
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0-11):26-37, (IND):38, (12-14):39-41
+TOTAL: 16
+
+debugfs: set_bg 0 free_blocks_count 5
+debugfs: set_bg 0 checksum calc
+Checksum set to 0xb234
+debugfs: set_bg 9 flags 1
+debugfs: set_bg 0 nothing 1
+debugfs: ssv errors 2
+debugfs: ssv mtime 20240102030405
+debugfs: ssv uuid 00112233-4455-6677-8899-aabbccddeeff
+debugfs: ssv nothing 1
+debugfs: feature dir_index -resize_inode
+Filesystem features: ext_attr dir_index filetype sparse_super large_file
+debugfs: feature nothing
+Filesystem features: ext_attr dir_index filetype sparse_super large_file
+debugfs: dirty
+debugfs: stats -h
+Filesystem volume name:   <none>
+Last mounted on:          <not available>
+Filesystem UUID:          00112233-4455-6677-8899-aabbccddeeff
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype sparse_super large_file
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         not clean
+Errors behavior:          Remount read-only
+Filesystem OS type:       Linux
+Inode count:              32
+Block count:              80
+Reserved block count:     0
+Overhead clusters:        13
+Free blocks:              31
+Free inodes:              11
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         32
+Inode blocks per group:   8
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          Tue Jan  2 03:04:05 2024
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      11111111-2222-3333-4444-555555555556
+Directories:              4
+debugfs: dirty -clean
+debugfs: zap -f <12> 0
+debugfs: zap -p 0x41 -o 16 -l 32 60
+debugfs: zap -b 3 60
+debugfs: zap -o 5000 60
+debugfs: bd 60
+0000  0800 0000 0000 0000 0000 0000 0000 0000  ................
+0020  4141 4141 4141 4141 4141 4141 4141 4141  AAAAAAAAAAAAAAAA
+*
+0060  0000 0000 0000 0000 0000 0000 0000 0000  ................
+*
+
+debugfs: set_current_time 20300102030405
+Setting current time to Wed Jan  2 03:04:05 2030
+
+debugfs: mkdir later
+debugfs: stat later
+Inode: 15   Type: directory    Mode:  0755   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1024
+File ACL: 0
+Links: 2   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x70dd5525:00000000 -- Wed Jan  2 03:04:05 2030
+ atime: 0x70dd5525:00000000 -- Wed Jan  2 03:04:05 2030
+ mtime: 0x70dd5525:00000000 -- Wed Jan  2 03:04:05 2030
+crtime: 0x70dd5525:00000000 -- Wed Jan  2 03:04:05 2030
+Size of extra inode fields: 32
+BLOCKS:
+(0):49
+TOTAL: 1
+

@@ -104,7 +104,7 @@ impl Volume<'_> {
     /// Whether an inode has no other blocks than those of its attributes.
     pub fn is_bare(&mut self, inode: &[u8]) -> bool {
         let block = usize::from(attribute_block(inode) != 0) * self.disk.ratio;
-        let held = self.held(inode);
+        let held = self.disk.held(inode);
         held == block || self.has_values() && held == block + self.values_of(inode).1
     }
     /// Whether attributes can lead to inodes. If one does, and the volume says that it has no
@@ -400,25 +400,31 @@ impl Volume<'_> {
     pub fn count_values(&mut self, inode: &[u8], more: bool) -> Result<Vec<usize>> {
         let mut free = Vec::new();
         for v in self.values_of(inode).0 {
-            let mut value = self.inode(v)?;
-            if kind(&value) != 1 || long(&value, 32) & HOLDS_VALUE == 0 {
+            free.extend(self.count_value(v, more)?);
+        }
+        Ok(free)
+    }
+    /// The same for one attribute, by the inode with its value.
+    pub fn count_value(&mut self, v: usize, more: bool) -> Result<Vec<usize>> {
+        let mut free = Vec::new();
+        let mut value = self.inode(v)?;
+        if kind(&value) != 1 || long(&value, 32) & HOLDS_VALUE == 0 {
+            return Err(bad());
+        }
+        let count = users(&value).saturating_add_signed(if more { 1 } else { -1 });
+        put32(&mut value, 36, count & 0xffff_ffff);
+        put32(&mut value, 12, count >> 32);
+        if count == 0 {
+            for run in self.disk.map(self.f, v, &value)? {
+                free.extend(run.block..run.block + run.count);
+            }
+            put(&mut value, 26, 0);
+            put32(&mut value, 20, self.time);
+            if !self.free_inode(v, false)? {
                 return Err(bad());
             }
-            let count = users(&value).saturating_add_signed(if more { 1 } else { -1 });
-            put32(&mut value, 36, count & 0xffff_ffff);
-            put32(&mut value, 12, count >> 32);
-            if count == 0 {
-                for run in self.disk.map(self.f, v, &value)? {
-                    free.extend(run.block..run.block + run.count);
-                }
-                put(&mut value, 26, 0);
-                put32(&mut value, 20, self.time);
-                if !self.free_inode(v, false)? {
-                    return Err(bad());
-                }
-            }
-            self.stage_inode(v, value)?;
         }
+        self.stage_inode(v, value)?;
         Ok(free)
     }
 }
