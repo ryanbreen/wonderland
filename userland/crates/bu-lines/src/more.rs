@@ -540,10 +540,7 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     // python3 has a digit, and k takes the name of a mark without a blank.
     let n = if s.starts_with(b"py") || s.starts_with(b"vim9") {
         let n = n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count();
-        n + s[n..]
-            .iter()
-            .take_while(|b| b.is_ascii_alphabetic())
-            .count()
+        n + s[n..].iter().take_while(|b| b.is_ascii_alphabetic()).count()
     } else {
         n
     };

@@ -731,9 +731,7 @@ impl Visual {
                 }
                 if joined && matches!(key, Key::Left | Key::Right) {
                     self.pos.col = col;
-                    self.insertion
-                        .turns
-                        .push((self.insertion.typed.len(), key.clone()));
+                    self.insertion.turns.push((self.insertion.typed.len(), key.clone()));
                     self.keys.push(key);
                 } else {
                     self.go_on_from(Pos::new(p.row, col))?;
@@ -793,10 +791,7 @@ impl Visual {
                 };
                 let back = matches!(*base, Key::Left | Key::Home);
                 self.keys.pop();
-                if let Some(there) = there
-                    .ok()
-                    .filter(|&there| (there < p) == back && there != p)
-                {
+                if let Some(there) = there.ok().filter(|&there| (there < p) == back && there != p) {
                     if matches!(*base, Key::Left | Key::Right) {
                         // Measured: the indent stays then.
                         self.leave_off();

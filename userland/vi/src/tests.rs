@@ -530,37 +530,13 @@ fn the_mouse_can_point_anywhere_in_any_mode() {
         let sizes = [(24, 80), (9, 20), (3, 7), (1, 1)];
         for _ in 0..60 {
             let keys = dice.pick(&[
-                "i",
-                "v",
-                "V",
-                "\x16",
-                "d",
-                "\x1b",
-                ":",
-                "x\r",
-                "$",
-                "G",
-                ":sp\r",
-                ":vs\r",
-                ":tabnew\r",
-                ":set nowrap\r",
-                ":set wrap\r",
-                "3",
-                "y",
-                "p",
-                "\x17c",
-                "u",
-                "q:",
-                ":set mousemodel=popup_setpos\r",
-                ":set ch=3\r",
-                "o",
-                "\x0f",
+                "i", "v", "V", "\x16", "d", "\x1b", ":", "x\r", "$", "G", ":sp\r", ":vs\r",
+                ":tabnew\r", ":set nowrap\r", ":set wrap\r", "3", "y", "p", "\x17c", "u", "q:",
+                ":set mousemodel=popup_setpos\r", ":set ch=3\r", "o", "\x0f",
             ]);
             press(&mut vi, keys.as_bytes());
             for _ in 0..3 {
-                let bits = dice.pick(&[
-                    "0", "1", "2", "32", "34", "64", "65", "66", "67", "8", "10", "16", "4",
-                ]);
+                let bits = dice.pick(&["0", "1", "2", "32", "34", "64", "65", "66", "67", "8", "10", "16", "4"]);
                 let places = ["1", "2", "3", "7", "8", "9", "20", "24", "80", "65535"];
                 let (col, row) = (dice.pick(&places), dice.pick(&places));
                 let last = dice.pick(&["M", "M", "m"]);
@@ -1712,10 +1688,7 @@ fn an_expression_of_the_sandbox_for_a_register_runs_there_later_too() {
         let out = std::env::temp_dir().join(format!("bu-vi-register-{}{runs}", std::process::id()));
         let mut vi = edit(b"one", b"");
         let call = format!("system('echo x >> {}')", out.display());
-        press(
-            &mut vi,
-            format!(":{way}execute \"normal! \\\"={call}\\r\"\r").as_bytes(),
-        );
+        press(&mut vi, format!(":{way}execute \"normal! \\\"={call}\\r\"\r").as_bytes());
         let _ = std::fs::remove_file(&out);
         // Without a new expression the last one runs again.
         press(&mut vi, b"\"=\rP");

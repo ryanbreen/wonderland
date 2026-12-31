@@ -6,13 +6,7 @@
 use crate::{classes::class, Columns};
 use bu_bytes::{ByteSlice, Unit};
 use bu_regex::{fold, Regex};
-use std::{
-    array::from_fn,
-    cell::{Cell, RefCell},
-    cmp::Ordering,
-    collections::HashSet,
-    ops::Range,
-};
+use std::{array::from_fn, cell::{Cell, RefCell}, cmp::Ordering, collections::HashSet, ops::Range};
 
 /// The text that a pattern looks at. Lines count from 1.
 pub trait Source {

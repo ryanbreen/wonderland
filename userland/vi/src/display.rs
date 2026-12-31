@@ -715,11 +715,7 @@ impl Visual {
         // Vim's reference manual, cursorline: a selection can be seen better without it.
         let lined = self.editor.flag("cursorline");
         let lines = self.editor.value("cursorlineopt");
-        let lined_as = |name: &[u8]| {
-            lines
-                .split(|&b| b == b',')
-                .any(|part| part == name || part == b"both")
-        };
+        let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let block = self.block();
         let marked = self.marked_on_screen(&shown, selecting);
@@ -844,8 +840,7 @@ impl Visual {
                 |pos: Pos| hidden.map_or(row, |(_, last)| last) >= pos.row && row <= pos.row;
             let current = lined && row == here.row && hidden.is_none();
             let behind = Behind {
-                line: (current && whole && self.anchor.is_none())
-                    .then(|| self.look_of(Part::CursorLine)),
+                line: (current && whole && self.anchor.is_none()).then(|| self.look_of(Part::CursorLine)),
                 columns: match current {
                     // Measured: the column of the cursor shows in the other lines.
                     true => columns
@@ -868,12 +863,10 @@ impl Visual {
                         Some(block) => block.left..block.right.saturating_add(1),
                         None => 0..if whole { usize::MAX } else { 0 },
                     };
-                    vec![
-                        self.fold_row(&rows, row, &behind, |col| match columns.contains(&col) {
-                            true => visual,
-                            false => Look::NONE,
-                        }),
-                    ]
+                    vec![self.fold_row(&rows, row, &behind, |col| match columns.contains(&col) {
+                        true => visual,
+                        false => Look::NONE,
+                    })]
                 }
             };
             // What is in front of the text: columns for signs and numbers.
@@ -1498,18 +1491,11 @@ impl Visual {
             1 => vec![(column + 1).saturating_sub(cols)],
             _ => row_starts(&text, cols),
         };
-        let row = starts
-            .iter()
-            .rposition(|&start| start <= column)
-            .unwrap_or(0);
+        let row = starts.iter().rposition(|&start| start <= column).unwrap_or(0);
         starts.drain(..(row + 1).saturating_sub(height));
         let row = row.min(height - 1);
         let cursor = (row, column - starts[row]);
-        Some(TypedLine {
-            text,
-            starts,
-            cursor,
-        })
+        Some(TypedLine { text, starts, cursor })
     }
     /// The last row with nothing but the ruler.
     fn only_ruler(&self, ruler: &Option<Ruler>, cols: usize) -> Vec<u8> {

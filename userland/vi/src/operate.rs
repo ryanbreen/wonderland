@@ -134,9 +134,7 @@ impl Visual {
         let (mut from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
             // Measured: a motion that goes nowhere makes no block.
-            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => {
-                return Ok(())
-            }
+            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => return Ok(()),
             Some(Shape::Block) => {
                 let block = self.block_between(self.pos, dest, false);
                 return self.operate_block(op, block, 1);
@@ -158,7 +156,9 @@ impl Visual {
                 from = Pos::new(row, 0);
             }
             to.row = self.editor.fold_end(to.row);
-        } else if self.editor.has_folds() && (from < to || shape == Shape::Inclusive) {
+        } else if self.editor.has_folds()
+            && (from < to || shape == Shape::Inclusive)
+        {
             if let Some((row, _)) = self.editor.closed_fold(from.row) {
                 from = Pos::new(row, 0);
             }
@@ -271,10 +271,7 @@ impl Visual {
                     ".!".to_owned()
                 } else if last == self.end() {
                     ".,$!".to_owned()
-                } else if [from.row, last]
-                    .iter()
-                    .any(|&r| self.editor.closed_fold(r).is_some())
-                {
+                } else if [from.row, last].iter().any(|&r| self.editor.closed_fold(r).is_some()) {
                     format!(".,{last}!")
                 } else {
                     format!(".,.+{}!", rows - 1)
@@ -950,16 +947,8 @@ impl Visual {
         // Text on one line has more columns then, and other text more lines.
         let text = size.shape == Shape::Inclusive;
         let size = Size {
-            rows: if text && size.rows == 0 {
-                0
-            } else {
-                (size.rows + 1) * count - 1
-            },
-            width: if text && size.rows > 0 {
-                size.width
-            } else {
-                size.width * count
-            },
+            rows: if text && size.rows == 0 { 0 } else { (size.rows + 1) * count - 1 },
+            width: if text && size.rows > 0 { size.width } else { size.width * count },
             ..size
         };
         self.select_size(size);

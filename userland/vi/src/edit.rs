@@ -378,15 +378,7 @@ fn reason(keys: Keys) -> &'static [u8] {
 /// The same for a command line, by the start of its name.
 fn line_reason(word: &[u8]) -> &'static [u8] {
     const TAGS: [&str; 9] = [
-        "tag",
-        "tjump",
-        "tselect",
-        "tnext",
-        "tprevious",
-        "tNext",
-        "trewind",
-        "tfirst",
-        "tlast",
+        "tag", "tjump", "tselect", "tnext", "tprevious", "tNext", "trewind", "tfirst", "tlast",
     ];
     let is = |name: &&str| word.len() > 1 && name.as_bytes().starts_with(word);
     match TAGS.iter().any(|name| is(&name)) || is(&"pop") {
@@ -624,9 +616,7 @@ impl Visual {
         // Measured: it also goes on past the end of the line where a selection started there.
         let start = self.anchor.map(|(anchor, _)| anchor.min(self.pos));
         let ends = |start: &Pos| start.col > 0 && start.col == self.line(start.row).len();
-        let after = start
-            .filter(|start| once && !mouse && ends(start))
-            .map(|start| start.row);
+        let after = start.filter(|start| once && !mouse && ends(start)).map(|start| start.row);
         let from = self.pos;
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
@@ -1642,21 +1632,7 @@ impl Visual {
         let keeps = !self.editor.flag("startofline")
             && matches!(
                 k,
-                2 | 4
-                    | 6
-                    | 21
-                    | b'g'
-                    | b'G'
-                    | b'H'
-                    | b'M'
-                    | b'L'
-                    | b'%'
-                    | b'd'
-                    | b'D'
-                    | b'x'
-                    | b'X'
-                    | b'<'
-                    | b'>'
+                2 | 4 | 6 | 21 | b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'D' | b'x' | b'X' | b'<' | b'>'
             )
             || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24)
             || keys.0 == b'z';
@@ -2816,17 +2792,9 @@ impl Number {
         let text = String::from_utf8_lossy(&line[self.start..self.end]).into_owned();
         let n = n as u64;
         if self.radix == 0 {
-            let first = if line[self.start].is_ascii_lowercase() {
-                b'a'
-            } else {
-                b'A'
-            };
+            let first = if line[self.start].is_ascii_lowercase() { b'a' } else { b'A' };
             let place = u64::from(line[self.start] - first);
-            let place = if subtract {
-                place.saturating_sub(n)
-            } else {
-                place.saturating_add(n)
-            };
+            let place = if subtract { place.saturating_sub(n) } else { place.saturating_add(n) };
             return vec![first + place.min(25) as u8];
         }
         if self.radix != 10 {

@@ -639,9 +639,7 @@ fn name(key: &Key) -> Option<&'static [u8; 2]> {
 }
 fn named(name: [u8; 2]) -> Option<Key> {
     let known = SPECIAL.iter().find(|(_, known)| **known == name);
-    known
-        .map(|(key, _)| key.clone())
-        .or_else(|| mouse::named(name))
+    known.map(|(key, _)| key.clone()).or_else(|| mouse::named(name))
 }
 
 pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
@@ -705,7 +703,10 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
     if let [0x80, 0xfc, bits, 0x80, a, b, rest @ ..] = bytes {
         if let Some(key) = named([*a, *b]) {
             *bytes = rest;
-            return Some(Key::Modified(Box::new(key), bu_lines::modifiers(*bits)));
+            return Some(Key::Modified(
+                Box::new(key),
+                bu_lines::modifiers(*bits),
+            ));
         }
     }
     if let [0x80, a, b, rest @ ..] = bytes {

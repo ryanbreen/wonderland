@@ -188,11 +188,7 @@ impl Visual {
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
         let line = self.line(row);
         let past = self.anchor.is_some() && rows.place(line, line.len()).start <= goal;
-        let col = if past {
-            line.len()
-        } else {
-            rows.at_column(line, goal)
-        };
+        let col = if past { line.len() } else { rows.at_column(line, goal) };
         self.goal = Some(goal);
         col
     }

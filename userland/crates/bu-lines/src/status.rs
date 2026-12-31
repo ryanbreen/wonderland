@@ -35,10 +35,7 @@ pub enum Mark {
     Group(Vec<u8>),
     /// The label of a tab page, or of what closes one, for the mouse. It looks as what is
     /// before it.
-    Label {
-        page: usize,
-        closes: bool,
-    },
+    Label { page: usize, closes: bool },
 }
 
 #[derive(Clone, Copy)]

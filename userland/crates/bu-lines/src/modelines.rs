@@ -4,7 +4,8 @@ use super::{settings, settings::Scope, startup::Source, Editor, Result};
 use std::io::Write;
 
 pub(crate) const NOT_HERE: &str = "Not allowed in a modeline";
-pub(crate) const NOT_RUN: &str = "E992: Not allowed in a modeline when 'modelineexpr' is off";
+pub(crate) const NOT_RUN: &str =
+    "E992: Not allowed in a modeline when 'modelineexpr' is off";
 
 /// The options in a line, each with what it is set to.
 fn asked(line: &[u8]) -> Option<Vec<Vec<u8>>> {

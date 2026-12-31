@@ -8,8 +8,6 @@ mod count;
 mod digraph;
 mod display;
 mod edit;
-#[cfg(test)]
-mod fold_tests;
 mod format;
 mod insert;
 mod layout;
@@ -30,6 +28,8 @@ mod rows;
 mod scripted;
 mod status;
 mod styles;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod tests;
 mod typing;

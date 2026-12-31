@@ -602,11 +602,7 @@ impl Visual {
     /// How many rows scrolloff keeps in view above and below the cursor.
     fn around(&self) -> usize {
         // Measured: a selection that the mouse dragged needs none.
-        let most = if self.mouse.pulled {
-            0
-        } else {
-            self.height / 2
-        };
+        let most = if self.mouse.pulled { 0 } else { self.height / 2 };
         self.editor.num("scrolloff").min(most)
     }
 
@@ -957,11 +953,7 @@ impl Visual {
             return;
         }
         // Measured: a scrolloff of more than half the window keeps the cursor in the middle.
-        let wanted = if self.mouse.pulled {
-            0
-        } else {
-            self.editor.num("scrolloff")
-        };
+        let wanted = if self.mouse.pulled { 0 } else { self.editor.num("scrolloff") };
         let middle = wanted > height / 2;
         let around = match middle {
             true => wanted,
@@ -1180,11 +1172,7 @@ impl Visual {
                 let line = self.line(there);
                 let past = self.anchor.is_some() || self.inserting;
                 let past = past && rows.place(line, line.len()).start <= goal;
-                let col = if past {
-                    line.len()
-                } else {
-                    rows.at_column(line, goal)
-                };
+                let col = if past { line.len() } else { rows.at_column(line, goal) };
                 return Ok(Pos::new(there, col));
             }
             4 | 21 => {

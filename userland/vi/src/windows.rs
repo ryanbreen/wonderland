@@ -1260,10 +1260,7 @@ impl Visual {
         let options = self.editor.value("scrollopt");
         let has = |name: &[u8]| options.split(|&b| b == b',').any(|part| part == name);
         let (down, across, jumps) = (has(b"ver"), has(b"hor"), has(b"jump"));
-        let (scrolls, moves) = (
-            self.editor.flag("scrollbind"),
-            self.editor.flag("cursorbind"),
-        );
+        let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
         let entered = self.windows.leader != self.windows.current;
         self.windows.leader = self.windows.current;
         self.bound = self.bound.filter(|_| scrolls && down);
@@ -1279,8 +1276,7 @@ impl Visual {
         for place in places {
             self.in_window(place, |vi| {
                 let at = vi.top as isize;
-                vi.bound =
-                    (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
+                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
                 if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
                     let top = usize::try_from(bound).unwrap_or(1).clamp(1, vi.end());
                     vi.top = vi.editor.fold_start(top);
@@ -1295,11 +1291,7 @@ impl Visual {
                     if !rows.wrap && rows.place(line, vi.pos.col).start < left {
                         let at = rows.at_column(line, left);
                         let hidden = rows.place(line, at).start < left;
-                        vi.pos.col = if hidden {
-                            crate::motion::next(line, at)
-                        } else {
-                            at
-                        };
+                        vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
                     }
                 }
                 if moves && vi.editor.flag("cursorbind") {
@@ -1426,13 +1418,7 @@ impl Visual {
         Value::Text(text.into_bytes())
     }
     /// The line that an option asks for, if it has a format.
-    pub(crate) fn formatted(
-        &self,
-        option: &str,
-        cols: usize,
-        here: Pos,
-        ruler: &Ruler,
-    ) -> Option<Shown> {
+    pub(crate) fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
         let items = self.line_format(option);
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),
@@ -1505,12 +1491,7 @@ impl Visual {
     /// The rows for messages and the command line at the end of the screen: Vim's reference
     /// manual, cmdheight.
     pub(crate) fn message_rows(&self) -> usize {
-        let least = match self
-            .windows
-            .layout
-            .as_ref()
-            .filter(|_| self.windows.are_many())
-        {
+        let least = match self.windows.layout.as_ref().filter(|_| self.windows.are_many()) {
             Some(layout) => layout.least(),
             None => 1 + usize::from(self.editor.num("laststatus") > 1),
         };

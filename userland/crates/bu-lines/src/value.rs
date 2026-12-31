@@ -157,8 +157,7 @@ impl List {
         for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
             let Some(at) = next.get() else { continue };
             // The one after it has the turn of one that went away.
-            let place =
-                |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
+            let place = |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
             let now = place(&|from| from == at).or_else(|| place(&|from| from > at));
             next.set(Some(now.unwrap_or(from.len())));
         }
