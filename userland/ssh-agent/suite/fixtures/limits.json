@@ -1,0 +1,46 @@
+{
+  "entries": [
+    {
+      "path": "ec",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAfwAAACJzay1lY2\nRzYS1zaGEyLW5pc3RwMjU2QG9wZW5zc2guY29tAAAACG5pc3RwMjU2AAAAQQQMeTPGikrJ\n7NehaLBdCITrXD7EpceGYXvfZ8lsCOrVnLw3W7bjSOrjSPcmTrevEpFCMouopXIo6Do7e1\neKIbnyAAAABHNzaDoAAADQN1dmSjdXZkoAAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBv\ncGVuc3NoLmNvbQAAAAhuaXN0cDI1NgAAAEEEDHkzxopKyezXoWiwXQiE61w+xKXHhmF732\nfJbAjq1Zy8N1u240jq40j3Jk63rxKRQjKLqKVyKOg6O3tXiiG58gAAAARzc2g6AQAAADK2\nabaBe/Ek0HcH07adr/GqAAGJMroU0QuUfzwsplLLsVD91an39g59ENpVcdFYq5E8LAAAAA\nAAAAAGZWNAd2ViAQIDBA==\n-----END OPENSSH PRIVATE KEY-----\n"
+    },
+    {
+      "path": "ec.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBAx5M8aKSsns16FosF0IhOtcPsSlx4Zhe99nyWwI6tWcvDdbtuNI6uNI9yZOt68SkUIyi6ilcijoOjt7V4ohufIAAAAEc3NoOg== ec@web\n"
+    },
+    {
+      "path": "ed",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACATppTJpHFtjMH8AXVs8nTS0QgSEY83dGNXa+dpGXSgcQAAAJDK6jb6yuo2\n+gAAAAtzc2gtZWQyNTUxOQAAACATppTJpHFtjMH8AXVs8nTS0QgSEY83dGNXa+dpGXSgcQ\nAAAEC6ccJa8M0QjQLvwFIe8yJvo92cAMrUMiScAML+BntAUBOmlMmkcW2MwfwBdWzydNLR\nCBIRjzd0Y1dr52kZdKBxAAAABmVkQHdlYgECAwQFBgc=\n-----END OPENSSH PRIVATE KEY-----\n"
+    },
+    {
+      "path": "ed.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBOmlMmkcW2MwfwBdWzydNLRCBIRjzd0Y1dr52kZdKBx ed@web\n"
+    },
+    {
+      "path": "known",
+      "kind": "file",
+      "mode": "0644",
+      "text": "h1,*.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINGQ9hxA/lIHLj5BS0nC3kMyBDJ5C6oLqRvJEwWsoipl\nh2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA5vOUZLjbGzYnHH7CPs/UuL/IBVTAgdi4l9cRR6zHrp\n"
+    },
+    {
+      "path": "sk",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAASgAAABpzay1zc2\ngtZWQyNTUxOUBvcGVuc3NoLmNvbQAAACAgEYmOYOdLZGncw+wKDIhoz/4gEgrgpHHJJ/QX\ncAby4gAAAARzc2g6AAAAmP0Hhiz9B4YsAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY2\n9tAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDoBAAAAMltH\n9aqTFP+o9nCbdfzhcl4BAaaydU4l2i3RfSqDaSAaFGS5JsAlRcoAvHhgJ2m/bUWvAAAAAA\nAAAAZza0B3ZWIB\n-----END OPENSSH PRIVATE KEY-----\n"
+    },
+    {
+      "path": "sk.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAICARiY5g50tkadzD7AoMiGjP/iASCuCkcckn9BdwBvLiAAAABHNzaDo= sk@web\n"
+    }
+  ]
+}

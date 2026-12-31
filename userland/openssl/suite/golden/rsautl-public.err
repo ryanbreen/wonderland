@@ -1,0 +1,2 @@
+The command rsautl was deprecated in version 3.0. Use 'pkeyutl' instead.
+A private key is needed for this operation

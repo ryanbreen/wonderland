@@ -1,0 +1,68 @@
+PKCS7: 
+  type: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.enveloped: 
+    version: 0
+    recipientinfo:
+        version: 0
+        issuer_and_serial: 
+          issuer: O=Example, CN=Mail CA
+          serial: 17
+        key_enc_algor: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        enc_key: 
+          0000 - 3c ed 44 da 17 ae cb 39-cb e8 24 04 98 4e 3c   <.D....9..$..N<
+          000f - d5 35 f9 c2 c8 71 d7 e5-0e c3 ac c6 cf 43 67   .5...q.......Cg
+          001e - ac cd 34 0e 98 f8 22 3c-46 0e a8 f2 1a ec 83   ..4..."<F......
+          002d - 65 47 27 16 33 80 c2 44-d8 98 62 38 10 a0 96   eG'.3..D..b8...
+          003c - 14 80 ba 2b 2c 4a 9d 6a-d7 01 83 ee da ad 06   ...+,J.j.......
+          004b - 27 a5 07 a9 15 9d 13 6b-b2 b5 92 3c 9f 5d 7a   '......k...<.]z
+          005a - 89 5e c7 ff f4 11 e0 cc-cd 50 95 79 6a e1 79   .^.......P.yj.y
+          0069 - 75 3e 2a 72 a0 85 40 86-99 a6 62 a1 77 30 fe   u>*r..@...b.w0.
+          0078 - c2 e4 ae 27 42 18 db ec-2d 0e 16 1e 55 fc 84   ...'B...-...U..
+          0087 - dd 7f e2 26 c3 5d 6f c6-d9 59 26 cb ff f0 7f   ...&.]o..Y&....
+          0096 - db 23 92 f6 2a bd 14 e3-38 d2 34 88 d5 fe c7   .#..*...8.4....
+          00a5 - 59 9b 06 2d 82 5b 6c 15-e8 75 4b 97 9a 6d bc   Y..-.[l..uK..m.
+          00b4 - cd 9c 4d 16 97 fa 7d 2b-2d 70 93 1d 6f bb fc   ..M...}+-p..o..
+          00c3 - 41 4b 94 eb ce 1e c3 ea-97 94 e9 3b a5 1d a2   AK.........;...
+          00d2 - c1 09 19 03 41 ff 42 79-31 6e d0 5b 67 55 48   ....A.By1n.[gUH
+          00e1 - 8a ce a4 5a 33 b0 73 25-0d 3d b9 c5 95 2a 7d   ...Z3.s%.=...*}
+          00f0 - 48 28 a5 9f ac b1 97 8b-1c 33 0f 2e 34 7b 60   H(.......3..4{`
+          00ff - 58                                             X
+
+        version: 0
+        issuer_and_serial: 
+          issuer: O=Example, CN=Mail CA
+          serial: 18
+        key_enc_algor: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        enc_key: 
+          0000 - 4b af e0 09 38 bd 68 b7-ab 48 8a 7e 24 16 00   K...8.h..H.~$..
+          000f - cf e3 4c af f4 67 ca e4-23 ec 15 52 14 36 49   ..L..g..#..R.6I
+          001e - 8c 80 05 35 0e 3d d2 64-16 2a f4 e3 34 df 35   ...5.=.d.*..4.5
+          002d - 25 97 df ae 71 e6 44 5e-c0 50 4f d0 01 d5 25   %...q.D^.PO...%
+          003c - af da 00 d6 b9 71 1e 28-85 57 a5 0e d7 00 84   .....q.(.W.....
+          004b - e0 d6 4c 8b 32 24 2f 85-94 3d 57 11 e6 bf 5b   ..L.2$/..=W...[
+          005a - ef 9f 8c ee b8 b1 0a b6-ba c3 f1 72 64 2b 16   ...........rd+.
+          0069 - a7 83 60 55 6e 11 2e 15-f6 3f d1 1b 66 56 ed   ..`Un....?..fV.
+          0078 - 7b 54 c0 c4 41 11 6a 74-7d bb ce 8c 44 9a 24   {T..A.jt}...D.$
+          0087 - 6a ff ac b7 98 cb 4b 91-2d 33 4c 78 c8 80 7d   j.....K.-3Lx..}
+          0096 - 6e 23 61 73 69 24 5c 13-90 68 1c 9e 0e 0b d2   n#asi$\..h.....
+          00a5 - 7a aa bd a1 a9 00 f4 92-f4 81 63 1f d3 33 79   z.........c..3y
+          00b4 - e8 cd 5c a2 80 24 81 46-68 ba 70 1b a6 d7 94   ..\..$.Fh.p....
+          00c3 - 90 8f ea b4 64 47 55 4a-36 39 c6 3c 51 87 86   ....dGUJ69.<Q..
+          00d2 - bb 7f 1e 31 31 15 ca a8-ae b3 ca 64 1a 24 40   ...11......d.$@
+          00e1 - 68 26 ca 93 ba 04 21 e8-b8 c7 14 90 a7 ab 77   h&....!.......w
+          00f0 - 8e ed 75 2d 05 ab c2 76-70 be 45 3e 1d 4b ea   ..u-...vp.E>.K.
+          00ff - f1                                             .
+    enc_data: 
+      content_type: pkcs7-data (1.2.840.113549.1.7.1)
+      algorithm: 
+        algorithm: aes-128-cbc (2.16.840.1.101.3.4.1.2)
+        parameter: OCTET STRING:
+          0000 - 00 86 d7 91 98 94 be 4a-28 28 23 ba ed b9 07   .......J((#....
+          000f - a2                                             .
+      enc_data: 
+        0000 - b9 e2 f2 f7 24 ef c8 97-e1 7b 92 6d 33 2f 53   ....$....{.m3/S
+        000f - e3                                             .

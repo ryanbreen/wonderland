@@ -1,6 +1,7 @@
 //! The messages above the transport, which come and go without waiting once a user is logged in,
 //! at either end of a connection.
 use super::{
+    login::Bond,
     transport::{number::UNIMPLEMENTED, Transport},
     wire::Put,
     Error, Result,
@@ -20,8 +21,16 @@ pub mod number {
 
 /// A connection that can also be read and written without waiting. `Read` and `Write` wait.
 pub trait Stream: Read + Write {
+    /// These two fail with `WouldBlock` where the others wait.
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    /// Write what the stream has taken and still keeps, if it does that: one that puts bytes into
+    /// records of its own cannot take a part of a record back. `WouldBlock` says that some is left.
+    fn rest_now(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    /// Wait until some of what is left can go out, or there is something to read.
+    fn either(&mut self) -> io::Result<()>;
 }
 
 /// A connection with the other side.
@@ -34,6 +43,10 @@ impl<S: Stream> Link<S> {
     pub fn host(&self) -> &[u8] {
         &self.0.host
     }
+    /// What tells an agent that this connection leads to the server.
+    pub fn bond(&self) -> Bond {
+        Bond::of(&self.0)
+    }
     /// The hash that names this session, which a login signs.
     pub fn session(&self) -> &[u8] {
         &self.0.session
@@ -45,10 +58,7 @@ impl<S: Stream> Link<S> {
     }
     /// Read once what there is. The answer is whether there was something.
     pub fn fill(&mut self) -> Result<bool> {
-        match self.0.fill(S::read_now) {
-            Err(Error::Io(e)) if later(&e) => Ok(false),
-            done => done.map(|()| true),
-        }
+        self.0.glance()
     }
     /// The next message of those that have come. Only an exchange of keys waits.
     pub fn come(&mut self) -> Result<Option<Vec<u8>>> {
@@ -106,7 +116,7 @@ impl<S: Stream> Link<S> {
         self.0.exchange(None)
     }
 }
-fn later(error: &io::Error) -> bool {
+pub(crate) fn later(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted

@@ -1,0 +1,7 @@
+Parameters are valid
+-----BEGIN EC PARAMETERS-----
+BggqhkjOPQMBBw==
+-----END EC PARAMETERS-----
+EC-Parameters: (256 bit)
+ASN1 OID: prime256v1
+NIST CURVE: P-256

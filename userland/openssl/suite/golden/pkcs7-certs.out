@@ -1,0 +1,91 @@
+subject=O=Example, CN=eve, emailAddress=eve@example.org
+issuer=O=Example, CN=Mail CA
+-----BEGIN CERTIFICATE-----
+MIIChzCCAW+gAwIBAgIBEzANBgkqhkiG9w0BAQsFADAkMRAwDgYDVQQKDAdFeGFt
+cGxlMRAwDgYDVQQDDAdNYWlsIENBMB4XDTIwMDEwMTAwMDAwMFoXDTQ5MTIzMTIz
+NTk1OVowQDEQMA4GA1UECgwHRXhhbXBsZTEMMAoGA1UEAwwDZXZlMR4wHAYJKoZI
+hvcNAQkBFg9ldmVAZXhhbXBsZS5vcmcwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC
+AAQ1RVWlWSaSCKOoM8hM6poI/3WpOY/bTW3H4EkOOC4tD2pS3U2dFriUTSXLTJ7X
+tiWDepamBVbU2+LLW9//JNtno3MwcTAaBgNVHREEEzARgQ9ldmVAZXhhbXBsZS5v
+cmcwEwYDVR0lBAwwCgYIKwYBBQUHAwQwHQYDVR0OBBYEFLa8SwbanLJhbzHiYe3O
+yEleiw81MB8GA1UdIwQYMBaAFL4yq8tFb+358MZ6CiHBIpE3FR31MA0GCSqGSIb3
+DQEBCwUAA4IBAQAUL17hbeugTBLkGY6J0KYFbluG9sy+ef0XIABfdvwRcb/YW7dq
+u02iOg6e8mBLmPJssZsZeWojFGwfSzrXlhCUMt2b56Gsj3NqBZAJaFxHbFujSa+9
+Llyutmd9p2385mRmYg2f0gR6FZhmNhSJTa+INrK1jSJt5WTz9BamlLaVc7crVtPD
+UxamdH2grsGmpYU6nyBDjqBmBT044dH10Vh2Br0HnB9E1AlHOiaVyhh9EMD0JQdP
+FO3TIDcg7IteKh74ADdyBhMqdQAXTuEeQ1SZ6szxKIAQG4YRdDTo0yRRfqqXUrOo
+E4PIq6Rs4XoHfEFV9B6y4X7peY9kiRIFuKQ5
+-----END CERTIFICATE-----
+
+subject=O=Example, CN=ann, emailAddress=ann@example.org
+issuer=O=Example, CN=Mail CA
+-----BEGIN CERTIFICATE-----
+MIIDUjCCAjqgAwIBAgIBETANBgkqhkiG9w0BAQsFADAkMRAwDgYDVQQKDAdFeGFt
+cGxlMRAwDgYDVQQDDAdNYWlsIENBMB4XDTIwMDEwMTAwMDAwMFoXDTQ5MTIzMTIz
+NTk1OVowQDEQMA4GA1UECgwHRXhhbXBsZTEMMAoGA1UEAwwDYW5uMR4wHAYJKoZI
+hvcNAQkBFg9hbm5AZXhhbXBsZS5vcmcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAw
+ggEKAoIBAQCu9p1TZvrPh524le0aEcOSxwdYv+N/fa/1JSJH0SFVUJ3hxp6Cx5Jv
+gNsz7WLzG9BIVBmZutNEuurXV4eZKy9O8sysJFfcijK3/NKJUZNyUp/xOZ/rZ4Ns
+qmsXB/tU+XENlf5HAGXc7ijaqaosSxXbWT/BdapZDLW58wrqtyfmtYI2Z5MQbth3
+mVYgxeaTMPbCuEm1nVw7x4VSgDKGRVKw+iicz2Kr2f6RtOkaDq9XCfgqdcNW4HAM
+w6nLLFuuk+Okjw8UHaCTbTI2LJcgzXkM/tRjEHBqQWXbQZxeCJRFihgWpvQOh3xM
+WSv5QyAQjQSlxGx5mPRrVbXnGVV8JhBNAgMBAAGjczBxMBoGA1UdEQQTMBGBD2Fu
+bkBleGFtcGxlLm9yZzATBgNVHSUEDDAKBggrBgEFBQcDBDAdBgNVHQ4EFgQUm8KD
+ZYBaMwBcCGKJ0aJmQQO+HF4wHwYDVR0jBBgwFoAUvjKry0Vv7fnwxnoKIcEikTcV
+HfUwDQYJKoZIhvcNAQELBQADggEBACE9stPD12hZHwBbiO5bZ8F6iESA/uJhNmsx
+Z2dhhNDqxOrdhYbEXA0/4HYDvVVvTxp6C0SbmN/MBbPcAM6THrUmGI9dKsPkNj4S
+xiGNBV1qOzAhiOdT6fKQmM7T2NY0/lNuaPaNIHKI+bNZTRD3dh76vVxH8mmm9xF/
+PdcHVCKtYYcmbrGUEiuBMFd2sDtPXHlvUkHbqirYjZp9NOIh9HYMlulCCSmP4ylX
+FbzUmW/shColy8HCTKnudltKy7XeAae12kEOZypCEuU4uHkfOlxyRzJ2zaliYKjC
+/J9X0Q0HgeOmz26ZL0V6FLcyF0ZDRVWXSsCM3WWu1+YBVATrGEU=
+-----END CERTIFICATE-----
+
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: O=Example, CN=Office CA
+        Last Update: Jan  1 00:00:00 2026 GMT
+        Next Update: Jan  1 00:00:00 2049 GMT
+        CRL extensions:
+            X509v3 Authority Key Identifier: 
+                73:0C:DA:92:B5:D1:49:4E:E1:7B:E3:A6:02:06:0C:08:76:49:5E:C1
+            X509v3 CRL Number: 
+                5
+Revoked Certificates:
+    Serial Number: 11
+        Revocation Date: Mar  1 12:00:00 2024 GMT
+    Serial Number: 12
+        Revocation Date: Mar  1 12:00:00 2024 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Superseded
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        6e:3b:b3:66:e6:e4:f9:c5:40:af:3c:ee:4a:73:31:81:a3:9c:
+        56:00:cf:d2:64:9c:a6:7f:6b:47:da:b3:2e:72:c5:e4:a5:4b:
+        22:c9:c3:0c:73:61:e3:84:62:b1:67:a4:a2:d3:19:74:03:76:
+        c3:e3:d4:31:91:72:74:e8:cb:40:34:c1:63:e9:ca:77:02:3c:
+        bd:7a:65:87:b6:db:21:20:cd:6d:34:98:5f:60:45:51:6a:32:
+        fd:80:c0:12:ca:2b:9c:52:4a:62:74:9d:f5:f9:4f:72:df:51:
+        4e:cb:b3:c9:db:f2:dd:42:9b:ce:f9:48:75:9b:cb:d7:bc:6e:
+        9a:e1:12:cb:75:e3:60:0c:02:ac:dd:72:a3:50:a5:b5:33:cc:
+        53:a9:2d:a9:15:10:2b:91:f6:ec:78:ff:85:85:3a:2b:69:ef:
+        73:d7:60:b4:1a:b2:6a:3d:05:ae:ce:52:e6:6a:6e:d4:91:1b:
+        5f:02:d2:8b:aa:88:5f:09:d1:fe:c7:74:94:23:75:05:9e:9f:
+        fe:69:8f:ca:90:20:be:27:c9:95:2c:32:93:ed:d6:bd:c8:f6:
+        d0:56:a1:b0:ac:b9:36:cb:58:f9:d6:1b:bb:bc:1e:5c:8d:77:
+        6d:88:61:b9:8b:ab:76:0b:46:56:58:30:dc:9a:b8:17:f7:c0:
+        13:61:7d:a8
+-----BEGIN X509 CRL-----
+MIIB2DCBwQIBATANBgkqhkiG9w0BAQsFADAmMRAwDgYDVQQKDAdFeGFtcGxlMRIw
+EAYDVQQDDAlPZmZpY2UgQ0EXDTI2MDEwMTAwMDAwMFoXDTQ5MDEwMTAwMDAwMFow
+NjASAgERFw0yNDAzMDExMjAwMDBaMCACARIXDTI0MDMwMTEyMDAwMFowDDAKBgNV
+HRUEAwoBBKAvMC0wHwYDVR0jBBgwFoAUcwzakrXRSU7he+OmAgYMCHZJXsEwCgYD
+VR0UBAMCAQUwDQYJKoZIhvcNAQELBQADggEBAG47s2bm5PnFQK887kpzMYGjnFYA
+z9JknKZ/a0fasy5yxeSlSyLJwwxzYeOEYrFnpKLTGXQDdsPj1DGRcnToy0A0wWPp
+yncCPL16ZYe22yEgzW00mF9gRVFqMv2AwBLKK5xSSmJ0nfX5T3LfUU7Ls8nb8t1C
+m875SHWby9e8bprhEst142AMAqzdcqNQpbUzzFOpLakVECuR9ux4/4WFOitp73PX
+YLQasmo9Ba7OUuZqbtSRG18C0ouqiF8J0f7HdJQjdQWen/5pj8qQIL4nyZUsMpPt
+1r3I9tBWobCsuTbLWPnWG7u8HlyNd22IYbmLq3YLRlZYMNyauBf3wBNhfag=
+-----END X509 CRL-----
+

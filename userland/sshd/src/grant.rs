@@ -4,7 +4,11 @@
 use crate::{file::Connection, patterns};
 use bu_ssh::certificate::{value, Certificate};
 use bu_ssh::config::{port_number, shown};
-use bu_ssh::granted;
+use bu_ssh::{
+    granted,
+    tunnel::{unit, ANY},
+    Proof,
+};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -80,12 +84,18 @@ pub struct Grant {
     pub variables: Vec<Vec<u8>>,
     opens: Vec<Place>,
     listens: Vec<Place>,
+    /// The number of the only device for a tunnel.
+    tunnel: Option<u32>,
     /// Another key of the same login, whose limits hold too.
     also: Option<Box<Grant>>,
     /// The key is not one to log in with, but one that signs certificates, and those with one of
     /// these names are good.
     pub authority: bool,
     pub principals: Option<Vec<u8>>,
+    /// What a security key has to prove with its signature: that somebody touched it, and that it
+    /// knew who that was. A touch is wanted unless something says that none is needed.
+    pub touch: bool,
+    pub verify: bool,
 }
 impl Default for Grant {
     fn default() -> Self {
@@ -101,13 +111,23 @@ impl Default for Grant {
             variables: Vec::new(),
             opens: Vec::new(),
             listens: Vec::new(),
+            tunnel: None,
             also: None,
             authority: false,
             principals: None,
+            touch: true,
+            verify: false,
         }
     }
 }
 impl Grant {
+    /// One with nothing beside the certificate, which alone says whether its key has to be touched.
+    pub fn of_certificate() -> Self {
+        Self {
+            touch: false,
+            ..Self::default()
+        }
+    }
     /// Whether a forwarding may go to this place, or listen there.
     pub fn permits(&self, listens: bool, host: &[u8], port: u16) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
@@ -116,6 +136,19 @@ impl Grant {
         self.forwards
             && (places.is_empty() || places.iter().any(fits))
             && also.is_none_or(|also| also.permits(listens, host, port))
+    }
+    /// The number of the device for a tunnel, where a client wants this one. None is for no tunnel. A
+    /// key that may not forward ports gets one only with a number of its own, or "any".
+    pub fn tunnel(&self, wanted: u32) -> Option<u32> {
+        let own = match self.tunnel.or(self.forwards.then_some(ANY))? {
+            ANY => wanted,
+            own if [ANY, own].contains(&wanted) => own,
+            _ => return None,
+        };
+        match &self.also {
+            Some(also) => also.tunnel(own),
+            None => Some(own),
+        }
     }
     /// Whether nothing limits the places that a forwarding may go to, or listen on.
     pub fn anywhere(&self, listens: bool) -> bool {
@@ -150,6 +183,7 @@ impl Grant {
     /// Leave nothing but the session and its terminal.
     pub fn close(&mut self) {
         (self.forwards, self.agent, self.display) = (false, false, false);
+        (self.tunnel, self.also) = (None, None);
     }
     /// Why the key is not good for this client now. `now` tells the time as 14 digits, in UTC or
     /// in the zone of the system.
@@ -194,8 +228,7 @@ impl Grant {
                         return Err("the certificate is not for this address".into());
                     }
                 }
-                // It is about security keys, which do not log in here.
-                b"verify-required" if data.is_empty() => {}
+                b"verify-required" if data.is_empty() => self.verify = true,
                 b"verify-required" => return Err(wrong("malformed data for")),
                 name => {
                     let name = shown(name);
@@ -223,10 +256,27 @@ impl Grant {
         let gives = |name: &[u8]| extensions.iter().any(|(own, _)| *own == name);
         self.terminal &= gives(b"permit-pty");
         self.forwards &= gives(b"permit-port-forwarding");
+        self.tunnel = self.tunnel.filter(|_| gives(b"permit-port-forwarding"));
         self.agent &= gives(b"permit-agent-forwarding");
         self.display &= gives(b"permit-X11-forwarding");
         self.rc &= gives(b"permit-user-rc");
+        self.touch |= !gives(b"no-touch-required");
         Ok(self)
+    }
+    /// Why the signature is not enough, by what the security key says of its user in it. `wanted`
+    /// is what PubkeyAuthOptions has for all keys. One that no security key made has no proof, and
+    /// needs none.
+    pub fn unproven(&self, proof: Option<Proof>, wanted: &[Vec<u8>]) -> Option<String> {
+        let proof = proof?;
+        let all = |name: &[u8]| wanted.iter().any(|own| own == name);
+        let mut why = Vec::new();
+        if (self.touch || all(b"touch-required")) && !proof.touched {
+            why.push("user presence (authenticator touch) requirement not met");
+        }
+        if (self.verify || all(b"verify-required")) && !proof.verified {
+            why.push("user verification requirement not met");
+        }
+        (!why.is_empty()).then(|| why.join("; "))
     }
     /// The options at the start of a line. None when one of them is unknown or wrong: a key
     /// whose limits are not known is no key.
@@ -250,8 +300,8 @@ impl Grant {
                 (b"user-rc", None) => this.rc = true,
                 (b"no-user-rc", None) => this.rc = false,
                 (b"cert-authority", None) => this.authority = true,
-                // The keys that these are about, of security keys, do not log in.
-                (b"no-touch-required" | b"verify-required", None) => {}
+                (b"no-touch-required", None) => this.touch = false,
+                (b"verify-required", None) => this.verify = true,
                 (b"command", Some(value)) if this.command.is_none() => this.command = Some(value),
                 (b"from", Some(value))
                     if this.from.is_none() && patterns::networks_hold(&value) =>
@@ -279,8 +329,10 @@ impl Grant {
                 (b"principals", Some(value)) if this.principals.is_none() => {
                     this.principals = Some(value);
                 }
-                // No tunnel is there to have the number.
-                (b"tunnel", Some(value)) if value.iter().all(u8::is_ascii_digit) => {}
+                (b"tunnel", Some(value)) => {
+                    let any = (value == b"any").then_some(ANY);
+                    this.tunnel = Some(any.or_else(|| unit(&value))?);
+                }
                 _ => return None,
             }
         }
@@ -323,11 +375,94 @@ mod tests {
         assert!(!both.unwrap().display);
     }
 
+    /// As the original decides, in the lines, the certificates, and PubkeyAuthOptions.
+    #[test]
+    fn a_security_key_proves_what_the_configuration_wants() {
+        let authority = [0; 40];
+        let certificate = |limits: &[&'static [u8]], extensions: &[&'static [u8]]| {
+            let mut own = Certificate::new(b"key", &authority);
+            let bare = |all: &[&'static [u8]]| all.iter().map(|name| (*name, &b""[..])).collect();
+            (own.limits, own.extensions) = (bare(limits), bare(extensions));
+            own
+        };
+        // Whether one without a touch, one with it, and one with a known user get in.
+        let takes = |own: &Grant, wanted: &[&[u8]]| {
+            let wanted: Vec<_> = wanted.iter().map(|own| own.to_vec()).collect();
+            [(false, false), (true, false), (true, true)].map(|(touched, verified)| {
+                own.unproven(Some(Proof { touched, verified }), &wanted)
+                    .is_none()
+            })
+        };
+        let (soft, usual, strict) = ([true; 3], [false, true, true], [false, false, true]);
+        let read = |line: &str| match line {
+            "" => Grant::default(),
+            line => grant(line),
+        };
+        for (line, want) in [
+            ("", usual),
+            ("no-touch-required", soft),
+            ("verify-required", strict),
+            ("no-touch-required,verify-required", strict),
+        ] {
+            assert_eq!(takes(&read(line), &[]), want, "{line}");
+            assert_eq!(takes(&read(line), &[b"none"]), want, "{line}");
+            assert!(!takes(&read(line), &[b"touch-required"])[0], "{line}");
+            assert_eq!(takes(&read(line), &[b"verify-required"]), strict, "{line}");
+            // Other keys have nothing to prove.
+            assert!(read(line)
+                .unproven(None, &[b"verify-required".to_vec()])
+                .is_none());
+        }
+        let none = certificate(&[], &[]);
+        let light = certificate(&[], &[b"no-touch-required"]);
+        let heavy = certificate(&[b"verify-required"], &[b"no-touch-required"]);
+        for (own, line, want) in [
+            // The authority in a line has to allow it as well as the certificate.
+            (&none, Some("no-touch-required"), usual),
+            (&light, Some(""), usual),
+            (&light, Some("no-touch-required"), soft),
+            (&light, Some("verify-required"), strict),
+            (&heavy, Some("no-touch-required"), strict),
+            (&none, None, usual),
+            (&light, None, soft),
+            (&heavy, None, strict),
+        ] {
+            let base = line.map_or_else(Grant::of_certificate, read);
+            let left = base.within(own, None).unwrap();
+            assert_eq!(takes(&left, &[]), want, "{line:?}");
+        }
+    }
+
     #[test]
     fn listeners_go_by_a_pattern_of_the_host() {
         let grant = grant(r#"permitlisten="8080",permitlisten="local*:90""#);
         assert!(grant.permits(true, b"0.0.0.0", 8080) && grant.permits(true, b"localhost", 90));
         assert!(!grant.permits(true, b"localhost", 91) && !grant.permits(true, b"::1", 90));
+    }
+
+    #[test]
+    fn a_tunnel_has_the_device_of_the_key() {
+        for (line, any, five) in [
+            ("pty", Some(ANY), Some(5)),
+            ("tunnel=\"5\"", Some(5), Some(5)),
+            ("tunnel=\"6\"", Some(6), None),
+            ("tunnel=\"5\",tunnel=\"6\"", Some(6), None),
+            ("restrict", None, None),
+            ("no-port-forwarding", None, None),
+            ("restrict,port-forwarding", Some(ANY), Some(5)),
+            ("restrict,tunnel=\"5\"", Some(5), Some(5)),
+            ("restrict,tunnel=\"any\"", Some(ANY), Some(5)),
+        ] {
+            let own = grant(line);
+            assert_eq!((own.tunnel(ANY), own.tunnel(5)), (any, five), "{line}");
+            // With a certificate, both have a say.
+            let both = |other| grant(line).along(grant(other)).unwrap().tunnel(ANY);
+            assert_eq!(both("restrict"), None, "{line}");
+            assert_eq!(both("tunnel=\"5\""), any.and(five), "{line}");
+        }
+        let mut none = grant("tunnel=\"5\"");
+        none.close();
+        assert_eq!(none.tunnel(5), None);
     }
 
     // A key with an option that is not known is no key: the option could be a limit.
@@ -346,6 +481,9 @@ mod tests {
             "expiry-time=\"2026\"",
             "permitopen=\"80\"",
             "command=\"a\",command=\"b\"",
+            "tunnel=\"\"",
+            "tunnel=\"0:1\"",
+            "tunnel=\"2147483646\"",
             "environment=\"A\"",
             "environment=\"=x\"",
             "environment=\"A-B=x\"",

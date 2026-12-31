@@ -65,6 +65,8 @@ impl<'a> Certificate<'a> {
         let mut key = Fields(&self.key);
         let name = key.string()?;
         let mut out = Vec::new();
+        // The names of security keys end with the domain already.
+        let name = name.strip_suffix(b"@openssh.com").unwrap_or(name);
         out.string(&[name, MARK.as_bytes()].concat());
         out.string(nonce);
         out.extend(key.0);
@@ -108,12 +110,16 @@ impl<'a> Certificate<'a> {
         // The nonce.
         fields.string()?;
         let start = fields.0;
-        let parts = if kind == Kind::Ed25519 { 1 } else { 2 };
+        let parts = match kind {
+            Kind::Ed25519 => 1,
+            Kind::SkP256 => 3,
+            _ => 2,
+        };
         for _ in 0..parts {
             fields.string()?;
         }
         let mut key = Vec::new();
-        key.string(&name[..name.len() - MARK.len()]);
+        key.string(plain(name));
         key.extend(&start[..start.len() - fields.0.len()]);
         let serial = fields.long()?;
         let role = fields.number()?;
@@ -164,11 +170,16 @@ impl<'a> Certificate<'a> {
 }
 /// The kind of the key in a certificate that has this name.
 fn kind(name: &[u8]) -> Option<Kind> {
-    Kind::named(name.strip_suffix(MARK.as_bytes())?)
+    let own = plain(name);
+    Kind::named(own).filter(|_| own != name)
 }
 /// The name of a signature without the part that asks for a certificate.
 pub fn plain(algorithm: &[u8]) -> &[u8] {
-    algorithm.strip_suffix(MARK.as_bytes()).unwrap_or(algorithm)
+    match algorithm {
+        b"sk-ssh-ed25519-cert-v01@openssh.com" => b"sk-ssh-ed25519@openssh.com",
+        b"sk-ecdsa-sha2-nistp256-cert-v01@openssh.com" => b"sk-ecdsa-sha2-nistp256@openssh.com",
+        _ => algorithm.strip_suffix(MARK.as_bytes()).unwrap_or(algorithm),
+    }
 }
 /// The names of the signatures that go with a certificate of a key of this kind, the best first.
 pub fn algorithms(kind: Kind) -> &'static [&'static str] {
@@ -182,7 +193,17 @@ pub fn algorithms(kind: Kind) -> &'static [&'static str] {
             "rsa-sha2-256-cert-v01@openssh.com",
             "ssh-rsa-cert-v01@openssh.com",
         ],
+        Kind::SkEd25519 => &["sk-ssh-ed25519-cert-v01@openssh.com"],
+        Kind::SkP256 => &["sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"],
     }
+}
+/// Whether a login with this key or certificate can name this algorithm.
+pub fn signs(shown: &[u8], algorithm: &[u8]) -> bool {
+    let all = match Certificate::read(shown) {
+        Ok(own) => host::kind(&own.key).map(algorithms),
+        Err(_) => host::kind(shown).map(Kind::signatures),
+    };
+    all.is_some_and(|all| all.iter().any(|own| own.as_bytes() == algorithm))
 }
 
 fn strings(bytes: &[u8]) -> Result<Vec<&[u8]>> {

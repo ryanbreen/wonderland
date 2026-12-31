@@ -29,6 +29,25 @@ fn put(out: &mut Vec<u8>, raw: &[u8]) {
         _ => {}
     }
 }
+/// The digits of whole groups. Each takes the same steps, many of them at once.
+fn digits<const N: usize, const M: usize>(raw: &[u8; N]) -> [u8; M] {
+    let mut out = [0; M];
+    for (to, [a, b, c]) in out.as_chunks_mut::<4>().0.iter_mut().zip(raw.as_chunks().0) {
+        *to = [
+            a >> 2,
+            (a << 4 | b >> 4) & 63,
+            (b << 2 | c >> 6) & 63,
+            c & 63,
+        ];
+    }
+    out.map(|n: u8| {
+        let after = |last: u8, step: u8| if n > last { step } else { 0 };
+        // From letter to letter, to the figures, to the plus sign, and to the slash.
+        let more = after(25, 6).wrapping_sub(after(51, 75));
+        let more = more.wrapping_sub(after(61, 15)).wrapping_add(after(62, 3));
+        (n + b'A').wrapping_add(more)
+    })
+}
 impl Encoder {
     pub fn new(lines: bool) -> Self {
         let rest = Vec::with_capacity(LINE);
@@ -53,7 +72,11 @@ impl Encoder {
             self.rest.clear();
         }
         let (lines, rest) = raw.as_chunks::<LINE>();
-        lines.iter().for_each(|own| self.line(out, own));
+        for own in lines {
+            let mut line = [b'\n'; WIDTH + 1];
+            line[..WIDTH].copy_from_slice(&digits::<LINE, WIDTH>(own));
+            out.extend(&line[..WIDTH + usize::from(self.lines)]);
+        }
         self.rest.extend(rest);
     }
     pub fn end(&mut self, out: &mut Vec<u8>) {

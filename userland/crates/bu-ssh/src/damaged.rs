@@ -1,13 +1,13 @@
 //! What a server sends, damaged, to each parser of it.
 use super::{
     cipher::Cipher,
-    fixture::{inside, known_key, serve, Node, Site},
+    fixture::{inside, known_key, line, serve, Node, Site},
     host::{self, Kind},
     kex::Lists,
     scp, sftp,
     transport::Transport,
     wire::Put,
-    Key, Login, Offer, Result, Unproven,
+    Key, Line, Login, Offer, Stream, Unproven,
 };
 use bu_damage::run;
 use std::{
@@ -31,8 +31,19 @@ impl Write for Script<'_> {
         Ok(())
     }
 }
+impl Stream for Script<'_> {
+    fn read_now(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.read(out)
+    }
+    fn write_now(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.write(data)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 /// A stream that keeps what came.
-struct Kept<'a>(UnixStream, &'a mut Vec<u8>);
+struct Kept<'a>(Line, &'a mut Vec<u8>);
 impl Read for Kept<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let count = self.0.read(out)?;
@@ -46,6 +57,19 @@ impl Write for Kept<'_> {
     }
     fn flush(&mut self) -> io::Result<()> {
         self.0.flush()
+    }
+}
+impl Stream for Kept<'_> {
+    fn read_now(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let count = self.0.read_now(out)?;
+        self.1.extend(&out[..count]);
+        Ok(count)
+    }
+    fn write_now(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.write_now(data)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        self.0.either()
     }
 }
 
@@ -76,7 +100,7 @@ fn packets(mut parts: &[u8]) -> Vec<u8> {
     out
 }
 
-fn list<S: Read + Write>(stream: S) -> std::result::Result<(), sftp::Error> {
+fn list<S: Stream>(stream: S) -> std::result::Result<(), sftp::Error> {
     let mut login = Login::new(Transport::new(stream, Offer::default()));
     login.begin(b"user")?;
     login.password(b"wrong")?;
@@ -101,7 +125,7 @@ fn list<S: Read + Write>(stream: S) -> std::result::Result<(), sftp::Error> {
     sftp.bye();
     Ok(())
 }
-fn copy<S: Read + Write>(stream: S) -> std::result::Result<(), scp::Failed> {
+fn copy<S: Stream>(stream: S) -> std::result::Result<(), scp::Failed> {
     let mut login = Login::new(Transport::new(stream, Offer::default()));
     login.begin(b"user")?;
     login.password(b"secret")?;
@@ -126,9 +150,10 @@ fn site() -> Site {
 /// What the server of the fixture sends in the clear while a client does this.
 fn sent(client: impl FnOnce(Kept)) -> Vec<u8> {
     let (own, theirs) = UnixStream::pair().unwrap();
+    let own = line(own);
     let mut all = Vec::new();
     let server = thread::spawn(move || {
-        let mut line = Transport::new(theirs, Offer::default());
+        let mut line = Transport::new(line(theirs), Offer::default());
         line.serves = true;
         let _ = inside(line, &site());
     });
@@ -159,6 +184,7 @@ fn damaged_exchanges() {
     let recorded = |offer: Offer| {
         let mut all = Vec::new();
         let (own, theirs) = UnixStream::pair().unwrap();
+        let own = line(own);
         let server = thread::spawn(move || serve(theirs, &site()));
         drop(Unproven::open(Kept(own, &mut all), offer).unwrap());
         let _ = server.join();
@@ -206,7 +232,7 @@ fn damaged_keys_of_hosts() {
         good.extend(key.sign(algorithm, b"text").unwrap());
         run("SSH keys", count, 1 << 18, &[good], |bytes| {
             let mut fields = super::wire::Fields(bytes);
-            let checked: Result<()> = fields
+            let checked = fields
                 .string()
                 .and_then(|key| host::check(key, algorithm.as_bytes(), b"text", fields.0));
             let _ = checked;

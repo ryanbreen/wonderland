@@ -10,6 +10,7 @@ use crate::{
 use bu_ssh::{
     config::shown,
     wire::{Fields, Put},
+    Agent, Bond,
 };
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
@@ -388,6 +389,27 @@ pub fn local(path: &Path) -> Result<OwnedFd, String> {
     });
     made.map_err(|error| error_text(&error))
 }
+
+/// The same for an agent, which gets to know the server that asks it.
+pub fn agent(path: &Path, bond: Option<Bond>) -> Result<OwnedFd, String> {
+    let socket = UnixStream::connect(path).map_err(|error| error_text(&error))?;
+    let mut agent = Agent(socket);
+    if let Some(bond) = bond {
+        // An agent answers this at once. One that does not is no reason to wait for long.
+        let patience = |agent: &Agent<UnixStream>, time| agent.0.set_read_timeout(time);
+        patience(&agent, Some(PATIENCE)).map_err(|error| error_text(&error))?;
+        match bond.show(&mut agent, true) {
+            Ok(true) => log::debug("client_request_agent: bound agent to hostkey"),
+            Ok(false) => log::debug("client_request_agent: the agent takes no key of a server"),
+            Err(why) => return Err(why.to_string()),
+        }
+        patience(&agent, None).map_err(|error| error_text(&error))?;
+    }
+    let made = agent.0.set_nonblocking(true).map(|()| agent.0.into());
+    made.map_err(|error| error_text(&error))
+}
+/// How long an agent can take to look at a server.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Whether a read has something to give now, or an end.
 pub fn readable(fd: BorrowedFd<'_>) -> bool {
