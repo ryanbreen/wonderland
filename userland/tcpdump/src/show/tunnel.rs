@@ -1,5 +1,6 @@
 //! Packets inside of other packets: GRE (RFC 2784, RFC 2890, and RFC 2637), VXLAN (RFC 7348),
-//! ESP in UDP (RFC 3948), and PPP with what sets it up (RFC 1661, RFC 2516, and IEEE 802.1X).
+//! Geneve (RFC 8926), ESP in UDP (RFC 3948), and PPP with what sets it up (RFC 1661, RFC 2516,
+//! and IEEE 802.1X).
 use super::*;
 
 const GRE_FLAGS: &[(u32, &str)] = &[
@@ -9,6 +10,17 @@ const GRE_FLAGS: &[(u32, &str)] = &[
     (0x1000, "sequence# present"),
     (0x0800, "source routing present"),
     (0x0080, "ack present"),
+];
+
+const GENEVE_FLAGS: [(u8, &str); 8] = [
+    (0x80, "O"),
+    (0x40, "C"),
+    (0x20, "R1"),
+    (0x10, "R2"),
+    (0x08, "R3"),
+    (0x04, "R4"),
+    (0x02, "R5"),
+    (0x01, "R6"),
 ];
 
 impl Show {
@@ -116,6 +128,104 @@ impl Show {
         self.ethernet(p.skip(8)).map(|_| ())
     }
 
+    pub(super) fn geneve(&mut self, p: Part<'_>) -> Done {
+        self.proto = "geneve";
+        self.o.s("Geneve");
+        if p.len < 8 {
+            say!(self, " [length {} < 8]", p.len);
+            return self.invalid();
+        }
+        let (first, flags) = (p.u8(0)?, p.u8(1)?);
+        if first >> 6 != 0 {
+            say!(self, " ERROR: unknown-version {}", first >> 6);
+            return Ok(());
+        }
+        let protocol = p.u16(2)?;
+        self.o.s(", Flags [");
+        for (bit, name) in GENEVE_FLAGS {
+            if flags & bit != 0 {
+                self.o.s(name);
+            }
+        }
+        self.o.s(if flags == 0 { "none]" } else { "]" });
+        say!(self, ", vni 0x{:x}", p.u24(4)?);
+        if p.u8(7)? != 0 {
+            say!(self, ", rsvd 0x{:x}", p.u8(7)?);
+        }
+        if self.opt.ether {
+            let name = name_of(names::ETHERTYPES, protocol.into()).unwrap_or("unknown");
+            say!(self, ", proto {name} (0x{protocol:04x})");
+        }
+        let size = usize::from(first & 63) * 4;
+        let rest = p.skip(8);
+        if size > rest.len {
+            say!(self, " truncated-geneve - {} bytes missing", size - rest.len);
+            return Ok(());
+        }
+        let verbose = self.opt.verbose > 0;
+        if size > 0 {
+            self.o.s(", options [");
+            if verbose {
+                self.geneve_options(rest.limit(size))?;
+            } else {
+                say!(self, "{size} bytes");
+            }
+            self.o.c(b']');
+        }
+        self.o.s(if verbose { "\n\t" } else { ": " });
+        let inner = rest.skip(size);
+        if protocol == 0x6558 {
+            return self.ethernet(inner).map(|_| ());
+        }
+        if !self.ethertype(protocol, inner)? {
+            say!(self, "geneve-proto-0x{protocol:x}");
+        }
+        Ok(())
+    }
+    fn geneve_options(&mut self, p: Part<'_>) -> Done {
+        const CLASSES: &[(u32, &str)] = &[
+            (0x100, "Linux"),
+            (0x101, "Open vSwitch"),
+            (0x102, "Open Virtual Networking (OVN)"),
+            (0x103, "In-band Network Telemetry (INT)"),
+            (0x104, "VMware"),
+        ];
+        let mut rest = p;
+        while rest.len > 0 {
+            if rest.len < p.len {
+                self.o.s(", ");
+            }
+            let (class, kind, size) = (rest.u16(0)?, rest.u8(2)?, rest.u8(3)?);
+            self.o.s("class ");
+            self.o.s(match class {
+                0..=0xff => "Standard",
+                0xfff0.. => "Experimental",
+                _ => name_of(CLASSES, class.into()).unwrap_or("Unknown"),
+            });
+            say!(self, " (0x{class:x}) type 0x{kind:x}");
+            if kind & 0x80 != 0 {
+                self.o.s("(C)");
+            }
+            let size = 4 + usize::from(size & 31) * 4;
+            say!(self, " len {size}");
+            if size > rest.len {
+                self.o.s(" [bad length]");
+                break;
+            }
+            if self.opt.verbose > 1 && size > 4 {
+                self.o.s(" data");
+                for word in rest.get(4, size - 4)?.chunks(4) {
+                    self.o.c(b' ');
+                    for byte in word {
+                        self.o.hex2(*byte);
+                    }
+                }
+            }
+            rest = rest.skip(size);
+        }
+        Ok(())
+    }
+
     /// What port 4500 carries through a translator of addresses.
     pub(super) fn esp_in_udp(&mut self, p: Part<'_>, h: &ip::Hosts) -> Done {
         self.proto = "isakmp";
@@ -124,8 +234,8 @@ impl Show {
             return Ok(());
         }
         if p.u32(0)? == 0 {
-            self.o.s("NONESP-encap: isakmp");
-            return Ok(());
+            self.o.s("NONESP-encap: ");
+            return self.isakmp(p.skip(4), h);
         }
         self.o.s("UDP-encap: ");
         self.esp(p, h, 0)

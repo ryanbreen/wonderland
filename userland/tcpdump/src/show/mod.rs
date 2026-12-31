@@ -9,6 +9,7 @@ mod dns;
 mod esp;
 mod icmp;
 mod ip;
+mod isakmp;
 mod lan;
 mod link;
 mod names;
@@ -16,10 +17,12 @@ mod negotiate;
 mod neighbor;
 mod ospf;
 mod radius;
+mod resp;
 mod route;
 mod sctp;
 mod snmp;
 mod stamp;
+mod telnet;
 mod transport;
 mod tunnel;
 mod wifi;
@@ -176,6 +179,8 @@ pub struct Show {
     stamp: Stamp,
     lookup: Lookup,
     talks: HashMap<Talk, (u32, u32)>,
+    /// Who began an exchange of keys, by the cookie that it chose.
+    begun: HashMap<[u8; 8], ip::Address>,
     calls: app::Calls,
     keys: Keys,
     /// Why no other packet can be shown: the status of the program, and what it says.
@@ -202,6 +207,7 @@ impl Show {
             stamp,
             lookup,
             talks: HashMap::new(),
+            begun: HashMap::new(),
             calls: app::Calls::default(),
             keys,
             fatal: None,

@@ -7,7 +7,6 @@ use super::{
 const FIN: u8 = 1;
 const SYN: u8 = 2;
 const RST: u8 = 4;
-const PSH: u8 = 8;
 const ACK: u8 = 16;
 const URG: u8 = 32;
 /// The most connections whose first numbers are remembered.
@@ -122,7 +121,7 @@ impl Show {
                 }
             }
         }
-        if length > 0 || flags & (SYN | FIN | RST | PSH) != 0 {
+        if length > 0 || flags & (SYN | FIN | RST) != 0 || self.opt.verbose > 1 {
             self.o.s(", seq ");
             self.o.dec(seq);
             if length > 0 {
@@ -193,8 +192,14 @@ impl Show {
         if has(53) {
             return self.dns_over_tcp(p);
         }
+        if has(23) {
+            return self.telnet(p);
+        }
         if has(179) {
             return self.bgp(p);
+        }
+        if has(6379) {
+            return self.resp(p);
         }
         if has(2049) {
             return self.nfs_over_tcp(p, if to == 2049 { from } else { to });
@@ -651,8 +656,12 @@ impl Show {
             self.radius(p)?;
         } else if has(4789) {
             self.vxlan(p, "VXLAN")?;
+        } else if to == 6081 {
+            self.geneve(p)?;
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
+        } else if has(500) {
+            self.isakmp(p, h)?;
         } else if has(4500) {
             self.esp_in_udp(p, h)?;
         } else if has(88) || has(750) {

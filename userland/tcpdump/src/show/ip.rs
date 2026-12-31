@@ -10,7 +10,7 @@ pub(super) struct Hosts {
     pub last: Address,
     pub fragment: bool,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Address {
     Four([u8; 4]),
     Six([u8; 16]),
