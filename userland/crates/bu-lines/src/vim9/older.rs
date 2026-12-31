@@ -1,0 +1,92 @@
+//! What the older language sees of the names of a script of this one: Vim's reference manual,
+//! vim9.txt, vim9-access-modes and :import.
+use super::{
+    code::Def,
+    scopes::{Entry, Hold, Import},
+    types::{Fit, Type},
+};
+use crate::{
+    functions::WHOLE,
+    value::{Dict, Value},
+    Editor, Result,
+};
+use std::rc::Rc;
+
+impl Editor {
+    /// The value of a variable that has the name `s:name` or `file#name`, if a script of this
+    /// language has it. An imported script is a dictionary of what it exports.
+    pub(crate) fn value_of_new(&self, name: &[u8]) -> Option<Value> {
+        if self.nine.scripts.is_empty() {
+            return None;
+        }
+        if let Some(own) = name.strip_prefix(b"s:") {
+            let scope = self.nine.scripts.get(&self.script)?;
+            let entry = scope.names.borrow().get(own).cloned();
+            return match entry? {
+                Entry::Var(var) if scope.new => Some(var.value()),
+                Entry::Import(import) => self.exports_of(&import),
+                Entry::Class(class, _) => Some(Value::Class(Some(class))),
+                _ => None,
+            };
+        }
+        if name.contains(&b'#') {
+            return self.exported_slot(name).map(|slot| slot.borrow().clone());
+        }
+        None
+    }
+    fn exports_of(&self, import: &Import) -> Option<Value> {
+        let scope = self.nine.scripts.get(&import.script.get())?;
+        let mut all = std::collections::BTreeMap::new();
+        for (name, entry) in scope.names.borrow().iter() {
+            let value = match entry {
+                Entry::Var(var) if var.exported.get() => var.value(),
+                Entry::Function(def) if def.exported.get() => as_value(def),
+                Entry::Class(class, true) => Value::Class(Some(class.clone())),
+                _ => continue,
+            };
+            all.insert(name.clone(), value);
+        }
+        Some(Value::Dict(Dict::new(all)))
+    }
+    /// Give such a variable a value, or only find out whether it can have it.
+    pub(crate) fn set_of_new(
+        &mut self,
+        name: &[u8],
+        value: &Value,
+        writes: bool,
+    ) -> Option<Result<()>> {
+        if self.nine.scripts.is_empty() {
+            return None;
+        }
+        if let Some(own) = name.strip_prefix(b"s:") {
+            let var = self.script_slot(self.script, own)?;
+            if var.hold.get() != Hold::Free {
+                return Some(Err(self.blame(own, "E46: Cannot change read-only variable")));
+            }
+            let kind = var.kind.borrow().clone();
+            if let Err(error) = self.fits_type(&kind, value) {
+                return Some(Err(error));
+            }
+            if writes {
+                drop(var.slot.replace(value.clone()));
+            }
+            return Some(Ok(()));
+        }
+        let slot = self.exported_slot(name).filter(|_| name.contains(&b'#'))?;
+        if writes {
+            drop(slot.replace(value.clone()));
+        }
+        Some(Ok(()))
+    }
+    fn fits_type(&mut self, kind: &Type, value: &Value) -> Result<()> {
+        if kind.is_open() || kind.admits(value) && kind.takes(&Type::of(value)) != Fit::No {
+            return Ok(());
+        }
+        let text = super::expressions::mismatch(kind, &Type::of(value), 0);
+        self.detail = text.into_bytes();
+        Err(WHOLE)
+    }
+}
+fn as_value(def: &Rc<Def>) -> Value {
+    super::value_of(def, Rc::default(), None)
+}

@@ -404,7 +404,10 @@ impl Editor {
             });
             self.own_variables.remove(&b"lnum"[..]);
             self.folding = None;
-            return changed | self.folds_here().settle(&rows, false, &|_, _| Level::default());
+            return changed
+                | self
+                    .folds_here()
+                    .settle(&rows, false, &|_, _| Level::default());
         }
         let window = self.window_id;
         let mut folds = std::mem::replace(
@@ -621,7 +624,11 @@ impl Editor {
                     self.enable_folds();
                 }
                 // Measured: with zO all that a closed fold hides is open, not only its first line.
-                let rows = if key == b'O' { self.whole_folds(rows) } else { rows };
+                let rows = if key == b'O' {
+                    self.whole_folds(rows)
+                } else {
+                    rows
+                };
                 return self.turn_folds(rows, turn, key < b'a', count);
             }
             b'a' | b'A' => {
@@ -896,10 +903,7 @@ impl Editor {
                 break;
             };
             start += fold.top;
-            if self
-                .shut(row)
-                .is_some_and(|closed| closed.rows.0 == start)
-            {
+            if self.shut(row).is_some_and(|closed| closed.rows.0 == start) {
                 break;
             }
             list = &fold.inner;
@@ -909,9 +913,7 @@ impl Editor {
     /// Where [z goes, the start of the open fold that a line is in, or ]z, its end.
     pub fn fold_edge(&self, row: usize, end: bool) -> Option<usize> {
         let folds = self.folds()?;
-        let closed = self
-            .shut(row)
-            .map_or(usize::MAX, |closed| closed.level - 1);
+        let closed = self.shut(row).map_or(usize::MAX, |closed| closed.level - 1);
         let mut found = None;
         for (start, fold) in folds.around(row - 1).take(closed) {
             let edge = if end { start + fold.len } else { start + 1 };
@@ -1043,7 +1045,11 @@ impl Editor {
             let level = self.folds().zip(row.checked_sub(1)).map(|(folds, row)| {
                 let level = folds.levels[row];
                 let open = level.said == Said::Either && read.contains(&row);
-                if open { -1 } else { level.level.into() }
+                if open {
+                    -1
+                } else {
+                    level.level.into()
+                }
             });
             return Ok(Value::Number(level.unwrap_or(0)));
         }

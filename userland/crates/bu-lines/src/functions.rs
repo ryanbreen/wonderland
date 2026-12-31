@@ -9,7 +9,10 @@ use super::{
     interrupt::{self, INTERRUPTED},
     script::{Thrown, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{between, counted, list_key, Callee, Change, Dict, Shared, Special, Value, FIXED},
+    value::{
+        between, counted, list_key, Callee, Change, Dict, List, Shared, Special, Value, FIXED,
+    },
+    vim9::Closure,
     Editor, Input, Result,
 };
 use std::{
@@ -55,13 +58,13 @@ pub(crate) const STAYS: &str = "E131: Cannot delete function";
 pub(crate) const OUTSIDE_FUNCTION: &str = "E461: Illegal variable name:";
 const READ_ONLY: &str = "E46: Cannot change read-only variable";
 const VARIABLE_CAPITAL: &str = "E704: Funcref variable name must start with a capital:";
-const NO_SLICE: &str = "E719: Cannot slice a Dictionary";
-const NOT_A_LIST: &str = "E709: [:] requires a List or Blob value";
+pub(crate) const NO_SLICE: &str = "E719: Cannot slice a Dictionary";
+pub(crate) const NOT_A_LIST: &str = "E709: [:] requires a List or Blob value";
 const MORE_ITEMS: &str = "E710: List value has more items than targets";
 const FEWER_ITEMS: &str = "E711: List value does not have enough items";
 /// How deep functions call each other at most, whatever the option maxfuncdepth says: there is
 /// no more room for them.
-const DEEPEST: usize = 1000;
+pub(crate) const DEEPEST: usize = 1000;
 
 /// How many items a slice from a place to another one has, also those that are not there yet.
 fn places(start: usize, to: i64, length: usize) -> usize {
@@ -93,6 +96,8 @@ pub(crate) struct Param {
 pub(crate) enum Body {
     Lines(Rc<Lines>),
     Expression(Vec<u8>),
+    /// One of Vim9 script.
+    Nine(Rc<Closure>),
 }
 
 #[derive(Clone, Debug)]
@@ -193,6 +198,17 @@ pub(crate) struct Frame {
     deferred: RefCell<Vec<Deferred>>,
 }
 impl Frame {
+    /// That of a function that has no variables here.
+    pub(crate) fn none() -> Rc<Self> {
+        Rc::new(Self {
+            locals: no_variables(),
+            args: OnceCell::new(),
+            rest: RefCell::default(),
+            lines: (0, 0),
+            outer: None,
+            deferred: RefCell::default(),
+        })
+    }
     /// Give the variables away, and return the frame around it if nothing else has that.
     pub(crate) fn end(self, to: &mut Vec<Value>) -> Option<Self> {
         to.push(Value::Dict(self.locals));
@@ -280,7 +296,10 @@ impl Editor {
             [b's', b':', rest @ ..] => rest,
             _ if own_script(name) && name[1..4].eq_ignore_ascii_case(b"sid") => &name[5..],
             _ if own_script(name) => return [b"<SNR>", &name[5..]].concat(),
-            _ => return name.strip_prefix(b"g:").unwrap_or(name).to_vec(),
+            _ => {
+                let own = self.own_function(name);
+                return own.unwrap_or_else(|| name.strip_prefix(b"g:").unwrap_or(name).to_vec());
+            }
         };
         [format!("<SNR>{}_", self.script).as_bytes(), own].concat()
     }
@@ -392,6 +411,9 @@ impl Editor {
         let changes = || Number(self.change_tick());
         if name == CHANGES {
             return Some(changes());
+        }
+        if let Some(value) = self.value_of_new(name) {
+            return Some(value);
         }
         let (scope, rest) = self.place_of_variable(name)?;
         if rest.is_empty() {
@@ -511,6 +533,9 @@ impl Editor {
             if !free && self.functions.contains_key(plain) && !self.has_variable(name) {
                 return Err(self.blame(name, FUNCTION_THERE));
             }
+        }
+        if let Some(result) = self.set_of_new(name, &value, turn == Turn::Writes) {
+            return result;
         }
         let Some((scope, rest)) = self.place_of_variable(name) else {
             return Err(self.blame(name, OUTSIDE_FUNCTION));
@@ -787,7 +812,11 @@ impl Editor {
             (Step::Item(key), Value::Dict(dict)) => {
                 let key = key.text()?;
                 let there = dict.items.borrow().contains_key(&key);
-                let change = if there { Change::Key(&key) } else { Change::Items };
+                let change = if there {
+                    Change::Key(&key)
+                } else {
+                    Change::Items
+                };
                 if dict.allows(change).is_err() {
                     self.is_free(target, dict, &key)?;
                     return Err(locked(self));
@@ -940,14 +969,27 @@ impl Editor {
         (from, to): (i64, Option<i64>),
         value: &Value,
         turn: Turn,
-        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
+        change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
     ) -> Result<()> {
         let holder = self.holder(target)?;
-        let list = match &holder {
-            Value::List(list) if target.dots.last() == Some(&None) => list,
-            Value::Dict(_) => return Err(NO_SLICE),
-            _ => return Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
-        };
+        match &holder {
+            Value::List(list) if target.dots.last() == Some(&None) => {
+                self.change_places(list, (from, to), value, turn, &target.text, change)
+            }
+            Value::Dict(_) => Err(NO_SLICE),
+            _ => Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
+        }
+    }
+    /// The same with the list at hand. An error names it as `about`.
+    pub(crate) fn change_places(
+        &mut self,
+        list: &Rc<List>,
+        (from, to): (i64, Option<i64>),
+        value: &Value,
+        turn: Turn,
+        about: &[u8],
+        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
+    ) -> Result<()> {
         let Value::List(new) = value else {
             return Err(NOT_A_LIST);
         };
@@ -966,7 +1008,7 @@ impl Editor {
             let old = list.items.borrow().get(at).cloned();
             let place = old.as_ref().map_or(Change::Growth, |_| Change::At(at));
             if let Err(error) = list.allows(place) {
-                return Err(self.blame(&target.text, error));
+                return Err(self.blame(about, error));
             }
             all.push(change(self, old.unwrap_or(Value::Number(0)), with)?);
         }
@@ -1103,6 +1145,15 @@ impl Editor {
         lines: (usize, usize),
         out: &mut dyn Write,
     ) -> Result<Value> {
+        if let Body::Nine(closure) = &function.body {
+            return self.run_closure(closure, given, out);
+        }
+        if self.speaks_new() {
+            let before = self.speak(None);
+            let result = self.run_over(function, given, own, lines, out);
+            self.speak(before);
+            return result;
+        }
         if given.len() > MOST {
             return Err(self.blame(&function.name, "E740: Too many arguments for function"));
         }
@@ -1174,6 +1225,7 @@ impl Editor {
             result = match &function.body {
                 Body::Expression(body) => self.whole_value(body, out),
                 Body::Lines(body) => self.run_body(function, body, out),
+                Body::Nine(_) => Ok(Number(0)),
             };
         }
         if !frame.deferred.borrow().is_empty() {
@@ -1719,6 +1771,10 @@ impl Editor {
         }
         Ok(Value::Function(Rc::new(callee)))
     }
+    /// Whether v: has a name, also while that has no value.
+    pub(crate) fn is_own_variable(&self, name: &[u8]) -> bool {
+        self.own_variable(name).is_some() || own_names().any(|own| own.as_bytes() == name)
+    }
     /// The value of v: with a name, if there is one.
     fn own_variable(&self, name: &[u8]) -> Option<Value> {
         use super::script;
@@ -1808,7 +1864,7 @@ impl Editor {
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
         let muted = self.muted.is_some_and(|tries| self.trying <= tries);
         let ends = match error {
-            THROWN | super::REFUSED => true,
+            THROWN | super::REFUSED | super::vim9::ALREADY => true,
             // A script gets the first Ctrl-C. The next one ends it, whatever it catches.
             INTERRUPTED if self.trying > 0 && !muted && !self.interrupted => {
                 self.interrupted = interrupt::take();

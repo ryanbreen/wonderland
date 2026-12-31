@@ -5,9 +5,7 @@ use super::{
     commands::trimmed,
     ends,
     expression::{after_blanks, is_name, Step, Target},
-    functions::{
-        defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT,
-    },
+    functions::{defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT},
     more, read_line, seen,
     startup::Source,
     value::{fits, List, Special, Value},
@@ -407,6 +405,9 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Option<Result<()>> {
+        if let Some(result) = self.scripted_new(line, next, input, out) {
+            return Some(result);
+        }
         let is_blank = |b: &&u8| matches!(b, b':' | b' ' | b'\t');
         let whole = line;
         let line = &line[line.iter().take_while(is_blank).count()..];
@@ -616,7 +617,7 @@ impl Editor {
         end.map(|at| &line[at + 1..])
     }
     /// The lines after the one that runs, each with its number from there.
-    fn following<'x, 'i>(
+    pub(crate) fn following<'x, 'i>(
         &self,
         input: &'x mut Input<'i>,
     ) -> impl FnMut() -> Option<(usize, Vec<u8>)> + use<'x, 'i> {
@@ -768,16 +769,7 @@ impl Editor {
             }
             Word::Throw => {
                 let text = self.last_value(args, next, out)?.text()?;
-                if matches!(text.strip_prefix(b"Vim"), Some([] | [b'(' | b':', ..])) {
-                    return Err("E608: Cannot :throw exceptions with 'Vim' prefix");
-                }
-                self.thrown = Some(Thrown {
-                    text,
-                    place: self.throw_place(),
-                    chain: self.chain(),
-                    error: None,
-                });
-                return Err(THROWN);
+                return Err(self.throw_text(text));
             }
             Word::Finish => {
                 if self.sources.last().is_none_or(|source| source.function) {
@@ -1701,6 +1693,42 @@ impl Editor {
                 Ok(())
             }
         }
+    }
+    /// What :throw does with a text.
+    pub(crate) fn throw_text(&mut self, text: Vec<u8>) -> &'static str {
+        if matches!(text.strip_prefix(b"Vim"), Some([] | [b'(' | b':', ..])) {
+            return "E608: Cannot :throw exceptions with 'Vim' prefix";
+        }
+        self.thrown = Some(Thrown {
+            text,
+            place: self.throw_place(),
+            chain: self.chain(),
+            error: None,
+        });
+        THROWN
+    }
+    /// Give a value to what a script of Vim9 names as the older language does: an option, a
+    /// register, or a variable of the environment.
+    pub(crate) fn give_new(&mut self, name: &[u8], sign: &[u8], value: Value) -> Result<()> {
+        let place = self.name_at(&mut &name[..], &mut std::io::sink())?;
+        self.give_one(&place, sign, value, false, Turn::Writes)
+    }
+    /// Give the items of a list to places of another one.
+    pub(crate) fn put_items(
+        &mut self,
+        holder: Value,
+        from: i64,
+        to: Option<i64>,
+        value: Value,
+    ) -> Result<()> {
+        let Value::List(list) = &holder else {
+            return Err(match holder {
+                Value::Dict(_) => super::functions::NO_SLICE,
+                _ => super::functions::NOT_A_LIST,
+            });
+        };
+        let new = |_: &mut Self, _, new: &Value| Ok(Made::New(new.clone()));
+        self.change_places(list, (from, to), &value, Turn::Writes, b"", new)
     }
     /// :let and :const: Vim's reference manual, :let-=.
     fn assign<'a>(

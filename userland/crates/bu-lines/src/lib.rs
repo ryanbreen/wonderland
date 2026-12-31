@@ -74,19 +74,20 @@ pub mod status;
 mod substitute;
 mod syntax;
 pub use syntax::Span;
-mod tabs;
-mod tags;
 #[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod stored_tests;
+mod tabs;
+mod tags;
+#[cfg(test)]
+mod tests;
 mod texts;
 mod timers;
 mod typed;
 mod undofile;
 mod value;
+mod vim9;
 mod windowing;
 mod windows;
 
@@ -101,7 +102,6 @@ pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
-pub use recovery::{save_at_panic, Copied};
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -116,6 +116,7 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
@@ -361,6 +362,8 @@ pub struct Editor {
     functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
     numbered_functions: usize,
     lambdas: usize,
+    /// What Vim9 script has.
+    nine: vim9::Nine,
     /// How many times :sandbox is around the command that runs.
     sandboxes: usize,
     /// The code that options got from scripts of the sandbox, each with its option.

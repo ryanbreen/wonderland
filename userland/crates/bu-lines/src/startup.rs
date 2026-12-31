@@ -8,7 +8,9 @@ use super::{
     recovery,
     redirect::Written,
     script::{ends_there, heredoc, marker_of, Branch, Thrown, SAID, THROWN},
-    seen, Editor, Input, Result, REFUSED, WRITE,
+    seen,
+    vim9::ALREADY,
+    Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
     env,
@@ -393,6 +395,7 @@ impl Editor {
             None => 0,
         };
         let script = std::mem::replace(&mut self.script, script);
+        let new = self.speak(None);
         self.readings += 1;
         let reading = std::mem::replace(&mut self.reading, self.readings);
         let branches = std::mem::take(&mut self.branches);
@@ -428,6 +431,7 @@ impl Editor {
             }
         }
         // However it ended, what comes next is not in this file.
+        self.speak(new);
         self.sources.pop();
         (self.script, self.reading) = (script, reading);
         (self.branches, self.frames) = (branches, frames);
@@ -613,6 +617,9 @@ impl Editor {
     /// What :silent! does with an error. Measured: an exception that nothing caught is said, and
     /// what comes after the command runs.
     pub(crate) fn pass_over(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         let thrown = error == THROWN && self.thrown.is_some();
         let mut text = self.explain(error);
         if thrown {
@@ -625,6 +632,9 @@ impl Editor {
 
     /// Say what is wrong with the line of a file that runs, or keep it for the screen.
     pub(crate) fn wrong_line(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         if self.muted.is_some() {
             return self.pass_over(error, out);
         }
@@ -676,6 +686,9 @@ impl Editor {
     /// Say what is wrong with a command that others come after, and where it is in a file
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         if error == THROWN && self.ask {
             match self.report_thrown(out) {
                 Err(THROWN) => {}
@@ -736,15 +749,11 @@ impl Editor {
                 Some(_) => "command line..",
                 None => "",
             };
-            lines.push(
-                [
-                    b"Error detected while processing ",
-                    start.as_bytes(),
-                    &place,
-                    b":",
-                ]
-                .concat(),
-            );
+            let what = match self.nine.compiling {
+                true => &b"Error detected while compiling "[..],
+                false => b"Error detected while processing ",
+            };
+            lines.push([what, start.as_bytes(), &place, b":"].concat());
         }
         // The commands of an event have no lines.
         if line > 0 && known.is_none_or(|(_, old)| *old != line) {

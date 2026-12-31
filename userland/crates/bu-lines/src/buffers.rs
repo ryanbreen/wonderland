@@ -2167,7 +2167,14 @@ impl Editor {
                 None => Ok(()),
             });
             let mut nothing = std::io::empty();
-            editor.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)
+            editor.settle_window(
+                from,
+                made,
+                result,
+                None,
+                &mut Input::typed(&mut nothing),
+                out,
+            )
         })
     }
     /// Run the first command in a new window, which goes away again if its file could not
@@ -2425,7 +2432,9 @@ impl Editor {
         let others = others.filter(|other| other.is_modified() && like(&other.recovery));
         let own = self.buffer.modified() && like(&self.recovery);
         let own = own.then_some(self.number);
-        own.into_iter().chain(others.map(|other| other.number)).collect()
+        own.into_iter()
+            .chain(others.map(|other| other.number))
+            .collect()
     }
     /// Whether any file has unsaved text.
     pub fn any_modified(&self) -> bool {

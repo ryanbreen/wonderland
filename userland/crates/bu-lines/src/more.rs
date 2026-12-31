@@ -159,6 +159,8 @@ pub(crate) enum More {
     Help(Help),
     /// Refused, with the reason.
     Refused(&'static str),
+    /// A command of Vim9 script, with what is wrong with it outside of that.
+    Newer(&'static str),
 }
 
 /// The commands of the colors.
@@ -173,9 +175,8 @@ pub(crate) enum Colors {
 }
 
 pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
-/// The newer script language, and a file that is in it.
-pub(crate) const VIM9: &str = "Vim9 script is not here";
-const VIM9_FILE: &str = "Vim9 script is not here: nothing more of this file runs";
+const NEWER_COMMAND: &str = "E476: Invalid command:";
+const NEWER_CLASS: &str = "E1316: Class can only be defined in Vim9 script";
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
@@ -405,9 +406,50 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
     ("defer", 4, More::Scripted),
-    ("def", 3, More::Refused(VIM9)),
-    ("vim9cmd", 4, More::Refused(VIM9)),
-    ("vim9script", 5, More::Refused(VIM9_FILE)),
+    ("def", 3, More::Newer(NEWER_COMMAND)),
+    (
+        "enddef",
+        6,
+        More::Newer("E193: :enddef not inside a function"),
+    ),
+    ("defcompile", 4, More::Newer(NEWER_COMMAND)),
+    ("disassemble", 3, More::Newer(NEWER_COMMAND)),
+    ("vim9cmd", 4, More::Newer(NEWER_COMMAND)),
+    ("vim9script", 5, More::Newer(NEWER_COMMAND)),
+    ("import", 3, More::Newer(NEWER_COMMAND)),
+    (
+        "export",
+        3,
+        More::Newer("E1042: Export can only be used in vim9script"),
+    ),
+    ("class", 5, More::Newer(NEWER_CLASS)),
+    ("abstract", 3, More::Newer(NEWER_CLASS)),
+    (
+        "interface",
+        4,
+        More::Newer("E1342: Interface can only be defined in Vim9 script"),
+    ),
+    (
+        "enum",
+        4,
+        More::Newer("E1414: Enum can only be defined in Vim9 script"),
+    ),
+    (
+        "type",
+        2,
+        More::Newer("E1393: Type can only be defined in Vim9 script"),
+    ),
+    (
+        "var",
+        3,
+        More::Newer("E1124: \":var\" cannot be used in legacy Vim script"),
+    ),
+    ("public", 3, More::Newer(NEWER_COMMAND)),
+    ("static", 4, More::Newer(NEWER_COMMAND)),
+    ("this", 4, More::Newer(NEWER_COMMAND)),
+    ("endclass", 8, More::Newer(NEWER_COMMAND)),
+    ("endenum", 7, More::Newer(NEWER_COMMAND)),
+    ("endinterface", 12, More::Newer(NEWER_COMMAND)),
     ("setfiletype", 4, More::Events(Events::Type)),
     (
         "split",
@@ -541,7 +583,10 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     // python3 has a digit, and k takes the name of a mark without a blank.
     let n = if s.starts_with(b"py") || s.starts_with(b"vim9") {
         let n = n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count();
-        n + s[n..].iter().take_while(|b| b.is_ascii_alphabetic()).count()
+        n + s[n..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphabetic())
+            .count()
     } else {
         n
     };
@@ -1704,8 +1749,11 @@ impl Editor {
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}
-            More::Refused(why) => {
-                self.ended |= why == VIM9_FILE && !self.sources.is_empty();
+            More::Refused(why) => return Err(why),
+            More::Newer(why) => {
+                if why == NEWER_COMMAND {
+                    self.detail = args.to_vec();
+                }
                 return Err(why);
             }
         }

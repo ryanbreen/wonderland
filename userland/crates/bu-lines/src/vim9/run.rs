@@ -1,0 +1,2081 @@
+//! The machine that runs what `compile` made of a script. Its functions call each other without
+//! a look at any text.
+use super::{
+    builtins,
+    classes::First,
+    code::{Closure, Code, Def, Expr, Goal, Order, Part, Says, State, Step, Target, Try, What},
+    scopes::Scope,
+    types::Type,
+    Slot, ALREADY,
+};
+use crate::{
+    functions::{Frame, Function, WHOLE},
+    script::{full_name, SAID, THROWN},
+    startup::Source,
+    value::{between, blob, counted, still_wanted, Callee, Change, Dict, List, Special, Value},
+    Editor, Input, Result,
+};
+use std::{cell::RefCell, io, io::Write, rc::Rc};
+use Value::{Float, Number, Text};
+
+/// How often a loop looks whether it is still wanted.
+const OFTEN: usize = 1 << 10;
+const DEEP: &str = "E132: Function call depth is higher than 'maxfuncdepth'";
+const NO_ITEMS: &str = "E1062: Cannot index a Number";
+pub(super) const DIVIDED: &str = "E1154: Divide by zero";
+
+/// What comes after a command.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Flow {
+    Next,
+    Break,
+    Continue,
+    Return,
+}
+
+/// All that a function has while it runs. It waits here while the editor does a part of a
+/// command.
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    stack: Vec<Value>,
+    base: usize,
+    cells: Vec<Slot>,
+    cell_base: usize,
+    outer: Rc<[Slot]>,
+    given: Option<Value>,
+    deferred: Vec<(Value, Vec<Value>)>,
+    pub scope: Rc<Scope>,
+    /// Whether a command of a script runs, and not one of a function.
+    pub loose: bool,
+    /// The text of that command.
+    pub said: Vec<u8>,
+}
+/// The commands that a modifier is in front of, and what came of them.
+#[derive(Debug)]
+pub(crate) struct Parked {
+    held: Held,
+    steps: Rc<Vec<Step>>,
+    flow: Option<Flow>,
+}
+
+pub(super) struct Machine<'a> {
+    pub editor: &'a mut Editor,
+    pub out: &'a mut dyn Write,
+    pub own: Held,
+}
+
+/// A place whose value a command reads and then writes.
+enum Place {
+    Local(usize),
+    Slot(Slot),
+    Named(Vec<u8>),
+    Older(Vec<u8>),
+    Item(Rc<List>, usize),
+    Byte(Rc<crate::value::Blob>, usize),
+    Key(Rc<Dict>, Vec<u8>),
+    Field(Rc<super::Object>, usize),
+    Nowhere,
+}
+
+fn shown(text: &[u8]) -> String {
+    String::from_utf8_lossy(text).into_owned()
+}
+/// Whether a value is true where a script wants a truth.
+pub(super) fn truth(value: &Value) -> Result<bool> {
+    match value {
+        Value::Special(special) => Ok(*special == Special::True),
+        Number(n @ (0 | 1)) => Ok(*n == 1),
+        Number(_) => Err("E1023: Using a Number as a Bool:"),
+        Text(_) => Err("E1135: Using a String as a Bool:"),
+        other => other.number().map(|n| n != 0),
+    }
+}
+/// The sum, the product, and the like of two numbers.
+fn worked(sign: u8, a: i64, b: i64) -> Result<i64> {
+    Ok(match (sign, b) {
+        (b'+', _) => a.wrapping_add(b),
+        (b'-', _) => a.wrapping_sub(b),
+        (b'*', _) => a.wrapping_mul(b),
+        (b'/' | b'%', 0) => return Err(DIVIDED),
+        (b'/', -1) => a.saturating_neg(),
+        (b'/', _) => a.wrapping_div(b),
+        (b'%', _) => a.wrapping_rem(b),
+        (_, ..0) => return Err("E1283: Bitshift amount must be a positive number"),
+        (_, 64..) => 0,
+        (b'<', _) => ((a as u64) << b) as i64,
+        _ => ((a as u64) >> b) as i64,
+    })
+}
+/// The place of an item: one below 0 counts from the end.
+fn at(n: i64, length: usize) -> Option<usize> {
+    let at = usize::try_from(counted(n, length)).ok();
+    at.filter(|&at| at < length)
+}
+/// A constant that a script can change, such as a blob, is another one each time.
+fn again(value: &Value) -> Value {
+    match value {
+        Number(n) => Number(*n),
+        Value::List(_) | Value::Dict(_) | Value::Blob(_) => value.fresh(),
+        value => value.clone(),
+    }
+}
+
+impl<'a> Machine<'a> {
+    pub fn new(editor: &'a mut Editor, out: &'a mut dyn Write, own: Held) -> Self {
+        Self { editor, out, own }
+    }
+    /// One for the commands of a script.
+    pub fn loose(editor: &'a mut Editor, out: &'a mut dyn Write, scope: &Rc<Scope>) -> Self {
+        let own = Held {
+            loose: true,
+            scope: scope.clone(),
+            ..editor.nine.spare.pop().unwrap_or_default()
+        };
+        Self::new(editor, out, own)
+    }
+    fn fail<T>(&mut self, text: impl Into<String>) -> Result<T> {
+        self.editor.detail = text.into().into_bytes();
+        Err(WHOLE)
+    }
+    fn blame<T>(&mut self, about: &[u8], error: &'static str) -> Result<T> {
+        self.editor.detail = about.to_vec();
+        Err(error)
+    }
+    /// The number that a value is, and nothing else.
+    fn number_of(&mut self, value: &Value) -> Result<i64> {
+        match value {
+            Number(n) => Ok(*n),
+            Text(text) => {
+                let text = shown(text);
+                self.fail(format!("E1030: Using a String as a Number: \"{text}\""))
+            }
+            Value::Special(special) if special.is_truth() => Err("E1138: Using a Bool as a Number"),
+            Value::Special(_) => Err("E611: Using a Special as a Number"),
+            other => other.number(),
+        }
+    }
+    fn truth_of(&mut self, value: &Value) -> Result<bool> {
+        truth(value).or_else(|error| match value {
+            Number(n) => self.fail(format!("{error} {n}")),
+            Text(text) => {
+                let text = shown(text);
+                self.fail(format!("{error} \"{text}\""))
+            }
+            _ => Err(error),
+        })
+    }
+    fn local(&self, at: usize) -> &Value {
+        &self.own.stack[self.own.base + at]
+    }
+    fn cell(&self, at: usize) -> &Slot {
+        &self.own.cells[self.own.cell_base + at]
+    }
+    /// Look at a value without a copy of it where it has a place.
+    fn look<T>(&mut self, code: &Expr, see: impl FnOnce(&Value) -> T) -> Result<T> {
+        Ok(match code {
+            Expr::Local(at) => see(self.local(*at)),
+            Expr::Value(value) => see(value),
+            Expr::Cell(at) => see(&self.cell(*at).borrow()),
+            Expr::Outer(at) => see(&self.own.outer[*at].borrow()),
+            Expr::Shared(slot) => see(&slot.borrow()),
+            code => see(&self.value(code)?),
+        })
+    }
+    fn number(&mut self, code: &Expr) -> Result<i64> {
+        match code {
+            Expr::Value(Number(n)) => return Ok(*n),
+            Expr::Local(at) => {
+                if let Number(n) = self.local(*at) {
+                    return Ok(*n);
+                }
+            }
+            Expr::Math(sign, pair) => {
+                let (a, b) = (self.number(&pair.0)?, self.number(&pair.1)?);
+                return worked(*sign, a, b);
+            }
+            Expr::Length(of) => return self.length(of),
+            _ => {}
+        }
+        match self.value(code)? {
+            Number(n) => Ok(n),
+            value => self.number_of(&value),
+        }
+    }
+    pub fn is_true(&mut self, code: &Expr) -> Result<bool> {
+        Ok(match code {
+            Expr::Compare(order, pair) => {
+                let (a, b) = (self.number(&pair.0)?, self.number(&pair.1)?);
+                order.holds(a.cmp(&b))
+            }
+            Expr::And(pair) => self.is_true(&pair.0)? && self.is_true(&pair.1)?,
+            Expr::Or(pair) => self.is_true(&pair.0)? || self.is_true(&pair.1)?,
+            Expr::Not(of) => !self.is_true(of)?,
+            Expr::Truth(of) if matches!(**of, Expr::Compare(..) | Expr::And(_) | Expr::Or(_)) => {
+                self.is_true(of)?
+            }
+            Expr::Truth(of) => {
+                let value = self.value(of)?;
+                self.truth_of(&value)?
+            }
+            Expr::Something(of) => self.look(of, Value::is_something)?,
+            Expr::IsNull(wanted, of) => {
+                let bare = matches!(**of, Expr::Value(Value::Special(Special::Null)));
+                bare == *wanted || !bare && self.look(of, Value::is_null)? == *wanted
+            }
+            Expr::TextCompare(order, folds, pair) => {
+                return self.texts_compared(*order, *folds, pair)
+            }
+            Expr::AnyCompare(order, folds, pair) => {
+                let (a, b) = (self.value(&pair.0)?, self.value(&pair.1)?);
+                self.compared(&a, *order, *folds, &b)?
+            }
+            code => {
+                let value = self.value(code)?;
+                self.truth_of(&value)?
+            }
+        })
+    }
+    fn texts_compared(&mut self, order: Order, folds: bool, pair: &(Expr, Expr)) -> Result<bool> {
+        let (a, b) = (self.value(&pair.0)?, self.value(&pair.1)?);
+        let (Text(one), Text(two)) = (&a, &b) else {
+            return self.compared(&a, order, folds, &b);
+        };
+        Ok(match order {
+            Order::Matches | Order::MatchesNot => {
+                self.editor.matches(one, two, folds)? == (order == Order::Matches)
+            }
+            // Texts are not kept twice, so that no two are the same one.
+            Order::Is => false,
+            Order::IsNot => true,
+            order if folds => {
+                order.holds(crate::value::folded(one).cmp(&crate::value::folded(two)))
+            }
+            order => order.holds(one.cmp(two)),
+        })
+    }
+    fn compared(&mut self, a: &Value, order: Order, folds: bool, b: &Value) -> Result<bool> {
+        use Order::*;
+        let null = |value: &Value| matches!(value, Value::Special(Special::Null | Special::None));
+        let (equal, wants) = (
+            matches!(order, Equal | Differs | Is | IsNot),
+            matches!(order, Equal | Is | Matches),
+        );
+        let loose = self.own.loose;
+        let kinds = |a: &Value, b: &Value| {
+            let short = |value: &Value| value.kind_name();
+            format!("E1072: Cannot compare {} with {}", short(a), short(b))
+        };
+        if equal && null(a) != null(b) {
+            return Ok((if null(a) { b } else { a }).is_null() == wants);
+        }
+        if let Matches | MatchesNot = order {
+            let (one, two) = match (a, b) {
+                (Text(one), Text(two)) => (one, two),
+                (Text(_), two) if null(two) => return Ok(!wants),
+                (Value::Dict(_) | Value::Function(_), _) if a.kind() == b.kind() || null(b) => {
+                    return a.compare(b"<", b, folds);
+                }
+                _ if null(b) && matches!(a, Value::List(_)) => return a.compare(b"<", b, folds),
+                _ => return self.fail(kinds(a, b)),
+            };
+            return Ok(self.editor.matches(one, two, folds)? == wants);
+        }
+        let fits = match (a, b) {
+            (Number(_) | Float(_), Number(_) | Float(_)) | (Text(_), Text(_)) => true,
+            _ if null(a) != null(b) => {
+                !matches!((a, b), (Value::Special(x), Value::Special(y)) if x.is_truth() || y.is_truth())
+            }
+            _ => {
+                a.kind() == b.kind() && (equal || matches!(a, Value::Dict(_) | Value::Function(_)))
+            }
+        };
+        if !fits {
+            if let (false, Number(_), Text(text)) | (false, Text(text), Number(_)) = (loose, a, b) {
+                let text = shown(text);
+                return self.fail(format!("E1030: Using a String as a Number: \"{text}\""));
+            }
+            return match order {
+                // Those of a function can have any type, and then two that differ are not one.
+                Is | IsNot if !loose => Ok(!wants),
+                _ => self.fail(kinds(a, b)),
+            };
+        }
+        if let Is | IsNot = order {
+            if loose
+                && matches!(a, Number(_) | Float(_) | Value::Special(_))
+                && a.kind() == b.kind()
+            {
+                let (sign, kind) = (order.sign(), a.kind_name());
+                return self.fail(format!("E1037: Cannot use \"{sign}\" with {kind}"));
+            }
+            let same = !matches!(a, Text(_)) && a.kind() == b.kind() && a.is(b, folds)?;
+            return Ok(same == wants);
+        }
+        a.compare(order.sign().as_bytes(), b, folds)
+    }
+    fn math(&mut self, sign: u8, a: &Value, b: &Value) -> Result<Value> {
+        if let (Number(a), Number(b)) = (a, b) {
+            return worked(sign, *a, *b).map(Number);
+        }
+        if let b'<' | b'>' = sign {
+            return Err("E1282: Bitshift operands must be numbers");
+        }
+        let joins = matches!(
+            (a, b),
+            (Value::List(_), Value::List(_)) | (Value::Blob(_), Value::Blob(_))
+        );
+        if !(joins && sign == b'+') {
+            for one in [a, b] {
+                if !matches!(one, Float(_)) {
+                    self.number_of(one)?;
+                }
+            }
+        }
+        a.with(sign, b)
+    }
+    /// The text of a value in a text.
+    fn text_of(&mut self, value: &Value, fills: bool) -> Result<Vec<u8>> {
+        match value {
+            Text(text) => Ok(text.clone()),
+            Value::List(_) | Value::Dict(_) if fills => value.echoed(),
+            Value::Dict(_) | Value::Blob(_) if !self.own.loose => value.echoed(),
+            Value::List(_) | Value::Function(_) if !self.own.loose => {
+                let kind = value.kind_name();
+                self.fail(format!("E1105: Cannot convert {kind} to string"))
+            }
+            value => value.text(),
+        }
+    }
+    fn length(&mut self, of: &Expr) -> Result<i64> {
+        let count = self.look(of, |value| match value {
+            Text(text) => Some(text.len()),
+            Value::List(list) => Some(list.items.borrow().len()),
+            Value::Dict(dict) => Some(dict.items.borrow().len()),
+            Value::Blob(bytes) => Some(bytes.items.borrow().len()),
+            Number(n) => Some(n.to_string().len()),
+            _ => None,
+        })?;
+        count
+            .map(|n| n as i64)
+            .ok_or("E701: Invalid type for len()")
+    }
+    fn all(&mut self, codes: &[Expr]) -> Result<Vec<Value>> {
+        codes.iter().map(|code| self.value(code)).collect()
+    }
+
+    pub fn value(&mut self, code: &Expr) -> Result<Value> {
+        Ok(match code {
+            Expr::Value(value) => again(value),
+            Expr::Local(at) => self.local(*at).clone(),
+            Expr::Cell(at) => self.cell(*at).borrow().clone(),
+            Expr::Outer(at) => self.own.outer[*at].borrow().clone(),
+            Expr::Shared(slot) => slot.borrow().clone(),
+            Expr::Math(..) | Expr::Length(_) => Number(self.number(code)?),
+            Expr::Compare(..)
+            | Expr::TextCompare(..)
+            | Expr::AnyCompare(..)
+            | Expr::IsNull(..)
+            | Expr::And(_)
+            | Expr::Or(_)
+            | Expr::Not(_)
+            | Expr::Something(_)
+            | Expr::Truth(_) => Value::from_truth(self.is_true(code)?),
+            Expr::AnyMath(sign, pair) => {
+                let a = self.value(&pair.0)?;
+                if self.own.loose
+                    && !matches!(
+                        (&a, sign),
+                        (Float(_), _) | (Value::List(_) | Value::Blob(_), b'+') | (_, b'<' | b'>')
+                    )
+                {
+                    // What is wrong with the first one is said first.
+                    self.number_of(&a)?;
+                }
+                let b = self.value(&pair.1)?;
+                self.math(*sign, &a, &b)?
+            }
+            Expr::Join(parts) => {
+                let mut text: Vec<u8> = Vec::new();
+                for part in parts {
+                    match part {
+                        Expr::Value(Text(part)) => text.extend(part),
+                        Expr::Local(at) => match self.local(*at) {
+                            Text(part) => {
+                                crate::value::fits(text.len().saturating_add(part.len()))?;
+                                let part = &self.own.stack[self.own.base + at];
+                                if let Text(part) = part {
+                                    text.extend(part);
+                                }
+                            }
+                            Number(n) => text.extend(n.to_string().bytes()),
+                            value => {
+                                let value = value.clone();
+                                text.extend(self.text_of(&value, false)?);
+                            }
+                        },
+                        part => {
+                            let value = self.value(part)?;
+                            let more = match value {
+                                Text(more) => more,
+                                value => self.text_of(&value, false)?,
+                            };
+                            crate::value::fits(text.len().saturating_add(more.len()))?;
+                            if text.is_empty() {
+                                text = more;
+                            } else {
+                                text.extend(more);
+                            }
+                        }
+                    }
+                }
+                Text(text)
+            }
+            Expr::Text(of) => match self.value(of)? {
+                Text(text) => Text(text),
+                value => Text(self.text_of(&value, true)?),
+            },
+            Expr::Minus(of) => match self.value(of)? {
+                Number(n) => Number(n.wrapping_neg()),
+                Float(x) => Float(-x),
+                value => Number(self.number_of(&value)?.wrapping_neg()),
+            },
+            Expr::Plus(of) => match self.value(of)? {
+                value @ (Number(_) | Float(_)) => value,
+                value => Number(self.number_of(&value)?),
+            },
+            Expr::Either(parts) => match self.is_true(&parts.0)? {
+                true => self.value(&parts.1)?,
+                false => self.value(&parts.2)?,
+            },
+            Expr::Falsy(pair) => {
+                let value = self.value(&pair.0)?;
+                match value.is_something() {
+                    true => value,
+                    false => self.value(&pair.1)?,
+                }
+            }
+            Expr::List(items, kind) => {
+                let list = match Value::from(self.all(items)?) {
+                    Value::List(list) => list,
+                    other => return Ok(other),
+                };
+                if let Some(kind) = kind {
+                    list.declare(kind);
+                }
+                Value::List(list)
+            }
+            Expr::Dict(items, kind) => {
+                let mut all = std::collections::BTreeMap::new();
+                for (key, item) in items {
+                    let key = match self.value(key)? {
+                        Text(key) => key,
+                        key => self.text_of(&key, false)?,
+                    };
+                    let item = self.value(item)?;
+                    if all.contains_key(&key) {
+                        let key = shown(&key);
+                        return self.fail(format!("E721: Duplicate key in Dictionary: \"{key}\""));
+                    }
+                    all.insert(key, item);
+                }
+                let dict = Dict::new(all);
+                if let Some(kind) = kind {
+                    dict.declare(kind);
+                }
+                Value::Dict(dict)
+            }
+            Expr::Item(pair) => self.item(&pair.0, &pair.1)?,
+            Expr::Items(parts) => {
+                let value = self.value(&parts.0)?;
+                match value {
+                    Value::Dict(_) => return Err("E719: Cannot slice a Dictionary"),
+                    Number(_) => return Err(NO_ITEMS),
+                    _ => self.has_items(&value)?,
+                }
+                let from = parts.1.as_ref().map_or(Ok(0), |code| self.number(code))?;
+                let to = parts.2.as_ref().map_or(Ok(-1), |code| self.number(code))?;
+                match &value {
+                    Value::List(list) => {
+                        let items = list.items.borrow();
+                        let part = List::new(items[between(from, to, items.len())].to_vec());
+                        if let Some(item) = list.item() {
+                            part.declare(&item);
+                        }
+                        Value::List(part)
+                    }
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        blob(bytes[between(from, to, bytes.len())].to_vec())
+                    }
+                    Text(text) if text.is_ascii() => {
+                        Text(text[between(from, to, text.len())].into())
+                    }
+                    Text(text) => {
+                        let starts = crate::texts::starts(text, true);
+                        let part = between(from, to, starts.len() - 1);
+                        Text(text[starts[part.start]..starts[part.end]].into())
+                    }
+                    _ => return Err(NO_ITEMS),
+                }
+            }
+            Expr::Member(of, name) | Expr::NamedField(of, name) => {
+                let known = matches!(code, Expr::Member(..));
+                match self.value(of)? {
+                    Value::Dict(dict) => {
+                        let item = dict.items.borrow().get(name).cloned();
+                        match item {
+                            Some(item) => item,
+                            None => return self.no_key(name),
+                        }
+                    }
+                    value => return self.named_field(&value, name, known),
+                }
+            }
+            Expr::Field(of, place, _) => {
+                let object = match of.as_ref() {
+                    Expr::Local(at) => match self.local(*at) {
+                        Value::Object(Some(object)) => {
+                            return Ok(object.fields.borrow()[*place].clone());
+                        }
+                        value => value.clone(),
+                    },
+                    of => self.value(of)?,
+                };
+                let object = self.object(object)?;
+                let value = object.fields.borrow()[*place].clone();
+                value
+            }
+            Expr::Named(name) => self.named(name)?,
+            Expr::Older(name) => self.older(name)?,
+            Expr::Call(def, given) => self.call_def(def, None, None, Given::Codes(given))?,
+            Expr::Fixed(def, object, given) => {
+                let object = self.value(object)?;
+                self.call_def(def, None, Some(object), Given::Codes(given))?
+            }
+            Expr::Method(object, place, given) => {
+                let object = self.value(object)?;
+                let object = self.object(object)?;
+                let def = object.class.methods.borrow()[*place].def.clone();
+                let object = Value::Object(Some(object));
+                self.call_def(&def, None, Some(object), Given::Codes(given))?
+            }
+            Expr::NamedMethod(of, name, given) => {
+                let value = self.value(of)?;
+                let given = self.all(given)?;
+                self.call_member(value, name, given)?
+            }
+            Expr::New(class, maker, given) => self.made(class, maker.as_ref(), given)?,
+            Expr::Bound(object, place) => {
+                let object = self.value(object)?;
+                let object = self.object(object)?;
+                let def = object.class.methods.borrow()[*place].def.clone();
+                super::value_of(&def, Rc::default(), Some(Value::Object(Some(object))))
+            }
+            Expr::Builtin(name, given) => return self.builtin(name, given),
+            Expr::CallNamed(name, given) => {
+                let given = self.all(given)?;
+                self.called(name, given)?
+            }
+            Expr::CallValue(callee, given) => {
+                let callee = self.value(callee)?;
+                match &callee {
+                    Value::Function(callee) if callee.given.is_empty() && !callee.boxed => {
+                        let nine = callee.function.as_ref().and_then(super::closure_of);
+                        if let Some(closure) = nine {
+                            let closure = closure.clone();
+                            let given = Given::Checked(given);
+                            return self.call_def(
+                                &closure.def,
+                                Some(closure.outer.clone()),
+                                closure.this.clone(),
+                                given,
+                            );
+                        }
+                        if callee.name.is_empty() {
+                            return self.fail("E117: Unknown function: [unknown]");
+                        }
+                    }
+                    Value::Function(_) | Text(_) => {}
+                    other => {
+                        let kind = other.kind_name();
+                        return self.fail(format!("E1085: Not a callable type: {kind}"));
+                    }
+                }
+                let given = self.all(given)?;
+                self.outside(|editor, out| editor.call_value(&callee, given, out))?
+            }
+            Expr::Closure(def, outer) => {
+                let outer: Vec<Slot> = outer.iter().map(|code| self.slot(code)).collect();
+                for slot in &outer {
+                    crate::cycles::know_slot(slot);
+                }
+                super::value_of(def, outer.into(), None)
+            }
+            Expr::Function(def) => super::value_of(def, Rc::default(), None),
+            Expr::Check(of, kind, argument) => {
+                let value = self.value(of)?;
+                self.checked(value, kind, *argument)?
+            }
+            Expr::Kept(of) => {
+                let value = self.value(of)?;
+                value.lock(true, 100)?;
+                value
+            }
+            Expr::Fail(error, about) => return self.blame(about, error),
+        })
+    }
+    /// The place of a variable that a function in this one uses.
+    fn slot(&self, code: &Expr) -> Slot {
+        match code {
+            Expr::Cell(at) => self.cell(*at).clone(),
+            Expr::Outer(at) => self.own.outer[*at].clone(),
+            // This is made again with a place of its own for it.
+            _ => Rc::new(RefCell::new(Number(0))),
+        }
+    }
+    /// Fail unless a value has the type that is wanted.
+    pub fn checked(&mut self, value: Value, kind: &Type, argument: u8) -> Result<Value> {
+        if let (Type::Bool, Number(n @ (0 | 1))) = (kind, &value) {
+            return Ok(Value::from_truth(*n == 1));
+        }
+        if !kind.admits(&value) {
+            let have = Type::of(&value);
+            return self.fail(super::expressions::mismatch(kind, &have, argument));
+        }
+        kind.mark(&value);
+        Ok(value)
+    }
+    /// Run a part of the editor that can call functions of a script again.
+    fn outside<T>(
+        &mut self,
+        run: impl FnOnce(&mut Editor, &mut dyn Write) -> Result<T>,
+    ) -> Result<T> {
+        let gave_up = std::mem::take(&mut self.editor.gave_up);
+        let result = run(self.editor, self.out);
+        let failed = std::mem::replace(&mut self.editor.gave_up, gave_up);
+        if failed && self.editor.nine.broken.replace(false) {
+            // One of this language had an error, which ends this one too.
+            return result.and(Err(ALREADY));
+        }
+        result
+    }
+    fn called(&mut self, name: &[u8], given: Vec<Value>) -> Result<Value> {
+        let plain = name.strip_prefix(b"g:").unwrap_or(name);
+        if let Some(function) = self.editor.functions.get(plain) {
+            if let Some(closure) = super::closure_of(function).cloned() {
+                let given = Given::Values(given);
+                return self.call_def(&closure.def, Some(closure.outer.clone()), None, given);
+            }
+        }
+        self.outside(|editor, out| editor.call_named(name, given, out))
+    }
+    /// Call an item of a dictionary, or a method of an object, by its name.
+    fn call_member(&mut self, value: Value, name: &[u8], given: Vec<Value>) -> Result<Value> {
+        let object = match value {
+            Value::Dict(dict) => {
+                let item = dict.items.borrow().get(name).cloned();
+                let Some(item) = item else {
+                    return self.no_key(name);
+                };
+                let Value::Function(callee) = item else {
+                    return Err("E718: Funcref required");
+                };
+                return self.outside(|editor, out| editor.call(&callee, given, Some(dict), out));
+            }
+            Value::Object(Some(object)) => object,
+            value => return self.named_field(&value, name, false),
+        };
+        if let Some((_, method)) = object.class.method(name) {
+            let object = Value::Object(Some(object));
+            return self.call_def(&method.def, None, Some(object), Given::Values(given));
+        }
+        if let Some((place, _)) = object.class.field(name) {
+            let callee = object.fields.borrow()[place].clone();
+            return self.outside(|editor, out| editor.call_value(&callee, given, out));
+        }
+        let (name, class) = (shown(name), shown(&object.class.name));
+        self.fail(format!(
+            "E1325: Method \"{name}\" not found in class \"{class}\""
+        ))
+    }
+    fn no_key<T>(&mut self, name: &[u8]) -> Result<T> {
+        let name = shown(name);
+        self.fail(format!("E716: Key not present in Dictionary: \"{name}\""))
+    }
+    fn named_field(&mut self, value: &Value, name: &[u8], known: bool) -> Result<Value> {
+        let said = shown(name);
+        match value {
+            Value::Object(Some(object)) => {
+                if let Some((place, field)) = object.class.field(name) {
+                    if field.access == super::classes::Access::Own {
+                        let class = shown(&object.class.name);
+                        return self.fail(format!(
+                            "E1333: Cannot access protected variable \"{said}\" in class \"{class}\""
+                        ));
+                    }
+                    return Ok(object.fields.borrow()[place].clone());
+                }
+                if let Some((_, method)) = object.class.method(name) {
+                    let object = Value::Object(Some(object.clone()));
+                    return Ok(super::value_of(&method.def, Rc::default(), Some(object)));
+                }
+                let class = shown(&object.class.name);
+                self.fail(format!(
+                    "E1326: Variable \"{said}\" not found in object \"{class}\""
+                ))
+            }
+            Value::Object(None) => Err("E1360: Using a null object"),
+            _ if self.own.loose && !known => {
+                self.fail(format!("E488: Trailing characters: .{said}"))
+            }
+            _ => Err("E715: Dictionary required"),
+        }
+    }
+    fn object(&mut self, value: Value) -> Result<Rc<super::Object>> {
+        match value {
+            Value::Object(Some(object)) => Ok(object),
+            Value::Object(None) => Err("E1360: Using a null object"),
+            _ => Err("E1325: Object required"),
+        }
+    }
+    fn has_items(&self, value: &Value) -> Result<()> {
+        match value {
+            Value::Function(_) => Err("E695: Cannot index a Funcref"),
+            Value::Special(_) => Err("E909: Cannot index a special variable"),
+            Float(_) => Err("E806: Using a Float as a String"),
+            Number(_) => Err(NO_ITEMS),
+            Value::Object(_) => Err("E689: Index not allowed after a object"),
+            Value::Class(_) => Err("E689: Index not allowed after a class"),
+            _ => Ok(()),
+        }
+    }
+    fn item(&mut self, of: &Expr, place: &Expr) -> Result<Value> {
+        // The most common one: a number for an item of a list.
+        if let (Expr::Local(from), Expr::Local(_) | Expr::Math(..) | Expr::Value(Number(_))) =
+            (of, place)
+        {
+            if let Value::List(list) = self.local(*from) {
+                let list = list.clone();
+                let n = match self.value(place)? {
+                    Number(n) => n,
+                    key => self.place_number(&key)?,
+                };
+                let items = list.items.borrow();
+                if let Some(at) = at(n, items.len()) {
+                    return Ok(items[at].clone());
+                }
+                drop(items);
+                return self.fail(format!("E684: List index out of range: {n}"));
+            }
+        }
+        let value = self.value(of)?;
+        self.has_items(&value)?;
+        let key = self.value(place)?;
+        if let Value::Dict(dict) = &value {
+            let key = match key {
+                Text(key) => key,
+                Value::List(_) => return key.text().map(Text),
+                key => key.text()?,
+            };
+            let item = dict.items.borrow().get(&key).cloned();
+            return match item {
+                Some(item) => Ok(item),
+                None => self.no_key(&key),
+            };
+        }
+        let n = self.place_number(&key)?;
+        match &value {
+            Value::List(list) => {
+                let items = list.items.borrow();
+                if let Some(at) = at(n, items.len()) {
+                    return Ok(items[at].clone());
+                }
+                drop(items);
+                self.fail(format!("E684: List index out of range: {n}"))
+            }
+            Value::Blob(bytes) => {
+                let bytes = bytes.items.borrow();
+                if let Some(at) = at(n, bytes.len()) {
+                    return Ok(Number(bytes[at].into()));
+                }
+                drop(bytes);
+                self.fail(format!("E979: Blob index out of range: {n}"))
+            }
+            Text(text) if text.is_ascii() => Ok(Text(
+                at(n, text.len()).map_or(Vec::new(), |at| vec![text[at]]),
+            )),
+            Text(text) => {
+                let starts = crate::texts::starts(text, true);
+                let at = at(n, starts.len() - 1);
+                Ok(Text(at.map_or(Vec::new(), |at| {
+                    text[starts[at]..starts[at + 1]].to_vec()
+                })))
+            }
+            _ => Err(NO_ITEMS),
+        }
+    }
+    fn place_number(&mut self, key: &Value) -> Result<i64> {
+        match key {
+            Number(n) => Ok(*n),
+            key => self.number_of(key),
+        }
+    }
+    /// A variable that is found by its name.
+    fn named(&mut self, name: &[u8]) -> Result<Value> {
+        let value = self.editor.variable_or_loaded(name, self.out)?;
+        match value {
+            Some(value) => Ok(value),
+            None => self.blame(name, crate::script::UNDEFINED),
+        }
+    }
+    /// An option, a register, or a variable of the environment.
+    fn older(&mut self, name: &[u8]) -> Result<Value> {
+        Ok(match name {
+            [b'&', rest @ ..] => {
+                let scope = usize::from(matches!(rest, [b'g' | b'l', b':', ..])) * 2;
+                let (scope, name) = rest.split_at(scope);
+                match self.editor.read_option(scope, name) {
+                    Some(Number(n))
+                        if std::str::from_utf8(name).is_ok_and(crate::settings::is_flag) =>
+                    {
+                        Value::from_truth(n != 0)
+                    }
+                    Some(value) => value,
+                    None => return self.blame(name, crate::script::NO_OPTION),
+                }
+            }
+            [b'@', register, ..] => Text(self.editor.register_text(*register)),
+            name => Text(crate::script::environment(
+                name.get(1..).unwrap_or_default(),
+            )),
+        })
+    }
+    /// A new object of a class.
+    fn made(
+        &mut self,
+        class: &Rc<super::Class>,
+        maker: Option<&Rc<Def>>,
+        given: &[Expr],
+    ) -> Result<Value> {
+        let given = self.all(given)?;
+        self.made_of(class, maker, given)
+    }
+    pub fn made_of(
+        &mut self,
+        class: &Rc<super::Class>,
+        maker: Option<&Rc<Def>>,
+        given: Vec<Value>,
+    ) -> Result<Value> {
+        let fields = class.fields.borrow().clone();
+        let firsts = fields.iter().map(|field| field.kind.first());
+        let object = super::Object::new(class, firsts.collect());
+        object.watch();
+        let value = Value::Object(Some(object.clone()));
+        let mut given = given.into_iter();
+        for (place, field) in fields.iter().enumerate() {
+            let own = if maker.is_none() { given.next() } else { None };
+            let own = own.filter(|own| !matches!(own, Value::Special(Special::None)));
+            let new = match (own, &field.first) {
+                (Some(own), _) => own,
+                (None, Some(First::Value(first))) => again(first),
+                (None, Some(First::Code(first))) => {
+                    self.call_def(first, None, Some(value.clone()), Given::Codes(&[]))?
+                }
+                _ => continue,
+            };
+            let new = self.checked(new, &field.kind, 0)?;
+            object.fields.borrow_mut()[place] = new;
+        }
+        if let Some(maker) = maker {
+            self.call_def(
+                maker,
+                None,
+                Some(value.clone()),
+                Given::Values(given.collect()),
+            )?;
+        }
+        Ok(value)
+    }
+
+    /// A function of the editor.
+    fn builtin(&mut self, name: &'static str, given: &[Expr]) -> Result<Value> {
+        // The most common ones need nothing of the editor.
+        match (name, given) {
+            ("get", [of, key, ..]) => {
+                let of = self.value(of)?;
+                let found = match &of {
+                    Value::Dict(dict) => {
+                        let key = self.value(key)?;
+                        match &key {
+                            Text(key) => dict.items.borrow().get(key).cloned(),
+                            key => {
+                                let key = key.text()?;
+                                dict.items.borrow().get(&key).cloned()
+                            }
+                        }
+                    }
+                    Value::List(list) => {
+                        let n = self.number(key)?;
+                        let items = list.items.borrow();
+                        at(n, items.len()).map(|at| items[at].clone())
+                    }
+                    _ => {
+                        let mut all = vec![of];
+                        all.extend(self.all(&given[1..])?);
+                        return self.call_builtin(name, all);
+                    }
+                };
+                return match (found, given.get(2)) {
+                    (Some(found), _) => Ok(found),
+                    (None, Some(usual)) => self.value(usual),
+                    (None, None) => Ok(Number(0)),
+                };
+            }
+            ("has_key", [of, key]) => {
+                if let (Value::Dict(dict), key) = (self.value(of)?, self.value(key)?) {
+                    let key = match key {
+                        Text(key) => key,
+                        key => key.text()?,
+                    };
+                    let there = dict.items.borrow().contains_key(&key);
+                    return Ok(Value::from_truth(there));
+                }
+                return Err("E1206: Dictionary required for argument 1");
+            }
+            ("empty", [of]) => {
+                return self.look(of, |value| Number((!value.is_something()).into()));
+            }
+            ("add", [of, item]) => {
+                let (of, item) = (self.value(of)?, self.value(item)?);
+                if let Value::List(list) = &of {
+                    if list.is_null() {
+                        return Err("E1130: Cannot add to null list");
+                    }
+                    if let Some(kind) = list.item().filter(|kind| !kind.admits(&item)) {
+                        let have = Type::of(&item);
+                        return self.fail(super::expressions::mismatch(&kind, &have, 0));
+                    }
+                    list.allows(Change::Items).or_else(|error| {
+                        self.locked(error, "E1118: Cannot change locked list", b"add() argument")
+                    })?;
+                    crate::value::fits_items(1)?;
+                    list.takes([&item]);
+                    list.items.borrow_mut().push(item);
+                    return Ok(of);
+                }
+                return self.call_builtin(name, vec![of, item]);
+            }
+            _ => {}
+        }
+        let given = self.all(given)?;
+        self.call_builtin(name, given)
+    }
+    fn call_builtin(&mut self, name: &'static str, given: Vec<Value>) -> Result<Value> {
+        builtins::fits(self.editor, name, &given)?;
+        let value = self.outside(|editor, out| editor.builtin(name.as_bytes(), given, out))?;
+        builtins::fits_after(self.editor, name, &value)?;
+        Ok(value)
+    }
+    /// The error of something that stays as it is.
+    fn locked<T>(&mut self, error: &'static str, own: &'static str, about: &[u8]) -> Result<T> {
+        if error == crate::value::FIXED && !self.own.loose {
+            return Err(own);
+        }
+        let about = match self.own.said.is_empty() {
+            true => about.to_vec(),
+            false => self.own.said.clone(),
+        };
+        self.blame(&about, error)
+    }
+}
+
+/// The arguments of a call.
+pub(super) enum Given<'e> {
+    /// What the compiler checked, and what only the call can check.
+    Codes(&'e [Expr]),
+    Checked(&'e [Expr]),
+    Values(Vec<Value>),
+}
+
+/// What a call found, for the way back.
+struct Around {
+    base: usize,
+    cell_base: usize,
+    cells: usize,
+    outer: Rc<[Slot]>,
+    given: Option<Value>,
+    loose: bool,
+    deferred: Vec<(Value, Vec<Value>)>,
+    scope: Option<(Rc<Scope>, usize)>,
+}
+
+impl Machine<'_> {
+    fn enter_scope(&mut self, scope: &Rc<Scope>) -> Option<(Rc<Scope>, usize)> {
+        if Rc::ptr_eq(scope, &self.own.scope) {
+            return None;
+        }
+        let before = std::mem::replace(&mut self.own.scope, scope.clone());
+        self.editor.speak(Some(scope.clone()));
+        let script = std::mem::replace(&mut self.editor.script, scope.script);
+        Some((before, script))
+    }
+    fn leave_scope(&mut self, before: Option<(Rc<Scope>, usize)>) {
+        if let Some((scope, script)) = before {
+            self.editor.speak(Some(scope.clone()));
+            self.own.scope = scope;
+            self.editor.script = script;
+        }
+    }
+    /// The count of the arguments that a function gets is wrong.
+    fn count(&mut self, def: &Def, count: usize, least: usize, most: usize) -> Result<()> {
+        let lambda = def.name.starts_with(b"<lambda>");
+        let name = shown(&def.name);
+        match (count < least, lambda) {
+            (true, true) => match least - count {
+                1 => self.fail("E1190: One argument too few"),
+                n => self.fail(format!("E1190: {n} arguments too few")),
+            },
+            (false, true) => match count - most {
+                1 => self.fail("E1106: One argument too many"),
+                n => self.fail(format!("E1106: {n} arguments too many")),
+            },
+            (true, false) => self.fail(format!("E119: Not enough arguments for function: {name}")),
+            (false, false) => self.fail(format!("E118: Too many arguments for function: {name}")),
+        }
+    }
+    /// Call a function: its arguments go right to the places of its first variables.
+    pub fn call_def(
+        &mut self,
+        def: &Rc<Def>,
+        outer: Option<Rc<[Slot]>>,
+        this: Option<Value>,
+        given: Given,
+    ) -> Result<Value> {
+        let made = match &*def.state.borrow() {
+            State::Made(code) => Some(code.clone()),
+            _ => None,
+        };
+        let code = match made {
+            Some(code) => code,
+            None => self.editor.make_def(def, self.out)?,
+        };
+        let deepest = self.editor.nine.depth + self.editor.frames.len();
+        if deepest >= self.editor.nine.deepest {
+            let most = self
+                .editor
+                .num("maxfuncdepth")
+                .min(crate::functions::DEEPEST);
+            if deepest >= most {
+                return Err(DEEP);
+            }
+            self.editor.nine.deepest = most;
+        }
+        let base = self.own.stack.len();
+        let pushed = self.push_all(def, this, given);
+        if let Err(error) = pushed {
+            self.own.stack.truncate(base);
+            return Err(error);
+        }
+        let count = pushed?;
+        let first = usize::from(super::members::has_object(def));
+        self.own
+            .stack
+            .resize(base + code.slots.max(first + count), Number(0));
+        self.editor.sources.push(Source {
+            function: true,
+            ..Source::other(&def.name)
+        });
+        self.editor.nine.depth += 1;
+        let around = Around {
+            base: std::mem::replace(&mut self.own.base, base),
+            cell_base: std::mem::replace(&mut self.own.cell_base, self.own.cells.len()),
+            cells: self.own.cells.len(),
+            outer: std::mem::replace(&mut self.own.outer, outer.unwrap_or_default()),
+            given: self.own.given.take(),
+            loose: std::mem::replace(&mut self.own.loose, false),
+            deferred: std::mem::take(&mut self.own.deferred),
+            scope: self.enter_scope(&def.scope),
+        };
+        let result = self.body(def, &code, first + count);
+        let result = result.map_err(|error| self.editor.fail_def(error, b"", false, self.out));
+        if !self.own.deferred.is_empty() {
+            self.run_deferred();
+        }
+        let value = self.own.given.take();
+        self.leave_scope(around.scope);
+        self.own.stack.truncate(base);
+        self.own.cells.truncate(around.cells);
+        (self.own.base, self.own.cell_base) = (around.base, around.cell_base);
+        (self.own.outer, self.own.given) = (around.outer, around.given);
+        (self.own.loose, self.own.deferred) = (around.loose, around.deferred);
+        self.editor.nine.depth -= 1;
+        self.editor.sources.pop();
+        result?;
+        Ok(value.unwrap_or(Number(0)))
+    }
+    /// Put the arguments of a call on the stack. Returns how many places they take.
+    fn push_all(&mut self, def: &Rc<Def>, this: Option<Value>, given: Given) -> Result<usize> {
+        let signature = def.signature.borrow().clone();
+        let most = signature.params.len();
+        if super::members::has_object(def) {
+            self.own.stack.push(this.unwrap_or(Value::Object(None)));
+        }
+        let first = self.own.stack.len();
+        let (checks, count) = match &given {
+            Given::Codes(codes) => (false, codes.len()),
+            Given::Checked(codes) => (true, codes.len()),
+            Given::Values(values) => (true, values.len()),
+        };
+        if count < signature.least || count > most && !signature.rest {
+            return self.count(def, count, signature.least, most).map(|()| 0);
+        }
+        match given {
+            Given::Codes(codes) | Given::Checked(codes) => {
+                for code in codes {
+                    let value = self.value(code)?;
+                    self.own.stack.push(value);
+                }
+            }
+            Given::Values(values) => self.own.stack.extend(values),
+        }
+        if checks {
+            for place in 0..count {
+                let Some(kind) = signature.param(place) else {
+                    continue;
+                };
+                let value = std::mem::replace(&mut self.own.stack[first + place], Number(0));
+                let usual =
+                    place >= signature.least && matches!(value, Value::Special(Special::None));
+                self.own.stack[first + place] = match usual {
+                    true => value,
+                    false => self.checked(value, kind, place.min(200) as u8 + 1)?,
+                };
+            }
+        }
+        if signature.rest {
+            let fixed = most - 1;
+            let rest: Vec<Value> = match count > fixed {
+                true => self.own.stack.drain(first + fixed..).collect(),
+                false => Vec::new(),
+            };
+            self.own
+                .stack
+                .resize(first + fixed, Value::Special(Special::None));
+            let list = List::new(rest);
+            if let Some(Type::List(item)) = signature.params.last() {
+                list.declare(item);
+            }
+            self.own.stack.push(Value::List(list));
+        }
+
+        Ok(self.own.stack.len() - first)
+    }
+    fn body(&mut self, def: &Def, code: &Code, there: usize) -> Result<()> {
+        for _ in 0..code.cells {
+            self.own.cells.push(Rc::new(RefCell::new(Number(0))));
+        }
+        for (slot, usual) in &code.usual {
+            let given =
+                *slot < there && !matches!(self.local(*slot), Value::Special(Special::None));
+            if !given {
+                // The ones before it can be in a place that others see too.
+                self.share(code);
+                let value = self.value(usual)?;
+                let base = self.own.base;
+                self.own.stack[base + slot] = value;
+            }
+        }
+        self.share(code);
+        let _ = def;
+        self.steps(&code.steps).map(drop)
+    }
+    /// Copy the parameters that functions in this one use to where those find them.
+    fn share(&mut self, code: &Code) {
+        for (slot, cell) in &code.shared {
+            let value = self.local(*slot).clone();
+            self.cell(*cell).replace(value);
+        }
+    }
+    /// Call what :defer kept, the last one first.
+    fn run_deferred(&mut self) {
+        let thrown = self.editor.thrown.take();
+        let detail = std::mem::take(&mut self.editor.detail);
+        while let Some((callee, given)) = self.own.deferred.pop() {
+            let result = self.outside(|editor, out| editor.call_value(&callee, given, out));
+            if let Err(error) = result {
+                if error != THROWN {
+                    self.editor.fail_def(error, b"", false, self.out);
+                }
+            }
+        }
+        (self.editor.thrown, self.editor.detail) = (thrown, detail);
+    }
+
+    /// Run commands, one after the other.
+    pub fn steps(&mut self, steps: &[Step]) -> Result<Flow> {
+        for step in steps {
+            if step.row > 0 && !self.own.loose {
+                if let Some(source) = self.editor.sources.last_mut() {
+                    source.row = step.row as usize;
+                }
+            }
+            let flow = self.step(&step.what)?;
+            if flow != Flow::Next {
+                return Ok(flow);
+            }
+        }
+        Ok(Flow::Next)
+    }
+    fn step(&mut self, what: &What) -> Result<Flow> {
+        match what {
+            What::Set(goal, code) => {
+                if let (Target::Local(at), None) = (&goal.target, &goal.check) {
+                    let value = self.value(code)?;
+                    let base = self.own.base;
+                    let old = std::mem::replace(&mut self.own.stack[base + at], value);
+                    drop(old);
+                    return Ok(Flow::Next);
+                }
+                let value = self.value(code)?;
+                self.set(goal, value)?;
+            }
+            What::Declare(at, code) => {
+                let value = self.value(code)?;
+                let place = self.own.cell_base + at;
+                self.own.cells[place] = Rc::new(RefCell::new(value));
+            }
+            What::Count(at, code) => {
+                let more = self.number(code)?;
+                let place = self.own.base + at;
+                match &mut self.own.stack[place] {
+                    Number(n) => *n = n.wrapping_add(more),
+                    other => {
+                        let old = other.clone();
+                        self.own.stack[place] = self.math(b'+', &old, &Number(more))?;
+                    }
+                }
+            }
+            What::Append(goal, code) => self.append(goal, code)?,
+            What::Change(goal, sign, code) => self.change(goal, *sign, code)?,
+            What::Spread(goals, rest, code, count) => {
+                let value = self.value(code)?;
+                self.spread(goals, *rest, value, *count)?;
+            }
+            What::Do(code) => drop(self.value(code)?),
+            What::If(parts) => {
+                for (condition, body) in parts {
+                    let holds = match condition {
+                        Some(condition) => self.is_true(condition)?,
+                        None => true,
+                    };
+                    if holds {
+                        return self.steps(body);
+                    }
+                }
+            }
+            What::While(condition, body) => {
+                let mut count = 0;
+                while self.is_true(condition)? {
+                    count += 1;
+                    self.goes_on(count)?;
+                    match self.steps(body)? {
+                        Flow::Break => break,
+                        Flow::Return => return Ok(Flow::Return),
+                        _ => {}
+                    }
+                }
+            }
+            What::For(goals, many, code, body, rest) => {
+                return self.each(goals, *many, code, body, *rest == 1);
+            }
+            What::Try(parts) => return self.try_all(parts),
+            What::Block(body) => return self.steps(body),
+            What::Return(code) => {
+                if let Some(code) = code {
+                    self.own.given = Some(self.value(code)?);
+                }
+                return Ok(Flow::Return);
+            }
+            What::Break => return Ok(Flow::Break),
+            What::Continue => return Ok(Flow::Continue),
+            What::Throw(code) => {
+                let value = self.value(code)?;
+                let text = self.text_of(&value, false)?;
+                return Err(self.editor.throw_text(text));
+            }
+            What::Say(says, codes) => self.say(*says, codes)?,
+            What::Execute(codes) => {
+                let mut text = Vec::new();
+                for (i, code) in codes.iter().enumerate() {
+                    let value = self.value(code)?;
+                    text.extend(if i > 0 { &b" "[..] } else { b"" });
+                    text.extend(value.text()?);
+                }
+                return self.commands(|editor, out| {
+                    let mut nobody = io::empty();
+                    editor.execute_text(&text, &mut Input::typed(&mut nobody), out)
+                });
+            }
+            What::Command(parts) => {
+                let mut text = Vec::new();
+                for part in parts {
+                    match part {
+                        Part::Text(part) => text.extend(part),
+                        Part::Value(code) => {
+                            let value = self.value(code)?;
+                            text.extend(match &value {
+                                Value::List(list) => {
+                                    let items = list.items.borrow();
+                                    let all: Result<Vec<_>> =
+                                        items.iter().map(Value::text).collect();
+                                    all?.join(&b' ')
+                                }
+                                value => value.text()?,
+                            });
+                        }
+                    }
+                }
+                return self.commands(|editor, out| {
+                    let mut nobody = io::empty();
+                    editor.nine.pass = true;
+                    let result = editor.execute(&text, &mut Input::typed(&mut nobody), out);
+                    editor.nine.pass = false;
+                    result
+                });
+            }
+            What::Older(text) => {
+                return self.commands(|editor, out| {
+                    let mut nobody = io::empty();
+                    let before = editor.speak(None);
+                    let result = editor.execute(text, &mut Input::typed(&mut nobody), out);
+                    editor.speak(before);
+                    result
+                });
+            }
+            What::Under(modifiers, body) => {
+                let held = std::mem::take(&mut self.own);
+                self.editor.nine.parked = Some(Parked {
+                    held,
+                    steps: body.clone(),
+                    flow: None,
+                });
+                let text = [&modifiers[..], b"\x01"].concat();
+                let mut nobody = io::empty();
+                self.editor.nine.pass = true;
+                let result = self
+                    .editor
+                    .execute(&text, &mut Input::typed(&mut nobody), self.out);
+                self.editor.nine.pass = false;
+                let parked = self.editor.nine.parked.take();
+                let Some(Parked { held, flow, .. }) = parked else {
+                    return result.and(Err(ALREADY));
+                };
+                self.own = held;
+                result?;
+                return Ok(flow.unwrap_or(Flow::Next));
+            }
+            What::Defer(callee, given) => {
+                let callee = self.value(callee)?;
+                let given = self.all(given)?;
+                self.own.deferred.push((callee, given));
+            }
+            What::Unlet(all) => {
+                for (target, force) in all {
+                    self.unlet(target, *force)?;
+                }
+            }
+            What::Lock(goal, on, depth) => {
+                let place = self.place(&goal.target)?;
+                match &place {
+                    Place::Item(list, at) => list.fix(&crate::value::list_key(*at), *on),
+                    Place::Key(dict, key) => dict.fix(key, *on),
+                    Place::Named(name) => {
+                        return self
+                            .editor
+                            .lock_variable(name, *on, *depth)
+                            .map(|()| Flow::Next)
+                    }
+                    _ => {}
+                }
+                let value = self.get(&place)?;
+                value.lock(*on, *depth)?;
+            }
+            What::Global(name, code) => {
+                let Value::Function(callee) = self.value(code)? else {
+                    return Ok(Flow::Next);
+                };
+                if let Some(function) = &callee.function {
+                    let function = Rc::new(Function {
+                        name: name.clone(),
+                        ..(**function).clone()
+                    });
+                    self.editor.functions.insert(name.clone(), function);
+                }
+            }
+            What::Nothing => {}
+        }
+        Ok(Flow::Next)
+    }
+    /// Run a command of the editor.
+    fn commands(
+        &mut self,
+        run: impl FnOnce(&mut Editor, &mut dyn Write) -> Result<()>,
+    ) -> Result<Flow> {
+        self.outside(run)?;
+        Ok(match self.editor.done() || self.editor.ended {
+            true => Flow::Return,
+            false => Flow::Next,
+        })
+    }
+    fn goes_on(&mut self, count: usize) -> Result<()> {
+        if count % OFTEN == 0 {
+            crate::cycles::tidy();
+            still_wanted()?;
+        }
+        Ok(())
+    }
+    /// :for, whose list can change while it runs.
+    fn each(
+        &mut self,
+        goals: &[Goal],
+        many: bool,
+        code: &Expr,
+        body: &[Step],
+        rest: bool,
+    ) -> Result<Flow> {
+        let mut count = 0;
+        macro_rules! turn {
+            ($value:expr) => {
+                count += 1;
+                self.goes_on(count)?;
+                let value = $value;
+                match many {
+                    true => self.spread(goals, rest, value, goals.len())?,
+                    false => self.set(&goals[0], value)?,
+                }
+                match self.steps(body)? {
+                    Flow::Break => break,
+                    Flow::Return => return Ok(Flow::Return),
+                    _ => {}
+                }
+            };
+        }
+        if let (Expr::Builtin("range", given), false) = (code, many) {
+            let from = self.number(&given[0])?;
+            let to = given.get(1).map(|code| self.number(code)).transpose()?;
+            let step = given.get(2).map_or(Ok(1), |code| self.number(code))?;
+            let (mut n, to) = match to {
+                Some(to) => (from, to),
+                None => (0, from.saturating_sub(1)),
+            };
+            if step == 0 {
+                return Err("E726: Stride is zero");
+            }
+            if step > 0 && n > to.saturating_add(1) || step < 0 && n < to.saturating_sub(1) {
+                return Err("E727: Start past end");
+            }
+            while if step > 0 { n <= to } else { n >= to } {
+                turn!(Number(n));
+                match n.checked_add(step) {
+                    Some(next) => n = next,
+                    None => break,
+                }
+            }
+            return Ok(Flow::Next);
+        }
+        match self.value(code)? {
+            Value::List(list) => {
+                let next = list.follow();
+                while let Some(at) = next.get() {
+                    let item = list.items.borrow().get(at).cloned();
+                    let Some(item) = item else { break };
+                    next.set(Some(at + 1));
+                    turn!(item);
+                }
+            }
+            Text(text) => {
+                for one in crate::builtin::characters(&text) {
+                    turn!(Text(one));
+                }
+            }
+            Value::Blob(bytes) => {
+                let bytes = bytes.items.borrow().clone();
+                for b in bytes {
+                    turn!(Number(b.into()));
+                }
+            }
+            value => {
+                let kind = Type::of(&value).name();
+                return match self.own.loose {
+                    true => Err("E1098: String, List or Blob required"),
+                    false => self.fail(format!("E1177: For loop on {kind} not supported")),
+                };
+            }
+        }
+        Ok(Flow::Next)
+    }
+    fn try_all(&mut self, parts: &Try) -> Result<Flow> {
+        self.editor.trying += 1;
+        let before = self.editor.caught.clone();
+        let mut result = self.steps(&parts.body);
+        if let Err(error) = result {
+            let error = self.editor.caught_error(error, b"");
+            result = Err(error);
+            let thrown = (error == THROWN)
+                .then(|| self.editor.thrown.take())
+                .flatten();
+            if let Some(thrown) = thrown {
+                let mut left = Some(thrown);
+                for (row, pattern, body) in &parts.catches {
+                    let Some(thrown) = &left else { break };
+                    let found = match pattern {
+                        None => true,
+                        Some(pattern) => {
+                            let text = thrown.text.clone();
+                            self.editor.matches(&text, pattern, false)?
+                        }
+                    };
+                    if !found {
+                        continue;
+                    }
+                    if let Some(source) = self.editor.sources.last_mut().filter(|_| !self.own.loose)
+                    {
+                        source.row = *row as usize;
+                    }
+                    self.editor.caught = left.take();
+                    result = self.steps(body);
+                    if let Err(error) = result {
+                        result = Err(self.editor.caught_error(error, b""));
+                    }
+                }
+                if let Some(thrown) = left {
+                    self.editor.thrown = Some(thrown);
+                }
+            }
+        }
+        if let Some(last) = &parts.last {
+            let thrown = self.editor.thrown.take();
+            let given = self.own.given.take();
+            match self.steps(last) {
+                Ok(Flow::Next) => {
+                    self.editor.thrown = thrown;
+                    self.own.given = given;
+                }
+                other => {
+                    result = other.map_err(|error| self.editor.caught_error(error, b""));
+                }
+            }
+        }
+        self.editor.trying = self.editor.trying.saturating_sub(1);
+        self.editor.caught = before;
+        result
+    }
+    fn say(&mut self, says: Says, codes: &[Expr]) -> Result<()> {
+        let mut text = Vec::new();
+        for (i, code) in codes.iter().enumerate() {
+            let value = self.value(code)?;
+            text.extend(if i > 0 && says != Says::On {
+                &b" "[..]
+            } else {
+                b""
+            });
+            text.extend(value.echoed()?);
+        }
+        match says {
+            _ if codes.is_empty() && !matches!(says, Says::Echo | Says::On) => Ok(()),
+            Says::Echo | Says::Console | Says::Window => self.editor.echo(&text, false, self.out),
+            Says::On => self.editor.echo(&text, true, self.out),
+            Says::Message => {
+                self.editor.messages.push(text.clone());
+                self.editor.echo(&text, false, self.out)
+            }
+            Says::Error => {
+                self.editor.detail = text;
+                match self.editor.caught_error(SAID, b"echoerr") {
+                    SAID => self.editor.wrong_line(SAID, self.out),
+                    error => Err(error),
+                }
+            }
+        }
+    }
+
+    /// Find the place that a target names.
+    fn place(&mut self, target: &Target) -> Result<Place> {
+        Ok(match target {
+            Target::Local(at) => Place::Local(self.own.base + at),
+            Target::Cell(at) => Place::Slot(self.cell(*at).clone()),
+            Target::Outer(at) => Place::Slot(self.own.outer[*at].clone()),
+            Target::Shared(slot) => Place::Slot(slot.clone()),
+            Target::Named(name) => Place::Named(name.clone()),
+            Target::Older(name) => Place::Older(name.clone()),
+            Target::Nowhere => Place::Nowhere,
+            Target::Item(pair) => {
+                let holder = self.value(&pair.0)?;
+                if let Value::Dict(dict) = holder {
+                    let key = self.value(&pair.1)?;
+                    let key = self.text_of(&key, false)?;
+                    return Ok(Place::Key(dict, key));
+                }
+                self.has_items(&holder)?;
+                let n = self.number(&pair.1)?;
+                match holder {
+                    Value::List(list) => {
+                        let length = list.items.borrow().len();
+                        match usize::try_from(counted(n, length)) {
+                            // One right after the last one is new.
+                            Ok(at) if at <= length => Place::Item(list, at),
+                            _ => return self.fail(format!("E684: List index out of range: {n}")),
+                        }
+                    }
+                    Value::Blob(bytes) => {
+                        let length = bytes.items.borrow().len();
+                        match usize::try_from(n) {
+                            Ok(at) if at <= length => Place::Byte(bytes, at),
+                            _ => return self.fail(format!("E979: Blob index out of range: {n}")),
+                        }
+                    }
+                    _ => return Err("E1141: Indexable type required"),
+                }
+            }
+            Target::Member(of, name) | Target::NamedField(of, name) => match self.value(of)? {
+                Value::Dict(dict) => Place::Key(dict, name.clone()),
+                Value::Object(Some(object)) => {
+                    let Some((at, field)) = object.class.field(name) else {
+                        let (name, class) = (shown(name), shown(&object.class.name));
+                        return self.fail(format!(
+                            "E1326: Variable \"{name}\" not found in object \"{class}\""
+                        ));
+                    };
+                    if field.access != super::classes::Access::Public {
+                        let (name, class) = (shown(name), shown(&object.class.name));
+                        return self.fail(format!(
+                            "E1335: Variable \"{name}\" in class \"{class}\" is not writable"
+                        ));
+                    }
+                    Place::Field(object, at)
+                }
+                Value::Object(None) => return Err("E1360: Using a null object"),
+                value => {
+                    let (kind, name) = (value.kind_name(), shown(name));
+                    return match self.own.loose {
+                        true => self.fail(format!("E1203: Dot not allowed after a {kind}: {name}")),
+                        false => Err("E1148: Cannot index a "),
+                    }
+                    .or_else(|error| match error {
+                        WHOLE => Err(error),
+                        _ => self.fail(format!("E1148: Cannot index a {kind}")),
+                    });
+                }
+            },
+            Target::Field(of, at) => {
+                let object = self.value(of)?;
+                Place::Field(self.object(object)?, *at)
+            }
+            Target::Items(_) => return Err("E1141: Indexable type required"),
+        })
+    }
+    fn get(&mut self, place: &Place) -> Result<Value> {
+        Ok(match place {
+            Place::Local(at) => self.own.stack[*at].clone(),
+            Place::Slot(slot) => slot.borrow().clone(),
+            Place::Named(name) => self.named(name)?,
+            Place::Older(name) => self.older(name)?,
+            Place::Item(list, at) => {
+                let item = list.items.borrow().get(*at).cloned();
+                match item {
+                    Some(item) => item,
+                    None => return self.fail(format!("E684: List index out of range: {at}")),
+                }
+            }
+            Place::Byte(bytes, at) => {
+                let byte = bytes.items.borrow().get(*at).copied();
+                match byte {
+                    Some(byte) => Number(byte.into()),
+                    None => return self.fail(format!("E979: Blob index out of range: {at}")),
+                }
+            }
+            Place::Key(dict, key) => {
+                let item = dict.items.borrow().get(key).cloned();
+                match item {
+                    Some(item) => item,
+                    None => return self.no_key(key),
+                }
+            }
+            Place::Field(object, at) => object.fields.borrow()[*at].clone(),
+            Place::Nowhere => Number(0),
+        })
+    }
+    fn put(&mut self, place: Place, value: Value) -> Result<()> {
+        let old = match place {
+            Place::Local(at) => std::mem::replace(&mut self.own.stack[at], value),
+            Place::Slot(slot) => slot.replace(value),
+            Place::Named(name) => return self.editor.set_variable(&name, value),
+            Place::Older(name) => return self.editor.give_new(&name, b"=", value),
+            Place::Item(list, at) => {
+                if let Some(kind) = list.item().filter(|kind| !kind.admits(&value)) {
+                    let have = Type::of(&value);
+                    return self.fail(super::expressions::mismatch(&kind, &have, 0));
+                }
+                let new = at == list.items.borrow().len();
+                let change = if new { Change::Items } else { Change::At(at) };
+                list.allows(change).or_else(|error| {
+                    self.locked(error, "E1119: Cannot change locked list item", b"")
+                })?;
+                list.takes([&value]);
+                let mut items = list.items.borrow_mut();
+                if new {
+                    items.push(value);
+                    return Ok(());
+                }
+                std::mem::replace(&mut items[at], value)
+            }
+            Place::Byte(bytes, at) => {
+                let n = self.number_of(&value)?;
+                if !(0..256).contains(&n) {
+                    return self.fail(format!("E1239: Invalid value for blob: 0x{n:X}"));
+                }
+                bytes
+                    .allows(Change::Items)
+                    .or_else(|error| self.locked(error, "E741: Value is locked", b""))?;
+                let mut bytes = bytes.items.borrow_mut();
+                match bytes.get_mut(at) {
+                    Some(byte) => *byte = n as u8,
+                    None => bytes.push(n as u8),
+                }
+                return Ok(());
+            }
+            Place::Key(dict, key) => {
+                if let Some(kind) = dict
+                    .item()
+                    .filter(|kind| self.own.loose && !kind.admits(&value))
+                {
+                    let have = Type::of(&value);
+                    return self.fail(super::expressions::mismatch(&kind, &have, 0));
+                }
+                let there = dict.items.borrow().contains_key(&key);
+                let change = if there {
+                    Change::Key(&key)
+                } else {
+                    Change::Items
+                };
+                let own = match there {
+                    true => "E1121: Cannot change locked dict item",
+                    false => "E1120: Cannot change locked dict",
+                };
+                dict.allows(change)
+                    .or_else(|error| self.locked(error, own, b""))?;
+                dict.takes([&value]);
+                match dict.items.borrow_mut().insert(key, value) {
+                    Some(old) => old,
+                    None => return Ok(()),
+                }
+            }
+            Place::Field(object, at) => {
+                std::mem::replace(&mut object.fields.borrow_mut()[at], value)
+            }
+            Place::Nowhere => value,
+        };
+        drop(old);
+        Ok(())
+    }
+    /// Give a target its value.
+    pub fn set(&mut self, goal: &Goal, value: Value) -> Result<()> {
+        let value = match &goal.check {
+            Some(kind) => self.checked(value, kind, 0)?,
+            None => value,
+        };
+        if let Target::Items(parts) = &goal.target {
+            let (from, to) = (parts.1.as_ref(), parts.2.as_ref());
+            let from = from.map_or(Ok(0), |code| self.number(code))?;
+            let to = to.map(|code| self.number(code)).transpose()?;
+            let holder = self.value(&parts.0)?;
+            return self.editor.put_items(holder, from, to, value);
+        }
+        let place = self.place(&goal.target)?;
+        self.put(place, value)
+    }
+    fn change(&mut self, goal: &Goal, sign: u8, code: &Expr) -> Result<()> {
+        if let Target::Older(name) = &goal.target {
+            let value = self.value(code)?;
+            return self.editor.give_new(name, &[sign, b'='], value);
+        }
+        let place = self.place(&goal.target)?;
+        let old = self.get(&place)?;
+        let more = self.value(code)?;
+        if let (b'+', Value::List(_) | Value::Blob(_) | Value::Dict(_)) = (sign, &old) {
+            // The value itself grows.
+            if let (Value::List(list), Value::List(new)) = (&old, &more) {
+                if let Some(kind) = list
+                    .item()
+                    .filter(|kind| new.items.borrow().iter().any(|one| !kind.admits(one)))
+                {
+                    let have = Type::of(&more);
+                    return self.fail(super::expressions::mismatch(&Type::List(kind), &have, 0));
+                }
+                if list.is_null() {
+                    let copy = more.copy();
+                    return self.put(place, copy);
+                }
+            }
+            if let (Value::Dict(dict), Value::Dict(new)) = (&old, &more) {
+                dict.allows(Change::Items)?;
+                let new = new.items.borrow().clone();
+                dict.takes(new.values());
+                dict.items.borrow_mut().extend(new);
+                return Ok(());
+            }
+            match old.may_grow(&more) {
+                Some(may) => {
+                    may.or_else(|error| self.locked(error, error, b""))?;
+                    return old.grow(&more).map(drop);
+                }
+                None => return self.blame(b"+=", "E734: Wrong variable type for %s"),
+            }
+        }
+        if let (true, Text(_) | Value::Special(_) | Value::Function(_), sign) =
+            (self.own.loose, &old, sign)
+        {
+            return self.blame(&[sign, b'='], "E734: Wrong variable type for %s");
+        }
+        let new = self.math(sign, &old, &more)?;
+        let new = match &goal.check {
+            Some(kind) => self.checked(new, kind, 0)?,
+            None => new,
+        };
+        self.put(place, new)
+    }
+    /// Put a text at the end of the one that a target has.
+    fn append(&mut self, goal: &Goal, code: &Expr) -> Result<()> {
+        if let Target::Older(name) = &goal.target {
+            let value = self.value(code)?;
+            return self.editor.give_new(name, b"..=", value);
+        }
+        let place = self.place(&goal.target)?;
+        let more = match self.value(code)? {
+            Text(more) => more,
+            value => self.text_of(&value, false)?,
+        };
+        let grow = |old: &mut Value| match old {
+            Text(old) => {
+                crate::value::fits(old.len().saturating_add(more.len()))?;
+                old.extend(&more);
+                Ok(true)
+            }
+            _ => Ok::<bool, &'static str>(false),
+        };
+        let done = match &place {
+            Place::Local(at) => grow(&mut self.own.stack[*at])?,
+            Place::Slot(slot) => grow(&mut slot.borrow_mut())?,
+            Place::Field(object, at) => grow(&mut object.fields.borrow_mut()[*at])?,
+            _ => false,
+        };
+        if done {
+            return Ok(());
+        }
+        let old = self.get(&place)?;
+        let mut old = match old {
+            Text(old) => old,
+            Number(_) | Float(_) => old.text()?,
+            _ => return self.blame(b".=", "E734: Wrong variable type for %s"),
+        };
+        old.extend(more);
+        self.put(place, Text(old))
+    }
+    pub fn spread(&mut self, goals: &[Goal], rest: bool, value: Value, count: usize) -> Result<()> {
+        let Value::List(list) = &value else {
+            let have = Type::of(&value);
+            if self.own.loose {
+                return Err("E714: List required");
+            }
+            return self.fail(super::expressions::mismatch(
+                &Type::list(Type::Any),
+                &have,
+                0,
+            ));
+        };
+        let items = list.items.borrow().clone();
+        let least = count - usize::from(rest);
+        if items.len() < least || items.len() > least && !rest {
+            let have = items.len();
+            return match self.own.loose {
+                true if have < least => Err("E688: More targets than List items"),
+                true => Err("E687: Less targets than List items"),
+                false => self.fail(format!("E1093: Expected {least} items but got {have}")),
+            };
+        }
+        let mut items = items.into_iter();
+        for (at, goal) in goals.iter().enumerate() {
+            let value = match rest && at + 1 == goals.len() {
+                true => {
+                    let rest = List::new(items.by_ref().collect());
+                    if let Some(kind) = list.item() {
+                        rest.declare(&kind);
+                    }
+                    Value::List(rest)
+                }
+                false => items.next().unwrap_or(Number(0)),
+            };
+            if !matches!(goal.target, Target::Nowhere) {
+                self.set(goal, value)?;
+            }
+        }
+        Ok(())
+    }
+    fn unlet(&mut self, target: &Target, force: bool) -> Result<()> {
+        let (holder, name) = match target {
+            Target::Named(name) => {
+                let target = crate::expression::Target::plain(name);
+                return self.editor.take_away(&target, force);
+            }
+            Target::Older(name) => {
+                use std::os::unix::ffi::OsStrExt;
+                std::env::remove_var(std::ffi::OsStr::from_bytes(&name[1..]));
+                return Ok(());
+            }
+            Target::Member(of, name) | Target::NamedField(of, name) => {
+                (self.value(of)?, Text(name.clone()))
+            }
+            Target::Item(pair) => (self.value(&pair.0)?, self.value(&pair.1)?),
+            Target::Items(parts) => {
+                let Value::List(list) = self.value(&parts.0)? else {
+                    return Err("E1141: Indexable type required");
+                };
+                let from = parts.1.as_ref().map_or(Ok(0), |code| self.number(code))?;
+                let to = parts.2.as_ref().map_or(Ok(-1), |code| self.number(code))?;
+                let place = between(from, to, list.items.borrow().len());
+                list.allows(Change::Items)
+                    .or_else(|error| self.locked(error, "E1118: Cannot change locked list", b""))?;
+                list.moved(place.start, place.len(), 0);
+                let old: Vec<_> = list.items.borrow_mut().drain(place).collect();
+                drop(old);
+                return Ok(());
+            }
+            _ => return self.fail("E1081: Cannot unlet"),
+        };
+        match holder {
+            Value::Dict(dict) => {
+                let key = self.text_of(&name, false)?;
+                if !dict.items.borrow().contains_key(&key) {
+                    return match force {
+                        true => Ok(()),
+                        false => self.no_key(&key),
+                    };
+                }
+                dict.allows(Change::Items)
+                    .or_else(|error| self.locked(error, "E1120: Cannot change locked dict", b""))?;
+                dict.loosen(&key);
+                let old = dict.items.borrow_mut().remove(&key);
+                drop(old);
+            }
+            Value::List(list) => {
+                let n = self.number_of(&name)?;
+                let place = at(n, list.items.borrow().len());
+                let Some(place) = place else {
+                    return self.fail(format!("E684: List index out of range: {n}"));
+                };
+                list.allows(Change::Items)
+                    .or_else(|error| self.locked(error, "E1118: Cannot change locked list", b""))?;
+                list.moved(place, 1, 0);
+                let old = list.items.borrow_mut().remove(place);
+                drop(old);
+            }
+            _ => return Err("E1148: Cannot index a"),
+        }
+        Ok(())
+    }
+    /// Give the room that it has back, for the next one.
+    pub fn end(mut self) -> Option<Value> {
+        let given = self.own.given.take();
+        let mut own = std::mem::take(&mut self.own);
+        own.stack.clear();
+        own.cells.clear();
+        (own.base, own.cell_base) = (0, 0);
+        own.scope = Rc::default();
+        own.outer = Rc::default();
+        if self.editor.nine.spare.len() < 8 {
+            self.editor.nine.spare.push(own);
+        }
+        given
+    }
+}
+
+impl Editor {
+    /// Call a function of this language from outside: a mapping, a command, a function of the
+    /// older language, or one of the editor.
+    pub(crate) fn run_closure(
+        &mut self,
+        closure: &Closure,
+        given: Vec<Value>,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
+        let caller = self.speak(Some(closure.def.scope.clone()));
+        let frame = self.nine.frame.get_or_insert_with(Frame::none).clone();
+        self.frames.push(frame);
+        let branches = std::mem::take(&mut self.branches);
+        let (here, ended) = (self.here.take(), std::mem::take(&mut self.ended));
+        let returned = self.returned.take();
+        let script = std::mem::replace(&mut self.script, closure.def.scope.script);
+        let (pattern, before) = (self.last_pattern.clone(), self.pattern_given.take());
+        let change = self.typist.as_mut().map(|typist| typist.lend_change());
+        let own = self.nine.spare.pop().unwrap_or_default();
+        let mut machine = Machine::new(self, out, own);
+        machine.own.scope.clone_from(&closure.def.scope);
+        machine.own.loose = false;
+        let result = machine.call_def(
+            &closure.def,
+            Some(closure.outer.clone()),
+            closure.this.clone(),
+            Given::Values(given),
+        );
+        machine.end();
+        self.last_pattern = self.pattern_given.clone().unwrap_or(pattern);
+        self.pattern_given = self.pattern_given.take().or(before);
+        if let Some((typist, change)) = self.typist.as_mut().zip(change) {
+            typist.take_change(change);
+        }
+        (self.script, self.returned) = (script, returned);
+        (self.branches, self.here, self.ended) = (branches, here, ended);
+        self.frames.pop();
+        let new = caller.is_some();
+        self.speak(caller);
+        match result {
+            Err(ALREADY) if !new => {
+                // The older language goes on after an error of a function.
+                self.gave_up = true;
+                self.nine.broken.set(true);
+                Ok(Number(-1))
+            }
+            result => result,
+        }
+    }
+    /// Go on with the commands that a modifier is in front of.
+    pub(crate) fn go_on_new(&mut self, out: &mut dyn Write) -> Result<()> {
+        let Some(Parked { held, steps, .. }) = self.nine.parked.take() else {
+            return Err(crate::script::BAD_INNER);
+        };
+        let mut machine = Machine::new(self, out, held);
+        let result = machine.steps(&steps);
+        let held = std::mem::take(&mut machine.own);
+        self.nine.parked = Some(Parked {
+            held,
+            steps,
+            flow: result.as_ref().ok().copied(),
+        });
+        result.map(drop)
+    }
+    /// The name of the command that a text has, for an exception.
+    pub(super) fn command_of(text: &[u8]) -> Vec<u8> {
+        full_name(text)
+    }
+    /// Call what a script of this language has as a value, with the arguments checked.
+    pub(super) fn plain_callee(name: &[u8]) -> Value {
+        Value::Function(Rc::new(Callee {
+            boxed: false,
+            name: name.to_vec(),
+            function: None,
+            given: Vec::new(),
+            own: None,
+            loose: false,
+        }))
+    }
+}

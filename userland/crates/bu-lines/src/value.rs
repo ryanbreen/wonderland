@@ -1,7 +1,11 @@
 //! The values of the script language: Vim's reference manual, eval.txt, variables.
-use super::{cycles, functions::Function, Result};
+use super::{
+    cycles,
+    functions::{Body, Function},
+    vim9, Result,
+};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
@@ -32,6 +36,7 @@ pub(crate) const BLOB_TEXT: &str = "E976: Using a Blob as a String";
 const BLOB_FLOAT: &str = "E975: Using a Blob as a Float";
 const ONLY_BLOBS: &str = "E977: Can only compare Blob with Blob";
 pub(crate) const NO_BLOBS: &str = "E978: Invalid operation for Blob";
+const ALIAS: &str = "E1403: Type alias cannot be used as a value";
 const DEEP: &str = "E724: Variable nested too deep for displaying";
 const DEEP_COPY: &str = "E698: Variable nested too deep for making a copy";
 pub(crate) const FIXED: &str = "E741: Value is locked:";
@@ -46,6 +51,14 @@ const MOST_BYTES: usize = 1 << 30;
 /// The most items that a list gets at once.
 const MOST_ITEMS: usize = 50_000_000;
 
+thread_local! {
+    /// Whether the commands that run now are of Vim9 script.
+    static PLAIN: Cell<bool> = const { Cell::new(false) };
+}
+pub(crate) fn say_plainly(on: bool) {
+    PLAIN.set(on);
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Value {
     Number(i64),
@@ -56,6 +69,10 @@ pub(crate) enum Value {
     Function(Rc<Callee>),
     Special(Special),
     Blob(Rc<Blob>),
+    /// What Vim9 script has besides: an object, a class, and a name for a type.
+    Object(Option<Rc<vim9::Object>>),
+    Class(Option<Rc<vim9::Class>>),
+    Alias(Rc<vim9::Type>),
 }
 use Value::{Float, Number, Text};
 
@@ -87,6 +104,9 @@ pub(crate) struct Shared<T: Default + Items> {
     known: Cell<bool>,
     /// Which item each :for that goes through a list has next, if there is one.
     nexts: RefCell<Vec<Weak<Cell<Option<usize>>>>>,
+    /// The type that Vim9 script declared the items with, and whether it is a null there.
+    item: OnceCell<Rc<vim9::Type>>,
+    null: Cell<bool>,
 }
 /// What a command or a function is about to do to a list, a dictionary, or a blob.
 #[derive(Clone, Copy, Debug)]
@@ -157,7 +177,8 @@ impl List {
         for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
             let Some(at) = next.get() else { continue };
             // The one after it has the turn of one that went away.
-            let place = |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
+            let place =
+                |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
             let now = place(&|from| from == at).or_else(|| place(&|from| from > at));
             next.set(Some(now.unwrap_or(from.len())));
         }
@@ -214,11 +235,19 @@ impl<T: Default + Items> Drop for Shared<T> {
                         left.extend(callee.given);
                         left.extend(callee.own.map(Value::Dict));
                         if let Some(function) = callee.function.and_then(Rc::into_inner) {
+                            if let Body::Nine(closure) = function.body {
+                                vim9::end_closure(closure, &mut left);
+                            }
                             let mut around = function.outer.and_then(Rc::into_inner);
                             while let Some(frame) = around {
                                 around = frame.end(&mut left);
                             }
                         }
+                    }
+                }
+                Value::Object(Some(object)) => {
+                    if let Some(object) = Rc::into_inner(object) {
+                        left.append(&mut object.fields.take());
                     }
                 }
                 _ => {}
@@ -227,6 +256,23 @@ impl<T: Default + Items> Drop for Shared<T> {
     }
 }
 impl<T: Default + Items> Shared<T> {
+    /// The type of the items, if a script declared it.
+    pub fn item(&self) -> Option<Rc<vim9::Type>> {
+        self.item.get().cloned()
+    }
+    pub fn declare(&self, item: &Rc<vim9::Type>) {
+        if !matches!(**item, vim9::Type::Unknown) {
+            let _ = self.item.set(item.clone());
+        }
+    }
+    pub fn is_null(&self) -> bool {
+        self.null.get()
+    }
+    fn no_items() -> Rc<Self> {
+        let none = Self::new(T::default());
+        none.null.set(true);
+        none
+    }
     pub fn new(items: T) -> Rc<Self> {
         Rc::new(Self {
             items: RefCell::new(items),
@@ -238,6 +284,8 @@ impl<T: Default + Items> Shared<T> {
             still: Cell::new(false),
             known: Cell::new(false),
             nexts: RefCell::default(),
+            item: OnceCell::new(),
+            null: Cell::new(false),
         })
     }
     /// The one place that says whether something may change. Whatever writes to a list, a
@@ -370,6 +418,37 @@ impl From<bool> for Value {
     }
 }
 impl Value {
+    pub fn no_list() -> Self {
+        Value::List(List::no_items())
+    }
+    pub fn no_dict() -> Self {
+        Value::Dict(Dict::no_items())
+    }
+    pub fn no_blob() -> Self {
+        Value::Blob(Blob::no_items())
+    }
+    /// Whether it is one of the nulls of Vim9 script. One that got items is none any more.
+    pub fn is_null(&self) -> bool {
+        match self {
+            Value::List(list) => list.is_null() && list.items.borrow().is_empty(),
+            Value::Dict(dict) => dict.is_null() && dict.items.borrow().is_empty(),
+            Value::Blob(bytes) => bytes.is_null() && bytes.items.borrow().is_empty(),
+            Value::Function(callee) => callee.name.is_empty(),
+            Value::Special(special) => !special.is_truth(),
+            Value::Object(object) => object.is_none(),
+            Value::Class(class) => class.is_none(),
+            _ => false,
+        }
+    }
+    /// A constant for one more use. What can change is another one each time.
+    pub fn fresh(&self) -> Self {
+        match self {
+            Value::List(list) if list.is_null() => Self::no_list(),
+            Value::Dict(dict) if dict.is_null() => Self::no_dict(),
+            Value::Blob(bytes) if bytes.is_null() => Self::no_blob(),
+            value => value.copy(),
+        }
+    }
     /// v:true or v:false.
     pub fn from_truth(on: bool) -> Self {
         Value::Special(if on { Special::True } else { Special::False })
@@ -471,15 +550,16 @@ impl Value {
             Value::Dict(_) => return Err(DICT_NUMBER),
             Value::Function(_) => return Err(FUNCTION_NUMBER),
             Value::Blob(_) => return Err(BLOB_NUMBER),
+            Value::Object(_) => return Err("E1322: Using an Object as a Number"),
+            Value::Class(_) => return Err("E1319: Using a Class as a Number"),
+            Value::Alias(_) => return Err(ALIAS),
         })
     }
     /// The number of an item. Measured: a value that is no text is no text first.
     pub(crate) fn index(&self) -> Result<i64> {
         match self {
-            Value::List(_) | Value::Dict(_) | Value::Function(_) | Value::Blob(_) => {
-                self.text().map(|_| 0)
-            }
-            other => other.number(),
+            Number(_) | Float(_) | Text(_) | Value::Special(_) => self.number(),
+            other => other.text().map(|_| 0),
         }
     }
     pub fn text(&self) -> Result<Vec<u8>> {
@@ -492,6 +572,9 @@ impl Value {
             Value::Dict(_) => return Err(DICT_TEXT),
             Value::Function(_) => return Err(FUNCTION_TEXT),
             Value::Blob(_) => return Err(BLOB_TEXT),
+            Value::Object(_) => return Err("E1324: Using an Object as a String"),
+            Value::Class(_) => return Err("E1323: Using a Class as a String"),
+            Value::Alias(_) => return Err(ALIAS),
         })
     }
     pub fn float(&self) -> Result<f64> {
@@ -501,6 +584,8 @@ impl Value {
             Value::Dict(_) => Err(DICT_FLOAT),
             Value::Function(_) => Err(FUNCTION_FLOAT),
             Value::Blob(_) => Err(BLOB_FLOAT),
+            Value::Object(_) => Err("E1321: Using an Object as a Float"),
+            Value::Class(_) => Err("E1320: Using a Class as a Float"),
             other => Ok(other.number()? as f64),
         }
     }
@@ -525,6 +610,12 @@ impl Value {
             Value::Blob(_) => "blob",
             Value::Special(Special::True | Special::False) => "bool",
             Value::Special(_) => "special",
+            Value::Object(_) => "object",
+            Value::Class(class) => match class {
+                Some(class) if class.is_enum() => "enum",
+                _ => "class",
+            },
+            Value::Alias(_) => "typealias",
         }
     }
     pub fn is_true(&self) -> Result<bool> {
@@ -541,6 +632,9 @@ impl Value {
             Value::Function(_) => true,
             Value::Special(special) => *special == Special::True,
             Value::Blob(blob) => !blob.items.borrow().is_empty(),
+            Value::Object(object) => object.is_some(),
+            Value::Class(class) => class.is_some(),
+            Value::Alias(_) => true,
         }
     }
     /// Whether :lockvar keeps its items from changing.
@@ -564,6 +658,11 @@ impl Value {
             Value::Special(Special::True | Special::False) => 6,
             Value::Special(_) => 7,
             Value::Blob(_) => 10,
+            Value::Class(Some(class)) if class.is_enum() => 15,
+            Value::Class(_) => 12,
+            Value::Object(Some(object)) if object.class.is_enum() => 16,
+            Value::Object(_) => 13,
+            Value::Alias(_) => 14,
         }
     }
 
@@ -654,6 +753,7 @@ impl Value {
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Dict(a), Value::Dict(b)) => Rc::ptr_eq(a, b),
             (Value::Blob(a), Value::Blob(b)) => Rc::ptr_eq(a, b),
+            (Value::Object(Some(a)), Value::Object(Some(b))) => Rc::ptr_eq(a, b),
             _ => self.kind() == other.kind() && self.equals(other, any_case)?,
         })
     }
@@ -714,6 +814,23 @@ impl Value {
                 a.name == b.name && a.given.len() == b.given.len() && own
             }
             (Value::Blob(a), Value::Blob(b)) => *a.items.borrow() == *b.items.borrow(),
+            (Value::Object(Some(a)), Value::Object(Some(b))) => {
+                let (one, two) = (a.fields.borrow(), b.fields.borrow());
+                if !Rc::ptr_eq(&a.class, &b.class) || a.class.is_enum() && !Rc::ptr_eq(a, b) {
+                    return Ok(false);
+                }
+                for (a, b) in one.iter().zip(two.iter()) {
+                    if a.kind() != b.kind() || !a.equal(b, any_case, depth + 1, seen)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            (Value::Object(a), Value::Object(b)) => a.is_none() && b.is_none(),
+            (Value::Class(a), Value::Class(b)) => match (a, b) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            },
             (a, b) => a.compare(b"==", b, any_case)?,
         })
     }
@@ -732,6 +849,17 @@ impl Value {
             return Ok(same == (sign == b"=="));
         }
         let order = match (self, other) {
+            (Value::Object(_) | Value::Class(_), _) | (_, Value::Object(_) | Value::Class(_)) => {
+                if !equal {
+                    let class = matches!(self, Value::Class(_));
+                    return Err(match class {
+                        true => "E1426: Invalid operation for Class",
+                        false => "E1425: Invalid operation for Object",
+                    });
+                }
+                let same = self.kind() == other.kind() && self.equals(other, any_case)?;
+                return Ok(same == (sign == b"=="));
+            }
             (Value::Blob(_), _) | (_, Value::Blob(_)) => {
                 return match self.kind() == other.kind() {
                     false => Err(ONLY_BLOBS),
@@ -779,7 +907,10 @@ impl Value {
 
     /// Whether other values can be in it, or in what it calls.
     pub fn holds(&self) -> bool {
-        matches!(self, Value::List(_) | Value::Dict(_) | Value::Function(_))
+        matches!(
+            self,
+            Value::List(_) | Value::Dict(_) | Value::Function(_) | Value::Object(Some(_))
+        )
     }
     /// Another value with the same items.
     pub fn copy(&self) -> Value {
@@ -845,6 +976,7 @@ impl Value {
             Value::List(list) => Some(Rc::as_ptr(list).cast()),
             Value::Dict(dict) => Some(Rc::as_ptr(dict).cast()),
             Value::Blob(blob) => Some(Rc::as_ptr(blob).cast()),
+            Value::Object(Some(object)) => Some(Rc::as_ptr(object).cast()),
             _ => None,
         }
     }
@@ -883,7 +1015,12 @@ impl Value {
         }
         Ok(all)
     }
-    fn write(&self, quotes: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn write(
+        &self,
+        quotes: bool,
+        above: &mut Vec<*const ()>,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
         if above.len() > DEPTH {
             return Err(DEEP);
         }
@@ -974,6 +1111,17 @@ impl Value {
                     }
                 }
             }
+            Value::Object(object) => {
+                let here = object.as_ref().map(|object| Rc::as_ptr(object).cast());
+                if here.is_some_and(|here| above.contains(&here)) {
+                    out.extend(b"{...}");
+                    return Ok(());
+                }
+                above.extend(here);
+                vim9::write_object(object.as_deref(), above, out)?;
+                above.truncate(above.len() - usize::from(here.is_some()));
+            }
+            Value::Class(class) => vim9::write_class(class.as_deref(), out),
             other => out.extend(other.text()?),
         }
         Ok(())
@@ -1023,6 +1171,15 @@ impl Value {
 
 impl Special {
     fn name(self) -> &'static str {
+        // Vim9 script has them without v: in all texts.
+        if PLAIN.get() {
+            return match self {
+                Special::False => "false",
+                Special::True => "true",
+                Special::None => "v:none",
+                Special::Null => "null",
+            };
+        }
         match self {
             Special::False => "v:false",
             Special::True => "v:true",

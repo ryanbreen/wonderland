@@ -788,7 +788,11 @@ impl Editor {
         if !(0..=self.tabs.max(1) as i64).contains(&page) {
             return Ok((None, None));
         }
-        let page = if page == 0 { self.tab.max(1) } else { page as usize };
+        let page = if page == 0 {
+            self.tab.max(1)
+        } else {
+            page as usize
+        };
         let shapes = self.windows_now(out)?;
         let common = self.common_folder.clone().or(here);
         // Measured: 0 is the window with the cursor, whatever the page is. Vim's reference
@@ -798,7 +802,11 @@ impl Editor {
             0 => shapes.iter().find(|shape| shape.current),
             _ => {
                 let there = |shape: &&super::Shape| {
-                    let number = if window < 1000 { shape.number } else { shape.id };
+                    let number = if window < 1000 {
+                        shape.number
+                    } else {
+                        shape.id
+                    };
                     shape.page == page && number as i64 == window
                 };
                 let Some(shape) = shapes.iter().find(there) else {

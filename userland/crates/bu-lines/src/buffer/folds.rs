@@ -298,7 +298,10 @@ impl Folds {
         fn each(list: &mut Vec<Fold>, start: usize, depth: usize, gone: &mut Gone, all: bool) {
             for mut fold in std::mem::take(list) {
                 let rows = start + fold.top..start + fold.end();
-                if gone.next_if(|gone| gone.0 == rows && gone.1 == depth).is_none() {
+                if gone
+                    .next_if(|gone| gone.0 == rows && gone.1 == depth)
+                    .is_none()
+                {
                     // They are in the order of their rows.
                     if gone.peek().is_some_and(|gone| gone.0.start < rows.end) {
                         each(&mut fold.inner, rows.start, depth + 1, gone, all);
@@ -331,9 +334,8 @@ impl Folds {
             start += list[n].top;
             list = &mut list[n].inner;
         }
-        let inside = |fold: &mut Fold| {
-            rows.start <= start + fold.top && start + fold.end() <= rows.end
-        };
+        let inside =
+            |fold: &mut Fold| rows.start <= start + fold.top && start + fold.end() <= rows.end;
         let mut folds: Vec<Fold> = list.extract_if(.., inside).collect();
         for fold in &mut folds {
             fold.top = start + fold.top - rows.start;
@@ -374,7 +376,8 @@ impl Folds {
                 fold.len -= inside.len();
                 fold.top = fold.top.min(rows.start);
             }
-            list.extract_if(first..after, |fold| fold.len == 0).for_each(drop);
+            list.extract_if(first..after, |fold| fold.len == 0)
+                .for_each(drop);
         }
         each(&mut self.all, &rows);
         self.read_again(rows.start, rows.len(), 0);
@@ -455,7 +458,10 @@ impl Folds {
         // A block that has no end is something that was not understood, or that is not all typed.
         // It is no fold, and those in it are one level up.
         let unended = match self.made.ends_blocks() {
-            true => self.levels.last().map_or(0, |level| blocks::open(level.next).into()),
+            true => self
+                .levels
+                .last()
+                .map_or(0, |level| blocks::open(level.next).into()),
             false => 0,
         };
         close(&mut open, unended, self.levels.len());

@@ -11,8 +11,9 @@
 //! value the holders among the ones that were found are counted. One that has more holders than
 //! these, such as a variable, a loop, or a function that runs, stays, with all that it holds.
 use super::{
-    functions::{Frame, Function},
+    functions::{Body, Frame, Function},
     value::{Callee, Dict, List, Value},
+    vim9::{Closure, Object, Slot},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -25,18 +26,25 @@ use std::{
 pub(crate) enum Known {
     List(Weak<List>),
     Dict(Weak<Dict>),
+    Object(Weak<Object>),
+    /// A variable that a function of Vim9 script took along.
+    Slot(Weak<RefCell<Value>>),
 }
 impl Known {
     fn find(&self) -> Option<Node> {
         Some(match self {
             Known::List(list) => Node::List(list.upgrade()?),
             Known::Dict(dict) => Node::Dict(dict.upgrade()?),
+            Known::Object(object) => Node::Object(object.upgrade()?),
+            Known::Slot(slot) => Node::Slot(slot.upgrade()?),
         })
     }
     fn is_there(&self) -> bool {
         match self {
             Known::List(list) => list.strong_count() > 0,
             Known::Dict(dict) => dict.strong_count() > 0,
+            Known::Object(object) => object.strong_count() > 0,
+            Known::Slot(slot) => slot.strong_count() > 0,
         }
     }
 }
@@ -72,6 +80,10 @@ pub(crate) fn know(one: Known) {
         }
     });
 }
+/// Look after a variable that a function takes along.
+pub(crate) fn know_slot(slot: &Slot) {
+    know(Known::Slot(Rc::downgrade(slot)));
+}
 /// The editor has this many bytes at its highest. What nobody can reach counts among these.
 pub(crate) fn grew(bytes: u64) {
     let last = MEMORY.get();
@@ -97,6 +109,10 @@ enum Node {
     Callee(Rc<Callee>),
     Function(Rc<Function>),
     Frame(Rc<Frame>),
+    Object(Rc<Object>),
+    Slot(Slot),
+    Closure(Rc<Closure>),
+    Outer(Rc<[Slot]>),
 }
 impl Node {
     fn of(value: &Value) -> Option<Self> {
@@ -104,6 +120,7 @@ impl Node {
             Value::List(list) => Node::List(list.clone()),
             Value::Dict(dict) => Node::Dict(dict.clone()),
             Value::Function(callee) => Node::Callee(callee.clone()),
+            Value::Object(Some(object)) => Node::Object(object.clone()),
             _ => return None,
         })
     }
@@ -114,6 +131,10 @@ impl Node {
             Node::Callee(one) => Rc::as_ptr(one).cast(),
             Node::Function(one) => Rc::as_ptr(one).cast(),
             Node::Frame(one) => Rc::as_ptr(one).cast(),
+            Node::Object(one) => Rc::as_ptr(one).cast(),
+            Node::Slot(one) => Rc::as_ptr(one).cast(),
+            Node::Closure(one) => Rc::as_ptr(one).cast(),
+            Node::Outer(one) => Rc::as_ptr(one).cast(),
         }
     }
     fn holders(&self) -> usize {
@@ -123,6 +144,10 @@ impl Node {
             Node::Callee(one) => Rc::strong_count(one),
             Node::Function(one) => Rc::strong_count(one),
             Node::Frame(one) => Rc::strong_count(one),
+            Node::Object(one) => Rc::strong_count(one),
+            Node::Slot(one) => Rc::strong_count(one),
+            Node::Closure(one) => Rc::strong_count(one),
+            Node::Outer(one) => Rc::strong_count(one),
         }
     }
     /// Hand over all that it holds, once for each time. What something changes right now says
@@ -149,7 +174,27 @@ impl Node {
                 function.map(Node::Function).for_each(&mut to);
             }
             Node::Function(function) => {
+                if let Body::Nine(closure) = &function.body {
+                    to(Node::Closure(closure.clone()));
+                }
                 function.outer.iter().cloned().map(Node::Frame).for_each(to);
+            }
+            Node::Closure(closure) => {
+                values(&mut closure.this.iter());
+                if !closure.outer.is_empty() {
+                    to(Node::Outer(closure.outer.clone()));
+                }
+            }
+            Node::Outer(slots) => slots.iter().cloned().map(Node::Slot).for_each(to),
+            Node::Slot(slot) => {
+                if let Ok(value) = slot.try_borrow() {
+                    values(&mut std::iter::once(&*value));
+                }
+            }
+            Node::Object(object) => {
+                if let Ok(fields) = object.fields.try_borrow() {
+                    values(&mut fields.iter());
+                }
             }
             Node::Frame(frame) => {
                 if let Some((all, outer)) = frame.held() {
@@ -235,11 +280,23 @@ pub(crate) fn collect() -> usize {
 
     let mut apart = Vec::new();
     let mut count = 0;
-    for node in nodes.iter().zip(&stays).filter_map(|(node, stays)| (!stays).then_some(node)) {
-        // Every way around has a list or a dictionary, and so nothing is left of it after this.
+    for node in nodes
+        .iter()
+        .zip(&stays)
+        .filter_map(|(node, stays)| (!stays).then_some(node))
+    {
+        // Every way around has one of these, and so nothing is left of it after this.
         count += match node {
             Node::List(list) => list.empty(&mut apart),
             Node::Dict(dict) => dict.empty(&mut apart),
+            Node::Object(object) => {
+                apart.append(&mut object.fields.take());
+                1
+            }
+            Node::Slot(slot) => {
+                apart.push(slot.replace(Value::Number(0)));
+                0
+            }
             _ => 0,
         };
     }
@@ -262,6 +319,22 @@ fn release(nodes: Vec<Node>) {
             }
             Node::Callee(callee) => {
                 values.push(Value::Function(callee));
+                continue;
+            }
+            Node::Object(object) => {
+                values.push(Value::Object(Some(object)));
+                continue;
+            }
+            Node::Slot(slot) => {
+                values.extend(Rc::into_inner(slot).map(RefCell::into_inner));
+                continue;
+            }
+            Node::Closure(closure) => {
+                crate::vim9::end_closure(closure, &mut values);
+                continue;
+            }
+            Node::Outer(mut slots) => {
+                crate::vim9::end_slots(&mut slots, &mut values);
                 continue;
             }
             Node::Function(function) => Rc::into_inner(function)

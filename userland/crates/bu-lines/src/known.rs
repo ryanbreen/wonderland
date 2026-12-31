@@ -406,6 +406,10 @@ pub(crate) fn known(name: &[u8]) -> Option<&'static Known> {
     let at = FUNCTIONS.binary_search_by(|(known, ..)| known.as_bytes().cmp(name));
     at.ok().map(|at| &FUNCTIONS[at])
 }
+/// The name of a function, and how many arguments it takes at least and at most.
+pub(crate) fn counts(name: &[u8]) -> Option<(&'static str, usize, usize)> {
+    known(name).map(|&(name, least, most, ..)| (name, least, most))
+}
 /// Whether the editor has a function of its own with a name.
 pub(crate) fn is_known(name: &[u8]) -> bool {
     known(name).is_some()

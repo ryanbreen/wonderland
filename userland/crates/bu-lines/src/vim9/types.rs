@@ -1,0 +1,371 @@
+//! The types of Vim9 script: Vim's reference manual, vim9.txt, vim9-types.
+use super::classes::Class;
+use crate::value::{Special, Value};
+use std::rc::Rc;
+
+/// How deep a type goes at most.
+const DEPTH: usize = 50;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Type {
+    Any,
+    /// That of an empty list's items, or of an argument that nothing is known about.
+    #[default]
+    Unknown,
+    Void,
+    /// The type of null, which fits where any of the values with a null is wanted.
+    Null,
+    Bool,
+    Number,
+    Float,
+    Text,
+    Blob,
+    Job,
+    Channel,
+    List(Rc<Type>),
+    Dict(Rc<Type>),
+    Function(Rc<Signature>),
+    Object(Option<Rc<Class>>),
+    Class(Option<Rc<Class>>),
+    /// A name that stands for another type, where a value is wanted.
+    Alias(Rc<Type>),
+}
+
+/// What a function takes and gives back.
+#[derive(Clone, Debug)]
+pub(crate) struct Signature {
+    pub params: Vec<Type>,
+    /// How many arguments a call has at least.
+    pub least: usize,
+    /// Whether the last parameter is a list of all arguments that are left.
+    pub rest: bool,
+    /// Whether anything is known about the parameters.
+    pub known: bool,
+    pub returns: Type,
+}
+impl Signature {
+    /// A function about which only this much is known.
+    pub fn open(returns: Type) -> Self {
+        Self {
+            params: Vec::new(),
+            least: 0,
+            rest: false,
+            known: false,
+            returns,
+        }
+    }
+    /// The type of an argument by its place.
+    pub fn param(&self, at: usize) -> Option<&Type> {
+        let last = self.params.len().checked_sub(1)?;
+        match &self.params.get(at.min(last))? {
+            Type::List(item) if self.rest && at >= last => Some(item),
+            _ if at > last => None,
+            kind => Some(kind),
+        }
+    }
+    fn write(&self, out: &mut String, depth: usize) {
+        out.push_str("func(");
+        if !self.known {
+            out.push_str("...");
+        }
+        for (at, param) in self.params.iter().enumerate() {
+            if at > 0 {
+                out.push_str(", ");
+            }
+            if self.rest && at + 1 == self.params.len() {
+                out.push_str("...");
+            } else if at >= self.least {
+                out.push('?');
+            }
+            param.write(out, depth + 1);
+        }
+        out.push(')');
+        if !matches!(self.returns, Type::Void) {
+            out.push_str(": ");
+            self.returns.write(out, depth + 1);
+        }
+    }
+}
+
+/// Whether a value of one type can go where another type is wanted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Fit {
+    Yes,
+    /// Only the value tells.
+    Later,
+    No,
+}
+impl Fit {
+    fn and(self, other: Fit) -> Fit {
+        match (self, other) {
+            (Fit::No, _) | (_, Fit::No) => Fit::No,
+            (Fit::Yes, other) => other,
+            _ => Fit::Later,
+        }
+    }
+}
+
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        use Type::*;
+        match (self, other) {
+            (List(a), List(b)) | (Dict(a), Dict(b)) => a == b,
+            (Function(a), Function(b)) => {
+                (a.known, a.rest, a.least) == (b.known, b.rest, b.least)
+                    && a.params == b.params
+                    && a.returns == b.returns
+            }
+            (Object(a), Object(b)) | (Class(a), Class(b)) => match (a, b) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            },
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+}
+
+impl Type {
+    pub fn list(item: Type) -> Self {
+        Type::List(Rc::new(item))
+    }
+    pub fn dict(item: Type) -> Self {
+        Type::Dict(Rc::new(item))
+    }
+    /// A function about which nothing is known.
+    pub fn function() -> Self {
+        Type::Function(Rc::new(Signature::open(Type::Unknown)))
+    }
+    /// Whether a value of this type can hold others.
+    pub fn can_hold(&self) -> bool {
+        use Type::*;
+        !matches!(
+            self,
+            Bool | Number | Float | Text | Blob | Job | Channel | Null | Void
+        )
+    }
+    pub fn is_open(&self) -> bool {
+        matches!(self, Type::Any | Type::Unknown)
+    }
+    pub fn name(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out, 0);
+        out
+    }
+    fn write(&self, out: &mut String, depth: usize) {
+        if depth > DEPTH {
+            return out.push_str("any");
+        }
+        let mut of = |start: &str, name: Option<&Rc<Class>>| {
+            let name = name.map_or("Unknown".into(), |class| {
+                String::from_utf8_lossy(&class.name).into_owned()
+            });
+            out.push_str(&format!("{start}<{name}>"));
+        };
+        match self {
+            Type::Any => out.push_str("any"),
+            Type::Unknown => out.push_str("unknown"),
+            Type::Void => out.push_str("void"),
+            Type::Null => out.push_str("special"),
+            Type::Bool => out.push_str("bool"),
+            Type::Number => out.push_str("number"),
+            Type::Float => out.push_str("float"),
+            Type::Text => out.push_str("string"),
+            Type::Blob => out.push_str("blob"),
+            Type::Job => out.push_str("job"),
+            Type::Channel => out.push_str("channel"),
+            Type::List(item) | Type::Dict(item) => {
+                out.push_str(if let Type::List(_) = self {
+                    "list<"
+                } else {
+                    "dict<"
+                });
+                match **item {
+                    Type::Unknown => out.push_str("any"),
+                    _ => item.write(out, depth + 1),
+                }
+                out.push('>');
+            }
+            Type::Function(signature) => signature.write(out, depth),
+            Type::Object(class) => of("object", class.as_ref()),
+            Type::Class(class) => of("class", class.as_ref()),
+            Type::Alias(_) => out.push_str("typealias"),
+        }
+    }
+
+    /// Whether a value of the type `have` can go where this one is wanted.
+    pub fn takes(&self, have: &Type) -> Fit {
+        self.takes_at(have, 0)
+    }
+    fn takes_at(&self, have: &Type, depth: usize) -> Fit {
+        use Type::*;
+        if depth > DEPTH {
+            return Fit::Yes;
+        }
+        match (self, have) {
+            (Any | Unknown, Void) if depth == 0 => Fit::No,
+            (Any | Unknown, _) => Fit::Yes,
+            (_, Any | Unknown) if depth > 0 && matches!(have, Unknown) => Fit::Yes,
+            (_, Any | Unknown) => Fit::Later,
+            (List(want), List(have)) | (Dict(want), Dict(have)) => want.takes_at(have, depth + 1),
+            (Function(want), Function(have)) => {
+                let mut fit = match (&want.returns, &have.returns) {
+                    (Void | Unknown | Any, _) | (_, Unknown | Any) => Fit::Yes,
+                    (want, have) => want.takes_at(have, depth + 1),
+                };
+                if want.known && have.known {
+                    let count = want.params.len();
+                    if count < have.least || count > have.params.len() && !have.rest {
+                        return Fit::No;
+                    }
+                    if want.rest != have.rest && want.rest {
+                        return Fit::No;
+                    }
+                    for (want, have) in want.params.iter().zip(&have.params) {
+                        // An argument goes the other way.
+                        let one = match (want, have) {
+                            (Any | Unknown, _) | (_, Any | Unknown) => Fit::Yes,
+                            (want, have) => have.takes_at(want, depth + 1),
+                        };
+                        fit = fit.and(one);
+                    }
+                }
+                fit
+            }
+            (List(_) | Dict(_) | Blob | Job | Channel | Function(_) | Text, Null) => Fit::Yes,
+            (Object(_) | Class(_), Null) | (Object(_), Object(None)) => Fit::Yes,
+            (Object(None), Object(_)) | (Class(None), Class(_)) => Fit::Yes,
+            (Object(Some(want)), Object(Some(have))) => match have.is_a(want) {
+                true => Fit::Yes,
+                // One of the class or of one that extends it may be there.
+                false if want.is_a(have) => Fit::Later,
+                false => Fit::No,
+            },
+            (a, b) if a == b => Fit::Yes,
+            _ => Fit::No,
+        }
+    }
+
+    /// The type that holds values of both.
+    pub fn common(&self, other: &Type) -> Type {
+        self.common_at(other, 0)
+    }
+    fn common_at(&self, other: &Type, depth: usize) -> Type {
+        use Type::*;
+        match (self, other) {
+            _ if depth > DEPTH => Any,
+            (Unknown, other) => other.clone(),
+            (own, Unknown) => own.clone(),
+            (List(a), List(b)) => Type::list(a.common_at(b, depth + 1)),
+            (Dict(a), Dict(b)) => Type::dict(a.common_at(b, depth + 1)),
+            (Function(a), Function(b))
+                if a.known && b.known && a.params.len() == b.params.len() =>
+            {
+                let params = a.params.iter().zip(&b.params);
+                let params = params.map(|(a, b)| a.common_at(b, depth + 1));
+                Function(Rc::new(Signature {
+                    params: params.collect(),
+                    least: a.least.max(b.least),
+                    rest: a.rest && b.rest,
+                    known: true,
+                    returns: a.returns.common_at(&b.returns, depth + 1),
+                }))
+            }
+            (Function(a), Function(b)) => Function(Rc::new(Signature::open(
+                a.returns.common_at(&b.returns, depth + 1),
+            ))),
+            (Object(Some(a)), Object(Some(b))) => match a.common(b) {
+                Some(class) => Object(Some(class)),
+                None => Any,
+            },
+            (a, b) if a == b => a.clone(),
+            _ => Any,
+        }
+    }
+
+    /// The type of a value: that which a list or a dictionary was declared with, or else that
+    /// of its items.
+    pub fn of(value: &Value) -> Type {
+        Self::of_at(value, 0)
+    }
+    fn of_at(value: &Value, depth: usize) -> Type {
+        let all = |items: &mut dyn Iterator<Item = &Value>| {
+            let mut kind = Type::Unknown;
+            for item in items {
+                kind = kind.common(&Self::of_at(item, depth + 1));
+                if let Type::Any = kind {
+                    break;
+                }
+            }
+            kind
+        };
+        match value {
+            Value::Number(_) => Type::Number,
+            Value::Float(_) => Type::Float,
+            Value::Text(_) => Type::Text,
+            Value::Blob(_) => Type::Blob,
+            Value::Special(Special::True | Special::False) => Type::Bool,
+            Value::Special(_) => Type::Null,
+            Value::List(_) | Value::Dict(_) if depth > DEPTH => Type::Any,
+            Value::List(list) => match list.item() {
+                Some(item) => Type::List(item),
+                None => Type::list(all(&mut list.items.borrow().iter())),
+            },
+            Value::Dict(dict) => match dict.item() {
+                Some(item) => Type::Dict(item),
+                None => Type::dict(all(&mut dict.items.borrow().values())),
+            },
+            Value::Function(callee) => super::type_of_callee(callee),
+            Value::Object(object) => {
+                Type::Object(object.as_ref().map(|object| object.class.clone()))
+            }
+            Value::Class(class) => Type::Class(class.clone()),
+            Value::Alias(kind) => Type::Alias(kind.clone()),
+        }
+    }
+    /// Whether a value can go where this type is wanted.
+    pub fn admits(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Type::Any | Type::Unknown, _)
+            | (Type::Number, Value::Number(_))
+            | (Type::Text, Value::Text(_))
+            | (Type::Float, Value::Float(_))
+            | (Type::Bool, Value::Special(Special::True | Special::False)) => true,
+            (Type::Number | Type::Text | Type::Float | Type::Bool, Value::List(_)) => false,
+            (Type::List(item), Value::List(_)) if item.is_open() => true,
+            (Type::Dict(item), Value::Dict(_)) if item.is_open() => true,
+            _ => self.takes(&Type::of(value)) != Fit::No,
+        }
+    }
+    /// What a value of this type is when nothing gave it another one.
+    pub fn first(&self) -> Value {
+        match self {
+            Type::Bool => Value::from_truth(false),
+            Type::Float => Value::Float(0.0),
+            Type::Text => Value::Text(Vec::new()),
+            Type::Blob => crate::value::blob(Vec::new()),
+            Type::List(item) => {
+                let list = crate::value::List::new(Vec::new());
+                list.declare(item);
+                Value::List(list)
+            }
+            Type::Dict(item) => {
+                let dict = crate::value::Dict::new(Default::default());
+                dict.declare(item);
+                Value::Dict(dict)
+            }
+            Type::Function(_) => Value::Function(super::no_function()),
+            Type::Object(_) => Value::Object(None),
+            Type::Class(_) => Value::Class(None),
+            Type::Null | Type::Job | Type::Channel => Value::Special(Special::Null),
+            _ => Value::Number(0),
+        }
+    }
+    /// Let a list or a dictionary know what its items are, if nothing told it before.
+    pub fn mark(&self, value: &Value) {
+        match (self, value) {
+            (Type::List(item), Value::List(list)) => list.declare(item),
+            (Type::Dict(item), Value::Dict(dict)) => dict.declare(item),
+            _ => {}
+        }
+    }
+}
