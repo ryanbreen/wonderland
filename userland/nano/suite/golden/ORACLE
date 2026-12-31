@@ -79,3 +79,11 @@ line-search-again	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 long-answer	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nano	nano 8.4-1+deb13u1
 help-in-a-replacement	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nano	nano 8.4-1+deb13u1
 modernbindings-browser	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nano	nano 8.4-1+deb13u1
+linter	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1
+linter-modified	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1
+linter-quiet	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1
+speller-own	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1; manual: its speller needs sort and uniq in PATH, which here has only the case's own programs
+speller-none	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1; manual: its speller needs sort and uniq in PATH, which here has only the case's own programs
+colors-bars	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1
+name-list	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1
+mouse-wheel	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 nano	nano 8.4-1+deb13u1

@@ -38,6 +38,8 @@ pub(super) struct Options {
     pub(super) prompt: String,
     save_history: bool,
     save_options: bool,
+    /// Whether each instruction is shown before it runs.
+    pub(super) trace: bool,
 }
 const NAMES: [&str; 7] = [
     "history_size",
@@ -58,7 +60,7 @@ impl Options {
             "prompt" => format!("\"{}\"", self.prompt),
             "save_history" => switch(self.save_history),
             "save_options" => switch(self.save_options),
-            "trace" => switch(false),
+            "trace" => switch(self.trace),
             _ => return None,
         })
     }
@@ -90,8 +92,7 @@ impl Options {
             "prompt" => self.prompt = text,
             "save_history" => self.save_history = switch()?,
             "save_options" => self.save_options = switch()?,
-            "trace" if switch()? => return Err("error: `trace on' is not supported".into()),
-            "trace" => {}
+            "trace" => self.trace = switch()?,
             _ => return Err(unknown(name)),
         }
         Ok(())
@@ -246,6 +247,7 @@ impl Input {
                 prompt: "gawk> ".into(),
                 save_history: true,
                 save_options: true,
+                trace: false,
             },
             terminal: script.is_empty() && bu_sys::isatty_fd(0),
             reader: None,
@@ -345,6 +347,13 @@ impl Input {
             .collect();
         let shown = || -> Result<(), io::Error> { std::fs::write(path(name), raw(&text)) };
         shown().map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            format!("error: could not open `{name}' for writing: {why}")
+        })
+    }
+    /// Write what `dump` shows to the file NAME.
+    pub(super) fn keep_dump(&self, name: &str, text: &str) -> Result<(), String> {
+        std::fs::write(path(name), raw(text)).map_err(|e| {
             let why = bu_diag::file_error(&e);
             format!("error: could not open `{name}' for writing: {why}")
         })

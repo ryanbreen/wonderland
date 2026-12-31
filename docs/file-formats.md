@@ -69,6 +69,16 @@ that is not in this table is `data`, or it is text.
 | HFS, HFS+, and APFS | Apple, "Inside Macintosh: Files", TN1150, and "Apple File System Reference" | `disk.rs` |
 | QCOW, QED, VMDK, VDI, VHD, VHDX, and LUKS | QEMU's format documents; VMware, "Virtual Disk Format 5.0"; Microsoft's VHD 1.0 and [MS-VHDX]; the LUKS1 and LUKS2 on-disk formats | `disk.rs` |
 | OpenPGP, X.509, and PKCS #7 in binary | RFC 9580, RFC 5280, RFC 2986, RFC 5652, and ITU-T X.690 | `key.rs` |
+| Program groups, registries, event logs, crash dumps, help files, shim databases, NTBackup, InstallShield, and SDI | The documents of the libyal project on REGF, EVTX, EVT, and MDMP; M. Winterhoff, "Windows Help File Format"; Archive Team's wiki; Wikipedia, "List of file signatures" | `windows.rs` |
+| Linear executables of OS/2 and drivers of Windows 95 | IBM, "LX - Linear eXecutable Module Format Description" | `pe.rs` |
+| Amiga, Apple, Commodore 64, ZX Spectrum, Atari, NES, Game Boy, and Mega Drive | The AmigaDOS hunk format; RFC 1740; "MacBinary II Standard"; the DiskCopy 4.2 page of DiscFerret; Schepers's T64, CRT, and PC64 documents; the TZX specification; the NESdev wiki, "iNES"; Pan Docs; Plutiedev, "ROM header"; Archive Team's wiki | `past.rs` |
+| Zoo, HA, LBR, NuFX, DMS, RNC, PowerPacker, and Squeeze It | Corion, "The ZOO archive"; ModdingWiki, "Rob Northen Compression"; Archive Team's wiki | `past.rs` |
+| SIMH tapes, and fax pages | Bob Supnik, "SIMH Magtape Representation and Handling"; RFC 804 (ITU-T T.4) | `past.rs` |
+| Files of Doom, Quake, and Valve's games | The Doom Wiki, "WAD"; Valve, "VPK File Format"; Archive Team's wiki | `past.rs` |
+| Lotus 1-2-3, ClarisWorks, dBASE, and FoxPro | Archive Team's wiki; Erik Bachmann, "Xbase Data file (*.dbf)" | `past.rs` |
+| ZFS, journals, perf, GCC, locales, and gconv | Sun, "ZFS On-Disk Specification"; systemd, "Journal File Format"; perf.data-file-format; files that GCC and Debian's tools wrote | `data.rs` |
+| Java objects, Hadoop, Smile, DuckDB, glTF, Blender, FLIF, NIfTI, Password Safe, E57, bsdiff, bzip3, DAA, ISZ, InDesign, and Word Pro | The specification of each project, named in the code; Archive Team's wiki and Wikipedia's list for the signatures | `data.rs` |
+| PuTTY keys, module files, UTF-7, and SYLK | PuTTY's manual, appendix C; "Environment Modules", modulefile; Wikipedia | `language.rs` |
 | Keys and certificates in text | RFC 7468, RFC 5958, RFC 4253, OpenSSH's PROTOCOL.key, and RFC 9580 section 6 | `language.rs` |
 | JSON and CSV | RFC 8259 and RFC 4180 | `language.rs` |
 | XML, HTML, SGML, SVG, and PHP | XML 1.0, the HTML Living Standard, ISO 8879, SVG 2, and the PHP manual | `language.rs` |
@@ -176,6 +186,14 @@ shows a value that the file does not have, or misses a file that follows the doc
 - **Old files.** The names in a Vim swap file are shown whole. A MySQL table needs a
   version from 6 to 12, and a StuffIt archive all of its marks, so text that begins with
   the same letters is text. An EBCDIC text is also read for its language, line by line.
+- **Older computers.** The resources of a MacBinary file start at a multiple of 128 bytes, and its
+  second version needs the checksum of its header. A DEGAS picture has the size of one, or unpacks to one, and
+  shows its own resolution and colors. A fax page starts with a whole line of the T.4 code.
+  An entry of a Zoo archive is described if its mark is there. Tapes of SIMH can have gaps.
+  Lotus 1-2-3 files of release 3 to 9.8 are named, and a dBASE table shows the first of its records.
+- **Newer data.** The active uberblock gives the version of a ZFS pool. A GUID and the version of GCC are shown as they are written. FLIF images give their sizes, and a
+  Blender file since version 5 its version. The size of a file in a VPK, and the serial number of an ISZ file, are
+  read at their places. A linear executable names the systems of IBM's document. Event logs of Windows NT to XP are named.
 - **Text.** A mailbox needs a day of the week in its first line. JSON is also found in UTF-32 text. A page that
   starts with its `<html>` tag is HTML, whatever languages are in it, and an XHTML page is
   named once. A Python script is one wherever its interpreter is. Assembly with an `.include` line and a

@@ -17,7 +17,7 @@ use std::{collections::VecDeque, path::{Path, PathBuf}, time::Duration};
 #[rustfmt::skip]
 const FIXED: &[(&str, &str, &str)] = &[
     ("allpartial", "off", "a window is always drawn as a whole"), ("partial", "off", "a window is always drawn as a whole"), ("autonuke", "on", "output that was cleared before it was shown is never sent"),
-    ("defautonuke", "on", "output that was cleared before it was shown is never sent"), ("breaktype", "", "no window is a line that could have a break"), ("defbreaktype", "", "no window is a line that could have a break"),
+    ("defautonuke", "on", "output that was cleared before it was shown is never sent"),
     ("c1", "off", "control characters of eight bits are not known"), ("defc1", "off", "control characters of eight bits are not known"), ("charset", "", "character sets come from the program"),
     ("defcharset", "", "character sets come from the program"), ("gr", "off", "the right half of a character set is that of ISO 8859-1"), ("defgr", "off", "the right half of a character set is that of ISO 8859-1"),
     ("cjkwidth", "off", "characters of ambiguous width are narrow"), ("compacthist", "off", "blank lines are kept"), ("console", "off", "the output of the console is not taken over"),
@@ -163,7 +163,9 @@ impl Session {
             let text = format!("(1,1)/({},{}) no window", region.w, region.h);
             return self.say(context, &text);
         }
-        if needs & table::WINDOW != 0 && window.is_none() { return self.refuse(context, &format!("{name}: window required")); }
+        // The second word is for the terminal, which is there before the first window.
+        let is_for_terminal = display.is_some() && words.len() == 2 && matches!(name, "encoding" | "kanji");
+        if needs & table::WINDOW != 0 && window.is_none() && !is_for_terminal { return self.refuse(context, &format!("{name}: window required")); }
         let context = &Context { display, window, ..context.clone() };
         if let Some((_, only, why)) = FIXED.iter().find(|(fixed, ..)| *fixed == name) {
             let fits = words.first().is_some_and(|word| word == only || name.ends_with("nonblock") && parse::number(word).is_some());
@@ -197,11 +199,14 @@ impl Session {
 
     fn encoding_named(&mut self, context: &Context, command: &str, name: &str) -> Option<Encoding> {
         let found = Encoding::named(name);
-        if found.is_none() {
-            let message = if Encoding::is_foreign(name) { format!("{command}: only UTF-8 and ISO8859-1 are known here, not '{name}'") } else { format!("{command}: unknown encoding '{name}'") };
-            self.say(context, &message);
-        }
+        if found.is_none() { self.say(context, &format!("{command}: unknown encoding '{name}'")); }
         found
+    }
+
+    /// Give a display the encoding of a word: a name, or whether it is UTF-8.
+    fn recode_named(&mut self, context: &Context, display: Id, name: &str, word: &String) {
+        let encoding = if name == "utf8" { self.switched(context, name, Some(word), false).map(|on| if on { Encoding::UTF8 } else { Encoding::LATIN1 }) } else { self.encoding_named(context, name, word) };
+        if let Some(encoding) = encoding { self.recode_display(display, encoding); }
     }
 
     /// Commands for a window. The answer is whether it was one.
@@ -213,8 +218,9 @@ impl Session {
         match name {
             "bce" => { let now = switch!(window!().bce); window!().bce = now; window!().vt.erase_with_color(now); self.note(context, &says(now, "Will erase with background color", "Will not erase with background color")); }
             "break" | "pow_break" => {
-                if let Some(word) = word { if self.numeric(context, name, word).is_none() { return true; } }
                 // The terminal of a program has no line, and nothing comes of a break there.
+                let count = match word { Some(word) => { let Some(count) = self.numeric(context, name, word) else { return true }; Some(count) } None => None };
+                self.send_break(id, count, name == "pow_break");
             }
             "bumpleft" | "bumpright" => {
                 let number = window!().number;
@@ -235,10 +241,15 @@ impl Session {
                 self.say(context, &message);
             }
             "dynamictitle" => window!().dynamic_title = switch!(true),
-            "encoding" | "kanji" => if let Some(encoding) = self.encoding_named(context, name, &words[0]) { window!().encoding = encoding; },
+            "encoding" | "kanji" => if let Some(encoding) = self.encoding_named(context, name, &words[0]) {
+                window!().encoding = encoding;
+                if let Some((display, word)) = context.display.zip(words.get(1)) { self.recode_named(context, display, name, word); }
+            },
             "utf8" => {
-                let now = switch!(window!().encoding == Encoding::Utf8);
-                window!().encoding = if now { Encoding::Utf8 } else { Encoding::Latin1 };
+                let now = switch!(window!().encoding == Encoding::UTF8);
+                let of = |on: bool| if on { Encoding::UTF8 } else { Encoding::LATIN1 };
+                window!().encoding = of(now);
+                if let Some((display, word)) = context.display.zip(words.get(1)) { self.recode_named(context, display, name, word); }
                 self.note(context, &says(now, "Will use UTF-8 encoding", "Will not use UTF-8 encoding"));
             }
             "exec" => self.exec(context, words),
@@ -404,6 +415,7 @@ impl Session {
         }
         let encoding = window.encoding.name();
         if !encoding.is_empty() { out.push(' '); out.push_str(encoding); }
+        if let Some(modem) = window.modem() { out.push(' '); out.push_str(&modem); }
         format!("{out} {}({})", window.number, self.title_of(context, id))
     }
 
@@ -425,6 +437,7 @@ impl Session {
         macro_rules! display { () => { match self.displays.get_mut(&id) { Some(display) => display, None => return true } } }
         match name {
             "blanker" => self.blank(id),
+            "encoding" | "kanji" => if let Some(word) = words.get(1) { self.recode_named(context, id, name, word); },
             "colon" => self.ask(id, ":", Ask::Command, word.map_or("", String::as_str)),
             "command" => {
                 let class = match words { [] => String::new(), [option, class] if option == "-c" => class.clone(), _ => { self.complain(context, "command: no or two arguments required"); return true } };
@@ -449,7 +462,7 @@ impl Session {
                     match number { Some(0) => { self.digraphs.remove(&(a, b)); } number => match number.and_then(char::from_u32) { Some(c) => { self.digraphs.insert((a, b), c); } None => self.complain(context, "digraph: invalid argument. Give numeric argument.") } }
                 }
             },
-            "dinfo" => { let text = { let display = display!(); format!("({},{}){} {} {}", display.w, display.h, if display.utf8 { " UTF-8" } else { "" }, display.term.split('-').next().unwrap_or_default(), if display.colors() > 8 { "color iso2022" } else { "iso2022" }) }; self.tell(id, &text); }
+            "dinfo" => { let text = { let display = display!(); format!("({},{}){} {} {}", display.w, display.h, Some(display.encoding.name()).filter(|name| !name.is_empty()).map_or(String::new(), |name| format!(" {name}")), display.term.split('-').next().unwrap_or_default(), if display.colors() > 8 { "color iso2022" } else { "iso2022" }) }; self.tell(id, &text); }
             "displays" => self.show_displays(id),
             "focus" => self.move_focus(context, id, word.map_or("next", String::as_str)),
             "help" => match words {
@@ -546,6 +559,7 @@ impl Session {
                 [empty] if empty.is_empty() => self.settings.blanker.clear(),
                 words => self.settings.blanker = words.to_vec(),
             },
+            "breaktype" | "defbreaktype" => self.choose_break(context, name, word),
             "crlf" => switch!(self.settings.crlf),
             "defbce" => switch!(self.settings.new.bce),
             "deflog" => switch!(self.settings.new.log),
@@ -554,7 +568,7 @@ impl Session {
             "defwrap" => switch!(self.settings.new.wrap),
             "defdynamictitle" => switch!(self.settings.new.dynamic_title),
             "defmousetrack" => switch!(self.settings.mouse),
-            "defutf8" => if let Some(on) = self.switched(context, name, word, false) { self.settings.new.encoding = if on { Encoding::Utf8 } else { Encoding::Latin1 }; },
+            "defutf8" => if let Some(on) = self.switched(context, name, word, false) { self.settings.new.encoding = if on { Encoding::UTF8 } else { Encoding::LATIN1 }; },
             "defencoding" | "defkanji" => if let Some(encoding) = self.encoding_named(context, name, &words[0]) { self.settings.new.encoding = encoding; },
             "defhstatus" => string!(self.settings.new.hstatus, "default hstatus"),
             "defflow" => {

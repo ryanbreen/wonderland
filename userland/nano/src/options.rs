@@ -70,6 +70,8 @@ pub(super) struct Config {
     pub show_blanks: bool,
     pub syntaxes: Vec<Syntax>,
     pub keys: keymap::Keymap,
+    /// The colors that a nanorc file gives the parts of the screen.
+    pub colors: [Option<Style>; COLORS.len()],
     /// The nanorc file with a mistake in it.
     pub search: Option<Search>,
     pub mistakes: Option<PathBuf>,
@@ -77,8 +79,38 @@ pub(super) struct Config {
     pub complaints: Vec<Vec<u8>>,
     pub version: String,
 }
+/// The parts of the screen that have a color of their own, in the order of `COLORS`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Part {
+    Title,
+    Status,
+    Prompt,
+    Mini,
+    Key,
+    Function,
+    Number,
+    Selected,
+    Spotlight,
+    Stripe,
+    Scroller,
+    Error,
+}
+const COLORS: [&[u8]; 12] = [
+    b"titlecolor",
+    b"statuscolor",
+    b"promptcolor",
+    b"minicolor",
+    b"keycolor",
+    b"functioncolor",
+    b"numbercolor",
+    b"selectedcolor",
+    b"spotlightcolor",
+    b"stripecolor",
+    b"scrollercolor",
+    b"errorcolor",
+];
 impl Config {
-    /// The style of the bars, the line numbers, and marked text.
+    /// The style of the bars, the line numbers, and marked text, when a part has no color.
     pub fn bar_style(&self) -> Style {
         if self.bold {
             Style::BOLD
@@ -86,8 +118,20 @@ impl Config {
             Style::REVERSE
         }
     }
-    pub fn key_style(&self) -> Style {
-        self.bar_style()
+    /// The color that a nanorc file gives a part. The prompt and the minibar take the one of
+    /// the title bar when they have none, as nanorc(5) says.
+    pub fn color(&self, part: Part) -> Option<Style> {
+        let own = self.colors[part as usize];
+        match part {
+            Part::Prompt | Part::Mini => own.or(self.colors[Part::Title as usize]),
+            _ => own,
+        }
+    }
+    pub fn style(&self, part: Part) -> Style {
+        self.color(part).unwrap_or(match part {
+            Part::Function => Style::PLAIN,
+            _ => self.bar_style(),
+        })
     }
     /// The width that justified and hard-wrapped lines keep to.
     pub fn fill_width(&self, cols: usize) -> usize {
@@ -809,20 +853,6 @@ fn setting(
 }
 /// An option that takes a value.
 fn valued(o: &mut Config, name: &[u8], on: bool, rest: &[u8]) -> Told<()> {
-    const COLORS: [&[u8]; 12] = [
-        b"titlecolor",
-        b"statuscolor",
-        b"promptcolor",
-        b"minicolor",
-        b"keycolor",
-        b"functioncolor",
-        b"numbercolor",
-        b"selectedcolor",
-        b"spotlightcolor",
-        b"stripecolor",
-        b"scrollercolor",
-        b"errorcolor",
-    ];
     const VALUED: [&[u8]; 11] = [
         b"tabsize",
         b"fill",
@@ -836,8 +866,8 @@ fn valued(o: &mut Config, name: &[u8], on: bool, rest: &[u8]) -> Told<()> {
         b"matchbrackets",
         b"quotestr",
     ];
-    let color = COLORS.contains(&name);
-    if !color && !VALUED.contains(&name) && name != b"whitespace" {
+    let color = COLORS.iter().position(|color| *color == name);
+    if color.is_none() && !VALUED.contains(&name) && name != b"whitespace" {
         return Err(told("Unknown option: ", name, ""));
     }
     if !on {
@@ -891,9 +921,11 @@ fn valued(o: &mut Config, name: &[u8], on: bool, rest: &[u8]) -> Told<()> {
                 _ => return Err("Two single-column characters required".into()),
             }
         }
-        // The colors of the bars are checked, and not used.
         _ => {
-            syntax::checked_color(&given)?;
+            let style = syntax::checked_color(&given)?;
+            if let Some(part) = color {
+                o.colors[part] = Some(style)
+            }
         }
     }
     Ok(())

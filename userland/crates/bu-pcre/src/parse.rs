@@ -43,7 +43,7 @@ struct Parser<'a> {
     whole_called: bool,
 }
 
-pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
+pub fn compile(pattern: &[u8], options: Options, any_behind: bool) -> Result<Regex> {
     let mut p = Parser {
         charset: options.charset,
         rest: pattern,
@@ -108,7 +108,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         return Err(Syntax(NO_GROUP));
     }
     if p.looks_behind {
-        behind::measure(&branches, groups, p.charset, p.reset)?;
+        behind::measure(&branches, groups, p.charset, p.reset, any_behind)?;
     }
     if possess && p.whole_called {
         settle_ends(&mut branches);
@@ -123,8 +123,9 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         .collect();
     names.sort();
     let special = p.special || p.verbs;
+    let mut loops = 0;
     if p.highest_ref == 0 && !special {
-        assign_memo_ids(&mut branches, 0);
+        loops = assign_memo_ids(&mut branches, 0);
     }
     // Only skip starts that cannot reach the literal in ANY alternative.
     let required = required_literal(&branches[0]).and_then(|(c, fold, mut bound)| {
@@ -153,6 +154,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         straight,
         branches,
         groups,
+        loops,
         names,
         required: required
             .filter(|&(.., bound)| !p.verbs && bound >= texted)

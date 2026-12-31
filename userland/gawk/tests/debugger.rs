@@ -226,3 +226,79 @@ fn a_session_writes_no_formatted_program() {
         assert!(!folder.join("out").exists(), "{option}");
     }
 }
+
+const CALLS: &str = "function add(a, b) {\n    return a + b\n}\nBEGIN {\n    print add(1, 2)\n}\n";
+
+/// Steps of one instruction go into a function or over it, and `trace` shows each of them.
+#[test]
+fn single_instructions() {
+    let folder = folder("instructions");
+    fs::write(folder.join("calls.awk"), CALLS).unwrap();
+    let steps = |commands: &str| {
+        let shown = piped(&folder, &["-f", "calls.awk"], commands);
+        // The place in the program is not of interest.
+        let lines = shown.lines().filter_map(|line| line.split_once("] "));
+        let words = lines.map(|(_, rest)| rest.split_whitespace().collect::<Vec<_>>().join(" "));
+        words.collect::<Vec<_>>()
+    };
+    let into = steps("break 5\nrun\nstepi 2\nstepi\nstepi\nstepi\nquit\n");
+    assert_eq!(
+        into,
+        ["call : add, 2", "local : a", "local : b", "math : add"]
+    );
+    let over = steps("break 5\nrun\nnexti 3\nnexti\nquit\n");
+    assert_eq!(over, ["print : 1, stdout", "end"]);
+    let all = [
+        "num : 1",
+        "num : 2",
+        "call : add, 2",
+        "local : a",
+        "local : b",
+        "math : add",
+    ];
+    let traced = steps("break 5\nrun\ntrace on\nbreak 2\ncontinue\ntrace off\ncontinue\nquit\n");
+    assert_eq!(traced, all[..3]);
+    // A function can be left between two of them.
+    let shown = piped(
+        &folder,
+        &["-f", "calls.awk"],
+        "break 2\nrun\nstepi\nreturn 7\ncontinue\nquit\n",
+    );
+    assert!(shown.contains("\n7\n"), "{shown}");
+    // The listing goes to a file as to the screen, and has every part.
+    let listing = steps("dump\nquit\n");
+    assert!(
+        all.iter()
+            .all(|step| listing.iter().any(|line| line == step)),
+        "{listing:?}"
+    );
+    piped(&folder, &["-f", "calls.awk"], "dump all\nquit\n");
+    let kept = fs::read_to_string(folder.join("all")).unwrap();
+    assert!(
+        kept.contains("\t# BEGIN\n") && kept.contains("\t# Function: add(a, b)\n"),
+        "{kept}"
+    );
+}
+
+#[test]
+fn a_trace_names_what_runs() {
+    let run = |program: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_gawk"))
+            .args(["-I", program])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"no\nyes\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (text(output.stdout), text(output.stderr))
+    };
+    let (printed, trace) = run("BEGIN { print 1 }");
+    assert_eq!((&*printed, &*trace), ("1\n", "+ num\n+ print\n+ end\n"));
+    // Records that the program would pass over at once are there too.
+    let (printed, trace) = run("/yes/");
+    assert_eq!(printed, "yes\n");
+    assert_eq!(trace.matches("+ match_record\n").count(), 2, "{trace}");
+}
