@@ -986,7 +986,7 @@ or
 .BR \-\-passphrase ,
 .B gpg
 works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg\-agent is missing. Then it asks for each passphrase on the
-terminal, and remembers none.
+terminal, and remembers none. If your key wants you to agree to each use, as gpg\-agent(1) describes, it asks for that as well.
 .IP \(bu 2
 Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes,
 .B \-\-not\-dash\-escaped

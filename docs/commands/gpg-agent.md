@@ -66,7 +66,9 @@ A passphrase that it remembers is in memory that the system never writes to its 
 export GPG_TTY=$(tty)
 ```
 
-The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the agent warns of one that is short or has letters alone. If gpg ends before you answer, the question goes away, and the terminal is as it was.
+The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the agent warns of one that is short or has letters alone. If gpg ends before you answer, the question goes away, and the terminal is as it was. The agent puts that back itself where pinentry was killed.
+
+One question is asked at a time. A program whose question has to wait for another one is told so after three seconds, and gpg shows on which terminal that one is. The log has it as well, for ssh too, which shows nothing.
 
 A key can ask for more than its passphrase. With the line `Confirm: yes` in its file, the agent asks you to allow each signature and each message that it opens, also while it remembers the passphrase, and also for a key without one. With `Confirm: restricted`, it does so for programs on other computers alone. The word confirm in *sshcontrol* does the same as yes, for ssh and gpg alike. This sets the line:
 
@@ -74,7 +76,7 @@ A key can ask for more than its passphrase. With the line `Confirm: yes` in its 
 gpg-connect-agent 'KEYATTR KEYGRIP Confirm: yes' /bye
 ```
 
-Only you take it away, with such a command or in the file. A new passphrase leaves it there.
+Only you take it away, with such a command or in the file. A new passphrase leaves it there. In doubt the agent asks, and the question says why: for each key if *sshcontrol* is there and cannot be read, and for a key whose line in it has something that is not described here.
 
 ### Keys for ssh
 
@@ -237,7 +239,7 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
   A file for each private key, named by its keygrip. The original reads and writes the same files.
 
 - **`~/.gnupg/sshcontrol`**\
-  The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh.
+  The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh, and a number sign begins a comment.
 
 - **`~/.gnupg/trustlist.txt`**\
   The fingerprints of authorities that you trust, which gpgsm asks for. The line include-default takes those of `/etc/gnupg/trustlist.txt` as well, which count alone where your file is missing.
@@ -265,6 +267,8 @@ These differ from the original:
 - Whoever comes by the socket for other computers gets no list of the keys, and no passphrase of a message with `GET_PASSPHRASE`. gpg on that computer asks for one itself.
 - The word confirm in *sshcontrol* counts for gpg as well, and a use for which both this and the file of the key want a question has one.
 - The words of the questions are our own.
+- A new passphrase is refused if somebody else changed the key while you typed it.
+- If pinentry is killed on a terminal that the agent cannot open, that stays without echo. The command `stty sane` helps there.
 - On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
 
 ## Related

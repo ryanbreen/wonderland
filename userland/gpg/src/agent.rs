@@ -185,6 +185,14 @@ impl Link {
         let mut why = None;
         let done = client.talk(line, &mut |own| {
             Ok(match own {
+                // Without this, nobody would know why nothing happens.
+                Heard::Status("PINENTRY_WAITS", rest) => {
+                    let mut text = Vec::new();
+                    plain_text(rest.as_bytes(), &mut text);
+                    desk.con
+                        .info(format_args!("the agent waits: {}", shown(&text)));
+                    Reply::Nothing
+                }
                 Heard::Status(word, rest) => {
                     notes.push((word.to_owned(), rest.to_owned()));
                     Reply::Nothing

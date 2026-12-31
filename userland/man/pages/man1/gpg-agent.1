@@ -51,6 +51,10 @@ export GPG_TTY=$(tty)
 .PP
 The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the
 agent warns of one that is short or has letters alone. If gpg ends before you answer, the question goes away, and the terminal is as it was.
+The agent puts that back itself where pinentry was killed.
+.PP
+One question is asked at a time. A program whose question has to wait for another one is told so after three seconds, and gpg shows on which
+terminal that one is. The log has it as well, for ssh too, which shows nothing.
 .PP
 A key can ask for more than its passphrase. With the line
 .B "Confirm: yes"
@@ -65,7 +69,10 @@ does the same as yes, for ssh and gpg alike. This sets the line:
 gpg\-connect\-agent 'KEYATTR KEYGRIP Confirm: yes' /bye
 .EE
 .PP
-Only you take it away, with such a command or in the file. A new passphrase leaves it there.
+Only you take it away, with such a command or in the file. A new passphrase leaves it there. In doubt the agent asks, and the question says why: for
+each key if
+.I sshcontrol
+is there and cannot be read, and for a key whose line in it has something that is not described here.
 .SS "Keys for ssh"
 ssh(1) can use the agent in place of ssh\-agent(1). It finds it by the variable SSH_AUTH_SOCK:
 .PP
@@ -242,7 +249,7 @@ The options. A number sign begins a comment.
 A file for each private key, named by its keygrip. The original reads and writes the same files.
 .TP
 .I ~/.gnupg/sshcontrol
-The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh.
+The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh, and a number sign begins a comment.
 .TP
 .I ~/.gnupg/trustlist.txt
 The fingerprints of authorities that you trust, which gpgsm asks for. The line include\-default takes those of
@@ -299,6 +306,12 @@ The word confirm in
 counts for gpg as well, and a use for which both this and the file of the key want a question has one.
 .IP \(bu 2
 The words of the questions are our own.
+.IP \(bu 2
+A new passphrase is refused if somebody else changed the key while you typed it.
+.IP \(bu 2
+If pinentry is killed on a terminal that the agent cannot open, that stays without echo. The command
+.B stty sane
+helps there.
 .IP \(bu 2
 On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
 .SH SECURITY

@@ -10,7 +10,7 @@ use bu_pgp::{
     key::PublicKey,
     private::Private,
     say::{hex, Failure},
-    store::{self, Form, Kept, Over},
+    store::{self, Form, Kept, List, Over},
 };
 use bu_secret::Secret;
 use std::sync::PoisonError;
@@ -124,10 +124,14 @@ impl Agent {
         self.remember(Kind::Nonce, false, &own, word, None);
         Ok(own)
     }
-    /// Whether the user has to agree to each use of a key, by its own file or by the list for ssh.
-    fn asks(&self, grip: &[u8], kept: &Kept, far: bool) -> bool {
-        let mut listed = self.entries().into_iter();
-        kept.asks(far) || listed.any(|own| own.grip == grip && own.confirm)
+    /// Whether the user has to agree to each use of a key, by its own file or by the list for ssh,
+    /// and why, where that is not clear from them.
+    fn asks(&self, grip: &[u8], kept: &Kept, far: bool) -> (bool, Option<String>) {
+        if kept.asks(far) {
+            return (true, None);
+        }
+        let list = List::of(&self.home.path);
+        (list.asks(grip), list.doubt(grip))
     }
     /// Open a key.
     pub fn open(&self, client: &mut Client, wish: &Wish<'_>) -> Result<Opened> {
@@ -136,12 +140,20 @@ impl Agent {
         if let Form::Card = kept.form {
             return Err(Fault::new(AGENT, fault::NO_CARDS));
         }
-        if wish.uses && self.asks(wish.grip, &kept, client.far) {
-            let wants = match wish.wants {
+        let (asks, doubt) = match wish.uses {
+            true => self.asks(wish.grip, &kept, client.far),
+            false => (false, None),
+        };
+        if asks {
+            let mut about = match wish.wants {
                 "" => format!("A program wants to use the key{}", named(&name, &kept)),
                 own => own.into(),
             };
-            let about = format!("{wants}\nDo you want to allow this?");
+            if let Some(why) = doubt {
+                self.log(&why);
+                about = format!("{about}\n{why}");
+            }
+            about += "\nDo you want to allow this?";
             let question = Question {
                 about: &about,
                 ok: "Allow",
@@ -245,7 +257,7 @@ impl Agent {
         key: &Private,
         word: &[u8],
         remark: Option<&[u8]>,
-        over: Over,
+        over: Over<'_>,
     ) -> Result<bool> {
         let raw = store::noted(key, word, remark).map_err(failed)?;
         let done = self.store.put(&key.key, &raw, over).map_err(failed)?;

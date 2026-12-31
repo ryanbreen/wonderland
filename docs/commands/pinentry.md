@@ -11,6 +11,7 @@ Not compared with an original yet. It has [2 test cases](../../userland/pinentry
 >
 > - There are no windows, neither on a display nor drawn with lines on a terminal.
 > - No passphrase goes to or comes from another store, such as the one of a desktop.
+> - After SIGKILL, which no program can answer, the terminal stays without echo, unless [gpg-agent(1)](gpg-agent.md) started pinentry and puts it back. The command `stty sane` helps there.
 
 ## Examples
 

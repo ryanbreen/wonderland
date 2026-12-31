@@ -14,7 +14,7 @@ mod session;
 mod ssh;
 mod trust;
 
-use ask::{Client, Front, Mode};
+use ask::{Client, Front, Mode, Screen};
 use bu_assuan::{
     fault::AGENT,
     place::{self, Home, Sockets},
@@ -70,8 +70,7 @@ struct Agent {
     start: Start,
     set: RwLock<Arc<Settings>>,
     cache: Mutex<Cache>,
-    /// Whoever has this has the user's attention.
-    screen: Mutex<()>,
+    screen: Screen,
     /// The terminal of whoever started the agent, or said that it is this one now.
     front: Mutex<Front>,
     /// Whoever has this changes a file with a list.
@@ -106,7 +105,7 @@ impl Agent {
             start,
             set: RwLock::default(),
             cache: Mutex::default(),
-            screen: Mutex::default(),
+            screen: Screen::default(),
             front: Mutex::new(Front::here()),
             lists: Mutex::default(),
             lock: Mutex::default(),

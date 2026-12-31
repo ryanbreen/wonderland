@@ -21,6 +21,7 @@ bu-tls = { path = "../crates/bu-tls" }
 [dev-dependencies]
 bu-damage = { path = "../crates/bu-damage" }
 gpg-agent = { path = "../gpg-agent" }
+pinentry = { path = "../pinentry" }
 
 [[test]]
 name = "agent"

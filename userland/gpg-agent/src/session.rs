@@ -857,7 +857,8 @@ impl Session {
             }
         };
         let remark = own.kept.remark.as_deref();
-        if !agent.save(&own.key, &new, remark, Over::Old)? {
+        // Somebody else may have changed it while its user was asked.
+        if !agent.save(&own.key, &new, remark, Over::Same(&own.kept.print))? {
             return Err(Fault::new(AGENT, fault::NO_SECRET));
         }
         // The old one opens nothing any more.
@@ -1295,8 +1296,19 @@ mod tests {
         }
         has("no");
         assert!(signs(&sign));
-        std::fs::write(home.join("sshcontrol"), format!("{grip} 0 confirm\n")).unwrap();
+        let list = home.join("sshcontrol");
+        for own in ["0 confirm", "confirm", "0 comfirm", "0confirm"] {
+            std::fs::write(&list, format!("{grip} 0\n")).unwrap();
+            assert!(signs(&sign));
+            std::fs::write(&list, format!("{grip} {own}\n")).unwrap();
+            assert!(!signs(&sign), "{own}");
+        }
+        // Nobody can read it, and that is no reason to sign.
+        std::fs::remove_file(&list).unwrap();
+        std::fs::create_dir(&list).unwrap();
         assert!(!signs(&sign));
+        let asked = say(&loopback);
+        assert!(asked.contains("sshcontrol cannot be read"), "{asked}");
 
         // One on another machine gets no answer of the user for a text of its own.
         let ask = "GET_PASSPHRASE --data X X X Your+word?\n";

@@ -101,6 +101,10 @@ printf '%s\en' 'SETDESC The disk of the archive' 'SETPROMPT Passphrase:' GETPIN 
 There are no windows, neither on a display nor drawn with lines on a terminal.
 .IP \(bu 2
 No passphrase goes to or comes from another store, such as the one of a desktop.
+.IP \(bu 2
+After SIGKILL, which no program can answer, the terminal stays without echo, unless gpg\-agent(1) started pinentry and puts it back. The command
+.B stty sane
+helps there.
 .SH "SEE ALSO"
 gpg\-agent(1), gpg\-connect\-agent(1), gpg(1)
 .PP

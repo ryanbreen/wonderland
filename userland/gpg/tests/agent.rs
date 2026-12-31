@@ -1,5 +1,5 @@
 //! gpg and gpg-agent together: who is asked for a passphrase and how often, and where it never is.
-//! This program is the agent as well, when gpg starts it by that name.
+//! This program is the agent and pinentry as well, when it is started by one of these names.
 mod home;
 use home::Home;
 use std::{
@@ -58,6 +58,19 @@ impl Lab {
         assert_eq!(code, 0, "{args}: {err}");
         out
     }
+    /// Ask for a passphrase with these options, and tell which process asks the user for it.
+    fn asked(&self, options: &str) -> (UnixStream, i32) {
+        let socket = UnixStream::connect(self.0.path("S.gpg-agent")).unwrap();
+        // Without this, a fault would have no end.
+        let time = Some(Duration::from_secs(60));
+        socket.set_read_timeout(time).unwrap();
+        let line = format!("{options}OPTION allow-pinentry-notify\nGET_PASSPHRASE X X Word X\n");
+        (&socket).write_all(line.as_bytes()).unwrap();
+        let line = heard(&socket, "INQUIRE PINENTRY_LAUNCHED ");
+        let number = line.split(' ').nth(2).unwrap().parse().unwrap();
+        (&socket).write_all(b"END\n").unwrap();
+        (socket, number)
+    }
     fn answers(&self, word: &str) {
         fs::write(self.0 .0.join("ask.word"), word).unwrap();
     }
@@ -83,6 +96,26 @@ impl Drop for Lab {
             let _ = socket.write_all(b"KILLAGENT\n");
             // It ends when it is done with this.
             let _ = socket.read_to_end(&mut Vec::new());
+        }
+    }
+}
+/// Read until these bytes come, and tell all of it.
+fn until(mut from: impl Read, want: &str) -> String {
+    let (mut all, mut byte) = (Vec::new(), [0]);
+    while !all.ends_with(want.as_bytes()) {
+        let count = from.read(&mut byte).unwrap();
+        let text = String::from_utf8_lossy(&all);
+        assert_eq!(count, 1, "no {want:?} in {text}");
+        all.push(byte[0]);
+    }
+    String::from_utf8_lossy(&all).into_owned()
+}
+/// The next line with these words in front.
+fn heard(socket: &UnixStream, front: &str) -> String {
+    loop {
+        let line = until(socket, "\n");
+        if line.starts_with(front) {
+            return line;
         }
     }
 }
@@ -225,6 +258,62 @@ fn a_question_ends_by_itself() {
     drop(socket);
     wait("ask.end");
 }
+/// Whoever waits for the screen is told so, and can go away.
+fn a_question_waits_for_another() {
+    let lab = Lab::new("waits");
+    lab.answers("correct horse 1");
+    lab.good("--quick-gen-key una@example.org", b"");
+    fs::remove_file(lab.0 .0.join("ask.word")).unwrap();
+    lab.count();
+    let (first, _) = lab.asked("OPTION ttyname=/dev/one\n");
+    let start = Instant::now();
+    let waits = |what: &str| {
+        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    while !lab.0 .0.join("ask.count").exists() {
+        waits("no question");
+    }
+    let (second, number) = lab.asked("OPTION ttyname=/dev/two\n");
+    let line = heard(&second, "S PINENTRY_WAITS ");
+    assert!(line.contains(" on /dev/one, "), "{line}");
+    drop(second);
+    while bu_sys::signal::kill(number, 0).is_ok() {
+        waits("its program is still there");
+    }
+    assert!(lab.count() == 1 && !lab.0 .0.join("ask.end").exists());
+    drop(first);
+}
+/// A terminal shows again what is typed, also when nobody can put that back but the agent, which is
+/// a daemon with signals of its own.
+#[cfg(not(target_os = "breenix"))]
+fn a_terminal_is_as_it_was() {
+    use bu_sys::{signal, terminal::lflag};
+    use std::os::fd::{AsFd, AsRawFd};
+    let lab = Lab::new("echo");
+    lab.answers("correct horse 1");
+    lab.good("--quick-gen-key una@example.org", b"");
+    let program = lab.0 .0.join("pinentry");
+    symlink(std::env::current_exe().unwrap(), &program).unwrap();
+    let set = format!("pinentry-program {}\n", program.display());
+    fs::write(lab.0.path("gpg-agent.conf"), set).unwrap();
+    lab.ask("RELOADAGENT");
+    let (master, slave) = bu_sys::process::terminal_pair().unwrap();
+    let modes = || bu_sys::terminal_attributes(slave.as_fd()).unwrap();
+    let echoes = || modes().c_lflag & lflag::ECHO != 0;
+    let name = bu_sys::identity::session::terminal_name(slave.as_raw_fd()).unwrap();
+    let name = Path::new("/dev").join(name);
+    for signal in [signal::SIGTERM, signal::SIGKILL] {
+        let (socket, number) = lab.asked(&format!("OPTION ttyname={}\n", name.display()));
+        until(&master, "Word: ");
+        assert!(!echoes());
+        signal::kill(number, signal).unwrap();
+        heard(&socket, "ERR ");
+        assert!(echoes(), "{signal}");
+    }
+}
+#[cfg(target_os = "breenix")]
+fn a_terminal_is_as_it_was() {}
 /// It goes when its folder does, and nothing else has to end it.
 fn it_ends_with_its_home() {
     let lab = Lab::new("ends");
@@ -248,13 +337,18 @@ fn it_ends_with_its_home() {
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let name = args.next().unwrap_or_default();
-    if Path::new(&name).file_name() == Some(OsStr::new("gpg-agent")) {
-        return gpg_agent::main(std::env::args_os());
+    let name = Path::new(&name).file_name().and_then(OsStr::to_str);
+    match name {
+        Some("gpg-agent") => return gpg_agent::main(std::env::args_os()),
+        Some("pinentry") => return pinentry::main(std::env::args_os()),
+        _ => {}
     }
     let only = args.find(|own| !own.as_encoded_bytes().starts_with(b"-"));
-    let all: [(&str, fn()); 5] = [
+    let all: [(&str, fn()); 7] = [
         ("a_key_asks_at_each_use", a_key_asks_at_each_use),
         ("a_question_ends_by_itself", a_question_ends_by_itself),
+        ("a_question_waits_for_another", a_question_waits_for_another),
+        ("a_terminal_is_as_it_was", a_terminal_is_as_it_was),
         ("a_passphrase_is_typed_once", a_passphrase_is_typed_once),
         ("a_key_goes_from_home_to_home", a_key_goes_from_home_to_home),
         ("it_ends_with_its_home", it_ends_with_its_home),

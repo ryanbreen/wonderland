@@ -496,7 +496,9 @@ impl Gpg {
         let mut all = Vec::new();
         for key in block.keys() {
             if self.store.has(key) {
-                all.push(self.unlocked(block, key)?.0);
+                let kept = self.store.read(key)?;
+                let kept = kept.ok_or_else(crate::unlock::no_private)?;
+                all.push((self.unlocked_form(block, key, kept.form)?.0, kept.print));
             }
         }
         let name = shown(&block.name(&self.state(block)));
@@ -504,12 +506,15 @@ impl Gpg {
         if self.set.dry_run {
             return Ok(());
         }
-        let raw = all.iter().map(|own| store::guarded(own, &word));
+        let raw = all.iter().map(|own| store::guarded(&own.0, &word));
         let raw: Vec<_> = raw.collect::<Result<_>>()?;
         let new = all.iter().zip(&raw);
-        let new: Vec<_> = new.map(|(own, raw)| (&own.key, &raw[..])).collect();
+        let new = new.map(|((own, print), raw)| (&own.key, &print[..], &raw[..]));
+        let new: Vec<_> = new.collect();
         self.store.change(&new).map_err(|(e, changed)| {
-            for (at, own) in all.iter().enumerate() {
+            // Of one that somebody else changed, nobody knows it.
+            let is_known = e.code != 70;
+            for (at, (own, _)) in all.iter().enumerate().filter(|_| is_known) {
                 let word = if at < changed { "new" } else { "old" };
                 let id = own.key.long_id();
                 self.con

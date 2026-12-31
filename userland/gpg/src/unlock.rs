@@ -10,11 +10,11 @@ use bu_pgp::{
     ring::Who,
     say::{day, hex, shown, Failure, Result},
     sealed::Sealed,
-    store::{Form, Kept, Listed},
+    store::{Form, Kept, List},
     trust::letter,
 };
 use bu_secret::Secret;
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// What a failure is called in the numbers of an agent.
 const AGENT: u32 = 4 << 24;
@@ -39,10 +39,15 @@ fn numbered(own: Failure) -> Failure {
 struct Asks {
     desk: Rc<Desk>,
     text: String,
+    /// Why it is so, which is said once.
+    doubt: Cell<Option<String>>,
     own: Private,
 }
 impl Asks {
     fn asked(&self) -> Result<&dyn Holder> {
+        if let Some(why) = self.doubt.take() {
+            self.desk.con.log(why);
+        }
         match self.desk.allows(&self.text)? {
             true => Ok(&self.own),
             false => Err(refused()),
@@ -65,30 +70,40 @@ impl Holder for Asks {
 }
 
 impl Gpg {
-    /// Whether the user of a key has to agree to each use, by its own file or by the list for ssh.
-    fn is_asked_for(&self, key: &PublicKey, kept: &Kept) -> bool {
+    /// Whether the user of a key has to agree to each use, by its own file or by the list for ssh,
+    /// and why, where that is not clear from them.
+    fn is_asked_for(&self, key: &PublicKey, kept: &Kept) -> (bool, Option<String>) {
+        if kept.asks(false) {
+            return (true, None);
+        }
         let grip = key.keygrip().unwrap_or_default();
-        kept.asks(false) || Listed::all(&self.set.home).any(|own| own.confirm && own.grip == grip)
+        let list = List::of(&self.set.home);
+        (list.asks(&grip), list.doubt(&grip))
     }
     /// An opened private key for its use, which may ask first.
     pub fn for_use(&self, block: &Keyblock, own: Private) -> Result<Box<dyn Holder>> {
         let kept = self.store.read(&own.key)?;
-        if !kept.is_some_and(|kept| self.is_asked_for(&own.key, &kept)) {
+        let asks = kept.map(|kept| self.is_asked_for(&own.key, &kept));
+        let Some((true, doubt)) = asks else {
             return Ok(Box::new(own));
-        }
+        };
         let name = shown(&block.name(&self.state(block)));
         let text = format!(
             "Allow the use of the key {} of \"{name}\"?",
             own.key.long_id()
         );
-        let desk = self.desk.clone();
-        Ok(Box::new(Asks { desk, text, own }))
+        Ok(Box::new(Asks {
+            desk: self.desk.clone(),
+            text,
+            doubt: Cell::new(doubt),
+            own,
+        }))
     }
     /// The private part of `key`, which belongs to `block`, or the agent that uses it.
     pub fn private(&self, block: &Keyblock, key: &PublicKey) -> Result<Box<dyn Holder>> {
         let there = match self.store.read(key) {
             Ok(Some(kept)) => match kept.form {
-                Form::Open(_) if self.is_asked_for(key, &kept) => self.agent_opens(key),
+                Form::Open(_) if self.is_asked_for(key, &kept).0 => self.agent_opens(key),
                 Form::Open(own) => return Ok(Box::new(own)),
                 Form::Card => return Err(in_card()),
                 _ => self.agent_opens(key),
@@ -110,7 +125,16 @@ impl Gpg {
     /// The private part itself with the passphrase of its file, which is empty where it has none.
     pub fn unlocked(&self, block: &Keyblock, key: &PublicKey) -> Result<(Private, Secret)> {
         let kept = self.store.read(key)?.ok_or_else(no_private)?;
-        let form = match kept.form {
+        self.unlocked_form(block, key, kept.form)
+    }
+    /// The same for what was read from its file.
+    pub fn unlocked_form(
+        &self,
+        block: &Keyblock,
+        key: &PublicKey,
+        form: Form,
+    ) -> Result<(Private, Secret)> {
+        let form = match form {
             Form::Open(own) => return Ok((own, Secret(Vec::new()))),
             Form::Card => return Err(in_card()),
             own => own,

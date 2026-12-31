@@ -717,7 +717,7 @@ Several programs can change a keyring at the same time. Each waits for the other
 
 - There are no smartcards (`--card-status` and its kind), no private keys in the form of ssh (`--export-secret-ssh-key`), and no keys that can revoke others (`--generate-designated-revocation`, `--quick-add-adsk`).
 - New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
-- With a passphrase from `--passphrase-file`, `--passphrase-fd`, or `--passphrase`, `gpg` works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg-agent is missing. Then it asks for each passphrase on the terminal, and remembers none.
+- With a passphrase from `--passphrase-file`, `--passphrase-fd`, or `--passphrase`, `gpg` works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg-agent is missing. Then it asks for each passphrase on the terminal, and remembers none. If your key wants you to agree to each use, as [gpg-agent(1)](gpg-agent.md) describes, it asks for that as well.
 - Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes, `--not-dash-escaped` with a line that begins with five hyphens, a signature that would end before it is made, and `-b` together with `-e`.
 - `gpg` asks servers itself, without a program dirmngr. Those that speak LDAP are not asked.
 - Where a key came from is not kept, so `--with-key-origin` and two fields of `--with-colons` are empty.

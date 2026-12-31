@@ -13,7 +13,7 @@ use bu_pgp::{
     private::Private,
     say::hex,
     sexp::{atom, pair, Item},
-    store::{known, Listed, Over},
+    store::{known, List, Listed, Over},
 };
 use bu_secret::Secret;
 use bu_ssh::{
@@ -39,6 +39,8 @@ fn joined(old: &Listed, new: &Listed) -> Listed {
         life: new.life.or(old.life),
         confirm: old.confirm || new.confirm,
         is_off: false,
+        // The question stays where the words that nobody knows go.
+        is_odd: old.is_odd,
     }
 }
 fn line(own: &Listed) -> String {
@@ -173,7 +175,7 @@ fn rank(own: &[u8]) -> Option<i32> {
 impl Agent {
     /// The entries of the file with the keys for ssh.
     pub fn entries(&self) -> Vec<Listed> {
-        Listed::all(&self.home.path).collect()
+        List::of(&self.home.path).all
     }
     /// All keys for ssh in their order, each with its comment.
     fn shown(&self) -> Vec<(Listed, PublicKey, Vec<u8>)> {
@@ -291,6 +293,7 @@ impl Agent {
             life: limits.life.filter(|own| *own > 0),
             confirm: limits.confirm,
             is_off: false,
+            is_odd: false,
             grip,
         };
         let is_new = self.store.raw(&entry.grip).map_err(crate::keys::failed)?;
@@ -443,6 +446,18 @@ fn a_line_names_a_key() {
     assert_eq!(line(&own), format!("!{grip} 77 confirm\n"));
     assert_eq!(line(&Listed::read(grip).unwrap()), format!("{grip} 0\n"));
     assert!(Listed::read("# x").is_none() && Listed::read("75B9").is_none());
+    assert!(Listed::read(&format!("# {grip} 0 confirm")).is_none());
+    for own in ["", " 5", " 0 CONFIRM", " confirm"] {
+        let read = Listed::read(&format!("{grip}{own}")).unwrap();
+        assert!(!read.is_odd && read.confirm == own.ends_with("irm") | own.ends_with("IRM"));
+    }
+    // What nobody understands may be the wish to be asked, also after ssh-add changed the line.
+    for own in ["GRIP 0 confirm,", "GRIP -1", "GRIP: 0", "x=GRIP"] {
+        let read = Listed::read(&own.replace("GRIP", grip)).unwrap();
+        assert!(read.is_odd && read.confirm, "{own}");
+        let new = Listed::read(&format!("{grip} 9")).unwrap();
+        assert_eq!(line(&joined(&read, &new)), format!("{grip} 9 confirm\n"));
+    }
     // ssh-add -c, -t 9, and nothing, one after the other and on a key that is off.
     let of = |own: &str| Listed::read(&format!("{grip} {own}")).unwrap();
     let all = [of("0 confirm"), of("9"), of("0")];

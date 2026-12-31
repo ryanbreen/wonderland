@@ -56,6 +56,8 @@ fn bell() -> io::Result<(UnixStream, Bell)> {
         all.insert(Signal::from_number(number).ok_or(ErrorKind::Unsupported)?);
         mask |= bu_sys::signal::sigmask(number);
     }
+    // To put a terminal back is no reason to stop, where the agent runs in the background of one.
+    all.insert(Signal::TTOU);
     all.block()?;
     let (inside, outside) = UnixStream::pair()?;
     inside.set_nonblocking(true)?;

@@ -8,6 +8,7 @@ use bu_sys::{
     Termios,
 };
 use std::{
+    cell::Cell,
     fs::File,
     io::{self, ErrorKind, Read, Write},
     os::fd::{AsFd, BorrowedFd},
@@ -39,6 +40,8 @@ pub struct Screen<'a> {
     asker: BorrowedFd<'a>,
     old: Termios,
     end: Option<Instant>,
+    /// Nobody answers any more, in the middle of a line.
+    is_over: Cell<bool>,
     seen: [u32; 4],
     before: [Sigaction; 4],
 }
@@ -61,6 +64,7 @@ impl<'a> Screen<'a> {
             asker,
             old,
             end: time.map(|own| Instant::now() + own),
+            is_over: Cell::new(false),
             seen,
             before,
         };
@@ -79,9 +83,9 @@ impl<'a> Screen<'a> {
     pub fn show(&self, text: &str) -> io::Result<()> {
         (&*self.terminal).write_all(text.as_bytes())
     }
-    /// The next key. What the terminal shows after this begins on a line of its own.
+    /// The next key.
     fn key(&self) -> Result<u8, Stop> {
-        self.pressed().inspect_err(|_| drop(self.show("\n")))
+        self.pressed().inspect_err(|_| self.is_over.set(true))
     }
     fn pressed(&self) -> Result<u8, Stop> {
         let mut key = [0];
@@ -178,6 +182,11 @@ impl Drop for Screen<'_> {
         let came = self.signal();
         for (signal, before) in CAUGHT.into_iter().zip(&self.before) {
             let _ = sigaction(signal, Some(before), None);
+        }
+        // What the terminal shows next begins on a line of its own. After Control-S this waits for
+        // somebody, and a signal ends it.
+        if self.is_over.get() {
+            let _ = self.show("\n");
         }
         // It takes effect now that the terminal is as it was.
         if let Some(signal) = came {

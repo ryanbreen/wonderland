@@ -13,16 +13,23 @@ use bu_assuan::{
 use bu_secret::Secret;
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
+    launch,
     signal::{self, SIGKILL, SIGTERM},
+    terminal::{O_NOCTTY, TCSANOW},
+    Termios,
 };
 use std::{
     borrow::Cow,
     collections::BTreeMap,
     env,
+    fs::File,
     io::{self, ErrorKind, Read, Write},
-    os::{fd::AsFd, unix::net::UnixStream},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::PoisonError,
+    os::{
+        fd::AsFd,
+        unix::{fs::OpenOptionsExt, net::UnixStream, process::ExitStatusExt},
+    },
+    process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
+    sync::{Condvar, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -168,10 +175,49 @@ impl Read for Watched {
         self.from.read(buf)
     }
 }
+/// Whether the program at the other end of a socket is gone.
+fn is_gone(own: &UnixStream) -> bool {
+    let mut ready = [Ready::new(own.as_fd(), false, false)];
+    let done = wait_ready(&mut ready, Some(Duration::ZERO));
+    done.is_ok() && ready[0].ready || cfg!(target_os = "macos") && own.peer_addr().is_err()
+}
+/// The one place for questions: what is asked there now, in words for whoever waits.
+#[derive(Default)]
+pub struct Screen {
+    now: Mutex<Option<String>>,
+    free: Condvar,
+}
+/// Whoever has this has the user's attention.
+struct Turn<'a>(&'a Screen);
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.now.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.0.free.notify_one();
+    }
+}
+/// A terminal, and how it was before a question came on it.
+struct Before {
+    terminal: File,
+    modes: Termios,
+}
+impl Before {
+    /// None where this process cannot open it.
+    fn of(name: &str) -> Option<Self> {
+        let mut how = File::options();
+        let how = how.read(true).write(true).custom_flags(O_NOCTTY);
+        let terminal = how.open(name).ok()?;
+        let modes = bu_sys::terminal_attributes(terminal.as_fd()).ok()?;
+        Some(Self { terminal, modes })
+    }
+    fn put_back(&self) {
+        let _ = bu_sys::set_terminal_attributes(self.terminal.as_fd(), TCSANOW, &self.modes);
+    }
+}
 /// Wait for the end of a program whose input is closed. It may have a question on the screen still,
 /// and puts the terminal back when its input ends, or at SIGTERM. Only one that does neither is
-/// killed.
-fn ended(child: &mut Child) {
+/// killed. This is true where a signal ended it, whoever sent that.
+fn ended(child: &mut Child) -> bool {
+    let by_signal = |own: io::Result<ExitStatus>| own.is_ok_and(|own| own.signal().is_some());
     const EACH: Duration = Duration::from_secs(1);
     for signal in [None, Some(SIGTERM), Some(SIGKILL)] {
         if let Some(own) = signal {
@@ -181,26 +227,35 @@ fn ended(child: &mut Child) {
         let end = Instant::now() + EACH;
         let mut waits = Duration::from_millis(1);
         while Instant::now() < end {
-            match child.try_wait() {
-                Ok(None) => thread::sleep(waits),
-                _ => return,
+            match child.try_wait().transpose() {
+                None => thread::sleep(waits),
+                Some(own) => return by_signal(own),
             }
             waits = (waits * 2).min(Duration::from_millis(20));
         }
     }
-    let _ = child.wait();
+    by_signal(child.wait())
 }
 /// The program that asks.
 struct Pin {
     /// None once it is to end.
     to: Option<Asked<Watched, ChildStdin>>,
     child: Child,
+    /// The terminal that it asks on, or nothing.
+    terminal: String,
+    /// None until it asks.
+    before: Option<Before>,
 }
 impl Drop for Pin {
     fn drop(&mut self) {
         // What it says at the end has a place to go until it is gone.
         let _from = self.to.take().map(Asked::leave);
-        ended(&mut self.child);
+        if ended(&mut self.child) {
+            // It may have had no time for that itself.
+            if let Some(own) = &self.before {
+                own.put_back();
+            }
+        }
     }
 }
 /// A text that fits into a line behind a command.
@@ -249,10 +304,59 @@ impl Pin {
 }
 
 impl Agent {
+    /// Wait until no other question is on the screen. That ends when the client goes, and a client
+    /// that has waited for some seconds is told what it waits for.
+    fn turn(&self, client: &mut Client, pin: &Pin) -> Result<Turn<'_>> {
+        const LOOK: Duration = Duration::from_millis(500);
+        const PATIENCE: Duration = Duration::from_secs(3);
+        let gone = || Fault::new(AGENT, fault::CANCELLED);
+        let start = Instant::now();
+        let mut is_told = false;
+        loop {
+            let now = &self.screen.now;
+            let now = now.lock().unwrap_or_else(PoisonError::into_inner);
+            let now = self
+                .screen
+                .free
+                .wait_timeout_while(now, LOOK, |own| own.is_some());
+            let (mut now, _) = now.unwrap_or_else(PoisonError::into_inner);
+            let Some(what) = &*now else {
+                *now = Some(match &pin.terminal[..] {
+                    "" => "another question is not answered yet".into(),
+                    own => format!("another question, on {own}, is not answered yet"),
+                });
+                return Ok(Turn(&self.screen));
+            };
+            let what = what.clone();
+            drop(now);
+            if client.socket.as_ref().is_some_and(is_gone) {
+                return Err(gone());
+            }
+            if !is_told && start.elapsed() >= PATIENCE {
+                is_told = true;
+                self.log(format_args!("waiting: {what}"));
+                let what = match client.far {
+                    true => "another question is not answered yet",
+                    false => &what,
+                };
+                if let Some(talk) = &mut client.talk {
+                    let done = talk.status("PINENTRY_WAITS", &fitting(what));
+                    done.map_err(|_| gone())?;
+                }
+            }
+        }
+    }
     /// Have the one screen for the questions that this program asks, until it has ended.
-    fn on_screen<T>(&self, pin: Pin, asks: impl FnOnce(&mut Pin) -> Result<T>) -> Result<T> {
-        let _screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+    fn on_screen<T>(
+        &self,
+        turn: Turn<'_>,
+        pin: Pin,
+        asks: impl FnOnce(&mut Pin) -> Result<T>,
+    ) -> Result<T> {
+        let _turn = turn;
         let mut pin = pin;
+        // Before that, the terminal may have been in the hands of the last one.
+        pin.before = Before::of(&pin.terminal);
         asks(&mut pin)
     }
     /// Start the program that asks, and tell the one that needs the answer. Nothing is on the screen
@@ -286,6 +390,9 @@ impl Agent {
             command.args(["--display", own]);
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        // The agent keeps signals back for itself, and a program would start with the same ones.
+        launch::ordinary(&mut command, 0, None);
+        launch::usual_signals(&mut command);
         let mut child = command.spawn().map_err(|e| {
             let why = bu_diag::file_error(&e);
             self.log(format_args!("can't start '{}': {why}", path.display()));
@@ -305,13 +412,18 @@ impl Agent {
             }
         };
         let to = Some(to);
-        let mut pin = Pin { to, child };
+        let of = |name: &str| front.names.get(name).cloned().unwrap_or_default();
+        let mut pin = Pin {
+            to,
+            child,
+            terminal: of("GPG_TTY"),
+            before: None,
+        };
         pin.may(if set.switch("grab", "no-grab", false) {
             "OPTION grab"
         } else {
             "OPTION no-grab"
         });
-        let of = |name: &str| front.names.get(name).cloned().unwrap_or_default();
         let settings = [
             ("ttyname", of("GPG_TTY")),
             ("ttytype", of("TERM")),
@@ -415,7 +527,8 @@ impl Agent {
             return Ok((opens(&word)?.ok_or(wrong)?, word));
         }
         let pin = self.pinentry(client)?;
-        self.on_screen(pin, |pin| {
+        let turn = self.turn(client, &pin)?;
+        self.on_screen(turn, pin, |pin| {
             match own.item {
                 Some((kind, name)) => pin.may(&format!("SETKEYINFO {kind}/{name}")),
                 None => pin.may("SETKEYINFO --clear"),
@@ -513,7 +626,8 @@ impl Agent {
             return talk.inquire("CONFIRM 1", 100).map(drop);
         }
         let pin = self.pinentry(client)?;
-        self.on_screen(pin, |pin| {
+        let turn = self.turn(client, &pin)?;
+        self.on_screen(turn, pin, |pin| {
             pin.set("SETDESC", &about)?;
             pin.set("SETOK", own.ok)?;
             pin.set("SETCANCEL", own.cancel)?;
