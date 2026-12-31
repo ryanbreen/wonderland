@@ -325,7 +325,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
             ("vi", "filter-lines")
                 | ("ex", "filter" | "list-edits" | "name-changes" | "shell-names")
                 | ("ex", "binary-reload" | "filter-empty" | "filter-nothing")
-                | ("nano", "speller")
+                | ("nano", "speller" | "speller-own" | "linter" | "linter-modified" | "linter-quiet")
                 | ("script" | "scriptlive", "shell-by-name")
         )
 }

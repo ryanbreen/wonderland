@@ -254,9 +254,9 @@ Some of these commands are big programs in their own right:
 - **`tmux`** and **`screen`** keep programs running when the connection drops, in windows that
   you can split, by your own `.tmux.conf` or `.screenrc`. Both have a copy mode, and take
   commands from scripts.
-- **`nano`** has undo, regular expression search, syntax colors and key bindings that nanorc
-  files define, a file browser, and several open files at once, and it replaces a file only
-  after the new text is safely on disk.
+- **`nano`** has undo, regular expression search, colors and key bindings that nanorc files
+  define, linters, spelling checks, a file browser, and several open files at once, and it
+  replaces a file only after the new text is safely on disk.
 - **`dig`** traces a name from the root servers, asks over TLS and HTTPS, transfers zones,
   or only what changed in them since a given version, signs queries with TSIG keys, and can
   show replies as YAML. `host` can list a zone, too, and `nslookup` takes questions at a
@@ -445,7 +445,6 @@ either, it isn't here.
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
-| [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, commands by name (`M-x`), and settings files. |

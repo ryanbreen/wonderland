@@ -270,6 +270,12 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             } else {
                 screen.invalidate();
             }
+            if let Some(pause) = editor.pause.take() {
+                // Keys wait for what comes next.
+                std::thread::sleep(pause);
+                editor.go_on();
+                continue;
+            }
             let timeout = editor.fades().unwrap_or(Duration::from_secs(3600));
             let next = match early {
                 Some(typed) => typed,
@@ -279,7 +285,7 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                 Heard::Key(k) => editor.key(k),
                 Heard::Resize => {
                     screen.invalidate();
-                    editor.status = None;
+                    editor.resized();
                     Outcome::Key
                 }
                 Heard::Suspend => Outcome::Suspend,
