@@ -1,0 +1,14 @@
+#1
+../script: 1: shift: can't shift that many
+#2
+#3
+#4
+../script: 1: Illegal number: 0x8000000000000000
+#5
+../script: 1: Illegal number: 01000000000000000000000
+#6
+#7
+../script: 1: Illegal number: 9223372036854775808
+#8
+../script: 1: Illegal number: 00009223372036854775807
+#9

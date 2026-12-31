@@ -1,0 +1,193 @@
+#1
+{prog}: 1: unset: Illegal option -x
+#2
++ . ./a
++ a
+{prog}: 1: ./a: a: not found
++ eval echo b
++ echo b
++ exec
++ x=
++ echo a
+b
+#3
+#4
+{prog}: 2: f: not found
+#5
+echo a
+> PS4=$x> 
+5> x=5
+5> echo b
+1> x=1 echo 5
+5> echo c
+5> y=c
+5> set +x
+#6
++ a=b c echo d e  f
++ x=
++ x=a b
++ [ a = b ]
++ f 1
++ echo in
++ :
++ :
++ echo s
++ echo r
++ exec
+#7
+#8
+{prog}: 1: f: not found
+{prog}: 1: unset: 1x: bad variable name
+#9
+{prog}: 1: unset: Illegal option -x
+#10
++ echo a
++ cat f
+#11
++ echo f
+f
++ echo g
++ echo a
++ cat g
+#12
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
++ echo a
++ x=q y=w echo a
++ cat f
+#13
++ echo b
++ read a
+#14
++ echo b
++ read a
++ echo b
+#15
++ exit 3
++ 
++ 
++ 
++ x=5
++ 
+{prog}: 1: : Permission denied
++ :
++ 
++ x=1
+#16
++ x=b
++ echo 0
++ cat f
+#17
++ f
++ echo 0
++ cat f
+#18
++ echo 0
++ cat f
+#19
++ exec
+#20
++ :
++ cat
++ readonly q=1
+{prog}: 1: q: is read only
+#21
++ q=1
++ readonly q
+{prog}: 1: q: is read only
+#22
++ q=1
++ readonly q
+{prog}: 1: q: is read only
+#23
+{prog}: 1: q: a
+#24
+{prog}: 1: q: a
+#25
++ . /nosuch
+{prog}: 1: .: cannot open /nosuch: No such file
+#26
++ command echo a
++ command -v echo
++ x=1 command echo b
++ exec echo a
+#27
++ echo a
++ echo b
++ x=a
+b
++ echo a
+b a b  $ 	 '
++ y=a
+b
++ z=a b w=
+#28
++ echo 
++ echo
++ x=
++ echo b
++ :
++ :
++ :
++ :
++ [ a = b ]
++ :
++ :
++ :
++ :
++ :
+#29
++ echo 1
++ x=1 y=1 echo
++ echo
++ x=2 y=2
++ echo 2
+#30
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
+#31
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
++ echo b
+#32
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
++ echo b
+#33
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
++ echo b
+#34
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
++ echo b
+#35
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
+{prog}: 1: cannot create /nosuch/y: Directory nonexistent
++ echo b
+#36
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
+#37
+{prog}: 1: cannot create /nosuch/x: Directory nonexistent
+{prog}: 1: x: n
+{prog}: 4: x: n
+#38
++ echo a
++ cat f
++ cat
++ x=1 cat f
+#39
++ echo a
++ cat f
++ echo b
+#40
++ exec
+#41
++ echo a
++ echo a
++ cat f g
+#42
++ cd /
++ exec
++ echo x
+x
++ exec
++ echo y
+#43
++ echo a
++ echo a
++ cat f

@@ -1,0 +1,206 @@
+if a<<E
+E
+%%
+if a<<E
+b
+E
+%%
+if a <<E
+
+E
+%%
+if a <<E
+b
+%%
+if a <<E; then
+E
+%%
+if a <<E; then
+E
+b
+%%
+(a <<E
+E
+b
+%%
+(a <<E
+E
+%%
+(a <<E b
+E
+%%
+if a <<E b
+E
+%%
+if a ""<<E ""
+E
+%%
+if a ""<<E
+E
+%%
+if ''<<E
+E
+%%
+if "$a"<<E
+E
+%%
+if a "$a"<<E
+E
+%%
+if a <<E "$a"
+E
+%%
+if a <<E "$a" $b
+E
+%%
+if ``<<E
+E
+%%
+if a $a<<E
+E
+%%
+<<E
+$(
+E
+%%
+<<E
+`
+E
+%%
+<<E
+${
+E
+%%
+<<-E
+	\
+
+E
+\
+%%
+<<-E
+	\
+
+E
+h
+%%
+<<-E
+	a\
+
+E
+h
+%%
+<<-E
+	\
+a
+E
+h
+%%
+<<-E
+	\
+	a
+E
+h
+%%
+<<-E
+\
+
+E
+h
+%%
+<<E
+\
+
+E
+h
+%%
+cat <<E
+$(
+E
+echo hi)
+E
+echo done
+%%
+cat <<E
+`
+E
+echo hi`
+E
+echo done
+%%
+cat <<E
+${x-
+E
+}
+E
+echo done
+%%
+cat <<E
+"
+E
+echo done
+%%
+cat <<E
+$(echo "
+E
+")
+E
+echo done
+%%
+cat <<-E
+	$(
+	E
+	echo hi)
+	E
+echo done
+%%
+cat <<'E'
+$(
+E
+echo done
+%%
+cat <<E <<F
+$(cat <<F
+a
+F
+)
+E
+b
+F
+echo done
+%%
+cat <<-E
+	\
+E
+echo no
+%%
+cat <<-E
+	\
+	E
+echo no
+%%
+cat <<E
+\
+E
+echo no
+%%
+cat <<-E
+	\
+	\
+	b
+	E
+echo no; h
+%%
+cat <<#a
+a
+#a
+%%
+cat <<a#a
+a
+a#a
+%%
+cat << \#a
+a
+#a
+%%
+cat <<
+echo

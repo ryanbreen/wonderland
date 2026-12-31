@@ -1,0 +1,90 @@
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+dash -c 'echo $PPID' >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( dash -c 'echo $PPID' >o ); t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( :; dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( dash -c 'echo $PPID'; : ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( ( dash -c 'echo $PPID' ) ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( ( dash -c 'echo $PPID' ) >o ); t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( { dash -c 'echo $PPID'; } >o ); t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( x=1 dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( command dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( eval "dash -c 'echo \$PPID'" ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( if :; then dash -c 'echo $PPID'; fi ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( case a in a) dash -c 'echo $PPID';; esac ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( true && dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( ! dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( trap : EXIT; dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+trap : INT; ( dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+trap : EXIT; ( dash -c 'echo $PPID' ) >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( dash -c 'echo $PPID' ) | cat >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+dash -c 'echo $PPID' | cat >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+{ dash -c 'echo $PPID'; } | cat >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+{ :; dash -c 'echo $PPID'; } | cat >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+if :; then dash -c 'echo $PPID'; fi | cat >o; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+( dash -c 'echo $PPID' ) >o & wait; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+{ :; dash -c 'echo $PPID'; } >o & wait; t
+%%
+t() { read p <o; [ "$p" = $$ ]; echo $?; }
+f() { dash -c 'echo $PPID'; }; f | cat >o; t
+%%
+dash -c 'echo $$; dash -c "echo \$PPID"' >o; { read a; read b; } <o; [ $a = $b ]; echo $?
+%%
+dash -c 'echo $$; ( dash -c "echo \$PPID" )' >o; { read a; read b; } <o; [ $a = $b ]; echo $?
+%%
+dash -c 'echo $$; { dash -c "echo \$PPID"; }' >o; { read a; read b; } <o; [ $a = $b ]; echo $?
+%%
+dash -c 'echo $$; exec dash -c "echo \$PPID"' >o; { read a; read b; } <o; [ $a = $b ]; echo $?
+%%
+dash -c 'echo $$; dash -c "echo \$PPID" >p; cat p' >o; { read a; read b; } <o; [ $a = $b ]; echo $?
+%%
+echo 'echo $$
+dash -c "echo \$PPID"' >s; dash s >o; { read a; read b; } <o; [ $a = $b ]; echo $?

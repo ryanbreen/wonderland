@@ -1,0 +1,49 @@
+command . ./nofile; echo after $?
+%%
+hash cd; echo $?; hash -v ls; f() { :; }; hash f; hash
+%%
+command nosuch; echo $?
+%%
+command exit 3; echo no
+%%
+x=1 command :; echo $x; x=2 export y=3; echo $x; x=3 set -- a; echo $x
+%%
+a-b() { echo hy; }; a-b; a.b() { echo dot; }; a.b; echo() { printf 'my %s\n' "$1"; }; echo x; command echo y
+%%
+x="a b"; export y=$x; echo "$y"; readonly z=$x; echo "$z"; f() { local w=$x; echo "$w"; }; f; export 'q'=$x; echo "$q"; e=export; $e r=$x; echo "$r"; command export s=$x; echo "$s"
+%%
+command eval 'if'; echo $?; command . ./nofile; echo $?; eval 'if' ; echo no
+%%
+command eval 'echo ${n?x}'; echo $?; command exit 3; echo no
+%%
+command exec /nosuch; echo $?
+%%
+f() { echo f; }; unset f; f; echo $?; g() { echo g; }; g=1; unset g; g; unset g; g; eval -- echo hi; echo $?; command eval -- echo; . -- ./a; echo no
+%%
+mkdir d; echo echo d > d/s; PATH=$PWD/d; s; echo $?; type s; command -v s; echo $?
+%%
+printf 'echo q' >w; chmod +x w; PATH=.:/usr/bin; w; hash; cd /; hash; type w; hash; echo; cd "$OLDPWD"; w; hash
+%%
+hash cd; echo $?; hash; hash f; f() { :; }; hash f; echo $?; hash
+%%
+f() { l=1; }; a=1 f; echo $a; g() { env | grep ^a=; echo "$a"; a=5; }; a=2 g; echo $a; env | grep ^a=; a=3 command :; echo $a; a=4 command eval ''; echo $a; a=6 command export q; echo $a
+%%
+eval 'command h'; command h; eval h; eval 'eval h'; command eval h; . ./nosuch2
+%%
+a=1 command eval 'env | grep ^a'; a=1 command export b=2; env | grep ^a=; a=1 command . ./nosuch; a=2 command exec 3>&1; echo $a; a=5 command exec env | grep ^a=
+%%
+f() { local v=1; . /nosuch; }; command eval f; echo "$? $v"; f; echo no
+%%
+f() { local v=1; readonly r=1; r=2; }; command eval f; echo "$? $v"
+%%
+f() { local v=1; shift 9; }; set -- a; command eval f b; echo "$? $v $1"
+%%
+f() { local v=1; command shift 9; echo $?; }; set -- a; command eval f b; echo "$? $v $1"
+%%
+f() { local v=1; eval 'if'; }; set -- a; command eval f b; echo "$? $v $1"
+%%
+command -v ls >&-; command -V ls >&-; command -v if >&-; type if >&-; command -v nosuch >&-; echo $?
+%%
+ls >/dev/null & hash
+%%
+(ls >/dev/null); hash

@@ -1,0 +1,65 @@
+echo x > s; exec ./s/x
+%%
+echo x > s; PATH=$PWD/s:$PATH; exec nosuch
+%%
+echo r; echo a >&x; echo b
+%%
+echo r; echo a >&x
+%%
+echo r; echo a >&_; echo b
+%%
+echo r; { echo a >&x; }
+%%
+echo r; echo a >&x
+echo q
+%%
+echo r; echo a >&= ; echo b
+%%
+echo r; echo a <&z ; echo b
+%%
+echo r; echo a >&xy ; echo b
+%%
+echo r; echo a >&. ; echo b
+%%
+echo r; echo a >&"x"; echo b
+%%
+echo r; echo a >&'_'; echo b
+%%
+{ (echo a) >f }; echo b
+%%
+(echo a >f); (echo b) 
+%%
+(:) >f x
+%%
+: < #a
+%%
+: 2> #a
+%%
+(-;'')>2; ls
+%%
+{ (-;'')>2; }; ls
+%%
+(echo a; echo b >&2; nosuch) >4 2>5; cat 5; cat 4
+%%
+(echo a) >&x; (echo a) >&3; echo $?; (echo a) >&$n; echo no
+%%
+echo
+: >&n
+echo
+%%
+echo
+(: >&n)
+echo
+%%
+echo
+(: >&n)
+%%
+(: >&n)
+%%
+(: >&n); :
+%%
+{
+:
+(: >&n)
+:
+}

@@ -1,0 +1,47 @@
+dash -c; echo $?; dash -Z; echo $?; dash -o nosuch; echo $?; dash ./nofile a; echo $?; dash nofile; echo $?; dash -c 'echo $0 $1 $#' a b c; dash -s a b <<E
+echo $0 $1 $#
+E
+dash - a.sh; echo $?; dash -- -c; echo $?; dash -c -- 'echo $0' x; dash -ec 'false; echo no'; echo $?; dash -c -e 'false; echo no'; echo $?
+%%
+echo 'echo $0 $*; exit 4' > a.sh; dash a.sh 1 2; echo $?; dash ./a.sh 1; dash -e a.sh; dash -- a.sh 3; dash +e a.sh; dash -x a.sh q; PATH=$PWD:$PATH; mkdir sub; cd sub; dash a.sh; echo $?
+%%
+dash -o errexit -c 'echo $-'; dash -eu -o noglob -c 'echo $-'; dash +o errexit -c 'echo $-'; echo 'echo $-' | dash; echo 'echo $-' | dash -s; dash -i -c 'echo $-'; dash -c 'set -o' | head -3; dash -o -c 'echo hi'; echo $?
+%%
+for c in _ . / , : + @ % = A z '^' '~' '[' '{' '}' '!' ; do echo "$c"; dash -c "echo r; echo a >&$c"; done 2>&1
+%%
+dash -c 'sleep 0.1; kill -9 $$' & wait; echo $?
+%%
+export OPTIND=3; env | grep OPTIND; getopts a o -b -b -a; echo $o; env | grep OPTIND; dash -c 'echo $OPTIND'
+%%
+dash -vc 'echo a
+echo b'; dash -c 'set -v; echo a
+echo b
+eval "echo c
+echo d"'; printf 'echo q\necho r\n' >s; dash -c 'set -v; . ./s
+echo z'; dash -v s; dash -vs <s
+%%
+dash -c 'set -v; echo a
+echo b'
+%%
+dash -c 'set -v; echo a
+echo b
+'
+%%
+dash -c 'set -v
+echo b
+echo c'
+%%
+dash -c 'set -v
+echo b'
+%%
+dash -vc 'echo b
+echo c'
+%%
+dash -c 'set -v
+echo b
+
+'
+%%
+printf 'set -v; echo a\necho b' >s; dash s; . ./s
+%%
+set -e; if (false; echo x) & wait $!; then :; fi; eval 'false; echo x' || :; echo 'false; echo x' >s; . ./s || :; dash -ec 'false; echo x' || :

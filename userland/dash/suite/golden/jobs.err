@@ -1,0 +1,33 @@
+#1
+#2
+{prog}: 1: kill: invalid signal number or exit status: 300
+{prog}: 1: kill: Illegal number: abc
+{prog}: 1: kill: invalid signal number or exit status: 0
+#3
+{prog}: 1: kill: Illegal option -F
+#4
+{prog}: 1: kill: Illegal number: abc
+#5
+{prog}: 1: kill: No such process
+
+#6
+{prog}: 1: kill: invalid signal number or name: igterm
+#7
+{prog}: 1: kill: No such job: %1
+#8
+{prog}: 1: kill: No arg for -s option
+{prog}: 1: kill: Illegal option -x
+#9
+{prog}: 1: wait: No such job: %3
+{prog}: 1: wait: Illegal number: abc
+#10
+{prog}: 1: jobs: No such job: %1
+{prog}: 1: jobs: Illegal option -x
+#11
+#12
+{prog}: 1: fg: No current job
+{prog}: 1: bg: No current job
+#13
+{prog}: 1: fg: No such job: %1
+{prog}: 1: bg: No such job: %1
+#14

@@ -9,6 +9,7 @@ static BASH: Program = Program {
     name: "bash",
     version: env!("CARGO_PKG_VERSION"),
     bash: true,
+    dash: false,
     loadables: loadables::TABLE,
     help: "\
 Usage: bash [OPTION]... [SCRIPT [ARG]...]

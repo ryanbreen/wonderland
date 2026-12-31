@@ -1,0 +1,10 @@
+#1
+alias: a not found
+unalias: a not found
+alias: -p not found
+{prog}: 1: unalias: Illegal option -x
+alias: =x not found
+#2
+{prog}: 3: n: not found
+{prog}: 4: Syntax error: "do" unexpected
+#3

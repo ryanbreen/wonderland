@@ -1,0 +1,41 @@
+f
+1
+Current option settings
+errexit         off
+noglob          on
+ignoreeof       off
+interactive     off
+monitor         off
+noexec          off
+stdin           off
+xtrace          off
+verbose         off
+vi              off
+emacs           off
+noclobber       off
+allexport       off
+notify          off
+nounset         off
+privileged      off
+nolog           off
+pipefail        on
+debug           off
+set +o errexit
+set -o noglob
+set +o ignoreeof
+set +o interactive
+set +o monitor
+set +o noexec
+set +o stdin
+set +o xtrace
+set +o verbose
+set +o vi
+set +o emacs
+set +o noclobber
+set +o allexport
+set +o notify
+set +o nounset
+set +o privileged
+set +o nolog
+set -o pipefail
+set +o debug

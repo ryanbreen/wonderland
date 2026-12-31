@@ -1,0 +1,125 @@
+(echo ${y?bad}; echo no); echo $?; f() { echo ${1?need}; }; f; echo $?
+%%
+x=5 >nodir/x; echo $? $x; x=$(echo a >&2) 2>/dev/null; echo $?; >${q:=f}; echo $q; rm f; x=${y?bad} >f; echo no
+%%
+echo 'echo ${n?x}' > e1; . ./e1 || echo c; echo no
+%%
+x=${y?bad} >nodir/f
+%%
+x=${y?bad} echo >nodir/f
+%%
+${y?bad} >f1; echo no
+%%
+f() { local x; unset x; echo "${x-unset}"; x=9; }; x=1; f; echo $x; g() { local z; export z=5; env | grep ^z; }; g; echo "${z-none}"; env | grep ^z; h() { x=2 k; echo $x; }; k() { x=3; echo $x; }; h; echo $x
+%%
+echo ${abc
+a
+b
+%%
+echo ${x:}
+a
+b
+%%
+echo ${abc
+a}
+echo r
+%%
+echo ${x*
+a
+b
+%%
+echo ${x:-
+a
+b
+%%
+echo "${x
+a
+b
+%%
+echo ${
+a
+b
+%%
+echo ${*
+a
+b
+%%
+echo ${1
+a
+b
+%%
+echo r
+echo ${x
+a
+b
+%%
+echo "r
+${x
+a
+b"
+%%
+echo ${x;
+a
+b
+%%
+echo ${x a
+b
+%%
+echo "${x:-a
+b
+%%
+echo "${x:-a
+%%
+echo "${x;'a
+b}" c ' d"
+%%
+echo "${x;"a
+b}" c "d}"
+%%
+echo a ${abc
+} || :
+%%
+echo ${abc
+a} | cat
+(
+%%
+echo "${abc
+a}" | cat
+echo a; echo a; (
+%%
+x="${"
+%%
+x="${x;"
+%%
+x="${x-"
+%%
+x="${x-a
+}"; echo "$x"; (
+%%
+cat <${x?no}; echo $?
+%%
+echo a >${x?no}; echo $?
+%%
+f() { echo a; }; f >${x?no}; echo $?
+%%
+{ echo a; } >${x?no}; echo $?
+%%
+(echo a) >${x?no}; echo $?
+%%
+while :; do break; done >${x?no}; echo $?
+%%
+echo a >${x!}; echo $?
+%%
+echo a >&${x?no}; echo $?
+%%
+>${x?no}; echo $?
+%%
+x=1 >${x?no}; echo $?
+%%
+x=${y?no} >f; echo $?; cat f
+%%
+echo ${@=a}
+%%
+echo ${}a}
+%%
+echo ${"a}b; echo c"}"

@@ -310,7 +310,7 @@ impl Inventory {
             return found;
         }
         let echo = program == "echo";
-        let shell = matches!(program, "bash" | "psh");
+        let shell = matches!(program, "bash" | "dash" | "psh");
         if echo && posix && case.argv.first().is_none_or(|s| s != "-n") {
             return found;
         }
@@ -334,6 +334,7 @@ impl Inventory {
                     | "nft"
                     | "bash"
                     | "bsh"
+                    | "dash"
                     | "psh"
                     | "choom"
                     | "pipesz"

@@ -1,0 +1,130 @@
+mode=outer
+f() {
+    unset mode
+    echo "${mode-unset}"
+    mode=changed
+}
+mode=inner f
+echo "$mode"
+%%
+mode=outer
+f() {
+    export mode
+}
+mode=inner f
+echo "$mode"
+env | grep mode
+export -p | grep mode
+%%
+export CHECK_MODE=outer
+f() {
+    local CHECK_MODE
+    unset CHECK_MODE
+    dash -c 'echo "${CHECK_MODE-unset}"'
+}
+f
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { unset x; p; x=c; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+export x=o; f() { unset x; p; x=c; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+f() { unset x; p; x=c; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; g() { unset x; p; x=c; }; f() { g; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; g() { unset x; p; x=c; }; f() { local x; x=l; g; p; }; f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+export x=o; f() { local x; p; x=l; p; unset x; p; x=m; p; }; f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+export x=o; f() { local x=l; p; unset x; p; local x; p; x=m; p; }; f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { local x; export x; p; x=l; p; }; f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { export x=n; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { readonly x; p; }; x=i f; p; x=z; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { readonly x=r; p; }; x=i f; p; x=z; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { local x; readonly x; p; }; f; p; x=z; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { local x=l; readonly x; p; unset x; echo $?; }; f; p; x=z; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { local x; p; x=l; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { local x=l; p; g; p; }; g() { local x; p; x=g; p; unset x; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { p; x=j g; p; }; g() { export x; x=k; p; }; x=i f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; x=i command export x; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; x=i command eval 'p; unset x; p; x=q; p'; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; x=i eval 'p; unset x; p; x=q; p'; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; x=i read y </dev/null; p; echo a | { x=i read x; p; }; x=i cd .; p; x=i true; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { p; }; x=i command f; echo $?; x=i :; p; x=j export y; p; x=k unset y; p; unset x; x=l :; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { x=n; p; return 3; }; x=i f; echo $?; p; f; p
+%%
+p() { echo "${x-unset}"; env | grep '^x=' || echo noenv; }
+x=o; f() { (unset x; p; x=s; p); p; }; x=i f; p
+%%
+x=o; f() { echo "$(unset x; echo "${x-unset}"; env | grep '^x=')"; }; x=i f; export x; f
+%%
+export x=o; f() { set | grep '^x='; export -p | grep ' x'; unset x; set | grep '^x='; export -p | grep ' x'; echo "[${x+set}]"; }; x=i f; export -p | grep ' x'
+%%
+f() { unset OPTIND; echo $OPTIND; }; OPTIND=3 f; echo $OPTIND
+%%
+f() { local OPTIND; while getopts ab o; do echo $o $OPTIND; done; unset OPTIND; }; set -- -a -b; getopts ab o; f -b -a; getopts ab o; echo $o $OPTIND
+%%
+f() { unset IFS; set -- $v; echo $#; IFS=:; set -- $v; echo $#; }; v='a:b c'; IFS=' :' f; set -- $v; echo $#; echo "[$IFS]"
+%%
+f() { local IFS; unset IFS; set -- $v; echo $#; }; v='a:b c'; IFS=:; f; set -- $v; echo $#
+%%
+f() { trap 'echo "${x-unset}"' EXIT; unset x; exit; }; x=o; x=i f
+%%
+f() { unset x; exit; }; trap 'echo "${x-unset}"; env | grep ^x=' EXIT; export x=o; x=i f
+%%
+f() { x=in; }; x=o; x=a x=b f; echo $x; f() { echo $x; unset x; echo ${x-un}; }; x=a x=b f; echo $x
+%%
+f() { while [ "${x-}" ]; do unset x; done; echo ${x-un}; for x in 1 2; do :; done; echo $x; : ${x:=q}; : $((x+=3)); echo $x; }; x=o; x=i f; echo $x; f; echo ${x-un}
+%%
+f() { echo ${y-un}; y=2; unset y; }; x=1 y=$x f; echo ${x-un} ${y-un}; x=1 y=$x dash -c 'echo $x $y'
+%%
+a=1; f() { eval 'unset a; a=5'; . ./g; }; echo 'echo $a; unset a; echo ${a-un}' >g; a=2 f; echo $a
+%%
+f() { set -a; x=4; set +a; env | grep ^x=; }; x=1; x=2 f; env | grep ^x=; echo $x
+%%
+f() { local x; x=1 g; echo "f ${x-un}"; }; g() { unset x; local x; echo "g ${x-un}"; x=3; }; x=0; f; echo $x
+%%
+f() { local x; readonly x; }; x=1; f; x=2; echo $x; readonly x; f() { local x; echo "[$x]"; x=4; }; f; echo $x
+%%
+readonly x=1; f() { echo $x; }; x=2 f; echo $?
+%%
+readonly x=1; f() { local x=2; echo $x; }; f; echo $?
+%%
+readonly x=1; x=2 command :; echo a; x=2 dash -c 'echo $x'; echo b

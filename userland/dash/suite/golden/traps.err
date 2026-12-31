@@ -1,0 +1,83 @@
+#1
+#2
+trap: NOSUCH: bad trap
+#3
+trap: 99: bad trap
+#4
+trap: echo x: bad trap
+#5
+{prog}: 1: trap: Illegal option -l
+#6
+{prog}: 1: trap: Illegal option -p
+#7
+#8
+trap: SIGINT: bad trap
+trap: SIGINT: bad trap
+#9
+#10
+#11
+#12
+#13
+#14
+#15
+#16
+#17
+#18
+#19
+{prog}: 1: n: bad
+#20
+{prog}: 1: Syntax error: "fi" unexpected
+#21
+#22
+{prog}: 1: exec: nosuch: not found
+#23
+{prog}: 1: Syntax error: Unterminated quoted string
+#24
+{prog}: 1: nosuch: not found
+{prog}: 2: nosuch: not found
+#25
+#26
+#27
+#28
+#29
+#30
+#31
+#32
+#33
+{prog}: 1: nosuch: not found
+#34
+{prog}: 1: echo: echo: I/O error
+{prog}: 1: printf: printf: I/O error
+{prog}: 1: pwd: pwd: I/O error
+{prog}: 1: set: set: I/O error
+{prog}: 1: type: type: I/O error
+{prog}: 1: umask: umask: I/O error
+{prog}: 1: ulimit: ulimit: I/O error
+{prog}: 1: times: times: I/O error
+{prog}: 1: trap: trap: I/O error
+{prog}: 1: export: export: I/O error
+{prog}: 1: alias: alias: I/O error
+{prog}: 1: command: command: I/O error
+{prog}: 1: kill: kill: I/O error
+{prog}: 1: hash: hash: I/O error
+{prog}: 1: set: set: I/O error
+#35
+#36
+{prog}: 1: z: bad
+#37
+Terminated
+#38
+Terminated
+#39
+Terminated
+#40
+Hangup
+#41
+Terminated
+#42
+#43
+#44
+#45
+{prog}: 1: : Permission denied
+{prog}: 1: c: not found
+{prog}: 1: [: -lt: unexpected operator

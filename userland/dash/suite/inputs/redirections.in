@@ -1,0 +1,89 @@
+echo <(echo a)
+%%
+echo a &> f; cat f
+%%
+echo a >
+%%
+echo a > ;
+%%
+echo a >&3; echo $?
+%%
+echo a > /nonexistent/x; echo $?
+%%
+: > /nonexistent/x; echo $?
+%%
+cat < nofile; echo $?
+%%
+{ echo a; } > /nonexistent/x; echo $?
+%%
+exec > /nonexistent/x; echo no
+%%
+exec 3>f; echo a >&3; exec 3>&-; cat f; echo b >&3; echo $?
+%%
+exec 9>f; echo a >&9; echo x 10>g; cat f; ls; cat g
+%%
+echo a 2>&1 1>/dev/null; echo b >&2 2>&1; echo c >&-; echo $?
+%%
+echo a >&x; echo $?
+%%
+echo a > "a b"; ls; echo b > *b; ls; x='p q'; echo c > $x; ls
+%%
+cat <&5; echo $?; cat 0<&-; echo $?
+%%
+echo a <> rw; cat rw; echo b 1<> rw; cat rw
+%%
+> new; ls new; < new; echo $?; < nosuch; echo $?
+%%
+<nofile; echo $?; <nofile cat; echo $?; echo a >nodir/x; echo $?
+%%
+echo a >& 2; echo b >&2-; echo c 2>&1 >&2; echo d >&9
+%%
+x=2; echo a >&$x; x=q; echo b >&$x; echo c
+%%
+exec 3>f; echo hi >&3; cat f; exec 3>&-; echo x >&3; echo $?; exec >nodir/f; echo no
+%%
+echo a >&x; echo b
+%%
+echo c; echo a >&12; echo b
+%%
+echo c; echo a >&2x; echo b
+%%
+echo c; echo a >&-x; echo b
+%%
+echo c; echo a >&"2"; echo b
+%%
+echo c; echo a >&"x"; echo b
+%%
+echo c; echo a >&x$x; echo b
+%%
+echo c; echo a <&22; echo b
+%%
+echo c; echo a >&2-; echo b
+%%
+echo c; echo a >&-; echo b
+%%
+echo c; echo a >&""; echo b
+%%
+echo c; x=""; echo a >&$x; echo b
+%%
+echo c; x="2 "; echo a >&$x; echo b
+%%
+echo c; echo a >&xy; echo b
+%%
+echo c; echo a >&_; echo b
+%%
+echo c; echo a >&"xy"; echo b
+%%
+echo c; echo a >&/x; echo b
+%%
+echo c; echo a >&\2; echo b
+%%
+echo c; x=12; echo a >&$x; echo b
+%%
+echo c; x=2x; echo a >&$x; echo b
+%%
+echo c; x=-; echo a >&$x; echo b
+%%
+echo c; x=-; echo a >&"2""1"; echo b
+%%
+echo 'echo in' > s; ./s; echo $?; mkdir d; ./d; echo $?; PATH=$PWD:$PATH; d; echo $?; ./s/x; echo $?; ./nosuch/x; echo $?; exec ./d
