@@ -134,6 +134,13 @@ plant "a00f07$now" ann 700 "$(id -u ann)"
 due
 check "the same job in a file of its owner runs" test -s /tmp/rights/ran
 rm -f "$jobs"/a00f0* /tmp/rights/ran /var/mail/ann /var/mail/ben
+plant "a00f08$now" ann 700 "$(id -u ann)"
+# sed -i would make a file of root.
+text=$(sed '/^# account /d' "$jobs/a00f08$now")
+printf '%s\n' "$text" > "$jobs/a00f08$now"
+due
+check "so does one without the name of the account, as Debian's at makes it" test -s /tmp/rights/ran
+rm -f "$jobs"/a00f0* /tmp/rights/ran /var/mail/ann
 
 for job in $(atq | cut -f 1); do atrm "$job"; done
 as ben "echo 'echo ran >> /tmp/rights/ran' | at now"

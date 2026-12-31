@@ -1,8 +1,10 @@
 //! Lists of messages, as the user names them: `1 3-5`, `$`, `*`, `:n`, `/subject`, or a sender.
 use crate::{
     mailbox::Mailbox,
+    mime::value_of,
     text::{bare, contains, shown, Parts},
 };
+use bu_locale::charset::Charset;
 use std::collections::BTreeSet;
 
 /// Which messages a command is for.
@@ -22,6 +24,8 @@ pub struct View<'a> {
     pub dot: usize,
     /// `/FIELD:TEXT` looks in a field of the header.
     pub searches_fields: bool,
+    /// The character set of the user's words.
+    pub set: Charset,
 }
 
 /// The sender's address, from the header or else from the envelope line.
@@ -140,7 +144,7 @@ impl View<'_> {
         let text = self.mailbox.text(index);
         let Some(wanted) = word.strip_prefix(b"/") else { return contains(&sender(text), word) };
         let parts = Parts::of(text);
-        let has = |field: &str, wanted: &[u8]| parts.field(field).is_some_and(|value| contains(&value, wanted));
+        let has = |field: &str, wanted: &[u8]| value_of(&parts, field, self.set).is_some_and(|value| contains(&value, wanted));
         let colon = wanted.iter().position(|c| *c == b':').filter(|_| self.searches_fields);
         let (field, wanted) = colon.map_or((&b""[..], wanted), |at| (&wanted[..at], &wanted[at + 1..]));
         match field {
@@ -211,7 +215,7 @@ mod tests {
         let mut mailbox = Mailbox::open(&path, Vec::new(), Vec::new(), false, &std::env::temp_dir()).unwrap();
         std::fs::remove_file(&path).unwrap();
         mailbox.messages[3].is_deleted = true;
-        let view = View { mailbox: &mailbox, dot: 1, searches_fields: true };
+        let view = View { mailbox: &mailbox, dot: 1, searches_fields: true, set: Charset::Utf8 };
         for (list, wanted) in [
             ("", "2"),
             ("1 3", "1 3"),

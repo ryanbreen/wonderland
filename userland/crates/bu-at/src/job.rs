@@ -20,7 +20,8 @@ pub struct Head {
     /// The account that the output goes to.
     pub to: Vec<u8>,
     pub mail: Mail,
-    /// The name of the owner's account. A number alone can belong to somebody else later.
+    /// The name of the owner's account. A number alone can belong to somebody else later. It is
+    /// empty in a job of another at(1), whose head has only the number.
     pub account: Vec<u8>,
 }
 /// The variables that belong to the caller's terminal or shell, and are not kept (at(1)).
@@ -127,7 +128,9 @@ mod tests {
             ODD=a\\ b\\\"c\\$d\\`e\\'f; export ODD\nNL=one\"\n\"two; export NL\nH=\\~; export H\n\
             cd /home/ann || {\n\t echo 'Execution directory inaccessible' >&2\n\t exit 1\n}\necho body\n\n";
         assert_eq!(String::from_utf8(text.clone()).unwrap(), expected);
-        assert_eq!(Head::parse(&text), Some(head));
+        assert_eq!(Head::parse(&text), Some(head.clone()));
+        let theirs = expected.replace("# account ann\n", "");
+        assert_eq!(Head::parse(theirs.as_bytes()), Some(Head { account: Vec::new(), ..head }));
         assert_eq!(Head::parse(b"#!/bin/sh\n# atrun uid=1 gid=x\n# mail ann 0\n"), None);
         assert_eq!(Head::parse(b"echo\n"), None);
     }
