@@ -76,7 +76,7 @@ block, and \-i those of the block with the inode of FILE, with that inode. \-c
 shows the bytes of the copies. \-O goes on to older transactions, or with \-n
 until it saw COUNT of them. \-S shows the superblock of the journal first. \-s
 finds the journal by the copy of its inode in the superblock, and \-f reads a
-file that holds a journal. OUTPUT cannot be the image or JOURNAL, also under another name.
+file that holds a journal. The records of fast commits come at the end, also those that are done already. OUTPUT cannot be the image or JOURNAL, also under another name.
 The original empties that file first. The lines about the blocks in an older transaction
 give the number that was expected there, as in the original, and the line before them says
 which one was found.

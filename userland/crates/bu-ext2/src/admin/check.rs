@@ -2,12 +2,15 @@
 //! left to do for deleted files, then five passes over the inodes, the entries
 //! of directories, the way to each directory, the links, and the bitmaps. The
 //! format is from the kernel.org ext4 documentation.
+#[cfg(test)]
+mod commits;
 mod copies;
 #[cfg(test)]
 mod cuts;
 #[cfg(test)]
 mod damage;
 mod edit;
+pub(super) mod fast;
 mod features;
 mod folders;
 mod groups;

@@ -480,7 +480,6 @@ either, it isn't here.
 | **Accounts** | |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md) | Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. |
 | [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |
 | [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |

@@ -29,3 +29,4 @@ log	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 debu
 older-log	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 debugfs	e2fsprogs 1.47.2-3+b12
 index	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 debugfs	e2fsprogs 1.47.2-3+b12
 clusters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 debugfs	e2fsprogs 1.47.2-3+b12
+fast-commits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 debugfs manual: debugfs -f - disk; a name in the reference has one more byte behind it, and here it is the name alone	e2fsprogs 1.47.2-3+b12

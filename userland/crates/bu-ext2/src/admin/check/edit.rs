@@ -6,7 +6,7 @@ use super::super::layout::*;
 use super::super::*;
 use super::copies::{descriptors, flaw, Loaded, Source};
 use super::inodes::kind;
-use super::maps::{seek, Blocks};
+use super::maps::seek;
 use super::mend::Part;
 use super::volume::{End, Volume};
 use super::{understood, Mode, Request};
@@ -134,31 +134,13 @@ impl<'a> Editor<'a> {
                 "the file system was not closed cleanly, and its bitmaps may be wrong: run e2fsck first",
             );
         }
-        v.blocks = Blocks::none(&v.disk);
-        for g in 0..v.disk.count {
-            let group = v.group(g);
-            let map = v.disk.block_map(v.f, g, &group)?;
-            let span = v.disk.span(g);
-            let (count, ratio) = (v.clusters(g), v.disk.ratio);
-            let mut at = seek(&map, 0, count, true);
-            while at < count {
-                let end = seek(&map, at, count, false);
-                let blocks = (end * ratio).min(span.len()) - at * ratio;
-                v.blocks.claim(span.start + at * ratio, blocks, |_| {});
-                at = seek(&map, end, count, true);
-            }
-            for own in v.own(g) {
-                v.blocks.claim(own.start, own.len(), |_| {});
-            }
-        }
+        v.learn_blocks()?;
         self.loaded = true;
         Ok(())
     }
     /// Whether the bitmap says that an inode is in use.
     pub fn in_use(&mut self, n: usize) -> Result<bool> {
-        let (g, i) = ((n - 1) / self.v.disk.ipg, (n - 1) % self.v.disk.ipg);
-        let group = self.v.group(g);
-        Ok(bit(&self.v.disk.inode_map(self.v.f, g, &group)?, i))
+        self.v.is_in_use(n)
     }
     /// An inode that the volume keeps for a purpose of its own is no file.
     fn ordinary(&mut self, n: usize) -> Result<()> {
@@ -181,31 +163,11 @@ impl<'a> Editor<'a> {
             let first = self.v.first_inode().saturating_sub(g * ipg + 1);
             let i = seek(&map, first, ipg, false);
             if i < ipg {
-                self.mark(g * ipg + i + 1, directory)?;
+                self.v.use_inode(g * ipg + i + 1, directory)?;
                 return Ok(g * ipg + i + 1);
             }
         }
         refuse("Could not allocate inode in ext2 filesystem ")
-    }
-    /// Have the bitmap and the counts say that an inode is in use. Those before it
-    /// that were never used may hold what was on the disk before.
-    fn mark(&mut self, n: usize, directory: bool) -> Result<()> {
-        let (g, i) = ((n - 1) / self.v.disk.ipg, (n - 1) % self.v.disk.ipg);
-        let group = self.v.group(g);
-        if group.expected.is_some() {
-            let known = if group.says(INODES_UNUSED) {
-                0
-            } else {
-                self.v.disk.ipg.saturating_sub(group.unused)
-            };
-            for k in known..i {
-                let (block, at) = self.v.inode_place(g * self.v.disk.ipg + k + 1);
-                let mut data = self.v.block(block)?;
-                data[at..at + self.v.disk.inode_bytes()].fill(0);
-                self.v.stage(block, data);
-            }
-        }
-        self.v.take_inode(n, directory)
     }
     /// The inode of a directory that can get a name.
     fn directory(&mut self, n: usize) -> Result<Vec<u8>> {
@@ -435,39 +397,7 @@ impl<'a> Editor<'a> {
     /// can be brought back while nothing else uses them.
     pub fn release(&mut self, n: usize) -> Result<()> {
         self.ordinary(n)?;
-        let mut inode = self.v.inode(n)?;
-        let mut blocks = Vec::new();
-        for run in self.v.disk.map(self.v.f, n, &inode)? {
-            blocks.extend(run.block..run.block + run.count);
-        }
-        blocks.extend(self.v.count_values(&inode, false)?);
-        let at = attribute_block(&inode);
-        if at != 0 {
-            let mut block = self.v.block(at)?;
-            if long(&block, 0) != ATTRIBUTES {
-                return refuse(format!("the block {at} with the attributes is damaged"));
-            }
-            match long(&block, 4) {
-                0 | 1 => blocks.push(at),
-                users => {
-                    put32(&mut block, 4, users - 1);
-                    self.v.stage_attributes(at, block);
-                }
-            }
-        }
-        if !self.v.free_blocks(&mut blocks)? || !self.v.free_inode(n, is_directory(&inode))? {
-            return refuse(format!(
-                "the bitmaps do not fit inode {n}: run e2fsck first"
-            ));
-        }
-        for at in blocks {
-            self.v.spared.claim(at, 1, |_| {});
-            if self.loaded {
-                self.v.blocks.release(at);
-            }
-        }
-        put32(&mut inode, 20, self.v.time);
-        self.v.stage_inode(n, inode)
+        self.v.release_file(n, self.loaded)
     }
     /// Take one link from a file, and free it with the last one. The answer says
     /// whether that was so.
@@ -537,7 +467,7 @@ impl<'a> Editor<'a> {
                 at = end;
             }
         }
-        self.mark(n, folder)?;
+        self.v.use_inode(n, folder)?;
         put32(&mut inode, 20, 0);
         put(&mut inode, 26, if folder { 2 } else { 1 });
         self.v.stage_inode(n, inode)?;

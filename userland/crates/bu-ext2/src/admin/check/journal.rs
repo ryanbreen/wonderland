@@ -5,8 +5,10 @@
 //! say for sure what it holds. The volume is checked then.
 use super::super::apart;
 use super::super::files::{mode, Use};
+use super::super::header::kept_for_fast;
 use super::super::layout::*;
 use super::super::*;
+use super::fast::is_unfit;
 use super::volume::Volume;
 use super::{understood, Event, Halt, Problem};
 use crate::crc::{crc32_be, crc32c};
@@ -31,6 +33,7 @@ const WIDE_NUMBERS: usize = 2;
 const LATE_COMMITS: usize = 4;
 const SUMS_2: usize = 8;
 const SUMS_3: usize = 16;
+const FAST_COMMITS: usize = 32;
 
 pub(in crate::admin) const ESCAPED: usize = 1;
 const SAME_UUID: usize = 2;
@@ -68,7 +71,10 @@ pub(in crate::admin) struct Log {
     pub places: Vec<usize>,
     pub head: Vec<u8>,
     pub first: usize,
+    /// The log ends before this one.
     pub end: usize,
+    /// How many blocks behind the log are kept for fast commits. The first is not used.
+    pub fast: usize,
     /// The checksums of version 2, or of version 3.
     sums: usize,
     wide: bool,
@@ -81,6 +87,7 @@ impl Log {
             places,
             first: high(&head, 20),
             end: high(&head, 16),
+            fast: 0,
             sums: 0,
             wide: false,
             seed: crc32c(u32::MAX, &head[0x30..0x40]),
@@ -93,6 +100,10 @@ impl Log {
             _ => 3,
         };
         log.wide = incompat & WIDE_NUMBERS != 0;
+        if incompat & FAST_COMMITS != 0 {
+            log.fast = kept_for_fast(&log.head).min(log.end);
+            log.end -= log.fast;
+        }
         log
     }
     fn incompat(&self) -> usize {
@@ -101,6 +112,97 @@ impl Log {
         } else {
             high(&self.head, 0x28)
         }
+    }
+    /// Give the superblock of the journal its checksum.
+    pub fn sign(&mut self) {
+        if self.sums != 0 {
+            self.head[0x50] = 4;
+            let mut whole = self.head[..1024].to_vec();
+            whole[0xfc..0x100].fill(0);
+            put_high(&mut self.head, 0xfc, crc32c(u32::MAX, &whole) as usize);
+        }
+    }
+    /// The blocks of a transaction that writes these.
+    pub fn transaction(
+        &self,
+        number: usize,
+        blocks: &[(usize, Vec<u8>)],
+        time: usize,
+    ) -> Result<Vec<Vec<u8>>> {
+        let size = self.head.len();
+        let (short, _) = self.tag_sizes();
+        let tail = if self.sums == 0 { 0 } else { 4 };
+        let header = |kind: usize| {
+            let mut b = vec![0; size];
+            for (at, value) in [(0, MAGIC), (4, kind), (8, number)] {
+                put_high(&mut b, at, value);
+            }
+            b
+        };
+        let seed = crc32c(self.seed, &(number as u32).to_be_bytes());
+        let mut pages = Vec::new();
+        for part in blocks.chunks((size - tail - 12 - 16) / short) {
+            let mut list = header(DESCRIPTOR);
+            let mut at = 12;
+            let mut data = Vec::new();
+            for (i, (target, block)) in part.iter().enumerate() {
+                let mut block = block.clone();
+                let mut flags = if i == 0 { 0 } else { SAME_UUID };
+                if i + 1 == part.len() {
+                    flags |= LAST;
+                }
+                if high(&block, 0) == MAGIC {
+                    put_high(&mut block, 0, 0);
+                    flags |= ESCAPED;
+                }
+                if target >> 32 != 0 && !self.wide {
+                    return Err(bad());
+                }
+                let sum = crc32c(seed, &block) as usize;
+                put_high(&mut list, at, target & 0xffff_ffff);
+                if self.sums == 3 {
+                    put_high(&mut list, at + 4, flags);
+                    put_high(&mut list, at + 8, target >> 32);
+                    put_high(&mut list, at + 12, sum);
+                } else {
+                    let sum = if self.sums == 2 { sum & 0xffff } else { 0 };
+                    put_high(&mut list, at + 4, sum << 16 | flags);
+                    if self.wide {
+                        put_high(&mut list, at + 8, target >> 32);
+                    }
+                }
+                at += short;
+                if i == 0 {
+                    list[at..at + 16].copy_from_slice(&self.head[0x30..0x40]);
+                    at += 16;
+                }
+                data.push(block);
+            }
+            if tail > 0 {
+                let sum = self.sum(&list, size - 4);
+                put_high(&mut list, size - 4, sum);
+            }
+            pages.push(list);
+            pages.extend(data);
+        }
+        let mut end = header(COMMIT);
+        put_high(&mut end, 0x30, time >> 32);
+        put_high(&mut end, 0x34, time & 0xffff_ffff);
+        if self.sums != 0 {
+            let sum = self.sum(&end, 16);
+            put_high(&mut end, 16, sum);
+        } else if self.sums_whole() {
+            // CRC32, of 4 bytes.
+            (end[12], end[13]) = (1, 4);
+            let sum = pages.iter().fold(u32::MAX, |sum, page| crc32_be(sum, page));
+            put_high(&mut end, 16, sum as usize);
+        }
+        pages.push(end);
+        Ok(pages)
+    }
+    /// Whether each transaction has a checksum as a whole.
+    fn sums_whole(&self) -> bool {
+        high(&self.head, 4) == 4 && high(&self.head, 0x24) & SUMS != 0 && self.sums == 0
     }
     /// The checksum of a block of the journal, whose own field counts as zero.
     fn sum(&self, block: &[u8], at: usize) -> usize {
@@ -115,10 +217,8 @@ impl Log {
     pub fn after(&self, at: usize, count: usize) -> usize {
         self.first + (at - self.first + count) % (self.end - self.first)
     }
-    /// What a descriptor block lists: a block of the volume, the flags, and the
-    /// checksum of the data.
-    pub fn tags(&self, block: &[u8]) -> Option<Vec<(usize, usize, usize)>> {
-        let end = block.len() - if self.sums == 0 { 0 } else { 4 };
+    /// How long each entry of a descriptor block is, and the checksum at its end.
+    fn tag_sizes(&self) -> (usize, usize) {
         let short = if self.sums == 3 {
             16
         } else {
@@ -126,6 +226,13 @@ impl Log {
             // programs write and read them so.
             8 + if self.wide { 4 } else { 0 } + if self.sums == 2 { 2 } else { 0 }
         };
+        (short, if self.sums == 0 { 0 } else { 4 })
+    }
+    /// What a descriptor block lists: a block of the volume, the flags, and the
+    /// checksum of the data.
+    pub fn tags(&self, block: &[u8]) -> Option<Vec<(usize, usize, usize)>> {
+        let (short, tail) = self.tag_sizes();
+        let end = block.len() - tail;
         let (mut at, mut tags) = (12, Vec::new());
         loop {
             let tag = block[..end].get(at..at + short)?;
@@ -175,6 +282,17 @@ struct Found {
     spoiled: Vec<usize>,
     /// Later transactions may have given blocks up, and it is not known which.
     unsure: bool,
+    /// Where the next transaction would be, and how many blocks of the log are left for it.
+    room: (usize, usize),
+}
+/// What became of the fast commits.
+#[derive(PartialEq)]
+enum Outcome {
+    None,
+    Done,
+    /// They are done, and the volume needs a check for something that they do not tell.
+    Unsure,
+    Lost,
 }
 /// The transactions after the place where the replay ends.
 #[derive(Default)]
@@ -190,7 +308,7 @@ struct Rest {
 impl Volume<'_> {
     /// The words of the original for a journal that cannot be used, where it
     /// stops as well.
-    fn no_journal(&mut self) -> Error {
+    pub fn no_journal(&mut self) -> Error {
         self.tally.errors = true;
         Error::other(Halt::Journal)
     }
@@ -379,7 +497,7 @@ impl Volume<'_> {
         Ok(Error::other(Halt::Elsewhere))
     }
     /// Blocks of the journal, by their place on the device that has it.
-    fn log_blocks(&mut self, at: usize, count: usize) -> Result<Vec<u8>> {
+    pub fn log_blocks(&mut self, at: usize, count: usize) -> Result<Vec<u8>> {
         let size = self.disk.size;
         read(
             self.apart.as_mut().unwrap_or(self.f),
@@ -412,7 +530,7 @@ impl Volume<'_> {
         for (at, known, what) in [
             (
                 0x28,
-                REVOKES | WIDE_NUMBERS | LATE_COMMITS | SUMS_2 | SUMS_3,
+                REVOKES | WIDE_NUMBERS | LATE_COMMITS | SUMS_2 | SUMS_3 | FAST_COMMITS,
                 "incompatible",
             ),
             (0x2c, 0, "read-only"),
@@ -427,7 +545,8 @@ impl Volume<'_> {
         whole[0xfc..0x100].fill(0);
         let sound = matches!(version, 3 | 4)
             && high(&log.head, 12) == self.disk.size
-            && (first + 2..=log.places.len()).contains(&end)
+            && first + 2 <= end
+            && end + log.fast <= log.places.len()
             && first > 0
             && (start == 0 || (first..end).contains(&start))
             && sums != SUMS_2 | SUMS_3
@@ -462,7 +581,7 @@ impl Volume<'_> {
             if !matches!(version, 3 | 4) {
                 put_high(head, 4, 4);
             }
-            (log.first, log.end) = (first, log.places.len());
+            (log.first, log.end, log.fast) = (first, log.places.len(), 0);
             let sequence = sequence.wrapping_add(log.places.len()) & 0xffff_ffff;
             self.recovered(&mut log, sequence.max(1), false, true)?;
             return Ok(true);
@@ -489,7 +608,7 @@ impl Volume<'_> {
             return Ok(users);
         }
         // One that is shorter than its file has lost its end.
-        let mut forced = users || end != log.places.len();
+        let mut forced = users || end + log.fast != log.places.len();
         let bare = "Superblock needs_recovery flag is clear, but journal has data.";
         if !needed && self.copy.is_some() {
             // That is as old as the copy, and what waits in the journal is not.
@@ -562,9 +681,14 @@ impl Volume<'_> {
         }
         // What is left of a damaged log must never pass for what comes next.
         let rest = if sound { 0 } else { log.places.len() };
-        let empty = found.next == high(&log.head, 24) && start != 0;
-        let next = (found.next + rest) & 0xffff_ffff;
         self.replay(&log, &found.copies)?;
+        let fast = match sound {
+            true => self.fast_commits(&mut log, &found)?,
+            false => Outcome::None,
+        };
+        forced |= matches!(fast, Outcome::Unsure | Outcome::Lost);
+        let empty = found.next == high(&log.head, 24) && start != 0 && fast == Outcome::None;
+        let next = (found.next + rest + usize::from(fast != Outcome::None)) & 0xffff_ffff;
         // Nor must a transaction that was cut short, which has the next number.
         let next = ((next + 1) & 0xffff_ffff).max(1);
         self.recovered(&mut log, next, failed, forced || !sound || empty)?;
@@ -599,12 +723,13 @@ impl Volume<'_> {
             damage: None,
             spoiled: Vec::new(),
             unsure: false,
+            room: (log.first, log.end - log.first),
         };
         if start == 0 {
             return Ok(found);
         }
         let size = self.disk.size;
-        let whole = high(&log.head, 4) == 4 && high(&log.head, 0x24) & SUMS != 0 && log.sums == 0;
+        let whole = log.sums_whole();
         let mut revoked: BTreeMap<usize, usize> = BTreeMap::new();
         // Of the transaction that is being read.
         let mut copies: Vec<(usize, Copy)> = Vec::new();
@@ -613,6 +738,7 @@ impl Volume<'_> {
         let mut damage = None;
         let mut state = u32::MAX;
         let mut turn = 0;
+        found.room = (start, log.end - log.first);
         // Why the replay ends, when more comes after that.
         let mut end = Damage::Sense;
         let (mut at, mut left) = (start, log.end - log.first);
@@ -705,6 +831,7 @@ impl Volume<'_> {
                     state = u32::MAX;
                     turn += 1;
                     found.next = found.next.wrapping_add(1) & 0xffff_ffff;
+                    found.room = (log.after(at, 1), left - 1);
                 }
                 _ => break,
             }
@@ -881,36 +1008,100 @@ impl Volume<'_> {
         self.written += copies.len() * size / 1024;
         settle(self.f)
     }
+    /// Do what the fast commits say that follow the last transaction. All that changes with that
+    /// goes to the log as one more transaction before anything is written to its place, so that
+    /// a cut leaves either the fast commits or that.
+    fn fast_commits(&mut self, log: &mut Log, found: &Found) -> Result<Outcome> {
+        let Some(commits) = self.read_fast(log, found.next)? else {
+            return Ok(Outcome::None);
+        };
+        self.read_again()?;
+        let (blocks, sure) = match self.do_fast(&commits.records) {
+            Ok(done) => done,
+            Err(e) if !is_unfit(&e) => return Err(e),
+            Err(_) => {
+                self.read_again()?;
+                let text = "The fast commits of the journal do not fit the volume.";
+                let problem = Problem::new(text).line().verb("Leave them out", "LEFT OUT");
+                if !self.ask(problem.stop())? {
+                    return Err(self.no_journal());
+                }
+                return Ok(Outcome::Lost);
+            }
+        };
+        self.append(log, found, &blocks)?;
+        self.is_ours()?;
+        self.write_blocks(blocks)?;
+        if commits.damaged {
+            (self.tell)(&self.label, Event::About("Journal corrupted in"))?;
+        }
+        Ok(match sure && !commits.damaged {
+            true => Outcome::Done,
+            false => Outcome::Unsure,
+        })
+    }
+    /// Write blocks to the log as a transaction behind those that it has, or as its first one
+    /// where that is too long.
+    fn append(&mut self, log: &mut Log, found: &Found, blocks: &[(usize, Vec<u8>)]) -> Result<()> {
+        let pages = log.transaction(found.next, blocks, self.time)?;
+        let (mut at, left) = found.room;
+        let begins = pages.len() > left;
+        if begins {
+            if pages.len() > log.end - log.first {
+                return Err(self.no_room_in_log()?);
+            }
+            // All that the log has is in its place by now.
+            at = log.first;
+            self.point(log, found.next, 0)?;
+        }
+        self.is_ours()?;
+        // The last block is what makes it count.
+        let last = pages.len() - 1;
+        for (i, page) in pages.iter().enumerate() {
+            if i == last {
+                self.settle_log()?;
+            }
+            let place = log.places[log.after(at, i)];
+            self.write_log(place, page)?;
+        }
+        self.settle_log()?;
+        if begins {
+            self.point(log, found.next, at)?;
+        }
+        Ok(())
+    }
+    fn no_room_in_log(&mut self) -> Result<Error> {
+        self.told("The journal has no room for what its fast commits change.")?;
+        Ok(self.no_journal())
+    }
+    fn write_log(&mut self, place: usize, data: &[u8]) -> Result<()> {
+        let at = place * self.disk.size;
+        if let Some(f) = &mut self.apart {
+            return write(f, at, data);
+        }
+        self.keep([place..place + 1])?;
+        self.written += self.disk.size / 1024;
+        write(self.f, at, data)
+    }
+    fn settle_log(&mut self) -> Result<()> {
+        settle(self.apart.as_mut().unwrap_or(self.f))
+    }
+    /// Have the superblock of the journal say where the log begins, and with which transaction.
+    fn point(&mut self, log: &mut Log, next: usize, start: usize) -> Result<()> {
+        put_high(&mut log.head, 24, next);
+        put_high(&mut log.head, 28, start);
+        log.sign();
+        self.write_log(log.places[0], &log.head)?;
+        self.settle_log()
+    }
     /// Mark the journal as empty, once all it held is in its place.
     fn empty(&mut self, log: &mut Log, next: usize) -> Result<()> {
         self.is_ours()?;
-        put_high(&mut log.head, 24, next);
-        put_high(&mut log.head, 28, 0);
         put_high(&mut log.head, 32, 0);
-        if log.sums != 0 {
-            log.head[0x50] = 4;
-            let sum = {
-                let mut whole = log.head[..1024].to_vec();
-                whole[0xfc..0x100].fill(0);
-                crc32c(u32::MAX, &whole)
-            };
-            put_high(&mut log.head, 0xfc, sum as usize);
-        }
-        let at = log.places[0];
-        if let Some(f) = &mut self.apart {
-            write(f, at * self.disk.size, &log.head)?;
-            settle(f)?;
-            return Ok(());
-        }
-        self.keep([at..at + 1])?;
-        write(self.f, at * self.disk.size, &log.head)?;
-        self.written += self.disk.size / 1024;
-        settle(self.f)
+        self.point(log, next, 0)
     }
-    /// Read the volume again after the replay, empty the journal, and note that it
-    /// is done. Once the journal is empty, nothing but the superblock tells that
-    /// something was `lost` with it, so that comes first.
-    fn recovered(&mut self, log: &mut Log, next: usize, failed: bool, lost: bool) -> Result<()> {
+    /// Read the volume again after something was written to its place.
+    fn read_again(&mut self) -> Result<()> {
         let kept = self.disk.sb[0x10c..0x150].to_vec();
         let number = long(&self.disk.sb, 0xe0);
         self.reload()?;
@@ -922,6 +1113,14 @@ impl Volume<'_> {
             sb[0xfd] = 1;
             sb[0x10c..0x150].copy_from_slice(&kept);
         }
+        Ok(())
+    }
+    /// Read the volume again after the replay, empty the journal, and note that it
+    /// is done. Once the journal is empty, nothing but the superblock tells that
+    /// something was `lost` with it, so that comes first.
+    fn recovered(&mut self, log: &mut Log, next: usize, failed: bool, lost: bool) -> Result<()> {
+        self.read_again()?;
+        let sb = &mut self.disk.sb;
         if failed {
             let state = word(sb, 58) | 2;
             put(sb, 58, state);
@@ -949,6 +1148,7 @@ fn a_descriptor_of_the_journal_is_read() {
         head: Vec::new(),
         first: 1,
         end: 1024,
+        fast: 0,
         sums: 0,
         wide: false,
         seed: 0,

@@ -4,7 +4,7 @@
 
 Inspect and edit ext2, ext3, and ext4 images.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 31 of its [34 test cases](../../userland/debugfs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 31 of its [35 test cases](../../userland/debugfs/suite).
 
 > [!NOTE]
 > **What's missing:** Some requests, such as `ea_set`, `punch`, and `freeb`. [Limits](#limits) has more.
@@ -61,7 +61,7 @@ Read requests from the terminal, from FILE with `-f` (a dash means standard inpu
   List the deleted files whose blocks an image still names, the oldest first, or those of the last SECONDS. ext3 and ext4 forget the blocks when they delete a file, so few or none show there.
 
 - **`logdump [-acsOS] [-n COUNT] [-b BLOCK] [-i FILE] [-f JOURNAL] [OUTPUT]`**\
-  Show the transactions of the journal that are not in their places yet, to a file when OUTPUT is there. `-a` lists the blocks in each. `-b` shows the copies of one block, and `-i` those of the block with the inode of FILE, with that inode. `-c` shows the bytes of the copies. `-O` goes on to older transactions, or with `-n` until it saw COUNT of them. `-S` shows the superblock of the journal first. `-s` finds the journal by the copy of its inode in the superblock, and `-f` reads a file that holds a journal. OUTPUT cannot be the image or JOURNAL, also under another name. The original empties that file first. The lines about the blocks in an older transaction give the number that was expected there, as in the original, and the line before them says which one was found.
+  Show the transactions of the journal that are not in their places yet, to a file when OUTPUT is there. `-a` lists the blocks in each. `-b` shows the copies of one block, and `-i` those of the block with the inode of FILE, with that inode. `-c` shows the bytes of the copies. `-O` goes on to older transactions, or with `-n` until it saw COUNT of them. `-S` shows the superblock of the journal first. `-s` finds the journal by the copy of its inode in the superblock, and `-f` reads a file that holds a journal. The records of fast commits come at the end, also those that are done already. OUTPUT cannot be the image or JOURNAL, also under another name. The original empties that file first. The lines about the blocks in an older transaction give the number that was expected there, as in the original, and the line before them says which one was found.
 
 - **`htree_dump DIRECTORY`**\
   Show the index of a directory, and the names in each of its blocks. Each name has its hash before it, by which the index is in order.

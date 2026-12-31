@@ -7,7 +7,7 @@ Check or repair an ext2, ext3, or ext4 file system.
 Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 58 of its [59 test cases](../../userland/e2fsck/suite).
 
 > [!NOTE]
-> **What's missing:** Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Journal](#journal) · [Repairs](#repairs) · [Copies](#copies) · [Shared blocks](#shared-blocks) · [Doubtful types](#doubtful-types) · [Link counts of zero](#link-counts-of-zero) · [Exit status](#exit-status) · [Signals](#signals) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
@@ -147,6 +147,8 @@ A volume that was not unmounted has changes in its journal that are not in their
 
 When a damaged journal may give up a block that a file has now, copying the older contents there could destroy the file. Then nothing is copied, the journal stays, and the check ends with status 4. The original copies the block. A file with a count of links of zero counts when a directory names it. The journal is also left when it asks for a feature that this check does not know, with status 8, and when the image has been mounted since the check began.
 
+The fast commits (`fast_commit`) that follow the last transaction are done as well, up to the first one that is not whole. What they change goes to the journal as one more transaction before anything is written to its place. When one of them cannot be true of the volume, `-p` stops with status 4, and the other modes ask whether to leave them out. A full check follows when some were left out, when a damaged one stands before others, and on a volume with quota, which is counted again.
+
 A journal on a device of its own is replayed and emptied in the same way, but only when it names this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID too. Else nothing is written to the volume or to the journal, also with `-y` and `-j`, and the check says to which volume the journal belongs. The same goes for a device that is not found, and for a journal whose superblock is of the first version, which does not say who uses it. A copy of a volume that has the same UUID cannot be told from it.
 
 A journal that cannot be read is taken away, and a new one is made. When the superblock says that there are changes in it, or is a copy that is too old to tell, those would be lost. Then `-p` stops with status 4 and changes nothing, and the other modes ask.
@@ -244,7 +246,7 @@ SIGUSR1 has a check show how far it is, as `-C` says, and SIGUSR2 has it stop th
 
 ## Limits
 
-A volume with a feature that this check does not know is refused, and nothing is written. So is one whose journal has fast commits (`fast_commit`) that are not in their places yet: Linux copies them there when it mounts the volume. A device that is only a journal is refused too.
+A volume with a feature that this check does not know is refused, and nothing is written. A device that is only a journal is refused too.
 
 The contents of encrypted files, and the trees of hashes of verity, are not looked at. A name that is no UTF-8 is left in a directory without case, also when the volume forbids it.
 

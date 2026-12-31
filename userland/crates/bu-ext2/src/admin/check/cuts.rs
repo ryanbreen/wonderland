@@ -22,16 +22,30 @@ const SECTOR: usize = 512;
 
 /// What a name leads to: the mode, the owner, the times, and the attributes of an inode, and
 /// what it holds.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Thing {
-    inode: Vec<u8>,
+    pub inode: Vec<u8>,
     attributes: Vec<(Vec<u8>, Vec<u8>)>,
-    data: Vec<u8>,
+    pub data: Vec<u8>,
 }
 pub(super) type Tree = BTreeMap<Vec<u8>, Thing>;
 
+/// The mode, the owner, the size, and the times, also what a large inode has of them.
+pub(super) fn kept(inode: &[u8]) -> Vec<u8> {
+    let mut kept = inode[..20].to_vec();
+    kept.extend(&inode[100..104]);
+    kept.extend(&inode[120..124]);
+    if is_directory(inode) {
+        // Its index can go.
+        kept[4..8].fill(0);
+    }
+    if word(inode, 128 % inode.len()) >= 28 && inode.len() > 128 {
+        kept.extend(&inode[132..152]);
+    }
+    kept
+}
 /// Everything on a volume, but what lies in /lost+found.
-fn tree(f: &mut File) -> Result<Tree> {
+pub(super) fn tree(f: &mut File) -> Result<Tree> {
     tree_with(f, false)
 }
 fn tree_with(f: &mut File, lost: bool) -> Result<Tree> {
@@ -59,17 +73,6 @@ fn tree_with(f: &mut File, lost: bool) -> Result<Tree> {
                 Ok(())
             })?;
         }
-        // The mode, the owner, the size, and the times, also what a large inode has of them.
-        let mut kept = inode[..20].to_vec();
-        kept.extend(&inode[100..104]);
-        kept.extend(&inode[120..124]);
-        if is_directory(&inode) {
-            // Its index can go.
-            kept[4..8].fill(0);
-        }
-        if word(&inode, 128 % inode.len()) >= 28 && inode.len() > 128 {
-            kept.extend(&inode[132..152]);
-        }
         let mut attributes: Vec<_> = disk
             .attributes(f, &inode)?
             .into_iter()
@@ -77,7 +80,7 @@ fn tree_with(f: &mut File, lost: bool) -> Result<Tree> {
             .collect();
         attributes.sort();
         let thing = Thing {
-            inode: kept,
+            inode: kept(&inode),
             attributes,
             data,
         };
@@ -207,6 +210,17 @@ pub(super) struct Case {
     /// What stands before the name of the image, and after it.
     args: (&'static [&'static str], &'static [&'static str]),
 }
+impl Case {
+    pub fn of(name: &'static str, format: Format<'static>) -> Self {
+        Self {
+            crowd: None,
+            name,
+            format,
+            tool: "",
+            args: (&[], &[]),
+        }
+    }
+}
 pub(super) struct Image {
     pub f: File,
     pub path: PathBuf,
@@ -297,9 +311,9 @@ impl Image {
 }
 
 /// Numbers that look like chance, and are the same each time.
-struct Chance(u64);
+pub(super) struct Chance(pub u64);
 impl Chance {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -309,7 +323,7 @@ impl Chance {
 
 /// Cut the writes after each sector, and in other orders. The answer is how many cuts there
 /// were, and what the first bad ones did.
-fn cut(
+pub(super) fn cut(
     image: &mut Image,
     start: &[u8],
     steps: &[Step],
@@ -645,7 +659,7 @@ pub(super) fn made(case: &Case, folder: &Folder, image: &mut Image) -> Tree {
         ..case.format.clone()
     };
     // Whatever nobody wrote is not zero.
-    image.hold(&vec![0xa5; options.blocks * BLOCK]);
+    image.hold(&vec![0xa5; options.blocks * options.size]);
     let own = case.crowd.map(|crowd| Folder::of(case.name, &crowd));
     let folder = own.as_ref().unwrap_or(folder);
     let source = Source::read(&folder.0, true, None).unwrap();

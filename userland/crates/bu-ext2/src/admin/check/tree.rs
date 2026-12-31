@@ -245,6 +245,10 @@ impl Volume<'_> {
     }
     /// Add an entry to a directory, which can grow by a block for it.
     pub fn add_entry(&mut self, dir: usize, name: &[u8], n: usize, kind: u8) -> Result<bool> {
+        self.add_entries(dir, &[(name, n, kind)])
+    }
+    /// Add entries to a directory: a name, an inode, and its type each.
+    pub fn add_entries(&mut self, dir: usize, names: &[(&[u8], usize, u8)]) -> Result<bool> {
         let mut inode = self.inode(dir)?;
         let flags = long(&inode, 32);
         if flags & 0x1000 != 0 {
@@ -254,64 +258,88 @@ impl Volume<'_> {
             self.flatten(dir)?;
         }
         let seed = self.seed(dir, &inode);
-        let need = (8 + name.len()).next_multiple_of(4);
-        let kind = if self.disk.incompat() & FILETYPE != 0 {
-            kind
-        } else {
-            0
-        };
         let inline = is_inline(&inode);
         let tail = if self.disk.has_sums() && !inline {
             12
         } else {
             0
         };
+        let mut left = names;
         for at in self.data_blocks(&inode, dir)? {
+            if left.is_empty() {
+                break;
+            }
             let mut b = self.block(at)?;
             let end = b.len() - tail;
-            let mut i = 0;
-            while i + 8 <= end {
-                let length = match word(&b, i + 4) {
-                    0 | 65535 if b.len() == 65536 => 65536,
-                    length => length,
-                };
-                if length < 8 || i + length > end {
-                    break;
-                }
-                // The entry for the directory above may lead nowhere until it is known.
-                let above = b[i + 6] == 2 && b[i + 8..].starts_with(b"..");
-                let own = if long(&b, i) == 0 && !above {
-                    0
-                } else {
-                    (8 + usize::from(b[i + 6])).next_multiple_of(4)
-                };
-                if length >= own + need {
-                    if own > 0 {
-                        put(&mut b, i + 4, own);
-                    }
-                    entry(&mut b[i + own..i + length], n, name, kind);
-                    self.stage_page(at, b, seed)?;
-                    return Ok(true);
-                }
-                i += length;
+            let more = self.fill_page(&mut b[..end], left);
+            if more > 0 {
+                self.stage_page(at, b, seed)?;
+                left = &left[more..];
             }
+        }
+        if left.is_empty() {
+            return Ok(true);
         }
         if inline {
             let b = self.inline_page(dir)?;
             self.expand(dir, &b)?;
-            return self.add_entry(dir, name, n, kind);
+            return self.add_entries(dir, left);
         }
-        let mut b = vec![0; self.disk.size];
-        let end = b.len() - tail;
-        entry(&mut b[..end], n, name, kind);
-        if tail > 0 {
-            put32(&mut b, end + 4, 0xde00_000c);
+        while !left.is_empty() {
+            let mut b = vec![0; self.disk.size];
+            let end = b.len() - tail;
+            put(&mut b, 4, end & 0xffff);
+            let more = self.fill_page(&mut b[..end], left);
+            if tail > 0 {
+                put32(&mut b, end + 4, 0xde00_000c);
+            }
+            let Some(at) = self.grow(dir)?.filter(|_| more > 0) else {
+                return Ok(false);
+            };
+            self.stage_page(at, b, seed)?;
+            left = &left[more..];
         }
-        let Some(at) = self.grow(dir)? else {
-            return Ok(false);
-        };
-        self.stage_page(at, b, seed)?;
         Ok(true)
+    }
+    /// Put as many of these entries into a block of a directory as it has room for behind each
+    /// other. The answer is how many.
+    pub fn fill_page(&self, b: &mut [u8], names: &[(&[u8], usize, u8)]) -> usize {
+        let typed = self.disk.incompat() & FILETYPE != 0;
+        let (end, mut i, mut done) = (b.len(), 0, 0);
+        while let Some(&(name, n, kind)) = names.get(done).filter(|_| i + 8 <= end) {
+            let need = (8 + name.len()).next_multiple_of(4);
+            let length = match word(b, i + 4) {
+                0 | 65535 if self.disk.size == 65536 => 65536,
+                length => length,
+            };
+            if length < 8 || i + length > end {
+                break;
+            }
+            // The entry for the directory above may lead nowhere until it is known.
+            let above = b[i + 6] == 2 && b[i + 8..].starts_with(b"..");
+            let own = if long(b, i) == 0 && !above {
+                0
+            } else {
+                (8 + usize::from(b[i + 6])).next_multiple_of(4)
+            };
+            if length < own + need {
+                i += length;
+                continue;
+            }
+            if own > 0 {
+                put(b, i + 4, own);
+            }
+            entry(
+                &mut b[i + own..i + length],
+                n,
+                name,
+                if typed { kind } else { 0 },
+            );
+            // The next one can have the rest of this room.
+            i += own;
+            done += 1;
+        }
+        done
     }
     /// Take a name out of a directory.
     pub fn unname(&mut self, dir: usize, name: &[u8]) -> Result<()> {

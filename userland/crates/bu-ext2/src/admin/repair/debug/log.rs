@@ -1,6 +1,7 @@
 //! logdump: what the journal holds, by "Journal (jbd2)" in the kernel.org ext4
 //! documentation.
-use super::super::super::check::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
+use super::super::super::check::{fast, high, put_high};
+use super::super::super::check::{Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use super::super::super::header::kept_for_fast;
 use super::*;
 
@@ -104,6 +105,70 @@ impl Journal<'_> {
         }
         if wanted.count.is_some() {
             writeln!(out, "Dump all {count} journal records.")?;
+        }
+        Ok(())
+    }
+    /// Show the records of the fast commits, also of those that are done already. They end with
+    /// a commit of another transaction than the first record says.
+    fn show_fast(&mut self, out: &mut impl Write) -> Result<()> {
+        let mut number = None;
+        // What is there as 32 bits is shown with a sign.
+        let signed = |value: &[u8], at: usize| long(value, at) as u32 as i32;
+        for i in 1..kept_for_fast(&self.log.head) {
+            let first = high(&self.log.head, 16).saturating_sub(kept_for_fast(&self.log.head));
+            if first + i >= self.log.places.len() {
+                break;
+            }
+            let block = self.block(first + i)?;
+            for (kind, value) in fast::fields(&block).0 {
+                match kind {
+                    fast::HEAD => {
+                        number = Some(long(value, 4));
+                        write!(
+                            out,
+                            "\n*** Fast Commit Area ***\ntag HEAD, features 0x{:x}, tid {}",
+                            long(value, 0),
+                            signed(value, 4)
+                        )?;
+                    }
+                    fast::ADD => write!(
+                        out,
+                        "tag ADD_RANGE, inode {}, lblk {}, pblk {}, len {}",
+                        signed(value, 0),
+                        signed(value, 4),
+                        long(value, 12) | word(value, 10) << 32,
+                        match word(value, 8) {
+                            count if count > fast::UNWRITTEN => count - fast::UNWRITTEN,
+                            count => count,
+                        }
+                    )?,
+                    fast::CUT => write!(
+                        out,
+                        "tag DEL_RANGE, inode {}, lblk {}, len {}",
+                        signed(value, 0),
+                        signed(value, 4),
+                        signed(value, 8)
+                    )?,
+                    fast::MAKE | fast::LINK | fast::UNLINK => {
+                        let name = match kind {
+                            fast::MAKE => "CREAT_DENTRY",
+                            fast::LINK => "ADD_ENTRY",
+                            _ => "DEL_ENTRY",
+                        };
+                        let (above, n) = (signed(value, 0), signed(value, 4));
+                        write!(out, "tag {name}, parent {above}, ino {n}, name \"")?;
+                        out.write_all(&value[8..])?;
+                        write!(out, "\"")?;
+                    }
+                    fast::INODE => write!(out, "tag INODE, inode {}", signed(value, 0))?,
+                    fast::PAD => write!(out, "tag PAD")?,
+                    _ => write!(out, "tag TAIL, tid {}", signed(value, 0))?,
+                }
+                writeln!(out)?;
+                if kind == fast::END && number.is_some_and(|number| number != long(value, 0)) {
+                    return Ok(());
+                }
+            }
         }
         Ok(())
     }
@@ -352,9 +417,6 @@ impl Session {
         };
         let mut log = Log::new(start, places);
         let fast = high(&log.head, 4) == 4 && high(&log.head, 0x28) & FAST_COMMITS != 0;
-        if fast {
-            log.end = log.end.saturating_sub(kept_for_fast(&log.head));
-        }
         log.end = log.end.min(log.places.len());
         let mut journal = Journal {
             file: file_of,
@@ -367,7 +429,11 @@ impl Session {
                 d.journal_head(&journal.log.head, (true, fast), &mut out)?;
                 writeln!(out)?;
             }
-            journal.show(d, &wanted, &mut out)
+            journal.show(d, &wanted, &mut out)?;
+            if fast || d.compat() & FAST_COMMIT != 0 {
+                journal.show_fast(&mut out)?;
+            }
+            Ok(())
         };
         match &mut file {
             Some(file) => {

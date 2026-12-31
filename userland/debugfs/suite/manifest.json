@@ -401,6 +401,7 @@
     {"id": "older-log", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "index", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "failed-edits", "argv": ["-w", "-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
-    {"id": "clusters", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
+    {"id": "clusters", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "fast-commits", "argv": ["-f", "-", "disk"], "source": "manual", "fixture": "fast", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}}
   ]
 }
