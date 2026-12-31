@@ -222,14 +222,14 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
 
 /// What a page may read, which can be a stranger's: the files in the hierarchies in `roots`,
 /// and those in its own, which is another one when `file` is a link, as those of a package
-/// manager are. What everybody uses is no hierarchy, and a page from standard input, which
-/// is `-`, has none.
+/// manager are. A page never makes a hierarchy of a folder that holds much else, while those
+/// in `roots` are the user's choice. A page from standard input, which is `-`, has none.
 pub fn reach(file: &Path, roots: &[PathBuf]) -> Reach {
     let file = Some(file).filter(|file| file.as_os_str() != "-");
     let own = file.and_then(|file| Some(hierarchy(&file.canonicalize().ok()?)));
-    let folders = roots.iter().cloned().chain(own);
-    let folders = folders.filter(|folder| !folder.as_os_str().is_empty() && !is_common(folder));
-    Reach::below(folders.collect())
+    let own = own.filter(|folder| !is_common(folder));
+    let roots = roots.iter().filter(|root| !root.as_os_str().is_empty());
+    Reach::below(roots.cloned().chain(own).collect())
 }
 
 /// The hierarchy a page file belongs to: the directory above its section, such as man1,
