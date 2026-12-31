@@ -5,10 +5,12 @@
 !LICENSE-MIT
 !LICENSE-APACHE
 !NOTICE
+!NOTICE-LIBRARIES
 !README.md
 !container
 !libs
 !scripts/debian-stable.tsv
+!scripts/build-paths.sh
 !scripts/install.sh
 !userland
 **/target

@@ -5,8 +5,9 @@ in the places of its own. Each is a static program of its own. Debian's are stil
 there, as `debian-ls`, `debian-tar`, and so on, so you can compare the two. Nobody has audited
 Wonderland, so keep no secrets in the container.
 
-The image is not published. Build it from the root of the repository, for the processor
-of your machine:
+The image is not published. Build it from the root of the repository. The commands are the same
+for both processors, arm64 (an Apple silicon Mac, for example) and amd64 (Intel and AMD), and
+the image is for the one that your machine has:
 
 ```sh
 docker build -t wonderland-debian -f container/Dockerfile .
@@ -14,10 +15,12 @@ docker run -it --rm wonderland-debian
 ```
 
 The build compiles every command, as many at once as there are gigabytes of free memory. On a
-fast laptop with 8 GB for Docker it took a quarter of an hour, and 4 GB of disk. If you have
+fast laptop with 8 GB for Docker it took a quarter of an hour, and 4 GB of disk. The image itself
+is 1 GB, and 440 MB when it is packed. If you have
 [built them](../README.md#all-of-them) for Linux already, with
 `sh scripts/install.sh --privileged --original-names FOLDER`, add
-`--build-context wonderland=FOLDER`.
+`--build-context wonderland=FOLDER`. On a Mac, name the target too: `--target
+aarch64-unknown-linux-musl`, or `x86_64-unknown-linux-musl` for Intel.
 
 ## What to try
 
@@ -88,6 +91,8 @@ that made them.
 - `service NAME stop` can leave a server running that has another user than root, such as lighttpd, and does
   not say so. A plain container does not let root see which file such a process runs, so neither our
   `start-stop-daemon` nor Debian's finds it. With `docker run --cap-add SYS_PTRACE` both do.
+- The image has no keys and no `/etc/machine-id`, because everybody would have the same.
+  `/usr/share/sendmail/update_tls new` makes those with which Debian's `sendmail` encrypts.
 - `ssh-keygen -A; service ssh start` starts our `sshd`. It takes keys and passwords, but root needs
   a key: `ssh localhost` works once a public key of yours is in `~/.ssh/authorized_keys`. It follows
   Debian's rules for PAM in `/etc/pam.d`, as `su`, `sudo`, `login`, `passwd`, `cron`, and `atd` do.
@@ -129,7 +134,8 @@ Debian's usual servers, so `apt update` and `apt upgrade` work as always.
 ## Licenses and sources
 
 Wonderland is under the MIT license or the Apache License 2.0, and both are in
-`/usr/share/doc/wonderland`. Debian's packages have licenses of their own, many of them the
+`/usr/share/doc/wonderland`. Beside them, `NOTICE` lists the data of others that it contains, and
+`NOTICE-LIBRARIES` has the licenses of musl and of Rust's library, which are in every program. Debian's packages have licenses of their own, many of them the
 GPL, which are in `/usr/share/doc/PACKAGE/copyright`, and under `/usr/lib/debian` for the two that
 are only unpacked. Nothing in them was changed. `yescrypt-hash` has its own, in
 `/usr/share/doc/yescrypt-hash/LICENSE`.
