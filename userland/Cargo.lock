@@ -1042,6 +1042,7 @@ dependencies = [
 name = "bu-magic"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-fmt",
  "bu-regex",
  "bu-time",

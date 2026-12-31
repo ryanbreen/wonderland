@@ -5,6 +5,7 @@
 mod archive;
 mod color;
 mod compound;
+mod data;
 mod database;
 mod disk;
 mod elf;
@@ -15,6 +16,7 @@ mod language;
 mod macho;
 mod office;
 mod pack;
+mod past;
 pub mod patterns;
 mod pdf;
 mod pe;
@@ -25,6 +27,7 @@ mod sound;
 mod system;
 mod text;
 mod video;
+mod windows;
 
 use patterns::{Options, Patterns};
 use std::{borrow::Cow, io};
@@ -71,6 +74,8 @@ pub struct Tests {
     pub tar: bool,
     pub text: bool,
     pub json: bool,
+    /// The records of a magnetic tape, in the form of SIMH.
+    pub tapes: bool,
     pub csv: bool,
     /// The properties of an OLE 2 compound document. Without this, only the
     /// container is described.
@@ -89,6 +94,7 @@ impl Default for Tests {
             tar: true,
             text: true,
             json: true,
+            tapes: true,
             csv: true,
             compound: true,
             all: false,
@@ -102,6 +108,7 @@ impl Default for Tests {
 pub const FORMATS: &[(&str, &str)] = &[
     ("tar", "application/x-tar"),
     ("JSON", "application/json"),
+    ("SIMH tapes", "application/SIMH-tape-data"),
     ("CSV", "text/csv"),
     ("compound documents", "application/x-ole-storage"),
     ("ELF", "application/x-executable"),
@@ -123,11 +130,14 @@ pub const FORMATS: &[(&str, &str)] = &[
     ("sound", "audio/*"),
     ("other archives and packages", "application/*"),
     ("databases and tables", "application/*"),
+    ("files of Windows and its programs", "application/*"),
     ("compiled programs without a processor", "application/*"),
     ("fonts", "font/*"),
     ("disk images and file systems", "application/octet-stream"),
     ("keys and certificates", "application/*"),
+    ("files of old computers and consoles", "application/*"),
     ("COFF", "application/x-coff"),
+    ("fax pages", "image/g3fax"),
     ("#! scripts", "text/x-shellscript"),
     ("languages", "text/*"),
     ("text", "text/plain"),
@@ -262,6 +272,9 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     if tests.json && found.is_empty() {
         found.extend(readable.and_then(|text| language::objects(head, text)));
     }
+    if tests.tapes && found.is_empty() {
+        found.extend(past::reel(input));
+    }
     if tests.csv && tests.encoding && found.is_empty() {
         found.extend(readable.and_then(|text| language::fields(head, text)));
     }
@@ -387,7 +400,7 @@ const AFTER: [&[u8]; 12] = [
 
 /// The creator and type of classic Mac OS for what has them, by the start of the
 /// description or the first extension. "????" is any creator.
-const APPLE: [(&str, &str); 19] = [
+const APPLE: [(&str, &str); 20] = [
     ("StuffIt Archive", "SIT!SIT!"),
     ("compress'd data", "LZIVZIVU"),
     ("TrueType Font data", "????tfil"),
@@ -407,6 +420,7 @@ const APPLE: [(&str, &str); 19] = [
     ("xls", "????XLS9"),
     ("ppt", "????PPT3"),
     ("wps", "????AWWP"),
+    ("cnt", "????TEXT"),
 ];
 
 /// The formats with a place of their own in the bytes.
@@ -447,6 +461,7 @@ fn format(
         .or_else(|| pack::zstd(head))
         .or_else(|| pack::cpio(head))
         .or_else(|| pe::image(start))
+        .or_else(|| pe::bare(head))
         .or_else(|| compound::container(input))
         .or_else(|| office::identify(head))
         .or_else(|| picture::identify(head))
@@ -456,12 +471,16 @@ fn format(
         .or_else(|| archive::identify(head))
         .or_else(|| database::identify(head))
         .or_else(|| system::identify(head))
+        .or_else(|| data::identify(start))
+        .or_else(|| windows::identify(start))
         .or_else(|| program::identify(head))
         .or_else(|| font::identify(head))
         .or_else(|| disk::identify(head))
         .or_else(|| key::identify(head))
+        .or_else(|| past::identify(start))
         .or_else(|| pe::object(start))
         .or_else(|| picture::guess(head))
+        .or_else(|| past::fax(head))
         .or_else(|| language::print_job(head, text.is_some()))
         .or_else(|| pack::zip_behind(start, text.is_some()))
         .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
