@@ -55,15 +55,10 @@ impl Host {
         let last = self.all("sslengine").last();
         last.is_some_and(|own| own.word(0).eq_ignore_ascii_case("on"))
     }
-    /// Whether its rules run.
-    fn rewrites(&self) -> bool {
-        let last = self.all("rewriteengine").last();
-        last.is_some_and(|own| own.word(0).eq_ignore_ascii_case("on"))
-    }
-    /// Whether it has rules that do not run, as it says nothing of them or that they are off. They
-    /// are not to begin with it when ours do.
-    fn sleeps(&self) -> bool {
-        !self.rewrites() && self.all("rewriterule").next().is_some()
+    /// Whether it has this word in a RewriteOptions of its own.
+    fn has_option(&self, word: &str) -> bool {
+        let mut all = self.all("rewriteoptions").flat_map(|own| &own.words);
+        all.any(|own| own.eq_ignore_ascii_case(word))
     }
     /// Whether ours have to be ahead of its own, which do not run behind them.
     fn stops(&self) -> bool {
@@ -122,8 +117,10 @@ pub struct Apache {
     includes: Vec<PathBuf>,
     /// The first rule for requests outside of all virtual hosts, with its conditions.
     rule: Option<Key>,
-    /// Whether the rules there run.
+    /// Whether the rules there run, and those of each virtual host that does not say it itself.
     engine: bool,
+    /// The words of RewriteOptions there, in small letters.
+    passes: BTreeSet<String>,
 }
 impl Apache {
     pub fn open(run: &Run, root: &Path) -> Result<Self, String> {
@@ -182,6 +179,7 @@ impl Apache {
             includes: Vec::new(),
             rule: None,
             engine: false,
+            passes: BTreeSet::new(),
         };
         for path in files {
             if !own.files.contains(&path) {
@@ -200,6 +198,7 @@ impl Apache {
         self.listens.clear();
         self.includes.clear();
         (self.rule, self.engine) = (None, false);
+        self.passes.clear();
         let mut seen = BTreeSet::new();
         for path in self.files.clone() {
             let file = self.open_file(&path)?;
@@ -286,6 +285,10 @@ impl Apache {
                         self.includes.push(path);
                     }
                     "rewriteengine" => self.engine = own.word(0).eq_ignore_ascii_case("on"),
+                    "rewriteoptions" => {
+                        let words = own.words.iter().map(|word| word.to_ascii_lowercase());
+                        self.passes.extend(words);
+                    }
                     "rewriterule" | "rewritecond" if self.rule.is_none() => {
                         self.rule = Some((file.into(), own.from));
                     }
@@ -391,6 +394,34 @@ impl Apache {
         found.dedup();
         found.reverse();
         found
+    }
+    /// Whether the rules of a virtual host run. The engine outside counts for one that does not
+    /// say it, wherever in the files that is.
+    fn rewrites(&self, host: &Host) -> bool {
+        let last = host.all("rewriteengine").last();
+        last.map_or(self.engine, |own| own.word(0).eq_ignore_ascii_case("on"))
+    }
+    /// Whether a virtual host has rules that do not run, its own or those from outside. They are
+    /// not to begin with it when ours do.
+    fn sleeps(&self, host: &Host) -> Result<bool, String> {
+        if self.rewrites(host) {
+            return Ok(false);
+        }
+        let outside = |own: &str, down: &str| {
+            let down = self.passes.contains(down) && !host.has_option("ignoreinherit");
+            self.rule.is_some() && (down || host.has_option(own))
+        };
+        // Those run ahead of whatever the virtual host has, so nothing there can stop them.
+        if outside("inheritbefore", "inheritdownbefore") {
+            return Err(format!(
+                "The virtual host in {} would run the rewrite rules from outside of it, which are \
+                 off there, as soon as it has one of waxseal. Take InheritBefore or \
+                 InheritDownBefore out of RewriteOptions, or turn RewriteEngine on, and try again.",
+                host.shown.display()
+            ));
+        }
+        let own = host.all("rewriterule").next().is_some();
+        Ok(own || outside("inherit", "inheritdown"))
     }
     fn at(&self, key: &Key) -> Result<Host, String> {
         let found = self.hosts.iter().find(|own| own.key() == *key);
@@ -589,8 +620,8 @@ impl Apache {
             text.extend_from_slice(self.texts.text(&file));
         }
         text.extend(new);
-        // Whoever may not read the one that it comes from may not read this one either.
-        self.texts.write_out_of(&path, text, &host.file);
+        self.texts.takes(&path, &host.file);
+        self.texts.write(&path, text);
         if linked && !self.texts.has(&link) {
             self.texts.link(&link, &path);
         }
@@ -614,7 +645,7 @@ impl Apache {
                 let to = own.words.iter().any(|word| word.starts_with("https://"));
                 own.name.starts_with("redirect") && to && own.words.iter().any(|word| word == "/")
             });
-            let on = host.rewrites();
+            let on = self.rewrites(&host);
             let known = |name: &&&String| {
                 let own = condition(name);
                 on && host.all("rewritecond").any(|there| there.word(1) == own)
@@ -625,7 +656,7 @@ impl Apache {
             }
             self.enable("rewrite")?;
             let engine = "RewriteEngine on".to_string();
-            let (sleeps, stops) = (host.sleeps(), host.stops());
+            let (sleeps, stops) = (self.sleeps(&host)?, host.stops());
             let is_first = sleeps || stops;
             let mut lines = Vec::new();
             if !on && !is_first {
@@ -702,7 +733,7 @@ impl Site for Apache {
         let mut edits: BTreeMap<PathBuf, Vec<Edit>> = BTreeMap::new();
         for host in self.hosts.iter().filter(|own| own.on(self.port)) {
             let own = edits.entry(host.file.clone()).or_default();
-            let stop = if host.sleeps() { STOP } else { "" };
+            let stop = if self.sleeps(host)? { STOP } else { "" };
             own.push(Edit::add(host.start, begin(&first, stop)));
             own.push(Edit::add(host.end, last.clone()));
         }

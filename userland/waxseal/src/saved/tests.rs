@@ -54,7 +54,7 @@ fn changes_go_back() {
     symlink("site", &link).unwrap();
     let changes = Changes::from([
         (link.clone(), text("new")),
-        (new.clone(), New::Made("key".into(), site.clone())),
+        (new.clone(), New::Made("key".into(), vec![site.clone()])),
         (module.clone(), New::Link("../module".into())),
     ]);
     begin(&place.open(), Kind::Apache, &changes).unwrap();
@@ -69,6 +69,25 @@ fn changes_go_back() {
     assert_eq!((read(&site), mode(&site)), ("old".into(), 0o640));
     assert!(link.is_symlink() && !new.exists() && !module.is_symlink());
     assert_eq!(place.folders(), [""; 0]);
+}
+
+/// A file that is there already, and gets text of one that not everybody may read, is no more open
+/// than that one.
+#[test]
+fn text_stays_with_those_who_may_read_it() {
+    let place = Place::new("closed");
+    for (own, from, both) in [
+        (0o644, 0o640, 0o640),
+        (0o644, 0o600, 0o600),
+        (0o600, 0o644, 0o600),
+        (0o664, 0o644, 0o664),
+    ] {
+        let site = place.write("site", "old", own);
+        let secret = place.write("secret", "key", from);
+        let open = place.write("open", "", 0o644);
+        put(&site, &New::Made("both".into(), vec![open, secret])).unwrap();
+        assert_eq!((read(&site), mode(&site)), ("both".into(), both));
+    }
 }
 
 /// Somebody changed one file, deleted another, and went on with a new one after the run was cut

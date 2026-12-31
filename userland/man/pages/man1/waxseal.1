@@ -404,7 +404,9 @@ are answered as before. A name without a server gets a copy of the server that h
 .PP
 In Apache, a virtual host without TLS stays, and gets a copy with TLS and the settings of options\-ssl\-apache.conf, in a file beside its own. A redirect in the
 old host that sends everybody to HTTPS is left out of the copy. Then the old host sends everybody to the new one, after its own rewrites. Where it has rules for
-rewrites that do not run, as with "RewriteEngine off", the redirect comes ahead of them, and they still do not run. The new file has the mode, the owner, and the group of the old one.
+rewrites that do not run, as with "RewriteEngine off", the redirect comes ahead of them, and they still do not run. A virtual host that does not say whether its rules run goes by the RewriteEngine outside of all virtual hosts, as Apache itself has it. The new file has the mode, the owner, and the group of the old one.
+.PP
+A file that is there already, and gets text of another one, keeps its owner and its group. If fewer users may read that other file, its mode is made as strict, and stays so when the change is taken back. If it belongs to another user, who may not read that text, the run stops and says so.
 .PP
 What waxseal adds to nginx ends with "# managed by Certbot", as with the original, so each of the two knows what the other wrote. All else in the files stays as it is, with its comments and
 its blanks. A file that a server includes stays too: if something in it has to change, the server gets its contents instead, so nothing changes for others that include it.
@@ -501,7 +503,9 @@ waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \-d
 .SH LIMITS
 Of the plug\-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For
 these, \-\-manual\-auth\-hook can run a command of yours. \-\-dns\-route53 cannot take on a role, sign in with SSO, or run a credential_process by itself: put
-the credentials into the environment with "aws configure export\-credentials". Where the TXT records of a name have a routing policy, it changes none of them. \-\-dns\-google takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
+the credentials into the environment with "aws configure export\-credentials". Where the TXT records of a name have a routing policy, or are an alias of another name, it changes none of them and stops. \-\-dns\-google takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
+.PP
+In Apache, a virtual host whose own rewrites are off can take those from outside of it with InheritBefore or InheritDownBefore. These would begin to run with a rule of waxseal's, ahead of everything that could stop them, so there it stops too, and says what to change.
 .PP
 Route 53 and Google refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC has no such condition: waxseal looks whether its own
 record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost.

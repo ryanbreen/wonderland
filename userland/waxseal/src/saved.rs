@@ -5,7 +5,9 @@ use crate::site::Kind;
 use crate::{files, talk::shown, talk::Talk, Failure, Run};
 use bu_json::Json;
 use std::collections::BTreeMap;
+use std::fs::Metadata;
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Changes that are not finished, in the folder for work.
@@ -24,9 +26,12 @@ pub type Changes = BTreeMap<PathBuf, New>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum New {
     Text(Vec<u8>),
-    /// The same, made out of another file. If this one is not there yet, it gets the mode, the
-    /// owner, and the group of that one.
-    Made(Vec<u8>, PathBuf),
+    /// The same, made out of these files, and for nobody who may not read all of them. If this
+    /// one is not there yet, it gets the mode, the owner, and the group of the first.
+    Made(Vec<u8>, Vec<PathBuf>),
+    /// What was there before, and its copy. If the file is gone, it gets the mode, the owner, and
+    /// the group of that one.
+    Back(Vec<u8>, PathBuf),
     /// A symbolic link to this.
     Link(PathBuf),
     Gone,
@@ -47,7 +52,7 @@ fn sum(bytes: &[u8]) -> String {
 impl State {
     fn of(new: &New) -> Self {
         match new {
-            New::Text(text) | New::Made(text, _) => Self::Text(sum(text)),
+            New::Text(text) | New::Made(text, _) | New::Back(text, _) => Self::Text(sum(text)),
             New::Link(to) => Self::Link(to.clone()),
             New::Gone => Self::Nothing,
         }
@@ -114,7 +119,7 @@ impl Entry {
             State::Nothing => Way::Back(New::Gone),
             State::Link(to) => Way::Back(New::Link(to.clone())),
             State::Text(own) => match files::read(&self.copy) {
-                Ok(text) if sum(&text) == *own => Way::Back(New::Made(text, self.copy.clone())),
+                Ok(text) if sum(&text) == *own => Way::Back(New::Back(text, self.copy.clone())),
                 _ => Way::Stays,
             },
         }
@@ -268,7 +273,8 @@ fn begin(folder: &Path, kind: Kind, changes: &Changes) -> io::Result<()> {
                 // It has the mode and the owner of the file, for one that goes away. Nobody
                 // else gets into the folder.
                 let like = std::fs::metadata(path)?;
-                files::replace_like(&folder.join(index.to_string()), &text, Some(&like))?;
+                let like = (&like, like.mode());
+                files::replace_like(&folder.join(index.to_string()), &text, Some(like))?;
                 State::Text(sum(&text))
             }
             Err(error) if error.kind() == ErrorKind::NotFound => State::Nothing,
@@ -288,9 +294,10 @@ fn begin(folder: &Path, kind: Kind, changes: &Changes) -> io::Result<()> {
 }
 fn put(path: &Path, new: &New) -> io::Result<()> {
     let above = path.parent().unwrap_or(Path::new("."));
-    let (text, from) = match new {
-        New::Text(text) => (text, None),
-        New::Made(text, from) => (text, Some(from)),
+    let (text, first, all) = match new {
+        New::Text(text) => (text, None, &[][..]),
+        New::Made(text, all) => (text, all.first(), &all[..]),
+        New::Back(text, copy) => (text, Some(copy), &[][..]),
         New::Link(to) => {
             files::make(above, 0o755)?;
             std::os::unix::fs::symlink(to, path)?;
@@ -311,11 +318,38 @@ fn put(path: &Path, new: &New) -> io::Result<()> {
     };
     let like = match std::fs::metadata(&path) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            from.map(std::fs::metadata).transpose()?
+            first.map(std::fs::metadata).transpose()?
         }
         found => Some(found?),
     };
-    files::replace_like(&path, text, like.as_ref())
+    let mut mode = like.as_ref().map_or(0, MetadataExt::mode);
+    if let Some(like) = &like {
+        for from in all {
+            mode = closed(like, mode, &std::fs::metadata(from)?).ok_or_else(|| {
+                io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    format!(
+                        "it belongs to another user than {}, whose text would go into it, and \
+                         which not everybody may read",
+                        shown(from)
+                    ),
+                )
+            })?;
+        }
+    }
+    files::replace_like(&path, text, like.as_ref().map(|like| (like, mode)))
+}
+/// The mode for a file that gets text of another: nobody can read it there who cannot read it
+/// here. None if that is its owner.
+fn closed(file: &Metadata, mode: u32, from: &Metadata) -> Option<u32> {
+    let others = from.mode() & 0o4 != 0;
+    let group = match file.gid() == from.gid() {
+        true => from.mode() & 0o40 != 0,
+        false => others,
+    };
+    let keep = |may: bool, bits: u32| if may { bits } else { 0 };
+    let mode = mode & (0o7700 | keep(group, 0o70) | keep(others, 0o7));
+    (others || file.uid() == from.uid()).then_some(mode)
 }
 
 /// The web server of a change, and its files. None if it was cut off before the first change.

@@ -353,7 +353,11 @@ impl Route53<'_> {
             return Ok(Ok(text));
         }
         let status = answer.status.to_string();
-        let code = tag(&text, "Code").unwrap_or(&status);
+        // Some errors have no code: the element with their messages has it as its name.
+        let batch = text
+            .contains("<InvalidChangeBatch")
+            .then_some("InvalidChangeBatch");
+        let code = tag(&text, "Code").or(batch).unwrap_or(&status);
         let why = tag(&text, "Message").unwrap_or("the server does not say why");
         let failure = Failure::Plain(format!(
             "An error occurred ({}) when calling the {action} operation: {}\n{HELP}",
@@ -424,6 +428,13 @@ impl Route53<'_> {
             return Err(Failure::Plain(format!(
                 "The TXT records of {name} have a routing policy, and waxseal changes only those \
                  that have none"
+            )));
+        }
+        // An alias, or a kind of set that waxseal does not know. It would go away with ours.
+        if old.is_some_and(|own| tag(own, "ResourceRecords").is_none()) {
+            return Err(Failure::Plain(format!(
+                "The TXT record of {name} is an alias of another name, or has no texts of its own. \
+                 It stays as it is, and waxseal can put no other beside it"
             )));
         }
         // What others put there stays in the words that AWS has for it. Nothing in a name or in

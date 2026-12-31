@@ -425,6 +425,7 @@ impl Nginx {
             }
             for path in paths {
                 let file = self.texts.open(&path)?;
+                self.texts.takes(&key.0, &file);
                 new.extend_from_slice(self.texts.text(&file).trim_ascii());
                 new.push(b'\n');
             }

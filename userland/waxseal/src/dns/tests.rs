@@ -258,6 +258,9 @@ fn route53_keeps_what_others_put_there() {
     };
     const DONE: &str = "<R><Id>/change/C1</Id><Status>PENDING</Status></R>";
     const OTHER: &str = "&quot;of &amp; others&quot;";
+    const ALIAS: &str = "<Name>_acme-challenge.a.zone.test.</Name><Type>TXT</Type><AliasTarget>\
+                         <HostedZoneId>Z1</HostedZoneId><DNSName>b.zone.test.</DNSName>\
+                         <EvaluateTargetHealth>false</EvaluateTargetHealth></AliasTarget>";
     let (ours, theirs) = (set(10, &["\"text\""]), set(300, &[OTHER]));
     let both = set(300, &[OTHER, "\"text\""]);
     let next = set(300, &[OTHER, "&quot;text&quot;", "\"new\""]);
@@ -280,6 +283,14 @@ fn route53_keeps_what_others_put_there() {
             400,
             "<E><Code>InvalidChangeBatch</Code><Message>it already exists</Message></E>",
         ),
+        (LIST, 200, "<R/>"),
+        // The other form of the same.
+        (
+            post(&[("CREATE", &ours)]),
+            400,
+            "<InvalidChangeBatch xmlns=\"x\"><Messages><Message>it already exists</Message>\
+             </Messages></InvalidChangeBatch>",
+        ),
         (LIST, 200, has(&theirs)),
         (post(&[("DELETE", &theirs), ("CREATE", &both)]), 200, DONE),
         ("GET /2013-04-01/change/C1", 200, "<Status>INSYNC</Status>"),
@@ -290,6 +301,9 @@ fn route53_keeps_what_others_put_there() {
         (LIST, 200, has(&ours)),
         (post(&[("DELETE", &ours)]), 200, DONE),
         (LIST, 200, "<R/>"),
+        // One that is no text but an alias is not ours to change.
+        (LIST, 200, has(ALIAS)),
+        (LIST, 200, has(ALIAS)),
         (
             LIST,
             403,
@@ -304,6 +318,15 @@ fn route53_keeps_what_others_put_there() {
     all_well(own.remove(NAME, "text"));
     all_well(own.remove(NAME, "text"));
     all_well(own.remove(NAME, "text"));
+    for goes in [false, true] {
+        let done = if goes {
+            own.remove(NAME, "text")
+        } else {
+            own.add(NAME, "text")
+        };
+        let why = done.unwrap_err().text();
+        assert!(why.contains(NAME) && why.contains("alias"), "{why}");
+    }
     let why = own.add(NAME, "text").unwrap_err().text();
     assert!(
         why.contains("(AccessDenied) when calling the ListResourceRecordSets")

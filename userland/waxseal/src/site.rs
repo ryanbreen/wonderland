@@ -146,8 +146,8 @@ impl Edit {
 pub struct Texts {
     now: BTreeMap<PathBuf, Vec<u8>>,
     changed: BTreeSet<PathBuf>,
-    /// The files that others were made out of.
-    made: BTreeMap<PathBuf, PathBuf>,
+    /// The files that others have text of.
+    made: BTreeMap<PathBuf, Vec<PathBuf>>,
     links: BTreeMap<PathBuf, PathBuf>,
 }
 impl Texts {
@@ -177,10 +177,12 @@ impl Texts {
         self.now.insert(path.into(), text);
         self.changed.insert(path.into());
     }
-    /// Write a file that is made out of another, and is for the same users.
-    pub fn write_out_of(&mut self, path: &Path, text: Vec<u8>, from: &Path) {
-        self.made.insert(path.into(), from.into());
-        self.write(path, text);
+    /// Say that a file gets text of another. Whoever may not read that one may not read this one
+    /// either.
+    pub fn takes(&mut self, path: &Path, from: &Path) {
+        if path != from {
+            self.made.entry(path.into()).or_default().push(from.into());
+        }
     }
     pub fn link(&mut self, path: &Path, to: &Path) {
         self.links.insert(path.into(), to.into());

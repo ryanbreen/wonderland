@@ -26,6 +26,7 @@ fn apache(sites: &str) -> Apache {
         includes: Vec::new(),
         rule: None,
         engine: false,
+        passes: BTreeSet::new(),
     };
     let main = "Listen 80\n<IfModule ssl_module>\nListen 443\n</IfModule>\nInclude sites/*.conf\n";
     own.texts.write(&files[0], main.into());
@@ -123,6 +124,55 @@ fn rules_that_are_off_do_not_wake() {
     }
 }
 
+/// What a real Apache does with the rules of a virtual host that does not say whether they run: it
+/// has the engine from outside, and the rules from there if it asks for them.
+#[test]
+fn the_engine_outside_counts_for_a_silent_host() {
+    let host = |own: &str| format!("<VirtualHost *:80>\nServerName a.test\n{own}</VirtualHost>\n");
+    let rule = "RewriteRule ^ /old\n";
+    let own = |text: &str| format!("{text}{rule}");
+    let outside = format!("RewriteOptions InheritDown\n{rule}");
+    for (sites, sleeps) in [
+        (format!("RewriteEngine on\n{}", host(rule)), false),
+        (format!("{}RewriteEngine on\n", host(rule)), false),
+        (
+            format!("RewriteEngine on\n{}RewriteEngine off\n", host(rule)),
+            true,
+        ),
+        (host(rule), true),
+        (
+            format!("RewriteEngine off\n{}", host(&own("RewriteEngine on\n"))),
+            false,
+        ),
+        (
+            format!("RewriteEngine on\n{}", host(&own("RewriteEngine off\n"))),
+            true,
+        ),
+        // The rules from outside would wake as well.
+        (format!("{rule}{}", host("RewriteOptions Inherit\n")), true),
+        (format!("{outside}{}", host("")), true),
+        (
+            format!("{outside}{}", host("RewriteOptions IgnoreInherit\n")),
+            false,
+        ),
+        (format!("{rule}{}", host("")), false),
+    ] {
+        let mut own = apache(&sites);
+        let runs = own.rewrites(&own.hosts[0]);
+        assert_eq!(own.sleeps(&own.hosts[0]), Ok(sleeps), "{sites}");
+        own.enhance(&["a.test".into()], Extra::Redirect, &files())
+            .unwrap();
+        let new = text(&own, "/x/sites/a.conf");
+        assert_eq!(new.contains(STOP), sleeps, "{new}");
+        let count = |text: &str| text.matches("RewriteEngine on").count();
+        assert_eq!(count(&new), count(&sites) + usize::from(!runs), "{new}");
+    }
+    // Nothing in the virtual host is ahead of these.
+    let sites = format!("{rule}{}", host("RewriteOptions InheritBefore\n"));
+    let why = apache(&sites).enhance(&["a.test".into()], Extra::Redirect, &files());
+    assert!(why.unwrap_err().contains("InheritBefore"));
+}
+
 /// The new file of a site is for those who may read the old one.
 #[test]
 fn a_new_site_is_made_out_of_the_old_one() {
@@ -132,7 +182,10 @@ fn a_new_site_is_made_out_of_the_old_one() {
     let changes = own.texts.changes();
     let new = &changes[Path::new("/x/sites/a-le-ssl.conf")];
     let old = Path::new("/x/sites/a.conf");
-    assert!(matches!(new, New::Made(_, from) if from == old), "{new:?}");
+    assert!(
+        matches!(new, New::Made(_, from) if *from == [old]),
+        "{new:?}"
+    );
 }
 
 #[test]

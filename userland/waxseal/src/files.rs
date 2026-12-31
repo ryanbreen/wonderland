@@ -184,12 +184,12 @@ pub fn replace(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
         None => Ok(()),
     })
 }
-/// The same with the mode, the owner, and the group of another file, all from before the first
-/// byte is in it. Without one, everybody can read it.
-pub fn replace_like(path: &Path, bytes: &[u8], like: Option<&Metadata>) -> io::Result<()> {
+/// The same with the owner and the group of another file, and with this mode, all from before the
+/// first byte is in it. Without one, everybody can read it.
+pub fn replace_like(path: &Path, bytes: &[u8], like: Option<(&Metadata, u32)>) -> io::Result<()> {
     let mode = if like.is_some() { 0o600 } else { 0o644 };
     exchange(path, bytes, mode, |file| {
-        let Some(like) = like else {
+        let Some((like, mode)) = like else {
             return Ok(());
         };
         let now = file.metadata()?;
@@ -197,7 +197,7 @@ pub fn replace_like(path: &Path, bytes: &[u8], like: Option<&Metadata>) -> io::R
             fchown(file, Some(like.uid()), Some(like.gid()))?;
         }
         // A change of the owner takes some bits away, so the mode comes last.
-        file.set_permissions(PermissionsExt::from_mode(like.mode() & 0o7777))
+        file.set_permissions(PermissionsExt::from_mode(mode & 0o7777))
     })
 }
 /// Where the new file is until it is whole.
