@@ -883,18 +883,27 @@ fn each(
             }));
         }
         let mut frame = start(r, memory, limits)?;
-        frame.blocks(r, out, limits)?;
+        let done = frame.blocks(r, out, limits);
         sum += frame.total;
         memory = frame.memory;
+        if done.is_err() {
+            // Someone who wants only the start of each frame ends it like this, and comes again.
+            keep(memory, &mut r.data);
+            return done.map(|()| (sum, rest));
+        }
     }
     if !any {
         return Err(fault(Fault::Empty));
     }
+    keep(memory, &mut r.data);
+    Ok((sum, rest))
+}
+/// Keep the memory for the next frames, if it is not much.
+fn keep(mut memory: Box<Memory>, input: &mut Vec<u8>) {
     if memory.history.len() <= 16 * BLOCK {
-        memory.input = std::mem::take(&mut r.data);
+        memory.input = std::mem::take(input);
         KEPT.set(Some(memory));
     }
-    Ok((sum, rest))
 }
 
 /// Read a frame's header, behind its magic number.

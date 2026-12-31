@@ -1,5 +1,6 @@
 //! timedatectl(1) over the clock, the time zone, and the time client of Breenix.
 #![forbid(unsafe_code)]
+mod systemd;
 use bu_opt::{Arg, Spec};
 use bu_service::{below, publish, safe, Program, System};
 use bu_sys::klog::{adjtimex, Timex};
@@ -79,6 +80,11 @@ const RULE: &str = "/etc/desktop-zone";
 const NETWORK: &str = "/etc/breenix/network-time";
 const NTP: &str = "ntp";
 const SECOND: i64 = 1_000_000;
+const LOCAL: &str = "
+Warning: The hardware clock has local time and not UTC. Nothing sets it when the
+         time zone or daylight saving time changes, so the time can be wrong
+         after the next start. 'timedatectl set-local-rtc 0' puts UTC into it.
+";
 
 /// The time zone of the system, whatever TZ says, with its name if it has one.
 fn zone() -> (Option<String>, Zone) {
@@ -115,6 +121,8 @@ struct State {
     synchronized: bool,
     /// Whether network time is on, if the system has the time client.
     network: Option<bool>,
+    /// The hardware clock has local time and not UTC.
+    local: bool,
 }
 
 /// The setting for network time. Whether the client runs at the moment is another question: with network time off it
@@ -146,6 +154,7 @@ impl State {
                 .map(|seconds| seconds * 1000),
             synchronized: told && clock.status & Timex::UNSYNCHRONIZED == 0,
             network: network(system),
+            local: false,
         }
     }
 
@@ -188,21 +197,27 @@ impl State {
             ),
             ("System clock synchronized", yes(self.synchronized).into()),
             ("NTP service", service.into()),
-            ("RTC in local TZ", "no".into()),
+            ("RTC in local TZ", yes(self.local).into()),
         ];
-        rows.iter()
+        let mut text: String = rows
+            .iter()
             .map(|(label, value)| format!("{label:>25}: {value}\n"))
-            .collect()
+            .collect();
+        if self.local {
+            text += LOCAL;
+        }
+        text
     }
 
-    fn properties(&self) -> Vec<(&'static str, String)> {
-        let time = |ms| bu_service::stamp(ms, &self.zone);
+    /// The properties, with their times in a zone.
+    fn properties(&self, zone: &Zone) -> Vec<(&'static str, String)> {
+        let time = |ms| bu_service::stamp(ms, zone);
         vec![
             (
                 "Timezone",
                 self.name.as_deref().map(safe).unwrap_or_default(),
             ),
-            ("LocalRTC", "no".into()),
+            ("LocalRTC", yes(self.local).into()),
             ("CanNTP", yes(self.network.is_some()).into()),
             ("NTP", yes(self.network == Some(true)).into()),
             ("NTPSynchronized", yes(self.synchronized).into()),
@@ -358,6 +373,9 @@ fn failed(what: &str, e: &io::Error) -> ExitCode {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
+    if cfg!(target_os = "linux") && !bu_service::here() {
+        return systemd::main(&args);
+    }
     let line = match PROGRAM.read(&args) {
         Ok(line) => line,
         Err(status) => return status,
@@ -407,7 +425,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 .collect();
             let asked: Vec<&str> = asked.iter().flat_map(|names| names.split(',')).collect();
             let shown = state
-                .properties()
+                .properties(&state.zone)
                 .into_iter()
                 .filter(|(name, value)| match &asked[..] {
                     [] => has("all") || !value.is_empty(),
