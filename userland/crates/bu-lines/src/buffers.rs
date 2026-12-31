@@ -469,7 +469,9 @@ impl Editor {
             },
         );
         let others = others.collect::<Result<Vec<_>>>()?;
-        let arguments = self.arguments.iter().map(|name| whole(name, false));
+        let lists = self.argument_lists.values().flatten();
+        let arguments = self.arguments.iter().chain(lists);
+        let arguments = arguments.map(|name| whole(name, false));
         let arguments = arguments.collect::<Result<Vec<_>>>()?;
         std::env::set_current_dir(path)
             .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
@@ -486,7 +488,8 @@ impl Editor {
         for (other, whole) in self.others.iter_mut().zip(others) {
             rename(&mut other.name, whole);
         }
-        for (name, whole) in self.arguments.iter_mut().zip(arguments) {
+        let lists = self.argument_lists.values_mut().flatten();
+        for (name, whole) in self.arguments.iter_mut().chain(lists).zip(arguments) {
             rename(name, whole);
         }
         Ok(())
@@ -539,6 +542,31 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// The line that the cursor had in a file, or 1.
+    pub(crate) fn last_row(&mut self, number: usize) -> usize {
+        if number == self.number {
+            return self.buffer.current().max(1);
+        }
+        let row = |editor: &mut Self| editor.buffer.current().max(1);
+        self.within(number, row).unwrap_or_else(|| {
+            let other = self.others.iter().find(|other| other.number == number);
+            let place = other.and_then(|other| other.place);
+            place.map_or(1, |(row, _)| row.max(1))
+        })
+    }
+    /// :balt adds a file as :badd does, and makes it the alternate file.
+    pub(crate) fn add_alternate(&mut self, args: &[u8]) -> Result<()> {
+        self.add_buffer(args)?;
+        let name = args.strip_prefix(b"+").map_or(args, |rest| {
+            let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+            rest[digits..].trim_ascii_start()
+        });
+        let name = self.filename(name)?;
+        let number = self.number_of(&name);
+        self.set_alternate(number.filter(|&number| number != self.number));
+        Ok(())
     }
 
     /// Fail in a window that keeps its file, as winfixbuf says.

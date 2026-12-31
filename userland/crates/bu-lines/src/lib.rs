@@ -70,6 +70,7 @@ mod redirect;
 mod replace;
 mod script;
 mod session;
+mod sessions;
 pub mod settings;
 pub mod signs;
 mod sources;
@@ -336,6 +337,10 @@ pub struct Editor {
     arguments: Vec<Vec<u8>>,
     /// Which of them the window has.
     pub index: usize,
+    /// The number of the list, 0 for the one that windows share, and the lists that this
+    /// window does not have.
+    argument_list: usize,
+    argument_lists: std::collections::BTreeMap<usize, Vec<Vec<u8>>>,
     settings: settings::Settings,
     /// The colors of code and of the screen, and what :match marks in this window.
     pub colors: colors::Colors,

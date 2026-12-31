@@ -557,7 +557,6 @@ const KEPT: &[&str] = &[
     "rightleft",
     "rightleftcmd",
     "selectmode",
-    "sessionoptions",
     "shellcmdflag",
     "shellpipe",
     "shellquote",
@@ -588,8 +587,6 @@ const KEPT: &[&str] = &[
     "varsofttabstop",
     "vartabstop",
     "verbosefile",
-    "viewdir",
-    "viewoptions",
     "wincolor",
     "winfixbuf",
     "winfixheight",
@@ -632,6 +629,22 @@ const SIGNED: &[&str] = &[
     "ttimeoutlen",
     "undolevels",
     "undoreload",
+];
+
+/// Options that no script keeps, because they are those of a terminal or of a file.
+const UNSAVED: &[&str] = &[
+    "term",
+    "ttymouse",
+    "ttyfast",
+    "scroll",
+    "modified",
+    "fileformat",
+    "fileencoding",
+    "endofline",
+    "bomb",
+    "key",
+    "secure",
+    "previewwindow",
 ];
 
 /// Options whose value is a key.
@@ -1244,8 +1257,8 @@ fn string(s: &mut &[u8]) -> Vec<u8> {
             break;
         }
         *s = rest;
-        if b == b'\\' && !rest.is_empty() {
-            // Measured: it goes away in front of any character.
+        if matches!(b, b'\\' | 22) && !rest.is_empty() {
+            // Measured: they go away in front of any character.
             value.push(rest[0]);
             *s = &rest[1..];
         } else {
@@ -1868,6 +1881,20 @@ impl Editor {
             }
             return Ok(());
         }
+        // Vim's reference manual, :set-default: all but those of the terminal.
+        let end = rest.iter().position(blank).unwrap_or(rest.len());
+        if name == b"all" && matches!(&rest[..end], b"&" | b"&vim" | b"&vi") {
+            *s = &rest[end..];
+            for &entry @ (key, ..) in OPTIONS {
+                if !key.starts_with("t_") && !["term", "ttymouse", "encoding"].contains(&key) {
+                    self.set_default(entry)?;
+                    self.settings.touched.push(key);
+                }
+            }
+            self.tell_syntax();
+            self.settings.version += 1;
+            return Ok(());
+        }
         let (entry, turn) = match (name.strip_prefix(b"no"), name.strip_prefix(b"inv")) {
             _ if lookup(name).is_some() => (lookup(name), Turn::On),
             (Some(name), _) if lookup(name).is_some() => (lookup(name), Turn::Off),
@@ -2106,7 +2133,26 @@ impl Editor {
                 error
             })?;
         }
-        if !is_valid(key, &value) {
+        // A session that Vim wrote has the folder of its own files here, which are for Vim. Vim's
+        // reference manual, SessionLoad-variable.
+        if matches!(key, "runtimepath" | "packpath")
+            && self
+                .scope_of(b'g', 0)
+                .items
+                .borrow()
+                .contains_key(&b"SessionLoad"[..])
+        {
+            let parts = value.split(|&b| b == b',').filter(|part| {
+                let last = part.rsplit(|&b| b == b'/').next().unwrap_or_default();
+                let digits = last.strip_prefix(b"vim").unwrap_or_default();
+                digits.is_empty() || !digits.iter().all(u8::is_ascii_digit)
+            });
+            value = parts.collect::<Vec<_>>().join(&b',');
+        }
+        // Vim's reference manual, global-local: empty, a value for one place gives way to the one
+        // for all.
+        let gives_way = value.is_empty() && self.settings.scope == Scope::Local && is_both(key);
+        if !gives_way && !is_valid(key, &value) {
             // What vi sends to a terminal stays the same.
             let sent = ["t_8b", "t_8f", "t_ut", "t_vb"].contains(&key);
             return if sent { Ok(()) } else { Err(INVALID) };
@@ -2144,6 +2190,41 @@ impl Editor {
 
     /// The value of an option in a script, with the letter of a scope before its name: for
     /// `g:` that of all windows and of files that are new.
+    /// The options whose value for all is not the one from the start. Vim's reference manual,
+    /// save-settings: some belong to the terminal or to a file.
+    pub(crate) fn changed_options(&self) -> Vec<(&'static str, Value)> {
+        let all = OPTIONS.iter().filter(|(key, ..)| !UNSAVED.contains(key));
+        let changed = all.filter(|(key, ..)| !key.starts_with("t_"));
+        let changed = changed.filter_map(|&(key, _, kind)| {
+            let value = self.option_in(b"g:", key.as_bytes())?;
+            let usual = match kind {
+                Flag(on) => on.into(),
+                Number(n) => Value::Number(self.default_number(key, n) as isize as i64),
+                Text(text) => self.text_value(key, self.default_text(key, text)),
+            };
+            let differs = match (&value, &usual) {
+                (Value::Number(one), Value::Number(other)) => one != other,
+                (Value::Text(one), Value::Text(other)) => one != other,
+                _ => true,
+            };
+            differs.then_some((key, value))
+        });
+        changed.collect()
+    }
+    /// The options of this window and of its text, with None where the value for all counts.
+    pub(crate) fn options_here(&self) -> Vec<(&'static str, Option<Value>)> {
+        let ours = |key: &str| (LOCAL.contains(&key) || is_both(key)) && !UNSAVED.contains(&key);
+        let of_type = |key: &str| ["filetype", "syntax"].contains(&key);
+        let mut keys: Vec<_> = OPTIONS.iter().map(|(key, ..)| *key).collect();
+        keys.retain(|key| ours(key));
+        // Those of the type set others.
+        keys.sort_by_key(|key| (!of_type(key), *key == "modifiable"));
+        let value = |key: &'static str| match is_both(key) && !self.has_own(key) {
+            true => (key, None),
+            false => (key, self.option_in(b"l:", key.as_bytes())),
+        };
+        keys.into_iter().map(value).collect()
+    }
     pub(crate) fn option_in(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
         let known = lookup(name);
         if let Some((key, _, kind)) = known.filter(|(key, ..)| is_both(key)) {

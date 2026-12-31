@@ -292,6 +292,9 @@ COMMANDS                                                        *ex-cmd-index*
 |:n| |:next| |:N| |:fir| |:first| |:la| |:last| |:rew| |:rewind| |:args| |:ar|
         Go to the next file, the one before, the first one, or the last one,
         and list the files.
+|:argl| |:arglocal| |:argg| |:argglobal|
+        Give this window a list of its own, or take the one that windows share
+        again.
 |:arga| |:argadd| |:arge| |:argedit| |:argd| |:argdelete| |:argded|
 |:argdedupe| |:argu| |:argument|
         Add files to that list after the one you are in, or after number N
@@ -303,7 +306,7 @@ COMMANDS                                                        *ex-cmd-index*
         List the buffers, and go to one by its number or a part of its name,
         the next one, the one before, the first one, the last one, or the next
         with changes.
-|:bad| |:badd| |:bd| |:bdelete| |:bun| |:bunload| |:bw| |:bwipeout|
+|:bad| |:badd| |:balt| |:bd| |:bdelete| |:bun| |:bunload| |:bw| |:bwipeout|
         Add a file to the list, take a buffer off it, forget its text but keep
         it listed, and forget all of it.
 |:sp| |:split| |:vs| |:vsplit| |:new| |:vne| |:vnew| |:sv| |:sview| |:sb|
@@ -447,6 +450,13 @@ COMMANDS                                                        *ex-cmd-index*
         Describe the sign NAME:
 |:w| |:write|
         Read or write with an encoding, whatever fencs and fenc say.
+|:mks| |:mksession|
+        Write a session, to Session.vim if there is no name.
+|:mkvie| |:mkview| |:lo| |:loadview|
+        Write a view of the file in this window, and bring it back:
+|:mk| |:mkexrc| |:mkv| |:mkvimrc|
+        Write the mappings, and the options that are not what they are at the
+        start, to .exrc or to .vimrc.
 |:t|
         Delete lines, copy them to a register, put a register below a line or
         above it with !, copy and move lines to below another, join them, and

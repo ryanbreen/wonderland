@@ -393,30 +393,31 @@ virtcol2col, visualmode, and wordcount.
                                          *vimscript-buffers-windows-and-pages*
 Buffers, windows, and pages ~
 
-                         *argc()* *argidx()* *argv()* *bufadd()* *bufexists()*
-                           *buflisted()* *bufload()* *bufloaded()* *bufname()*
-                            *bufnr()* *bufwinid()* *bufwinnr()* *getbufinfo()*
-                                    *getbufvar()* *gettabinfo()* *gettabvar()*
-                                 *gettabwinvar()* *getwininfo()* *getwinpos()*
-                                   *getwinposx()* *getwinposy()* *getwinvar()*
-                                  *setbufvar()* *settabvar()* *settabwinvar()*
-                                *setwinvar()* *tabpagebuflist()* *tabpagenr()*
-                              *tabpagewinnr()* *win_execute()* *win_findbuf()*
-                                  *win_getid()* *win_gettype()* *win_gotoid()*
-                                              *win_id2tabwin()* *win_id2win()*
+                         *argc()* *argidx()* *arglistid()* *argv()* *bufadd()*
+                         *bufexists()* *buflisted()* *bufload()* *bufloaded()*
+                               *bufname()* *bufnr()* *bufwinid()* *bufwinnr()*
+                                   *getbufinfo()* *getbufvar()* *gettabinfo()*
+                                 *gettabvar()* *gettabwinvar()* *getwininfo()*
+                                   *getwinpos()* *getwinposx()* *getwinposy()*
+                                     *getwinvar()* *setbufvar()* *settabvar()*
+                             *settabwinvar()* *setwinvar()* *tabpagebuflist()*
+                                *tabpagenr()* *tabpagewinnr()* *win_execute()*
+                                 *win_findbuf()* *win_getid()* *win_gettype()*
+                               *win_gotoid()* *win_id2tabwin()* *win_id2win()*
                                 *win_move_separator()* *win_move_statusline()*
                               *win_screenpos()* *win_splitmove()* *winbufnr()*
                             *wincol()* *winheight()* *winlayout()* *winline()*
                                       *winnr()* *winrestcmd()* *winrestview()*
                                                   *winsaveview()* *winwidth()*
-argc, argidx, argv, bufadd, bufexists, buflisted, bufload, bufloaded, bufname,
-bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar, gettabinfo, gettabvar,
-gettabwinvar, getwininfo, getwinpos, getwinposx, getwinposy, getwinvar,
-setbufvar, settabvar, settabwinvar, setwinvar, tabpagebuflist, tabpagenr,
-tabpagewinnr, win_execute, win_findbuf, win_getid, win_gettype, win_gotoid,
-win_id2tabwin, win_id2win, win_move_separator, win_move_statusline,
-win_screenpos, win_splitmove, winbufnr, wincol, winheight, winlayout, winline,
-winnr, winrestcmd, winrestview, winsaveview, and winwidth.
+argc, argidx, arglistid, argv, bufadd, bufexists, buflisted, bufload,
+bufloaded, bufname, bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar,
+gettabinfo, gettabvar, gettabwinvar, getwininfo, getwinpos, getwinposx,
+getwinposy, getwinvar, setbufvar, settabvar, settabwinvar, setwinvar,
+tabpagebuflist, tabpagenr, tabpagewinnr, win_execute, win_findbuf, win_getid,
+win_gettype, win_gotoid, win_id2tabwin, win_id2win, win_move_separator,
+win_move_statusline, win_screenpos, win_splitmove, winbufnr, wincol,
+winheight, winlayout, winline, winnr, winrestcmd, winrestview, winsaveview,
+and winwidth.
 
                                                    *vimscript-lists-of-errors*
 Lists of errors ~
@@ -486,12 +487,12 @@ LIMITS                                                      *vimscript-limits*
   comparing texts, and sounds: spellbadword, spellsuggest, soundfold, diff,
   diff_filler, diff_hlID, and sound_; other languages, libraries, and tests of
   Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall,
-  libcallnr, cscope_connection, and test_; and arglistid, assert_beeps,
-  assert_nobeep, autocmd_add, autocmd_delete, autocmd_get, bindtextdomain,
-  browse, browsedir, debugbreak, echoraw, exists_compiled, foreground,
-  getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat,
-  getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape,
-  getstacktrace, gettagstack, instanceof, interrupt, lispindent, listener_add,
+  libcallnr, cscope_connection, and test_; and assert_beeps, assert_nobeep,
+  autocmd_add, autocmd_delete, autocmd_get, bindtextdomain, browse, browsedir,
+  debugbreak, echoraw, exists_compiled, foreground, getcellpixels,
+  getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype,
+  getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace,
+  gettagstack, instanceof, interrupt, lispindent, listener_add,
   listener_flush, listener_remove, menu_info, screenattr, setcellwidths,
   setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and
   windowsversion.

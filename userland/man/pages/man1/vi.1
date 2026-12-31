@@ -627,6 +627,9 @@ describes under FILE NAMES.
 .TP
 .B :n, :N, :fir, :la, :rew, :args
 Go to the next file, the one before, the first one, or the last one, and list the files. \fB:args NAMES\fR makes a new list.
+.TP
+.B :argl [NAMES], :argg [NAMES]
+Give this window a list of its own, or take the one that windows share again.
 :wn and :wN save this file first.
 .TP
 .B :arga FILE, :arge FILE, :argd PATTERN, :argded, :argu N
@@ -637,7 +640,7 @@ names off the list, also by number as in :2,3argd, take off names that are there
 List the buffers, and go to one by its number or a part of its name, the next one, the one before, the first one, the last
 one, or the next with changes. :ls! lists those that were deleted too.
 .TP
-.B :bad FILE, :bd, :bun, :bw
+.B :bad FILE, :balt FILE, :bd, :bun, :bw
 Add a file to the list, take a buffer off it, forget its text but keep it listed, and forget all of it. With ! they drop
 changes. They take numbers, names, and a range.
 .TP
@@ -1250,7 +1253,7 @@ The screen
 aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
 .TP
 Windows and sessions
-cdhome, cdpath, cedit, eadirection, sessionoptions, viewdir, viewoptions.
+cdhome, cdpath, cedit, eadirection.
 .TP
 Reading and writing files
 charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, shortname.
@@ -1376,6 +1379,34 @@ answer \fBa\fR where they were meant for the file that did not open: after \fBa\
 or of :normal that were still to come are dropped by each answer. Nothing is asked with \-R, with
 noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
 \&.bu-ex-open beside the copies for \-r.
+.SH SESSIONS AND VIEWS
+A session is a script that brings the windows, the tab pages, and the files back, and a view does that for one window. They have commands of the
+script language, so that you can read and change them, and Vim reads those of vi, and vi those of Vim.
+.TP
+.B :mks [FILE]
+Write a session, to Session.vim if there is no name. \fB!\fR writes over a file that is there. \fBvi \-S Session.vim\fR starts with it, and \fB:source\fR reads it later.
+.br
+The option \fBsessionoptions\fR (ssop) has the words for what it holds: \fBblank\fR windows without a file, \fBbuffers\fR files that no window shows, \fBcurdir\fR the folder,
+or in its place \fBsesdir\fR that of the session, \fBfolds\fR, \fBglobals\fR variables with a capital at the start and a small letter, \fBhelp\fR, \fBlocaloptions\fR the options and
+mappings of windows and files, \fBoptions\fR all of them, \fBskiprtp\fR that but for runtimepath and packpath, \fBtabpages\fR, and \fBwinsize\fR. Texts that are not saved are not in it.
+.br
+With Session.vim, a file Sessionx.vim is read after it. The variable v:this_session has the name of the session, g:SessionLoad is there while it is read, and then the event SessionLoadPost comes.
+.TP
+.B :mkvie [N], :lo [N]
+Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to ten views have a number.
+They are in the folder of the option \fBviewdir\fR (vdir), and \fBviewoptions\fR (vop) has the words for what is in one: cursor, curdir, folds, and options. These two lines in a startup file do it for all C files:
+.RS
+.nf
+autocmd BufWinLeave *.c mkview
+autocmd BufWinEnter *.c silent! loadview
+.fi
+.RE
+.TP
+.B :mkvie FILE
+Write a view to a file, with the command that opens the file of the window. \fB:source\fR reads it.
+.TP
+.B :mk [FILE], :mkv [FILE]
+Write the mappings, and the options that are not what they are at the start, to .exrc or to .vimrc.
 .SH BETWEEN SESSIONS
 .TP
 .B ~/.viminfo
@@ -1408,11 +1439,11 @@ endif
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs one of these does not work, or not all of it: Vim9 script, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
-The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 .IP \(bu 2
 Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as \fBx\fR, those of the command line for input() and around q:, and FileType when a file is read again.
 .IP \(bu 2
@@ -1452,14 +1483,13 @@ Vim drops what a command for BufWritePost or BufReadPost changed when it closes 
 folder, a name given to :w is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it
 sets readonly, :w needs a !.
 .IP \(bu 2
-These commands of Vim are missing too, and a line fails at one: :arglocal and :argglobal, :mkexrc and
-:mkvimrc, :balt, :behave, :fixdel, :iput, :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and :winsize, \fB:*\fR, :checkpath, :isearch, :ijump, :dsearch, :djump, and their relatives, :hardcopy, and the l of :sort.
+These commands of Vim are missing too, and a line fails at one: :behave, :fixdel, :iput, :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and :winsize, \fB:*\fR, :checkpath, :isearch, :ijump, :dsearch, :djump, and their relatives, :hardcopy, and the l of :sort.
 :menu and its relatives are taken and keep nothing, because vi shows no menu, and :emenu finds none.
 Maps for a terminal and for the letters of other languages, :tmap and :lmap, are kept and do nothing.
 .IP \(bu 2
 Of the options of Vim, \-C, \-d, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :mksession and :mkview, :terminal, encryption,
+These parts of Vim are not here: the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :terminal, encryption,
 and spelling.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
@@ -1530,7 +1560,7 @@ for %, however many lines it has.
 .IP \(bu 2
 A mapping that maps to itself stops after 32 steps.
 .IP \(bu 2
-The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. \fB:set all&\fR is refused, and \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
+The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
 .IP \(bu 2
 t_vb can only be empty or what it is.
 Signs have no icons. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.

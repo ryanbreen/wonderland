@@ -60,7 +60,15 @@ fn end<'a>(editor: &Editor, args: &'a [u8], from: usize, how: Ends) -> End<'a> {
     let mut places = from..args.len();
     let at = match how {
         Ends::Line => None,
-        _ => places.find(|&at| ends(args[at]) && (at == from || args[at - 1] != b'\\')),
+        _ => places.find(|&at| {
+            // Vim's reference manual, :bar: Ctrl-V takes that from it too.
+            let quoted = args[from..at]
+                .iter()
+                .rev()
+                .take_while(|b| **b == 22)
+                .count();
+            ends(args[at]) && quoted % 2 == 0 && (at == from || args[at - 1] != b'\\')
+        }),
     };
     End {
         args: &args[..at.unwrap_or(args.len())],

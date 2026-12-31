@@ -30,6 +30,7 @@ const FUNCTIONS: &[Known] = &{
         ("appendbufline", 3, 3, ".n.", Text),
         ("argc", 0, 1, "n", Nothing),
         ("argidx", 0, 0, "", Nothing),
+        ("arglistid", 0, 2, "nn", Nothing),
         ("argv", 0, 2, "nn", Nothing),
         ("asin", 1, 1, "f", Nothing),
         ("assert_equal", 2, 3, "", Script),
@@ -544,7 +545,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     }
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
-        lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
+        lambda linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo quickfix reltime signs smartindent statusline syntax system termguicolors \
         textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";

@@ -3,7 +3,7 @@
 //! those of a window, buffer/folds.rs, and all that draws, moves, or counts asks here.
 use super::{
     buffer::{
-        folds::{at, Closed, Folds, Level, Said, Turn, DEEPEST},
+        folds::{at, Closed, Fold, Folds, Level, Said, State, Turn, DEEPEST},
         Text,
     },
     columns::Columns,
@@ -68,6 +68,47 @@ pub(crate) fn markers(value: &[u8]) -> Option<(&[u8], &[u8])> {
     let at = value.iter().position(|&b| b == b',')?;
     let (start, end) = (&value[..at], &value[at + 1..]);
     (!start.is_empty() && !end.is_empty()).then_some((start, end))
+}
+
+/// The commands that make some folds, those inside of others first.
+fn made(list: &[Fold], above: usize, script: &mut Vec<u8>) {
+    for fold in list {
+        let top = above + fold.top;
+        made(&fold.inner, top, script);
+        let rows = (top + 1, top + fold.len);
+        script.extend(format!("silent! {},{}fold\n", rows.0, rows.1).bytes());
+    }
+}
+/// Whether the user opened or closed a fold, or one in it.
+fn is_turned(fold: &Fold) -> bool {
+    fold.state != State::ByLevel || fold.inner.iter().any(is_turned)
+}
+/// The commands that open and close some folds. With `all` those that have no state of their
+/// own are closed too, because the commands that made them left them so.
+fn turned(list: &[Fold], above: usize, all: bool, script: &mut Vec<u8>) {
+    for fold in list.iter().filter(|fold| all || is_turned(fold)) {
+        let top = above + fold.top;
+        // What is inside can only be reached while this one is open.
+        let inner = all || fold.inner.iter().any(is_turned);
+        if fold.state == State::Open || inner && !fold.inner.is_empty() {
+            script.extend(format!("silent! {}foldopen\n", top + 1).bytes());
+            turned(&fold.inner, top, all, script);
+            if fold.state != State::Open {
+                // A line that is in no other fold, so that this one closes.
+                let mut free = 0;
+                for inner in &fold.inner {
+                    if inner.top > free {
+                        break;
+                    }
+                    free = inner.end();
+                }
+                let row = top + free.min(fold.len.saturating_sub(1)) + 1;
+                script.extend(format!("silent! {row}foldclose\n").bytes());
+            }
+        } else if fold.state == State::Closed && !all {
+            script.extend(format!("silent! {}foldclose\n", top + 1).bytes());
+        }
+    }
 }
 
 /// What the value of foldexpr says about a line.
@@ -753,6 +794,20 @@ impl Editor {
         }
         self.enable_folds();
         Ok(())
+    }
+    /// The commands that make the folds of this window again where the user made them, and open
+    /// and close them all as they are.
+    pub(crate) fn fold_commands(&self) -> Vec<u8> {
+        let mut script = Vec::new();
+        let Some(folds) = self.folds() else {
+            return script;
+        };
+        let manual = self.how() == How::Manual;
+        if manual {
+            made(&folds.all, 0, &mut script);
+        }
+        turned(&folds.all, 0, manual, &mut script);
+        script
     }
     fn enable_folds(&mut self) {
         if !self.flag("foldenable") {

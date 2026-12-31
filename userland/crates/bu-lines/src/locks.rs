@@ -343,6 +343,9 @@ impl More {
                 | Events::NoOwn,
             ) => Script,
             More::Help(super::help::Help::Tags) => Files,
+            // What the script does asks for itself.
+            More::Saved(super::sessions::Saved::Load) => Parts,
+            More::Saved(_) => Files,
             More::Help(_) => Windows,
             More::Before(_)
             | More::Placed(_)
@@ -380,6 +383,7 @@ impl More {
             | More::Buffer
             | More::Step(_)
             | More::AddBuffer
+            | More::AddAlternate
             | More::DeleteBuffer(_)
             | More::Each(_)
             | More::Arguments(_)

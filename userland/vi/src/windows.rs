@@ -48,8 +48,8 @@ pub(crate) struct Window {
     bound: Option<isize>,
     folder: Folder,
     matches: Vec<Match>,
-    /// Which file of the argument list it has.
-    argument: usize,
+    /// The number of its argument list, and which file of it this is.
+    argument: (usize, usize),
 }
 
 impl Window {
@@ -59,6 +59,9 @@ impl Window {
     /// Its first line, and the cursor's line and column, as they were when it was left.
     pub(crate) fn place(&self) -> (usize, usize, usize) {
         (self.top.row.max(1), self.line.row.max(1), self.col)
+    }
+    pub(crate) fn arguments(&self) -> (usize, usize) {
+        self.argument
     }
     pub(crate) fn folder(&self) -> &Folder {
         &self.folder
@@ -72,9 +75,9 @@ impl Window {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Aim {
     /// A part of the window, as a fraction.
-    part: (usize, usize),
+    pub part: (usize, usize),
     /// The size changed since, though not that of a window that was just made.
-    resized: bool,
+    pub resized: bool,
     made: bool,
     /// The cursor's row and column in the window when it was drawn.
     pub row: usize,
@@ -142,7 +145,7 @@ impl Visual {
             bound: self.bound,
             folder: self.editor.folder.clone(),
             matches: self.editor.matches.clone(),
-            argument: self.editor.index,
+            argument: self.editor.argument_at(),
         }
     }
 
@@ -154,7 +157,7 @@ impl Visual {
         self.editor.matches.clone_from(&window.matches);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
-        self.editor.index = window.argument;
+        self.editor.enter_arguments(window.argument);
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
         // Measured: a window that a selection was left in keeps the end of its line.
@@ -1054,6 +1057,7 @@ impl Visual {
         }
         let row = self.editor.buffer.current().max(1);
         self.pos = self.clamp(Pos::new(row, self.editor.cursor), self.may_pass());
+        self.restore_view();
         let returns = matches!(command, WindowCommand::Return);
         let asks = match command {
             WindowCommand::Describe => {

@@ -65,7 +65,8 @@ impl Kind {
             "edit" | "ex" | "visual" | "view" | "next" | "read" | "write" | "update" | "wq"
             | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
             | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
-            | "badd" | "file" | "wnext" => Self::Files,
+            | "badd" | "balt" | "arglocal" | "argglobal" | "mksession" | "mkview" | "mkexrc"
+            | "mkvimrc" | "file" | "wnext" => Self::Files,
             "argdelete" => Self::Arguments,
             "cd" | "chdir" => Self::Folders,
             "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,

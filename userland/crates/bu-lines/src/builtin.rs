@@ -1741,6 +1741,7 @@ impl Editor {
                 bottom: rows,
                 lines: rows,
                 place: (self.buffer.dot.max(1), self.cursor),
+                arguments: self.argument_at(),
                 ..Default::default()
             });
         }
@@ -1859,11 +1860,14 @@ impl Editor {
                         numbers(&here.iter().map(|shape| shape.file).collect::<Vec<_>>())
                     }
                     _ if text_at(given, 1)? == b"$" => number(here.len()),
-                    _ => number(
-                        here.iter()
-                            .find(|shape| shape.current || shape.waits)
-                            .map_or(0, |shape| shape.number),
-                    ),
+                    _ => {
+                        let last = text_at(given, 1)? == b"#";
+                        let is = |shape: &&&Shape| match last {
+                            true => shape.last && here.len() > 1,
+                            false => shape.current || shape.waits,
+                        };
+                        number(here.iter().find(is).map_or(0, |shape| shape.number))
+                    }
                 }
             }
             b"win_getid" => {
@@ -2019,23 +2023,43 @@ impl Editor {
                 Number(0)
             }
             b"argc" => match number_at(given, 0, -1)? {
-                n @ (i64::MIN..=-2 | 1..)
-                    if self
-                        .windows_now(out)?
-                        .iter()
-                        .all(|shape| shape.id as i64 != n) =>
-                {
-                    Number(-1)
-                }
-                _ => number(self.arguments.len()),
+                0 => number(self.arguments.len()),
+                -1 => number(self.names_of_list(0).len()),
+                _ => match self.window_named(&given[0], out)? {
+                    Some(shape) => number(self.names_of_list(shape.arguments.0).len()),
+                    None => Number(-1),
+                },
             },
+            b"arglistid" => {
+                let page = number_at(given, 1, 0)?;
+                let shape = match given.first() {
+                    None => return Ok(Some(number(self.argument_list()))),
+                    Some(window) if page == 0 => self.window_named(window, out)?,
+                    Some(window) => self.window_on(page, window, out)?,
+                };
+                shape.map_or(Number(-1), |shape| number(shape.arguments.0))
+            }
             b"argidx" => number(self.index),
             b"argv" => match given.first() {
                 None => texts_of(self.arguments.clone()),
                 Some(at) => {
-                    let at = usize::try_from(at.number()?).ok();
-                    let name = at.and_then(|at| self.arguments.get(at)).cloned();
-                    Text(name.unwrap_or_default())
+                    let list = match given.get(1) {
+                        None => Some(self.argument_list()),
+                        Some(window) if window.number()? == -1 => Some(0),
+                        Some(window) => {
+                            let shape = self.window_named(window, out)?;
+                            shape.map(|shape| shape.arguments.0)
+                        }
+                    };
+                    let names = list.map_or(&[][..], |list| self.names_of_list(list));
+                    match (at.number()?, given.get(1)) {
+                        (-1, Some(_)) => texts_of(names.to_vec()),
+                        (at, _) => {
+                            let at = usize::try_from(at).ok();
+                            let name = at.and_then(|at| names.get(at)).cloned();
+                            Text(name.unwrap_or_default())
+                        }
+                    }
                 }
             },
             _ => return Ok(None),
@@ -2582,6 +2606,8 @@ pub struct Shape {
     /// Where it is on the screen, from 0, and how many columns are left of its text.
     pub corner: (usize, usize),
     pub margin: usize,
+    /// The number of its argument list, and which file of it this is.
+    pub arguments: (usize, usize),
     /// The folders of the window and of its page.
     pub folder: Folder,
     pub page_folder: Folder,

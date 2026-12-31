@@ -13,6 +13,7 @@ use super::{
     pattern::Pattern,
     picks::Picking,
     seen,
+    sessions::Saved,
     settings::Scope,
     tabs::Tabs,
     tags::Tags,
@@ -74,6 +75,7 @@ pub(crate) enum More {
     Step(Step),
     Buffers,
     AddBuffer,
+    AddAlternate,
     DeleteBuffer(Deletion),
     Hide,
     /// Run a command in each file of a list.
@@ -162,6 +164,8 @@ pub(crate) enum More {
     Errors(Errors, bool),
     /// Signs beside the lines, in signs.rs.
     Sign,
+    /// Sessions and views, in sessions.rs.
+    Saved(Saved),
     /// Refused, with the reason.
     Refused(&'static str),
 }
@@ -217,6 +221,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("files", 5, More::Buffers),
     ("ls", 2, More::Buffers),
     ("badd", 3, More::AddBuffer),
+    ("balt", 4, More::AddAlternate),
     ("bdelete", 2, More::DeleteBuffer(Deletion::Delete)),
     ("bwipeout", 2, More::DeleteBuffer(Deletion::Wipe)),
     ("bunload", 3, More::DeleteBuffer(Deletion::Unload)),
@@ -229,6 +234,8 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("argedit", 4, More::Arguments(Arguments::Edit)),
     ("argdelete", 4, More::Arguments(Arguments::Delete)),
     ("argdedupe", 6, More::Arguments(Arguments::Unique)),
+    ("arglocal", 4, More::Arguments(Arguments::Own)),
+    ("argglobal", 4, More::Arguments(Arguments::Shared)),
     ("view", 3, More::View),
     ("setlocal", 4, More::Set(Scope::Local)),
     ("setglobal", 4, More::Set(Scope::Global)),
@@ -409,6 +416,11 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
     ("sign", 3, More::Sign),
+    ("mksession", 3, More::Saved(Saved::Session)),
+    ("mkview", 5, More::Saved(Saved::View)),
+    ("mkexrc", 2, More::Saved(Saved::Settings { vimrc: false })),
+    ("mkvimrc", 3, More::Saved(Saved::Settings { vimrc: true })),
+    ("loadview", 2, More::Saved(Saved::Load)),
     ("defer", 4, More::Scripted),
     ("def", 3, More::Refused(VIM9)),
     ("vim9cmd", 4, More::Refused(VIM9)),
@@ -975,6 +987,11 @@ impl Editor {
             _ => self.units(unit),
         };
         let first = if is_own { first } else { 1 };
+        // Measured: % can stand for nothing, if there is nothing.
+        let first = match (&low, &high) {
+            (None, None) => first.min(last),
+            _ => first,
+        };
         let low = low.map_or(first, |end| end.number(here, last));
         let high = high.map_or(last, |end| end.number(here, last));
         if low > high && unit != Unit::Count {
@@ -1113,6 +1130,8 @@ impl More {
             | More::View
             | More::Buffers
             | More::AddBuffer
+            | More::AddAlternate
+            | More::Saved(_)
             | More::Set(_)
             | More::First
             | More::Last
@@ -1140,7 +1159,7 @@ impl More {
             | More::CopyName
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
-            | More::Arguments(Arguments::Unique)
+            | More::Arguments(Arguments::Unique | Arguments::Own | Arguments::Shared)
             | More::Help(_)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
@@ -1534,6 +1553,8 @@ impl Editor {
             }
             More::Buffers => return self.list_buffers(bang, args, out),
             More::AddBuffer => return self.add_buffer(args),
+            More::AddAlternate => return self.add_alternate(args),
+            More::Saved(what) => return self.save_session(what, bang, args, input, out),
             More::DeleteBuffer(what) => return self.delete_buffers(what, bang, range, args, out),
             More::Each(list) => {
                 let last = match list {

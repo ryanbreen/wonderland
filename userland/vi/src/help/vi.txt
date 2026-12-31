@@ -20,6 +20,7 @@ The parts of this page:
     |vi-status-line|
     |vi-files|
     |vi-files-that-are-open-elsewhere|
+    |vi-sessions-and-views|
     |vi-between-sessions|
     |vi-limits|
     |vi-examples|
@@ -1011,8 +1012,12 @@ File names
                                                        *:rewind* *:args* *:ar*
 :n, :N, :fir, :la, :rew, :args
     Go to the next file, the one before, the first one, or the last one, and
-    list the files. :args NAMES makes a new list. :wn and :wN save this file
-    first.
+    list the files. :args NAMES makes a new list.
+
+                                      *:argl* *:arglocal* *:argg* *:argglobal*
+:argl [NAMES], :argg [NAMES]
+    Give this window a list of its own, or take the one that windows share
+    again. :wn and :wN save this file first.
 
                                   *:arga* *:argadd* *:arge* *:argedit* *:argd*
                                    *:argdelete* *:argded* *:argdedupe* *:argu*
@@ -1029,9 +1034,9 @@ File names
     next one, the one before, the first one, the last one, or the next with
     changes. :ls! lists those that were deleted too.
 
-                             *:bad* *:badd* *:bd* *:bdelete* *:bun* *:bunload*
-                                                             *:bw* *:bwipeout*
-:bad FILE, :bd, :bun, :bw
+                                *:bad* *:badd* *:balt* *:bd* *:bdelete* *:bun*
+                                                  *:bunload* *:bw* *:bwipeout*
+:bad FILE, :balt FILE, :bd, :bun, :bw
     Add a file to the list, take a buffer off it, forget its text but keep it
     listed, and forget all of it. With ! they drop changes. They take numbers,
     names, and a range.
@@ -2199,10 +2204,9 @@ The screen
     smoothscroll, titlelen, titleold, wincolor.
 
                                 *'cdhome'* *'cdh'* *'cdpath'* *'cd'* *'cedit'*
-                                  *'eadirection'* *'ead'* *'viewdir'* *'vdir'*
-                                                       *'viewoptions'* *'vop'*
+                                                       *'eadirection'* *'ead'*
 Windows and sessions
-    cdhome, cdpath, cedit, eadirection, sessionoptions, viewdir, viewoptions.
+    cdhome, cdpath, cedit, eadirection.
 
                                 *'charconvert'* *'ccv'* *'cryptmethod'* *'cm'*
                            *'endoffile'* *'eof'* *'fsync'* *'fs'* *'helpfile'*
@@ -2453,6 +2457,51 @@ you cannot write. For this each vi keeps an empty, locked file whose name
 starts with .bu-ex-open beside the copies for -r.
 
 ==============================================================================
+SESSIONS AND VIEWS                                     *vi-sessions-and-views*
+
+A session is a script that brings the windows, the tab pages, and the files
+back, and a view does that for one window. They have commands of the script
+language, so that you can read and change them, and Vim reads those of vi, and
+vi those of Vim.
+
+                                                           *:mks* *:mksession*
+:mks [FILE]
+    Write a session, to Session.vim if there is no name. ! writes over a file
+    that is there. vi -S Session.vim starts with it, and :source reads it
+    later.
+    The option sessionoptions (ssop) has the words for what it holds: blank
+    windows without a file, buffers files that no window shows, curdir the
+    folder, or in its place sesdir that of the session, folds, globals
+    variables with a capital at the start and a small letter, help,
+    localoptions the options and mappings of windows and files, options all of
+    them, skiprtp that but for runtimepath and packpath, tabpages, and
+    winsize. Texts that are not saved are not in it.
+    With Session.vim, a file Sessionx.vim is read after it. The variable
+    v:this_session has the name of the session, g:SessionLoad is there while
+    it is read, and then the event SessionLoadPost comes.
+
+                              *:mkvie* *:mkview* *:lo* *:loadview* *'viewdir'*
+                                              *'vdir'* *'viewoptions'* *'vop'*
+:mkvie [N], :lo [N]
+    Write a view of the file in this window, and bring it back: its folds,
+    options, mappings, and the place in it. Up to ten views have a number.
+    They are in the folder of the option viewdir (vdir), and viewoptions (vop)
+    has the words for what is in one: cursor, curdir, folds, and options.
+    These two lines in a startup file do it for all C files:
+
+        autocmd BufWinLeave *.c mkview
+        autocmd BufWinEnter *.c silent! loadview
+
+:mkvie FILE
+    Write a view to a file, with the command that opens the file of the
+    window. :source reads it.
+
+                                             *:mk* *:mkexrc* *:mkv* *:mkvimrc*
+:mk [FILE], :mkv [FILE]
+    Write the mappings, and the options that are not what they are at the
+    start, to .exrc or to .vimrc.
+
+==============================================================================
 BETWEEN SESSIONS                                         *vi-between-sessions*
 
                                                                   *~/.viminfo*
@@ -2504,9 +2553,8 @@ LIMITS                                                             *vi-limits*
   languages.
 
 - A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, sessions, jobs, terminals, and pop-up windows. The plug-ins that
-  come with Vim are not here, among them netrw, which shows folders, matchit,
-  and vimball.
+  script, jobs, terminals, and pop-up windows. The plug-ins that come with Vim
+  are not here, among them netrw, which shows folders, matchit, and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,
@@ -2518,10 +2566,9 @@ LIMITS                                                             *vi-limits*
   EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre,
   FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost,
   GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain,
-  SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre,
-  StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen,
-  TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows
-  is the error E216.
+  SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged,
+  TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and
+  TextChangedT. An event that no Vim knows is the error E216.
 
 - Some events come at other times than in Vim, or once more or less often:
   ModeChanged for keys such as x, those of the command line for input() and
@@ -2602,21 +2649,20 @@ LIMITS                                                             *vi-limits*
   such a command goes to another file, nothing is written, and if it sets
   readonly, :w needs a !.
 
-- These commands of Vim are missing too, and a line fails at one: :arglocal
-  and :argglobal, :mkexrc and :mkvimrc, :balt, :behave, :fixdel, :iput,
-  :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and
-  :winsize, :*, :checkpath, :isearch, :ijump, :dsearch, :djump, and their
-  relatives, :hardcopy, and the l of :sort. :menu and its relatives are taken
-  and keep nothing, because vi shows no menu, and :emenu finds none. Maps for
-  a terminal and for the letters of other languages, :tmap and :lmap, are kept
-  and do nothing.
+- These commands of Vim are missing too, and a line fails at one: :behave,
+  :fixdel, :iput, :intro, :language, :loadkeymap, :options, :syncbind, :uniq,
+  :winpos and :winsize, :*, :checkpath, :isearch, :ijump, :dsearch, :djump,
+  and their relatives, :hardcopy, and the l of :sort. :menu and its relatives
+  are taken and keep nothing, because vi shows no menu, and :emenu finds none.
+  Maps for a terminal and for the letters of other languages, :tmap and :lmap,
+  are kept and do nothing.
 
 - Of the options of Vim, -C, -d, -g, -l, -T, -V, -x, -y, --log, --remote, and
   --startuptime are refused.
 
 - These parts of Vim are not here: the preview window of :ptag and :pedit,
-  :diffthis and all others that compare texts, :mksession and :mkview,
-  :terminal, encryption, and spelling.
+  :diffthis and all others that compare texts, :terminal, encryption, and
+  spelling.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name
@@ -2732,9 +2778,8 @@ LIMITS                                                             *vi-limits*
 - The options of Vim that are not here are in the lists of Settings that
   change nothing. The backup of a file is always a copy of it, and in Vim it
   can be the old file itself or the link to it. On FreeBSD vi does not see
-  access control lists, and a copy or a new file has none. :set all& is
-  refused, and :setl ul? shows the value for all while the file has none of
-  its own, where Vim shows -123456.
+  access control lists, and a copy or a new file has none. :setl ul? shows the
+  value for all while the file has none of its own, where Vim shows -123456.
 
 - t_vb can only be empty or what it is. Signs have no icons. With ttimeoutlen
   below 0, Escape waits a tenth of a second, and not as long as timeoutlen.

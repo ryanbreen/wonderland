@@ -95,9 +95,14 @@ impl Visual {
     /// Do what a function wanted of the window, once the cursor is in its place.
     pub(crate) fn restore_view(&mut self) {
         if let Some((top, left)) = self.editor.view.take() {
+            // The window can have another size since it was drawn.
+            self.fit();
             self.top = top.clamp(1, self.end());
             (self.skip, self.left) = (0, left);
             self.scrolled = Some((self.top, self.pos.row));
+            self.aim.resized = false;
+            self.aim.part = (0, 0);
+            self.take_aim();
         }
     }
 
@@ -340,6 +345,7 @@ impl Visual {
             cell: self.cursor_cell(),
             corner: (place.row + self.tab_rows(), place.col),
             margin: self.margin(),
+            arguments: self.editor.argument_at(),
             folder: self.editor.folder.clone(),
             page_folder: self.editor.page_folder.clone(),
             ..Default::default()
@@ -369,6 +375,7 @@ impl Visual {
             top,
             bottom: top + height.max(1) - 1,
             place: (row, col),
+            arguments: window.arguments(),
             folder: window.folder().clone(),
             ..Default::default()
         }

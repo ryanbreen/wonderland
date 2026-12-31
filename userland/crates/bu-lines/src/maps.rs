@@ -673,6 +673,112 @@ pub(crate) const NAMES: [&str; 52] = [
     "cabclear",
 ];
 
+/// Keys as a command that maps them can have them: those of the left side without any blank.
+fn typed(keys: &[u8], left: bool) -> Vec<u8> {
+    let last = keys.len().saturating_sub(1);
+    let mut out = Vec::new();
+    for (at, part) in keys.split_inclusive(|b| b" |".contains(b)).enumerate() {
+        let (part, end) = match part.split_last() {
+            Some((end @ (b' ' | b'|'), part)) => (part, Some(*end)),
+            _ => (part, None),
+        };
+        if !part.is_empty() {
+            out.extend(shown(part));
+        }
+        let edge = at == 0 && part.is_empty() || part.is_empty() && out.len() >= last;
+        match end {
+            Some(b' ') if !left && !edge => out.push(b' '),
+            Some(b' ') => out.extend(b"<Space>"),
+            Some(_) => out.extend(b"<Bar>"),
+            None => {}
+        }
+    }
+    match out.is_empty() {
+        true => b"<Nop>".to_vec(),
+        // One at the end would be lost.
+        false => match out.strip_suffix(b" ") {
+            Some(rest) => [rest, b"<Space>"].concat(),
+            None => out,
+        },
+    }
+}
+
+impl Editor {
+    /// The commands that make the mappings and the abbreviations for all files again, or those
+    /// for one. Vim's reference manual, :mksession: what belongs to a script is left out.
+    pub(crate) fn map_commands(&self, own: Option<usize>) -> Vec<u8> {
+        let mut script = Vec::new();
+        let tables = match own {
+            None => Some(&self.maps.all),
+            Some(file) => self.maps.own.get(&file),
+        };
+        let Some(tables) = tables else {
+            return script;
+        };
+        const LONG: [(&[usize], &str, &str); 11] = [
+            (&[0, 1, 2, 3], "", ""),
+            (&[1, 2], "v", ""),
+            (&[4, 5], "", "!"),
+            (&[0], "n", ""),
+            (&[1], "x", ""),
+            (&[2], "s", ""),
+            (&[3], "o", ""),
+            (&[4], "i", ""),
+            (&[5], "c", ""),
+            (&[6], "l", ""),
+            (&[7], "t", ""),
+        ];
+        const SHORT: [(&[usize], &str, &str); 3] =
+            [(&[0, 1], "", ""), (&[0], "i", ""), (&[1], "c", "")];
+        for short in [false, true] {
+            let kinds = if short { &SHORT[..] } else { &LONG[..] };
+            // Those that one command made for several modes, by its number.
+            let mut all: BTreeMap<(usize, &[u8]), (u16, &Mapping)> = BTreeMap::new();
+            for (mode, table) in tables.of(short).iter().enumerate() {
+                for (from, to) in table {
+                    let is_own = |keys: &[u8]| keys.windows(3).any(|part| part == SCRIPT_KEY);
+                    if to.local || is_own(from) || is_own(&to.keys) {
+                        continue;
+                    }
+                    let known = all.entry((to.made, from)).or_insert((0, to));
+                    known.0 |= 1 << mode;
+                }
+            }
+            for ((_, from), (mut modes, to)) in all {
+                for (which, letter, bang) in kinds {
+                    let wanted = which.iter().fold(0, |all, mode| all | 1 << mode);
+                    if modes & wanted != wanted {
+                        continue;
+                    }
+                    modes &= !wanted;
+                    let name = match (short, to.again) {
+                        (false, true) => "map",
+                        (false, false) => "noremap",
+                        (true, true) => "abbreviate",
+                        (true, false) => "noreabbrev",
+                    };
+                    let mut line = format!("{letter}{name}{bang}");
+                    let marks = [
+                        (own.is_some(), " <buffer>"),
+                        (to.silent, " <silent>"),
+                        (to.expression, " <expr>"),
+                        (to.now, " <nowait>"),
+                    ];
+                    let marks = marks.iter().filter(|(is, _)| *is);
+                    line.extend(marks.map(|(_, mark)| *mark));
+                    script.extend(line.bytes());
+                    script.push(b' ');
+                    script.extend(typed(from, true));
+                    script.push(b' ');
+                    script.extend(typed(&to.keys, false));
+                    script.push(b'\n');
+                }
+            }
+        }
+        script
+    }
+}
+
 /// What a command of the :map or the :abbreviate family does.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MapCommand {
