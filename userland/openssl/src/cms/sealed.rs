@@ -728,7 +728,7 @@ impl For {
                 let unnamed =
                     || fault("The certificate of a recipient has no identifier of its key");
                 match Public::read(view.info) {
-                    Some(Public::Rsa(n, e, false)) => {
+                    Some(Public::Rsa(n, e)) => {
                         let (how, sealed) = manner.padded(n, e, key)?;
                         let version = if *keyid { 2 } else { 0 };
                         let who = signed::who(&view, *keyid, 0x80).ok_or_else(unnamed)?;
@@ -736,7 +736,7 @@ impl For {
                             sequence(&[&der::integer(&[version]), &who, &how, &value(4, &sealed)]);
                         Ok((version, own))
                     }
-                    Some(Public::Curve(name, point)) if !older => {
+                    Some(Public::Curve(name, point)) if !older && name != ec::Name::Sm2 => {
                         let mut who = signed::who(&view, *keyid, 4).ok_or_else(unnamed)?;
                         if *keyid {
                             who = value(0xa0, &who);

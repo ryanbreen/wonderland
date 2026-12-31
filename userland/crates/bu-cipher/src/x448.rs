@@ -1,13 +1,12 @@
-//! X448 (RFC 7748 section 5), with the arithmetic of the other curves.
-use super::num::{Field, Num};
-
-static FIELD: Field<7> = Field::new(Num::hex(
-    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-));
+//! X448 (RFC 7748 section 5), with the arithmetic of Ed448.
+use super::{
+    field448::{Element, Field448},
+    num::Num,
+};
 
 /// The shared coordinate, which is zero for a point of a small order.
 pub fn x448(scalar: &[u8; 56], point: &[u8; 56]) -> [u8; 56] {
-    let f = &FIELD;
+    let f = Field448;
     let mut k = *scalar;
     k[0] &= 252;
     k[55] |= 128;
@@ -15,10 +14,10 @@ pub fn x448(scalar: &[u8; 56], point: &[u8; 56]) -> [u8; 56] {
     let mut u = *point;
     u.reverse();
     // A coordinate can be above the modulus, and then counts modulo that.
-    let start = f.encode(Num::read(&u).reduce(0, f.m));
-    let (mut x2, mut z2, mut x3, mut z3) = (f.one(), Num::ZERO, start, f.one());
+    let start = f.encode(Num::read(&u));
+    let (mut x2, mut z2, mut x3, mut z3) = (f.one(), Element::ZERO, start, f.one());
     let mut swap = 0;
-    let factor = f.encode(Num::hex("98a9"));
+    let factor = Element::hex("98a9");
     for bit in Num::<7>::read(&k).bits() {
         swap ^= bit;
         (x2, x3) = (x2.select(x3, swap), x3.select(x2, swap));

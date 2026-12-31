@@ -3,10 +3,11 @@
 //! ordinary integers.
 use super::{
     joined,
-    num::{same, Field, Num},
+    num::{digits, mask, same, Field, Num},
 };
+use bu_sys::accounts::session::Secret as Hidden;
 use std::sync::{
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicUsize, Ordering::Relaxed},
     OnceLock,
 };
 
@@ -32,18 +33,17 @@ impl<const N: usize> Point<N> {
         let f = &curve.field;
         let Self(x, y, z) = self;
         let zz = f.square(z);
+        // The rest takes twice the coordinate alone.
+        let y = f.twice(y);
         let yy = f.square(y);
         let m = match curve.a {
             None => f.triple(f.mul(f.sub(x, zz), f.add(x, zz))),
             Some(a) => f.add(f.triple(f.square(x)), f.mul(a, f.square(zz))),
         };
-        let s = f.twice(f.twice(f.mul(x, yy)));
+        let s = f.mul(x, yy);
         let u = f.sub(f.square(m), f.twice(s));
-        let v = f.sub(
-            f.mul(m, f.sub(s, u)),
-            f.twice(f.twice(f.twice(f.square(yy)))),
-        );
-        Self(u, v, f.twice(f.mul(y, z)))
+        let v = f.sub(f.mul(m, f.sub(s, u)), f.half(f.square(yy)));
+        Self(u, v, f.mul(y, z))
     }
 
     /// The sum of any two points, which are public.
@@ -110,6 +110,23 @@ impl<const N: usize> Point<N> {
     }
 }
 
+/// The numbers of the entry of a table that a secret index names, or zeros if there is none. Every
+/// entry is read, so that no address tells which one it is.
+fn pick<T, const N: usize, const M: usize>(
+    table: &[T],
+    parts: impl Fn(&T) -> [Num<N>; M],
+    index: u64,
+) -> [Num<N>; M] {
+    let mut out = [Num::ZERO; M];
+    for (i, entry) in (0..).zip(table) {
+        let is_it = mask(same(index, i));
+        for (to, own) in out.iter_mut().zip(parts(entry)) {
+            to.0.iter_mut().zip(own.0).for_each(|(to, own)| *to |= own & is_it);
+        }
+    }
+    out
+}
+
 pub struct Curve<const N: usize> {
     /// The bytes of a coordinate.
     pub size: usize,
@@ -121,10 +138,10 @@ pub struct Curve<const N: usize> {
     b: Num<N>,
     gx: Num<N>,
     gy: Num<N>,
-    /// Whether a secret number of times the generator was asked for before, and what makes that
-    /// quicker for those who ask again.
-    is_used: AtomicBool,
-    multiples: OnceLock<Vec<[Affine<N>; 15]>>,
+    /// How often a secret number of times the generator was asked for, and what makes that quicker
+    /// for those who ask often.
+    uses: AtomicUsize,
+    multiples: OnceLock<Vec<[Affine<N>; 32]>>,
 }
 
 impl<const N: usize> Curve<N> {
@@ -141,18 +158,19 @@ impl<const N: usize> Curve<N> {
     fn generator(&self) -> Affine<N> {
         Affine(self.gx, self.gy)
     }
-    /// The generator times 1 to 15, then 2^8 times as much, 2^16 times, and so on.
-    fn multiples(&self) -> Vec<[Affine<N>; 15]> {
+    /// The generator times 1 to 32, then 64 times as much, 64^2 times, and so on.
+    fn multiples(&self) -> Vec<[Affine<N>; 32]> {
         let f = &self.field;
         let mut base = Point(self.gx, self.gy, f.one());
         let mut points = Vec::new();
-        for _ in 0..8 * N {
+        let rows = 8 * self.size / 6 + 1;
+        for _ in 0..rows {
             let mut own = base;
-            for _ in 0..15 {
+            for _ in 0..32 {
                 points.push(own);
                 own = own.plus(base, self);
             }
-            for _ in 0..8 {
+            for _ in 0..6 {
                 base = base.double(self);
             }
         }
@@ -164,7 +182,7 @@ impl<const N: usize> Curve<N> {
             all = f.mul(all, *z);
         }
         let mut inverse = f.inverse(all);
-        let mut out = vec![[self.generator(); 15]; 8 * N];
+        let mut out = vec![[self.generator(); 32]; rows];
         let slots = out.as_flattened_mut().iter_mut().rev();
         for ((slot, Point(x, y, z)), before) in
             slots.zip(points.iter().rev()).zip(before.iter().rev())
@@ -281,52 +299,46 @@ impl<const N: usize> Curve<N> {
     pub fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
         let n = &self.order;
-        let scalar = |bytes: &[u8]| {
-            let x = Num::read(bytes);
-            (bytes.len() <= self.size && x != Num::ZERO && x.sub(n.m).1 == 1).then_some(x)
-        };
-        let (r, s) = (scalar(r)?, scalar(s)?);
+        let (r, s) = (self.scalar(r)?, self.scalar(s)?);
         let z = Num::read(&digest[..digest.len().min(self.size)]).reduce(0, n.m);
-        let w = n.inverse(n.encode(s));
+        let w = match N {
+            ..=4 => n.inverse(n.encode(s)),
+            _ => n.encode(n.public_inverse(s)),
+        };
         // Multiplying ordinary z and r by Montgomery w cancels R.
         let u = n.mul(z, w);
         let v = n.mul(r, w);
-        let Point(x, _, z) = self.both(u, v, q);
+        self.starts(self.both(u, v, q), r)
+    }
+    /// The same for SM2 (draft-shen-sm2-ecdsa-02 section 5.3), whose digest has the key as well.
+    fn verify_sm2(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
+        let q = self.point(key)?;
+        let n = &self.order;
+        let (r, s) = (self.scalar(r)?, self.scalar(s)?);
+        let t = n.add(r, s);
+        if t == Num::ZERO || digest.len() != self.size {
+            return None;
+        }
+        self.starts(self.both(s, t, q), n.sub(r, Num::read(digest).reduce(0, n.m)))
+    }
+    /// A number of a signature, which is from 1 to n-1.
+    fn scalar(&self, bytes: &[u8]) -> Option<Num<N>> {
+        let x = Num::read(bytes);
+        (bytes.len() <= self.size && x != Num::ZERO && x.sub(self.order.m).1 == 1).then_some(x)
+    }
+    /// Whether the first coordinate of a public point leaves `r` modulo the order.
+    fn starts(&self, Point(x, _, z): Point<N>, r: Num<N>) -> Option<()> {
         if z == Num::ZERO {
             return None;
         }
         // The coordinate is X/Z², and r is what is left of it modulo n, which is a
         // little below the size of the field.
-        let f = &self.field;
+        let (f, n) = (&self.field, &self.order);
         let zz = f.square(z);
         let same = |r| f.mul(f.encode(r), zz) == x;
         let above = r.sub(f.m.sub(n.m).0).1 == 1;
         (same(r) || above && same(f.add(r, n.m))).then_some(())
     }
-}
-
-/// The digits of a public number, the lowest first, one for each bit and one
-/// more. Each is zero or odd and from -15 to 15, and four zeros or more follow
-/// every other one.
-fn digits<const N: usize>(k: Num<N>) -> Vec<i8> {
-    let bit = |i: usize| {
-        k.0.get(i / 64)
-            .map_or(0, |limb| (limb >> (i % 64) & 1) as i8)
-    };
-    let mut out = vec![0; 64 * N + 1];
-    let (mut i, mut carry) = (0, 0);
-    while i <= 64 * N {
-        if (bit(i) + carry) & 1 == 0 {
-            // A one and a carry leave the carry as it is.
-            i += 1;
-            continue;
-        }
-        let sum = (0..5).fold(carry, |sum, j| sum + (bit(i + j) << j));
-        carry = i8::from(sum > 16);
-        out[i] = sum - 32 * carry;
-        i += 5;
-    }
-    out
 }
 
 /// A curve that a certificate can name.
@@ -338,18 +350,22 @@ pub enum Name {
     Brainpool256,
     Brainpool384,
     Brainpool512,
+    /// That of SM2 (draft-shen-sm2-ecdsa-02 appendix D). It has its own signatures and its own
+    /// encryption, and ECDSA and ECDH leave it alone.
+    Sm2,
 }
 impl Name {
     /// The curve of an object identifier (RFC 5480 section 2.1.1.1, and RFC
     /// 5639 section 4.1).
     pub fn of(oid: &[u8]) -> Option<Self> {
-        const ALL: [Name; 6] = [
+        const ALL: [Name; 7] = [
             Name::P256,
             Name::P384,
             Name::P521,
             Name::Brainpool256,
             Name::Brainpool384,
             Name::Brainpool512,
+            Name::Sm2,
         ];
         ALL.into_iter().find(|name| name.oid() == oid)
     }
@@ -362,17 +378,20 @@ impl Name {
             Self::Brainpool256 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x07",
             Self::Brainpool384 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0b",
             Self::Brainpool512 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0d",
+            Self::Sm2 => b"\x2a\x81\x1c\xcf\x55\x01\x82\x2d",
         }
     }
     /// The bytes of a coordinate.
     pub fn size(self) -> usize {
         match self {
-            Self::P256 | Self::Brainpool256 => 32,
+            Self::P256 | Self::Brainpool256 | Self::Sm2 => 32,
             Self::P384 | Self::Brainpool384 => 48,
             Self::P521 => 66,
             Self::Brainpool512 => 64,
         }
     }
+    /// Whether the key made this signature: one of SM2 for its curve, and one of ECDSA for each
+    /// other.
     pub fn verify(self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
         let found = match self {
             Self::P256 => P256.verify(key, digest, r, s),
@@ -381,6 +400,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.verify(key, digest, r, s),
             Self::Brainpool384 => BRAINPOOL_P384.verify(key, digest, r, s),
             Self::Brainpool512 => BRAINPOOL_P512.verify(key, digest, r, s),
+            Self::Sm2 => SM2.verify_sm2(key, digest, r, s),
         };
         found.is_some()
     }
@@ -394,6 +414,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.numbers(),
             Self::Brainpool384 => BRAINPOOL_P384.numbers(),
             Self::Brainpool512 => BRAINPOOL_P512.numbers(),
+            Self::Sm2 => SM2.numbers(),
         }
     }
     /// The public point with both coordinates of one with the first alone. None if the curve has
@@ -406,6 +427,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.whole(point),
             Self::Brainpool384 => BRAINPOOL_P384.whole(point),
             Self::Brainpool512 => BRAINPOOL_P512.whole(point),
+            Self::Sm2 => SM2.whole(point),
         }
     }
     /// A key from a file: a number from 1 to n-1.
@@ -417,6 +439,7 @@ impl Name {
             Self::Brainpool256 => Box::new(Secret::key(bytes, &BRAINPOOL_P256)?),
             Self::Brainpool384 => Box::new(Secret::key(bytes, &BRAINPOOL_P384)?),
             Self::Brainpool512 => Box::new(Secret::key(bytes, &BRAINPOOL_P512)?),
+            Self::Sm2 => Box::new(Secret::key(bytes, &SM2)?),
         })
     }
     /// A key from random bits, of which there are at least 64 more than the
@@ -430,6 +453,7 @@ impl Name {
             Self::Brainpool256 => Box::new(Secret::new(seed, &BRAINPOOL_P256)),
             Self::Brainpool384 => Box::new(Secret::new(seed, &BRAINPOOL_P384)),
             Self::Brainpool512 => Box::new(Secret::new(seed, &BRAINPOOL_P512)),
+            Self::Sm2 => Box::new(Secret::new(seed, &SM2)),
         }
     }
 }
@@ -438,16 +462,19 @@ impl Name {
 pub trait Scalar: Send + Sync {
     /// The uncompressed public point.
     fn public(&self) -> Vec<u8>;
-    /// The number itself, in as many bytes as a coordinate has. Whoever takes it wipes it.
-    fn secret(&self) -> Vec<u8>;
+    /// The number itself, in as many bytes as a coordinate has.
+    fn secret(&self) -> Hidden;
     /// The first coordinate of the shared point. None when the bytes are no
     /// point of the curve.
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>>;
-    /// The whole shared point, in the form of a public one.
+    /// The whole shared point, in the form of a public one. Whoever takes it wipes it.
     fn product(&self, peer: &[u8]) -> Option<Vec<u8>>;
     /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
     /// `mac` is HMAC with the hash that made the digest.
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)>;
+    /// The r and s of SM2 (draft-shen-sm2-ecdsa-02 section 5.2) with a number that no one else
+    /// may know. None for the rare number that gives none.
+    fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)>;
 }
 type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
 
@@ -482,32 +509,57 @@ impl<const N: usize> Secret<N> {
         (fits && d.zero_bit() == 0).then_some(Self(d, curve))
     }
 
-    /// A public point as often as this secret number says, four bits at a time.
+    /// The digits of the number in base 2^width, the lowest first, each of which is between plus
+    /// and minus half of that, and as many as `count`.
+    fn digits(&self, width: usize, count: usize) -> Vec<i8> {
+        let limb = |i: usize| self.0 .0.get(i).map_or(0, |limb| *limb);
+        let mut carry = 0;
+        let digit = |i: usize| {
+            let (at, shift) = (i * width / 64, i * width % 64);
+            let both = u128::from(limb(at + 1)) << 64 | u128::from(limb(at));
+            let own = (both >> shift) as i8 & ((1 << width) - 1);
+            let own = own + carry;
+            // One if it is above the half.
+            carry = ((1 << (width - 1)) - own >> 7) & 1;
+            own - (carry << width)
+        };
+        (0..count).map(digit).collect()
+    }
+    /// Which entry of a table a digit asks for, and whether for the negative of it.
+    fn sizes(digit: i8) -> (u64, u64) {
+        (digit.unsigned_abs().into(), (digit >> 7) as u64 & 1)
+    }
+
+    /// A public point as often as this secret number says, five bits at a time.
     fn multiply(&self, Affine(x, y): Affine<N>) -> Affine<N> {
         let curve = self.1;
         let point = Point(x, y, curve.field.one());
-        let mut multiples = [Point::INFINITY; 16];
-        for i in 1..16 {
+        let f = &curve.field;
+        let mut multiples = [Point::INFINITY; 17];
+        for i in 1..17 {
             multiples[i] = multiples[i - 1].plus(point, curve);
         }
         let mut acc = Point::INFINITY;
-        for i in (0..16 * N).rev() {
-            for _ in 0..4 {
+        let mut digits = self.digits(5, 8 * curve.size / 5 + 1);
+        for (i, digit) in digits.iter().enumerate().rev() {
+            for _ in 0..5 {
                 acc = acc.double(curve);
             }
-            let digit = self.0 .0[i / 16] >> (4 * (i % 16)) & 15;
-            // Every entry is read, so that no address tells which one it is.
-            let mut multiple = multiples[0];
-            for (j, other) in (0..).zip(&multiples) {
-                multiple = multiple.select(*other, same(digit, j));
+            let (digit, minus) = Self::sizes(*digit);
+            let [x, y, z] = pick(&multiples, |own| [own.0, own.1, own.2], digit);
+            let mut multiple = Point(x, y, z);
+            multiple.1 = multiple.1.select(f.negative(multiple.1), minus);
+            let (mut sum, is_same) = acc.add(multiple, curve);
+            // The two are the same point only at the end, for a number as far below the order as
+            // twice the digit is below zero. Before that they are too small.
+            if i == 0 {
+                sum = sum.select(acc.double(curve), is_same);
             }
-            // The two are never the same point. The first is a multiple of sixteen, or
-            // infinity, and with the digit it is at most the number, which is below the order.
-            let (sum, _) = acc.add(multiple, curve);
             acc = sum
                 .select(multiple, acc.2.zero_bit())
                 .select(acc, same(digit, 0));
         }
+        bu_sys::wipe(&mut digits);
         // Nonzero scalar, validated finite point, and prime order.
         acc.affine(&curve.field)
     }
@@ -515,33 +567,32 @@ impl<const N: usize> Secret<N> {
     /// The generator as often as this secret number says.
     fn generated(&self) -> Affine<N> {
         let curve = self.1;
-        // What makes it quicker takes longer to make than this takes once.
-        if !curve.is_used.swap(true, Relaxed) {
+        // What makes it quicker takes as long to make as this does about ten times.
+        if curve.multiples.get().is_none() && curve.uses.fetch_add(1, Relaxed) < 10 {
             return self.multiply(curve.generator());
         }
         let multiples = curve.multiples.get_or_init(|| curve.multiples());
+        let f = &curve.field;
         let mut acc = Point::INFINITY;
-        for shift in [4, 0] {
-            if shift == 0 {
-                acc = (0..4).fold(acc, |acc, _| acc.double(curve));
-            }
-            for (i, multiples) in multiples.iter().enumerate() {
-                let digit = self.0 .0[i / 8] >> (8 * (i % 8) + shift) & 15;
-                // Every entry is read here too.
-                let mut own = multiples[0];
-                for (j, other) in (1..).zip(multiples) {
-                    let is_it = same(digit, j);
-                    own = Affine(own.0.select(other.0, is_it), own.1.select(other.1, is_it));
-                }
-                // The two are never the same point: as numbers, the first has zeros where the
-                // second has its digit, and both together are at most the number itself.
-                let sum = acc.add_affine(own, curve);
-                acc = sum
-                    .select(Point(own.0, own.1, curve.field.one()), acc.2.zero_bit())
-                    .select(acc, same(digit, 0));
-            }
+        let mut digits = self.digits(6, multiples.len());
+        for (multiples, digit) in multiples.iter().zip(&digits) {
+            let (digit, minus) = Self::sizes(*digit);
+            // The first entry is that for 1, and for 0 none counts.
+            let [x, y] = pick(multiples, |own| [own.0, own.1], digit.wrapping_sub(1));
+            let mut own = Affine(x, y);
+            own.1 = own.1.select(f.negative(own.1), minus);
+            // The two are never the same point. The number behind the first is less than half of
+            // 64 to the power of this row, and that of the second at least the whole. So they
+            // would have to differ by the order, and that is so for a sum below the order only
+            // if its quotient by the power is less than a half above a whole number. In the
+            // highest row with a digit, it is more than that for each curve here.
+            let sum = acc.add_affine(own, curve);
+            acc = sum
+                .select(Point(own.0, own.1, f.one()), acc.2.zero_bit())
+                .select(acc, same(digit, 0));
         }
-        acc.affine(&curve.field)
+        bu_sys::wipe(&mut digits);
+        acc.affine(f)
     }
 
     /// A number in as many bytes as a coordinate has.
@@ -556,8 +607,10 @@ impl<const N: usize> Scalar for Secret<N> {
         let Affine(x, y) = self.generated();
         [vec![4], self.bytes(x), self.bytes(y)].concat()
     }
-    fn secret(&self) -> Vec<u8> {
-        self.bytes(self.0)
+    fn secret(&self) -> Hidden {
+        let mut whole = Hidden(vec![0; 8 * N]);
+        self.0.write(&mut whole.0);
+        Hidden(whole.0[8 * N - self.1.size..].to_vec())
     }
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;
@@ -566,7 +619,23 @@ impl<const N: usize> Scalar for Secret<N> {
     fn product(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;
         let Affine(x, y) = self.multiply(peer);
-        Some([vec![4], self.bytes(x), self.bytes(y)].concat())
+        let (x, y) = (Hidden(self.bytes(x)), Hidden(self.bytes(y)));
+        Some([&[4], &x.0[..], &y.0].concat())
+    }
+    fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)> {
+        let n = &self.1.order;
+        let k = Self::key(&nonce.0, self.1)?;
+        let r = n.add(Num::read(digest).reduce(0, n.m), k.generated().0.reduce(0, n.m));
+        let mut above = n.encode(n.add(Num::ONE, self.0));
+        let mut inverse = n.inverse(above);
+        let mut rest = n.sub(k.0, n.mul(n.encode(r), self.0));
+        let s = n.mul(rest, inverse);
+        let mut sum = n.add(r, k.0);
+        let fits = r != Num::ZERO && sum != Num::ZERO && s != Num::ZERO;
+        [&mut above.0, &mut inverse.0, &mut rest.0, &mut sum.0]
+            .into_iter()
+            .for_each(|own| bu_sys::wipe(own));
+        fits.then(|| (self.bytes(r), self.bytes(s)))
     }
 
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -575,16 +644,16 @@ impl<const N: usize> Scalar for Secret<N> {
         let z = Num::<N>::read(&digest[..digest.len().min(size)]).reduce(0, n.m);
         let bytes = |x| self.bytes(x);
         // RFC 6979 section 3.2, steps b through g.
-        let mut scalar = self.secret();
+        let scalar = self.secret();
         let mut v = vec![1; digest.len()];
         let mut k = vec![0; digest.len()];
         for step in 0..2 {
-            let mut seed = joined(&[&v, &[step], &scalar, &bytes(z)]);
+            let mut seed = joined(&[&v, &[step], &scalar.0, &bytes(z)]);
             k = mac(&k, &seed);
             bu_sys::wipe(&mut seed);
             v = mac(&k, &v);
         }
-        bu_sys::wipe(&mut scalar);
+        drop(scalar);
         // Step h. Most orders are close to a power of two, so even a second
         // round is rare. Those of brainpool take one in three times.
         for _ in 0..128 {
@@ -655,7 +724,7 @@ pub static P256: Curve<4> = Curve {
         0x8ee7eb4a7c0f9e16,
         0x4fe342e2fe1a7f9b,
     ]),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -704,7 +773,7 @@ pub static P384: Curve<6> = Curve {
         0x5d9e98bf9292dc29,
         0x3617de4a96262c6f,
     ]),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -722,10 +791,58 @@ pub static SECP256K1: Curve<4> = Curve {
     b: Num::hex("0000000000000000000000000000000000000000000000000000000000000007"),
     gx: Num::hex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
     gy: Num::hex("483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
+
+// draft-shen-sm2-ecdsa-02 appendix D.
+pub static SM2: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff",
+    )),
+    order: Field::new(Num::hex(
+        "fffffffeffffffffffffffffffffffff7203df6b21c6052b53bbf40939d54123",
+    )),
+    a: None,
+    b: Num::hex("28e9fa9e9d9f5e344d5a9e4bcf6509a7f39789f515ab8f92ddbcbd414d940e93"),
+    gx: Num::hex("32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"),
+    gy: Num::hex("bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0"),
+    uses: AtomicUsize::new(0),
+    multiples: OnceLock::new(),
+}
+.ready();
+
+// The first curve of the examples of draft-shen-sm2-ecdsa-02 appendix A.2.
+#[cfg(test)]
+static EXAMPLE: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "8542d69e4c044f18e8b92435bf6ff7de457283915c45517d722edb8b08f1dfc3",
+    )),
+    order: Field::new(Num::hex(
+        "8542d69e4c044f18e8b92435bf6ff7dd297720630485628d5ae74ee7c32e79b7",
+    )),
+    a: Some(Num::hex(
+        "787968b4fa32c3fd2417842e73bbfeff2f3c848b6831d7e0ec65228b3937e498",
+    )),
+    b: Num::hex("63e4c6d3b23b0c849cf84241484bfe48f61d59a5b16ba06e6e12d1da27c5249a"),
+    gx: Num::hex("421debd61b62eab6746434ebc3cc315e32220b3badd50bdc4c4e6c147fedd43d"),
+    gy: Num::hex("0680512bcbb42c07d47349d2153b70c4e5d7fdfcbfa36ea1a85841b9e46e09a2"),
+    uses: AtomicUsize::new(0),
+    multiples: OnceLock::new(),
+}
+.ready();
+/// A key of that curve, what the curve is made of, and whether a key made a signature.
+#[cfg(test)]
+pub fn example(secret: &[u8]) -> (Box<dyn Scalar>, [Vec<u8>; 5]) {
+    (Box::new(Secret::key(secret, &EXAMPLE).unwrap()), EXAMPLE.numbers())
+}
+#[cfg(test)]
+pub fn example_verifies(key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
+    EXAMPLE.verify_sm2(key, digest, r, s).is_some()
+}
 
 // RFC 5639 §3.
 pub static BRAINPOOL_P256: Curve<4> = Curve {
@@ -742,7 +859,7 @@ pub static BRAINPOOL_P256: Curve<4> = Curve {
     b: Num::hex("26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6"),
     gx: Num::hex("8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262"),
     gy: Num::hex("547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997"),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -768,7 +885,7 @@ pub static BRAINPOOL_P384: Curve<6> = Curve {
     gy: Num::hex(
         "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864e19c054ff99129280e4646217791811142820341263c5315",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -794,7 +911,7 @@ pub static BRAINPOOL_P512: Curve<8> = Curve {
     gy: Num::hex(
         "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -818,7 +935,7 @@ pub static P521: Curve<9> = Curve {
     gy: Num::hex(
         "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -871,7 +988,7 @@ fn brainpool_of_rfc_7027() {
 #[test]
 fn points_with_one_coordinate() {
     use Name::*;
-    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512] {
+    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512, Sm2] {
         let mut signs = [0; 2];
         let mut lost = 0;
         for seed in 1..20 {
@@ -919,6 +1036,17 @@ fn sums_of_two_points() {
         let fixed = [(one, one, one), (two, last, two), (one, one, last)];
         let some = (0..20).map(|_| (random(), random(), random()));
         let cases: Vec<_> = fixed.into_iter().chain(some).collect();
+        // Numbers next to zero and to the order, where two points could be the same one.
+        for near in 1..40 {
+            let near = Num(std::array::from_fn(|i| if i == 0 { near } else { 0 }));
+            for k in [near, n.m.sub(near).0] {
+                let want = curve.both(k, Num::ZERO, curve.generator()).affine(&curve.field);
+                let key = Secret(k, curve);
+                for own in [key.generated(), key.multiply(curve.generator())] {
+                    assert!(own.0 == want.0 && own.1 == want.1);
+                }
+            }
+        }
         for (u, v, q) in cases {
             let Affine(x, y) = Secret(q, curve).multiply(curve.generator());
             let f = &curve.field;
@@ -948,6 +1076,7 @@ fn sums_of_two_points() {
     check(&BRAINPOOL_P256);
     check(&BRAINPOOL_P384);
     check(&BRAINPOOL_P512);
+    check(&SM2);
 }
 /// A coordinate can be above the order, and r is then what is left of it.
 #[test]

@@ -729,3 +729,128 @@ ts-unfit-query	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d53223620
 ts-unfit-show	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -in one.tok -token_in -token_out -text	manual: here a digest that is not as long as its name says is refused	openssl 3.5.10-1~deb13u1
 ts-unfit-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -digest 55 -in one.tok -token_in -CAfile ca.pem	manual: here a digest that is not as long as its name says is refused	openssl 3.5.10-1~deb13u1
 rehash-zeros	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-older	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in plain.key -traditional	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+pss-check	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-check-other-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 -prverify limits.key -signature sig msg	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+pss-short-salt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sigopt rsa_pss_saltlen:10 -sign limits.key msg	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+pss-pkcs1	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -sign -inkey plain.key -in msg -pkeyopt rsa_padding_mode:pkcs1	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+pss-recover	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-encrypt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -encrypt -inkey plain.key -in msg	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+pss-certificate	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pss-bad-option	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_padding_mode:pss	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sess-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-modern	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-certificate	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-certificate-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-context	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-context-long	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-nss	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-pem	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sess-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl sess_id -in older.pem -inform DER	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sess-form	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+whole-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+whole-verify-448	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+whole-apart	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cms -verify -inform PEM -in apart.pem -content in -CAfile ed25519.pem -binary	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+whole-apart-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cms -verify -inform PEM -in apart.pem -content ed448.key -CAfile ed25519.pem -binary -out out	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+whole-print	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+whole-without-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cms -sign -in in -signer ed25519.pem -inkey ed25519.key	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+whole-without-attributes	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cms -sign -in in -signer ed25519.pem -inkey ed25519.key -md sha512 -noattr	manual: the reference has another status when it cannot sign, and this one is that of the other refusals	openssl 3.5.10-1~deb13u1
+whole-smime	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl smime -sign -in in -signer ed25519.pem -inkey ed25519.key	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+check-itself	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+check-itself-signature	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -check_ss_sig -trusted bad.pem bad.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+check-itself-good	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+list-groups	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+list-exchanges	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+list-encryption	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+list-sources	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+list-ciphers	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -cipher-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
+list-rest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -kdf-algorithms -mac-algorithms -signature-algorithms -key-managers -skey-managers	manual: the lists of the reference without what is not here, and without its names for them	openssl 3.5.10-1~deb13u1
+list-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -public-key-methods -select DSA -public-key-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
+list-here	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -providers -disabled -random-generators -random-instances -tls1_2 -tls-groups -tls-signature-algorithms	manual: the lists of the reference without what is not here, and without its names for them	openssl 3.5.10-1~deb13u1
+list-digest-names	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -digest-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
+errstr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+errstr-parts	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+errstr-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+engine	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+engine-commands	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl engine -v -c -t -pre ID:x -pre LIST_ADD:3x -post LOAD dynamic	manual: the reference writes the same, and with it a line that names a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+engine-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl engine -vv dynamic nosuch	manual: the status is the reference's; the messages, and the words for what each command does, are ours	openssl 3.5.10-1~deb13u1
+fips-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+fips-verify-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+fips-install	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl fipsinstall -module in -out new.cnf	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+fips-install-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl fipsinstall -module nosuch.so -out new.cnf	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+skeyutl	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl skeyutl -genkey -skeymgmt AES	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+skeyutl-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl skeyutl	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+srp-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-list-names	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-other-section	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -config srp.cnf -name other -list	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+srp-again	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -srpvfile v.txt -add cat	manual: the reference writes the same, and a file that everybody may read keeps that right; ours takes it away	openssl 3.5.10-1~deb13u1
+srp-delete	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -config srp.cnf -name mine -delete ann nosuch cat	manual: the reference writes the same, and a file that everybody may read keeps that right; ours takes it away	openssl 3.5.10-1~deb13u1
+srp-other-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-short-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -srpvfile v.txt -add -passout pass:abc eve	manual: the status is the reference's; the message is ours, and so is that the file stays as it is	openssl 3.5.10-1~deb13u1
+srp-broken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-two	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-nothing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-many	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-older	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-curve	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-sign-sha256	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 -sign all.pem msg	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sm2-check	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-check-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -prverify all.pem -signature sig msg	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sm2-certificate	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-request	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-request-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -in all.pem -verify -noout -vfyopt distid:you	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sm2-open	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+sm2-open-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -decrypt -inkey all.pem -in sealed	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sm2-derive	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -derive -inkey all.pem -peerkey all.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+sm2-vfyopt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-first	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-more	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-renew	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-older-request	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-revoke	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-chain	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-saved	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-password-codes	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-implicit	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-poll	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-refused	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-refused-bits	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unknown-status	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -pkistatus 7	manual: the reference writes one more line	openssl 3.5.10-1~deb13u1
+cmp-error	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-bare-error	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-bare	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unprotected	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unprotected-taken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-word-of-another	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-word-taken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-sender	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-key-made-there	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-authorities	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-same-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-new-root	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-no-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-wordy	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 6	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-wordy-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -section cmp,key -verbosity 6	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-wordy-ask	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -section cmp,ask -verbosity 6 -infotype signKeyPairTypes	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-command	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd 	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-other-command	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd xy	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-server	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -rspin 	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-url	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -server ftp://x	manual: the reference writes one more line	openssl 3.5.10-1~deb13u1
+cmp-bad-proof	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -popo 5	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-reason	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd rr -revreason 7	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-code	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -mac nope	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-section	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,nope	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-from-files	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-from-few-files	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -rspin ip.der	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-from-waits	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -rspin wait-p1.der,wait-p1.der -total_timeout 1	manual: the reference ends at the second answer, which it does not expect, and ours lets a second pass before it asks again	openssl 3.5.10-1~deb13u1
+cmp-old-requests	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1

@@ -192,6 +192,60 @@ fn a_certificate_on_another_curve() {
     }
 }
 
+/// A server and a client with keys of ML-DSA, for one that has them and for one that does not.
+#[test]
+fn keys_against_quantum_computers() {
+    let all = include_str!("../../tests/data/keys.pem");
+    let own = all.split_inclusive("-----END PRIVATE KEY-----\n").last();
+    let own = own.unwrap().as_bytes();
+    let lattice = Rc::new(Identity::read(own, own).unwrap());
+    let site = |more: bool| {
+        let mut all = vec![(Rc::clone(&lattice), None)];
+        all.extend(more.then(|| (curved(), None)));
+        let mut site = Site::new(all);
+        site.protocols = both().protocols;
+        site.ask(Rc::new(
+            Callers::new(own, own, None, 1, Keeps::Good).unwrap(),
+        ));
+        site
+    };
+    let trust = Authorities::read(own).unwrap();
+    for (more, newest, schemes, met) in [
+        (false, Version::Tls13, &[][..], Some(0x904)),
+        (true, Version::Tls13, &[], Some(0x904)),
+        (true, Version::Tls13, &[0x403], Some(0x403)),
+        (true, Version::Tls12, &[], Some(0x403)),
+        (false, Version::Tls13, &[0x403, 0x905], None),
+        (false, Version::Tls12, &[], None),
+    ] {
+        let peer = peer(site(more));
+        let own = Settings {
+            newest,
+            schemes,
+            identity: Some(&lattice),
+            trust: match met {
+                Some(0x904) => Trust::Only(&trust),
+                _ => Trust::Anyone,
+            },
+            unnamed: true,
+            ..settings()
+        };
+        let client = Client::connect(End(&peer), b"localhost", &own);
+        let found = client.as_ref().ok().and_then(|own| own.numbers().0);
+        assert_eq!(
+            found,
+            met,
+            "{more} {newest:?} {schemes:x?} {:?}",
+            client.err()
+        );
+        if met == Some(0x904) {
+            let peer = peer.borrow();
+            let caller = peer.server.agreed.caller.as_ref().unwrap();
+            assert_eq!(caller.certificate, lattice.certificate());
+        }
+    }
+}
+
 struct Fixed;
 impl Keys for Fixed {
     fn keys(&self) -> Vec<TicketKey> {
@@ -227,11 +281,12 @@ impl Watch for Heard {
 #[test]
 fn sessions_go_on() {
     let memory: Rc<dyn Sessions> = Rc::new(Memory::default());
-    for has_tickets in [true, false] {
+    // With TLS 1.2 a client has to ask for tickets.
+    for [has_tickets, asks] in [[true, false], [true, true], [false, false]] {
         for newest in [Version::Tls13, Version::Tls12] {
             let site = || Site {
                 tickets: has_tickets.then(|| Rc::new(Fixed) as Rc<dyn Keys>),
-                sessions: Some(Rc::clone(&memory)),
+                sessions: (!asks).then(|| Rc::clone(&memory)),
                 ..both()
             };
             let heard = Arc::new(Heard::default());
@@ -239,11 +294,14 @@ fn sessions_go_on() {
             let first = peer(site());
             let own = Settings {
                 newest,
+                tickets: asks,
                 watch: Some(&watch),
                 ..settings()
             };
             talk(&first, &own).unwrap();
             let session = heard.0.lock().unwrap().pop().expect("a session");
+            // As a file has it.
+            let session = Session::restored(&session.saved()).unwrap();
             let again = |site: Site| {
                 let peer = peer(site);
                 talk(
@@ -257,7 +315,7 @@ fn sessions_go_on() {
                 let is_resumed = peer.borrow().server.agreed.is_resumed;
                 is_resumed
             };
-            assert!(again(site()), "{newest:?} {has_tickets}");
+            assert!(again(site()), "{newest:?} {has_tickets} {asks}");
             // One that is too old, and one of another site.
             assert!(!again(Site {
                 life: Duration::ZERO,

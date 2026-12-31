@@ -1,0 +1,2 @@
+CMP error: received "rejection" status rather than cert
+CMP error: request rejected by server:PKIStatus: rejection; PKIFailureInfo: badAlg, badMessageCheck, badRequest, incorrectData, badPOP, certRevoked, wrongIntegrity, timeNotAvailable, unacceptedPolicy, addInfoNotAvailable, signerNotTrusted; cannot extract certificate from response

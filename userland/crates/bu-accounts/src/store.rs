@@ -766,7 +766,7 @@ pub fn remove_home(path: &Path) -> Result<()> {
 /// change has failed and is reported, so a record that cannot be written is
 /// only a warning.
 pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
-    let user = bu_sys::user_ids().0.to_string();
+    let user = bu_sys::accounts::session::caller_uid().to_string();
     let record = crate::session::Record {
         program,
         user: &user,

@@ -1,0 +1,6 @@
+error:01800000:bignum routines::bignum routines
+error:02000000:rsa routines::rsa routines
+error:14800065:lib(41)::zlib not supported
+error:12345678901:lib(138)::reason(231681)
+error:1B800001:lib(55)::reason(1)
+error:03000086:digital envelope routines::initialization error

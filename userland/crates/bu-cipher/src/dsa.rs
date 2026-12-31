@@ -101,14 +101,8 @@ impl Key<'_> {
         let two = bytes(&order.sub(&Natural::new(vec![2])));
         // The order is a prime, so this power is the inverse.
         let w = dh::public_power(q, s, &two);
-        let power = |base: &[u8], times: &[u8]| {
-            let exponent = product(q, times, &w);
-            match exponent.iter().all(|b| *b == 0) {
-                true => vec![1],
-                false => dh::public_power(p, base, &exponent),
-            }
-        };
-        let v = product(p, &power(g, &z), &power(y, r));
+        let [u, v] = [&z, r].map(|times| product(q, times, &w));
+        let v = dh::public_powers(p, [(g, &u), (y, &v)]);
         number(&v).div_rem(&order).1 == number(r)
     }
 }

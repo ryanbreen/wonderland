@@ -1,9 +1,7 @@
 //! Requests and responses of a stranger that are damaged, or made to do harm: none ends the
 //! program, runs on, or takes much memory.
-use super::{
-    data::{Request, Response},
-    web::{call, Call},
-};
+use super::data::{Request, Response};
+use crate::web::{call, Call};
 use bu_damage::run;
 use bu_tls::x509::View;
 use std::io::Read;

@@ -24,11 +24,8 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     fmt::Write as _,
-    fs::File,
     io::ErrorKind,
-    os::fd::AsFd,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 const OPTIONS: &[Row] = &[
@@ -195,7 +192,11 @@ const OPTIONS: &[Row] = &[
     ),
     ("updatedb", Flag, "mark what has ended"),
     ("msie_hack", Missing, ""),
-    ("vfyopt", Missing, ""),
+    (
+        "vfyopt",
+        Any("NAME:VALUE"),
+        "how to check requests: distid or hexdistid, the identifier of a signer with SM2",
+    ),
 ];
 
 pub fn main(args: &[OsString]) -> Result<()> {
@@ -516,7 +517,12 @@ impl Office<'_> {
         if signer.as_ref().is_some_and(|own| own.info != key.public()) {
             return fail("CA certificate and CA private key do not match");
         }
-        let _alone = self.alone()?;
+        // One run at a time reads the list and the numbers and writes new ones. Another authority
+        // can have the same numbers.
+        let mut paths = vec![self.file("database")?];
+        let numbers = ["serial", "crlnumber"].map(|name| self.setting(name));
+        paths.extend(numbers.into_iter().flatten().map(PathBuf::from));
+        let _turn = files::Turn::take("ca", &paths)?;
         let mut book = self.book()?;
         if own.has("updatedb") {
             self.expire(&mut book)?;
@@ -550,39 +556,6 @@ impl Office<'_> {
         Ok(())
     }
 
-    /// One run at a time reads the list and the numbers and writes new ones: this waits for the
-    /// others. The lock is on the folder of the list, and ends when the file is closed.
-    fn alone(&self) -> Result<Option<File>> {
-        let path = self.file("database")?;
-        let target = files::behind(&path);
-        let Some(folder) = target.as_deref().and_then(Path::parent) else {
-            return Ok(None);
-        };
-        let stuck = |e: &std::io::Error| {
-            let why = bu_diag::file_error(e);
-            fault(format!("ca: Cannot lock {}, {why}", folder.display()))
-        };
-        let own = match File::open(folder) {
-            // Without a folder there is no list, and that is told soon.
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            own => own.map_err(|e| stuck(&e))?,
-        };
-        let mut waited = 0;
-        loop {
-            match bu_sys::lock_exclusive(own.as_fd()) {
-                Ok(()) => return Ok(Some(own)),
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() != ErrorKind::WouldBlock => return Err(stuck(&e)),
-                Err(_) => {}
-            }
-            waited += 1;
-            if waited == 100 {
-                let folder = folder.display();
-                bu_sys::eprintln!("ca: Waiting for another run that uses {folder}");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
     fn book(&self) -> Result<Book> {
         let path = self.file("database")?;
         let shown = path.display();
@@ -619,8 +592,8 @@ impl Office<'_> {
             "unique_subject = {}\n",
             if book.unique { "yes" } else { "no" }
         );
-        replaced(outs, &path, &book.text())?;
-        replaced(outs, &attributes, &rule)
+        replaced(outs, &path, book.text().as_bytes(), false)?;
+        replaced(outs, &attributes, rule.as_bytes(), false)
     }
     /// Mark what has ended.
     fn expire(&self, book: &mut Book) -> Result<()> {
@@ -857,7 +830,8 @@ impl Office<'_> {
             replaced(
                 &mut outs,
                 &path,
-                &format!("{}\n", text::capitals(&after(&number), "")),
+                format!("{}\n", text::capitals(&after(&number), "")).as_bytes(),
+                false,
             )?;
             // The next number is safe before anyone sees a list with this one.
             outs.then();
@@ -993,7 +967,8 @@ impl Office<'_> {
         replaced(
             &mut outs,
             &path,
-            &format!("{}\n", text::capitals(&serial, "")),
+            format!("{}\n", text::capitals(&serial, "")).as_bytes(),
+            false,
         )?;
         outs.then();
         self.save(book, &mut outs)?;
@@ -1148,6 +1123,12 @@ impl<'a, 'b> Work<'a, 'b> {
             None => fail("Signature verification problems...."),
         };
         let begin = || bu_sys::eprintln!("Check that the request matches the signature");
+        let signed = |signed: &bu_tls::x509::Signed, info: &[u8]| {
+            let id = make::named_signer(&own.all("vfyopt")).map_err(|own| {
+                fault(format!("{}\nSignature verification problems...", own.text))
+            })?;
+            Ok(make::is_signed(signed, info, id.as_deref()))
+        };
         match option {
             "spkac" => {
                 let (subject, info) = super::spkac::asked(path, own.has("utf8"))?;
@@ -1161,7 +1142,7 @@ impl<'a, 'b> Work<'a, 'b> {
                 let raw = keys::certificate(Some(path), None, None, "certificate")?;
                 let view = View::read(&raw).ok_or_else(|| fault("no certificate"))?;
                 begin();
-                good(view.signed.made_by(view.info))?;
+                good(signed(&view.signed, view.info)?)?;
                 Ok(Some(Asking {
                     subject: view.subject.to_vec(),
                     info: view.info.to_vec(),
@@ -1195,7 +1176,7 @@ impl<'a, 'b> Work<'a, 'b> {
                     bu_sys::eprintln!("Certificate request and CA private key do not match");
                     return Ok(None);
                 }
-                good(request.signed.made_by(request.info))?;
+                good(signed(&request.signed, request.info)?)?;
                 Ok(Some(Asking {
                     subject: request.subject.to_vec(),
                     info: request.info.to_vec(),
@@ -1391,7 +1372,7 @@ impl<'a, 'b> Work<'a, 'b> {
             info: &asking.info,
             extensions: &all,
         };
-        let raw = draft.signed(self.key, self.how)?;
+        let raw = draft.signed(self.key, &self.how)?;
         let view = View::read(&raw);
         let mut view = view.ok_or_else(|| fault("The certificate does not hold"))?;
         view.extensions
@@ -1532,15 +1513,21 @@ fn beside(path: &Path, end: &str) -> PathBuf {
     own.push(end);
     own.into()
 }
-/// New content for a file, whose old content goes into one beside it.
-fn replaced(outs: &mut Outs, path: &Path, text: &str) -> Result<()> {
+/// New content for a file, whose old content goes into one beside it. New files with what is
+/// private are for their owner alone.
+pub fn replaced(outs: &mut Outs, path: &Path, text: &[u8], private: bool) -> Result<()> {
+    let mut put = |path: &Path, text: &[u8]| {
+        let at = outs.whole(path)?;
+        match private {
+            true => outs[at].secret(text),
+            false => outs[at].add(text),
+        }
+        Ok(())
+    };
     if let Ok(old) = files::read(Some(path.as_os_str())) {
-        let at = outs.open("", Some(beside(path, ".old").as_os_str()))?;
-        outs[at].add(old);
+        put(&beside(path, ".old"), &old)?;
     }
-    let at = outs.open("", Some(path.as_os_str()))?;
-    outs[at].add(text);
-    Ok(())
+    put(path, text)
 }
 /// Whether the answer on standard input is yes.
 fn agreed() -> bool {

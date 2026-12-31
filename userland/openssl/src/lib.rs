@@ -8,6 +8,7 @@ mod asn1parse;
 mod base64;
 mod ca;
 mod ciphers;
+mod cmp;
 mod cms;
 mod config;
 mod crl;
@@ -16,6 +17,7 @@ mod damaged;
 mod dgst;
 mod digests;
 mod enc;
+mod errstr;
 mod ext;
 mod files;
 mod generate;
@@ -24,26 +26,33 @@ mod kdf;
 mod keygen;
 mod keys;
 mod keytool;
+mod lists;
 mod mac;
 mod make;
+mod modules;
 mod names;
 mod ocsp;
 mod params;
 mod passwd;
 mod pkcs12;
 mod pkeyutl;
+mod pss;
 mod rehash;
 mod req;
 mod s_client;
 mod s_server;
+mod s_time;
+mod session;
 mod speed;
 mod spkac;
+mod srp;
 mod store;
 mod text;
 mod tls;
 mod trust;
 mod ts;
 mod verify;
+mod web;
 mod x509;
 
 use std::{ffi::OsString, process::ExitCode};
@@ -73,10 +82,11 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 46] = [
+const COMMANDS: [(&str, Run); 54] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
+    ("cmp", cmp::main),
     ("cms", cms::cms),
     ("crl", crl::main),
     ("crl2pkcs7", cms::crl2pkcs7),
@@ -87,13 +97,16 @@ const COMMANDS: [(&str, Run); 46] = [
     ("ec", keytool::ec),
     ("ecparam", keytool::ecparam),
     ("enc", enc::main),
+    ("engine", modules::engine),
+    ("errstr", errstr::main),
+    ("fipsinstall", modules::fipsinstall),
     ("gendsa", params::gendsa),
     ("genpkey", keygen::genpkey),
     ("genrsa", keygen::genrsa),
     ("help", info::help),
     ("info", info::info),
     ("kdf", kdf::main),
-    ("list", info::list),
+    ("list", lists::list),
     ("mac", mac::main),
     ("nseq", cms::nseq),
     ("ocsp", ocsp::main),
@@ -112,25 +125,18 @@ const COMMANDS: [(&str, Run); 46] = [
     ("rsautl", pkeyutl::rsautl),
     ("s_client", s_client::main),
     ("s_server", s_server::main),
+    ("s_time", s_time::main),
+    ("sess_id", session::main),
+    ("skeyutl", modules::skeyutl),
     ("smime", cms::smime),
     ("speed", speed::main),
     ("spkac", spkac::main),
+    ("srp", srp::main),
     ("storeutl", store::main),
     ("ts", ts::main),
     ("verify", verify::main),
     ("version", info::version),
     ("x509", x509::main),
-];
-/// Those of the original that are missing here.
-const MISSING: [&str; 8] = [
-    "cmp",
-    "engine",
-    "errstr",
-    "fipsinstall",
-    "s_time",
-    "sess_id",
-    "skeyutl",
-    "srp",
 ];
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
@@ -170,7 +176,7 @@ fn run(args: &[OsString]) -> Result<()> {
     if name == "base64" || ciphers::is(name) {
         return enc::named(name, rest);
     }
-    if MISSING.contains(&name) || ["zlib", "brotli", "zstd"].contains(&name) {
+    if ["zlib", "brotli", "zstd"].contains(&name) {
         return fail(format!("{name}: This command is not built"));
     }
     let shown = String::from_utf8_lossy(&bu_tls::printable(name.as_bytes())).into_owned();

@@ -1,11 +1,13 @@
 //! `openssl s_client`: a client of TLS that shows what a server says about itself.
 //!
-//! It never shows the secrets of a session, nor its tickets.
+//! It never shows the secrets of a session, nor its tickets. -sess_out writes them to a file.
 use super::{
     args::{Any, Args, Asked, Flag, Form, Missing, Number, Rest, Row, SOURCES},
     fail, fault,
     files::Out,
-    keys, make, text,
+    keys, make,
+    session::Record,
+    text,
     tls::{self, Terms},
     trust::{self, Trust},
     Fault, Result,
@@ -15,7 +17,7 @@ use bu_sys::terminal::{poll_any, poll_inputs};
 use bu_tls::{
     names, printable,
     x509::{self, Purpose, View},
-    Client, Fault as Refusal, Reason, Settings, Trust as Trusts, Version,
+    Client, Fault as Refusal, Reason, Session, Settings, Trust as Trusts, Version, Watch,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -23,6 +25,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     os::fd::AsFd,
     rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -108,6 +111,21 @@ const OPTIONS: &[Row] = &[
         Flag,
         "take a connection that ends without a word as closed",
     ),
+    (
+        "sess_out",
+        Any("FILE"),
+        "write the session, with its secret, to this file",
+    ),
+    (
+        "sess_in",
+        Any("FILE"),
+        "go on with the session of this file, if the server does",
+    ),
+    (
+        "reconnect",
+        Flag,
+        "connect five more times, and go on with the session",
+    ),
     ("CRLform", Missing, ""),
     ("adv", Missing, ""),
     ("bind", Missing, ""),
@@ -126,10 +144,7 @@ const OPTIONS: &[Row] = &[
     ("proxy_pass", Missing, ""),
     ("proxy_user", Missing, ""),
     ("quic", Missing, ""),
-    ("reconnect", Missing, ""),
     ("requestCAfile", Missing, ""),
-    ("sess_in", Missing, ""),
-    ("sess_out", Missing, ""),
     ("srp_lateuser", Missing, ""),
     ("srp_moregroups", Missing, ""),
     ("srp_strength", Missing, ""),
@@ -190,7 +205,7 @@ impl Wire {
 }
 
 /// The host and the port of -connect and the like. A host that is an address can be in brackets.
-fn target(text: &str) -> Option<(String, String)> {
+pub fn target(text: &str) -> Option<(String, String)> {
     if let Some(rest) = text.strip_prefix('[') {
         let (host, rest) = rest.split_once(']')?;
         let port = match rest {
@@ -207,7 +222,7 @@ fn target(text: &str) -> Option<(String, String)> {
     }
 }
 /// A port by its number, or by the name of a service in /etc/services.
-fn port(text: &str) -> Option<u16> {
+pub fn port(text: &str) -> Option<u16> {
     if text.bytes().all(|b| b.is_ascii_digit()) {
         return text.parse().ok();
     }
@@ -236,20 +251,23 @@ fn is_name(host: &str) -> bool {
     labels().count() > 1 && labels().all(good) && host.parse::<std::net::IpAddr>().is_err()
 }
 
+pub fn addresses(name: &str, host: &str, number: u16, family: Family) -> Result<Vec<SocketAddr>> {
+    let found = bu_inet::endpoints_of(host.as_bytes(), number, family);
+    let mut found =
+        found.map_err(|e| fault(format!("{name}: {host}: {}", bu_inet::lookup_reason(&e))))?;
+    if found.iter().all(|own| own.ip().is_loopback()) {
+        found.sort_by_key(SocketAddr::is_ipv4);
+    }
+    Ok(found)
+}
 fn connected(own: &Args, host: &str, number: u16) -> Result<TcpStream> {
     let family = match (own.has("4"), own.has("6")) {
         (true, _) => Family::V4,
         (_, true) => Family::V6,
         _ => Family::Any,
     };
-    let found = bu_inet::endpoints_of(host.as_bytes(), number, family);
-    let mut found =
-        found.map_err(|e| fault(format!("s_client: {host}: {}", bu_inet::lookup_reason(&e))))?;
-    if found.iter().all(|own| own.ip().is_loopback()) {
-        found.sort_by_key(SocketAddr::is_ipv4);
-    }
     let mut last = None;
-    for address in found {
+    for address in addresses("s_client", host, number, family)? {
         match TcpStream::connect(address) {
             Ok(stream) => {
                 bu_sys::eprintln!("Connecting to {}", address.ip());
@@ -405,12 +423,21 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
 
     let brief = own.has("brief");
     let quiet = own.has("quiet");
-    let mut stream = connected(&own, &host, number)?;
     let broken = |e: io::Error| fault(format!("s_client: {}", why(&e)));
-    let mut greeting = None;
-    if let Some(protocol) = &protocol {
-        let name = own.text("name").unwrap_or("mail.example.com".into());
-        greeting = Some(upgrade(&mut stream, protocol, &name).map_err(broken)?);
+    let mut session = None;
+    if let Some(path) = own.value("sess_in") {
+        let record = Record::load(Some(path), None);
+        let record = record.map_err(|own| {
+            let path = path.to_string_lossy();
+            fault(format!(
+                "s_client: Can't open session file {path}\n{}",
+                own.text
+            ))
+        })?;
+        session = record.session();
+        if session.is_none() {
+            bu_sys::eprintln!("s_client: The session of the file is of no use here");
+        }
     }
     let name = match own.text("servername") {
         Some(own) => Some(own.into_owned()),
@@ -433,6 +460,8 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
     };
     let examine = |chain: &[Vec<u8>]| seen.examine(chain);
     let list: Vec<&[u8]> = protocols.iter().map(Vec::as_slice).collect();
+    let kept = Arc::new(Kept::default());
+    let watch: Arc<dyn Watch> = kept.clone();
     let settings = Settings {
         trust: Trusts::Shown(&examine),
         protocols: &list,
@@ -446,50 +475,108 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
         short: terms.level < 2,
         silent: name.is_none(),
         unnamed: true,
+        tickets: !own.has("no_ticket"),
+        watch: Some(&watch),
         ..Settings::default()
     };
-    let (read, written) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
-    let wire = Wire {
-        stream,
-        read: Rc::clone(&read),
-        written: Rc::clone(&written),
-        waiting: Vec::new(),
-        blocks: true,
-    };
-    let wanted = name.as_deref().unwrap_or(&host);
-    let client = Client::connect(wire, wanted.as_bytes(), &settings);
-    let report = Report {
-        own: &own,
-        seen: &seen,
-        moved: (read.get(), written.get()),
-        schemes: &terms.schemes,
-    };
     let mut out = Out::standard();
-    let client = match client {
-        Ok(client) => client,
-        Err(e) => {
-            if !brief && !quiet {
-                report.long(&mut out, None);
-            }
-            out.close()?;
-            return Err(broken(e));
+    let mut rounds = if own.has("reconnect") { 5 } else { 0 };
+    let mut first = true;
+    loop {
+        let mut stream = connected(&own, &host, number)?;
+        let mut greeting = None;
+        if let Some(protocol) = &protocol {
+            let name = own.text("name").unwrap_or("mail.example.com".into());
+            greeting = Some(upgrade(&mut stream, protocol, &name).map_err(broken)?);
         }
-    };
-    if brief {
-        report.brief(&client);
-    } else if !quiet {
-        report.long(&mut out, Some(&client));
+        let (read, written) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let wire = Wire {
+            stream,
+            read: Rc::clone(&read),
+            written: Rc::clone(&written),
+            waiting: Vec::new(),
+            blocks: true,
+        };
+        let wanted = name.as_deref().unwrap_or(&host);
+        let settings = Settings {
+            session: session.as_ref().map(|own| &own.0),
+            ..settings
+        };
+        let client = Client::connect(wire, wanted.as_bytes(), &settings);
+        let report = Report {
+            own: &own,
+            seen: &seen,
+            moved: (read.get(), written.get()),
+            schemes: &terms.schemes,
+        };
+        let client = match client {
+            Ok(client) => client,
+            Err(e) => {
+                if !brief && !quiet {
+                    report.long(&mut out, None);
+                }
+                out.close()?;
+                return Err(broken(e));
+            }
+        };
+        if let Some((_, code)) = session.as_ref().filter(|_| client.resumed()) {
+            seen.resume(*code, &client)?;
+        }
+        if brief {
+            report.brief(&client);
+        } else if !quiet && first {
+            report.long(&mut out, Some(&client));
+        } else if !quiet {
+            out.line("drop connection and then reconnect\nCONNECTED(00000003)");
+            report.agreement(&mut out, &client, false);
+        }
+        out.finished()?;
+        if let Some(last) = greeting {
+            let shown = printable(last.trim_ascii_end());
+            bu_sys::eprintln!("{}", String::from_utf8_lossy(&shown));
+        }
+        let code = seen.code.get();
+        if let Some(own) = client.session() {
+            kept.session(own.clone());
+        }
+        kept.save(&own, code)?;
+        if rounds == 0 {
+            return talk_on(&own, client, out, (&kept, code));
+        }
+        rounds -= 1;
+        first = false;
+        if let Some(own) = kept.last() {
+            session = Some((own, code));
+        }
     }
-    out.finished()?;
-    if let Some(last) = greeting {
-        let shown = printable(last.trim_ascii_end());
-        bu_sys::eprintln!("{}", String::from_utf8_lossy(&shown));
+}
+
+/// The last session that the server lets this client go on with, and whether no file has it yet.
+#[derive(Default)]
+struct Kept(Mutex<(Option<Session>, bool)>);
+impl Watch for Kept {
+    fn session(&self, session: Session) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = (Some(session), true);
     }
-    talk_on(&own, client, out)
+}
+impl Kept {
+    fn last(&self) -> Option<Session> {
+        let own = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        own.0.clone()
+    }
+    /// Write a new one to the file of -sess_out.
+    fn save(&self, own: &Args, code: u8) -> Result<()> {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_new = std::mem::take(&mut kept.1);
+        match (own.value("sess_out"), &kept.0) {
+            (Some(path), Some(session)) if is_new => Record::new(session, code).save(path),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Why it did not work, in words.
-fn why(e: &io::Error) -> String {
+pub fn why(e: &io::Error) -> String {
     match Refusal::of(e) {
         Some(Refusal::Untrusted(Reason::Path(_))) => "the certificate was refused".into(),
         Some(own) => own.to_string(),
@@ -524,6 +611,21 @@ impl Seen {
                 Err(Refusal::Untrusted(Reason::Path(code)).into())
             }
             _ => Ok(()),
+        }
+    }
+    /// Take what an earlier connection found, as the server shows no certificate now.
+    fn resume(&self, code: u8, client: &Client<Wire>) -> Result<()> {
+        if self.unnamed {
+            bu_sys::eprintln!("Can't use SSL_get_servername");
+        }
+        self.code.set(code);
+        *self.chain.borrow_mut() = client.certificates().to_vec();
+        match code != 0 && self.talk.stops {
+            true => fail(format!(
+                "s_client: the certificate was refused: {}",
+                x509::explain(code)
+            )),
+            false => Ok(()),
         }
     }
 }
@@ -595,7 +697,7 @@ impl Report<'_> {
         } else {
             out.push("No peer certificate or raw public key".into());
         }
-        out.extend(tls::exchange(client.numbers().1, client.field()));
+        out.extend(exchange(client));
         bu_sys::eprintln!("{}", out.join("\n"));
     }
     fn long(&self, out: &mut Out, client: Option<&Client<Wire>>) {
@@ -604,7 +706,8 @@ impl Report<'_> {
         // The descriptor is that of this process, which means nothing to a reader.
         out.line("CONNECTED(00000003)\n---");
         let chain = self.seen.chain.borrow();
-        if !chain.is_empty() {
+        let resumed = client.is_some_and(|own| own.resumed());
+        if !chain.is_empty() && !resumed {
             out.line("Certificate chain");
             for (at, raw) in chain.iter().enumerate() {
                 let Some(own) = View::read(raw) else {
@@ -630,7 +733,7 @@ impl Report<'_> {
         match chain.first().filter(|_| client.is_some()) {
             Some(raw) => {
                 out.line("Server certificate");
-                if !shows {
+                if !shows || resumed {
                     keys::put(out, false, "CERTIFICATE", raw);
                 }
                 if let Some(own) = View::read(raw) {
@@ -658,15 +761,14 @@ impl Report<'_> {
             self.asked(client, true)
                 .iter()
                 .for_each(|own| out.line(own));
-            let (scheme, group) = client.numbers();
-            if let Some(scheme) = scheme {
+            if let Some(scheme) = client.numbers().0 {
                 let (hash, name) = tls::signature(scheme);
                 if let Some(hash) = hash {
                     out.line(format!("Peer signing digest: {hash}"));
                 }
                 out.line(format!("Peer signature type: {name}"));
             }
-            if let Some(own) = tls::exchange(group, client.field()) {
+            if let Some(own) = exchange(client) {
                 out.line(own);
             }
         }
@@ -675,15 +777,21 @@ impl Report<'_> {
         out.line(format!(
             "SSL handshake has read {read} bytes and written {written} bytes"
         ));
-        out.line(self.verification());
-        out.line("---");
         let Some(client) = client else {
+            out.line(self.verification());
+            out.line("---");
             out.line("New, (NONE), Cipher is (NONE)");
             out.line("No ALPN negotiated");
             out.line(self.code("Verify return code"));
             out.line("---");
             return;
         };
+        self.agreement(out, client, true);
+    }
+    /// What the two sides agreed on, `whole` with the key of the certificate.
+    fn agreement(&self, out: &mut Out, client: &Client<Wire>, whole: bool) {
+        out.line(self.verification());
+        out.line("---");
         let (version, suite) = (client.version(), client.agreed().0);
         let modern = version == Version::Tls13;
         let shown = tls::version(version);
@@ -694,10 +802,13 @@ impl Report<'_> {
             .map_or(0, |row| row.2);
         let first = names::about(id).map_or(shown, |own| own.version);
         out.line(format!(
-            "New, {first}, Cipher is {suite}\nProtocol: {shown}"
+            "{}, {first}, Cipher is {suite}\nProtocol: {shown}",
+            if client.resumed() { "Reused" } else { "New" }
         ));
-        let bits = tls::key(&client.public_key()).1;
-        out.line(format!("Server public key is {bits} bit"));
+        if whole {
+            let bits = tls::key(&client.public_key()).1;
+            out.line(format!("Server public key is {bits} bit"));
+        }
         out.line(match modern {
             true => "This TLS version forbids renegotiation.",
             false => "Secure Renegotiation IS supported",
@@ -719,7 +830,9 @@ impl Report<'_> {
                 "SSL-Session:\n    Protocol  : {shown}\n    Cipher    : {suite}"
             ));
             out.line(format!("    Session-ID: {}", text::capitals(id, "")));
-            out.line(format!("    Start Time: {}", make::now()));
+            let age = client.session().map_or(0, |own| own.saved().age.as_secs());
+            let start = make::now().saturating_sub_unsigned(age);
+            out.line(format!("    Start Time: {start}"));
             out.line(self.code("    Verify return code"));
             let extended = if extended { "yes" } else { "no" };
             out.line(format!("    Extended master secret: {extended}"));
@@ -730,6 +843,12 @@ impl Report<'_> {
         let code = self.seen.code.get();
         format!("{title}: {code} ({})", tls::verdict(code))
     }
+}
+/// The line about the key exchange. A session of TLS 1.2 that goes on has none.
+fn exchange(client: &Client<Wire>) -> Option<String> {
+    let is_new = !client.resumed() || client.version() == Version::Tls13;
+    let own = tls::exchange(client.numbers().1, client.field());
+    own.filter(|_| is_new)
 }
 /// The kinds of certificates by their numbers in RFC 5246 section 7.4.4 and RFC 8422 section 5.5.
 fn kinds(list: &[u8]) -> String {
@@ -750,7 +869,12 @@ fn kinds(list: &[u8]) -> String {
 /// The most that waits for a server that does not read, before this side stops reading its input.
 const ROOM: usize = 1 << 16;
 /// Pass on what comes from both sides until one of them ends.
-fn talk_on(own: &Args, mut client: Client<Wire>, mut out: Out) -> Result<()> {
+fn talk_on(
+    own: &Args,
+    mut client: Client<Wire>,
+    mut out: Out,
+    (kept, code): (&Kept, u8),
+) -> Result<()> {
     let stays = (own.has("quiet") || own.has("ign_eof")) && !own.has("no_ign_eof");
     let commands = !(own.has("quiet") || own.has("ign_eof") || own.has("nocommands"));
     let modern = client.version() == Version::Tls13;
@@ -766,7 +890,10 @@ fn talk_on(own: &Args, mut client: Client<Wire>, mut out: Out) -> Result<()> {
     loop {
         // Whatever is there of the server goes first.
         loop {
-            match client.read(&mut buffer) {
+            let read = client.read(&mut buffer);
+            // A ticket can come at any time.
+            kept.save(own, code)?;
+            match read {
                 Ok(0) => {
                     if !own.has("brief") && !own.has("quiet") {
                         out.line("closed");

@@ -669,7 +669,7 @@ MEANT = {
     **{f"netgroups, {user} -:@{name}:ALL set tty {tty};": ("with a file that is damaged or cannot be read, a rule that refuses holds", "m=6") for user, name, tty in (("bob", "people", "damaged"), ("bob", "more", "damaged"), ("ann", "people", "lder"))},
     "loginuid require_auditd": "refused before the number is set",
     "faillock success clears": "each refusal has its line in the log at once",
-    **{name: "not here yet, and so unknown" for name in ("canonicalize_user", "issue", "setquota")},
+    **{name: "not here yet, and so unknown" for name in ("canonicalize_user", "issue")},
 }
 
 FILE = "/etc/pam.d/t"
