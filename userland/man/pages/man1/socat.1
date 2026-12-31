@@ -121,10 +121,18 @@ for none, and
 for lines that neither the screen nor the history shall have: those whose prompt
 matches this extended regular expression
 .RB ( regex (7)).
-With it, a line that was typed or pasted ahead waits until the other side has been
-quiet for half a second, or for a tenth after a prompt. A line that starts before
-the other side has said anything is not in the history, as nobody knows what it
-answers.
+With it, what comes while a line is typed shows at once, above the line, and four
+rules hold.
+After a prompt that matches, the line is not shown, and is not in the history. If
+such a prompt comes while a line is typed, that line is taken as the secret, and
+leaves the screen.
+After any other prompt, the line is shown, and is in the history.
+Without a prompt, the line is shown, but is not in the history.
+A line that was typed or pasted ahead is sent as it is, but is not shown, and is
+not in the history, as nobody knows what it answers. That is a line whose first
+key came before the other side had said anything, or no later than a twentieth of a
+second after the line before it. If the other side echoes what it gets, its echo
+still shows.
 .TP
 .B PTY
 Make a pseudo-terminal. Options:
@@ -174,8 +182,8 @@ time of
 .BR rcvtimeo ,
 where 0 is no limit. The end of the data is said three times, unless the other
 side answers. A listener whose client has said nothing after the greeting stays
-for up to two minutes after the end, since the client may still ask for the last
-packet of the greeting.
+until two minutes after the greeting, since the client may still ask for its last
+packet. Nothing that the client sends makes that longer.
 .TP
 .BR IP-SENDTO:\fIhost\fR:\fIprotocol\fR ", " IP-DATAGRAM ", " IP-RECVFROM:\fIprotocol\fR ", " IP-RECV
 Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and
@@ -238,6 +246,12 @@ have room for the longest message of the queue (see
 with a smaller one, socat fails, and the message stays in the queue. When
 .B readbytes
 ends inside of a message, the rest of that message is lost, and a warning says so.
+What goes into a full queue waits for room, and so does the empty message that
+.B shut-null
+sends at the end. When the reader of the queue is gone, socat therefore waits
+without an end, unless
+.B \-T
+says for how long.
 With
 .BR fork ,
 POSIXMQ-RECV starts a process for each message. Options:

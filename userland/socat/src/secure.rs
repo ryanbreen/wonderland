@@ -16,6 +16,7 @@ use bu_tls::{
     Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version,
 };
 use std::{
+    cell::Cell,
     fs::File,
     io::{self, ErrorKind, Read, Write},
     net::{Shutdown, SocketAddr, TcpStream, UdpSocket},
@@ -60,15 +61,31 @@ fn wait(socket: BorrowedFd<'_>, read: bool, limit: Option<Duration>) -> io::Resu
 }
 
 /// A UDP socket with a peer.
-struct Udp(UdpSocket, SocketAddr);
+struct Udp {
+    socket: UdpSocket,
+    peer: SocketAddr,
+    /// Whether this side has said its end. The peer may then be gone, which is no error, and what
+    /// it sent before that can still wait here.
+    is_done: Cell<bool>,
+    is_gone: Cell<bool>,
+}
+impl Udp {
+    /// Whether an error only says that the peer is gone.
+    fn is_farewell(&self, e: &io::Error) -> bool {
+        let is_one = self.is_done.get() && e.kind() == ErrorKind::ConnectionRefused;
+        self.is_gone.set(self.is_gone.get() || is_one);
+        is_one
+    }
+}
 impl Carrier for Udp {
     fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
         loop {
-            match self.0.send(datagram) {
+            match self.socket.send(datagram) {
                 Ok(_) => return Ok(()),
+                Err(e) if self.is_farewell(&e) => return Ok(()),
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    wait(self.0.as_fd(), false, None)?;
+                    wait(self.socket.as_fd(), false, None)?;
                 }
                 Err(e) => return Err(e),
             }
@@ -76,13 +93,16 @@ impl Carrier for Udp {
     }
     fn receive(&mut self, buffer: &mut [u8], limit: Option<Duration>) -> io::Result<usize> {
         loop {
-            match self.0.recv_from(buffer) {
-                Ok((size, from)) if from == self.1 => return Ok(size),
+            match self.socket.recv_from(buffer) {
+                Ok((size, from)) if from == self.peer => return Ok(size),
                 // It came before the socket had a peer.
                 Ok(_) => {}
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::Interrupted || self.is_farewell(&e) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    if limit == Some(Duration::ZERO) || !wait(self.0.as_fd(), true, limit)? {
+                    if self.is_gone.get() {
+                        return Err(ErrorKind::ConnectionRefused.into());
+                    }
+                    if limit == Some(Duration::ZERO) || !wait(self.socket.as_fd(), true, limit)? {
                         return Err(e);
                     }
                 }
@@ -203,7 +223,7 @@ impl Wire {
     fn socket(&self) -> io::Result<OwnedFd> {
         match self {
             Self::Tcp(own) => own.stream.as_fd().try_clone_to_owned(),
-            Self::Datagrams { stream, .. } => stream.get_ref().0.as_fd().try_clone_to_owned(),
+            Self::Datagrams { stream, .. } => stream.get_ref().socket.as_fd().try_clone_to_owned(),
         }
     }
     fn push(&mut self) -> io::Result<()> {
@@ -362,6 +382,11 @@ impl Secure {
             Side::Client(own) => own.read(buffer),
             Side::Server(own) => own.read(buffer),
         };
+        let result = match result {
+            // The peer is gone, and all that it sent has been read.
+            Err(e) if self.ordinary && e.kind() == ErrorKind::ConnectionRefused => Ok(0),
+            result => result,
+        };
         self.more = matches!(result, Ok(1..));
         self.broken |= result.as_ref().is_err_and(|e| e.kind() == ErrorKind::UnexpectedEof);
         // An answer of TLS itself can wait now.
@@ -421,6 +446,7 @@ impl Secure {
         match wire {
             Wire::Tcp(own) if !ordinary => drop(own.stream.shutdown(Shutdown::Write)),
             Wire::Datagrams { stream, .. } if ordinary => {
+                stream.get_ref().is_done.set(true);
                 self.asks = !stream.is_over();
                 // Once a server has said its end, its listener can be what gets this, for which it
                 // would be from somebody new.
@@ -447,6 +473,11 @@ impl Secure {
             let _ = stream.end_again();
             again = (times > 1).then(|| (due.max(now) + APART, times - 1));
         }
+        if stream.get_ref().is_gone.get() {
+            // Whoever reads learns that from an empty socket, which wakes nobody.
+            (self.again, self.more) = (None, true);
+            return None;
+        }
         self.again = again;
         let step = again.map(|(due, _)| due.saturating_duration_since(now));
         [step, owes].into_iter().flatten().min()
@@ -456,8 +487,11 @@ impl Secure {
     pub fn attend(&mut self) -> io::Result<()> {
         let is_said = self.finished && self.ordinary;
         if let Wire::Datagrams { stream, .. } = self.wire() {
-            if stream.attend()? && is_said {
-                self.again = Some((Instant::now(), 1 + AGAIN));
+            match stream.attend() {
+                Ok(true) if is_said => self.again = Some((Instant::now(), 1 + AGAIN)),
+                Err(e) if !is_said || e.kind() != ErrorKind::ConnectionRefused => return Err(e),
+                // A peer that is gone lacks nothing.
+                _ => {}
             }
         }
         Ok(())
@@ -707,7 +741,12 @@ impl Terms {
     /// A socket that has this peer, for DTLS.
     fn carrier(socket: UdpSocket, peer: SocketAddr) -> io::Result<Udp> {
         socket.set_nonblocking(true)?;
-        Ok(Udp(socket, peer))
+        Ok(Udp {
+            socket,
+            peer,
+            is_done: Cell::new(false),
+            is_gone: Cell::new(false),
+        })
     }
     /// Begin DTLS with HOST.
     pub fn connect_datagrams(
@@ -984,6 +1023,30 @@ mod tests {
         assert!(version(b"DTLS1.2", false, false).is_err());
         assert_eq!(version(b"DTLS1.2", false, true).unwrap(), Version::Tls12);
         assert!(version(b"DTLS1.3", false, true).is_err());
+    }
+
+    /// A peer that is gone after the end takes nothing back that it has sent.
+    #[test]
+    fn what_a_peer_sent_before_it_left() {
+        let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+        far.connect(near.local_addr().unwrap()).unwrap();
+        near.connect(far.local_addr().unwrap()).unwrap();
+        let mut near = Terms::carrier(near, far.local_addr().unwrap()).unwrap();
+        for own in [b"one", b"two"] {
+            far.send(own).unwrap();
+        }
+        drop(far);
+        near.is_done.set(true);
+        // The first one brings the error back, which the second one or the next read gets.
+        for text in [b"one", b"two"] {
+            near.send(b"end").unwrap();
+            let mut buffer = [0; 9];
+            assert_eq!(near.receive(&mut buffer, Some(Duration::ZERO)).unwrap(), 3);
+            assert_eq!(&buffer[..3], text);
+        }
+        let last = near.receive(&mut [0; 9], Some(Duration::ZERO)).unwrap_err();
+        assert_eq!(last.kind(), ErrorKind::ConnectionRefused);
     }
 
     /// What a stranger sends in place of TLS ends in an error, and in nothing else.

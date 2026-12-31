@@ -362,15 +362,27 @@ fn a_server_that_only_sends() {
     assert_eq!(owes(), None);
     assert!(talk.echo.borrow().open.as_ref().unwrap().0.is_over());
 
-    // A client that is never heard of again does not hold it for good.
-    let talk = Talk::new(site(), 1, Weather::default());
-    talk.echo.borrow_mut().only_sends = Some(b"text");
-    let _client = talk.connect(&settings()).unwrap();
-    let echo = talk.echo.borrow();
-    let stream = &echo.open.as_ref().unwrap().0;
-    assert!(stream.owes().is_some());
-    talk.net.borrow_mut().now += LINGER;
-    assert_eq!(stream.owes(), None);
+    // A client that is never heard of again does not hold it for good, and neither does one that
+    // asks again and again.
+    for asks in [false, true] {
+        let talk = Talk::new(site(), 1, Weather::default());
+        talk.echo.borrow_mut().only_sends = Some(b"text");
+        let mut client = talk.connect(&settings()).unwrap();
+        let end = talk.net.borrow().now + LINGER;
+        let mut echo = talk.echo.borrow_mut();
+        let stream = &mut echo.open.as_mut().unwrap().0;
+        assert!(stream.owes().is_some());
+        for _ in 0..if asks { LINGER.as_secs() } else { 0 } {
+            assert!(talk.net.borrow().now < end && stream.owes().is_some());
+            for own in client.get_mut().layer.transmit().unwrap() {
+                talk.net.borrow_mut().send(true, &own);
+            }
+            talk.net.borrow_mut().now += Duration::from_secs(1);
+            assert_eq!(stream.attend().unwrap(), stream.owes().is_some());
+        }
+        talk.net.borrow_mut().now = end;
+        assert_eq!(stream.owes(), None);
+    }
 }
 
 /// Whoever heard a connection cannot make its data count again.

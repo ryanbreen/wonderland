@@ -1,7 +1,7 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
 use super::{
-    any::Sieve, log::*, options::Options, readline::Typing, secure::Secure, socket::Guard,
+    any::Sieve, log::*, options::Options, readline::{Other, Typing}, secure::Secure, socket::Guard,
 };
 use bu_inet::Cidr;
 use bu_sys::{
@@ -338,12 +338,22 @@ impl Reader {
         }
         Ok(if n == 0 { Input::End } else { Input::Data(n) })
     }
-    /// For how long the next line of a terminal has to wait, so that what the other side says
-    /// comes first.
-    pub fn holds(&self) -> Option<Duration> {
+    /// Do what `Typing::look` does.
+    pub fn look(&self) -> Option<Duration> {
         match &self.way {
-            Way::Typed(_, own) => own.borrow().holds(),
+            Way::Typed(_, own) => own.borrow_mut().look(),
             _ => None,
+        }
+    }
+    /// Let whoever types here hear what OTHER says.
+    pub fn watch(&self, other: Option<&Self>) {
+        if let Way::Typed(_, own) = &self.way {
+            own.borrow_mut().watch(other.and_then(|other| {
+                Some(Other {
+                    fd: other.way.fd().try_clone_to_owned().ok()?,
+                    is_ready: other.ready(),
+                })
+            }));
         }
     }
     /// Whether what the other side says decides how this is read.
@@ -459,6 +469,7 @@ impl Writer {
                 Ok(data.len())
             }
             Some(Way::Typed(file, own)) => {
+                own.borrow_mut().hear();
                 let size = file.write(&data[..data.len().min(512)])?;
                 own.borrow_mut().show(&data[..size]);
                 Ok(size)

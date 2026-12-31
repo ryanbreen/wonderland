@@ -506,12 +506,15 @@ class Relay(unittest.TestCase):
             code, out, lines = read(kind, ",readbytes=6")
             self.assertEqual((code, out), (0, b"longer"))
             self.assertIn("the rest of that is lost", lines[0])
-        # The end has to wait for room as the data does.
+        # The end has to wait for room as the data does, unless -T says for how long.
         data = os.urandom(81920)
         with tempfile.NamedTemporaryFile(dir=".") as file:
             file.write(data)
             file.flush()
-            proc = self.server("-u", f"OPEN:{file.name}", f"POSIXMQ-SEND:{name},shut-null")
+            args = ["-u", f"OPEN:{file.name}", f"POSIXMQ-SEND:{name},shut-null"]
+            self.assertEqual(run("-T0.5", *args), (0, b"", []))
+            self.assertEqual(run("-u", "-T0.3", f"POSIXMQ-READ:{name}", "-"), (0, data, []))
+            proc = self.server(*args)
             with self.assertRaises(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.5)
             self.assertEqual(run("-u", f"POSIXMQ-READ:{name}", "-"), (0, data, []))
@@ -632,6 +635,42 @@ class Relay(unittest.TestCase):
                 self.assertEqual([proc.poll() for proc in procs], [0, 0])
                 self.assertEqual(lost, {20, 21} if serves else {21})
                 self.assertEqual(procs[serves].stdout.read(), file.read_bytes())
+
+    def test_dtls_with_a_slow_reader(self):
+        # The other side says its end and is gone before all of its data has been read here, where
+        # this side still says its own end again.
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            file = Path(work) / "data"
+            file.write_bytes(os.urandom(150_000))
+            server, client, near, far = self.path("")
+            far.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1_000_000)
+            self.server("-t5", server, f"SYSTEM:cat >/dev/null; cat {file}")
+            time.sleep(0.3)
+            proc = subprocess.Popen(
+                [SOCAT, "-t5", "-", client + ",rcvbuf=1000000"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            self.addCleanup(proc.communicate)
+            self.addCleanup(proc.kill)
+            peer, has_ended, limit = None, False, time.monotonic() + 5
+            while not has_ended and time.monotonic() < limit:
+                for source in select.select([near, far], [], [], 0.05)[0]:
+                    data, sender = source.recvfrom(65536)
+                    if source is near:
+                        peer = sender
+                        far.send(data)
+                    else:
+                        near.sendto(data, peer)
+                        # An alert.
+                        has_ended = data[0] == 21
+            near.close()
+            got = b""
+            while part := os.read(proc.stdout.fileno(), 4000):
+                got += part
+                time.sleep(0.01)
+            self.assertEqual((proc.wait(timeout=5), proc.stderr.read()), (0, b""))
+            self.assertEqual(len(got), 150_000)
+            self.assertEqual(got, file.read_bytes())
 
     def test_a_greeting_that_stops(self):
         server, client, near, far = self.path(",rcvtimeo=1")
@@ -909,6 +948,8 @@ class Relay(unittest.TestCase):
             self.assertNotIn(b"secre", until(b"of has "))
             until(b"secreT")
             until(b"> ")
+            # What comes sooner was typed ahead.
+            time.sleep(0.2)
             # The line before the last one, and more at its end.
             os.write(own, b"\x1b[A\x1b[A and after\r")
             until(b"(before and after)")
@@ -926,7 +967,7 @@ class Relay(unittest.TestCase):
 
     def test_a_secret_that_is_pasted_ahead(self):
         script = (
-            'printf "name: "; read a; sleep 0.3; printf "Password: "; read b; sleep 0.1; '
+            'sleep 0.5; printf "name: "; read a; sleep 0.3; printf "Password: "; read b; sleep 0.1; '
             'printf "$a has $b\\n> "; read c; echo "($c)"; printf "more: "; read d'
         )
         plain = b"of\rsecret\rlast\r"
@@ -944,7 +985,7 @@ class Relay(unittest.TestCase):
                 )
                 self.addCleanup(proc.wait)
                 self.addCleanup(proc.kill)
-                seen, limit = b"", time.monotonic() + 8
+                seen, kept, limit = b"", "", time.monotonic() + 8
                 if not waits:
                     # The terminal must not show it itself.
                     while termios.tcgetattr(far)[3] & termios.ECHO and time.monotonic() < limit:
@@ -955,12 +996,113 @@ class Relay(unittest.TestCase):
                         seen += os.read(own, 999)
                     if waits and b"name: " in seen:
                         os.write(own, paste)
-                        waits = False
+                        waits, kept = False, "of\n"
                 self.assertIn(b"of has secret", seen)
                 self.assertIn(b"(last)", seen)
                 self.assertNotIn(b"secret", seen.split(b"of has ")[0])
-                self.assertEqual(history.read_text(), "of\nlast\n")
+                self.assertNotIn(b"last", seen.split(b"(last)")[0])
+                # Only the line at the prompt was not ahead of anything.
+                self.assertEqual(history.read_text() if history.exists() else "", kept)
                 os.close(far)
+
+    @contextlib.contextmanager
+    def typist(self, script, options="", kept="", init=""):
+        """Someone at a terminal, with the functions that type and that wait for some output. KEPT is
+        what the history has at the end."""
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            history = Path(work) / "history"
+            history.write_text("before\n")
+            (Path(work) / "program").write_text(script)
+            (Path(work) / "init").write_text(init)
+            own, far = os.openpty()
+            self.addCleanup(os.close, own)
+            proc = subprocess.Popen(
+                [SOCAT, f"READLINE,history={history},noecho=^Pass",
+                 f"EXEC:sh {work}/program{options}"],
+                stdin=far, stdout=far, stderr=far,
+                env={**os.environ, "TERM": "xterm", "INPUTRC": f"{work}/init"},
+            )
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            os.close(far)
+            seen = b""
+
+            def until(wanted):
+                nonlocal seen
+                limit = time.monotonic() + 8
+                at = 0
+                while (end := seen.find(wanted, max(0, at - len(wanted)))) < 0:
+                    if not select.select([own], [], [], max(0, limit - time.monotonic()))[0]:
+                        self.fail(f"no {wanted} in {seen[-999:]}")
+                    at = len(seen)
+                    seen += os.read(own, 9999)
+                part, seen = seen[:end], seen[end + len(wanted):]
+                return part
+
+            def write(text):
+                # What comes sooner was typed ahead.
+                time.sleep(0.2)
+                os.write(own, text)
+
+            yield write, until
+            self.assertEqual(history.read_text(), "before\n" + kept)
+
+    def test_a_secret_behind_an_echo(self):
+        script = 'printf "$ "; read a; sleep 1; printf "Password: "; read b; echo "($b)"; sleep 5'
+        with self.typist(script, ",pty", "ssh\n") as (write, until):
+            until(b"$ ")
+            write(b"ssh\rsecret\r")
+            # The other terminal shows both, as it knows of no secret yet, and nobody else does.
+            seen = until(b"(secret)")
+            self.assertEqual(seen.count(b"secret"), 1, seen)
+
+    def test_a_secret_whose_prompt_is_late(self):
+        script = (
+            'printf "name: "; read a; echo Checking...; sleep 2; printf "Password: "; read b; '
+            'echo "($b)"; sleep 5'
+        )
+        with self.typist(script, kept="of\n") as (write, until):
+            until(b"name: ")
+            write(b"of\rsecret\r")
+            self.assertNotIn(b"secret", until(b"(secret)"))
+        # Typed only after a while, a line shows, but only until the prompt is there.
+        with self.typist(script, kept="of\n") as (write, until):
+            until(b"name: ")
+            write(b"of\r")
+            until(b"Checking...")
+            write(b"sec")
+            until(b"sec")
+            self.assertIn(b"\x1b[J", until(b"Password: "))
+            write(b"ret\r")
+            self.assertNotIn(b"ret", until(b"(secret)"))
+
+    def test_typing_beside_a_talker(self):
+        for pause in ("sleep 0.05", ":"):
+            script = f'while {pause}; do echo log; done & read a; kill $!; echo "($a)"; sleep 5'
+            with self.subTest(pause=pause), self.typist(script) as (write, until):
+                until(b"log")
+                for key in (b"s", b"t", b"o", b"p"):
+                    write(key)
+                # It shows, and as it answers no prompt, no history gets it.
+                until(b"stop")
+                write(b"\r")
+                until(b"(stop)")
+
+    def test_a_full_history(self):
+        script = (
+            'printf "> "; read a; echo "($a)"; read b; echo "($b)"; printf "> "; read c; '
+            'echo "($c)"; sleep 5'
+        )
+        init = "set history-size 1\n"
+        with self.typist(script, kept="one\ntwo\n", init=init) as (write, until):
+            until(b"> ")
+            write(b"one\r")
+            until(b"(one)")
+            write(b"blind\r")
+            until(b"(blind)")
+            until(b"> ")
+            write(b"\x1b[Atwo\r")
+            until(b"(two)")
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

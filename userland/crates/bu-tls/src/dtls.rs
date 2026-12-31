@@ -39,7 +39,7 @@ const TRIES: u8 = 8;
 /// A flight goes out again at most this often because the peer repeats its own.
 const PAUSE: Duration = Duration::from_millis(100);
 /// How long the peer can still ask for the last flight again: twice the longest time between two
-/// repetitions (section 4.2.4).
+/// repetitions (section 4.2.4). Nothing that it sends makes this longer.
 const LINGER: Duration = LAST.saturating_mul(2);
 /// The most datagrams that `Stream::attend` takes at once.
 const TURN: usize = 64;
@@ -656,7 +656,6 @@ impl Layer {
             if ahead >= 1 << 15 {
                 // The peer repeats the end of its flight, so it did not get this side's.
                 if self.answers == Some(piece.number) && self.is_again(now) {
-                    self.lacks = self.lacks.map(|_| now + LINGER);
                     out.extend(self.transmit()?);
                 }
                 continue;
@@ -836,7 +835,7 @@ impl<C: Carrier> Stream<C> {
         self.layer.is_over
     }
     /// Take what came in place of a reader, without a wait, and forget the data. Tells whether the
-    /// end of the handshake went out again.
+    /// end of the handshake went out again to a peer that may still lack it.
     pub fn attend(&mut self) -> io::Result<bool> {
         let mut has_repeated = false;
         let ready = self.layer.resume(self.carrier.now())?;
@@ -854,7 +853,7 @@ impl<C: Carrier> Stream<C> {
                 Err(e) => return Err(e),
             }
         }
-        Ok(has_repeated)
+        Ok(has_repeated && self.owes().is_some())
     }
     /// Say once more that no more data follows. Nothing else repeats an alert that got lost.
     pub fn end_again(&mut self) -> io::Result<()> {

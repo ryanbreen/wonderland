@@ -206,6 +206,7 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
     let mut buf = vec![0; ctx.block];
     let mut last = Instant::now();
     let mut asked = ctx.asked();
+    let mut has_yielded = false;
     loop {
         ctx.check()?;
         if ctx.asked() != asked {
@@ -280,6 +281,9 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
             let Some(lane) = lane.as_ref().filter(|l| open(l)) else {
                 continue;
             };
+            if let Some(left) = lane.reader.look().filter(|_| !lane.pending()) {
+                wait = wait.min(left);
+            }
             if lane.pending() {
                 let Some(way) = &lane.writer.way else {
                     continue;
@@ -288,8 +292,6 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 fds.push(Ready::new(way.fd(), false, true));
             } else if lane.reader.listens() && lanes[1 - at].as_ref().is_some_and(Lane::pending) {
                 // What waits to be shown can be the prompt for a secret.
-            } else if let Some(left) = lane.reader.holds() {
-                wait = wait.min(left);
             } else if lane.reader.ready() {
                 ready[at] = true;
             } else if let Some(rest) = lane.rest.filter(|&rest| rest > now) {
@@ -316,10 +318,18 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 let failed = |e| fail(format!("read({}): {}", number(&lane.writer), bu_inet::reason(&e)));
                 lane.writer.attend().map_err(failed)?;
             }
-            // The other side says something first.
-            ready[at] &= !(ready[1 - at] && lanes[at].as_ref().is_some_and(|l| l.reader.listens()));
+            if ready == [true; 2] && lanes[at].as_ref().is_some_and(|l| l.reader.listens()) {
+                // The other side says something first, but keeps nobody from typing.
+                has_yielded = !has_yielded;
+                ready[if has_yielded { at } else { 1 - at }] = false;
+            }
         }
         for at in 0..2 {
+            if let Some(lane) = lanes[at].as_ref().filter(|l| ready[at] && l.reader.listens()) {
+                let other = lanes[1 - at].as_ref();
+                let other = other.filter(|l| !l.ended && !l.pending() && l.rest.is_none());
+                lane.reader.watch(other.map(|l| &l.reader));
+            }
             let Some(lane) = lanes[at].as_mut().filter(|_| ready[at]) else {
                 continue;
             };
