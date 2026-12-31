@@ -4005,6 +4005,7 @@ name = "localectl"
 version = "0.1.0"
 dependencies = [
  "bu-dbus",
+ "bu-keyboard",
  "bu-nls",
  "bu-opt",
  "bu-page",

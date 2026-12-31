@@ -1,5 +1,5 @@
 //! hostnamectl over D-Bus, by org.freedesktop.hostname1(5), where systemd runs.
-use crate::{good, layout};
+use crate::{good, layout, sign, simple, NAMES};
 use bu_dbus::{Error, Link, Object, Properties, Value};
 use bu_opt::{Arg, Spec};
 use bu_service::{length, safe, Program};
@@ -79,17 +79,6 @@ const MANAGER: Object = Object {
     interface: "org.freedesktop.systemd1.Manager",
 };
 const DAY: u64 = 86_400_000_000;
-
-/// What can be set, with its name in messages and the last part of its method.
-const NAMES: [(&str, &str); 7] = [
-    ("static hostname", "StaticHostname"),
-    ("transient hostname", "Hostname"),
-    ("pretty hostname", "PrettyHostname"),
-    ("icon", "IconName"),
-    ("chassis", "Chassis"),
-    ("deployment", "Deployment"),
-    ("location", "Location"),
-];
 
 fn wrong<T>(text: impl AsRef<str>) -> Result<T, ExitCode> {
     bu_sys::eprintln!("{}", text.as_ref());
@@ -177,25 +166,6 @@ fn set(link: &mut Link, which: usize, value: &str) -> Result<(), ExitCode> {
     }
 }
 
-/// What is left of a name for people that the kernel takes as the name of a host.
-fn simple(name: &str) -> String {
-    let mut kept = String::new();
-    for c in name.chars() {
-        let mark = c == '-' || c == '.';
-        let taken = if mark {
-            // No label is empty, and none begins with a hyphen.
-            !kept.is_empty() && !(kept.ends_with('.') || (c == '.' && kept.ends_with('-')))
-        } else {
-            c.is_ascii_alphanumeric()
-        };
-        if taken && kept.len() < 64 {
-            kept.push(c);
-        }
-    }
-    kept.truncate(kept.trim_end_matches(['-', '.']).len());
-    kept
-}
-
 /// Set the names that were asked for, or all of them.
 fn rename(link: &mut Link, name: &str, asked: [bool; 3]) -> Result<(), ExitCode> {
     let all = !asked.contains(&true);
@@ -241,21 +211,6 @@ fn describe(link: &mut Link, wide: bool) -> Result<(), ExitCode> {
             show(&(layout(text, wide).chars().map(clean).collect::<String>() + "\n"))
         }
         Err(e) => wrong(format!("Could not parse JSON: {}", safe(&e))),
-    }
-}
-
-/// The sign of a kind of machine.
-fn sign(chassis: &str) -> &'static str {
-    match chassis {
-        "desktop" => " \u{1f5a5}\u{fe0f}",
-        "laptop" => " \u{1f4bb}",
-        "server" => " \u{1f5b3}",
-        "tablet" => " \u{5177}",
-        "handset" => " \u{1f57b}",
-        "watch" => " \u{231a}",
-        "vm" => " \u{1f5b4}",
-        "container" => " \u{2610}",
-        _ => "",
     }
 }
 
@@ -433,32 +388,6 @@ mod tests {
             bu_opt::unlisted(PROGRAM.options, HELP),
             Vec::<String>::new()
         );
-    }
-
-    #[test]
-    fn a_name_for_people_becomes_one_for_the_kernel() {
-        for (name, kept) in [
-            ("My Box", "MyBox"),
-            ("Lennart's PC", "LennartsPC"),
-            ("bad_name!", "badname"),
-            ("a..b", "a.b"),
-            ("-lab-", "lab"),
-            (".a.", "a"),
-            ("\u{e9}t\u{e9}", "t"),
-            ("web-1.example.org", "web-1.example.org"),
-            ("", ""),
-        ] {
-            assert_eq!(simple(name), kept, "{name}");
-        }
-        assert_eq!(simple(&"a".repeat(99)).len(), 64);
-        for a in ["-", ".", "a", " "] {
-            for b in ["-", ".", "a", "--", "-.", ".-"] {
-                for c in ["-", ".", "a", "_"] {
-                    let name = simple(&[a, b, c, a, b].concat());
-                    assert!(name.is_empty() || good(&name), "{name}");
-                }
-            }
-        }
     }
 
     #[test]

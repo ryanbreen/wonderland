@@ -1,14 +1,16 @@
 //! timedatectl(1) over the clock, the time zone, and the time client of Breenix.
 #![forbid(unsafe_code)]
+mod client;
 mod systemd;
 use bu_opt::{Arg, Spec};
 use bu_service::{below, publish, safe, Program, System};
 use bu_sys::klog::{adjtimex, Timex};
 use bu_time::{Timestamp, Zone};
+use client::Client;
 use std::{
     ffi::OsString,
     fs,
-    io::{self, ErrorKind, Read},
+    io::{self, ErrorKind, IsTerminal, Read, Write},
     os::fd::AsFd,
     path::Path,
     process::ExitCode,
@@ -25,9 +27,15 @@ Show and set the clock, the time zone, and network time.
   list-timezones        the time zones that are installed
   set-ntp BOOL          turn network time on or off
 
+  timesync-status       what the client of network time does
+  show-timesync         the same as properties for scripts
+  ntp-servers INTERFACE SERVER...  set the time servers
+  revert INTERFACE      take the time servers that DHCP tells of
+
   -p, --property=NAME   show only these properties, and -P NAME only the value
       --value           no names before the values
   -a, --all             also empty properties
+      --monitor         timesync-status goes on, and shows each change
       --no-pager        no pager
       --no-ask-password  nothing here asks for one
   -h, --help
@@ -43,21 +51,14 @@ const PROGRAM: Program = Program {
         Spec::short_value("P", 'P'),
         Spec::new("value", None, Arg::Flag),
         Spec::new("all", Some('a'), Arg::Flag),
+        Spec::new("monitor", None, Arg::Flag),
         Spec::new("no-pager", None, Arg::Flag),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[
-        (Spec::new("adjust-system-clock", None, Arg::Flag), HARDWARE),
-        (Spec::new("monitor", None, Arg::Flag), CLIENT),
-    ],
-    refused: &[
-        ("timesync-status", CLIENT),
-        ("show-timesync", CLIENT),
-        ("ntp-servers", SERVERS),
-        ("revert", SERVERS),
-    ],
+    foreign: &[(Spec::new("adjust-system-clock", None, Arg::Flag), HARDWARE)],
+    refused: &[],
     verbs: &[
         ("status", 0, 0),
         ("show", 0, 0),
@@ -66,11 +67,13 @@ const PROGRAM: Program = Program {
         ("list-timezones", 0, 0),
         ("set-local-rtc", 1, 1),
         ("set-ntp", 1, 1),
+        ("timesync-status", 0, 0),
+        ("show-timesync", 0, 0),
+        ("ntp-servers", 2, usize::MAX),
+        ("revert", 1, 1),
     ],
 };
 const HARDWARE: &str = "Breenix keeps the hardware clock in UTC";
-const CLIENT: &str = "use 'systemctl status ntp' and 'journalctl -u ntp'";
-const SERVERS: &str = "edit /etc/breenix/sntp-servers, and then use 'systemctl restart ntp'";
 
 const ZONES: &str = "/usr/share/zoneinfo";
 const LOCALTIME: &str = "/etc/localtime";
@@ -360,6 +363,24 @@ fn set_time(at: i64) -> io::Result<()> {
     Ok(())
 }
 
+/// Show what the time client does, and each change of it.
+fn monitor() -> io::Result<()> {
+    let mut client = Client::read();
+    loop {
+        // Each state takes the place of the one before.
+        let clear = if io::stdout().is_terminal() {
+            "\x1b[H\x1b[2J"
+        } else {
+            ""
+        };
+        let mut out = bu_sys::stdout();
+        write!(out, "{clear}{}", client.status())?;
+        out.flush()?;
+        drop(out);
+        client.change();
+    }
+}
+
 /// The message of a command that could not do its work.
 fn failed(what: &str, e: &io::Error) -> ExitCode {
     let why = match e.kind() {
@@ -411,11 +432,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => failed(what, &e),
     };
+    let has = |name| line.options.iter().any(|(option, _)| *option == name);
     let text = match line.verb {
         "status" => State::read(&system).status(),
-        "show" => {
-            let state = State::read(&system);
-            let has = |name| line.options.iter().any(|(option, _)| *option == name);
+        "show" | "show-timesync" => {
+            let all = match line.verb {
+                "show" => {
+                    let state = State::read(&system);
+                    state.properties(&state.zone)
+                }
+                _ => Client::read().properties(),
+            };
             let asked = line
                 .options
                 .iter()
@@ -424,13 +451,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 .map(|(_, value)| value.to_string_lossy().into_owned())
                 .collect();
             let asked: Vec<&str> = asked.iter().flat_map(|names| names.split(',')).collect();
-            let shown = state
-                .properties(&state.zone)
-                .into_iter()
-                .filter(|(name, value)| match &asked[..] {
-                    [] => has("all") || !value.is_empty(),
-                    names => names.contains(name),
-                });
+            let shown = all.into_iter().filter(|(name, value)| match &asked[..] {
+                [] => has("all") || !value.is_empty(),
+                names => names.contains(name),
+            });
             let bare = has("value") || has("P");
             shown
                 .map(|(name, value)| {
@@ -441,6 +465,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     }
                 })
                 .collect()
+        }
+        "timesync-status" if has("monitor") => return bu_sys::finish(PROGRAM.name, monitor()),
+        "timesync-status" => Client::read().status(),
+        "ntp-servers" | "revert" => {
+            let made =
+                client::set_servers(word, &line.words[1..]).and_then(|()| match network(&system) {
+                    Some(true) => bu_service::ask("restart ntp", None).map(drop),
+                    _ => Ok(()),
+                });
+            return set("NTP servers", made);
         }
         "list-timezones" => {
             let mut found = Vec::new();
@@ -468,7 +502,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return set("time", set_time(time.unwrap_or_default()));
         }
     };
-    let pager = !line.options.iter().any(|(name, _)| *name == "no-pager");
+    let pager = !has("no-pager");
     bu_sys::finish(
         PROGRAM.name,
         bu_page::show(pager, |out| out.write_all(text.as_bytes())),

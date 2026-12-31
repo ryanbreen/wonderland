@@ -12,11 +12,13 @@ use std::{
 
 mod owner;
 mod release;
+mod settings;
 mod times;
 pub mod when;
 mod words;
 pub use owner::Owners;
 pub use release::Release;
+pub use settings::{change_settings, settings};
 pub use times::{ago, left, length, now, span, stamp};
 pub use words::{safe, Program, Words};
 
