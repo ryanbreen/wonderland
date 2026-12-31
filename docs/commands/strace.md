@@ -4,12 +4,12 @@
 
 Show the system calls and the signals of a program.
 
-Compared with **strace 6.13**, the version in Debian 13, in all of its [88 test cases](../../userland/strace/suite).
+Compared with **strace 6.13**, the version in Debian 13, in 100 of its [108 test cases](../../userland/strace/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [What to show](#what-to-show) · [Programs](#programs) · [How it looks](#how-it-looks) · [Counting](#counting) · [Changing calls](#changing-calls) · [Other options](#other-options) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -55,6 +55,12 @@ See how a program copes with a full disk, from its third write on.
 
 ```sh
 strace -e inject=write:error=ENOSPC:when=3+ cp big.txt copy.txt
+```
+
+Find out which part of a program opens a file.
+
+```sh
+strace -k -P /etc/passwd id
 ```
 
 ## Usage
@@ -162,6 +168,9 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
 - **`-Y`**, **`--decode-pids=comm`**\
   Show after each process ID the name of its program.
 
+- **`--pidns-translation`**, **`--decode-pids=pidns`**\
+  Show after each process ID that a program in another PID namespace sees the one that strace itself sees.
+
 - **`-e abbrev=SET`**, **`-e verbose=SET`**, **`-e raw=SET`**\
   Shorten the structures of these calls, show the structures of these calls instead of their addresses, or show all arguments of these calls as numbers. `--abbrev`, `--verbose`, and `--raw` are the same.
 
@@ -179,6 +188,12 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
 
 - **`-i`**, **`--instruction-pointer`**, **`-n`**, **`--syscall-number`**\
   Show where in the program a call is, or the number of the call.
+
+- **`-k`**, **`--stack-trace`**\
+  Show after each call the functions that lead to it, the last one first. A line has the file, the function and the distance from its start, and the address in the file, which [addr2line(1)](addr2line.md) turns into a line of the source when the file has debugging information. Names come from the symbols of the file, and the callers from its call frame records. A function without a name has only its address. A program without such records is followed by its frame pointers. Names come only from the very file that is mapped, and not from another one that has its name now. For all files that one call needs, strace waits for no more than ten seconds. Then it says once which file system took the most of that time, and from then on the functions of the files there have no names.
+
+- **`--stack-trace-frame-limit=NUMBER`**\
+  Show at most NUMBER functions for a call, 256 without this option.
 
 - **`--always-show-pid`**\
   Show the process ID in each line, even of a single process.
@@ -222,6 +237,9 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
 - **`-d`**, **`--debug`**\
   Say on standard error what strace hears from the kernel.
 
+- **`--tips[=[NUMBER|random][,compact|full|none]]`**\
+  End with a tip about strace, one of twelve. full adds a command to try. Without a program, only the tip is shown.
+
 - **`-h`**, **`--help`**, **`-V`**, **`--version`**\
   Show a summary of the options, or the version, and exit.
 
@@ -241,19 +259,23 @@ Write a trace into a folder where only you can make files. `-o` and `-ff` follow
 
 ## Limits
 
-These are refused with a message: `-k`, which shows the functions that lead to a call, `--secontext`, `--pidns-translation` and `--decode-pids=pidns`, `-e` `kvm=vcpu`, and `--tips`.
+These are refused with a message: `--secontext`, `--stack-trace=source`, which shows the lines of the source, and `-e` `kvm=vcpu`, which says why a virtual processor stopped.
 
-A 32-bit program on a 64-bit system is followed, and its calls have their names, but their arguments are shown as six hexadecimal numbers. In the tables of `-c` and `-C` their names end with `@32`. `-P`, `--trace-fds`, `-e` read, and `-e` write leave these calls out, and `-e` inject and `-e` fault don't change them: `@32` is refused there. The calls of x32 programs on x86-64 cannot be chosen: `@x32` is refused.
+A 32-bit program on a 64-bit system is followed, and its calls have their names, but their arguments are shown as six hexadecimal numbers. In the tables of `-c` and `-C` their names end with `@32`. `-P`, `--trace-fds`, `-e` read, and `-e` write leave these calls out, and `-e` inject and `-e` fault don't change them: `@32` is refused there. The calls of x32 programs on x86-64 cannot be chosen: `@x32` is refused. `-k` shows no functions for programs of either kind.
 
-A call that strace does not know in detail has its arguments as hexadecimal numbers, and so has an argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The structures of bpf(2), io\_uring\_enter(2) and io\_uring\_register(2), perf\_event\_open(2), and io\_submit(2) are shown as addresses. Netlink messages have their headers by name, and what follows by name for links, addresses, routes, and neighbors. The rest of them is shown in hexadecimal.
+A call that strace does not know in detail has its arguments as hexadecimal numbers, and so has an argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The time and the signals that io\_uring\_enter(2) takes together are shown as an address. Netlink messages have their headers by name, and what follows by name for links, addresses, routes, and neighbors. The rest of them is shown in hexadecimal.
 
-With `-yy`, the addresses of a socket are those of the network where strace itself runs. A program in another network namespace has the number of the socket, and the interfaces that it names are shown as numbers. A program in another PID namespace has no names after its process IDs with `-Y`.
+What the kernel fills in for `BPF_PROG_TEST_RUN` of bpf(2) is shown behind =>, after what was there. A ring of `io_uring` that is named by its index among the registered ones is a number, also with `-y`, and `-P` and `--trace-fds` don't count it.
+
+With `-yy`, the addresses of a socket are those of the network where strace itself runs. A program in another network namespace has the number of the socket, and the interfaces that it names are shown as numbers.
 
 A list in a call ends with ... after 1048576 elements, and in a line of more than 64 MB, also with `-v`. Netlink errors inside of errors are shown to a depth of 32, and then in hexadecimal.
 
-Some things are not as in the original on purpose. `-e` read and `-e` write show no more than the call had room for, where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP socket is shown with the peer that it has now, and not with its first one, and so is a TCP socket that was disconnected and connected again. `-c` counts calls whose numbers have no names, as `syscall_0x1f4`. After 4096 different ones the others are counted together, as `syscall_0xffffffff`. With `--seccomp-bpf`, the signals of `-e` inject reach the program at the end of the call. With `-D`, a command that `-o` names is a child of strace and not of the program, which would wait for it.
+`-e` read and `-e` write show no more than the call had room for, and all parts of a vector, also those after an empty one. A UDP socket is shown with the peer that it has now, and not with its first one, and so is a TCP socket that was disconnected and connected again. `-c` counts calls whose numbers have no names, as `syscall_0x1f4`. After 4096 different ones the others are counted together, as `syscall_0xffffffff`. With `--seccomp-bpf`, the signals of `-e` inject reach the program at the end of the call. With `-D`, a command that `-o` names is a child of strace and not of the program, which would wait for it.
 
-strace says once that the trace cannot be written, and then lets the program run on. Its status is 1. The original says it for each write, and its status is that of the program.
+strace says once that the trace cannot be written, and then lets the program run on. Its status is 1.
+
+When a signal ends strace, it waits up to a second for programs that cannot stop, because they wait for a disk or a server, and then leaves them as they are.
 
 ## Where it works
 
@@ -261,6 +283,6 @@ strace works on Linux and Breenix, for x86-64 and ARM64. It needs ptrace(2) in t
 
 ## Related
 
-[lsof(8)](lsof.md), [enosys(1)](enosys.md), [htop(1)](htop.md), [time(1)](time.md), [kill(1)](kill.md), ptrace(2), syscalls(2), signal(7)
+[lsof(8)](lsof.md), [addr2line(1)](addr2line.md), [enosys(1)](enosys.md), [htop(1)](htop.md), [time(1)](time.md), [kill(1)](kill.md), ptrace(2), syscalls(2), signal(7)
 
 [Manual page](../../userland/man/pages/man1/strace.1) · [All commands](README.md)

@@ -1,0 +1,35 @@
+In file 1 (a) only:
+	only-a
+In file 2 (b) only:
+	only-b
+The following entries are equivalent:
+base = base
+Differing entries:
+comparing one to one.
+    comparing booleans.
+	am: T:F.
+    comparing numbers.
+	cols: 80, 132.
+    comparing strings.
+	bel: '^G', '^H'.
+	cr: NULL, '\r'.
+	is1: '\E[1m', NULL.
+	use: base, two.
+comparing two to two.
+    comparing booleans.
+	xon: T:F.
+    comparing numbers.
+	lines: 24, 25.
+    comparing strings.
+	is1: '\Eab c\054d', '\Eab c\054e'.
+comparing same to same.
+    comparing booleans.
+    comparing numbers.
+    comparing strings.
+	bel: '^G$<5>', '^G'.
+comparing off to off.
+    comparing booleans.
+	am: ?:T.
+    comparing numbers.
+	cols: NULL, 8.
+    comparing strings.

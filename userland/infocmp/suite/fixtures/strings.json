@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory"
+    },
+    {
+      "path": "s/start",
+      "kind": "file",
+      "hex": "1a012c00020003007c00ac0073746172747c61207465726d696e616c207769746820737472696e6773206f66206576657279206b696e640000015000ffff1800ffff00000200ffffffff0400ffffffffffffffffffffffffffffffff0c00ffffffffffffffffffffffffffffffffffffffffffffffffffff0e00ffffffffffffffffffffffffffffffffffff1900ffff1b00ffffffffffffffffffffffffffff3b005200ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7a008000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff86009e0007000d001b5b481b5b324a0008001b5b481b5b324a1b5b48000f001b5b303b313b343b33386d1b5b3b6d1b5b393b31303b31313b32323b32396d001b5b6d1b5b721b28421b29301b371b381b3e1b3d1b3c001b631b5b21701b20461b5b324a1b5b32343b3148070d081b5b313b32347220785c801b5b39397a001b5b316d0f001b5b316d0f001b5b32313b32303b39396d1b5b481b5b324a243c35303e009b313b376d9b32343b31489b7200"
+    }
+  ]
+}

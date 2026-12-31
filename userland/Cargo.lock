@@ -409,6 +409,7 @@ dependencies = [
 name = "bu-activity"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-proc",
  "bu-regex",
@@ -602,6 +603,7 @@ name = "bu-cron"
 version = "0.1.0"
 dependencies = [
  "bu-acl",
+ "bu-damage",
  "bu-diag",
  "bu-flate",
  "bu-sys",
@@ -1577,6 +1579,7 @@ version = "0.1.0"
 name = "bu-terminfo"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-screen",
  "bu-sys",
@@ -4325,7 +4328,10 @@ dependencies = [
 name = "lspci"
 version = "0.1.5"
 dependencies = [
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
+ "bu-flate",
  "bu-opt",
  "bu-sys",
 ]
@@ -6471,6 +6477,8 @@ name = "strace"
 version = "0.1.0"
 dependencies = [
  "bu-calls",
+ "bu-damage",
+ "bu-demangle",
  "bu-diag",
  "bu-holds",
  "bu-netcfg",

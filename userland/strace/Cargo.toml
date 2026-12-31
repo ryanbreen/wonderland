@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-calls = { path = "../crates/bu-calls" }
+bu-demangle = { path = "../crates/bu-demangle" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-holds = { path = "../crates/bu-holds" }
 bu-netcfg = { path = "../crates/bu-netcfg" }
@@ -16,6 +17,9 @@ bu-proc = { path = "../crates/bu-proc" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
+
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
 
 [lints]
 workspace = true

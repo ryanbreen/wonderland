@@ -39,6 +39,29 @@
         "out1"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "add-unknown",
+      "argv": [
+        "1",
+        "1",
+        "odd"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "replace-unknown",
+      "argv": [
+        "-F",
+        "-S",
+        "SNMP",
+        "1",
+        "1",
+        "odd"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
     }
   ]
 }

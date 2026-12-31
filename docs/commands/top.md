@@ -4,14 +4,12 @@
 
 Watch what processes use, and act on them.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 49 of its [53 test cases](../../userland/top/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 50 of its [54 test cases](../../userland/top/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** The display by memory node.
->
-> **Limits:** There is no display by memory node. The keys 2 and 3 say so. An answer cannot be typed over in place with Insert, and the settings file always has the name toprc, whatever name top has. The arguments and the environment of a process are read up to 128 KiB each.
+> **Limits:** An answer cannot be typed over in place with Insert, and the settings file always has the name toprc, whatever name top has. The arguments and the environment of a process are read up to 128 KiB each.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Field screen](#field-screen) · [Colors](#colors) · [Inspect](#inspect) · [Fields](#fields) · [Files](#files) · [Environment](#environment) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -116,6 +114,9 @@ The words in a row above the tasks are a question. Return answers it, Escape lea
 
 - **`1`**\
   Show each processor, or all in one row.
+
+- **`2`**, **`3`**\
+  Show each memory node below the row for all processors, or not. Ask for the number of a node, and show that node and its processors, until 1, 2, or 4. Linux tells which processors are in which node. Where a system tells of no nodes, as Breenix, macOS, and FreeBSD do, both keys say so.
 
 - **`4`**\
   Put two processors side by side, and up to eight as bars, as far as the screen is wide enough.

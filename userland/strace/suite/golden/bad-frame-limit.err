@@ -1,0 +1,2 @@
+{prog}: invalid --stack-trace-frame-limit argument: '0'
+Try '{prog} -h' for more information.

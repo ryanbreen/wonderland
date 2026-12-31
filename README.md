@@ -486,14 +486,6 @@ either, it isn't here.
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
-| [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
-| [`top`](docs/commands/top.md) | The display by memory node. |
-| [`htop`](docs/commands/htop.md) | Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). |
-| [`strace`](docs/commands/strace.md) | The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. |
-| [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
-| [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
-| [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`lspci`](docs/commands/lspci.md) | Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. |
 
 ### Where a command works
 
@@ -762,13 +754,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,151 cases. bcapture records the 19,065 marked
-`"source":"gnu"`, and the 2,086 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,466 rows, for 642 commands: 20,324 name a pinned reference
-program (1,310 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,209 cases. bcapture records the 19,100 marked
+`"source":"gnu"`, and the 2,109 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,524 rows, for 642 commands: 20,382 name a pinned reference
+program (1,333 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,151
-cases have no ORACLE row (721 of the 2,086 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 721 of 21,209
+cases have no ORACLE row (721 of the 2,109 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

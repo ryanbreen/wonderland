@@ -53,6 +53,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends sudo vlock \
     && dpkg-query -W -f='${Package}\t${Version}\n' sudo vlock >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# With this library, top shows the memory nodes of a system.
+RUN apt-get update && apt-get install -y --no-install-recommends libnuma1 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' libnuma1 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # The SSH server, for sshd's option and configuration checks (-t). Its own
 # package scripts would generate host keys; the suites supply their own.
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server \

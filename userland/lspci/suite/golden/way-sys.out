@@ -1,0 +1,8 @@
+00:02.0 Ethernet controller: Device 1af4:1041 (rev 01)
+	Subsystem: Device 1af4:0001
+	Flags: bus master, fast devsel, latency 32, IRQ 27, NUMA node 1
+	I/O ports at c000
+	Memory at 00fed000 (32-bit, non-prefetchable)
+	Memory at 100001000 (64-bit, prefetchable)
+	Capabilities: <access denied>
+

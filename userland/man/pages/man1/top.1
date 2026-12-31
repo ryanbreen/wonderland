@@ -88,6 +88,11 @@ Show the processors, or the memory, as text, as bars, as solid bars, or not at a
 .B 1
 Show each processor, or all in one row.
 .TP
+.B 2, 3
+Show each memory node below the row for all processors, or not. Ask for the number of a node, and show that node and its
+processors, until 1, 2, or 4. Linux tells which processors are in which node. Where a system tells of no nodes, as Breenix,
+macOS, and FreeBSD do, both keys say so.
+.TP
 .B 4
 Put two processors side by side, and up to eight as bars, as far as the screen is wide enough.
 .TP
@@ -299,7 +304,7 @@ A delay below 0.1 seconds is saved as it is.
 .IP \(bu 2
 Numbers in other bases, a negative user ID, and a PID with other text after it are errors.
 .SH LIMITS
-There is no display by memory node. The keys 2 and 3 say so. An answer cannot be typed over in place with
+An answer cannot be typed over in place with
 Insert, and the settings file always has the name toprc, whatever name top has.
 The arguments and the environment of a process are read up to 128 KiB each.
 .SH HOSTS

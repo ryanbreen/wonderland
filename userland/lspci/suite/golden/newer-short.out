@@ -1,0 +1,61 @@
+00:00.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Capabilities: [40] Express Root Port (Slot-), IntMsgNum 0
+	Capabilities: [100] Root Complex Link
+
+00:01.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Capabilities: [40] Express Root Port (Slot-), IntMsgNum 0
+	Capabilities: [100] Root Complex Event Collector Endpoint Association
+
+00:02.0 Ethernet controller: Example Works Example card (rev 01)
+	Flags: bus master, fast devsel, latency 0
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Multicast
+
+00:03.0 Ethernet controller: Example Works Example card (rev 01)
+	Flags: bus master, fast devsel, latency 0
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Physical Resizable BAR
+
+00:04.0 Ethernet controller: Example Works Example card (rev 01)
+	Flags: bus master, fast devsel, latency 0
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Virtual Resizable BAR
+
+00:05.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Capabilities: [40] Express Root Port (Slot-), IntMsgNum 0
+	Capabilities: [100] Lane Margining at the Receiver
+
+00:06.0 Ethernet controller: Example Works Example card (rev 01)
+	Flags: bus master, fast devsel, latency 0
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Data Object Exchange
+
+00:07.0 Ethernet controller: Example Works Example card (rev 01)
+	Flags: bus master, fast devsel, latency 0
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Integrity & Data Encryption
+
+00:08.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Capabilities: [40] Express Downstream Port (Slot-), IntMsgNum 0
+	Capabilities: [100] Multicast
+

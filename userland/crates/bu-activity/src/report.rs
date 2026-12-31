@@ -7,6 +7,13 @@ use history::Record;
 use look::Ink;
 use sar::Text;
 
+/// What a picture says of the file.
+struct Header {
+    line: Vec<u8>,
+    host: Vec<u8>,
+    date: String,
+    zone: String,
+}
 struct Printer<'a, W> {
     w: &'a mut W,
     format: u8,
@@ -14,6 +21,11 @@ struct Printer<'a, W> {
     text: Text<'a>,
     document: Document,
     recorded: Option<System>,
+    /// For -g the readings, and the header of the picture.
+    picture: picture::Picture,
+    header: Option<Header>,
+    /// The restart that ends the readings.
+    end: Option<Record>,
 }
 impl<'a, W: Write> Printer<'a, W> {
     fn new(w: &'a mut W, format: u8, options: &'a Args) -> Self {
@@ -24,6 +36,9 @@ impl<'a, W: Write> Printer<'a, W> {
             document: Document::new(format == b'j', options.dec),
             options,
             recorded: None,
+            picture: picture::Picture::default(),
+            header: None,
+            end: None,
         }
     }
     /// The system that recorded the latest sample. Restart and comment
@@ -66,9 +81,37 @@ impl<'a, W: Write> Printer<'a, W> {
         Ok(match self.format {
             0 => clock,
             _ if self.options.has(b'U') => r.time.to_string(),
+            b'r' => format!("{clock} {zone}"),
             b'J' => format!("{date} {clock}"),
             _ => format!("{date} {clock} {zone}"),
         })
+    }
+    /// The header of a picture is that of the first record.
+    fn name_picture(&mut self, r: &Record) -> Result<()> {
+        if self.format != b'g' || self.header.is_some() {
+            return Ok(());
+        }
+        let system = self.system(r)?;
+        let date = self.moment(r)?;
+        let mut line = vec![];
+        header(&mut line, &date.date, count(r), &system)?;
+        let [_, host, ..] = system;
+        self.header = Some(Header {
+            line: line.trim_ascii_end().to_vec(),
+            host,
+            date: date.date,
+            zone: date.zone,
+        });
+        Ok(())
+    }
+    /// How far ahead of UTC the clock is that -T, -t, or -U asks for.
+    fn ahead(&self, r: &Record) -> Result<i64> {
+        let clock = self.moment(r)?.clock;
+        let clock = clock.split(':').try_fold(0, |sum, part| {
+            Ok::<_, io::Error>(sum * 60 + parse::<i64>(part.as_bytes())?)
+        })?;
+        let ahead = clock - (r.time % 86400) as i64;
+        Ok((ahead + 43200).rem_euclid(86400) - 43200)
     }
     /// The host, the interval, and the time, which start a line of -d or -p.
     fn lead(&mut self, r: &Record, interval: &str) -> Result<Vec<u8>> {
@@ -83,6 +126,9 @@ impl<'a, W: Write> Printer<'a, W> {
         if self.format == 0 {
             write!(self.w, "{:<11}", self.clock(r)?)?;
             self.text.look.paint(self.w, ink, &[b"  ", text].concat())?;
+        } else if self.format == b'r' {
+            write!(self.w, "{}; ", self.clock(r)?)?;
+            self.w.write_all(text)?;
         } else {
             let lead = self.lead(r, "-1")?;
             let sep = if self.format == b'd' { b";" } else { b"\t" };
@@ -98,7 +144,8 @@ impl<'a, W: Write> Printer<'a, W> {
             ("LINUX-RESTART", "")
         };
         write!(self.w, "{gap}")?;
-        let count = cpus.map_or_else(String::new, |n| format!("\t({n} CPU)"));
+        let space = if self.format == b'r' { ' ' } else { '\t' };
+        let count = cpus.map_or_else(String::new, |n| format!("{space}({n} CPU)"));
         self.note(r, format!("{text}{count}").as_bytes(), Ink::Restart)
     }
     /// The readings of a segment as fields, report by report, or with -h all of them on a line.
@@ -156,6 +203,65 @@ impl<'a, W: Write> Printer<'a, W> {
                 if together {
                     writeln!(self.w)?;
                 }
+            }
+        }
+        Ok(())
+    }
+    /// What -r -O debug says of a record.
+    fn record(&mut self, r: &Record) -> Result<()> {
+        if self.format != b'r' || !self.options.extra.debug {
+            return Ok(());
+        }
+        let (kind, since) = match r.fields.contains_key(b"comment".as_slice()) {
+            true => (4, 0),
+            false if r.is_restart() => (2, 0),
+            false => (1, (r.uptime()? * 100.).round() as u64),
+        };
+        let (time, clock) = (r.time, self.local(r, "%T")?);
+        writeln!(
+            self.w,
+            "# uptime_cs; {since}; ust_time; {time}; extra_next; 0; record_type; {kind}; HH:MM:SS; {clock}"
+        )
+    }
+    /// The counters of the readings of a segment, report by report. `first` is the reading
+    /// before them.
+    fn counters(
+        &mut self,
+        segment: &[Entry],
+        reports: &[&'static activity::Activity],
+        first: Option<&Record>,
+    ) -> Result<()> {
+        let end = self.end.take();
+        if let Some(first) = first {
+            self.record(first)?;
+        }
+        for report in reports {
+            for entry in segment {
+                match entry {
+                    Entry::Interval { r, raw, .. } => {
+                        self.record(r)?;
+                        let mut raw = raw.iter().filter(|(kind, ..)| *kind == report.kind);
+                        let Some((_, about, lines)) = raw.next() else {
+                            continue;
+                        };
+                        if self.options.extra.debug {
+                            writeln!(self.w, "{about}")?;
+                        }
+                        let time = self.clock(r)?;
+                        for line in lines {
+                            writeln!(self.w, "{time};{line}")?;
+                        }
+                    }
+                    Entry::Comment(r, text) => {
+                        self.record(r)?;
+                        if self.options.has(b'C') {
+                            self.note(r, text, Ink::Comment)?;
+                        }
+                    }
+                }
+            }
+            if let Some(restart) = &end {
+                self.record(restart)?;
             }
         }
         Ok(())
@@ -237,6 +343,8 @@ enum Entry {
         start: String,
         dt: f64,
         tables: Vec<Table>,
+        /// For -r the lines of each report, after what -O debug says of it.
+        raw: Vec<(&'static str, String, Vec<String>)>,
     },
     Comment(Record, Vec<u8>),
 }
@@ -256,11 +364,21 @@ fn flush(
         .iter()
         .filter(|activity| {
             segment.iter().any(|entry| {
-                matches!(entry, Entry::Interval { tables, .. }
-                    if tables.iter().any(|table| table.activity.kind == activity.kind))
+                matches!(entry, Entry::Interval { tables, raw, .. }
+                    if tables.iter().any(|table| table.activity.kind == activity.kind)
+                    || raw.iter().any(|(kind, ..)| *kind == activity.kind))
             })
         })
         .collect();
+    if printer.format == b'r' {
+        let mut shown: Vec<_> = shown.into_iter().copied().collect();
+        if shown.is_empty() {
+            shown.extend(list.first());
+        }
+        printer.counters(segment, &shown, baseline.or(last))?;
+        segment.clear();
+        return Ok(());
+    }
     if let (true, Some(r)) = (shown.is_empty(), last) {
         // A sample alone has no interval, but the reports are there without a reading.
         let interval = Interval {
@@ -429,7 +547,16 @@ pub(super) fn playback(o: &Args, path: &Path, w: &mut impl Write) -> Result<()> 
     replay(o, path, &mut Printer::new(w, 0, o))
 }
 fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Result<()> {
-    let mut records = Records::open(path)?;
+    let records = Records::open(path);
+    if o.has(b'H') && o.format.is_none() {
+        // A file of another form still says which version wrote it.
+        let error = records.as_ref().err().and_then(history::FileError::of);
+        if let Some(history::FileError::Old(path, form, version)) = error {
+            let text = sysstat::created(path, *form, *version);
+            return printer.w.write_all(text.as_bytes());
+        }
+    }
+    let mut records = records?;
     if records.ahead.is_empty() {
         if let Some(e) = records.failed {
             return Err(e);
@@ -457,13 +584,15 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
     // counters still say which of them went around, and what a processor did before it went.
     let mut skipped: Option<Record> = None;
     let mut baseline: Option<Record> = None;
-    let mut remaining = o.numbers.get(1).copied().unwrap_or(u32::MAX);
+    // Each time that the system ran has so many.
+    let limit = o.numbers.get(1).copied().unwrap_or(u32::MAX);
+    let mut remaining = limit;
     let spacing = o
         .value(b'i')
         .map(parse::<u64>)
         .transpose()?
         .unwrap_or(o.interval() as u64);
-    let grouped = matches!(printer.format, 0 | b'd' | b'p');
+    let grouped = matches!(printer.format, 0 | b'd' | b'p' | b'r');
     let mut headed = false;
     let mut segment = Vec::new();
     // A restart line names the CPU count its record holds. Restarts written
@@ -472,14 +601,22 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
     let document = matches!(printer.format, b'j' | b'x');
     // -H is the start of the document alone.
     let statistics = !o.has(b'H');
-    for mut r in records.by_ref() {
+    while let Some(mut r) = records.next() {
         let restarted = r.is_restart();
         if restarted {
             skipped = None;
+            remaining = limit;
+        }
+        if remaining == 0 {
+            continue;
         }
         // A comment without -C comes first in some files, and says which system it is.
         printer.system(&r)?;
+        printer.name_picture(&r)?;
         let chosen = chosen(o, r.time, &printer.moment(&r)?.clock)?;
+        if !statistics && printer.format == b'g' {
+            break;
+        }
         if document {
             printer
                 .document
@@ -498,6 +635,7 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                     if first.cpus().is_some() || restart.is_some() || !segment.is_empty() {
                         heading(printer, &mut headed, first, first.cpus())?;
                     }
+                    printer.end = Some(r.clone());
                     flush(
                         o,
                         printer,
@@ -523,9 +661,13 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
             if document && restarted {
                 let time = printer.moment(&r)?;
                 printer.document.restart(&time, r.cpus());
+            } else if printer.format == b'g' {
+                if restarted {
+                    printer.picture.restart();
+                }
             } else if restarted {
                 printer.event(&r, b"LINUX RESTART")?;
-            } else if o.has(b'C') {
+            } else if o.has(b'C') || o.extra.debug && printer.format == b'r' {
                 let text = r.get(b"comment").to_vec();
                 if grouped {
                     let text = [b"COM ".as_slice(), &clean(&text)].concat();
@@ -538,7 +680,10 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                     if let Some(old) = restart.take() {
                         printer.restart(&old, old.cpus())?
                     }
-                    printer.note(&r, &text, Ink::Comment)?;
+                    printer.record(&r)?;
+                    if o.has(b'C') {
+                        printer.note(&r, &text, Ink::Comment)?;
+                    }
                 } else if document {
                     let time = printer.moment(&r)?;
                     printer.document.comment(&time, &text);
@@ -582,6 +727,28 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                     dt,
                     whole: false,
                 };
+                let here = list.iter().filter(|a| recorded(&r, a));
+                if printer.format == b'r' {
+                    let lines = raw::Lines::new(old, &r, &o.choice, o.extra.debug);
+                    let raw = here.map(|activity| {
+                        let about = records.file.composition(activity.kind, &lines.now);
+                        (activity.kind, about, lines.report(activity.kind))
+                    });
+                    let raw = raw.collect();
+                    segment.push(Entry::Interval {
+                        r: r.clone(),
+                        start: String::new(),
+                        dt,
+                        tables: vec![],
+                        raw,
+                    });
+                    if baseline.is_none() {
+                        baseline = prev.take()
+                    }
+                    prev = Some(r);
+                    remaining -= 1;
+                    continue;
+                }
                 let mut tables: Vec<_> = list.iter().map(|a| interval.table(a)).collect();
                 // What a record does not have was not collected.
                 tables.retain(|table| recorded(&r, table.activity));
@@ -592,10 +759,14 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                         start,
                         dt,
                         tables,
+                        raw: vec![],
                     })
                 } else if document {
                     let time = printer.moment(&r)?;
                     printer.document.reading(printer.w, &time, dt, &tables)?;
+                } else if printer.format == b'g' {
+                    let ahead = printer.ahead(&r)?;
+                    printer.picture.reading([old.time, r.time], ahead, tables);
                 } else {
                     printer.objects(&r, &tables)?;
                 }
@@ -604,9 +775,6 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                 }
                 prev = Some(r);
                 remaining -= 1;
-                if remaining == 0 {
-                    break;
-                }
                 continue;
             } else if grouped {
                 flush(
@@ -649,8 +817,30 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
             .document
             .finish(printer.w, statistics, o.has(b'C'))?;
     }
+    if printer.format == b'g' {
+        // A file without a record names this system.
+        printer.name_picture(&Record::new(seconds()?))?;
+        if let Some(header) = &printer.header {
+            let about = [&header.host[..], header.date.as_bytes()];
+            let (line, zone) = (&header.line, &header.zone);
+            printer
+                .picture
+                .draw(printer.w, line, about, zone, &o.extra)?;
+        }
+    }
     // What comes before the damage is in the report.
     records.failed.map_or(Ok(()), Err)
+}
+/// sadf -c: the file in the form of now.
+fn convert(path: &Path, o: &Args, w: &mut impl Write) -> Result<()> {
+    let hertz = o.extra.hertz.unwrap_or(100);
+    if history::convert(path, hertz.into(), w)? {
+        w.flush()?;
+        bu_sys::eprintln!("{}: converted", path.display());
+    } else {
+        bu_sys::eprintln!("{}: the form of the file is that of now", path.display());
+    }
+    Ok(())
 }
 /// What sadf -H says without a format.
 fn about(records: &Records, printer: &mut Printer<'_, impl Write>) -> Result<()> {
@@ -661,7 +851,7 @@ fn about(records: &Records, printer: &mut Printer<'_, impl Write>) -> Result<()>
         write!(printer.w, "Host: ")?;
         let (system, date) = (printer.system(r)?, printer.text.look.date(r.time)?);
         header(printer.w, &date, count(r), &system)?;
-        writeln!(printer.w, "File date: {}", at(r.time, "%Y-%m-%d")?)?;
+        writeln!(printer.w, "File date: {}", printer.local(r, "%Y-%m-%d")?)?;
         writeln!(
             printer.w,
             "File time: {} UTC ({})",
@@ -702,6 +892,9 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
     if o.has(b'f') && o.has(b'o') {
         return Err(io::Error::other("-f and -o exclude one another"));
     }
+    if name == "sadf" && o.format == Some(b'c') {
+        return convert(&source(o, now)?, o, w).map(|_| 0);
+    }
     if name == "sadf" || o.has(b'f') || o.days.is_some() || o.numbers.is_empty() {
         let path = source(o, now)?;
         let format = if name == "sadf" {
@@ -716,6 +909,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
             "-s, -e, and -i choose from a file: use -f",
         ));
     }
+    let mut known = history::Known::default();
     sar::live(o, w, |r| {
         if !o.has(b'o') {
             return Ok(());
@@ -731,6 +925,16 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
         } else {
             path
         };
-        history::append(&path, daily, day, o, history::EVERY, |_| Ok(r.clone()))
+        let added = history::append(
+            &path,
+            daily,
+            day,
+            o,
+            &history::Wanted::everything(),
+            &mut known,
+            |_, _| Ok((r.clone(), None)),
+        );
+        // The report goes on, and the next sample may find the file free.
+        added.or_else(|e| history::FileError::busy(&e).then_some(()).ok_or(e))
     })
 }
