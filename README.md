@@ -444,7 +444,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, and pop-up windows, and the parts of plug-ins that need them. |
+| [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
