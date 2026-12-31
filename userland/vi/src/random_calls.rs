@@ -625,8 +625,8 @@ fn rounds() {
         for line in [
             "autocmd!",
             "call timer_stopall()",
-            "call map(job_info(), {i, job -> job_stop(job, 'kill')})",
-            "while len(filter(job_info(), {i, job -> job_status(job) == 'run'})) | sleep 1m | endwhile",
+            // What a call for the end of one starts ends in the next turn.
+            "while len(filter(job_info(), {i, job -> job_status(job) == 'run' && job_stop(job, 'kill')})) | sleep 1m | endwhile",
         ] {
             round.run(line.as_bytes());
         }

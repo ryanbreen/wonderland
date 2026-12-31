@@ -49,6 +49,15 @@
       "kind": "file",
       "path": "size/after.vim",
       "text": "set nomore nocp enc=utf-8\nlet g:cb = []\nfunc! Cb(name, ...)\n  call add(g:cb, a:name . ' ' . join(map(copy(a:000), 'type(v:val) == 8 || type(v:val) == 9 ? substitute(string(v:val), \"[0-9]\\\\+\", \"N\", \"g\") : string(v:val)'), ' '))\nendfunc\nfunc! Told()\n  call Note('told', g:cb)\n  let g:cb = []\nendfunc\nfunc! Wait(job, ...)\n  for i in range(200)\n    if job_status(a:job) != 'run' | break | endif\n    sleep 10m\n  endfor\n  sleep 50m\nendfunc\nfunc! N(v)\n  return substitute(string(a:v), '[0-9]\\+', 'N', 'g')\nendfunc\nset lines=24 columns=80\nfunc! Run(cmd, ...)\n  let g:b = term_start(a:cmd, extend({'exit_cb': {-> 0}}, a:0 ? a:1 : {}))\n  return g:b\nendfunc\nfunc! Till(what, ...)\n  for i in range(150)\n    if eval(a:what) | return | endif\n    sleep 10m\n  endfor\n  call Note('TIMEOUT', a:what)\nendfunc\nfunc! End(...)\n  let b = a:0 ? a:1 : g:b\n  call Till('term_getstatus(' . b . ') !~ \"running\"')\n  sleep 50m\nendfunc\nfunc! Shown(...)\n  let b = a:0 ? a:1 : g:b\n  return map(range(1, a:0 > 1 ? a:2 : 4), 'term_getline(' . b . ', v:val)')\nendfunc\nfunc! State(...)\n  call Note(a:0 ? a:1 : 'state', mode(), &buftype, bufname(''), line('$'), line('.'), col('.'), &modified, &modifiable, &buflisted, &bufhidden, winnr('$'), term_getstatus(bufnr('')))\nendfunc\n\ncall writefile(['|a+0#0000000#ffffff0|b|c@2', '|d'], 'e1')\ncall writefile(['|a+0#0000000#ffffff0|b', '|d', '|e'], 'e2')\nlet g:b = term_dumpdiff('e1', 'e2')\ncall E('getline(1, \"$\")', 'term_getsize(g:b)')\nlet g:b = term_dumpdiff('e2', 'e1')\ncall E('getline(1, \"$\")', 'term_getsize(g:b)')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "parts"
+    },
+    {
+      "kind": "file",
+      "path": "parts/after.vim",
+      "text": "exe 'cd' $HOME\nlet g:G = []\nlet g:how = {'pty':1, 'err_io':'file', 'err_name': 'e', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i || echo no$i; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j), readfile('e'))\nlet g:how = {'pty':1, 'err_io':'out', 'out_io':'file', 'out_name': 'e', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i || echo no$i; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j), readfile('e'))\nlet g:how = {'pty':1, 'out_io':'null', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i >&2 || echo no$i >&2; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j))\n\ncall Done()\n"
     }
   ]
 }

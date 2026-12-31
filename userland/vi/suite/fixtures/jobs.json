@@ -91,15 +91,6 @@
       "kind": "file",
       "path": "kinds/after.vim",
       "text": "so s.vim\nfor w in g:out\ncall Note(w)\nendfor\n\ncall Done()\n"
-    },
-    {
-      "kind": "directory",
-      "path": "parts"
-    },
-    {
-      "kind": "file",
-      "path": "parts/after.vim",
-      "text": "exe 'cd' $HOME\nlet g:G = []\nlet g:how = {'pty':1, 'err_io':'file', 'err_name': 'e', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i || echo no$i; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j), readfile('e'))\nlet g:how = {'pty':1, 'err_io':'out', 'out_io':'file', 'out_name': 'e', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i || echo no$i; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j), readfile('e'))\nlet g:how = {'pty':1, 'out_io':'null', 'close_cb':{c -> add(g:G, 'close')}, 'out_cb':{c, m -> add(g:G, 'o' . m)}, 'err_cb':{c, m -> add(g:G, 'e' . m)}}\ncall Try(\"let g:j = job_start(['sh', '-c', 'for i in 0 1 2; do test -t $i && echo tty$i >&2 || echo no$i >&2; done; echo err >&2'], g:how)\")\nsleep 500m\ncall Note(g:G, job_status(g:j), ch_status(g:j))\n\ncall Done()\n"
     }
   ]
 }

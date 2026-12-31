@@ -560,7 +560,7 @@ Compare the text of this window with the others of this page that are compared. 
 Open a file in a new window and compare it with this one. Without \fB:vert\fR the new window is above, unless \fBdiffopt\fR has \fBvertical\fR.
 .TP
 .B :diffp FILE
-Open the text as the patch in FILE makes it, and compare it with this one. The option \fBpatchexpr\fR can do it in another way.
+Open the text as the patch in FILE makes it, and compare it with this one. The option \fBpatchexpr\fR can do it in another way. The new text counts as changed, so that \fB:q\fR does not lose it.
 .TP
 .B :diffo
 Compare this text no more, and with \fB!\fR none of this page. The options of the window are what they were before.

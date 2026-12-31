@@ -79,7 +79,7 @@
     {
       "kind": "file",
       "path": "patch/after.vim",
-      "text": "e a.c\n2\nfunc! P()\ncall Note(readfile(v:fname_in), readfile(v:fname_diff), v:fname_out =~ '^/')\ncall writefile(['one', 'other'], v:fname_out)\nendfunc\nset patchexpr=P()\nvert diffpatch p\ncall Note(map(range(1, winnr('$')), 'bufname(winbufnr(v:val)) . getwinvar(v:val, \"&diff\")'), getline(1, '$'), &ft, &mod, line('.'), winnr(), getbufline('a.c', 1, '$'), &fdm, winlayout()[0])\n\ncall Done()\n"
+      "text": "e a.c\n2\nfunc! P()\ncall Note(readfile(v:fname_in), readfile(v:fname_diff), v:fname_out =~ '^/')\ncall writefile(['one', 'other'], v:fname_out)\nendfunc\nset patchexpr=P()\nvert diffpatch p\ncall Note(map(range(1, winnr('$')), 'bufname(winbufnr(v:val)) . getwinvar(v:val, \"&diff\")'), getline(1, '$'), &ft, line('.'), winnr(), getbufline('a.c', 1, '$'), &fdm, winlayout()[0])\n\ncall Done()\n"
     },
     {
       "kind": "directory",

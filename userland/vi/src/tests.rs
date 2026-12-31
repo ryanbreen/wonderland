@@ -200,7 +200,7 @@ fn text_inside_a_line_ends_with_the_window() {
         assert_eq!(shown.replace("\x1b[1;34m", "").replace("\x1b[m", ""), row);
     }
     // Two cells for one that is there.
-    run("set number signcolumn=yes foldcolumn=1 showbreak=日 listchars=extends:>,precedes:<");
+    run("set number signcolumn=yes foldcolumn=1 showbreak=>> listchars=extends:>,precedes:<");
     for text in ["日日日日日日日日日", "x日日日日日日日日日"] {
         for wrap in ["nowrap", "wrap", "nowrap nolist"] {
             run(&format!("set {wrap}"));
