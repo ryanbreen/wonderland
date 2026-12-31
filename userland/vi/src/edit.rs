@@ -1,6 +1,7 @@
 //! Command mode: counts, registers, operators, and their motions, as Vim's reference manual
 //! describes them. One command, including any text typed after it, is an undo group. Dot
 //! types the command's keys again at the new cursor, so it is not tied to the old range.
+use crate::again::Visit;
 use crate::ahead::Ahead;
 use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
@@ -262,7 +263,7 @@ pub struct Visual {
     pub(crate) jumped: usize,
     /// How many changes the buffer had when the list of them was last up to date, without
     /// and with what was undone and done again, and how many of them g; went back.
-    made: (usize, usize),
+    pub(crate) made: (usize, usize),
     pub(crate) change: Option<usize>,
     /// Whether the cursor goes to the middle of the screen.
     pub(crate) middle: bool,
@@ -319,10 +320,10 @@ pub struct Visual {
     /// Keys that an expression made, and that no mapping changes.
     pub(crate) following: Vec<u8>,
     pub(crate) count: usize,
-    op: Option<(u8, usize)>,
+    pub(crate) op: Option<(u8, usize)>,
     pub(crate) prefix: Option<u8>,
     /// The first bytes of a character whose others are to come.
-    partial: Vec<u8>,
+    pub(crate) partial: Vec<u8>,
     pub(crate) keys: Vec<Key>,
     pub(crate) size: Option<Size>,
     /// How much the last operator on a selection took.
@@ -354,7 +355,7 @@ pub struct Visual {
     /// which can end a change, and do not make one together.
     pub(crate) splits: bool,
     /// The character that r, f, or t takes comes with Ctrl-V or Ctrl-K.
-    awaited: Option<Awaited>,
+    pub(crate) awaited: Option<Awaited>,
     /// The line of the cursor as it was before it was changed, for U.
     pub(crate) watched: Option<(u64, Text, usize)>,
     /// Whether the last motion or selection took the character at its end.
@@ -362,15 +363,17 @@ pub struct Visual {
     /// Whether the operator that comes next has a selection.
     pub(crate) choosing: bool,
     /// How many lines the text had then.
-    watched_lines: usize,
+    pub(crate) watched_lines: usize,
     /// The last line that was changed before that, as it was.
-    original: Option<(u64, Text, usize)>,
-    zsize: usize,
+    pub(crate) original: Option<(u64, Text, usize)>,
+    pub(crate) zsize: usize,
     pub(crate) mouse: Mouse,
+    /// The looks at other windows that go on, one within the other.
+    pub(crate) visits: Vec<Visit>,
 }
 
 /// What a character that is not a plain key comes with.
-enum Awaited {
+pub(crate) enum Awaited {
     Pair(Pair),
     Quote(Quote),
 }
@@ -1597,7 +1600,7 @@ impl Visual {
     fn operate_to_command(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         let (op, _) = self.take_count()?;
         let (force, keys) = (self.force.take(), std::mem::take(&mut self.keys));
-        let (start, file) = (self.pos, self.editor.number());
+        let (start, file) = (self.keep_spot(self.pos), self.editor.number());
         self.ex(line, out)?;
         if self.failed || self.editor.question().is_some() || self.inserting {
             return Ok(());
@@ -1613,7 +1616,7 @@ impl Visual {
             return op.map_or(Ok(()), |op| self.operate_selection(op, out));
         }
         let to = self.pos;
-        self.pos = self.clamp(start, false);
+        self.pos = self.clamp(self.find_spot(start), false);
         self.operate_after_search(op, to, Shape::Exclusive)
     }
 
@@ -1682,7 +1685,7 @@ impl Visual {
 
     fn go_to_question(&mut self) {
         if let Some(((row, col), ..)) = self.editor.question() {
-            self.pos = Pos::new(row, col);
+            self.pos = self.clamp(Pos::new(row, col), true);
         }
     }
 
@@ -2480,6 +2483,8 @@ impl Visual {
     /// Ask about files that other programs changed, after a command that they could have done
     /// it in.
     pub(crate) fn look_around(&mut self, out: &mut dyn io::Write) {
+        // The commands of an event can end the editor, and the key before them stays.
+        self.editor.owe_copy(0);
         self.locate();
         self.editor.loaded = false;
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
@@ -2493,6 +2498,7 @@ impl Visual {
         if self.editor.loaded {
             self.arrive(old);
         }
+        self.settle_place();
     }
 
     /// Put the cursor where a command line left it.
@@ -2524,6 +2530,7 @@ impl Visual {
         }
         self.editor.take_visual();
         self.go_to_question();
+        self.settle_place();
         self.restore_view();
     }
 

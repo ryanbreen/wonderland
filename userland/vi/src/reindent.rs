@@ -148,14 +148,14 @@ impl Visual {
     }
     /// The indent that this expression has for a line. The cursor stays where it is.
     fn asked_indent(&mut self, row: usize) -> Result<Option<usize>> {
-        let place = self.pos;
-        self.pos = self.clamp(Pos::new(row, place.col), true);
+        let place = self.keep_spot(self.pos);
+        self.pos = self.clamp(Pos::new(row, self.pos.col), true);
         let mut indent = None;
         let result = self.run_unseen(|editor| {
             indent = editor.indent_asked(row, &mut std::io::sink())?;
             Ok(())
         });
-        self.pos = place;
+        self.pos = self.find_spot(place);
         result.map(|()| indent)
     }
     /// Give each of some lines the indent that this expression says, one after the other: that
@@ -165,10 +165,14 @@ impl Visual {
             if bu_lines::interrupted() {
                 return Err("Interrupted");
             }
+            let place = self.line_at(row);
             let indent = match self.line(row).is_empty() {
                 true => None,
                 false => self.asked_indent(row)?,
             };
+            if self.editor.buffer.line_id(row) != place.id {
+                return Err("The expression changed the text");
+            }
             let line = self.line(row);
             let text = &line[line.iter().take_while(|b| blank(b)).count()..];
             let new = match indent {
@@ -192,8 +196,8 @@ impl Visual {
         self.locate();
         self.run_command(|editor| editor.command(&line, &mut std::io::empty(), &mut out))?;
         self.keep_keys();
-        self.pos = Pos::new(from, 0);
-        self.pos.col = first(self.line(from));
+        self.pos = self.clamp(Pos::new(from, 0), false);
+        self.pos.col = first(self.line(self.pos.row));
         let note = self.editor.take_note();
         if !note.is_empty() {
             self.tell(note);

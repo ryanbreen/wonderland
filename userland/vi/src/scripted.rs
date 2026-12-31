@@ -146,7 +146,7 @@ impl Visual {
 
     /// Run a command without leaving the mode: Vim's reference manual, <Cmd>.
     fn run_inside(&mut self, line: &[u8], out: &mut dyn io::Write) {
-        let (start, file) = (self.pos, self.editor.number());
+        let (start, file) = (self.keep_spot(self.pos), self.editor.number());
         let selecting = self.anchor.is_some();
         let run = |editor: &mut Editor| editor.whole_command(line, &mut io::empty(), out);
         if let Err(error) = self.run_unseen(run) {
@@ -155,9 +155,11 @@ impl Visual {
             self.failed = true;
             return;
         }
+        self.take_prompt();
         let selected = self.anchor.is_some() && !selecting;
-        let moved = selected || self.pos != start;
-        if self.is_operating() && moved && self.editor.number() == file {
+        let start = self.find_spot(start);
+        // Measured: one that moves nothing leaves the operator without text, and ends it too.
+        if self.is_operating() && self.editor.number() == file {
             let to = self.pos;
             if !selected {
                 self.pos = self.clamp(start, false);

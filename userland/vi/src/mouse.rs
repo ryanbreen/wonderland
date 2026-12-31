@@ -4,7 +4,6 @@
 use crate::edit::{control, Result, Visual};
 use crate::layout::Place;
 use crate::motion::{next, prev, Pos, Shape, BLANK};
-use crate::windows::Leave;
 use bu_lines::{RegisterShape, TabCommand, CLICK, MOUSE};
 use bu_screen::Key;
 use bu_sys::handlers::guard;
@@ -457,7 +456,7 @@ impl Visual {
         if self.inserting {
             self.leave_off();
         }
-        let result = self.enter(id, Leave::Open, out);
+        let result = self.enter(id, out);
         if self.inserting {
             self.go_on_at(self.pos);
         }

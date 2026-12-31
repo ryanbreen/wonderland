@@ -293,8 +293,14 @@ impl Editor {
             kind => kind == b"hide",
         }
     }
-    /// What bufhidden wants of a text that no window shows any more, also after :hide.
+    /// What bufhidden wants of a text that no window shows any more, also after :hide. Text that
+    /// is not saved stays if it has a name, where Vim drops it without a word, unless ! said that
+    /// it can go.
     fn farewell(&self, number: usize) -> Option<Deletion> {
+        let named = self.name_of(number).is_some_and(|name| !name.is_empty());
+        if named && self.is_unsaved(number) && self.given_up != Some(number) {
+            return None;
+        }
         match self.kind_of(number, "bufhidden") {
             b"unload" => Some(Deletion::Unload),
             b"delete" => Some(Deletion::Delete),
@@ -924,6 +930,7 @@ impl Editor {
             Some(_) => Disk::Unread,
             None => disk,
         };
+        self.buffer.filed = reading.is_some() && matches!(disk, Disk::File(..));
         if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
             self.is_in_file(name, reading.form);
         }
@@ -1735,7 +1742,7 @@ impl Editor {
             .events
             .coming
             .iter()
-            .any(|coming| coming.number == number)
+            .any(|(_, coming)| coming.number == number)
         {
             self.scopes.borrow_mut().remove(&(b'b', number));
         }
@@ -2047,7 +2054,10 @@ impl Editor {
             };
             self.save_or_fail(how)?;
         }
-        match self.window_command(WindowCommand::Close { force, hide }, out)? {
+        self.given_up = force.then_some(self.number);
+        let done = self.window_command(WindowCommand::Close { force, hide }, out);
+        self.given_up = None;
+        match done? {
             true => Ok(()),
             false => Err("Another window has this text"),
         }
@@ -2210,7 +2220,9 @@ impl Editor {
         self.add(current);
         self.adopt(next);
         self.homes.push(home);
+        let before = (self.number, self.buffer.revision());
         let result = run(self);
+        self.recovery.aside |= before != (self.number, self.buffer.revision());
         self.homes.pop();
         let done = self.stash(true);
         self.add(done);
@@ -2221,6 +2233,14 @@ impl Editor {
         }
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
+    }
+    /// The files whose text changed there since this was last asked.
+    pub(crate) fn changed_aside(&mut self) -> Vec<usize> {
+        let changed = self.others.iter_mut().filter_map(|other| {
+            let changed = std::mem::take(&mut other.recovery.aside);
+            (changed && other.text.is_some()).then_some(other.number)
+        });
+        changed.collect()
     }
     /// Read the options of another file. Measured: that is no use of it.
     pub(crate) fn see_options_of<T>(

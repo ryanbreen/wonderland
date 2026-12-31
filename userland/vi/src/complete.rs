@@ -156,6 +156,16 @@ pub(crate) struct Completion {
     status: String,
 }
 
+impl crate::insert::Insertion {
+    /// Where the text starts that is completed.
+    pub(crate) fn completes_from(&self) -> Option<Pos> {
+        self.completion.as_ref().map(|completion| completion.start)
+    }
+    pub(crate) fn completes_from_mut(completion: &mut Option<Completion>) -> Option<&mut Pos> {
+        completion.as_mut().map(|completion| &mut completion.start)
+    }
+}
+
 /// Moves through the matches.
 #[derive(Clone, Copy, PartialEq)]
 enum Move {
@@ -475,7 +485,7 @@ impl Visual {
         let Some(held) = self.insertion.completion.take() else {
             return Vec::new();
         };
-        let start = held.start;
+        let start = self.keep_spot(held.start);
         let whole = self.editor.buffer.hold(true);
         let mut offers = (Vec::new(), false);
         let mut said = Vec::new();
@@ -486,7 +496,7 @@ impl Visual {
             })
         });
         self.unseen.append(&mut said);
-        self.pos = self.clamp(start, true);
+        self.pos = self.find_spot(start);
         let result = result.and(self.replace_before(b"", typed));
         self.editor.buffer.hold(whole);
         if let Err(error) = result {
@@ -502,7 +512,7 @@ impl Visual {
     /// complete.
     fn start_asked(&mut self, asked: Asked) -> Result<Option<usize>> {
         let col = self.pos.col;
-        let place = self.pos;
+        let place = self.keep_spot(self.pos);
         let mut start = Start::Leaves;
         let mut said = Vec::new();
         let result = self.run_unseen(|editor| {
@@ -510,14 +520,15 @@ impl Visual {
             Ok(())
         });
         self.unseen.append(&mut said);
-        self.pos = place;
+        self.pos = self.find_spot(place);
         result?;
         if start == Start::Stays {
             self.insertion.prefix = Some(Prefix::Still);
         }
         let line = self.line(self.pos.row);
         Ok(match start {
-            Start::At(mut at) => {
+            Start::At(at) => {
+                let mut at = at.min(self.pos.col);
                 while !line.is_boundary(at) {
                     at -= 1;
                 }

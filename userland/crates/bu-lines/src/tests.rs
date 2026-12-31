@@ -217,6 +217,52 @@ fn a_modeline_runs_no_expression() {
 }
 
 #[test]
+fn a_modeline_sets_only_what_is_on_the_list() {
+    with_file("harmless", b"one\n", |e, dir| {
+        run(e, "set modeline").unwrap();
+        for asked in [
+            "bt=nofile", "buftype=nofile", "bh=wipe", "bufhidden=unload", "bh=delete", "eiw=all",
+            "noswf", "noswapfile", "ul=-1", "undolevels=-1", "udf", "invswf", "spf=x", "winfixbuf",
+            "all&", "cp", "nocp", "ei=all", "hid", "bkc=no", "dir=", "modifie", "nomodified",
+            "cfu=x", "path=x", "tags=x", "sh=x", "kp=x", "ff!", "aw",
+        ] {
+            fs::write(dir.join("b"), format!("# vim: {asked} ts=3\n")).unwrap();
+            run(e, format!("set ts=5 | e! {}", dir.join("b").display())).unwrap();
+            // The first that is refused ends the line, and one that all files share is passed
+            // over.
+            let passed = settings::passes_by(asked.as_bytes());
+            assert_eq!(e.num("tabstop"), if passed { 3 } else { 5 }, "{asked}");
+            let now = ["buftype", "bufhidden", "eventignorewin", "eventignore", "spellfile"];
+            assert!(now.iter().all(|name| e.value(name).is_empty()), "{asked}");
+            let kept = (e.flag("swapfile"), e.flag("undofile"), e.signed("undolevels"));
+            assert_eq!(kept, (true, false, 1000), "{asked}");
+        }
+        fs::write(dir.join("b"), "# vim: ts=3 sw=2 et tw=70 ft=sh fdm=marker noma ff=unix\n")
+            .unwrap();
+        run(e, format!("e! {}", dir.join("b").display())).unwrap();
+        assert_eq!((e.num("tabstop"), e.num("textwidth"), e.flag("modifiable")), (3, 70, false));
+    });
+}
+
+#[test]
+fn a_changed_text_of_a_file_is_a_loss_whatever_buftype_says() {
+    for kind in ["nofile", "nowrite", "popup"] {
+        with_file("loss", b"one\n", |e, _| {
+            run(e, format!("set bt={kind} bh=wipe")).unwrap();
+            assert!(run(e, "s/one/two/ | q").is_err() && !e.quit && e.buffer.modified());
+            assert!(run(e, "e other").is_err() && run(e, "x").is_err());
+            assert_eq!(e.buffer.bytes(), b"two\n");
+            assert_eq!(run(e, "q!"), Ok(()));
+        });
+        // One that is in no file is nobody's loss, as in Vim.
+        with_file("scratch", b"one\n", |e, _| {
+            run(e, format!("ene | set bt={kind} | call setline(1, 'x')")).unwrap();
+            assert!(!e.buffer.modified());
+        });
+    }
+}
+
+#[test]
 fn a_modeline_cannot_ask_for_more_colors_than_the_user() {
     with_file("columns", b"one\n", |e, dir| {
         run(e, "set modeline synmaxcol=200").unwrap();

@@ -101,6 +101,7 @@ pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
+pub use recovery::save_at_panic;
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -440,6 +441,10 @@ pub struct Editor {
     pub cells: Vec<usize>,
     /// The row of the screen that WindowCommand::Screen asks for.
     pub screen_row: Vec<u8>,
+    /// The options of the window that WindowCommand::Options asks for.
+    pub options_there: Option<Local>,
+    /// The file whose text a ! has given up.
+    given_up: Option<usize>,
     /// The start names no file.
     pub opens_nothing: bool,
     /// How many places back the user is in the lists of jumps and of changes, after

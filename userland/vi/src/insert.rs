@@ -20,6 +20,16 @@ impl Insertion {
         (self.start, self.block) = (start, None);
         self.replaced.clear();
     }
+    /// The places in the text that it keeps.
+    pub(crate) fn places(&mut self) -> [Option<&mut Pos>; 5] {
+        [
+            Some(&mut self.start),
+            self.before.as_mut(),
+            self.completed.as_mut(),
+            Some(&mut self.from.0),
+            Self::completes_from_mut(&mut self.completion),
+        ]
+    }
 }
 /// What an insertion remembers until Escape.
 #[derive(Default)]

@@ -1870,3 +1870,105 @@ fn an_event_leaves_an_empty_text_empty() {
     let keys = b":au TextYankPost * let g:x = 1\rggVGdp";
     assert_eq!(edit(b"a\nb", keys).editor.buffer.bytes(), b"\na\nb\n");
 }
+
+/// What the text says after some keys, whose <CR>, <Esc>, <Tab>, and <C-R> are those keys.
+fn typed(text: &[u8], keys: &str) -> String {
+    let keys = keys.replace("<lt>Cmd>", "\x16<Cmd>").replace("<lt>CR>", "\x16<CR\x16>");
+    let keys = keys.replace("<CR>", "\r").replace("<Esc>", "\x1b");
+    let keys = keys.replace("<Tab>", "\t").replace("<C-R>", "\x12").replace("<Up>", "\x10");
+    let vi = edit(text, keys.as_bytes());
+    let text = vi.editor.buffer.bytes();
+    String::from_utf8(text).unwrap().trim_end().replace('\n', "|")
+}
+
+/// Measured in Debian's Vim 9.1, for the first ones: win_execute, setwinvar, and getwinvar leave
+/// the mode, the cursor, and the selection of the window where the user types.
+#[test]
+fn a_look_at_another_window_changes_nothing_in_this_one() {
+    for (keys, left) in [
+        ("iab<C-R>=win_execute(win_getid(2), 'normal! Gx')<CR>c<Esc>", "abcone two|three|our"),
+        ("A<C-R>=win_execute(win_getid(2), 'startinsert')<CR>Z<Esc>", "one twoZ|three|four"),
+        ("A<C-R>=win_execute(win_getid(2), 'normal! ggvG')<CR>Z<Esc>", "one twoZ|three|four"),
+        ("A<C-R>=col('.', win_getid(2))<CR>Z<Esc>", "one two1Z|three|four"),
+        (":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>vllQd", " two|three|our"),
+        (":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! ggVj')<lt>CR><CR>jVQd", "one two|four"),
+        (":onoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>dQw", "one two|three|our"),
+        // The window where someone types is closed there, and Insert mode goes on in the other.
+        ("A<C-R>=win_execute(win_getid(2), 'wincmd w | close')<CR>Z<Esc>", "Zone two|three|four"),
+    ] {
+        let keys = format!(":split<CR>{keys}");
+        assert_eq!(typed(b"one two\nthree\nfour", &keys), left, "{keys:?}");
+    }
+}
+
+#[test]
+fn what_a_command_took_away_is_looked_up_again() {
+    for (keys, left) in [
+        // Another line to complete, and a choice of the one before.
+        (":cnoremap Q <lt>Cmd>call setcmdline('s/one/X/')<lt>CR><CR>:se<Tab><Tab>Q<CR>", "X two|three|four"),
+        // The history is shorter than where it was.
+        (":s/one/1/<CR>:s/two/2/<CR>:cnoremap <expr> Q histdel(':')[1:]<CR>:<Up><Up><Up>Q<Up><Esc>x", " 2|three|four"),
+        (":cnoremap Q <lt>Cmd>call setcmdline('s/one/X/')<lt>CR><CR>:se<Tab><Tab>Q<Tab><Esc>", "one two|three|four"),
+        // A page closes another one before :tabonly comes to it.
+        (":set hidden<CR>:tabnew<CR>:tabnew<CR>:tabnew<CR>:au TabClosed * ++once tabclose<CR>:tabonly<CR>:call setline(1, tabpagenr('$'))<CR>", "1"),
+        (":call setline(2, screenstring(-1, -9223372036854775807 - 1) . 'x')<CR>", "one two|x|four"),
+        // The places of :s///c are of a text that is gone.
+        (":s/two/2/c<CR>:x<CR>", "one two|three|four"),
+    ] {
+        let _ = typed(b"one two\nthree\nfour", keys);
+        assert_eq!(typed(b"one two\nthree\nfour", keys), left, "{keys:?}");
+    }
+    // Its first cell is where the tab starts, and its last one where the cursor is.
+    let keys = ":call setline(3, string(screenpos(0, 1, 2)))<CR>";
+    let place = "{'col': 2, 'curscol': 8, 'endcol': 8, 'row': 1}";
+    assert_eq!(typed(b"a\tb\n\nx", keys), format!("a\tb||{place}"));
+}
+
+#[test]
+fn a_question_ends_when_the_text_is_another_one() {
+    let mut vi = edit(b"one two\nthree two", b":set noswapfile\r:%s/two/2/gc\r");
+    vi.run_quietly(b"call timer_start(0, {-> deletebufline('%', 1)})", &mut io::sink())
+        .unwrap();
+    vi.pass_time(&mut io::sink());
+    vi.frame(24, 80);
+    vi.key(Key::Byte(b'y'), &mut io::sink());
+    assert_eq!(vi.editor.buffer.bytes(), b"three two\n");
+    // The next key is a command again.
+    for key in b"0x" {
+        vi.key(Key::Byte(*key), &mut io::sink());
+    }
+    assert_eq!(vi.editor.buffer.bytes(), b"hree two\n");
+}
+
+/// Vim drops such a text without a word when bufhidden says so.
+#[test]
+fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
+    let folder = std::env::temp_dir().join(format!("vi-hidden-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("doc");
+    std::fs::write(&file, "one\n").unwrap();
+    for kind in ["wipe", "delete", "unload"] {
+        for (leave, stays) in [
+            ("hide", true),
+            ("hide enew", true),
+            ("only", true),
+            ("close", true),
+            ("enew!", false),
+            ("close!", false),
+        ] {
+            let mut vi = edit(b"other", b":set noswapfile\r");
+            let mut run = |line: &str| vi.run_quietly(line.as_bytes(), &mut io::sink());
+            run(&format!("split {} | set bufhidden={kind} | let g:n = bufnr()", file.display())).unwrap();
+            run("call setline(1, 'changed')").unwrap();
+            if leave == "only" {
+                run("wincmd w").unwrap();
+            }
+            let _ = run(leave);
+            let text = "call setline(1, getbufline(g:n, 1) + ['gone'])";
+            run(&format!("exe 'sp | ene! | set bh= bt=nofile' | {text}")).unwrap();
+            let line = vi.editor.buffer.line(1).unwrap();
+            assert_eq!(line, if stays { &b"changed"[..] } else { b"gone" }, "{kind} {leave}");
+        }
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}

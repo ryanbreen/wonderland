@@ -61,8 +61,10 @@ pub struct Buffer {
     /// How often the text changed, also back to one that it was: b:changedtick.
     ticks: u64,
     saved: u64,
-    /// Nobody saves it, so that it is never one with changes that can be lost.
+    /// The option buftype says that nobody saves it, so that its changes are no loss.
     pub(crate) passing: bool,
+    /// It came from a file, or is in one. Its changes are a loss, whatever buftype says.
+    pub(crate) filed: bool,
     /// The form of its file, and what it was when that was read or written.
     pub(crate) form: Form,
     saved_form: Form,
@@ -139,7 +141,7 @@ impl Buffer {
             form.open = saved.open;
         }
         let same = self.version == self.saved || self.waived.contains(&self.version);
-        !self.passing && (!same || form != saved)
+        (self.filed || !self.passing) && (!same || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {

@@ -1,6 +1,7 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
+mod again;
 mod ahead;
 mod cindent;
 mod complete;
@@ -31,7 +32,11 @@ mod select;
 mod status;
 mod styles;
 #[cfg(test)]
+mod crash;
+#[cfg(test)]
 mod fold_tests;
+#[cfg(test)]
+mod random;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -466,6 +471,7 @@ pub fn run_with_args(
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
     let console = Rc::new(Console::new(keys, record, restricted));
+    console::save_at_panic();
     if visual {
         editor.asker = Some(console.clone());
     }
@@ -725,8 +731,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             // With keys that wait already there is no rest.
             let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
             early = Some(input).filter(|input| *input != Input::Timeout);
-            if early.is_none() && vi.watch_rest(&mut said) && vi.editor.done() {
-                break;
+            if early.is_none() && vi.watch_rest(&mut said) {
+                if vi.editor.done() {
+                    break;
+                }
+                unkept = true;
             }
             if !said.is_empty() {
                 vi.print(&since_redraw(said), parts.tty.size().0);
@@ -819,6 +828,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 own.tty.raw()?;
             }
             if passed {
+                unkept = true;
                 waited =
                     Some(at).filter(|_| said.is_empty() && !worked && vi.editor.asked == asked);
                 if !said.is_empty() {
@@ -935,7 +945,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     vi.touched();
                 }
                 match key {
-                    Some(key) => vi.key(key, &mut out),
+                    Some(key) => {
+                        #[cfg(test)]
+                        crash::at(&key);
+                        vi.key(key, &mut out)
+                    }
                     None => vi.give_up(&mut out),
                 }
                 let worked = bu_lines::end_work();

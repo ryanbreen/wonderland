@@ -63,6 +63,12 @@ pub enum WindowCommand {
     },
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
+    /// Go to a window by its identity, on whichever tab page it is. Fails if there is none.
+    Enter(usize),
+    /// The same for a while: no event comes, and with Return cursor, mode, and selection of the
+    /// window where the user types are as they were.
+    Visit(usize),
+    Return,
     /// Go to the first window that shows a file. Fails if there is none.
     Find {
         file: usize,
@@ -104,6 +110,8 @@ pub enum WindowCommand {
     /// window, the row and the column there, and the line and the column of the text with how
     /// far that is behind the start of its character. All are from 1, and 0 where there is none.
     Pointer,
+    /// Give the options that another window has to Editor::options_there.
+    Options(usize),
     /// Give a row of the screen to Editor::screen_row.
     Screen(usize),
     /// Give the histories to Editor::histories, or take them back from there.
@@ -128,8 +136,6 @@ pub enum WindowCommand {
         after: bool,
         size: Option<usize>,
     },
-    /// Name the window that Ctrl-W p goes to.
-    Before(usize),
     /// Print the lines that were typed, from one number to another.
     History {
         searches: bool,
@@ -189,18 +195,21 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<bool> {
         use WindowCommand::{
-            Alternate, Before, Cells, Declaration, Describe, Histories, History, Indentation,
+            Alternate, Cells, Declaration, Describe, Histories, History, Indentation,
             ListPlaces, Nest, Pointer, Screen, Shows, Trails,
         };
         match command {
-            Alternate(_) | Before(_) | Describe | History { .. } | Shows(_) => {}
+            Alternate(_) | Describe | History { .. } | Shows(_) => {}
             Cells { .. } | Declaration { .. } | Histories | Pointer | Screen(_) => {}
             Indentation(_) | ListPlaces { .. } | Nest | Trails => {}
-            WindowCommand::Tab(TabCommand::List) => {}
+            WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
+            // What is done there says itself what it changes.
+            WindowCommand::Visit(_) | WindowCommand::Return => {}
             WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
             _ => self.may(Changes::Windows)?,
         }
-        if self.aside.is_some() && !matches!(command, Histories | Screen(_)) {
+        let returns = matches!(command, WindowCommand::Return);
+        if self.aside.is_some() && !returns && !matches!(command, Histories | Screen(_)) {
             return match command {
                 WindowCommand::Close { .. } => {
                     self.aside_closes = true;
@@ -209,14 +218,17 @@ impl Editor {
                 _ => self.not_aside().map(|()| false),
             };
         }
-        if !self.ask {
+        if !self.ask && !returns {
             // Q leaves the windows of the screen there, and they can go away without it.
             let many = !self.elsewhere.is_empty();
             match command {
                 WindowCommand::Go(number) if !many => return Ok(number == 1),
+                WindowCommand::Enter(id) if !many => return Ok(id == self.window_id),
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
+                | WindowCommand::Enter(_)
+                | WindowCommand::Visit(_)
                 | WindowCommand::Find { .. }
                 | WindowCommand::Only { .. } => {
                     if !many {

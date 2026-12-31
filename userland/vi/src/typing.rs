@@ -269,15 +269,17 @@ impl Visual {
         }
         // Measured: insert mode starts after the commands. Vim's reference manual, InsertEnter:
         // the cursor comes back to its place.
-        let (place, version) = (self.pos, self.editor.buffer.revision());
+        let (place, version) = (self.keep_spot(self.pos), self.editor.buffer.revision());
+        let (kept, start) = (self.keep_places(), self.pos);
         let insertion = std::mem::take(&mut self.insertion);
         self.inserting = false;
         self.fired = false;
         self.fire("InsertEnter", out);
         self.insertion = insertion;
         (self.inserting, self.fired) = (true, true);
-        self.pos = self.clamp(place, true);
-        if self.editor.buffer.revision() != version {
+        self.pos = self.find_spot(place);
+        self.find_places(&kept);
+        if self.pos != start || self.editor.buffer.revision() != version {
             self.insertion.moved_to(self.pos);
         }
     }
@@ -468,8 +470,13 @@ impl Typist for Visual {
             self.goal = None;
         }
         // A command since the last keys can have left a shorter line.
+        let kept = self.keep_places();
+        self.find_places(&kept);
         self.pos = self.clamp(Pos::new(row, col), false);
-        self.keep_anchor();
+        // Measured: a timer or a mapping with <Cmd> types these for a command of their own, and what
+        // the user was typing goes on after them.
+        let held = self.is_within().then(|| self.hold_mode(false));
+        let (start, version) = (self.pos, self.editor.buffer.revision());
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
@@ -489,6 +496,13 @@ impl Typist for Visual {
         }
         self.said |= said;
         (self.normal, self.repeating) = (normal, again);
+        if let Some(held) = held {
+            self.resume_mode(held, false);
+            if self.pos != start || self.editor.buffer.revision() != version {
+                self.insertion.moved_to(self.pos);
+            }
+            self.find_places(&kept);
+        }
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
@@ -528,6 +542,7 @@ impl Visual {
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
         self.inform();
+        let kept = self.keep_places();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
@@ -545,14 +560,8 @@ impl Visual {
         if let Some((_, keys)) = &mut self.recording {
             keys.extend(answers);
         }
-        self.keep_anchor();
+        self.find_places(&kept);
         result
-    }
-    /// Keep the start of the selection in the text, which a command can have changed.
-    fn keep_anchor(&mut self) {
-        if let Some((anchor, shape)) = self.anchor {
-            self.anchor = Some((self.clamp(anchor, true), shape));
-        }
     }
 
     /// Read command lines without the screen, whose windows wait.
@@ -589,14 +598,14 @@ impl Visual {
             return mapping.keys.clone();
         }
         self.note_count();
-        let place = self.pos;
+        let place = self.keep_spot(self.pos);
         let mut keys = Vec::new();
         let result = self.run_unseen(|editor| {
             keys = editor.keys_of(mapping, out)?;
             Ok(())
         });
         // Vim's reference manual, :map-expression: the cursor comes back to its place.
-        self.pos = self.clamp(place, self.inserting);
+        self.pos = self.clamp(self.find_spot(place), self.may_pass());
         if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
             self.complain(error);
         }

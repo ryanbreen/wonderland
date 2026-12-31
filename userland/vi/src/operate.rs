@@ -213,8 +213,11 @@ impl Visual {
         self.operate(op, from, to, shape == Shape::Lines, numbered)
     }
 
-    /// Let the expression of formatexpr format some lines. Returns whether it leaves that to vi.
+    /// Let the expression of formatexpr format some lines. Returns whether it leaves that to vi,
+    /// which it cannot where it changed them.
     fn format_asked(&mut self, from: usize, to: usize) -> Result<bool> {
+        let lines = |vi: &Self| [from, to].map(|row| vi.editor.buffer.line_id(row));
+        let before = (self.editor.number(), self.editor.buffer.len(), lines(self));
         self.pos = Pos::new(from, first(self.line(from)));
         self.editor.buffer.span_lines(from, to);
         let mut left = false;
@@ -222,7 +225,7 @@ impl Visual {
             left = editor.format_asked(from, to + 1 - from, &mut std::io::sink())?;
             Ok(())
         })?;
-        Ok(left)
+        Ok(left && before == (self.editor.number(), self.editor.buffer.len(), lines(self)))
     }
     /// The operator g@: the function of operatorfunc gets the text between the marks [ and ].
     fn operate_asked(&mut self, from: Pos, to: Pos, kind: &str) -> Result<()> {

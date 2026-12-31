@@ -1,6 +1,7 @@
 //! The windows of the screen: Vim's reference manual, windows.txt. The current window is in
 //! the editor itself, and what the others have of their own waits here.
 use crate::{
+    again::Line,
     display::{one_row, Drawn, Ruler, PLAIN},
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
@@ -23,14 +24,6 @@ pub(crate) use tabs::{Opening, NO_PAGE};
 const NO_ROOM: &str = "Not enough room";
 const CHANGED: &str = "Other window contains changes";
 const ALONE: &str = "Already only one window";
-
-/// A line of a file that can change while another window is current: its identity, and where
-/// it was.
-#[derive(Clone, Copy, Debug, Default)]
-struct Line {
-    id: Option<u64>,
-    row: usize,
-}
 
 /// What a window has of its own.
 #[derive(Clone, Default)]
@@ -103,6 +96,10 @@ pub(crate) struct Windows {
     pages: Vec<tabs::Page>,
     pub page: usize,
     last_page: usize,
+    /// The number of the only tab page, which it had in the list when there were others.
+    alone: usize,
+    /// A look at another window starts or ends, which gives none of them another size.
+    pub quiet: bool,
     /// The window that the others were last bound to.
     leader: usize,
 }
@@ -118,33 +115,6 @@ impl Windows {
 }
 
 impl Visual {
-    fn line_at(&self, row: usize) -> Line {
-        Line {
-            id: self.editor.buffer.line_id(row),
-            row,
-        }
-    }
-
-    /// Where a line is now. One that is gone leaves its place to the one after it.
-    fn find_line(&self, line: Line) -> usize {
-        let buffer = &self.editor.buffer;
-        let Some(id) = line.id else {
-            return line.row.clamp(1, self.end());
-        };
-        // It is near the place where it was, if the text did not change much.
-        let near = (0..1000).find_map(|by| {
-            let above = line.row.checked_sub(by);
-            let places = [above, Some(line.row + by)];
-            places
-                .into_iter()
-                .flatten()
-                .find(|&row| buffer.line_id(row) == Some(id))
-        });
-        near.or_else(|| buffer.position(id))
-            .unwrap_or(line.row)
-            .clamp(1, self.end())
-    }
-
     /// What the current window has of its own.
     pub(crate) fn parked(&self) -> Window {
         Window {
@@ -355,14 +325,41 @@ impl Visual {
         Ok(())
     }
 
-    /// Go to another window, and leave the current one as it is, or for good.
-    pub(crate) fn enter(&mut self, id: usize, leave: Leave, out: &mut dyn io::Write) -> Result<()> {
-        if !self.windows.others.contains_key(&id) {
+    /// Go to another window of this page, and leave the current one as it is.
+    pub(crate) fn enter(&mut self, id: usize, out: &mut dyn io::Write) -> Result<()> {
+        let Some(window) = self.windows.others.get(&id) else {
             return Ok(());
+        };
+        self.leave_window(window.file != self.editor.number(), false, false, out);
+        // Those commands can have closed it, or gone there.
+        let Some(window) = self.windows.others.get(&id) else {
+            return Ok(());
+        };
+        let other = window.file != self.editor.number();
+        self.switch(id, Leave::Open, out)?;
+        self.enter_window(other, false, out);
+        Ok(())
+    }
+    /// Go to a window by its number, on whichever page it is. Returns whether it is the current
+    /// one then.
+    pub(crate) fn go_to_window(&mut self, id: usize, out: &mut dyn io::Write) -> Result<bool> {
+        match self.windows.page_of(id) {
+            None => return Ok(false),
+            Some(page) if page != self.windows.page_id() => {
+                self.go_to_page(page, Leave::Open, out)?;
+            }
+            Some(_) => {}
         }
-        let other = self.windows.others[&id].file != self.editor.number();
-        let closes = matches!(leave, Leave::Closed { .. });
-        let unasked = self.leave_window(other, false, closes, out);
+        self.enter(id, out)?;
+        Ok(self.windows.current == id)
+    }
+    /// Make another window of this page the current one, before any commands of events run.
+    pub(crate) fn switch(
+        &mut self,
+        id: usize,
+        leave: Leave,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -374,13 +371,11 @@ impl Visual {
                 self.windows.others.insert(old, own);
                 (false, false)
             }
-            Leave::Closed { force, hide } => (force, hide || unasked),
+            Leave::Closed { force, hide } => (force, hide),
         };
         self.windows.before = old;
         self.windows.current = id;
-        self.arrive_in(&next, force, hide, out)?;
-        self.enter_window(other, false, out);
-        Ok(())
+        self.arrive_in(&next, force, hide, out)
     }
 
     /// Run the commands for the window that is left, and for its file, if the next window has
@@ -509,6 +504,10 @@ impl Visual {
         }
         self.take_place(next);
         self.editor.settle_folder();
+        if self.windows.quiet {
+            self.locate();
+            return Ok(());
+        }
         // Where Ctrl-F or Ctrl-E left the text counts only while the cursor stays there.
         (self.scrolled, self.settled) = (None, None);
         (self.aim.row, self.aim.resized) = (self.cursor_cell().0, false);
@@ -522,19 +521,40 @@ impl Visual {
         if !self.windows.are_many() {
             let many = !self.windows.pages.is_empty();
             if many {
-                self.close_page(self.windows.page, force, hide, out)?;
+                self.close_page(self.windows.page_id(), force, hide, out)?;
             }
             return Ok(many);
         }
-        let after = self.after();
-        let equal = self.editor.flag("equalalways");
-        let current = self.windows.current;
-        let least = self.least();
-        let next = self.layout().close(current, after, equal, least);
+        let id = self.windows.current;
+        let other = |vi: &Self, next| {
+            let next = vi.windows.others.get(&next);
+            next.is_some_and(|window| window.file != vi.editor.number())
+        };
+        // The commands of the events see the window, and can close it themselves.
+        let (after, equal, least) = (self.after(), self.editor.flag("equalalways"), self.least());
+        let next = self.layout().clone().close(id, after, equal, least);
+        let enters = next.is_some_and(|next| other(self, next));
+        let unasked = self.leave_window(enters, false, true, out);
+        if self.windows.current != id {
+            if let Some(window) = self.windows.others.get(&id) {
+                let file = window.file;
+                self.close_other(id);
+                self.editor.release(file);
+            }
+            return Ok(true);
+        }
+        // It stays if they left it alone.
+        let next = match self.windows.are_many() {
+            true => self.layout().close(id, after, equal, least),
+            false => None,
+        };
         if let Some(next) = next {
-            self.enter(next, Leave::Closed { force, hide }, out)?;
+            let other = other(self, next);
+            let hide = hide || unasked;
+            self.switch(next, Leave::Closed { force, hide }, out)?;
             // The window before this one is gone.
             self.windows.before = self.windows.current;
+            self.enter_window(other, false, out);
         }
         Ok(true)
     }
@@ -562,6 +582,16 @@ impl Visual {
         }
     }
 
+    /// Whether another window than one of them shows a file.
+    fn is_shown_twice(&self, file: usize) -> bool {
+        self.editor.elsewhere.iter().filter(|&&n| n == file).count() > 1
+            || file == self.editor.number()
+    }
+    /// Whether a file has text that is not saved, and that nothing keeps without the window.
+    fn would_lose(&self, file: usize) -> bool {
+        !self.is_shown_twice(file) && !self.editor.hides(file) && self.editor.is_unsaved(file)
+    }
+
     /// Close all other windows, except those whose text would be lost.
     fn only(&mut self, force: bool, out: &mut dyn io::Write) -> Result<()> {
         if !self.windows.are_many() {
@@ -574,37 +604,24 @@ impl Visual {
                 continue;
             };
             let file = window.file;
-            let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count() > 1
-                || file == self.editor.number();
-            let keeps = shown || force || self.editor.hides(file);
-            if !keeps && self.editor.is_unsaved(file) {
+            if !force && self.would_lose(file) {
                 result = Err(CHANGED);
                 continue;
             }
-            if self.editor.awaits("WinClosed") {
-                self.tell_window("WinClosed", id, file, out);
-                if self
-                    .windows
-                    .others
-                    .get(&id)
-                    .is_none_or(|window| window.file != file)
-                {
-                    continue;
-                }
-            }
-            if !shown && self.editor.awaits("BufWinLeave") {
+            self.tell_window("WinClosed", id, file, out);
+            if !self.is_shown_twice(file) && self.editor.awaits("BufWinLeave") {
                 let name = self.editor.name_of(file).unwrap_or_default().to_vec();
                 self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
-                // The commands can have closed the window, or left text in it that is not
-                // saved.
-                let still = self.windows.others.get(&id);
-                if still.is_none_or(|window| window.file != file) {
-                    continue;
-                }
-                if !keeps && self.editor.is_unsaved(file) {
-                    result = Err(CHANGED);
-                    continue;
-                }
+            }
+            // The commands can have closed the window, or gone there, or left text in it that is
+            // not saved.
+            let still = self.windows.others.get(&id);
+            if still.is_none_or(|window| window.file != file) {
+                continue;
+            }
+            if !force && self.would_lose(file) {
+                result = Err(CHANGED);
+                continue;
             }
             self.close_other(id);
             self.editor.release(file);
@@ -616,7 +633,14 @@ impl Visual {
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         match command {
-            WindowCommand::Describe | WindowCommand::Nest => {}
+            WindowCommand::Describe | WindowCommand::Nest | WindowCommand::Options(_) => {}
+            WindowCommand::Enter(id) => {
+                return self.go_to_window(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
+            }
+            WindowCommand::Visit(id) => {
+                return self.visit(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
+            }
+            WindowCommand::Return => return self.end_visit(out),
             WindowCommand::Trails | WindowCommand::Indentation(_) => {}
             WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
@@ -633,12 +657,6 @@ impl Visual {
                 true => self.list_changes(out)?,
                 false => self.list_jumps(out)?,
             },
-            WindowCommand::Before(id) => {
-                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
-                if id != self.windows.current && self.windows.others.contains_key(&id) {
-                    self.windows.before = id;
-                }
-            }
             WindowCommand::Pull { window, across, by } => {
                 let id = window.saturating_sub(crate::scripted::FIRST_WINDOW);
                 self.layout().pull(id, across, by);
@@ -690,7 +708,7 @@ impl Visual {
                 } else {
                     ids.into_iter().for_each(|id| self.close_other(id));
                     if self.editor.number() == file && !self.windows.pages.is_empty() {
-                        self.close_page(self.windows.page, true, false, out)?;
+                        self.close_page(self.windows.page_id(), true, false, out)?;
                     }
                 }
             }
@@ -734,7 +752,7 @@ impl Visual {
                 let Some(&id) = number.checked_sub(1).and_then(|at| ids.get(at)) else {
                     return Ok(false);
                 };
-                self.enter(id, Leave::Open, out)?;
+                self.enter(id, out)?;
             }
             WindowCommand::Find { file, pages } => {
                 let ids = self.layout().ids();
@@ -743,13 +761,9 @@ impl Visual {
                     window.is_some_and(|window| window.file == file)
                 };
                 let there = self.find_on_pages(file).filter(|_| pages);
-                match (ids.into_iter().find(shows), there) {
-                    (Some(id), _) => self.enter(id, Leave::Open, out)?,
-                    (_, Some((page, id))) => {
-                        self.go_to_page(page, Leave::Open, out)?;
-                        self.enter(id, Leave::Open, out)?;
-                    }
-                    _ => return Ok(false),
+                match ids.into_iter().find(shows).or(there) {
+                    Some(id) => drop(self.go_to_window(id, out)?),
+                    None => return Ok(false),
                 }
             }
         }
@@ -782,10 +796,12 @@ impl Visual {
         }
         let stays = kept.contains(&self.windows.current);
         if let Some(&first) = kept.first().filter(|_| !stays) {
-            self.enter(first, Leave::Open, out)?;
+            self.enter(first, out)?;
         }
         for (id, file) in closing {
-            if id != self.windows.current {
+            // The commands of the events can have closed it, or changed its text.
+            let still = self.windows.others.get(&id);
+            if still.is_some_and(|window| window.file == file) && !self.would_lose(file) {
                 self.close_other(id);
                 self.editor.release(file);
             }
@@ -803,7 +819,7 @@ impl Visual {
         let mut windows = self.shown_files();
         let place = |file| files.iter().position(|&n| n == file);
         windows.sort_by_key(|&(_, file)| place(file).map_or(0, |at| at + 1));
-        let wanted = windows.iter().find(|window| top || window.1 == files[0]);
+        let wanted = windows.iter().find(|window| top || files.first() == Some(&window.1));
         let to = wanted.map_or(self.windows.current, |window| window.0);
         if windows.len() > 1 {
             let (rows, cols) = self.room();
@@ -814,7 +830,7 @@ impl Visual {
             layout.equalize(self.windows.current, None, least);
             self.windows.layout = Some(layout);
         }
-        self.enter(to, Leave::Open, out)
+        self.enter(to, out)
     }
 
     fn resize(&mut self, id: usize, across: bool, size: Size) {
@@ -914,11 +930,11 @@ impl Visual {
                     (None, b'w') => (at + 1) % ids.len(),
                     _ => (at + ids.len() - 1) % ids.len(),
                 };
-                self.enter(ids[to], Leave::Open, out)?;
+                self.enter(ids[to], out)?;
             }
-            b't' => self.enter(ids[0], Leave::Open, out)?,
-            b'b' => self.enter(ids[ids.len() - 1], Leave::Open, out)?,
-            b'p' => self.enter(self.windows.before, Leave::Open, out)?,
+            b't' => self.enter(ids[0], out)?,
+            b'b' => self.enter(ids[ids.len() - 1], out)?,
+            b'p' => self.enter(self.windows.before, out)?,
             b'h' | b'j' | b'k' | b'l' => {
                 let side = side(key);
                 let mut to = current;
@@ -934,7 +950,7 @@ impl Visual {
                         .get(&to)
                         .map_or(place, |window| (window.aim.row, window.aim.col));
                 }
-                self.enter(to, Leave::Open, out)?;
+                self.enter(to, out)?;
             }
             b'+' => self.resize(self.windows.current, false, Size::More(n as isize)),
             b'-' => self.resize(self.windows.current, false, Size::More(-(n as isize))),
@@ -956,7 +972,7 @@ impl Visual {
             }
             b'x' => {
                 if let Some(other) = self.layout().exchange(current, count) {
-                    self.enter(other, Leave::Open, out)?;
+                    self.enter(other, out)?;
                 }
             }
             b'r' | b'R' => {
@@ -1018,7 +1034,8 @@ impl Visual {
             self.start_text();
         }
         let row = self.editor.buffer.current().max(1);
-        self.pos = self.clamp(Pos::new(row, self.editor.cursor), false);
+        self.pos = self.clamp(Pos::new(row, self.editor.cursor), self.may_pass());
+        let returns = matches!(command, WindowCommand::Return);
         let asks = match command {
             WindowCommand::Describe => {
                 self.editor.shapes = self.describe();
@@ -1053,6 +1070,13 @@ impl Visual {
                 self.editor.cells = self.pointed();
                 true
             }
+            WindowCommand::Options(id) => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                let paged = self.windows.pages.iter().find_map(|page| page.window(id));
+                let window = self.windows.others.get(&id).or(paged);
+                self.editor.options_there = window.map(|window| window.options.clone());
+                true
+            }
             WindowCommand::Screen(row) => {
                 let mut lines = self.drawn.iter().chain(&self.drawn_below);
                 let line = lines.nth(row).map(|line| crate::display::bare(line));
@@ -1074,11 +1098,21 @@ impl Visual {
         }
         self.follow(self.pos);
         self.take_aim();
+        let selecting = self.anchor.is_some() && !matches!(command, WindowCommand::Visit(_));
         let result = self.window_command(command, out);
         self.fit();
         self.locate();
         self.number_window();
+        self.editor.selected_from = self.anchor.map(|(from, _)| (from.row, from.col));
+        if selecting && self.anchor.is_none() {
+            // Measured: Visual mode ended with that, also for the rest of the script.
+            self.editor.mode = self.mode_name();
+        }
         self.editor.went = Some((self.pos.row, Some(self.pos.col)));
+        if returns {
+            // The cursor is where it was, and its column too, unless a command moves it yet.
+            (self.editor.went, self.editor.typed) = (None, true);
+        }
         std::mem::swap(&mut self.editor, editor);
         result
     }
@@ -1100,18 +1134,24 @@ impl Visual {
         let shows = (self.top..=self.last_shown()).contains(&row);
         self.pos = self.clamp(at, true);
         let cells = shows.then(|| {
-            let (down, cursor) = self.cursor_cell();
-            let line = self.line(self.pos.row);
+            let rows = self.rows();
+            let (line, wide) = (self.line(self.pos.row), rows.width.max(1));
             let end = crate::motion::next(line, self.pos.col).min(line.len());
-            let width = self.editor.width_between(line, self.pos.col, end);
-            match line.get(self.pos.col) {
-                Some(b'\t') => [down, cursor + 1 - width.max(1), cursor, cursor],
-                _ => [down, cursor, cursor + width.max(1) - 1, cursor],
-            }
+            let width = self.editor.width_between(line, self.pos.col, end).max(1);
+            let start = rows.place(line, self.pos.col).start;
+            let skip = if row == self.top { self.skip } else { 0 };
+            let (down, col) = match rows.wrap {
+                true => ((start / wide).checked_sub(skip)?, start % wide),
+                false => (0, start.checked_sub(self.left).filter(|col| *col < wide)?),
+            };
+            let col = self.margin() + col;
+            let cursor = self.cursor_column(&rows, self.pos).saturating_sub(start);
+            // Measured: a tab that goes on in the next row has its last columns past the screen.
+            Some([self.between(self.top, row) + down, col, col + width - 1, col + cursor])
         });
         (self.pos, self.top, self.skip, self.left, self.aim) = here;
         self.height = own;
-        cells
+        cells.flatten()
     }
 
     /// Remember how far down its window the cursor is, unless only the window's size changed.

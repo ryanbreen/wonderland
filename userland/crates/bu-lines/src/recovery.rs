@@ -1,6 +1,7 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
 use super::{
     access::closed,
+    buffer::{hunks::Hunk, Text},
     files::Disk,
     format::{Form, Format},
     journal::{self, Kept, Source},
@@ -8,6 +9,7 @@ use super::{
     seen, Editor, Result, MODIFIED, NO_COPY, WRITE,
 };
 use std::{
+    cell::RefCell,
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
@@ -16,6 +18,7 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    rc::Rc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -126,6 +129,8 @@ pub(crate) struct Recovery {
     typed: usize,
     /// Whether some of the copy is not on the disk yet, or not even written.
     owes: bool,
+    /// Whether the text changed while another one was edited.
+    pub(crate) aside: bool,
     /// When ex last had a copy written to the disk.
     settled: Option<Instant>,
     /// The name that other editors were told, and the file that tells them.
@@ -133,9 +138,46 @@ pub(crate) struct Recovery {
     pub(crate) marker: Option<Marker>,
 }
 
+/// What a copy lacks, so that it can still be written when there is no editor any more to ask.
+struct Owed {
+    /// The size of the copy.
+    size: u64,
+    form: Form,
+    hunks: Vec<(usize, usize, Vec<Text>)>,
+}
+/// A copy, the name of its text, and what it lacks.
+type Live = (Rc<File>, Vec<u8>, Option<Owed>);
+
+thread_local! {
+    /// The copies that the editor has now.
+    static LIVE: RefCell<Vec<Live>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Complete the copies as far as the text is known without the editor, which a panic has just
+/// ended. Returns the names of the texts that have one.
+pub fn save_at_panic() -> Vec<Vec<u8>> {
+    let copies = LIVE.try_with(|live| live.try_borrow_mut().map(|mut live| std::mem::take(&mut *live)));
+    let copies = copies.ok().and_then(|copies| copies.ok()).unwrap_or_default();
+    let done = copies.into_iter().map(|(file, name, owed)| {
+        if let Some(owed) = owed {
+            let hunks = owed.hunks.iter();
+            let part = journal::replaced(
+                owed.form,
+                hunks.map(|(at, old, new)| (*at, *old, new.iter().map(|line| &line[..]))),
+            );
+            // A part that is not complete does not count.
+            let _ = (&*file).seek(SeekFrom::Start(owed.size));
+            let _ = (&*file).write_all(&part);
+        }
+        let _ = file.sync_all();
+        name
+    });
+    done.collect()
+}
+
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
 struct Snapshot {
-    file: File,
+    file: Rc<File>,
     path: PathBuf,
     name: Vec<u8>,
     /// The file that has the rest of the text, if the copy has not all of it.
@@ -152,13 +194,24 @@ struct Snapshot {
 impl Snapshot {
     /// Add a part. If there is no room for it, the copy stays as it was.
     fn add(&mut self, part: &[u8]) -> io::Result<()> {
-        self.file.seek(SeekFrom::Start(self.size))?;
-        if let Err(error) = self.file.write_all(part) {
+        self.hold(None);
+        (&*self.file).seek(SeekFrom::Start(self.size))?;
+        if let Err(error) = (&*self.file).write_all(part) {
             let _ = self.file.set_len(self.size);
             return Err(error);
         }
         self.size += part.len() as u64;
         Ok(())
+    }
+    /// Say what it lacks.
+    fn hold(&self, owed: Option<Owed>) {
+        let _ = LIVE.try_with(|live| {
+            let mut live = live.borrow_mut();
+            match live.iter_mut().find(|copy| Rc::ptr_eq(&copy.0, &self.file)) {
+                Some(copy) => copy.2 = owed,
+                None => live.push((self.file.clone(), self.name.clone(), owed)),
+            }
+        });
     }
     fn sync(&mut self) -> Result<()> {
         if self.synced != self.size {
@@ -179,7 +232,13 @@ impl Snapshot {
 
 impl Drop for Snapshot {
     fn drop(&mut self) {
-        if !self.retain {
+        let _ = LIVE.try_with(|live| {
+            if let Ok(mut live) = live.try_borrow_mut() {
+                live.retain(|copy| !Rc::ptr_eq(&copy.0, &self.file));
+            }
+        });
+        // After a panic it is all that is left.
+        if !self.retain && !std::thread::panicking() {
             remove_own(&self.file, &self.path);
         }
     }
@@ -434,7 +493,7 @@ impl Editor {
         }
         let file = closed(&unfinished).map_err(|_| SAVE)?;
         let mut copy = Snapshot {
-            file,
+            file: Rc::new(file),
             path: unfinished,
             name,
             source,
@@ -498,6 +557,7 @@ impl Editor {
         let long = self.recovery.failed || self.recovery.slow && self.has_much_to_keep();
         if long && !now {
             self.recovery.owes = true;
+            self.hold_changes();
             return Ok(());
         }
         // This is the last try until more is typed.
@@ -581,6 +641,25 @@ impl Editor {
     /// The same, but the copy is written later: `keep_copy` with 0 does that.
     pub fn owe_copy(&mut self, typed: usize) {
         self.recovery.typed = self.recovery.typed.saturating_add(typed);
+        if self.recovery.automatic.is_none() {
+            self.keep(false);
+        }
+        self.hold_changes();
+    }
+    /// See to it that a panic from here on can still bring the copy up to date.
+    fn hold_changes(&self) {
+        let lines = &self.buffer.lines;
+        let copy = self.recovery.automatic.as_ref();
+        let Some((copy, hunks)) = copy.zip(lines.since_copy.get()) else {
+            return;
+        };
+        let new = |hunk: &Hunk| lines.range(hunk.rows()).map(|line| line.text.clone()).collect();
+        let hunks: Vec<_> = hunks.iter().map(|hunk| (hunk.at, hunk.old, new(hunk))).collect();
+        copy.hold((!hunks.is_empty()).then_some(Owed {
+            size: copy.size,
+            form: self.buffer.form,
+            hunks,
+        }));
     }
     /// The same because nothing was typed for a while: what the copy has is on the disk then.
     pub fn settle_copy(&mut self) -> Option<&'static str> {
@@ -605,6 +684,9 @@ impl Editor {
     }
     fn keep(&mut self, now: bool) -> Option<&'static str> {
         self.mark_open();
+        for number in self.changed_aside() {
+            self.within(number, |editor| editor.checkpoint_recovery(now));
+        }
         let copied = self.checkpoint_recovery(now);
         let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
         copied.err().filter(|_| !known)
@@ -727,6 +809,7 @@ impl Editor {
         self.make_room(number, &name, false);
         self.load(&name, data, form);
         self.disk = super::files::Disk::now(&name);
+        self.buffer.filed = true;
         self.buffer.mark_recovered();
         if self.ask {
             self.arrive_at((1, 0));

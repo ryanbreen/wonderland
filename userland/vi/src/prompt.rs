@@ -199,6 +199,24 @@ impl Prompt {
     pub(crate) fn start(&mut self, line: Vec<u8>, col: usize) {
         self.cursor = col.min(line.len());
         self.line = line;
+        // The names and the lines of the history were for the line before.
+        (self.choice, self.recalled) = (None, None);
+    }
+    /// Put the line aside with all that belongs to it. The histories stay.
+    pub(crate) fn hold(&mut self) -> Self {
+        let histories = std::mem::take(&mut self.histories);
+        std::mem::replace(
+            self,
+            Self {
+                histories,
+                ..Self::default()
+            },
+        )
+    }
+    /// Go on with that line.
+    pub(crate) fn resume(&mut self, line: Self) {
+        let histories = std::mem::take(&mut self.histories);
+        *self = Self { histories, ..line };
     }
     /// Take the line away. The history of its kind keeps it.
     pub(crate) fn finish(&mut self, kind: u8) -> Vec<u8> {
@@ -220,6 +238,7 @@ impl Prompt {
         line
     }
     pub(crate) fn erase(&mut self, start: usize) {
+        let start = start.min(self.cursor);
         self.line.drain(start..self.cursor);
         self.cursor = start;
     }
@@ -236,7 +255,8 @@ impl Prompt {
         let history = &self.histories[history_of(kind)].lines;
         let count = history.len();
         let (at, typed) = match self.recalled.take() {
-            Some((at, typed)) => (at, typed),
+            // A command can have taken lines out of the history.
+            Some((at, typed)) => (at.min(count), typed),
             // Nothing is later than the line that is typed.
             None if !earlier => return,
             None => (count, self.line.clone()),
@@ -321,9 +341,9 @@ impl Prompt {
         };
         choice.selected = selected;
         let text = selected.map_or(&choice.typed, |at| &choice.endings[at].text);
-        self.line
-            .splice(choice.start..self.cursor, text.iter().copied());
-        self.cursor = choice.start + text.len();
+        let start = choice.start.min(self.cursor);
+        self.line.splice(start..self.cursor, text.iter().copied());
+        self.cursor = start + text.len();
     }
     /// Go to the next name, or to the one before. After the last comes what was typed.
     fn step(&mut self, back: bool) {
@@ -698,7 +718,8 @@ impl Visual {
         if let Err(error) = self.run_unseen(ask) {
             self.complain(error);
         }
-        found
+        // The function can have typed another line.
+        found.filter(|_| self.prompt.before_cursor() == line)
     }
 
     /// Whether a key asks for the names that the last word can have.
@@ -791,7 +812,7 @@ impl Visual {
         above.extend(wrapped(&line, cols.max(1)));
         above.extend(columns(endings, cols.max(1)));
         let over = (above.len() + 1).saturating_sub(rows);
-        above.drain(..over);
+        above.drain(..over.min(above.len()));
         self.prompt.listing = Some(above);
         self.prompt.raised = false;
     }

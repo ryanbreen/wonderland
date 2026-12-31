@@ -30,6 +30,13 @@ pub(crate) struct Watch {
     safe: bool,
 }
 
+impl Watch {
+    /// Say which mode ModeChanged knows. Returns the one before.
+    pub(crate) fn tell_mode(&mut self, mode: &'static str) -> &'static str {
+        std::mem::replace(&mut self.mode, mode)
+    }
+}
+
 impl Visual {
     /// Run something of the editor for an event, wherever the cursor is.
     pub(crate) fn tell_all(

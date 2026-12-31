@@ -72,7 +72,7 @@ impl Editor {
     }
     pub(crate) fn tell_of(&mut self, coming: Coming) {
         if self.events.coming.len() < MOST && self.awaits(coming.event) {
-            self.events.coming.push_back(coming);
+            self.events.coming.push_back((self.events.level, coming));
         }
     }
     /// The option syntax has got a value.
@@ -168,9 +168,12 @@ impl Editor {
             return result;
         }
         // Those can lead to others, which come after the ones that are here.
-        while let Some(coming) = self.events.coming.pop_front() {
+        let own = self.events.level;
+        while let Some((level, coming)) = self.events.coming.pop_front() {
+            self.events.level = own.max(level);
             result = result.and(self.with_place(|editor| editor.run_with(&coming, out)));
         }
+        self.events.level = own;
         result
     }
     /// Run the commands of one event with what goes with it.

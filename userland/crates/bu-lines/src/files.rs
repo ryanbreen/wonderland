@@ -811,7 +811,7 @@ impl Editor {
         let partial = !self.options.ex && !data.is_empty() && !data.ends_with(b"\n");
         self.buffer.load(data, partial);
         self.buffer.passing = super::buffers::is_passing(self.value("buftype"));
-        self.disk = Disk::Unread;
+        self.comes_from(Disk::Unread);
         self.known = match self.options.ex && !name.is_empty() {
             true => Known::of(name),
             false => Known::default(),
@@ -842,8 +842,13 @@ impl Editor {
         let reading = self.read(name, true, pipe, out)?;
         self.load(name, reading.data, Form::default());
         self.notice(name, pipe);
-        self.disk = disk;
+        self.comes_from(disk);
         Ok(())
+    }
+    /// Note what the text was read from, or written to.
+    pub(crate) fn comes_from(&mut self, disk: Disk) {
+        self.disk = disk;
+        self.buffer.filed = matches!(disk, Disk::File(..));
     }
     /// Make what another program gives the text, which has no name and is not saved.
     pub fn open_input(&mut self, mut data: Vec<u8>) {
@@ -1164,7 +1169,7 @@ impl Editor {
                 self.buffer.registers.clear();
                 self.load(&name, reading.data, Form::default());
                 self.notice(&name, pipe);
-                self.disk = disk;
+                self.comes_from(disk);
             }
             b'r' => {
                 if self.forced.edit {
@@ -1488,7 +1493,7 @@ impl Editor {
                     if refused {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
-                        self.disk = Disk::now(&name);
+                        self.comes_from(Disk::now(&name));
                         self.known = Known::of(&name);
                         self.is_in_file(&name, form);
                         self.write_changes(&name);
@@ -1511,7 +1516,7 @@ impl Editor {
                         // BufWritePost leave it.
                         self.rename(name.clone(), true)?;
                         self.buffer.saved();
-                        self.disk = Disk::now(&name);
+                        self.comes_from(Disk::now(&name));
                         self.is_in_file(&name, form);
                     }
                 }

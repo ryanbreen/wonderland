@@ -208,6 +208,8 @@ pub(crate) struct Registry {
     group: Vec<u8>,
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
+    /// The same with those that led to a command that waited, so that no ring of them goes on.
+    pub(crate) level: usize,
     typing: bool,
     /// Whether these events have found out the type of the file.
     typed: Typed,
@@ -222,7 +224,8 @@ pub(crate) struct Registry {
     pub number: usize,
     pub about: Option<Vec<u8>>,
     /// Those whose commands wait, and the number and what else goes with the one that runs next.
-    pub(crate) coming: std::collections::VecDeque<super::coming::Coming>,
+    /// Each has the level that it came at.
+    pub(crate) coming: std::collections::VecDeque<(usize, super::coming::Coming)>,
     pub(crate) told: Option<(usize, Option<Vec<u8>>)>,
     /// The number of a text that is there only until the file of its window is read, which
     /// nobody is told of, and whether the next new file was told of already.
@@ -721,7 +724,7 @@ impl Editor {
             _ if file.is_empty() => Vec::new(),
             _ => super::absolute(file),
         };
-        if self.events.depth >= DEPTH {
+        if self.events.level >= DEPTH {
             return Err("Events lead to each other too deeply");
         }
         if self.events.depth == 0 && name != "FileType" {
@@ -764,6 +767,7 @@ impl Editor {
         let mut thrown = false;
         for auto in list {
             self.events.depth += 1;
+            self.events.level += 1;
             // Commands of an event lead to no other, if they do not say so.
             let off = std::mem::replace(&mut self.events.off, !auto.nested);
             let done = match &auto.action {
@@ -811,6 +815,7 @@ impl Editor {
             };
             self.events.off = off;
             self.events.depth -= 1;
+            self.events.level -= 1;
             result = result.and(done);
             if self.quit || self.aborted || thrown {
                 break;

@@ -4,7 +4,8 @@
 use super::{
     builtin::{number, numbers, FIRST_WINDOW},
     editing::{dictionary, item},
-    maps::{TabCommand, WindowCommand},
+    locks::Changes,
+    maps::WindowCommand,
     value::Value,
     Editor, Nest, Result, Shape,
 };
@@ -30,16 +31,13 @@ fn laid_out(nest: &Nest) -> Value {
 impl Editor {
     /// Make a window the current one.
     pub(crate) fn go_to_window(&mut self, shape: &Shape, out: &mut dyn Write) -> Result<()> {
-        if shape.page != self.tab.max(1) {
-            let page = TabCommand::Go(shape.page);
-            self.window_command(WindowCommand::Tab(page), out)?;
-        }
-        self.window_command(WindowCommand::Go(shape.number), out)?;
+        self.window_command(WindowCommand::Enter(shape.id), out)?;
         self.typed = true;
         Ok(())
     }
-    /// Do something in a window, and come back to the one that is the current one now. No event
-    /// comes from going there and back. Vim's reference manual, win_execute().
+    /// Do something in a window, and come back to the one that is the current one now, whose
+    /// cursor, mode, and selection stay as they are. No event comes from going there and back.
+    /// Vim's reference manual, win_execute().
     pub(crate) fn in_window_do<T>(
         &mut self,
         shape: &Shape,
@@ -53,57 +51,50 @@ impl Editor {
         if home.id == shape.id {
             return run(self, out);
         }
-        let before = |page: usize| shapes.iter().find(|shape| shape.page == page && shape.last);
-        let before = [before(home.page), before(shape.page)].map(|shape| shape.map(|own| own.id));
-        let there = shapes
-            .iter()
-            .find(|own| own.page == shape.page && own.waits);
-        let there = there.filter(|own| own.page != home.page).cloned();
         let silent = std::mem::replace(&mut self.events.none, true);
-        let went = self.go_to_window(shape, out);
+        let went = self.window_command(WindowCommand::Visit(shape.id), out);
         self.events.none = silent;
-        went?;
+        if !went? {
+            return Err(NO_WINDOW);
+        }
         let result = run(self, out);
         // What an error or an exception is about is still to be said.
         let detail = std::mem::take(&mut self.detail);
         let thrown = self.thrown.take();
         self.events.none = true;
-        let back = self.go_back(home.id, there.map(|own| own.id), before, out);
+        let back = self.window_command(WindowCommand::Return, out);
         self.events.none = silent;
         (self.detail, self.thrown) = (detail, thrown);
         let value = result?;
         back?;
         Ok(value)
     }
-    /// The page that was left has the window it had before too.
-    fn go_back(
-        &mut self,
-        home: usize,
-        there: Option<usize>,
-        before: [Option<usize>; 2],
-        out: &mut dyn Write,
-    ) -> Result<()> {
-        for (id, last) in [(there, before[1]), (Some(home), before[0])] {
-            let shapes = self.windows_now(out)?;
-            let own = shapes.iter().find(|shape| Some(shape.id) == id);
-            let Some(own) = own.cloned() else { continue };
-            if !own.current {
-                self.go_to_window(&own, out)?;
-            }
-            if let Some(last) = last {
-                self.window_command(WindowCommand::Before(last), out)?;
-            }
-        }
-        Ok(())
-    }
-    /// An option as a window has it, whether that is the current one or not.
+    /// An option as a window has it, whether that is the current one or not. This goes nowhere:
+    /// a status line can ask while the windows are drawn.
     pub(crate) fn option_there(
         &mut self,
         shape: &Shape,
         option: &[u8],
         out: &mut dyn Write,
     ) -> Result<Option<Value>> {
-        self.in_window_do(shape, out, |editor, _| Ok(editor.option_in(b"", option)))
+        self.options_there = None;
+        if !shape.current && self.typist.is_some() {
+            self.window_command(WindowCommand::Options(shape.id), out)?;
+        }
+        let Some(there) = self.options_there.take() else {
+            return Ok(self.option_in(b"", option));
+        };
+        let see = |editor: &mut Self| {
+            editor.set_window_options(&there);
+            editor.option_in(b"", option)
+        };
+        if shape.file != self.number {
+            return Ok(self.see_options_of(shape.file, see).flatten());
+        }
+        let own = self.window_options();
+        let value = see(self);
+        self.set_window_options(&own);
+        Ok(value)
     }
     pub(crate) fn set_option_there(
         &mut self,
@@ -113,6 +104,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let name = [b"l:", option].concat();
+        self.may(Changes::Windows)?;
         self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value))
     }
 
@@ -217,6 +209,7 @@ impl Editor {
                     return Ok(Some(Text(Vec::new())));
                 };
                 self.unlocked()?;
+                self.may(Changes::Windows)?;
                 let said =
                     |editor: &mut Self, out: &mut dyn Write| editor.said_by(&given[1..], out);
                 Text(self.in_window_do(&shape, out, said)?)
@@ -352,9 +345,8 @@ impl Editor {
             b"screenstring" | b"screenchar" | b"screenchars" => {
                 let (row, col) = (given[0].number()?, given[1].number()?);
                 self.screen_row.clear();
-                let place = usize::try_from(row - 1)
-                    .ok()
-                    .zip(usize::try_from(col - 1).ok());
+                let before = |at: i64| usize::try_from(at).ok()?.checked_sub(1);
+                let place = before(row).zip(before(col));
                 if let Some((row, _)) = place.filter(|_| self.ask && self.typist.is_some()) {
                     self.window_command(WindowCommand::Screen(row), out)?;
                 }

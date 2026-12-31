@@ -300,7 +300,7 @@ impl Visual {
     fn go_by(&mut self, run: impl FnOnce(&mut Editor) -> Result<()>) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let start = self.pos;
+        let start = self.keep_spot(self.pos);
         let result = self.run_command(run);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
@@ -309,7 +309,7 @@ impl Visual {
         let loaded = self.editor.loaded;
         self.arrive(old);
         if result.is_ok() && !loaded {
-            self.context(start);
+            self.context(self.find_spot(start));
         }
         result
     }

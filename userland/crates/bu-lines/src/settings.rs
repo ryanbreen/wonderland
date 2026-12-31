@@ -866,18 +866,106 @@ fn option_of(setting: &[u8]) -> Option<Entry> {
         bare.or_else(|| name.strip_prefix(b"inv")).and_then(lookup)
     })
 }
+/// Whether a setting is of the option with this name.
+pub(crate) fn is_option(setting: &[u8], name: &str) -> bool {
+    option_of(setting).is_some_and(|entry| entry.0 == name)
+}
 /// Whether that is one that each window has a value of its own for.
 pub(crate) fn is_of_window(setting: &[u8]) -> bool {
     option_of(setting).is_some_and(|(name, ..)| OF_WINDOW.contains(&name))
 }
-/// Why a file cannot set an option in a modeline. It can set one that each file has of its own,
-/// but no expression, which would run what the file says. One that is not here says so itself.
+/// All that a file can set in a modeline: how its own text is shown and typed. A file can come
+/// from anywhere, so nothing is here that runs something, names another file, keeps events from
+/// their commands, or lets text or its copy go. An option that is new is refused until somebody
+/// adds it. Vim's reference manual allows each of these in a modeline, and some more.
+const HARMLESS: &[&str] = &[
+    "arabic",
+    "autoindent",
+    "binary",
+    "bomb",
+    "breakindent",
+    "cindent",
+    "cinkeys",
+    "cinoptions",
+    "cinscopedecls",
+    "cinwords",
+    "colorcolumn",
+    "comments",
+    "commentstring",
+    "concealcursor",
+    "conceallevel",
+    "copyindent",
+    "cursorcolumn",
+    "cursorline",
+    "cursorlineopt",
+    "endoffile",
+    "expandtab",
+    "fileformat",
+    "filetype",
+    "fixendofline",
+    "foldcolumn",
+    "foldenable",
+    "foldignore",
+    "foldlevel",
+    "foldmarker",
+    "foldmethod",
+    "foldminlines",
+    "foldnestmax",
+    "formatlistpat",
+    "formatoptions",
+    "iminsert",
+    "imsearch",
+    "indentkeys",
+    "infercase",
+    "iskeyword",
+    "linebreak",
+    "lisp",
+    "lispoptions",
+    "list",
+    "matchpairs",
+    "modifiable",
+    "nrformats",
+    "number",
+    "numberwidth",
+    "preserveindent",
+    "quoteescape",
+    "readonly",
+    "relativenumber",
+    "rightleft",
+    "rightleftcmd",
+    "shiftwidth",
+    "shortname",
+    "signcolumn",
+    "smartindent",
+    "smoothscroll",
+    "softtabstop",
+    "spell",
+    "spellcapcheck",
+    "spelllang",
+    "spelloptions",
+    "suffixesadd",
+    "synmaxcol",
+    "syntax",
+    "tabstop",
+    "textwidth",
+    "varsofttabstop",
+    "vartabstop",
+    "wincolor",
+    "wrap",
+    "wrapmargin",
+];
+/// Why a file cannot set an option in a modeline.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
+        Some((name, ..)) if HARMLESS.contains(&name) => None,
         Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
-        Some((name, ..)) if LOCAL.contains(&name) => None,
-        Some(("fileformat" | "bomb", ..)) | None => None,
-        _ => Some(super::modelines::NOT_HERE),
+        Some(_) => Some(super::modelines::NOT_HERE),
+        // The name of no option, or of one that has a single value here.
+        None => {
+            let word = |b: &&u8| b.is_ascii_alphanumeric() || **b == b'_';
+            let (name, rest) = setting.split_at(setting.iter().take_while(word).count());
+            Some(fixed(name, rest).err().unwrap_or(super::modelines::NOT_HERE))
+        }
     }
 }
 /// Whether a modeline names an option that changes nothing, and that all files share.
