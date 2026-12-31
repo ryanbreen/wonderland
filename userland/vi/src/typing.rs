@@ -1,6 +1,6 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
 use crate::console::ESCAPE as ESCAPE_WAIT;
-use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
+use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, HELP, MAX_COUNT};
 use crate::motion::Pos;
 use crate::mouse;
 use crate::scripted::{COMMAND, PLUG, SCRIPT};
@@ -610,6 +610,7 @@ const SPECIAL: &[(Key, &[u8; 2])] = &[
     (Key::PageUp, b"kP"),
     (Key::PageDown, b"kN"),
     (Key::Backspace, b"kb"),
+    (HELP, b"%1"),
     (Key::Function(1), b"k1"),
     (Key::Function(2), b"k2"),
     (Key::Function(3), b"k3"),

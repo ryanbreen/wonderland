@@ -159,7 +159,7 @@ impl Editor {
                 all.retain(|name| !name.starts_with(b"<") || word.starts_with(b"<"));
                 some(sorted(all), false)
             }
-            b"help" => Vec::new(),
+            b"help" => self.help_offers(word),
             b"highlight" => {
                 let mut all: Vec<Vec<u8>> = self.colors.names().map(Into::into).collect();
                 all.sort_by_key(|name| name.to_ascii_lowercase());

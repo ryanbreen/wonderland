@@ -935,6 +935,9 @@ impl Editor {
         if own && self.events.typed != Typed::No || !own && !self.value("filetype").is_empty() {
             return Ok(());
         }
+        if self.value("buftype") == b"help" {
+            return self.set_type(b"help", out);
+        }
         let nothing = self.name.is_empty() && self.buffer.is_empty();
         if own && !nothing && kinds::type_of(&self.name, b"", b"").is_none() {
             // Those of the user's own that look at the text.

@@ -1390,6 +1390,8 @@ impl Visual {
             }
             b'm' => boxed(&changes),
             b'M' if !changes.is_empty() => format!(",{changes}"),
+            b'h' if editor.is_help(editor.number()) => "[Help]".into(),
+            b'H' if editor.is_help(editor.number()) => ",HLP".into(),
             b'r' if editor.readonly() => "[RO]".into(),
             b'R' if editor.readonly() => ",RO".into(),
             b'y' | b'Y' if !editor.value("filetype").is_empty() => {
@@ -1517,8 +1519,12 @@ impl Visual {
     fn status_line(&self, width: usize, ruler: Option<&Ruler>) -> Shown {
         let mut name = self.editor.called(self.editor.number()).to_vec();
         let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
-        if modified || readonly {
+        let help = self.editor.is_help(self.editor.number());
+        if modified || readonly || help {
             name.push(b' ');
+        }
+        if help {
+            name.extend(b"[Help]");
         }
         if modified {
             name.extend(b"[+]");

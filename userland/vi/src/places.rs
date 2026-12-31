@@ -1,6 +1,6 @@
 //! Going to what the text at the cursor names: a file, a declaration, a tag, or a page of
 //! the manual. Vim's reference manual, editing.txt, pattern.txt, tagsrch.txt, and various.txt.
-use crate::edit::{word, Result, Visual, NOT_HERE};
+use crate::edit::{word, Result, Visual};
 use crate::motion::{Pos, Shape};
 use bu_lines::{Editor, Tags};
 use bu_screen::Key;
@@ -349,13 +349,29 @@ impl Visual {
     /// K runs the program of the option keywordprg for the word at the cursor.
     pub(crate) fn open_manual(&mut self, count: usize, out: &mut dyn io::Write) -> Result<()> {
         let program = self.editor.value("keywordprg").to_vec();
-        if program.is_empty() || program.starts_with(b":") {
-            return Err(NOT_HERE);
-        }
         let name = match self.take_selected()? {
             Some(name) => name,
             None => self.identifier()?,
         };
+        if program.is_empty() || self.editor.value("buftype") == b"help" || program == b":help" {
+            // What comes after a bar in the text would be a command.
+            let bar = |b: &u8| matches!(b, b'|' | b'\n' | b'\r');
+            let mut parts = name.split(bar).filter(|part| !part.is_empty());
+            let name = parts.next().unwrap_or(b"bar");
+            return self.ex(&[b"help ", name].concat(), out);
+        }
+        if program.starts_with(b":") {
+            // A command of ex, with the count in front of the word.
+            let count = match count {
+                0 => String::new(),
+                count => format!("{count} "),
+            };
+            let name = bu_lines::name_escaped(&name);
+            return self.ex(
+                &[&program[1..], b" ", count.as_bytes(), &name].concat(),
+                out,
+            );
+        }
         let mut quoted = b"'".to_vec();
         for &b in &name {
             match b {

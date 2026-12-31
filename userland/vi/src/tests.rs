@@ -155,6 +155,7 @@ pub(super) fn edit(text: &[u8], keys: &[u8]) -> Visual {
         ex: true,
         ..Default::default()
     });
+    ed.manual = MANUAL;
     ed.buffer
         .edit(
             0,
@@ -1817,4 +1818,29 @@ fn a_text_that_is_no_file_goes_as_its_options_say() {
     );
     // A new text is never of that kind.
     assert_eq!(said(b"setl bt=nofile|enew", b"'<' . &bt . '>'"), b"<>\n");
+}
+
+#[test]
+fn help_opens_its_own_window() {
+    let after = |keys: &[u8]| {
+        let show = b":let g:at = [&bt, winnr('$'), matchstr(getline('.'), '\\*[^*]*\\*')]\r";
+        let end = b":silent! only!\r:silent! enew!\r:call setline(1, g:at)\r";
+        let shown = edit(b"wrap\n", &[keys, show, end].concat());
+        shown.editor.buffer.bytes()
+    };
+    assert_eq!(after(b":help\r"), b"help\n2\n*help.txt*\n");
+    assert_eq!(after(b":help :write\r"), b"help\n2\n*:w*\n");
+    // A link leads on, and Ctrl-T goes back.
+    let link = b":help help-contents\r/normal-index\r\x1d";
+    assert_eq!(after(link), b"help\n2\n*normal-index*\n");
+    assert_eq!(
+        after(b":help quote0\r:help x\r\x14"),
+        b"help\n2\n*quote0*\n"
+    );
+    assert_eq!(after(b":help\r:q\r"), b"\n1\n\n");
+    // K asks for the word at the cursor, and an insertion ends for the help.
+    assert_eq!(
+        after(b":set kp=\r:help x\r:helpc\rK"),
+        b"help\n2\n*'wrap'*\n"
+    );
 }

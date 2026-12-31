@@ -37,6 +37,7 @@ mod folds;
 mod format;
 mod functions;
 mod fuzzy;
+mod help;
 mod here;
 mod histories;
 mod interrupt;
@@ -127,6 +128,7 @@ use std::{
     rc::Rc,
 };
 pub use tags::{TagStack, Tags};
+pub use texts::name_escaped;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -261,6 +263,8 @@ pub struct Editor {
     /// The file had its place in another window, so that the screen scrolls there as from
     /// its first line.
     pub apart: bool,
+    /// The editor's own help: the names of its files, and their texts.
+    pub manual: &'static [(&'static str, &'static str)],
     /// Where the next window comes, as a command in front of the one that makes it says, and
     /// whether it comes beside the other.
     shape: (Side, bool),
@@ -793,6 +797,7 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,
             options,

@@ -326,6 +326,8 @@ impl More {
                 | Events::NotOwn
                 | Events::NoOwn,
             ) => Script,
+            More::Help(super::help::Help::Tags) => Files,
+            More::Help(_) => Windows,
             More::Before(_)
             | More::Placed(_)
             | More::Beside

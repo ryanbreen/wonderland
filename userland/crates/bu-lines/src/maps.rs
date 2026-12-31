@@ -369,6 +369,7 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
     ("bs", b"kb"),
     ("backspace", b"kb"),
     ("s-tab", b"kB"),
+    ("help", b"%1"),
     ("f1", b"k1"),
     ("f2", b"k2"),
     ("f3", b"k3"),

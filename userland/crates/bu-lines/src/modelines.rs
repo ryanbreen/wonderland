@@ -73,7 +73,8 @@ impl Editor {
     /// Set what the first and the last lines of the file ask for, or only what is of the window.
     pub(crate) fn follow_modelines(&mut self, window: bool, out: &mut dyn Write) -> Result<()> {
         let count = self.num("modelines").min(100);
-        if !self.flag("modeline") || !self.options.ex || count == 0 {
+        let help = self.value("buftype") == b"help";
+        if !self.flag("modeline") || !self.options.ex || count == 0 || help {
             return Ok(());
         }
         let end = self.buffer.len();

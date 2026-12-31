@@ -55,6 +55,15 @@ use std::{
 };
 use windows::Opening;
 
+/// What :help shows, by the names of its files. Those but the first come from the manual pages:
+/// scripts/help-text.py.
+const MANUAL: &[(&str, &str)] = &[
+    ("help.txt", include_str!("help/help.txt")),
+    ("vi.txt", include_str!("help/vi.txt")),
+    ("ex.txt", include_str!("help/ex.txt")),
+    ("vimscript.txt", include_str!("help/vimscript.txt")),
+    ("index.txt", include_str!("help/index.txt")),
+];
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
@@ -411,6 +420,7 @@ pub fn run_with_args(
         }
     }
     let mut editor = Editor::new(opts);
+    editor.manual = MANUAL;
     if let Some(file) = &record {
         match file.try_clone() {
             Ok(copy) => editor.record_input(copy),

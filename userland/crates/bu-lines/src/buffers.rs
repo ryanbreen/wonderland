@@ -265,7 +265,14 @@ impl Editor {
     /// A name for people, also for a text that has none.
     pub fn called(&self, number: usize) -> &[u8] {
         let name = self.name_of(number).filter(|name| !name.is_empty());
+        if let Some(name) = name.filter(|_| self.is_help(number)) {
+            // Measured: the folder of the help says nothing.
+            return name.rsplit(|b| *b == b'/').next().unwrap_or(name);
+        }
         name.unwrap_or_else(|| unnamed(self.kind_of(number, "buftype")))
+    }
+    pub fn is_help(&self, number: usize) -> bool {
+        self.kind_of(number, "buftype") == b"help"
     }
     /// Whether the text is one that :write writes nowhere by itself.
     pub(crate) fn is_apart(&self) -> bool {
@@ -408,16 +415,19 @@ impl Editor {
             whole => Ok(whole.ok().filter(|_| !name.is_empty())),
         };
         // Measured: a text that is no file keeps its name.
-        let fixed = |kind: &[u8]| kind == b"nofile";
-        let own = match fixed(self.value("buftype")) {
+        let own_help = |name: &[u8]| name.starts_with(super::help::OWN);
+        let fixed = |name: &[u8], kind: &[u8]| kind == b"nofile" || own_help(name);
+        let own = match fixed(&self.name, self.value("buftype")) {
             true => None,
             false => whole(&self.name, self.buffer.modified())?,
         };
         let others = self.others.iter();
-        let others = others.map(|other| match fixed(other.local.text("buftype")) {
-            true => Ok(None),
-            false => whole(&other.name, other.is_modified()),
-        });
+        let others = others.map(
+            |other| match fixed(&other.name, other.local.text("buftype")) {
+                true => Ok(None),
+                false => whole(&other.name, other.is_modified()),
+            },
+        );
         let others = others.collect::<Result<Vec<_>>>()?;
         let arguments = self.arguments.iter().map(|name| whole(name, false));
         let arguments = arguments.collect::<Result<Vec<_>>>()?;
@@ -790,11 +800,12 @@ impl Editor {
         let asked = self.forced.binary;
         // The option of the file that is left says nothing about this one.
         self.forced.binary = asked.or(Some(options.flag("binary").unwrap_or(false)));
+        let own_help = self.own_help(name);
         // Read it first: a file that cannot be read leaves the text as it is.
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
         let read = match name {
-            _ if options.text("buftype") == b"nofile" => Ok(None),
+            _ if options.text("buftype") == b"nofile" || own_help.is_some() => Ok(None),
             b"" => Ok(None),
             _ => self.read(name, true, false, out).map(Some),
         };
@@ -838,7 +849,10 @@ impl Editor {
         self.open_known(name);
         let (data, form) = match &mut reading {
             Some(reading) => (std::mem::take(&mut reading.data), reading.form),
-            None => (Vec::new(), self.fresh_form()),
+            None => {
+                let text = own_help.unwrap_or_default();
+                (text.as_bytes().to_vec(), self.fresh_form())
+            }
         };
         self.load(name, data, form);
         if let Some(on) = asked {
@@ -862,7 +876,10 @@ impl Editor {
         if !again {
             self.take_known_marks(name);
         }
-        self.disk = disk;
+        self.disk = match own_help {
+            Some(_) => Disk::Unread,
+            None => disk,
+        };
         if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
             self.is_in_file(name, reading.form);
         }

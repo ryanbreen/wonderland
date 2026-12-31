@@ -6,6 +6,7 @@ use super::{
     buffers::{Deletion, Each, Leaving, List, Step},
     events::Events,
     folders::Reach,
+    help::Help,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     modifiers::Modifier,
     pattern::Pattern,
@@ -155,6 +156,7 @@ pub(crate) enum More {
     Nothing,
     /// The colors of code and of the screen, in colors.rs.
     Colors(Colors),
+    Help(Help),
     /// Refused, with the reason.
     Refused(&'static str),
 }
@@ -177,7 +179,6 @@ const VIM9_FILE: &str = "Vim9 script is not here: nothing more of this file runs
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
-const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
 pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
@@ -351,11 +352,11 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("python3", 3, More::Refused(LANGUAGE)),
     ("perl", 2, More::Refused(LANGUAGE)),
     ("lua", 3, More::Refused(LANGUAGE)),
-    ("help", 1, More::Refused(HELP)),
-    ("helptags", 5, More::Refused(HELP)),
-    ("exusage", 3, More::Refused(HELP)),
-    ("viusage", 3, More::Refused(HELP)),
-    ("helpclose", 5, More::Nothing),
+    ("help", 1, More::Help(Help::Show)),
+    ("helptags", 5, More::Help(Help::Tags)),
+    ("exusage", 3, More::Help(Help::About("ex-cmd-index"))),
+    ("viusage", 3, More::Help(Help::About("normal-index"))),
+    ("helpclose", 5, More::Help(Help::Close)),
     ("doautocmd", 2, More::Events(Events::Do)),
     ("doautoall", 7, More::Events(Events::DoAll)),
     ("goto", 2, More::GoTo),
@@ -872,6 +873,7 @@ impl More {
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
             | More::Arguments(Arguments::Unique)
+            | More::Help(_)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
@@ -1693,6 +1695,7 @@ impl Editor {
                 Colors::Match => self.match_command(range.map_or(1, |r| r.1), args)?,
                 Colors::Brackets(on) => self.colors.brackets = on,
             },
+            More::Help(what) => self.help(what, args, bang, out)?,
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}

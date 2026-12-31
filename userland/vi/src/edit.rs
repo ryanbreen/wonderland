@@ -23,6 +23,8 @@ use std::{cell::RefCell, io, ops::Range, rc::Rc};
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub use bu_lines::Text;
 
+/// The key Help, which F1 is too. It has the number that the function keys leave free.
+pub(crate) const HELP: Key = Key::Function(99);
 /// ASCII ESC, and the control characters that commands use.
 pub const ESCAPE: u8 = 27;
 pub(crate) const fn control(key: u8) -> u8 {
@@ -985,6 +987,11 @@ impl Visual {
             return Ok(());
         }
         if self.inserting && self.asking.is_none() {
+            if matches!(key, HELP | Key::Function(1)) && !self.insertion.quoting() {
+                // Vim's reference manual, i_<F1>: it stops the insertion.
+                self.input_key(Key::Escape, &[])?;
+                return self.ex(b"help", out);
+            }
             // Shift-Tab is a Tab here.
             return match key {
                 Key::Modified(base, 1) if *base == Key::Byte(b'\t') => self.input_key(*base, b"\t"),
@@ -1075,6 +1082,12 @@ impl Visual {
                     Key::End => self.command((LAST, b'G'), out),
                     _ => Ok(()),
                 };
+            }
+            HELP | Key::Function(1)
+                if self.anchor.is_none() && self.op.is_none() && self.prefix.is_none() =>
+            {
+                self.reset();
+                return self.ex(b"help", out);
             }
             Key::Function(_) | Key::Unknown(_) if self.prefix.is_none() => return Ok(()),
             Key::Function(_) | Key::Modified(..) | Key::Unknown(_) => return Err(NO_COMMAND),
