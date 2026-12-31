@@ -3,10 +3,10 @@
 use super::{
     alias::Place,
     defaults::{Defaults, Entry, Scope},
-    netgroup::Netgroups,
     root::{canonical, outside},
     Error, File,
 };
+use bu_accounts::netgroup::Netgroups;
 use bu_bytes::Charset;
 use bu_regex::Regex;
 use std::{

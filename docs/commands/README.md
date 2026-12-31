@@ -1131,6 +1131,7 @@ Commands of our own, with no counterpart package.
 - [`manpath`](manpath.5.md): Configuration of the manual page path
 - [`pam.d`](pam.d.5.md): The rules for who gets in, and for what a session gets
 - [`passwd`](passwd.5.md): Account names and login settings
+- [`pwquality.conf`](pwquality.conf.5.md): What a new password must be like
 - [`rsyncd.conf`](rsyncd.conf.5.md): What rsync serves to other computers, and to whom
 - [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server

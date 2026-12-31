@@ -19,6 +19,8 @@ chfn [OPTIONS] [LOGIN]
 
 Authenticate to update your own entry. `CHFN_RESTRICT` in login.defs controls allowed fields. Without this setting, only root may change the profile. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs. The login, password placeholder, profile, home, and shell must fit in 1024 bytes including their terminating NULs.
 
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service chfn say who the caller is, and whether the account may be used, in place of the question for the password. They are asked for root too, and Debian's own let root in without a password. With `-R` they are not asked.
+
 Without an option that sets a field, chfn asks for each one, and shows its value. An empty line keeps the value, and a line of blanks clears it. Blanks around a new value are left out. Root is asked for the other information too, and for everyone else it stays as it is. Fields that `CHFN_RESTRICT` does not allow are shown and not asked for. A line may have up to 1024 bytes. Only a process without elevated IDs may select an offline tree.
 
 ## Options

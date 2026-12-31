@@ -87,7 +87,7 @@ pub fn has_account_files() -> Result<()> {
     Ok(())
 }
 
-pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
+pub(super) fn execute(tool: &str, a: &Args, rules: Rules) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     let offline = a.has("root") || a.has("prefix");
     if tool == "expiry" {
@@ -202,6 +202,18 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         _ => one(a)?,
     };
     let label = &label.to_vec()[..];
+    // Another tree has no part in the rules of this system.
+    let rules = if live && !offline { rules } else { no_rules };
+    if tool == "passwd" && passwords::asks(a) {
+        if let Some(changed) = passwords::by_rules(a, uid, label, rules) {
+            if changed.is_err() {
+                ac::audit(&root, tool, std::str::from_utf8(label).unwrap_or("-"), false);
+            } else if !a.has("stdin") {
+                bu_sys::eprintln!("passwd: password updated successfully");
+            }
+            return changed;
+        }
+    }
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = None;
@@ -216,7 +228,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "chgpasswd" => batch::groups(&root, &mut db, a)?,
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
-            "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
+            "chsh" | "chfn" => {
+                let caller = caller(&old, uid).ok().map(|row| &row[0][..]);
+                let may_use = || rules(Question::MayUse { tool, caller });
+                profile::change(&root, &mut db, tool, a, uid, label, may_use)?
+            },
             "gpasswd" => groups::manage(&root, &mut db, a, uid, label)?,
             _ => return Err("unknown account operation".into()),
         }

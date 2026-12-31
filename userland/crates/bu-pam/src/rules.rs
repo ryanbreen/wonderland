@@ -418,9 +418,11 @@ impl<'a> Reader<'a> {
             }
             return Ok(());
         }
-        let mut rule = Rule { quiet, ..Rule::damaged() };
         let start = unblank(rest);
         let (control, rest) = item(start).unwrap_or_default();
+        // Who says what a missing module means knows that it can be missing.
+        let expected = control.split(blank).any(|word| word == b"module_unknown=ignore");
+        let mut rule = Rule { quiet: quiet || expected, ..Rule::damaged() };
         let read = match start.starts_with(b"[") {
             true => Control::bracket(&control),
             false => Control::word(&control).ok_or("no control that pam.conf(5) has"),

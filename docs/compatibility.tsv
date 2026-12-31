@@ -228,7 +228,7 @@ ifdown	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	24	https://tracker.debian.org/pkg
 ifquery	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	23	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
 ifup	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	35	https://tracker.debian.org/pkg/ifupdown	unknown	0	breenix 5 (Breenix 0.1)	0.8.44	ifupdown 0.8.44+deb13u1	same
 inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-inetd 2:2.6-3+deb13u3	same
-info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	77	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 17 (unknown); macos 17 (unknown)	7.1.1	info 7.1.1-1+b1	same
+info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	96	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 35 (unknown); macos 35 (unknown)	7.1.1	info 7.1.1-1+b1	same
 infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	25	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 install	GNU Coreutils	9.7	coreutils 9.7-3	36	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
@@ -258,7 +258,7 @@ lastb	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	9	https://www.kernel.org/pub
 lastcomm	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	27	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 lastlog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 ldd	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	8	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
-less	GNU less	668	less 668-1	166	https://www.greenwoodsoftware.com/less/	668	0	freebsd 1 (unknown)	668	less 668-1	same
+less	GNU less	668	less 668-1	179	https://www.greenwoodsoftware.com/less/	668	0	freebsd 1 (unknown)	668	less 668-1	same
 lessecho	GNU less	668	less 668-1	4	https://www.greenwoodsoftware.com/less/	unknown	0	none	668	less 668-1	same
 lesskey	GNU less	668	less 668-1	10	https://www.greenwoodsoftware.com/less/	unknown	3	none	668	less 668-1	same
 lexgrog	man-db	2.13.1	man-db 2.13.1-1	44	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
@@ -314,7 +314,7 @@ mail	bsd-mailx	8.1.2-0.20220412cvs	bsd-mailx 8.1.2-0.20220412cvs-1.1	39	https://
 mailq	Sendmail	8.18.1	sendmail-bin 8.18.1-6+b1	17	https://ftp.sendmail.org/	unknown	0	none	8.18.1	sendmail-bin 8.18.1-6+b1	same
 mailx	bsd-mailx	8.1.2-0.20220412cvs	bsd-mailx 8.1.2-0.20220412cvs-1.1	39	https://tracker.debian.org/pkg/bsd-mailx	unknown	9	none	8.1.2-0.20220412cvs	bsd-mailx 8.1.2-0.20220412cvs-1.1	same
 make	GNU Make	4.4.1	make 4.4.1-2	293	https://ftp.gnu.org/gnu/make/	unknown	0	none	4.4.1	make 4.4.1-2	same
-man	man-db	2.13.1	man-db 2.13.1-1	99	https://download.savannah.nongnu.org/releases/man-db/	unknown	0	none	2.13.1	man-db 2.13.1-1	same
+man	man-db	2.13.1	man-db 2.13.1-1	111	https://download.savannah.nongnu.org/releases/man-db/	unknown	0	none	2.13.1	man-db 2.13.1-1	same
 man-recode	man-db	2.13.1	man-db 2.13.1-1	10	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 manconv	man-db	2.13.1	man-db 2.13.1-1	24	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 mandb	man-db	2.13.1	man-db 2.13.1-1	30	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same

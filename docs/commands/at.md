@@ -9,7 +9,7 @@ Compared with **at 3.2.5**, the version in Debian 13, in 21 of its [26 test case
 **[Where it works](#where-it-works):** Linux: yes · macOS: only a folder of your own (`--spool`) · FreeBSD: only a folder of your own (`--spool`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM, so `/etc/security/limits.conf` does not reach a job. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -143,7 +143,7 @@ A time that the clock skips when summer time begins counts as the same time an h
 
 A job has at most 16 MiB. All jobs of one user that wait or run are at most 1000, with 64 MiB together. Root has no such bound.
 
-Limits of resources that a login sets do not follow the job. It has those of [atd(8)](atd.md).
+Limits of resources that a login sets do not follow the job. It has those of [atd(8)](atd.md), or those that the rules of [pam.d(5)](pam.d.5.md) set for the service atd.
 
 ## Where it works
 

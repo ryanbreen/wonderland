@@ -135,7 +135,7 @@ The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER descr
 sudo adds SUDO_COMMAND, SUDO_GID, SUDO_HOME, SUDO_TTY, SUDO_UID, and SUDO_USER.
 .PP
 The modules of the rules in pam.d(5) add variables too. They do not change what is said above: HOME, LOGNAME, MAIL, SHELL, USER, and the six names with SUDO_ stay as they are, and so do
-the PATH of secure_path and the variables that the caller may keep. A module's value counts for more than that of env_file, and than that of a VAR=VALUE word.
+the PATH of secure_path and the variables that the caller may keep. A module's value counts for more than that of env_file, and than that of a VAR=VALUE word. Of what they add, sudo leaves out the names of env_delete, and values that env_check does not let through.
 .TP
 .B COLUMNS
 The width for \-l where there is no terminal.
