@@ -1,14 +1,17 @@
 //! The commands, for a mailbox that is read or for a letter that is written.
 use crate::{
+    attach::{self, Attachment},
     input::{Input, Typed},
     letter::{self, Letter, Name},
     list::{self, sender, View, Which},
     mailbox::{self, Mailbox, Place},
-    run,
+    mime, run,
     settings::{mailbox_of, words, Me, Settings},
     text::{self, addresses, bare, cut, harmless, shown, Parts},
 };
+use bu_locale::charset::Charset;
 use std::{
+    borrow::Cow,
     ffi::OsStr,
     fs, io,
     io::{IsTerminal, Write},
@@ -70,6 +73,9 @@ enum Do {
     Next,
     Print,
     PrintAll,
+    PrintRaw,
+    Parts,
+    Detach,
     More,
     MoreAll,
     Top,
@@ -196,6 +202,9 @@ const COMMANDS: &[(&str, Do)] = &[
     ("#", Do::Comment),
     ("inc", Do::Inc),
     ("new", Do::Unread),
+    ("Show", Do::PrintRaw),
+    ("parts", Do::Parts),
+    ("detach", Do::Detach),
 ];
 impl Do {
     fn needs_mailbox(self) -> bool {
@@ -209,20 +218,23 @@ impl Do {
     /// It marks messages for something that can fail, and then the marks are as they were.
     fn takes_back(self) -> bool {
         use Do::*;
-        matches!(self, Print | PrintAll | More | MoreAll | Save | Copy | Write | Pipe | Reply | ReplySender)
+        matches!(self, Print | PrintAll | PrintRaw | More | MoreAll | Save | Copy | Write | Pipe | Reply | ReplySender)
     }
     /// Whether the exit status has to tell of this failure. A word that is wrong is only an answer
     /// at the prompt, as with the original, and work that was not done is more.
     fn counts(self, fail: &Fail) -> bool {
         use Do::*;
         match self {
-            Save | Copy | Write | Pipe | Reply | ReplySender | Edit | Visual | Inc | Mail => true,
+            Save | Copy | Write | Pipe | Reply | ReplySender | Edit | Visual | Inc | Mail | Detach => true,
             _ => self.takes_back() && matches!(fail, Fail::Tell(_)),
         }
     }
 }
 const HELP: &str = "Commands for messages. Without a LIST they are for the current message:
   p LIST        print, with P also the header fields that are ignored (t, T)
+  Show LIST     print as it came, with nothing decoded
+  parts LIST    list the parts, such as files that are attached
+  detach LIST DIR    save the attached files in the folder DIR
   n, + or -     go to the next message or the one before, and print it (or its number)
   f LIST, h, z  show the lines of the list: these, a screen of them, or the next one (z-)
   top LIST      print the first lines
@@ -247,6 +259,7 @@ A LIST has numbers, ranges (2-5), senders, /SUBJECT, * for all, $ for the last, 
 const ESCAPES: &str = "At the start of a line in a letter:
   ~t, ~c, ~b NAME...    more recipients, for copies, and for blind copies
   ~s SUBJECT, ~R ADDRESS, ~h    the subject, where replies go, or ask for the fields
+  ~@ FILE...            attach files, or without a name list those that are
   ~r FILE (~<), ~d      put in a file, or dead.letter
   ~f LIST, ~m LIST      put in messages, with ~m shifted; ~F and ~M with their whole header
   ~e, ~v                change the letter with an editor
@@ -264,6 +277,8 @@ pub struct Session {
     pub mailbox: Option<Mailbox>,
     pub input: Input,
     pub to_terminal: bool,
+    /// The character set of the terminal.
+    set: Charset,
     /// Something was not done, which the exit status tells.
     pub has_failed: bool,
     /// The current message.
@@ -287,6 +302,7 @@ impl Session {
             mailbox: None,
             input,
             to_terminal: io::stdout().is_terminal(),
+            set: letter::terminal(),
             has_failed: false,
             dot: 0,
             has_begun: false,
@@ -299,11 +315,18 @@ impl Session {
 
     // What the user sees.
 
+    /// Text for the terminal, in its set.
+    fn harmless(&self, text: &[u8]) -> Vec<u8> {
+        match self.set {
+            Charset::Utf8 => harmless(text),
+            set => mime::write(set, &String::from_utf8_lossy(&harmless(mime::read(set, text).as_bytes()))),
+        }
+    }
     /// Write text. On a terminal, what is in a message gives it no commands.
     fn put(&mut self, text: &[u8]) -> Done {
         let safe;
         let text = if self.to_terminal {
-            safe = harmless(text);
+            safe = self.harmless(text);
             &safe[..]
         } else {
             text
@@ -338,7 +361,7 @@ impl Session {
             let rows = self.rows();
             let limit = self.settings.has("crt").then(|| self.settings.number("crt").unwrap_or(rows));
             if is_paged || limit.is_some_and(|limit| text::lines(text).count() > limit) {
-                let done = run::page(&self.settings, &harmless(text));
+                let done = run::page(&self.settings, &self.harmless(text));
                 self.input.is_interrupted();
                 return done.map_err(|e| Fail::Tell(format!("mail: cannot show it: {}", bu_diag::file_error(&e))));
             }
@@ -378,7 +401,7 @@ impl Session {
         Ok(self.view()?.select(words, which)?)
     }
     fn view(&self) -> Result<View<'_>, Fail> {
-        Ok(View { mailbox: self.here()?, dot: self.dot, searches_fields: self.settings.has("searchheaders") })
+        Ok(View { mailbox: self.here()?, dot: self.dot, searches_fields: self.settings.has("searchheaders"), set: self.set })
     }
     fn mark(&mut self, index: usize, set: impl FnOnce(&mut mailbox::Message)) {
         if let Some(message) = self.mailbox.as_mut().and_then(|mailbox| mailbox.messages.get_mut(index)) {
@@ -433,8 +456,8 @@ impl Session {
         row.resize(row.len() + 19 - width, b' ');
         row.extend(format!("{:16} {:4}/{:<5} ", String::from_utf8_lossy(date), message.lines, text.len()).bytes());
         let used = row.len() - from.len() + width;
-        let subject = parts.field("Subject").unwrap_or_default();
-        let subject = if self.to_terminal { harmless(&subject) } else { subject };
+        let subject = mime::value_of(&parts, "Subject", self.set).unwrap_or_default();
+        let subject = if self.to_terminal { self.harmless(&subject) } else { subject };
         row.extend_from_slice(cut(&subject, self.columns().max(used + 1) - used).0);
         row.push(b'\n');
         Ok(row)
@@ -464,13 +487,17 @@ impl Session {
         let rows = (0..count).map(|index| self.row(index)).collect::<Result<Vec<_>, _>>()?;
         self.put(&rows.concat())
     }
-    /// A message as it is read, or whole.
-    fn text_of(&self, index: usize, is_whole: bool) -> Result<Vec<u8>, Fail> {
+    fn text_of(&self, index: usize, how: How) -> Result<Vec<u8>, Fail> {
         let text = self.here()?.stored(index, false, &|_| true);
         let parts = Parts::of(&text);
-        let keeps = |field: &&&[u8]| is_whole || text::name(field).is_none_or(|name| self.settings.shown.keeps(name));
-        let fields = parts.fields.iter().filter(keeps).copied().collect::<Vec<_>>().concat();
-        Ok([parts.envelope, &fields, b"\n", &letter::quoted(parts.body)].concat())
+        let keeps = |name: &[u8]| how != How::Read || self.settings.shown.keeps(name);
+        let fields = parts.fields.iter().filter(|field| text::name(field).is_none_or(keeps));
+        let show = |field| if how == How::Raw { Cow::Borrowed(field) } else { mime::field(field, self.set) };
+        let fields = fields.map(|field| show(field)).collect::<Vec<_>>().concat();
+        let look = mime::Look { set: self.set, columns: self.columns(), keeps: &keeps };
+        let body = if how == How::Raw { None } else { mime::body(&text, &look) };
+        let body = body.unwrap_or_else(|| letter::quoted(parts.body));
+        Ok([parts.envelope, &fields, b"\n", &body].concat())
     }
 
     /// Write what this session did, and say what went where.
@@ -667,10 +694,13 @@ impl Session {
     fn execute(&mut self, name: &str, what: Do, rest: &[u8], from: Source) -> Result<Then, Fail> {
         match what {
             Do::Next => self.next(rest)?,
-            Do::Print => self.print(rest, false, false)?,
-            Do::PrintAll => self.print(rest, true, false)?,
-            Do::More => self.print(rest, false, true)?,
-            Do::MoreAll => self.print(rest, true, true)?,
+            Do::Print => self.print(rest, How::Read, false)?,
+            Do::PrintAll => self.print(rest, How::Whole, false)?,
+            Do::PrintRaw => self.print(rest, How::Raw, false)?,
+            Do::Parts => self.parts(rest)?,
+            Do::Detach => self.detach(rest)?,
+            Do::More => self.print(rest, How::Read, true)?,
+            Do::MoreAll => self.print(rest, How::Whole, true)?,
             Do::Top => self.top(rest)?,
             Do::From => {
                 let list = self.select(rest, Which::Present)?;
@@ -690,11 +720,11 @@ impl Session {
             Do::Delete => {
                 let is_ahead = self.delete(rest)?;
                 if self.settings.has("autoprint") && is_ahead {
-                    self.print(b"", false, false)?;
+                    self.print(b"", How::Read, false)?;
                 }
             }
             Do::DeleteAndPrint => match self.delete(rest)? {
-                true => self.print(b"", false, false)?,
+                true => self.print(b"", How::Read, false)?,
                 false => return Err("At EOF".into()),
             },
             Do::Undelete => {
@@ -703,7 +733,7 @@ impl Session {
                     self.mark(index, |message| message.is_deleted = false);
                 }
                 if self.settings.has("autoprint") {
-                    self.print(b"", false, false)?;
+                    self.print(b"", How::Read, false)?;
                 }
             }
             Do::Touch => self.each(rest, |message| message.is_touched = true)?,
@@ -883,9 +913,9 @@ impl Session {
             list.iter().copied().find(|index| *index > self.dot).unwrap_or(list[0])
         };
         self.dot = index;
-        self.print(b"", false, false)
+        self.print(b"", How::Read, false)
     }
-    fn print(&mut self, rest: &[u8], is_whole: bool, is_paged: bool) -> Done {
+    fn print(&mut self, rest: &[u8], how: How, is_paged: bool) -> Done {
         let list = self.select(rest, Which::Present)?;
         let mut text = Vec::new();
         for index in list {
@@ -893,7 +923,7 @@ impl Session {
             if !self.settings.has("quiet") {
                 text.extend(format!("Message {}:\n", index + 1).bytes());
             }
-            text.extend(self.text_of(index, is_whole)?);
+            text.extend(self.text_of(index, how)?);
             if text.len() > 1 << 20 && !self.to_terminal {
                 self.put(&std::mem::take(&mut text))?;
             }
@@ -988,8 +1018,10 @@ impl Session {
             // What is saved counts as read, and says so. The current message stays.
             self.mark(*index, |message| (message.is_read, message.is_touched) = (true, true));
             if what == Do::Write {
-                let body = Parts::of(self.here()?.text(*index)).body;
-                out.extend_from_slice(body.strip_suffix(b"\n\n").unwrap_or(body.strip_suffix(b"\n").unwrap_or(body)));
+                let text = self.here()?.text(*index);
+                let look = mime::Look { set: self.set, columns: 80, keeps: &|name| self.settings.shown.keeps(name) };
+                let body = mime::body(text, &look).map_or(Cow::Borrowed(Parts::of(text).body), Cow::Owned);
+                out.extend_from_slice(body.strip_suffix(b"\n\n").unwrap_or(body.strip_suffix(b"\n").unwrap_or(&body)));
                 out.push(b'\n');
             } else {
                 let text = self.here()?.stored(*index, false, &|name| self.settings.saved.keeps(name));
@@ -1009,6 +1041,41 @@ impl Session {
             }
         }
         Ok(())
+    }
+    /// List the parts of messages.
+    fn parts(&mut self, rest: &[u8]) -> Done {
+        let mut out = String::new();
+        for index in self.select(rest, Which::Present)? {
+            out.push_str(&format!("Message {}:\n", index + 1));
+            for part in mime::Part::of(self.here()?.text(index)).leaves() {
+                out.push_str(&format!("{:6} {}\n", part.number, part.told()));
+            }
+            self.dot = index;
+        }
+        self.put(&mime::write(self.set, &out))
+    }
+    /// Save what is attached to messages.
+    fn detach(&mut self, rest: &[u8]) -> Done {
+        let all = words(rest)?;
+        let word = all.last().ok_or("No folder specified.")?;
+        let list = if all.len() == 1 { &b""[..] } else { before_last(rest) };
+        let list = self.select(list, Which::Present)?;
+        let folder = self.settings.file(&self.me, word);
+        if self.is_only_told("save files in", folder.as_os_str().as_encoded_bytes()) {
+            return Ok(());
+        }
+        let mut lines = Vec::new();
+        for index in list {
+            for part in mime::Part::of(self.here()?.text(index)).files() {
+                let path = attach::save(part, &folder).map_err(|e| trouble_at(&folder, &e))?;
+                lines.push(format!("\"{}\" [New file]", shown(path.as_os_str().as_encoded_bytes())));
+            }
+            self.dot = index;
+        }
+        if lines.is_empty() {
+            return Err("No files are attached.".into());
+        }
+        lines.iter().try_for_each(|line| self.say(line))
     }
     /// `| LIST COMMAND`, where the list is as long as the words can be a list.
     fn pipe(&mut self, rest: &[u8]) -> Done {
@@ -1030,7 +1097,7 @@ impl Session {
         let mut text = Vec::new();
         for index in self.select(list, Which::Present)? {
             self.mark_read(index);
-            text.extend(self.text_of(index, true)?);
+            text.extend(self.text_of(index, How::Raw)?);
         }
         if self.is_only_told("run", command) {
             return Ok(());
@@ -1184,7 +1251,7 @@ impl Session {
             to.extend(bared("To").into_iter().filter(|name| !self.is_me(name)));
             cc.extend(bared("Cc").into_iter().filter(|name| !self.is_me(name)));
         }
-        let subject = parts.field("Subject").filter(|subject| !subject.is_empty()).map(|subject| {
+        let subject = mime::value_of(&parts, "Subject", self.set).filter(|subject| !subject.is_empty()).map(|subject| {
             match subject.get(..3).is_some_and(|start| start.eq_ignore_ascii_case(b"re:")) {
                 true => subject,
                 false => [b"Re: ", &subject[..]].concat(),
@@ -1240,7 +1307,7 @@ impl Session {
             self.bury(&letter, true)?;
             return Err("No recipients specified".into());
         }
-        if letter.body.is_empty() {
+        if letter.body.is_empty() && letter.files.is_empty() {
             if self.settings.has("skipempty") {
                 return Ok(());
             }
@@ -1408,7 +1475,10 @@ impl Session {
                 self.go_on()?;
             }
             b'p' => {
-                let text = [b"-------\nMessage contains:\n", &letter.header(false)[..], b"\n", &letter.body].concat();
+                let files = letter.files.iter().map(|file| format!("Attached: {}\n", file.told()));
+                let files = files.collect::<String>().into_bytes();
+                let head = letter.header(false);
+                let text = [b"-------\nMessage contains:\n", &head[..], &files, b"\n", &letter.body].concat();
                 self.show(&text, false)?;
                 self.go_on()?;
             }
@@ -1419,6 +1489,15 @@ impl Session {
                     Err(e) => self.report(e)?,
                 }
                 self.go_on()?;
+            }
+            b'@' => {
+                for name in words(rest)? {
+                    let path = self.settings.file(&self.me, &name);
+                    letter.files.push(Attachment::read(&path).map_err(|e| trouble_at(&path, &e))?);
+                }
+                for file in &letter.files {
+                    self.say(&format!("Attached: {}", file.told()))?;
+                }
             }
             b'd' => self.insert(letter, &letter::dead(&self.settings, &self.me))?,
             b'r' | b'<' if rest.starts_with(b"!") => {
@@ -1503,7 +1582,7 @@ impl Session {
         let prefix = self.settings.get("indentprefix").unwrap_or(b"\t").to_vec();
         for index in list {
             self.mark(index, |message| (message.is_read, message.is_touched) = (true, true));
-            let text = self.text_of(index, matches!(how, b'F' | b'M'))?;
+            let text = self.text_of(index, if matches!(how, b'F' | b'M') { How::Whole } else { How::Read })?;
             if matches!(how, b'f' | b'F') {
                 self.append(letter, &text);
                 continue;
@@ -1519,6 +1598,15 @@ impl Session {
         }
         self.go_on()
     }
+}
+/// How much of a message is shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// Without the fields that the user ignores.
+    Read,
+    Whole,
+    /// As it came, with nothing decoded.
+    Raw,
 }
 /// What an escape leaves to do, and how a letter ended.
 enum Escaped {

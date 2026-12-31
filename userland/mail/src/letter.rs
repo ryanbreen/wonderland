@@ -1,10 +1,12 @@
 //! A message to send: its header, its text, and the way to sendmail(8).
 use crate::{
+    attach::{self, Attachment},
     mailbox::{self, Place},
-    run,
+    mime, run,
     settings::{Me, Settings},
     text::{self, is_named, shown, unfolded},
 };
+use bu_locale::charset::Charset;
 use bu_time::{Timestamp, Zone};
 use std::{
     fs::OpenOptions,
@@ -48,17 +50,23 @@ pub struct Letter {
     pub answers: Option<Vec<u8>>,
     /// Lines of `-a`.
     pub extra: Vec<Vec<u8>>,
+    pub files: Vec<Attachment>,
     pub body: Vec<u8>,
 }
 impl Letter {
     /// The header as the user sees it, or as it is sent.
     pub fn header(&self, is_sent: bool) -> Vec<u8> {
+        self.fields(is_sent, None)
+    }
+    /// With a boundary, the fields that tell of the text go to its part.
+    fn fields(&self, is_sent: bool, boundary: Option<&str>) -> Vec<u8> {
         let mut out = Vec::new();
+        // Text in no set that anybody knows goes as it is.
+        let set = Some(charset(b"\xc3\xa9")).filter(|set| is_sent && Charset::parse(set).is_some());
         let mut put = |name: &str, value: &[u8]| {
-            out.extend_from_slice(name.as_bytes());
-            out.extend_from_slice(b": ");
             // A line end in a value would begin a field of its own.
-            out.extend(unfolded(value));
+            let field = unfolded(&[name.as_bytes(), b": ", value].concat());
+            out.extend(coded(field, set.as_deref()));
             out.push(b'\n');
         };
         if let Some(from) = &self.from {
@@ -84,25 +92,41 @@ impl Letter {
         if let Some(address) = &self.reply_to {
             put("Reply-To", address);
         }
-        for field in &self.extra {
-            out.extend(unfolded(field));
+        for field in self.extra.iter().filter(|field| boundary.is_none() || !is_of_text(field)) {
+            out.extend(coded(unfolded(field), set.as_deref()));
             out.push(b'\n');
         }
-        let kind = format!("text/plain; charset=\"{}\"", charset(&self.body));
-        for (name, value) in
-            [("MIME-Version", "1.0"), ("Content-Type", &kind), ("Content-Transfer-Encoding", "8bit")]
-        {
-            if !self.extra.iter().any(|field| is_named(field, name.as_bytes())) {
-                out.extend(format!("{name}: {value}\n").bytes());
-            }
+        if !self.extra.iter().any(|field| is_named(field, b"MIME-Version")) {
+            out.extend(b"MIME-Version: 1.0\n");
+        }
+        match boundary {
+            Some(boundary) => out.extend(format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\n").bytes()),
+            None => out.extend(self.told_text()),
         }
         if let (true, Some(id)) = (is_sent, &self.answers) {
             out.extend([b"In-Reply-To: ", &unfolded(id)[..], b"\n"].concat());
         }
         out
     }
-    pub fn text(&self) -> Vec<u8> {
-        [&self.header(true)[..], b"\n", &self.body].concat()
+    /// What the header says of the text, unless the user has said it.
+    fn told_text(&self) -> Vec<u8> {
+        let kind = format!("text/plain; charset=\"{}\"", charset(&self.body));
+        let all = [("Content-Type", &kind[..]), ("Content-Transfer-Encoding", "8bit")];
+        let is_new = |name: &str| !self.extra.iter().any(|field| is_named(field, name.as_bytes()));
+        all.iter().filter(|(name, _)| is_new(name)).flat_map(|(name, value)| format!("{name}: {value}\n").into_bytes()).collect()
+    }
+    pub fn text(&self) -> io::Result<Vec<u8>> {
+        if self.files.is_empty() {
+            return Ok([&self.header(true)[..], b"\n", &self.body].concat());
+        }
+        let mut random = [0; 16];
+        bu_sys::random_bytes(&mut random)?;
+        // No line of base64 can have this in it.
+        let boundary = format!("=_{:032x}", u128::from_ne_bytes(random));
+        let own = self.extra.iter().filter(|field| is_of_text(field)).map(|field| [&unfolded(field)[..], b"\n"].concat());
+        let part = [&own.collect::<Vec<_>>().concat()[..], &self.told_text(), b"\n", &self.body].concat();
+        let body = attach::joined(&part, &self.files, &boundary);
+        Ok([&self.fields(true, Some(&boundary))[..], b"\n", &body].concat())
     }
 
     /// Put the members of aliases in, and each name once and in order.
@@ -132,8 +156,8 @@ impl Letter {
             self.keep(settings, settings.file(me, name), 0o600, me)
                 .map_err(|e| format!("cannot keep a copy in {}: {}", shown(name), bu_diag::file_error(&e)))?;
         }
-        let text = self.text();
-        let mut posted = self.clone();
+        let text = self.text().map_err(|e| format!("cannot write the message: {}", bu_diag::file_error(&e)))?;
+        let mut posted = Self { files: Vec::new(), ..self.clone() };
         let mut trouble = None;
         if settings.has("expandaddr") {
             for list in [&mut posted.to, &mut posted.cc, &mut posted.bcc] {
@@ -153,6 +177,7 @@ impl Letter {
             }
         }
         if [&posted.to, &posted.cc, &posted.bcc].iter().any(|list| !list.is_empty()) {
+            posted.files.clone_from(&self.files);
             posted.post(settings)?;
         }
         trouble.map_or(Ok(()), Err)
@@ -173,12 +198,13 @@ impl Letter {
             bu_sys::println!("{line}");
             return Ok(());
         }
+        let text = self.text().map_err(|e| format!("Can't send mail: {}", bu_diag::file_error(&e)))?;
         let program = settings.get("sendmail").filter(|path| !path.is_empty()).unwrap_or(SENDMAIL.as_bytes());
         let mut command = Command::new(bu_sys::os_str(program));
         command.args(args.iter().map(|arg| bu_sys::os_str(arg))).stdin(Stdio::piped());
         let trouble = |e: &io::Error| format!("Can't send mail: {}: {}", shown(program), bu_diag::file_error(e));
         let mut child = command.spawn().map_err(|e| trouble(&e))?;
-        let written = child.stdin.take().map_or(Ok(()), |mut input| input.write_all(&self.text()));
+        let written = child.stdin.take().map_or(Ok(()), |mut input| input.write_all(&text));
         let status = child.wait().map_err(|e| trouble(&e))?;
         match status.code() {
             Some(0) => written.map_err(|e| trouble(&e)),
@@ -196,19 +222,19 @@ impl Letter {
         let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
         let date = Timestamp::new(now, 0).and_then(|now| zone.format(now, "%a %b %e %H:%M:%S %Y"));
         let date = date.map_err(|_| io::Error::other("the time cannot be shown"))?;
-        let text = [b"From ", &me.name[..], b" ", date.as_bytes(), b"\n", &self.text()].concat();
+        let text = [b"From ", &me.name[..], b" ", date.as_bytes(), b"\n", &self.text()?[..]].concat();
         mailbox::add(&path, mode, Place::End, &separate(&text), &me.home)
     }
     /// Keep what cannot or shall not be sent.
     pub fn bury(&self, settings: &Settings, me: &Me, whole: bool) -> io::Result<()> {
-        if settings.has("nosave") || self.body.is_empty() {
+        if settings.has("nosave") || self.body.is_empty() && !(whole && !self.files.is_empty()) {
             return Ok(());
         }
         let path = dead(settings, me);
         if is_only_told(settings, "add the message to", path.as_os_str().as_encoded_bytes()) {
             return Ok(());
         }
-        let text = if whole { self.text() } else { self.body.clone() };
+        let text = if whole { self.text()? } else { self.body.clone() };
         let mut file = OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
         file.write_all(&text)?;
         // Now this is the only copy. A device or a pipe has no such call.
@@ -292,6 +318,29 @@ fn pipe(settings: &Settings, command: &[u8], text: &[u8]) -> Result<(), String> 
         Ok((status, _)) => Err(trouble(run::end(status))),
         Err(e) => Err(trouble(bu_diag::file_error(&e))),
     }
+}
+/// A field that tells of the text and not of the message.
+fn is_of_text(field: &[u8]) -> bool {
+    is_named(field, b"Content-Type") || is_named(field, b"Content-Transfer-Encoding")
+}
+/// A field as it is sent, where text that is more than ASCII is encoded.
+fn coded(field: Vec<u8>, set: Option<&str>) -> Vec<u8> {
+    let (Some(set), Some(name)) = (set, text::name(&field)) else { return field };
+    let Some(is_list) = mime::is_coded(&field) else { return field };
+    let (name, value) = field.split_at(name.len() + 1);
+    let value = match is_list {
+        false => mime::encoded(value, set),
+        true if value.is_ascii() => return field,
+        true => {
+            let all: Vec<_> = text::addresses(value, false).iter().map(|one| mime::encoded_address(one, set)).collect();
+            [b" ", &all.join(&b", "[..])[..]].concat()
+        }
+    };
+    [name, &value].concat()
+}
+/// The character set of the terminal. Where the locale names none, it is UTF-8.
+pub fn terminal() -> Charset {
+    Charset::parse(&charset(b"\xc3\xa9")).unwrap_or(Charset::Utf8)
 }
 /// The character set that the locale names. Text that is more than ASCII says so itself.
 fn charset(body: &[u8]) -> String {
