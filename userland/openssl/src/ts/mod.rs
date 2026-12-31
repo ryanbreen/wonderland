@@ -157,6 +157,13 @@ fn hashed(kind: Kind, path: Option<&OsStr>) -> Result<Vec<u8>> {
         }
     }
 }
+/// A value that is shorter than its digest makes it stands for many files, and not for one.
+fn sized(own: &Imprint) -> Result<()> {
+    match own.fits() {
+        true => Ok(()),
+        false => Err(why("The digest is not as long as its name says")),
+    }
+}
 /// Bytes from the digits of an option, some of which can have colons between them.
 fn bytes(text: &str) -> Option<Vec<u8>> {
     generate::hex(text)
@@ -182,9 +189,11 @@ impl Run<'_> {
         let raw = match own.value("in") {
             Some(path) => {
                 let raw = load(Some(path))?;
-                let request = first(&raw).filter(|own| Request::read(own).is_some());
+                let request = first(&raw).and_then(|own| Some((own, Request::read(own)?)));
                 let bad = || why(format!("{} has no request", path.to_string_lossy()));
-                request.ok_or_else(bad)?.to_vec()
+                let (own, request) = request.ok_or_else(bad)?;
+                sized(&request.imprint)?;
+                own.to_vec()
             }
             None => self.asked()?,
         };
@@ -260,6 +269,9 @@ impl Run<'_> {
             _ => return Err(own.usage()),
         };
         let answer = Answer::read(&raw).ok_or_else(|| why("The answer is damaged"))?;
+        if let Some(token) = &answer.token {
+            sized(&token.stamp.imprint)?;
+        }
         if !own.has("token_out") {
             return match own.has("text") {
                 true => self.write(&answer.show()),
@@ -365,8 +377,9 @@ impl Run<'_> {
                 Some(own.ok_or_else(|| bad(path, "request"))?)
             }
         };
-        signer(token, &mut trust)?;
         let stamp = &token.stamp;
+        sized(&stamp.imprint)?;
+        signer(token, &mut trust)?;
         let expected = |good, text: &str| if good { Ok(()) } else { Err(why(text)) };
         expected(
             stamp.version == 1,

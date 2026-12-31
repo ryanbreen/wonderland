@@ -287,10 +287,11 @@ fn folder(path: &Path, how: &How, out: &mut Out) -> usize {
     // The old ones go last, so that whoever looks meanwhile finds each certificate.
     for own in links.keys().filter(|own| !how.keeps && !made.contains(own)) {
         let name = own.name();
-        // A name with zeros in front of its number is not the one that is written here.
-        let all = all
-            .iter()
-            .filter(|had| Hashed::read(had).as_ref() == Some(own));
+        // A name with zeros in front of its number is not the one that is written here. A file with
+        // such a name stays, since it is no link.
+        let all = all.iter().filter(|had| {
+            Hashed::read(had).as_ref() == Some(own) && path.join(had).read_link().is_ok()
+        });
         for had in all {
             if let Err(e) = std::fs::remove_file(path.join(had)) {
                 let why = bu_diag::file_error(&e);

@@ -723,6 +723,17 @@
     {"id": "dgst-sm3", "argv": ["sm3", "t"], "source": "gnu", "fixture": "folder"},
     {"id": "dgst-sha512-224", "argv": ["dgst", "-sha512-224", "-hmac", "key", "t"], "source": "gnu", "fixture": "folder"},
     {"id": "dgst-blake2s", "argv": ["dgst", "-r", "-blake2s256", "t", "full"], "source": "gnu", "fixture": "folder"},
-    {"id": "dgst-pair", "argv": ["md5-sha1", "-c", "t"], "source": "gnu", "fixture": "folder"}
+    {"id": "dgst-pair", "argv": ["md5-sha1", "-c", "t"], "source": "gnu", "fixture": "folder"},
+    {"id": "genpkey-unfit-p", "argv": ["genpkey", "-paramfile", "dsa-p.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "genpkey-unfit-g", "argv": ["genpkey", "-paramfile", "dsa-g1.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "genpkey-unfit-order", "argv": ["genpkey", "-paramfile", "x9-order.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "genpkey-unfit-dh", "argv": ["genpkey", "-paramfile", "dh-p.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "genpkey-unfit-dh-g", "argv": ["genpkey", "-paramfile", "dh-g1.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "gendsa-unfit", "argv": ["gendsa", "dsa-q.pem"], "source": "manual", "fixture": "unfit"},
+    {"id": "pkeyparam-unfit", "argv": ["pkeyparam", "-in", "dsa-last.pem", "-check", "-noout"], "source": "manual", "fixture": "unfit"},
+    {"id": "ts-unfit-query", "argv": ["ts", "-query", "-in", "one.tsq", "-text"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
+    {"id": "ts-unfit-show", "argv": ["ts", "-reply", "-in", "one.tok", "-token_in", "-token_out", "-text"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
+    {"id": "ts-unfit-verify", "argv": ["ts", "-verify", "-digest", "55", "-in", "one.tok", "-token_in", "-CAfile", "ca.pem"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
+    {"id": "rehash-zeros", "argv": ["rehash", "z"], "source": "gnu", "fixture": "unfit", "tree": ["z"]}
   ]
 }

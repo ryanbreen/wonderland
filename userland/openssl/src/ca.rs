@@ -24,7 +24,11 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     fmt::Write as _,
+    fs::File,
+    io::ErrorKind,
+    os::fd::AsFd,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 const OPTIONS: &[Row] = &[
@@ -512,17 +516,17 @@ impl Office<'_> {
         if signer.as_ref().is_some_and(|own| own.info != key.public()) {
             return fail("CA certificate and CA private key do not match");
         }
+        let _alone = self.alone()?;
         let mut book = self.book()?;
-        let mut outs = Outs::default();
         if own.has("updatedb") {
-            self.expire(&mut book, &mut outs)?;
+            self.expire(&mut book)?;
         }
         let has_files = ["in", "ss_cert", "spkac"].iter().any(|name| own.has(name));
         if has_files || !own.rest.is_empty() {
-            return self.certify(&key, signer.as_ref(), &mut book, outs);
+            return self.certify(&key, signer.as_ref(), &mut book);
         }
         if let (true, Some(signer)) = (own.has("gencrl"), &signer) {
-            self.listing(&key, signer, &book, &mut outs)?;
+            self.listing(&key, signer, &book)?;
         }
         for (option, revokes) in [("revoke", true), ("valid", false)] {
             if let Some(path) = own.value(option) {
@@ -535,6 +539,7 @@ impl Office<'_> {
                 let raw = keys::certificate(Some(path), form, password.as_ref(), what)?;
                 if let Some(view) = View::read(&raw) {
                     self.revoke(&mut book, &view, revokes)?;
+                    let mut outs = Outs::default();
                     self.save(&book, &mut outs)?;
                     outs.close()?;
                     bu_sys::eprintln!("Database updated");
@@ -542,9 +547,42 @@ impl Office<'_> {
                 return Ok(());
             }
         }
-        outs.close()
+        Ok(())
     }
 
+    /// One run at a time reads the list and the numbers and writes new ones: this waits for the
+    /// others. The lock is on the folder of the list, and ends when the file is closed.
+    fn alone(&self) -> Result<Option<File>> {
+        let path = self.file("database")?;
+        let target = files::behind(&path);
+        let Some(folder) = target.as_deref().and_then(Path::parent) else {
+            return Ok(None);
+        };
+        let stuck = |e: &std::io::Error| {
+            let why = bu_diag::file_error(e);
+            fault(format!("ca: Cannot lock {}, {why}", folder.display()))
+        };
+        let own = match File::open(folder) {
+            // Without a folder there is no list, and that is told soon.
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            own => own.map_err(|e| stuck(&e))?,
+        };
+        let mut waited = 0;
+        loop {
+            match bu_sys::lock_exclusive(own.as_fd()) {
+                Ok(()) => return Ok(Some(own)),
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() != ErrorKind::WouldBlock => return Err(stuck(&e)),
+                Err(_) => {}
+            }
+            waited += 1;
+            if waited == 100 {
+                let folder = folder.display();
+                bu_sys::eprintln!("ca: Waiting for another run that uses {folder}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     fn book(&self) -> Result<Book> {
         let path = self.file("database")?;
         let shown = path.display();
@@ -585,7 +623,7 @@ impl Office<'_> {
         replaced(outs, &attributes, &rule)
     }
     /// Mark what has ended.
-    fn expire(&self, book: &mut Book, outs: &mut Outs) -> Result<()> {
+    fn expire(&self, book: &mut Book) -> Result<()> {
         let now = make::now();
         let mut changes = false;
         for own in book.entries.iter_mut().filter(|own| own.kind == "V") {
@@ -596,7 +634,9 @@ impl Office<'_> {
             }
         }
         if changes {
-            self.save(book, outs)?;
+            let mut outs = Outs::default();
+            self.save(book, &mut outs)?;
+            outs.close()?;
         }
         Ok(())
     }
@@ -730,7 +770,7 @@ impl Office<'_> {
         How::read(digest, &self.own.all("sigopt"))
     }
     /// The list of what is revoked (RFC 5280 section 5.1).
-    fn listing(&self, key: &Private, signer: &View, book: &Book, outs: &mut Outs) -> Result<()> {
+    fn listing(&self, key: &Private, signer: &View, book: &Book) -> Result<()> {
         let own = self.own;
         let how = self.how(key)?;
         let when = |option: &str, what: &str| match own.text(option) {
@@ -804,6 +844,7 @@ impl Office<'_> {
                 ))
             })?;
         }
+        let mut outs = Outs::default();
         let counter = self.setting("crlnumber").map(PathBuf::from);
         if let Some(path) = counter {
             let number = self.count(&path)?.ok_or_else(|| {
@@ -814,10 +855,12 @@ impl Office<'_> {
             })?;
             all.push(Own::new(&ext::oid(20), false, value(2, &signed(&number))));
             replaced(
-                outs,
+                &mut outs,
                 &path,
                 &format!("{}\n", text::capitals(&after(&number), "")),
             )?;
+            // The next number is safe before anyone sees a list with this one.
+            outs.then();
         }
         let version = if section.is_some() || !all.is_empty() || details {
             value(2, &[1])
@@ -848,14 +891,14 @@ impl Office<'_> {
         let raw = how.sign(key, sequence(&parts))?;
         let at = outs.open("", own.value("out"))?;
         keys::put(&mut outs[at], false, "X509 CRL", &raw);
-        Ok(())
+        outs.close()
     }
     /// The number in a file, or None if there is no such file.
     fn count(&self, path: &Path) -> Result<Option<Vec<u8>>> {
         let shown = path.display();
         let text = match std::fs::read_to_string(path) {
             Ok(own) => own,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return fail(format!("{shown}: {}", bu_diag::file_error(&e))),
         };
         let digits = text.lines().next().unwrap_or_default().trim();
@@ -866,13 +909,7 @@ impl Office<'_> {
         }
     }
 
-    fn certify(
-        &self,
-        key: &Private,
-        signer: Option<&View>,
-        book: &mut Book,
-        mut outs: Outs,
-    ) -> Result<()> {
+    fn certify(&self, key: &Private, signer: Option<&View>, book: &mut Book) -> Result<()> {
         let own = self.own;
         let folder = self.needed("outdir", "new_certs_dir")?;
         if !Path::new(&folder).is_dir() {
@@ -949,14 +986,18 @@ impl Office<'_> {
                 return Ok(());
             }
         }
-        // The next number is safe before anything has this one, so that no two get the same.
+        // The next number is on the disk before anything has this one, so that no two get the same,
+        // and the list before the certificates, so that it names each of them.
         bu_sys::eprintln!("Write out database with {} new entries", done.len());
+        let mut outs = Outs::default();
         replaced(
             &mut outs,
             &path,
             &format!("{}\n", text::capitals(&serial, "")),
         )?;
+        outs.then();
         self.save(book, &mut outs)?;
+        outs.then();
         self.says("writing new certificates");
         let is_der = own.has("spkac") && own.has("out");
         for (digits, raw) in &done {
@@ -1543,4 +1584,122 @@ fn lines_of_the_database() {
         [vec![0x11, 0], vec![0x80], vec![1, 0]]
     );
     assert_eq!(long_time(0), b"\x18\x0f19700101000000Z");
+}
+
+/// A run that ends when only so many of its files have their new content leaves an authority that
+/// goes on: no number is given out twice, and the list knows each certificate.
+#[test]
+fn an_end_in_the_middle() {
+    let folder = std::env::temp_dir().join(format!("openssl-ends-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let files = bu_case::Fixture::parse(include_str!("../suite/fixtures/office.json"));
+    files.unwrap().materialize(&folder).unwrap();
+    let at = |name: &str| folder.join(name);
+    let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+    // The names in the settings are those of files in the folder.
+    let mut settings = read("ca.cnf");
+    for name in [
+        "index.txt",
+        "ca.pem",
+        "ca.key",
+        "new\n",
+        "serial\n",
+        "crlnumber\n",
+    ] {
+        let whole = format!("= {}/{name}", folder.display());
+        settings = settings.replace(&format!("= {name}"), &whole);
+    }
+    std::fs::write(at("ca.cnf"), settings).unwrap();
+    // The command, which ends after so many files.
+    let run = |most: usize, line: &str| {
+        let args = format!("-config {0}/ca.cnf {line}", folder.display());
+        let args = args.replace("@", &format!("{}/", folder.display()));
+        let args: Vec<_> = args.split(' ').map(OsString::from).collect();
+        files::LEFT.set(most);
+        let own = main(&args);
+        files::LEFT.set(usize::MAX);
+        own.is_ok()
+    };
+    let list = || Book::parse(&read("index.txt")).unwrap();
+
+    // The certificates that anyone can have seen, by the file or by its number in the folder.
+    let mut seen: Vec<String> = Vec::new();
+    let mut most = 0;
+    let mut turn = 0;
+    loop {
+        turn += 1;
+        let line =
+            format!("-batch -notext -in @user.csr -subj /O=Example/CN=n{turn} -out @out{turn}.pem");
+        let good = run(most, &line);
+        // The one after it has nothing to put right.
+        turn += 1;
+        let next =
+            format!("-batch -notext -in @user.csr -subj /O=Example/CN=n{turn} -out @out{turn}.pem");
+        let next = format!("-updatedb {next}");
+        assert!(run(usize::MAX, &next), "after {most} files");
+        for turn in [turn - 1, turn] {
+            let raw = keys::certificate(
+                Some(at(&format!("out{turn}.pem")).as_os_str()),
+                None,
+                None,
+                "certificate",
+            );
+            if let Ok(raw) = raw {
+                seen.push(number(View::read(&raw).unwrap().serial));
+            }
+        }
+        if good {
+            break;
+        }
+        most += 1;
+    }
+    assert!(most >= 8, "{most} files");
+    let entries = list();
+    let numbers = |all: &[String]| all.iter().collect::<std::collections::HashSet<_>>().len();
+    assert_eq!(numbers(&seen), seen.len());
+    let listed: Vec<_> = entries.iter().map(|own| own.serial.clone()).collect();
+    assert_eq!(numbers(&listed), listed.len());
+    let named = std::fs::read_dir(at("new")).unwrap();
+    let named = named.map(|own| own.unwrap().path());
+    seen.extend(named.map(|own| own.file_stem().unwrap().to_str().unwrap().to_string()));
+    assert!(seen.iter().all(|own| listed.contains(own)));
+
+    // The same for lists, whose numbers go up.
+    let mut last = 0;
+    for most in 0.. {
+        let good = run(most, "-gencrl -out @a.crl");
+        assert!(run(usize::MAX, "-gencrl -out @b.crl"));
+        for name in ["a.crl", "b.crl"] {
+            let Ok(raw) = files::read(Some(at(name).as_os_str())) else {
+                continue;
+            };
+            let raw = bu_cipher::pem::blocks(&raw).remove(0).1.unwrap();
+            let list = bu_tls::x509::Listing::read(&raw).unwrap();
+            let own = list.extensions.iter().find(|own| own.oid == ext::oid(20));
+            let own = Der(own.unwrap().value).number().unwrap();
+            assert!(own > last, "{name} after {most} files: {own}");
+            last = own;
+            std::fs::remove_file(at(name)).unwrap();
+        }
+        if good {
+            break;
+        }
+    }
+    // And for what changes the list alone: that is the old one or the new one.
+    for line in ["-updatedb", "-revoke @ann.pem"] {
+        let before = read("index.txt").replace("E\t210101000000Z\t\t0E", "V\t210101000000Z\t\t0E");
+        for most in 0.. {
+            std::fs::write(at("index.txt"), &before).unwrap();
+            let good = run(most, line);
+            let now = list();
+            let had = |own: &Entry| now.iter().any(|new| new.serial == own.serial);
+            assert!(entries.iter().all(had));
+            let changed = read("index.txt") != before;
+            assert!(changed || !good && run(usize::MAX, line), "{line} {most}");
+            if good {
+                break;
+            }
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

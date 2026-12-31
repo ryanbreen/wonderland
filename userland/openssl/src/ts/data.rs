@@ -38,6 +38,11 @@ impl<'a> Imprint<'a> {
     pub fn digest(&self) -> Option<Kind> {
         super::super::digests::named(&x509::short(self.kind)).filter(|own| !own.is_long())
     }
+    /// Whether the value is as long as those of its digest are, as far as that one is known.
+    pub fn fits(&self) -> bool {
+        let digest = self.digest();
+        digest.is_none_or(|own| own.bits == 8 * self.hashed.len())
+    }
     pub fn der(&self) -> Vec<u8> {
         let algorithm = sequence(&[&value(6, self.kind), &[5, 0]]);
         sequence(&[&algorithm, &value(4, self.hashed)])
@@ -461,4 +466,29 @@ impl<'a> Answer<'a> {
 /// The first element of a file, which can have more behind it.
 pub fn first(raw: &[u8]) -> Option<&[u8]> {
     Some({ Der(raw) }.element(48)?.0)
+}
+
+#[test]
+fn lengths_of_digests() {
+    use super::super::digests::ALL;
+    let mut known = 0;
+    for own in ALL.iter().filter(|own| !own.is_long()) {
+        let Some(kind) = x509::named(own.name) else {
+            continue;
+        };
+        let raw = [7; 65];
+        let fits = |size| {
+            let hashed = &raw[..size];
+            Imprint {
+                kind: &kind,
+                hashed,
+            }
+            .fits()
+        };
+        let size = own.bits / 8;
+        let near = [0, 1, size - 1, size, size + 1].map(fits);
+        assert_eq!(near, [false, false, false, true, false], "{}", own.name);
+        known += 1;
+    }
+    assert!(known > 12, "{known}");
 }

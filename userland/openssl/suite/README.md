@@ -19,6 +19,7 @@ fixture for each kind of work, again of our own and made with Debian's command:
 | `stamps.json` | An authority for times, its settings, requests, and answers |
 | `groups.json`, `kem.json`, `quantum.json` | Keys of DH and DSA, X448, RSA, ML-KEM, ML-DSA, and SLH-DSA |
 | `folder.json` | Folders of certificates and lists, with links that are right, old, and dead |
+| `unfit.json` | Parameters that make no group, a digest that is too short for its name, and a file with the name of a link |
 
 | Cases | What they hold |
 | --- | --- |
@@ -52,12 +53,12 @@ Signatures with fixed bytes are RSA with PKCS #1 v1.5, Ed25519, and those of ML-
 are asked for without chance. For what is random (new keys, ECDSA, PSS, salts, and serial numbers) the cases hold what does not change, such as a signature of
 the reference that is checked here.
 
-176 cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
+186 cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
 the reference ends them with lines that name a thread and a place in its source, which are left out.
 The others are lists where the reference has more digests, ciphers, and curves, its version, a
 damaged Base64 text, which is a mistake here, and rules of our own: an output file keeps its old content
-when a command fails, a hyphen is standard input everywhere, and an authority that asks for a policy is
-refused.
+when a command fails, a hyphen is standard input everywhere, an authority that asks for a policy is
+refused, and so are parameters for DH that make no group and a digest of the wrong length in a time stamp.
 
 The terminal of macOS shows the key that ends the input, so `hosts.tsv` gives `read-passwd-lines` a
 screen of its own there.

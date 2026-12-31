@@ -291,13 +291,13 @@ impl Plan {
                 key
             }
             Self::Field(own) => {
-                let failed = || {
+                let failed = |more: &str| {
                     let name = params::kind_name(own.kind);
-                    fault(format!("{who}: Error generating {name} key"))
+                    fault(format!("{who}: Error generating {name} key{more}"))
                 };
-                let group = own.known().ok_or_else(failed)?;
-                let key = field::Own::new(group, own.length).map_err(stuck)?;
-                Private::Field(key.ok_or_else(failed)?)
+                let group = own.known().ok_or_else(|| failed(""))?;
+                let key = field::Own::new(group.clone(), own.length).map_err(stuck)?;
+                Private::Field(key.ok_or_else(|| failed(params::unfit(&group)))?)
             }
             Self::Quantum(set, None) => Private::Quantum(quantum::Own::new(set).map_err(stuck)?),
             Self::Quantum(set, Some(seed)) => {

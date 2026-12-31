@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [720 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [731 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -208,7 +208,7 @@ Make a private key. The name of a cipher, such as `-aes256`, locks the file with
   Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
 
 - **`-paramfile FILE`**\
-  Make a key with the parameters in this file.
+  Make a key with the parameters in this file. They are tested first: the prime and the order have to be primes that belong together, and the generator has to make a group of that order. Parameters for DH without an order need a prime, and a generator other than 0, 1, and one less than the prime. dhparam `-check` asks for a safe prime too.
 
 - **`-genparam`**\
   Write parameters, and make no key.
@@ -567,7 +567,7 @@ Make parameters for DSA with a prime of so many bits, and an order of 160, 224, 
 
 `openssl gendsa [OPTION]... FILE`
 
-Make a key for DSA with the parameters in a file. The name of a cipher, such as `-aes256`, locks the key with a password.
+Make a key for DSA with the parameters in a file, which are tested as genpkey does. The name of a cipher, such as `-aes256`, locks the key with a password.
 
 - **`-out FILE`**\
   Write the key to this file, and not to standard output.
@@ -1226,7 +1226,9 @@ Sign requests for certificates as a small authority, and list what it has revoke
 
 The section of the settings that the option `-name` or the setting `default_ca` names has the files of the authority: database (the list of all certificates), `new_certs_dir`, certificate, `private_key`, serial or `rand_serial`, and crlnumber. `default_days`, `default_md`, `x509_extensions`, `crl_extensions`, `default_crl_days`, `copy_extensions`, `unique_subject`, preserve, `email_in_dn`, `name_opt`, and `cert_opt` have the values that count without an option. The section that policy names tells for each part of a name whether it is match, supplied, or optional.
 
-It shows each request, and asks before it signs. The list, the serial number, and the certificates are written beside the old ones and take their place together at the end, so the list never names a certificate that is not there.
+It shows each request, and asks before it signs. All files are written beside the old ones, and take their place at the end, each once the one before it is on the disk: the next serial number, the list, and then the certificates. So no number is given out twice, whatever ends the command. The list can then name a certificate that nobody has got.
+
+One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so after two seconds. The lock is on the directory of the list.
 
 - **`-in FILE`**\
   Sign the request in this file.
@@ -1385,7 +1387,7 @@ It shows each request, and asks before it signs. The list, the serial number, an
   Add the certificate in this file to what was signed.
 
 - **`-status SERIAL`**\
-  Tell whether the certificate with this number is revoked.
+  Tell whether the certificate with this number is revoked. The exit status is 1 whatever the answer is, so only the text counts.
 
 - **`-updatedb`**\
   Mark what has ended.
@@ -1454,6 +1456,8 @@ Name each certificate and each list of revoked ones in a folder by the hash of i
 
 Programs that use OpenSSL find an authority in such a folder by the name of its link, as `-CApath` does. Without a folder it takes those of `SSL_CERT_DIR`, with colons between them, or else `/etc/ssl/certs`. A link that is right stays, new ones are moved into place, and those that nothing needs go last, so a program that looks meanwhile finds each certificate. The exit status is the number of errors.
 
+Every link whose name has the form of a hash, such as 1b6946b1.0, belongs to this command, whoever made it. A file that is no link stays, whatever its name is.
+
 - **`-h`**\
   Show this help.
 
@@ -1511,6 +1515,8 @@ FILE can also be a URI such as `file:/etc/ssl/cert.pem`. The exit status is the 
 Ask whether certificates are revoked, and answer such questions. A digest such as `-sha256` names the certificates behind it.
 
 With `-port` it is a server for such questions, over HTTP, and answers from the list of ca. That is read again when it changes. With `-index` and `-reqin` it answers one question from a file. A certificate whose time is over is unknown to it.
+
+The exit status does not say whether a certificate is good, since it is 0 for a revoked one too: what counts is the text of the answer, with the warnings about a nonce that is missing and times that are not valid.
 
 A server is given 30 seconds to answer, or as many as `-timeout` says.
 
@@ -1685,6 +1691,8 @@ It also takes the options under Trust below. Those under Checks of a certificate
 Get a time for a file from a time stamping authority, answer as one, and check what one has answered. A digest such as `-sha512` is the one of the request or of the signature.
 
 The settings are those of the section that `-section` or the setting `default_tsa` in the section tsa names: serial, `signer_cert`, `signer_key`, certs, `signer_digest`, `default_policy`, `other_policies`, digests, accuracy (secs:1, millisecs:500, microsecs:100), ordering, `tsa_name`, `ess_cert_id_chain`, `ess_cert_id_alg`, and `clock_precision_digits`. The certificate of the signer needs the extended use timeStamping alone, and critical.
+
+A request or an answer whose digest is not as long as its name says is refused.
 
 It also takes the options under Trust below. Those under Checks of a certificate count too.
 

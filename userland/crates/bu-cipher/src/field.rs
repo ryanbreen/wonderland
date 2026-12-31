@@ -261,6 +261,16 @@ impl Group {
     /// Look for what is wrong with a group. Without an order it needs a safe prime. This takes
     /// long for a large prime.
     pub fn flaw(&self) -> Option<Flaw> {
+        self.unfit().or_else(|| {
+            let half = || bytes(&number(&self.p).shr(1));
+            let is_safe =
+                !self.q.is_empty() || self.name().is_some() || is_prime(&half()) == Some(true);
+            (!is_safe).then_some(Flaw::Safe)
+        })
+    }
+    /// What is wrong with a group so that no key can be made in it. Without an order that is less
+    /// than the above: nothing tells how many numbers the generator makes.
+    pub fn unfit(&self) -> Option<Flaw> {
         if self.name().is_some() {
             return None;
         }
@@ -276,8 +286,7 @@ impl Group {
             return Some(Flaw::Generator);
         }
         if self.q.is_empty() {
-            let half = bytes(&number(&self.p).shr(1));
-            return (!prime(&half)).then_some(Flaw::Safe);
+            return None;
         }
         let less = number(&self.p).sub(&Natural::from(1u64));
         if !prime(&self.q) || !less.div_rem(&number(&self.q)).1.is_zero() {
@@ -526,12 +535,16 @@ impl Own {
         })
     }
     /// A new one. Its number has `length` bits if that is told, which has to be twice the strength
-    /// of the group at least. The key says so then, and otherwise it does not.
+    /// of the group at least. The key says so then, and otherwise it does not. There is none in a
+    /// group that does not hold, which can come from anyone's file.
     pub fn new(mut group: Group, length: Option<u32>) -> io::Result<Option<Self>> {
         let size = group.bits();
         let least = 2 * strength(size);
         let fits = |own: u32| (least..size).contains(&(own as usize));
         if !group.is_sized() || !group.is_odd() || size < 512 || !length.is_none_or(fits) {
+            return Ok(None);
+        }
+        if group.unfit().is_some() {
             return Ok(None);
         }
         let told = std::mem::replace(&mut group.length, length).map(|own| own as usize);
@@ -734,8 +747,18 @@ fn new_groups() {
         assert_eq!(number(&one), Natural::from(1u64));
     }
     assert!(heard.ends_with("+*"));
-    let own = Group::ordered(Kind::Dsa, 1024, 160, &Making::default(), &mut |_| {});
-    let own = own.unwrap().unwrap();
+    // From fixed seeds, since one changed bit of a prime can give another prime.
+    let [own, other] = [(46, 160), (10, 256)].map(|(seed, hash)| {
+        let mut raw = vec![0; 32];
+        raw[31] = seed;
+        let how = Making {
+            hash: Some(hash),
+            seed: Some(raw),
+            index: Some(1),
+        };
+        let own = Group::ordered(Kind::Dsa, 1024, 160, &how, &mut |_| {});
+        own.unwrap().unwrap()
+    });
     assert_eq!((own.bits(), bits(&own.q), own.flaw()), (1024, 160, None));
     let key = Own::new(own.clone(), None).unwrap().unwrap();
     let again = older(&key.older()).unwrap();
@@ -755,4 +778,42 @@ fn new_groups() {
     assert_eq!(flaws(|own| own.g[9] ^= 1), Some(Flaw::Generator));
     assert_eq!(flaws(|own| own.q.clear()), Some(Flaw::Safe));
     assert_eq!(flaws(|own| own.g = vec![1]), Some(Flaw::Generator));
+
+    // No key comes out of a group with one of them.
+    let last = |p: &[u8]| bytes(&number(p).sub(&Natural::from(1u64)));
+    let changes: [&dyn Fn(&mut Group); 8] = [
+        &|own| own.p[60] ^= 1,
+        &|own| own.q[9] ^= 2,
+        &|own| own.q = other.q.clone(),
+        &|own| own.g = vec![0],
+        &|own| own.g = vec![1],
+        &|own| own.g = last(&own.p),
+        &|own| own.g = vec![2],
+        &|own| own.g = other.g.clone(),
+    ];
+    for kind in [Kind::Dsa, Kind::Ordered] {
+        let own = Group {
+            kind,
+            ..own.clone()
+        };
+        assert!(Own::new(own.clone(), None).unwrap().is_some());
+        for (at, change) in changes.iter().enumerate() {
+            let mut own = own.clone();
+            change(&mut own);
+            assert!(Own::new(own, None).unwrap().is_none(), "{kind:?} {at}");
+        }
+    }
+    // Without an order the prime does not have to be a safe one.
+    let own = Group::new(Kind::Exchange, own.p.clone(), Vec::new(), vec![2]);
+    assert_eq!((own.flaw(), own.unfit()), (Some(Flaw::Safe), None));
+    assert!(Own::new(own.clone(), None).unwrap().is_some());
+    for at in [0, 1, 3, 4, 5] {
+        let mut own = own.clone();
+        if at == 1 {
+            own.p[90] ^= 4;
+        } else {
+            changes[at](&mut own);
+        }
+        assert!(Own::new(own, None).unwrap().is_none(), "{at}");
+    }
 }

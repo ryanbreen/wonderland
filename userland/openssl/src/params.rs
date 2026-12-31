@@ -10,7 +10,7 @@ use super::{
 use bu_cipher::{
     der::{self, Der},
     ec,
-    field::{Group, Kind, Making, Own},
+    field::{Flaw, Group, Kind, Making, Own},
     pem,
     private::Private,
 };
@@ -283,7 +283,7 @@ pub fn dsaparam(args: &[OsString]) -> Result<()> {
         Parameters::Field(group.clone()).put(&mut out, der);
     }
     if own.has("genkey") {
-        let key = new_key(group, None)?;
+        let key = new_key("dsaparam", &group)?;
         let mut save = Save {
             der,
             older: der,
@@ -313,12 +313,21 @@ fn dsa_of(path: Option<&OsStr>, form: Option<Format>) -> Result<Group> {
         None => fail(format!("Could not find {WHAT} from {name}")),
     }
 }
-/// A new key in a group. Its private number has so many bits, if that is told.
-pub fn new_key(group: Group, length: Option<u32>) -> Result<Private> {
-    let kind = group.kind;
-    match Own::new(group, length).map_err(no_random)? {
+/// A new key for DSA in a group, for one of the commands.
+fn new_key(who: &str, group: &Group) -> Result<Private> {
+    match Own::new(group.clone(), None).map_err(no_random)? {
         Some(own) => Ok(Private::Field(own)),
-        None => fail(format!("Error generating {} key", kind_name(kind))),
+        None => fail(format!("{who}: Error generating DSA key{}", unfit(group))),
+    }
+}
+/// Why there is no key in a group, in a line of its own.
+pub fn unfit(group: &Group) -> &'static str {
+    match group.unfit() {
+        None => "",
+        Some(Flaw::Size) => "\nThe prime has less than 512 bits, or too many",
+        Some(Flaw::Order) => "\nThe order of the parameters is none",
+        Some(Flaw::Generator) => "\nThe generator of the parameters does not fit them",
+        Some(Flaw::Prime | Flaw::Safe) => "\nThe parameters have no prime",
     }
 }
 /// How messages call a kind.
@@ -371,7 +380,7 @@ pub fn gendsa(args: &[OsString]) -> Result<()> {
     if own.last(&["verbose", "quiet"]) == Some("verbose") {
         bu_sys::eprintln!("Generating DSA key with {} bits", group.bits());
     }
-    let key = new_key(group, None)?;
+    let key = new_key("gendsa", &group)?;
     let mut save = Save {
         cipher,
         password,
@@ -479,9 +488,7 @@ pub fn pkeyparam(args: &[OsString]) -> Result<()> {
             Parameters::Curve(_) => false,
         };
         if bad {
-            out.line("Parameters are invalid");
-            out.close()?;
-            return fail("");
+            return fail("Parameters are invalid");
         }
         out.line("Parameters are valid");
     }
