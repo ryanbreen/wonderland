@@ -3,10 +3,13 @@
 //!
 //! What a module cannot find out counts against whoever wants in.
 mod access;
+mod authenticator;
 mod exec;
 mod faillock;
 mod home;
+mod oath;
 mod quality;
+mod secrets;
 mod small;
 mod tell;
 mod unix;
@@ -16,6 +19,7 @@ mod xauth;
 
 pub(crate) use faillock::settle;
 pub use faillock::{Attempt, Settings, Tally};
+pub use secrets::replace;
 pub use unix::decoy;
 
 use crate::{
@@ -90,6 +94,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_exec.so").all(exec::run, ignore),
     Module::new("pam_faildelay.so").auth(small::faildelay, ignore),
     Module::new("pam_faillock.so").auth(faillock::authenticate, success).account(faillock::account),
+    Module::new("pam_google_authenticator.so").auth(authenticator::authenticate, success),
     Module::new("pam_group.so").auth(ignore, when::groups),
     Module::new("pam_keyinit.so").auth(ignore, home::keyring).session(home::keyring, home::end_keyring),
     Module::new("pam_lastlog2.so").auth(ignore, ignore).account(ignore).session(tell::last_login, success),
@@ -101,6 +106,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_mkhomedir.so").session(home::make, success),
     Module::new("pam_motd.so").session(tell::motd, ignore),
     Module::new("pam_nologin.so").auth(small::nologin, ignore).account(small::nologin),
+    Module::new("pam_oath.so").auth(oath::authenticate, success),
     Module::new("pam_permit.so").auth(small::permit, success).account(success).session(success, success).password(success),
     Module::new("pam_pwhistory.so").password(unix::history),
     Module::new("pam_pwquality.so").password(quality::check),

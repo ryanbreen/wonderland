@@ -9,6 +9,7 @@ publish.workspace = true
 bu-accounts = { path = "../bu-accounts" }
 bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
+bu-mac = { path = "../bu-mac" }
 bu-shadow = { path = "../bu-shadow" }
 bu-sqlite = { path = "../bu-sqlite" }
 bu-sys = { path = "../bu-sys" }
@@ -16,6 +17,9 @@ bu-syslog = { path = "../bu-syslog" }
 bu-time = { path = "../bu-time" }
 bu-utmp = { path = "../bu-utmp" }
 bu-walk = { path = "../bu-walk" }
+
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
 
 [lints]
 workspace = true

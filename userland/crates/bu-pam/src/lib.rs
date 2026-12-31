@@ -9,6 +9,7 @@
 //! libpam, with a module that answers as it is told.
 #![forbid(unsafe_code)]
 mod code;
+pub mod codes;
 mod engine;
 pub mod limits;
 pub mod modules;

@@ -1154,7 +1154,9 @@ version = "0.1.0"
 dependencies = [
  "bu-accounts",
  "bu-crypt",
+ "bu-damage",
  "bu-diag",
+ "bu-mac",
  "bu-shadow",
  "bu-sqlite",
  "bu-sys",
@@ -3058,6 +3060,17 @@ name = "getty"
 version = "0.1.1"
 dependencies = [
  "bu-login",
+]
+
+[[package]]
+name = "google-authenticator"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-pam",
+ "bu-sys",
+ "bu-utmp",
 ]
 
 [[package]]
