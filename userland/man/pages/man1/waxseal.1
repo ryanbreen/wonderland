@@ -528,8 +528,8 @@ waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \e
     \-d example.com
 .fi
 .SH LIMITS
-The plug\-ins for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud follow what each of these providers says about its interface. They have met a
-stand\-in on this machine, and not yet the providers themselves. For any other provider, \-\-manual\-auth\-hook can run a command of yours. \-\-dns\-route53 cannot take on a role, sign in with SSO, or run a credential_process by itself: put
+The plug\-ins for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud follow what each of these providers says about its interface. They have been tested
+with a stand\-in for each, and not yet with the providers themselves. For any other provider, \-\-manual\-auth\-hook can run a command of yours. \-\-dns\-route53 cannot take on a role, sign in with SSO, or run a credential_process by itself: put
 the credentials into the environment with "aws configure export\-credentials". Where the TXT records of a name have a routing policy, or are an alias of another name, it changes none of them and stops. \-\-dns\-google takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
 .PP
 In Apache, a virtual host whose own rewrites are off can take those from outside of it with InheritBefore or InheritDownBefore. These would begin to run with a rule of waxseal's, ahead of everything that could stop them, so there it stops too, and says what to change.
