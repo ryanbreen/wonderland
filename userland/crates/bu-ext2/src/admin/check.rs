@@ -522,6 +522,9 @@ impl<'a> Volume<'a> {
         if let Some(moved) = self.switch.take() {
             self.end_switch(&moved)?;
         }
+        // Nothing mounts the volume as it is.
+        self.tally.errors |= self.given_up && self.looks();
+        self.tally.modified |= self.given_up && !self.looks();
         let lent = self.lend()?;
         let mut force = self.journal()? || force;
         self.take_back(lent);
@@ -898,11 +901,14 @@ impl<'a> Volume<'a> {
         let group = self.group(g);
         let mut other = false;
         for at in groups {
-            let copies = self.disk.copies(at);
-            let first = copies.descriptors.filter(|_| copies.single == single);
+            let backups = self.disk.copies(at);
+            let first = backups.descriptors.filter(|_| backups.single == single);
             let Some((first, _)) = first else {
                 continue;
             };
+            if !copies::is_alike(self.f, &self.disk, at) {
+                continue;
+            }
             let Ok(block) = self.block(if single { first } else { first + i }) else {
                 continue;
             };

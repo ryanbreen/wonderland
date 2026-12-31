@@ -133,7 +133,7 @@ The repairs are written together at the end of the check. If the image has been 
   Nothing. It has no effect in the original either.
 
 - **`-z FILE`**\
-  Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is e2fsck-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it. What was kept is on the disk before anything is written over, so that it also serves after a check that was cut short, as e2undo `-f`. This option cannot stand with `-E` discard.
+  Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is e2fsck-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it. What was kept is on the disk before anything is written over, so that it also serves after a check that was cut short, as e2undo `-f`. A journal on a device of its own is not part of FILE, so with this option nothing is written to it, and a volume whose changes are still in such a journal is left as it is. This option cannot stand with `-E` discard.
 
 - **`--help`**\
   Show this guide
@@ -153,7 +153,7 @@ A journal that cannot be read is taken away, and a new one is made. When the sup
 
 ## Repairs
 
-A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be, and the status is 4. When that copy is damaged, or what leads to it is not right in each part, a backup of the superblock is used.
+A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be, and the status is 4. When that copy is damaged, the change is given up: the volume stays as it was before, as long as its old descriptors and tables are whole. Else a backup of the superblock is used whose descriptors belong to it, and when there is none, nothing is changed, and the check says so.
 
 These are found and repaired:
 

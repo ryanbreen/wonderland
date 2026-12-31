@@ -4,6 +4,7 @@ use super::super::files::{is_directory, mode, ATTRIBUTES};
 use super::super::layout::*;
 use super::super::*;
 use super::edit::Editor;
+use super::switch::{has_backups, is_marked, parts};
 use super::tests::{asks, repair};
 use super::{check, Event, Mode};
 use crate::crc::crc32c;
@@ -11,10 +12,13 @@ use crate::features::{DIR_INDEX, DIR_NLINK, EXTRA_ISIZE, EXT_ATTR};
 use crate::hash::attribute;
 use crate::tape::{record, Event as Step};
 use crate::{Format, Ground, Medium, Source};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
 const BLOCK: usize = 1024;
+/// What a disk writes whole or not at all.
+const SECTOR: usize = 512;
 
 /// What a name leads to: the mode, the owner, the times, and the attributes of an inode, and
 /// what it holds.
@@ -28,6 +32,9 @@ pub(super) type Tree = BTreeMap<Vec<u8>, Thing>;
 
 /// Everything on a volume, but what lies in /lost+found.
 fn tree(f: &mut File) -> Result<Tree> {
+    tree_with(f, false)
+}
+fn tree_with(f: &mut File, lost: bool) -> Result<Tree> {
     let disk = Disk::open(f, How::default())?;
     let mut found = Tree::new();
     let mut open = vec![(2, Vec::new())];
@@ -36,7 +43,8 @@ fn tree(f: &mut File) -> Result<Tree> {
         let mut data = Vec::new();
         if is_directory(&inode) {
             for entry in disk.entries(f, n, false)? {
-                let special = [&b"."[..], b"..", b"lost+found"].contains(&&entry.name[..]);
+                let special = [&b"."[..], b".."].contains(&&entry.name[..])
+                    || !lost && entry.name == b"lost+found";
                 if entry.inode != 0 && !special {
                     let path = [&path[..], b"/", &entry.name].concat();
                     open.push((entry.inode, path));
@@ -221,7 +229,7 @@ impl Image {
         read(&mut self.f, 0, len).unwrap()
     }
     /// Repair what is there, and compare the files.
-    fn whole(&mut self, before: &Tree) -> std::result::Result<(), String> {
+    pub(super) fn whole(&mut self, before: &Tree) -> std::result::Result<(), String> {
         let repaired = repair(&mut self.f).map_err(|e| format!("e2fsck: {e}"))?;
         if let Some(halted) = repaired.halted {
             return Err(format!("e2fsck halted: {halted:?}"));
@@ -249,6 +257,45 @@ impl Drop for Image {
     }
 }
 
+impl Image {
+    /// The same when the copy that the change made is damaged as well. Without backups there
+    /// can be nothing left to go by, and then nothing is written. Where inodes got other
+    /// numbers, some of the files can be in /lost+found.
+    fn whole_without_copy(&mut self, before: &Tree) -> std::result::Result<(), String> {
+        let mut bytes = self.bytes();
+        let mut sb = bytes[1024..2048].to_vec();
+        put(&mut sb, 56, 0xef53);
+        let (runs, numbers) = parts(&sb);
+        let at = runs[0].start * BLOCK;
+        bytes[at..at + BLOCK].fill(0x55);
+        self.hold(&bytes);
+        let Err(text) = self.whole(before) else {
+            return Ok(());
+        };
+        let how = How {
+            unchecked: true,
+            ..How::default()
+        };
+        if self.bytes() == bytes && !has_backups(&Disk::of(sb, how).unwrap()) {
+            return Ok(());
+        }
+        if numbers > 0 {
+            let all = tree_with(&mut self.f, true).map_err(|e| format!("reading all: {e}"))?;
+            let all: BTreeSet<_> = all
+                .values()
+                .map(|thing| (&thing.data, &thing.attributes))
+                .collect();
+            if before
+                .values()
+                .all(|thing| all.contains(&(&thing.data, &thing.attributes)))
+            {
+                return Ok(());
+            }
+        }
+        Err(format!("without the copy: {text}"))
+    }
+}
+
 /// Numbers that look like chance, and are the same each time.
 struct Chance(u64);
 impl Chance {
@@ -260,7 +307,7 @@ impl Chance {
     }
 }
 
-/// Cut the writes after each block, and in other orders. The answer is how many cuts there
+/// Cut the writes after each sector, and in other orders. The answer is how many cuts there
 /// were, and what the first bad ones did.
 fn cut(
     image: &mut Image,
@@ -281,6 +328,13 @@ fn cut(
         if let Err(text) = image.whole(before) {
             bad.push(format!("{}: {text}", what()));
         }
+        if is_marked(&bytes[1024..2048]) {
+            cuts += 1;
+            image.hold(bytes);
+            if let Err(text) = image.whole_without_copy(before) {
+                bad.push(format!("{}: {text}", what()));
+            }
+        }
     };
     for (i, step) in steps.iter().enumerate() {
         match step {
@@ -294,8 +348,12 @@ fn cut(
                 look(&now, &|| format!("step {i}, length {len}"));
             }
             Step::Write(at, data) => {
-                for (k, part) in data.chunks(BLOCK).enumerate() {
-                    let at = at + k * BLOCK;
+                // Any superblock can be cut in two, and no order of writes helps where there is
+                // no other. This is about one with a mark, which nothing else can read.
+                let marks = *at == 1024 && (is_marked(&now[1024..2048]) || is_marked(data));
+                let piece = if *at == 1024 && !marks { BLOCK } else { SECTOR };
+                for (k, part) in data.chunks(piece).enumerate() {
+                    let at = at + k * piece;
                     put_at(&mut now, at, part);
                     waiting.push((at, part));
                     let place = at / BLOCK;
@@ -664,15 +722,18 @@ fn cut_case(case: &Case, folder: &Folder) -> (usize, Vec<String>) {
     image
         .whole(&before)
         .unwrap_or_else(|text| panic!("{} is not whole at its end: {text}", case.name));
-    // All cuts of thousands of files take minutes, so CUT_ALL asks for them.
-    let some = case.crowd.is_some() && std::env::var_os("CUT_ALL").is_none();
-    let every = if some { 31 } else { 1 };
+    // All cuts take minutes, so CUT_ALL asks for them.
+    let every = match (std::env::var_os("CUT_ALL"), case.crowd) {
+        (Some(_), _) => 1,
+        (None, None) => 7,
+        (None, Some(_)) => 61,
+    };
     let (mut cuts, mut bad) = cut(&mut image, &start, &steps, &before, every);
     // The repair can be cut short as well.
     for part in 1..4 {
         let bytes = after(&start, &steps[..steps.len() * part / 4]);
         image.hold(&bytes);
-        if super::switch::is_marked(&bytes[1024..2048]) {
+        if is_marked(&bytes[1024..2048]) {
             // One that only looks finds nothing wrong but that.
             let looked = check(&mut image.f, asks(Mode::Read), |_, _| Ok(false));
             assert!(looked.unwrap().errors, "{}: nothing to do", case.name);

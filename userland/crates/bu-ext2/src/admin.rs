@@ -446,7 +446,7 @@ fn apply(
         if disk.compat() & layout::JOURNAL != 0 {
             users.push(own);
             // The volume comes first, and the list of the journal after it.
-            journal.announce(&own)?;
+            journal.announce(&before.sb[104..120], &own)?;
         }
         apart = Some((journal, users));
     }

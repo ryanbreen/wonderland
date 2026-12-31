@@ -657,7 +657,8 @@ fn copy_out(
         Ok(())
     })
     .map_err(|e| during(&e, "reading ext2 file"))?;
-    let file = open(f).map_err(|e| during(&e, &format!("opening {} for dump_inode", show(dest))))?;
+    let file =
+        open(f).map_err(|e| during(&e, &format!("opening {} for dump_inode", show(dest))))?;
     let mut copy = || -> Result<()> {
         file.set_len(0)?;
         let (mut at, mut end) = (0, 0);

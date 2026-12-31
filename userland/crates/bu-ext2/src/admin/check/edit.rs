@@ -55,6 +55,7 @@ impl<'a> Editor<'a> {
             copy: None,
             old: false,
             switch: None,
+            given_up: false,
         };
         let request = Request {
             log,

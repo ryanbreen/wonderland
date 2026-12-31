@@ -1269,9 +1269,9 @@ impl Volume<'_> {
         } else {
             // Until then even the copies are those of the old volume.
             held = self.begin_switch(switch, &Numbers::new())?;
-            self.write_blocks(second)?;
+            self.write_backups()?;
             self.write_blocks(first)?;
-            self.write_blocks(third)?;
+            self.write_leaders()?;
         }
         self.write_blocks(last)?;
         self.write_superblock()?;

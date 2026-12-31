@@ -360,9 +360,13 @@ impl Volume<'_> {
         let mut places: Vec<usize> = (0..end).collect();
         places[0] = at;
         if users != apart::users_of(&head) && !self.looks() {
-            // tune2fs gave the volume this UUID, and was cut short before the list had it.
+            // tune2fs gave the volume this UUID, and was cut short before the list had it. An
+            // undo file cannot hold what this device had, and what is there is enough to find
+            // it the next time, so that it stays then.
             apart::name_users(&mut head, &users);
-            write(&mut f, at * self.disk.size, &head[..1024])?;
+            if self.log.is_none() {
+                write(&mut f, at * self.disk.size, &head[..1024])?;
+            }
         }
         self.apart = Some(f);
         Ok((head, places))
@@ -382,6 +386,15 @@ impl Volume<'_> {
             at * size,
             count * size,
         )
+    }
+    /// Refuse to write to a journal on another device where an undo file is asked for, as that
+    /// has the blocks of one device.
+    fn can_undo(&mut self) -> Result<()> {
+        if self.apart.is_some() && self.log.is_some() {
+            self.told("An undo file cannot hold what a journal on another device had.")?;
+            return Err(self.no_journal());
+        }
+        Ok(())
     }
     /// Check a journal that was found, and write what it holds to its place.
     fn use_log(
@@ -428,6 +441,7 @@ impl Volume<'_> {
             if !self.ask(problem)? {
                 return Err(self.no_journal());
             }
+            self.can_undo()?;
             let first = if self.apart.is_some() {
                 log.places[0] + 1
             } else {
@@ -468,6 +482,7 @@ impl Volume<'_> {
         }
         if start == 0 && !needed {
             if (failed && high(&log.head, 32) != 0 || users) && !self.looks() {
+                self.can_undo()?;
                 let sequence = high(&log.head, 24);
                 self.recovered(&mut log, sequence, true, users)?;
             }
@@ -503,11 +518,7 @@ impl Volume<'_> {
             )?;
             return Ok(false);
         }
-        if self.apart.is_some() && self.log.is_some() {
-            // What the other device had would be missing after that.
-            self.told("An undo file cannot hold what a journal on another device had.")?;
-            return Err(self.no_journal());
-        }
+        self.can_undo()?;
         (self.tell)(&self.label, Event::Named("recovering journal"))?;
         let found = self.read_log(&log, start)?;
         if self.apart.is_some() {

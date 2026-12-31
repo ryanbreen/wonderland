@@ -128,6 +128,8 @@ pub(super) struct Volume<'a> {
     pub old: bool,
     /// The volume is that of a change which was cut short.
     pub switch: Option<super::switch::Numbers>,
+    /// The volume is as it was before such a change, and its magic number is gone.
+    pub given_up: bool,
     pub time: usize,
     pub mode: Mode,
     pub tell: Tell<'a>,
@@ -266,6 +268,7 @@ impl<'a> Volume<'a> {
             copy,
             old,
             switch,
+            given_up,
         } = loaded;
         let label = disk.sb[120..136]
             .split(|&b| b == 0)
@@ -340,6 +343,7 @@ impl<'a> Volume<'a> {
             copy,
             old,
             switch,
+            given_up,
             time: request.time,
             replay: request.replay,
             pack: request.pack,
@@ -967,6 +971,10 @@ impl<'a> Volume<'a> {
     pub fn write_superblock(&mut self) -> Result<()> {
         super::switch::unmark(&mut self.disk.sb);
         self.seal();
+        let now = read(self.f, 1024, 1024)?;
+        if super::switch::is_marked(&now) {
+            self.replace_marked(&now)?;
+        }
         let at = 1024 / self.disk.size;
         self.keep([at..at + 1])?;
         write(self.f, 1024, &self.disk.sb)

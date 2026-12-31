@@ -152,8 +152,9 @@ is e2fsck\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
 /var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
 when it cannot be made, nothing is changed, where the original goes on without it.
 What was kept is on the disk before anything is written over, so that it also
-serves after a check that was cut short, as e2undo \-f. This option cannot stand with
-\-E discard.
+serves after a check that was cut short, as e2undo \-f. A journal on a device of its own is not
+part of FILE, so with this option nothing is written to it, and a volume whose changes are still in
+such a journal is left as it is. This option cannot stand with \-E discard.
 .TP
 .B \-\-help
 Show this guide
@@ -198,8 +199,10 @@ stops with status 4 and changes nothing, and the other modes ask.
 A change by tune2fs \-I or by resize2fs that was cut short is finished first, from the copy that
 it made, and a full check follows. With
 .B \-n
-the volume is checked as it will be, and the status is 4. When that copy is damaged, or what leads
-to it is not right in each part, a backup of the superblock is used.
+the volume is checked as it will be, and the status is 4. When that copy is damaged, the change is
+given up: the volume stays as it was before, as long as its old descriptors and tables are whole.
+Else a backup of the superblock is used whose descriptors belong to it, and when there is none,
+nothing is changed, and the check says so.
 .PP
 These are found and repaired:
 .IP \(bu 2
