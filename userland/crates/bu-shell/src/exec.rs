@@ -2124,7 +2124,11 @@ impl Shell {
         });
         let hidden = self.variables.get(name);
         if hidden.is_some_and(|hidden| hidden.readonly) {
-            self.can_change(name);
+            if self.dash {
+                self.can_change(name);
+            } else {
+                self.error_about(&assignment.name, "readonly variable");
+            }
             return Err(self.abort());
         }
         let Some(before) = before else {

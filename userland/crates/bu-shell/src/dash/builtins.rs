@@ -710,7 +710,7 @@ fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     for (name, value) in words.iter().zip(fields) {
         let name = before_equals(name);
         if !is_name(name) {
-            return fail(shell, &[&name, b": bad variable name"].concat());
+            return fail(shell, &[&name[..], b": bad variable name"].concat());
         }
         shell.assign(name, value)?;
     }
@@ -793,7 +793,7 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.own.getopts = START;
     let name = before_equals(name);
     if !is_name(name) {
-        return fail(shell, &[&name, b": bad variable name"].concat());
+        return fail(shell, &[&name[..], b": bad variable name"].concat());
     }
     shell.assign(name, found)?;
     shell.own.getopts = (index, offset);
