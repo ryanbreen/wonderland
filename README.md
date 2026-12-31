@@ -453,7 +453,6 @@ either, it isn't here.
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, commands by name (`M-x`), and settings files. |
-| [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |

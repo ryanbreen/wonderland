@@ -78,6 +78,9 @@ last.
 Run a program that comes from \-f under the debugger, which reads commands from the terminal, from
 standard input, or from FILE. See DEBUGGING.
 .TP
+.B \-I, \-\-trace
+Write the name of each inner instruction to standard error before it runs, as in + print. See INSTRUCTIONS.
+.TP
 .B \-g, \-\-gen\-pot
 Write a template with the strings marked for translation, _"text" and the
 arguments of dcgettext and dcngettext, and do not run the program.
@@ -312,7 +315,7 @@ this library, and the file need not exist.
 With \-D the program waits for the command run. It stops before a line with a breakpoint, or when a
 value that is watched changes, and then takes commands until one of them lets it go on. A command can
 be cut short while no other one starts so. An empty line at the terminal repeats list, step, next,
-and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. A line without
+stepi, nexti, and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. A line without
 a file is one of the file shown last, which is the program itself before run, not a file that it includes.
 \-o and \-p do nothing with \-D. ITEM is
 a variable, an element such as n["a"], or a field such as $1, as the selected function sees it. A
@@ -348,6 +351,14 @@ stop, and pass this breakpoint N times.
 Go on to the next line, N times. step goes into the functions that are called, and next runs them to
 their end. until goes on to a later line, or to PLACE, or until the function returns.
 .TP
+.B stepi [N], nexti [N]
+Run the next inner instruction, or N of them, and show the one that comes then. stepi goes into the
+functions that are called, and nexti runs them to their end. See INSTRUCTIONS.
+.TP
+.B dump [FILE], trace on | off
+Show all inner instructions of the program, or write them to FILE. With trace on, show each one before it
+runs, with the line of the source where that is another.
+.TP
 .B finish, return [VALUE]
 Go on until the selected function has returned, and show what it gives. Or leave it at once with VALUE.
 .TP
@@ -374,7 +385,7 @@ Tell of args, break, display, frame, functions, locals, source, sources, variabl
 .TP
 .B option [NAME[=VALUE]]
 Show or set history_size, listsize, which is how many lines list shows, outfile, where the program
-prints, prompt, save_history, and save_options.
+prints, prompt, save_history, save_options, and trace.
 .TP
 .B save FILE, source FILE, help [COMMAND], quit
 Write the commands that were typed to a file, run the commands of a file, describe a command, or leave.
@@ -384,6 +395,28 @@ standard input ends without quit. At a terminal, lines are edited as in bash, Ta
 of commands, functions, and variables, and quit leaves the lines in .gawk_history and the options in
 \&.gawkrc of the folder where the session began, for the next session there. Only the user can read these
 files.
+.SH INSTRUCTIONS
+Before a program runs, it is translated into small instructions for a machine with a stack: most of
+them take their values from the top of it, and leave a result there. \-I and the debugger show them. This
+is one line of dump:
+.PP
+.nf
+[    3:   26] print            : 1, stdout
+.fi
+.PP
+It is the instruction at place 26, it comes from line 3 of the source, and it prints one value to
+standard output. Behind the colon stand names of variables, constants, regular expressions between
+slashes, how many values are taken, and the place where a jump goes on. A few instructions do the work of
+two or three, such as jump_compare_num, which compares with a number and jumps. The places have
+gaps, and an example is worth more than a list:
+.PP
+.nf
+echo 'BEGIN { x = 1; print x + 2 }' > p.awk
+echo dump | gawk \-D \-f p.awk
+.fi
+.PP
+The instructions and their names belong to this program and its version. They are not those of
+the original, and they can change with every release, so a script must not depend on them.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
@@ -416,9 +449,8 @@ There, a process that fork() made ends a TCP connection for the old one too when
 An empty datagram is the end of the input, but a server passes over one that comes first, where the
 original ends there too.
 .PP
-\-I (\-\-trace) is refused, and so are modules not listed here. In the debugger, dump, stepi, nexti, and
-trace on stay refused for good, because the names of the inner instructions that they print are
-described nowhere. \-r, \-O, and \-s do not change evaluation.
+\-I, dump, stepi, nexti, and trace show the instructions of this program, whose names and order are not
+the original's. Modules not listed here are refused. \-r, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
 statement, and a library read with \-i appears as part of it. Inside a name space, the
