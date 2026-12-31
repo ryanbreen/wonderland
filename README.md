@@ -479,8 +479,6 @@ either, it isn't here.
 | [`socat`](docs/commands/socat.md) | DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener. |
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
-| **Accounts** | |
-| [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md) | Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. |
 | [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |

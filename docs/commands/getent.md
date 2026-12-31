@@ -9,11 +9,7 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [1
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`.
->
-> **Limits:** The networks that name servers have are not found.
->
-> The original crashes on an empty list of sources. This program finds nothing then.
+> **Limits:** An empty list of sources finds nothing.
 
 ## Examples
 
@@ -94,17 +90,20 @@ These sources are known:
   The file in `/etc`.
 
 - **`dns`**\
-  The name servers, for hosts.
+  The name servers, for hosts, and for the names of networks. A network has a PTR record whose name is its number, as in RFC 1101, such as 0.2.0.192.in-addr.arpa for 192.0.2.0. The numbers of networks are not asked for there.
 
 - **`myhostname`**\
-  This machine, for hosts: its name as [hostname(1)](hostname.md) shows it now, localhost, and the names that end in `.localhost`. The addresses of its own name are those of its interfaces, or ::1 and 127.0.0.2 if there are none.
+  This machine, for hosts: its name as [hostname(1)](hostname.md) shows it now, localhost, and the names that end in `.localhost`. The addresses of its own name are those of its interfaces, or ::1 and 127.0.0.2 if there are none. On Linux and Breenix, `_gateway` is the routers of the default routes, the one with the smallest metric first, and `_outbound` is the addresses of this machine that packets to them come from.
+
+- **`systemd`**, **`extrausers`**\
+  On Linux, for passwd, group, and initgroups: the services of systemd and the files of nss-systemd(8), and the files in `/var/lib/extrausers`.
 
 - **`compat`**\
   For passwd, group, and shadow, the file too. A line that starts with a minus hides the name behind it, and one that starts with a plus is about another source, such as NIS.
 
-On Linux, this program has a question about any other source, such as sss, ldap, systemd, resolve, or mdns4, and about hosts with myhostname, answered by the getent of the system, `/usr/bin/getent`, if that is not one of these programs and only root can change it. Then all sources of the line are asked by that one, in their order. So are the lines with a plus. Without such a program, and on other systems, myhostname is as above, but for the names `_gateway` and `_outbound`, which are not found. The others count as unavailable, and the search goes on with the next one. Those that were never set up, which [id(1)](id.md) tells about, count so too.
+Every other source, such as sss, ldap, resolve, or mdns4, is a library for the C library of the system, and no library of a source comes into this program. On Linux, the getent of the system, `/usr/bin/getent`, answers a question about such a source, if that is not one of these programs and only root can change it. Then all sources of the line are asked by that one, in their order. So are the lines with a plus, and those with systemd and extrausers. Where this program is `/usr/bin/getent` itself, systemd-userdbd.service(8) answers for the accounts of such a source, if it runs. Otherwise the source counts as unavailable, and the search goes on with the next one. Those that were never set up, which [id(1)](id.md) tells about, count so too.
 
-The other programs look up a host in the same way. If the line hosts has a source other than files and dns that the search can come to, the getent of the system has the last word about every name, found or not. If it says nothing for 20 seconds, it is ended. It does not say why it finds nothing. So these programs call the failure a temporary one if it took more than 2 seconds, or if no name server answers a question about the root of all names. They do not say when a host only lacks an address of the kind that was wanted.
+The other programs look up a host in the same way. If the line hosts has a source other than files, dns, and myhostname that the search can come to, the getent of the system has the last word about every name, found or not. If it says nothing for 20 seconds, it is ended. It does not say why it finds nothing. So these programs call the failure a temporary one if it took more than 2 seconds, or if no name server answers a question about the root of all names. They do not say when a host only lacks an address of the kind that was wanted.
 
 A line that makes no sense leaves all databases without entries, as in the original.
 

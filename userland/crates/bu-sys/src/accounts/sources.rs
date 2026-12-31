@@ -240,18 +240,11 @@ fn gather<T: Entry>(others: &[Service], key: Key) -> Partial<T> {
     let (mut all, mut unasked) = (Vec::new(), None);
     for service in others {
         let (name, mut doubt) = (&service.name, None);
-        let answer = match &name[..] {
-            "extrausers" => extra(key),
-            "systemd" => systemd(key),
-            _ => {
-                if matches!(key, Key::Any) {
-                    // A directory can keep its list to itself, and few have it asked for.
-                    doubt = Some(format!("nobody can tell whether {} has more accounts", of(name)));
-                }
-                foreign(name, key).map(|found| (found, None))
-            }
-        };
-        let (found, why) = answer.unwrap_or_else(|why| (Vec::new(), Some(why)));
+        if !matches!(&name[..], "extrausers" | "systemd") && matches!(key, Key::Any) {
+            // A directory can keep its list to itself, and few have it asked for.
+            doubt = Some(format!("nobody can tell whether {} has more accounts", of(name)));
+        }
+        let (found, why) = entries(name, key);
         let status = match &why {
             // Every source lists what it has.
             _ if matches!(key, Key::Any) => Status::NotFound,
@@ -270,6 +263,15 @@ fn gather<T: Entry>(others: &[Service], key: Key) -> Partial<T> {
         }
     }
     (all, unasked)
+}
+/// What one source has for a key, and why it could not be asked.
+pub fn entries<T: Entry>(source: &str, key: Key) -> Partial<T> {
+    let answer = match source {
+        "extrausers" => extra(key),
+        "systemd" => systemd(key),
+        _ => foreign(source, key).map(|found| (found, None)),
+    };
+    answer.unwrap_or_else(|why| (Vec::new(), Some(why)))
 }
 /// Why a source could not be asked, with the name of the source.
 fn blamed(source: &str, why: &io::Error) -> io::Error {
@@ -803,7 +805,7 @@ pub fn memberships(name: &[u8]) -> Partial<u32> {
             _ => Vec::new(),
         };
         if known.is_none() {
-            let (found, why) = others(&service.name, name);
+            let (found, why) = groups(&service.name, name);
             more.extend(found);
             if let Some(why) = why {
                 note(&mut unasked, blamed(&service.name, &why));
@@ -818,7 +820,7 @@ pub fn memberships(name: &[u8]) -> Partial<u32> {
     (ids, unasked)
 }
 /// The groups that a source beside the file puts an account in, and why there can be more.
-fn others(source: &str, name: &[u8]) -> Partial<u32> {
+pub fn groups(source: &str, name: &[u8]) -> Partial<u32> {
     let mut unasked = None;
     let ids = match source {
         "extrausers" => super::database::listing(&kept(lines(Group::EXTRA), &mut unasked), name),

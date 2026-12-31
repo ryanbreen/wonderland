@@ -13,6 +13,9 @@ pub enum Source {
     Machine,
     /// The directory service of macOS.
     Directory,
+    /// One of accounts that has no file in /etc.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Accounts(&'static str),
     /// One that this program has nothing of.
     Other,
 }
@@ -85,8 +88,13 @@ fn source(db: &str, name: &str) -> Source {
         "compat" if ["passwd", "group", "shadow", "initgroups"].contains(&db) => Source::Compat,
         // nsswitch.conf(5) of FreeBSD, which has `services: compat`. Only NIS adds to the file.
         "compat" if cfg!(target_os = "freebsd") => Source::Files,
-        "dns" if db == "hosts" => Source::Dns,
+        "dns" if ["hosts", "networks"].contains(&db) => Source::Dns,
         "myhostname" if db == "hosts" => Source::Machine,
+        // The configuration names a few, and the program is over soon.
+        #[cfg(target_os = "linux")]
+        name if ["passwd", "group", "initgroups"].contains(&db) && crate::accounts::has(name) => {
+            Source::Accounts(name.to_owned().leak())
+        }
         _ => Source::Other,
     }
 }
@@ -116,8 +124,8 @@ pub fn rules(db: &str, text: &[u8]) -> Option<Vec<Rule>> {
         let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '[');
         let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
         let source = source(db, name);
-        // The system's own getent knows more names of the machine than this one, such as _gateway.
-        let is_foreign = matches!(source, Source::Machine | Source::Other) && has_entries(db, name);
+        // The system's own getent asks the source as every other program does.
+        let is_foreign = matches!(source, Source::Accounts(_) | Source::Other) && has_entries(db, name);
         rules.push(Rule { is_foreign, ..Rule::new(source) });
         rest = after.trim_ascii_start();
     }
