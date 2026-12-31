@@ -123,6 +123,7 @@ pub(crate) fn call(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 }),
             }),
             (b"typename", Some(value)) => Text(super::vim9::type_name(value).into_bytes()),
+            (b"instanceof", _) => super::vim9::is_instance(given)?,
             (b"sha256", _) => {
                 let mut digest = bu_hash::new("sha256", None).ok_or(BAD_ARGUMENT)?;
                 digest.update(&text(0)?);

@@ -186,6 +186,9 @@ impl Type {
                 out.push('>');
             }
             Type::Function(signature) => signature.write(out, depth),
+            Type::Object(Some(class)) | Type::Class(Some(class)) if class.is_enum() => {
+                of("enum", Some(class));
+            }
             Type::Object(class) => of("object", class.as_ref()),
             Type::Class(class) => of("class", class.as_ref()),
             Type::Alias(_) => out.push_str("typealias"),

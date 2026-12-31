@@ -279,12 +279,10 @@ impl Compiler<'_> {
             let line = self.lines.get(start.row).map_or(&b""[..], |(_, line)| line);
             let said = line.get(start.col..end.min(line.len())).unwrap_or_default();
             let said = said.trim_ascii_end().to_vec();
-            let before = std::mem::replace(&mut self.editor.nine.command, name.clone());
             let mut machine = self.machine();
             machine.own.said = said;
             let flow = machine.steps(&steps);
             machine.end();
-            self.editor.nine.command = before;
             flow
         });
         result.map_err(|error| self.wrong(error, &name))
@@ -637,7 +635,10 @@ impl Compiler<'_> {
                 ));
             }
             Value::Alias(_) => {
-                return self.fail("E1407: Cannot use a Typealias as a variable or value")
+                let said = String::from_utf8_lossy(name).into_owned();
+                return self.fail(format!(
+                    "E1403: Type alias \"{said}\" cannot be used as a value"
+                ));
             }
             _ => {}
         }
@@ -1192,6 +1193,15 @@ impl Editor {
         };
         if word == b"def" {
             *next = None;
+            let name = args.strip_prefix(b"!").unwrap_or(args).trim_ascii_start();
+            let own = &name[..word_length(name)];
+            if own.first().is_some_and(u8::is_ascii_lowercase)
+                && !matches!(name.get(own.len()), Some(b':' | b'#'))
+                && !self.speaks_new()
+            {
+                self.detail = name.to_vec();
+                return Some(Err("E128: Function name must start with a capital or \"s:\":"));
+            }
             return Some(match args.contains(&b'(') {
                 true => self.define_new(text, input, out),
                 false => self.list_functions(args, out),
@@ -1201,6 +1211,10 @@ impl Editor {
             || word == b"vim9" && args.starts_with(b" ")
         {
             *next = None;
+            if args.trim_ascii().is_empty() {
+                self.detail = text.trim_ascii().to_vec();
+                return Some(Err("E1164: vim9cmd must be followed by a command:"));
+            }
             let scope = self.names_of(self.script);
             let before = self.speak(Some(scope.clone()));
             let result = self.run_text(args.trim_ascii_start(), &scope, out);
@@ -1284,6 +1298,9 @@ impl Editor {
             .sources
             .last()
             .is_some_and(|source| !source.function && source.file.is_some());
+        if in_file && self.here.is_none() {
+            return Err("E1039: \"vim9script\" must be the first command in a script");
+        }
         let Some((lines, at)) = self.here.clone().filter(|_| in_file) else {
             return fail(
                 self,
@@ -1431,7 +1448,6 @@ impl Editor {
             }
             name => vec![self.def_named(name, out)?],
         };
-        let before = std::mem::replace(&mut self.nine.command, b"defcompile".to_vec());
         let mut result = Ok(());
         for def in all {
             if let State::Made(_) | State::Wrong = &*def.state.borrow() {
@@ -1444,7 +1460,6 @@ impl Editor {
                 }
             }
         }
-        self.nine.command = before;
         result
     }
     /// A function of this language by the name that a command has for it.

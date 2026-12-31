@@ -1857,6 +1857,13 @@ impl Editor {
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
         let muted = self.muted.is_some_and(|tries| self.trying <= tries);
+        if let (THROWN, Some(thrown), false) = (error, &mut self.thrown, command.is_empty()) {
+            // An error in a function of Vim9 has the name of the command that led there.
+            if std::mem::take(&mut thrown.open) {
+                let name = [b"(", command, b")"].concat();
+                thrown.text.splice(3..3, name);
+            }
+        }
         let ends = match error {
             THROWN | super::REFUSED | super::vim9::ALREADY => true,
             // A script gets the first Ctrl-C. The next one ends it, whatever it catches.
@@ -1870,6 +1877,7 @@ impl Editor {
                     place: self.throw_place(),
                     chain: self.chain(),
                     error: Some(error),
+                    open: false,
                 });
                 return THROWN;
             }
@@ -1903,6 +1911,7 @@ impl Editor {
             place: self.throw_place(),
             chain: self.chain(),
             error: Some(error),
+            open: false,
         });
         THROWN
     }

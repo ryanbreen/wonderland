@@ -121,10 +121,13 @@ impl Compiler<'_> {
         self.operand();
         let skips = self.skips;
         let known = match &first.code {
-            Expr::Value(value) if !self.loose() => super::run::truth(value).ok(),
+            Expr::Value(value) if !self.loose() => value.truth().ok(),
             _ => None,
         };
-        let condition = self.truth(first)?;
+        let condition = match first.kind {
+            Type::Void | Type::Bool => self.truth(first)?,
+            _ => Expr::Truth(first.boxed()),
+        };
         // What a constant leaves out can have names that are not there.
         self.skips |= known == Some(false);
         let yes = self.either()?;
@@ -184,6 +187,9 @@ impl Compiler<'_> {
         }
         if let Expr::Value(Value::Number(n @ (0 | 1))) = value.code {
             return Ok(Expr::Value(Value::from_truth(n == 1)));
+        }
+        if let (Expr::Value(Value::Number(_)), false) = (&value.code, self.loose()) {
+            return self.fail(mismatch(&Type::Bool, &Type::Number, 0));
         }
         if self.loose() {
             return Ok(Expr::Truth(value.boxed()));
@@ -251,6 +257,15 @@ impl Compiler<'_> {
         }
         // Any value can be compared with null.
         let null = |one: &Typed| matches!(one.code, Expr::Value(Value::Special(Special::Null)));
+        if equal && !self.loose() && !null(&a) && !null(&b) {
+            // A variable that has null is like nothing else.
+            if matches!((&a.kind, &b.kind), (Null, _) | (_, Null))
+                && !matches!((&a.kind, &b.kind), (Null, Null))
+            {
+                let differs = matches!(order, Order::Differs | Order::IsNot);
+                return truth(Expr::Value(Value::from_truth(differs)));
+            }
+        }
         if equal && (null(&a) || null(&b)) {
             let (null_first, wanted) = (null(&a), matches!(order, Order::Equal | Order::Is));
             let other = if null_first { b } else { a };
@@ -265,6 +280,9 @@ impl Compiler<'_> {
                 }
             }
             return truth(Expr::IsNull(wanted, other.boxed()));
+        }
+        if matches!((&a.kind, &b.kind), (Object(_), Object(_))) && !equal {
+            return self.fail("E1153: Invalid operation for object");
         }
         if self.loose() {
             return truth(Expr::AnyCompare(order, folds, pair(a, b)));
@@ -523,7 +541,10 @@ impl Compiler<'_> {
                 let text = String::from_utf8_lossy(text).into_owned();
                 return self.fail(format!("E1030: Using a String as a Number: \"{text}\""));
             }
-            return self.fail(no_number(&value.kind));
+            if let Expr::Value(_) = value.code {
+                return self.fail(no_number(&value.kind));
+            }
+            return self.fail(mismatch(&Type::Number, &value.kind, 0));
         }
         let kind = value.kind.clone();
         let code = match sign {
@@ -1019,6 +1040,12 @@ impl Compiler<'_> {
                 let kind = self.seen(kind);
                 if called {
                     let given = self.arguments(name)?;
+                    let small = name.first().is_some_and(u8::is_ascii_lowercase);
+                    if small && !self.loose() && !matches!(kind, Type::Function(_)) {
+                        // No variable for a function has such a name.
+                        let shown = String::from_utf8_lossy(name).into_owned();
+                        return self.fail(format!("E117: Unknown function: {shown}"));
+                    }
                     return self.call_value(Typed::new(code, kind), given, name);
                 }
                 return Ok(Typed::new(code, kind));
@@ -1119,7 +1146,11 @@ impl Compiler<'_> {
         let mut codes = Vec::with_capacity(given.len());
         for (at, value) in given.into_iter().enumerate() {
             let at = at + before;
-            let none = matches!(value.code, Expr::Value(Value::Special(Special::None)));
+            let none = match &value.code {
+                Expr::Value(Value::Special(Special::None)) => true,
+                Expr::Named(name) => name == b"v:none",
+                _ => false,
+            };
             codes.push(match signature.param(at) {
                 // v:none stands for what the parameter usually has.
                 Some(_) if none && at >= signature.least => value.code,
@@ -1158,6 +1189,7 @@ impl Compiler<'_> {
                 };
                 return Ok(Typed::new(Expr::CallValue(value.boxed(), given), kind));
             }
+
             Type::Any | Type::Unknown => Type::Any,
             _ => {
                 let shown = String::from_utf8_lossy(name).into_owned();
@@ -1188,6 +1220,12 @@ impl Compiler<'_> {
     pub(super) fn call_with(&mut self, name: &[u8], given: Vec<Typed>) -> Result<Typed> {
         if self.skips {
             return Ok(Typed::new(Expr::Value(Value::Number(0)), Type::Any));
+        }
+        if name.starts_with(b"s:") {
+            // A function of a script of the older language.
+            let given = given.into_iter().map(|one| one.code).collect();
+            let whole = self.editor.function_name(name);
+            return Ok(Typed::new(Expr::CallNamed(whole, given), Type::Any));
         }
         if name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'#') {
             return self.call_builtin(name, given);
@@ -1223,7 +1261,11 @@ impl Compiler<'_> {
             builtins::check(self, known, &given)?;
         }
         let kinds: Vec<Type> = given.iter().map(|one| one.kind.clone()).collect();
-        let kind = builtins::returns(known, &kinds);
+        let kind = match builtins::returns(known, &kinds) {
+            // What it gives to a script that takes it is a number.
+            Type::Void if self.loose() && !self.saying => Type::Any,
+            kind => kind,
+        };
         let mut codes: Vec<Expr> = given.into_iter().map(|one| one.code).collect();
         let kind = self.seen(kind);
         let code = match (known, codes.len()) {

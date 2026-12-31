@@ -35,7 +35,7 @@ pub(crate) use classes::{Class, Object};
 use code::Def;
 pub(crate) use code::{Closure, Slot};
 use scopes::{Entry, Scope};
-use std::{collections::HashMap, io::Write, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io::Write, rc::Rc};
 use types::Signature;
 pub(crate) use types::Type;
 
@@ -66,8 +66,13 @@ pub(crate) struct Nine {
     frame: Option<Rc<Frame>>,
     /// Whether the error that is said now came while a function was made.
     pub compiling: bool,
-    /// The command of the script that led here, for exceptions.
-    command: Vec<u8>,
+    /// Whether a class says what the text of its objects is.
+    pub texts: bool,
+}
+
+thread_local! {
+    /// The texts that objects in a value have for themselves, while that is written.
+    static TEXTS: RefCell<HashMap<*const Object, Vec<u8>>> = RefCell::default();
 }
 
 /// The function that a null has where a function is wanted.
@@ -170,10 +175,14 @@ impl Editor {
         compiling: bool,
         out: &mut dyn Write,
     ) -> &'static str {
-        if matches!(error, ALREADY | THROWN | REFUSED) {
+        if matches!(error, ALREADY | REFUSED) {
             return error;
         }
+        let new = error != THROWN;
         let error = self.caught_error(error, command);
+        if let (THROWN, true, b"", Some(thrown)) = (error, new, command, &mut self.thrown) {
+            thrown.open = thrown.text.starts_with(b"Vim:E");
+        }
         if matches!(error, THROWN | INTERRUPTED | crate::memory::FULL) {
             return error;
         }
@@ -229,6 +238,7 @@ pub(crate) fn end_slots(slots: &mut Rc<[Slot]>, to: &mut Vec<Value>) {
 /// The text of an object: its class, and its variables with their values.
 pub(crate) fn write_object(
     object: Option<&Object>,
+    quotes: bool,
     above: &mut Vec<*const ()>,
     out: &mut Vec<u8>,
 ) -> crate::Result<()> {
@@ -236,6 +246,10 @@ pub(crate) fn write_object(
         out.extend(b"object of [unknown]");
         return Ok(());
     };
+    if let Some(text) = TEXTS.with_borrow(|texts| texts.get(&std::ptr::from_ref(object)).cloned()) {
+        out.extend(text);
+        return Ok(());
+    }
     let (class, all) = (&object.class, object.class.fields.borrow());
     let fields = object.fields.borrow();
     if class.is_enum() {
@@ -253,7 +267,7 @@ pub(crate) fn write_object(
         out.extend(if i > 0 { &b", "[..] } else { b"" });
         out.extend(&field.name);
         out.extend(b": ");
-        value.write(true, above, out)?;
+        value.write(quotes, above, out)?;
     }
     out.push(b'}');
     Ok(())
@@ -264,6 +278,27 @@ pub(crate) fn write_class(class: Option<&Class>, out: &mut Vec<u8>) {
         _ => b"class ",
     });
     out.extend(class.map_or(&b"[unknown]"[..], |class| &class.name));
+}
+/// instanceof(): whether an object is one of a class, or of one of some.
+pub(crate) fn is_instance(given: &[Value]) -> crate::Result<Value> {
+    let Some(Value::Object(object)) = given.first() else {
+        return Err("E616: Object required for argument 1");
+    };
+    let mut found = false;
+    for class in &given[1..] {
+        let class = match class {
+            Value::Class(Some(class)) => class.clone(),
+            Value::Alias(kind) => match &**kind {
+                Type::Object(Some(class)) => class.clone(),
+                _ => return Err("E693: Class or class typealias required for argument 2"),
+            },
+            _ => return Err("E693: Class or class typealias required for argument 2"),
+        };
+        found |= object
+            .as_ref()
+            .is_some_and(|object| object.class.is_a(&class));
+    }
+    Ok(Value::Number(found.into()))
 }
 /// The function that runs for one of the editor's, if it is of this language.
 fn closure_of(function: &Rc<Function>) -> Option<&Rc<Closure>> {

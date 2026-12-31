@@ -231,7 +231,7 @@ impl Compiler<'_> {
                 self.fail("E1107: String, List, Dict or Blob required")
             }
             Type::Function(_) => self.fail("E695: Cannot index a Funcref"),
-            Type::Object(_) => self.fail("E689: Index not allowed after a object: "),
+            Type::Object(_) => self.fail("E909: Cannot index a special variable"),
             _ => Ok(()),
         }
     }
@@ -304,7 +304,10 @@ impl Compiler<'_> {
             if let Some((at, method)) = class.method(name) {
                 if name.starts_with(b"_") && !self.inside(class) {
                     let name = shown(name);
-                    return self.fail(format!("E1366: Cannot access protected method: {name}"));
+                    let end = if self.loose() { "" } else { "()" };
+                    return self.fail(format!(
+                        "E1366: Cannot access protected method: {name}{end}"
+                    ));
                 }
                 let given = self.arguments(name)?;
                 let signature = method.def.signature();
@@ -449,7 +452,7 @@ impl Compiler<'_> {
         if let Some(maker) = class.maker(&name).filter(|_| called) {
             if class.is_enum() {
                 return self.fail(format!(
-                    "E1325: Method \"new\" not found in enum \"{whose}\""
+                    "E1325: Method \"new\" not found in class \"{whose}\""
                 ));
             }
             if name.starts_with(b"_") && !own {
@@ -612,10 +615,16 @@ impl Compiler<'_> {
         let class = self.class.clone();
         let field = class.as_ref().and_then(|class| class.field(name));
         let (Some(class), Some((place, field))) = (class, field) else {
-            return self.fail(format!(
-                "E1390: Cannot use an object variable \"this.{}\" except with the \"new\" method",
-                shown(name)
-            ));
+            let name = shown(name);
+            return self.fail(match &self.class {
+                Some(class) if self.maker => format!(
+                    "E1326: Variable \"{name}\" not found in object \"{}\"",
+                    shown(&class.name)
+                ),
+                _ => format!(
+                    "E1390: Cannot use an object variable \"this.{name}\" except with the \"new\" method"
+                ),
+            });
         };
         let _ = class;
         signature.params[at] = field.kind.clone();

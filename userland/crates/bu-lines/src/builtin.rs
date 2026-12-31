@@ -53,6 +53,12 @@ pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
     crate::memory::takes(size);
     texts.into()
 }
+/// Whether a text is no name of a line, where Vim9 script minds.
+fn is_no_line(text: &[u8]) -> bool {
+    super::value::is_plain()
+        && !matches!(text, b"." | b"$" | b"v" | b"w0" | b"w$" | [b'\'', _])
+        && !text.first().is_some_and(u8::is_ascii_digit)
+}
 pub(crate) fn number(n: usize) -> Value {
     n.into()
 }
@@ -1010,7 +1016,11 @@ impl Editor {
     /// The number of a line that an argument names, or 0.
     pub(crate) fn row_named(&self, value: &Value) -> Result<usize> {
         match value {
-            Text(_) => Ok(self.place_named(value)?.map_or(0, |(row, _)| row)),
+            Text(text) => match self.place_named(value)? {
+                Some((row, _)) => Ok(row),
+                None if is_no_line(text) => super::value::wrong(super::value::NO_LINE, text),
+                None => Ok(0),
+            },
             value => Ok(usize::try_from(value.number()?).unwrap_or(0)),
         }
     }
@@ -1224,6 +1234,9 @@ impl Editor {
                     // Only where it is an argument of its own.
                     Some(Text(text)) if text == b"$" && given.len() > 1 && at == 0 => {
                         self.buffer.rows() as i64
+                    }
+                    Some(Text(text)) if is_no_line(text) => {
+                        return super::value::wrong(super::value::NO_LINE, text);
                     }
                     row => row.map_or(Ok(0), Value::number)?,
                 };

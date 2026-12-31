@@ -54,9 +54,34 @@ const MOST_ITEMS: usize = 50_000_000;
 thread_local! {
     /// Whether the commands that run now are of Vim9 script.
     static PLAIN: Cell<bool> = const { Cell::new(false) };
+    /// The value that is not what was wanted, for the message.
+    static WRONG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 pub(crate) fn say_plainly(on: bool) {
     PLAIN.set(on);
+}
+pub(crate) fn is_plain() -> bool {
+    PLAIN.get()
+}
+/// The errors of Vim9 script that show the value.
+const TEXT_IS_NO_NUMBER: &str = "E1030: Using a String as a Number:";
+const TEXT_IS_NO_TRUTH: &str = "E1135: Using a String as a Bool:";
+const NUMBER_IS_NO_TRUTH: &str = "E1023: Using a Number as a Bool:";
+pub(crate) const NO_LINE: &str = "E1209: Invalid value for a line number:";
+/// An error that shows a value.
+pub(crate) fn wrong<T>(error: &'static str, text: &[u8]) -> Result<T> {
+    WRONG.set(text.to_vec());
+    Err(error)
+}
+/// What such an error shows after its text.
+pub(crate) fn wrong_value(error: &str) -> Option<Vec<u8>> {
+    match error {
+        NUMBER_IS_NO_TRUTH => Some(WRONG.take()),
+        TEXT_IS_NO_NUMBER | TEXT_IS_NO_TRUTH | NO_LINE => {
+            Some([b"\"", &WRONG.take()[..], b"\""].concat())
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -543,13 +568,14 @@ impl Value {
         Ok(match self {
             Number(n) => *n,
             Float(_) => return Err(FLOAT_NUMBER),
+            Text(text) if PLAIN.get() => return wrong(TEXT_IS_NO_NUMBER, text),
             Text(text) => number_of(text),
             Value::Special(special) => (*special == Special::True).into(),
             Value::List(_) => return Err(LIST_NUMBER),
             Value::Dict(_) => return Err(DICT_NUMBER),
             Value::Function(_) => return Err(FUNCTION_NUMBER),
             Value::Blob(_) => return Err(BLOB_NUMBER),
-            Value::Object(_) => return Err("E1322: Using an Object as a Number"),
+            Value::Object(_) => return Err("E1320: Using an Object as a Number"),
             Value::Class(_) => return Err("E1319: Using a Class as a Number"),
             Value::Alias(_) => return Err(ALIAS),
         })
@@ -618,7 +644,20 @@ impl Value {
         }
     }
     pub fn is_true(&self) -> Result<bool> {
+        if PLAIN.get() {
+            return self.truth();
+        }
         Ok(self.number()? != 0)
+    }
+    /// Whether a value is true where Vim9 script wants a truth.
+    pub fn truth(&self) -> Result<bool> {
+        match self {
+            Value::Special(special) => Ok(*special == Special::True),
+            Number(n @ (0 | 1)) => Ok(*n == 1),
+            Number(n) => wrong(NUMBER_IS_NO_TRUTH, n.to_string().as_bytes()),
+            Text(text) => wrong(TEXT_IS_NO_TRUTH, text),
+            other => other.number().map(|n| n != 0),
+        }
     }
     /// Whether it is more than nothing: Vim's reference manual, falsy-operator.
     pub fn is_something(&self) -> bool {
@@ -1117,7 +1156,7 @@ impl Value {
                     return Ok(());
                 }
                 above.extend(here);
-                vim9::write_object(object.as_deref(), above, out)?;
+                vim9::write_object(object.as_deref(), quotes, above, out)?;
                 above.truncate(above.len() - usize::from(here.is_some()));
             }
             Value::Class(class) => vim9::write_class(class.as_deref(), out),

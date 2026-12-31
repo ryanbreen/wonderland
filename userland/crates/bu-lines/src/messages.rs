@@ -560,6 +560,9 @@ impl Editor {
         if error == DAMAGED {
             return detail;
         }
+        if let Some(value) = super::value::wrong_value(error) {
+            return [error.as_bytes(), b" ", &value].concat();
+        }
         let unkept = match error {
             NO_BACKUP => "E510: Can't make backup file (add ! to write anyway)",
             NO_BACKUP_COPY => "E509: Cannot create backup file (add ! to override)",

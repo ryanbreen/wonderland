@@ -98,13 +98,14 @@ impl Scope {
         }
         None
     }
-    /// The names of the whole script.
-    pub fn top(self: &Rc<Self>) -> Rc<Self> {
-        let mut scope = self;
-        while let Some(around) = &scope.around {
-            scope = around;
-        }
-        scope.clone()
+    /// Whether a place has a value that :const keeps as it is, here or around.
+    pub fn keeps(&self, slot: &Slot) -> bool {
+        let one = |entry: &Entry| match entry {
+            Entry::Var(var) => Rc::ptr_eq(&var.slot, slot) && matches!(var.hold.get(), Hold::Value),
+            _ => false,
+        };
+        self.names.borrow().values().any(one)
+            || self.around.as_ref().is_some_and(|around| around.keeps(slot))
     }
     pub fn add(&self, name: &[u8], entry: Entry) {
         self.names.borrow_mut().insert(name.to_vec(), entry);

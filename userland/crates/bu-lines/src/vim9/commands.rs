@@ -1556,7 +1556,7 @@ impl Compiler<'_> {
                         self.fail("E1342: Interface can only be defined in Vim9 script")
                     }
                     ("enum", false) => self.fail("E1435: Enum can only be used in a script"),
-                    ("type", false) => self.fail("E1399: Type can only be defined in Vim9 script"),
+                    ("type", false) => self.fail("E1399: Type can only be used in a script"),
                     _ => {
                         self.at = start;
                         self.plain_command(start).map(Some)
@@ -1578,7 +1578,7 @@ impl Compiler<'_> {
         let mut parts = Vec::new();
         let condition = self.condition()?;
         let known = |code: &Expr| match code {
-            Expr::Value(value) => super::run::truth(value).ok(),
+            Expr::Value(value) => value.truth().ok(),
             _ => None,
         };
         let mut done = false;
@@ -2039,7 +2039,7 @@ impl Compiler<'_> {
         self.inner(
             &own,
             start,
-            body,
+            (body, false),
             taken,
             signature,
             Some(gives),

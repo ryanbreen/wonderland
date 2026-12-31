@@ -185,6 +185,7 @@ pub(super) const FUNCTIONS: &[(&str, &str, &str)] = &[
     ("inputsave", "", "truth"),
     ("inputsecret", "SS", "string"),
     ("insert", "X*N", "any"),
+    ("instanceof", "", "truth"),
     ("invert", "N", "number"),
     ("isabsolutepath", "S", "truth"),
     ("isdirectory", "S", "truth"),

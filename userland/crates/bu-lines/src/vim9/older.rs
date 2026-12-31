@@ -34,6 +34,17 @@ impl Editor {
         }
         None
     }
+    /// The arguments of :call with s: in front, if they start with an import and a dot.
+    pub(crate) fn of_import(&self, args: &[u8]) -> Option<Vec<u8>> {
+        let args = args.trim_ascii_start();
+        let count = super::text::word_length(args);
+        if count == 0 || self.speaks_new() || args.get(count) != Some(&b'.') {
+            return None;
+        }
+        let scope = self.nine.scripts.get(&self.script)?;
+        let is = matches!(scope.names.borrow().get(&args[..count]), Some(Entry::Import(_)));
+        is.then(|| [b"s:", args].concat())
+    }
     fn exports_of(&self, import: &Import) -> Option<Value> {
         let scope = self.nine.scripts.get(&import.script.get())?;
         let mut all = std::collections::BTreeMap::new();

@@ -51,7 +51,6 @@ pub(crate) struct Held {
     pub said: Vec<u8>,
     /// Whether :echoerr said something, and whether the value that a function gives is wrong.
     failed: bool,
-    returns: bool,
 }
 /// The commands that a modifier is in front of, and what came of them.
 #[derive(Debug)]
@@ -83,16 +82,7 @@ enum Place {
 fn shown(text: &[u8]) -> String {
     String::from_utf8_lossy(text).into_owned()
 }
-/// Whether a value is true where a script wants a truth.
-pub(super) fn truth(value: &Value) -> Result<bool> {
-    match value {
-        Value::Special(special) => Ok(*special == Special::True),
-        Number(n @ (0 | 1)) => Ok(*n == 1),
-        Number(_) => Err("E1023: Using a Number as a Bool:"),
-        Text(_) => Err("E1135: Using a String as a Bool:"),
-        other => other.number().map(|n| n != 0),
-    }
-}
+
 /// The sum, the product, and the like of two numbers.
 fn worked(sign: u8, a: i64, b: i64) -> Result<i64> {
     Ok(match (sign, b) {
@@ -154,18 +144,21 @@ impl<'a> Machine<'a> {
             }
             Value::Special(special) if special.is_truth() => Err("E1138: Using a Bool as a Number"),
             Value::Special(_) => Err("E611: Using a Special as a Number"),
+            Value::Class(Some(class)) => self.no_value(class),
             other => other.number(),
         }
     }
-    fn truth_of(&mut self, value: &Value) -> Result<bool> {
-        truth(value).or_else(|error| match value {
-            Number(n) => self.fail(format!("{error} {n}")),
-            Text(text) => {
-                let text = shown(text);
-                self.fail(format!("{error} \"{text}\""))
-            }
-            _ => Err(error),
-        })
+
+    /// The number that a sign is in front of.
+    fn signed(&mut self, value: &Value) -> Result<i64> {
+        if self.own.loose {
+            return self.number_of(value);
+        }
+        self.fail(super::expressions::mismatch(
+            &Type::Number,
+            &Type::of(value),
+            0,
+        ))
     }
     fn local(&self, at: usize) -> &Value {
         &self.own.stack[self.own.base + at]
@@ -218,13 +211,13 @@ impl<'a> Machine<'a> {
             }
             Expr::Truth(of) => {
                 let value = self.value(of)?;
-                self.truth_of(&value)?
+                value.truth()?
             }
             Expr::Something(of) => self.look(of, Value::is_something)?,
-            Expr::IsNull(wanted, of) => {
-                let bare = matches!(**of, Expr::Value(Value::Special(Special::Null)));
-                bare == *wanted || !bare && self.look(of, Value::is_null)? == *wanted
-            }
+            Expr::IsNull(wanted, of) => match **of {
+                Expr::Value(Value::Special(Special::Null)) => *wanted,
+                _ => self.look(of, Value::is_null)? == *wanted,
+            },
             Expr::TextCompare(order, folds, pair) => {
                 return self.texts_compared(*order, *folds, pair)
             }
@@ -234,7 +227,7 @@ impl<'a> Machine<'a> {
             }
             code => {
                 let value = self.value(code)?;
-                self.truth_of(&value)?
+                value.truth()?
             }
         })
     }
@@ -270,6 +263,9 @@ impl<'a> Machine<'a> {
         };
         if equal && null(a) != null(b) {
             return Ok((if null(a) { b } else { a }).is_null() == wants);
+        }
+        if let (Value::Object(_), Value::Object(_), false) = (a, b, equal) {
+            return Err("E1153: Invalid operation for object");
         }
         if let Matches | MatchesNot = order {
             let (one, two) = match (a, b) {
@@ -329,6 +325,9 @@ impl<'a> Machine<'a> {
         if let b'<' | b'>' = sign {
             return Err("E1282: Bitshift operands must be numbers");
         }
+        if let Value::Class(Some(class)) = if let Value::Class(_) = a { a } else { b } {
+            return self.no_value(class);
+        }
         let joins = matches!(
             (a, b),
             (Value::List(_), Value::List(_)) | (Value::Blob(_), Value::Blob(_))
@@ -342,9 +341,72 @@ impl<'a> Machine<'a> {
         }
         a.with(sign, b)
     }
+    /// A class is no value of its own.
+    fn no_value<T>(&mut self, class: &super::Class) -> Result<T> {
+        let name = shown(&class.name);
+        self.fail(match class.is_enum() {
+            true => format!("E1421: Enum \"{name}\" cannot be used as a value"),
+            false => format!("E1405: Class \"{name}\" cannot be used as a value"),
+        })
+    }
+    /// What an object says for len(), empty(), or string(), if its class has such a method.
+    fn says(&mut self, value: &Value, name: &[u8]) -> Result<Option<Value>> {
+        let Value::Object(Some(object)) = value else {
+            return Ok(None);
+        };
+        let Some((_, method)) = object.class.method(name) else {
+            return Ok(None);
+        };
+        let given = Given::Values(Vec::new());
+        self.call_def(&method.def, None, Some(value.clone()), given)
+            .map(Some)
+    }
+    /// Ask the objects in a value for their texts, before it is written.
+    fn ask_texts(&mut self, value: &Value, depth: usize) -> Result<()> {
+        match value {
+            Value::List(list) if depth < 100 => {
+                let items = list.items.borrow().clone();
+                items
+                    .iter()
+                    .try_for_each(|item| self.ask_texts(item, depth + 1))
+            }
+            Value::Dict(dict) if depth < 100 => {
+                let items: Vec<Value> = dict.items.borrow().values().cloned().collect();
+                items
+                    .iter()
+                    .try_for_each(|item| self.ask_texts(item, depth + 1))
+            }
+            Value::Object(Some(object)) => {
+                let place = Rc::as_ptr(object);
+                if super::TEXTS.with_borrow(|texts| texts.contains_key(&place)) {
+                    return Ok(());
+                }
+                if let Some(said) = self.says(value, b"string")? {
+                    let text = said.text()?;
+                    super::TEXTS.with_borrow_mut(|texts| texts.insert(place, text));
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+    /// Write a value whose objects can have texts of their own.
+    fn written<T>(
+        &mut self,
+        value: &Value,
+        write: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        if !self.editor.nine.texts || !matches!(value, Value::List(_) | Value::Dict(_)) {
+            return write(self);
+        }
+        let result = self.ask_texts(value, 0).and_then(|()| write(self));
+        super::TEXTS.take();
+        result
+    }
     /// The text of a value in a text.
     fn text_of(&mut self, value: &Value, fills: bool) -> Result<Vec<u8>> {
         match value {
+            Value::Class(Some(class)) => self.no_value(class),
             Text(text) => Ok(text.clone()),
             Value::List(_) | Value::Dict(_) if fills => value.echoed(),
             Value::Dict(_) | Value::Blob(_) if !self.own.loose => value.echoed(),
@@ -364,6 +426,14 @@ impl<'a> Machine<'a> {
             Number(n) => Some(n.to_string().len()),
             _ => None,
         })?;
+        if count.is_none() {
+            let value = self.value(of)?;
+            if let Value::Object(_) = value {
+                return self
+                    .says(&value, b"len")?
+                    .map_or(Ok(0), |said| said.number());
+            }
+        }
         count
             .map(|n| n as i64)
             .ok_or("E701: Invalid type for len()")
@@ -441,16 +511,19 @@ impl<'a> Machine<'a> {
             }
             Expr::Text(of) => match self.value(of)? {
                 Text(text) => Text(text),
+                Value::Blob(_) if !self.own.loose => {
+                    return Err("E1105: Cannot convert blob to string");
+                }
                 value => Text(self.text_of(&value, true)?),
             },
             Expr::Minus(of) => match self.value(of)? {
                 Number(n) => Number(n.wrapping_neg()),
                 Float(x) => Float(-x),
-                value => Number(self.number_of(&value)?.wrapping_neg()),
+                value => Number(self.signed(&value)?.wrapping_neg()),
             },
             Expr::Plus(of) => match self.value(of)? {
                 value @ (Number(_) | Float(_)) => value,
-                value => Number(self.number_of(&value)?),
+                value => Number(self.signed(&value)?),
             },
             Expr::Either(parts) => match self.is_true(&parts.0)? {
                 true => self.value(&parts.1)?,
@@ -695,6 +768,10 @@ impl<'a> Machine<'a> {
             value => return self.named_field(&value, name, false),
         };
         if let Some((_, method)) = object.class.method(name) {
+            if name.starts_with(b"_") {
+                let name = shown(name);
+                return self.fail(format!("E1366: Cannot access protected method: {name}"));
+            }
             let object = Value::Object(Some(object));
             return self.call_def(&method.def, None, Some(object), Given::Values(given));
         }
@@ -702,10 +779,14 @@ impl<'a> Machine<'a> {
             let callee = object.fields.borrow()[place].clone();
             return self.outside(|editor, out| editor.call_value(&callee, given, out));
         }
+        let only = object.class.function(name).is_some();
         let (name, class) = (shown(name), shown(&object.class.name));
-        self.fail(format!(
-            "E1325: Method \"{name}\" not found in class \"{class}\""
-        ))
+        self.fail(match only {
+            true => {
+                format!("E1385: Class method \"{name}\" accessible only using class \"{class}\"")
+            }
+            false => format!("E1325: Method \"{name}\" not found in class \"{class}\""),
+        })
     }
     fn no_key<T>(&mut self, name: &[u8]) -> Result<T> {
         let name = shown(name);
@@ -729,6 +810,11 @@ impl<'a> Machine<'a> {
                     return Ok(super::value_of(&method.def, Rc::default(), Some(object)));
                 }
                 let class = shown(&object.class.name);
+                if object.class.shared(name).is_some() {
+                    return self.fail(format!(
+                        "E1375: Class variable \"{said}\" accessible only using class \"{class}\""
+                    ));
+                }
                 self.fail(format!(
                     "E1326: Variable \"{said}\" not found in object \"{class}\""
                 ))
@@ -753,7 +839,7 @@ impl<'a> Machine<'a> {
             Value::Special(_) => Err("E909: Cannot index a special variable"),
             Float(_) => Err("E806: Using a Float as a String"),
             Number(_) => Err(NO_ITEMS),
-            Value::Object(_) => Err("E689: Index not allowed after a object"),
+            Value::Object(_) => Err("E909: Cannot index a special variable"),
             Value::Class(_) => Err("E689: Index not allowed after a class"),
             _ => Ok(()),
         }
@@ -884,13 +970,16 @@ impl<'a> Machine<'a> {
         for (place, field) in fields.iter().enumerate() {
             let own = if maker.is_none() { given.next() } else { None };
             let own = own.filter(|own| !matches!(own, Value::Special(Special::None)));
-            let new = match (own, &field.first) {
-                (Some(own), _) => own,
-                (None, Some(First::Value(first))) => again(first),
-                (None, Some(First::Code(first))) => {
-                    self.call_def(first, None, Some(value.clone()), Given::Codes(&[]))?
+            // The first value is worked out though a call gives another one.
+            let first = match &field.first {
+                Some(First::Value(first)) => Some(again(first)),
+                Some(First::Code(first)) => {
+                    Some(self.call_def(first, None, Some(value.clone()), Given::Codes(&[]))?)
                 }
-                _ => continue,
+                None => None,
+            };
+            let Some(new) = own.or(first) else {
+                continue;
             };
             let new = self.checked(new, &field.kind, 0)?;
             object.fields.borrow_mut()[place] = new;
@@ -947,12 +1036,24 @@ impl<'a> Machine<'a> {
                         key => key.text()?,
                     };
                     let there = dict.items.borrow().contains_key(&key);
-                    return Ok(Value::from_truth(there));
+                    return Ok(Number(there.into()));
                 }
                 return Err("E1206: Dictionary required for argument 1");
             }
-            ("empty", [of]) => {
-                return self.look(of, |value| Number((!value.is_something()).into()));
+            ("empty" | "string", [of]) => {
+                let value = self.value(of)?;
+                if let Some(said) = self.says(&value, name.as_bytes())? {
+                    return Ok(match name {
+                        "empty" => Number(said.is_something().into()),
+                        _ => said,
+                    });
+                }
+                if name == "string" {
+                    let given = vec![value.clone()];
+                    return self.written(&value, |own| own.call_builtin(name, given));
+                }
+                let none = matches!(value, Value::Object(_)) || !value.is_something();
+                return Ok(Number(none.into()));
             }
             ("add", [of, item]) => {
                 let (of, item) = (self.value(of)?, self.value(item)?);
@@ -1036,7 +1137,13 @@ impl Machine<'_> {
         }
     }
     /// The count of the arguments that a function gets is wrong.
-    fn count(&mut self, def: &Def, count: usize, least: usize, most: usize) -> Result<()> {
+    fn count(
+        &mut self,
+        def: &Def,
+        count: usize,
+        least: usize,
+        most: usize,
+    ) -> Result<()> {
         let lambda = def.name.starts_with(b"<lambda>");
         let name = shown(&def.name);
         match (count < least, lambda) {
@@ -1110,13 +1217,7 @@ impl Machine<'_> {
         if std::mem::replace(&mut self.own.failed, failed) && result.is_ok() {
             result = Err(ALREADY);
         }
-        let result = result.map_err(|error| {
-            let command = match std::mem::take(&mut self.own.returns) && self.editor.nine.depth == 1 {
-                true => self.editor.nine.command.clone(),
-                false => Vec::new(),
-            };
-            self.editor.fail_def(error, &command, false, self.out)
-        });
+        let result = result.map_err(|error| self.editor.fail_def(error, b"", false, self.out));
         if !self.own.deferred.is_empty() {
             self.run_deferred();
         }
@@ -1311,17 +1412,7 @@ impl Machine<'_> {
             What::Block(body) => return self.steps(body),
             What::Return(code) => {
                 if let Some(code) = code {
-                    let value = match code {
-                        Expr::Check(code, kind, argument) => {
-                            let value = self.value(code)?;
-                            let value = self.checked(value, kind, *argument);
-                            // It is the caller's command that this is wrong for.
-                            self.own.returns = value.is_err();
-                            value?
-                        }
-                        code => self.value(code)?,
-                    };
-                    self.own.given = Some(value);
+                    self.own.given = Some(self.value(code)?);
                 }
                 return Ok(Flow::Return);
             }
@@ -1628,7 +1719,10 @@ impl Machine<'_> {
             } else {
                 b""
             });
-            text.extend(value.echoed()?);
+            match self.says(&value, b"string")? {
+                Some(said) => text.extend(said.text()?),
+                None => text.extend(self.written(&value, |_| value.echoed())?),
+            }
         }
         match says {
             _ if codes.is_empty() && !matches!(says, Says::Echo | Says::On) => Ok(()),
@@ -1700,6 +1794,12 @@ impl Machine<'_> {
                             "E1326: Variable \"{name}\" not found in object \"{class}\""
                         ));
                     };
+                    if field.fixed {
+                        let (name, class) = (shown(name), shown(&object.class.name));
+                        return self.fail(format!(
+                            "E1409: Cannot change read-only variable \"{name}\" in class \"{class}\""
+                        ));
+                    }
                     if field.access != super::classes::Access::Public {
                         let (name, class) = (shown(name), shown(&object.class.name));
                         return self.fail(format!(

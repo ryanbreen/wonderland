@@ -135,7 +135,9 @@ fn refused(name: &str, letter: u8, value: &Value) -> Option<&'static str> {
             matches!(of, List(_) | Blob(_) | Text(_) | Number(_)),
             "E1301: String, Number, List or Blob",
         ),
-        b'O' if matches!(name, "filter" | "foreach" | "map") => return None,
+        b'O' if matches!(name, "filter" | "foreach" | "map") => {
+            return matches!(of, Number(_)).then_some("E1024: Using a Number as a String");
+        }
         b'O' => (
             matches!(of, Text(_) | Function(_)),
             "E1256: String or function",
@@ -184,6 +186,18 @@ pub(super) fn check(own: &mut Compiler, name: &'static str, given: &[Typed]) -> 
             return own.fail("E1031: Cannot use void value");
         }
         let wanted = wanted(letter);
+        if at == 0
+            && matches!(
+                name,
+                "add" | "extend" | "filter" | "insert" | "map" | "remove" | "reverse" | "sort" | "uniq"
+            )
+            && own.is_constant(&one.code)
+        {
+            let kind = one.kind.name();
+            return own.fail(format!(
+                "E1307: Argument 1: Trying to modify a const {kind}"
+            ));
+        }
         let takes = |want: &Type| want.takes(&one.kind) != Fit::No;
         let number = |n: i64| matches!(one.code, Expr::Value(Value::Number(own)) if own == n);
         let truth = letter == b'B'
@@ -370,7 +384,30 @@ pub(super) fn fits(editor: &mut Editor, name: &'static str, given: &[Value]) -> 
         Err(WHOLE)
     };
     for (at, (letter, value)) in kinds.bytes().zip(given).enumerate() {
-        if let Some(error) = refused(name, letter, value) {
+        let error = match (name, at, value) {
+            ("call" | "function" | "funcref", 0, value)
+                if !matches!(value, Value::Text(_) | Value::Function(_)) =>
+            {
+                Some("E1256: String or function")
+            }
+            ("slice", 0, Value::Number(_)) => Some("E1211: List"),
+            ("add" | "insert" | "index", 1, value)
+                if matches!(given[0], Value::Blob(_)) && !matches!(value, Value::Number(_)) =>
+            {
+                Some("E1210: Number")
+            }
+            ("remove", 1, value)
+                if matches!(given[0], Value::Blob(_) | Value::List(_))
+                    && !matches!(value, Value::Number(_)) =>
+            {
+                Some("E1210: Number")
+            }
+            _ => refused(name, letter, value),
+        };
+        if let Some(error) = error {
+            if error.starts_with("E1024") {
+                return Err(error);
+            }
             return fail(format!("{error} required for argument {}", at + 1));
         }
     }

@@ -204,6 +204,7 @@ const FUNCTIONS: &[Known] = &{
         ("inputsave", 0, 0, "", Nothing),
         ("inputsecret", 1, 2, "ss", Keyboard),
         ("insert", 2, 3, "..n", Script),
+        ("instanceof", 2, 20, "", Nothing),
         ("invert", 1, 1, "n", Nothing),
         ("isabsolutepath", 1, 1, "s", Nothing),
         ("isdirectory", 1, 1, "s", Nothing),

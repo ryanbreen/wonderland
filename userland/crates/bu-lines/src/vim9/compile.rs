@@ -152,6 +152,16 @@ impl<'a> Compiler<'a> {
             let code = self.use_of(level, &local);
             return Ok(Some(Found::Variable(code, local.kind)));
         }
+        // What belongs to the class alone needs no name in front of it in there.
+        if let Some(class) = self.class.clone().filter(|_| !self.makings.is_empty()) {
+            if let Some(shared) = class.shared(name) {
+                self.shared_class = Some((class, name.to_vec()));
+                return Ok(Some(Found::Variable(Expr::Shared(shared.slot), shared.kind)));
+            }
+            if let Some(method) = class.function(name) {
+                return Ok(Some(Found::Entry(Entry::Function(method.def))));
+            }
+        }
         if let Some(entry) = self.scope.find(name) {
             return Ok(Some(Found::Entry(entry)));
         }
@@ -177,6 +187,20 @@ impl<'a> Compiler<'a> {
             }
         }
         Ok(None)
+    }
+    /// Whether a value is that of a variable whose items stay too: one of :const.
+    pub(super) fn is_constant(&self, code: &Expr) -> bool {
+        let locals = self.makings.last().map(|making| &making.locals);
+        let is = |local: &Local| match (code, local.home) {
+            (Expr::Local(at), Home::Slot(own)) | (Expr::Cell(at), Home::Cell(own)) => *at == own,
+            _ => false,
+        };
+        match code {
+            Expr::Shared(slot) => self.scope.keeps(slot),
+            _ => locals
+                .and_then(|locals| locals.iter().rfind(|local| is(local)))
+                .is_some_and(|local| matches!(local.hold, Hold::Value)),
+        }
     }
     /// How the innermost function gets at a variable of one of those that are being made.
     fn use_of(&mut self, level: usize, local: &Local) -> Expr {
@@ -304,11 +328,16 @@ impl<'a> Compiler<'a> {
             if name != b"_" && !name.contains(&b'.') {
                 let used = |making: &Making| making.locals.iter().any(|local| local.name == name);
                 let script = self.scope.find(&name).is_some();
+                let shown = String::from_utf8_lossy(&name).into_owned();
                 if script {
-                    return self.fail_here("E1168: Argument already declared in the script: ");
+                    return self.fail(format!(
+                        "E1168: Argument already declared in the script: {shown}"
+                    ));
                 }
                 if self.makings.iter().any(used) {
-                    return self.fail_here("E1167: Argument name shadows existing variable: ");
+                    return self.fail(format!(
+                        "E1167: Argument name shadows existing variable: {shown}"
+                    ));
                 }
             }
             self.go(count);
@@ -565,7 +594,7 @@ impl<'a> Compiler<'a> {
         self.inner(
             name,
             start,
-            body,
+            (body, block),
             taken,
             signature,
             returns,
@@ -606,15 +635,24 @@ impl<'a> Compiler<'a> {
         &mut self,
         name: &[u8],
         start: Place,
-        body: Place,
+        (body, block): (Place, bool),
         taken: Vec<Taken>,
         mut signature: Signature,
         returns: Option<Type>,
         read: impl FnOnce(&mut Self, Option<Type>) -> Result<Vec<Step>>,
     ) -> Result<Typed> {
+        if let (false, row, Some(source)) = (
+            self.makings.is_empty(),
+            self.row_of(self.now),
+            self.editor.sources.last_mut(),
+        ) {
+            source.row = row as usize;
+        }
+        // The lines of one with commands are counted from the one after its bracket.
+        let before = usize::from(!block);
         let first = self
             .first_row
-            .replace(self.number_at(start.row).saturating_sub(1));
+            .replace(self.number_at(start.row).saturating_sub(before));
         let now = std::mem::replace(&mut self.now, body.row);
         self.makings.push(Making {
             returns: returns.clone(),
@@ -651,7 +689,7 @@ impl<'a> Compiler<'a> {
             body,
             scope: self.scope.clone(),
             class: self.class.clone(),
-            fixed: false,
+            fixed: true,
             state: RefCell::new(State::Made(Rc::new(code))),
             exported: Cell::new(false),
         });
@@ -673,8 +711,7 @@ impl<'a> Compiler<'a> {
         if let Some(source) = self.editor.sources.last_mut() {
             source.row = row.max(1);
         }
-        let command = self.editor.nine.command.clone();
-        self.editor.fail_def(error, &command, true, self.out)
+        self.editor.fail_def(error, b"", true, self.out)
     }
 }
 
@@ -779,11 +816,20 @@ impl Compiler<'_> {
                 argument: false,
             });
         }
+        self.maker = def.class.is_some() && !def.fixed && def.short.starts_with(b"new");
+        // A variable of the script can be newer than the function.
+        for one in &taken {
+            if let Some(Entry::Var(_)) = self.scope.find(&one.name) {
+                let name = String::from_utf8_lossy(&one.name).into_owned();
+                return self.fail(format!(
+                    "E1168: Argument already declared in the script: {name}"
+                ));
+            }
+        }
         self.take(&taken, &mut signature, &mut code)?;
         def.signature.replace(Rc::new(signature));
         self.at = def.body;
-        let makes = def.class.is_some() && !def.fixed && def.short.starts_with(b"new");
-        self.maker = makes;
+        let makes = self.maker;
         let steps = self.commands(&["enddef"])?;
         if !matches!(returns, Type::Void | Type::Unknown) && !makes {
             self.now = self.at.row;

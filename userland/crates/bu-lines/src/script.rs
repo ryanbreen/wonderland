@@ -101,6 +101,8 @@ pub(crate) struct Thrown {
     pub chain: Vec<u8>,
     /// The error of a command that it was made from.
     pub error: Option<&'static str>,
+    /// Whether the command that led to it is not known yet.
+    pub open: bool,
 }
 
 /// What a step of v:throwpoint is.
@@ -879,7 +881,14 @@ impl Editor {
             }
             Word::Evaluate => return self.last_value(args, next, out).map(drop),
             Word::Call => {
-                let rest = self.call_over(None, args, out)?;
+                let rest = match self.of_import(args) {
+                    // Only here an import needs no s: in front of it.
+                    Some(whole) => {
+                        let left = self.call_over(None, &whole, out)?.len();
+                        &args[args.len() - left..]
+                    }
+                    None => self.call_over(None, args, out)?,
+                };
                 *next = self.after(rest)?;
             }
         }
@@ -965,8 +974,7 @@ impl Editor {
     /// them minds.
     pub(crate) fn mind(&mut self, error: &'static str, part: &[u8]) -> Result<()> {
         let error = match error {
-            THROWN => THROWN,
-            error if self.trying == 0 => return Err(error),
+            error if self.trying == 0 && error != THROWN => return Err(error),
             error => self.caught_error(error, &full_name(part)),
         };
         if error != THROWN {
@@ -1706,6 +1714,7 @@ impl Editor {
             place: self.throw_place(),
             chain: self.chain(),
             error: None,
+            open: false,
         });
         THROWN
     }

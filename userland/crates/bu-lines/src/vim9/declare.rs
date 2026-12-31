@@ -78,9 +78,8 @@ impl Compiler<'_> {
             ));
         }
         let class = Class::new(&name, shape);
-        let mut implements: Vec<(Vec<u8>, Rc<Class>)> = Vec::new();
+        let mut implements: Vec<Vec<u8>> = Vec::new();
         let mut extends = None;
-        let mut whose = None;
         loop {
             self.blanks();
             if starts_word(self.rest(), b"extends") {
@@ -103,14 +102,13 @@ impl Compiler<'_> {
                 loop {
                     self.blanks();
                     let name = self.path_name();
-                    if implements.iter().any(|(other, _)| *other == name) {
+                    if implements.contains(&name) {
                         let name = shown(&name);
                         return self.fail(format!(
                             "E1351: Duplicate interface after \"implements\": {name}"
                         ));
                     }
-                    whose = Some(name.clone());
-                    implements.push((name, class.clone()));
+                    implements.push(name);
                     if !self.reads(b",") {
                         break;
                     }
@@ -120,7 +118,6 @@ impl Compiler<'_> {
             }
         }
         self.ends()?;
-        let _ = whose;
         let around = self.class.replace(class.clone());
         let result = self.body(&class, extends, implements);
         self.class = around;
@@ -166,7 +163,7 @@ impl Compiler<'_> {
         &mut self,
         class: &Rc<Class>,
         extends: Option<Vec<u8>>,
-        implements: Vec<(Vec<u8>, Rc<Class>)>,
+        implements: Vec<Vec<u8>>,
     ) -> Result<()> {
         let shape = class.shape.get();
         let end = match shape {
@@ -215,8 +212,11 @@ impl Compiler<'_> {
         let above = class.methods.borrow().len();
         let mut declared: Vec<Declared> = Vec::new();
         let mut own: Vec<Vec<u8>> = Vec::new();
+        // What does not go with the class above is said at the end.
+        let mut late: Option<String> = None;
         loop {
             if !self.next_command() {
+                self.now = self.lines.len();
                 return self.fail(match shape {
                     Shape::Interface => "E1057: Missing :endinterface",
                     Shape::Enum => "E1420: Missing :endenum",
@@ -229,6 +229,9 @@ impl Compiler<'_> {
             if command_named(word) == Some(end) {
                 self.go(word_length(self.rest()));
                 self.ends()?;
+                if let Some(text) = late {
+                    return self.fail(text);
+                }
                 break;
             }
             let (mut public, mut fixed, mut open) = (false, false, false);
@@ -261,9 +264,13 @@ impl Compiler<'_> {
                             && class.fields.borrow()[..inherited]
                                 .iter()
                                 .any(|other| same(&other.name));
+                    let known = declared.iter().any(|other| same(&other.name));
                     if double {
-                        return self
-                            .fail(format!("E1369: Duplicate variable: {}", shown(&one.name)));
+                        let text = format!("E1369: Duplicate variable: {}", shown(&one.name));
+                        if known {
+                            return self.fail(text);
+                        }
+                        late.get_or_insert(text);
                     }
                     if !one.shared {
                         class.fields.borrow_mut().push(Field {
@@ -283,7 +290,8 @@ impl Compiler<'_> {
                     }
                     self.go(3);
                     self.blanks();
-                    self.method_now(class, start, fixed, open, above, &mut own)?;
+                    let other = self.method_now(class, start, fixed, open, above, &mut own)?;
+                    late = late.or(other);
                 }
                 _ => {
                     self.at = start;
@@ -390,7 +398,7 @@ impl Compiler<'_> {
         open: bool,
         above: usize,
         own: &mut Vec<Vec<u8>>,
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         let shape = class.shape.get();
         let count = word_length(self.rest());
         let name = self.rest()[..count].to_vec();
@@ -415,6 +423,22 @@ impl Compiler<'_> {
             }
         }
         let makes = name.starts_with(b"new") || name.starts_with(b"_new");
+        let own_text = |word: &[u8]| crate::known::is_known(word);
+        let asked = matches!(&name[..], b"len" | b"empty" | b"string");
+        if name[0].is_ascii_lowercase() && !makes && !asked {
+            if own_text(&name) {
+                let name = shown(&name);
+                return self.fail(format!("E1412: Builtin object method \"{name}\" not supported"));
+            }
+            let rest = shown(self.rest());
+            return self.fail(format!(
+                "E1267: Function name must start with a capital: {rest}"
+            ));
+        }
+        if asked && fixed {
+            let name = shown(&name);
+            return self.fail(format!("E1413: Builtin class method \"{name}\" not supported"));
+        }
         if name == b"new" && fixed {
             return self.fail("E1370: Cannot define a \"new\" method as static");
         }
@@ -435,6 +459,23 @@ impl Compiler<'_> {
             return self.fail(format!("E1355: Duplicate function: {}", shown(&name)));
         }
         own.push(plain(&name));
+        if asked {
+            let want = Rc::new(Signature {
+                params: Vec::new(),
+                least: 0,
+                rest: false,
+                known: true,
+                returns: match name[0] {
+                    b'l' => Type::Number,
+                    b'e' => Type::Bool,
+                    _ => Type::Text,
+                },
+            });
+            if Self::differs(&want, &def.signature()) {
+                return self.fail(Self::other_kind(&name, &want, &def.signature()));
+            }
+            self.editor.nine.texts |= name[0] == b's';
+        }
         let method = Method {
             name: name.clone(),
             def: def.clone(),
@@ -442,23 +483,25 @@ impl Compiler<'_> {
         };
         if fixed {
             class.functions.borrow_mut().push(method);
-            return Ok(());
+            return Ok(None);
         }
         if makes && !bare {
             class.makers.borrow_mut().push(method);
-            return Ok(());
+            return Ok(None);
         }
         let old = class.methods.borrow()[..above]
             .iter()
             .position(|other| other.name == name);
         let Some(old) = old else {
             class.methods.borrow_mut().push(method);
-            return Ok(());
+            return Ok(None);
         };
-        let before = class.methods.borrow()[old].def.signature();
-        self.same_kind(&name, &before, &def.signature())?;
+        let (before, now) = (
+            class.methods.borrow()[old].def.signature(),
+            def.signature(),
+        );
         class.methods.borrow_mut()[old] = method;
-        Ok(())
+        Ok(Self::differs(&before, &now).then(|| Self::other_kind(&name, &before, &now)))
     }
     fn differs(want: &Signature, have: &Signature) -> bool {
         want.params.len() != have.params.len()
@@ -467,13 +510,7 @@ impl Compiler<'_> {
                 == Fit::No
             || matches!((&want.returns, &have.returns), (Type::Void, other) | (other, Type::Void) if !matches!(other, Type::Void | Type::Any))
     }
-    /// Fail unless a method takes and gives what the one that it stands for does.
-    fn same_kind(&mut self, name: &[u8], want: &Rc<Signature>, have: &Rc<Signature>) -> Result<()> {
-        match Self::differs(want, have) {
-            true => self.fail(Self::other_kind(name, want, have)),
-            false => Ok(()),
-        }
-    }
+
     fn other_kind(name: &[u8], want: &Rc<Signature>, have: &Rc<Signature>) -> String {
         let (want, have) = (Type::Function(want.clone()), Type::Function(have.clone()));
         format!(
@@ -488,7 +525,7 @@ impl Compiler<'_> {
         &mut self,
         class: &Rc<Class>,
         extends: Option<(Vec<u8>, Option<Rc<Class>>)>,
-        implements: Vec<(Vec<u8>, Rc<Class>)>,
+        implements: Vec<Vec<u8>>,
         declared: Vec<Declared>,
         values: Vec<Named>,
     ) -> Result<()> {
@@ -502,7 +539,7 @@ impl Compiler<'_> {
                 return self.fail(format!("E1354: Cannot extend {name}"));
             }
         }
-        for (name, _) in &implements {
+        for name in &implements {
             let entry = self.class_named(name)?;
             let said = shown(name);
             let Some(entry) = entry else {
@@ -733,6 +770,7 @@ impl Compiler<'_> {
         loop {
             let at = self.at;
             if !self.next_command() {
+                self.now = self.lines.len();
                 return self.fail("E1420: Missing :endenum");
             }
             self.now = self.at.row;
