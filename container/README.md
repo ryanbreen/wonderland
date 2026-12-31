@@ -88,8 +88,8 @@ that made them.
   not say so. A plain container does not let root see which file such a process runs, so neither our
   `start-stop-daemon` nor Debian's finds it. With `docker run --cap-add SYS_PTRACE` both do.
 - `ssh-keygen -A; service ssh start` starts our `sshd`. It takes keys and passwords, but root needs
-  a key: `ssh localhost` works once a public key of yours is in `~/.ssh/authorized_keys`. It has no
-  PAM, and warns about the `UsePAM` line in `sshd_config`. `debian-sshd` has PAM.
+  a key: `ssh localhost` works once a public key of yours is in `~/.ssh/authorized_keys`. It follows
+  Debian's rules for PAM in `/etc/pam.d`, as `su`, `sudo`, `login`, `passwd`, `cron`, and `atd` do.
 - Our `bash` does not collect the processes that it inherits as the first process of a
   container, and they stay as zombies. Without a command, the image starts Debian's `sh`
   first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,
