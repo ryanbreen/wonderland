@@ -359,13 +359,16 @@ The server offers it only inside TLS, so it needs a certificate. Names and passw
 Names for mail alone, each with a password of its own, as \-\-login writes them. A line has a name, a
 colon, and what SCRAM\-SHA\-256 keeps of a password (RFC 5803), from which nobody can read it. The line
 Klogins hash FILE names another file. It belongs to root, and others may not read it, nor may a group, unless the server
-itself runs with that group. Otherwise nobody can log in, and \-\-login puts it right. A name that is there has only this
+itself runs with that group. Otherwise nobody can log in, and \-\-login puts it right. When it belongs to such a group and has the
+mode 640, every member of the group can read it, and try passwords against what is there. A name that is there has only this
 password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
 .TP
 .B /etc/mail/logins.secret
 What the server answers with SCRAM\-SHA\-256 for a name that is not in the file, so that nobody learns which names are. \-\-login or the
-first login makes it, with random bytes, and it stays the same. Only root can read it. A file that Klogins names has its own,
-with .secret after its name.
+server makes it, with random bytes, and it stays the same. Only root can read it. A file that Klogins names has its own,
+with .secret after its name. The server reads it once. When it cannot be read or made, or others can read it, logins work all the same,
+with a secret that the server makes in its memory for as long as it runs, and the system log says so once. A line of the file of
+logins that has another number of rounds than 15000 can be told apart from an unknown name. \-\-login always writes that number.
 .TP
 .B The accounts
 Any other name is an account of this host, with its own password, on Linux and Breenix. The rules in
@@ -374,10 +377,12 @@ use pam_faillock(8). Root, accounts whose shell is not in /etc/shells, and those
 cannot log in. SCRAM\-SHA\-256 works only for the names in the file, since an account does not keep what it needs.
 .PP
 A wrong login gets the same answer in each case, after three seconds, and the third one ends the
-connection. A login that is broken off after the client gave its name counts as a wrong one. After ten of them an address
-has to wait for a minute, and for twice as long after each further one, up to an hour. With IPv6 all addresses that have
-the first 64 bits in common count as one, except those from which a login has worked since the server started: each of these
-counts alone, and does not wait for the others. Whoever waits cannot log in, and can still send
+connection. A login that is broken off after the client gave its name counts as a wrong one, and its connection counts for
+three seconds more. After ten of them an address has to wait for a minute, and for twice as long after each further one, up to
+an hour. With IPv6 all addresses that have the first 64 bits in common count as one. Only names that are new there have to wait: a
+name that has logged in from the address in the last 30 days can log in as before, whatever others do there, so
+somebody at that address can find out which names those are. The server knows 10000 such pairs of a name and an address, up to
+100 of them for one name, and forgets them when it ends. A name that waits hears 454, whatever its password is, and the client can still send
 mail to this host. This host does not wait. The system log has who logged in and who was refused, but a name
 that is not known only as UNKNOWN, since it can be a password.
 .PP
@@ -410,9 +415,10 @@ A filter hears of the client, its greeting, the sender, each recipient that the 
 message, one part after the other. It can refuse each of them in words of its own, or accept
 the message, or drop it. At the end it can add, change, and remove fields, give the message another body, another
 sender, and more or fewer recipients, or hold it. The next filter sees the message as the one before left it.
-All changes of a filter are made, or none. When one cannot be, the client hears why and keeps the message: it gets the
-answer that a client gets who names that address, or 451 for anything else. The system log names the filter. An address that a filter
-removes is compared as the server does it: a name of this host counts in capitals or not, and with each of its domains. When it is
+All changes of a filter are made, or none. When one cannot be, because an address is wrong or nobody has it, the client hears 451,
+keeps the message, and tries again later. The system log names the filter, the address, and what is wrong. Two addresses are the same
+recipient when they have the same name, in capitals or not, and lead to the same alias, account, or address elsewhere: such a one gets
+the message once, and a filter that removes one of the two removes it. When what a filter removes is
 no recipient, the log says so. A message whose recipients a filter has removed is taken and dropped, which the log says too.
 .PP
 A filter of version 2 or later of the protocol works. One of version 2 does not hear of unknown commands, and one of version 2 or 3

@@ -39,8 +39,6 @@ pub struct Door {
     pub ways: Vec<Way>,
     /// Whether nobody sends without a login.
     pub closed: bool,
-    /// Whether this client has to wait before the next one.
-    pub held: bool,
     /// Who hears them, or nobody when something is wrong with the logins here.
     pub guard: RefCell<Option<Guard>>,
 }
@@ -549,7 +547,6 @@ impl<'a> Session<'a> {
             _ if self.hello.is_none() || !self.modern => (503, "5.0.0 Polite people say EHLO first"),
             _ if self.login.is_some() => (503, "5.5.0 Already Authenticated"),
             _ if self.letter.is_some() => (503, "5.5.0 AUTH not permitted during a mail transaction"),
-            _ if door.held => (454, "4.7.0 Too many failed logins, try again later"),
             (None, _) => (504, "5.5.4 AUTH mechanism not available"),
             (_, None) => (501, "5.5.2 cannot decode the AUTH parameter"),
             _ if more.is_some() => (501, "5.5.2 Syntax error in AUTH"),
@@ -582,6 +579,11 @@ impl<'a> Session<'a> {
                 Ok(Answer::Never) => {
                     self.say(535, "5.7.8 Authentication failed")?;
                     return Err(End::Said(421, OVER.into()));
+                }
+                Ok(Answer::Held) => {
+                    self.wrong += 1;
+                    self.say(454, "4.7.0 Too many failed logins, try again later")?;
+                    break;
                 }
                 Ok(Answer::Damaged) => {
                     self.wrong += 1;
@@ -1051,9 +1053,9 @@ impl<'a> Session<'a> {
                     (*letter, *fields) = (new, header);
                     held = reason.or(held);
                 }
-                Err(reply) => {
+                Err((reply, why)) => {
                     let id = &letter.id;
-                    self.log(&format!("{id}: filter {name}: a change cannot be made: {}", shown(&reply)));
+                    self.log(&format!("{id}: filter {name}: a change cannot be made: {why}"));
                     return Err(reply);
                 }
             }
@@ -1072,26 +1074,36 @@ impl<'a> Session<'a> {
         Ok((text, held))
     }
     /// The letter and its header after all that one filter wants, and why it is to be held. When one of
-    /// the changes cannot be made, none is, and the client hears why: nobody would have a message whose
-    /// new recipient is none.
+    /// the changes cannot be made, none is, and the client keeps the message: nobody would have one whose
+    /// new recipient is none. The error is what the client hears, and what the log says.
     fn changed(
         &self,
         letter: &Letter,
         fields: &[Field],
         changes: &[Change],
         blanks: bool,
-    ) -> Result<(Letter, Vec<Field>, Option<String>), Reply> {
+    ) -> Result<(Letter, Vec<Field>, Option<String>), (Reply, String)> {
         let (mut letter, mut fields, mut held) = (letter.clone(), fields.to_vec(), None);
+        // The client did not name this address, so it keeps the message until the filter is repaired.
+        let named = |address: &[u8], reply: Reply| {
+            let address = clean(&address[..address.len().min(300)]);
+            let why = format!("{address}: {}", shown(&reply));
+            (if reply.later() { reply } else { unable("a wrong address") }, why)
+        };
         for change in changes {
             match change {
                 Change::Add(..) | Change::Set(..) => {
                     if !filter::alter(&mut fields, change, blanks) {
-                        return Err(unable("a field without a right name"));
+                        let why = "a field without a right name";
+                        return Err((unable(why), why.into()));
                     }
                 }
-                Change::To(address, words) => self.more(&mut letter, address, words)?,
+                Change::To(address, words) => {
+                    self.more(&mut letter, address, words).map_err(|reply| named(address, reply))?;
+                }
                 Change::NotTo(address) => {
-                    let gone = self.owner(&self.near(bare(address)?))?;
+                    let gone = bare(address).and_then(|gone| self.owner(&self.near(gone)));
+                    let gone = gone.map_err(|reply| named(address, reply))?;
                     let before = letter.recipients.len();
                     letter.recipients.retain(|to| !self.house.site.same(&to.address, &gone));
                     if letter.recipients.len() == before {
@@ -1099,7 +1111,9 @@ impl<'a> Session<'a> {
                         self.log(&format!("{}: a filter removes {gone}, which is no recipient", letter.id));
                     }
                 }
-                Change::From(address, words) => self.other(&mut letter, address, words)?,
+                Change::From(address, words) => {
+                    self.other(&mut letter, address, words).map_err(|reply| named(address, reply))?;
+                }
                 Change::Hold(reason) => held = Some(reason.clone()),
             }
         }
@@ -1728,11 +1742,12 @@ mod tests {
         for (wants, code, left) in [
             (&["-<ann@localhost>\0", "+<zed@far.example>\0"][..], "250", &["zed@far.example"][..]),
             (&["+<zed@far.example>\0"], "250", &["ann@localhost", "zed@far.example"]),
-            // Whoever the address itself would not lead to gets the same answer.
-            (&["-<ann@localhost>\0", "+<nobody-here@localhost>\0"], "550", &[]),
-            (&["-<ann@localhost>\0", "+<a b>\0"], "553", &[]),
-            (&["-<ann@localhost>\0", "+<>\0"], "553", &[]),
-            (&["+<zed@far.example>\0", "-<a b>\0"], "553", &[]),
+            // The client did not name the address that is wrong, so it tries again.
+            (&["-<ann@localhost>\0", "+<nobody-here@localhost>\0"], "451", &[]),
+            (&["-<ann@localhost>\0", "+<a b>\0"], "451", &[]),
+            (&["-<ann@localhost>\0", "+<>\0"], "451", &[]),
+            (&["+<zed@far.example>\0", "-<a b>\0"], "451", &[]),
+            (&["e<a b>\0"], "451", &[]),
             (&["+<zed@far.example>\0", "hA B\0value\0"], "451", &[]),
             (&["2<zed@far.example>\0NOTIFY=SOMETIMES\0"], "451", &[]),
             // Without a recipient nobody has it, which is what the filter wants.
@@ -1753,6 +1768,8 @@ mod tests {
             filter.join().unwrap();
             std::fs::remove_file(&place).unwrap();
             assert_eq!(codes(&got), format!("220 250 250 250 354 {code}"), "{wants:?}: {got}");
+            // What the filter wanted is for the log, and not for the client.
+            assert!(!got.contains("nobody-here") && !got.contains("a b"), "{got}");
             assert_eq!(queue.len(), usize::from(!left.is_empty()), "{wants:?}");
             let people = queue.iter().flat_map(|one| &one.recipients);
             let people: Vec<_> = people.map(|to| String::from_utf8_lossy(&to.address)).collect();

@@ -113,6 +113,8 @@ pub trait Keys {
     fn lock(&mut self, name: &str) -> Lock;
     /// Whether somebody who proved the name with that may come in.
     fn admits(&mut self, name: &str) -> Result<(), String>;
+    /// Whether this name has to wait before it can log in from where the client is.
+    fn holds(&self, name: &str) -> bool;
 }
 
 /// What the server does next.
@@ -124,6 +126,8 @@ pub enum Turn {
     Done(String),
     /// The name that somebody gave, and why that is not enough.
     No(String, String),
+    /// This name has to wait. Nobody has looked at its password.
+    Held(String),
     /// It is no answer at all.
     Damaged,
 }
@@ -195,6 +199,9 @@ impl Exchange {
             (Way::Plain, _) => Self::all(said, keys),
             (Way::Login, State::Named(name)) => Self::check(&name, said, keys),
             (Way::Login, _) => text(said).map(|name| {
+                if keys.holds(name) {
+                    return Turn::Held(name.into());
+                }
                 self.state = State::Named(name.into());
                 Turn::Ask(b"Password:".to_vec())
             }),
@@ -228,6 +235,9 @@ impl Exchange {
         if parts.next().is_some() {
             return None;
         }
+        if keys.holds(name) {
+            return Some(Turn::Held(name.into()));
+        }
         if !user.is_empty() && user != name.as_bytes() {
             return Some(Turn::No(name.into(), "another user to act as".into()));
         }
@@ -247,6 +257,9 @@ impl Exchange {
         let theirs = take(&mut words, 'r')?;
         if theirs.is_empty() || !theirs.bytes().all(|b| b.is_ascii_graphic()) {
             return None;
+        }
+        if keys.holds(&name) {
+            return Some(Turn::Held(name));
         }
         if !user.is_empty() && plain(user.strip_prefix("a=")?)? != name {
             return Some(Turn::No(name, "another user to act as".into()));
@@ -368,6 +381,9 @@ mod tests {
         fn admits(&mut self, _: &str) -> Result<(), String> {
             Ok(())
         }
+        fn holds(&self, name: &str) -> bool {
+            name == "waiter"
+        }
     }
     fn no(name: &str, why: &str) -> Turn {
         Turn::No(name.into(), why.into())
@@ -423,6 +439,7 @@ mod tests {
         assert_eq!(plain(b"root\0user\0pencil"), no("user", "another user to act as"));
         assert_eq!(plain(b"\0user\0pen"), no("user", "password"));
         assert_eq!(plain(b"\0user\0"), no("user", "no password"));
+        assert_eq!(plain(b"\0waiter\0pencil"), Turn::Held("waiter".into()));
         for wrong in [&b""[..], b"user", b"\0user", b"\0\0pencil", b"\0user\0pencil\0", b"\0\xff\0a"] {
             assert_eq!(plain(wrong), Turn::Damaged, "{wrong:?}");
         }
@@ -430,6 +447,7 @@ mod tests {
         assert_eq!(first, b"Username:");
         assert_eq!(login.hear(b"user", &mut keys), Turn::Ask(b"Password:".to_vec()));
         assert_eq!(login.hear(b"pencil", &mut keys), Turn::Done("user".into()));
+        assert_eq!(login.hear(b"waiter", &mut keys), Turn::Held("waiter".into()));
         let mut scram = |said: &str| Exchange::new(Way::Scram, "x".into()).0.hear(said.as_bytes(), &mut keys);
         for wrong in [
             "", "n", "n,,", "p=tls-unique,,n=user,r=a", "n,,r=a,n=user", "n,,n=user", "n,,n=user,r=",
@@ -438,6 +456,7 @@ mod tests {
             assert_eq!(scram(wrong), Turn::Damaged, "{wrong}");
         }
         assert_eq!(scram("n,a=root,n=user,r=a"), no("user", "another user to act as"));
+        assert_eq!(scram("n,,n=waiter,r=a"), Turn::Held("waiter".into()));
         assert!(matches!(scram("y,a=user,n=user,r=a"), Turn::Ask(_)));
         assert!(matches!(scram("n,,n=a=2Cb=3D,r=a,x=1"), Turn::Ask(_)));
     }

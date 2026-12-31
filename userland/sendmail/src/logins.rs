@@ -32,13 +32,16 @@ use std::{
 };
 
 pub const FILE: &str = "/etc/mail/logins";
-/// What a wrong login writes to the server that started all of it, and what one that worked does.
+/// What a wrong login writes to the server that started all of it, and what one that worked does, before
+/// the name and the end of the line.
 pub const MARK: &[u8] = b"!\n";
-pub const GOOD: &[u8] = b"+\n";
+pub const GOOD: u8 = b'+';
+/// The longest name that a login can have in the file, and that the server remembers.
+pub const NAME: usize = 255;
 /// The size of the secret that decides about the names that are not in the file.
 const SEED: usize = 32;
 /// How long each refusal takes at least, and how many of them one connection gets.
-const PAUSE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 3 });
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 3000 });
 const FAILURES: usize = 3;
 /// How long the process of a client waits for an answer.
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -52,11 +55,12 @@ const PASSWORDS: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 #[derive(Debug, Default)]
 pub struct Logins {
     names: Vec<(String, Lock)>,
-    /// What decides about the names that are not there.
+    /// What decides about the names that are not there. Without it there is no SCRAM.
     seed: Vec<u8>,
 }
 impl Logins {
-    pub fn read(path: Option<&Path>) -> Result<Self, String> {
+    /// The file, or the usual one, and the secret of this server.
+    pub fn read(path: Option<&Path>, seed: Vec<u8>) -> Result<Self, String> {
         let file = path.unwrap_or(Path::new(FILE));
         let failed = |e: io::Error| address::named(file, &e).to_string();
         let mut opened = match File::open(file) {
@@ -69,14 +73,20 @@ impl Logins {
         }
         let mut text = Vec::new();
         opened.read_to_end(&mut text).map_err(failed)?;
-        let logins = Self::parse(&text, Vec::new());
-        let logins = logins.map_err(|line| format!("{}: line {line} is wrong", file.display()))?;
-        let beside = secret(file);
-        let seed = match logins.is_empty() {
-            true => Vec::new(),
-            false => seed(&beside).map_err(|e| address::named(&beside, &e).to_string())?,
-        };
-        Ok(Self { seed, ..logins })
+        Self::parse(&text, seed).map_err(|line| format!("{}: line {line} is wrong", file.display()))
+    }
+    /// The secret for as long as a server runs, or an empty one while the file has no names. When the
+    /// one beside the file cannot be read or made, there is one that only this server has.
+    pub fn seed(path: Option<&Path>, log: &dyn Fn(&str)) -> Vec<u8> {
+        if Self::read(path, Vec::new()).map_or(true, |logins| logins.names.is_empty()) {
+            return Vec::new();
+        }
+        let beside = secret(path.unwrap_or(Path::new(FILE)));
+        seed(&beside).unwrap_or_else(|e| {
+            let why = address::named(&beside, &e);
+            log(&format!("{why}: the secret for unknown names is in memory until the server ends"));
+            sasl::random::<SEED>().map(Vec::from).unwrap_or_default()
+        })
     }
     fn parse(text: &[u8], seed: Vec<u8>) -> Result<Self, usize> {
         let mut names = Vec::new();
@@ -93,8 +103,9 @@ impl Logins {
         }
         Ok(Self { names, seed })
     }
-    pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+    /// Whether there is what SCRAM needs, which only the file has.
+    pub fn has_locks(&self) -> bool {
+        !self.names.is_empty() && !self.seed.is_empty()
     }
     fn find(&self, name: &str) -> Option<&Lock> {
         self.names.iter().find(|(other, _)| other == name).map(|(_, lock)| lock)
@@ -149,9 +160,19 @@ fn seed(path: &Path) -> io::Result<Vec<u8>> {
     }
 }
 
+/// What the server remembers about a client's address when the client comes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Past {
+    /// Whether too many logins there were wrong.
+    pub held: bool,
+    /// Who can log in there all the same.
+    pub names: Vec<String>,
+}
+
 /// The logins of this host.
 struct Door {
     logins: Logins,
+    past: Past,
     from: Option<IpAddr>,
 }
 
@@ -266,6 +287,9 @@ impl Keys for Door {
             false => Ok(()),
         }
     }
+    fn holds(&self, name: &str) -> bool {
+        self.past.held && !self.past.names.iter().any(|known| known == name)
+    }
 }
 
 /// What goes from one process to the other: a letter, a size, and so many bytes.
@@ -286,9 +310,14 @@ fn get(link: &mut UnixStream) -> io::Result<(u8, Vec<u8>)> {
 
 /// What a client that gave a name and then went away or said nonsense has in the log.
 const BROKEN: &str = "broken off";
-/// Listen to the logins of one client until its process is gone. `mark` tells the server that one
-/// worked, or did not.
-fn serve(link: &mut UnixStream, door: &mut Door, log: &dyn Fn(&str), mark: &mut dyn FnMut(bool)) -> io::Result<()> {
+/// Listen to the logins of one client until its process is gone. `mark` tells the server whose login
+/// worked, or that one did not.
+fn serve(
+    link: &mut UnixStream,
+    door: &mut Door,
+    log: &dyn Fn(&str),
+    mark: &mut dyn FnMut(Option<&str>),
+) -> io::Result<()> {
     let refused = |door: &Door, name: &str, why: &str| {
         // Somebody can type the password where the name goes.
         let known = door.logins.find(name).is_some() || session::known(Path::new("/"), name).is_some();
@@ -303,8 +332,10 @@ fn serve(link: &mut UnixStream, door: &mut Door, log: &dyn Fn(&str), mark: &mut 
             Ok(said) => said,
             Err(e) => {
                 if let Some(name) = waits {
-                    mark(false);
+                    mark(None);
                     refused(door, &name, BROKEN);
+                    // The process of the client waits for this one, so its connection counts until then.
+                    std::thread::sleep(PAUSE);
                 }
                 return Err(e);
             }
@@ -327,8 +358,15 @@ fn serve(link: &mut UnixStream, door: &mut Door, log: &dyn Fn(&str), mark: &mut 
                 continue;
             }
             (Turn::Done(name), _) => {
-                mark(true);
+                mark(Some(&name));
                 return put(link, b'Y', name.as_bytes());
+            }
+            (Turn::Held(name), _) => {
+                now = None;
+                refused(door, &name, "too many wrong logins from there");
+                std::thread::sleep(PAUSE.saturating_sub(start.elapsed()));
+                put(link, b'H', b"")?;
+                continue;
             }
             (Turn::Damaged, None) => {
                 now = None;
@@ -340,7 +378,7 @@ fn serve(link: &mut UnixStream, door: &mut Door, log: &dyn Fn(&str), mark: &mut 
         };
         now = None;
         failures += 1;
-        mark(false);
+        mark(None);
         refused(door, &name, &why);
         std::thread::sleep(PAUSE.saturating_sub(start.elapsed()));
         if failures == FAILURES {
@@ -363,18 +401,29 @@ pub enum Answer {
     No,
     /// The same, for the last time.
     Never,
+    /// The name has to wait.
+    Held,
     Damaged,
 }
 impl Guard {
     /// Start the other process, while this one still has the rights.
-    pub fn start(logins: Logins, from: IpAddr, log: &dyn Fn(&str), mut end: PipeWriter) -> io::Result<Self> {
+    pub fn start(
+        (logins, past): (Logins, Past),
+        from: IpAddr,
+        log: &dyn Fn(&str),
+        mut end: PipeWriter,
+    ) -> io::Result<Self> {
         let (near, mut far) = UnixStream::pair()?;
         match shell::fork()? {
             Fork::Child => {
                 drop(near);
-                let mut door = Door { logins, from: Some(from) };
+                let mut door = Door { logins, past, from: Some(from) };
                 let _ = serve(&mut far, &mut door, log, &mut |good| {
-                    let _ = end.write_all(if good { GOOD } else { MARK });
+                    let _ = match good {
+                        Some(name) if name.len() <= NAME => end.write_all(&[&[GOOD], name.as_bytes(), b"\n"].concat()),
+                        Some(_) => Ok(()),
+                        None => end.write_all(MARK),
+                    };
                 });
                 exit(0);
             }
@@ -392,6 +441,7 @@ impl Guard {
             b'Y' => Answer::Done(String::from_utf8_lossy(&data).into_owned()),
             b'N' => Answer::No,
             b'X' => Answer::Never,
+            b'H' => Answer::Held,
             b'D' => Answer::Damaged,
             _ => return Err(io::ErrorKind::InvalidData.into()),
         })
@@ -421,7 +471,7 @@ pub fn add(name: &str, path: Option<&Path>) -> io::Result<u8> {
         return Err(said("only root can change the logins", 77));
     }
     let fine = |c: char| !c.is_control() && !c.is_whitespace() && c != ':' && c != '#';
-    if name.is_empty() || name.len() > 255 || !name.chars().all(fine) {
+    if name.is_empty() || name.len() > NAME || !name.chars().all(fine) {
         return Err(said("a login has a name without a blank, a colon, and #", 64));
     }
     let path = path.unwrap_or(Path::new(FILE));
@@ -530,34 +580,75 @@ mod tests {
         let path = folder.join("logins");
         replace(&path, b"").unwrap();
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
-        assert!(Logins::read(Some(&path)).unwrap().is_empty());
+        assert!(Logins::read(Some(&path), b"seed".to_vec()).is_ok_and(|logins| !logins.has_locks()));
+        assert!(Logins::seed(Some(&path), &|why| panic!("{why}")).is_empty() && !secret(&path).exists());
         // Its group may read it only if the server runs with that group.
         let ours = fs::metadata(&path).unwrap().gid() == bu_sys::effective_gid();
         for (mode, fine) in [(0o640, ours), (0o644, false), (0o620, false), (0o604, false), (0o600, true)] {
             fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
-            assert_eq!(Logins::read(Some(&path)).is_ok(), fine, "{mode:o}");
+            assert_eq!(Logins::read(Some(&path), Vec::new()).is_ok(), fine, "{mode:o}");
         }
-        assert!(Logins::read(Some(&folder.join("none"))).is_err());
+        assert!(Logins::read(Some(&folder.join("none")), Vec::new()).is_err());
 
         // Who is not there keeps the salt when the file changes, as everybody else does.
+        let said = RefCell::new(Vec::new());
         let nobodys = |text: &str| {
             replace(&path, text.as_bytes()).unwrap();
-            Logins::read(Some(&path)).map(|logins| logins.lock("nobody"))
+            let seed = Logins::seed(Some(&path), &|why| said.borrow_mut().push(why.to_string()));
+            let logins = Logins::read(Some(&path), seed).unwrap();
+            assert!(logins.has_locks() && logins.find("nobody").is_none());
+            logins.lock("nobody")
         };
         let line = |name: &str| format!("{name}:{}\n", Lock::new(&Secret(b"open sesame".to_vec()), b"salt".to_vec(), 10));
-        let first = nobodys(&line("printer")).unwrap();
-        assert_eq!(nobodys(&line("scanner")).unwrap(), first);
+        let first = nobodys(&line("printer"));
+        assert_eq!(nobodys(&line("scanner")), first);
         assert_ne!(logins.lock("nobody"), first);
         let beside = secret(&path);
         assert_eq!(fs::metadata(&beside).unwrap().mode() & 0o777, 0o600);
+        assert!(said.borrow().is_empty());
+        // One that others can read, or that is no secret, or that cannot be made, is not used. Logins
+        // work with one in memory, and the log says so.
         for mode in [0o640, 0o604] {
             fs::set_permissions(&beside, fs::Permissions::from_mode(mode)).unwrap();
-            assert!(nobodys(&line("printer")).is_err(), "{mode:o}");
+            assert_ne!(nobodys(&line("printer")), first, "{mode:o}");
         }
         fs::set_permissions(&beside, fs::Permissions::from_mode(0o600)).unwrap();
         fs::write(&beside, "short").unwrap();
-        assert!(nobodys(&line("printer")).is_err());
+        assert_ne!(nobodys(&line("printer")), nobodys(&line("printer")));
+        fs::remove_file(&beside).unwrap();
+        std::os::unix::fs::symlink(folder.join("no/folder"), &beside).unwrap();
+        assert_ne!(nobodys(&line("printer")), first);
+        let said = said.into_inner();
+        assert!(said.len() == 5 && said.iter().all(|why| why.contains("logins.secret: ")), "{said:?}");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Too many wrong logins at an address hold back who never came in from there, and nobody else.
+    #[test]
+    fn who_is_held_back() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let told = std::thread::spawn(move || {
+            let past = Past { held: true, names: vec!["printer".into()] };
+            let mut door = Door { logins: logins(), past, from: None };
+            let (lines, marks) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+            let done = serve(&mut far, &mut door, &|line| lines.borrow_mut().push(line.to_string()), &mut |good| {
+                marks.borrow_mut().push(good.map(String::from));
+            });
+            (done.is_ok(), lines.into_inner(), marks.into_inner())
+        });
+        let mut guard = std::mem::ManuallyDrop::new(Guard { link: near, pid: i32::MAX });
+        // The right password of another name does not help, and is no wrong login either.
+        for (way, said) in [(Way::Plain, &b"\0scanner\0open sesame"[..]), (Way::Login, b"scanner"), (Way::Scram, b"n,,n=scanner,r=abcdefgh")] {
+            guard.begin(way).unwrap();
+            assert_eq!(guard.answer(said).unwrap(), Answer::Held, "{way:?}");
+        }
+        guard.begin(Way::Plain).unwrap();
+        assert_eq!(guard.answer(b"\0printer\0open").unwrap(), Answer::No);
+        guard.begin(Way::Plain).unwrap();
+        assert_eq!(guard.answer(b"\0printer\0open sesame").unwrap(), Answer::Done("printer".into()));
+        let (fine, lines, marks) = told.join().unwrap();
+        assert_eq!((fine, marks, lines.len()), (true, vec![None, Some("printer".into())], 4));
+        assert!(lines[0].contains("user=UNKNOWN, reason=too many"), "{lines:?}");
     }
 
     /// Each wrong login is counted and told, and the third one is the last.
@@ -565,10 +656,10 @@ mod tests {
     fn three_wrong_logins() {
         let (near, mut far) = UnixStream::pair().unwrap();
         let told = std::thread::spawn(move || {
-            let mut door = Door { logins: logins(), from: None };
+            let mut door = Door { logins: logins(), past: Past::default(), from: None };
             let (lines, marks) = (RefCell::new(Vec::new()), RefCell::new(0));
             let done = serve(&mut far, &mut door, &|line| lines.borrow_mut().push(line.to_string()), &mut |good| {
-                assert!(!good);
+                assert!(good.is_none());
                 *marks.borrow_mut() += 1;
             });
             (done.is_ok(), lines.into_inner(), marks.into_inner())
@@ -593,10 +684,10 @@ mod tests {
     fn logins_that_are_broken_off() {
         let (near, mut far) = UnixStream::pair().unwrap();
         let told = std::thread::spawn(move || {
-            let mut door = Door { logins: logins(), from: None };
+            let mut door = Door { logins: logins(), past: Past::default(), from: None };
             let (lines, marks) = (RefCell::new(Vec::new()), RefCell::new(0));
             let done = serve(&mut far, &mut door, &|line| lines.borrow_mut().push(line.to_string()), &mut |good| {
-                assert!(!good);
+                assert!(good.is_none());
                 *marks.borrow_mut() += 1;
             });
             (done.is_ok(), lines.into_inner(), marks.into_inner())
@@ -610,8 +701,11 @@ mod tests {
         assert_eq!(guard.cancel().unwrap(), Answer::Damaged);
         guard.begin(Way::Scram).unwrap();
         assert!(matches!(guard.answer(b"n,,n=printer,r=abcdefgh").unwrap(), Answer::Ask(_)));
+        let start = Instant::now();
         guard.link.shutdown(std::net::Shutdown::Both).unwrap();
         let (fine, lines, marks) = told.join().unwrap();
+        // It takes as long as a refusal, and the connection stays until then.
+        assert!(start.elapsed() >= PAUSE);
         assert_eq!((fine, marks, lines.len()), (false, 2, 2));
         assert!(lines.iter().all(|line| line.contains("user=printer") && line.contains(BROKEN)), "{lines:?}");
     }

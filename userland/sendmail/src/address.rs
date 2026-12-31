@@ -212,61 +212,62 @@ impl Site {
             || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain))
     }
 
-    /// Whether this host has an alias or a mailbox for the name.
-    pub fn has(&self, name: &[u8]) -> Result<bool, Reply> {
-        let name = unquoted(name);
-        let key = name.to_ascii_lowercase();
-        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
-        let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
-        Ok([&key[..], &key[..detail]].iter().any(|key| aliases.contains_key(*key))
-            || mailbox(&name).is_some())
-    }
-
     /// Whether this host takes mail for an address, as far as it knows, after the tables had their
     /// say. The error is what the sender hears.
     pub fn takes(&self, address: &[u8]) -> Result<(), Reply> {
-        let led = self.tables.person(address, |name| self.is_own(name))?;
-        let address = led.as_deref().unwrap_or(address);
-        let address = address.strip_prefix(b"\\").unwrap_or(address);
-        let name = match self.local(address) {
-            Some(name) => name.to_vec(),
-            None => match self.tables.way(address)? {
-                Some(Way::Here(name)) => name,
-                _ => return Ok(()),
-            },
-        };
-        if self.has(&name)? {
-            Ok(())
-        } else {
-            Err(Reply::ours(550, "5.1.1 User unknown"))
+        match self.lead(address, &is_account)? {
+            Some(_) => Ok(()),
+            None => Err(Reply::ours(550, "5.1.1 User unknown")),
         }
     }
 
-    /// Whether two addresses are those of one recipient. A name of this host has no case, and each of
-    /// its domains means the same one, unless virtusertable has a line for one of the two.
-    pub fn same(&self, one: &[u8], other: &[u8]) -> bool {
-        let split = |address: &[u8]| address.iter().rposition(|&b| b == b'@').unwrap_or(address.len());
-        let ((name, domain), (other_name, other_domain)) = (one.split_at(split(one)), other.split_at(split(other)));
-        // Most are two people, which is seen at once.
-        let quoted = name.starts_with(b"\"") || other_name.starts_with(b"\"");
-        let (name, other_name) = match quoted {
-            true => (unquoted(name), unquoted(other_name)),
-            false if name.eq_ignore_ascii_case(other_name) => (name.to_vec(), other_name.to_vec()),
-            false => return false,
+    /// Where the delivery takes an address first, or none for a name that nobody here has. The error
+    /// is that of a table or of the aliases.
+    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Option<Lead>, Reply> {
+        let led = self.tables.person(address, |name| self.is_own(name))?;
+        let address = led.as_deref().unwrap_or(address);
+        // After a backslash the name means the mailbox.
+        let (last, address) = match address.strip_prefix(b"\\") {
+            Some(address) => (true, address),
+            None => (false, address),
         };
-        if !name.eq_ignore_ascii_case(&other_name) {
+        let name = match self.local(address) {
+            Some(name) => unquoted(name),
+            None => match self.tables.way(address)? {
+                Some(Way::Here(name)) => unquoted(&name),
+                _ => return Ok(Some(Lead::Away(self.plain(address)))),
+            },
+        };
+        if !last {
+            let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
+            if let Some((key, _)) = alias(aliases, &name, |_| true) {
+                return Ok(Some(Lead::Alias(key)));
+            }
+        }
+        Ok(mailbox(&name, exists).map(Lead::Account))
+    }
+
+    /// The name and the domain of an address, with this host's if it has none. A domain has no case.
+    fn plain(&self, address: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let at = address.iter().rposition(|&b| b == b'@');
+        let domain = at.map_or(&self.host[..], |at| &address[at + 1..]);
+        (unquoted(&address[..at.unwrap_or(address.len())]), domain.to_ascii_lowercase())
+    }
+
+    /// Whether two addresses are those of one recipient: they have the same name, but for capitals, and
+    /// the delivery takes both to the same alias, account, or address elsewhere.
+    pub fn same(&self, one: &[u8], other: &[u8]) -> bool {
+        self.same_among(one, other, &is_account)
+    }
+    fn same_among(&self, one: &[u8], other: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> bool {
+        let (plain, other_plain) = (self.plain(one), self.plain(other));
+        // Most are two people, which is seen at once.
+        if !plain.0.eq_ignore_ascii_case(&other_plain.0) {
             return false;
         }
-        let full = |domain: &[u8]| match domain {
-            b"" => [b"@", &self.host[..]].concat().to_ascii_lowercase(),
-            domain => domain.to_ascii_lowercase(),
-        };
-        let (domain, other_domain) = (full(domain), full(other_domain));
-        let local = self.local(one).is_some() && self.local(other).is_some();
-        if domain == other_domain {
-            return name == other_name || local || self.stands_for(one);
-        }
-        local && !self.stands_for(one) && !self.stands_for(other)
+        // One address has one way, also while nobody can say which.
+        plain == other_plain || matches!((self.lead(one, exists), self.lead(other, exists)),
+            (Ok(Some(lead)), Ok(Some(other))) if lead == other)
     }
 
     /// Whether virtusertable has a line for the address.
@@ -371,17 +372,12 @@ impl Site {
             }
         };
         let direct = how.direct || last || walk.source.plain;
-        let key = name.to_ascii_lowercase();
-        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
         // A name that its own alias leads back to means the mailbox.
-        let aliases = match &self.aliases {
-            Err(reply) if !direct => return Err(reply.clone()),
-            aliases => aliases.as_ref().ok(),
+        let known = match &self.aliases {
+            _ if direct => None,
+            Err(reply) => return Err(reply.clone()),
+            Ok(aliases) => alias(aliases, &name, |key| !walk.passed.iter().any(|p| p == key)),
         };
-        let known = [&key[..], &key[..detail]].into_iter().find_map(|key| {
-            let value = aliases?.get(key)?;
-            (!direct && !walk.passed.iter().any(|p| p == key)).then(|| (key.to_vec(), value))
-        });
         if let Some((key, value)) = known {
             walk.passed.push(key);
             let shown = String::from_utf8_lossy(&name).into_owned();
@@ -408,7 +404,7 @@ impl Site {
             return Ok(());
         }
         // Alice and alice are one person when they lead to one account.
-        let Some(account) = mailbox(&name) else {
+        let Some(account) = mailbox(&name, &is_account) else {
             let place = Err(Reply::ours(550, "5.1.1 User unknown"));
             walk.add(Recipient::new(self.qualify(&name), true), place, false);
             return Ok(());
@@ -673,9 +669,32 @@ impl Found {
     }
 }
 
+/// Where the delivery takes an address first.
+#[derive(Debug, PartialEq, Eq)]
+enum Lead {
+    /// The alias with this name.
+    Alias(Vec<u8>),
+    /// The account with this name.
+    Account(Vec<u8>),
+    /// Another host: the name there, and its domain.
+    Away((Vec<u8>, Vec<u8>)),
+}
+
+/// The alias that a name means, with its value: the name itself, or without what follows a plus
+/// sign, if that alias counts.
+fn alias<'a>(aliases: &'a Aliases, name: &[u8], counts: impl Fn(&[u8]) -> bool) -> Option<(Vec<u8>, &'a Vec<u8>)> {
+    let key = name.to_ascii_lowercase();
+    let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
+    let known = |key: &[u8]| aliases.get(key).filter(|_| counts(key)).map(|value| (key.to_vec(), value));
+    known(&key).or_else(|| known(&key[..detail]))
+}
+
+fn is_account(name: &[u8]) -> bool {
+    bu_sys::acl::user_id(name).is_some()
+}
 /// The account that a name means: the name itself, in small letters, or without what
 /// follows a plus sign.
-fn mailbox(name: &[u8]) -> Option<Vec<u8>> {
+fn mailbox(name: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let small = name.to_ascii_lowercase();
     let detail = name.iter().position(|&b| b == b'+');
     let names = [name, &small, &small[..detail.unwrap_or(small.len())]];
@@ -683,7 +702,7 @@ fn mailbox(name: &[u8]) -> Option<Vec<u8>> {
     let found = names
         .iter()
         .filter(plain)
-        .find(|n| bu_sys::acl::user_id(n).is_some());
+        .find(|n| exists(n));
     found.map(|n| n.to_vec())
 }
 
@@ -1030,6 +1049,61 @@ mod tests {
         ];
         let boxes = boxes.map(|(a, b)| (a.to_string(), b.to_string()));
         assert_eq!(resolve(&site, "all"), boxes);
+    }
+
+    /// Two addresses are one recipient only when their mail goes to one place.
+    #[test]
+    fn who_is_the_same_recipient() {
+        let mut site = site("staff: x@far.example\nlist+a: y@far.example\n");
+        let lines = "sales@here\tann\nAnn@virt.example\tbob\nzed@here\tzed@far.example\nraw@here\t\\staff\n";
+        let folder = std::env::temp_dir().join(format!("sendmail-same-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let mut set = Settings::default();
+        fs::write(folder.join("table"), lines).unwrap();
+        set.tables[1] = Some(crate::tables::Source::File(folder.join("table"), false));
+        set.hosts.names = vec![b"virt.example".to_vec()];
+        site.tables = Tables::read(&set);
+        fs::remove_dir_all(folder).unwrap();
+        let both = |name: &[u8]| [&b"Ann"[..], b"ann", b"bob", b"sales", b"staff"].contains(&name);
+        let same = |site: &Site, one: &str, other: &str| {
+            let same = site.same_among(one.as_bytes(), other.as_bytes(), &both);
+            assert_eq!(same, site.same_among(other.as_bytes(), one.as_bytes(), &both), "{one} {other}");
+            same
+        };
+        for (one, other, expected) in [
+            // Ann and ann are two accounts, and bob is one.
+            ("Ann@here", "ann@here", false),
+            ("ANN@here", "ann@here", true),
+            ("ANN@here", "Ann@here", false),
+            ("Bob@here", "bob@HERE.example", true),
+            ("\"bob\"@here", "bob", true),
+            ("Ann@here", "Ann@localhost", true),
+            ("Bob+x@here", "bob+X@here", true),
+            ("bob+x@here", "bob@here", false),
+            // An alias has no case, whoever else has the name.
+            ("Staff@here", "staff@localhost", true),
+            ("List+A@here", "list+a@here", true),
+            // A line of the table decides.
+            ("sales@here", "sales@localhost", false),
+            ("Sales@here", "sales@here", true),
+            ("Ann@virt.example", "Ann@here", false),
+            ("ann@virt.example", "Ann@virt.example", true),
+            ("zed@here", "zed@far.example", true),
+            // Another host decides itself what a name is there.
+            ("x@far.example", "x@FAR.example", true),
+            ("X@far.example", "x@far.example", false),
+            ("x@far.example", "x@here", false),
+            // Nobody has one of these names.
+            ("no@here", "No@here", false),
+            ("no@here", "no@here.example", false),
+            ("no@here", "no@HERE", true),
+        ] {
+            assert_eq!(same(&site, one, other), expected, "{one} {other}");
+        }
+        // After a backslash the alias does not count, as in the delivery.
+        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Some(Lead::Account(b"staff".to_vec())));
+        site.aliases = Err(Reply::ours(451, "4.3.0 no aliases"));
+        assert!(same(&site, "bob@here", "bob@HERE") && !same(&site, "Bob@here", "bob@here"));
     }
 
     /// Nobody of the alias gets the message, and all of it is tried again.
