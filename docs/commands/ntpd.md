@@ -7,7 +7,7 @@ Keep the system clock right with NTP servers, and give the time to others.
 Compared with **NTPsec 1.2.3**, the version in Debian 13, in 3 of its [6 test cases](../../userland/ntpd/suite).
 
 > [!NOTE]
-> **What's missing:** Reference clocks, such as a GPS receiver, and Network Time Security (NTS). [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Signals](#signals) · [Files](#files-1) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 
@@ -17,6 +17,13 @@ Show how far the clock is off from a server. Without the right to set it, nothin
 
 ```
 $ ntpd -gq -c /dev/null 192.0.2.1
+```
+
+Ask a server with NTS, and read a GPS receiver on USB:
+
+```
+server time.example.com nts iburst
+refclock nmea unit 0 path /dev/ttyACM0 baud 9600 time2 0.15
 ```
 
 A file for a host that gives the time to its network:
@@ -115,7 +122,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   Run as this user, who keeps the right to set the clock and to listen on port 123. Linux and Breenix have such a right. The log, the file of `-p`, and the statistics are then not written through a symbolic link, because this user could have made it.
 
 - **`-U`**, **`--updateinterval SECONDS`**\
-  No effect: ntpd finds new addresses of this host within 5 seconds. The original hears of them from the kernel, whatever this option says.
+  No effect: ntpd finds new addresses of this host within 5 seconds.
 
 - **`-w`**, **`--wait-sync SECONDS`**\
   Go to the background, but exit only when ntpd follows a server. A jump is over then. A slow correction is not, and may not have begun: with `-x`, the clock can still be off by up to 600 seconds. With `disable ntp`, nothing corrects it. After SECONDS, exit with an error and leave the daemon running. It cannot be used with `-n` or `-q`.
@@ -181,7 +188,102 @@ Words after the name:
 - **`bias SECONDS`**, **`port N`**, **`version N`**\
   Add SECONDS to its time, ask another port than 123, or speak an older version of the protocol. `port` is an addition of ours.
 
+- **`nts`**\
+  Get keys from HOST with Network Time Security (NTS, RFC 8915) and take only answers that have them. HOST is then the server that gives the keys, and HOST:PORT names another port than 4460. The server for the time can be another one, which HOST names. Its certificate has to be good for HOST. For a pool, HOST is asked for one server after the other.
+
+- **`ca FILE`**, **`aead NAME`**, **`noval`**\
+  Words for `nts`: check the certificate with those in FILE instead of the ones of this system, ask for the cipher `AES_SIV_CMAC_256`, `AES_SIV_CMAC_384`, or `AES_SIV_CMAC_512`, or take any certificate, which is for tests alone.
+
 When the file and the command line name no server, ntpd uses those that DHCP offered (option 42), which Linux and Breenix list in `/proc/net/pnp`. This is an addition of ours.
+
+### Network Time Security
+
+A line that starts with `nts` has one or more of these words. What is wrong with it stops the start.
+
+- **`enable`**, **`disable`**\
+  Give keys to others on port 4460, and answer those who have them. It needs `cert` and `key`. The `restrict` lines are about port 123, so a firewall has to close this one to whom it should not serve.
+
+- **`cert FILE`**, **`key FILE`**\
+  The certificate chain and its private key in the format PEM. They are `/etc/ntpsec/cert-chain.pem` and `/etc/ntpsec/key.pem` without these words. SIGHUP and each hour read them again.
+
+- **`cookie FILE`**\
+  Where the keys of the cookies are kept, which is `/var/lib/ntpsec/nts-keys`. A new one is made each day.
+
+- **`ca FILE`**, **`aead NAME`**\
+  As the words of a server line, for all servers without words of their own. ntpq can change these two while ntpd runs.
+
+- **`tlsciphersuites LIST`**, **`tlsecdhcurves LIST`**\
+  The ciphers and the groups to offer and to take, with colons between them.
+
+- **`mintls VERSION`**, **`maxtls VERSION`**\
+  Only TLS1.3 is there, as RFC 8915 asks for.
+
+When a server does not give keys, ntpd asks again after 10 seconds, and then after longer and longer times, up to five days. The commands nts and ntsinfo of ntpq show how it goes.
+
+### Reference clocks
+
+- **`refclock DRIVER [unit N] [word]...`**\
+  Read the time from a clock that is connected to this host. DRIVER is one of the list below, and N, from 0 to 255, tells several clocks of one kind apart. ntpq shows it as DRIVER(N). The older form is `server` `127.127.TYPE.N` with the number of the driver. `prefer, noselect, true, bias, minpoll,` and `maxpoll` are as for a server, and both intervals are 6 without them.
+
+- **`fudge 127.127.TYPE.N [word]...`**\
+  More words for this clock: flag1 to flag4, time1, time2, stratum, and refid.
+
+- **`unpeer refclock DRIVER [unit N]`**\
+  Do not read it any more.
+
+Words after the driver:
+
+- **`path FILE`**, **`ppspath FILE`**, **`baud N`**\
+  The device of the clock, the one that notes its pulses, and the speed of the port, where they are not those of the list.
+
+- **`subtype N`**, **`mode N`**\
+  The receiver, or what the driver says a number stands for.
+
+- **`time1 SECONDS`**, **`time2 SECONDS`**\
+  What to add to its time. `g` after the number adds 1024 weeks, and `G` 8192 weeks, for a GPS receiver whose weeks began again. ntpd itself does so when a receiver names a date before December 2026.
+
+- **`stratum N`**, **`refid TEXT`**\
+  How good it is, from 0 to 15, and the one to four characters by which others know it.
+
+- **`flag1`**, **`flag2`**, **`flag3`**, **`flag4 0 | 1`**\
+  Switches of the driver.
+
+The drivers, their numbers, and their devices, where U is the unit:
+
+- **`local (1)`**\
+  The clock of this host itself, at stratum 5. It counts only when nothing else is there, so that a network without another source stays together.
+
+- **`spectracom (4)`**, **`/dev/spectracomU`**\
+  Spectracom's receivers with the formats 0 and 2, at 9600 baud. With flag1, pulses of `/dev/ppsU` count.
+
+- **`generic (8)`**, **`/dev/refclock-U`**\
+  Receivers of DCF77, MSF, and GPS, by their subtype: 0 to 2 and 22 are Meinberg's for DCF77, with 22 for one that is right from its start, 3 is the ELV DCF7000, 4 the WS/DCF, 5, 6, 8, 14, 16, and 19 to 21 are receivers that give the bare pulses of DCF77, with 14 and 20 powered by DTR and 16 and 21 by RTS, 7, 18, and 23 are Meinberg's for GPS, 9 and 10 are Trimble's with TAIP and TSIP, 12 is the HOPF 6021, 13 the Computime, and 15 the WHARTON 400A. time1 has the usual delay of each. 128 more takes pulses from `/dev/refclockpps-U`. One that loses its signal is used for 30 minutes more, or for time2 seconds with flag1.
+
+- **`arbiter (11)`**, **`/dev/gpsU`**\
+  The Arbiter 1088A and 1088B, at 9600 baud. With flag4, clockstats can have the place too.
+
+- **`nmea (20)`**, **`/dev/gpsU`**\
+  GPS receivers that write NMEA 0183: the sentences RMC, GGA, GLL, ZDA, PGRMF, and ZDG. The mode is a sum: 1 for RMC, 2 for GGA, 4 for GLL, 8 for ZDA and ZDG, 256 for PGRMF, 16 to 80 for 9600, 19200, 38400, 57600, and 115200 baud instead of 4800, and 65536 for counters in clockstats. With flag1, pulses of `/dev/gpsppsU` count, and flag2 takes their falling edge. time1 is for the pulses, and time2 for the sentences. flag4 hides the place.
+
+- **`pps (22)`**, **`/dev/ppsU`**\
+  Pulses that begin each second. They do not say which one, so they count when a server with the word `prefer` is followed and off by less than 0.4 seconds, or when the pps line has that word itself. flag2 takes the falling edge.
+
+- **`hpgps (26)`**, **`/dev/hpgpsU`**\
+  The HP 58503A at 9600 baud, and with subtype 1 the Z3801A at 19200 baud.
+
+- **`shm (28)`**\
+  What another program, such as gpsd, writes to the shared memory with the key 0x4e545030 + U. Only the superuser can write to those of the units 0 and 1, and all users to the others and to one of mode 1. With flag1, a difference of more than time2 seconds, or 4 hours, is not believed. flag4 writes counters to clockstats.
+
+- **`trimble (29)`**, **`/dev/trimbleU`**\
+  Trimble's receivers with TSIP, by their subtype: 0 Palisade, 1 Praecis, 2 Thunderbolt, 3 Acutime, 5 Resolution SMT, 6 ACE III, and 7 Copernicus II. The first two and the Acutime are asked with a pulse of RTS, or of the data line with flag3. time2 is for how many seconds a Thunderbolt without satellites is used.
+
+- **`jjy (40)`**, **`/dev/jjyU`**\
+  Receivers of the Japanese JJY, by their subtype: 1 Tristate TS-JJY01, 2 C-DEX JST2000, 3 Echo Keisokuki LT-2000, 4 Citizen JJY-200, 5 Tristate TS-GPSclock-01, and 6 Seiko TDC-300. With flag1, 1 and 5 write their state to clockstats.
+
+- **`zyfer (42)`**, **`/dev/zyferU`**\
+  The Zyfer GPStarplus at 9600 baud.
+
+A device that is not there, or that is pulled out, is tried again every 5 seconds. The command clockvar of ntpq shows what a clock said last.
 
 ### Files
 
@@ -195,7 +297,7 @@ When the file and the command line name no server, ntpd uses those that DHCP off
   As the options `-l`, `-p`, `-s`, and `-k`.
 
 - **`statistics KIND...`**\
-  Write loopstats, peerstats, rawstats, sysstats, or protostats to the `statsdir`. clockstats stays empty: it is of reference clocks.
+  Write loopstats, peerstats, rawstats, sysstats, protostats, clockstats, ntsstats, or ntskestats to the `statsdir`. clockstats has what reference clocks said, and ntsstats and ntskestats have the hourly counts of packets and of talks about keys with NTS.
 
 - **`filegen KIND [file NAME] [type TYPE] [link | nolink] [enable | disable]`**\
   When to start a new file: none, pid, day, week, month, year, or age.
@@ -265,7 +367,7 @@ A line of the file of keys has a number from 1 to 65535, a type, and the key: up
   `step`, `stepback`, and `stepfwd` are the difference from which on the clock jumps, and 0 is never. `stepout` is how long it has to last, `panic` the difference that ends ntpd, with 0 for none, `freq` the rate at the start, and `allan` the poll interval from which on the rate counts more than the time.
 
 - **`enable`**, **`disable`**\
-  `ntp` sets the clock, `monitor` keeps the list of hosts, and `stats` writes statistics. `auth` and `kernel` have no effect here: only the servers that you name are followed, and ntpd itself controls the clock.
+  `ntp` sets the clock, `monitor` keeps the list of hosts, and `stats` writes statistics. `calibrate` slowly moves time1 of the reference clocks until they agree with the server that is followed. `auth` and `kernel` have no effect here: only the servers that you name are followed, and ntpd itself controls the clock.
 
 - **`setvar`**, **`dscp`**, **`rlimit filenum`**, **`reset`**\
   A variable for ntpq, the class of the packets that are sent, the number of open files, and counters to set to 0. `rlimit memlock` and `rlimit stacksize` are ignored with a message.
@@ -274,7 +376,7 @@ These words are of older versions and have no effect, as in the original: autoke
 
 ## Signals
 
-SIGHUP opens the log and the statistics again and reads the leapfile. SIGINT, SIGQUIT, and SIGTERM end ntpd.
+SIGHUP opens the log and the statistics again and reads the leapfile and the certificate of `nts cert`. SIGINT, SIGQUIT, and SIGTERM end ntpd.
 
 ## Files
 
@@ -286,19 +388,19 @@ SIGHUP opens the log and the statistics again and reads the leapfile. SIGINT, SI
 
 ## Limits
 
-Reference clocks, such as a GPS receiver, are not supported: refclock, fudge, phone, servers with the address 127.127.x.y, enable calibrate, and these words of a server line: mode, path, ppspath, baud, flag1 to flag4, time1, time2, stratum, refid, holdover, and subtype. The original takes those words for other servers too. Neither is Network Time Security (NTS, RFC 8915): nts, ca, aead, noval, ntsstats, and ntskestats. Without it or a symmetric key, whoever controls the network can give a wrong time.
+Without NTS or a symmetric key, whoever controls the network can give a wrong time.
+
+Clocks that are called by telephone are not supported: phone, and the subtypes from 100 on of the driver jjy. Neither are the Radiocode RCC 8000, the VARITEXT, and the SEL 240x, which are the subtypes 11, 17, and 24 of the driver generic. The words of a refclock line, such as path and flag1, are refused for other servers. Pulses do not go to the kernel, so flag3 of pps and nmea has no effect. Linux notes them with the driver `pps_ldisc` or pps-gpio, and macOS and Breenix have no such devices.
 
 Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, tinker tick, and the option `--assert`. Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
 
-The original goes on without protection when it cannot read a restrict or interface line, a file, or the number of a key, or find the host that a restrict line names. ntpd does not start then. The original also believes servers without a key when `restrict source notrust` asks for one, and ntpd does not. A key of over 20 characters that is not base 16 is not used.
+ntpd does not start when it cannot read a restrict or interface line, a file, or the number of a key, or find the host that a restrict line names. With `restrict source notrust`, it believes no server without a key. A key of over 20 characters that is not base 16 is not used.
 
-The original locks itself into memory, so that it answers in time when memory is short. ntpd does not, and can be swapped out.
+ntpd does not lock itself into memory, so it can be swapped out.
 
 ntpq cannot read the variable headway of a server.
 
-The original asks all servers that the name of a pool stands for at first, even when they are more than `maxclock`.
-
-With `-q`, the original waits forever for servers that answer but have no time to give, and says that it set the clock when it could not.
+Of the servers that the name of a pool stands for, no more than `maxclock` are asked, also at first. With `-q`, ntpd ends when the servers that answer have no time to give.
 
 `-u` and `-i` are refused on macOS and FreeBSD, where only the superuser may set the clock. On macOS without the superuser, ntpd listens on all addresses at once, and `interface` lines do not close any. The correction for a leap second comes after it there: macOS has no way to announce one.
 
@@ -306,7 +408,7 @@ The configuration can be up to 64 KiB, and files can be included up to five leve
 
 ## References
 
-RFC 5905 (NTP version 4), RFC 9327 (control messages for ntpq), RFC 8573 (keys with AES-CMAC), RFC 7822, and RFC 8633.
+RFC 5905 (NTP version 4), RFC 9327 (control messages for ntpq), RFC 8573 (keys with AES-CMAC), RFC 7822, RFC 8633, RFC 8915 (NTS), RFC 2783 (pulses), and NMEA 0183.
 
 ## Related
 

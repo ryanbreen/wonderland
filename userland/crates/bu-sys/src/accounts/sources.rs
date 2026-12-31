@@ -1090,7 +1090,7 @@ mod tests {
     fn groups_of_a_source_that_is_down() {
         let lab = Lab::new("groups");
         let asked = |source: &str, name: &[u8]| {
-            let (ids, unasked) = others(source, name);
+            let (ids, unasked) = groups(source, name);
             (ids, unasked.is_some())
         };
         lab.answers("'sss initgroups b') echo b 5 6; exit;; 'sss initgroups c') echo c; exit;;");
@@ -1219,7 +1219,7 @@ mod tests {
         };
         let none = "nothing answers for the source 'sss' of /etc/nsswitch.conf";
         assert_eq!(ask(4243), (vec![], Some(none.into())));
-        assert!(others("sss", b"b").1.is_some());
+        assert!(groups("sss", b"b").1.is_some());
         let socket = folder.join("io.systemd.NameServiceSwitch");
         let listener = UnixListener::bind(&socket).unwrap();
         std::thread::spawn(|| serve(listener));

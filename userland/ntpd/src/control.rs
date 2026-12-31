@@ -1,6 +1,7 @@
 //! Answers to ntpq: the control messages of RFC 9327.
 use crate::{
     access::{self, words},
+    clocks::Unit,
     config::{self, Command, Fault},
     daemon::{Daemon, NOWHERE},
     discipline::Clock,
@@ -95,6 +96,43 @@ const PEER: [&str; 30] = [
     "filtdisp", "flash", "srchost", "ntscookies",
 ];
 
+const CLOCK: [&str; 13] = [
+    "name", "timecode", "poll", "noreply", "badformat", "baddata", "fudgetime1", "fudgetime2",
+    "stratum", "refid", "flags", "device", "clock_var_list",
+];
+/// Whether a plain request lists it: a correction only when there is one.
+fn is_said(unit: &Unit, name: &str) -> bool {
+    match name {
+        "fudgetime1" => unit.device.first() != 0.0,
+        "fudgetime2" => unit.device.fudge.second.is_some(),
+        name => name != "clock_var_list",
+    }
+}
+/// NAME=VALUE for a variable of a reference clock.
+fn clock_variable(unit: &Unit, name: &str) -> Option<String> {
+    let device = &unit.device;
+    let value = match name {
+        "name" => format!("\"{}\"", device.name()),
+        "timecode" => format!("\"{}\"", unit.timecode()),
+        "poll" => unit.polls.to_string(),
+        "noreply" => unit.silent.to_string(),
+        "badformat" => unit.format.to_string(),
+        "baddata" => unit.data.to_string(),
+        "fudgetime1" => format!("{:.3}", device.first() * 1000.0),
+        "fudgetime2" => format!("{:.3}", device.fudge.second.unwrap_or(0.0) * 1000.0),
+        "stratum" => device.stratum().to_string(),
+        "refid" => refid(device.refid(), device.stratum()),
+        "flags" => {
+            let bits = (1..=4).map(|n| u8::from(device.fudge.flag(n)) << (n - 1));
+            bits.sum::<u8>().to_string()
+        }
+        "device" => format!("\"{}\"", device.text()),
+        "clock_var_list" => format!("\"{}\"", CLOCK.join(",")),
+        _ => return None,
+    };
+    Some(format!("{name}={value}"))
+}
+
 impl<C: Clock> Daemon<C> {
     /// The packets that answer a request. None at all is the answer to one
     /// that could make this host flood another.
@@ -118,14 +156,16 @@ impl<C: Clock> Daemon<C> {
 
         let mut status = match association {
             0 => self.status(),
-            _ => self.peers.iter().find(|p| p.id == association).map_or(0, Peer::status),
+            _ => self.peers.iter().find(|p| p.id == association).map_or(0, |p| match &p.clock {
+                Some(unit) if operation == 4 => unit.status(),
+                _ => p.status(),
+            }),
         };
         let answer = match operation {
             1 | 2 if association != 0 => self.read_peer(association, &data),
             1 => Ok(self.associations()),
             2 => self.read_system(&data),
-            // Reference clocks have variables here, and there are none.
-            4 => Err(Wrong::Association),
+            4 => self.read_clock_variables(association, &data),
             8 | 11 if !trusted => Err(Wrong::Denied),
             8 if flags & access::NOMODIFY != 0 => Err(Wrong::Denied),
             8 => Ok(self.configure(from.ip(), &data)),
@@ -408,6 +448,23 @@ impl<C: Clock> Daemon<C> {
         }
         Ok(list.end())
     }
+    /// The variables of a reference clock: the first one without a number.
+    fn read_clock_variables(&self, id: u16, data: &[u8]) -> Result<Vec<u8>, Wrong> {
+        let mut clocks = self.peers.iter().filter(|p| id == 0 || p.id == id);
+        let unit = clocks.find_map(|p| p.clock.as_ref()).ok_or(Wrong::Association)?;
+        let mut list = List::default();
+        let mut any = false;
+        for (name, _) in items(data) {
+            any = true;
+            list.add(&clock_variable(unit, &name).ok_or(Wrong::Variable)?);
+        }
+        if !any {
+            for name in CLOCK.iter().filter(|name| is_said(unit, name)) {
+                list.add(&clock_variable(unit, name).unwrap_or_default());
+            }
+        }
+        Ok(list.end())
+    }
     /// NAME=VALUE for a variable of a server.
     fn peer_variable(&self, peer: &Peer, name: &str) -> Option<String> {
         let now = self.now();
@@ -424,6 +481,9 @@ impl<C: Clock> Daemon<C> {
             "srcadr" => {
                 let own = peer.address.map(|a| a.ip());
                 own.or_else(|| bu_inet::parse_ip(&peer.source.host)).unwrap_or(NOWHERE).to_string()
+            }
+            "srchost" if peer.clock.is_some() => {
+                peer.clock.as_ref().map_or(String::new(), |unit| format!("\"{}\"", unit.device.label()))
             }
             "srcport" => peer.address.map_or(peer.source.port, |a| a.port()).to_string(),
             "dstadr" => peer.local.map_or(NOWHERE, |a| a.ip()).to_string(),

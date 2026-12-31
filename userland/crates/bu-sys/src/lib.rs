@@ -81,6 +81,7 @@ mod sysctl;
 #[cfg(target_os = "freebsd")]
 pub use sysctl::{network_counters, route_table};
 pub mod sysinfo;
+pub mod timing;
 pub mod trace;
 pub mod tracer;
 pub mod tunnel;

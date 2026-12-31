@@ -115,7 +115,9 @@ impl Siv {
 #[test]
 fn siv_of_rfc_5297() {
     let bytes = crate::bytes;
-    let aes = Siv::new(&bytes("fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"));
+    let aes = Siv::new(&bytes(
+        "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+    ));
     let aad = bytes("101112131415161718191a1b1c1d1e1f2021222324252627");
     let text = bytes("112233445566778899aabbccddee");
     let sealed = aes.seal(&[&aad], &text);
@@ -123,7 +125,9 @@ fn siv_of_rfc_5297() {
     assert_eq!(sealed, bytes(want));
     assert_eq!(aes.open(&[&aad], &sealed), Some(text));
 
-    let aes = Siv::new(&bytes("7f7e7d7c7b7a79787776757473727170404142434445464748494a4b4c4d4e4f"));
+    let aes = Siv::new(&bytes(
+        "7f7e7d7c7b7a79787776757473727170404142434445464748494a4b4c4d4e4f",
+    ));
     let first = bytes(concat!(
         "00112233445566778899aabbccddeeffdeaddadadeaddadaffeeddccbbaa9988",
         "7766554433221100",

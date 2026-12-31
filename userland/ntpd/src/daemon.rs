@@ -1,6 +1,7 @@
 //! The daemon: it asks its servers, keeps the clock, and answers others.
 use crate::{
     access::{self, Access, Rate, Recent},
+    clocks::{Fudge, Kind, Unit},
     config::{self, Command, Counters, Number, Secure, Source, Statistic, Switch, Target},
     discipline::{Action, Clock, Limits, Loop, State},
     ke::{self, Gain, Giver, Question},
@@ -173,6 +174,9 @@ pub(super) struct Daemon<C> {
     /// `enable monitor`, and `disable ntp`, which leaves the clock alone.
     pub monitor: bool,
     discipline: bool,
+    /// `enable calibrate`, and the fudge lines so far.
+    calibrate: bool,
+    fudges: Vec<(Kind, u8, Fudge)>,
     /// Options chose the interfaces, so the lines of the file do not.
     pub interfaces_set: bool,
     /// Set the clock once and end.
@@ -252,6 +256,8 @@ impl<C: Clock> Daemon<C> {
             variables: Vec::new(),
             monitor: true,
             discipline: true,
+            calibrate: false,
+            fudges: Vec::new(),
             interfaces_set: false,
             quit: false,
             dhcp: false,
@@ -305,6 +311,14 @@ impl<C: Clock> Daemon<C> {
     pub fn apply(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::Source(source) => return self.mobilize(source, None, true),
+            Command::Fudge(kind, unit, fudge) => {
+                let is_it = |p: &&mut Unit| p.device.kind == kind && p.device.unit == unit;
+                let clock = self.peers.iter_mut().filter_map(|p| p.clock.as_mut()).find(is_it);
+                if let Some(clock) = clock {
+                    clock.device.fudge.add(&fudge);
+                }
+                self.fudges.push((kind, unit, fudge));
+            }
             Command::Unpeer(host) => {
                 let id = std::str::from_utf8(&host).ok().and_then(|h| h.parse::<u16>().ok());
                 let address = bu_inet::parse_ip(&host);
@@ -381,6 +395,7 @@ impl<C: Clock> Daemon<C> {
                 self.variables.push((name, value, default));
             }
             Command::Switch(switch, on) => match switch {
+                Switch::Calibrate => self.calibrate = on,
                 Switch::Monitor => self.monitor = on,
                 Switch::Ntp => self.discipline = on,
                 Switch::Stats => self.stats.on = on,
@@ -488,10 +503,15 @@ impl<C: Clock> Daemon<C> {
     /// name is looked up first.
     fn mobilize(
         &mut self,
-        source: Source,
+        mut source: Source,
         address: Option<SocketAddr>,
         configured: bool,
     ) -> Result<(), String> {
+        if let Some(device) = &mut source.clock {
+            let own = |(kind, unit, _): &&(Kind, u8, Fudge)| (*kind, *unit) == (device.kind, device.unit);
+            let lines: Vec<_> = self.fudges.iter().filter(own).map(|(.., fudge)| fudge.clone()).collect();
+            lines.iter().for_each(|fudge| device.fudge.add(fudge));
+        }
         let name = String::from_utf8_lossy(&source.host).into_owned();
         // With Network Time Security, the line names the host that gives keys.
         let plain = !source.pool && source.nts.is_none();
@@ -517,8 +537,13 @@ impl<C: Clock> Daemon<C> {
             if !config::unicast(address.ip()) {
                 return Err(format!("{name}: not an address of one host, ignored"));
             }
-            self.access.admit(address.ip());
+            if source.clock.is_none() {
+                self.access.admit(address.ip());
+            }
         }
+        let clock = source.clock.clone().map(Unit::open);
+        let (clock, faults) = clock.map_or((None, Vec::new()), |(unit, faults)| (Some(unit), faults));
+        faults.iter().for_each(|fault| self.log.error(fault));
         let key = source.key;
         if key != 0 && !self.keys.usable(key) {
             let what = if self.keys.has(key) { "not trusted" } else { "not found" };
@@ -531,6 +556,10 @@ impl<C: Clock> Daemon<C> {
         self.next_id = self.next_id.wrapping_add(1);
         peer.source.iburst |= self.quit;
         peer.address = address;
+        if clock.is_some() {
+            peer.local = Some(SocketAddr::new([127, 0, 0, 1].into(), 123));
+        }
+        peer.clock = clock;
         peer.note(Event::Mobilize);
         self.peers.push(peer);
         self.report(self.peers.len() - 1);
@@ -781,6 +810,9 @@ impl<C: Clock> Daemon<C> {
 
     /// Send one request, or look a name up. True ends the daemon.
     fn ask(&mut self, index: usize) -> io::Result<bool> {
+        if self.peers[index].clock.is_some() {
+            return self.read_clock(index);
+        }
         if self.peers[index].source.nts.is_some() && !self.peers[index].denied && !self.agree(index) {
             // The servers of a pool do not get new keys: the pool gives
             // another one.
@@ -830,6 +862,52 @@ impl<C: Clock> Daemon<C> {
             return self.consider();
         }
         Ok(false)
+    }
+
+    /// Take what a reference clock said since the last time.
+    fn hear(&mut self, index: usize) {
+        let tai = self.leaps.tai(unix());
+        let Some(unit) = &mut self.peers[index].clock else { return };
+        let (label, news) = (unit.device.label(), unit.hear(tai));
+        news.log.iter().for_each(|text| self.log.error(text));
+        for text in news.said {
+            self.write(Statistic::Clock, &format!("{label} {text}"));
+        }
+    }
+    /// The poll of a reference clock. True ends the daemon.
+    fn read_clock(&mut self, index: usize) -> io::Result<bool> {
+        self.hear(index);
+        let (now, constant, own) = (self.now(), self.control.constant, self.precision);
+        let ahead = self.system.peer.filter(|id| *id != self.peers[index].id);
+        let better = ahead.filter(|_| self.calibrate).map(|_| self.system.offset);
+        let peer = &mut self.peers[index];
+        if !peer.is_due(now) {
+            peer.next = now + 1.0;
+            return Ok(false);
+        }
+        let Some(unit) = &mut peer.clock else { return Ok(false) };
+        let before = unit.event;
+        let (measured, line) = unit.gather();
+        let label = unit.device.label();
+        if unit.event != before {
+            let text = format!("{label} {:04x} {:02x} {}", unit.status(), 0x80 | unit.event, unit.state());
+            self.log.kind(config::PEER_EVENTS, "REFCLOCK", &text);
+        }
+        if let (Some(new), Some(better)) = (measured, better) {
+            // Slowly, so that what is random in either does not get into it.
+            let first = unit.device.first() + (better - new.offset) / 32.0;
+            unit.device.fudge.first = Some(first);
+        }
+        let fresh = peer.read(measured, now, constant, own);
+        let lost = peer.reach == 0 && self.system.peer == Some(peer.id);
+        if let Some(line) = line {
+            self.write(Statistic::Clock, &format!("{label}{line}"));
+        }
+        self.report(index);
+        if fresh {
+            return self.sampled(index);
+        }
+        if lost { self.consider() } else { Ok(false) }
     }
 
     /// Whether as many servers are asked as `tos maxclock` allows. A pool line
@@ -1209,7 +1287,7 @@ impl<C: Clock> Daemon<C> {
     ) -> io::Result<bool> {
         let from = arrival.from;
         let index = self.peers.iter().position(|p| {
-            p.address.is_some_and(|a| a.ip() == from.ip() && a.port() == from.port())
+            p.clock.is_none() && p.address.is_some_and(|a| a.ip() == from.ip() && a.port() == from.port())
         });
         let Some(index) = index else {
             self.served.declined += 1;
@@ -1266,9 +1344,14 @@ impl<C: Clock> Daemon<C> {
             // The certainty of a server grows with each answer.
             return self.consider();
         }
+        self.sampled(index)
+    }
+    /// A source has a new sample.
+    fn sampled(&mut self, index: usize) -> io::Result<bool> {
+        let peer = &self.peers[index];
         let text = format!(
             "{} {:04x} {:.9} {:.9} {:.9} {:.9}",
-            name_of(peer),
+            peer.clock.as_ref().map_or_else(|| name_of(peer), |unit| unit.device.label()),
             peer.status(),
             peer.offset,
             peer.delay,
@@ -1385,7 +1468,11 @@ impl<C: Clock> Daemon<C> {
         let peer = &self.peers[index];
         let address = peer.address.map_or([127, 0, 0, 1].into(), |a| a.ip());
         self.system.stratum = (peer.last.stratum + 1).min(16);
-        self.system.refid = system::identifier(address);
+        // A source without a server above it is known by its letters.
+        self.system.refid = match (&peer.clock, peer.last.stratum) {
+            (Some(_), 0) => peer.last.refid,
+            _ => system::identifier(address),
+        };
         self.system.root_delay = peer.last.root_delay + peer.delay;
         let age = PHI * (now - peer.updated).max(0.0);
         let own = (peer.dispersion + age + self.system.offset.abs() + self.system.jitter)
@@ -1453,6 +1540,9 @@ impl<C: Clock> Daemon<C> {
             if self.peers[index].address.is_some() && !self.peers[index].denied {
                 let why = if self.peers[index].heard.is_some() { b"STEP" } else { b"INIT" };
                 self.peers[index].restart(now, why);
+                if let Some(unit) = &mut self.peers[index].clock {
+                    unit.forget();
+                }
             }
         }
         self.system = System {
@@ -1497,6 +1587,7 @@ impl<C: Clock> Daemon<C> {
         let now = self.now();
         let passed = now - std::mem::replace(&mut self.last_tick, now);
         self.ticks += 1;
+        (0..self.peers.len()).for_each(|index| self.hear(index));
         self.stats.age = now as u64;
         if self.discipline && !self.quit && self.control.state != State::Unset {
             let part = self.control.tick(now, passed);

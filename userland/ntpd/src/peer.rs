@@ -2,6 +2,7 @@
 //! RFC 5905 (sections 8 to 10 and 13). Times called `now` are seconds of the
 //! daemon's own clock, which nothing sets.
 use crate::{
+    clocks::{Kind, Measured, Unit},
     config::Source,
     nts::Session,
     packet::{Packet, CLIENT, SERVER},
@@ -152,6 +153,8 @@ pub(super) struct Peer {
     pub asking: bool,
     pub attempts: u32,
     pub retry: f64,
+    /// A reference clock, which is read here.
+    pub clock: Option<Unit>,
 }
 
 /// The first wait between two questions for keys, how much each one is longer
@@ -203,6 +206,7 @@ impl Peer {
             asking: false,
             attempts: 0,
             retry: f64::NEG_INFINITY,
+            clock: None,
         }
         .cleared()
     }
@@ -220,7 +224,7 @@ impl Peer {
         self.request = None;
         (self.reach, self.unreach, self.burst, self.selection) = (0, 0, 0, 0);
         self.hpoll = self.least;
-        self.started = false;
+        (self.started, self.reached) = (false, now);
         self.next = now;
         self.note(Event::Restart);
     }
@@ -286,6 +290,51 @@ impl Peer {
             transmit: cookie,
             ..Packet::default()
         })
+    }
+    /// Whether a reference clock said something since the last time, or had
+    /// its first interval for that.
+    pub fn is_due(&self, now: f64) -> bool {
+        let ready = self.clock.as_ref().is_none_or(Unit::is_ready);
+        self.started || ready || now - self.reached >= exp2(self.hpoll)
+    }
+    /// The same as a request and its answer for a reference clock. True means
+    /// that there is a new sample.
+    pub fn read(&mut self, measured: Option<Measured>, now: f64, constant: i8, own: i8) -> bool {
+        self.source.iburst = true;
+        self.poll(now, constant, Stamp(0), 0.0);
+        self.request = None;
+        let (Some(new), Some(unit)) = (measured, &self.clock) else { return false };
+        let precision = unit.precision().unwrap_or(own);
+        self.counts.received += 1;
+        self.flash = 0;
+        self.last = Packet {
+            leap: new.leap,
+            version: self.source.version,
+            mode: SERVER,
+            stratum: unit.device.stratum(),
+            poll: self.hpoll,
+            precision,
+            refid: unit.device.refid(),
+            reference: Stamp::now(),
+            // Nobody corrects this host then, so it is not sure of its time.
+            root_dispersion: if unit.device.kind == Kind::Local { 0.01 } else { 0.0 },
+            ..Packet::default()
+        };
+        self.received = self.last.reference;
+        self.heard = Some(now);
+        self.authentic = false;
+        if self.reach == 0 {
+            self.reached = now;
+            self.note(Event::Reachable);
+        }
+        self.reach |= 1;
+        let sample = Sample {
+            offset: new.offset + self.source.bias,
+            delay: 0.0,
+            dispersion: exp2(precision) + new.jitter,
+            at: now,
+        };
+        self.shift(sample, now, exp2(own))
     }
     /// The request is sealed now and leaves, which is later than it was made.
     pub fn leave(&mut self, now: f64) {

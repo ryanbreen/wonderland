@@ -6,7 +6,7 @@
 //! instead, since the user would have less than the file asks for: one with a
 //! word that this program knows and does not have, and a broken line about
 //! access, interfaces, or keys. So does a file that cannot be read.
-use crate::access;
+use crate::{access, clocks::{self, Device, Fudge, Kind}};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -40,6 +40,8 @@ pub(super) struct Source {
     pub bias: f64,
     /// How Network Time Security protects what this server says.
     pub nts: Option<Security>,
+    /// A reference clock, which is read here and is no server.
+    pub clock: Option<Device>,
 }
 /// Where the keys for a server come from, and what is asked of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +83,7 @@ impl Source {
             key: 0,
             bias: 0.0,
             nts: None,
+            clock: None,
         }
     }
 }
@@ -113,7 +116,7 @@ pub(super) enum Statistic {
     Raw,
     System,
     Protocol,
-    /// Of reference clocks, so nothing here writes to it.
+    /// What reference clocks said.
     Clock,
     /// What Network Time Security did, and the talks about its keys.
     Nts,
@@ -170,6 +173,7 @@ pub(super) enum Number {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Switch {
     Auth,
+    Calibrate,
     Kernel,
     Monitor,
     Ntp,
@@ -188,6 +192,7 @@ pub(super) enum Counters {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Command {
     Source(Source),
+    Fudge(Kind, u8, Fudge),
     Unpeer(Vec<u8>),
     Restrict(Target, u16),
     Unrestrict(Target, u16),
@@ -354,13 +359,31 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
         return Ok(out);
     };
     match kind {
-        "server" | "pool" | "peer" => out = vec![Command::Source(source(&mut line, kind)?)],
+        "server" | "pool" | "peer" | "refclock" => {
+            out = vec![Command::Source(source(&mut line, kind)?)];
+        }
+        "fudge" => {
+            let word = line.need()?;
+            let device = legacy(word).ok_or_else(|| line.wrong())??;
+            let mut fudge = Fudge::default();
+            while let Some(word) = line.text() {
+                if !fudged(&mut fudge, word, &mut line)? {
+                    return Err(line.wrong());
+                }
+            }
+            out.push(Command::Fudge(device.kind, device.unit, fudge));
+        }
         "unpeer" => {
             let (_, host) = host(&mut line)?;
-            if host == b"clock" {
-                return Err(lacking("a reference clock"));
+            let mut host = host.to_vec();
+            if matches!(&host[..], b"clock" | b"refclock") {
+                let mut device = Device::new(driver(&mut line)?, 0);
+                if line.next() == Some(b"unit") {
+                    device.unit = line.whole(0, 255)? as u8;
+                }
+                host = device.address().ip().to_string().into();
             }
-            out.push(Command::Unpeer(host.to_vec()));
+            out.push(Command::Unpeer(host));
         }
         "restrict" | "unrestrict" => return restrict(&mut line, kind == "restrict"),
         "tos" | "tinker" | "limit" | "mru" => {
@@ -450,12 +473,11 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
                     "monitor" => Switch::Monitor,
                     "ntp" => Switch::Ntp,
                     "stats" => Switch::Stats,
-                    "calibrate" if kind == "disable" => continue,
                     "bclient" => {
                         out.push(Command::Note("bclient has no effect".into()));
                         continue;
                     }
-                    "calibrate" => return Err(lacking("enable calibrate, of reference clocks,")),
+                    "calibrate" => Switch::Calibrate,
                     _ => return Err(line.wrong()),
                 };
                 out.push(Command::Switch(switch, kind == "enable"));
@@ -492,7 +514,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
         | "crypto" | "autokey" => {
             return Ok(vec![Command::Note(format!("{kind} has no effect"))]);
         }
-        "refclock" | "fudge" | "phone" => return Err(lacking("a reference clock")),
+        "phone" => return Err(lacking("a reference clock that is called by telephone")),
         "nts" => return secure(&mut line),
         "leapsmearinterval" => return Err(lacking("a smeared leap second")),
         _ => return Err(line.wrong()),
@@ -749,14 +771,96 @@ fn host<'a>(line: &mut Line<'a>) -> Result<(Option<bool>, &'a [u8]), Fault> {
     Ok((v4, host))
 }
 
-fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
-    let (v4, host) = host(line)?;
-    if host == b"clock" {
-        return Err(lacking("a reference clock"));
+/// The driver of a reference clock, by its name.
+fn driver(line: &mut Line<'_>) -> Result<Kind, Fault> {
+    let missing = line.missing();
+    let name = line.text().ok_or(missing)?;
+    match Kind::named(name) {
+        Some(kind) => Ok(kind),
+        None if clocks::is_elsewhere(name) => Err(lacking(&format!("the driver {name}"))),
+        None => Err(line.wrong()),
     }
-    // Addresses of the form 127.127.t.u name reference clock drivers.
-    if matches!(address(host), Some(IpAddr::V4(ip)) if ip.octets()[..2] == [127, 127]) {
-        return Err(lacking("a reference clock (127.127.TYPE.UNIT)"));
+}
+/// Addresses of the form 127.127.TYPE.UNIT stand for reference clocks.
+fn legacy(word: &[u8]) -> Option<Result<Device, Fault>> {
+    match address(word)? {
+        IpAddr::V4(ip) if ip.octets()[..2] == [127, 127] => {
+            let [_, _, number, unit] = ip.octets();
+            let kind = Kind::numbered(number);
+            let none = || lacking(&format!("the driver with the number {number}"));
+            Some(kind.map(|kind| Device::new(kind, unit)).ok_or_else(none))
+        }
+        _ => None,
+    }
+}
+/// A word of a fudge line. False when it is none.
+fn fudged(fudge: &mut Fudge, word: &str, line: &mut Line<'_>) -> Result<bool, Fault> {
+    match word {
+        "flag1" | "flag2" | "flag3" | "flag4" => {
+            let which = usize::from(word.as_bytes()[4] - b'1');
+            fudge.flags[which] = Some(line.whole(0, 1)? == 1);
+        }
+        "time1" => {
+            let missing = line.missing();
+            let value = line.text().ok_or(missing)?;
+            if !fudge.time(value) {
+                return Err(line.wrong());
+            }
+        }
+        "time2" => fudge.second = Some(line.number()?),
+        "stratum" => fudge.stratum = Some(line.whole(0, 15)? as u8),
+        "refid" => {
+            let text = line.need()?;
+            let good = (1..=4).contains(&text.len()) && text.iter().all(u8::is_ascii_graphic);
+            let mut four = [0; 4];
+            four[..text.len().min(4)].copy_from_slice(&text[..text.len().min(4)]);
+            fudge.refid = Some(good.then_some(four).ok_or_else(|| line.wrong())?);
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+/// A line about a reference clock, after its name.
+fn reference(line: &mut Line<'_>, mut device: Device) -> Result<Source, Fault> {
+    let mut found = Source::new(device.address().ip().to_string().as_bytes(), false);
+    let mut most = None;
+    while let Some(word) = line.text() {
+        if fudged(&mut device.fudge, word, line)? {
+            continue;
+        }
+        match word {
+            "unit" => device.unit = line.whole(0, 255)? as u8,
+            "mode" | "subtype" => device.mode = line.whole(0, u32::MAX.into())? as u32,
+            "path" => device.path = Some(line.path()?),
+            "ppspath" => device.pulses = Some(line.path()?),
+            "baud" => device.baud = Some(line.whole(50, 4_000_000)? as u32),
+            "minpoll" => found.minpoll = line.whole(0, 17)? as i8,
+            "maxpoll" => most = Some(line.whole(0, 17)? as i8),
+            "bias" => found.bias = line.number()?,
+            "prefer" => found.prefer = true,
+            "noselect" => found.noselect = true,
+            "true" => found.truth = true,
+            // A clock is read again and again at its start anyway.
+            "iburst" | "burst" => {}
+            _ => return Err(line.wrong()),
+        }
+    }
+    device.check().map_err(Fault::Lacking)?;
+    found.host = device.address().ip().to_string().into();
+    // It costs nothing to read it often.
+    found.maxpoll = most.unwrap_or(found.minpoll).max(found.minpoll);
+    found.clock = Some(device);
+    Ok(found)
+}
+
+fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
+    if kind == "refclock" {
+        let device = Device::new(driver(line)?, 0);
+        return reference(line, device);
+    }
+    let (v4, host) = host(line)?;
+    if let Some(device) = legacy(host) {
+        return reference(line, device?);
     }
     let (name, port) = named(host);
     let mut found = Source { v4, ..Source::new(name, kind == "pool") };
@@ -801,7 +905,7 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
             }
             "mode" | "path" | "ppspath" | "baud" | "flag1" | "flag2" | "flag3" | "flag4"
             | "time1" | "time2" | "stratum" | "refid" | "holdover" | "subtype" => {
-                return Err(lacking(&format!("{word}, of reference clocks,")));
+                return Err(Fault::Unsafe(format!("{word} is for reference clocks alone")));
             }
             _ => return Err(line.wrong()),
         }

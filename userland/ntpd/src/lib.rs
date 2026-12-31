@@ -5,6 +5,7 @@
 mod access;
 mod account;
 mod clock;
+mod clocks;
 mod config;
 mod control;
 mod daemon;

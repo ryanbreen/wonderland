@@ -67,6 +67,34 @@ fn the_file_that_debian_ships() {
 }
 
 #[test]
+fn a_reference_clock_and_its_fudge_lines() {
+    let source = |text: &str| match &line(text.as_bytes()).unwrap()[..] {
+        [Line::Source(source)] => source.clone(),
+        other => panic!("{text}: {other:?}"),
+    };
+    let one = source("refclock nmea unit 3 path /dev/x baud 4800 flag1 1 time2 0.1 refid PPS minpoll 4 prefer");
+    assert_eq!((one.host.as_slice(), one.minpoll, one.maxpoll, one.prefer), (&b"127.127.20.3"[..], 4, 4, true));
+    let mut device = one.clock.unwrap();
+    assert_eq!((device.label().as_str(), device.refid(), device.stratum()), ("NMEA(3)", *b"PPS\0", 0));
+    let Line::Fudge(kind, unit, fudge) = &line(b"fudge 127.127.20.3 time1 0.5g stratum 3").unwrap()[0] else {
+        panic!("a fudge line")
+    };
+    assert_eq!((*kind, *unit, fudge.eras), (device.kind, device.unit, 1));
+    device.fudge.add(fudge);
+    assert_eq!((device.first(), device.fudge.second, device.stratum()), (0.5, Some(0.1), 3));
+    // The receivers of the generic driver have delays of their own.
+    let two = source("server 127.127.8.1 mode 14").clock.unwrap();
+    assert_eq!((two.label().as_str(), two.refid(), two.first()), ("RAW_DCF77(1)", *b"DCFa", 0.258));
+    let gone = line(b"unpeer clock shm unit 2").unwrap();
+    assert_eq!(gone, [Line::Unpeer(b"127.127.28.2".to_vec())]);
+    for text in ["refclock shm flag5 1", "refclock shm refid ABCDE", "refclock shm stratum 16",
+        "refclock x", "refclock shm iburst key 1", "fudge 127.0.0.1 time1 1", "fudge 127.127.28.0 mode 1"]
+    {
+        assert!(matches!(line(text.as_bytes()), Err(Fault::Syntax(..))), "{text}");
+    }
+}
+
+#[test]
 fn faults_of_a_line() {
     // What does not exist is a syntax error, and the line is skipped.
     for (text, column) in [
@@ -83,10 +111,11 @@ fn faults_of_a_line() {
         }
     }
     for text in [
-        "refclock shm",
-        "server 127.127.1.0",
-        "server x flag1 1 iburst",
-        "server x path /dev/x",
+        "refclock gpsd",
+        "refclock generic subtype 11",
+        "refclock trimble subtype 4",
+        "server 127.127.5.0",
+        "phone 0123456789",
         "tinker huffpuff 7200",
         "tinker step 0 tick 0.001 panic 0",
     ] {
@@ -95,7 +124,7 @@ fn faults_of_a_line() {
     // A host that a broken line would leave open stops the start.
     for text in
         ["server x nts key 1", "server x nts version 3", "server x aead AES_SIV_CMAC_256", "server x:4460",
-            "server x nts ca", "server x nts aead AES", "nts", "nts enabled", "nts cert", "nts maxtls TLS1.2",
+            "server x flag1 1 iburst", "server x path /dev/x", "server x nts ca", "server x nts aead AES", "nts", "nts enabled", "nts cert", "nts maxtls TLS1.2",
             "nts tlsciphersuites TLS_AES_256_GCM_SHA384:x", "nts tlsecdhcurves x",
             "restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4",
             "interface lisen eth0", "interface listen 192.0.2.1/33", "interface listen"]
