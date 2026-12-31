@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **639 commands.** 636 stand in for programs from 115 existing packages. The other three are
+- **651 commands.** 648 stand in for programs from 115 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -94,7 +94,7 @@ the project's test tools and shared libraries.
 | **newt**<br>simpler boxes for shell scripts | 1 | [`whiptail`](docs/commands/whiptail.md) |
 | **GNU less** | 3 | [`less`](docs/commands/less.md) [`lessecho`](docs/commands/lessecho.md) [`lesskey`](docs/commands/lesskey.md) |
 | **man-db**<br>manual pages, their index, and their search | 11 | [`accessdb`](docs/commands/accessdb.md) [`apropos`](docs/commands/apropos.md) [`catman`](docs/commands/catman.md) [`lexgrog`](docs/commands/lexgrog.md) [`man`](docs/commands/man.md) [`man-recode`](docs/commands/man-recode.md) [`manconv`](docs/commands/manconv.md) [`mandb`](docs/commands/mandb.md) [`manpath`](docs/commands/manpath.md) [`whatis`](docs/commands/whatis.md) [`zsoelim`](docs/commands/zsoelim.md) |
-| **GNU groff** | 1 | [`nroff`](docs/commands/nroff.md) |
+| **GNU groff**<br>documents for paper, terminals, and the web | 13 | [`eqn`](docs/commands/eqn.md) [`groff`](docs/commands/groff.md) [`gropdf`](docs/commands/gropdf.md) [`grops`](docs/commands/grops.md) [`grotty`](docs/commands/grotty.md) [`neqn`](docs/commands/neqn.md) [`nroff`](docs/commands/nroff.md) [`pic`](docs/commands/pic.md) [`post-grohtml`](docs/commands/post-grohtml.md) [`preconv`](docs/commands/preconv.md) [`soelim`](docs/commands/soelim.md) [`tbl`](docs/commands/tbl.md) [`troff`](docs/commands/troff.md) |
 | **GNU Texinfo** | 1 | [`info`](docs/commands/info.md) |
 
 ### Processes, users, and the running system
@@ -363,10 +363,12 @@ Some of these commands are big programs in their own right:
   Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
   systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
-- **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. They set French, German, Japanese, and some other pages by the
-  rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 666 manual pages come with the commands.
+- **`man`** and **`groff`** format pages, mdoc pages included, with tables, equations, and
+  pictures, by a roff formatter written here. They write for a terminal, PostScript, PDF, and
+  HTML, and `man -H` shows a page in a browser. They set French, German, Japanese, and some
+  other pages by the rules of their language. `man` also reads compressed pages, and old pages
+  in the character set that their language had before UTF-8. 679 manual pages come with the
+  commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -444,7 +446,6 @@ either, it isn't here.
 | [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
-| [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |
@@ -757,13 +758,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,185 cases. bcapture records the 18,275 marked
-`"source":"gnu"`, and the 1,910 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,488 rows, for 625 commands: 19,346 name a pinned reference
-program (1,128 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,489 cases. bcapture records the 18,484 marked
+`"source":"gnu"`, and the 2,005 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,800 rows, for 637 commands: 19,658 name a pinned reference
+program (1,230 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,185
-cases have no ORACLE row (733 of the 1,910 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 726 of 20,489
+cases have no ORACLE row (726 of the 2,005 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

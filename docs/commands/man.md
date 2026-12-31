@@ -7,7 +7,7 @@ Read manual pages or search their summaries.
 Compared with **man-db 2.13.1**, the version in Debian 13, in 106 of its [119 test cases](../../userland/man/suite).
 
 > [!NOTE]
-> **What's missing:** Equations, pictures, and graphs. Output for a printer, or as HTML. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options that find pages](#options-that-find-pages) · [Other things to do](#other-things-to-do) · [Options for the text](#options-for-the-text) · [Other options](#other-options) · [Environment](#environment) · [Character sets](#character-sets) · [Languages](#languages) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 

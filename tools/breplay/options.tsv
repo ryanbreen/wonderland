@@ -678,7 +678,7 @@ troff	-T -m	-a -b -c -C -d: -E -f: -F: -i -I: -m: -M: -n: -o: -r: -R -T: -U -w: 
 eqn	-T -d	-C -d: -f: -m: -M: -N -p: -r -R -s: -T: -v,--version --help
 neqn	-d	-C -d: -f: -m: -M: -N -p: -r -R -s: -T: -v,--version --help
 pic	-t	-c -C -n -S -t -U -z -v,--version --help
-tbl		-C -v,--version --help
+tbl	-C	-C -v,--version --help
 grops	-p -l	-b: -c: -F: -g -I: -l -m -p: -P: -w: -v,--version --help
 gropdf	-p -l	-d -e -F: -I: -l -p: -s -u? -y: -v,--version --help
 post-grohtml	-l -r	-b -C -F: -G -h -j: -l -n -r -s: -S: -V -x: -y -v,--version --help

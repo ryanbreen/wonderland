@@ -6,9 +6,6 @@ Format documents for a terminal.
 
 Compared with **GNU groff 1.23.0**, the version in Debian 13, in all of its [131 test cases](../../userland/nroff/suite).
 
-> [!NOTE]
-> **What's missing:** Equations, pictures, and graphs. Output for a printer, or as HTML.
-
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
 ## Examples
