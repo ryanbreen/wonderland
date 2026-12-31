@@ -1430,6 +1430,9 @@ mod tests {
     /// Hold a conversation with a client at this address. The answer is what the server said,
     /// and how many messages came into the queue.
     fn hold(ip: &str, said: &[u8], name: &str) -> (String, usize) {
+        hold_with(ip, said, name, Filters::default())
+    }
+    fn hold_with(ip: &str, said: &[u8], name: &str, filters: Filters) -> (String, usize) {
         use std::{io::Read, os::unix::net::UnixStream};
         let folder = std::env::temp_dir().join(format!("sendmail-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1476,7 +1479,7 @@ mod tests {
             tag: "sendmail",
             accepted: &|_| Ok(()),
             ends: Ends::default(),
-            filters: RefCell::default(),
+            filters: RefCell::new(filters),
         };
         let peer = Peer {
             ip: ip.parse().ok(),
@@ -1559,6 +1562,60 @@ mod tests {
         assert_eq!(ask("RSET\r\nMAIL FROM:<spam@x.example>\r\nRCPT TO:<ann>"), "250 250 550 221");
         let (got, _) = hold("127.0.0.1", b"HELO x\r\nMAIL FROM:<>\r\nRCPT TO:<x@far.example>\r\n", "near");
         assert_eq!(codes(&got), "220 250 250 250");
+    }
+
+    /// Whatever a filter does, its client hears whether the message was taken, and it is in the queue
+    /// then, and only then.
+    #[test]
+    fn no_filter_loses_a_message() {
+        use std::{io::Read, os::unix::net::UnixListener};
+        let place = std::env::temp_dir().join(format!("sendmail-filter-{}.sock", std::process::id()));
+        // What the filter answers at the end of the message, after which it goes, or stays silent.
+        let ends: [(&str, &[u8], bool); 6] = [
+            ("takes it", b"\0\0\0\x01c", false),
+            ("refuses it", b"\0\0\0\x01r", false),
+            ("goes", b"", false),
+            ("goes in the middle", b"\0\0\0\x09hX\0", false),
+            ("is silent", b"", true),
+            ("says nothing known", b"\0\0\0\x01z", true),
+        ];
+        for (what, answer, stays) in ends {
+            for (flag, failed) in [("", "250"), ("F=T, ", "451"), ("F=R, ", "554")] {
+                let socket = UnixListener::bind(&place).unwrap();
+                let filter = std::thread::spawn(move || {
+                    let (mut link, _) = socket.accept().unwrap();
+                    let mut size = [0; 4];
+                    while link.read_exact(&mut size).is_ok() {
+                        let mut data = vec![0; u32::from_be_bytes(size) as usize];
+                        link.read_exact(&mut data).unwrap();
+                        let known: &[u8] = match data[0] {
+                            b'O' => b"\0\0\0\x0dO\0\0\0\x06\0\0\x01\xff\0\0\0\0",
+                            b'D' | b'A' | b'Q' => continue,
+                            b'E' => answer,
+                            _ => b"\0\0\0\x01c",
+                        };
+                        link.write_all(known).unwrap();
+                        if data[0] == b'E' && !stays {
+                            return;
+                        }
+                    }
+                });
+                let line = format!("one, S=local:{}, {flag}T=R:5s;E:1s", place.display());
+                let filters = [filter::Filter::parse(line.as_bytes()).unwrap()];
+                let filters = Filters::open(&filters, &filter::Macros::default());
+                let (got, count) = hold_with("192.0.2.1", LETTER.as_bytes(), "filter", filters);
+                filter.join().unwrap();
+                std::fs::remove_file(&place).unwrap();
+                let end = match what {
+                    "takes it" => "250",
+                    "refuses it" => "554",
+                    _ => failed,
+                };
+                let shown = format!("{what}, {flag}: {got}");
+                assert!(codes(&got).starts_with(&format!("220 250 250 250 354 {end}")), "{shown}");
+                assert_eq!(count, usize::from(end == "250"), "{shown}");
+            }
+        }
     }
 
     #[test]
