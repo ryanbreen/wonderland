@@ -128,6 +128,11 @@ const REQUESTS: &[(&str, &str, &str)] = &[
         "Show the index of a directory",
     ),
     (
+        "dx_hash, hash",
+        "dx_hash [-v] [-h half_md4|tea] [-s SEED] NAME",
+        "Show the hash of a name, by which an index is in order",
+    ),
+    (
         "bmap",
         "bmap FILE NUMBER",
         "Find where a block of a file is stored",
@@ -144,7 +149,7 @@ const MISSING: &str = "show_debugfs_params params open_filesys open close_filesy
      copy_inode freei seti freeb setb modify_inode mi \
      find_free_block ffb find_free_inode ffi expand_dir expand \
      lcd set_block_group set_bg \
-     dx_hash hash dirsearch fallocate punch truncate dump_unused set_current_time \
+     dirsearch fallocate punch truncate dump_unused set_current_time \
      supported_features dump_mmp set_mmp_value smmp extent_open eo zap_block zap \
      block_dump bdump bd ea_list ea_get ea_set ea_rm list_quota lq get_quota gq \
      inode_dump idump id journal_open jo journal_close jc journal_write jw journal_run jr \
@@ -627,6 +632,8 @@ fn complain(cmd: &str, e: &Error) -> Result<()> {
         writeln!(bu_sys::messages(), "{cmd}: {text}")
     }
 }
+/// How much of a file is kept in memory while it is copied.
+const SMALL_COPY: usize = 1 << 20;
 /// Copy the contents of an inode to the file that `open` gives.
 fn copy_out(
     d: &Disk,
@@ -635,24 +642,45 @@ fn copy_out(
     dest: &[u8],
     open: impl FnOnce(&File) -> Result<File>,
 ) -> Result<File> {
-    let to = show(dest);
-    // Read it all once, so that a damaged file costs no older copy.
-    d.contents(f, n, inode, |_, _| Ok(()))
-        .map_err(|e| during(&e, "reading ext2 file"))?;
-    let mut file = open(f).map_err(|e| during(&e, &format!("opening {to} for dump_inode")))?;
+    // Read it all once, so that a damaged file costs no older copy. A small one is kept.
+    let (mut parts, mut held, mut len) = (Vec::new(), 0, 0);
+    d.contents(f, n, inode, |data, n| {
+        if let Some(data) = data {
+            held += data.len();
+            if held <= SMALL_COPY {
+                parts.push((len, data.to_vec()));
+            } else {
+                parts.clear();
+            }
+        }
+        len += n;
+        Ok(())
+    })
+    .map_err(|e| during(&e, "reading ext2 file"))?;
+    let file = open(f).map_err(|e| during(&e, &format!("opening {} for dump_inode", show(dest))))?;
     let mut copy = || -> Result<()> {
         file.set_len(0)?;
-        let mut at = 0;
-        d.contents(f, n, inode, |data, n| {
-            if let Some(data) = data {
-                super::write(&mut file, at, data)?;
-            }
-            at += n;
-            Ok(())
-        })?;
-        file.set_len(at as u64)
+        let (mut at, mut end) = (0, 0);
+        for (at, data) in &parts {
+            file.write_all_at(data, *at as u64)?;
+            end = at + data.len();
+        }
+        if held > SMALL_COPY {
+            d.contents(f, n, inode, |data, n| {
+                if let Some(data) = data {
+                    file.write_all_at(data, at as u64)?;
+                    end = at + n;
+                }
+                at += n;
+                Ok(())
+            })?;
+        }
+        if end < len {
+            file.set_len(len as u64)?;
+        }
+        Ok(())
     };
-    copy().map_err(|e| during(&e, &format!("writing {to}")))?;
+    copy().map_err(|e| during(&e, &format!("writing {}", show(dest))))?;
     Ok(file)
 }
 fn not_kept(what: &str, dest: &[u8], e: &Error) -> Result<()> {
@@ -1411,6 +1439,7 @@ impl Session {
             "testb" => self.blocks_in_use(d, f, rest, out)?,
             "list_deleted_inodes" => self.deleted(d, f, rest, out)?,
             "logdump" => self.dump_log(d, f, rest, out)?,
+            "dx_hash" => self.hash(d, cmd, rest, out)?,
             "htree_dump" => self.dump_index(d, f, one()?, out)?,
             _ => return refuse("not a request"),
         }

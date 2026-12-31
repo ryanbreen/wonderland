@@ -1,9 +1,11 @@
 //! The third and the fourth pass: every directory can be reached from the root,
 //! and every inode has as many links as it says. What has no name gets one in
 //! /lost+found.
-use super::super::files::Use;
+use super::super::files::{is_inline, Use};
 use super::super::layout::*;
 use super::super::*;
+use super::inline::APART;
+use super::inodes::kind;
 use super::maps::{HOLLOW, KIND, USED};
 use super::mend::Part;
 use super::volume::{Folder, Volume};
@@ -148,9 +150,13 @@ impl Volume<'_> {
     fn move_up(&mut self, i: usize, parent: usize) -> Result<()> {
         let Folder { node, above, .. } = self.folders[i];
         let inode = self.inode(node)?;
-        let runs = self.disk.map(self.f, node, &inode)?;
-        let first = runs.iter().find(|run| run.place == Use::Data(0));
-        let at = first.ok_or_else(bad)?.block;
+        let at = if is_inline(&inode) {
+            APART + node
+        } else {
+            let runs = self.disk.map(self.f, node, &inode)?;
+            let first = runs.iter().find(|run| run.place == Use::Data(0));
+            first.ok_or_else(bad)?.block
+        };
         let mut block = self.block(at)?;
         let up = word(&block, 4);
         if up + 12 > block.len() || block[up + 6] != 2 || block[up + 8..up + 10] != *b".." {
@@ -161,7 +167,7 @@ impl Volume<'_> {
             block[up + 7] = 2;
         }
         let seed = self.seed(node, &inode);
-        self.stage_page(at, block, seed);
+        self.stage_page(at, block, seed)?;
         if self.folder(above).is_some() {
             self.nodes.unlink(above);
             self.relink(above, -1)?;
@@ -227,6 +233,9 @@ impl Volume<'_> {
     }
     pub fn data_blocks(&mut self, inode: &[u8], n: usize) -> Result<Vec<usize>> {
         let mut blocks = Vec::new();
+        if is_inline(inode) && kind(inode) == 2 {
+            blocks.push(APART + n);
+        }
         for run in self.disk.map(self.f, n, inode)? {
             if let Use::Data(_) = run.place {
                 blocks.extend(run.block..run.block + run.count);
@@ -251,7 +260,12 @@ impl Volume<'_> {
         } else {
             0
         };
-        let tail = if self.disk.has_sums() { 12 } else { 0 };
+        let inline = is_inline(&inode);
+        let tail = if self.disk.has_sums() && !inline {
+            12
+        } else {
+            0
+        };
         for at in self.data_blocks(&inode, dir)? {
             let mut b = self.block(at)?;
             let end = b.len() - tail;
@@ -276,11 +290,16 @@ impl Volume<'_> {
                         put(&mut b, i + 4, own);
                     }
                     entry(&mut b[i + own..i + length], n, name, kind);
-                    self.stage_page(at, b, seed);
+                    self.stage_page(at, b, seed)?;
                     return Ok(true);
                 }
                 i += length;
             }
+        }
+        if inline {
+            let b = self.inline_page(dir)?;
+            self.expand(dir, &b)?;
+            return self.add_entry(dir, name, n, kind);
         }
         let mut b = vec![0; self.disk.size];
         let end = b.len() - tail;
@@ -291,7 +310,7 @@ impl Volume<'_> {
         let Some(at) = self.grow(dir)? else {
             return Ok(false);
         };
-        self.stage_page(at, b, seed);
+        self.stage_page(at, b, seed)?;
         Ok(true)
     }
     /// Take a name out of a directory.
@@ -304,7 +323,7 @@ impl Volume<'_> {
             while let Some((n, length, len)) = super::folders::entry(&b, i) {
                 if n != 0 && b[i + 8..i + 8 + len] == *name {
                     put32(&mut b, i, 0);
-                    self.stage_page(at, b, seed);
+                    self.stage_page(at, b, seed)?;
                     return Ok(());
                 }
                 i += length;
@@ -328,11 +347,16 @@ impl Volume<'_> {
             }
         }
         // One for the entries, and the most that can lead to it.
-        if self.room() < 5 {
+        if self.room() < self.needed(0, 5) {
             return Ok(None);
         }
         self.near = self.disk.span((dir - 1) / self.disk.ipg).start;
-        let at = self.fresh(1)?.start;
+        let ratio = self.disk.ratio;
+        let at = match data.last() {
+            // The cluster of the last block has room for this one.
+            Some(last) if count % ratio != 0 => last.block + last.count,
+            _ => self.fresh(1)?.start,
+        };
         data.push(Part {
             first: Some(count),
             block: at,
@@ -378,7 +402,7 @@ impl Volume<'_> {
             .stop();
         let free = (self.first_inode()..=self.inodes())
             .find(|&n| self.nodes.state(n) & USED == 0 && !self.is_kept(n));
-        let Some(n) = free.filter(|_| self.room() > 5) else {
+        let Some(n) = free.filter(|_| self.room() > self.needed(0, 5)) else {
             self.leave(room)?;
             return Ok(None);
         };
@@ -391,7 +415,7 @@ impl Volume<'_> {
         }
         self.take_inode(n, true)?;
         let inode = self.new_folder(at, 0o700);
-        self.empty_folder(n, at, 2, &inode);
+        self.empty_folder(n, at, 2, &inode)?;
         self.stage_inode(n, inode)?;
         self.nodes.set(n, USED | 2);
         self.nodes.say(n, 2);
@@ -414,11 +438,11 @@ impl Volume<'_> {
         } else {
             put32(&mut inode, 40, at);
         }
-        self.hold(&mut inode, 1);
+        self.hold(&mut inode, self.disk.ratio);
         inode
     }
     /// Stage the block of a directory that holds nothing.
-    pub fn empty_folder(&mut self, n: usize, at: usize, above: usize, inode: &[u8]) {
+    pub fn empty_folder(&mut self, n: usize, at: usize, above: usize, inode: &[u8]) -> Result<()> {
         let kind = if self.disk.incompat() & FILETYPE != 0 {
             2
         } else {
@@ -433,7 +457,7 @@ impl Volume<'_> {
         }
         entry(&mut b[..12], n, b".", kind);
         entry(&mut b[12..end], above, b"..", kind);
-        self.stage_page(at, b, seed);
+        self.stage_page(at, b, seed)
     }
 
     pub fn links_pass(&mut self) -> Result<()> {
@@ -471,6 +495,7 @@ impl Volume<'_> {
                     }
                 }
                 let (said, found) = (self.nodes.said(n), self.nodes.found(n));
+                self.count_users(n)?;
                 if state & KIND != 2 {
                     self.census.links += found.saturating_sub(1);
                 }

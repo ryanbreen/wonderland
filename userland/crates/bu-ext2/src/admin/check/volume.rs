@@ -4,12 +4,14 @@ use super::super::files::is_directory;
 use super::super::layout::*;
 use super::super::*;
 use super::copies::{load, Loaded, Source};
+use super::inline::APART;
 use super::maps::{Blocks, Inodes, USED};
 use super::pages::Kept;
 use super::resize::Room;
 use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
+use crate::hash;
 use crate::make::quota::FILES;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +32,47 @@ pub(super) struct Page {
 pub(super) struct Shared {
     pub said: usize,
     pub found: usize,
+    /// The inodes that have the values of some, and how many blocks they take.
+    pub values: Vec<usize>,
+    pub blocks: usize,
+}
+/// The hashes in an indexed directory.
+pub(super) struct Hashes {
+    /// How names are hashed there.
+    pub kind: u8,
+    /// The least and the greatest one in each of its blocks. A block without names has a
+    /// least one above the greatest.
+    pub spans: Vec<(u32, u32)>,
+}
+/// How the encrypted files are encrypted. Many have the same policy.
+#[derive(Default)]
+pub(super) struct Policies {
+    known: BTreeMap<Vec<u8>, usize>,
+    of: BTreeMap<usize, usize>,
+}
+impl Policies {
+    /// Remember what the attribute of an inode says. By the kernel.org documentation on
+    /// fscrypt a policy of the first version has 12 bytes, and one of the second 24. Here 16
+    /// random bytes follow, which each file has for itself.
+    pub fn add(&mut self, n: usize, value: &[u8]) {
+        let sound = matches!((value.len(), value.first()), (28, Some(1)) | (40, Some(2)));
+        let id = if sound {
+            let next = self.known.len() + 1;
+            let policy = &value[..value.len() - 16];
+            *self.known.entry(policy.to_vec()).or_insert(next)
+        } else {
+            0
+        };
+        self.of.insert(n, id);
+    }
+    /// Which policy an encrypted inode has, where 0 stands for one that cannot be read.
+    pub fn get(&self, n: usize) -> Option<usize> {
+        self.of.get(&n).copied()
+    }
+    pub fn clear(&mut self) {
+        self.known.clear();
+        self.of.clear();
+    }
 }
 #[derive(Default)]
 pub(super) struct Tally {
@@ -83,6 +126,8 @@ pub(super) struct Volume<'a> {
     pub copy: Option<usize>,
     /// The descriptors are copies.
     pub old: bool,
+    /// The volume is that of a change which was cut short.
+    pub switch: Option<super::switch::Numbers>,
     pub time: usize,
     pub mode: Mode,
     pub tell: Tell<'a>,
@@ -106,6 +151,13 @@ pub(super) struct Volume<'a> {
     pub fixed: Blocks,
     /// The inodes whose lists of blocks are made again, without what was damaged.
     pub mend: Vec<usize>,
+    /// Inodes with pointers, where only extents can say which clusters a file has.
+    pub mapped: Vec<usize>,
+    /// What the filesystem needs, where files get clusters: it can share those.
+    pub exact: Option<Blocks>,
+    /// Inodes whose blocks do not lie in their clusters as they should, and how many
+    /// blocks they get instead.
+    pub crooked: BTreeMap<usize, usize>,
     /// Blocks moved, so that the check goes back to the first pass.
     pub redo: bool,
     /// The bitmaps and the counts of the groups are those of a sound volume.
@@ -126,6 +178,9 @@ pub(super) struct Volume<'a> {
     pub owed: usize,
     /// The only blocks that may be taken, while the volume changes its size.
     pub free: Option<Room>,
+    /// All that the volume had before such a change, and all that it gets for itself with it.
+    /// `is_free_now` answers by this alone whether a copy may be written somewhere.
+    pub busy: Option<Blocks>,
     /// What had the check begin again: groups whose descriptors hid inodes, and
     /// inodes with the wrong type.
     pub learned: Vec<Learned>,
@@ -133,6 +188,16 @@ pub(super) struct Volume<'a> {
     pub blank: Vec<std::ops::Range<usize>>,
     /// The journal was taken away, and a new one takes its place.
     pub remake_journal: bool,
+    /// The device with the journal, if that has one to itself: where it is said to be, and
+    /// as it was opened.
+    pub journal_path: Option<PathBuf>,
+    pub apart: Option<File>,
+    /// Files get their own copies of the blocks that they share by design.
+    pub unshare: bool,
+    /// The block that keeps two hosts apart is made again.
+    pub remake_sign: bool,
+    /// The device, as other hosts see who has it.
+    pub name: OsString,
     /// The inode of the journal, if it was damaged and is right in memory alone.
     pub journal_inode: Option<Vec<u8>>,
     /// The inode with the room for more groups is made again.
@@ -151,12 +216,21 @@ pub(super) struct Volume<'a> {
     pub folders: Vec<Folder>,
     pub pages: Vec<Page>,
     pub shared: BTreeMap<usize, Shared>,
+    /// Inodes with the value of an attribute, and how many lead to each.
+    pub values: BTreeMap<usize, usize>,
+    /// Those that say of themselves that they are one.
+    pub marked: Vec<usize>,
     /// Which types the names of each inode give, once that is asked.
     pub named: Option<Vec<u8>>,
     /// Directories with names that may have changed without a trace.
     pub unsure: BTreeSet<usize>,
     /// The hashes in indexes may be of another seed than the superblock has.
     pub reseeded: bool,
+    /// The hashes of the names of directories with an index.
+    pub hashes: BTreeMap<usize, Hashes>,
+    pub policies: Policies,
+    /// Directories whose index was taken away, and is made again.
+    pub rebuild: BTreeSet<usize>,
     /// Directories with a name that stands twice in one block.
     pub again: BTreeSet<usize>,
     /// The directory /lost+found.
@@ -173,6 +247,8 @@ pub(super) struct Volume<'a> {
     pub census: Census,
     /// The blocks that a change by hand replaced, as they were staged before.
     pub replaced: Option<BTreeMap<usize, Option<Vec<u8>>>>,
+    /// The superblock that is in use while the volume gets other checksums.
+    pub meanwhile: Option<Vec<u8>>,
     /// Gets what blocks hold before they are written.
     pub log: Option<&'a mut Undo>,
 }
@@ -189,6 +265,7 @@ impl<'a> Volume<'a> {
             table,
             copy,
             old,
+            switch,
         } = loaded;
         let label = disk.sb[120..136]
             .split(|&b| b == 0)
@@ -196,20 +273,24 @@ impl<'a> Volume<'a> {
             .unwrap()
             .to_vec();
         Self {
-            blocks: Blocks::new(disk.first, disk.per, disk.count),
-            twice: Blocks::new(disk.first, disk.per, disk.count),
-            fixed: Blocks::new(disk.first, disk.per, disk.count),
+            blocks: Blocks::none(&disk),
+            twice: Blocks::none(&disk),
+            fixed: Blocks::none(&disk),
             mend: Vec::new(),
+            crooked: BTreeMap::new(),
+            mapped: Vec::new(),
+            exact: None,
             redo: false,
             counted: false,
             shown: 0,
             now: 0,
             near: disk.first,
-            taken: Blocks::new(disk.first, disk.per, disk.count),
+            taken: Blocks::none(&disk),
             doubtful: false,
             owed: 0,
             free: None,
-            spared: Blocks::new(disk.first, disk.per, disk.count),
+            busy: None,
+            spared: Blocks::none(&disk),
             learned: Vec::new(),
             blank: Vec::new(),
             remake_journal: false,
@@ -223,9 +304,14 @@ impl<'a> Volume<'a> {
             folders: Vec::new(),
             pages: Vec::new(),
             shared: BTreeMap::new(),
+            values: BTreeMap::new(),
+            marked: Vec::new(),
             named: None,
             unsure: BTreeSet::new(),
             reseeded: false,
+            hashes: BTreeMap::new(),
+            policies: Policies::default(),
+            rebuild: BTreeSet::new(),
             again: BTreeSet::new(),
             lost: None,
             given: None,
@@ -235,7 +321,13 @@ impl<'a> Volume<'a> {
             in_pieces: None,
             census: Census::default(),
             replaced: None,
+            meanwhile: None,
             log: request.log,
+            remake_sign: false,
+            journal_path: request.journal,
+            apart: None,
+            unshare: request.unshare && disk.restrict() & SHARED_BLOCKS != 0,
+            name: request.name,
             was: disk.sb.clone(),
             f,
             table,
@@ -247,6 +339,7 @@ impl<'a> Volume<'a> {
             source,
             copy,
             old,
+            switch,
             time: request.time,
             replay: request.replay,
             pack: request.pack,
@@ -265,7 +358,7 @@ impl<'a> Volume<'a> {
         // The journal can hold a sound superblock in the place of a damaged one.
         let loaded = load(self.f, self.source, &mut |_| Ok(true))?;
         (self.disk, self.table, self.old) = (loaded.disk, loaded.table, loaded.old);
-        self.copy = loaded.copy;
+        (self.copy, self.switch) = (loaded.copy, loaded.switch);
         self.changed.clear();
         if self.old {
             self.changed.extend(0..self.disk.count);
@@ -305,8 +398,8 @@ impl<'a> Volume<'a> {
     }
     fn forget_taken(&mut self) {
         let disk = &self.disk;
-        self.taken = Blocks::new(disk.first, disk.per, disk.count);
-        self.spared = Blocks::new(disk.first, disk.per, disk.count);
+        self.taken = Blocks::none(&disk);
+        self.spared = Blocks::none(&disk);
         self.doubtful = false;
     }
     /// The repairs so far.
@@ -372,16 +465,23 @@ impl<'a> Volume<'a> {
     /// Forget what was found, to check again from the start.
     pub fn restart(&mut self) {
         let disk = &self.disk;
-        self.blocks = Blocks::new(disk.first, disk.per, disk.count);
-        self.twice = Blocks::new(disk.first, disk.per, disk.count);
-        self.fixed = Blocks::new(disk.first, disk.per, disk.count);
+        self.blocks = Blocks::none(&disk);
+        self.twice = Blocks::none(&disk);
+        self.fixed = Blocks::none(&disk);
         self.mend.clear();
+        self.crooked.clear();
+        self.mapped.clear();
         self.nodes = Inodes::new(disk.ipg, disk.count);
         self.folders.clear();
         self.pages.clear();
         self.shared.clear();
+        self.values.clear();
+        self.marked.clear();
         self.named = None;
         self.unsure.clear();
+        self.hashes.clear();
+        self.policies.clear();
+        self.rebuild.clear();
         self.again.clear();
         self.lost = None;
         self.given = None;
@@ -445,6 +545,9 @@ impl<'a> Volume<'a> {
         self.changed.insert(g);
     }
     pub fn block(&mut self, n: usize) -> Result<Vec<u8>> {
+        if n >= APART {
+            return self.inline_page(n - APART);
+        }
         self.disk.block(self.f, n)
     }
     /// Blocks that follow each other, with the repairs that they will get.
@@ -498,7 +601,7 @@ impl<'a> Volume<'a> {
         }
         let (block, at) = self.inode_place(n);
         let end = at + self.disk.inode_bytes();
-        Ok(self.block(block)?[at..end].to_vec())
+        self.disk.part(self.f, block, at, end - at)
     }
     /// Give an inode its checksum, and stage it.
     pub fn stage_inode(&mut self, n: usize, mut inode: Vec<u8>) -> Result<()> {
@@ -519,6 +622,25 @@ impl<'a> Volume<'a> {
         let mut inode = self.inode(n)?;
         change(&mut inode);
         self.stage_inode(n, inode)
+    }
+    /// How the names of a directory are hashed whose index says this, if that is known. The
+    /// superblock says whether bytes above 127 were taken for negative ones.
+    pub fn hash_kind(&self, inode: &[u8], said: u8) -> Option<u8> {
+        let unsigned = long(&self.disk.sb, 0x160) & 2 != 0 && said < hash::UNSIGNED;
+        let kind = said + if unsigned { hash::UNSIGNED } else { 0 };
+        // Encrypted names are the same in capitals only for whoever has the key.
+        let plain = long(inode, 32) & FOLDS_CASE == 0 || long(inode, 32) & ENCRYPTED == 0;
+        (plain && self.hash_of(kind, b"", false).is_some()).then_some(kind)
+    }
+    /// The hash of a name. In a directory where capitals are the same as small letters, that is
+    /// known of a name of ASCII alone.
+    pub fn hash_of(&self, kind: u8, name: &[u8], folds: bool) -> Option<(u32, u32)> {
+        let seed = self.disk.sb[0xec..0xfc].try_into().ok()?;
+        if !folds {
+            return hash::hash(kind, seed, name);
+        }
+        let name = name.is_ascii().then(|| name.to_ascii_lowercase())?;
+        hash::hash(kind, seed, &name)
     }
     pub fn folder(&self, n: usize) -> Option<usize> {
         self.folders.binary_search_by_key(&n, |d| d.node).ok()
@@ -699,7 +821,7 @@ impl<'a> Volume<'a> {
             edits.into_iter().partition(|&(n, _)| self.taken.has(n));
         self.write_blocks(new)?;
         if copied {
-            self.f.sync_all()?;
+            settle(self.f)?;
         }
         let mut tables: Vec<_> = (0..self.count()).map(|g| self.group(g).table).collect();
         tables.sort_unstable();
@@ -724,7 +846,7 @@ impl<'a> Volume<'a> {
                 &self.table[at..at + len],
             )?;
         }
-        self.f.sync_all()?;
+        settle(self.f)?;
         let sb = &mut self.disk.sb;
         // What was left has the next check run without being asked for.
         let after = match end {
@@ -746,8 +868,13 @@ impl<'a> Volume<'a> {
             }
         }
         self.stamp();
+        if self.meanwhile.is_some() {
+            // Without checksums the volume could be mounted all the time, and no lock on an
+            // image keeps a loop device from it. This looks as late as it can.
+            self.is_ours()?;
+        }
         self.write_superblock()?;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Tell the device about the blocks that nothing uses, if a check found
     /// nothing that it left. A device that does not want to know is no error.
@@ -757,7 +884,7 @@ impl<'a> Volume<'a> {
         }
         let size = self.disk.size;
         let mut at = self.disk.first;
-        while let Some(run) = self.blocks.gap(at, self.disk.blocks, usize::MAX) {
+        while let Some(run) = self.blocks.gap(None, at, self.disk.blocks, usize::MAX) {
             if run.start < at || !crate::make::discard(self.f, run.start * size, run.len() * size) {
                 break;
             }
@@ -785,13 +912,18 @@ impl<'a> Volume<'a> {
             run.1.extend(block);
         }
         write(self.f, run.0 * self.disk.size, &run.1)?;
-        self.f.sync_all()
+        settle(self.f)
     }
     /// Before anything is written: the questions wait for answers, and the image
     /// can be mounted meanwhile.
     pub fn is_ours(&self) -> Result<()> {
         match bu_probe::image_in_use(self.f)? {
             None => Ok(()),
+            Some(how) if self.meanwhile.is_some() => Err(Error::other(format!(
+                "The image {} by now, and keeps no checksums: run e2fsck -f when it is free, and \
+                 then this again",
+                how.text()
+            ))),
             Some(how) => Err(Error::other(format!(
                 "The image {}, and is not changed",
                 how.text()
@@ -801,11 +933,16 @@ impl<'a> Volume<'a> {
     /// Write the superblock with a mark that has the next check run, in case this
     /// one does not come to its end.
     pub fn write_marked(&mut self) -> Result<()> {
+        let other = self.meanwhile.clone();
+        let sb = other.map(|other| std::mem::replace(&mut self.disk.sb, other));
         let state = word(&self.disk.sb, 58);
         put(&mut self.disk.sb, 58, state & !1 | 2);
         self.write_superblock()?;
         put(&mut self.disk.sb, 58, state);
-        self.f.sync_all()
+        if let Some(sb) = sb {
+            self.disk.sb = sb;
+        }
+        settle(self.f)
     }
     /// Note in the superblock when it was written, and how much was.
     pub fn stamp(&mut self) {
@@ -828,6 +965,7 @@ impl<'a> Volume<'a> {
         }
     }
     pub fn write_superblock(&mut self) -> Result<()> {
+        super::switch::unmark(&mut self.disk.sb);
         self.seal();
         let at = 1024 / self.disk.size;
         self.keep([at..at + 1])?;
@@ -891,24 +1029,18 @@ impl<'a> Volume<'a> {
         if !is_directory(&inode) || !used {
             return None;
         }
-        let runs = self.disk.map(self.f, n, &inode).ok()?;
-        for run in runs {
-            let super::super::files::Use::Data(_) = run.place else {
-                continue;
-            };
-            for i in 0..run.count {
-                let mut entries = Vec::new();
-                let block = self.block(run.block + i).ok()?;
-                let whole = self.disk.listed(&block, false, &mut entries);
-                let found = entries
-                    .iter()
-                    .filter(|e| e.inode != 0)
-                    .find_map(&mut sought);
-                if found.is_some() {
-                    return Some(found);
-                }
-                whole.ok()?;
+        for at in self.data_blocks(&inode, n).ok()? {
+            let mut entries = Vec::new();
+            let block = self.block(at).ok()?;
+            let whole = self.disk.listed(&block, false, &mut entries);
+            let found = entries
+                .iter()
+                .filter(|e| e.inode != 0)
+                .find_map(&mut sought);
+            if found.is_some() {
+                return Some(found);
             }
+            whole.ok()?;
         }
         Some(None)
     }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_ext2::{features, Erased, Format, Ground, Medium, Source, Stats, Undo};
+use bu_ext2::{features, Apart, Erased, Format, Ground, Medium, Source, Stats, Undo};
 use bu_opt::{Arg, Parsed, Spec};
 use bu_uuid::Uuid;
 use std::{
@@ -27,6 +27,7 @@ An image that does not exist is made when SIZE is given.
   -t TYPE     Make ext2, ext3, or ext4, by /etc/mke2fs.conf
   -T LIST     Usage: small, floppy, news, largefile, and others of that file
   -b BYTES    Use blocks of this size, or of at least this size after a minus
+  -C BYTES    Use clusters of this size, with -O bigalloc
   -c          Read every block first, and stop when one is bad
   -d DIR      Copy the files in DIR to the new filesystem
   -E LIST     Set extended options, such as stride=16 or nodiscard
@@ -36,7 +37,7 @@ An image that does not exist is made when SIZE is given.
   -g BLOCKS   Put this many blocks in a group
   -I BYTES    Set the inode size
   -i BYTES    Make one inode for this many bytes
-  -J size=N   Add a journal of N MiB
+  -J LIST     Add a journal: size=N MiB, location=N, or device=NAME
   -j          Add a journal
   -L LABEL    Store up to 16 bytes of the volume name
   -M DIR      Record DIR as the last mount point
@@ -261,6 +262,7 @@ fn run<'a>(
         writeln!(bu_sys::messages(), "mke2fs 1.47.2 (1-Jan-2025)")?;
     }
     let target = Target::find(name, p, settings.unit())?;
+    let mut apart = settings.apart(out, quiet)?;
     let image = Path::new(target.path);
     let known = std::fs::metadata(image).ok();
     let mut source = settings.source(known.map(|meta| (meta.dev(), meta.ino())))?;
@@ -285,6 +287,13 @@ fn run<'a>(
         return Err(stopped());
     }
     let mut file = bu_probe::image(image, !dry)?;
+    if let Some(apart) = &apart {
+        if apart.is_on(&file)? {
+            return Err(Error::other(
+                "the journal device is the device of the filesystem itself",
+            ));
+        }
+    }
     if !dry {
         file = bu_ext2::writable(file)?;
     }
@@ -325,7 +334,19 @@ fn run<'a>(
         _ => e,
     })?;
     let stats = plan.stats();
-    if let Some(source) = &mut source {
+    // A journal that another filesystem uses stays with that. The one that this takes the
+    // place of is none.
+    if let Some(apart) = &apart {
+        let mut old = [0; 1024];
+        if !target.fresh && start.saturating_add(2048) <= there {
+            std::os::unix::fs::FileExt::read_exact_at(&file, &mut old, start as u64 + 1024)?;
+        }
+        let is_old = old[56..58] == [0x53, 0xef];
+        let user = if is_old { &old[104..120] } else { &[] };
+        let user = user.try_into().unwrap_or(format.uuid.0);
+        apart.check_for(&user)?;
+    }
+    if let Some(source) = source.as_mut().filter(|_| !plan.is_journal()) {
         source.plain |= settings.is_plain();
         plan.fill(source)?;
     }
@@ -404,7 +425,13 @@ fn run<'a>(
         out.flush()?;
     }
     const LAST: &str = "Writing superblocks and filesystem accounting information";
-    if !quiet {
+    if !quiet && plan.is_journal() {
+        let width = stats.blocks.to_string().len();
+        let count = format!("{:>width$}/{}", 1024, stats.blocks);
+        let back = "\x08".repeat(count.len());
+        let blank = " ".repeat(count.len());
+        writeln!(out, "Zeroing journal device: {count}{back}{blank}{back}")?;
+    } else if !quiet {
         let done = format!("done{:28}", "");
         let tables = "Allocating group tables";
         if plan.is_packed() {
@@ -415,6 +442,9 @@ fn run<'a>(
         progress(out, "Writing inode tables", stats.groups, &done)?;
         if stats.journal > 0 {
             writeln!(out, "Creating journal ({} blocks): done", stats.journal)?;
+        }
+        if let Some(device) = settings.device() {
+            writeln!(out, "Adding journal to device {device}: done")?;
         }
         if format.incompat & features::MMP != 0 {
             let text = "Multiple mount protection is enabled with update interval";
@@ -433,11 +463,15 @@ fn run<'a>(
     if let Some(log) = log {
         log.finish(&mut file)?;
     }
+    // Whoever comes too early for this finds a journal that is not the one of the volume.
+    if let Some(apart) = &mut apart {
+        apart.set_users(&[format.uuid.0])?;
+    }
     for path in &shorter {
         let text = "the file got shorter while it was copied";
         writeln!(bu_sys::messages(), "{name}: {}: {text}", path.display())?;
     }
-    if !quiet {
+    if !quiet && !plan.is_journal() {
         progress(out, LAST, stats.groups, "done\n")?;
         if format.checks && std::env::var_os("MKE2FS_SKIP_CHECK_MSG").is_none() {
             writeln!(
@@ -496,11 +530,15 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
     if verbose {
         out.write_all(&[b"Filesystem label=", f.label, b"\n"].concat())?;
         let log = f.size.trailing_zeros() - 10;
+        let [unit, units] = match f.restrict & features::CLUSTERS {
+            0 => ["Fragment", "fragments"],
+            _ => ["Cluster", "clusters"],
+        };
         let system = CREATORS.get(f.creator).copied().unwrap_or("(unknown os)");
         writeln!(
             out,
-            "OS type: {system}\nBlock size={0} (log={log})\nFragment size={0} (log={log})\nStride={1} blocks, Stripe width={2} blocks",
-            f.size, f.stride, f.stripe
+            "OS type: {system}\nBlock size={0} (log={log})\n{unit} size={3} (log={4})\nStride={1} blocks, Stripe width={2} blocks",
+            f.size, f.stride, f.stripe, f.size * f.cluster, log + f.cluster.trailing_zeros()
         )?;
         writeln!(
             out,
@@ -519,11 +557,12 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
         }
         writeln!(
             out,
-            "{} block group{}\n{3} blocks per group, {3} fragments per group\n{} inodes per group",
+            "{} block group{}\n{3} blocks per group, {4} {units} per group\n{} inodes per group",
             stats.groups,
-            if stats.groups == 1 { "" } else { "s" },
-            stats.inodes / stats.groups,
+            if stats.groups < 2 { "" } else { "s" },
+            stats.inodes / stats.groups.max(1),
             stats.per,
+            stats.per / f.cluster,
         )?;
     } else {
         writeln!(
@@ -534,7 +573,9 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
             stats.inodes
         )?;
     }
-    if stats.groups > 1 && (f.compat & features::SPARSE_2 != 0 || !stats.backups.is_empty()) {
+    if stats.groups == 0
+        || stats.groups > 1 && (f.compat & features::SPARSE_2 != 0 || !stats.backups.is_empty())
+    {
         if f.uuid.0 != [0; 16] {
             writeln!(out, "Filesystem UUID: {}", f.uuid)?;
         }
@@ -555,4 +596,38 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
         writeln!(out)?;
     }
     writeln!(out)
+}
+
+/// The journal on the device of the filesystem itself, by each name that it can have, and
+/// clusters that nothing mounts.
+#[test]
+fn what_cannot_be_is_refused_before_it_is_written() {
+    let top = std::env::temp_dir().join(format!("mke2fs-refused-{}", std::process::id()));
+    std::fs::create_dir(&top).unwrap();
+    let place = |name: &str| top.join(name).into_os_string().into_string().unwrap();
+    let make = |args: &[&str]| {
+        let args = ["mke2fs", "-q", "-F", "-b", "1024"].iter().chain(args);
+        run_with_args("", args.map(OsString::from))
+    };
+    let (log, link, other) = (place("log"), place("link"), place("other"));
+    let soft = place("soft");
+    make(&["-O", "journal_dev", &log, "2M"]);
+    std::fs::hard_link(&log, &link).unwrap();
+    std::os::unix::fs::symlink("log", &soft).unwrap();
+    let before = std::fs::read(&log).unwrap();
+    assert!(before.len() == 2 << 20 && before[1024 + 56..][..2] == [0x53, 0xef]);
+    let device = format!("device={log}");
+    for name in [&log, &link, &soft] {
+        make(&["-J", &device, name, "2M"]);
+        assert!(std::fs::read(&log).unwrap() == before, "{name}");
+    }
+    std::fs::write(&other, vec![7; 2 << 20]).unwrap();
+    make(&["-O", "bigalloc,extent", "-C", "512M", &other]);
+    assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    // Another device can have it.
+    make(&["-J", &device, &other]);
+    let made = std::fs::read(&other).unwrap();
+    assert_eq!(made[1024 + 0xd0..][..16], before[1024 + 104..][..16]);
+    assert!(std::fs::read(&log).unwrap() != before);
+    std::fs::remove_dir_all(&top).unwrap();
 }

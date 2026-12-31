@@ -267,7 +267,7 @@
     {"id": "left-preen", "argv": ["-fp", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "left-unforced", "argv": ["-p", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "verbose", "argv": ["-fyv", "disk"], "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "verbose-skipped", "argv": ["-nvr", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "verbose-skipped", "argv": ["-nvr", "disk"], "fixture": "folded", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "shared-read", "argv": ["-fn", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "shared-repair", "argv": ["-fy", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "shared-preen", "argv": ["-fp", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
@@ -290,6 +290,11 @@
     {"id": "undo", "argv": ["-fy", "-z", "log", "disk"], "source": "gnu", "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000"}},
     {"id": "quota-read", "argv": ["-fn", "disk"], "fixture": "quota", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "quota-repair", "argv": ["-fy", "disk"], "fixture": "quota", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "another-volume", "argv": ["-fp", "disk"], "fixture": "luks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+    {"id": "another-volume", "argv": ["-fp", "disk"], "fixture": "luks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "indexed-preen", "argv": ["-fp", "disk"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "fixture": "indexed"},
+    {"id": "indexed-repair", "argv": ["-fy", "disk"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "fixture": "indexed"},
+    {"id": "clusters-repair", "argv": ["-fy", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "E2FSCK_TIME": "1700000000"}},
+    {"id": "inline-repair", "argv": ["-fy", "disk"], "source": "gnu", "fixture": "inline", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "E2FSCK_TIME": "1700000000"}},
+    {"id": "folded-preen", "argv": ["-fp", "disk"], "source": "gnu", "fixture": "folded", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "E2FSCK_TIME": "1700000000"}}
   ]
 }
