@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 329 of its [384 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 381 of its [386 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Menus and the preview window. [Limits](#limits) has more.
