@@ -6,6 +6,7 @@ mod app;
 mod babel;
 mod bgp;
 mod dccp;
+mod decnet;
 mod dhcp;
 mod dns;
 mod dtp;

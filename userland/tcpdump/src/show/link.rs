@@ -177,6 +177,7 @@ impl Show {
             0x88cc => self.lldp(p)?,
             0x88f7 => self.ptp(p)?,
             0x00fe => self.iso(p)?,
+            0x6003 => self.decnet(p)?,
             0x809b => self.ethertalk(p)?,
             0x80f3 => self.aarp(p)?,
             0x9000 => self.loopback(p)?,
