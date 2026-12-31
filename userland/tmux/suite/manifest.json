@@ -7362,7 +7362,12 @@
         {
           "wait": "in the box",
           "row": 2,
-          "col": 2
+          "col": 2,
+          "prompt": {
+            "row": 5,
+            "text": "│                                                                              │",
+            "cursor_col": 2
+          }
         },
         {
           "screen": true,
