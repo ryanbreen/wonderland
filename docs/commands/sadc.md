@@ -4,7 +4,7 @@
 
 Append binary activity samples.
 
-Compared with **sysstat 12.7.5**, the version in Debian 13, in 3 of its [5 test cases](../../userland/sadc/suite).
+Compared with **sysstat 12.7.5**, the version in Debian 13, in all of its [5 test cases](../../userland/sadc/suite).
 
 ## Usage
 

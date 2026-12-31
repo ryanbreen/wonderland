@@ -4,7 +4,7 @@
 
 Export recorded system activity.
 
-Compared with **sysstat 12.7.5**, the version in Debian 13, in 8 of its [19 test cases](../../userland/sadf/suite).
+Compared with **sysstat 12.7.5**, the version in Debian 13, in 13 of its [19 test cases](../../userland/sadf/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

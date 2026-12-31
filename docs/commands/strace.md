@@ -4,7 +4,7 @@
 
 Show the system calls and the signals of a program.
 
-Compared with **strace 6.13**, the version in Debian 13, in 88 of its [108 test cases](../../userland/strace/suite).
+Compared with **strace 6.13**, the version in Debian 13, in 100 of its [108 test cases](../../userland/strace/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 

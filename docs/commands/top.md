@@ -4,7 +4,7 @@
 
 Watch what processes use, and act on them.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 49 of its [54 test cases](../../userland/top/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 50 of its [54 test cases](../../userland/top/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 

@@ -763,7 +763,7 @@ rows by what they record:
 The suites' manifests hold 21,139 cases. bcapture records the 19,037 marked
 `"source":"gnu"`, and the 2,102 marked `"source":"manual"` are written by hand. The
 ORACLE files hold 20,457 rows, for 642 commands: 20,315 name a pinned reference
-program (1,317 of them with a `manual:` note, for a case bcapture did not record), 116
+program (1,329 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
 no reference (`none`): Breenix-only cases with no reference golden. 718 of 21,139
 cases have no ORACLE row (718 of the 2,102 marked `manual`).
