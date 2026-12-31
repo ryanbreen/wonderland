@@ -1,0 +1,1 @@
+preconv a | troff -Tpdf | gropdf -pa4 -l

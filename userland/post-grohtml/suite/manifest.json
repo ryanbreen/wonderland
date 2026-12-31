@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "post-grohtml",
+  "binary": "post-grohtml",
+  "cases": [
+    {"id": "page", "argv": ["-C"], "source": "manual"},
+    {"id": "page-plain", "argv": ["-CGlr"], "source": "manual"},
+    {"id": "page-old", "argv": ["-C", "-x", "4"], "source": "manual"},
+    {"id": "drawings", "argv": ["-C"], "source": "manual"},
+    {"id": "no-output", "argv": ["text"], "source": "manual", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

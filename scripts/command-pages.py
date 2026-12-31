@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANUAL = ROOT / "userland/man/pages"
 PAGES = ROOT / "docs/commands"
-ESCAPES = {"-": "-", "&": "", "e": "\\", "\\": "\\", " ": " ", "|": "", "t": "\t"}
+ESCAPES = {"-": "-", "&": "", ":": "", "e": "\\", "\\": "\\", " ": " ", "|": "", "t": "\t"}
 SPECIALS = {"bu": "•", "aq": "'", "ga": "`", "dq": '"', "lq": "“", "rq": "”", "oq": "‘", "cq": "’",
             "Eu": "€", "'a": "á", "ss": "ß", ":u": "ü", ":a": "ä", ",c": "ç"}
 ESCAPE = re.compile(r"\\(?:f(.)|\*?\((..)|(.))")

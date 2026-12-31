@@ -147,7 +147,7 @@ C-w M-d               cut the word before or after the cursor
 C-u C-k               cut to the start or to the end of the line
 C-y                   put back what was cut last
 C-_                   undo
-Tab                   complete a command, its options and operands, or a variable
+Tab                   complete a command, option, operand, or variable
 Tab Tab               list what fits
 C-x C-e               edit the line with VISUAL, EDITOR, or emacs
 ```

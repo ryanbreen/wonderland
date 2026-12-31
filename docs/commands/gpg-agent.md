@@ -32,8 +32,9 @@ gpg-connect-agent reloadagent /bye
 
 Sign on a server with the keys of this computer, which stay here.
 
-```sh
-ssh -R /run/user/1000/gnupg/S.gpg-agent:$(gpgconf --list-dirs agent-extra-socket) build.example.org
+```
+socket=$(gpgconf --list-dirs agent-extra-socket)
+ssh -R "/run/user/1000/gnupg/S.gpg-agent:$socket" build.example.org
 ```
 
 ## Usage

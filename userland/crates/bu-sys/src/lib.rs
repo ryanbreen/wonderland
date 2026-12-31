@@ -47,6 +47,7 @@ pub use file_status::mount_of;
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
+pub mod held;
 pub mod helper;
 pub mod keyring;
 pub mod hoard;
@@ -166,7 +167,7 @@ pub use trust::system_trusts;
 #[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
 pub mod watch;
-pub use scratch::ScratchFile;
+pub use scratch::{replace_file, ScratchFile};
 use std::io::{self, Write};
 use std::process::ExitCode;
 pub use stdio::{

@@ -1,0 +1,82 @@
+before 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|This is snack.info, made for a test.
+3|^_
+4|File: snack.info,  Node: Top,  Next: Biscuits,  Up: (dir)
+6|Snacks
+7|******
+9|* Menu:
+11|* Biscuits::
+12|* Invoking snack::
+14|^_
+15|File: snack.info,  Node: Biscuits,  Next: Invoking snack,  \
+16|Prev: Top,  Up: Top
+18|1 Biscuits
+19|**********
+21|Plain ones.
+23|-----Info: (snack)*, 31 lines --Top-------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|* Pot: Pot.       What to brew in.
+14|* Biscuits: (snack)Biscuits.  Another manual.
+15|* Index::         Where things are.
+23|-----Info: (tea)Top, 16 lines --All-------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|* Pot: Pot.       What to brew in.
+14|* Biscuits: (snack)Biscuits.  Another manual.
+15|* Index::         Where things are.
+23|-----Info: (tea)Top, 16 lines --All-------------------------
+24|Cannot find 'nofile'
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|This is tea.info, made for a test.
+3|^_
+4|File: tea.info,  Node: Top,  Next: Leaves,  Up: (dir)
+6|Tea
+7|***
+9|How to make tea.  *Note Water::, for heat, and *note the po\
+10|t: Pot.
+12|* Menu:
+14|* Leaves::        What to buy.
+15|* Water::         How hot.
+16|* Pot: Pot.       What to brew in.
+17|* Biscuits: (snack)Biscuits.  Another manual.
+18|* Index::         Where things are.
+20|^_
+21|File: tea.info,  Node: Leaves,  Next: Water,  Prev: Top,  U\
+22|p: Top
+23|-----Info: (tea)*, 122 lines --Top--------------------------
+during 24x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 24x60 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|* Pot: Pot.       What to brew in.
+14|* Biscuits: (snack)Biscuits.  Another manual.
+15|* Index::         Where things are.
+23|-----Info: (tea)Top, 16 lines --All-------------------------
+after 24x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

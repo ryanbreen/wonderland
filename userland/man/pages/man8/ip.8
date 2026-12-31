@@ -909,8 +909,10 @@ file that only root can read. The file has a line for each direction, such as
 transport aead rfc4106(gcm(aes)) 0xKEY 128".
 .EX
 ip \-batch /etc/ipsec.keys
-ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out tmpl proto esp reqid 1 mode transport
-ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out \e
+    tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in \e
+    tmpl proto esp reqid 1 mode transport
 .EE
 .SH HOSTS
 ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and

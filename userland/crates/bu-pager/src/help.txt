@@ -50,6 +50,11 @@
     t   T                  the next or the previous place of that tag
     =   ^G   :f            the file, the lines, and how far along they are
 
+  LINKS
+    ^O^N  ^O^P             the next or the previous link, or the Nth
+    ^O^L                   back to the link that was found
+    ^O^O                   open it
+
   SHELL
     !COMMAND               run it; % is this file, # the one before, !! again
     #COMMAND               the same, with %f and the other letters of prompts

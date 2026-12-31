@@ -37,6 +37,9 @@ pub fn units(line: &[u8]) -> impl Iterator<Item = (char, &[u8])> {
 /// Terminal columns per scalar, or -1 for nonprinting input (wcwidth(3)).
 /// Combining marks and format characters contribute no columns.
 pub fn wcwidth(c: char) -> i8 {
+    if matches!(c, ' '..='~') {
+        return 1;
+    }
     if c == '\0' {
         return 0;
     }

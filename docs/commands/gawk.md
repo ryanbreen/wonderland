@@ -28,7 +28,10 @@ gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
 Count words, and keep the totals from one run to the next.
 
 ```sh
-gawk -l rwarray 'BEGIN {reada("totals", n)} {n[$1]++} END {writea("totals", n)}' log
+gawk -l rwarray '
+    BEGIN {reada("totals", n)}
+    {n[$1]++}
+    END {writea("totals", n)}' log
 ```
 
 Print the square root of two with 50 digits.

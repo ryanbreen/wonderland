@@ -819,6 +819,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-groff"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-flate",
+ "bu-fmt",
+ "bu-locale",
+ "bu-man",
+ "bu-opt",
+ "bu-roff",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-harness"
 version = "0.1.0"
 dependencies = [
@@ -1326,6 +1341,8 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-locale",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -2583,6 +2600,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eqn"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
 name = "ex"
 version = "0.1.5"
 dependencies = [
@@ -3235,6 +3260,38 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-walk",
+]
+
+[[package]]
+name = "groff"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
+name = "gropdf"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
+name = "grops"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
+name = "grotty"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4386,6 +4443,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-groff",
  "bu-locale",
  "bu-man",
  "bu-opt",
@@ -4735,6 +4793,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neqn"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
 name = "netstat"
 version = "0.1.1"
 dependencies = [
@@ -4872,6 +4938,7 @@ name = "nroff"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-groff",
  "bu-man",
  "bu-opt",
  "bu-roff",
@@ -5102,6 +5169,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pic"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
 name = "pidof"
 version = "0.1.5"
 dependencies = [
@@ -5194,6 +5269,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "post-grohtml"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
 name = "poweroff"
 version = "0.1.1"
 dependencies = [
@@ -5213,6 +5296,13 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "preconv"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]
@@ -6172,6 +6262,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "soelim"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+]
+
+[[package]]
 name = "sort"
 version = "0.1.5"
 dependencies = [
@@ -6610,6 +6707,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tbl"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
+]
+
+[[package]]
 name = "tcpdump"
 version = "0.1.0"
 dependencies = [
@@ -6894,6 +6999,14 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-walk",
+]
+
+[[package]]
+name = "troff"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]

@@ -1,0 +1,6 @@
+\expandafter\ifx\csname graph\endcsname\relax
+  \csname newbox\expandafter\endcsname\csname graph\endcsname
+\fi
+\expandafter\setbox\csname graph\endcsname
+=\vtop{\vskip 0pt\hbox to 0.000in{%
+\vrule height 0pt depth 0.000in width 0pt\hss}}

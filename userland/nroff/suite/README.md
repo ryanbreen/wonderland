@@ -22,11 +22,10 @@ These differ on purpose, and no case records them:
   reference sends them to the terminal;
 - with `-mdoc`, a page without `.Dd` still gets its title lines, and an unknown command
   is passed over without a message;
-- `.pso`, `.sy`, `.open`, `.opena`, and `.pi` are always refused;
 - `.HP` just after a heading adds no blank lines;
 - a `.TP` just before a heading does not take the heading as its tag;
 - text at the end of a very long page is never cut off.
 
-The host tests (`cargo test -p nroff`) cover `-V`, a preprocessor that is missing or not
-needed, the refusals, the line that declares a character set, and the usage, help, and version output, which bcapture does
-not record.
+The host tests (`cargo test -p nroff`) cover `-V`, a picture, the refusals, the line that
+declares a character set, and the usage, help, and version output, which bcapture does not
+record.

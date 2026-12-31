@@ -1,34 +1,43 @@
-//! The reader on a terminal: one window, a mode line, and a line for messages
+//! The reader on a terminal: windows, each with a mode line, and a line for messages
 //! and answers. The layout and the messages follow the reference's screens in
 //! suite/golden and the notes in suite/README.md.
 use crate::{
-    keys::{command, unknown, Command, Count, Prefix, Question, KEYS, VI_KEYS},
+    keys::{self, edit, plain, prefix, spelled, unknown, Command, Count, Edit, Question, NAMES},
     library::{entry, first_index, index, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
-    view::{clipped, columns, layout, shown, Look, Subject, View},
+    settings::{values, variable, Keys, Settings, VARIABLES},
+    view::{clipped, columns, shown, Look, Subject, View},
 };
 use bu_regex::{Options, Regex};
-use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
+use bu_screen::{Decoder, Input, InputMode, Key, Screen, Terminal};
 use std::{
     collections::VecDeque,
-    io,
+    io::{self, Write},
     ops::Range,
     process::ExitCode,
     rc::Rc,
     time::{Duration, Instant},
 };
 
+mod line;
+mod named;
 mod typed;
+mod windows;
 
 const WELCOME: &str = "This is Info. Type H for a list of keys, and q to quit.";
 const LAST: &str = "No more nodes within this document";
 const FIRST: &str = "No 'Prev' or 'Up' for this node within this document";
 /// How long a counted move goes on before the keys are looked at.
 const SLICE: Duration = Duration::from_millis(50);
+/// Reports of the wheel, in the form that has numbers. DECSET 1000 and 1006 are xterm's.
+const MOUSE: [&[u8]; 2] = [b"\x1b[?1000l\x1b[?1006l", b"\x1b[?1000h\x1b[?1006h"];
+/// The lines that the wheel moves a window by.
+const WHEEL: i64 = 3;
 
+#[derive(Clone)]
 struct Search {
     text: String,
-    pattern: Regex,
+    pattern: Rc<Regex>,
 }
 
 /// A match: in this node, or in another one of the manual.
@@ -71,16 +80,64 @@ struct IndexSearch {
 
 struct Asking {
     question: Question,
-    prompt: Prompt,
+    line: line::Line,
     note: String,
+    /// The keys of one that has several.
+    typed: Vec<Key>,
+    /// Whether the next key goes into the answer as it is.
+    quoted: bool,
+    /// Whether the last key was TAB, and there was nothing to add.
+    asked: bool,
+    /// The names that complete the answer, in a window.
+    list: Option<View>,
+    /// The count for a command by name.
+    count: Option<i64>,
+}
+
+/// What a file of keys, the options, and the variables say.
+#[derive(Default)]
+pub struct Habits {
+    pub vi: bool,
+    pub keys: Keys,
+    pub settings: Settings,
 }
 
 struct Reader<'a> {
     library: &'a Library,
+    /// The window with the cursor: what it shows, what it showed before, its lines of text,
+    /// and whether long lines are cut in it.
     view: View,
     history: Vec<View>,
+    tall: usize,
+    cut: bool,
+    /// The other windows, and how many of them are above this one.
+    windows: Vec<windows::Window>,
+    at: usize,
     size: (usize, usize),
     message: String,
+    /// Whether to ring the bell.
+    bell: bool,
+    /// Whether to leave, and whether to draw the whole screen again.
+    done: bool,
+    redraw: bool,
+    settings: Settings,
+    keys: Keys,
+    /// The keys of a command that has more, and its count.
+    typing: Vec<Key>,
+    number: Count,
+    /// Whether the next keys are only described.
+    describing: bool,
+    cuts: line::Cuts,
+    visited: Vec<Place>,
+    tree: Option<named::Tree>,
+    /// The text of the last search in all indices.
+    apropos: String,
+    /// The node that the window with footnotes is for.
+    noted: String,
+    /// The menu of several manuals or nodes, for a way back to it.
+    several: Option<Subject>,
+    /// How many lines a screen moves by, when a count said so.
+    page: Option<usize>,
     search: Option<Search>,
     /// Whether the matches of the last search are marked.
     marked: bool,
@@ -102,10 +159,11 @@ pub fn run(
     library: &Library,
     places: Vec<Place>,
     error: Option<String>,
-    vi: bool,
+    habits: Habits,
     index: Option<&str>,
+    all: bool,
 ) -> ExitCode {
-    match read(library, places, error, vi, index) {
+    match read(library, places, error, habits, index, all) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             crate::say(e);
@@ -118,85 +176,98 @@ fn read(
     library: &Library,
     places: Vec<Place>,
     error: Option<String>,
-    vi: bool,
+    habits: Habits,
     index: Option<&str>,
+    all: bool,
 ) -> io::Result<()> {
     let mut tty = Terminal::open_in(InputMode::Reader)?;
-    let mut reader = Reader::new(library, &places, tty.size(), vi);
+    let mut reader = Reader::new(library, &places, tty.size(), habits);
     reader.message = error.clone().unwrap_or_else(|| WELCOME.into());
+    if places.len() > 1 && !all {
+        let subjects = places.into_iter().map(|p| Subject::Place(p.source));
+        reader.open_all(subjects.collect(), false);
+    }
     if let (Some(text), None) = (index, error) {
         reader.message.clear();
         reader.find_index(text);
         reader.history.clear();
     }
+    reader.settle();
     let mut screen = Screen::new(bu_sys::Stdout, false)?;
+    let mut mouse = false;
+    let result = go(&mut reader, &mut tty, &mut screen, &mut mouse);
+    if mouse {
+        track(false)?;
+    }
+    result
+}
+
+/// Have the terminal tell of the wheel, or not.
+fn track(on: bool) -> io::Result<()> {
+    bu_sys::Stdout.write_all(MOUSE[usize::from(on)])
+}
+
+fn go(
+    reader: &mut Reader,
+    tty: &mut Terminal,
+    screen: &mut Screen<bu_sys::Stdout>,
+    mouse: &mut bool,
+) -> io::Result<()> {
     let mut decoder = Decoder::whole();
-    let mut prefix = Prefix::None;
-    let mut count = Count::default();
-    loop {
+    while !reader.done {
+        if std::mem::take(&mut reader.redraw) {
+            screen.invalidate();
+        }
+        // With no time at all, no key that sends more than one byte would come through.
+        let key_time = reader.settings.number("key-time").max(1);
+        decoder.key_time = Some(Duration::from_millis(key_time as u64));
+        if *mouse != reader.settings.on("mouse") {
+            *mouse = !*mouse;
+            track(*mouse)?;
+        }
+        if std::mem::take(&mut reader.bell) {
+            if reader.settings.on("visible-bell") {
+                // DECSCNM: the whole screen in reverse, and back.
+                bu_sys::Stdout.write_all(b"\x1b[?5h")?;
+                std::thread::sleep(SLICE);
+                bu_sys::Stdout.write_all(b"\x1b[?5l")?;
+            } else if reader.settings.on("errors-ring-bell") {
+                screen.bell();
+            }
+        }
         let is_moving = reader.moving.is_some();
         if !is_moving {
             let (lines, row, column) = reader.draw();
             screen.draw_at(reader.size.0, reader.size.1, &lines, row + 1, column + 1)?;
         }
         let input = if is_moving {
-            decoder.read(&mut tty, Duration::ZERO)?
+            decoder.read(tty, Duration::ZERO)?
         } else if let Some(key) = reader.waiting.pop_front() {
             Input::Key(key)
         } else {
-            decoder.read(&mut tty, Duration::MAX)?
+            decoder.read(tty, Duration::MAX)?
         };
-        let key = match input {
-            Input::Key(key) if is_moving => {
-                reader.interrupt(key);
-                continue;
-            }
-            Input::Key(key) => key,
+        match input {
+            Input::Key(key) if is_moving => reader.interrupt(key),
+            Input::Key(key) => reader.press(key),
             Input::Eof | Input::Signal(_) => return Ok(()),
             Input::Suspend => {
-                screen.suspend(&tty, true)?;
-                continue;
+                if *mouse {
+                    track(false)?;
+                }
+                screen.suspend(tty, true)?;
+                if *mouse {
+                    track(true)?;
+                }
             }
             Input::Resize => {
                 reader.resize(tty.size());
                 screen.invalidate();
-                continue;
             }
-            Input::Timeout => {
-                reader.move_on();
-                continue;
-            }
-        };
-        if reader.asking.is_some() {
-            reader.answer(key);
-            continue;
+            Input::Timeout => reader.move_on(),
         }
-        if reader.typed.is_some() {
-            reader.type_on(key);
-            continue;
-        }
-        reader.message.clear();
-        if count.take(prefix, &key, vi) {
-            prefix = Prefix::None;
-            continue;
-        }
-        prefix = match (prefix, &key) {
-            (Prefix::None, Key::Escape) => Prefix::Meta,
-            (Prefix::None, Key::Byte(24)) => Prefix::Control,
-            (Prefix::None, Key::Byte(b':')) if vi => Prefix::Colon,
-            (Prefix::None, Key::Byte(b'Z')) if vi => Prefix::Zed,
-            _ => {
-                match command(prefix, &key, vi) {
-                    Some(Command::Quit) => return Ok(()),
-                    Some(Command::Redraw) => screen.invalidate(),
-                    Some(command) => reader.act(command, count.number()),
-                    None => reader.message = unknown(prefix, &key),
-                }
-                count = Count::default();
-                Prefix::None
-            }
-        };
     }
+    Ok(())
 }
 
 /// The start of the text that all of the names share, in any case.
@@ -220,7 +291,7 @@ fn common<'n>(names: &[&'n str]) -> &'n str {
 }
 
 impl<'a> Reader<'a> {
-    fn new(library: &'a Library, places: &[Place], size: (usize, usize), vi: bool) -> Self {
+    fn new(library: &'a Library, places: &[Place], size: (usize, usize), habits: Habits) -> Self {
         let subject = if places.len() > 1 {
             // --all, or several nodes: a menu of them.
             let mut text = b"Several nodes match.\n\n* Menu:\n\n".to_vec();
@@ -239,7 +310,8 @@ impl<'a> Reader<'a> {
         } else {
             Subject::Place(places[0].source.clone())
         };
-        let mut view = View::new(library, subject, size.1);
+        let several = (places.len() > 1).then(|| subject.clone());
+        let mut view = View::new(library, subject, size.1, false);
         if let [place] = places {
             view.point = place.point.min(view.page.text.len().saturating_sub(1));
         }
@@ -247,8 +319,27 @@ impl<'a> Reader<'a> {
             library,
             view,
             history: Vec::new(),
+            tall: size.0.saturating_sub(2).max(1),
+            cut: false,
+            windows: Vec::new(),
+            at: 0,
             size,
             message: String::new(),
+            bell: false,
+            done: false,
+            redraw: false,
+            settings: habits.settings,
+            keys: habits.keys,
+            typing: Vec::new(),
+            number: Count::default(),
+            describing: false,
+            cuts: line::Cuts::default(),
+            visited: Vec::new(),
+            tree: None,
+            apropos: String::new(),
+            noted: String::new(),
+            several,
+            page: None,
             search: None,
             marked: false,
             literal: false,
@@ -259,34 +350,112 @@ impl<'a> Reader<'a> {
             moving: None,
             waiting: VecDeque::new(),
             column: None,
-            vi,
+            vi: habits.vi,
         };
-        let height = reader.height();
-        reader.view.show_point(height);
+        reader.apply();
+        reader.show_cursor();
+        reader.visit();
         reader
     }
 
     fn height(&self) -> usize {
-        self.size.0.saturating_sub(2).max(1)
+        self.tall
     }
 
-    fn resize(&mut self, size: (usize, usize)) {
-        self.size = size;
-        let height = self.height();
-        for view in self.history.iter_mut().chain([&mut self.view]) {
-            let start = view.rows[view.top].bytes.start;
-            view.rows = layout(&view.page.text, size.1, view.page.plain);
-            view.top = view.row(start);
-            view.show_point(height);
+    /// Say what went wrong.
+    fn fail(&mut self, message: impl Into<String>) {
+        self.message = message.into();
+        self.bell = true;
+    }
+
+    /// Move the window to have the cursor in it.
+    fn show_cursor(&mut self) {
+        let step = self.settings.number("scroll-step");
+        self.view.show_point(self.tall, step);
+    }
+
+    /// Read all nodes on view again, after a variable changed how they show.
+    fn read_again(&mut self) {
+        let (library, width) = (self.library, self.size.1);
+        let mut views: Vec<&mut View> = self.history.iter_mut().chain([&mut self.view]).collect();
+        for window in &mut self.windows {
+            views.push(&mut window.view);
+        }
+        for view in views {
+            let row = view.top;
+            *view = View::new(library, view.subject.clone(), width, false);
+            view.top = row.min(view.rows.len() - 1);
+            view.point = view.rows[view.top].bytes.start;
+        }
+        self.lay_out();
+    }
+
+    /// A key of the user.
+    fn press(&mut self, key: Key) {
+        if let (Key::Unknown(bytes), true) = (&key, self.settings.on("mouse")) {
+            // A turn of the wheel, up or down.
+            let up = bytes.starts_with(b"\x1b[<64;");
+            if (up || bytes.starts_with(b"\x1b[<65;")) && self.asking.is_none() {
+                self.typed = None;
+                self.message.clear();
+                self.by_lines(WHEEL, !up, false);
+                self.settle();
+            }
+            return;
+        }
+        for key in plain(key) {
+            if self.asking.is_some() {
+                self.answer(key);
+            } else if self.typed.is_some() {
+                self.type_on(key);
+            } else if self.describing {
+                self.typing.push(key);
+                let typed = std::mem::take(&mut self.typing);
+                if self.describe_key(&typed) {
+                    self.describing = false;
+                } else {
+                    self.typing = typed;
+                }
+            } else {
+                self.command(key);
+            }
         }
     }
 
-    /// The lines of the screen, and where the cursor is.
-    fn draw(&self) -> (Vec<Vec<u8>>, usize, usize) {
-        let (rows, width) = self.size;
-        let height = self.height();
-        let view = &self.view;
-        let mut lines = view.painted(height, &self.looks());
+    /// A key of a command.
+    fn command(&mut self, key: Key) {
+        self.message.clear();
+        let before = prefix(&self.typing, self.vi);
+        self.typing.push(key);
+        let own = self.keys.window.look(&self.typing).is_some() || self.keys.window.alone;
+        if let (Some(before), Some(key), false) = (before, self.typing.last(), own) {
+            if self.number.take(before, key, self.vi) {
+                self.typing.clear();
+                return;
+            }
+        }
+        match keys::look(&self.keys.window, &self.typing, self.vi) {
+            keys::Look::Open => return,
+            keys::Look::Found(command) => {
+                self.typing.clear();
+                let count = std::mem::take(&mut self.number).number();
+                self.act(command, count);
+            }
+            keys::Look::None => {
+                let count = std::mem::take(&mut self.number).number();
+                let count = count.filter(|_| !self.vi).map(|n| format!("C-u {n} "));
+                self.fail(unknown(&count.unwrap_or_default(), &self.typing));
+            }
+        }
+        self.typing.clear();
+    }
+
+    /// The lines of a window, with its mode line.
+    fn lines(&self, view: &View, height: usize, cut: bool, active: bool) -> Vec<Vec<u8>> {
+        let width = self.size.1;
+        let codes = ["match-style", "link-style", "active-link-style"];
+        let codes = codes.map(|name| self.settings.style(name));
+        let mut lines = view.painted(height, &self.looks(view, height, active), codes);
         lines.resize(height, Vec::new());
         let total = view.rows.len();
         let place = match (view.top, view.top + height >= total) {
@@ -295,18 +464,50 @@ impl<'a> Reader<'a> {
             (_, true) => "Bot".into(),
             (top, false) => format!("{}%", 100 * top / (total - height)),
         };
-        let mode = format!("-----Info: {}, {total} lines --{place}", view.title());
+        let sign = if cut { '$' } else { '-' };
+        let mode = format!("--{sign}--Info: {}, {total} lines --{place}", view.title());
         let mut mode = clipped(mode.as_bytes(), width);
         let used = bu_screen::columns(&mode);
         mode.resize(mode.len() + width - used, b'-');
         lines.push([b"\x1b[7m", &mode[..], b"\x1b[m"].concat());
-        let mut cursor = (view.row(view.point) - view.top, view.column());
+        lines
+    }
+
+    /// The lines of the screen, and where the cursor is.
+    fn draw(&self) -> (Vec<Vec<u8>>, usize, usize) {
+        let (rows, width) = self.size;
+        let mut lines = Vec::new();
+        let mut cursor = (0, 0);
+        let list = self.asking.as_ref().and_then(|asking| asking.list.as_ref());
+        for n in 0..self.count() {
+            let (view, mut tall, cut) = self.window(n);
+            if n != self.at {
+                lines.extend(self.lines(view, tall, cut, false));
+                continue;
+            }
+            cursor = (
+                (lines.len() + view.row(view.point)).saturating_sub(view.top),
+                view.column(),
+            );
+            if let Some(list) = list {
+                // Below this window, or in its place.
+                let need = list.rows.len();
+                if need + 3 <= tall {
+                    tall -= need + 1;
+                    lines.extend(self.lines(view, tall, cut, true));
+                    tall = need;
+                }
+                lines.extend(self.lines(list, tall, false, false));
+            } else {
+                lines.extend(self.lines(view, tall, cut, true));
+            }
+        }
         let last = if let Some(asking) = &self.asking {
-            let question = self.question(asking.question);
+            let question = self.question(asking.question, asking.count);
             let question = question.as_bytes();
-            let mut line = [question, asking.prompt.line(), asking.note.as_bytes()].concat();
+            let mut line = [question, asking.line.text(), asking.note.as_bytes()].concat();
             // A line that is too long gives up its start, and not what is typed.
-            let mut column = columns(&[question, asking.prompt.before_cursor()].concat(), false);
+            let mut column = columns(&[question, asking.line.before()].concat(), false);
             let mut start = 0;
             for (_, bytes) in bu_locale::units(&line) {
                 if column < width {
@@ -316,11 +517,15 @@ impl<'a> Reader<'a> {
                 start += bytes.len();
             }
             line.drain(..start);
-            cursor = (height + 1, column);
+            cursor = (lines.len(), column);
             line
         } else if let Some(typed) = &self.typed {
             // The cursor stays in the text, at the match.
             typed.prompt(self.literal)
+        } else if self.describing {
+            let line = format!("Describe key: {}", spelled(&self.typing));
+            cursor = (lines.len(), line.len());
+            line.into_bytes()
         } else {
             self.message.as_bytes().to_vec()
         };
@@ -331,10 +536,9 @@ impl<'a> Reader<'a> {
 
     /// What looks different in the window: the links, the one that RET follows, and the matches
     /// of the last search.
-    fn looks(&self) -> Vec<(Range<usize>, Look)> {
-        let view = &self.view;
-        let window = view.window(self.height());
-        let next = self.under(|_| true).map(|r| r.start);
+    fn looks(&self, view: &View, height: usize, active: bool) -> Vec<(Range<usize>, Look)> {
+        let window = view.window(height);
+        let next = self.under(|_| true).filter(|_| active).map(|r| r.start);
         let near = |r: &&Reference| r.start < window.end && window.start < r.label_end;
         let links = view.page.references.iter().filter(near);
         let mut looks: Vec<_> = links
@@ -347,7 +551,10 @@ impl<'a> Reader<'a> {
                 (r.start..r.label_end, look)
             })
             .collect();
-        let pattern = self.search.as_ref().filter(|_| self.marked);
+        let pattern = self
+            .search
+            .as_ref()
+            .filter(|_| self.marked && active && self.settings.on("highlight-searches"));
         if let Some(Search { pattern, .. }) = pattern {
             let text = &view.page.text;
             let mut from = window.start;
@@ -365,7 +572,7 @@ impl<'a> Reader<'a> {
         looks
     }
 
-    fn question(&self, question: Question) -> String {
+    fn question(&self, question: Question, count: Option<i64>) -> String {
         match question {
             Question::Menu | Question::Reference => {
                 let kind = match question {
@@ -398,15 +605,39 @@ impl<'a> Reader<'a> {
                     None => format!("{kind}{how}: "),
                 }
             }
+            Question::Tree { .. } => {
+                let title = self.view.title();
+                let node = title.split_once(')').map_or(&title[..], |(_, node)| node);
+                format!("Search under {node}: ")
+            }
+            Question::Apropos if self.apropos.is_empty() => "Index apropos: ".into(),
+            Question::Apropos => format!("Index apropos [{}]: ", self.apropos),
+            Question::Command => {
+                let count = count.map(|n| format!("{n} ")).unwrap_or_default();
+                format!("{count}M-x ")
+            }
+            Question::DescribeCommand => "Describe command: ".into(),
+            Question::DescribeVariable => "Describe variable: ".into(),
+            Question::WhereIs => "Where is command: ".into(),
+            Question::Variable => "Set variable: ".into(),
+            Question::Value(place) => {
+                let (name, value) = (VARIABLES[place].0, self.settings.value(place));
+                format!("Set {name} to value ({value}): ")
+            }
+            Question::Visited => "Select visited node: ".into(),
+            Question::File => "Find file: ".into(),
+            Question::Manpage => "Get Manpage: ".into(),
+            Question::Height => format!("Set screen height to ({}): ", self.size.0),
         }
     }
 
     /// Show another page, and keep this one for `l`.
     fn show(&mut self, subject: Subject, point: usize) {
-        let mut view = View::new(self.library, subject, self.size.1);
+        let mut view = View::new(self.library, subject, self.size.1, self.cut);
         view.point = point.min(view.page.text.len().saturating_sub(1));
-        view.show_point(self.height());
         self.history.push(std::mem::replace(&mut self.view, view));
+        self.show_cursor();
+        self.visit();
     }
 
     fn go(&mut self, place: Place) {
@@ -422,7 +653,7 @@ impl<'a> Reader<'a> {
                 } else {
                     &reference.target
                 };
-                self.message = crate::no_node(name);
+                self.fail(crate::no_node(name));
             }
         }
     }
@@ -437,12 +668,12 @@ impl<'a> Reader<'a> {
         let entry = self.view.page.menu().find(|r| r.target == *name);
         if let Some(start) = entry.map(|r| r.start) {
             self.view.point = start;
-            let height = self.height();
-            self.view.show_point(height);
+            self.view.center_point(self.tall);
         }
     }
 
-    fn pointer(&mut self, kind: &str) {
+    /// Go to the node that this one calls Next, Prev, or Up. Without one, say so.
+    fn pointer(&mut self, kind: &str) -> bool {
         let target = self.view.node().and_then(|(manual, node)| {
             let node = &manual.nodes[node];
             match kind {
@@ -452,8 +683,8 @@ impl<'a> Reader<'a> {
             }
         });
         let Some(target) = target else {
-            self.message = format!("No '{kind}' pointer for this node");
-            return;
+            self.fail(format!("No '{kind}' pointer for this node"));
+            return false;
         };
         let place = self.library.go(&target, self.view.manual());
         match place {
@@ -464,8 +695,12 @@ impl<'a> Reader<'a> {
                 self.go_above(node);
             }
             Some(place) => self.go(place),
-            None => self.message = crate::no_node(&target),
+            None => {
+                self.fail(crate::no_node(&target));
+                return false;
+            }
         }
+        true
     }
 
     /// The node after this one in the order of the manual: into its menu, and
@@ -537,7 +772,7 @@ impl<'a> Reader<'a> {
                 self.go(Place::node(&manual, node));
             }
             None => {
-                self.message = FIRST.into();
+                self.fail(FIRST);
                 return false;
             }
         }
@@ -549,11 +784,31 @@ impl<'a> Reader<'a> {
         match self.after() {
             Some(place) => self.go(place),
             None => {
-                self.message = LAST.into();
-                return false;
+                let top = self.view.manual().map(|m| Place::node(m, m.top()));
+                let top = top.filter(|_| self.settings.on("scroll-last-node"));
+                let Some(top) = top else {
+                    self.fail(LAST);
+                    return false;
+                };
+                self.go(top);
             }
         }
         true
+    }
+
+    /// Where a screen past an end of the node leads, which scroll-behavior says.
+    fn scroll_past(&mut self, forward: bool) -> bool {
+        match (self.settings.number("scroll-behavior"), forward) {
+            (0, true) => self.leave(),
+            (0, false) => self.back(),
+            (1, true) => self.pointer("Next"),
+            (1, false) => self.pointer("Prev"),
+            (_, forward) => {
+                let end = if forward { "last" } else { "first" };
+                self.fail(format!("You are already at the {end} page of this node"));
+                false
+            }
+        }
     }
 
     fn read_on(&mut self, forward: bool) {
@@ -576,13 +831,13 @@ impl<'a> Reader<'a> {
             if view.top + height < view.rows.len() {
                 view.top += 1;
                 view.keep_point(height);
-            } else if !self.leave() {
+            } else if !self.scroll_past(true) {
                 self.view.point = self.view.page.text.len().saturating_sub(1);
             }
         } else if view.top > 0 {
             view.top -= 1;
             view.keep_point(height);
-        } else if self.back() {
+        } else if self.scroll_past(false) {
             // The last line is in the middle, and the cursor is at the top.
             let view = &mut self.view;
             let last = view.rows.len() - 1;
@@ -596,13 +851,14 @@ impl<'a> Reader<'a> {
     /// Move the cursor by a line, and keep its column.
     fn line(&mut self, forward: bool, column: usize) {
         let row = self.view.row(self.view.point);
+        let on = self.settings.on("cursor-movement-scrolls");
         let to = if forward && row + 1 < self.view.rows.len() {
             row + 1
         } else if !forward && row > 0 {
             row - 1
-        } else if forward && self.leave() {
+        } else if on && forward && self.leave() {
             0
-        } else if !forward && self.back() {
+        } else if on && !forward && self.back() {
             self.show_end();
             self.view.rows.len() - 1
         } else {
@@ -635,11 +891,11 @@ impl<'a> Reader<'a> {
 
     fn scroll_screen(&mut self, forward: bool) {
         let height = self.height();
-        let step = height.saturating_sub(2).max(1);
+        let step = self.page.unwrap_or(height.saturating_sub(2)).max(1);
         let view = &mut self.view;
         if forward {
             if view.top + height < view.rows.len() {
-                view.top += step;
+                view.top = view.top.saturating_add(step).min(view.rows.len() - 1);
                 view.point = view.rows[view.top].bytes.start;
             }
         } else {
@@ -666,8 +922,8 @@ impl<'a> Reader<'a> {
     fn settle(&mut self) {
         let place = self.place();
         self.last.take_if(|last| last.place != place);
-        let height = self.height();
-        self.view.show_point(height);
+        self.show_cursor();
+        self.follow_footnotes();
     }
 
     /// Move as often as the count says, the other way when it is negative. It is a number of
@@ -676,6 +932,47 @@ impl<'a> Reader<'a> {
     fn counted(&mut self, command: Command, count: i64) {
         let ahead = count >= 0;
         let command = match command {
+            Command::Keep { back, on } => {
+                self.page = usize::try_from(count.unsigned_abs())
+                    .ok()
+                    .filter(|&n| n > 0);
+                return self.by_lines(count, !back, on);
+            }
+            Command::Other(forward) => return self.in_other(Command::Read(forward), Some(count)),
+            Command::Window(forward) => {
+                return self.go_on(if forward {
+                    count
+                } else {
+                    count.saturating_neg()
+                });
+            }
+            Command::Grow => return self.grow(count),
+            Command::Ask(Question::Command) => return self.ask(Question::Command, Some(count)),
+            Command::Ask(Question::Height) => return self.set_height(count),
+            Command::Ask(Question::Search { back, exact }) => {
+                let back = back == ahead;
+                return self.ask(Question::Search { back, exact }, None);
+            }
+            Command::Ask(Question::Tree { .. }) => {
+                return self.ask(Question::Tree { back: !ahead }, None);
+            }
+            Command::Middle | Command::Redraw => {
+                let rows = self.tall as i64;
+                let row = if ahead {
+                    count
+                } else {
+                    rows.saturating_add(count)
+                };
+                let row = row.clamp(0, rows - 1) as usize;
+                let view = &mut self.view;
+                if command == Command::Redraw {
+                    view.top = view.row(view.point).saturating_sub(row);
+                } else {
+                    let row = (view.top + row).min(view.rows.len() - 1);
+                    view.point = view.rows[row].bytes.start;
+                }
+                return;
+            }
             Command::Read(forward) | Command::Scroll(forward) => {
                 return self.by_lines(count, forward, true);
             }
@@ -795,8 +1092,10 @@ impl<'a> Reader<'a> {
                 self.line(forward, column);
             }
             Command::Character(forward) => {
+                let on = self.settings.on("cursor-movement-scrolls");
                 if let Some(point) = self.view.step(self.view.point, forward) {
                     self.view.point = point;
+                } else if !on {
                 } else if forward {
                     self.leave();
                 } else if self.back() {
@@ -824,9 +1123,13 @@ impl<'a> Reader<'a> {
                 let row = (view.top + height / 2).min(view.rows.len() - 1);
                 view.point = view.rows[row].bytes.start;
             }
-            Command::Next => self.pointer("Next"),
-            Command::Prev => self.pointer("Prev"),
-            Command::Up => self.pointer("Up"),
+            Command::Next | Command::Prev | Command::Up => {
+                self.pointer(match command {
+                    Command::Next => "Next",
+                    Command::Prev => "Prev",
+                    _ => "Up",
+                });
+            }
             Command::Forward => {
                 self.leave();
             }
@@ -847,12 +1150,12 @@ impl<'a> Reader<'a> {
                 if self.library.has_directory() {
                     self.show(Subject::Place(Source::Directory), 0);
                 } else {
-                    self.message = crate::no_node("(dir)Top");
+                    self.fail(crate::no_node("(dir)Top"));
                 }
             }
             Command::History => match self.history.pop() {
                 Some(view) => self.view = view,
-                None => self.message = "No earlier node in history".into(),
+                None => self.fail("No earlier node in history"),
             },
             Command::Link(forward) => self.link(forward),
             Command::Select => self.select(),
@@ -865,11 +1168,20 @@ impl<'a> Reader<'a> {
                 };
                 match chosen {
                     Some(entry) => self.follow(entry),
-                    None if entries.is_empty() => self.message = "No menu in this node".into(),
-                    None => self.message = format!("There aren't {n} items in this menu"),
+                    None if entries.is_empty() => self.fail("No menu in this node"),
+                    None => self.fail(format!("There aren't {n} items in this menu")),
                 }
             }
-            Command::Match(forward) => self.find(forward),
+            Command::Match(forward) => {
+                if self.search.is_some() && self.settings.on("search-skip-screen") {
+                    // From behind the screen on, as if the cursor were there.
+                    let shown = self.view.window(self.tall);
+                    let end = if forward { shown.end - 1 } else { shown.start };
+                    self.view.point = end.min(self.view.page.text.len().saturating_sub(1));
+                    self.last = None;
+                }
+                self.find(forward);
+            }
             Command::Literal => {
                 self.literal = !self.literal;
                 let kind = if self.literal {
@@ -880,24 +1192,9 @@ impl<'a> Reader<'a> {
                 self.message = format!("Using {kind} for searches");
             }
             Command::NextEntry => self.next_entry(),
-            Command::Help => {
-                let mut text = KEYS.as_bytes().to_vec();
-                if self.vi {
-                    text.extend(VI_KEYS.bytes());
-                }
-                let title = "*Info Help*".to_string();
-                let manual = self.view.manual().cloned();
-                self.show(
-                    Subject::Made {
-                        title,
-                        text,
-                        manual,
-                    },
-                    0,
-                );
-            }
-            Command::Abort => self.message = "Quit".into(),
-            Command::Ask(question) => self.ask(question),
+            Command::Help => self.help(),
+            Command::Abort => self.fail("Quit"),
+            Command::Ask(question) => self.ask(question, None),
             Command::Typed { back } => self.start_typed(back),
             Command::Status => {
                 let row = self.view.row(self.view.point) + 1;
@@ -909,8 +1206,47 @@ impl<'a> Reader<'a> {
                 let part = 100 * row / rows;
                 self.message = format!("File name: {file}, line {row} of {rows} ({part}%)");
             }
-            Command::Delete => self.message = "Cannot delete the last window".into(),
-            Command::Redraw | Command::Quit => {}
+            Command::Delete if self.windows.is_empty() => {
+                self.fail("Cannot delete the last window");
+            }
+            Command::Delete => self.close(self.at),
+            Command::Split => {
+                self.split();
+            }
+            Command::Window(forward) => self.go_on(if forward { 1 } else { -1 }),
+            Command::Alone => self.close_others(),
+            Command::Grow => self.grow(1),
+            Command::Tile => self.tile(),
+            Command::Other(forward) => self.in_other(Command::Read(forward), None),
+            Command::Footnotes => self.toggle_footnotes(),
+            Command::Visited => self.list_visited(),
+            Command::Wrap => {
+                self.cut = !self.cut;
+                self.lay_out();
+            }
+            Command::Manuals => match self.several.clone() {
+                Some(several) => self.show(several, 0),
+                None => self.fail("No list of several manuals"),
+            },
+            Command::Tutorial => match self.library.go("(info)Help", None) {
+                Some(place) => self.go(place),
+                None => self.fail(crate::no_node("(info)Help")),
+            },
+            Command::FindMenu => self.find_menu(),
+            Command::VisitMenu => self.visit_menu(),
+            Command::Unmark => self.marked = false,
+            Command::Tree(forward) => self.next_in_tree(forward),
+            Command::Print => self.print(),
+            Command::Version => {
+                self.message = format!("info (Wonderland) {}", env!("CARGO_PKG_VERSION"));
+            }
+            Command::Keep { back, on: true } => self.read_on(!back),
+            Command::Keep { back, .. } => self.scroll_screen(!back),
+            Command::DescribeKey => self.describing = true,
+            Command::Redraw => self.redraw = true,
+            Command::Quit if !self.windows.is_empty() => self.close(self.at),
+            Command::Quit | Command::Leave => self.done = true,
+            Command::Nothing => {}
         }
     }
 
@@ -948,7 +1284,7 @@ impl<'a> Reader<'a> {
             return;
         }
         let Some((manual, mut node)) = self.view.node().map(|(m, n)| (m.clone(), n)) else {
-            self.message = "No more references here".into();
+            self.fail("No more references here");
             return;
         };
         loop {
@@ -958,7 +1294,7 @@ impl<'a> Reader<'a> {
                 node.checked_sub(1)
             };
             let Some(next) = next.filter(|&n| n < manual.nodes.len()) else {
-                self.message = (if forward { LAST } else { FIRST }).into();
+                self.fail(if forward { LAST } else { FIRST });
                 return;
             };
             node = next;
@@ -1011,7 +1347,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn ask(&mut self, question: Question) {
+    fn ask(&mut self, question: Question, count: Option<i64>) {
         let page = &self.view.page;
         let none = match question {
             Question::Menu if page.menu().next().is_none() => "No menu in this node",
@@ -1026,11 +1362,16 @@ impl<'a> Reader<'a> {
         if none.is_empty() {
             self.asking = Some(Asking {
                 question,
-                prompt: Prompt::default(),
+                line: line::Line::default(),
                 note: String::new(),
+                typed: Vec::new(),
+                quoted: false,
+                asked: false,
+                list: None,
+                count,
             });
         } else {
-            self.message = none.into();
+            self.fail(none);
         }
     }
 
@@ -1045,13 +1386,20 @@ impl<'a> Reader<'a> {
             Question::Menu => labels(true),
             Question::Reference => labels(false),
             Question::Node => {
-                let nodes = self.view.manual().map(|m| m.nodes.iter());
-                nodes
-                    .into_iter()
-                    .flatten()
-                    .map(|n| n.name.clone())
-                    .collect()
+                let manual = self.view.manual();
+                let nodes = manual.map(|m| m.nodes.iter().map(|n| n.name.clone()));
+                let whole = manual.map(|m| format!("({})*", m.short_name()));
+                nodes.into_iter().flatten().chain(whole).collect()
             }
+            Question::Command | Question::DescribeCommand | Question::WhereIs => {
+                NAMES.iter().map(|(name, _, _)| (*name).into()).collect()
+            }
+            Question::Variable | Question::DescribeVariable => VARIABLES
+                .iter()
+                .map(|(name, _, _)| (*name).into())
+                .collect(),
+            Question::Value(place) => values(place).into_iter().map(Into::into).collect(),
+            Question::Visited => self.visited_names(),
             _ => Vec::new(),
         }
     }
@@ -1059,9 +1407,77 @@ impl<'a> Reader<'a> {
     /// A key while there is a question.
     fn answer(&mut self, key: Key) {
         let mut asking = self.asking.take().expect("a question is open");
-        asking.note.clear();
+        let had_note = !std::mem::take(&mut asking.note).is_empty();
+        if std::mem::take(&mut asking.quoted) {
+            asking.line.write(&match key {
+                Key::Byte(byte) => vec![byte],
+                Key::Enter => vec![b'\r'],
+                Key::Escape => vec![27],
+                Key::Backspace => vec![0x7f],
+                Key::Paste(text) => text,
+                _ => Vec::new(),
+            });
+            self.asking = Some(asking);
+            return;
+        }
+        asking.typed.push(key);
+        match edit(&self.keys.answer, &asking.typed) {
+            keys::Look::Open => self.asking = Some(asking),
+            // The first C-g is for the note.
+            keys::Look::Found(Edit::Abort) if had_note => {
+                asking.typed.clear();
+                self.asking = Some(asking);
+            }
+            keys::Look::Found(edit) => {
+                asking.typed.clear();
+                self.edit(asking, edit);
+            }
+            keys::Look::None => {
+                match std::mem::take(&mut asking.typed).as_slice() {
+                    [Key::Byte(byte)] if *byte >= b' ' => asking.line.write(&[*byte]),
+                    [Key::Paste(text)] => {
+                        let line = text.split(|b| b"\r\n".contains(b)).next();
+                        asking.line.write(line.unwrap_or_default());
+                    }
+                    typed => {
+                        asking.note = format!(" ['{}' is invalid]", spelled(typed));
+                        self.bell = true;
+                    }
+                }
+                asking.asked = false;
+                self.asking = Some(asking);
+            }
+        }
+    }
+
+    /// The names in columns, in the order of the alphabet down each of them.
+    fn listed(&self, names: &[&str]) -> View {
+        let mut text = format!("{} completions:\n", names.len());
+        let wide = |name: &&str| columns(name.as_bytes(), false);
+        let room = names.iter().map(wide).max().unwrap_or(0) + 4;
+        let across = ((self.size.1 - 1) / room).max(1);
+        let down = names.len().div_ceil(across);
+        for row in 0..down {
+            for name in names.iter().skip(row).step_by(down) {
+                text += name;
+                text.extend(std::iter::repeat_n(' ', room - wide(name)));
+            }
+            text.truncate(text.trim_end().len());
+            text.push('\n');
+        }
+        text.push('\n');
+        let subject = Subject::Made {
+            title: "*Completions*".into(),
+            text: text.into_bytes(),
+            manual: None,
+        };
+        View::new(self.library, subject, self.size.1, false)
+    }
+
+    /// Change the answer, complete it, or take it.
+    fn edit(&mut self, mut asking: Asking, edit: Edit) {
         let question = asking.question;
-        let line = String::from_utf8_lossy(asking.prompt.line()).into_owned();
+        let line = String::from_utf8_lossy(asking.line.text()).into_owned();
         let names = self.names(question);
         let start = line.to_lowercase();
         let mut matches: Vec<&str> = names
@@ -1069,31 +1485,49 @@ impl<'a> Reader<'a> {
             .map(String::as_str)
             .filter(|name| name.to_lowercase().starts_with(&start))
             .collect();
-        matches.sort_unstable();
+        matches.sort_by_key(|name| (name.to_lowercase(), *name));
         matches.dedup();
-        match key {
-            Key::Escape | Key::Byte(7) => {
-                self.message = "Quit".into();
-                return;
+        let asked = std::mem::take(&mut asking.asked);
+        match edit {
+            Edit::Abort => {
+                let is_name = !names.is_empty();
+                if line.is_empty() || !is_name {
+                    self.message = "Quit".into();
+                    return;
+                }
+                asking.list = None;
+                asking.line.set("");
             }
-            Key::Byte(b'\t') => {
+            Edit::Complete | Edit::List => {
                 let more = common(&matches);
                 if matches.is_empty() {
                     asking.note = " [No completions]".into();
-                } else if more.len() > line.len() {
+                    self.bell = true;
+                } else if edit == Edit::Complete && more.len() > line.len() {
                     // Take the letters as the name has them.
-                    asking.prompt.edit(Key::End);
-                    asking.prompt.edit(Key::Byte(21));
-                    asking.prompt.edit(Key::Paste(more.as_bytes().to_vec()));
-                } else if matches.len() > 1 {
-                    asking.note =
-                        format!(" [{} completions: {}]", matches.len(), matches.join(", "));
+                    asking.line.set(more);
+                    asking.asked = true;
+                } else if matches.len() == 1 {
+                    asking.note = " [Sole completion]".into();
+                } else if asked || line.is_empty() || edit == Edit::List {
+                    asking.list = Some(self.listed(&matches));
+                } else {
+                    asking.asked = true;
                 }
             }
-            Key::Enter => {
+            Edit::Scroll => {
+                if let Some(list) = &mut asking.list {
+                    // The list is below the window, or in its place.
+                    let step = self.tall.saturating_sub(2).max(1);
+                    if list.rows.len() + 3 > self.tall && list.top + self.tall < list.rows.len() {
+                        list.top += step;
+                    }
+                }
+            }
+            Edit::Quote => asking.quoted = true,
+            Edit::Accept => {
                 let mut line = line;
-                let must_match = matches!(question, Question::Menu | Question::Reference);
-                if must_match && !line.is_empty() {
+                if must_match(question) && !line.is_empty() {
                     let exact = matches.iter().find(|name| name.to_lowercase() == start);
                     match (exact, matches.as_slice()) {
                         (Some(name), _) | (None, [name]) => line = name.to_string(),
@@ -1103,16 +1537,36 @@ impl<'a> Reader<'a> {
                 }
                 if asking.note.is_empty() {
                     self.message.clear();
-                    self.answered(question, &line);
+                    if question == Question::Command {
+                        let named = NAMES.iter().find(|(name, _, _)| *name == line);
+                        if let Some((_, command, _)) = named {
+                            self.act(*command, asking.count);
+                        }
+                    } else {
+                        self.answered(question, &line);
+                    }
                     self.settle();
                     return;
                 }
+                self.bell = true;
             }
-            key => {
-                asking.prompt.edit(key);
-            }
+            edit => asking.line.edit(edit, &mut self.cuts),
         }
         self.asking = Some(asking);
+    }
+
+    fn set_height(&mut self, rows: i64) {
+        // As many as the screen has, at most, are known only to the terminal.
+        match usize::try_from(rows)
+            .ok()
+            .filter(|rows| (4..=1000).contains(rows))
+        {
+            Some(rows) => {
+                self.resize((rows, self.size.1));
+                self.redraw = true;
+            }
+            None => self.fail("A screen has 4 to 1000 lines"),
+        }
     }
 
     fn answered(&mut self, question: Question, line: &str) {
@@ -1122,6 +1576,9 @@ impl<'a> Reader<'a> {
                 (None, "") => return,
                 _ => line.to_string(),
             };
+            if text.chars().count() < self.settings.number("min-search-length") {
+                return self.fail("Search string too short");
+            }
             self.start_search(text, exact);
             if self.message.is_empty() {
                 self.find(!back);
@@ -1138,6 +1595,9 @@ impl<'a> Reader<'a> {
             if let Some(reference) = self.default(question).cloned() {
                 self.follow(&reference);
             }
+            if question == Question::Apropos && !self.apropos.is_empty() {
+                self.index_apropos(&self.apropos.clone());
+            }
             return;
         }
         match question {
@@ -1149,9 +1609,13 @@ impl<'a> Reader<'a> {
                     self.follow(&reference);
                 }
             }
-            Question::Node => match self.library.go(line.trim(), self.view.manual()) {
-                Some(place) => self.go(place),
-                None => self.message = crate::no_node(line.trim()),
+            Question::Node => match crate::library::split(line.trim()) {
+                (Some(file), "*") => self.whole(file),
+                (None, "*") => self.whole(""),
+                _ => match self.library.go(line.trim(), self.view.manual()) {
+                    Some(place) => self.go(place),
+                    None => self.fail(crate::no_node(line.trim())),
+                },
             },
             Question::Sequence => {
                 let words: Vec<String> = line.split(',').map(|w| w.trim().to_string()).collect();
@@ -1162,7 +1626,7 @@ impl<'a> Reader<'a> {
                 match self.library.walk(start, &words) {
                     Ok(place) => self.go(place),
                     Err((place, word)) => {
-                        self.message = crate::no_item(&word, &place.name());
+                        self.fail(crate::no_item(&word, &place.name()));
                         self.go(place);
                     }
                 }
@@ -1172,17 +1636,45 @@ impl<'a> Reader<'a> {
                 let top = self.view.manual().map(|m| Place::node(m, m.top()));
                 match top.and_then(|top| self.library.usage(&top, line.trim())) {
                     Some(place) => self.go(place),
-                    None => self.message = format!("No node on running '{}'", line.trim()),
+                    None => self.fail(format!("No node on running '{}'", line.trim())),
                 }
             }
             Question::Index => self.find_index(line),
             Question::IndexMenu => self.index_menu(line),
-            Question::Search { .. } => {}
+            Question::Tree { back } => self.search_tree(line, back),
+            Question::Apropos => self.index_apropos(line),
+            Question::DescribeCommand => {
+                let what = keys::purpose(line).unwrap_or_default();
+                self.message = format!("{line}: {what}");
+            }
+            Question::WhereIs => self.where_is(line),
+            Question::Variable | Question::DescribeVariable => {
+                let place = variable(line).unwrap_or_default();
+                if question == Question::Variable {
+                    self.ask(Question::Value(place), None);
+                } else {
+                    self.describe_variable(place);
+                }
+            }
+            Question::Value(place) => self.set_variable(place, line),
+            Question::Visited => {
+                let place = self.visited.iter().find(|p| p.name() == line).cloned();
+                if let Some(place) = place {
+                    self.go(place);
+                }
+            }
+            Question::File => self.whole(line.trim()),
+            Question::Manpage => match self.library.pages(line.trim()) {
+                Some(place) => self.go(place),
+                None => self.fail(format!("No manual page for '{}'", line.trim())),
+            },
+            Question::Height => self.set_height(line.trim().parse().unwrap_or(0)),
+            Question::Search { .. } | Question::Command => {}
         }
     }
 
     /// The pattern of a search's text. Case counts when it has a capital.
-    fn pattern(&self, text: &str, exact: bool) -> Result<Regex, bu_regex::Error> {
+    fn pattern(&self, text: &str, exact: bool) -> Result<Rc<Regex>, bu_regex::Error> {
         let exact = exact || text.chars().any(char::is_uppercase);
         let source = if self.literal {
             let special = |c: char| r"\.[]{}()*+?^$|".contains(c);
@@ -1197,7 +1689,7 @@ impl<'a> Reader<'a> {
             newline: true,
             ..Options::default()
         };
-        Regex::new(&source, options)
+        Regex::new(&source, options).map(Rc::new)
     }
 
     fn start_search(&mut self, text: String, exact: bool) {
@@ -1205,7 +1697,7 @@ impl<'a> Reader<'a> {
             Ok(pattern) => {
                 self.search = Some(Search { text, pattern });
             }
-            Err(e) => self.message = format!("regexp error: {e}"),
+            Err(e) => self.fail(format!("regexp error: {e}")),
         }
     }
 
@@ -1289,7 +1781,7 @@ impl<'a> Reader<'a> {
     /// Go to the next match, or the one before.
     fn find(&mut self, forward: bool) {
         if self.search.is_none() {
-            self.message = "No previous search string".into();
+            self.fail("No previous search string");
             return;
         }
         let point = self.view.point;
@@ -1306,7 +1798,7 @@ impl<'a> Reader<'a> {
         let found = self.look_on(forward, from);
         self.marked = found.is_some();
         let Some(found) = found else {
-            self.message = "Search failed".into();
+            self.fail("Search failed");
             return;
         };
         self.arrive(&found, None);
@@ -1322,7 +1814,7 @@ impl<'a> Reader<'a> {
 
     fn find_index(&mut self, text: &str) {
         let Some(manual) = self.view.manual().cloned() else {
-            self.message = "No indices found.".into();
+            self.fail("No indices found.");
             return;
         };
         self.index = Some(IndexSearch {
@@ -1336,28 +1828,32 @@ impl<'a> Reader<'a> {
 
     fn next_entry(&mut self) {
         let Some(search) = &mut self.index else {
-            self.message = "No previous index search string".into();
+            self.fail("No previous index search string");
             return;
         };
         if search.hits.is_empty() {
-            self.message = format!("No index entries containing '{}'", search.text);
-            return;
+            let message = format!("No index entries containing '{}'", search.text);
+            return self.fail(message);
         }
         let Some((reference, name)) = search.hits.get(search.next).cloned() else {
             search.next = 0;
-            self.message = format!("No more index entries containing '{}'", search.text);
-            return;
+            let message = format!("No more index entries containing '{}'", search.text);
+            return self.fail(message);
         };
         search.next += 1;
-        let label = raised(&reference.label, &search.text);
+        let label = if self.settings.on("show-index-match") {
+            raised(&reference.label, &search.text)
+        } else {
+            reference.label.clone()
+        };
         let place = self.library.follow(&reference, Some(&search.manual));
-        self.message = match place {
+        match place {
             Some(place) => {
                 self.go(place);
-                format!("Found '{label}' in {name}. (',' tries to find next.)")
+                self.message = format!("Found '{label}' in {name}. (',' tries to find next.)");
             }
-            None => crate::no_node(&reference.target),
-        };
+            None => self.fail(crate::no_node(&reference.target)),
+        }
     }
 
     fn index_menu(&mut self, text: &str) {
@@ -1366,8 +1862,7 @@ impl<'a> Reader<'a> {
         };
         let hits = matching(&manual, text);
         if hits.is_empty() {
-            self.message = format!("No index entries containing '{text}'");
-            return;
+            return self.fail(format!("No index entries containing '{text}'"));
         }
         let title = format!("Index for '{text}'");
         let short = manual.short_name();
@@ -1390,6 +1885,21 @@ impl<'a> Reader<'a> {
             0,
         );
     }
+}
+
+/// Whether an answer is one of the names.
+fn must_match(question: Question) -> bool {
+    use Question::*;
+    matches!(
+        question,
+        Menu | Reference
+            | Command
+            | DescribeCommand
+            | WhereIs
+            | Variable
+            | DescribeVariable
+            | Visited
+    )
 }
 
 /// An index entry with the text that was looked up in capitals, or in small
@@ -1440,9 +1950,13 @@ fn last(pattern: &Regex, page: &Page, before: usize) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        keys::{command, Prefix},
+        view::layout,
+    };
 
     fn rows(text: &str, width: usize) -> Vec<String> {
-        let rows = layout(text.as_bytes(), width, false).into_iter();
+        let rows = layout(text.as_bytes(), width, false, false).into_iter();
         rows.map(|row| String::from_utf8(row.cells).unwrap())
             .collect()
     }
@@ -1495,7 +2009,11 @@ mod tests {
 
         fn open(&self, node: &str, rows: usize, vi: bool) -> Reader<'_> {
             let place = self.library.go(&format!("(m){node}"), None).unwrap();
-            Reader::new(&self.library, &[place], (rows, 60), vi)
+            let habits = Habits {
+                vi,
+                ..Habits::default()
+            };
+            Reader::new(&self.library, &[place], (rows, 60), habits)
         }
     }
 
@@ -1725,6 +2243,148 @@ mod tests {
         assert_eq!(reader.message, LAST);
     }
 
+    /// The windows: the lines of text in each, and the title of the one with the cursor.
+    fn windows(reader: &Reader) -> (Vec<usize>, String) {
+        let sizes = (0..reader.count()).map(|n| reader.window(n).1);
+        (sizes.collect(), reader.view.title())
+    }
+
+    fn type_all(reader: &mut Reader, keys: &str) {
+        for byte in keys.bytes() {
+            reader.press(match byte {
+                b'\r' => Key::Enter,
+                27 => Key::Escape,
+                byte => Key::Byte(byte),
+            });
+        }
+    }
+
+    // The sizes are those that the reference gave its windows on a screen of 30 rows.
+    #[test]
+    fn windows_share_the_rows() {
+        let desk = Desk::new("windows", THREE);
+        let mut reader = desk.open("Two", 30, false);
+        let mut after = |keys: &str| {
+            type_all(&mut reader, keys);
+            windows(&reader)
+        };
+        let two = |sizes: &[usize]| (sizes.to_vec(), "(m)Two".to_string());
+        assert_eq!(after("\x182"), two(&[14, 13]));
+        assert_eq!(after("\x15-3\x18^"), two(&[11, 16]));
+        assert_eq!(after("\x1520\x18^"), two(&[11, 16]));
+        assert_eq!(after("\x159\x18^"), two(&[20, 7]));
+        assert_eq!(after("\x18t"), two(&[13, 14]));
+        assert_eq!(after("\x18op").1, "(m)One");
+        assert_eq!(after("\x18o"), two(&[13, 14]));
+        assert_eq!(after("\x180"), (vec![28], "(m)One".into()));
+        assert_eq!(after("\x182\x182\x181").0, [28]);
+    }
+
+    /// A small generator (Marsaglia's xorshift).
+    fn random(state: &mut u64) -> usize {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state >> 8) as usize
+    }
+
+    #[test]
+    fn any_keys_leave_a_whole_screen() {
+        let desk = Desk::new("random", THREE);
+        let names = NAMES.iter().map(|(name, _, _)| *name);
+        // Not the two that run other programs.
+        let names: Vec<_> = names
+            .filter(|n| !["print-node", "man"].contains(n))
+            .collect();
+        let keys = [
+            "\x182", "\x180", "\x18o", "\x18^", "\x18t", "\x18w", "\x1b\x06", "\x1b\x16", "H",
+            "\x18\x02", "\x151", "-", "7", "n", "p", "l", " ", "\x7f", "e", "b", "\r", "\t",
+            "\x07", "\x13o", "/e\r", "}", "\x1b/i\r", "\x1b{", "g", "Two", "\x1b?", "\x18bT",
+            "\x19", "\x0b", "\x14", "\x1bx", "On", "m", "1",
+        ];
+        let mut state = 7;
+        let mut reader = desk.open("Two", 24, false);
+        for _ in 0..8_000 {
+            match random(&mut state) % 40 {
+                0 => {
+                    let size = (1 + random(&mut state) % 40, 1 + random(&mut state) % 90);
+                    reader.resize(size);
+                }
+                1 => {
+                    let name = names[random(&mut state) % names.len()];
+                    type_all(&mut reader, &format!("\x07\x07\x1bx{name}\r"));
+                }
+                _ => type_all(&mut reader, keys[random(&mut state) % keys.len()]),
+            }
+            while reader.moving.is_some() {
+                reader.move_on();
+            }
+            let (lines, row, column) = reader.draw();
+            let (rows, width) = reader.size;
+            assert_eq!(lines.len(), rows);
+            assert!(row < rows && column < width);
+            let used: usize = windows(&reader).0.iter().map(|tall| tall + 1).sum();
+            assert_eq!(used, rows.saturating_sub(1).max(2));
+        }
+    }
+
+    #[test]
+    fn windows_for_several_nodes_fit_any_screen() {
+        let desk = Desk::new("several", THREE);
+        for (rows, stays) in (1..14).flat_map(|rows| [(rows, false), (rows, true)]) {
+            let mut reader = desk.open("One", rows, false);
+            let places = ["One", "Two"].map(|node| desk.library.go(&format!("(m){node}"), None));
+            let subjects = places.map(|place| Subject::Place(place.unwrap().source));
+            reader.open_all(subjects.into(), stays);
+            let used: usize = windows(&reader).0.iter().map(|tall| tall + 1).sum();
+            assert_eq!(used, rows.saturating_sub(1).max(2), "{rows} {stays}");
+        }
+    }
+
+    #[test]
+    fn long_lines_can_be_cut() {
+        let text = format!(
+            "\x1f\nFile: m.info,  Node: Top\n\n{}\nshort\n",
+            "long ".repeat(30)
+        );
+        let desk = Desk::new("cut", &text);
+        let mut reader = desk.open("Top", 14, false);
+        type_all(&mut reader, "\x18w");
+        let lines = reader.draw().0;
+        assert_eq!(
+            lines[2],
+            ["long ".repeat(11), "long$".into()].concat().as_bytes()
+        );
+        assert_eq!(lines[3], b"short");
+        assert!(lines[12].starts_with(b"\x1b[7m--$--Info: (m)Top, 4 lines --All"));
+    }
+
+    #[test]
+    fn hidden_marks_keep_the_places_of_references() {
+        let text =
+            "\x1f\nFile: m.info,  Node: Top,  Up: (dir)\n\nSee *note One::, and\n*note two\n\
+            words: Two.  *Note a: (m)Two.\n\n* Menu:\n\n* One::  First.\n* 2: Two.  Next.\n\
+            \x1f\nFile: m.info,  Node: One\n\x1f\nFile: m.info,  Node: Two\n";
+        let desk = Desk::new("hidden", text);
+        let mut reader = desk.open("Top", 24, false);
+        for (name, value) in [("hide-note-references", "on"), ("nodeline", "no")] {
+            reader.settings.set(name, value).unwrap();
+        }
+        reader.apply();
+        let page = &reader.view.page;
+        let shown = String::from_utf8(page.text.clone()).unwrap();
+        assert_eq!(
+            shown,
+            "\nSee One, and\ntwo\nwords.  See a.\n\n* One    First.\n* 2        Next.\n"
+        );
+        let labels = page.references.iter().map(|r| &shown[r.start..r.label_end]);
+        let labels: Vec<_> = labels.collect();
+        assert_eq!(labels, ["One", "two\nwords", "a", "One", "2"]);
+        // A window for each entry too, with the cursor in the last one, as in the reference.
+        type_all(&mut reader, "\x1bxvisit-menu\r");
+        assert_eq!(windows(&reader), (vec![6, 6, 8], "(m)Two".into()));
+    }
+
     #[test]
     fn links_and_matches_look_different() {
         let desk = Desk::new("looks", THREE);
@@ -1740,7 +2400,7 @@ mod tests {
         answered(&mut reader, b'/', "one");
         assert_eq!(
             row(&reader, 6),
-            "See \x1b[m\x1b[1m*note \x1b[m\x1b[1m\x1b[7mOne\x1b[m::."
+            "See \x1b[m\x1b[1m*note \x1b[m\x1b[7m\x1b[1mOne\x1b[m::."
         );
         answered(&mut reader, b'/', "none such");
         assert_eq!(row(&reader, 6), "See \x1b[m\x1b[1m*note One\x1b[m::.");
@@ -1807,7 +2467,7 @@ mod tests {
         let manual = Rc::new(manual);
         let library = Library::new(&[], Some("/nonexistent".as_ref()));
         let place = Place::node(&manual, 0);
-        let mut view = View::new(&library, Subject::Place(place.source), 60);
+        let mut view = View::new(&library, Subject::Place(place.source), 60, false);
         let row = view.rows.last().unwrap();
         assert_eq!(row.cells, b"* The 'pot':: \"Cafe'\" ???.");
         view.point = row.bytes.end - 2;
@@ -1825,7 +2485,10 @@ mod tests {
         let quit = Some(Command::Quit);
         for vi in [false, true] {
             assert_eq!(command(Prefix::None, &Key::Byte(b'q'), vi), quit);
-            assert_eq!(command(Prefix::Control, &Key::Byte(3), vi), quit);
+            assert_eq!(
+                command(Prefix::Control, &Key::Byte(3), vi),
+                Some(Command::Leave)
+            );
             assert_eq!(command(Prefix::None, &Key::Home, vi), Some(Command::Start));
             assert_eq!(command(Prefix::Meta, &Key::Up, vi), None);
         }
@@ -1842,7 +2505,7 @@ mod tests {
         assert_eq!(find(Prefix::Zed, b'Z', true), quit);
         assert_eq!(find(Prefix::None, b'Z', false), None);
         assert_eq!(
-            unknown(Prefix::Meta, &Key::Byte(1)),
+            unknown("", &[Key::Escape, Key::Byte(1)]),
             "Unknown command (M-C-a)"
         );
     }

@@ -1,0 +1,42 @@
+before 12x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 12x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 12x60 cursor 1 1 visible true
+1|* boiling:                               Water.            \
+2|     (line 6)
+3|* green tea:                             Green.            \
+4|     (line 6)
+5|* pot, warming:                          Pot.              \
+6|     (line 6)
+7|* water, boiling:                        Black.            \
+8|     (line 6)
+11|-----Info: (tea)Index, 17 lines --Bot-----------------------
+during 12x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 12x60 cursor 1 1 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|-----Info: (tea)Top, 16 lines --Top-------------------------
+during 12x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 12x60 cursor 1 1 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|-----Info: (tea)Leaves, 12 lines --Top----------------------
+during 12x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 12x60 cursor 1 1 visible true
+1|Next: Water,  Prev: Top,  Up: Top
+3|1 Leaves
+4|********
+6|Loose leaves, not dust.
+8|* Menu:
+10|* Green::    Unoxidized.
+11|-----Info: (tea)Leaves, 12 lines --Top----------------------
+12|Search string too short
+after 12x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

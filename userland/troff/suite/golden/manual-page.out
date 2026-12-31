@@ -1,0 +1,134 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+x font 40 TI
+f40
+s10000
+V48000
+H72580
+md
+DFd
+tLAMP
+x font 5 TR
+f5
+h440
+t(1)
+h161740
+tUser
+wh2500
+tCommands
+f40
+h162320
+tLAMP
+f5
+h440
+t(1)
+n12000 0
+x font 38 TB
+f38
+V84000
+H108000
+tlamp
+wf5
+h2500
+t[
+f38
+C\-
+h5700
+tb
+wf40
+h2500
+tLEVEL
+f5
+t]
+wf40
+h2500
+tR
+H190250
+tOOM
+f5
+t...
+n12000 0
+V100800
+H108000
+tT
+H113660
+turn
+wh2500
+ton
+wh2500
+tthe
+wh2500
+tlight
+wh2500
+tin
+wh2500
+teach
+wf40
+h2500
+tR
+H214360
+tOOM
+f5
+h900
+t.
+n12000 0
+V112800
+H118000
+tA
+wh2500
+tparagraph
+wh2500
+tfurther
+wh2500
+tin,
+wh2500
+twith
+wh2500
+tw
+H240090
+tords
+wh2500
+tto
+wh2500
+tspare
+wh2500
+tfor
+wh2500
+ta
+wh2500
+tsecond
+wh2500
+tline
+wh2500
+ttoo.
+n12000 0
+x font 6 CR
+f6
+V124800
+H118000
+tlamp
+wh6000
+C\-
+h6000
+tb
+wh6000
+t3
+wh6000
+thall
+n12000 0
+f5
+V768000
+H72000
+tlamp
+wh2500
+t1.2
+h175670
+t2026-01-02
+h205670
+t1
+n12000 0
+x trailer
+V792000
+x stop

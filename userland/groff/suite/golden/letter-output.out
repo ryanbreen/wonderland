@@ -1,0 +1,108 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+V12000
+H72000
+DFd
+x font 38 TB
+f38
+s10000
+h220395
+md
+tNotice
+n12000 0
+x font 5 TR
+f5
+V36000
+H72000
+tThe
+wh2722
+tlamps
+wh2722
+tin
+wh2722
+tthe
+wh2722
+thall
+wh2722
+tare
+wh2722
+tout.
+wx font 40 TI
+f40
+h2722
+tSomeone
+wf5
+h2721
+twill
+wh2721
+tlook
+wh2721
+tat
+wh2721
+tthem
+wh2721
+ton
+wh2721
+tMonday
+H348650
+t,
+wh2721
+tand
+wh2721
+tuntil
+wh2721
+tthen
+wh2721
+tplease
+wh2721
+tuse
+wh2721
+tthe
+wh2721
+tstairs
+wh2721
+tat
+wh2721
+tthe
+wh2721
+tother
+n12000 0
+V48000
+H72000
+tend
+wh2500
+tof
+wh2500
+tthe
+wh2500
+tb
+H119290
+tuilding.
+n12000 0
+V60000
+H92000
+t*
+wh2500
+tbring
+wh2500
+ta
+wh2500
+tlight
+n12000 0
+V72000
+H92000
+t*
+wh2500
+tmind
+wh2500
+tthe
+wh2500
+tthird
+wh2500
+tstep
+n12000 0
+x trailer
+V792000
+x stop

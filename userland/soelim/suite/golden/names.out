@@ -1,0 +1,10 @@
+.lf 1 stdin
+.lf 1 ./a b
+a space in the name
+.lf 2 stdin
+.lf 1 ./a\b
+a backslash in the name
+.lf 3 stdin
+.lf 1 ./a\b
+a backslash in the name
+.lf 4 stdin

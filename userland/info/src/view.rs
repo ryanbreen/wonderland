@@ -6,17 +6,21 @@ use crate::{
 use std::{ops::Range, rc::Rc};
 
 /// One row of the window: the bytes it holds, and how they look.
+#[derive(Clone)]
 pub struct Row {
     pub bytes: Range<usize>,
     pub cells: Vec<u8>,
+    /// Where the bytes end that show. A line that is cut has more.
+    seen: usize,
 }
 
-/// How a part of the text looks: a link, the one that RET follows, or a match of the search.
+/// How a part of the text looks: a match of the search, a link, or the one that RET follows.
+/// The codes of a later one count more.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
+    Match,
     Link,
     Next,
-    Match,
 }
 
 /// How a character looks in a column, in ASCII if the page is `plain`, and its width.
@@ -39,9 +43,9 @@ pub fn shown(c: char, bytes: &[u8], column: usize, plain: bool) -> (Vec<u8>, usi
     }
 }
 
-/// Break the text into rows. A line that is too long goes on in the next row,
-/// after a backslash in the last column.
-pub fn layout(text: &[u8], width: usize, plain: bool) -> Vec<Row> {
+/// Break the text into rows. A line that is too long goes on in the next row, after a backslash
+/// in the last column, or is `cut`, with a dollar sign there.
+pub fn layout(text: &[u8], width: usize, plain: bool, cut: bool) -> Vec<Row> {
     let room = width.saturating_sub(1).max(1);
     let mut rows = Vec::new();
     let mut at = 0;
@@ -50,19 +54,26 @@ pub fn layout(text: &[u8], width: usize, plain: bool) -> Vec<Row> {
         let mut row = Row {
             bytes: at..at,
             cells: Vec::new(),
+            seen: 0,
         };
         let mut column = 0;
         for (c, bytes) in bu_locale::units(content) {
             let (mut look, mut wide) = shown(c, bytes, column, plain);
             if column + wide > room && column > 0 {
                 row.cells.resize(row.cells.len() + room - column, b' ');
+                if cut {
+                    row.cells.push(b'$');
+                    break;
+                }
                 row.cells.push(b'\\');
+                row.seen = row.bytes.end;
                 let next = row.bytes.end;
                 rows.push(std::mem::replace(
                     &mut row,
                     Row {
                         bytes: next..next,
                         cells: Vec::new(),
+                        seen: 0,
                     },
                 ));
                 column = 0;
@@ -73,6 +84,7 @@ pub fn layout(text: &[u8], width: usize, plain: bool) -> Vec<Row> {
             column += wide;
         }
         at += line.len();
+        row.seen = row.bytes.end;
         row.bytes.end = at;
         rows.push(row);
     }
@@ -80,6 +92,7 @@ pub fn layout(text: &[u8], width: usize, plain: bool) -> Vec<Row> {
         rows.push(Row {
             bytes: 0..0,
             cells: Vec::new(),
+            seen: 0,
         });
     }
     rows
@@ -96,6 +109,7 @@ pub enum Subject {
     },
 }
 
+#[derive(Clone)]
 pub struct View {
     pub subject: Subject,
     pub page: Page,
@@ -130,16 +144,18 @@ pub fn columns(line: &[u8], plain: bool) -> usize {
 }
 
 impl View {
-    pub fn new(library: &Library, subject: Subject, width: usize) -> Self {
+    pub fn new(library: &Library, subject: Subject, width: usize, cut: bool) -> Self {
         let page = match &subject {
             Subject::Place(source) => Place {
                 source: source.clone(),
                 point: 0,
             }
             .page(library),
+            // A whole file has no header line, and its menus are those of its nodes.
+            Subject::Made { text, title, .. } if title.ends_with(")*") => Page::whole(text.clone()),
             Subject::Made { text, .. } => Page::new(text.clone(), false),
         };
-        let rows = layout(&page.text, width, page.plain);
+        let rows = layout(&page.text, width, page.plain, cut);
         Self {
             subject,
             page,
@@ -180,8 +196,14 @@ impl View {
         self.rows[self.top].bytes.start..self.rows[end].bytes.end
     }
 
-    /// The rows in the window, with these looks in them.
-    pub fn painted(&self, height: usize, looks: &[(Range<usize>, Look)]) -> Vec<Vec<u8>> {
+    /// The rows in the window, with these looks in them. `codes` has those for a match, a link,
+    /// and the link that RET follows.
+    pub fn painted(
+        &self,
+        height: usize,
+        looks: &[(Range<usize>, Look)],
+        codes: [&str; 3],
+    ) -> Vec<Vec<u8>> {
         let rows = self.rows.iter().skip(self.top).take(height);
         rows.map(|row| {
             let meets = |(part, _): &&(Range<usize>, Look)| {
@@ -193,17 +215,15 @@ impl View {
             }
             let mut out = Vec::new();
             let (mut now, mut column, mut at, mut used) = (0, 0, row.bytes.start, 0);
-            let text = &self.page.text[row.bytes.clone()];
-            for (c, bytes) in bu_locale::units(text.strip_suffix(b"\n").unwrap_or(text)) {
+            let text = &self.page.text[row.bytes.start..row.seen];
+            for (c, bytes) in bu_locale::units(text) {
                 let here = looks.iter().filter(|(part, _)| part.contains(&at));
                 let new = here.fold(0, |all, (_, look)| all | 1 << *look as u8);
                 if new != now {
                     out.extend_from_slice(b"\x1b[m");
-                    for (look, code) in
-                        [(Look::Link, b"4"), (Look::Next, b"1"), (Look::Match, b"7")]
-                    {
-                        if new & 1 << look as u8 != 0 {
-                            out.extend([b"\x1b[", &code[..], b"m"].concat());
+                    for (look, code) in codes.iter().enumerate() {
+                        if new & 1 << look != 0 && !code.is_empty() {
+                            out.extend([b"\x1b[", code.as_bytes(), b"m"].concat());
                         }
                     }
                     now = new;
@@ -217,7 +237,7 @@ impl View {
             if now != 0 {
                 out.extend_from_slice(b"\x1b[m");
             }
-            // The backslash of a row that goes on, and the blanks before it.
+            // The sign at the end of a line that does not fit, and the blanks before it.
             out.extend_from_slice(&row.cells[used..]);
             out
         })
@@ -247,14 +267,15 @@ impl View {
         }
     }
 
-    /// Move the window to have the point in it: by a row when that is enough,
+    /// Move the window to have the point in it: by `step` rows when that is enough,
     /// and otherwise with the point in the middle.
-    pub fn show_point(&mut self, height: usize) {
+    pub fn show_point(&mut self, height: usize, step: usize) {
         let row = self.row(self.point);
-        if row + 1 == self.top {
-            self.top = row;
-        } else if row == self.top + height {
-            self.top += 1;
+        let end = self.top + height;
+        if row < self.top && row.saturating_add(step) >= self.top {
+            self.top = self.top.saturating_sub(step);
+        } else if row >= end && row < end.saturating_add(step) {
+            self.top = self.top.saturating_add(step).min(row);
         } else {
             self.center_point(height);
         }

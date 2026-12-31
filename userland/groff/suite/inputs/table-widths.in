@@ -1,0 +1,6 @@
+Before.
+.TS
+lw(1i) l6 l.
+a	b	c
+.TE
+After.

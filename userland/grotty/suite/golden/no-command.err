@@ -1,0 +1,2 @@
+{prog}:wrong:5: warning: unrecognized command 'q'
+{prog}:wrong:6: warning: no final 'x stop' command

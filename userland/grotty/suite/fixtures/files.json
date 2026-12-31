@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "out",
+      "text": "x T utf8\nx res 240 24 40\nx init\np1\nx font 1 R\nx font 2 I\nx font 3 B\nx font 4 BI\nf1\ns10\nV40\nH0\nmd\nDFd\ntplain\nwh24\nf3\ntbold\nwh24\nf2\ntslanted\nwh24\nf4\ntboth\nn40 0\nx trailer\nV120\nx stop\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "wrong",
+      "text": "x T utf8\nx res 240 24 40\nx init\np1\nq foo\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "text",
+      "text": "not output\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "other",
+      "text": "x T dvi\nx res 240 24 40\nx init\n",
+      "mtime": 1700000000
+    }
+  ]
+}

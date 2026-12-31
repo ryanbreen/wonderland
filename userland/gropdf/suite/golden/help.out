@@ -1,0 +1,17 @@
+usage: gropdf [-dels] [-I FOLDER] [-p PAPER] [-u[MAP]] [FILE...]
+usage: gropdf {-v | --version}
+usage: gropdf --help
+
+Turn the output of troff -T pdf in each FILE, or standard input, into a PDF.
+
+  -d                  leave the PDF uncompressed, to read it
+  -I FOLDER           look for pictures in FOLDER before the current one
+  -l                  the pages are wider than high
+  -p PAPER            the paper, such as letter, a4, or a height and a width: 11i,8.5i
+  -s                  say in a comment at the end how many pages there are
+  -u[MAP]             take the characters of the glyphs from the CMap in the file MAP, or
+                      say nothing about them
+  -e, -F FOLDER, -y FOUNDRY
+                      ignored: fonts are named, and never put into the PDF
+  -v, --version       show the version and exit
+      --help          show this help and exit

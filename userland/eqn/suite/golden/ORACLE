@@ -1,0 +1,11 @@
+marks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+delimiters-given	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML -d@#	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+over-lines	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML -d$$	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+one-line	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML -N -d$$	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+old-names	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML -C	groff-base 1.23.0-9; manual: the marks are written in another way, and say the same
+mistake	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML	groff-base 1.23.0-9; manual: the messages are worded in another way
+not-ended	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML	groff-base 1.23.0-9; manual: the messages are worded in another way
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -TMathML main none	groff-base 1.23.0-9; manual: the messages are worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 eqn --version	groff-base 1.23.0-9; manual: the version is our own

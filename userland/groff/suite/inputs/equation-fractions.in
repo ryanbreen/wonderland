@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+{a + b} over {c - d} + 1 over 2
+.EN
+holds.

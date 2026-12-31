@@ -1,0 +1,1 @@
+{prog}:./loop:2: error: too many files are open inside one another

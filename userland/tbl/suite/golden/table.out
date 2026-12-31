@@ -1,0 +1,84 @@
+.lf 1 table
+.if !d TS \{\
+.de TS
+..
+.\}
+.if !d T& \{\
+.de T&
+..
+.\}
+.if !d TE \{\
+.de TE
+..
+.\}
+.TS
+.if !\n[tbl*set] .ig tbl*1
+.lf 1
+.tbl*set
+l l.
+a	b
+.TE
+.tbl*1
+.if \n[tbl*set] .ig tbl*2
+.br
+.nr tbl*a 2p
+.if n .nr tbl*a 1v
+.nr tbl*l .25m
+.if n .nr tbl*l 0
+.ds tbl*e \n[.ev]
+.ev tbl*1
+.evc \*[tbl*e]
+.nf
+.nr tbl*n 1n
+.ds tbl*0 \f[\n[.f]]\s[\n[.ps]u]\m[\n[.m]]\M[\n[.M]]
+.nr tbl*w0 0
+.nr tbl*w1 0
+.nr tbl*w0 \n[tbl*w0]>?\w'a\*[tbl*0]'
+.nr tbl*w1 \n[tbl*w1]>?\w'b\*[tbl*0]'
+.nr tbl*w0 \n[tbl*w0]>?1
+.nr tbl*w1 \n[tbl*w1]>?1
+.nr tbl*t (\n[.l]-\n[.i])-(\n[tbl*w0]+\n[tbl*w1])
+.if (\n[tbl*t]-(3*\n[tbl*n])<0) .tm tbl:table:3: warning: table wider than line length minus indentation
+.nr tbl*g \n[tbl*n]
+.nr tbl*L 0
+.nr tbl*c0 \n[tbl*L]
+.nr tbl*e0 \n[tbl*c0]+\n[tbl*w0]
+.nr tbl*c1 \n[tbl*e0]+(3*\n[tbl*g])
+.nr tbl*m1 \n[tbl*e0]+\n[tbl*c1]/2
+.nr tbl*e1 \n[tbl*c1]+\n[tbl*w1]
+.nr tbl*z \n[tbl*e1]
+.de tbl*p
+.T#
+.ne \\n[tbl*h]u
+.nr tbl*y \\n[.d]+\\n[tbl*l]
+.tbl*s
+..
+.ne 2v
+.mk #T
+.nr T. 0
+.nr tbl*y \n[.d]+\n[tbl*l]
+.de T#
+.vpt 0
+.nr tbl*o \\n[.d]
+.vpt 1
+..
+.de tbl*s
+..
+.ds tbl*0 \f[\n[.f]]\s[\n[.ps]u]\m[\n[.m]]\M[\n[.M]]
+.nr tbl*h 1v
+.if \n[.t]<\n[tbl*h] .tbl*p
+.mk tbl*r0
+.nr tbl*b \n[.d]
+.nr tbl*x0 \n[tbl*c0]
+.nr tbl*x1 \n[tbl*c1]
+\&\h'|\n[tbl*x0]u'a\*[tbl*0]\h'|\n[tbl*x1]u'b\*[tbl*0]
+.nr tbl*b \n[.d]
+.nr tbl*y \n[tbl*b]+\n[tbl*l]
+.nr tbl*Y \n[tbl*y]
+.nr T. 1
+.T#
+.ev
+.nr TW \n[tbl*z]-\n[tbl*L]
+.tbl*2
+.lf 4
+.TE

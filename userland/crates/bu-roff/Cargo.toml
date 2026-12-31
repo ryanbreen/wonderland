@@ -9,6 +9,8 @@ publish.workspace = true
 bu-bytes = { path = "../bu-bytes" }
 bu-diag = { path = "../bu-diag" }
 bu-locale = { path = "../bu-locale" }
+bu-sys = { path = "../bu-sys" }
+bu-time = { path = "../bu-time" }
 
 [lints]
 workspace = true

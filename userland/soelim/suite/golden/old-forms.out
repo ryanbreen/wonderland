@@ -1,0 +1,6 @@
+.lf 1 stdin
+.lf 1 ./part
+inside one
+inside two
+.lf 2 stdin
+x

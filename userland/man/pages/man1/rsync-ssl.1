@@ -101,12 +101,14 @@ rsync\-ssl files.example.com::
 .PP
 Copy a module from a server with an authority of its own:
 .EX
-RSYNC_SSL_CA_CERT=ours.pem rsync\-ssl \-a files.example.com::photos/ photos/
+RSYNC_SSL_CA_CERT=ours.pem \e
+    rsync\-ssl \-a files.example.com::photos/ photos/
 .EE
 .PP
 Answer for a daemon on the same computer:
 .EX
-socat OPENSSL\-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 TCP:127.0.0.1:873
+socat OPENSSL\-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 \e
+    TCP:127.0.0.1:873
 .EE
 .SH NOTES
 It gives itself to

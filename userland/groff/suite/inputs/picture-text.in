@@ -1,0 +1,5 @@
+Before.
+.PS
+"left" ljust; move; "right" rjust; move; "above" above; "below" below
+.PE
+After.

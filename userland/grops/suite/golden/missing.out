@@ -1,0 +1,51 @@
+%!PS-Adobe-3.0
+%%Creator: grops (Wonderland)
+%%CreationDate: Fri Jan  2 03:04:05 2026
+%%DocumentSuppliedResources: procset wonderland-grops 1.0 0
+%%Pages: 0
+%%PageOrder: Ascend
+%%DocumentMedia: Default 612 792 0 () ()
+%%Orientation: Portrait
+%%EndComments
+%%BeginProlog
+%%BeginResource: procset wonderland-grops 1.0 0
+/Wroff 60 dict def
+Wroff begin
+/M/moveto load def
+/T{moveto{dup type/stringtype eq{show}{0 rmoveto}ifelse}forall}bind def
+/S{moveto show}bind def
+/SF{/Fs exch def[Fs 0 0 Fs neg 0 0]makefont setfont}bind def
+/MF{makefont setfont}bind def
+/G/setgray load def
+/R/setrgbcolor load def
+/K/setcmykcolor load def
+/W/setlinewidth load def
+/L{moveto lineto stroke}bind def
+/Oval{/Om matrix currentmatrix def translate scale newpath 0 0 .5 0 360 arc closepath Om setmatrix}bind def
+/E{Oval stroke}bind def
+/EF{Oval fill}bind def
+/A{newpath arcn stroke}bind def
+/P{closepath stroke}bind def
+/PF{closepath fill}bind def
+/Rev{gsave translate -1 1 scale 0 0 moveto show grestore}bind def
+/Euro{gsave translate dup neg scale .09 setlinewidth 0 setlinecap .43 .335 .3 50 310 arc stroke .02 .4 moveto .55 .4 lineto .02 .27 moveto .52 .27 lineto .055 setlinewidth stroke grestore}bind def
+/RE{exch findfont dup length dict begin{1 index/FID ne{def}{pop pop}ifelse}forall/Encoding exch def currentdict end definefont}bind def
+/BP{/Page save def 1 setlinecap 1 setlinejoin}bind def
+/Hook{Defs/BPhook known{Defs begin BPhook end}if}bind def
+/EP{Page restore showpage}bind def
+/BI{/Ds countdictstack def count/Os exch def userdict begin/showpage{}def 0 setgray 0 setlinecap 1 setlinewidth 0 setlinejoin 10 setmiterlimit[]0 setdash newpath}bind def
+/EI{count Os sub{pop}repeat countdictstack Ds sub{end}repeat}bind def
+end
+%%EndResource
+%%EndProlog
+%%BeginSetup
+%%BeginFeature: *PageSize Default
+<</PageSize[612 792]/ImagingBBox null>>setpagedevice
+%%EndFeature
+Wroff begin
+/u{1000 div}bind def
+/Defs 10 dict def
+end
+%%EndSetup
+%%Trailer
+%%EOF

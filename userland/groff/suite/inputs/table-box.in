@@ -1,0 +1,10 @@
+Before.
+.TS
+box;
+l | n.
+fruit	price
+_
+pear	1.20
+plum	.35
+.TE
+After.

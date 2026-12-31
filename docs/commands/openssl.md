@@ -16,25 +16,29 @@ Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [856 t
 Make a key and a certificate that signs itself, for trying a web server on this machine.
 
 ```sh
-openssl req -x509 -newkey rsa:2048 -noenc -days 365 -keyout key.pem -out cert.pem \
-    -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
+openssl req -x509 -newkey rsa:2048 -noenc -days 365 -keyout key.pem \
+    -out cert.pem -subj /CN=localhost \
+    -addext subjectAltName=DNS:localhost,IP:127.0.0.1
 curl --cacert cert.pem https://localhost/
 ```
 
 Ask an authority for a certificate.
 
 ```sh
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+    -out key.pem
 openssl req -new -key key.pem -out request.pem -subj /CN=www.example.com
 ```
 
 Ask one that speaks CMP, with the password that it gave you, and later renew that certificate.
 
 ```sh
-openssl cmp -cmd ir -server http://ca.example.com:8080/pkix -ref 1234 -secret file:secret.txt \
-    -newkey key.pem -subject /CN=www.example.com -certout cert.pem
-openssl cmp -cmd kur -server http://ca.example.com:8080/pkix -trusted ca.pem -cert cert.pem \
-    -key key.pem -newkey new-key.pem -certout new-cert.pem
+openssl cmp -cmd ir -server http://ca.example.com:8080/pkix -ref 1234 \
+    -secret file:secret.txt -newkey key.pem \
+    -subject /CN=www.example.com -certout cert.pem
+openssl cmp -cmd kur -server http://ca.example.com:8080/pkix \
+    -trusted ca.pem -cert cert.pem -key key.pem \
+    -newkey new-key.pem -certout new-cert.pem
 ```
 
 See what a certificate says, and whether it ends within 30 days.
@@ -47,17 +51,20 @@ openssl x509 -in cert.pem -noout -checkend 2592000
 See when the certificate of a server ends, and whether anyone trusts it.
 
 ```sh
-openssl s_client -connect www.example.com:443 </dev/null | openssl x509 -noout -dates
-openssl s_client -brief -verify_return_error -connect www.example.com:443 </dev/null
+openssl s_client -connect www.example.com:443 </dev/null |
+    openssl x509 -noout -dates
+openssl s_client -brief -verify_return_error \
+    -connect www.example.com:443 </dev/null
 ```
 
 Be an authority of your own, and sign the request of a server.
 
 ```sh
-openssl req -x509 -newkey rsa:3072 -days 3650 -keyout ca.key -out ca.pem -subj "/CN=My authority" \
+openssl req -x509 -newkey rsa:3072 -days 3650 -keyout ca.key \
+    -out ca.pem -subj "/CN=My authority" \
     -addext basicConstraints=critical,CA:TRUE
-openssl x509 -req -in request.pem -CA ca.pem -CAkey ca.key -days 365 -out cert.pem \
-    -copy_extensions copy
+openssl x509 -req -in request.pem -CA ca.pem -CAkey ca.key -days 365 \
+    -out cert.pem -copy_extensions copy
 openssl verify -CAfile ca.pem cert.pem
 ```
 
@@ -74,8 +81,10 @@ Be an authority with a list of what it has signed, and answer questions about it
 openssl ca -config ca.cnf -batch -in request.pem -out cert.pem
 openssl ca -config ca.cnf -revoke cert.pem -crl_reason keyCompromise
 openssl ca -config ca.cnf -gencrl -out list.pem
-openssl ocsp -port 8888 -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key &
-openssl ocsp -issuer ca.pem -cert cert.pem -url http://localhost:8888 -CAfile ca.pem
+openssl ocsp -port 8888 -index index.txt -CA ca.pem -rsigner ca.pem \
+    -rkey ca.key &
+openssl ocsp -issuer ca.pem -cert cert.pem -url http://localhost:8888 \
+    -CAfile ca.pem
 ```
 
 Sign a file and encrypt it for someone, and the way back.
@@ -91,8 +100,8 @@ Ask a time stamping authority for the time of a file, and check its answer.
 
 ```sh
 openssl ts -query -data notes.txt -sha256 -cert -out query.tsq
-curl -H "Content-Type: application/timestamp-query" --data-binary @query.tsq \
-    -o answer.tsr http://timestamp.example.com
+curl -H "Content-Type: application/timestamp-query" \
+    --data-binary @query.tsq -o answer.tsr http://timestamp.example.com
 openssl ts -verify -queryfile query.tsq -in answer.tsr -CAfile ca.pem
 ```
 
@@ -102,7 +111,8 @@ Make a key and a signature that hold against quantum computers, and a secret for
 openssl genpkey -algorithm ML-DSA-65 -out sign.pem -outpubkey sign.pub
 openssl pkeyutl -sign -rawin -inkey sign.pem -in notes.txt -out notes.sig
 openssl genpkey -algorithm ML-KEM-768 -out kem.pem -outpubkey kem.pub
-openssl pkeyutl -encap -pubin -inkey kem.pub -out sealed.bin -secret secret.bin
+openssl pkeyutl -encap -pubin -inkey kem.pub -out sealed.bin \
+    -secret secret.bin
 ```
 
 Lock a file with a password, and open it.
@@ -2804,7 +2814,8 @@ X963KDF        key* info*
 X942KDF-CONCAT key* info*
 X942KDF-ASN1   key* cekalg partyu-info* use-keybits
 SSHKDF         key* xcghash* session_id* type (A to F)
-KBKDF          key* salt* info* seed* mode (counter, feedback) use-l use-separator r
+KBKDF          key* salt* info* seed* mode (counter, feedback) use-l
+               use-separator r
 KRB5KDF        key* constant*
 PKCS12KDF      pass* salt* iter id
 ```

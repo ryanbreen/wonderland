@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "text",
+      "text": "not output\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "other",
+      "text": "x T utf8\nx res 240 24 40\nx init\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "early",
+      "text": "x T ps\nx res 72000 1 1\nx init\nH0\n",
+      "mtime": 1700000000
+    }
+  ]
+}

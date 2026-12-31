@@ -1,0 +1,5 @@
+{prog}: invalid option -- 'q'
+usage: eqn [-CNrR] [-d XY] [-f FONT] [-m SIZE] [-M FOLDER] [-p SMALLER] [-s SIZE] [-T DEVICE]
+           [FILE...]
+usage: eqn {-v | --version}
+usage: eqn --help

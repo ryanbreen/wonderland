@@ -113,6 +113,8 @@ pub(crate) struct Display {
     pub drawn: bool,
     /// The rows of the last picture under -X.
     height: usize,
+    /// How many rows a long message moved the text up.
+    pub raised: usize,
     /// Whether the terminal reports its mouse.
     mouse: bool,
     /// LESS_LINES and LESS_COLUMNS, and then LINES and COLUMNS.
@@ -155,6 +157,7 @@ impl Display {
             primary: opt.primary,
             drawn: false,
             height: 0,
+            raised: 0,
             redraw: Vec::new(),
             rung: None,
         };
@@ -333,6 +336,7 @@ impl Display {
         if opt.redraw && !self.primary {
             self.redraw.clone_from(&lines)
         }
+        self.raised = 0;
         let column = match bottom {
             Bottom::Typed(before, after) => {
                 let (before, after) = (printable(before), printable(after));
@@ -364,7 +368,8 @@ impl Display {
                     }
                 }
                 // A long one moves the text up.
-                lines.drain(..(rows.len() - 1).min(lines.len()));
+                self.raised = (rows.len() - 1).min(lines.len());
+                lines.drain(..self.raised);
                 lines.append(&mut rows);
                 column
             }
