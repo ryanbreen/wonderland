@@ -255,6 +255,23 @@ fn event(name: &[u8]) -> Option<&'static str> {
     known.map(|(own, _)| *own).or(never.copied())
 }
 
+/// Measured: whether eventignorewin takes an event.
+fn of_window(name: &str) -> bool {
+    let kinds = [
+        "Buf", "Cursor", "File", "Filter", "Insert", "Text", "WinC", "WinE", "WinL", "WinR", "WinS",
+    ];
+    name == "ShellFilterPost" || kinds.iter().any(|kind| name.starts_with(kind))
+}
+/// Whether eventignore, or the option for one window, can have a value.
+pub(crate) fn can_ignore(value: &[u8], window: bool) -> bool {
+    let value = value.strip_suffix(b",").unwrap_or(value);
+    let fits = |word: &[u8]| {
+        word.eq_ignore_ascii_case(b"all")
+            || !word.is_empty() && event(word).is_some_and(|name| !window || of_window(name))
+    };
+    value.is_empty() || value.split(|&b| b == b',').all(fits)
+}
+
 /// The parts of a list between commas that are not in braces. Fails if a brace has no other one.
 fn listed(list: &[u8]) -> Result<Vec<Vec<u8>>> {
     let mut depth = 0;
@@ -600,6 +617,15 @@ impl Editor {
             && !events.none
             && self.options.ex
             && events.list.iter().any(|a| a.event == name)
+            && !self.ignores(name)
+    }
+    /// Whether eventignore or eventignorewin keeps the commands of an event from running.
+    fn ignores(&self, name: &str) -> bool {
+        let has = |option: &str| {
+            let mut words = self.value(option).split(|&b| b == b',');
+            words.any(|word| word.eq_ignore_ascii_case(b"all") || event(word) == Some(name))
+        };
+        has("eventignore") || of_window(name) && has("eventignorewin")
     }
     /// Whether it has some for this file.
     pub(crate) fn awaits_for(&self, name: &str, file: &[u8]) -> bool {
@@ -681,6 +707,9 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<bool> {
         let (number, about) = self.events.told.take().unwrap_or((self.number, None));
+        if self.ignores(name) {
+            return Ok(false);
+        }
         let theme = name.starts_with("ColorScheme");
         // What the patterns are for: the file, or what the event says of it.
         let matched = about.clone();
@@ -1096,7 +1125,8 @@ impl Editor {
 
 /// The names of all events, also of those that never happen here.
 pub(crate) fn names() -> Vec<&'static str> {
-    let own = EVENTS.iter().map(|(name, _)| *name);
+    let own = EVENTS.iter().flat_map(|(name, other)| [*name, *other]);
+    let own = own.filter(|name| !name.is_empty());
     own.chain(NEVER.iter().copied()).collect()
 }
 impl Editor {

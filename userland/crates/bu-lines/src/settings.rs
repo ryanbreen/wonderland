@@ -972,6 +972,7 @@ const OF_FILE_TOO: &[&str] = &[
     "tags",
 ];
 /// The same for a window.
+const OF_WINDOW_ALONE: [&str; 4] = ["previewwindow", "winfixbuf", "winfixheight", "winfixwidth"];
 const OF_WINDOW_TOO: &[&str] = &[
     "fillchars",
     "listchars",
@@ -1037,7 +1038,7 @@ impl Local {
     pub(crate) fn is_readonly(&self) -> bool {
         self.flag("readonly").unwrap_or(false)
     }
-    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+    pub fn flag(&self, name: &str) -> Option<bool> {
         self.flags.get(name).copied()
     }
 }
@@ -1172,6 +1173,24 @@ impl Editor {
         let mut local = self.some_of(LOCAL);
         local.own = self.settings.own.clone();
         local
+    }
+    /// A new window does not have the options that are for the one it comes from: Vim's
+    /// reference manual, local-noglobal.
+    pub fn loosen_window(&mut self) {
+        for name in OF_WINDOW_ALONE {
+            self.settings.fresh.flags.remove(name);
+            if self.flag(name) {
+                self.settings.flags.insert(name, false);
+                self.settings.version += 1;
+            }
+        }
+    }
+    /// Use the options of another file, but keep those that belong to the window alone.
+    pub(crate) fn set_local_of_file(&mut self, mut local: Local) {
+        for name in OF_WINDOW_ALONE {
+            local.flags.insert(name, self.stored_flag(name));
+        }
+        self.set_local(local);
     }
     /// The values of the options that belong to the window.
     pub fn window_options(&self) -> Local {
@@ -2570,6 +2589,9 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             known.contains(&part)
         }),
         "background" => [&b"dark"[..], b"light"].contains(&value),
+        "eventignore" | "eventignorewin" => {
+            super::events::can_ignore(value, key == "eventignorewin")
+        }
         "colorcolumn" => value.is_empty() || super::colors::columns(value, 0).is_some(),
         "listchars" => ListChars::parse(value).is_some(),
         "display" => value

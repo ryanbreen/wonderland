@@ -227,6 +227,9 @@ impl Editor {
             }
         }
         let n = count.unwrap_or(1).max(1);
+        if what != Tags::List && !force && self.flag("winfixbuf") {
+            return Err(crate::buffers::FIXED);
+        }
         let stack = &self.tag_stack;
         match what {
             Tags::List | Tags::Select | Tags::Jump => return self.list_tags(out),

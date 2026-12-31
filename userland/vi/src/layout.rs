@@ -19,6 +19,9 @@ struct Frame {
     height: usize,
     width: usize,
     kind: Kind,
+    /// Whether a window keeps its height and its width where others get equal ones, as
+    /// winfixheight and winfixwidth say.
+    fixed: [bool; 2],
 }
 
 /// Where one window is on the screen, from 0, and the rows and columns of its text.
@@ -69,6 +72,7 @@ impl Frame {
             height: 0,
             width: 0,
             kind: Kind::Window(id),
+            fixed: [false; 2],
         }
     }
     fn size(&self, across: bool) -> usize {
@@ -153,6 +157,40 @@ impl Frame {
     fn least(&self, across: bool) -> usize {
         self.count(across) * LEAST
     }
+    /// Whether it keeps its size: a row does if all of its windows keep their width, and a
+    /// column if one of them does.
+    fn is_fixed(&self, across: bool) -> bool {
+        let mut parts = self.parts().iter();
+        match self.kind {
+            Kind::Window(_) => self.fixed[usize::from(across)],
+            _ if self.is_along(across) => parts.all(|part| part.is_fixed(across)),
+            _ => parts.any(|part| part.is_fixed(across)),
+        }
+    }
+    /// What a window keeps.
+    fn keeps(&self, id: usize) -> [bool; 2] {
+        match self.kind {
+            Kind::Window(own) if own == id => self.fixed,
+            _ => {
+                let part = self.parts().iter().find(|part| part.holds(id));
+                part.map_or([false; 2], |part| part.keeps(id))
+            }
+        }
+    }
+    /// The size of its parts that keep theirs, and how many windows the others have.
+    fn loose(&self, across: bool) -> (usize, usize) {
+        let (kept, free): (Vec<_>, _) = self.parts().iter().partition(|p| p.is_fixed(across));
+        let count = free.iter().map(|part: &&Self| part.count(across));
+        (kept.iter().map(|part| part.size(across)).sum(), count.sum())
+    }
+    fn set_fixed(&mut self, keeps: &impl Fn(usize) -> [bool; 2]) {
+        if let Kind::Window(id) = self.kind {
+            self.fixed = keeps(id);
+        }
+        for part in self.parts_mut() {
+            part.set_fixed(keeps);
+        }
+    }
 
     /// Give it a size. What changes goes to its last parts, as far as they have it.
     fn set(&mut self, across: bool, size: usize) {
@@ -176,12 +214,18 @@ impl Frame {
         let count = self.parts().len();
         let parts = self.parts_mut();
         let mut less = old.saturating_sub(size);
+        // Those that keep their size come last.
+        let mut order: Vec<_> = (0..count).collect();
+        if !first {
+            order.reverse();
+        }
+        order.sort_by_key(|&at| parts[at].is_fixed(across));
         if size > old {
-            let part = &mut parts[if first { 0 } else { count - 1 }];
+            let part = &mut parts[order[0]];
             part.stretch(across, part.size(across) + size - old, first);
         }
-        for at in 0..count {
-            let part = &mut parts[if first { at } else { count - 1 - at }];
+        for at in order {
+            let part = &mut parts[at];
             let own = part.size(across);
             let taken = less.min(own.saturating_sub(part.least(across)));
             if taken > 0 {
@@ -221,11 +265,9 @@ impl Frame {
         let old = parts[at].size(across);
         if new < old {
             // What is left goes to the next one.
-            let to = if at + 1 < parts.len() {
-                at + 1
-            } else {
-                at.max(1) - 1
-            };
+            let others = || (at + 1..parts.len()).chain((0..at).rev());
+            let free = others().find(|&other| !parts[other].is_fixed(across));
+            let to = free.or_else(|| others().next()).unwrap_or(at);
             if to != at {
                 parts[at].set(across, new);
                 let grown = parts[to].size(across) + old - new;
@@ -233,7 +275,8 @@ impl Frame {
             }
         } else {
             let mut more = new - old;
-            let order = (at + 1..parts.len()).chain((0..at).rev());
+            let mut order: Vec<_> = (at + 1..parts.len()).chain((0..at).rev()).collect();
+            order.sort_by_key(|&other| parts[other].is_fixed(across));
             for other in order {
                 let has = parts[other].size(across);
                 let taken = more.min(has - parts[other].least(across));
@@ -298,14 +341,30 @@ impl Frame {
             }
             return;
         }
-        let count = self.count(across);
+        let count = |parts: &[Self]| parts.iter().map(|part| part.count(across)).sum::<usize>();
+        let loose = |part: &&Self| !part.is_fixed(across);
+        let all_count = count(self.parts());
+        let free: Vec<_> = self.parts().iter().filter(loose).cloned().collect();
+        let own = |part: &Self| part.size(across);
+        let kept: usize = size - free.iter().map(own).sum::<usize>().min(size);
+        // Those that keep their size do so while the others have room.
+        let keeps = !free.is_empty() && kept + count(&free) * LEAST <= size;
+        let (count, size) = match keeps {
+            true => (count(&free), size - kept),
+            false if free.is_empty() => return,
+            false => (all_count, size),
+        };
         let mut left = count;
         let mut rest = size;
         let own = match (size - count) / count {
             text if text <= least => least,
             _ => (size - count).div_ceil(count),
         };
-        let holds = there && self.holds(current);
+        let holds = there
+            && match keeps {
+                true => free.iter().any(|part| part.holds(current)),
+                false => self.holds(current),
+            };
         let own = match holds {
             true => (own + 1).min(size - (count - 1) * LEAST),
             false => 0,
@@ -313,6 +372,9 @@ impl Frame {
         rest -= own;
         left -= usize::from(holds);
         for part in self.parts_mut() {
+            if keeps && part.is_fixed(across) {
+                continue;
+            }
             let is_current = part.holds(current);
             let n = part.count(across) - usize::from(is_current && there);
             let share = match n {
@@ -340,12 +402,21 @@ impl Frame {
                 return None;
             };
             let gone = parts.remove(at);
-            let to = match before[usize::from(across)] {
-                true => at.max(1) - 1,
-                false => at.min(parts.len() - 1),
+            let (up, down) = (at.max(1) - 1, at.min(parts.len() - 1));
+            let (to, other) = match before[usize::from(across)] {
+                true => (up, down),
+                false => (down, up),
+            };
+            // One that keeps its size does not get the room, if another one can.
+            let free = |at: usize| !parts[at].is_fixed(across);
+            let nearest = (0..parts.len()).filter(|&at| free(at));
+            let to = match free(to) {
+                true => to,
+                false if free(other) => other,
+                false => nearest.min_by_key(|&own| own.abs_diff(to)).unwrap_or(to),
             };
             let size = parts[to].size(across) + gone.size(across);
-            parts[to].stretch(across, size, to == at);
+            parts[to].stretch(across, size, to >= at);
             let next = parts[to].first();
             self.simplify();
             return Some(next);
@@ -445,6 +516,10 @@ impl Layout {
         layout
     }
 
+    /// Say which windows keep their height, and which their width.
+    pub fn set_fixed(&mut self, keeps: impl Fn(usize) -> [bool; 2]) {
+        self.root.set_fixed(&keeps);
+    }
     /// How the windows share the screen, whose identities count from `first`.
     pub fn nest(&self, first: usize) -> bu_lines::Nest {
         self.root.nest(first)
@@ -506,6 +581,10 @@ impl Layout {
             Some(wanted) => wanted.min(old - LEAST),
             None => old - (old - 2) / 2 - 1,
         };
+        if self.root.keeps(id)[usize::from(across)] {
+            // The others give the room for the new one, as far as they have it.
+            self.root.resize(id, across, old + share);
+        }
         let mut frame = Frame::window(new);
         match across {
             true => frame.width = share,
@@ -628,6 +707,7 @@ impl Layout {
         after: [bool; 2],
     ) -> bool {
         let height = self.size(id, false);
+        let fixed = self.root.keeps(id);
         let from = self.root.is_across(id);
         let before = self.clone();
         let Some(next) = self.root.remove(id, after) else {
@@ -638,16 +718,35 @@ impl Layout {
             *self = before;
             return false;
         }
+        // Measured: one that keeps its width gets half of the one that was at that side.
+        let edge = match self.root.is_along(across) {
+            true if matches!(side, Side::Right | Side::Down) => self.root.parts().last(),
+            true => self.root.parts().first(),
+            false => None,
+        };
+        let edge = edge.unwrap_or(&self.root).size(across);
         // Measured: this makes windows equal also without equalalways.
         let own = |across| least[usize::from(across)];
         self.root.share(from, (next, false), own(from), true);
         let last = matches!(side, Side::Right | Side::Down);
         let size = self.root.size(across);
         let wanted = match across {
+            true if fixed[1] => (edge - (edge.max(2) - 2) / 2 - 1).max(LEAST),
             true => size - (size - 2) / 2 - 1,
             false => height.min(size - self.root.least(false)),
         };
+        // Windows that keep their size do so also here.
+        let wanted = match self.root.loose(across) {
+            (kept, free) if kept > 0 && free > 0 && self.root.is_along(across) => wanted
+                .min(size.saturating_sub(kept + free * LEAST))
+                .max(LEAST),
+            _ => wanted,
+        };
         self.wall(id, across, last, wanted);
+        self.root.set_fixed(&|window| match window == id {
+            true => fixed,
+            false => before.root.keeps(window),
+        });
         self.root.equalize(across, id, own(across), true);
         if !equal && !across {
             self.root.resize(id, false, height);
@@ -797,6 +896,7 @@ mod tests {
         equal: bool,
         after: [bool; 2],
         last: usize,
+        fixed: std::collections::BTreeMap<usize, [bool; 2]>,
     }
 
     impl Windows {
@@ -809,6 +909,7 @@ mod tests {
                 equal: !head.contains("noequalalways"),
                 after: [head.contains("splitbelow"), head.contains("splitright")],
                 last: if head.contains("laststatus=2") { 2 } else { 1 },
+                fixed: Default::default(),
             }
         }
         fn look(&self) -> String {
@@ -840,6 +941,14 @@ mod tests {
             }
         }
         fn run(&mut self, step: &str) {
+            let fixed = &self.fixed;
+            self.layout
+                .set_fixed(|id| fixed.get(&id).copied().unwrap_or_default());
+            if let Some(option) = step.strip_prefix(":setl_") {
+                let own = self.fixed.entry(self.current).or_default();
+                own[usize::from(option.ends_with("wfw"))] = !option.starts_with("no");
+                return;
+            }
             if let Some(command) = step.strip_prefix(':') {
                 if command == "close" {
                     let ids = self.layout.ids();

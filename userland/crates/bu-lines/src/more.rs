@@ -1154,6 +1154,7 @@ impl Editor {
         let buffer = Leaving {
             write: true,
             hide: bang && self.buffer.modified(),
+            anyway: bang,
             ..Default::default()
         };
         match what {
@@ -1286,6 +1287,7 @@ impl Editor {
                     how: Leaving {
                         force: bang && !buffers,
                         hide: bang && buffers || self.flag("hidden"),
+                        anyway: bang,
                         ..Default::default()
                     },
                     command: args.to_vec(),

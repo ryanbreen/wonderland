@@ -101,6 +101,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         true,
     ),
     (
+        super::buffers::FIXED,
+        "E1513: Cannot switch buffer. 'winfixbuf' is enabled",
+        false,
+    ),
+    (
         MODIFIED,
         "E37: No write since last change (add ! to override)",
         false,

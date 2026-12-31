@@ -207,7 +207,15 @@ impl Visual {
         let current = self.windows.current;
         let layout = self.windows.layout.take();
         let layout = layout.filter(|_| self.windows.are_many());
-        let layout = layout.unwrap_or_else(|| Layout::new(current, rows, cols));
+        let mut layout = layout.unwrap_or_else(|| Layout::new(current, rows, cols));
+        // The windows that keep their size among those that get equal ones.
+        layout.set_fixed(|id| {
+            let names = ["winfixheight", "winfixwidth"];
+            match self.windows.others.get(&id) {
+                Some(other) => names.map(|name| other.options.flag(name).unwrap_or(false)),
+                None => names.map(|name| id == current && self.editor.flag(name)),
+            }
+        });
         self.windows.layout.insert(layout)
     }
 
@@ -336,6 +344,7 @@ impl Visual {
         self.windows.made = new;
         self.windows.before = old;
         self.windows.current = new;
+        self.editor.loosen_window();
         self.editor.window_id = self.window_id();
         self.lowered = None;
         self.windows.entered = self.top;

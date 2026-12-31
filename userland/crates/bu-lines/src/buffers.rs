@@ -145,6 +145,8 @@ pub(crate) struct Leaving {
     pub hide: bool,
     /// The option autowrite counts.
     pub write: bool,
+    /// The option winfixbuf does not count.
+    pub anyway: bool,
 }
 
 /// Whether the option buftype says that nobody saves a text. Measured.
@@ -216,6 +218,7 @@ fn lists_of<'a>(
 pub(crate) const KNOWN: usize = usize::MAX / 2;
 
 /// The place at the start of a text.
+pub(crate) const FIXED: &str = "The window keeps its file, as winfixbuf says";
 const TOP: Option<(usize, usize)> = Some((1, 0));
 
 /// Where a command that goes back to a file puts the cursor there. Measured: a user without
@@ -501,6 +504,13 @@ impl Editor {
         }
     }
 
+    /// Fail in a window that keeps its file, as winfixbuf says.
+    fn may_switch(&self, how: Leaving) -> Result<()> {
+        match self.flag("winfixbuf") && !how.force && !how.anyway {
+            true => Err(FIXED),
+            false => Ok(()),
+        }
+    }
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
         self.can_leave()?;
@@ -550,7 +560,8 @@ impl Editor {
             return self.enter(self.number, &name, false, out);
         }
         // The file is known from now on, also when this one cannot be left.
-        let keep = self.parting(how).inspect_err(|_| self.mention(&name))?;
+        let keep = self.may_switch(how).and_then(|()| self.parting(how));
+        let keep = keep.inspect_err(|_| self.mention(&name))?;
         self.back = if self.by_number {
             Back::Text
         } else {
@@ -589,6 +600,7 @@ impl Editor {
         }
         let known = self.other_file(number).map(|other| other.name.clone());
         let name = known.ok_or_else(|| self.blame(number.to_string().as_bytes(), UNKNOWN))?;
+        self.may_switch(how)?;
         let keep = self.parting(how)?;
         self.back = back;
         self.enter(number, &name, keep, out)
@@ -963,7 +975,7 @@ impl Editor {
                 }
                 self.name = name.to_vec();
                 // Measured: what :setlocal gave the text without a name goes with it.
-                self.set_local(self.settings.fresh());
+                self.set_local_of_file(self.settings.fresh());
                 self.buffer.before_binary = None;
                 return;
             }
@@ -1053,7 +1065,7 @@ impl Editor {
             text.succeed(&mut self.buffer);
             self.buffer = text;
         }
-        self.set_local(next.local);
+        self.set_local_of_file(next.local);
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {
@@ -1758,6 +1770,7 @@ impl Editor {
         stays: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.may_switch(how)?;
         let mut keep = self.parting(how)?;
         match stays {
             // Measured: a new text is known before the other one is left.

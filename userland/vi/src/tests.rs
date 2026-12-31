@@ -1844,3 +1844,22 @@ fn help_opens_its_own_window() {
         b"help\n2\n*'wrap'*\n"
     );
 }
+
+#[test]
+fn a_function_reads_the_keys_after_it() {
+    let after = |keys: &[u8]| {
+        let shown = edit(b"", keys);
+        shown.editor.buffer.bytes()
+    };
+    let read = b":nnoremap Q :let g:c = nr2char(getchar()) . nr2char(getchar())<CR>xyi<C-R>=g:c<CR>\rQ\x1b";
+    assert_eq!(after(read), b"xy\n");
+    // Keys that are fed come first, or last, or run at once.
+    let fed = b":call feedkeys('b', 'n')|call feedkeys('a', 'in')|let c = nr2char(getchar()) . nr2char(getchar())\r";
+    let show = b":call setline(1, c)\r";
+    assert_eq!(after(&[fed.as_slice(), show].concat()), b"ab\n");
+    let now = b":call feedkeys('ix', 'x')|call setline(2, mode() . getline(1))\r";
+    assert_eq!(after(now), b"x\nnx\n");
+    // <Cmd> gives the count to the command.
+    let count = b":nnoremap Q <Cmd>call setline(1, v:count . '.' . v:prevcount)<CR>\r3Q";
+    assert_eq!(after(count), b"3.0\n");
+}

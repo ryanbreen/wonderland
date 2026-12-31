@@ -222,6 +222,7 @@ impl Visual {
         self.park_page(Some((old, own)));
         self.windows.made += 1;
         let new = self.windows.made;
+        self.editor.loosen_window();
         self.add_page(after, new);
     }
 
