@@ -314,9 +314,18 @@ const COMPAT: usize = 1 // dir_prealloc
     | INDEXES
     | SPARSE_2
     | FAST_COMMIT
+    | STABLE_INODES
     | ORPHAN_FILE;
-const INCOMPAT: usize =
-    FILETYPE | NEEDS_RECOVERY | EXTENTS | META_BG | WIDE | FLEX | SEED | LARGE_FOLDERS;
+const INCOMPAT: usize = FILETYPE
+    | NEEDS_RECOVERY
+    | EXTENTS
+    | META_BG
+    | WIDE
+    | FLEX
+    | SEED
+    | LARGE_FOLDERS
+    | ENCRYPT
+    | CASEFOLD;
 const RESTRICT: usize = SPARSE
     | LARGE_FILE
     | HUGE_FILE
@@ -327,11 +336,17 @@ const RESTRICT: usize = SPARSE
     | QUOTA
     | 1 << 12 // read-only
     | PROJECT
+    | VERITY
     | ORPHANS;
 
 /// Refuse a superblock with a feature that this check does not know.
 fn understood(sb: &[u8]) -> Result<()> {
     let unknown = missing([COMPAT, INCOMPAT, RESTRICT], sb).join(", ");
+    // The only one is Unicode 12.1 in UTF-8.
+    let encoding = word(sb, 0x27c);
+    if long(sb, 96) & CASEFOLD != 0 && encoding != 1 {
+        return Err(unsupported(&format!("casefold with encoding {encoding}")));
+    }
     if unknown.is_empty() {
         return Ok(());
     }

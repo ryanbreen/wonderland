@@ -77,6 +77,11 @@ pub(super) const WIDE: usize = 1 << 7;
 pub(super) const MMP: usize = 1 << 8;
 pub(super) const SEED: usize = 1 << 13;
 pub(super) const LARGE_FOLDERS: usize = 1 << 14;
+/// Large values of attributes have inodes of their own.
+pub(super) const EA_INODES: usize = 1 << 10;
+/// Small files lie in their inodes.
+pub(super) const INLINE_DATA: usize = 1 << 15;
+pub(super) const ENCRYPT: usize = 1 << 16;
 pub(super) const CASEFOLD: usize = 1 << 17;
 /// The incompatible features whose images can be read: these, ea_inode,
 /// large_dir, inline_data, and encrypt.
@@ -105,6 +110,10 @@ pub(super) const METADATA_SUMS: usize = 1 << 10;
 /// Files count what each user, group, and project has.
 pub(super) const QUOTA: usize = 1 << 8;
 pub(super) const PROJECT: usize = 1 << 13;
+/// Files can use the same blocks, and nothing may be written.
+pub(super) const SHARED_BLOCKS: usize = 1 << 14;
+/// Files can have checksums of all that they hold, which lie behind their ends.
+pub(super) const VERITY: usize = 1 << 15;
 /// The file that lists orphans may hold some.
 pub(super) const ORPHANS: usize = 1 << 16;
 /// Those among them that a writer may leave alone: these, large_file,
@@ -142,6 +151,12 @@ pub(super) const TABLE_ZEROED: usize = 4;
 pub(super) const FOLDS_CASE: usize = 1 << 30;
 /// What it holds is encrypted, or its names are.
 pub(super) const ENCRYPTED: usize = 1 << 11;
+/// A file with checksums of all that it holds, which lie behind its end.
+pub(super) const VERIFIED: usize = 1 << 20;
+/// An inode that holds the value of an attribute.
+pub(super) const HOLDS_VALUE: usize = 1 << 21;
+/// What a file holds lies in its inode.
+pub(super) const INLINE: usize = 1 << 28;
 
 /// What a node of a tree of extents begins with.
 pub(super) const EXTENT_NODE: usize = 0xf30a;

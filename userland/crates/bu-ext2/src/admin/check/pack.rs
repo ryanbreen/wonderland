@@ -116,11 +116,32 @@ impl Volume<'_> {
             let inode = self.inode(n)?;
             let blocks = super::super::files::length(&inode) / self.disk.size;
             let due = blocks > 2 || self.rebuild.contains(&n);
-            if due && self.lost != Some(n) && !self.is_indexed(&inode) {
+            if due
+                && self.lost != Some(n)
+                && !self.is_indexed(&inode)
+                && self.is_hashable(n, &inode)?
+            {
                 found.push(n);
             }
         }
         Ok(found)
+    }
+    /// Whether the hashes of all names in a directory are known.
+    fn is_hashable(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        let flags = long(inode, 32);
+        if flags & FOLDS_CASE == 0 {
+            return Ok(true);
+        }
+        if flags & ENCRYPTED != 0 {
+            return Ok(false);
+        }
+        for at in self.blocks_of(n, inode).unwrap_or_default() {
+            let b = self.block(at)?;
+            if names(&b).iter().any(|name| !name.name.is_ascii()) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Make every directory as short as its names allow.
     pub fn pack_folders(&mut self) -> Result<()> {
@@ -148,8 +169,10 @@ impl Volume<'_> {
             _ => hash::HALF_MD4,
         };
         let kind = self.hash_kind(&inode, kind);
-        let packed = match kind.filter(|_| self.disk.compat() & INDEXES != 0) {
-            Some(kind) => self.hashed(kind, &blocks)?,
+        let able = self.disk.compat() & INDEXES != 0 && self.is_hashable(n, &inode)?;
+        let folds = long(&inode, 32) & FOLDS_CASE != 0;
+        let packed = match kind.filter(|_| able) {
+            Some(kind) => self.hashed((kind, folds), &blocks)?,
             // Names that may have changed do not go into an index that cannot be made anew.
             _ if self.unsure.contains(&n) => None,
             _ if self.is_indexed(&inode) => self.packed_index(n, &inode, &blocks)?,
@@ -216,7 +239,11 @@ impl Volume<'_> {
     }
     /// A directory with a new index, or without one where a single block has room for all names.
     /// Nothing means that it is like that, or cannot be read.
-    fn hashed(&mut self, kind: u8, blocks: &[usize]) -> Result<Option<(Vec<Vec<u8>>, bool)>> {
+    fn hashed(
+        &mut self,
+        (kind, folds): (u8, bool),
+        blocks: &[usize],
+    ) -> Result<Option<(Vec<Vec<u8>>, bool)>> {
         let (size, sums) = (self.disk.size, self.disk.has_sums());
         let end = if sums { size - TAIL } else { size };
         let (mut before, mut all) = (Vec::new(), Vec::new());
@@ -243,7 +270,7 @@ impl Volume<'_> {
         }
         let mut hashed = Vec::with_capacity(rest.len());
         for name in rest {
-            hashed.push((self.hash_of(kind, &name.name).ok_or_else(bad)?, name));
+            hashed.push((self.hash_of(kind, &name.name, folds).ok_or_else(bad)?, name));
         }
         hashed.sort_by(|(a, x), (b, y)| (a, &x.name).cmp(&(b, &y.name)));
         // A fifth of each block stays free for new names. A hash that goes on in the next block

@@ -16,6 +16,9 @@ use std::ops::Range;
 pub(super) const TAIL: usize = 12;
 pub(super) const TAIL_KIND: usize = 0xde00_000c;
 
+/// An encrypted name has at least one block of the cipher.
+pub(super) const SEALED: usize = 16;
+
 /// The entry at a place, if it can be one: its inode, its length, and its name.
 pub(super) fn entry(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
     if at + 8 > b.len() {
@@ -240,10 +243,11 @@ impl Volume<'_> {
         let Some(kind) = self.hashes.get(&n).map(|hashes| hashes.kind) else {
             return;
         };
+        let folds = long(inode, 32) & FOLDS_CASE != 0;
         let (mut at, mut span) = (0, (u32::MAX, 0));
         while let Some((node, length, len)) = entry(b, at) {
             let name = &b[at + 8..at + 8 + len];
-            if let Some((major, _)) = self.hash_of(kind, name).filter(|_| node != 0) {
+            if let Some((major, _)) = self.hash_of(kind, name, folds).filter(|_| node != 0) {
                 span = (span.0.min(major), span.1.max(major));
             }
             at += length;
@@ -604,7 +608,9 @@ impl Volume<'_> {
             return Ok(changed);
         }
         let mut name = name;
-        if name.is_empty() || name.iter().any(|c| matches!(c, 0 | b'/')) {
+        // Encrypted names have all kinds of bytes.
+        let sealed = self.policies.get(dir).is_some() && !own && !up;
+        if name.is_empty() || !sealed && name.iter().any(|c| matches!(c, 0 | b'/')) {
             let gone = name.is_empty();
             let mut new: Vec<u8> = name
                 .iter()
@@ -685,6 +691,17 @@ impl Volume<'_> {
                 self.nodes.set(n, state & !ODD);
             }
         }
+        if let Some(what) = self.missealed(dir, &name, n).filter(|_| sealed) {
+            let path = self.path(dir);
+            let text = format!(
+                "Encrypted entry '{}' in {path} ({dir}) {what}",
+                visible(&name)
+            );
+            if self.ask(Problem::new(text).line().clear().stop())? {
+                put32(b, at, 0);
+                return Ok(true);
+            }
+        }
         if sure || self.looks() {
             changed |= self.filetype(&named, b, at, state & KIND, own || up)?;
         }
@@ -735,6 +752,22 @@ impl Volume<'_> {
         }
         self.nodes.link(n);
         Ok(changed)
+    }
+    /// Why an entry cannot be one of an encrypted directory, whose files are all encrypted in
+    /// the same way. Only pipes, devices, and sockets hold nothing to encrypt.
+    fn missealed(&self, dir: usize, name: &[u8], n: usize) -> Option<String> {
+        if name.len() < SEALED {
+            return Some("is too short.".into());
+        }
+        let own = self.policies.get(dir)?;
+        match self.policies.get(n) {
+            Some(policy) if policy == own && own != 0 => None,
+            Some(_) => Some(format!(
+                "references inode {n}, which has a different encryption policy."
+            )),
+            None => matches!(self.nodes.state(n) & KIND, 1 | 2 | 7)
+                .then(|| format!("references unencrypted inode {n}.")),
+        }
     }
     fn about(&mut self, entry: &Named, what: &str) -> String {
         let path = self.path(entry.dir);
@@ -919,13 +952,20 @@ impl Volume<'_> {
             None if has_extents(&inode) => Vec::new(),
             None => inode[40..100].to_vec(),
         };
-        let size = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+        let sealed = self.policies.get(n).is_some();
+        let size = match target.iter().position(|&c| c == 0) {
+            _ if sealed && target.len() > 1 => word(&target, 0) + 2,
+            end => end.unwrap_or(target.len()),
+        };
         // A short one belongs into the inode.
         let good = if first.is_some() {
             (60..self.disk.size).contains(&size)
         } else {
             (1..60).contains(&size)
         };
+        let good = good
+            && (!sealed
+                || size >= 2 + SEALED && target[size - SEALED..size].iter().any(|&c| c != 0));
         let problem = Problem::new(text).line().stop();
         if !self.ask(if good { problem } else { problem.clear() })? {
             return Ok((!self.looks(), false));

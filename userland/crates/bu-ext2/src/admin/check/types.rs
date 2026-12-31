@@ -2,10 +2,10 @@
 //! hold, shows which one it was, so that no file is read as a directory and none
 //! is thrown away because a few bits are wrong.
 use super::super::files::{attribute_block, has_extents, length, mode};
-use super::super::layout::stored_sum;
+use super::super::layout::*;
 use super::super::*;
 use super::folders::entry;
-use super::inodes::{kind, FOREIGN, HOLDS_VALUE};
+use super::inodes::kind;
 use super::volume::Volume;
 use super::Problem;
 use crate::crc::inode_sum;
@@ -22,8 +22,8 @@ const TYPES: [(usize, &str); 8] = [
     (12, "a socket"),
     (10, "a symbolic link"),
 ];
-/// Flags that no program sets where the features are missing.
-const UNUSUAL: usize = FOREIGN | HOLDS_VALUE | 0x8000_2000;
+/// Flags that no program sets.
+const UNUSUAL: usize = 0x8000_2000;
 
 /// The mode with another type. Permissions stay unless the mode as a whole is
 /// doubtful: more than one bit of the type was wrong, and nothing says which.
@@ -59,7 +59,8 @@ impl Volume<'_> {
         let size = long(inode, 4) | long(inode, 108) << 32;
         let signs = [
             kind(inode) == 0,
-            flags & UNUSUAL != 0,
+            flags & (UNUSUAL | HOLDS_VALUE | self.foreign()) != 0
+                || flags & VERIFIED != 0 && self.disk.restrict() & VERITY == 0,
             long(inode, 20) != 0,
             self.held(inode) > blocks,
             size > self.disk.size << 32,
@@ -94,6 +95,9 @@ impl Volume<'_> {
     /// and all systems but few give each link all permissions. A number in the inode
     /// can be that of a device, or lead to a block of a file.
     fn is_almost_link(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        if long(inode, 32) & ENCRYPTED != 0 {
+            return Ok(false);
+        }
         let parts = self.lead(n, inode)?;
         let mut data = parts.iter().filter(|part| part.first.is_some());
         let (target, least) = match (data.next(), data.next()) {

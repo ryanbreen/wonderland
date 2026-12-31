@@ -106,6 +106,20 @@ impl Volume<'_> {
                 continue;
             }
             let path = self.path(n);
+            if self.policies.get(n).is_some() {
+                // No other name can be made without the key. The file goes to lost+found.
+                let text = format!(
+                    "Duplicate filename entry '{}' in {path} ({n}) found.",
+                    visible(name)
+                );
+                if self.ask(Problem::new(text).clear().stop())? {
+                    let mut b = self.block(blocks[*page])?;
+                    put32(&mut b, *at, 0);
+                    self.stage_page(blocks[*page], b, seed);
+                    self.redo = true;
+                }
+                continue;
+            }
             let text = format!(
                 "Entry '{}' in {path} ({n}) has a non-unique filename.",
                 visible(name)

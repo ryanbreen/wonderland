@@ -40,6 +40,36 @@ pub(super) struct Hashes {
     /// least one above the greatest.
     pub spans: Vec<(u32, u32)>,
 }
+/// How the encrypted files are encrypted. Many have the same policy.
+#[derive(Default)]
+pub(super) struct Policies {
+    known: BTreeMap<Vec<u8>, usize>,
+    of: BTreeMap<usize, usize>,
+}
+impl Policies {
+    /// Remember what the attribute of an inode says. By the kernel.org documentation on
+    /// fscrypt a policy of the first version has 12 bytes, and one of the second 24. Here 16
+    /// random bytes follow, which each file has for itself.
+    pub fn add(&mut self, n: usize, value: &[u8]) {
+        let sound = matches!((value.len(), value.first()), (28, Some(1)) | (40, Some(2)));
+        let id = if sound {
+            let next = self.known.len() + 1;
+            let policy = &value[..value.len() - 16];
+            *self.known.entry(policy.to_vec()).or_insert(next)
+        } else {
+            0
+        };
+        self.of.insert(n, id);
+    }
+    /// Which policy an encrypted inode has, where 0 stands for one that cannot be read.
+    pub fn get(&self, n: usize) -> Option<usize> {
+        self.of.get(&n).copied()
+    }
+    pub fn clear(&mut self) {
+        self.known.clear();
+        self.of.clear();
+    }
+}
 #[derive(Default)]
 pub(super) struct Tally {
     /// Something wrong was left as it is.
@@ -168,6 +198,7 @@ pub(super) struct Volume<'a> {
     pub reseeded: bool,
     /// The hashes of the names of directories with an index.
     pub hashes: BTreeMap<usize, Hashes>,
+    pub policies: Policies,
     /// Directories whose index was taken away, and is made again.
     pub rebuild: BTreeSet<usize>,
     /// Directories with a name that stands twice in one block.
@@ -240,6 +271,7 @@ impl<'a> Volume<'a> {
             unsure: BTreeSet::new(),
             reseeded: false,
             hashes: BTreeMap::new(),
+            policies: Policies::default(),
             rebuild: BTreeSet::new(),
             again: BTreeSet::new(),
             lost: None,
@@ -398,6 +430,7 @@ impl<'a> Volume<'a> {
         self.named = None;
         self.unsure.clear();
         self.hashes.clear();
+        self.policies.clear();
         self.rebuild.clear();
         self.again.clear();
         self.lost = None;
@@ -542,12 +575,19 @@ impl<'a> Volume<'a> {
     pub fn hash_kind(&self, inode: &[u8], said: u8) -> Option<u8> {
         let unsigned = long(&self.disk.sb, 0x160) & 2 != 0 && said < hash::UNSIGNED;
         let kind = said + if unsigned { hash::UNSIGNED } else { 0 };
-        // Names without a difference between capitals and small letters are changed first.
-        let plain = long(inode, 32) & FOLDS_CASE == 0;
-        (plain && self.hash_of(kind, b"").is_some()).then_some(kind)
+        // Encrypted names are the same in capitals only for whoever has the key.
+        let plain = long(inode, 32) & FOLDS_CASE == 0 || long(inode, 32) & ENCRYPTED == 0;
+        (plain && self.hash_of(kind, b"", false).is_some()).then_some(kind)
     }
-    pub fn hash_of(&self, kind: u8, name: &[u8]) -> Option<(u32, u32)> {
-        hash::hash(kind, self.disk.sb[0xec..0xfc].try_into().ok()?, name)
+    /// The hash of a name. In a directory where capitals are the same as small letters, that is
+    /// known of a name of ASCII alone.
+    pub fn hash_of(&self, kind: u8, name: &[u8], folds: bool) -> Option<(u32, u32)> {
+        let seed = self.disk.sb[0xec..0xfc].try_into().ok()?;
+        if !folds {
+            return hash::hash(kind, seed, name);
+        }
+        let name = name.is_ascii().then(|| name.to_ascii_lowercase())?;
+        hash::hash(kind, seed, &name)
     }
     pub fn folder(&self, n: usize) -> Option<usize> {
         self.folders.binary_search_by_key(&n, |d| d.node).ok()

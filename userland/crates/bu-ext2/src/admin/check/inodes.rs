@@ -12,13 +12,6 @@ use std::collections::BTreeSet;
 
 const INDEX: usize = 0x1000;
 pub(super) const EXTENT_MAP: usize = 0x8_0000;
-/// The flags of features that this check does not know: encryption, data in the
-/// inode, checksums of a file, and names without case.
-pub(super) const FOREIGN: usize = ENCRYPTED | INLINE | CASELESS | 0x10_0000;
-const ENCRYPTED: usize = 0x800;
-pub(super) const HOLDS_VALUE: usize = 0x20_0000;
-const INLINE: usize = 0x1000_0000;
-const CASELESS: usize = 0x4000_0000;
 
 fn reserved(n: usize, what: &str) -> String {
     format!("Reserved inode {n} (<{what}>) has invalid mode.")
@@ -764,7 +757,7 @@ impl Volume<'_> {
             && word(&inode, 40) != 0xf30a
             && self.held(&inode) == usize::from(attribute_block(&inode) != 0)
             && long(&inode, 4) <= inode.len();
-        let foreign = flags & FOREIGN & !if inline { INLINE } else { 0 };
+        let foreign = flags & self.foreign() & !if inline { INLINE } else { 0 };
         if foreign != 0 {
             let text = format!(
                 "Inode {n} has flags (0x{foreign:x}) of features that this filesystem does not have."
@@ -774,7 +767,7 @@ impl Volume<'_> {
                 put32(&mut inode, 32, flags);
             }
         }
-        if flags & FOREIGN != 0 {
+        if flags & self.foreign() != 0 {
             let text = format!(
                 "Inode {n} has flags (0x{flags:x}) of features that this filesystem does not have."
             );
@@ -945,18 +938,33 @@ impl Volume<'_> {
         let target = inode[40..100].iter().position(|&b| b == 0);
         let mut problems = Vec::new();
         if flags & ENCRYPTED != 0 {
-            let text = format!("Inode {n} has encrypt flag but no encryption extended attribute.");
-            problems.push((
-                ENCRYPTED,
-                Problem::new(text).line().verb("Clear flag", "CLEARED"),
-            ));
+            match self.policy_of(inode)? {
+                // Without its flag what it holds could not be read, whatever the
+                // superblock says of the feature.
+                Some(policy) => self.policies.add(n, &policy),
+                None => {
+                    let text =
+                        format!("Inode {n} has encrypt flag but no encryption extended attribute.");
+                    let problem = Problem::new(text).line();
+                    problems.push((ENCRYPTED, problem.verb("Clear flag", "CLEARED")));
+                }
+            }
         }
-        if flags & CASELESS != 0 && kind == 2 {
-            let path = self.path(n);
+        if flags & FOLDS_CASE != 0 && kind != 2 {
+            let text = format!("Inode {n} has the casefold flag set but is not a directory.");
+            problems.push((FOLDS_CASE, Problem::new(text).verb("Clear flag", "CLEARED")));
+        }
+        let folds = flags & FOLDS_CASE != 0 && (kind == 2 || self.looks());
+        if folds && self.disk.incompat() & CASEFOLD == 0 {
+            let path = if kind == 2 {
+                self.path(n)
+            } else {
+                format!("<{n}>")
+            };
             let text = format!(
                 "Directory {path} has the casefold flag, but the\ncasefold feature is not enabled."
             );
-            problems.push((CASELESS, Problem::new(text).verb("Clear flag", "CLEARED")));
+            problems.push((FOLDS_CASE, Problem::new(text).verb("Clear flag", "CLEARED")));
         }
         if flags & HOLDS_VALUE != 0 {
             // The kernel does not open such a file.
@@ -987,6 +995,20 @@ impl Volume<'_> {
             }
         }
         Ok(left)
+    }
+    /// The flags of inodes that belong to features which the volume does not have, and
+    /// without which it cannot be read.
+    pub fn foreign(&self) -> usize {
+        let incompat = self.disk.incompat();
+        [(INLINE_DATA, INLINE), (CASEFOLD, FOLDS_CASE)]
+            .into_iter()
+            .filter(|&(feature, _)| incompat & feature == 0)
+            .fold(0, |flags, (_, flag)| flags | flag)
+    }
+    /// How a file is encrypted, by its attribute for that. Nothing of it is a secret.
+    fn policy_of(&mut self, inode: &[u8]) -> Result<Option<Vec<u8>>> {
+        let all = self.disk.attributes(self.f, inode)?;
+        Ok(all.into_iter().find(|a| a.name == b"c").map(|a| a.value))
     }
     /// Whether an inode holds the root of a tree of extents, and does not say so.
     fn unmarked(&self, inode: &[u8]) -> bool {
@@ -1019,6 +1041,8 @@ impl Volume<'_> {
         let whole = walk.end * size;
         let wrong = match kind {
             2 => said != whole,
+            // Its checksums follow it.
+            1 if long(inode, 32) & VERIFIED != 0 => said > self.longest(has_extents(inode)),
             1 => {
                 walk.written > 0 && said / size < walk.written - 1
                     || said > self.longest(has_extents(inode))
@@ -1181,7 +1205,14 @@ impl Volume<'_> {
         if size == 0 || long(inode, 108) != 0 {
             return Ok(false);
         }
-        let ends = |target: &[u8]| target.iter().position(|&b| b == 0).unwrap_or(target.len());
+        // An encrypted one begins with its length.
+        let sealed = long(inode, 32) & ENCRYPTED != 0;
+        let ends = |target: &[u8]| {
+            if sealed {
+                return word(target, 0) + 2;
+            }
+            target.iter().position(|&b| b == 0).unwrap_or(target.len())
+        };
         if short {
             return Ok(size < 60 && ends(&inode[40..100]) == size);
         }
