@@ -82,6 +82,7 @@ impl Compiler<'_> {
                     .map_err(|error| self.wrong(error, b""));
             }
             self.now = self.at.row;
+            self.tall = 0;
             let row = self.number_at(self.now);
             if let Some(source) = self.editor.sources.last_mut() {
                 source.row = row;
@@ -1200,8 +1201,10 @@ impl Editor {
             return Some(self.run_text(&line[from.unwrap_or(blanks)..], &scope, out));
         }
         let (word, args) = text.split_at(word_length(text));
-        if !matches!(word.first(), Some(b'd' | b'v' | b'i' | b'e' | b'p' | b's' | b't'))
-            || self.skips()
+        if !matches!(
+            word.first(),
+            Some(b'd' | b'v' | b'i' | b'e' | b'p' | b's' | b't')
+        ) || self.skips()
         {
             return None;
         }
@@ -1227,7 +1230,9 @@ impl Editor {
                 && !self.speaks_new()
             {
                 self.detail = name.to_vec();
-                return Some(Err("E128: Function name must start with a capital or \"s:\":"));
+                return Some(Err(
+                    "E128: Function name must start with a capital or \"s:\":",
+                ));
             }
             return Some(match args.contains(&b'(') {
                 true => self.define_new(text, input, out),
@@ -1511,11 +1516,7 @@ impl Editor {
         self.messages.push(text.clone());
         self.echo(&text, false, out)
     }
-    fn function_named(
-        &mut self,
-        name: &[u8],
-        out: &mut dyn Write,
-    ) -> Result<Option<Rc<Function>>> {
+    fn function_named(&mut self, name: &[u8], out: &mut dyn Write) -> Result<Option<Rc<Function>>> {
         let whole = self.function_name(name);
         let own = [format!("<SNR>{}_", self.script).as_bytes(), name].concat();
         match self.functions.get(&own).cloned() {

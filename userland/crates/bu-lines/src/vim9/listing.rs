@@ -178,7 +178,10 @@ impl Writer<'_> {
                 self.expression(&three.1, deeper);
                 self.expression(&three.2, deeper);
             }
-            Expr::Join(all) | Expr::List(all, _) | Expr::Call(_, all) | Expr::Builtin(_, _, all) => {
+            Expr::Join(all)
+            | Expr::List(all, _)
+            | Expr::Call(_, all)
+            | Expr::Builtin(_, _, all) => {
                 self.all(all, deeper);
             }
             Expr::CallNamed(_, all) | Expr::New(_, _, all) | Expr::Closure(_, all) => {

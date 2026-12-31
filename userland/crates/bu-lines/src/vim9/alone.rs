@@ -38,7 +38,10 @@ pub(crate) fn is_alone(list: &Rc<List>, own: usize, how: &Value) -> bool {
         left: Cell::new(items.len().saturating_mul(4).saturating_add(MOST)),
     };
     let around = |at: usize| {
-        let slot = closure.outer.get(at).and_then(|slot| slot.try_borrow().ok());
+        let slot = closure
+            .outer
+            .get(at)
+            .and_then(|slot| slot.try_borrow().ok());
         slot.is_some_and(|value| look.misses(&value, 0))
     };
     code.usual.is_empty() && only_looks(expr, &around) && {
@@ -84,9 +87,7 @@ fn only_looks(expr: &Expr, around: &dyn Fn(usize) -> bool) -> bool {
         IsNull(_, of) | Not(of) | Minus(of) | Plus(of) | Member(of, _) => see(of),
         Length(of) | Check(of, ..) | Truth(of) | Text(of) | Something(of) => see(of),
         Either(parts) => see(&parts.0) && see(&parts.1) && see(&parts.2),
-        Items(parts) => {
-            see(&parts.0) && parts.1.iter().chain(&parts.2).all(see)
-        }
+        Items(parts) => see(&parts.0) && parts.1.iter().chain(&parts.2).all(see),
         Join(all) | List(all, _) => all.iter().all(see),
         Builtin(name, _, given) => {
             let plain = matches!(

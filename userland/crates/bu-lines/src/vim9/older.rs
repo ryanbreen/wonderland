@@ -42,7 +42,10 @@ impl Editor {
             return None;
         }
         let scope = self.nine.scripts.get(&self.script)?;
-        let is = matches!(scope.names.borrow().get(&args[..count]), Some(Entry::Import(_)));
+        let is = matches!(
+            scope.names.borrow().get(&args[..count]),
+            Some(Entry::Import(_))
+        );
         is.then(|| [b"s:", args].concat())
     }
     fn exports_of(&self, import: &Import) -> Option<Value> {

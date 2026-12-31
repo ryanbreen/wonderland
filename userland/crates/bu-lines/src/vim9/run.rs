@@ -1184,13 +1184,7 @@ impl Machine<'_> {
         }
     }
     /// The count of the arguments that a function gets is wrong.
-    fn count(
-        &mut self,
-        def: &Def,
-        count: usize,
-        least: usize,
-        most: usize,
-    ) -> Result<()> {
+    fn count(&mut self, def: &Def, count: usize, least: usize, most: usize) -> Result<()> {
         let lambda = def.name.starts_with(b"<lambda>");
         let name = shown(&def.name);
         match (count < least, lambda) {
@@ -2294,5 +2288,4 @@ impl Editor {
         });
         result.map(drop)
     }
-
 }

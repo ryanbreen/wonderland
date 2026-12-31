@@ -230,9 +230,7 @@ impl Compiler<'_> {
             Type::Bool | Type::Null | Type::Void => {
                 self.fail("E909: Cannot index a special variable")
             }
-            Type::Number | Type::Float => {
-                self.fail("E1107: String, List, Dict or Blob required")
-            }
+            Type::Number | Type::Float => self.fail("E1107: String, List, Dict or Blob required"),
             Type::Function(_) => self.fail("E695: Cannot index a Funcref"),
             Type::Object(_) => self.fail("E909: Cannot index a special variable"),
             _ => Ok(()),

@@ -188,7 +188,9 @@ impl Compiler<'_> {
             let other = self.and()?;
             let b = self.truth(other)?;
             first = match (known(&a), known(&b)) {
-                (Some(a), Some(b)) => Typed::new(Expr::Value(Value::from_truth(a || b)), Type::Bool),
+                (Some(a), Some(b)) => {
+                    Typed::new(Expr::Value(Value::from_truth(a || b)), Type::Bool)
+                }
                 _ => Typed::new(Expr::Or(Box::new((a, b))), Type::Bool),
             };
         }
@@ -205,7 +207,9 @@ impl Compiler<'_> {
             let other = self.compared()?;
             let b = self.truth(other)?;
             first = match (known(&a), known(&b)) {
-                (Some(a), Some(b)) => Typed::new(Expr::Value(Value::from_truth(a && b)), Type::Bool),
+                (Some(a), Some(b)) => {
+                    Typed::new(Expr::Value(Value::from_truth(a && b)), Type::Bool)
+                }
                 _ => Typed::new(Expr::And(Box::new((a, b))), Type::Bool),
             };
         }
@@ -1089,7 +1093,9 @@ impl Compiler<'_> {
     /// Something that a name stands for.
     fn of_found(&mut self, found: Found, name: &[u8], called: bool, whole: Place) -> Result<Typed> {
         let value = match found {
-            Found::Variable(..) | Found::Entry(Entry::Var(_)) if called && self.is_builtin(name) => {
+            Found::Variable(..) | Found::Entry(Entry::Var(_))
+                if called && self.is_builtin(name) =>
+            {
                 return self.call_plain(name);
             }
             Found::Variable(code, kind) => {
@@ -1316,9 +1322,8 @@ impl Compiler<'_> {
             match text {
                 Some(text) => return self.known_now(name, text),
                 None if name == b"exists_compiled" => {
-                    return self.fail(
-                        "E1232: Argument of exists_compiled() must be a literal string",
-                    );
+                    return self
+                        .fail("E1232: Argument of exists_compiled() must be a literal string");
                 }
                 None => {}
             }
@@ -1470,7 +1475,10 @@ pub(super) fn cannot_compare(a: &Type, order: Order, b: &Type) -> Option<String>
     let sign = order.sign();
     if let Order::Is | Order::IsNot = order {
         let pair = (a, b);
-        if matches!(pair, (Number, Number) | (Float, Float) | (Bool, Bool) | (Null, Null)) {
+        if matches!(
+            pair,
+            (Number, Number) | (Float, Float) | (Bool, Bool) | (Null, Null)
+        ) {
             return Some(format!("E1037: Cannot use \"{sign}\" with {}", a.name()));
         }
     }
@@ -1502,4 +1510,3 @@ pub(super) fn short(kind: &Type) -> String {
         kind => kind.name(),
     }
 }
-

@@ -424,7 +424,9 @@ impl Compiler<'_> {
         if name[0].is_ascii_lowercase() && !makes && !asked {
             if own_text(&name) {
                 let name = shown(&name);
-                return self.fail(format!("E1412: Builtin object method \"{name}\" not supported"));
+                return self.fail(format!(
+                    "E1412: Builtin object method \"{name}\" not supported"
+                ));
             }
             let rest = shown(self.rest());
             return self.fail(format!(
@@ -433,7 +435,9 @@ impl Compiler<'_> {
         }
         if asked && fixed {
             let name = shown(&name);
-            return self.fail(format!("E1413: Builtin class method \"{name}\" not supported"));
+            return self.fail(format!(
+                "E1413: Builtin class method \"{name}\" not supported"
+            ));
         }
         if name == b"new" && fixed {
             return self.fail("E1370: Cannot define a \"new\" method as static");
@@ -492,10 +496,7 @@ impl Compiler<'_> {
             class.methods.borrow_mut().push(method);
             return Ok(None);
         };
-        let (before, now) = (
-            class.methods.borrow()[old].def.signature(),
-            def.signature(),
-        );
+        let (before, now) = (class.methods.borrow()[old].def.signature(), def.signature());
         class.methods.borrow_mut()[old] = method;
         Ok(Self::differs(&before, &now).then(|| Self::other_kind(&name, &before, &now)))
     }

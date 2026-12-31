@@ -168,7 +168,10 @@ impl<'a> Compiler<'a> {
         if let Some(class) = self.class.clone().filter(|_| !self.makings.is_empty()) {
             if let Some(shared) = class.shared(name) {
                 self.shared_class = Some((class, name.to_vec()));
-                return Ok(Some(Found::Variable(Expr::Shared(shared.slot), shared.kind)));
+                return Ok(Some(Found::Variable(
+                    Expr::Shared(shared.slot),
+                    shared.kind,
+                )));
             }
             if let Some(method) = class.function(name) {
                 return Ok(Some(Found::Entry(Entry::Function(method.def))));
@@ -394,7 +397,6 @@ impl<'a> Compiler<'a> {
                 && self.text_at(ahead).starts_with(b"=")
                 && !self.text_at(ahead).starts_with(b"=>")
             {
-
                 // Measured: it needs no blanks around it.
                 self.at = ahead;
                 self.go(1);
@@ -422,7 +424,8 @@ impl<'a> Compiler<'a> {
                 return self.fail(format!("E1077: Missing argument type for {shown}"));
             }
             let function = matches!(kind, Some(Type::Function(_))) && !free;
-            if function && name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'.') {
+            if function && name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'.')
+            {
                 let shown = String::from_utf8_lossy(&name).into_owned();
                 return self.fail(format!(
                     "E704: Funcref variable name must start with a capital: {shown}"

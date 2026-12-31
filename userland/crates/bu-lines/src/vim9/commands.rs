@@ -413,6 +413,12 @@ impl Compiler<'_> {
 
     /// Read one command, and put what runs for it behind the others.
     pub(super) fn command(&mut self, steps: &mut Vec<Step>) -> Result<()> {
+        let before = std::mem::take(&mut self.tall);
+        let result = self.command_here(steps);
+        self.tall = before;
+        result
+    }
+    fn command_here(&mut self, steps: &mut Vec<Step>) -> Result<()> {
         let row = self.row_of(self.at.row);
         let start = self.at;
         let mut push = |what| steps.push(Step { row, what });
@@ -2253,7 +2259,9 @@ impl Compiler<'_> {
         }
         let rest = line[5..].trim_ascii_start();
         let Some(name) = rest.strip_prefix(b"=>") else {
-            let ends = rest.get(..3).is_some_and(|end| end.eq_ignore_ascii_case(b"end"));
+            let ends = rest
+                .get(..3)
+                .is_some_and(|end| end.eq_ignore_ascii_case(b"end"));
             return Ok(match self.redirects.take().filter(|_| ends) {
                 Some((goal, more)) => {
                     self.go(line.len() - rest.len() + 3);

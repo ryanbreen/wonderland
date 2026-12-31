@@ -269,7 +269,6 @@ pub(crate) enum State {
     Wrong,
 }
 
-
 /// A function of Vim9 script.
 #[derive(Debug)]
 pub(crate) struct Def {

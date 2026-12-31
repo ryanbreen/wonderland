@@ -109,7 +109,10 @@ impl Scope {
             _ => false,
         };
         self.names.borrow().values().any(one)
-            || self.around.as_ref().is_some_and(|around| around.keeps(slot))
+            || self
+                .around
+                .as_ref()
+                .is_some_and(|around| around.keeps(slot))
     }
     pub fn add(&self, name: &[u8], entry: Entry) {
         self.names.borrow_mut().insert(name.to_vec(), entry);

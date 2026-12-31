@@ -197,7 +197,15 @@ pub(super) fn check(own: &mut Compiler, name: &'static str, given: &[Typed]) -> 
         if at == 0
             && matches!(
                 name,
-                "add" | "extend" | "filter" | "insert" | "map" | "remove" | "reverse" | "sort" | "uniq"
+                "add"
+                    | "extend"
+                    | "filter"
+                    | "insert"
+                    | "map"
+                    | "remove"
+                    | "reverse"
+                    | "sort"
+                    | "uniq"
             )
             && own.is_constant(&one.code)
         {

@@ -1,7 +1,8 @@
 //! The functions and commands of Vim's reference manual that the editor does not have yet. A
 //! function of Vim9 script can name one, and fails only where it runs that.
 
-const FUNCTIONS: &str = "arglistid assert_beeps assert_nobeep autocmd_add autocmd_delete autocmd_get \
+const FUNCTIONS: &str =
+    "arglistid assert_beeps assert_nobeep autocmd_add autocmd_delete autocmd_get \
      balloon_gettext balloon_show balloon_split bindtextdomain browse browsedir ch_canread \
      ch_close ch_close_in ch_evalexpr ch_evalraw ch_getbufnr ch_getjob ch_info ch_log \
      ch_logfile ch_open ch_read ch_readblob ch_readraw ch_sendexpr ch_sendraw ch_setoptions \
@@ -34,7 +35,8 @@ const FUNCTIONS: &str = "arglistid assert_beeps assert_nobeep autocmd_add autocm
      test_srand_seed test_unknown test_void windowsversion";
 
 /// Each command with what can be left out of its name.
-const COMMANDS: &str = "2mat[ch] 3mat[ch] P[rint] argg[lobal] argl[ocal] balt be[have] breaka[dd] breakd[el] \
+const COMMANDS: &str =
+    "2mat[ch] 3mat[ch] P[rint] argg[lobal] argl[ocal] balt be[have] breaka[dd] breakd[el] \
      breakl[ist] cN[ext] cNf[ile] ca[bbrev] cabo[ve] cad[dbuffer] cadde[xpr] caddf[ile] \
      caf[ter] cbe[fore] cbel[ow] cbo[ttom] cb[uffer] cc ccl[ose] cdo cfd[o] cex[pr] cf[ile] \
      cfir[st] cgetb[uffer] cgete[xpr] cg[etfile] che[ckpath] chi[story] cla[st] cl[ist] \
