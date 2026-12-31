@@ -1,0 +1,10 @@
+parts *
+detach 1 out
+detach 1 out
+detach 3 out
+detach 2 out
+!cat out/list.txt out/list-1.txt "out/menü.pdf" out/message-3.eml
+w 1 text
+!cat text
+Show 2
+x

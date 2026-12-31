@@ -4,12 +4,12 @@
 
 Send messages, and read the ones that came.
 
-Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 39 of its [48 test cases](../../userland/mail/suite).
+Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 39 of its [54 test cases](../../userland/mail/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > mail has no right of its own and needs none. Do not install it set-user-ID or set-group-ID. The system lets it read only the mailbox of the caller.
@@ -18,7 +18,7 @@ Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 39
 >
 > While mail writes the mailbox, it holds the lock file and the lock that [sendmail(8)](sendmail.md) takes. A message that comes while you read stays. Where the folder allows no lock file, only the second lock is held. The files that mail makes for this work are yours, and nobody else can read them.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Sending](#sending) · [Reading](#reading) · [Settings](#settings) · [Environment](#environment) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Sending](#sending) · [Reading](#reading) · [Files and other parts](#files-and-other-parts) · [Settings](#settings) · [Environment](#environment) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -52,7 +52,8 @@ mail -e && echo 'You have mail.'
 ## Usage
 
 ```
-mail [-dEIinv] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT] NAME...
+mail [-dEIinv] [-A FILE] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT]
+     NAME...
 mail [-deHIiNnv] [-u USER]
 mail [-deHIiNnv] -f [FILE]
 ```
@@ -68,6 +69,9 @@ A name is an account of this system, an address, or an alias of yours. [sendmail
 
 - **`-c NAMES`**, **`-b NAMES`**\
   Send copies, or blind copies, to these names, with commas or blanks between them.
+
+- **`-A FILE`**\
+  Attach a file. Give the option again for each other one.
 
 - **`-a FIELD`**\
   Add a line to the header, such as "X-Loop: yes".
@@ -132,6 +136,9 @@ A line that begins with \~ is an escape. Outside a terminal there are none, unle
 - **`~f LIST`**, **`~m LIST`**\
   Put in messages that you read, with \~m behind the text of indentprefix. \~F and \~M put them in with every header field.
 
+- **`~@ FILE...`**\
+  Attach files. Without a name, list the files that are attached.
+
 - **`~e`**, **`~v`**\
   Change the message with EDITOR, or with VISUAL.
 
@@ -159,6 +166,15 @@ A command can be cut short: p is print. An empty line prints the next message. L
 - **`NUMBER`**, **`p LIST`**, **`P LIST`**\
   Print messages. P shows the header fields too that ignore hides. type is the same.
 
+- **`Show LIST`**\
+  Print messages as they came, with nothing decoded.
+
+- **`parts LIST`**\
+  List the parts of messages: the number of each, the name of its file, its type, and its size.
+
+- **`detach LIST FOLDER`**\
+  Save the files that are attached to messages in a folder. See [Files and other parts](#files-and-other-parts).
+
 - **`n`**, **`+`**, **`-`**\
   Go to the next message, or to the one before, and print it.
 
@@ -172,7 +188,7 @@ A command can be cut short: p is print. An empty line prints the next message. L
   Delete messages, delete one and print the next, or take that back.
 
 - **`s LIST FILE`**, **`c LIST FILE`**, **`w LIST FILE`**\
-  Add messages to a file. s marks them as saved, so they leave your mailbox at the end, and c does not. w writes only their text.
+  Add messages to a file. s marks them as saved, so they leave your mailbox at the end, and c does not. w writes only their text, decoded as p shows it.
 
 - **`r LIST`**, **`R LIST`**\
   Reply to the sender and all recipients, or only to the sender.
@@ -208,6 +224,18 @@ A command can be cut short: p is print. An empty line prints the next message. L
   Show the commands, their names, or the version.
 
 A LIST has numbers, ranges such as 2-5, \* for all, \$ for the last, ^ for the first, . for the current one, the sender's address, /TEXT for a part of the subject, and `:n`, `:o`, `:r`, `:u`, or `:d` for new, old, read, unread, or deleted messages.
+
+## Files and other parts
+
+mail knows MIME, which messages use for files, for pictures, and for text that is more than ASCII. p, more, \~f, and \~m show the text of every part, decoded and in the character set of your terminal. A character that this set does not have becomes a question mark. Subjects and names in the header are decoded as well, in the list of messages too, and /TEXT looks in the decoded subject.
+
+When a message has the same text in several forms, mail shows the plain one. HTML alone is shown as text, with the address of each link behind it. A message in the message is shown with its own header. Everything else is one line, such as \[Part 2: plan.pdf, application/pdf, 1234 bytes].
+
+detach saves these files byte for byte as they were sent. It never writes over a file: a second plan.pdf becomes plan-1.pdf. Folders in the name of a file do not count, and a dot or a hyphen at its start becomes an underscore. A part without a name is called part-2 or message-2.eml, with its number. Who can read the file depends on the umask, as for every new file, so run `umask 077` before mail to keep it to yourself.
+
+`-A` and `~@` send files as attachments, with a type that comes from the end of their names. What is more than ASCII in a subject, in the names of people, or in a field of `-a` is encoded on its way out.
+
+The character set is the one that the locale names (`LC_ALL`, `LC_CTYPE`, or LANG), or else UTF-8.
 
 ## Settings
 
@@ -274,7 +302,11 @@ MAIL names your mailbox in place of `/var/mail/USER`, and DEAD the file in place
 
 ## Limits
 
-A message is shown as it came. The parts of a MIME message, quoted-printable, and base64 are not decoded, and attachments cannot be added.
+Signatures are not verified, and encrypted parts are not decrypted. They can be saved with detach. HTML is shown without its layout: the cells of a table follow each other. \~f puts the text of a message into a letter, and not its files. No part is opened with another program.
+
+A message can have 1000 parts, up to 20 deep in one another. What holds more than that is one part, which can be saved.
+
+top, |, e, and v take a message as it came.
 
 A file name can have \~, `$NAME`, and + for the folder of folders. Patterns such as `*.txt` are not expanded.
 

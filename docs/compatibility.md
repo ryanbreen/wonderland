@@ -138,7 +138,7 @@ the one that these cases were run from.
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 56 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
-| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 17 | `mailq newaliases sendmail` |
+| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 19 | `mailq newaliases sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 301 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 304 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
@@ -356,7 +356,7 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
-| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
+| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version` |
 | `man` | man-db 2.13.1 | 106 | `page-ps page-html page-commands device-unknown preprocessor-unknown` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |

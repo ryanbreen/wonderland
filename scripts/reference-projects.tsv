@@ -200,7 +200,7 @@ own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
-own	mail	control ranges exists exists-not only-headers greeting unknown-option help version
+own	mail	control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version
 own	man	page-ps page-html page-commands device-unknown preprocessor-unknown
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
