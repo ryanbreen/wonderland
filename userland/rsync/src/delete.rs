@@ -1,5 +1,6 @@
 //! Deleting what the sender does not have.
 use crate::{
+    debug::{self, tell},
     attrs::Look,
     convert,
     files::{mark, File, Files},
@@ -55,8 +56,8 @@ impl Generator<'_> {
             for file in &files.items {
                 let name = files.name(file);
                 if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) {
-                    if self.o.verbose > 1 && file.has(mark::TOP) {
-                        self.say.line(format_args!("deleting in {}", Shown(&name)));
+                    if file.has(mark::TOP) {
+                        tell!(self.o, self.say, DEL 1, "deleting in {}", Shown(&name));
                     }
                     match self.place.look_through(&name) {
                         Ok(look) if !look.is_some_and(|look| look.is_folder()) => {}
@@ -105,13 +106,26 @@ impl Generator<'_> {
             if kind == 0 || is_blind(scope.as_ref()) || self.is_kept(scope.as_ref(), &name, kind == list::FOLDER, false) {
                 continue;
             }
+            self.tell_item(&name, true);
             if kind == list::FOLDER { self.delete_folder(&name, true, true)? } else { self.delete_one(&name, kind)? };
         }
         Ok(())
     }
+    /// Say what is about to be deleted, and whether it is the FIRST and not inside of another one.
+    fn tell_item(&mut self, name: &[u8], first: bool) {
+        if self.o.debug.has(debug::DEL, 2) {
+            let mode = self.place.tree.status(name).map_or(0, |status| Look::from(status).mode);
+            let flags = if first { 2 } else { 4 };
+            self.say.line(format_args!("delete_item({}) mode={mode:o} flags={flags}", Shown(name)));
+        }
+    }
     /// The rules for what is in the folder NAME here now. Only what this run itself has deleted still counts.
     fn scope(&mut self, name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
         let rules = &self.o.rules;
+        if !self.scopes.contains_key(name) && self.o.debug.has(debug::FILTER, 2) {
+            let path = if name == b"." { self.place.tree.path.clone() } else { self.place.tree.full(name) };
+            self.say.line(format_args!("[generator] pushing local filters for {}/", Shown(&path)));
+        }
         if !rules.has_files() {
             return Ok(None);
         }
@@ -124,6 +138,7 @@ impl Generator<'_> {
             let above = Tree::split(name).0;
             (self.scope(if above.is_empty() { b"." } else { above })?, self.place.tree.full(name))
         };
+
         let scope = rules.enter(above.as_ref(), &path, name)?;
         for (path, number) in scope.iter().flat_map(|scope| scope.unread()) {
             // What such a file keeps is not known.
@@ -145,9 +160,9 @@ impl Generator<'_> {
     }
     fn is_kept(&self, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool, dying: bool) -> bool {
         let ask = Ask { side: Side::Receiver, root: &self.place.tree.path, scope, dying, excluded: self.o.delete_excluded };
-        match self.o.verbose {
-            0 | 1 => !self.o.rules.takes(&ask, name, folder),
-            _ => !self.o.rules.takes_aloud(&ask, name, folder, self.say, crate::generate::ROLE),
+        match self.o.debug.has(debug::FILTER, 1) {
+            false => !self.o.rules.takes(&ask, name, folder),
+            true => !self.o.rules.takes_aloud(&ask, name, folder, self.say, crate::generate::ROLE),
         }
     }
     /// Whether NAME is the backup of something in the folder of the backups, if that is in the destination. To
@@ -197,6 +212,7 @@ impl Generator<'_> {
         if self.is_stopped() {
             return Ok(());
         }
+        tell!(o, self.say, DEL 2, "delete_in_dir({})", Shown(name));
         let names = match self.names(name) {
             Ok(names) => names,
             Err(e) => {
@@ -219,9 +235,13 @@ impl Generator<'_> {
             }
             let folder = kind == list::FOLDER;
             // With -vv the rule is told for each name.
-            let kept = o.verbose > 1 && self.is_kept(scope.as_ref(), &gone, folder, false);
-            if files.has_name(&gone) || kept || o.verbose < 2 && self.is_kept(scope.as_ref(), &gone, folder, false) {
+            let aloud = o.debug.has(debug::FILTER, 1);
+            let kept = aloud && self.is_kept(scope.as_ref(), &gone, folder, false);
+            if files.has_name(&gone) || kept || !aloud && self.is_kept(scope.as_ref(), &gone, folder, false) {
                 continue;
+            }
+            if o.delete != Delete::Delay {
+                self.tell_item(&gone, true);
             }
             if o.delete == Delete::Delay {
                 self.delayed.push(gone);
@@ -252,6 +272,7 @@ impl Generator<'_> {
         let way = first && self.clearing.is_some();
         let mut empty = true;
         if all {
+            tell!(self.o, self.say, DEL 3, "delete_dir_contents({}) flags={}", Shown(name), if first { 2 } else { 6 });
             let scope = self.scope(name)?;
             if self.clearing.is_none() {
                 if self.is_stopped() {
@@ -277,9 +298,13 @@ impl Generator<'_> {
                 } else if folder {
                     empty &= self.delete_folder(&gone, true, false)?;
                 } else {
+                    self.tell_item(&gone, false);
                     empty &= self.delete_one(&gone, kind)?;
                 }
             }
+        }
+        if !first {
+            self.tell_item(name, false);
         }
         if !empty {
             self.skipped += u64::from(!first && self.is_enough());

@@ -63,6 +63,9 @@ impl Sums {
         }
         Ok(())
     }
+    pub fn rolling(&self) -> &[u32] {
+        &self.rolling
+    }
     fn strong(&self, n: usize) -> &[u8] {
         &self.strong[n * self.head.strong..][..self.head.strong]
     }

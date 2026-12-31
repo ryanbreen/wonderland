@@ -4576,6 +4576,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-dns",
+ "bu-http",
  "bu-inet",
  "bu-sys",
  "libbreenix",
@@ -5472,6 +5473,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsync-ssl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-inet",
+ "bu-rsync",
+ "bu-sys",
+ "bu-tls",
+]
+
+[[package]]
 name = "rtcwake"
 version = "0.1.0"
 dependencies = [
@@ -5995,11 +6007,14 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-netcfg",
  "bu-sys",
  "bu-syslog",
  "bu-time",
+ "bu-tls",
 ]
 
 [[package]]
@@ -6438,6 +6453,7 @@ dependencies = [
 name = "tcpdump"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-dns",
  "bu-inet",

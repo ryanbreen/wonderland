@@ -51,8 +51,10 @@ Showing:
   -A                          print the data as text; -AA with the link header
   -x                          print the data in hex; -xx with the link header
   -X                          print both; -XX with the link header
-  -a, -b                      AS numbers of BGP; there is nothing that has them
+  -b                          print the AS numbers of BGP with a dot
   -e                          print the link header
+  -E KEYS                     decrypt packets of ESP: SPI@ADDRESS ALGORITHM:SECRET
+                              or 'file NAME'
   -f                          print foreign addresses as numbers
   -K, --dont-verify-checksums do not check the checksums
   -l                          write each line at once
@@ -62,7 +64,8 @@ Showing:
   -S, --absolute-tcp-sequence-numbers  print the numbers of TCP as they are
   -t                          no time; -tt seconds since 1970, -ttt since the line
                               before, -tttt with the date, -ttttt since the first
-  -T TYPE                     what the data are: domain, radius, snmp, tftp, or vxlan
+  -T TYPE                     what the data are: domain, radius, resp, snmp, tftp,
+                              or vxlan
   -v                          print more; -vv and -vvv print still more
   -#, --number                number the packets
       --count                 print only how many packets of a file there are
@@ -133,7 +136,7 @@ pub const TABLE: &[Spec] = &[
 ];
 /// Options of the original that are refused, and that the help does not name.
 #[cfg(test)]
-const REFUSED: [&str; 6] = ["-E", "-H", "-M", "-m", "-u", "-a"];
+const REFUSED: [&str; 5] = ["-H", "-M", "-m", "-u", "-a"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way {
@@ -176,6 +179,8 @@ pub struct Settings {
     pub list_links: bool,
     pub list_clocks: bool,
     pub foreign: bool,
+    /// `-E`.
+    pub keys: Option<OsString>,
 }
 
 pub enum Asked {
@@ -263,7 +268,7 @@ pub fn read(args: &[OsString]) -> Result<Asked, Wrong> {
                 None => return wrong(format!("invalid data link type {}", said(&value))),
             },
             "relinquish-privileges" => s.user = Some(value),
-            // Neither has shown anything for a long time.
+            // `-a` has shown nothing for a long time.
             "a" | "b" => look.as_dots |= option.name == "b",
             "A" => more(&mut look.ascii),
             "c" => match number(&value) {
@@ -283,7 +288,7 @@ pub fn read(args: &[OsString]) -> Result<Asked, Wrong> {
                 None => s.seconds = None,
                 _ => return wrong(format!("invalid number of seconds {}", said(&value))),
             },
-            "E" => return wrong("cannot decrypt packets: option -E is not supported".into()),
+            "E" => s.keys = Some(value),
             "H" => {
                 return wrong("cannot detect draft mesh headers: option -H is not supported".into())
             }

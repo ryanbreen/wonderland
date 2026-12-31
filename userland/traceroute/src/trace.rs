@@ -1,7 +1,8 @@
 //! A trace: many probes on the way at once, and their answers in order.
 use crate::{
+    extensions,
     options::{self, Method, Options},
-    packets::{self, SEGMENT},
+    packets::{self, REQUEST},
     systems, Stop,
 };
 use bu_inet::{
@@ -41,6 +42,17 @@ pub struct Answer {
     pub end: bool,
     /// What follows the time.
     pub mark: String,
+    /// What follows the address: extensions, or what the host's answer has.
+    pub note: String,
+}
+
+/// A message that answers a probe, and what its data says besides.
+struct Found {
+    at: usize,
+    message: Message,
+    note: String,
+    /// The largest segment that the probe had when it met the router.
+    largest: Option<u16>,
 }
 
 #[derive(Default)]
@@ -98,8 +110,8 @@ struct Line<'a> {
     names: Option<HashMap<IpAddr, Option<Vec<u8>>>>,
     systems: Option<HashMap<IpAddr, String>>,
     out: &'a mut dyn Write,
-    /// The address that the line had last.
-    last: Option<IpAddr>,
+    /// The address that the line had last, and what followed it.
+    last: Option<(IpAddr, String)>,
 }
 
 impl Line<'_> {
@@ -110,8 +122,12 @@ impl Line<'_> {
         };
         match answer.from {
             None => self.out.write_all(b" *")?,
-            Some(from) if self.last == Some(from) => {}
-            Some(from) => self.address(from)?,
+            Some(from) if self.last.as_ref().is_some_and(|last| *last == (from, answer.note.clone())) => {}
+            Some(from) => {
+                self.address(from)?;
+                write!(self.out, "{}", answer.note)?;
+                self.last = Some((from, answer.note.clone()));
+            }
         }
         let milliseconds = answer.time.as_secs_f64() * 1000.;
         write!(self.out, "  {milliseconds:.3} ms{}", answer.mark)?;
@@ -119,7 +135,6 @@ impl Line<'_> {
     }
 
     fn address(&mut self, from: IpAddr) -> io::Result<()> {
-        self.last = Some(from);
         match &mut self.names {
             None => write!(self.out, " {from}")?,
             Some(names) => {
@@ -139,12 +154,18 @@ impl Line<'_> {
     }
 }
 
+/// Data that is easy to know in a capture.
+fn filler(size: usize) -> Vec<u8> {
+    (0..size).map(|at| 64 + (at % 64) as u8).collect()
+}
+
 pub struct Trace<'a> {
     o: &'a Options,
     target: SocketAddr,
     size: usize,
     /// The bytes of a packet before UDP's data or the ICMP message.
     before: usize,
+    /// The IPv4 option or the IPv6 routing header that names the gateways.
     gateways: Vec<u8>,
     source: Option<IpAddr>,
     interface: Option<(Vec<u8>, u32)>,
@@ -155,8 +176,10 @@ pub struct Trace<'a> {
     /// Where macOS and FreeBSD tell of errors.
     reports: Option<Socket>,
     identifier: u16,
-    /// The first sequence number of TCP.
+    /// The first sequence number of TCP and DCCP.
     sequence: u32,
+    /// The largest segment that the routers so far let a TCP connection have.
+    largest: u16,
     probes: Vec<Probe>,
     buffer: Vec<u8>,
 }
@@ -178,16 +201,30 @@ impl<'a> Trace<'a> {
     pub fn new(o: &'a Options) -> Result<Self, Stop> {
         let mut target = options::address(&o.host, o.family)?;
         let six = target.is_ipv6();
-        let mut gateways = Vec::new();
-        for host in &o.gateways {
+        if let (SocketAddr::V6(target), Some(label)) = (&mut target, o.label) {
+            target.set_flowinfo(label.to_be());
+        }
+        let mut names = &o.gateways[..];
+        // A mobile node's own address, the one type that systems let every program send.
+        let mut kind = 2;
+        if let [first, _, ..] = names {
+            if let Some(number) = first.to_str().and_then(|first| first.parse().ok()).filter(|_| six) {
+                (kind, names) = (number, &names[1..]);
+            }
+        }
+        if names.len() > if six { 127 } else { 8 } {
+            return Err(Stop::usage("no more than 8 gateways, or 127 with IPv6"));
+        }
+        let (mut four, mut long) = (Vec::new(), Vec::new());
+        for host in names {
             match options::address(host, if six { Family::V6 } else { Family::V4 })?.ip() {
-                IpAddr::V4(ip) => gateways.push(ip),
-                IpAddr::V6(_) => return Err(Stop::usage("option -g is not supported for IPv6")),
+                IpAddr::V4(ip) => four.push(ip),
+                IpAddr::V6(ip) => long.push(ip),
             }
         }
         let gateways = match target.ip() {
-            IpAddr::V4(host) => options::source_route(&gateways, host),
-            IpAddr::V6(_) => Vec::new(),
+            IpAddr::V4(host) => options::source_route(&four, host),
+            IpAddr::V6(_) => options::routing_header(kind, &long),
         };
         let source = match &o.source {
             None => None,
@@ -209,23 +246,26 @@ impl<'a> Trace<'a> {
         if o.whole && !LINUX {
             return Err(Stop::usage("options -F and --mtu are not supported on this system"));
         }
-        if o.method == Method::Tcp && !LINUX {
-            return Err(Stop::usage("option -T is not supported on this system"));
+        if matches!(o.method, Method::Tcp | Method::Lite) && !LINUX {
+            return Err(Stop::usage("options -T and -UL are not supported on this system"));
         }
         // An option goes into the header with the room for the host's address, which the kernel
         // writes.
-        let before = if six { 40 } else { 20 + gateways.len() };
+        let before = if six { 40 } else { 20 } + gateways.len();
+        let ip = target.ip();
         let size = match (o.method, o.length) {
-            (Method::Tcp, _) => before + SEGMENT,
+            (Method::Tcp, _) => before + packets::segment(ip, ip, (0, 0), 0, &o.details.tcp).len(),
+            (Method::Dccp, _) => before + REQUEST,
             (_, None) if o.mtu => 65000,
             (_, None) => before + 40,
+            (Method::Raw, Some(size)) => size.max(before),
             (_, Some(size)) => size.max(before + 8),
         };
         target.set_port(match o.method {
-            Method::Ports => o.port.unwrap_or(PORT),
-            Method::Udp => o.port.unwrap_or(53),
+            Method::Ports | Method::Dccp => o.port.unwrap_or(PORT),
+            Method::Udp | Method::Lite => o.port.unwrap_or(53),
             Method::Tcp => o.port.unwrap_or(80),
-            Method::Icmp => 0,
+            Method::Icmp | Method::Raw => 0,
         });
         let random = RandomState::new().build_hasher().finish();
         let mut trace = Self {
@@ -241,15 +281,22 @@ impl<'a> Trace<'a> {
             reports: None,
             identifier: std::process::id() as u16,
             sequence: random as u32,
+            largest: o.details.tcp.largest.filter(|size| *size > 0).unwrap_or(packets::largest(six)),
             probes: Vec::new(),
             buffer: vec![0; 65536],
         };
         let shared = match o.method {
             Method::Icmp => {
-                let raw = Socket::open(six, true).or_else(|_| Socket::open(six, false));
-                Some(raw.map_err(|(error, _)| privileges(error))?)
+                let own = Socket::open(six, o.details.raw != Some(false));
+                let own = match o.details.raw {
+                    None => own.or_else(|_| Socket::open(six, false)),
+                    _ => own,
+                };
+                Some(own.map_err(|(error, _)| privileges(error))?)
             }
-            Method::Tcp => Some(Socket::transport(six, true).map_err(privileges)?),
+            Method::Tcp | Method::Dccp | Method::Raw => {
+                Some(Socket::of(six, trace.protocol(), true).map_err(privileges)?)
+            }
             _ => None,
         };
         if let Some(socket) = shared {
@@ -257,19 +304,32 @@ impl<'a> Trace<'a> {
             let mut target = target;
             target.set_port(0);
             socket.connect(target).map_err(call("connect"))?;
-            if o.method == Method::Tcp {
+            if matches!(o.method, Method::Tcp | Method::Dccp) {
                 trace.own = socket.local_address().map_err(call("connect"))?.ip();
             }
             trace.shared = Some(socket);
         } else {
             trace.connected(target.port())?;
-            if !LINUX {
-                let socket = Socket::open(six, false).map_err(|(error, _)| privileges(error))?;
-                socket.request_details();
-                trace.reports = Some(socket);
-            }
+        }
+        if !LINUX && o.method != Method::Icmp {
+            let socket = Socket::open(six, false).map_err(|(error, _)| privileges(error))?;
+            socket.request_details();
+            trace.reports = Some(socket);
         }
         Ok(trace)
+    }
+
+    /// The number of the protocol of the probes.
+    fn protocol(&self) -> u8 {
+        match self.o.method {
+            Method::Ports | Method::Udp => 17,
+            Method::Icmp if self.target.is_ipv6() => 58,
+            Method::Icmp => 1,
+            Method::Tcp => 6,
+            Method::Lite => 136,
+            Method::Dccp => 33,
+            Method::Raw => self.o.details.protocol,
+        }
     }
 
     /// Set what the options ask of a socket.
@@ -279,9 +339,10 @@ impl<'a> Trace<'a> {
         if let Some((name, index)) = &self.interface {
             socket.bind_device(name, *index).map_err(call("SO_BINDTODEVICE"))?;
         }
+        let six = self.target.is_ipv6();
         let own_port = if self.o.method == Method::Icmp { 0 } else { o.from_port };
         if self.source.is_some() || own_port != 0 {
-            let any = if self.target.is_ipv6() {
+            let any = if six {
                 IpAddr::from(Ipv6Addr::UNSPECIFIED)
             } else {
                 Ipv4Addr::UNSPECIFIED.into()
@@ -293,6 +354,21 @@ impl<'a> Trace<'a> {
         let set = |setting, value, name: &str| socket.set(setting, value).map_err(call(name));
         if let Some(class) = o.class {
             set(Setting::TrafficClass, class, "IP_TOS")?;
+        }
+        if let Some(mark) = o.mark {
+            set(Setting::Mark, mark as i32, "SO_MARK")?;
+        }
+        // The numbers are those of Linux's headers. Elsewhere the address alone is enough.
+        let write = |level, option, value: &[u8], name: &str| {
+            bu_sys::socket::set_bytes(socket.as_fd(), level, option, value).map_err(call(name))
+        };
+        if o.label.is_some() && six && LINUX {
+            write(41, 33, &1i32.to_ne_bytes(), "IPV6_FLOWINFO_SEND")?;
+        }
+        if o.method == Method::Lite {
+            // UDPLITE_SEND_CSCOV of udplite(7). The header has 8 bytes.
+            let covered = o.details.coverage.unwrap_or(8);
+            write(136, 10, &covered.to_ne_bytes(), "UDPLITE_SEND_CSCOV")?;
         }
         if o.near_only {
             set(Setting::DontRoute, 1, "SO_DONTROUTE")?;
@@ -306,7 +382,11 @@ impl<'a> Trace<'a> {
         } else if LINUX {
             let _ = socket.set(Setting::Discovery, 0);
         }
-        if !self.gateways.is_empty() {
+        if !self.gateways.is_empty() && six {
+            // IPV6_RTHDR of RFC 3542.
+            let option = if LINUX { 57 } else { 51 };
+            write(41, option, &self.gateways, "IPV6_RTHDR")?;
+        } else if !self.gateways.is_empty() {
             socket.send_options(&self.gateways).map_err(call("IP_OPTIONS"))?;
         }
         Ok(())
@@ -314,7 +394,7 @@ impl<'a> Trace<'a> {
 
     /// A UDP socket for one port of the host.
     fn connected(&self, port: u16) -> Result<Socket, Stop> {
-        let socket = Socket::transport(self.target.is_ipv6(), false).map_err(call("socket"))?;
+        let socket = Socket::of(self.target.is_ipv6(), self.protocol(), false).map_err(call("socket"))?;
         self.prepare(&socket)?;
         let mut target = self.target;
         target.set_port(port);
@@ -437,7 +517,7 @@ impl<'a> Trace<'a> {
         let mut port = None;
         let sequence = self.sequence.wrapping_add(number as u32);
         let key = match o.method {
-            Method::Ports | Method::Udp => {
+            Method::Ports | Method::Udp | Method::Lite => {
                 let mut to = self.target.port();
                 if o.method == Method::Ports {
                     to = to.wrapping_add(step);
@@ -451,6 +531,10 @@ impl<'a> Trace<'a> {
                 let sequence = o.port.unwrap_or(1).wrapping_add(step);
                 (self.identifier, sequence)
             }
+            // The system knows neither ports of DCCP that it does not have, nor those of others.
+            Method::Dccp if o.from_port != 0 => (o.from_port, self.target.port()),
+            Method::Dccp => (0x8000 | (self.sequence as u16).wrapping_add(step), self.target.port()),
+            Method::Raw => (0, step),
             Method::Tcp => {
                 let mut from = o.from_port;
                 if from == 0 {
@@ -470,9 +554,15 @@ impl<'a> Trace<'a> {
         let (sent, state) = loop {
             let size = self.size - self.before;
             let data = match o.method {
-                Method::Ports | Method::Udp => (0..size - 8).map(|at| 64 + (at % 64) as u8).collect(),
+                Method::Ports | Method::Udp | Method::Lite => filler(size - 8),
+                Method::Raw => filler(size),
                 Method::Icmp => packets::echo(six, key.0, key.1, size),
-                Method::Tcp => packets::opening(self.own, self.target.ip(), key, sequence),
+                Method::Tcp => {
+                    packets::segment(self.own, self.target.ip(), key, sequence, &o.details.tcp)
+                }
+                Method::Dccp => {
+                    packets::request(self.own, self.target.ip(), key, sequence, o.details.service)
+                }
             };
             let Some(way) = socket.as_ref().or(self.shared.as_ref()) else {
                 return Ok(());
@@ -497,7 +587,8 @@ impl<'a> Trace<'a> {
                 }
                 let mark = format!(" !F-{size}");
                 let time = sent.elapsed(None);
-                break (sent, State::Answered(Answer { from: None, time, end: true, mark }));
+                let note = String::new();
+                break (sent, State::Answered(Answer { from: None, time, end: true, mark, note }));
             }
             // A send also reports an error that an earlier probe met.
             tries += 1;
@@ -549,38 +640,50 @@ impl<'a> Trace<'a> {
             for at in waiting.iter().zip(&ready).filter(|(_, ready)| **ready).map(|(at, _)| *at) {
                 let Some(socket) = &self.probes[at].socket else { continue };
                 while let Ok(Some(message)) = socket.error(&mut buffer) {
-                    found.push((at, message));
+                    // The data starts after the header of UDP.
+                    let quote = &buffer[..message.size];
+                    found.push(self.quoted(at, message, quote, self.before + 8));
                 }
                 // UDP that answers is the host, whatever it says.
                 if let Ok(message) = socket.receive(&mut buffer) {
-                    found.push((at, message));
+                    found.push(Found { at, message, note: String::new(), largest: None });
                 }
             }
         }
         self.buffer = buffer;
-        for (at, message) in found {
-            self.answer(at, message);
+        for found in found {
+            self.answer(found);
         }
         Ok(())
     }
 
+    /// An error about a probe, whose data is a packet without its first `start` bytes.
+    fn quoted(&self, at: usize, message: Message, quote: &[u8], start: usize) -> Found {
+        let note = Some(quote).filter(|_| self.o.extensions).and_then(|quote| extensions::of(quote, start));
+        let header = quote.get(self.before.saturating_sub(start)..).unwrap_or_default();
+        let largest = Some(header).filter(|_| self.o.details.changes).and_then(packets::largest_of);
+        Found { at, message, note: note.unwrap_or_default(), largest }
+    }
+
     /// The answers on a socket that several probes share.
-    fn shared_answers(&self, socket: &Socket, data: &mut [u8], found: &mut Vec<(usize, Message)>) {
+    fn shared_answers(&self, socket: &Socket, data: &mut [u8], found: &mut Vec<Found>) {
         let six = self.target.is_ipv6();
         let method = self.o.method;
         // The probe that an error quotes, from the header after IP's on.
         let asked = |data: &[u8]| match method {
             Method::Icmp => self.find(packets::echoed(data, six, false)?),
-            Method::Tcp if self.o.from_port != 0 => {
-                self.segment(packets::ports(data)?, packets::sequence(data)?)
-            }
+            Method::Tcp => self.segment(packets::ports(data)?, Some(packets::sequence(data, false)?)),
+            Method::Dccp => self.request(data),
+            // One is on the way at a time.
+            Method::Raw => self.latest(),
             _ => self.find(packets::ports(data)?),
         };
         while let Ok(Some(message)) = socket.error(data) {
             let quote = &data[..message.size];
             let whole = quote.get(usize::from(quote.first().map_or(0, |b| b & 15)) * 4..);
-            let at = asked(quote).or_else(|| whole.and_then(asked));
-            found.extend(at.map(|at| (at, message)));
+            let at = asked(quote).map(|at| (at, self.before));
+            let at = at.or_else(|| Some((whole.and_then(asked)?, 0)));
+            found.extend(at.map(|(at, start)| self.quoted(at, message, quote, start)));
         }
         // Other programs' answers come to a raw socket too, so there is an end to them.
         for _ in 0..1000 {
@@ -594,12 +697,19 @@ impl<'a> Trace<'a> {
             let from_host = message.from.is_some_and(|from| from.ip() == self.target.ip());
             let answered = match method {
                 Method::Icmp => packets::echoed(data, six, true).and_then(|key| self.find(key)),
-                Method::Tcp => packets::acknowledged(data)
+                Method::Tcp => packets::acknowledged(data, self.o.details.tcp.flags)
                     .and_then(|(key, sequence)| self.segment(key, sequence)),
+                Method::Dccp => packets::accepted(data)
+                    .and_then(|(key, sequence)| self.segment(key, sequence)),
+                Method::Raw if !std::ptr::eq(socket, self.reports.as_ref().unwrap_or(socket)) || LINUX => {
+                    self.latest()
+                }
                 _ => None,
             };
             if let Some(at) = answered.filter(|_| from_host) {
-                found.push((at, message));
+                let shown = method == Method::Tcp && self.o.details.answer;
+                let note = if shown { packets::described(data) } else { String::new() };
+                found.push(Found { at, message, note, largest: None });
                 continue;
             }
             if LINUX {
@@ -608,14 +718,11 @@ impl<'a> Trace<'a> {
             // Elsewhere an error is a message like the others.
             let Some((error, protocol, quote)) = quoted(data, six) else { continue };
             let is_error = if six { error.kind < 128 } else { matches!(error.kind, 3 | 11 | 12) };
-            let own = match method {
-                Method::Icmp => protocol == if six { 58 } else { 1 },
-                _ => protocol == 17,
-            };
-            if is_error && own && error.target == self.target.ip() {
+            if is_error && protocol == self.protocol() && error.target == self.target.ip() {
                 if let Some(at) = asked(quote) {
                     message.trouble = Some(error);
-                    found.push((at, message));
+                    // What the message quotes starts after its own header of 8 bytes.
+                    found.push(self.quoted(at, message, &data[8..], 0));
                 }
             }
         }
@@ -628,15 +735,39 @@ impl<'a> Trace<'a> {
             .rposition(|probe| probe.key == key && matches!(probe.state, State::Under))
     }
 
-    /// The TCP probe on the way with this sequence number. With --sport the ports of all are the
-    /// same, and an answer that is late must not count for the next one.
-    fn segment(&self, key: (u16, u16), sequence: u32) -> Option<usize> {
+    fn latest(&self) -> Option<usize> {
+        self.probes.iter().rposition(|probe| matches!(probe.state, State::Under))
+    }
+
+    /// The TCP or DCCP probe on the way with this sequence number. With --sport the ports of all
+    /// are the same, and an answer that is late must not count for the next one.
+    fn segment(&self, key: (u16, u16), sequence: Option<u32>) -> Option<usize> {
+        let Some(sequence) = sequence.filter(|_| self.o.from_port != 0) else {
+            return self.find(key);
+        };
         let at = sequence.wrapping_sub(self.sequence) as usize;
         let probe = self.probes.get(at)?;
         (probe.key == key && matches!(probe.state, State::Under)).then_some(at)
     }
 
-    fn answer(&mut self, at: usize, message: Message) {
+    /// The DCCP probe that starts as DATA. A router need not quote more than 8 bytes of it, which
+    /// are the ports and the checksum, and the number comes behind them.
+    fn request(&self, data: &[u8]) -> Option<usize> {
+        let key = packets::ports(data)?;
+        let sequence = packets::sequence(data, true);
+        if sequence.is_some() || self.o.from_port == 0 {
+            return self.segment(key, sequence);
+        }
+        let ends = (self.own, self.target.ip());
+        let numbers = (0..self.probes.len()).map(|at| self.sequence.wrapping_add(at as u32));
+        match packets::request_of(data, ends, key, numbers, self.o.details.service) {
+            Some(at) => self.segment(key, Some(self.sequence.wrapping_add(at as u32))),
+            // Someone on the way has changed it, and only one is on the way at a time.
+            None => self.find(key),
+        }
+    }
+
+    fn answer(&mut self, Found { at, message, note, largest }: Found) {
         let six = self.target.is_ipv6();
         let probe = &mut self.probes[at];
         if !matches!(probe.state, State::Under) {
@@ -665,8 +796,12 @@ impl<'a> Trace<'a> {
         if let Some(size) = probe.fits {
             mark = format!(" F={size}{mark}");
         }
+        if let Some(largest) = largest.filter(|largest| *largest != self.largest) {
+            self.largest = largest;
+            mark = format!(" M={largest}{mark}");
+        }
         let from = message.from.map(|from| from.ip());
-        probe.state = State::Answered(Answer { from, time, end, mark });
+        probe.state = State::Answered(Answer { from, time, end, mark, note });
         (probe.socket, probe._port) = (None, None);
     }
 }

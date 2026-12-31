@@ -1,10 +1,12 @@
 //! The network and UNIX domain addresses: listening, connecting, and
 //! datagrams, and connections by way of a proxy.
 use super::{
-    address::{owners, packets, path, remove_early, Address, Cleanup, Kind, Use},
+    address::{owners, packets, path, remove_early, Address, Cleanup, Kind, Transport, Use},
+    any::data,
     channel::{within, Datagram, End, Filter, Peer, Shut},
     log::*,
     options::{integer, Options},
+    secure::Terms,
     waited, Context, Family,
 };
 use bu_inet::{
@@ -23,14 +25,14 @@ use std::{
 };
 
 /// An address as the messages show it.
-fn shown(address: SocketAddr) -> String {
+pub(super) fn shown(address: SocketAddr) -> String {
     match address {
         SocketAddr::V4(a) => format!("AF=2 {a}"),
         SocketAddr::V6(a) => format!("AF=10 [{}]:{}", long(*a.ip()), a.port()),
     }
 }
 /// Every digit of an IPv6 address.
-fn long(ip: Ipv6Addr) -> String {
+pub(super) fn long(ip: Ipv6Addr) -> String {
     ip.segments().map(|s| format!("{s:04x}")).join(":")
 }
 fn length(address: SocketAddr) -> u32 {
@@ -39,6 +41,38 @@ fn length(address: SocketAddr) -> u32 {
     } else {
         28
     }
+}
+
+/// A new socket for ADDRESS, of the kind that this address type or its options name.
+fn create(a: &Address, address: SocketAddr, kind: sys::Kind) -> Result<OwnedFd> {
+    let o = &a.options;
+    // SOCK_RAW, SOCK_DCCP, and the numbers of IANA's list of protocols.
+    let (kind, protocol) = match a.transport {
+        Transport::Usual => (kind as i32, 0),
+        Transport::Sctp => (kind as i32, 132),
+        Transport::Dccp => (6, 33),
+        Transport::UdpLite => (kind as i32, 136),
+        Transport::Raw => (3, protocol(a)?),
+    };
+    let kind = o.number("type").map_or(kind, |n| n as i32);
+    let protocol = o.number("protocol").map_or(protocol, |n| n as i32);
+    sys::create_for(address, kind, protocol).map_err(|e| {
+        let family = if address.is_ipv4() { 2 } else { 10 };
+        let reason = bu_inet::reason(&e);
+        fail(format!("socket({family}, {kind}, {protocol}): {reason}"))
+    })
+}
+/// The protocol of a raw address.
+fn protocol(a: &Address) -> Result<i32> {
+    let word = a.words.last().map_or(&[][..], |w| w);
+    let number = integer(word).filter(|n| (0..=255).contains(n));
+    number.map(|n| n as i32).ok_or_else(|| {
+        fail(format!(
+            "{}: \"{}\" is not the number of a protocol, from 0 to 255",
+            a.name,
+            show(word)
+        ))
+    })
 }
 
 /// The versions of IP that an address uses: the only one that it names, or
@@ -65,8 +99,9 @@ fn versions(ctx: &Context, a: &Address) -> Result<Versions> {
 }
 
 /// A port number or the name of a service. Numbers wrap at 65536, as the
-/// original's do.
-fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
+/// original's do. A transport with ports of its own has names for them, and most
+/// of the others that it has are the ones of USUAL.
+fn port(transport: Transport, text: &[u8], usual: &[u8]) -> Result<u16> {
     if !text.is_empty() && text.iter().all(u8::is_ascii_digit) {
         let digits = std::str::from_utf8(text).unwrap_or_default();
         return digits
@@ -74,7 +109,15 @@ fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
             .map(|n| n as u16)
             .map_err(|_| fail(format!("port number too large: {digits}")));
     }
-    bu_inet::service(text, protocol).map_err(|_| {
+    let found = match transport {
+        Transport::Usual | Transport::Raw => bu_inet::service(text, usual),
+        Transport::Dccp => bu_inet::service(text, b"dccp"),
+        Transport::Sctp => bu_inet::service(text, b"sctp").or_else(|_| bu_inet::service(text, b"tcp")),
+        Transport::UdpLite => {
+            bu_inet::service(text, b"udplite").or_else(|_| bu_inet::service(text, b"udp"))
+        }
+    };
+    found.map_err(|_| {
         fail(format!(
             "getaddrinfo(NULL, \"{}\"): Servname not supported for ai_socktype",
             show(text)
@@ -129,13 +172,25 @@ fn host_and_port(text: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
     )
 }
 
-/// Set the options that hold for a socket from the start, or with CONNECTED
-/// those that the original sets on each connection as well.
-fn set_options(fd: BorrowedFd<'_>, o: &Options, connected: bool) -> Result<()> {
+/// When options are set on a socket.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Stage {
+    /// Before a client connects or a socket for datagrams has a name.
+    Client,
+    /// Before a socket listens.
+    Listener,
+    /// On each connection that came in, and on the one that a client made.
+    Accepted,
+    Connected,
+}
+/// Set those options that belong to this stage. The original sets some of a listener's on each
+/// connection as well.
+pub(super) fn set_options(fd: BorrowedFd<'_>, o: &Options, stage: Stage) -> Result<()> {
+    let connected = matches!(stage, Stage::Accepted | Stage::Connected);
     let check = |name: &str, result: io::Result<()>| {
         result.map_err(|e| fail(format!("option \"{name}\": {}", bu_inet::reason(&e))))
     };
-    for name in o.order() {
+    for name in o.order().filter(|_| stage != Stage::Connected) {
         let setting = match name {
             "keepalive" => Setting::KeepAlive,
             "sndbuf" => Setting::SendBuffer,
@@ -157,24 +212,78 @@ fn set_options(fd: BorrowedFd<'_>, o: &Options, connected: bool) -> Result<()> {
             check(name, sys::set(fd, setting, value as i32))?;
         }
     }
+    generic_options(fd, o, stage)?;
     if connected {
         return Ok(());
     }
     if let Some(name) = o.text("bindtodevice") {
         check("bindtodevice", sys::set_interface(fd, name))?;
     }
-    for text in o.texts("setsockopt-int") {
-        let numbers: Vec<i32> = text
-            .split(|&b| b == b':')
-            .filter_map(|n| integer(n).and_then(|n| i32::try_from(n).ok()))
-            .collect();
-        let [level, option, value] = numbers[..] else {
-            return Err(fail("setsockopt-int: expected LEVEL:OPTION:VALUE"));
+    // RFC 6458, sections 8.1.5 and 8.1.16, and the numbers of SOL_DCCP and SOL_UDPLITE.
+    for (name, level, option) in [
+        ("sctp-nodelay", 132, 3),
+        ("sctp-maxseg", 132, 13),
+        ("udplite-send-cscov", 136, 10),
+        ("udplite-recv-cscov", 136, 11),
+    ] {
+        if let Some(value) = o.number(name) {
+            let value = (value as i32).to_ne_bytes();
+            check(name, sys::set_bytes(fd, level, option, &value))?;
+        }
+    }
+    if let Some(value) = o.number("dccp-set-ccid") {
+        let value = u8::try_from(value).map_err(|_| fail("option \"dccp-set-ccid\": too large"))?;
+        check("dccp-set-ccid", sys::set_bytes(fd, 269, 13, &[value]))?;
+    }
+    Ok(())
+}
+/// The options that name another by its numbers: LEVEL:OPTION:VALUE.
+fn generic_options(fd: BorrowedFd<'_>, o: &Options, stage: Stage) -> Result<()> {
+    for name in [
+        "setsockopt",
+        "setsockopt-bin",
+        "setsockopt-int",
+        "setsockopt-string",
+        "setsockopt-socket",
+        "setsockopt-listen",
+        "setsockopt-connected",
+    ] {
+        let now = match name {
+            "setsockopt-socket" => matches!(stage, Stage::Client | Stage::Listener),
+            "setsockopt-listen" => matches!(stage, Stage::Client | Stage::Listener),
+            "setsockopt-connected" => matches!(stage, Stage::Connected | Stage::Accepted),
+            // A connection has what its listener has, unless the option is about listening.
+            "setsockopt-int" => matches!(stage, Stage::Client | Stage::Listener),
+            _ => matches!(stage, Stage::Client | Stage::Accepted),
         };
-        check(
-            "setsockopt-int",
-            sys::set_bytes(fd, level, option, &value.to_ne_bytes()),
-        )?;
+        for text in o.texts(name).filter(|_| now) {
+            let mut parts = text.splitn(3, |&b| b == b':');
+            let mut number =
+                || parts.next().and_then(integer).and_then(|n| i32::try_from(n).ok());
+            let (level, option) = (number(), number());
+            let value = parts.next();
+            let (Some(level), Some(option), Some(value)) = (level, option, value) else {
+                return Err(fail(format!("{name}: expected LEVEL:OPTION:VALUE")));
+            };
+            let value = match name {
+                "setsockopt-int" => {
+                    let number = integer(value).and_then(|n| i32::try_from(n).ok());
+                    let number = number
+                        .ok_or_else(|| fail(format!("{name}: expected LEVEL:OPTION:NUMBER")))?;
+                    number.to_ne_bytes().to_vec()
+                }
+                "setsockopt-string" => [value, b"\0"].concat(),
+                _ => data(value)?,
+            };
+            sys::set_bytes(fd, level, option, &value).map_err(|e| {
+                let reason = if e.raw_os_error().is_none() {
+                    "a value of more than four bytes is only for the options of socat(1)".into()
+                } else {
+                    bu_inet::reason(&e)
+                };
+                fail(format!("option \"{name}\": {reason}"))
+            })?;
+        }
     }
     Ok(())
 }
@@ -209,7 +318,7 @@ fn local_address(a: &Address, remote: SocketAddr, protocol: &[u8]) -> Result<Opt
     if host.is_none() && chosen.is_none() {
         return Ok(None);
     }
-    let number = chosen.map_or(Ok(0), |p| port(p, protocol))?;
+    let number = chosen.map_or(Ok(0), |p| port(a.transport, p, protocol))?;
     let any: IpAddr = if remote.is_ipv4() {
         Ipv4Addr::UNSPECIFIED.into()
     } else {
@@ -254,7 +363,11 @@ fn bind_client(fd: BorrowedFd<'_>, a: &Address, remote: SocketAddr, protocol: &[
 }
 
 /// The two ends of a connection, for the program's environment.
-fn describe(ctx: &mut Context, peer: Option<SocketAddr>, own: Option<SocketAddr>) {
+pub(super) fn describe(
+    ctx: &mut Context,
+    peer: Option<SocketAddr>,
+    own: Option<SocketAddr>,
+) {
     for (what, address) in [("PEER", peer), ("SOCK", own)] {
         let Some(address) = address else { continue };
         let ip = match address.ip() {
@@ -267,17 +380,29 @@ fn describe(ctx: &mut Context, peer: Option<SocketAddr>, own: Option<SocketAddr>
 }
 
 pub(super) fn stream(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
-    let fd = if a.kind == Kind::Listen {
-        listen(ctx, a)?
-    } else {
-        retrying(ctx, a, |ctx| connect(ctx, a))?
+    let fd = match a.kind {
+        Kind::Secure => {
+            let terms = Terms::new(ctx, a)?;
+            let own = retrying(ctx, a, |ctx| {
+                let stream = TcpStream::from(connect(ctx, a)?);
+                terms.connect(ctx, &a.options, stream, (&a.words[0], &a.words[1]))
+            })?;
+            return Ok(End::secure(own, way)?);
+        }
+        Kind::SecureListen => {
+            let terms = Terms::new(ctx, a)?;
+            let stream = TcpStream::from(listen(ctx, a)?);
+            return Ok(End::secure(terms.accept(ctx, &a.options, stream)?, way)?);
+        }
+        Kind::Listen => listen(ctx, a)?,
+        _ => retrying(ctx, a, |ctx| connect(ctx, a))?,
     };
     Ok(End::both(fd, Shut::Down, way)?)
 }
 
 /// Try as often as retry and forever ask, and with fork go on from each
 /// connection in a new process, one after each interval.
-fn retrying<T>(
+pub(super) fn retrying<T>(
     ctx: &mut Context,
     a: &Address,
     mut attempt: impl FnMut(&mut Context) -> Result<T>,
@@ -325,11 +450,21 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
     for (at, &address) in list.iter().enumerate() {
         ctx.log
             .say(Notice, format!("opening connection to {}", shown(address)));
-        let fd = sys::create(address, sys::Kind::Stream)?;
+        let fd = match create(a, address, sys::Kind::Stream) {
+            Ok(fd) => fd,
+            Err(e) if a.transport == Transport::Usual => return Err(e),
+            // The system may lack the protocol.
+            Err(e) => {
+                let text = show(&e.text).into_owned();
+                ctx.log.say(Notice, &text);
+                last = Some(text);
+                continue;
+            }
+        };
         if o.on("reuseaddr") {
             sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         }
-        set_options(fd.as_fd(), o, false)?;
+        set_options(fd.as_fd(), o, Stage::Client)?;
         if let Err(e) = bind_client(fd.as_fd(), a, address, b"tcp") {
             // The local address can be of the version that comes next.
             ctx.log.say(Notice, &e.text);
@@ -339,6 +474,7 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
         let (own, limit) = (fd.try_clone()?, o.time("connect-timeout"));
         match waited(move || sys::set_remote(own.as_fd(), address, limit)) {
             Ok(()) => {
+                set_options(fd.as_fd(), o, Stage::Connected)?;
                 let stream = TcpStream::from(fd);
                 let own = stream.local_addr().ok();
                 ctx.log.say(
@@ -380,21 +516,22 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
 
 fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     let (o, w) = (&a.options, &a.words);
-    if a.kind == Kind::Connect {
-        let number = port(&w[1], b"tcp")?;
+    if matches!(a.kind, Kind::Connect | Kind::Secure) {
+        let number = port(a.transport, &w[1], b"tcp")?;
         return reach(ctx, a, &w[0], number, &a.name).map(OwnedFd::from);
     }
     // The proxy's own port is the last word but two of SOCKS5, or an option.
-    let (host, target) = (&w[w.len() - 2], port(&w[w.len() - 1], b"tcp")?);
+    let port = |text: &[u8]| port(Transport::Usual, text, b"tcp");
+    let (host, target) = (&w[w.len() - 2], port(&w[w.len() - 1])?);
     let bare = host
         .strip_prefix(b"[")
         .and_then(|h| h.strip_suffix(b"]"))
         .unwrap_or(host);
     let server = match a.kind {
-        Kind::Proxy => o.text("proxyport").map_or(Ok(8080), |p| port(p, b"tcp"))?,
-        _ if w.len() == 4 => port(&w[1], b"tcp")?,
+        Kind::Proxy => o.text("proxyport").map_or(Ok(8080), port)?,
+        _ if w.len() == 4 => port(&w[1])?,
         _ => match o.text("socksport") {
-            Some(p) => port(p, b"tcp")?,
+            Some(p) => port(p)?,
             None => bu_inet::service(b"socks", b"tcp").unwrap_or(1080),
         },
     };
@@ -543,7 +680,10 @@ fn base64(data: &[u8]) -> Vec<u8> {
 
 /// The address that a listening or receiving socket uses.
 fn passive(ctx: &Context, a: &Address, protocol: &[u8]) -> Result<(SocketAddr, bool)> {
-    let number = port(&a.words[0], protocol)?;
+    let number = match a.transport {
+        Transport::Raw => 0,
+        _ => port(a.transport, &a.words[0], protocol)?,
+    };
     let versions = versions(ctx, a)?;
     if let Some(name) = bind_text(&a.options)? {
         let (host, own_port) = host_and_port(name);
@@ -571,7 +711,7 @@ pub(super) struct Guard {
     low: bool,
 }
 impl Guard {
-    fn new(o: &Options) -> Result<Self> {
+    pub fn new(o: &Options) -> Result<Self> {
         let range = match o.text("range") {
             None => None,
             Some(text) => Some(
@@ -597,19 +737,18 @@ impl Guard {
     fn admits(&self, ctx: &mut Context, peer: SocketAddr) -> bool {
         let option = self.refusal(peer);
         if let Some(option) = option {
-            refuse(ctx, peer, option);
+            refuse(ctx, &shown(peer), option);
         }
         option.is_none()
     }
+    /// Whether it lets everyone in.
+    pub fn is_open(&self) -> bool {
+        self.range.is_none() && !self.low
+    }
 }
-pub(super) fn refuse(ctx: &mut Context, peer: SocketAddr, option: &str) {
-    ctx.log.say(
-        Warning,
-        format!(
-            "refusing connection from {} due to {option} option",
-            shown(peer)
-        ),
-    );
+pub(super) fn refuse(ctx: &mut Context, peer: &str, option: &str) {
+    let text = format!("refusing connection from {peer} due to {option} option");
+    ctx.log.say(Warning, text);
 }
 /// ADDRESS/BITS, ADDRESS:MASK, or an IPv6 address in brackets with /BITS.
 fn parse_range(text: &[u8]) -> Option<Cidr> {
@@ -630,7 +769,7 @@ fn parse_range(text: &[u8]) -> Option<Cidr> {
 }
 
 /// Wait for a connection, or with fork for one after another.
-fn accept<T>(
+pub(super) fn accept<T>(
     ctx: &mut Context,
     a: &Address,
     listener: BorrowedFd<'_>,
@@ -662,12 +801,37 @@ fn accept<T>(
     }
 }
 
+/// Have the socket that BOUND makes listen, and try as often as retry and forever ask.
+pub(super) fn listening(
+    ctx: &mut Context,
+    o: &Options,
+    bound: impl Fn() -> Result<OwnedFd>,
+) -> Result<OwnedFd> {
+    let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
+    let mut left = o.number("retry").unwrap_or(0);
+    let open = || {
+        let fd = bound()?;
+        sys::set_listening(fd.as_fd(), o.number("backlog").unwrap_or(5) as i32)?;
+        Ok(fd)
+    };
+    loop {
+        match open() {
+            Err::<_, Failure>(e) if left > 0 || o.on("forever") => {
+                ctx.log.say(Notice, &e.text);
+                left -= 1;
+                ctx.pause(interval)?;
+            }
+            result => return result,
+        }
+    }
+}
+
 fn listen(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     let o = &a.options;
     let guard = Guard::new(o)?;
     let (address, both) = passive(ctx, a, b"tcp")?;
-    let open = || -> Result<OwnedFd> {
-        let fd = sys::create(address, sys::Kind::Stream)?;
+    let fd = listening(ctx, o, || {
+        let fd = create(a, address, sys::Kind::Stream)?;
         // On unless the option says otherwise.
         if !o.unset("reuseaddr") {
             let on = o.number("reuseaddr").unwrap_or(1);
@@ -676,23 +840,10 @@ fn listen(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
         if both {
             sys::set(fd.as_fd(), Setting::OnlySix, 0)?;
         }
-        set_options(fd.as_fd(), o, false)?;
+        set_options(fd.as_fd(), o, Stage::Listener)?;
         bind(fd.as_fd(), address)?;
-        sys::set_listening(fd.as_fd(), o.number("backlog").unwrap_or(5) as i32)?;
         Ok(fd)
-    };
-    let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
-    let mut left = o.number("retry").unwrap_or(0);
-    let fd = loop {
-        match open() {
-            Err(e) if left > 0 || o.on("forever") => {
-                ctx.log.say(Notice, &e.text);
-                left -= 1;
-                ctx.pause(interval)?;
-            }
-            result => break result?,
-        }
-    };
+    })?;
     let listener = TcpListener::from(fd);
     let here = shown(listener.local_addr()?);
     let (stream, peer) = accept(ctx, a, listener.as_fd(), &here, |ctx| {
@@ -727,7 +878,7 @@ fn listen(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
         }
         Ok(Some((stream, peer)))
     })?;
-    set_options(stream.as_fd(), o, true)?;
+    set_options(stream.as_fd(), o, Stage::Accepted)?;
     describe(ctx, Some(peer), stream.local_addr().ok());
     Ok(stream.into())
 }
@@ -772,7 +923,7 @@ fn multicast(socket: &UdpSocket, o: &Options) -> Result<()> {
 pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
     let make = |address: SocketAddr, shared: bool, both: bool| -> Result<UdpSocket> {
-        let fd = sys::create(address, sys::Kind::Datagram)?;
+        let fd = create(a, address, sys::Kind::Datagram)?;
         if shared || o.on("reuseaddr") {
             sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
             if !cfg!(any(target_os = "linux", target_os = "breenix")) {
@@ -783,11 +934,17 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             // An option can still say otherwise.
             sys::set(fd.as_fd(), Setting::OnlySix, 0)?;
         }
-        set_options(fd.as_fd(), o, false)?;
+        set_options(fd.as_fd(), o, Stage::Client)?;
         Ok(UdpSocket::from(fd))
     };
+    let raw = a.transport == Transport::Raw;
+    let wrapped = |socket| match raw {
+        true => Datagram::Raw(socket),
+        false => Datagram::Udp(socket),
+    };
     if matches!(a.kind, Kind::UdpConnect | Kind::Send | Kind::Exchange) {
-        let list = resolve(&versions(ctx, a)?, &a.words[0], port(&a.words[1], b"udp")?)?;
+        let number = if raw { 0 } else { port(a.transport, &a.words[1], b"udp")? };
+        let list = resolve(&versions(ctx, a)?, &a.words[0], number)?;
         // The first that the local address, if there is one, can reach.
         let fits = |peer: &&SocketAddr| local_address(a, **peer, b"udp").is_ok();
         let peer = *list.iter().find(fits).unwrap_or(&list[0]);
@@ -799,6 +956,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         if a.kind == Kind::UdpConnect {
             sys::set_remote(socket.as_fd(), peer, None)
                 .map_err(|e| fail(format!("connect({}): {}", shown(peer), bu_inet::reason(&e))))?;
+            set_options(socket.as_fd(), o, Stage::Connected)?;
             return Ok(packets(Datagram::Udp(socket), None, Filter::Any, None, way));
         }
         let from = if a.kind == Kind::Send {
@@ -807,7 +965,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             Filter::Guard(Guard::new(o)?)
         };
         return Ok(packets(
-            Datagram::Udp(socket),
+            wrapped(socket),
             Some(Peer::Udp(peer)),
             from,
             None,
@@ -831,7 +989,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             );
         }
         return Ok(packets(
-            Datagram::Udp(socket),
+            wrapped(socket),
             None,
             Filter::Guard(guard),
             None,
@@ -850,15 +1008,12 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         let own = socket.local_addr()?;
         ctx.log.say(
             Notice,
-            format!(
-                "{} {}",
-                if listens {
-                    "listening on UDP"
-                } else {
-                    "receiving on"
-                },
-                shown(own)
-            ),
+            match (listens, a.transport) {
+                (true, Transport::UdpLite) => format!("listening on PROTO136 {}", shown(own)),
+                (true, _) => format!("listening on UDP {}", shown(own)),
+                (_, Transport::Raw) => format!("receiving IP protocol {}", protocol(a)?),
+                _ => format!("receiving on {}", shown(own)),
+            },
         );
         if !ctx.readable(socket.as_fd(), limit)? {
             ctx.log.say(Warning, "accept: Connection timed out");
@@ -921,8 +1076,12 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             packets(Datagram::Udp(socket), None, Filter::Only(peer), None, way)
         } else {
             buf.truncate(size);
+            if raw && peer.is_ipv4() {
+                let left = super::channel::beheaded(&mut buf, size);
+                buf.truncate(left);
+            }
             packets(
-                Datagram::Udp(socket),
+                wrapped(socket),
                 Some(Peer::Udp(peer)),
                 Filter::Any,
                 Some(buf),

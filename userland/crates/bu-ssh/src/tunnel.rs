@@ -84,7 +84,7 @@ impl Tunnel {
             unit => format!("{prefix}{unit}"),
         };
         let device = Device::open().map_err(named)?;
-        let name = device.become_one(name.as_bytes(), flag | NO_INFORMATION)?;
+        let name = device.attach(name.as_bytes(), flag | NO_INFORMATION)?;
         let file = device.into_file();
         bu_sys::nonblocking(file.as_fd())?;
         Ok(Self {
