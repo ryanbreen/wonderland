@@ -1,0 +1,3 @@
+masked.service masked  enabled
+own.service    enabled ignored
+vendor.service enabled enabled

@@ -1,0 +1,4 @@
+NOPE
+/echo $?|
+/serverpid
+/echo done

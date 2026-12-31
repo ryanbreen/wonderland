@@ -710,12 +710,12 @@ Jobs that run once.
 
 ### systemd
 
-Services, logs, the clock, and names, for the init of Breenix.
+Services, logs, the clock, and names.
 
 - [`hostnamectl`](hostnamectl.md): Show and set the name of the machine
 - [`journalctl`](journalctl.md): Show the logs of the system in the order in which they were written
-- [`localectl`](localectl.md): Show and set the locale that sessions begin with
-- [`systemctl`](systemctl.md): Show and control the services of Breenix
+- [`localectl`](localectl.md): Show and set the locale and the keyboard that sessions begin with
+- [`systemctl`](systemctl.md): Show and control services
 - [`timedatectl`](timedatectl.md): Show and set the clock, the time zone, and network time
 
 ### init-system-helpers
@@ -816,10 +816,14 @@ Locales, time zones, and system queries.
 
 ### GnuPG
 
-Keys, encryption, and signatures; the agent and keyservers are still to come.
+Keys, encryption, signatures, and the agent that remembers passphrases.
 
 - [`gpg`](gpg.md): Encrypt, sign, and check files with OpenPGP keys
+- [`gpg-agent`](gpg-agent.md): Keep private keys for gpg and ssh, and remember their passphrases for a while
+- [`gpg-connect-agent`](gpg-connect-agent.md): Send commands to the agent of gpg, and print its answers
+- [`gpgconf`](gpgconf.md): Tell where gpg has its files, change its options, and start or end its agent
 - [`gpgv`](gpgv.md): Check OpenPGP signatures with a keyring of trusted keys
+- [`pinentry`](pinentry.md): Ask for a passphrase on a terminal for another program
 
 ### OpenSSL
 

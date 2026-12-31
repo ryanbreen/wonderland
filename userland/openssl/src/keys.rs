@@ -753,7 +753,7 @@ pub fn text(key: &Private, short: bool) -> Result<Shown> {
         }
         Private::Curve(name, own) => {
             let _ = writeln!(out, "Private-Key: ({} bit)\npriv:", curve(*name).2);
-            rows(out, &Secret(own.secret()).0);
+            rows(out, &own.secret().0);
             out.push_str("pub:\n");
             match Public::read(&formed(&key.public(), short)) {
                 Some(Public::Curve(_, point)) => rows(out, point),

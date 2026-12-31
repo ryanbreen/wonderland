@@ -233,9 +233,7 @@ impl Key {
                     public.string().ok()?;
                     out.extend(public.0);
                 }
-                let mut secret = own.secret();
-                out.integer(&secret);
-                bu_sys::wipe(&mut secret);
+                out.integer(&own.secret().0);
             }
             Private::Rsa(own) => {
                 let parts = own.parts()?;

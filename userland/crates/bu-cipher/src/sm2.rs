@@ -4,6 +4,7 @@ use super::{
     ec::{Name, Scalar},
     random,
 };
+use bu_sys::accounts::session::Secret as Hidden;
 use std::io;
 
 /// A hash of parts one after the other.
@@ -62,9 +63,9 @@ impl Drop for Shared {
 impl Shared {
     /// None if the other side is no point of the curve, or if those bytes are all zero.
     fn new(key: &dyn Scalar, peer: &[u8], size: usize, hash: Hash) -> Option<Self> {
-        let (x, y) = key.product(peer)?;
-        let mut own = Self(x, y, Vec::new());
-        own.2.reserve(size + 64);
+        let whole = Hidden(key.product(peer)?);
+        let (x, y) = whole.0[1..].split_at(Name::Sm2.size());
+        let mut own = Self(x.to_vec(), y.to_vec(), Vec::with_capacity(size + 64));
         for count in 1u32.. {
             if own.2.len() >= size {
                 break;
@@ -108,7 +109,7 @@ fn sealed(once: &dyn Scalar, point: &[u8], text: &[u8], hash: Hash) -> Option<Ve
 /// The text again (section 7.3). None if the key, the hash, or the bytes are others.
 pub fn open(key: &dyn Scalar, raw: &[u8], hash: Hash) -> Option<Vec<u8>> {
     let mut seq = der::Der::sequence(raw)?;
-    let size = key.secret().len();
+    let size = Name::Sm2.size();
     let mut half = vec![4];
     for _ in 0..2 {
         let own = seq.integer()?;
@@ -142,7 +143,7 @@ mod tests {
         let want = bytes("f4a38489e32b45b6f876e3ac2168ca392362dc8f23459c1d1146fc3dbfb7bc9a");
         assert_eq!(front, want);
         let digest = sm3(&[&front, b"message digest"]);
-        let (r, s) = key.sign_sm2(&digest, &nonce).unwrap();
+        let (r, s) = key.sign_sm2(&digest, &Hidden(nonce)).unwrap();
         assert_eq!(r, bytes("40f1ec59f793d9f49e09dcef49130d4194f79fb1eed2caa55bacdb49c4e755d1"));
         assert_eq!(s, bytes("6fc6dac32c5d5cf10c77dfb20f7c2eb667a457872fb09ec56327a67ec7deebe7"));
         assert!(example_verifies(&point, &digest, &r, &s));

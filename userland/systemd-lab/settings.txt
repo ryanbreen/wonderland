@@ -1,0 +1,38 @@
+hostnamectl --json=short hostname
+hostnamectl hostname
+hostnamectl --static hostname
+hostnamectl --pretty hostname
+hostnamectl --static --transient hostname
+hostnamectl hostname
+hostnamectl --static hostname lab2
+hostnamectl chassis laptop
+hostnamectl --no-ask-password chassis vm
+hostnamectl status
+localectl status
+localectl set-locale xx_XX.UTF-8
+localectl set-locale de_DE.UTF-8
+localectl status
+localectl set-locale LANG=en_US.UTF-8 LC_TIME=de_DE.UTF-8
+localectl status
+localectl set-locale FOO=C
+localectl set-locale C.UTF-8 LC_TIME=C
+localectl set-locale LANG=
+localectl set-locale "a b"
+localectl set-locale
+localectl set-locale LC_TIME=
+localectl status
+localectl set-keymap de
+timedatectl set-timezone Europe/Berlin
+timedatectl set-timezone Foo/Bar
+timedatectl set-timezone ""
+timedatectl set-timezone ../x
+timedatectl set-timezone
+timedatectl --no-ask-password set-timezone UTC
+timedatectl set-ntp maybe
+timedatectl set-local-rtc maybe
+timedatectl set-local-rtc 0
+timedatectl set-time foo
+timedatectl set-time ""
+timedatectl set-time
+timedatectl set-ntp 0
+timedatectl set-time '2020-01-01 1:00'

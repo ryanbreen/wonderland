@@ -5,6 +5,7 @@ use super::{
     joined,
     num::{digits, mask, same, Field, Num},
 };
+use bu_sys::accounts::session::Secret as Hidden;
 use std::sync::{
     atomic::{AtomicUsize, Ordering::Relaxed},
     OnceLock,
@@ -461,19 +462,19 @@ impl Name {
 pub trait Scalar: Send + Sync {
     /// The uncompressed public point.
     fn public(&self) -> Vec<u8>;
-    /// The number itself, in as many bytes as a coordinate has. Whoever takes it wipes it.
-    fn secret(&self) -> Vec<u8>;
+    /// The number itself, in as many bytes as a coordinate has.
+    fn secret(&self) -> Hidden;
     /// The first coordinate of the shared point. None when the bytes are no
     /// point of the curve.
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>>;
+    /// The whole shared point, in the form of a public one. Whoever takes it wipes it.
+    fn product(&self, peer: &[u8]) -> Option<Vec<u8>>;
     /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
     /// `mac` is HMAC with the hash that made the digest.
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)>;
     /// The r and s of SM2 (draft-shen-sm2-ecdsa-02 section 5.2) with a number that no one else
     /// may know. None for the rare number that gives none.
-    fn sign_sm2(&self, digest: &[u8], nonce: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>;
-    /// Both coordinates of the shared point. Whoever takes them wipes them.
-    fn product(&self, peer: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>;
+    fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)>;
 }
 type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
 
@@ -606,27 +607,34 @@ impl<const N: usize> Scalar for Secret<N> {
         let Affine(x, y) = self.generated();
         [vec![4], self.bytes(x), self.bytes(y)].concat()
     }
-    fn secret(&self) -> Vec<u8> {
-        self.bytes(self.0)
+    fn secret(&self) -> Hidden {
+        let mut whole = Hidden(vec![0; 8 * N]);
+        self.0.write(&mut whole.0);
+        Hidden(whole.0[8 * N - self.1.size..].to_vec())
     }
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;
         Some(self.bytes(self.multiply(peer).0))
     }
-    fn product(&self, peer: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-        let Affine(x, y) = self.multiply(self.1.point(peer)?);
-        Some((self.bytes(x), self.bytes(y)))
+    fn product(&self, peer: &[u8]) -> Option<Vec<u8>> {
+        let peer = self.1.point(peer)?;
+        let Affine(x, y) = self.multiply(peer);
+        let (x, y) = (Hidden(self.bytes(x)), Hidden(self.bytes(y)));
+        Some([&[4], &x.0[..], &y.0].concat())
     }
-    fn sign_sm2(&self, digest: &[u8], nonce: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)> {
         let n = &self.1.order;
-        let k = Self::key(nonce, self.1)?;
+        let k = Self::key(&nonce.0, self.1)?;
         let r = n.add(Num::read(digest).reduce(0, n.m), k.generated().0.reduce(0, n.m));
         let mut above = n.encode(n.add(Num::ONE, self.0));
         let mut inverse = n.inverse(above);
         let mut rest = n.sub(k.0, n.mul(n.encode(r), self.0));
         let s = n.mul(rest, inverse);
-        [&mut above.0, &mut inverse.0, &mut rest.0].into_iter().for_each(|own| bu_sys::wipe(own));
-        let fits = r != Num::ZERO && n.add(r, k.0) != Num::ZERO && s != Num::ZERO;
+        let mut sum = n.add(r, k.0);
+        let fits = r != Num::ZERO && sum != Num::ZERO && s != Num::ZERO;
+        [&mut above.0, &mut inverse.0, &mut rest.0, &mut sum.0]
+            .into_iter()
+            .for_each(|own| bu_sys::wipe(own));
         fits.then(|| (self.bytes(r), self.bytes(s)))
     }
 
@@ -636,16 +644,16 @@ impl<const N: usize> Scalar for Secret<N> {
         let z = Num::<N>::read(&digest[..digest.len().min(size)]).reduce(0, n.m);
         let bytes = |x| self.bytes(x);
         // RFC 6979 section 3.2, steps b through g.
-        let mut scalar = self.secret();
+        let scalar = self.secret();
         let mut v = vec![1; digest.len()];
         let mut k = vec![0; digest.len()];
         for step in 0..2 {
-            let mut seed = joined(&[&v, &[step], &scalar, &bytes(z)]);
+            let mut seed = joined(&[&v, &[step], &scalar.0, &bytes(z)]);
             k = mac(&k, &seed);
             bu_sys::wipe(&mut seed);
             v = mac(&k, &v);
         }
-        bu_sys::wipe(&mut scalar);
+        drop(scalar);
         // Step h. Most orders are close to a power of two, so even a second
         // round is rare. Those of brainpool take one in three times.
         for _ in 0..128 {

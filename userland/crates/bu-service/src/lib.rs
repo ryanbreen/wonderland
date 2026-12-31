@@ -17,7 +17,7 @@ pub mod when;
 mod words;
 pub use owner::Owners;
 pub use release::Release;
-pub use times::{ago, left, now, span, stamp};
+pub use times::{ago, left, length, now, span, stamp};
 pub use words::{safe, Program, Words};
 
 pub const TABLE: &str = "/etc/breenix/services";

@@ -6,11 +6,26 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-assuan = { path = "../crates/bu-assuan" }
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-dns = { path = "../crates/bu-dns" }
+bu-http = { path = "../crates/bu-http" }
+bu-idn = { path = "../crates/bu-idn" }
+bu-inet = { path = "../crates/bu-inet" }
 bu-pgp = { path = "../crates/bu-pgp" }
 bu-secret = { path = "../crates/bu-secret" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-tls = { path = "../crates/bu-tls" }
+
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+gpg-agent = { path = "../gpg-agent" }
+pinentry = { path = "../pinentry" }
+
+[[test]]
+name = "agent"
+harness = false
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true

@@ -1,0 +1,7 @@
+Created symlink '/work/etc/systemd/system/www.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/httpd.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/multi-user.target.wants/web.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/getty.target.wants/getty@tty1.service' → '/usr/lib/systemd/system/getty@.service'.
+Unit /work/usr/lib/systemd/system/getty@.service is added as a dependency to a non-existent unit getty.target.
+Created symlink '/work/etc/systemd/system/getty.target.wants/getty@tty2.service' → '/usr/lib/systemd/system/getty@.service'.
+Unit /work/usr/lib/systemd/system/getty@.service is added as a dependency to a non-existent unit getty.target.

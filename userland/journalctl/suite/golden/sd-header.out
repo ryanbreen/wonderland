@@ -1,0 +1,29 @@
+File path: odd/odd.journal
+File ID: 07070707070707070707070707070707
+Machine ID: 08080808080808080808080808080808
+Boot ID: 33333333333333333333333333333333
+Sequential number ID: 09090909090909090909090909090909
+State: OFFLINE
+Compatible flags: TAIL_ENTRY_BOOT_ID
+Incompatible flags: COMPRESSED-ZSTD KEYED-HASH COMPACT
+Header size: 272
+Arena size: 19016
+Data hash table size: 61
+Field hash table size: 61
+Rotate suggested: yes
+Head sequential number: 1 (1)
+Tail sequential number: 46 (2e)
+Head realtime timestamp: Mon 2026-09-21 14:13:21 UTC (65bfeda3cc360)
+Tail realtime timestamp: Tue 2026-09-22 15:13:20 UTC (65c13ce90e400)
+Tail monotonic timestamp: 5.000s (4c4b45)
+Objects: 200
+Entry objects: 46
+Data objects: 93
+Data hash table fill: 152.5%
+Field objects: 28
+Field hash table fill: 45.9%
+Tag objects: 0
+Entry array objects: 31
+Deepest field hash chain: 0
+Deepest data hash chain: 0
+Disk usage: 20K

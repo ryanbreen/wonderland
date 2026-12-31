@@ -1,1 +1,2 @@
-{prog}: --send-keys is not here: this gpg makes keys, encrypts, signs, and checks, but it asks no servers yet
+{prog}: no keyserver known
+{prog}: keyserver send failed: No keyserver available

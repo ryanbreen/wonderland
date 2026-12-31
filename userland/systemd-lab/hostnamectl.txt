@@ -1,0 +1,60 @@
+hostnamectl
+hostnamectl status
+hostnamectl --json=short
+hostnamectl --json=pretty
+hostnamectl -j
+hostnamectl -j --static
+hostnamectl --json=off
+hostnamectl --json=foo
+hostnamectl --json=short hostname
+hostnamectl hostname
+hostnamectl --static
+hostnamectl --transient
+hostnamectl --pretty
+hostnamectl --static --pretty
+hostnamectl --static hostname
+hostnamectl --pretty hostname
+hostnamectl --static --transient hostname
+hostnamectl icon-name
+hostnamectl chassis
+hostnamectl deployment
+hostnamectl location
+hostnamectl hostname lab
+hostnamectl hostname "My Box"
+hostnamectl hostname "Lennart's PC"
+hostnamectl hostname lab
+hostnamectl --pretty hostname "Übung 1"
+hostnamectl --pretty
+hostnamectl hostname
+hostnamectl --static hostname lab2
+hostnamectl status
+hostnamectl --static hostname "a b"
+hostnamectl --static --pretty hostname "Lab Two"
+hostnamectl status
+hostnamectl --transient hostname lab3
+hostnamectl --pretty hostname ""
+hostnamectl set-hostname lab
+hostnamectl icon-name computer-x
+hostnamectl icon-name
+hostnamectl icon-name ""
+hostnamectl chassis laptop
+hostnamectl status
+hostnamectl chassis foo
+hostnamectl set-chassis ""
+hostnamectl deployment prod
+hostnamectl deployment "a b"
+hostnamectl deployment
+hostnamectl set-deployment ""
+hostnamectl location "Rack 5, left"
+hostnamectl location
+hostnamectl status
+hostnamectl set-location ""
+hostnamectl hostname ""
+hostnamectl status
+hostnamectl hostname lab
+hostnamectl status a
+hostnamectl hostname a b
+hostnamectl set-chassis
+hostnamectl --no-ask-password chassis vm
+hostnamectl set-icon-name ""
+hostnamectl set-chassis ""

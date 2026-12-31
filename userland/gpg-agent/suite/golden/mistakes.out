@@ -1,0 +1,42 @@
+ERR 67109139 Unknown IPC command <GPG Agent>
+OK
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67109144 IPC parameter error <GPG Agent> - invalid hexstring
+ERR 67108891 Not found <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67108881 No secret key <GPG Agent>
+ERR 67108881 No secret key <GPG Agent>
+S INQUIRE_MAXLEN 4096
+INQUIRE CIPHERTEXT
+ERR 67109141 IPC call has been cancelled <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67109144 IPC parameter error <GPG Agent> - invalid hexstring
+ERR 67108948 Unsupported algorithm <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - unsupported length of hash
+ERR 67108948 Unsupported algorithm <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid hash algorithm
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67141713 No such file or directory <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of cacheID
+ERR 67109144 IPC parameter error <GPG Agent> - no description given
+ERR 67108924 Not supported <GPG Agent> - no --allow-preset-passphrase
+ERR 67108924 Not supported <GPG Agent> - no --allow-preset-passphrase
+S INQUIRE_MAXLEN 1024
+INQUIRE KEYPARAM
+ERR 67109141 IPC call has been cancelled <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67108881 No secret key <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid length of keygrip
+ERR 67108881 No secret key <GPG Agent>
+ERR 67109140 IPC syntax error <GPG Agent> - argument required
+ERR 67109038 Unknown option <GPG Agent>
+ERR 67108919 Invalid value <GPG Agent>
+ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
+ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
+ERR 67109045 Missing key <GPG Agent> - did you run KEYWRAP_KEY ?
+ERR 67109144 IPC parameter error <GPG Agent> - unknown value for MODE
+ERR 67108983 No SmartCard daemon <GPG Agent>
+ERR 67108983 No SmartCard daemon <GPG Agent>
+ERR 67108992 Missing value <GPG Agent>
+ERR 67108954 Invalid parameter <GPG Agent>

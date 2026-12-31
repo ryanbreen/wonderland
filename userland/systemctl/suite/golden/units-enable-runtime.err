@@ -1,0 +1,3 @@
+Created symlink '/work/run/systemd/system/www.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/run/systemd/system/httpd.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/run/systemd/system/multi-user.target.wants/web.service' → '/usr/lib/systemd/system/web.service'.

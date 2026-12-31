@@ -1,0 +1,120 @@
+//! Whether a file is whole: that its objects are what they say, and that all of them are found.
+use crate::{
+    file::{File, ARRAY, DATA, DATA_TABLE, ENTRY, FIELD, FIELD_TABLE, TAG},
+    hash::lookup3,
+};
+use std::{collections::HashMap, io};
+
+struct Data {
+    hash: u64,
+    /// How many messages say that they have it.
+    users: u64,
+}
+
+/// What is wrong with a file, and where. None if it is whole.
+pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
+    let mut data: HashMap<u64, Data> = HashMap::new();
+    let mut entries = Vec::new();
+    let mut counts = [0u64; 8];
+    let mut wrong = None;
+    let mut tail = 0;
+    let mut number = 0;
+    let walked = file.objects(&mut |file, at, kind, _| {
+        tail = at;
+        counts[usize::from(kind).min(7)] += 1;
+        let found = match kind {
+            DATA | FIELD => match file.whole(at, kind) {
+                Ok(true) if kind == DATA => file.data(at).map(|bytes| {
+                    let hash = lookup3(&bytes);
+                    data.insert(at, Data { hash, users: 0 });
+                    None
+                }),
+                Ok(true) => Ok(None),
+                Ok(false) => Ok(Some("the hash is not that of the contents".into())),
+                Err(e) => Err(e),
+            },
+            ENTRY => file.entry(at).map(|entry| {
+                entries.push(at);
+                let mut hash = 0;
+                for item in &entry.items {
+                    let Some(data) = data.get_mut(item) else {
+                        return Some(format!(
+                            "a message has a field at {item}, where there is none"
+                        ));
+                    };
+                    data.users += 1;
+                    hash ^= data.hash;
+                }
+                let before = std::mem::replace(&mut number, entry.number);
+                if entry.number <= before {
+                    Some("the numbers of the messages do not go up".into())
+                } else if entry.real == 0 || entry.boot == [0; 16] {
+                    Some("a message has no time or no start of the system".into())
+                } else if hash != entry.hash {
+                    Some("a message's hash is not that of its fields".into())
+                } else {
+                    None
+                }
+            }),
+            DATA_TABLE | FIELD_TABLE | ARRAY | TAG => Ok(None),
+            _ => Ok(Some("an object of an unknown kind".into())),
+        };
+        wrong = found
+            .unwrap_or_else(|e| Some(e.to_string()))
+            .map(|text| (at, text));
+        wrong.is_none()
+    });
+    if wrong.is_some() {
+        return Ok(wrong);
+    }
+    if let Err(e) = walked {
+        return match e.kind() {
+            io::ErrorKind::InvalidData => Ok(Some((tail, e.to_string()))),
+            _ => Err(e),
+        };
+    }
+    let header = file.header.clone();
+    let start = header.size;
+    let all: u64 = counts.iter().sum();
+    let said = [
+        ("objects", Some(header.objects), all),
+        ("messages", Some(header.entries), counts[usize::from(ENTRY)]),
+        ("values", header.data, counts[usize::from(DATA)]),
+        ("fields", header.fields, counts[usize::from(FIELD)]),
+        ("lists", header.arrays, counts[usize::from(ARRAY)]),
+    ];
+    for (name, said, found) in said {
+        if said.is_some_and(|said| said != found) {
+            return Ok(Some((
+                start,
+                format!("it has {found} {name}, and says another number"),
+            )));
+        }
+    }
+    if tail != header.tail_object {
+        return Ok(Some((
+            tail,
+            "the last object is not where the file says".into(),
+        )));
+    }
+    if file.all() != entries {
+        return Ok(Some((
+            header.array,
+            "the list of the messages is not whole".into(),
+        )));
+    }
+    let found = file.all_data();
+    if found.len() != data.len() || found.iter().any(|at| !data.contains_key(at)) {
+        return Ok(Some((
+            header.data_table,
+            "the table of the values is not whole".into(),
+        )));
+    }
+    for at in found {
+        let users = data.get(&at).map_or(0, |data| data.users);
+        if file.count(at) != users || file.with(at).len() as u64 != users {
+            return Ok(Some((at, "a value's list of messages is not whole".into())));
+        }
+    }
+    Ok(None)
+}

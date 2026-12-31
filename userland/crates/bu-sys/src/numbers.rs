@@ -72,7 +72,6 @@ unsafe extern "C" {
     pub(crate) safe fn syncfs(fd: i32) -> i32;
     pub(crate) safe fn fallocate(fd: i32, mode: i32, offset: i64, length: i64) -> i32;
     pub(crate) safe fn personality(persona: std::ffi::c_ulong) -> i32;
-    pub(crate) safe fn inotify_init1(flags: i32) -> i32;
     pub(crate) safe fn __libc_current_sigrtmin() -> i32;
     pub(crate) safe fn __libc_current_sigrtmax() -> i32;
 }

@@ -90,6 +90,45 @@ pub fn span(ms: u64) -> String {
     parts.join(" ")
 }
 
+/// A length of time in microseconds with all its parts, down to `least`, a power of ten.
+pub fn length(us: u64, least: u64) -> String {
+    match us {
+        u64::MAX => return "infinity".into(),
+        0 => return "0".into(),
+        _ => {}
+    }
+    let units = [
+        (YEAR * 1000, "y"),
+        (MONTH * 1000, "month"),
+        (WEEK * 1000, "w"),
+        (DAY * 1000, "d"),
+        (HOUR * 1000, "h"),
+        (MINUTE * 1000, "min"),
+        (SECOND * 1000, "s"),
+        (1000, "ms"),
+        (1, "us"),
+    ];
+    let mut rest = us;
+    let mut parts = Vec::new();
+    for (unit, name) in units {
+        if rest < unit || (rest < least && !parts.is_empty()) {
+            continue;
+        }
+        let (whole, below) = (rest / unit, rest % unit);
+        rest = below;
+        let fraction = below / least * least;
+        if unit < MINUTE * 1000 && below > 0 && unit > least {
+            let width = unit.ilog10() as usize;
+            let digits = format!("{fraction:0width$}");
+            let digits = &digits[..width - least.ilog10() as usize];
+            parts.push(format!("{whole}.{digits}{name}"));
+            break;
+        }
+        parts.push(format!("{whole}{name}"));
+    }
+    parts.join(" ")
+}
+
 /// A time like `Wed 2026-12-30 00:19:52 UTC`.
 pub fn stamp(ms: u64, zone: &Zone) -> String {
     let time = Timestamp::new((ms / 1000) as i64, 0);

@@ -567,9 +567,16 @@ impl Lock {
     /// Wait for the lock of a file. The lock is on the file itself, so one that has taken its
     /// place in the meantime needs a new one.
     pub fn new(path: &Path) -> io::Result<Self> {
+        Self::held(path, OpenOptions::new().read(true).write(true))
+    }
+    /// The same for a folder, for whoever changes files in it.
+    pub fn folder(path: &Path) -> io::Result<Self> {
+        Self::held(path, OpenOptions::new().read(true))
+    }
+    fn held(path: &Path, how: &OpenOptions) -> io::Result<Self> {
         let mut waits = Duration::from_millis(5);
         loop {
-            let file = OpenOptions::new().read(true).write(true).open(path)?;
+            let file = how.open(path)?;
             match bu_sys::lock_exclusive(file.as_fd()) {
                 Ok(()) => {
                     let (own, there) = (file.metadata()?, std::fs::metadata(path)?);
@@ -592,9 +599,7 @@ pub fn replace(path: &Path, raw: &[u8]) -> io::Result<Metadata> {
     // The file that a link points to is the one to change.
     let path = std::fs::canonicalize(path)?;
     let old = std::fs::metadata(&path)?;
-    let beside = beside(&path);
-    // One that a program left behind which had the same number and was stopped.
-    let _ = std::fs::remove_file(&beside);
+    let beside = beside(&path)?;
     let (scratch, mut file) = bu_sys::ScratchFile::create(beside.clone())?;
     file.write_all(raw)?;
     belongs_as(&file, &old)?;
@@ -609,11 +614,13 @@ pub fn replace(path: &Path, raw: &[u8]) -> io::Result<Metadata> {
     }
     Ok(new)
 }
-/// The name of a new file until it takes the place of another one.
-pub fn beside(path: &Path) -> PathBuf {
+/// The name of a new file until it takes the place of another one. It is random, so that two
+/// threads never have the same one.
+pub fn beside(path: &Path) -> io::Result<PathBuf> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".new-{}", std::process::id()));
-    path.with_file_name(name)
+    let own = u64::from_ne_bytes(bu_cipher::random()?);
+    name.push(format!(".new-{own:016x}"));
+    Ok(path.with_file_name(name))
 }
 /// Give a file the owner, the group, and the mode of another one.
 pub fn belongs_as(file: &File, old: &Metadata) -> io::Result<()> {

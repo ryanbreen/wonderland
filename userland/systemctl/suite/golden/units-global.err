@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/user/default.target.wants/music.service' → '/usr/lib/systemd/user/music.service'.
+Unit /work/usr/lib/systemd/user/music.service is added as a dependency to a non-existent unit default.target.
