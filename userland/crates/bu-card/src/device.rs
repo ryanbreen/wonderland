@@ -40,15 +40,18 @@ pub struct Interface {
     out: u8,
     shape: Shape,
 }
-/// The interfaces for smart cards in the descriptors of a device: class 11 (section 4.3 of the
-/// specification for readers), the descriptor of the class, and two bulk pipes.
-pub fn interfaces(raw: &[u8]) -> Vec<Interface> {
+/// The interfaces for smart cards in a configuration of a device, by its descriptors: class 11
+/// (section 4.3 of the specification for readers), the descriptor of the class, and two bulk pipes.
+/// The other configurations are not in use, and their pipes may be another interface's in this one.
+pub fn interfaces(raw: &[u8], configuration: u8) -> Vec<Interface> {
+    const CONFIGURATION: u8 = 2;
     const INTERFACE: u8 = 4;
     const ENDPOINT: u8 = 5;
     const CARDS: u8 = 11;
     let mut out = Vec::new();
     let mut now: Option<(u8, Option<Shape>, [Option<u8>; 2])> = None;
     let mut rest = raw;
+    let mut in_use = false;
     let mut end = |own: &mut Option<(u8, Option<Shape>, [Option<u8>; 2])>| {
         if let Some((number, Some(shape), [Some(into), Some(way)])) = own.take() {
             let own = Interface {
@@ -66,7 +69,11 @@ pub fn interfaces(raw: &[u8]) -> Vec<Interface> {
         };
         rest = next;
         match (kind, own) {
-            (&INTERFACE, [_, _, number, 0, _, CARDS, ..]) => {
+            (&CONFIGURATION, _) => {
+                end(&mut now);
+                in_use = own.get(5) == Some(&configuration);
+            }
+            (&INTERFACE, [_, _, number, 0, _, CARDS, ..]) if in_use => {
                 end(&mut now);
                 now = Some((*number, None, [None, None]));
             }
@@ -116,11 +123,16 @@ fn devices() -> Vec<Reader> {
         let (Some(bus), Some(device)) = (number("busnum"), number("devnum")) else {
             continue;
         };
+        // What the kernel has chosen. A device without a configuration has no text here.
+        let chosen = text("bConfigurationValue").and_then(|own| own.parse().ok());
+        let Some(chosen) = chosen else {
+            continue;
+        };
         let file = PathBuf::from(format!("/dev/bus/usb/{bus:03}/{device:03}"));
         let part = |name: &str| text(name).unwrap_or_default();
         let serial = Some(part("serial")).filter(|own| !own.is_empty());
         let serial = serial.unwrap_or_else(|| "X".into());
-        for (at, own) in interfaces(&raw).into_iter().enumerate() {
+        for (at, own) in interfaces(&raw, chosen).into_iter().enumerate() {
             let name = format!("{}:{}:{serial}:{at}", part("idVendor"), part("idProduct"));
             out.push(Reader {
                 name: name.to_uppercase(),
