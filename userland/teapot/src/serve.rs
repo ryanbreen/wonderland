@@ -453,6 +453,11 @@ impl Exchange {
         if !logs.iter().any(|(_, least)| level <= *least) {
             return;
         }
+        if let Some(talk) = self.talk.as_ref().filter(|talk| talk.is_mail) {
+            let line = text.to_owned() + &self.mail_tail(talk);
+            let (files, number) = (&self.config.logs, Some(self.link.number));
+            return report(files, &self.clock, logs, level, number, &line);
+        }
         let server = match self.talk {
             Some(_) => self.link.address.to_string(),
             None => shown(self.server_name()),

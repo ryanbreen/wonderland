@@ -246,7 +246,7 @@ impl Failure {
         }
     }
 }
-const TIMED_OUT: i32 = if cfg!(target_os = "macos") { 60 } else { 110 };
+pub const TIMED_OUT: i32 = if cfg!(target_os = "macos") { 60 } else { 110 };
 pub fn timed_out() -> String {
     let error = io::Error::from_raw_os_error(TIMED_OUT);
     format!("upstream timed out ({})", cause(&error))
@@ -291,6 +291,7 @@ pub fn resolve(
             return Ok(false);
         }
         Some(Answer::Nothing(code)) => resolver::reason(code),
+        Some(Answer::Name(_)) => resolver::reason(resolver::NO_NAME),
         None if is_late => format!("{TIMED_OUT}: Operation timed out"),
         None => return Ok(false),
     };

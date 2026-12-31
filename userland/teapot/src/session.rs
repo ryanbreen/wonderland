@@ -1,5 +1,6 @@
-//! One client of a stream block: who may come in, what it is told or which server gets it, and
-//! what the two say to each other.
+//! One client of a stream block or of a mail block: who may come in, what it is told or which
+//! server gets it, and what the two say to each other.
+mod mail;
 mod toward;
 
 use crate::{
@@ -19,6 +20,7 @@ use crate::{
     value::Hint,
 };
 use bu_sys::events::Interest;
+use mail::Mail;
 use std::{
     collections::VecDeque,
     rc::Rc,
@@ -40,6 +42,11 @@ pub struct Talk {
     /// Whether a server is to get what the client says.
     pub is_proxying: bool,
     pub hello: Hello,
+    pub is_mail: bool,
+    /// Whether a client of a mail server began TLS itself.
+    pub is_upgraded: bool,
+    /// Who it says that it is.
+    pub login: Option<Vec<u8>>,
 }
 impl Talk {
     pub fn kind(&self) -> &'static str {
@@ -67,6 +74,23 @@ impl Exchange {
             ", bytes from/to client:{}/{}, bytes from/to upstream:{received}/{sent}",
             self.length, self.sent
         )
+    }
+    /// What the log says of a client of a mail server.
+    pub fn mail_tail(&self, talk: &Talk) -> String {
+        let way = if talk.is_upgraded {
+            " using starttls"
+        } else {
+            ""
+        };
+        let (client, server) = (self.client(), &self.link.address);
+        let mut line = format!(", client: {client}{way}, server: {server}");
+        if let Some(login) = &talk.login {
+            line += &format!(", login: \"{}\"", shown(login));
+        }
+        if !self.toward.is_empty() {
+            line += &format!(", upstream: {}", shown(&self.toward));
+        }
+        line
     }
 }
 
@@ -100,6 +124,8 @@ enum Stage {
     Greeting,
     /// Ahead of the end of the first message of TLS that somebody else gets.
     Preread,
+    /// A client of a mail server that nobody has yet.
+    Mail,
     /// Ahead of what the server does with it.
     Content,
     /// The name of the server that gets it has to have an address.
@@ -127,7 +153,8 @@ pub struct Session {
     settings: Rc<Settings>,
     stage: Stage,
     deadline: Instant,
-    /// When something has to have moved between the two.
+    /// How long nothing may move between the two, and when something has to have moved.
+    patience: Duration,
     stuck: Instant,
     /// Whether the logs have it.
     is_done: bool,
@@ -141,6 +168,7 @@ pub struct Session {
     waiting: usize,
     packets: [u64; 2],
     to: Option<Box<Toward>>,
+    mail: Option<Box<Mail>>,
     heir: Option<usize>,
 }
 
@@ -165,6 +193,7 @@ impl Session {
         let server = door.site().default_server();
         let link = Rc::clone(&door.link);
         let request = Rc::new(Request::default());
+        let is_mail = door.site().world == World::Mail;
         let mut x = Box::new(Exchange::new(
             Rc::clone(&config),
             Rc::clone(clock),
@@ -174,18 +203,24 @@ impl Session {
         ));
         x.talk = Some(Box::new(Talk {
             is_datagram,
+            is_mail,
             ..Talk::default()
         }));
         let settings = x.settings();
         let now = Instant::now();
+        let time = match is_mail {
+            true => settings.mail.timeout,
+            false => settings.stream.proxy_protocol_timeout,
+        };
         let this = Self {
-            deadline: now + settings.stream.proxy_protocol_timeout,
+            deadline: now + time,
             stage: match door.site().is_proxied {
                 true => Stage::Origin,
                 false => Stage::Content,
             },
             door,
             x,
+            patience: settings.stream.timeout,
             settings,
             stuck: now,
             is_done: false,
@@ -196,6 +231,7 @@ impl Session {
             waiting: 0,
             packets: [0; 2],
             to: None,
+            mail: None,
             heir: None,
         };
         let peer = this.door.link.peer.get();
@@ -207,6 +243,9 @@ impl Session {
     }
     fn is_datagram(&self) -> bool {
         self.x.talk.as_ref().is_some_and(|talk| talk.is_datagram)
+    }
+    fn is_mail(&self) -> bool {
+        self.door.site().world == World::Mail
     }
     /// Write a message that says itself whom it is about.
     fn say(&self, text: &str) {
@@ -238,6 +277,16 @@ impl Session {
     /// Whether the client may come in, as far as that is known without a word of it.
     fn enter(&mut self) -> Result<(), Closed> {
         self.x.find_client();
+        if self.is_mail() {
+            self.door.hurry();
+            if self.door.site().has_tls {
+                self.deadline = Instant::now() + self.settings.mail.timeout;
+                self.stage = Stage::Greeting;
+            } else {
+                self.greet_mail();
+            }
+            return Ok(());
+        }
         self.x.set_all();
         self.x.limit_connections().map_err(silent)?;
         if verdict(&self.settings.access, self.x.address()) == Some(false) {
@@ -287,6 +336,12 @@ impl Session {
         if let Err(interest) = self.door.greet(is_readable, shared)? {
             return Ok(Turn::Wait(interest));
         }
+        if self.is_mail() {
+            if self.admit_mail() {
+                self.greet_mail();
+            }
+            return Ok(Turn::On);
+        }
         let name = self.x.link.agreed.get().and_then(|own| own.name.clone());
         self.serve_as(name.as_deref());
         self.door.admit(self.settings.ssl_verify_client)?;
@@ -317,7 +372,7 @@ impl Session {
             let text = "preread buffer full while prereading client data";
             return Err(wrong(400, text));
         }
-        if !std::mem::take(is_readable) && !self.door.stream.is_over() {
+        if !std::mem::take(is_readable) && !self.door.stream.has_news() {
             return Ok(Turn::Wait(Interest::Read));
         }
         match self.door.stream.read(&mut shared.room) {
@@ -488,6 +543,7 @@ impl Session {
             }
             Stage::Greeting => self.greet(std::mem::take(is_readable), shared),
             Stage::Preread => self.preread(is_readable, shared),
+            Stage::Mail => self.mail(is_readable, shared),
             Stage::Content => self.begin_content(),
             Stage::Resolve => self.resolve(shared),
             Stage::Connect => self.connected(shared),
@@ -545,6 +601,10 @@ impl Client for Session {
             Stage::Greeting => silent(500),
             Stage::Preread => silent(200),
             Stage::Resolve => return self.go(false, shared),
+            Stage::Mail => match self.mail_is_late(shared) {
+                Ok(()) => return self.go(false, shared),
+                Err(closed) => closed,
+            },
             Stage::Connect | Stage::Greet => match self.is_late(shared) {
                 Ok(()) => return self.go(false, shared),
                 Err(closed) => closed,

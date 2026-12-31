@@ -28,6 +28,7 @@ mod limits;
 mod links;
 mod listen;
 mod log;
+mod mailing;
 mod master;
 mod memcached;
 mod mp4;

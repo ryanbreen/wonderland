@@ -173,6 +173,7 @@ impl Errand {
             }
             Answer::Addresses(list) => own.learn(Ok(list), said),
             Answer::Nothing(code) => own.learn(Err(resolver::reason(code)), said),
+            Answer::Name(_) => own.learn(Err(resolver::reason(resolver::NO_NAME)), said),
         }
         own
     }

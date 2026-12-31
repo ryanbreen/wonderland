@@ -1,4 +1,4 @@
-//! The server that gets a client of a stream block, and what goes to and fro.
+//! The server that gets a client, and what goes to and fro.
 use super::{silent, wrong, Pipe, Session, Stage, Turn};
 use crate::{
     conf::*,
@@ -113,7 +113,7 @@ fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
 type Failure = (Level, String);
 
 /// The header of the PROXY protocol for a client, in its first version.
-fn origin(x: &Exchange) -> Vec<u8> {
+pub(super) fn origin(x: &Exchange) -> Vec<u8> {
     let peer = match x.real {
         Some((address, port)) => Some(SocketAddr::new(address, port.unwrap_or(0))),
         None => x.link.peer.get(),
@@ -324,7 +324,8 @@ impl Session {
         let rates = rates.map(|value| units::size(&self.x.expand(value)).unwrap_or(0));
         let now = Instant::now();
         self.door.hurry();
-        self.stuck = now + self.settings.stream.timeout;
+        self.patience = self.settings.stream.timeout;
+        self.stuck = now + self.patience;
         (self.deadline, self.stage) = (self.stuck, Stage::Relay);
         let Some(to) = &mut self.to else {
             return;
@@ -340,7 +341,26 @@ impl Session {
             self.say(&format!("{kind}proxy {own} connected to {toward}"));
         }
     }
+    /// Pass on what a client of a mail server and the server that has it say from now on.
+    pub(super) fn relay_mail(&mut self, socket: Socket) {
+        let now = Instant::now();
+        let group = Rc::new(Group::new(b"", None, Vec::new()));
+        let mut to = Toward::new(group, Vec::new(), false, None, now);
+        to.socket = Some(socket);
+        self.to = Some(Box::new(to));
+        self.x.attempts.push(Attempt {
+            address: String::from_utf8_lossy(&self.x.toward).into(),
+            is_first: true,
+            ..Attempt::default()
+        });
+        self.patience = self.settings.mail.proxy_timeout;
+        self.stuck = now + self.patience;
+        (self.deadline, self.stage) = (self.stuck, Stage::Relay);
+    }
     pub(super) fn say_end(&self, is_client: bool) {
+        if self.is_mail() {
+            return self.x.log(Level::Info, "proxied session done");
+        }
         let who = if is_client { "client" } else { "upstream" };
         self.say(&format!("{who} disconnected{}", self.x.moved()));
     }
@@ -348,6 +368,12 @@ impl Session {
     pub(super) fn stand_still(&mut self) -> Closed {
         let time = relay::timed_out();
         let time = time.trim_start_matches("upstream ");
+        if self.is_mail() {
+            return Closed {
+                text: format!("client {time} while proxying"),
+                ..silent(200)
+            };
+        }
         if !self.is_datagram() {
             return Closed {
                 text: format!("connection {time}{PROXIES}"),
@@ -481,7 +507,7 @@ impl Session {
                     Err(error) => return fail(false, false, &error),
                 }
             }
-            if input.is_empty() && !self.is_gone && (is_readable || stream.is_over()) {
+            if input.is_empty() && !self.is_gone && (is_readable || stream.has_news()) {
                 // All that TLS has in a part of the room has to fit there.
                 let most = match (room(up, self.x.length, &mut pause), has_tls) {
                     (1.., true) => shared.room.len(),
@@ -554,7 +580,7 @@ impl Session {
         }
         let now = Instant::now();
         if has_moved {
-            self.stuck = now + self.settings.stream.timeout;
+            self.stuck = now + self.patience;
         }
         self.deadline = pause.map_or(self.stuck, |pause| self.stuck.min(now + pause));
         if self.back.is_empty() && self.back.bytes.capacity() > 0 {
@@ -642,7 +668,7 @@ impl Session {
         shared.net.give_back(std::mem::take(&mut self.back.bytes));
         let now = Instant::now();
         if has_moved {
-            self.stuck = now + self.settings.stream.timeout;
+            self.stuck = now + self.patience;
         }
         self.deadline = pause.map_or(self.stuck, |pause| self.stuck.min(now + pause));
         let _ = socket.watch(interest(pause.is_none(), !self.queue.is_empty()));

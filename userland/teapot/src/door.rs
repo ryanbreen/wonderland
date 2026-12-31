@@ -97,7 +97,7 @@ impl Closed {
 }
 
 const READS_ORIGIN: &str = " while reading PROXY protocol";
-const GREETS: &str = " while SSL handshaking";
+pub const GREETS: &str = " while SSL handshaking";
 
 impl Door {
     pub fn site(&self) -> &crate::listen::Site {

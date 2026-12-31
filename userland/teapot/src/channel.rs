@@ -206,6 +206,12 @@ impl Channel {
         let tls = self.tls.as_ref().filter(|tls| !tls.has_ended);
         tls.is_some_and(|tls| tls.server.is_over() && tls.server.plain.is_empty())
     }
+    /// Whether there is something to read of which the system does not tell: it came along with
+    /// the end of the handshake, or it is the end of what the client says.
+    pub fn has_news(&self) -> bool {
+        let tls = self.tls.as_ref().filter(|tls| !tls.has_ended);
+        tls.is_some_and(|tls| tls.server.is_over() || !tls.server.plain.is_empty())
+    }
     /// Take what the client sent. All that is here fits into the room, so that nothing waits
     /// which the system no longer tells of. Behind the end of this side it is of no use, and
     /// stays as it came.
