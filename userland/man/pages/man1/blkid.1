@@ -78,7 +78,9 @@ Show this guide
 Show the version
 .SH WHAT COUNTS AS A RESULT
 A header whose checksum is wrong does not count, and neither do two that
-contradict each other, such as those of two file systems on one device. The
+contradict each other, such as those of two file systems on one device. The header of ddf_raid_member
+or drbd at the end of a device does not count either when a file system or swap area has that place
+now. The
 data in an encrypted volume, or in a member of an array or of a volume group,
 can look like anything, so only the container is shown. The first two versions of MINIX
 have no more than a number of two bytes, which a count, a UUID, or data can be by chance. It

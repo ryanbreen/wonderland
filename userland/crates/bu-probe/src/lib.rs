@@ -35,8 +35,8 @@ pub struct Signature {
     pub block: u64,
     pub blocks: u64,
     pub partition: bool,
-    /// Its checksum is wrong. The signature is there, but what it says is not
-    /// to be trusted.
+    /// Its checksum is wrong, or something else has that place now. The
+    /// signature is there, but what it says is not to be trusted.
     pub damaged: bool,
     /// What a newer format says, as blkid's tags in the order it prints them.
     /// The older formats leave this empty.
@@ -423,6 +423,13 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         out.extend(formats::find(f, &b, size)?);
         out.extend(foreign::find(f, &b, size)?);
     }
+    let over: Vec<_> = out.iter().filter_map(|s| reach(s, size)).collect();
+    for s in &mut out {
+        // These leave their own place out of what they give to others, so a file system that has
+        // it was made later.
+        let last = matches!(s.kind, "ddf_raid_member" | "drbd");
+        s.damaged |= last && over.iter().any(|end| *end > s.offset);
+    }
     let rank = |s: &Signature| KINDS.iter().position(|kind| *kind == s.kind);
     out.sort_by_key(rank);
     let blocks = size / 4096;
@@ -472,6 +479,11 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         out.retain(|s| !by_chance(s));
     }
     Ok(out)
+}
+/// Where a file system or a swap area ends that begins at the start of the device.
+fn reach(s: &Signature, size: u64) -> Option<u64> {
+    let whole = !s.damaged && !s.partition && !matches!(s.usage(), "raid" | "crypto");
+    s.bytes().filter(|end| whole && *end <= size)
 }
 /// Whether nothing but a number of two bytes speaks for a type. One in 8192 is right by
 /// chance. Every other type has a checksum, a longer number, or two bytes with a second field

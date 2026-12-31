@@ -131,7 +131,8 @@ fn xxh64(b: &[u8]) -> u64 {
 }
 
 /// A disk of an array in the format of SNIA, which several makers of controllers share: a header
-/// in the last block, which leads to another one.
+/// in the last block, which leads to another one. "Common RAID Disk Data Format Specification",
+/// 5.3, has the checksum of each: the CRC-32 of the block with all bits of the checksum set.
 pub(crate) fn ddf(f: &mut (impl Read + Seek), size: u64) -> io::Result<Option<Signature>> {
     const MAGIC: [u8; 4] = [0xde, 0x11, 0xde, 0x11];
     // Nothing the size of a floppy disk is a member of anything.
@@ -143,11 +144,16 @@ pub(crate) fn ddf(f: &mut (impl Read + Seek), size: u64) -> io::Result<Option<Si
         return Ok(None);
     };
     let first = u64::from_be_bytes(anchor[96..104].try_into().unwrap());
-    let first = read(f, size, first.saturating_mul(512), 4)?;
-    if first.is_none_or(|b| b != MAGIC) {
+    let first = read(f, size, first.saturating_mul(512), 512)?;
+    let Some(first) = first.filter(|b| b.starts_with(&MAGIC)) else {
         return Ok(None);
-    }
+    };
+    let fits = |b: &[u8]| {
+        let sum = [&b[..4], &[0xff; 4], &b[8..]].concat();
+        bu_crc::crc32(0, &sum).to_be_bytes() == b[4..8]
+    };
     let mut s = signature("ddf_raid_member", at, &MAGIC);
+    s.damaged = !fits(&anchor) || !fits(&first);
     // It begins with the name of the maker, and has numbers of any value behind it.
     s.uuid = String::from_utf8_lossy(&label(&anchor[8..32])).into_owned();
     s.tag("UUID", label(&anchor[8..32]));
