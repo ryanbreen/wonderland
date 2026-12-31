@@ -1,0 +1,8 @@
+(dynamic) Dynamic engine loading support
+     SO_PATH: the file of the engine
+     NO_VCHECK: whether its version may be another one
+     ID: the name of the engine
+     LIST_ADD: whether it joins the list: 0, 1, or 2 if it has to
+     DIR_LOAD: whether to look in folders: 0, 1, or 2 for them alone
+     DIR_ADD: a folder to look in
+     LOAD: load it, which cannot be done here

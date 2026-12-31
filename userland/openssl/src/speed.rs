@@ -295,9 +295,10 @@ enum Table {
     Ffdh,
     Kem,
     Signature,
+    Sm2,
 }
-use Table::{Dsa, Ecdh, Ecdsa, Edwards, Ffdh, Kem, Rsa, Signature};
-const TABLES: [Table; 8] = [Rsa, Dsa, Ecdsa, Ecdh, Edwards, Ffdh, Kem, Signature];
+use Table::{Dsa, Ecdh, Ecdsa, Edwards, Ffdh, Kem, Rsa, Signature, Sm2};
+const TABLES: [Table; 9] = [Rsa, Dsa, Ecdsa, Ecdh, Edwards, Sm2, Ffdh, Kem, Signature];
 impl Table {
     /// The word for all of its rows.
     fn word(self) -> &'static str {
@@ -307,6 +308,7 @@ impl Table {
             Ecdsa => "ecdsa",
             Ecdh => "ecdh",
             Edwards => "eddsa",
+            Sm2 => "sm2",
             Ffdh => "ffdh",
             Kem | Signature => "",
         }
@@ -318,6 +320,7 @@ impl Table {
             Ecdsa => 4,
             Ecdh => 5,
             Edwards => 6,
+            Sm2 => 7,
             Ffdh => 8,
             Kem => 9,
             Signature => 10,
@@ -340,6 +343,7 @@ impl Table {
             ],
             Ecdh => &[(9, ":ecdh", "ECDH")],
             Edwards => &[(10, "sign", "sign"), (11, "verify", "verify")],
+            Sm2 => &[(12, "sign", "sign"), (13, "verify", "verify")],
             Ffdh => &[(14, ":ffdh", "FFDH")],
             Kem => &[
                 (15, "keygen", "KEM keygen"),
@@ -361,7 +365,7 @@ impl Table {
                 "sign    verify    encrypt   decrypt   sign/s verify/s  encr./s  decr./s",
             ),
             Dsa => (18, "sign    verify    sign/s verify/s"),
-            Ecdsa | Edwards => (30, "sign    verify    sign/s verify/s"),
+            Ecdsa | Edwards | Sm2 => (30, "sign    verify    sign/s verify/s"),
             Ecdh => (30, "op      op/s"),
             Ffdh => (23, "op     op/s"),
             Kem => (
@@ -427,7 +431,8 @@ fn keyed() -> Vec<Keyed> {
         (18, "brp384r1", "brainpoolP384r1", ec::Name::Brainpool384),
         (20, "brp512r1", "brainpoolP512r1", ec::Name::Brainpool512),
     ];
-    debug_assert_eq!(curves.len(), CURVES.len());
+    // That of SM2 has a table of its own.
+    debug_assert_eq!(curves.len() + 1, CURVES.len());
     for (table, first) in [(Ecdsa, "ecdsa"), (Ecdh, "ecdh")] {
         for (place, word, shown, name) in curves {
             let (_, _, bits) = keys::curve(name);
@@ -444,6 +449,8 @@ fn keyed() -> Vec<Keyed> {
         let sort = Sort::Edwards(name);
         add(Edwards, place, word.into(), bits, shown, sort);
     }
+    let sort = Sort::Curve(ec::Name::Sm2);
+    add(Sm2, 0, "curveSM2".into(), 256, "CurveSM2", sort);
     for (place, bits) in [2048, 3072, 4096, 6144, 8192].into_iter().enumerate() {
         let word = format!("ffdh{bits}");
         add(Ffdh, place, word, bits, "", Sort::Ffdh(bits));
@@ -475,6 +482,7 @@ impl Keyed {
     fn plan(&self) -> Result<Plan> {
         Ok(match self.sort {
             Sort::Rsa(bits) => Plan::Rsa {
+                alone: None,
                 bits,
                 exponent: 65537,
             },
@@ -527,6 +535,7 @@ impl Keyed {
             Sort::Rsa(_) => Algorithm::Pkcs1(256),
             Sort::Dsa(_) => Algorithm::Dsa(256),
             Sort::Edwards(name) => Algorithm::Edwards(name),
+            Sort::Curve(ec::Name::Sm2) => Algorithm::Sm2,
             _ => Algorithm::Ec(256),
         };
         match self.table {
@@ -561,7 +570,7 @@ impl Keyed {
             _ => {
                 let sign = move |own: &Private| match algorithm {
                     Algorithm::Edwards(_) | Algorithm::Quantum(_) => own.sign(algorithm, &digest),
-                    _ => own.sign_digest(algorithm, &digest, None),
+                    _ => own.sign_digest(algorithm, &digest),
                 };
                 let made = sign(&own).ok().flatten();
                 let made = made.ok_or_else(|| fault("The key does not sign"))?;
@@ -575,7 +584,7 @@ impl Keyed {
                         Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
                             key.verifies(algorithm, &digest, &made)
                         }
-                        _ => key.made_digest(algorithm, &digest, &made, Salt::Any),
+                        _ => key.made_digest(algorithm, &digest, &made, Salt::ANY),
                     }
                 }));
                 if self.table == Rsa {
@@ -603,6 +612,7 @@ impl Keyed {
             Ecdsa => (format!("{bits:4} bits ecdsa ({shown})"), 4),
             Ecdh => (format!("{bits:4} bits ecdh ({shown})"), 4),
             Edwards => (format!("{bits:4} bits EdDSA ({shown})"), 4),
+            Sm2 => (format!("{bits:4} bits SM2 ({shown})"), 4),
             Ffdh => (format!("{bits:4} bits ffdh"), 4),
             Kem | Signature => (format!("{:>27}", self.word), 6),
         };
@@ -621,7 +631,7 @@ impl Keyed {
         let mut out = format!("+F{}:{}:", self.table.place(), self.place);
         out += &match self.table {
             Kem | Signature => String::new(),
-            Edwards => format!("{}:{}:", self.bits, self.shown),
+            Edwards | Sm2 => format!("{}:{}:", self.bits, self.shown),
             _ => format!("{}:", self.bits),
         };
         let mut rates: Vec<f64> = rates.to_vec();
@@ -720,8 +730,8 @@ impl Clock {
             tell(&match (own.table, self.programs) {
                 (Kem | Signature, true) => format!("+DTP:{word}:{before}:{seconds}\n"),
                 (Kem | Signature, false) => format!("Doing {word} {before} ops for {seconds}s: "),
-                (Edwards, true) => format!("+DTP:{bits}:{before}:{shown}:{seconds}\n"),
-                (Edwards, false) => {
+                (Edwards | Sm2, true) => format!("+DTP:{bits}:{before}:{shown}:{seconds}\n"),
+                (Edwards | Sm2, false) => {
                     format!("Doing {bits} bits {before} {shown} ops for {seconds}s: ")
                 }
                 (_, true) => format!("+DTP:{bits}:{before}:{seconds}\n"),
@@ -732,8 +742,8 @@ impl Clock {
             tell(&match (own.table, self.programs) {
                 (Kem | Signature, true) => format!("+R{number}:{count}:{word}:{time:.2}\n"),
                 (Kem | Signature, false) => format!("{count} {word} {after} ops in {time:.2}s\n"),
-                (Edwards, true) => format!("+R{number}:{count}:{bits}:{shown}:{time:.2}\n"),
-                (Edwards, false) => {
+                (Edwards | Sm2, true) => format!("+R{number}:{count}:{bits}:{shown}:{time:.2}\n"),
+                (Edwards | Sm2, false) => {
                     format!("{count} {bits} bits {shown} {after} ops in {time:.2}s\n")
                 }
                 (_, true) => format!("+R{number}:{count}:{bits}:{time:.2}\n"),
@@ -751,12 +761,12 @@ fn tell(text: &str) {
     bu_sys::eprint!("{text}");
 }
 /// Parameters for DSA whose making is no part of what is timed. They are those of RFC 5114
-/// sections 2.1 and 2.3.
+/// sections 2.1 and 2.2, whose orders have as many bits as those that genpkey makes.
 fn dsa_group(bits: usize) -> Result<Group> {
     let name = if bits == 1024 {
         "dh_1024_160"
     } else {
-        "dh_2048_256"
+        "dh_2048_224"
     };
     let own = Group::named(field::Kind::Ordered, name);
     let mut own = own.ok_or_else(|| fault("There is no such group"))?;

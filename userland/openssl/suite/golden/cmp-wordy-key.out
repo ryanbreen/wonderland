@@ -1,0 +1,9 @@
+CMP info: using section(s) 'cmp,key' of OpenSSL configuration file 'cmp.cnf'
+CMP warning: server will not be able to handle PBM-protected requests since -srv_secret is not given
+CMP info: will contact mock server
+CMP info: sending IR
+CMP info: received IP
+CMP info: sending CERTCONF
+CMP info: received PKICONF
+CMP info: received 1 newly enrolled certificate(s), saving to file 'c'
+CMP info: saving centrally generated key to file 'k'

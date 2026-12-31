@@ -26,10 +26,10 @@ const MASK: u64 = (1 << BITS) - 1;
 /// The limb after l4 would stand for 2^255, which is 19 modulo p. So what
 /// passes the top comes back at the bottom, times 19.
 #[derive(Clone, Copy)]
-struct Field([u64; 5]);
+pub(super) struct Field(pub(super) [u64; 5]);
 
-const ZERO: Field = Field([0; 5]);
-const ONE: Field = Field([1, 0, 0, 0, 0]);
+pub(super) const ZERO: Field = Field([0; 5]);
+pub(super) const ONE: Field = Field([1, 0, 0, 0, 0]);
 
 fn product(a: u64, b: u64) -> u128 {
     u128::from(a) * u128::from(b)
@@ -39,7 +39,7 @@ impl Field {
     /// The decoding of section 5, which ignores the highest bit. The numbers
     /// from p to 2^255 - 1 need no care here: they are close like the others,
     /// and only `encode` has to know the least form of a number.
-    fn decode(bytes: &[u8; 32]) -> Self {
+    pub(super) fn decode(bytes: &[u8; 32]) -> Self {
         let mut words = [0; 4];
         for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
             *word = chunk.iter().rev().fold(0, |n, b| n << 8 | u64::from(*b));
@@ -57,7 +57,7 @@ impl Field {
     }
 
     /// The least form of a close number, as section 5 encodes it.
-    fn encode(self) -> [u8; 32] {
+    pub(super) fn encode(self) -> [u8; 32] {
         let mut l = self.0;
         // The number n is below 2^255 + 2^230, and so below 2p. The least form
         // is n - qp, where q is 1 if n >= p, and 0 otherwise. As n >= p means
@@ -88,9 +88,9 @@ impl Field {
     }
 
     /// The sum of two close numbers. Its limbs are below 2^52 + 2^26, so it is
-    /// wide.
+    /// wide. The sum of two sums, and that of a sum and a difference, are wide too.
     #[inline(always)]
-    fn plus(&self, other: &Self) -> Self {
+    pub(super) fn plus(&self, other: &Self) -> Self {
         let (a, b) = (&self.0, &other.0);
         Self(std::array::from_fn(|i| a[i] + b[i]))
     }
@@ -98,9 +98,10 @@ impl Field {
     /// The difference of two close numbers. It has 2p added, whose limbs can be
     /// written as 2^52 - 38 and four times 2^52 - 2. Each is more than the limb
     /// of a close number, so nothing goes below 0. The limbs of the result are
-    /// below 2^51 + 2^25 + 2^52 < 2^53, so it is wide.
+    /// below 2^51 + 2^25 + 2^52 < 2^53, so it is wide. It is wide too if the first
+    /// is the sum of two close numbers.
     #[inline(always)]
-    fn minus(&self, other: &Self) -> Self {
+    pub(super) fn minus(&self, other: &Self) -> Self {
         const TWICE: [u64; 5] = [2 * (MASK - 18), 2 * MASK, 2 * MASK, 2 * MASK, 2 * MASK];
         let (a, b) = (&self.0, &other.0);
         Self(std::array::from_fn(|i| a[i] + TWICE[i] - b[i]))
@@ -112,7 +113,7 @@ impl Field {
     /// with i + j = k + 5, which stand for 2^255 times as much. A factor of 19
     /// goes to b first: 19 b_j < 2^59 fits its word.
     #[inline(always)]
-    fn times(&self, other: &Self) -> Self {
+    pub(super) fn times(&self, other: &Self) -> Self {
         let [a0, a1, a2, a3, a4] = self.0;
         let [b0, b1, b2, b3, b4] = other.0;
         let [c1, c2, c3, c4] = [19 * b1, 19 * b2, 19 * b3, 19 * b4];
@@ -131,7 +132,7 @@ impl Field {
     /// to one side, and one of 19 to the other: 2 a_i < 2^55, and
     /// 19 a_i < 2^59.
     #[inline(always)]
-    fn squared(&self) -> Self {
+    pub(super) fn squared(&self) -> Self {
         let [a0, a1, a2, a3, a4] = self.0;
         let [d0, d1, d2, d3] = [2 * a0, 2 * a1, 2 * a2, 2 * a3];
         let [c3, c4] = [19 * a3, 19 * a4];
@@ -207,7 +208,16 @@ impl Field {
     /// The exponent is 2^255 - 21 = 2^5 (2^250 - 1) + 11. If x is n^(2^i - 1)
     /// and y is n^(2^j - 1), then n^(2^(i + j) - 1) is y times x after j more
     /// squarings, which is how the run of 250 ones grows.
-    fn inverse(&self) -> Self {
+    pub(super) fn inverse(&self) -> Self {
+        let (ones250, eleven) = self.ones();
+        ones250.squarings(5).times(&eleven)
+    }
+    /// n^((p - 5) / 8), which is n^(2^252 - 3), for a square root.
+    pub(super) fn root_power(&self) -> Self {
+        self.ones().0.squarings(2).times(self)
+    }
+    /// n^(2^250 - 1) and n^11.
+    fn ones(&self) -> (Self, Self) {
         let join = |x: &Self, j: usize, y: &Self| x.squarings(j).times(y);
         let two = self.squared();
         let nine = join(&two, 2, self);
@@ -220,8 +230,7 @@ impl Field {
         let ones50 = join(&ones40, 10, &ones10);
         let ones100 = join(&ones50, 50, &ones50);
         let ones200 = join(&ones100, 100, &ones100);
-        let ones250 = join(&ones200, 50, &ones50);
-        join(&ones250, 5, &eleven)
+        (join(&ones200, 50, &ones50), eleven)
     }
 }
 

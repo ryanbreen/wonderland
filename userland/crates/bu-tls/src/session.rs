@@ -21,10 +21,15 @@ pub struct Session {
     pub(super) secret: Vec<u8>,
     /// The ticket, or the number of the session in TLS 1.2.
     pub(super) name: Vec<u8>,
+    /// A ticket of TLS 1.2 (RFC 5077), if there is one. The number is that of its hash then, and
+    /// a server that takes the ticket repeats it.
+    pub(super) ticket: Vec<u8>,
     /// What the age of the ticket gets added.
     pub(super) mask: u32,
     pub(super) life: Duration,
     pub(super) since: Instant,
+    /// How old it was then, if it comes from a file.
+    pub(super) past: Duration,
     /// How many bytes the server takes ahead of the handshake.
     pub(super) early: usize,
     /// The master secret has the transcript in it (RFC 7627).
@@ -32,7 +37,95 @@ pub struct Session {
     pub(super) protocol: Option<Vec<u8>>,
     pub(super) chain: Vec<Vec<u8>>,
 }
+/// A session with all that it takes to go on with it, for a file.
+#[derive(Clone)]
+pub struct Saved {
+    pub version: Version,
+    pub suite: u16,
+    /// The group of the key exchange, or 0.
+    pub group: u16,
+    pub secret: Vec<u8>,
+    /// The number of the session, or with a ticket SHA-256 of that.
+    pub name: Vec<u8>,
+    pub ticket: Vec<u8>,
+    /// What the age of a ticket of TLS 1.3 gets added.
+    pub mask: u32,
+    pub life: Duration,
+    pub age: Duration,
+    /// How many bytes the server takes ahead of the handshake.
+    pub early: usize,
+    /// Whether the secret is bound to the whole handshake (RFC 7627).
+    pub extended: bool,
+    pub protocol: Option<Vec<u8>>,
+    pub chain: Vec<Vec<u8>>,
+}
+impl Drop for Saved {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.secret);
+    }
+}
 impl Session {
+    pub fn saved(&self) -> Saved {
+        let modern = self.version == Version::Tls13;
+        let ticket = if modern { &self.name } else { &self.ticket };
+        Saved {
+            version: self.version,
+            suite: self.suite.id,
+            group: self.group,
+            secret: self.secret.clone(),
+            name: match modern {
+                true => hash(256, &self.name),
+                false => self.name.clone(),
+            },
+            ticket: ticket.clone(),
+            mask: self.mask,
+            life: self.life,
+            age: self.elapsed(),
+            early: self.early,
+            extended: self.extended,
+            protocol: self.protocol.clone(),
+            chain: self.chain.clone(),
+        }
+    }
+    /// None for one that no connection can go on with.
+    pub fn restored(own: &Saved) -> Option<Self> {
+        let modern = own.version == Version::Tls13;
+        let mut suites = MODERN.iter().chain(&OLDER);
+        let suite = suites.find(|suite| suite.id == own.suite)?;
+        let size = if modern { suite.bits / 8 } else { 48 };
+        if modern != MODERN.contains(suite) || own.secret.len() != size {
+            return None;
+        }
+        let (name, ticket) = match modern {
+            true => (own.ticket.clone(), Vec::new()),
+            false if own.ticket.is_empty() => (own.name.clone(), Vec::new()),
+            false => (hash(256, &own.ticket), own.ticket.clone()),
+        };
+        let most = if modern { 0xf000 } else { 32 };
+        if name.is_empty() || name.len() > most || ticket.len() > 0xf000 {
+            return None;
+        }
+        Some(Self {
+            version: own.version,
+            suite: suite.under(own.version)?,
+            group: own.group,
+            secret: own.secret.clone(),
+            name,
+            ticket,
+            mask: own.mask,
+            life: own.life.min(Duration::from_secs(WEEK)),
+            since: Instant::now(),
+            past: own.age,
+            early: own.early.min(EARLY),
+            extended: own.extended,
+            protocol: own.protocol.clone(),
+            chain: own.chain.clone(),
+        })
+    }
+    /// How old it is.
+    fn elapsed(&self) -> Duration {
+        self.past.saturating_add(self.since.elapsed())
+    }
     pub fn version(&self) -> Version {
         self.version
     }
@@ -50,11 +143,26 @@ impl Session {
     }
     /// Whether the server has not said yet that it is too old.
     pub fn fresh(&self) -> bool {
-        self.since.elapsed() < self.life
+        self.elapsed() < self.life
     }
     /// The age of the ticket in milliseconds, which others cannot read.
     pub(super) fn age(&self) -> u32 {
-        (self.since.elapsed().as_millis() as u32).wrapping_add(self.mask)
+        (self.elapsed().as_millis() as u32).wrapping_add(self.mask)
+    }
+    /// Take the ticket of a NewSessionTicket of TLS 1.2 (RFC 5077 section 3.3). A server that
+    /// has none after all sends an empty one.
+    pub(super) fn keeps(&mut self, mut body: &[u8]) -> io::Result<()> {
+        let life = number(&mut body, 4)? as u64;
+        let ticket = vector(&mut body, 2)?;
+        ensure(body.is_empty())?;
+        if !ticket.is_empty() {
+            self.name = hash(256, ticket);
+            self.ticket = ticket.to_vec();
+            if life > 0 {
+                self.life = Duration::from_secs(life.min(WEEK));
+            }
+        }
+        Ok(())
     }
     /// Read a NewSessionTicket. `make` gives the key that belongs to a nonce,
     /// and `base` has all but what the ticket tells. None for one without life.
@@ -84,6 +192,7 @@ impl Session {
             mask,
             life: Duration::from_secs(life.min(WEEK)),
             since: Instant::now(),
+            past: Duration::ZERO,
             early,
             ..base.clone()
         }))

@@ -228,6 +228,7 @@ fn damaged_messages() {
             }
             let _ = request(bytes);
             let _ = Session::ticket(bytes, <[u8]>::to_vec, &base);
+            let _ = base.clone().keeps(bytes);
             let _ = Shown::modern(bytes, true);
         },
     );
