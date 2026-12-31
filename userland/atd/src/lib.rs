@@ -14,6 +14,7 @@ use bu_at::{
     job::{is_address, Head, Mail},
     spool::{self, gone, Entry, Spool, State},
 };
+use bu_login::pam;
 use bu_opt::{Arg, Spec};
 use bu_sys::signal::{self, Sigaction};
 use std::{
@@ -142,9 +143,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let part = value("run").map(|name| (name, true)).or(value("send").map(|name| (name, false)));
     if let Some((name, runs)) = part {
         let log = Log { to_error: has("debug") };
-        let done = if runs { run(name, value("spool").is_some()) } else { send(name) };
-        let Err(e) = done else {
-            return ExitCode::SUCCESS;
+        let done = if runs { run(name, value("spool").is_some(), log) } else { send(name).map(|()| ExitCode::SUCCESS) };
+        let e = match done {
+            Ok(status) => return status,
+            Err(e) => e,
         };
         let what = if is_refusal(&e) { " does not run" } else { "" };
         log.say(&format!("{}{what}: {}", name.display(), bu_diag::file_error(&e)));
@@ -386,8 +388,9 @@ impl Daemon {
                 Some(LONGEST)
             });
             self.workers.retain(|worker| !worker.is_finished());
-            // What is missing may be there in a minute.
-            let wait = if has_name && pipe.is_some() { wait } else { wait.or(Some(LONGEST)) };
+            // What is missing may be there in a minute, and so may a job that nobody tells of.
+            let sure = has_name && pipe.is_some() && !self.spool.has_another();
+            let wait = if sure { wait } else { wait.or(Some(LONGEST)) };
             // A little later than asked for is not a round too early.
             let wait = wait.map_or(-1, |wait| wait.min(LONGEST).as_millis() as i32 + 1);
             let inputs: Vec<_> = pipe.iter().map(File::as_fd).collect();
@@ -715,7 +718,10 @@ fn given(name: &OsStr) -> io::Result<(Entry, File, Head)> {
 ///
 /// The shell gets nothing from the daemon but the standard streams. The job's own text brings the
 /// environment, the mask, and the folder.
-fn run(name: &OsStr, is_private: bool) -> io::Result<()> {
+///
+/// Where the rules of PAM govern, the runner stays root's, and its child becomes the shell. The
+/// session is closed after the shell, also when atd has ended by then: the runner has the lock.
+fn run(name: &OsStr, is_private: bool, log: Log) -> io::Result<ExitCode> {
     let (job, file, head) = given(name)?;
     let nice = job.nice();
     if nice > 0 {
@@ -730,33 +736,68 @@ fn run(name: &OsStr, is_private: bool) -> io::Result<()> {
             return Err(refusal("this is somebody else's"));
         }
     } else {
-        become_owner(&head)?;
+        let account = owner(&head)?;
         shell.current_dir("/").stderr(io::stdout().as_fd().try_clone_to_owned()?);
+        if pam::governs() {
+            let user = AsRef::<OsStr>::as_ref(&account.name);
+            let refused = |why| refusal(format!("PAM says of {}: {why}", bu_diag::option_value(user)));
+            let session =
+                pam::Unattended::open(NAME, NAME, None, user.as_encoded_bytes(), &account.groups).map_err(refused)?;
+            let status = session.run(|| {
+                let error = become_owner(&head, account, true).and_then(|()| turn_into(shell, &file)).err();
+                let why = error.map_or(String::new(), |e| bu_diag::file_error(&e));
+                log.say(&format!("{}: {why}", name.display()));
+                1
+            })?;
+            return Ok(match (status.signal(), status.code()) {
+                // The daemon tells the owner of it.
+                (Some(signal), _) => bu_login::input::die(signal),
+                (None, code) => code.map_or(1, |code| code as u8).into(),
+            });
+        }
+        become_owner(&head, account, false)?;
     }
+    turn_into(shell, &file)?;
+    Ok(ExitCode::FAILURE)
+}
+/// Turn into the shell. If this comes back, there is an error.
+fn turn_into(mut shell: Command, file: &File) -> io::Result<()> {
     // From here on the job counts as started. The next call is the one that makes it so.
-    State::Started.write(&file)?;
+    State::Started.write(file)?;
     let error = shell.exec();
-    State::Waiting.write(&file)?;
+    State::Waiting.write(file)?;
     Err(bu_diag::labeled("/bin/sh", error))
 }
+/// The account of a job's owner. One that is not the one of then gets nothing of the job.
+fn owner(head: &Head) -> io::Result<bu_sys::identity::Account> {
+    let uid = head.uid;
+    let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
+    if head.account.is_empty() {
+        // Debian's at names no account. Then the number decides, as for the original.
+        return account.ok_or_else(|| refusal(format!("user ID {uid} has no account")));
+    }
+    let shown = bu_diag::option_value(bu_sys::os_str(&head.account));
+    let fits = bu_sys::accounts::user(&head.account).is_some_and(|user| user.uid == uid);
+    account
+        // The name is an OsString, and on Breenix a String.
+        .filter(|account| fits && AsRef::<OsStr>::as_ref(&account.name).as_encoded_bytes() == head.account)
+        .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))
+}
 /// Take the user ID and the groups of a job's owner, and give up root for good. The groups are
-/// those that the account has now. The one that the job was made with is its first if the account
-/// still has it. An account that is not the one of then gets nothing of the job.
-fn become_owner(head: &Head) -> io::Result<()> {
+/// those that the account has now, or with `has_groups` those that this process has, to which the
+/// rules of PAM can have added some. The one that the job was made with is its first if the account
+/// still has it.
+fn become_owner(head: &Head, account: bu_sys::identity::Account, has_groups: bool) -> io::Result<()> {
     let (uid, gid) = (head.uid, head.gid);
     use bu_sys::process::{setresgid, setresuid, take_account_groups};
     if bu_sys::user_ids() != (0, 0) {
         return Err(bad("only root can run another account's job"));
     }
-    let shown = bu_diag::option_value(bu_sys::os_str(&head.account));
-    let fits = bu_sys::accounts::user(&head.account).is_some_and(|user| user.uid == uid);
-    let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid)
-        // The name is an OsString, and on Breenix a String.
-        .filter(|account| fits && AsRef::<OsStr>::as_ref(&account.name).as_encoded_bytes() == head.account)
-        .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))?;
     let first = if account.groups.contains(&gid) { gid } else { account.gid };
     let name: &OsStr = account.name.as_ref();
-    take_account_groups(name.as_encoded_bytes(), first, &account.groups)?;
+    if !has_groups {
+        take_account_groups(name.as_encoded_bytes(), first, &account.groups)?;
+    }
     setresgid(first, first, first)?;
     setresuid(uid, uid, uid)?;
     if bu_sys::user_ids() != (uid, uid)
@@ -771,7 +812,7 @@ fn become_owner(head: &Head) -> io::Result<()> {
 /// owner. sendmail then writes to nothing that the owner cannot.
 fn send(name: &OsStr) -> io::Result<()> {
     let (job, _, head) = given(name)?;
-    become_owner(&head)?;
+    become_owner(&head, owner(&head)?, false)?;
     let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     if head.mail == Mail::Never || output.metadata()?.len() == 0 && head.mail == Mail::Output {
         return Ok(());

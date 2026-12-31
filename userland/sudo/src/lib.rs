@@ -1363,7 +1363,10 @@ impl Call<'_> {
         let mut limits = self.limits.clone();
         let opened = self.begin(&mut target.account, &mut umask, &mut limits).map_err(over)?;
         if let Some(opened) = &opened {
-            opened.add_variables(&mut env, env::modules(request, &self.defaults));
+            // With groups of the caller or of the caller's choice, the command can do more than its user.
+            let has_others = request.group.is_some() || request.preserve_groups || self.defaults.preserve_groups;
+            let owner = Some(target.account.uid).filter(|_| !has_others);
+            opened.add_variables(&mut env, owner, env::modules(request, &self.defaults));
         }
         let tell = |end| {
             self.untape(tape.as_deref());

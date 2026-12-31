@@ -4,6 +4,7 @@
 //! The table is in the order of `-T`. The diagnostics are the original's,
 //! except for the values that it can carry out and this server cannot.
 use crate::{config::Startups, patterns};
+use bu_login::pam::governs;
 use bu_ssh::{
     algorithms::Family,
     config::{port_number, seconds, shown, timeout},
@@ -215,8 +216,8 @@ pub const TABLE: &[Keyword] = &[
     matched(
         "pamservicename",
         Word("missing argument."),
-        "",
-        Only(&[], "there is no PAM"),
+        "sshd",
+        Judge(service),
     ),
     global("logingracetime", Time, "120", Every),
     matched("x11displayoffset", Number(0), "10", Every),
@@ -723,10 +724,10 @@ impl Keyword {
     }
 }
 
-/// Debian's configuration has the line, where it changes little. On FreeBSD, whose own sshd asks
-/// PAM without it, whoever writes it counts on the rules there.
+/// It takes rules, which not every system has. On FreeBSD, whose own sshd asks PAM without the line,
+/// whoever writes it counts on the rules and modules there, which are not ours.
 fn pam(values: &[Vec<u8>]) -> Verdict {
-    if values[0] == b"no" {
+    if values[0] == b"no" || governs() {
         Verdict::Done
     } else if cfg!(target_os = "freebsd") {
         Verdict::Stop(
@@ -735,7 +736,13 @@ fn pam(values: &[Vec<u8>]) -> Verdict {
                 .into(),
         )
     } else {
-        Verdict::Lacking("there is no PAM, and sshd makes its own account checks")
+        Verdict::Lacking("the system has no rules of pam.d(5), and sshd makes its own account checks")
+    }
+}
+fn service(_: &[Vec<u8>]) -> Verdict {
+    match governs() {
+        true => Verdict::Done,
+        false => Verdict::Lacking("the system has no rules of pam.d(5)"),
     }
 }
 

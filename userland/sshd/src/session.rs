@@ -7,6 +7,7 @@ use crate::{
     grant::Grant,
     journal::{self, fault, note},
     login::Ends,
+    pam::Opened,
     patterns,
     terminal::Terminal,
     visit::{self, Program},
@@ -15,6 +16,7 @@ use bu_accounts::Account;
 use bu_login::{
     input::{self, Held, Input, Stop},
     limits::Rules,
+    pam::{new_password, typed, Speaker},
     session::{self, LoginDefs},
 };
 use bu_sys::{
@@ -57,6 +59,9 @@ pub struct Visit<'a> {
     pub steps: Vec<u8>,
     /// The longest name of a client in the records of logins.
     pub width: usize,
+    /// What the modules of a session left, in the place of the rules and of the files with
+    /// variables.
+    pub opened: Option<Opened>,
 }
 /// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
 /// it forwards too, and all that it starts gets them from here. Nobody but root can.
@@ -86,6 +91,10 @@ impl Visit<'_> {
     }
     pub fn word(&self, name: &str) -> &[u8] {
         self.config.word(name, Some(&self.to))
+    }
+    /// Become the account of the session, as `enter` does.
+    pub fn enter(&self, confinement: Option<&Path>) -> Result<io::Result<()>, String> {
+        enter(&self.account, confinement, self.rules.as_ref(), self.opened.as_ref())
     }
     /// The root directory that limits.conf(5) gives the account.
     pub fn jail(&self) -> Option<&Path> {
@@ -201,10 +210,10 @@ impl Visit<'_> {
         all.filter(lets).collect()
     }
     /// The variables of a session, in which those of the server count for more than those of
-    /// the client, and those of the user for more than both. SetEnv counts for more than all but
-    /// `last` and the ends of the connection.
+    /// the client, those of the user for more than both, and those of the modules for more than
+    /// these. SetEnv counts for more than all but `last` and the ends of the connection.
     ///
-    /// The server's own SFTP server gets none of the client's and the user's. With ChrootDirectory
+    /// The server's own SFTP server gets none of the client's, the user's, and the modules'. With ChrootDirectory
     /// it begins as root, and without it may be all that the user can run: one such as LD_PRELOAD
     /// would bring the user's code into it.
     fn environment(&self, wanted: &Wanted, own: bool) -> Vec<Vec<u8>> {
@@ -218,8 +227,9 @@ impl Visit<'_> {
             format!("SSH_CLIENT={ip} {port} {here}"),
             format!("SSH_CONNECTION={ip} {port} {} {here}", address(local.ip())),
         ];
+        let modules = self.opened.as_ref().filter(|_| !own).map(|opened| &opened.variables[..]);
         let own = wanted.system.iter().chain(&wanted.more).cloned();
-        let own = own.chain(user).chain(wanted.set.iter().cloned());
+        let own = own.chain(user).chain(modules.unwrap_or_default().iter().cloned()).chain(wanted.set.iter().cloned());
         let ends = ends.into_iter().map(String::into_bytes);
         for entry in own.chain(ends).chain(wanted.last.iter().cloned()) {
             visit::put(&mut found, entry);
@@ -383,8 +393,12 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     let mut system = session::login_environment(&visit.account, None);
     #[cfg(target_os = "linux")]
     system.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
-    let files = session::system_variables(&visit.account.name).into_iter();
-    system.extend(files.map(|(name, value)| format!("{name}={value}")));
+    let files = match visit.opened {
+        // The modules have the files, and say where the mail is.
+        Some(_) => session::own_variables(&visit.account.name).into_iter().filter(|(name, _)| name != "MAIL").collect(),
+        None => session::system_variables(&visit.account.name),
+    };
+    system.extend(files.into_iter().map(|(name, value)| format!("{name}={value}")));
     let set = visit.config.values("setenv", Some(&visit.to));
     let wanted = Wanted {
         client: setting.variables,
@@ -538,7 +552,10 @@ impl<'a> Plan<'a> {
                 let mut words = match &confinement {
                     Some(dir) => vec![
                         b"sshd".to_vec(),
-                        b"--confined-sftp-server".to_vec(),
+                        match visit.opened {
+                            Some(_) => b"--opened-sftp-server".to_vec(),
+                            None => b"--confined-sftp-server".to_vec(),
+                        },
                         dir.as_os_str().as_bytes().to_vec(),
                         visit.account.name.as_bytes().to_vec(),
                     ],
@@ -676,10 +693,14 @@ impl<'a> Plan<'a> {
             exit(REFUSED);
         }
         if self.visit.stale {
-            exit(change_password(&account.name));
+            exit(change_password(account, self.visit.opened.is_some()));
+        }
+        if let Some(opened) = self.visit.opened.as_ref().filter(|_| self.later) {
+            bu_sys::process::setgroups(&account.groups).map_err(said("setgroups"))?;
+            opened.prepare();
         }
         if !self.later {
-            let home = enter(account, self.confinement.as_deref(), self.visit.rules.as_ref())?;
+            let home = self.visit.enter(self.confinement.as_deref())?;
             if let (Err(error), None) = (home, &self.confinement) {
                 let why = bu_diag::file_error(&error);
                 bu_sys::eprintln!("Could not chdir to home directory {}: {why}", account.home);
@@ -748,8 +769,8 @@ impl<'a> Plan<'a> {
             }
         }
     }
-    /// What a login shell shows first: when the account logged in before, and the
-    /// message of the day. A ~/.hushlogin file keeps both away.
+    /// What a login shell shows first: what modules say of the session, when the account logged in
+    /// before, and the message of the day. A ~/.hushlogin file keeps both away.
     fn greet(&self, previous: &bu_utmp::LastLogin) {
         let config = self.visit.config;
         if Path::new(&self.visit.account.home)
@@ -758,7 +779,7 @@ impl<'a> Plan<'a> {
         {
             return;
         }
-        let mut text = Vec::new();
+        let mut text = self.visit.opened.as_ref().map_or_else(Vec::new, |opened| opened.texts.clone());
         if previous.seconds != 0 && config.says_yes("printlastlog", None) {
             let format = "%a %b %e %H:%M:%S %Y";
             let time = bu_utmp::date(&bu_utmp::zone(), previous.seconds, format);
@@ -779,8 +800,8 @@ impl<'a> Plan<'a> {
 }
 
 /// What a session is for when the password has to be changed. The answer is its status, as in the
-/// original, whose client has to log in again.
-fn change_password(name: &str) -> i32 {
+/// original, whose client has to log in again. With modules it goes by the rules of passwd(1).
+fn change_password(account: &Account, by_modules: bool) -> i32 {
     let (stdin, stdout) = (io::stdin(), io::stdout());
     if bu_sys::terminal_attributes(stdin.as_fd()).is_err() {
         bu_sys::eprintln!(
@@ -797,7 +818,20 @@ fn change_password(name: &str) -> i32 {
     let renew = || {
         let _stop = Held::set(&[signal::SIGTSTP], Sigaction::ignore()).map_err(failed)?;
         let _ending = input.catch().map_err(failed)?;
-        bu_login::renew(name, |prompt| input.secret(prompt))
+        if !by_modules {
+            return bu_login::renew(&account.name, |prompt| input.secret(prompt));
+        }
+        let mut talk = Speaker::new(|hidden, prompt| typed(&input, hidden, prompt));
+        // The owner has to know the old password, although this process is still root's.
+        let code = new_password(account.name.as_bytes(), account.uid, Default::default(), &mut talk);
+        match talk.stopped() {
+            _ if code.is_success() => Ok(()),
+            Some(stop @ Stop::Signal(_)) => Err(stop),
+            _ => {
+                talk.wait_out();
+                Err(Stop::Failed(code.text().into()))
+            }
+        }
     };
     match renew() {
         Ok(()) => {
@@ -849,9 +883,16 @@ pub fn enter(
     account: &Account,
     confinement: Option<&Path>,
     rules: Option<&Rules>,
+    opened: Option<&Opened>,
 ) -> Result<io::Result<()>, String> {
     let root = Path::new("/");
-    let mask = LoginDefs::read(root).session_umask(root, account, 0o022);
+    let mask = match opened {
+        Some(opened) => opened.mask,
+        None => LoginDefs::read(root).session_umask(root, account, 0o022),
+    };
+    if let Some(opened) = opened {
+        opened.prepare();
+    }
     if let Some(rules) = rules {
         rules.set_limits(|limit| limit == Limit::FileSize);
         rules.begin()?;
@@ -874,9 +915,10 @@ pub fn enter(
 /// The SFTP worker of a session with a ChrootDirectory: the arguments after
 /// the first are the directory, the account, and the options. The server starts it as root,
 /// because the program is not in the directory, and it gives root up before it
-/// reads a request.
+/// reads a request. In a session that modules opened it keeps the groups and the mask that the
+/// server gave it from there.
 pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
-    let [_, dir, user, options @ ..] = args else {
+    let [way, dir, user, options @ ..] = args else {
         return ExitCode::FAILURE;
     };
     let dir = Path::new(OsStr::from_bytes(dir));
@@ -884,9 +926,13 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     // The names of -d come from the files outside of the directory.
     let task = sftp_server::read(options, &user);
     let entered = session::inspect(Path::new("/"), &user).and_then(|status| {
-        let account = &status.entry.account;
-        let rules = Rules::read("sshd", account);
-        enter(account, Some(dir), Some(&rules))
+        let mut account = status.entry.account;
+        if way == b"--opened-sftp-server" {
+            account.groups = bu_sys::privilege::groups().map_err(|error| bu_diag::file_error(&error).to_string())?;
+            return enter(&account, Some(dir), None, Some(&Opened::as_is()));
+        }
+        let rules = Rules::read("sshd", &account);
+        enter(&account, Some(dir), Some(&rules), None)
     });
     match entered {
         Ok(_) => crate::sftp_worker(task),
@@ -927,6 +973,7 @@ mod tests {
             stale: false,
             steps: Vec::new(),
             width: 0,
+            opened: None,
         }
     }
     /// The user of this process.

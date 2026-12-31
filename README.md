@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **635 commands.** 632 stand in for programs from 112 existing packages. The other three are
+- **639 commands.** 636 stand in for programs from 115 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -323,9 +323,11 @@ Some of these commands are big programs in their own right:
   the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
   doing.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
-  follows aliases and `.forward` files, and queues what a relay does not take. It signs in to
-  the relay over TLS.
-- **`mail`** sends messages through `sendmail`, and reads the ones that came. A message cannot
+  follows aliases and `.forward` files, and sends the rest to a relay, which it signs in to
+  over TLS, or straight to the mail servers of each domain. It is a mail server too, with TLS,
+  limits, a queue, and reports. It relays for nobody unless you say so.
+- **`mail`** sends messages through `sendmail`, and reads the ones that came. It attaches
+  files and saves the ones it gets, and shows HTML and text in any character set. A message cannot
   drive your terminal, because its control characters are shown as text. **`at`** and
   **`batch`** save commands for later, and **`atd`** runs each job as its owner and sends what
   it prints by mail.
@@ -366,7 +368,7 @@ Some of these commands are big programs in their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 659 manual pages come with the commands.
+  set that their language had before UTF-8. 666 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -383,9 +385,10 @@ Some of these commands are big programs in their own right:
   another root directory. `sudoedit` runs your editor without the other user's rights, and
   `sudoreplay` plays the sessions that the policy has `sudo` log. `sudo`, `su`, `runuser`,
   `login`, and `sshd` apply the limits in `/etc/security/limits.conf`.
-- **`sudo`, `su`, `runuser`, and `login`** follow the rules of [PAM](docs/commands/pam.d.5.md) that a
-  Linux system has in `/etc/pam.d`, with [31 modules](docs/commands/pam_modules.md) in our own Rust. They load no
-  others: a rule that names one is never skipped.
+- **`sshd`, `sudo`, `su`, `login`, `passwd`, `cron`, and `atd`** follow the rules of
+  [PAM](docs/commands/pam.d.5.md) that a Linux system has in `/etc/pam.d`, and so do `runuser`, `chsh`, and `chfn`.
+  There are [33 modules](docs/commands/pam_modules.md) in our own Rust. They load no others: a rule that names one
+  is never skipped.
 
 And some things about the whole pile:
 
@@ -456,13 +459,12 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Keys on smart cards. Security keys work on Linux only. |
-| [`sshd`](docs/commands/sshd.md) | Logins through PAM. Tunnels work on Linux only. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`sshd`](docs/commands/sshd.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
 | [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
-| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. |
-| [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
+| [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`nft`](docs/commands/nft.md) | Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -470,8 +472,7 @@ either, it isn't here.
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
 | **Accounts** | |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | Modules of PAM other than [our own](docs/commands/pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
-| [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in. |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
@@ -485,9 +486,7 @@ either, it isn't here.
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
-| [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
 | [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
-| [`at`](docs/commands/at.md), [`atd`](docs/commands/atd.md) | PAM, so `/etc/security/limits.conf` does not reach a job. |
 | [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md) | Unit files, `mask`, `edit`, and the files of systemd's journal. They speak for the init and the logs of Breenix, and say so on any other system. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`htop`](docs/commands/htop.md) | Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). |
@@ -761,13 +760,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,185 cases. bcapture records the 18,275 marked
-`"source":"gnu"`, and the 1,910 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,488 rows, for 625 commands: 19,346 name a pinned reference
-program (1,128 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,193 cases. bcapture records the 18,277 marked
+`"source":"gnu"`, and the 1,916 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,496 rows, for 625 commands: 19,354 name a pinned reference
+program (1,134 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,185
-cases have no ORACLE row (733 of the 1,910 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,193
+cases have no ORACLE row (733 of the 1,916 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

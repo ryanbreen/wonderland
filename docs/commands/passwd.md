@@ -9,8 +9,6 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
->
 > **Limits:** The options `-l`, `-u`, and `-d` of one run exclude each other here.
 
 > [!WARNING]
@@ -39,6 +37,8 @@ passwd [OPTIONS] [LOGIN]
 Ordinary callers must verify their existing password, if they have one. Administrative updates require root. An ordinary user's new password has 6 to 1024 bytes, or 511 with yescrypt, and it cannot be the present one. Root may set any password from 1 byte up to the same limit.
 
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
+
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service passwd choose the new password, in place of what is said above: which questions there are, how often they come, how long the password must be, whether it may be an old one, and the method of its hash. [pwquality.conf(5)](pwquality.conf.5.md) holds it against a dictionary, if a rule has `pam_pwquality`. If the rules refuse, the password stays, and passwd ends with status 10. That goes for a new password for this system. The other options, `-R`, and `-P` ask no rules, and neither do [chpasswd(8)](chpasswd.md) and [newusers(8)](newusers.md).
 
 On Linux, the new password is stored with the method yescrypt (`$y$`), as Debian's passwd does it. That needs another program, `/usr/libexec/yescrypt-hash`. Without it, passwd says so and uses SHA512 (`$6$`), as it always does on other systems. The current password can have a hash of another method. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs.
 
@@ -122,6 +122,9 @@ Without LOGIN, passwd sets the password of the caller, or shows the caller's ent
 
 - **`/var/log/auth.log`**\
   One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) gets the record, and passwd warns. Its exit status is still that of the change.
+
+- **`/etc/pam.d/passwd`**\
+  The rules, if this system has any. See [pam.d(5)](pam.d.5.md).
 
 ## Where it works
 

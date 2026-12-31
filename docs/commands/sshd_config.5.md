@@ -137,7 +137,7 @@ Those with an asterisk may be in a Match block.
   Read these files here. A path that is not absolute starts at `/etc/ssh`, and wildcards name several files, in the order of their names. A file that is not there is left out. A Match line in FILE ends with it, and in a Match block it adds to the conditions of the block.
 
 - **`KbdInteractiveAuthentication yes|no *`**\
-  Whether clients can use the method keyboard-interactive (default yes). As in OpenSSH, it asks something only with UsePAM yes: for the password, and for a new one when the old one is too old. Without that, nobody logs in with it, whatever this line says.
+  Whether clients can use the method keyboard-interactive (default yes). As in OpenSSH, it asks something only with UsePAM yes: for the password, and for a new one when the old one is too old. On a system with rules in [pam.d(5)](pam.d.5.md), their modules ask. Without that, nobody logs in with it, whatever this line says.
 
 - **`ListenAddress ADDRESS[:PORT]`**\
   An address to listen on, or a name for one or several (default every address). An IPv6 address with a port has brackets, as in \[::1]:22. Without a port of its own, sshd listens there on every port that `-p` or Port gives.
@@ -162,6 +162,9 @@ Those with an asterisk may be in a Match block.
 
 - **`MaxStartups START[:RATE:FULL]`**\
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
+
+- **`PAMServiceName NAME *`**\
+  The service whose rules count with UsePAM yes (default sshd).
 
 - **`PasswordAuthentication yes|no *`**\
   Whether a client can send a password (default yes). [sshd(8)](sshd.md) says how it is checked. no keeps passwords out, but with UsePAM yes, KbdInteractiveAuthentication no is needed too.
@@ -256,6 +259,9 @@ Those with an asterisk may be in a Match block.
 - **`UseDNS yes|no`**\
   Whether sshd looks up the name of a client (default no). The name counts only when its own addresses have that of the client. AllowUsers, DenyUsers, and from= then match it as well as the address. Match Host matches the name alone, and the address only of a client without one, so that a rule for an address belongs in Match Address. utmp(5) and "Last login" have the name, as far as `-u` of sshd allows. The log keeps the address. A name service that does not answer makes logins slow.
 
+- **`UsePAM yes|no`**\
+  Whether the rules of [pam.d(5)](pam.d.5.md) decide who gets in, beside sshd's own checks (default no). [sshd(8)](sshd.md) says how, under "With the rules of PAM". If the modules cannot give more groups or other credentials to a user who came in with a key, the log says so and the login goes on, because it is the account step that refuses a key.
+
 - **`VersionAddendum TEXT|none`**\
   Text after the version that sshd tells each client (default none).
 
@@ -280,8 +286,8 @@ HostbasedAcceptedAlgorithms restricts what sshd never does, and so always holds:
 
 ## Lines that get a warning
 
-- **`UsePAM yes`**, **`PAMServiceName`**\
-  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then. On FreeBSD only UsePAM no lets sshd start.
+- **`UsePAM yes`**, **`PAMServiceName`**, **`without rules`**\
+  On a system without the rules of [pam.d(5)](pam.d.5.md), sshd makes its own checks of an account and its password, as [login(1)](login.md) does. All that UsePAM yes changes there is that keyboard-interactive asks for the password.
 
 - **`DebianBanner yes`**\
   The version of the server does not name Debian.

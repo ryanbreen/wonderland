@@ -168,11 +168,45 @@ fn a_refusal_waits_and_forgets_the_password() {
     let mut pam = Root::new("refusal", &[("t", rules)]).start().unwrap();
     let mut talk = Nobody { answers: vec!["secret"], ..Nobody::default() };
     assert_eq!(pam.authenticate(&mut talk, Flags::default()), Code::SystemErr);
-    assert!(pam.token.is_none() && pam.variables().is_empty());
+    assert!(pam.token.is_none() && pam.variables(None).is_empty());
     assert!((2..=6).contains(&talk.waited.as_secs()), "{:?}", talk.waited);
     assert!(talk.shown.starts_with("Password: /none failed"), "{}", talk.shown);
     // Nobody answers.
     assert_eq!(pam.authenticate(&mut talk, Flags::default()), Code::AuthErr);
+}
+
+#[test]
+fn a_program_of_the_rules_gets_nothing_that_a_user_wrote() {
+    let root = Root::new("variables", &[("other", b"")]);
+    let conf = root.0.join("env.conf");
+    fs::write(&conf, "MIXED DEFAULT=${MINE}-more\nWHOLE DEFAULT=${OURS}-more\nLD_PRELOAD DEFAULT=/ours.so\nPYTHONPATH DEFAULT=/ours\n").unwrap();
+    let env = format!("session required pam_env.so readenv=0 conffile={}\n", conf.display());
+    fs::write(root.0.join("etc/pam.d/t"), env + "session required pam_exec.so stdout /usr/bin/env\n").unwrap();
+    let mut pam = root.start().unwrap();
+    for (name, value) in [("OURS", "1"), ("PATH", "/ours"), ("GONE", "1"), ("CODE", "() { :; }")] {
+        pam.set_variable(name.as_bytes(), Some(value.as_bytes()));
+    }
+    for (name, value) in [("MINE", Some("2")), ("PATH", Some("/mine")), ("LD_AUDIT", Some("/mine.so")), ("GONE", None)] {
+        pam.set_users_variable(0, name.as_bytes(), value.map(str::as_bytes));
+    }
+    pam.set_users_variable(1, b"THEIRS", Some(b"3"));
+    let mut talk = Nobody::default();
+    assert_eq!(pam.open(&mut talk, Flags::default()), Code::Success);
+    let mut got: Vec<_> = talk.shown.lines().filter(|line| !line.starts_with("PAM_") && !line.starts_with("__CF")).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["GONE=1", "OURS=1", "PATH=/ours", "WHOLE=1-more"]);
+    // A session of the user gets all of it, and one of anybody else only what the system has.
+    let session = |user| {
+        let mut all: Vec<_> = pam.variables(user).iter().map(|(name, value)| format!("{}={}", name.escape_ascii(), value.escape_ascii())).collect();
+        all.sort_unstable();
+        all.join(" ")
+    };
+    let system = "CODE=() { :; } GONE=1 LD_PRELOAD=/ours.so OURS=1 PATH=/ours PYTHONPATH=/ours";
+    assert_eq!(session(Some(0)), "CODE=() { :; } LD_AUDIT=/mine.so LD_PRELOAD=/ours.so MINE=2 MIXED=2-more OURS=1 PATH=/mine PYTHONPATH=/ours WHOLE=1-more");
+    assert_eq!(session(Some(1)), format!("{system} THEIRS=3 WHOLE=1-more"));
+    for user in [None, Some(2)] {
+        assert_eq!(session(user), format!("{system} WHOLE=1-more"));
+    }
 }
 
 #[test]

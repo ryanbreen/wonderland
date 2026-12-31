@@ -32,6 +32,8 @@ mod keywords;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod login;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
+mod pam;
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod password;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;

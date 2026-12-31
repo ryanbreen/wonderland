@@ -1,112 +1,641 @@
-# Which of Debian's programs debian-NAME starts by a starter, and why. Written by names.py.
-# NAME, what it needs (name, path, which is both, or fixed, which no starter helps), and what showed it
+# Every command of the image, and how debian-NAME starts Debian's. `python3 scripts/container.py names NAME` writes it.
+# NAME, what it needs, and what showed it: link (a link is enough), name, path (which is both), fixed (it starts
+# others by their full path, which no starter helps), or none (Debian has no such program, and why)
+[	link
+ac	link
+accessdb	link
+accton	link
 addgroup	path	addgroup text other: another status; starts groupadd logger; starts from a place of its own: logger
+addpart	none	no package of Debian 13 has it
+addr2line	link
 adduser	path	starts find gpasswd groupadd logger useradd usermod; starts from a place of its own: logger
+adjtimex	link
+agetty	link
+anacron	link
 apropos	name	apropos --version: another output
+ar	link
+arch	link
+arp	link
+arping	link
+at	link
+atd	link
+atq	name	atq < FILE: another status
+atrm	name	atrm: another messages
+attr	link
+awk	link
+b2sum	link
+badblocks	link
+base32	link
+base64	link
+basename	link
+basenc	link
+bash	link
+batch	fixed	starts from a place of its own: at
+bc	link
+beep	link
+bits	link
+blkdiscard	link
+blkid	link
+blockdev	link
+bsd-mailx	fixed	starts from a place of its own: sendmail
+bsh	none	a shell of Wonderland's own
+bunzip2	link
+bzcat	link
 bzcmp	fixed	starts from a place of its own: bzip2 cmp mktemp rm sed
 bzdiff	fixed	starts from a place of its own: bzip2 diff mktemp rm sed
 bzegrep	fixed	starts from a place of its own: bzip2 egrep grep sed
 bzfgrep	fixed	starts from a place of its own: bzip2 fgrep grep sed
 bzgrep	fixed	starts from a place of its own: bzip2 grep sed
+bzip2	link
+bzip2recover	link
 bzless	fixed	starts from a place of its own: bzip2 less sed stty
 bzmore	fixed	starts from a place of its own: bzip2 more sed stty
+c++filt	link
 cal	name	cal: another output
 captoinfo	name	captoinfo: another messages
+cat	link
 catman	fixed	starts from a place of its own: man
+certbot	link
+cfdisk	link
+chacl	link
+chage	link
+chattr	link
+chcon	link
+chcpu	link
+chfn	link
+chgpasswd	link
+chgrp	link
+chmem	link
+chmod	link
+choom	link
+chown	link
+chpasswd	link
+chroot	link
+chrt	link
+chsh	link
+chvt	link
+cksum	link
+clear	link
+clockdiff	link
+cmp	link
+col	link
+colcrt	link
+colrm	link
+column	link
+comm	link
+coresched	link
+cp	link
+cpio	link
+cron	link
+crond	link
+cronnext	link
+crontab	link
+csplit	link
+ctrlaltdel	link
+curl	link
+cut	link
+date	link
+dc	link
+dd	link
+deallocvt	link
+debugfs	link
 delgroup	fixed	starts from a place of its own: groupdel logger
+delpart	none	no package of Debian 13 has it
 deluser	fixed	starts from a place of its own: crontab find gpasswd groupadd logger useradd userdel usermod
+df	link
+dialog	link
 diff	fixed	starts from a place of its own: pr
 diff3	path	starts diff
-dnsdomainname	name	dnsdomainname: another status
+dig	link
+dir	link
+dircolors	link
+dirname	link
+dmesg	link
+dnsdomainname	name	dnsdomainname: another output
 domainname	name	domainname: another output
+dos2unix	link
+dosfsck	link
+dosfslabel	link
+du	link
+dump-acct	link
+dump-utmp	link
+dumpe2fs	link
+dumpkeys	link
+e2freefrag	link
+e2fsck	link
+e2image	link
 e2label	name	e2label --version: another output
+e2undo	link
+echo	link
+ed	link
 egrep	path	starts grep
+elfedit	link
+enosys	link
+env	link
+envsubst	link
 ex	name	ex: another status
+exch	link
+expand	link
+expiry	link
+expr	link
+factor	link
+fadvise	link
+faillock	link
+faillog	none	no package of Debian 13 has it
+fallocate	link
+false	link
+fatlabel	link
+fbset	link
+fd	path	starts ls
+fdfind	path	starts ls
+fdisk	link
+fgconsole	link
 fgrep	path	starts grep
+file	link
+filefrag	link
+fincore	link
+find	link
+findfs	link
+findmnt	link
+flock	link
+fmt	link
+fold	link
+free	link
+fsck	link
+fsck.ext2	link
+fsck.ext3	link
+fsck.ext4	link
+fsck.fat	link
+fsck.minix	link
+fsck.msdos	link
+fsck.vfat	link
+fsfreeze	link
+fstrim	link
+ftp	link
+ftpd	link
+funzip	link
+fuser	link
+gawk	link
+getconf	link
+getent	link
+getfacl	link
+getfattr	link
+getino	none	no package of Debian 13 has it
+getkeycodes	link
+getopt	link
+getsubids	link
+gettext	link
+getty	link
+gmake	link
+gpasswd	link
+gpg	link
+gpgv	link
+grep	link
+groupadd	link
+groupdel	link
+groupmems	none	no package of Debian 13 has it
+groupmod	link
+groups	link
+grpck	link
+grpconv	link
+grpunconv	link
 gunzip	path	starts gzip
 gzexe	path	starts cat cp dirname gzip ln mktemp mv sed
+gzip	link
 halt	name	halt --version: another messages
+hardlink	link
 hd	name	hd < FILE: another output
-ifdown	name	ifdown --version: another status; starts from a place of its own: ip run-parts
+head	link
+hexdump	link
+hexedit	link
+host	link
+hostid	link
+hostname	link
+htop	path	starts lsof
+hugetop	none	no package of Debian 13 has it
+hwclock	link
+i386	none	Debian has it on x86-64 alone
+iconv	link
+id	link
+ifconfig	link
+ifdown	name	ifdown --version: another status; starts from a place of its own: ip run-parts systemctl
 ifquery	name	ifquery --version: another status
 ifup	name	ifup --version: another status; starts from a place of its own: ip run-parts
+inetd	link
 info	path	starts gzip
+infocmp	link
 infotocap	name	infotocap text: another output
+install	link
+ionice	link
+iostat	link
+ip	link
+ipcalc	link
+ipcmk	link
+ipcrm	link
+ipcs	link
+ipmaddr	link
+iptunnel	link
+irqtop	none	no package of Debian 13 has it
+isosize	link
+join	link
+jq	link
+kbd_mode	link
+kbdinfo	link
+kbdrate	link
+kill	link
+killall	link
 killall5	name	killall5: pidof is the same program
+klogd	none	no package of Debian 13 has it
+last	name	last --version: another status
+lastb	none	no package of Debian 13 has it
+lastcomm	link
+lastlog	none	no package of Debian 13 has it
 ldd	fixed	starts from a place of its own: bash
+less	link
+lessecho	link
+lesskey	link
+lexgrog	link
+link	link
 linux32	name	linux32: another messages
 linux64	name	linux64: another status
+ln	link
+loadkeys	link
+loadunimap	link
+locale	link
 localedef	name	localedef --help: another output
+locate	link
+logger	link
+login	link
+logname	link
+logoutd	none	no package of Debian 13 has it
 logrotate	fixed	starts from a place of its own: gzip
+logsave	link
+look	link
+losetup	link
+ls	link
+lsattr	link
+lsb_release	path	starts cut getopt tr
+lsblk	link
+lsclocks	none	no package of Debian 13 has it
+lscpu	link
+lsfd	link
+lsipc	link
+lsirq	link
+lslocks	link
+lslogins	link
+lsmem	link
+lsns	link
+lsof	link
+lspci	link
+lsusb	link
+lzcat	link
 lzcmp	path	starts cmp xz
 lzdiff	path	starts diff xz
 lzegrep	path	starts grep xz
 lzfgrep	path	starts grep xz
 lzgrep	path	starts grep xz
 lzless	path	starts less xz
+lzma	link
+lzmadec	link
+lzmainfo	link
 lzmore	path	starts more stty xz
+lzop	link
+m4	link
 mac2unix	name	mac2unix --version: another output
+mail	fixed	starts from a place of its own: sendmail
+mailq	name	mailq: as debian-mailq it is sendmail
+mailx	fixed	starts from a place of its own: sendmail
+make	link
 man	path	starts apropos col; starts from a place of its own: apropos
-man-recode	name	man-recode --no-such-option: another messages
+man-recode	link
+manconv	link
+mandb	link
+manpath	link
+mapscrn	link
+mcookie	link
+md5sum	link
+mesg	none	no package of Debian 13 has it
+mkdir	link
+mkdosfs	link
+mke2fs	link
+mkfifo	link
 mkfs	path	starts mkfs.ext4 mkfs.vfat
+mkfs.ext2	link
+mkfs.ext3	link
+mkfs.ext4	link
+mkfs.fat	link
+mkfs.minix	link
+mkfs.msdos	link
+mkfs.vfat	link
+mklost+found	link
+mknod	link
+mkpasswd	link
+mkswap	link
+mktemp	link
+more	link
+mount	link
+mountpoint	link
+mpstat	link
+mv	link
+namei	link
+nameif	link
+nano	link
+nc	link
+ncdu	link
+netstat	link
+newaliases	name	newaliases: as debian-newaliases it is sendmail
+newgidmap	link
+newgrp	link
+newuidmap	link
+newusers	link
+nft	link
+ngettext	link
+nginx	link
+nice	link
 nisdomainname	name	nisdomainname: another status
+nl	link
+nm	link
+nohup	link
+nologin	link
+nproc	link
 nroff	path	starts locale
+nsenter	link
+nslookup	link
+ntpd	link
+numfmt	link
+objcopy	link
+objdump	link
+od	link
+openssl	link
+openvt	link
+parted	link
+partprobe	link
+partx	link
+passwd	link
+paste	link
 patch	path	starts ed
+pathchk	link
+peekfd	link
+pgrep	link
 pidof	name	pidof: as debian-pidof it is killall5, which ends every process
+pidstat	link
 pidwait	name	pidwait --help: another output
+ping	link
+ping6	link
+pinky	link
+pipesz	link
 pkill	name	pkill --help: another output
+pmap	link
+poweroff	link
+pr	link
+printenv	link
+printf	link
+prlimit	link
+prtstat	link
+ps	link
 psfaddtable	name	psfaddtable --version: another messages
 psfgettable	name	psfgettable --version: another status
 psfstriptable	name	psfstriptable --version: another messages
+psfxtable	link
+psh	none	a shell of Wonderland's own
+pslog	link
+pstree	link
+ptx	link
+pv	link
+pwck	link
+pwconv	link
+pwd	link
+pwdx	link
+pwunconv	link
+ranlib	link
+rbash	name	rbash -c cd /; echo $-: another output
+rdate	link
+readelf	link
+readlink	link
+readprofile	link
+realpath	link
 reboot	name	reboot --version: another messages
 red	path	red --version: another status; starts sed
+rename	link
+renice	link
+reset	link
+resize	link
+resize2fs	link
+resizecons	none	Debian has it on x86-64 alone
+resizepart	link
+rev	link
+rg	path	starts gzip
+rm	link
+rmdir	link
 rnano	name	rnano --help: another output
 route	name	route: another status
+rsync	path	starts ssh
+rsync-ssl	path	starts bash rsync; starts from a place of its own: bash
+rtcwake	link
+run-parts	link
+runcon	link
+runlevel	link
+runuser	link
+sa	link
 sa1	fixed	starts from a place of its own: sadc
 sa2	path	starts bash date; starts from a place of its own: bash
+sadc	link
+sadf	link
 sar	fixed	starts from a place of its own: sadc
 scp	fixed	starts from a place of its own: ssh
+screen	link
+script	link
+scriptlive	link
+scriptreplay	link
 sdiff	path	starts diff
+sed	link
+sendmail	link
+seq	link
 setarch	name	setarch --help: another output
+setfacl	link
+setfattr	link
+setfont	link
+setkeycodes	link
+setleds	link
+setpgid	none	no package of Debian 13 has it
+setpriv	link
+setsid	link
+setterm	link
+setvtrgb	link
+sfdisk	link
 sftp	fixed	starts from a place of its own: ssh
+sftp-server	link
+sg	link
+sha1sum	link
+sha224sum	link
+sha256sum	link
+sha384sum	link
+sha512sum	link
 shar	path	starts gzip wc
+showconsolefont	link
+showkey	link
+shred	link
+shuf	link
+shutdown	link
+size	link
 skill	name	skill --version: another status
+slabtop	link
+sleep	link
 snice	name	snice --version: another status
+socat	link
+sort	link
+split	link
+ss	link
+ssh	link
+ssh-add	link
+ssh-agent	link
 ssh-copy-id	path	starts basename cat chmod dirname expr grep head ls mktemp rm sed ssh tr
-sudo	fixed	starts from a place of its own: sendmail
-sudoedit	name	sudoedit --version: another messages; starts from a place of its own: sendmail
-tar	path	tar: another messages; starts bzip2 gzip lzop xz zstd
-traceroute	name	traceroute --no-such-option: another messages
-tzselect	path	starts bash cat date gawk sort tr; starts from a place of its own: bash
+ssh-keygen	link
+ssh-keyscan	link
+sshd	link
+start-stop-daemon	link
+stat	link
+stdbuf	link
+strace	link
+strings	link
+strip	link
+stty	link
+su	fixed	starts from a place of its own: bash
+sudo	link
+sudoedit	name	sudoedit --help: another output
+sudoreplay	link
+sulogin	link
+sum	link
+swaplabel	link
+swapoff	link
+swapon	link
+switch_root	link
+sync	link
+sysctl	link
+syslogd	link
+tabs	link
+tac	link
+tail	link
+tar	path	starts bzip2 gzip lzop xz zstd
+taskset	link
+tcpdump	link
+tee	link
+telinit	link
+telnet	link
+telnetd	link
+test	link
+tftp	link
+tftpd	link
+tic	link
+time	link
+timeout	link
+tload	link
+tmux	link
+toe	link
+top	link
+touch	link
+tput	link
+tr	link
+tracepath	link
+traceroute	link
+tree	link
+true	link
+truncate	link
+ts	link
+tset	link
+tsort	link
+tty	link
+tune2fs	link
+tzselect	path	starts awk bash cat date sort tr; starts from a place of its own: bash
+uclampset	link
+ul	link
+umount	link
+uname	link
+uname26	none	no package of Debian 13 has it
 uncompress	path	starts gzip
+unexpand	link
 unicode_start	fixed	starts from a place of its own: tty
 unicode_stop	fixed	starts from a place of its own: tty
+uniq	link
+unix2dos	link
 unix2mac	name	unix2mac --version: another output
+unlink	link
+unlzma	link
 unshar	path	starts chmod egrep gettext grep md5sum mkdir rm sed shar touch
+unshare	link
+unxz	link
+unzip	link
 unzstd	name	unzstd: another status
 updatedb	path	starts chmod find mv rm sed sort; starts from a place of its own: find sort
+uptime	link
+useradd	link
+userdel	link
+usermod	link
+users	link
+utmpdump	none	no package of Debian 13 has it
+uudecode	link
+uuencode	link
+uuidgen	link
+uuidparse	link
+vdir	link
+vi	link
 view	name	view < FILE: another status
 vigr	name	vigr --version: another messages
+vipw	link
+visudo	link
+vlock	link
+vmstat	link
+w	link
+waitpid	link
+wall	link
+watch	link
+watchdog	link
+wc	link
+wdctl	link
+wget	link
+whatis	link
+whereis	link
+which	link
+whiptail	link
+who	link
+whoami	link
+whois	link
+wipefs	link
+write	none	no package of Debian 13 has it
+x86_64	none	Debian has it on x86-64 alone
+xargs	link
+xxd	link
+xz	link
+xzcat	link
 xzcmp	path	starts cmp xz
+xzdec	link
 xzdiff	path	starts diff xz
 xzegrep	path	starts grep xz
 xzfgrep	path	starts grep xz
 xzgrep	path	starts grep xz
 xzless	path	starts less xz
 xzmore	path	starts more stty xz
+yes	link
 ypdomainname	name	ypdomainname: another status
 zcat	path	starts gzip
 zcmp	path	starts cmp gzip zdiff
 zdiff	path	starts diff gzip
+zdump	link
 zegrep	path	starts grep gzip zgrep
 zfgrep	path	starts grep gzip zgrep
 zforce	path	starts grep gzip mv
 zgrep	path	starts grep gzip
+zic	link
 zip	path	starts unzip
 zipinfo	name	zipinfo --version: another messages
+zipnote	link
+zipsplit	link
 zless	path	starts gzip less
 zmore	path	starts gzip more
 znew	path	starts gzip sed
+zsoelim	link
+zstd	link
 zstdcat	name	zstdcat --version: another output
 zstdgrep	path	starts grep zstdcat
 zstdless	path	starts less zstd
+zstdmt	link

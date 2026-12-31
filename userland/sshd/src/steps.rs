@@ -137,6 +137,11 @@ impl Steps {
         let all = Method::ALL[1..].iter().filter(|method| self.takes(**method));
         all.map(|method| method.name()).collect::<Vec<_>>().join(",")
     }
+    /// No password counts any more, nor an answer. What is left are the lists without either.
+    pub fn end_passwords(&mut self) {
+        let is_other = |(method, _): &Step| !matches!(method, Method::Password | Method::Interactive);
+        self.lists.retain(|list| list.iter().all(is_other));
+    }
     /// A step is done. The answer is whether it was the last one of a list.
     pub fn done(&mut self, method: Method) -> bool {
         for list in &mut self.lists {

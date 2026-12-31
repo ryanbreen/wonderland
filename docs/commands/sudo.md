@@ -9,7 +9,7 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 19 of its [34 test
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Modules of PAM other than [our own](pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian). [Limits](#limits) has more.
+> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in. [Limits](#limits) has more.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -181,7 +181,7 @@ The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER descr
 
 sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
 
-The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too. They do not change what is said above: HOME, LOGNAME, MAIL, SHELL, USER, and the six names with `SUDO_` stay as they are, and so do the PATH of `secure_path` and the variables that the caller may keep. A module's value counts for more than that of `env_file`, and than that of a `VAR=VALUE` word.
+The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too. They do not change what is said above: HOME, LOGNAME, MAIL, SHELL, USER, and the six names with `SUDO_` stay as they are, and so do the PATH of `secure_path` and the variables that the caller may keep. A module's value counts for more than that of `env_file`, and than that of a `VAR=VALUE` word. Of what they add, sudo leaves out the names of `env_delete`, and values that `env_check` does not let through.
 
 - **`COLUMNS`**\
   The width for `-l` where there is no terminal.
