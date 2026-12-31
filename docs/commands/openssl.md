@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [855 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 855 of its [856 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -1673,7 +1673,7 @@ What `-reqout` and `-rspout` write can be sent again with `-reqin`, or read agai
   How many seconds one answer can take.
 
 - **`-total_timeout NUMBER`**\
-  How many seconds all answers can take.
+  How many seconds all answers can take. A server can ask to be asked again later, and at least a second goes by between two such questions.
 
 - **`-trusted FILES`**\
   Authorities for the signatures of the server.
@@ -1694,7 +1694,7 @@ What `-reqout` and `-rspout` write can be sent again with `-reqin`, or read agai
   Believe refusals that nothing protects.
 
 - **`-no_cache_extracerts`**\
-  Do not keep the certificates of a message for the next one.
+  Do not keep the certificates of a message for the next one. Those of a message whose protection is wrong are never kept, and no more than 1 MiB of them in all.
 
 - **`-srvcertout FILE`**\
   Write the certificate of the server to this file.
@@ -3596,7 +3596,7 @@ It looks at its options, and then fails with a message.
 
 Keep the file of the names that may log in by a password over TLS (RFC 5054). It has a number for each password, and no password.
 
-The file has a line for each name, with a verifier in the place of the password (RFC 5054). Who has the file can try passwords against it, so what it replaces and its copy are never readable by everybody. It has to be there, and an empty one will do. A name that is deleted stays in it with the mark R, and counts again after `-add`.
+The file has a line for each name, with a verifier in the place of the password (RFC 5054). Who has the file can try passwords against it, so what it replaces and its copy are never readable by everybody. It has to be there, and an empty one will do. A name that is deleted stays in it with the mark R, and counts again after `-add`. A name with the end of a line or with a backslash at its end is refused, and so is a note with the end of a line, as the file could not be read again.
 
 The new file goes in with a new name, and the old one stays beside it with `.old` at its end. One run at a time changes it. Without `-srpvfile`, the settings name the file, as srpvfile in the section that `default_srp` in the section srp names. A password has 4 to 1023 characters.
 
@@ -3610,7 +3610,7 @@ The new file goes in with a new name, and the old one stays beside it with `.old
   Let names count no more.
 
 - **`-list`**\
-  Show the names.
+  Show the names, each with its whole line of the file. The second and the third field are the verifier and its salt, with which anyone can try passwords for that name as fast as a computer can. Keep what this shows as you keep the file.
 
 - **`-srpvfile FILE`**\
   The file of the names.
@@ -3914,6 +3914,7 @@ What is not here is refused with a line that says so, and never passed over.
 - `list` has no `-encoders`, `-decoders`, `-options`, and `-verbose`.
 - `cmp` shows no certificate in full, whatever `-verbosity` says, and a setting that has no meaning here is refused.
 - Nothing can be loaded, so `engine` shows nothing but its own name, `fipsinstall` only checks the code of a file, and `skeyutl` makes no key.
+- TLS takes a key for RSA-PSS alone only if its limits allow the same digest for the text and for the mask, and a salt as long as that digest (RFC 8446, section 4.2.3). Whoever tells `genpkey` `rsa_pss_keygen_md` without `rsa_pss_keygen_mgf1_md` gets SHA-1 for the mask, and so no key for TLS. The original uses such a key in TLS, outside of the standard.
 - There are no other curves, such as secp256k1. TLS signs nothing with a key for SM2, and no authority with one counts for it. A certificate and a list of revoked ones are signed without an identifier, unless `-sigopt` names one, and a check of such a signature finds it wrong.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3 (which is for SM2 alone), BLAKE2, and the short forms of SHA-512.
 - `cms` and `smime` encrypt for RSA and EC certificates, and no others. A key for SM2, Ed25519, Ed448, or ML-DSA signs with `cms` alone. All but that for SM2 need `-md` and attributes for it. They hold a message in memory, which can have 2 GiB.

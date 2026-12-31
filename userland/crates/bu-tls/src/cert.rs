@@ -122,13 +122,10 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
     })
 }
 /// What a scheme with this hash means for a key for RSASSA-PSS alone. The scheme has one hash for
-/// all, and the salt is as long, but a key that names a digest for the mask makes it with that one.
+/// the text and the mask, and a salt as long as that (RFC 8446 section 4.2.3). A key whose limits
+/// forbid one of the three does not go with it.
 fn limited(hash: usize, only: Option<Terms>) -> Option<Terms> {
     let own = Terms::usual(hash);
-    let own = only.map_or(own, |only| Terms {
-        mask: only.mask,
-        ..own
-    });
     only.is_none_or(|only| only.allow(own)).then_some(own)
 }
 /// The modulus and the exponent of a server's RSA key that can encrypt. An

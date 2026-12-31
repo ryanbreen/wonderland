@@ -80,7 +80,8 @@ const NAME: usize = 3;
 const GROUP: usize = 4;
 const NOTE: usize = 5;
 
-/// The lines of the file. A backslash goes ahead of a tab in a field.
+/// The lines of the file. A backslash goes ahead of a tab in a field, and so no field can end with
+/// one, but for the last.
 fn parse(raw: &[u8]) -> Option<Vec<Entry>> {
     let mut out = Vec::new();
     for line in raw.split(|b| *b == b'\n') {
@@ -88,12 +89,11 @@ fn parse(raw: &[u8]) -> Option<Vec<Entry>> {
             continue;
         }
         let mut fields = vec![Vec::new()];
-        for (at, byte) in line.iter().enumerate() {
+        for byte in line {
             let own = fields.last_mut()?;
             match byte {
                 b'\t' if own.last() == Some(&b'\\') => own[..].last_mut().map(|b| *b = b'\t')?,
                 b'\t' => fields.push(Vec::new()),
-                b'\r' if at + 1 == line.len() => {}
                 own_byte => own.push(*own_byte),
             }
         }
@@ -118,6 +118,10 @@ fn text(all: &[Entry]) -> Vec<u8> {
         out.push(b'\n');
     }
     out
+}
+/// Whether a line with these comes back from the file as it is.
+fn holds(own: &Entry) -> bool {
+    parse(&text(std::slice::from_ref(own))).is_some_and(|all| all == [own.clone()])
 }
 
 fn shown(name: &[u8]) -> String {
@@ -180,9 +184,7 @@ impl Work<'_> {
             bu_sys::eprintln!("user \"{told}\" reactivated.");
             return Ok(());
         }
-        if name.iter().any(|b| matches!(b, b'\n' | 0)) {
-            return fail(format!("A name cannot have the end of a line: \"{told}\""));
-        }
+        let note = self.note(name)?.unwrap_or_default();
         let stuck = |own: super::Fault| {
             let end =
                 format!("Cannot create srp verifier for user \"{told}\", operation abandoned .");
@@ -190,15 +192,34 @@ impl Work<'_> {
         };
         let own = password(self.passwords[1].as_ref(), &told, true).map_err(stuck)?;
         let [verifier, salt, group] = self.verified(name, &own).map_err(stuck)?;
-        let note = self.note().unwrap_or_default();
         self.all
             .push([b"V".to_vec(), verifier, salt, name.to_vec(), group, note]);
         Ok(())
     }
-    fn note(&self) -> Option<Vec<u8>> {
-        self.own
+    /// The note for a name, if there is one. The file has to hold both.
+    fn note(&self, name: &[u8]) -> Result<Option<Vec<u8>>> {
+        let note = self
+            .own
             .value("userinfo")
-            .map(|own| own.as_bytes().to_vec())
+            .map(|own| own.as_bytes().to_vec());
+        let held = |note: &[u8]| {
+            let mut own = Entry::default();
+            (own[NAME], own[NOTE]) = (name.to_vec(), note.to_vec());
+            own[KIND] = b"V".to_vec();
+            holds(&own)
+        };
+        let told = shown(name);
+        if !held(b"") {
+            return fail(format!(
+                "A name cannot have the end of a line, or a backslash at its end: \"{told}\""
+            ));
+        }
+        if !note.as_deref().is_none_or(held) {
+            return fail(format!(
+                "A note cannot have the end of a line: user \"{told}\", operation abandoned."
+            ));
+        }
+        Ok(note)
     }
     fn modify(&mut self, name: &[u8]) -> Result<()> {
         let told = shown(name);
@@ -207,6 +228,7 @@ impl Work<'_> {
                 "user \"{told}\" does not exist, operation ignored."
             ));
         };
+        let note = self.note(name)?;
         let old = password(self.passwords[0].as_ref(), &told, false);
         let right = old.is_ok_and(|old| self.is_right(at, &old));
         if !right {
@@ -221,7 +243,6 @@ impl Work<'_> {
         };
         let own = password(self.passwords[1].as_ref(), &told, true).map_err(stuck)?;
         let [verifier, salt, group] = self.verified(name, &own).map_err(stuck)?;
-        let note = self.note();
         let own = &mut self.all[at];
         own[KIND] = b"V".to_vec();
         own[VERIFIER] = verifier;
@@ -421,4 +442,27 @@ fn lines_and_their_numbers() {
             assert_eq!(parse(&text(&own)), Some(own));
         }
     });
+}
+
+/// Whatever the file takes comes back as it was, next to other lines too, and it takes all but the
+/// end of a line and a backslash at the end of a name.
+#[test]
+fn fields_there_and_back() {
+    let mut random = bu_damage::Random(7);
+    let mut held = Vec::new();
+    for _ in 0..20_000 {
+        let mut own = Entry::default();
+        own[KIND] = b"V".to_vec();
+        for at in [NAME, NOTE] {
+            let size = random.below(5);
+            own[at] = (0..size).map(|_| b"\\\t\n\r#V"[random.below(6)]).collect();
+        }
+        let ends = own.iter().any(|field| field.contains(&b'\n'));
+        assert_eq!(holds(&own), !ends && !own[NAME].ends_with(b"\\"), "{own:?}");
+        if holds(&own) {
+            held.push(own);
+        }
+    }
+    assert!(held.len() > 5000);
+    assert_eq!(parse(&text(&held)), Some(held));
 }

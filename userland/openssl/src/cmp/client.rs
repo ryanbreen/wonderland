@@ -39,6 +39,9 @@ fn stuck<T>(text: impl Into<String>) -> Step<T> {
 pub const LARGEST: usize = 1 << 24;
 /// A server that wants to be asked again later than this will not be.
 const LONGEST: u64 = 1 << 31;
+/// The least time between two questions whether there is more. A server that never lets a client
+/// wait would keep both busy.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// The number of a request, which is the only one of its message.
 const FIRST: &[u8] = &[0];
@@ -69,6 +72,8 @@ struct Transaction<'a> {
     nonce: Option<Vec<u8>>,
     end: Option<Instant>,
     each: Option<Duration>,
+    /// When the next question may go out whether there is more.
+    next: Option<Instant>,
     /// The certificates of authorities that came along, and all of the last answer.
     authorities: Vec<Vec<u8>>,
     extra: Vec<Vec<u8>>,
@@ -158,6 +163,7 @@ fn once(own: &Args, plan: &Plan, road: &mut Road) -> Result<()> {
         nonce: None,
         end: total.and_then(|own| Instant::now().checked_add(own)),
         each: seconds(own, "msg_timeout"),
+        next: None,
         authorities: Vec::new(),
         extra: Vec::new(),
     };
@@ -478,6 +484,14 @@ impl Transaction<'_> {
     /// Ask whether there is more by now, until there is.
     fn poll(&mut self, id: &[u8]) -> Step<Message> {
         loop {
+            if let Some(next) = self.next {
+                if self.end.is_some_and(|end| next >= end) {
+                    return stuck("total timeout");
+                }
+                thread::sleep(next.saturating_duration_since(Instant::now()));
+            }
+            // This holds for an answer of any kind, which can ask to wait too.
+            self.next = Instant::now().checked_add(PAUSE);
             let answer = self.ask(Kind::POLL, cmp::poll(id, None))?;
             if answer.kind != Kind::POLLED {
                 return Ok(answer);
@@ -494,16 +508,8 @@ impl Transaction<'_> {
             self.talk().info(&format!(
                 "received polling response; checkAfter = {after} seconds"
             ));
-            // One that never lets a client wait would keep both busy.
-            let wait = Duration::from_secs(after.max(1));
-            let late = Instant::now().checked_add(wait);
-            if self
-                .end
-                .is_some_and(|end| late.is_none_or(|own| own >= end))
-            {
-                return stuck("total timeout");
-            }
-            thread::sleep(wait);
+            let wait = Duration::from_secs(after).max(PAUSE);
+            self.next = Instant::now().checked_add(wait);
         }
     }
 

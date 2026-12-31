@@ -25,6 +25,9 @@ const ROUNDS: u32 = 500;
 const MOST_ROUNDS: u32 = 100_000;
 /// A nonce, a salt, and the identifier of a transaction each have so many bytes.
 const RANDOM: usize = 16;
+/// So many certificates of messages, and so many bytes of them, are kept for later ones.
+const KEPT: usize = 1 << 10;
+pub const ROOM: usize = 1 << 20;
 
 /// A code over a text with a key, by the digest inside of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,11 +239,14 @@ impl Party {
         };
         self.talk.debug("validating CMP message");
         let found = self.look(own);
-        if self.keeps {
+        // A stranger's message leaves nothing here, and whoever sends many does not fill the memory.
+        if self.keeps && found.is_ok() {
             let mut known = self.known.borrow_mut();
+            let mut size: usize = known.iter().map(Vec::len).sum();
             for more in &own.extra {
-                // Someone who sends many messages does not fill the memory.
-                if known.len() < 1 << 10 && !known.contains(more) {
+                let fits = known.len() < KEPT && size + more.len() <= ROOM;
+                if fits && !known.contains(more) {
+                    size += more.len();
                     known.push(more.clone());
                 }
             }

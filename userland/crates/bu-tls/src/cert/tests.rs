@@ -666,3 +666,26 @@ fn questions_to_a_responder() {
     assert_eq!(read(&forged, true).0, Status::Unsigned);
     assert_eq!(read(&forged, false), (Status::Good, Some(true)));
 }
+
+/// A scheme for keys for RSASSA-PSS alone fixes the digest, that of the mask, and the salt, so a key
+/// with other limits has none (RFC 8446 section 4.2.3).
+#[test]
+fn schemes_of_limited_keys() {
+    let schemes = |only: Option<Terms>| -> Vec<u16> {
+        let key = Key::Pss(&[1; 256], &[1, 0, 1], only);
+        let all = [true, false].map(|modern| {
+            let fits = |scheme: &u16| fitting(*scheme, &key, modern).is_some();
+            (0..=u16::MAX).filter(fits).collect::<Vec<_>>()
+        });
+        assert_eq!(all[0], all[1]);
+        all[0].clone()
+    };
+    let usual = Terms::usual(256);
+    assert_eq!(schemes(None), [0x809, 0x80a, 0x80b]);
+    assert_eq!(schemes(Some(usual)), [0x809]);
+    assert_eq!(schemes(Some(Terms { salt: 20, ..usual })), [0x809]);
+    assert_eq!(schemes(Some(Terms { salt: 33, ..usual })), []);
+    assert_eq!(schemes(Some(Terms { mask: 160, ..usual })), []);
+    assert_eq!(schemes(Some(Terms { mask: 384, ..usual })), []);
+    assert_eq!(schemes(Some(Terms::LEFT_OUT)), []);
+}

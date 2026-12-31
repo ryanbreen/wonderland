@@ -2,14 +2,19 @@
 //! much memory.
 use super::{
     client,
-    guard::Way,
+    guard::{Way, ROOM},
     message::{self as cmp, Kind, Message},
     mock::Mock,
     Talk, TABLES,
 };
 use crate::args::{Args, Asked, Rest};
-use bu_cipher::{pem, private::Private};
+use bu_cipher::{
+    der::{sequence, value, Der},
+    pem,
+    private::Private,
+};
 use bu_damage::run;
+use bu_sys::measure;
 use bu_tls::x509::View;
 use std::{ffi::OsString, fs};
 
@@ -109,6 +114,42 @@ fn damaged_requests() {
             assert!(Message::read(&answer).is_some());
         }
     });
+}
+/// A stranger's certificates are not kept, however many come, and those of someone who knows the
+/// password have a limit for all of them together.
+#[test]
+fn certificates_of_strangers() {
+    let words = ["-srv_ref", "7", "-srv_secret", "pass:abcd"];
+    let mut mock = server("strangers", &words, &[("-rsp_cert", "new.pem")]);
+    let first = Message::read(&files(&["ir.der"])[0]).unwrap();
+    let certificate = pem::blocks(&files(&["new.pem"])[0]).remove(0).1.unwrap();
+    let request = |mock: &Mock, count: u32, right: bool| {
+        let mut own = Message::read(&first.der()).unwrap();
+        mock.party.protect(&mut own, Way::Password).unwrap();
+        // The signature of each is another one, and a large one.
+        let mut parts = Der::sequence(&certificate).unwrap();
+        let [info, algorithm] = [(); 2].map(|()| parts.element(48).unwrap().0);
+        let more = [&[0], &count.to_be_bytes()[..], &[0; 5000]].concat();
+        own.extra = vec![sequence(&[info, algorithm, &value(3, &more)])];
+        if !right {
+            own.protection.as_mut().unwrap()[0] ^= 1;
+        }
+        own.der()
+    };
+    let kind = |raw: Option<Vec<u8>>| Message::read(&raw.unwrap()).unwrap().kind;
+    let kept = |mock: &Mock| -> usize { mock.party.known.borrow().iter().map(Vec::len).sum() };
+    measure::reset();
+    for count in 0..2000 {
+        let raw = request(&mock, count, false);
+        assert_eq!(kind(mock.answer_raw(&raw)), Kind::ERROR);
+        assert_eq!(kept(&mock), 0);
+    }
+    assert!(measure::most() < 1 << 17, "{} bytes", measure::most());
+    for count in 0..2000 {
+        let raw = request(&mock, count, true);
+        assert_eq!(kind(mock.answer_raw(&raw)), Kind::IR.answer());
+    }
+    assert!((ROOM / 2..=ROOM).contains(&kept(&mock)));
 }
 /// What a server made for a client, locked and signed.
 #[test]
