@@ -321,8 +321,8 @@ Some of these commands are big programs in their own right:
 - **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
   keeps the keys for it, in the same files as Debian's, or in a smart card for OpenPGP. It gets the
   keys of others from key servers and from their mail domains. **`gpg-agent`** remembers passphrases
-  for a while, in memory that is never swapped, speaks with the card, and holds keys for `ssh` too. It works with Debian's `gpg`, and ours with Debian's
-  agent. **`gpgv`** checks signatures alone.
+  for a while, in memory that is never swapped, speaks with the card, and holds keys for `ssh` too.
+  It works with Debian's `gpg`, and ours with Debian's agent. **`gpgv`** checks signatures alone.
 - **`tcpdump`** shows, filters, and saves the packets of a network, from DNS and TCP to the
   protocols of routers, and opens ESP with its keys. **`strace`** shows the system calls of a
   program, which it can also make fail.

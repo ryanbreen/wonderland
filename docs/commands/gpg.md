@@ -4,7 +4,7 @@
 
 Encrypt, sign, and check files with OpenPGP keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 427 of its [532 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 448 of its [532 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
