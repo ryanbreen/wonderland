@@ -334,7 +334,7 @@ refused-search-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b1545
 refused-refresh-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 refused-locate-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 refused-send-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-card-status-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: one line of the original more says that no agent runs	gpg 2.4.7-21+deb13u1+b5
+card-status-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 quick-add-adsk-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 word-open	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 word-open-ocb	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5

@@ -335,7 +335,7 @@
 {"id": "refused-refresh-keys", "argv": ["--status-fd", "1", "--disable-dirmngr", "--refresh-keys"], "source": "gnu", "fixture": "settings", "env": {"GNUPGHOME": "h"}},
 {"id": "refused-locate-keys", "argv": ["--status-fd", "1", "--disable-dirmngr", "--locate-keys", "rosa@example.org"], "source": "gnu", "fixture": "settings", "env": {"GNUPGHOME": "h"}},
 {"id": "refused-send-keys", "argv": ["--status-fd", "1", "--disable-dirmngr", "--send-keys", "1069F331"], "source": "gnu", "fixture": "settings", "env": {"GNUPGHOME": "h"}},
-{"id": "card-status-none", "argv": ["--status-fd", "1", "--log-file", "/dev/null", "--no-autostart", "--card-status"], "source": "manual", "fixture": "vouch", "env": {"GNUPGHOME": "v"}},
+{"id": "card-status-none", "argv": ["--status-fd", "1", "--no-autostart", "--card-status"], "source": "gnu", "fixture": "vouch", "env": {"GNUPGHOME": "v"}},
 {"id": "quick-add-adsk-none", "argv": ["--status-fd", "1", "--quick-add-adsk", "rosa@", "edda@"], "source": "gnu", "fixture": "settings", "env": {"GNUPGHOME": "h"}},
 {"id": "word-open", "argv": ["--status-fd", "1", "--batch", "--pinentry-mode", "loopback", "--passphrase", "horse", "-d", "word.gpg"], "source": "gnu", "fixture": "words", "env": {"GNUPGHOME": "h"}},
 {"id": "word-open-ocb", "argv": ["--status-fd", "1", "--batch", "--pinentry-mode", "loopback", "--passphrase", "horse", "-d", "word-ocb.gpg"], "source": "gnu", "fixture": "words", "env": {"GNUPGHOME": "h"}},

@@ -193,7 +193,10 @@ impl Gpg {
                 Ok(own)
             }
             Err(e) => {
-                self.con.status("CARDCTRL 4");
+                // Without an agent nobody has looked for a card.
+                if e.code != self.no_card().code {
+                    self.con.status("CARDCTRL 4");
+                }
                 Err(e)
             }
         }

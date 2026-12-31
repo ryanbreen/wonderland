@@ -124,6 +124,7 @@ impl Link {
             State::New => {}
         }
         let (con, set) = (&self.desk.con, &self.desk.set.agent);
+        let is_needed = starts;
         let starts = starts && !set.no_start;
         let tell = |own: Step<'_>| match own {
             Step::Starts(own) => {
@@ -153,6 +154,9 @@ impl Link {
                         let why = e.text();
                         con.log(format_args!("can't connect to the gpg-agent: {why}"));
                     }
+                } else if is_needed {
+                    self.state.replace(State::Gone);
+                    con.log(format_args!("no gpg-agent running in this session"));
                 }
                 false
             }
