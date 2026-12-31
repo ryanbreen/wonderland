@@ -373,8 +373,9 @@ impl Server {
 
     fn client_resized(&mut self, id: u32, size: (u32, u32), pixels: (u32, u32)) {
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let before = (client.width, client.height);
+        let (before, cell) = ((client.width, client.height), client.cell);
         client.set_size(size, pixels);
+        if client.cell != cell { self.sizes_due = true; }
         log!("client {id} has {} columns and {} rows", client.width, client.height);
         client.dirty = true;
         if before == (client.width, client.height) && client.screen.is_some() { return; }

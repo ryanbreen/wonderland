@@ -68,6 +68,9 @@ pub struct Rare {
     pub continues: bool,
     /// The number of a link, for `TermEmu::link`, or 0.
     pub link: u32,
+    /// The number of a picture that lies here, or 0, and which of its rows.
+    pub picture: u32,
+    pub piece: u16,
 }
 
 /// What a program asked for that is its multiplexer's to do.
@@ -97,6 +100,16 @@ pub enum Notice {
     Command(Vec<u8>),
     /// Another size of the window in columns and rows (XTWINOPS 8, DECCOLM).
     Resize(usize, usize),
+}
+
+/// A row of a picture that is on the screen: where it begins, and how many columns it has.
+pub struct Strip<'a> {
+    pub number: u32,
+    pub picture: &'a Arc<Picture>,
+    pub piece: usize,
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
 }
 
 /// The main screen, which is also there behind the alternate one.
@@ -130,7 +143,17 @@ pub(super) struct Pane {
     pub is_screen: bool,
     /// Erased places have the usual background, and not that of the pen.
     pub erases_plain: bool,
+    /// The pictures on both screens, the oldest first, and how many there were.
+    pictures: Vec<(u32, Arc<Picture>)>,
+    picture_count: u32,
+    /// The size of a cell in pixels.
+    pub cell: (usize, usize),
 }
+
+/// A VT340 with 80 columns has cells of 10 by 20, but most fonts have more pixels now.
+const CELL: (usize, usize) = (16, 32);
+/// So many bytes of pictures a pane has at once.
+const PICTURES: usize = 1 << 26;
 
 /// Rows of a screen, each as far as something is in it.
 #[derive(Default)]
@@ -164,7 +187,7 @@ impl Pane {
         Self {
             left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: VecDeque::new(), links_gone: 0,
             link_bytes: 0, link_places: BTreeMap::new(),
-            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false,
+            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false, pictures: Vec::new(), picture_count: 0, cell: CELL,
         }
     }
 
@@ -301,6 +324,7 @@ impl TermEmu {
     /// A row of the screen.
     pub fn row(&self, y: usize) -> &[Cell] { &self.cells[y * self.cols..(y + 1) * self.cols] }
 
+    pub fn cell_size(&self) -> (usize, usize) { self.pane.as_ref().map_or(CELL, |pane| pane.cell) }
     pub fn insert_mode(&self) -> bool { self.insert }
     pub fn origin_mode(&self) -> bool { self.origin }
     pub fn autowrap(&self) -> bool { self.autowrap }
@@ -406,6 +430,62 @@ impl TermEmu {
         self.cells[end].more = self.rare_place(rare);
     }
 
+    /// DA: that of the usual terminal, and for a pane the number for sixels too.
+    pub(super) fn attributes(&self) -> &'static str { if self.pane.is_some() && !self.is_screen() { "\x1b[?1;2;4c" } else { ATTRIBUTES } }
+
+    /// The size of a cell in pixels, for programs that ask, and for the next pictures.
+    pub fn set_cell_size(&mut self, cell: (usize, usize)) { if let Some(pane) = &mut self.pane { pane.cell = cell; } }
+
+    /// Whether a picture may be on the screen.
+    pub fn has_pictures(&self) -> bool { self.pane.as_ref().is_some_and(|pane| !pane.pictures.is_empty()) }
+
+    /// Let the pictures go that are on no screen any more.
+    pub fn forget_pictures(&mut self) {
+        let Some(pane) = self.pane.as_mut().filter(|pane| !pane.pictures.is_empty()) else { return };
+        let cells = self.main_screen.iter().flat_map(|main| main.cells.iter()).chain(self.cells.iter());
+        let seen: alloc::collections::BTreeSet<u32> = cells.filter(|cell| cell.more != 0).map(|cell| pane.rares[usize::from(cell.more)].picture).collect();
+        pane.pictures.retain(|(number, _)| seen.contains(number));
+    }
+
+    /// The rows of pictures that are whole. One that something was written over, or that was cut, is not among them.
+    pub fn strips(&self) -> Vec<Strip<'_>> {
+        let Some(pane) = self.pane.as_ref().filter(|pane| !pane.pictures.is_empty()) else { return Vec::new() };
+        let mut all = Vec::new();
+        for (y, row) in self.cells.chunks_exact(self.cols).enumerate() {
+            let mut x = 0;
+            for run in row.chunk_by(|a, b| a.more == b.more) {
+                let rare = pane.rares[usize::from(run[0].more)];
+                let picture = pane.pictures.iter().find(|(number, picture)| *number == rare.picture && picture.cells.0 == run.len());
+                if let Some((number, picture)) = picture { all.push(Strip { number: *number, picture, piece: rare.piece.into(), x, y, w: run.len() }); }
+                x += run.len();
+            }
+        }
+        all
+    }
+
+    /// Put a picture where the cursor is, row by row, as text would come. The cursor goes to the row after it.
+    fn put_picture(&mut self, string: &[u8]) {
+        let Some(cell) = self.pane.as_ref().map(|pane| pane.cell) else { return };
+        let Some(picture) = Picture::new(string, (self.cols - self.cursor_x, self.rows - 1), cell) else { return };
+        self.forget_pictures();
+        let Some(pane) = &mut self.pane else { return };
+        pane.picture_count = pane.picture_count.wrapping_add(1).max(1);
+        let (number, (w, rows)) = (pane.picture_count, picture.cells);
+        pane.pictures.push((number, Arc::new(picture)));
+        let mut bytes: usize = pane.pictures.iter().map(|(_, picture)| picture.bytes()).sum();
+        while bytes > PICTURES { bytes -= pane.pictures.remove(0).1.bytes(); }
+        let x = self.cursor_x;
+        for piece in 0..rows {
+            let more = self.rare_place(Rare { picture: number, piece: piece as u16, ..Rare::default() });
+            let row = self.cursor_y * self.cols;
+            self.cut_wide(row + x);
+            self.cut_wide(row + x + w);
+            self.cells[row + x..row + x + w].fill(Cell { more, ..erased(Ink::Default) });
+            self.index(false);
+        }
+        self.cursor_x = self.first_column();
+    }
+
     /// Take the links from all text on the screens, and forget where they lead.
     pub fn forget_links(&mut self) {
         let Some(pane) = &mut self.pane else { return };
@@ -449,12 +529,19 @@ impl TermEmu {
             }
             // DECRQM.
             (_, b'$', b'p') => {}
+            // XTSMGRAPHICS: how many registers of color there are, and how big a picture can be.
+            (b'?', 0, b'S') => match parameters {
+                [1, 1 | 4, ..] => self.reply("\x1b[?1;0;1024S"),
+                [2, 1 | 4, ..] => self.reply(&format!("\x1b[?2;0;{};{}S", self.cols * self.cell_size().0, self.rows * self.cell_size().1)),
+                [item @ (1 | 2), ..] => self.reply(&format!("\x1b[?{item};3;0S")),
+                _ => {}
+            },
             (0, 0, b't') => {
-                // A cell counts as 16 by 32 pixels, for programs that ask.
                 let (rows, cols) = (self.rows, self.cols);
+                let (w, h) = self.cell_size();
                 match parameters {
-                    [size @ (14 | 15)] => self.reply(&format!("\x1b[{};{};{}t", size - 10, rows * 32, cols * 16)),
-                    [16] => self.reply("\x1b[6;32;16t"),
+                    [size @ (14 | 15)] => self.reply(&format!("\x1b[{};{};{}t", size - 10, rows * h, cols * w)),
+                    [16] => self.reply(&format!("\x1b[6;{h};{w}t")),
                     [19] => self.reply(&format!("\x1b[9;{rows};{cols}t")),
                     [23, ..] => {
                         if let Some(title) = self.titles.pop() {
@@ -475,7 +562,7 @@ impl TermEmu {
         match (first, string) {
             (b'k', name) => self.notify(Notice::Name(name.to_vec())),
             (b'P', outside) => {
-                if let Some(outside) = outside.strip_prefix(b"tmux;") { self.notify(Notice::Outside(outside.to_vec())); }
+                if let Some(outside) = outside.strip_prefix(b"tmux;") { self.notify(Notice::Outside(outside.to_vec())); } else { self.put_picture(outside); }
             }
             (b']', [b'0' | b'2', b';', title @ ..]) => {
                 self.title = String::from_utf8_lossy(title).into_owned();

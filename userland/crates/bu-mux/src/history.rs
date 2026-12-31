@@ -423,7 +423,7 @@ fn cell_of(vt: &mut TermEmu, glyph: &Glyph) -> Cell {
         blinks: has(cell::BLINK),
         inverse: has(cell::REVERSE),
         underline: look.attrs & cell::LINES != 0,
-        rare: Rare { marks, line_ink: look.line.ink(), line, overline: has(cell::OVERLINE), hidden: has(cell::HIDDEN), continues: false, link: look.link },
+        rare: Rare { marks, line_ink: look.line.ink(), line, overline: has(cell::OVERLINE), hidden: has(cell::HIDDEN), continues: false, link: look.link, ..Rare::default() },
     })
 }
 

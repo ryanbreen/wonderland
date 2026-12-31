@@ -49,7 +49,7 @@ impl Server {
         let (w, h) = (size.0.max(1), size.1.max(1));
         self.windows.insert(id, Window {
             id, name: String::new(), panes: Vec::new(), active: 0, last: Vec::new(), layout: layout::Cell::pane(0, w, h), unzoomed: None, old_layout: None,
-            preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
+            preset: None, options: Default::default(), w, h, cell: self.cell_of(id), manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         self.next[1] += 1;
         let names = self.names(id);
@@ -109,7 +109,7 @@ impl Server {
         self.next[1] += 1;
         self.windows.insert(id, Window {
             id, name: crate::text::clean(name), panes: vec![pane], active: pane, last: Vec::new(), layout: layout::Cell::pane(pane, w, h), unzoomed: None,
-            old_layout: None, preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
+            old_layout: None, preset: None, options: Default::default(), w, h, cell: self.cell_of(id), manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         if let Some(pane) = self.panes.get_mut(&pane) { pane.window = id; }
         self.fit(id);
@@ -475,7 +475,21 @@ impl Server {
         let all: Vec<u32> = self.windows.keys().copied().filter(|&id| self.is_shown(id)).collect();
         for id in all {
             if let Some((w, h)) = self.wanted_size(id, None) { self.resize_window(id, w, h); }
+            let cell = self.cell_of(id);
+            let Some(window) = self.windows.get_mut(&id).filter(|window| window.cell != cell) else { continue };
+            window.cell = cell;
+            for pane in self.panes.values_mut().filter(|pane| pane.window == id) {
+                pane.vt.set_cell_size(cell);
+                pane.resize_due = true;
+            }
         }
+    }
+
+    /// The size of a cell in pixels as the client has it that was used last, of those that show a window, or else of all.
+    pub fn cell_of(&self, window: u32) -> (usize, usize) {
+        let shows = |client: &Client| client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) == Some(window);
+        let all = self.clients.values().filter_map(|client| Some((client, client.pixels()?)));
+        all.max_by_key(|(client, _)| (shows(client), client.used)).map_or(crate::panes::HOST_CELL, |(_, cell)| cell)
     }
 
     /// The size for a window, by its own policy or another one. No client in control mode whose size counts gets more than

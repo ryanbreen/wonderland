@@ -7420,6 +7420,104 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "sixel",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        ". ./pictures"
+      ],
+      "source": "gnu",
+      "fixture": "pictures",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "wait": "below",
+          "row": 5,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "20",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "two",
+          "row": 6,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "SIXEL IMAGE (20x2)",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "^[[?1;2;4c",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

@@ -216,6 +216,9 @@ impl Overlay {
                     }
                     screen.put(popup.frame.x + edge, popup.frame.y + edge + y, popup.frame.x + popup.frame.w - edge, &glyphs);
                 }
+                let inside = (popup.frame.w.saturating_sub(edge * 2), popup.frame.h.saturating_sub(edge * 2));
+                let place = |x: usize, y: usize, w: usize| (x + w <= inside.0 && y < inside.1).then_some((popup.frame.x + edge + x, popup.frame.y + edge + y));
+                if let Some(client) = context.client { server.put_pictures(screen, pane, client, &place); }
                 let (x, y) = pane.vt.cursor();
                 screen.cursor = pane.vt.cursor_visible().then_some((popup.frame.x + edge + x.min(w - 1), popup.frame.y + edge + y));
                 screen.shape = pane.vt.cursor_shape();

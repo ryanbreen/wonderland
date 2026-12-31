@@ -791,6 +791,11 @@ paste. What the outer terminal cannot do is left out or put in another way, such
 that says nothing about 24\-bit color shows them with the 256.
 .PP
 What scrolls off the top goes to the history of the pane. It is wrapped again when the pane gets another width.
+.PP
+A program can show a picture as sixels. It lies on the cells where it was drawn, scrolls with them, and is cut to the pane; of a
+picture that is higher than the pane, the end is shown. What is written over it hides those rows of the picture that it touches. The history,
+copy mode, and a pane that got another size do not have it. A client whose terminal says that it has sixels, or whose
+terminal\-features have sixel, draws the picture in the size of its own cells. Others show SIXEL IMAGE with the columns and rows that it takes.
 .SH FILES
 .TP
 .B /etc/tmux.conf, ~/.tmux.conf, ~/.config/tmux/tmux.conf
@@ -881,8 +886,6 @@ and not with its number.
 The option xterm\-keys and the flag \-q are taken and do nothing, as in the original. The features margins and rectfill
 say what this tmux has no use for.
 .SH LIMITS
-Pictures as sixels are not shown.
-.PP
 A user with \-r at server\-access can do less than in the original. The commands are attach\-session, detach\-client,
 switch\-client, and list\-clients, for the client of that user alone, in control mode too. They cannot move the current window
 or pane of the owner, have no use for the mouse in menus and popups, and get no variables of the environment, options, buffers, or
