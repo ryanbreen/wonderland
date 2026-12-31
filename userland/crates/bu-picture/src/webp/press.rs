@@ -6,7 +6,7 @@ use super::{
     },
     tables::{AC, MODES, TOKENS, UPDATES},
 };
-use crate::Picture;
+use crate::{field, Picture, Result, ENDS};
 
 /// The encoder of section 7.
 struct Bits {
@@ -164,6 +164,11 @@ struct Large {
     /// The means, if one mode is for all, the sixteen of the luma, and the eight of the chroma.
     squares: Vec<Square>,
 }
+impl Large {
+    fn is_empty(&self) -> bool {
+        self.squares.iter().all(|own| own.end == own.first)
+    }
+}
 
 /// The planes of the picture, with their last pixels repeated up to whole squares.
 fn planes(picture: &Picture, across: usize, down: usize) -> [Plane; 3] {
@@ -245,6 +250,8 @@ struct Writer {
     steps: Steps,
     /// How much of an error is worth a bit.
     worth: f32,
+    /// Whether the small squares of a large one may have modes of their own.
+    has_small: bool,
 }
 impl Writer {
     /// The mode that leaves the least of a square.
@@ -316,7 +323,7 @@ impl Writer {
         };
         let cost = far + self.worth * bits;
         // Where hardly anything is left, more modes do not pay.
-        if cost > self.worth * 20.0 {
+        if self.has_small && cost > self.worth * 20.0 {
             let saved = save(&self.own[0], start);
             if let Some((small, squares)) = self.small(start, above, left, cost) {
                 (out.mode, out.small, out.squares) = (Mode::Small, small, squares);
@@ -452,14 +459,10 @@ fn small_mode_bits(likely: &[u8; 9], mode: u8) -> f32 {
 /// What goes into the second partition: a branch of a token by the place of its probability, or
 /// one whose probability is fixed, and whether the bit is set.
 const FIXED: u16 = 0x8000;
-#[derive(Default)]
-struct Branches {
-    list: Vec<u16>,
-}
-impl Branches {
+struct Branches<F>(F);
+impl<F: FnMut(u16)> Branches<F> {
     fn fixed(&mut self, likely: u8, is_set: bool) {
-        self.list
-            .push(FIXED | u16::from(likely) << 1 | u16::from(is_set));
+        self.0(FIXED | u16::from(likely) << 1 | u16::from(is_set));
     }
     /// The tokens of a small square: section 13.
     fn square(&mut self, own: &Square, context: usize) {
@@ -469,24 +472,24 @@ impl Branches {
             ((own.kind * 8 + band) * 3 + context) * 11
         };
         let mut start = base(own.first, context);
-        let add = |list: &mut Vec<u16>, start: usize, at: usize, is_set: bool| {
-            list.push(((start + at) as u16) << 1 | u16::from(is_set));
+        let add = |give: &mut F, start: usize, at: usize, is_set: bool| {
+            give(((start + at) as u16) << 1 | u16::from(is_set));
         };
         if own.end == own.first {
-            add(&mut self.list, start, 0, false);
+            add(&mut self.0, start, 0, false);
             return;
         }
-        add(&mut self.list, start, 0, true);
+        add(&mut self.0, start, 0, true);
         for at in own.first..own.end {
             let level = own.levels[at];
             if level == 0 {
-                add(&mut self.list, start, 1, false);
+                add(&mut self.0, start, 1, false);
                 start = base(at + 1, 0);
                 continue;
             }
-            add(&mut self.list, start, 1, true);
+            add(&mut self.0, start, 1, true);
             let size = level.unsigned_abs();
-            let list = &mut self.list;
+            let list = &mut self.0;
             add(list, start, 2, size > 1);
             match size {
                 1 => (),
@@ -521,7 +524,7 @@ impl Branches {
             context = if size > 1 { 2 } else { 1 };
             start = base(at + 1, context);
             if at + 1 < 16 {
-                add(&mut self.list, start, 0, at + 1 < own.end);
+                add(&mut self.0, start, 0, at + 1 < own.end);
             }
         }
     }
@@ -538,42 +541,14 @@ fn place(quality: u8) -> i32 {
     (127.0 * (1.0 - share.cbrt())).round() as i32
 }
 
-pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
-    let (width, height) = (picture.width, picture.height);
-    let (across, down) = (width.div_ceil(16), height.div_ceil(16));
-    let base = place(quality);
-    let steps = Steps::new(base, [0; 5]);
-    let step = f32::from(AC[base as usize]);
-    let mut writer = Writer {
-        source: planes(picture, across, down),
-        own: [16, 8, 8].map(|side| Plane::new(side, across, down)),
-        steps,
-        worth: step * step * 0.12,
-    };
-    let mut squares = Vec::with_capacity(across * down);
-    let mut above_modes = vec![[MEAN; 4]; across];
-    for y in 0..down {
-        let mut left_modes = [MEAN; 4];
-        for (x, above) in above_modes.iter_mut().enumerate() {
-            let own = writer.large(x, y, above, &left_modes);
-            let small = &own.small;
-            *above = [small[12], small[13], small[14], small[15]];
-            left_modes = [small[3], small[7], small[11], small[15]];
-            squares.push(own);
-        }
-        writer.own[0].extend(y * 16 + 15);
-    }
-
-    // The tokens, by what is above and to the left.
-    let mut branches = Branches::default();
+/// Give the branches of all tokens, by what is above and to the left.
+fn tokens(squares: &[Large], across: usize, give: impl FnMut(u16)) {
+    let mut branches = Branches(give);
     let mut above = vec![[0u8; 9]; across];
-    let mut empty = Vec::with_capacity(squares.len());
     for row in squares.chunks_exact(across) {
         let mut left = [0u8; 9];
         for (above, own) in above.iter_mut().zip(row) {
-            let is_empty = own.squares.iter().all(|own| own.end == own.first);
-            empty.push(is_empty);
-            if is_empty {
+            if own.is_empty() {
                 above[..8].fill(0);
                 left[..8].fill(0);
                 if own.mode != Mode::Small {
@@ -597,10 +572,63 @@ pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
             }
         }
     }
-    let mut counts = vec![[0u32; 2]; 4 * 8 * 3 * 11];
-    for branch in branches.list.iter().filter(|branch| **branch & FIXED == 0) {
-        counts[usize::from(branch >> 1)][usize::from(branch & 1)] += 1;
+}
+
+/// The bits that the head of a frame has for the size of its first partition: section 9.1.
+pub const ROOM: u32 = 19;
+/// Write a picture whose first partition, which has the modes, has a size of so many BITS. If the
+/// modes of a large picture take more, it gets the cheaper ones.
+pub fn write(picture: &Picture, quality: u8, bits: u32) -> Result<Vec<u8>> {
+    let mut last = Err(ENDS);
+    for has_small in [true, false] {
+        last = frame(picture, quality, bits, has_small);
+        if last.is_ok() {
+            break;
+        }
     }
+    last
+}
+fn frame(picture: &Picture, quality: u8, room: u32, has_small: bool) -> Result<Vec<u8>> {
+    let (width, height) = (picture.width, picture.height);
+    let mut sizes = Vec::with_capacity(4);
+    for size in [width, height] {
+        // Two more bits say how a reader could show it larger.
+        sizes.extend_from_slice(&field(size, 14)?.to_le_bytes()[..2]);
+    }
+    let (across, down) = (width.div_ceil(16), height.div_ceil(16));
+    let base = place(quality);
+    let steps = Steps::new(base, [0; 5]);
+    let step = f32::from(AC[base as usize]);
+    let mut writer = Writer {
+        source: planes(picture, across, down),
+        own: [16, 8, 8].map(|side| Plane::new(side, across, down)),
+        steps,
+        worth: step * step * 0.12,
+        has_small,
+    };
+    let mut squares = Vec::with_capacity(across * down);
+    let mut above_modes = vec![[MEAN; 4]; across];
+    for y in 0..down {
+        let mut left_modes = [MEAN; 4];
+        for (x, above) in above_modes.iter_mut().enumerate() {
+            let own = writer.large(x, y, above, &left_modes);
+            let small = &own.small;
+            *above = [small[12], small[13], small[14], small[15]];
+            left_modes = [small[3], small[7], small[11], small[15]];
+            squares.push(own);
+        }
+        writer.own[0].extend(y * 16 + 15);
+    }
+
+    drop(writer);
+
+    let mut counts = vec![[0u32; 2]; 4 * 8 * 3 * 11];
+    tokens(&squares, across, |branch| {
+        if branch & FIXED == 0 {
+            let own = &mut counts[usize::from(branch >> 1)][usize::from(branch & 1)];
+            *own = own.saturating_add(1);
+        }
+    });
 
     let mut bits = Bits::new();
     // The usual colors, and one segment.
@@ -619,9 +647,9 @@ pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
     let all = likely.iter_mut().flatten().flatten().flatten();
     let updates = UPDATES.iter().flatten().flatten().flatten();
     for ((own, update), [zeros, ones]) in all.zip(updates).zip(&counts) {
-        let total = zeros + ones;
+        let total = u64::from(*zeros) + u64::from(*ones);
         let new = (255 * u64::from(*zeros))
-            .checked_div(total.into())
+            .checked_div(total)
             .unwrap_or(0)
             .max(1) as u8;
         let cost =
@@ -634,15 +662,15 @@ pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
             bits.number(new.into(), 8);
         }
     }
-    let full = empty.iter().filter(|is_empty| !**is_empty).count();
-    let skip = (255 * full / empty.len()).max(1) as u8;
+    let full = squares.iter().filter(|own| !own.is_empty()).count();
+    let skip = (255 * full / squares.len()).max(1) as u8;
     bits.number(1, 1);
     bits.number(skip.into(), 8);
     let mut above_modes = vec![[MEAN; 4]; across];
-    for (row, empty) in squares.chunks_exact(across).zip(empty.chunks_exact(across)) {
+    for row in squares.chunks_exact(across) {
         let mut left_modes = [MEAN; 4];
-        for ((above, own), is_empty) in above_modes.iter_mut().zip(row).zip(empty) {
-            bits.bit(skip, *is_empty);
+        for (above, own) in above_modes.iter_mut().zip(row) {
+            bits.bit(skip, own.is_empty());
             bits.bit(145, own.mode != Mode::Small);
             match own.mode {
                 Mode::Small => {
@@ -679,24 +707,23 @@ pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
         }
     }
     let first = bits.finish();
+    // The head of the frame: section 9.1.
+    let tag = field(first.len(), room)? << 5 | 1 << 4;
     let mut bits = Bits::new();
     let likely = likely.as_flattened().as_flattened().as_flattened();
-    for branch in &branches.list {
+    tokens(&squares, across, |branch| {
         let own = match branch & FIXED {
             0 => likely[usize::from(branch >> 1)],
             _ => (branch >> 1) as u8,
         };
         bits.bit(own, branch & 1 != 0);
-    }
+    });
     let second = bits.finish();
 
-    // The head of the frame: section 9.1.
-    let tag = (first.len() as u32) << 5 | 1 << 4;
     let mut out = tag.to_le_bytes()[..3].to_vec();
     out.extend([0x9d, 1, 0x2a]);
-    out.extend((width as u16).to_le_bytes());
-    out.extend((height as u16).to_le_bytes());
+    out.extend(sizes);
     out.extend(first);
     out.extend(second);
-    out
+    Ok(out)
 }

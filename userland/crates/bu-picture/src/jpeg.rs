@@ -4,7 +4,7 @@
 mod scan;
 mod wave;
 mod write;
-use crate::{two, Colors, Error, Pixel, Result, Rows, Shape, ENDS};
+use crate::{grow, two, two_little, Colors, Error, Pixel, Result, Rows, Shape, ENDS};
 use scan::{Bits, Table};
 use wave::Waves;
 pub use write::write;
@@ -35,6 +35,8 @@ struct Part {
     room: (usize, usize),
     /// How many samples come out of a block, across and down.
     side: (usize, usize),
+    /// How many rows of blocks there is room for.
+    high: usize,
     samples: Vec<u8>,
     /// The coefficients, where they come in more than one scan.
     waves: Vec<Block>,
@@ -44,6 +46,24 @@ struct Part {
 impl Part {
     fn stride(&self) -> usize {
         self.room.0 * self.side.0
+    }
+    /// Have room for so many rows of blocks. A gray that has nothing on it stands for what a file
+    /// that ends early does not have.
+    fn settle(&mut self, high: usize) {
+        let row = self.stride() * self.side.1;
+        let more = high * row - self.samples.len();
+        grow(&mut self.samples, more, self.room.1 * row);
+        self.samples.resize(high * row, 128);
+        self.high = high;
+    }
+    /// The same for the coefficients.
+    fn settle_waves(&mut self, high: usize) {
+        let (row, whole) = (self.room.0, self.room.0 * self.room.1);
+        if self.waves.len() < high * row {
+            let more = high * row - self.waves.len();
+            grow(&mut self.waves, more, whole);
+            self.waves.resize(high * row, NOTHING);
+        }
     }
 }
 struct Frame {
@@ -83,6 +103,7 @@ impl Frame {
                 blocks: (0, 0),
                 room: (0, 0),
                 side: (8, 8),
+                high: 0,
                 samples: Vec::new(),
                 waves: Vec::new(),
                 steps: None,
@@ -117,7 +138,12 @@ impl Frame {
             units,
         })
     }
-    /// Make the room for the samples, now that the size of a block is known.
+    /// How many blocks have something to show.
+    fn blocks(&self) -> u64 {
+        let own = |part: &Part| part.blocks.0 as u64 * part.blocks.1 as u64;
+        self.parts.iter().map(own).sum()
+    }
+    /// Say how many samples a block has.
     fn settle(&mut self, reduction: usize) {
         let side = 8 / reduction;
         for part in &mut self.parts {
@@ -128,12 +154,6 @@ impl Frame {
                 _ => side,
             };
             part.side = (own(self.most.0, part.across), own(self.most.1, part.down));
-            let count = part.room.0 * part.room.1;
-            // A gray that has nothing on it, for what a file that ends early does not have.
-            part.samples = vec![128; count * part.side.0 * part.side.1];
-            if self.is_progressive {
-                part.waves = vec![NOTHING; count];
-            }
         }
     }
 }
@@ -184,6 +204,63 @@ pub fn size(bytes: &[u8]) -> Option<(usize, usize)> {
         }
     }
     None
+}
+
+/// How much memory it takes to read a picture.
+pub fn need(bytes: &[u8]) -> u64 {
+    let mut segments = Segments::new(bytes);
+    while let Some((marker, body)) = segments.next() {
+        if matches!(marker, 0xc0..=0xc2) {
+            let frame = Frame::read(body, marker == 0xc2);
+            return frame.map_or(0, |frame| {
+                let blocks = |part: &Part| part.room.0 as u64 * part.room.1 as u64;
+                let each = if frame.is_progressive { 64 + 128 } else { 64 };
+                let all = frame.parts.iter().map(blocks).sum::<u64>() * each;
+                all + 8 * frame.width as u64 + bytes.len() as u64
+            });
+        }
+    }
+    0
+}
+
+/// How the picture has to be turned to stand upright, from 1 to 8, as the first directory of Exif
+/// says (CIPA DC-008, sections 4.5.2, 4.6.2, and 4.6.4). 1 is a picture that stands upright.
+pub fn orientation(bytes: &[u8]) -> u8 {
+    let mut segments = Segments::new(bytes);
+    while let Some((marker, body)) = segments.next() {
+        match marker {
+            0xe1 => {
+                if let Some(own) = body.strip_prefix(b"Exif\0\0").and_then(exif) {
+                    return own;
+                }
+            }
+            0xda => break,
+            _ => (),
+        }
+    }
+    1
+}
+fn exif(body: &[u8]) -> Option<u8> {
+    let is_little = match body.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let two = |at: usize| match is_little {
+        true => two_little(body, at),
+        false => two(body, at),
+    };
+    let start = match is_little {
+        true => two(4)? | two(6)? << 16,
+        false => two(4)? << 16 | two(6)?,
+    };
+    let count = two(start)?;
+    let entry = (0..count)
+        .map(|at| start + 2 + 12 * at)
+        .find(|at| two(*at) == Some(0x112))?;
+    // One number of the type SHORT.
+    let value = two(entry + 8).filter(|_| two(entry + 2) == Some(3))?;
+    u8::try_from(value).ok().filter(|own| (1..=8).contains(own))
 }
 
 /// What the marker of Adobe says of the colors.
@@ -244,7 +321,12 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
                     height: frame.height,
                     colors: Colors::Full,
                 };
-                let reduction = rows.start(shape.check(most)?, 8)?;
+                let shape = shape.check(most)?;
+                // Each block takes one bit at least.
+                if frame.blocks() / 8 > (bytes.len() - segments.at) as u64 {
+                    return Err(ENDS);
+                }
+                let reduction = rows.start(shape, 8)?;
                 frame.settle(reduction);
                 let blocks = |part: &Part| (part.room.0 * part.room.1) as u64;
                 reader.left = PASSES * frame.parts.iter().map(blocks).sum::<u64>();
@@ -394,6 +476,12 @@ impl Reader {
                         false => (part.across, part.down),
                     };
                     self.left = self.left.saturating_sub((across * down) as u64);
+                    let settled = (y + 1) * down;
+                    if is_progressive {
+                        part.settle_waves(settled);
+                    } else if part.high < settled {
+                        part.settle(settled);
+                    }
                     for block in 0..across * down {
                         let place = (x * across + block % across, y * down + block / across);
                         let before = &mut before[index];
@@ -447,6 +535,9 @@ impl Reader {
                 }
                 for (at, own) in waves.iter().enumerate() {
                     let place = (at % part.room.0, at / part.room.0);
+                    if part.high <= place.1 {
+                        part.settle(place.1 + 1);
+                    }
                     // The last row that has anything.
                     let used = own.chunks_exact(8).rposition(|row| *row != [0; 8]);
                     self.waves
@@ -472,6 +563,8 @@ impl Reader {
         // Programs of Adobe write how much of each ink is missing, and so do all others since.
         let mut lines = vec![vec![0u8; width]; frame.parts.len()];
         let mut line = vec![[0, 0, 0, 255]; width];
+        let widest = frame.parts.iter().map(Part::stride).max();
+        let gray = vec![128; widest.unwrap_or(0)];
         for y in 0..height {
             for (part, line) in frame.parts.iter().zip(&mut lines) {
                 let side = 8 / reduction;
@@ -479,7 +572,7 @@ impl Reader {
                     |most: usize, own: usize, size: usize| (side * most / own / size).max(1);
                 let across = ratio(frame.most.0, part.across, part.side.0);
                 let down = ratio(frame.most.1, part.down, part.side.1);
-                stretch(part, y, (across, down), line);
+                stretch(part, y, (across, down), &gray, line);
             }
             match &lines[..] {
                 [one] => {
@@ -538,9 +631,12 @@ fn paint(line: &mut [Pixel], one: &[u8], two: &[u8], three: &[u8], is_ycc: bool)
 
 /// A row of a plane, as wide as the picture. Where the plane has half the samples, those in
 /// between are a mean of their neighbors, of which the nearer one counts three times.
-fn stretch(part: &Part, y: usize, (across, down): (usize, usize), line: &mut [u8]) {
+fn stretch(part: &Part, y: usize, (across, down): (usize, usize), gray: &[u8], line: &mut [u8]) {
     let stride = part.stride();
-    let row = |at: usize| &part.samples[at * stride..][..stride];
+    let row = |at: usize| {
+        let own = part.samples.get(at * stride..(at + 1) * stride);
+        own.unwrap_or(&gray[..stride])
+    };
     let at = y / down;
     if (across, down) == (1, 1) {
         line.copy_from_slice(&row(at)[..line.len()]);

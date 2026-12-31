@@ -2,7 +2,7 @@
 use super::{wave::Forward, Block, NOTHING, ZIGZAG};
 use crate::{
     codes::{lengths, places},
-    Picture,
+    field, Picture, Result,
 };
 
 /// Tables K.1 and K.2: the steps that annex K gives as an example. They are those of quality 50.
@@ -38,7 +38,9 @@ struct Part {
     waves: Vec<Block>,
 }
 
-pub fn write(picture: &Picture, quality: u8, is_progressive: bool) -> Vec<u8> {
+pub fn write(picture: &Picture, quality: u8, is_progressive: bool) -> Result<Vec<u8>> {
+    let [_, _, high, low] = field(picture.height, 16)?.to_be_bytes();
+    let [_, _, wide, narrow] = field(picture.width, 16)?.to_be_bytes();
     let steps = steps(quality);
     // From here on the colors are as fine as the brightness.
     let is_fine = quality >= 90;
@@ -46,35 +48,34 @@ pub fn write(picture: &Picture, quality: u8, is_progressive: bool) -> Vec<u8> {
     let ratio = if is_fine { 1 } else { 2 };
     let mut out = vec![0xff, 0xd8];
     // JFIF 1.01, with square pixels and no small picture.
-    segment(&mut out, 0xe0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
+    segment(&mut out, 0xe0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0")?;
     for (at, steps) in (0u8..).zip(&steps) {
         let zigzag = ZIGZAG.iter().map(|place| steps[usize::from(*place)]);
         let body: Vec<u8> = std::iter::once(at).chain(zigzag).collect();
-        segment(&mut out, 0xdb, &body);
+        segment(&mut out, 0xdb, &body)?;
     }
-    let [high, low] = (picture.height as u16).to_be_bytes();
-    let [wide, narrow] = (picture.width as u16).to_be_bytes();
     let luma = if is_fine { 0x11 } else { 0x22 };
     let frame = [
         8, high, low, wide, narrow, 3, 1, luma, 0, 2, 0x11, 1, 3, 0x11, 1,
     ];
-    segment(&mut out, if is_progressive { 0xc2 } else { 0xc0 }, &frame);
+    segment(&mut out, if is_progressive { 0xc2 } else { 0xc0 }, &frame)?;
     if is_progressive {
-        scan(&mut out, &parts, &[0, 1, 2], (0, 0), ratio, true);
+        scan(&mut out, &parts, &[0, 1, 2], (0, 0), ratio, true)?;
         for (part, first, last) in [(0, 1, 5), (1, 1, 63), (2, 1, 63), (0, 6, 63)] {
-            scan(&mut out, &parts, &[part], (first, last), ratio, true);
+            scan(&mut out, &parts, &[part], (first, last), ratio, true)?;
         }
     } else {
-        scan(&mut out, &parts, &[0, 1, 2], (0, 63), ratio, false);
+        scan(&mut out, &parts, &[0, 1, 2], (0, 63), ratio, false)?;
     }
     out.extend([0xff, 0xd9]);
-    out
+    Ok(out)
 }
 
-fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
+fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) -> Result<()> {
     out.extend([0xff, marker]);
-    out.extend((body.len() as u16 + 2).to_be_bytes());
+    out.extend_from_slice(&field(body.len() + 2, 16)?.to_be_bytes()[2..]);
     out.extend(body);
+    Ok(())
 }
 
 fn parts(picture: &Picture, steps: &[[u8; 64]; 2], is_fine: bool) -> [Part; 3] {
@@ -168,49 +169,33 @@ fn plane(
     }
 }
 
-/// What a scan has: symbols, each with the table that has its code, and the bits behind it.
-struct Symbols {
-    list: Vec<(u8, u8, u8, u16)>,
-    counts: [[u32; 256]; 4],
-}
-impl Symbols {
-    fn new() -> Self {
-        Self {
-            list: Vec::new(),
-            counts: [[0; 256]; 4],
-        }
-    }
-    fn add(&mut self, table: usize, symbol: u8, count: u32, bits: u16) {
-        self.counts[table][usize::from(symbol)] += 1;
-        self.list.push((table as u8, symbol, count as u8, bits));
-    }
-    /// A number with its sign: how many bits it has, and these. Those below 0 are one less.
-    fn number(value: i32) -> (u32, u16) {
-        let count = 32 - value.unsigned_abs().leading_zeros();
-        let bits = if value < 0 { value - 1 } else { value };
-        (count, (bits & ((1 << count) - 1)) as u16)
-    }
+/// A symbol: the table that has its code, itself, and the bits behind it with their count.
+type Symbol = (usize, u8, u32, u16);
+/// A number with its sign: how many bits it has, and these. Those below 0 are one less.
+fn number(value: i32) -> (u32, u16) {
+    let count = 32 - value.unsigned_abs().leading_zeros();
+    let bits = if value < 0 { value - 1 } else { value };
+    (count, (bits & ((1 << count) - 1)) as u16)
 }
 
-/// Write one scan, with tables of its own codes: sections F.1.2 and G.1.2.
-fn scan(
-    out: &mut Vec<u8>,
+/// Give the symbols of a scan: sections F.1.2 and G.1.2.
+fn symbols(
     parts: &[Part; 3],
     own: &[usize],
     (first, last): (usize, usize),
     ratio: usize,
     is_progressive: bool,
+    mut give: impl FnMut(Symbol),
 ) {
-    let mut symbols = Symbols::new();
     let mut before = [0i32; 3];
     let mut run = 0u32;
     let mut block = |waves: &Block, part: usize| {
         let table = usize::from(part > 0);
         if first == 0 {
             let value = i32::from(waves[0]);
-            let (count, bits) = Symbols::number(value - before[part]);
+            let (count, bits) = number(value - before[part]);
             before[part] = value;
-            symbols.add(table, count as u8, count, bits);
+            give((table, count as u8, count, bits));
         }
         if last == 0 {
             return;
@@ -222,20 +207,20 @@ fn scan(
                 zeros += 1;
                 continue;
             }
-            end_run(&mut symbols, &mut run, 2 + table);
+            end_run(&mut give, &mut run, 2 + table);
             while zeros >= 16 {
-                symbols.add(2 + table, 0xf0, 0, 0);
+                give((2 + table, 0xf0, 0, 0));
                 zeros -= 16;
             }
-            let (count, bits) = Symbols::number(value.into());
-            symbols.add(2 + table, zeros << 4 | count as u8, count, bits);
+            let (count, bits) = number(value.into());
+            give((2 + table, zeros << 4 | count as u8, count, bits));
             zeros = 0;
         }
         if zeros > 0 {
             run += 1;
             // Only the progressive process can say that many blocks end at once.
             if !is_progressive || run == 0x7fff {
-                end_run(&mut symbols, &mut run, 2 + table);
+                end_run(&mut give, &mut run, 2 + table);
             }
         }
     };
@@ -262,9 +247,26 @@ fn scan(
             }
         }
     }
-    let table = usize::from(own[0] > 0);
-    end_run(&mut symbols, &mut run, 2 + table);
-    let codes = symbols.counts.map(|counts| {
+    end_run(&mut give, &mut run, 2 + usize::from(own[0] > 0));
+}
+
+/// Write one scan, with tables of its own codes. Its symbols are gone through twice, since a list
+/// of them would take more memory than the picture.
+fn scan(
+    out: &mut Vec<u8>,
+    parts: &[Part; 3],
+    own: &[usize],
+    (first, last): (usize, usize),
+    ratio: usize,
+    is_progressive: bool,
+) -> Result<()> {
+    let mut counts = [[0u32; 256]; 4];
+    let count = |(table, symbol, ..): Symbol| {
+        let own: &mut u32 = &mut counts[table][usize::from(symbol)];
+        *own = own.saturating_add(1);
+    };
+    symbols(parts, own, (first, last), ratio, is_progressive, count);
+    let codes = counts.map(|counts| {
         // No code of ones alone may be there, so one more symbol gets a place: section K.2.
         let mut all = [0; 257];
         all[..256].copy_from_slice(&counts);
@@ -272,7 +274,7 @@ fn scan(
         lengths(&all, 16)
     });
     let mut table = Vec::new();
-    for (at, (lengths, counts)) in codes.iter().zip(&symbols.counts).enumerate() {
+    for (at, (lengths, counts)) in codes.iter().zip(&counts).enumerate() {
         if counts.iter().all(|count| *count == 0) {
             continue;
         }
@@ -294,14 +296,14 @@ fn scan(
                 .map(|symbol| *symbol as u8),
         );
     }
-    segment(out, 0xc4, &table);
+    segment(out, 0xc4, &table)?;
     let mut head = vec![own.len() as u8];
     for part in own {
         let table = u8::from(*part > 0);
         head.extend([*part as u8 + 1, table << 4 | table]);
     }
     head.extend([first as u8, last as u8, 0]);
-    segment(out, 0xda, &head);
+    segment(out, 0xda, &head)?;
 
     let codes: Vec<Vec<(u16, u8)>> = codes
         .iter()
@@ -327,10 +329,9 @@ fn scan(
             }
         }
     };
-    for (table, symbol, count, bits) in &symbols.list {
-        let (code, length) = codes[usize::from(*table)][usize::from(*symbol)];
-        let count = u32::from(*count);
-        hold = (hold << length | u64::from(code)) << count | u64::from(*bits);
+    let put = |(table, symbol, count, bits): Symbol| {
+        let (code, length) = codes[table][usize::from(symbol)];
+        hold = (hold << length | u64::from(code)) << count | u64::from(bits);
         held += u32::from(length) + count;
         if held >= 32 {
             held -= 32;
@@ -343,20 +344,22 @@ fn scan(
                 stuffed(out, &word.to_be_bytes());
             }
         }
-    }
+    };
+    symbols(parts, own, (first, last), ratio, is_progressive, put);
     // The last byte ends with ones.
     let word = (hold << 32 | 0xffff_ffff) >> held;
     stuffed(
         out,
         &(word as u32).to_be_bytes()[..held.div_ceil(8) as usize],
     );
+    Ok(())
 }
 
-fn end_run(symbols: &mut Symbols, run: &mut u32, table: usize) {
+fn end_run(give: &mut impl FnMut(Symbol), run: &mut u32, table: usize) {
     if *run > 0 {
         let count = 31 - run.leading_zeros();
         let bits = *run - (1 << count);
-        symbols.add(table, (count << 4) as u8, count, bits as u16);
+        give((table, (count << 4) as u8, count, bits as u16));
         *run = 0;
     }
 }

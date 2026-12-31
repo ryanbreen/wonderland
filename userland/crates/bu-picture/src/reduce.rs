@@ -1,5 +1,5 @@
 //! A picture made smaller: each new pixel is the mean of all that it covers, by their share.
-use crate::{Colors, Picture, Pixel, Result, Rows, Shape};
+use crate::{grow, Colors, Picture, Pixel, Result, Rows, Shape};
 
 type Sum = [f32; 4];
 
@@ -66,6 +66,8 @@ impl<F: Fn(usize, usize) -> (usize, usize)> Reducer<F> {
     }
     fn finish_row(&mut self) {
         let has_alpha = self.colors != Colors::Full;
+        let whole = self.picture.width * self.picture.height;
+        grow(&mut self.picture.pixels, self.sums.len(), whole);
         self.picture.pixels.extend(self.sums.iter_mut().map(|sum| {
             let own = std::mem::take(sum);
             let mut pixel = own.map(|value| (value + 0.5) as u8);
@@ -102,7 +104,7 @@ impl<F: Fn(usize, usize) -> (usize, usize)> Rows for Reducer<F> {
             width,
             height,
             colors: shape.colors,
-            pixels: Vec::with_capacity(width * height),
+            pixels: Vec::new(),
         };
         Ok(step)
     }

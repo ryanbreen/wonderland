@@ -1,5 +1,7 @@
 //! PNG by the third edition of the W3C's specification, without what only a moving picture has.
-use crate::{palette::Table, Colors, Error, Picture, Pixel, Result, Rows, Shape, ENDS};
+use crate::{
+    field, grow, palette::Table, Colors, Error, Picture, Pixel, Result, Rows, Shape, ENDS,
+};
 use bu_crc::crc32;
 use bu_flate::{Format, Work};
 use std::io::{self, Write};
@@ -86,6 +88,54 @@ impl Head {
     /// How many bytes a row of so many pixels has.
     fn row(&self, width: usize) -> usize {
         (width * self.samples * self.depth).div_ceil(8)
+    }
+    /// How many pixels a row of a pass has, and how many rows there are.
+    fn pass(&self, (left, top, across, down): (usize, usize, usize, usize)) -> (usize, usize) {
+        let wide = self.width.saturating_sub(left).div_ceil(across);
+        match wide {
+            0 => (0, 0),
+            _ => (wide, self.height.saturating_sub(top).div_ceil(down)),
+        }
+    }
+    /// How many bytes all rows have, without those that name their filters, and how many rows.
+    fn bytes(&self) -> (u64, u64) {
+        let whole = [(0, 0, 1, 1)];
+        let passes = match self.is_interlaced {
+            true => &PASSES[..],
+            false => &whole,
+        };
+        passes.iter().fold((0u64, 0u64), |(bytes, rows), pass| {
+            let (wide, high) = self.pass(*pass);
+            let own = (self.row(wide) as u64).saturating_mul(high as u64);
+            (bytes.saturating_add(own), rows + high as u64)
+        })
+    }
+    /// Put the rows of the seven passes together.
+    fn weave(&self, whole: &[u8], rows: &mut dyn Rows) -> Result<()> {
+        let mut at = 0;
+        let passes = PASSES.map(|pass| {
+            let (wide, high) = self.pass(pass);
+            let start = at;
+            at += self.row(wide) * high;
+            (start, wide)
+        });
+        let mut line = vec![[0; 4]; self.width];
+        let mut part = line.clone();
+        for y in 0..self.height {
+            for ((left, top, across, down), (start, wide)) in PASSES.into_iter().zip(passes) {
+                if wide == 0 || y < top || (y - top) % down != 0 {
+                    continue;
+                }
+                let size = self.row(wide);
+                let own = whole[start + (y - top) / down * size..].get(..size);
+                self.paint(own.ok_or(ENDS)?, &mut part[..wide])?;
+                for (to, own) in line[left..].iter_mut().step_by(across).zip(&part) {
+                    *to = *own;
+                }
+            }
+            rows.row(&line);
+        }
+        Ok(())
     }
     /// The pixels of a row.
     fn paint(&self, row: &[u8], out: &mut [Pixel]) -> Result<()> {
@@ -211,8 +261,8 @@ fn paeth(left: u8, above: u8, corner: u8) -> u8 {
 struct Painter<'a> {
     head: &'a Head,
     rows: &'a mut dyn Rows,
-    /// The picture, where its rows come in seven passes.
-    whole: Vec<Pixel>,
+    /// The bytes of the rows that came, where these are those of seven passes.
+    whole: Vec<u8>,
     pass: usize,
     /// How many pixels a row of this pass has, how many rows, and which one is next.
     size: (usize, usize),
@@ -228,21 +278,14 @@ struct Painter<'a> {
 impl Painter<'_> {
     /// Go to the next pass that has any pixels.
     fn begin(&mut self) {
-        let (width, height) = (self.head.width, self.head.height);
         loop {
             self.size = match (self.head.is_interlaced, self.pass) {
                 (true, 7..) | (false, 1..) => {
                     self.is_done = true;
                     return;
                 }
-                (false, _) => (width, height),
-                (true, pass) => {
-                    let (left, top, across, down) = PASSES[pass];
-                    (
-                        width.saturating_sub(left).div_ceil(across),
-                        height.saturating_sub(top).div_ceil(down),
-                    )
-                }
+                (false, _) => (self.head.width, self.head.height),
+                (true, pass) => self.head.pass(PASSES[pass]),
             };
             if self.size.0 > 0 && self.size.1 > 0 {
                 break;
@@ -259,16 +302,13 @@ impl Painter<'_> {
         let step = (self.head.samples * self.head.depth / 8).max(1);
         let kind = self.row[0];
         unfilter(kind, &mut self.row[1..], &self.before, step)?;
-        let line = &mut self.line[..self.size.0];
-        self.head.paint(&self.row[1..], line)?;
         if self.head.is_interlaced {
-            let (left, top, across, down) = PASSES[self.pass];
-            let start = (top + self.y * down) * self.head.width + left;
-            for (to, own) in self.whole[start..].iter_mut().step_by(across).zip(line) {
-                *to = *own;
-            }
+            let whole = self.head.bytes().0 as usize;
+            grow(&mut self.whole, self.row.len() - 1, whole);
+            self.whole.extend_from_slice(&self.row[1..]);
         } else {
-            self.rows.row(line);
+            self.head.paint(&self.row[1..], &mut self.line)?;
+            self.rows.row(&self.line);
         }
         self.before.copy_from_slice(&self.row[1..]);
         self.held = 0;
@@ -365,22 +405,29 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
         height: head.height,
         colors: head.colors(),
     };
-    rows.start(shape.check(most)?, 1)?;
-    let whole = match head.is_interlaced {
-        true => vec![[0; 4]; head.width * head.height],
-        false => Vec::new(),
-    };
+    let shape = shape.check(most)?;
+    // One byte of packed data gives 1032 at most: section 3.2.5 of RFC 1951.
+    let (size, count) = head.bytes();
+    let size = size.saturating_add(count);
+    let held: usize = data.iter().map(|own: &&[u8]| own.len()).sum();
+    if size / 1032 > held as u64 {
+        return Err(ENDS);
+    }
+    rows.start(shape, 1)?;
     let mut painter = Painter {
         head: &head,
         rows,
-        whole,
+        whole: Vec::new(),
         pass: 0,
         size: (0, 0),
         y: 0,
         row: Vec::new(),
         held: 0,
         before: Vec::new(),
-        line: vec![[0; 4]; head.width],
+        line: match head.is_interlaced {
+            true => Vec::new(),
+            false => vec![[0; 4]; head.width],
+        },
         is_done: false,
         error: None,
     };
@@ -390,8 +437,11 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
         many => many.concat().into(),
     };
     // Each step of the work gives a byte, and blocks that give none are what the limit is for.
-    let bytes = (head.row(head.width) as u64 + 9) * head.height as u64;
-    let mut work = Work::limited(bytes * 4 + data.len() as u64 * 8 + 4096);
+    let steps = size
+        .saturating_add(8 * head.height as u64)
+        .saturating_mul(4);
+    let steps = steps.saturating_add(data.len() as u64 * 8 + 4096);
+    let mut work = Work::limited(steps);
     let done = bu_flate::decode(&mut &data[..], &mut painter, Format::Zlib, &mut work);
     if !painter.is_done {
         return Err(painter.error.unwrap_or(match done {
@@ -401,20 +451,30 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
     }
     if head.is_interlaced {
         let whole = std::mem::take(&mut painter.whole);
-        for line in whole.chunks_exact(head.width) {
-            rows.row(line);
-        }
+        return head.weave(&whole, rows);
     }
     Ok(())
 }
+/// How much memory it takes to read a picture.
+pub fn need(bytes: &[u8]) -> u64 {
+    let head = bytes.get(16..).and_then(|body| Head::read(body).ok());
+    head.map_or(0, |head| {
+        let rows = match head.is_interlaced {
+            true => head.bytes().0,
+            false => 2 * head.row(head.width) as u64,
+        };
+        // Two rows of pixels at most.
+        rows.saturating_add(8 * head.width as u64)
+    })
+}
 
 /// Write a picture, with its palette if it has one.
-pub fn write(picture: &Picture, table: Option<&Table>, is_interlaced: bool) -> Vec<u8> {
+pub fn write(picture: &Picture, table: Option<&Table>, is_interlaced: bool) -> Result<Vec<u8>> {
     let (width, height) = (picture.width, picture.height);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut head = Vec::new();
-    head.extend((width as u32).to_be_bytes());
-    head.extend((height as u32).to_be_bytes());
+    head.extend(field(width, 31)?.to_be_bytes());
+    head.extend(field(height, 31)?.to_be_bytes());
     // Few colors need few bits.
     let depth = match table.map_or(256, |table| table.colors.len()) {
         0..=2 => 1,
@@ -429,24 +489,29 @@ pub fn write(picture: &Picture, table: Option<&Table>, is_interlaced: bool) -> V
         _ => (2, 3),
     };
     head.extend([depth, kind, 0, 0, u8::from(is_interlaced)]);
-    chunk(&mut out, b"IHDR", &head);
+    chunk(&mut out, b"IHDR", &head)?;
     if let Some(table) = table {
         let colors: Vec<u8> = table
             .colors
             .iter()
             .flat_map(|color| [color[0], color[1], color[2]])
             .collect();
-        chunk(&mut out, b"PLTE", &colors);
+        chunk(&mut out, b"PLTE", &colors)?;
         // The transparent ones are the first ones.
         let holes = table.colors.iter().take_while(|color| color[3] != 255);
         let holes: Vec<u8> = holes.map(|color| color[3]).collect();
         if !holes.is_empty() {
-            chunk(&mut out, b"tRNS", &holes);
+            chunk(&mut out, b"tRNS", &holes)?;
         }
     }
-    let mut data = Vec::new();
     let whole = [(0, 0, 1, 1)];
     let passes = if is_interlaced { &PASSES[..] } else { &whole };
+    let bits = samples * usize::from(depth);
+    let sizes = passes.iter().map(|(left, top, across, down)| {
+        let wide = width.saturating_sub(*left).div_ceil(*across);
+        height.saturating_sub(*top).div_ceil(*down) * (1 + (wide * bits).div_ceil(8))
+    });
+    let mut data = Vec::with_capacity(sizes.sum());
     let mut line = Vec::new();
     for (left, top, across, down) in passes.iter().copied() {
         let mut before = Vec::new();
@@ -483,21 +548,32 @@ pub fn write(picture: &Picture, table: Option<&Table>, is_interlaced: bool) -> V
             }
         }
     }
-    let mut packed = Vec::new();
+    // Whatever does not get smaller takes a few bytes more.
+    out.reserve_exact(data.len() + data.len() / 1000 + 256);
+    let start = out.len();
+    out.extend(b"\0\0\0\0IDAT");
     // Writing into memory does not fail.
-    let _ = bu_flate::encode(&mut &data[..], &mut packed, Format::Zlib, 6, None, 0);
-    chunk(&mut out, b"IDAT", &packed);
-    chunk(&mut out, b"IEND", &[]);
-    out
+    let _ = bu_flate::encode(&mut &data[..], &mut out, Format::Zlib, 6, None, 0);
+    drop(data);
+    seal(&mut out, start)?;
+    chunk(&mut out, b"IEND", &[])?;
+    Ok(out)
 }
 
-fn chunk(out: &mut Vec<u8>, name: &[u8; 4], body: &[u8]) {
-    out.extend((body.len() as u32).to_be_bytes());
+fn chunk(out: &mut Vec<u8>, name: &[u8; 4], body: &[u8]) -> Result<()> {
     let start = out.len();
+    out.extend([0; 4]);
     out.extend(name);
     out.extend(body);
-    let sum = crc32(0, &out[start..]);
+    seal(out, start)
+}
+/// Give the chunk that begins at START and ends here its length and its sum.
+fn seal(out: &mut Vec<u8>, start: usize) -> Result<()> {
+    let length = field(out.len() - start - 8, 31)?.to_be_bytes();
+    out[start..start + 4].copy_from_slice(&length);
+    let sum = crc32(0, &out[start + 4..]);
     out.extend(sum.to_be_bytes());
+    Ok(())
 }
 
 /// Put a row behind the others with the filter that leaves the least: section 12.7.

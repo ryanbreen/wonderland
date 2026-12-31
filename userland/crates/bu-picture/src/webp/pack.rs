@@ -132,11 +132,27 @@ enum Item {
     /// A length, and a distance by its number.
     Copy(usize, usize),
 }
+/// An item in the space of a pixel. A copy has a length of 4 at least, less one at the top, and
+/// a number of the distance from 1 on, less one.
+struct Small(u32);
+impl Small {
+    fn new(length: usize, far: usize) -> Self {
+        Self(((length - 1) << 20 | (far - 1)) as u32)
+    }
+    fn item(&self) -> Item {
+        match self.0 >> 20 {
+            0 => Item::Value(self.0 as u8),
+            length => Item::Copy(length as usize + 1, (self.0 as usize & (FAR - 1)) + 1),
+        }
+    }
+}
 const MOST: usize = 4096;
+/// The largest number that the forty codes of a distance have: section 3.6.2.2.
+const FAR: usize = 1 << 20;
 
 /// Find what came already.
-fn items(values: &[u8], width: usize) -> Vec<Item> {
-    let mut items = Vec::new();
+fn items(values: &[u8], width: usize) -> Vec<Small> {
+    let mut items = Vec::with_capacity(values.len());
     // The last place of each start of four values.
     let mut last = vec![usize::MAX; 1 << 14];
     let hash = |at: usize| {
@@ -153,7 +169,8 @@ fn items(values: &[u8], width: usize) -> Vec<Item> {
     let mut at = 0;
     while at < values.len() {
         let place = hash(at).map(|own| std::mem::replace(&mut last[own], at));
-        let found = place.and_then(|place| at.checked_sub(place)).unwrap_or(0);
+        let found = place.and_then(|place| at.checked_sub(place));
+        let found = found.filter(|far| far + 120 <= FAR).unwrap_or(0);
         // The row above and the value before are the best guesses, and have the shortest numbers.
         let tries = [(1, 2), (width, 1), (found, found + 120)];
         let best = tries.map(|(far, code)| (length(at, far), code));
@@ -161,11 +178,11 @@ fn items(values: &[u8], width: usize) -> Vec<Item> {
             .into_iter()
             .fold((0, 0), |best, own| if own.0 > best.0 { own } else { best });
         if best.0 < 4 {
-            items.push(Item::Value(values[at]));
+            items.push(Small(values[at].into()));
             at += 1;
             continue;
         }
-        items.push(Item::Copy(best.0, best.1));
+        items.push(Small::new(best.0, best.1));
         for at in at + 1..(at + best.0).min(at + 32) {
             if let Some(own) = hash(at) {
                 last[own] = at;
@@ -181,11 +198,11 @@ pub fn pack(values: &[u8], width: usize) -> Vec<u8> {
     let mut greens = [0u32; 256 + 24];
     let mut distances = [0u32; 40];
     for item in &items {
-        match item {
-            Item::Value(value) => greens[usize::from(*value)] += 1,
+        match item.item() {
+            Item::Value(value) => greens[usize::from(value)] += 1,
             Item::Copy(length, far) => {
-                greens[256 + number(*length).0] += 1;
-                distances[number(*far).0] += 1;
+                greens[256 + number(length).0] += 1;
+                distances[number(far).0] += 1;
             }
         }
     }
@@ -198,13 +215,14 @@ pub fn pack(values: &[u8], width: usize) -> Vec<u8> {
     }
     let distances = bits.code(&distances);
     for item in &items {
-        match item {
+        match item.item() {
             Item::Value(value) => {
-                let (code, length) = greens[usize::from(*value)];
+                let (code, length) = greens[usize::from(value)];
                 bits.put(code, length);
             }
             Item::Copy(length, far) => {
-                for (codes, first, value) in [(&greens, 256, *length), (&distances, 0, *far)] {
+                let pairs = [(&greens, 256, length), (&distances, 0, far)];
+                for (codes, first, value) in pairs {
                     let (symbol, extra, count) = number(value);
                     let (code, length) = codes[first + symbol];
                     bits.put(code, length);

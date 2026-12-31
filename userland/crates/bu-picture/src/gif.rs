@@ -1,5 +1,8 @@
 //! GIF by the version 89a of its specification. Of a moving picture, the first one is read.
-use crate::{palette::Table, two_little, Colors, Error, Picture, Pixel, Result, Rows, Shape, ENDS};
+use crate::{
+    field, grow, palette::Table, two_little, Colors, Error, Picture, Pixel, Result, Rows, Shape,
+    ENDS,
+};
 
 /// A code is a string: the code of all but its last byte, and that. Codes have 12 bits at most.
 const MOST: usize = 4096;
@@ -22,15 +25,23 @@ fn colors(bytes: &[u8], at: &mut usize, flags: u8) -> Result<Vec<Pixel>> {
         .collect())
 }
 
-pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
-    let (width, height) = size(bytes).ok_or(ENDS)?;
+/// The first picture of a file.
+struct Frame {
+    /// The left end, the top, the width, and the height.
+    place: [usize; 4],
+    is_interlaced: bool,
+    palette: Vec<Pixel>,
+    /// Where its codes begin.
+    start: usize,
+}
+/// How much memory it takes to read a picture.
+pub fn need(bytes: &[u8]) -> u64 {
+    let wide = size(bytes).map_or(0, |(width, _)| width);
+    let frame = frame(bytes).map_or(0, |own| own.place[2] * own.place[3]);
+    (frame + 4 * wide + bytes.len()) as u64
+}
+fn frame(bytes: &[u8]) -> Result<Frame> {
     let flags = *bytes.get(10).ok_or(ENDS)?;
-    let shape = Shape {
-        width,
-        height,
-        colors: Colors::Palette,
-    };
-    let shape = shape.check(most)?;
     let mut at = 13;
     let all = colors(bytes, &mut at, flags)?;
     let mut hole = None;
@@ -54,14 +65,10 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
             _ => return Err(Error("the file has no picture")),
         }
     }
-    let place: Option<Vec<usize>> = [1, 3, 5, 7]
-        .iter()
-        .map(|own| two_little(bytes, at + own))
-        .collect();
-    let place = place.ok_or(ENDS)?;
-    let [left, top, wide, high] = place[..] else {
-        return Err(ENDS);
-    };
+    let mut place = [0; 4];
+    for (to, own) in place.iter_mut().zip([1, 3, 5, 7]) {
+        *to = two_little(bytes, at + own).ok_or(ENDS)?;
+    }
     let flags = *bytes.get(at + 9).ok_or(ENDS)?;
     at += 10;
     let own = colors(bytes, &mut at, flags)?;
@@ -71,12 +78,39 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
     if let Some(hole) = hole {
         palette[usize::from(hole)][3] = 0;
     }
-    if wide as u64 * high as u64 > most.min(1 << 32) {
+    Ok(Frame {
+        place,
+        is_interlaced: flags & 0x40 != 0,
+        palette,
+        start: at,
+    })
+}
+
+pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
+    let (width, height) = size(bytes).ok_or(ENDS)?;
+    let shape = Shape {
+        width,
+        height,
+        colors: Colors::Palette,
+    };
+    let shape = shape.check(most)?;
+    let Frame {
+        place: [left, top, wide, high],
+        is_interlaced,
+        palette,
+        start,
+    } = frame(bytes)?;
+    let count = wide as u64 * high as u64;
+    if count > most.min(1 << 32) {
         return Err(crate::TOO_LARGE);
     }
-    let places = unpack(bytes, at, wide * high)?;
+    // A code has 12 bits where it stands for 4096 pixels, the most that one can.
+    let held = bytes.len() as u64 * 2731;
+    if count.max(width as u64 * height as u64) > held {
+        return Err(ENDS);
+    }
+    let places = unpack(bytes, start, wide * high)?;
     rows.start(shape, 1)?;
-    let is_interlaced = flags & 0x40 != 0;
     // The four passes of appendix E one behind the other: where each row of the picture is.
     let order: Vec<usize> = match is_interlaced {
         true => {
@@ -117,25 +151,30 @@ fn unpack(bytes: &[u8], mut at: usize, count: usize) -> Result<Vec<u8>> {
     }
     at += 1;
     let (clear, end) = (1usize << first, (1usize << first) + 1);
-    let mut data = Vec::new();
-    while let Some(length @ 1..) = bytes.get(at) {
-        let next = at + 1 + usize::from(*length);
-        data.extend_from_slice(&bytes[at + 1..next.min(bytes.len())]);
-        at = next;
-    }
-    let mut out: Vec<u8> = Vec::with_capacity(count.min(data.len().saturating_mul(16)));
+    // The data comes in blocks, each with its length ahead of it.
+    let mut data: &[u8] = &[];
+    let mut next = || {
+        if data.is_empty() {
+            let length = usize::from(*bytes.get(at)?);
+            data = &bytes[at + 1..(at + 1 + length).min(bytes.len())];
+            at += 1 + length;
+        }
+        let (first, rest) = data.split_first()?;
+        data = rest;
+        Some(*first)
+    };
+    let mut out: Vec<u8> = Vec::new();
     // Where the string of each code stands in what came out, and how long it is.
     let mut strings = vec![(0usize, 0u32); MOST];
     let (mut free, mut size) = (end + 1, first + 1);
     let mut last: Option<(usize, u32)> = None;
     let (mut hold, mut held) = (0u64, 0u32);
-    let mut data = data.iter();
     while out.len() < count {
         while held < size {
-            let Some(byte) = data.next() else {
+            let Some(byte) = next() else {
                 return Ok(out);
             };
-            hold |= u64::from(*byte) << held;
+            hold |= u64::from(byte) << held;
             held += 8;
         }
         let code = (hold & ((1 << size) - 1)) as usize;
@@ -149,6 +188,7 @@ fn unpack(bytes: &[u8], mut at: usize, count: usize) -> Result<Vec<u8>> {
             break;
         }
         let start = out.len();
+        grow(&mut out, MOST, count);
         let length = if code < clear {
             out.push(code as u8);
             1
@@ -187,7 +227,7 @@ fn copy(out: &mut Vec<u8>, from: usize, length: usize) {
 }
 
 /// Write a picture of one frame.
-pub fn write(picture: &Picture, table: &Table) -> Vec<u8> {
+pub fn write(picture: &Picture, table: &Table) -> Result<Vec<u8>> {
     let has_hole = table.colors.first().is_some_and(|color| color[3] == 0);
     let bits = table
         .colors
@@ -196,8 +236,11 @@ pub fn write(picture: &Picture, table: &Table) -> Vec<u8> {
         .next_power_of_two()
         .trailing_zeros();
     let mut out = if has_hole { *b"GIF89a" } else { *b"GIF87a" }.to_vec();
-    let size = [picture.width, picture.height].map(|size| (size as u16).to_le_bytes());
-    out.extend(size.concat());
+    let mut size = Vec::with_capacity(4);
+    for own in [picture.width, picture.height] {
+        size.extend_from_slice(&field(own, 16)?.to_le_bytes()[..2]);
+    }
+    out.extend(&size);
     out.extend([0xf0 | (bits - 1) as u8, 0, 0]);
     let colors = table.colors.iter().chain(std::iter::repeat(&[0; 4]));
     out.extend(
@@ -209,11 +252,11 @@ pub fn write(picture: &Picture, table: &Table) -> Vec<u8> {
         out.extend([0x21, 0xf9, 4, 1, 0, 0, 0, 0]);
     }
     out.extend([0x2c, 0, 0, 0, 0]);
-    out.extend(size.concat());
+    out.extend(&size);
     out.push(0);
     pack(&table.places, bits.max(2), &mut out);
     out.push(0x3b);
-    out
+    Ok(out)
 }
 
 fn pack(places: &[u8], first: u32, out: &mut Vec<u8>) {

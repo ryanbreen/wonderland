@@ -1,11 +1,12 @@
-//! WebP by RFC 9649: the chunks of a file, and the transparency of a lossy picture.
+//! WebP by RFC 9649: the chunks of a file, and the transparency of a lossy picture. Of a moving
+//! picture, the first one is read.
 mod lossless;
 mod lossy;
 mod pack;
-mod press;
+pub mod press;
 mod smooth;
 mod tables;
-use crate::{Colors, Error, Picture, Result, Rows, Shape, ENDS};
+use crate::{field, Colors, Error, Picture, Pixel, Result, Rows, Shape, ENDS};
 
 /// The chunks behind the head of the file: section 2.3.
 struct Chunks<'a> {
@@ -28,26 +29,114 @@ fn chunks(bytes: &[u8]) -> Chunks<'_> {
     let bytes = bytes.get(12..).unwrap_or_default();
     Chunks { bytes }
 }
+fn three(body: &[u8], at: usize) -> Option<usize> {
+    let own = body.get(at..at + 3)?;
+    Some(usize::from(own[0]) | usize::from(own[1]) << 8 | usize::from(own[2]) << 16)
+}
 
 pub fn size(bytes: &[u8]) -> Option<(usize, usize)> {
     let (name, body, _) = chunks(bytes).next()?;
     match name {
-        b"VP8X" => {
-            let three = |at: usize| {
-                let own = body.get(at..at + 3)?;
-                Some(usize::from(own[0]) | usize::from(own[1]) << 8 | usize::from(own[2]) << 16)
-            };
-            Some((three(4)? + 1, three(7)? + 1))
-        }
+        b"VP8X" => Some((three(body, 4)? + 1, three(body, 7)? + 1)),
         b"VP8 " => lossy::size(body),
         b"VP8L" => lossless::size(body),
         _ => None,
     }
 }
 
+/// How much memory it takes to read a picture.
+pub fn need(bytes: &[u8]) -> u64 {
+    let count = size(bytes).map_or(0, |(width, height)| width as u64 * height as u64);
+    // The planes of a lossy picture without transparency, or the pixels of a lossless one before
+    // and after its indexes became colors.
+    let is_lossy = chunks(bytes)
+        .next()
+        .is_some_and(|(name, ..)| name == b"VP8 ");
+    count * if is_lossy { 2 } else { 8 }
+}
+
+/// Puts the first picture of a moving one into its place. What it leaves of the whole is clear:
+/// section 2.7.1.1.
+struct Placed<'a> {
+    rows: &'a mut dyn Rows,
+    most: u64,
+    whole: (usize, usize),
+    /// The left end, the top, the width, and the height.
+    place: [usize; 4],
+    line: Vec<Pixel>,
+}
+impl Placed<'_> {
+    fn covers(&self) -> bool {
+        self.whole == (self.place[2], self.place[3])
+    }
+    fn clear(&mut self, count: usize) {
+        self.line.fill([0; 4]);
+        (0..count).for_each(|_| self.rows.row(&self.line));
+    }
+}
+impl Rows for Placed<'_> {
+    fn start(&mut self, shape: Shape, most: usize) -> Result<usize> {
+        let (width, height) = self.whole;
+        let [_, top, wide, high] = self.place;
+        if (shape.width, shape.height) != (wide, high) {
+            return Err(BROKEN);
+        }
+        if self.covers() {
+            return self.rows.start(shape, most);
+        }
+        let shape = Shape {
+            width,
+            height,
+            colors: Colors::Alpha,
+        };
+        self.rows.start(shape.check(self.most)?, 1)?;
+        self.line = vec![[0; 4]; width];
+        self.clear(top);
+        Ok(1)
+    }
+    fn row(&mut self, pixels: &[Pixel]) {
+        if self.covers() {
+            return self.rows.row(pixels);
+        }
+        self.line[self.place[0]..][..pixels.len()].copy_from_slice(pixels);
+        self.rows.row(&self.line);
+    }
+}
+const BROKEN: Error = Error("the picture is damaged");
+
 pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
+    let whole = size(bytes).ok_or(ENDS)?;
+    let mut all = chunks(bytes);
+    let Some((_, body, is_whole)) = all.find(|(name, ..)| *name == b"ANMF") else {
+        return still(chunks(bytes), most, rows);
+    };
+    if !is_whole || body.len() < 16 {
+        return Err(ENDS);
+    }
+    let own = |at: usize| three(body, at).ok_or(ENDS);
+    let place = [own(0)? * 2, own(3)? * 2, own(6)? + 1, own(9)? + 1];
+    let [left, top, wide, high] = place;
+    if left + wide > whole.0 || top + high > whole.1 {
+        return Err(BROKEN);
+    }
+    let mut placed = Placed {
+        rows,
+        most,
+        whole,
+        place,
+        line: Vec::new(),
+    };
+    let own = Chunks { bytes: &body[16..] };
+    still(own, most, &mut placed)?;
+    if !placed.covers() {
+        placed.clear(whole.1 - top - high);
+    }
+    Ok(())
+}
+
+fn still(chunks: Chunks<'_>, most: u64, rows: &mut dyn Rows) -> Result<()> {
     let mut alpha = None;
-    for (name, body, is_whole) in chunks(bytes) {
+    for (name, body, is_whole) in chunks {
         if !is_whole {
             break;
         }
@@ -76,6 +165,10 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
                     colors,
                 };
                 let shape = shape.check(most)?;
+                // The modes of a square take two bits at least: section 11.2 of RFC 6386.
+                if width.div_ceil(16) * height.div_ceil(16) / 4 > body.len() {
+                    return Err(ENDS);
+                }
                 let alpha = match alpha {
                     Some(own) => Some(unpack_alpha(own, width, height)?),
                     None => None,
@@ -84,7 +177,6 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
                 return lossy::read(body, alpha.as_deref(), step, rows);
             }
             b"ALPH" => alpha = Some(body),
-            b"ANIM" | b"ANMF" => return Err(Error("the picture moves")),
             _ => (),
         }
     }
@@ -139,28 +231,29 @@ fn guess(method: u8, x: usize, row: &[u8], above: Option<&[u8]>) -> u8 {
 }
 
 /// Write a picture, with its transparency apart if it has any.
-pub fn write(picture: &Picture, quality: u8) -> Vec<u8> {
-    let body = press::write(picture, quality);
+pub fn write(picture: &Picture, quality: u8) -> Result<Vec<u8>> {
+    let body = press::write(picture, quality, press::ROOM)?;
     let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
-    let mut chunk = |name: &[u8; 4], body: &[u8]| {
+    let mut chunk = |name: &[u8; 4], body: &[u8]| -> Result<()> {
         out.extend(name);
-        out.extend((body.len() as u32).to_le_bytes());
+        out.extend(field(body.len(), 32)?.to_le_bytes());
         out.extend(body);
         out.resize(out.len() + body.len() % 2, 0);
+        Ok(())
     };
     if picture.pixels.iter().any(|pixel| pixel[3] != 255) {
         // There is transparency: section 2.7.
         let mut head = vec![0x10, 0, 0, 0];
         for size in [picture.width, picture.height] {
-            head.extend_from_slice(&(size as u32 - 1).to_le_bytes()[..3]);
+            head.extend_from_slice(&field(size - 1, 24)?.to_le_bytes()[..3]);
         }
-        chunk(b"VP8X", &head);
-        chunk(b"ALPH", &pack_alpha(picture));
+        chunk(b"VP8X", &head)?;
+        chunk(b"ALPH", &pack_alpha(picture))?;
     }
-    chunk(b"VP8 ", &body);
-    let length = (out.len() as u32 - 8).to_le_bytes();
+    chunk(b"VP8 ", &body)?;
+    let length = field(out.len() - 8, 32)?.to_le_bytes();
     out[4..8].copy_from_slice(&length);
-    out
+    Ok(out)
 }
 
 fn pack_alpha(picture: &Picture) -> Vec<u8> {

@@ -1,5 +1,5 @@
 //! The lossless pictures of WebP: RFC 9649 section 3.
-use crate::{Error, Pixel, Result, ENDS};
+use crate::{grow, Error, Pixel, Result, ENDS};
 
 const BROKEN: Error = Error("the picture is damaged");
 const NOTHING: Pixel = [0; 4];
@@ -392,7 +392,8 @@ fn image(bits: &mut Bits, width: usize, height: usize, is_main: bool) -> Result<
         groups.push(is_used.then_some(Group(group)));
     }
     let total = width * height;
-    let mut out: Vec<Pixel> = Vec::with_capacity(total);
+    // A picture of one color takes no bits at all, so that the size of the data says nothing.
+    let mut out: Vec<Pixel> = Vec::new();
     let mut cached = 0;
     let wide = smaller(width, place_bits);
     let mut group = groups[0].as_ref();
@@ -407,6 +408,9 @@ fn image(bits: &mut Bits, width: usize, height: usize, is_main: bool) -> Result<
             bits.check()?;
             let (x, y) = (out.len() % width, out.len() / width);
             change = (y + 1) * width;
+            // A copy can go on behind the end of a row.
+            let more = (total - out.len()).min(width + 4096);
+            grow(&mut out, more, total);
             if !places.is_empty() {
                 let block = x >> place_bits;
                 group = groups[places[(y >> place_bits) * wide + block]].as_ref();

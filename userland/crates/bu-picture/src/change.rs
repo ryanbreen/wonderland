@@ -54,23 +54,91 @@ fn smaller(fit: Fit, width: usize, height: usize) -> (usize, usize) {
     }
 }
 
+/// What is known of a picture and its change ahead of the work.
+struct Plan {
+    kind: Kind,
+    /// How the picture has to be turned to stand upright, as Exif has it.
+    way: u8,
+    /// How large the file says it is.
+    size: (usize, usize),
+}
+impl Plan {
+    /// Nothing means that the picture is fine as it is.
+    fn new(bytes: &[u8], how: &Change) -> Result<Option<Self>> {
+        let known = size(bytes).ok_or(Error("the size of the picture is not known"))?;
+        let (kind, width, height) = known;
+        let way = match kind {
+            Kind::Jpeg => jpeg::orientation(bytes),
+            _ => 1,
+        };
+        let (across, down) = match how.fit {
+            Fit::Any => (None, None),
+            Fit::Resize(across, down) | Fit::Crop(across, down) => (across, down),
+        };
+        // The limits are for the picture as people see it.
+        let (across, down) = match way {
+            5.. => (down, across),
+            _ => (across, down),
+        };
+        let fits = |most: Option<usize>, size| most.is_none_or(|most| size <= most);
+        if how.angle == 0 && fits(across, width) && fits(down, height) {
+            return Ok(None);
+        }
+        if width as u64 * height as u64 > how.most {
+            return Err(TOO_LARGE);
+        }
+        let size = (width, height);
+        Ok(Some(Self { kind, way, size }))
+    }
+    /// How large it becomes before it stands upright.
+    fn smaller(&self, fit: Fit, width: usize, height: usize) -> (usize, usize) {
+        match self.way {
+            5.. => {
+                let (height, width) = smaller(fit, height, width);
+                (width, height)
+            }
+            _ => smaller(fit, width, height),
+        }
+    }
+}
+
+/// About how many bytes of memory a change takes at the most, with the picture that comes of it.
+pub fn need(bytes: &[u8], how: &Change) -> u64 {
+    let Ok(Some(plan)) = Plan::new(bytes, how) else {
+        return 0;
+    };
+    let (width, height) = plan.smaller(how.fit, plan.size.0, plan.size.1);
+    let count = (width as u64).saturating_mul(height as u64);
+    let (reading, writing) = match plan.kind {
+        // Behind the pixels: the coefficients, and what is written.
+        Kind::Jpeg if how.quality >= 90 => (jpeg::need(bytes), 4 + 6 + 4),
+        Kind::Jpeg => (jpeg::need(bytes), 4 + 3 + 2),
+        // The rows with their filters, and those packed.
+        Kind::Png => (png::need(bytes), 4 + 4 + 4),
+        // The indexes, and twice the codes.
+        Kind::Gif => (gif::need(bytes), 4 + 1 + 4),
+        // The planes twice, their coefficients, and what is written; or the transparency.
+        Kind::Webp => (webp::need(bytes), 4 + 3 + 7 + 4),
+    };
+    // Where the pixels of a row and of a column fall, and the sums of a row.
+    let lines = (width as u64).saturating_mul(64) + (height as u64).saturating_mul(32);
+    let reading = reading.saturating_add(count.saturating_mul(4));
+    let mut working = count.saturating_mul(writing);
+    if is_palette(bytes, plan.kind) {
+        // The pixels, their places, and the search for the colors, all of it before the writing.
+        working = working.max(count.saturating_mul(4 + 1) + Table::need(count));
+    }
+    reading.max(working).saturating_add(lines)
+}
+
 /// Change a picture. Nothing means that it is fine as it is.
 pub fn change(bytes: &[u8], how: &Change) -> Result<Option<Vec<u8>>> {
-    let (kind, width, height) = size(bytes).ok_or(Error("the size of the picture is not known"))?;
-    let (across, down) = match how.fit {
-        Fit::Any => (None, None),
-        Fit::Resize(across, down) | Fit::Crop(across, down) => (across, down),
-    };
-    let fits = |most: Option<usize>, size| most.is_none_or(|most| size <= most);
-    if how.angle == 0 && fits(across, width) && fits(down, height) {
+    let Some(plan) = Plan::new(bytes, how)? else {
         return Ok(None);
-    }
-    if width as u64 * height as u64 > how.most {
-        return Err(TOO_LARGE);
-    }
-    let fit = how.fit;
+    };
+    let (kind, fit) = (plan.kind, how.fit);
     let mut reducer = Reducer::new(
-        |width, height| smaller(fit, width, height),
+        |width, height| plan.smaller(fit, width, height),
         !how.keeps_holes && is_palette(bytes, kind),
     );
     read(bytes, kind, how.most, &mut reducer)?;
@@ -78,6 +146,16 @@ pub fn change(bytes: &[u8], how: &Change) -> Result<Option<Vec<u8>>> {
     if picture.pixels.len() != picture.width * picture.height {
         return Err(crate::ENDS);
     }
+    // The new file has no mark of Exif, so that the pixels themselves have to be right.
+    if matches!(plan.way, 2 | 4 | 5 | 7) {
+        let width = picture.width;
+        picture
+            .pixels
+            .chunks_exact_mut(width)
+            .for_each(<[_]>::reverse);
+    }
+    let upright = [0, 0, 180, 180, 90, 270, 270, 90][usize::from(plan.way - 1)];
+    turn(&mut picture, upright);
     turn(&mut picture, how.angle);
     if let Fit::Crop(across, down) = fit {
         crop(&mut picture, across, down);
@@ -85,21 +163,17 @@ pub fn change(bytes: &[u8], how: &Change) -> Result<Option<Vec<u8>>> {
     if how.sharpen > 0 {
         sharpen(&mut picture, how.sharpen);
     }
-    let most = match kind {
-        Kind::Webp => 16383,
-        _ => 65535,
+    let new = match kind {
+        Kind::Jpeg => jpeg::write(&picture, how.quality, how.is_interlaced),
+        Kind::Webp => webp::write(&picture, how.quality),
+        Kind::Gif => gif::write(&picture, &Table::of(&picture, true)),
+        Kind::Png => {
+            let has_table = picture.colors == Colors::Palette;
+            let table = has_table.then(|| Table::of(&picture, false));
+            png::write(&picture, table.as_ref(), how.is_interlaced)
+        }
     };
-    if kind != Kind::Png && picture.width.max(picture.height) > most {
-        return Err(TOO_LARGE);
-    }
-    let table = (picture.colors == Colors::Palette).then(|| Table::of(&picture));
-    Ok(Some(match (kind, &table) {
-        (Kind::Jpeg, _) => jpeg::write(&picture, how.quality, how.is_interlaced),
-        (Kind::Webp, _) => webp::write(&picture, how.quality),
-        (Kind::Gif, Some(table)) => gif::write(&picture, table),
-        (Kind::Gif, None) => gif::write(&picture, &Table::of(&picture)),
-        (Kind::Png, table) => png::write(&picture, table.as_ref(), how.is_interlaced),
-    }))
+    new.map(Some)
 }
 
 /// Whether the holes of a picture are only a color of its palette.
@@ -145,12 +219,13 @@ fn crop(picture: &mut Picture, across: Option<usize>, down: Option<usize>) {
         return;
     }
     let (left, top) = ((picture.width - width) / 2, (picture.height - height) / 2);
-    let rows = picture.rows().skip(top).take(height);
-    let pixels = rows
-        .flat_map(|row| &row[left..left + width])
-        .copied()
-        .collect();
-    (picture.width, picture.height, picture.pixels) = (width, height, pixels);
+    // What stays only moves toward the start.
+    for y in 0..height {
+        let start = (top + y) * picture.width + left;
+        picture.pixels.copy_within(start..start + width, y * width);
+    }
+    picture.pixels.truncate(width * height);
+    (picture.width, picture.height) = (width, height);
 }
 
 /// Take a quarter of PERCENT of both neighbors away from each pixel, and add as much of itself,

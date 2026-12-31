@@ -3,7 +3,8 @@
 //! CompuServe, and WebP that of RFC 9649 with the lossy pictures of RFC 6386.
 //!
 //! Pictures come from strangers. The number of pixels is checked against a limit before anything
-//! is made for them, and the time goes with that number and with the length of the file.
+//! is made for them, and the time goes with that number and with the length of the file. Memory
+//! goes with the rows that come, not with what a head says, and `need` tells how much it can be.
 #![forbid(unsafe_code)]
 mod change;
 mod codes;
@@ -13,7 +14,7 @@ mod palette;
 mod png;
 mod reduce;
 mod webp;
-pub use change::{change, Change, Fit};
+pub use change::{change, need, Change, Fit};
 
 /// Red, green, blue, and how much of what is behind it a pixel hides.
 pub type Pixel = [u8; 4];
@@ -71,6 +72,22 @@ type Result<T, E = Error> = std::result::Result<T, E>;
 const ENDS: Error = Error("the picture ends too early");
 const TOO_LARGE: Error = Error("the picture has too many pixels");
 
+/// A number for a field of so many bits. A writer asks here for each one that goes with the
+/// picture, so that one without room is an error and not a damaged file.
+fn field(value: usize, bits: u32) -> Result<u32> {
+    match value as u64 >> bits {
+        0 => Ok(value as u32),
+        _ => Err(Error("the picture is too large for its format")),
+    }
+}
+/// Have room for MORE behind what is there, of WHOLE in the end.
+fn grow<T>(own: &mut Vec<T>, more: usize, whole: usize) {
+    if own.capacity() - own.len() < more {
+        let most = whole.saturating_sub(own.len()).max(more);
+        own.reserve_exact(own.len().max(1 << 16).clamp(more, most));
+    }
+}
+
 /// What colors the pixels of a picture can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Colors {
@@ -123,6 +140,7 @@ impl Picture {
             pixels: Vec::new(),
         }
     }
+    #[cfg(test)]
     fn rows(&self) -> std::slice::ChunksExact<'_, Pixel> {
         self.pixels.chunks_exact(self.width)
     }
@@ -130,10 +148,10 @@ impl Picture {
 impl Rows for Picture {
     fn start(&mut self, shape: Shape, _most: usize) -> Result<usize> {
         (self.width, self.height, self.colors) = (shape.width, shape.height, shape.colors);
-        self.pixels.reserve_exact(shape.width * shape.height);
         Ok(1)
     }
     fn row(&mut self, pixels: &[Pixel]) {
+        grow(&mut self.pixels, pixels.len(), self.width * self.height);
         self.pixels.extend_from_slice(pixels);
     }
 }
