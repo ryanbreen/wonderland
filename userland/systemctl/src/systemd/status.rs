@@ -214,8 +214,17 @@ pub fn status(o: &Options, words: &[&str]) -> Did<u8> {
     names.extend(manager.names(o, &others, "service")?);
     let names = manager.with_dependencies(o, names)?;
     let paint = Paint::new();
-    let mut log = Log::open(o);
+    let mut log = if o.breenix() { None } else { Log::open(o) };
+    let table = o.breenix().then(|| o.table()).transpose()?;
+    let table = table.map(crate::status::Table::open).transpose();
+    let mut table = table.or_else(|e| {
+        fail(format!(
+            "Failed to read the logs: {}",
+            bu_sys::errno::reason(&e)
+        ))
+    })?;
     let mut any = false;
+    manager.look(&names);
     for name in names {
         let own = match manager.unit_properties(&name) {
             Ok(own) => own,
@@ -237,6 +246,17 @@ pub fn status(o: &Options, words: &[&str]) -> Did<u8> {
             text.push('\n');
         }
         any = true;
+        let id = own.text("Id");
+        let stem = id.strip_suffix(".service").unwrap_or(id);
+        if let Some(Ok(service)) = table
+            .as_ref()
+            .filter(|_| !own.text("TableState").is_empty())
+            .map(|table| table.service(stem))
+        {
+            text += &service;
+            text += &last(&mut table, stem);
+            continue;
+        }
         let mut unit = Shown {
             o,
             paint: &paint,
@@ -251,9 +271,37 @@ pub fn status(o: &Options, words: &[&str]) -> Did<u8> {
         if let Some(log) = &mut log {
             text += &log.lines(&own);
         }
+        // The services of all connections of a socket have one log.
+        let stem = match own.text("TriggeredBy") {
+            socket if socket.ends_with(".socket") && stem.contains('@') => {
+                &stem[..=stem.find('@').unwrap_or(0)]
+            }
+            _ => stem,
+        };
+        text += &last(&mut table, stem);
     }
     page(o, &text)?;
+    if any && table.is_some_and(|table| table.denied()) && !o.quiet {
+        bu_sys::eprintln!(
+            "Warning: some journal files were not opened due to insufficient permissions."
+        );
+    }
     Ok(result)
+}
+
+/// The last lines of a log of Breenix's.
+fn last(table: &mut Option<crate::status::Table>, name: &str) -> String {
+    let lines = table.as_mut().map(|table| {
+        table.log(name).unwrap_or_else(|e| {
+            bu_sys::eprintln!(
+                "Failed to read the log of {}: {}",
+                safe(name),
+                bu_sys::errno::reason(&e)
+            );
+            String::new()
+        })
+    });
+    lines.unwrap_or_default()
 }
 
 /// The name of the unit that a process belongs to.
@@ -267,6 +315,7 @@ pub fn unit_of(manager: &mut Manager, pid: u32) -> Did<String> {
         {
             fail(format!("PID {pid} doesn't exist or is already gone."))
         }
+        Err(e) if e.name() == "NoUnitForPID" => fail(safe(&e.to_string())),
         Err(e) => refused(format!("Failed to get unit for PID {pid}"), &e),
     }
 }
@@ -308,7 +357,11 @@ impl Shown<'_> {
             }
         }
     }
-    fn process(pid: u64) -> String {
+    fn process(&self, pid: u64) -> String {
+        // The numbers of another system are not those of this one.
+        if self.o.far() {
+            return String::new();
+        }
         let proc = bu_proc::Proc::new("/");
         let stat = u32::try_from(pid).ok().and_then(|pid| proc.stat(pid).ok());
         stat.map_or(String::new(), |stat| {
@@ -378,7 +431,7 @@ impl Shown<'_> {
         for (label, property) in [("Triggers", "Triggers"), ("TriggeredBy", "TriggeredBy")] {
             let mut lines = Vec::new();
             for name in own.words(property) {
-                let state = manager.active(name).unwrap_or("inactive".into());
+                let state = manager.active(name).unwrap_or("unknown".into());
                 // What is triggered has the same sign in every state.
                 let sign = match property {
                     "Triggers" => super::dot(),
@@ -415,6 +468,10 @@ impl Shown<'_> {
         }
         self.processes();
         self.costs();
+        let away: Vec<_> = own.words("NotInForce").into_iter().map(safe).collect();
+        if !away.is_empty() {
+            self.add("Not held", away.join(", "));
+        }
         self.tree(manager);
     }
 
@@ -583,7 +640,7 @@ impl Shown<'_> {
         let main = own.number("MainPID").filter(|&pid| pid > 0);
         let control = own.number("ControlPID").filter(|&pid| pid > 0);
         if let Some(pid) = main {
-            self.add("Main PID", format!("{pid}{}", Self::process(pid)));
+            self.add("Main PID", format!("{pid}{}", self.process(pid)));
         } else if let Some(pid) = own.number("ExecMainPID").filter(|&pid| pid > 0) {
             let code = number("ExecMainCode").unwrap_or(0);
             let status = number("ExecMainStatus").unwrap_or(0);
@@ -592,7 +649,7 @@ impl Shown<'_> {
             }
         }
         if let Some(pid) = control {
-            self.add("Cntrl PID", format!("{pid}{}", Self::process(pid)));
+            self.add("Cntrl PID", format!("{pid}{}", self.process(pid)));
         }
         let text = own.text("StatusText");
         if !text.is_empty() {
@@ -684,12 +741,16 @@ impl Shown<'_> {
 
     fn tree(&mut self, manager: &mut Manager) {
         let group = self.own.text("ControlGroup");
-        if group.is_empty() {
+        if group.is_empty() && !manager.is_init() {
             return;
         }
-        self.add("CGroup", safe(group));
         let id = self.own.text("Id").to_owned();
         let tree = Group::of(manager, &id, group);
+        match tree.processes.len() {
+            0 if manager.is_init() => return,
+            count if manager.is_init() => self.add("Processes", count.to_string()),
+            _ => self.add("CGroup", safe(group)),
+        }
         tree.draw(&" ".repeat(13), &mut self.out);
     }
 }
@@ -785,9 +846,37 @@ fn summary(o: &Options, manager: &mut Manager) -> Did<String> {
         let ago = times::away(since, times::now());
         add("Since", format!("{}; {ago}", o.stamp.show(since)));
     }
-    add("systemd", safe(own.text("Version")));
+    let label = if manager.is_init() {
+        "Version"
+    } else {
+        "systemd"
+    };
+    add(label, safe(own.text("Version")));
     if !own.text("Tainted").is_empty() {
         add("Tainted", safe(own.text("Tainted")));
+    }
+    if manager.is_init() {
+        let mut tree = Group::default();
+        let units = manager.units(&["active".into()], &["*.service".into()])?;
+        let units: Vec<_> = units.into_iter().map(|unit| unit.name).collect();
+        manager.look(&units);
+        for unit in units {
+            let own = manager.unit_properties(&unit).unwrap_or_default();
+            let below = tree.groups.entry(unit).or_default();
+            for pid in own
+                .words("Processes")
+                .iter()
+                .filter_map(|pid| pid.parse().ok())
+            {
+                let command = super::init::command_of(pid as u32);
+                below.processes.insert(pid, safe(&command));
+            }
+        }
+        tree.groups.retain(|_, below| !below.processes.is_empty());
+        add("Services", format!("{} running", tree.groups.len()));
+        tree.draw(&" ".repeat(11), &mut out);
+        let lines = out.iter().map(|line| cut(o, line) + "\n");
+        return Ok(lines.collect());
     }
     let group = match own.text("ControlGroup") {
         "" => "/",

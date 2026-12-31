@@ -2,7 +2,10 @@
 use crate::{list, safe, Options, NAME};
 use bu_cron::spool;
 use bu_service::System;
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 struct Timer {
     next: Option<i64>,
@@ -12,7 +15,7 @@ struct Timer {
 
 /// The jobs of a table, or a line on standard error about one that cannot be read. cron does not
 /// use such a table either.
-fn jobs(path: &PathBuf, personal: Option<u32>, now: i64) -> Vec<Timer> {
+fn jobs(path: &Path, personal: Option<u32>, now: i64) -> Vec<Timer> {
     let name = path.display().to_string();
     let data = match personal {
         Some(uid) => spool::read_personal(path, uid),
@@ -33,15 +36,8 @@ fn jobs(path: &PathBuf, personal: Option<u32>, now: i64) -> Vec<Timer> {
     found.into_iter().map(timer).collect()
 }
 
-pub fn list(options: &Options, system: &System, patterns: &[&str]) -> io::Result<u8> {
-    if options.root.is_some() {
-        bu_sys::eprintln!(
-            "{NAME}: no list-timers with --root: it reads the tables of this system's cron"
-        );
-        return Ok(1);
-    }
-    let now = bu_service::now();
-    let seconds = (now / 1000) as i64;
+/// The jobs in all of the tables that this user can read, the next one first.
+fn all(everything: bool, patterns: &[&str], seconds: i64) -> Vec<Timer> {
     let mut tables = vec![(PathBuf::from("/etc/crontab"), None)];
     tables.retain(|(path, _)| path.exists());
     tables.extend(
@@ -63,8 +59,27 @@ pub fn list(options: &Options, system: &System, patterns: &[&str]) -> io::Result
     let patterns: Vec<_> = patterns.iter().map(pattern).collect();
     timers
         .retain(|t| patterns.is_empty() || patterns.iter().any(|p| p.matches(t.table.as_bytes())));
-    timers.retain(|t| options.all || t.next.is_some());
+    timers.retain(|t| everything || t.next.is_some());
     timers.sort_by_key(|t| t.next.unwrap_or(i64::MAX));
+    timers
+}
+
+/// The jobs among the timers of init: the next time in seconds, the table, and the command.
+pub fn cron(everything: bool, patterns: &[&str]) -> Vec<(Option<u64>, String, String)> {
+    let found = all(everything, patterns, (bu_service::now() / 1000) as i64);
+    let row = |t: Timer| (t.next.and_then(|at| at.try_into().ok()), t.table, t.command);
+    found.into_iter().map(row).collect()
+}
+
+pub fn list(options: &Options, system: &System, patterns: &[&str]) -> io::Result<u8> {
+    if options.root.is_some() {
+        bu_sys::eprintln!(
+            "{NAME}: no list-timers with --root: it reads the tables of this system's cron"
+        );
+        return Ok(1);
+    }
+    let now = bu_service::now();
+    let timers = all(options.all, patterns, (now / 1000) as i64);
     let rows = timers.iter().map(|t| {
         let at = t.next.map(|at| at as u64 * 1000);
         let when = at.map_or("-".into(), |at| options.stamp(at));

@@ -4,12 +4,12 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 81 of its [87 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 89 of its [95 test cases](../../userland/nano/suite).
 
 > [!NOTE]
-> **What's missing:** Colors for the bars and linters. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings-1) · [Keys in the settings](#keys-in-the-settings) · [Files](#files-1) · [Saving](#saving) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings-1) · [Keys in the settings](#keys-in-the-settings) · [Files](#files-1) · [Saving](#saving) · [Checks](#checks) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -146,7 +146,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
   Use Ctrl+C, Ctrl+X, and Ctrl+V for the clipboard, Ctrl+Z to undo, Ctrl+F to search, Ctrl+W to write, and Ctrl+Q to leave.
 
 - **`-s PROGRAM`**, **`--speller=PROGRAM`**\
-  Let Ctrl+T Ctrl+S give the text to this program, which changes the file it is named.
+  Let Ctrl+T Ctrl+S give the text to this program, which changes the file it is named. SPELL in the environment names one too. [Checks](#checks) says what nano does without either.
 
 ### Display
 
@@ -223,7 +223,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
 
 ## Settings
 
-nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. For root, \~ is the home of the account and not `$HOME`, so that nano under sudo leaves the files of the calling user alone. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files. The lines bind and unbind change keys, as [Keys in the settings](#keys-in-the-settings) describes.
+nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. For root, \~ is the home of the account and not `$HOME`, so that nano under sudo leaves the files of the calling user alone. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files, and the programs that format and check them. Colors for the parts of the screen are set with titlecolor, statuscolor, errorcolor, promptcolor, minicolor, keycolor, functioncolor, numbercolor, selectedcolor, spotlightcolor, stripecolor, and scrollercolor, each with the names of a text color and a background, as in set titlecolor white,blue. The prompt and the minibar have the colors of the title bar until they get their own. The lines bind and unbind change keys, as [Keys in the settings](#keys-in-the-settings) describes.
 
 A line with a mistake is named on standard error, with the file and its number, and has no effect. The other lines count, and nano starts and says that the file has mistakes.
 
@@ -305,9 +305,17 @@ When the directory refuses the temporary file, or the file belongs to another ac
 
 With `-B`, the backup is made beside the file unless `-C` names a directory, so a directory that refuses new files also refuses the save.
 
+## Checks
+
+Ctrl+T Ctrl+Y runs the linter that the syntax of the file names, with the name of the file as its last argument, and offers to save a changed buffer before that. Each line of its output that reads FILE:LINE: TEXT or FILE:LINE:COLUMN: TEXT becomes a message. nano goes to its place and shows its text; Page Down (or Ctrl+V) and Page Up (or Ctrl+Y) go to the next and the previous message, and Ctrl+C or Enter goes back to the text. nano asks before it opens another file that a message names, and No leaves out all messages about that file.
+
+Without a speller, Ctrl+T Ctrl+S gives the marked text, or all of it, to hunspell `-l`, or to spell when there is no hunspell. nano then shows each word that the program does not know, and takes a replacement for it: Enter alone keeps the word, and after a change nano asks about each place that has it. Ctrl+C ends the check.
+
+At a prompt for a file, Tab completes a name, and lists the names where several fit.
+
 ## Limits
 
-Where several names fit, Tab at a prompt for a file completes what they share, and lists no names, as GNU nano does. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. The menus spell and linter can be named in bind and unbind, but nano never shows them. A mistake in the regular expression of a syntax is named when nano starts, where GNU nano names it when a file first needs the syntax, and the words about the expression differ. A key such as M-N that a file binds in yesno does what it is bound to, where GNU nano takes its letter as the answer, and so may close a file without saving it. A search in the help text leaves the pattern of the question below it as it was, where GNU nano goes on with the new one after a question for a search. The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes down, where GNU nano waits until it comes up. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
+When the text to check for spelling is marked, only words in it are offered. A line of a linter without a line number is left out alone. A mistake in the regular expression of a syntax is named when nano starts, where GNU nano names it when a file first needs the syntax, and the words about the expression differ. A key such as M-N that a file binds in yesno does what it is bound to, where GNU nano takes its letter as the answer, and so may close a file without saving it. A search in the help text leaves the pattern of the question below it as it was, where GNU nano goes on with the new one after a question for a search. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
 
 ## Related
 

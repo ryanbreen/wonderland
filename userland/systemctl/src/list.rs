@@ -208,6 +208,16 @@ pub fn is(options: &Options, system: &System, verb: &str, names: &[&str]) -> u8 
     }
 }
 
+/// The lines of one service in the table of this system, below the name of the file.
+pub fn stanza(name: &str) -> io::Result<String> {
+    let system = System::read(std::path::Path::new("/"))?;
+    let found = system
+        .find(name)
+        .and_then(|service| service.definition.as_ref());
+    let definition = found.ok_or(io::ErrorKind::NotFound)?;
+    Ok(format!("# {}\n{}", definition.file, definition.text))
+}
+
 /// The lines of each service in its table.
 pub fn cat(options: &Options, system: &System, names: &[&str]) -> io::Result<u8> {
     let mut text = String::new();

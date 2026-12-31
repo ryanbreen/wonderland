@@ -15,13 +15,10 @@ impl Release {
     }
 
     pub fn parse(text: &str) -> Self {
-        let lines = text
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .filter_map(|line| line.split_once('='));
+        let lines = text.lines().filter_map(crate::settings::assignment);
         Self(
             lines
-                .map(|(name, value)| (name.into(), unquoted(value.trim())))
+                .map(|(name, value)| (name.into(), unquoted(value)))
                 .collect(),
         )
     }

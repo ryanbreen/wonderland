@@ -79,6 +79,11 @@ impl Writer {
         }
     }
 
+    /// Begin a new file with the next entry, unless this one has none yet.
+    pub fn rotate(&mut self) {
+        self.live = self.live.take().filter(|live| live.size == 0);
+    }
+
     /// Give an entry its number, its times, and its boot, and write it. After an error the next entry that can be
     /// written comes with one that tells how many are missing.
     pub fn put(&mut self, entry: Record<'_>) -> io::Result<()> {
@@ -193,8 +198,9 @@ impl Writer {
     /// The greatest number that a file is known to have.
     fn last(&self, first: u64) -> u64 {
         let mut last = first;
-        if let Ok(mut file) = Source::open(&record::path(&self.folder, first)) {
-            let _ = file.lines(&mut |line, _| {
+        let path = record::path(&self.folder, first);
+        if let Ok(file) = File::open(&path) {
+            let _ = Source::new(file, &path).lines(&mut |line, _| {
                 last = last.max(Record::decode(line).map_or(0, |record| record.number));
                 true
             });

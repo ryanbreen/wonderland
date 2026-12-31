@@ -269,7 +269,7 @@ pub fn refuse_in_use(prog: Option<&str>, path: &Path, refusal: &str) -> io::Resu
 }
 
 /// A device's major and minor numbers.
-pub(crate) type Number = (u64, u64);
+pub type Number = (u64, u64);
 
 fn is_same_device(name: &OsStr, dev: Number) -> bool {
     name.as_bytes().starts_with(b"/")

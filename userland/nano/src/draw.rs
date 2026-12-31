@@ -2,6 +2,7 @@
 //! Where each part goes is from the screens of the pinned nano 8.4.
 use super::*;
 use editor::Editor;
+use options::Part;
 use view::{glyph, width, Lay, Row, Style};
 
 /// The rows and columns of the parts of the screen, from 0.
@@ -23,7 +24,7 @@ pub(super) fn view_geometry(e: &Editor, (rows, cols): (usize, usize)) -> Geometr
     let o = &e.o;
     let page = e.viewer.is_some() || e.browser.is_some();
     let bars = !o.zero || page;
-    let help = rows >= 5 && (!o.hide || e.viewer.is_some());
+    let help = rows >= 5 && (!o.hide || e.viewer.is_some() || e.linting());
     let title = rows > 2 && (page || !o.zero && !o.minibar);
     let empty = title && o.empty && rows > 3;
     let below = if help { 2 } else { 0 };
@@ -73,8 +74,8 @@ fn flags(e: &Editor) -> String {
 fn title(e: &Editor, cols: usize) -> Row {
     let o = &e.o;
     let mut row = Row::default();
-    row.paint(0..cols, o.bar_style());
-    let bar = o.bar_style();
+    let bar = o.style(Part::Title);
+    row.paint(0..cols, bar);
     if let Some(b) = e.browser.as_ref().filter(|_| e.viewer.is_none()) {
         let name = view::tail(b.dir.as_os_str().as_bytes(), cols.saturating_sub(7));
         let end = if name.ends_with(b"/") { &b""[..] } else { b"/" };
@@ -90,6 +91,13 @@ fn title(e: &Editor, cols: usize) -> Row {
     if e.viewer.is_some() {
         let text = b"Main nano help text";
         row.put(cols.saturating_sub(text.len()).div_ceil(2), text, cols, bar);
+        return row;
+    }
+    if e.linting() {
+        let name = e.shown().path.as_os_str().as_bytes();
+        let text = [b"Linting -- ", name].concat();
+        let at = cols.saturating_sub(width(&text)).div_ceil(2);
+        row.put(at, &text, cols, bar);
         return row;
     }
     let b = e.shown();
@@ -159,7 +167,7 @@ fn title(e: &Editor, cols: usize) -> Row {
 /// The bar at the bottom that stands in for the title bar.
 fn minibar(e: &Editor, cols: usize) -> Row {
     let o = &e.o;
-    let bar = o.bar_style();
+    let bar = o.style(Part::Mini);
     let b = e.shown();
     let mut row = Row::default();
     row.paint(0..cols, bar);
@@ -237,7 +245,7 @@ fn message(text: &[u8], cols: usize, style: Style) -> Row {
 }
 fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
     let mut row = Row::default();
-    let style = e.o.bar_style();
+    let style = e.o.style(Part::Prompt);
     row.paint(0..cols, style);
     let label = e.label();
     let mut start = row.put(0, &label, cols, style);
@@ -245,7 +253,12 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
     if choice {
         let gap = usize::from(!matches!(
             e.ask,
-            Some(editor::Ask::Each(..) | editor::Ask::Locked(_))
+            Some(
+                editor::Ask::Each(..)
+                    | editor::Ask::Locked(_)
+                    | editor::Ask::SaveToLint
+                    | editor::Ask::OpenToLint(_)
+            )
         ));
         return (row, (start + gap).min(cols - 1));
     }
@@ -357,7 +370,7 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
             } else {
                 " ".repeat(digits)
             };
-            row.put(0, text.as_bytes(), digits, o.bar_style());
+            row.put(0, text.as_bytes(), digits, o.style(Part::Number));
             if chunk == 0 && b.anchors.binary_search(&range.start).is_ok() {
                 row.put(digits, "⬥".as_bytes(), geo.margin, Style::PLAIN);
             }
@@ -372,6 +385,7 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         };
         let stop = chunks.get(chunk + 1).copied().unwrap_or(start + geo.width);
         let mut over = false;
+        let mut marked = 0..0;
         for (bytes, col, w) in lay.pieces(line) {
             if col >= stop {
                 over = true;
@@ -389,13 +403,17 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
                 }
             }
             if region.as_ref().is_some_and(|r| r.contains(&at)) {
-                style = o.bar_style()
+                style = o.style(Part::Selected);
+                if marked.is_empty() {
+                    marked = col..col
+                }
+                marked.end = col + w
             }
-            if e.spot.as_ref().is_some_and(|r| r.contains(&at)) {
-                style = if o.bold {
-                    Style::BOLD
-                } else {
-                    Style::colors(0, spotlight())
+            if b.mark.is_none() && e.spot.as_ref().is_some_and(|r| r.contains(&at)) {
+                style = match o.color(Part::Spotlight) {
+                    Some(style) => style,
+                    None if o.bold => Style::BOLD,
+                    None => Style::colors(0, spotlight()),
                 }
             }
             let unit = &b.data[at..range.start + bytes.end];
@@ -423,9 +441,13 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
             }
         }
         let guide = o.guide.wrapping_sub(1).wrapping_sub(start);
-        if o.guide > start && guide < geo.width {
+        // The stripe goes behind marked text.
+        if o.guide > start && guide < geo.width && !marked.contains(&(start + guide)) {
             let col = geo.margin + guide;
-            row.reverse(col)
+            match o.color(Part::Stripe) {
+                Some(style) => row.paint(col..col + 1, style),
+                None => row.reverse(col),
+            }
         }
         if (line, chunk) == cur {
             cursor = (geo.first + y, geo.margin + x - start)
@@ -435,9 +457,15 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         let total = lay.lines();
         let low = b.top.0 * geo.height / total;
         let high = low + geo.height * geo.height / total;
-        for y in low..=high.min(geo.height - 1) {
-            let row = &mut rows[geo.first + y];
-            row.put(cols - 1, b" ", cols, o.bar_style());
+        let own = o.color(Part::Scroller);
+        let turned = own.map(|style| Style { reverse: true, ..style });
+        for y in 0..geo.height {
+            let style = if (low..=high).contains(&y) {
+                turned.unwrap_or(o.bar_style())
+            } else {
+                own.unwrap_or(Style::PLAIN)
+            };
+            rows[geo.first + y].put(cols - 1, b" ", cols, style);
         }
     }
     (cursor.0, cursor.1.min(cols - 1))
@@ -463,7 +491,7 @@ fn browser(
         let (y, x) = ((i - top) / across, (i - top) % across * (wide + 2));
         let style = if i == b.at {
             cursor = (geo.first + y, x);
-            o.bar_style()
+            o.style(Part::Selected)
         } else {
             Style::PLAIN
         };
@@ -476,6 +504,24 @@ fn browser(
         row.put(end - note.min(end - x), entry.note.as_bytes(), end, style);
     }
     cursor
+}
+/// The names that Tab found, in columns above the question.
+fn names(names: &[Vec<u8>], geo: &Geometry, rows: &mut [Row], cols: usize) {
+    let height = geo.status - geo.first;
+    for row in &mut rows[geo.first..geo.first + height] {
+        *row = Row::default()
+    }
+    let widest = names.iter().map(|n| width(n)).max().unwrap_or(0);
+    let wide = (widest + 2).min(cols);
+    let across = ((cols + 2) / wide).max(1);
+    let down = names.len().div_ceil(across);
+    let first = geo.first + height.saturating_sub(down + 1);
+    for (i, name) in names.iter().take(across * height).enumerate() {
+        let start = i % across * wide;
+        let more = i + 1 == across * height && names.len() > i + 1;
+        let text = if more { b"(more)" } else { &name[..] };
+        rows[first + i / across].put(start, text, cols, Style::PLAIN);
+    }
 }
 /// The rows of the screen, and the place of the cursor from 0.
 pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usize, usize)) {
@@ -516,6 +562,9 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         }
     }
     if e.ask.is_some() {
+        if !e.names.is_empty() {
+            names(&e.names, &geo, &mut screen, cols)
+        }
         let (row, col) = prompt(e, cols);
         screen[geo.status] = row;
         cursor = (geo.status, col)
@@ -525,18 +574,22 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         .filter(|s| s.loud || bars && !e.o.minibar)
         .filter(|_| rows > 1 || !bars)
     {
+        let error = Style { bold: true, ..Style::colors(7, 1) };
         let style = if s.alarm {
-            let mut style = Style::colors(7, 1);
-            style.bold = true;
-            style
+            o.color(Part::Error).unwrap_or(error)
         } else {
-            o.bar_style()
+            o.style(Part::Status)
         };
-        screen[geo.status] = message(&s.text, cols, style)
+        screen[geo.status] = message(&s.text, cols, style);
+        if e.pause.is_some() {
+            // Where the message ends.
+            let wide = width(&s.text) + 4;
+            cursor = (geo.status, (cols.saturating_sub(wide) / 2 + wide).min(cols - 1))
+        }
     } else if bars && o.minibar && e.viewer.is_none() && e.browser.is_none() {
         screen[geo.status] = minibar(e, cols)
     } else if bars && o.constant && rows > 1 {
-        screen[geo.status] = message(e.position().as_bytes(), cols, o.bar_style())
+        screen[geo.status] = message(e.position().as_bytes(), cols, o.style(Part::Status))
     }
     (screen.iter().map(Row::render).collect(), cursor)
 }

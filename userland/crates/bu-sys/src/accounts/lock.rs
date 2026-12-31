@@ -83,6 +83,15 @@ const WRLCK: i16 = 3;
 
 const UNLCK: i16 = 2;
 
+/// Whether somebody else has a record lock on a part of the file, one that others can share too.
+/// fcntl(2) F_GETLK tells it also of a file that is open for reading alone.
+pub fn is_record_locked(fd: BorrowedFd<'_>) -> io::Result<bool> {
+    let mut record = whole_file(true);
+    // On each of these systems F_GETLK is two before F_SETLKW.
+    set(fd.as_raw_fd(), &mut record, SETLKW - 2)?;
+    Ok(record.kind != UNLCK)
+}
+
 fn whole_file(lock: bool) -> Flock {
     Flock {
         kind: if lock { WRLCK } else { UNLCK },
@@ -97,16 +106,16 @@ fn whole_file(lock: bool) -> Flock {
 
 #[cfg(target_os = "breenix")]
 #[inline(always)]
-fn set(fd: i32, mut record: Flock, command: i32) -> io::Result<()> {
+fn set(fd: i32, record: &mut Flock, command: i32) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw::syscall3};
     // SAFETY: the descriptor is borrowed by the caller for the call, and
-    // fcntl reads the struct flock, which outlives the system call.
+    // fcntl reads and writes the struct flock behind the exclusive borrow.
     let ret = unsafe {
         syscall3(
             nr::FCNTL,
             fd as u64,
             command as u64,
-            &mut record as *mut Flock as u64,
+            record as *mut Flock as u64,
         )
     } as i64;
     if ret < 0 {
@@ -117,25 +126,25 @@ fn set(fd: i32, mut record: Flock, command: i32) -> io::Result<()> {
 
 #[cfg(not(target_os = "breenix"))]
 #[inline(always)]
-fn set(fd: i32, mut record: Flock, command: i32) -> io::Result<()> {
+fn set(fd: i32, record: &mut Flock, command: i32) -> io::Result<()> {
     extern "C" {
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
-    // SAFETY: the descriptor is borrowed by the caller for the call, and fcntl reads the
-    // host's struct flock behind the exclusive borrow.
-    if unsafe { fcntl(fd, command, &mut record as *mut Flock) } < 0 {
+    // SAFETY: the descriptor is borrowed by the caller for the call, and fcntl reads and writes
+    // the host's struct flock behind the exclusive borrow.
+    if unsafe { fcntl(fd, command, record as *mut Flock) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
 }
 
 fn set_lock(fd: i32, lock: bool, command: i32) -> io::Result<()> {
-    set(fd, whole_file(lock), command)
+    set(fd, &mut whole_file(lock), command)
 }
 
 /// As `try_lock_whole_file`, for the one byte at `at`, which need not be there.
 pub fn try_lock_byte(fd: BorrowedFd<'_>, at: i64) -> io::Result<bool> {
-    match set(fd.as_raw_fd(), Flock { start: at, len: 1, ..whole_file(true) }, SETLKW - 1) {
+    match set(fd.as_raw_fd(), &mut Flock { start: at, len: 1, ..whole_file(true) }, SETLKW - 1) {
         Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::PermissionDenied) => Ok(false),
         result => result.map(|()| true),
     }

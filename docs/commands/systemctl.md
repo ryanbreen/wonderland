@@ -4,14 +4,14 @@
 
 Show and control services.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 97 of its [98 test cases](../../userland/systemctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 104 of its [105 test cases](../../userland/systemctl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd, and files with `--root` · macOS: only files (`--root`) · FreeBSD: only files (`--root`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -46,16 +46,16 @@ if systemctl is-active --quiet ssh; then echo runs; fi
 systemctl [OPTION]... [COMMAND] [NAME]...
 ```
 
-Show and control the services of the system: on Linux the units of systemd, over D-Bus, and on Breenix the services of its init, with the same words, layout, and exit statuses.
+Show and control the services of the system: on Linux the units of systemd, over D-Bus, and on Breenix the units and the services of its init, with the same words, layout, and exit statuses.
 
 NAME is a unit, as cron.service or home.mount. A name without a type is a service. A path is the unit of a mount point or a device. A pattern such as 'ssh\*' means the units that the manager has loaded. Quote it.
 
-`On Breenix,` init starts the services of the table `/etc/breenix/services`, and svc(8) controls them. NAME is a service there, and the names that Debian uses lead to the same one: ssh is sshd, and crond is cron. Who may start, stop, restart, or reload a service is up to init: root, and for a service that runs as another user, that user as well. What has no meaning there is refused with a line that names what to use. What only systemd has is marked with "systemd" below.
+`On Breenix,` init starts the units of the same folders as with systemd, whose files units-files(5) of Breenix describes, and the services of the table `/etc/breenix/services`, which svc(8) controls too. The commands here take both, and the lists show them together. A service of the table goes by the names that Debian uses as well: ssh is sshd, and crond is cron. Commands for unit files, such as mask and edit, are for units with a file. Who may start, stop, restart, or reload a service is up to init: root, and for a service of the table that runs as another user, that user as well. What has no meaning there is refused with a line that names what to use. What only systemd has is marked with "systemd" below.
 
 ## Options
 
 - **`-t`**, **`--type=TYPE`**\
-  Only units of this type, or with this state of loading. `-t` help lists them. On Breenix all are services.
+  Only units of this type, or with this state of loading. `-t` help lists them. What is in the table of Breenix is a service.
 
 - **`--state=STATE`**, **`--failed`**\
   Only units in one of these states, or those that have failed.
@@ -70,7 +70,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   So many lines of the log in status, 10 without it, and none with 0.
 
 - **`-o`**, **`--output=FORMAT`**\
-  json and json-pretty have lists as JSON. On Breenix, how status shows the log, as `-o` of [journalctl(1)](journalctl.md).
+  json and json-pretty have lists as JSON. Any other format of [journalctl(1)](journalctl.md) is for the log in status.
 
 - **`-l`**, **`--full`**\
   Do not cut lines at the width of the terminal.
@@ -91,7 +91,10 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   With reboot, poweroff, and halt, do not stop the services first, and given twice, do not even ask the manager. With enable, link, and others, put links in the place of links that lead elsewhere, and with edit `--full` a file in the place of a link.
 
 - **`--root=DIR`**\
-  Work on the unit files, or the table, of the system below DIR. Nothing there runs, so commands that need a manager are refused.
+  Work on the unit files, and with Breenix also the table and init's own targets, of the system below DIR. Nothing there runs, so commands that need a manager are refused. Links there lead to places below DIR. A name stands for what it would there: a service of the table with exactly this name, then a unit file, and then the other name of a service in the table.
+
+- **`--image=FILE`**\
+  The same for the unit files of a system in a disk image, or on a disk, for root: in the partition whose type says that it is the root for this kind of machine, by the Discoverable Partitions Specification, or else in the only one of the type for Linux in general, or in a file system without partitions. The image is mounted where this command alone sees it, and is let go when the command ends, however that comes. A command that only reads changes nothing in it, and does not replay a journal. One that changes something has the image for itself.
 
 - **`-q`**, **`--quiet`**\
   Print less. The is- commands then only have a status.
@@ -103,34 +106,43 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   systemd: the manager of the system, your own one, or the unit files of all users. Breenix has only that of the system.
 
 - **`-H`**, **`--host=[USER@]HOST`**\
-  systemd: the system on another machine, over [ssh(1)](ssh.md). That machine needs systemd-stdio-bridge. Nothing is done on this one. With `--user` it is your own manager there, which Debian's systemctl refuses. The shell there has to have `XDG_RUNTIME_DIR`, as after a login with pam\_systemd(8). `--global`, `--root`, edit, cat, switch-root, and a second `--force` are refused with it.
+  systemd: the system on another machine, over [ssh(1)](ssh.md). HOST can have a port after a colon, and the name of a container there after a slash. That machine needs systemd-stdio-bridge. Nothing is done on this one. With `--user` it is your own manager there. The shell there has to have `XDG_RUNTIME_DIR`, as after a login with pam\_systemd(8). `--global`, `--root`, edit, cat, switch-root, and a second `--force` are refused with it.
+
+- **`-M`**, **`--machine=[USER@]NAME`**\
+  systemd: the system in a container that systemd-machined(8) lists, for root. The command asks that system over its own bus, as USER there, or as root. With `--user` it is the manager of that user, which has to run already. `.host` is this system. What is refused with `--host` is refused here too.
+
+- **`-C`**, **`--capsule=NAME`**\
+  systemd: the manager of a capsule, which capsule@.service(5) describes.
+
+- **`-r`**, **`--recursive`**\
+  systemd: with list-units, list-sockets, list-timers, list-paths, and list-automounts, also the units of the containers that run here, each after the name of its container and a colon.
 
 - **`--no-reload`**, **`--no-warn`**, **`--no-ask-password`**\
   systemd: do not have the manager read the unit files after a change, do not warn, and do not ask for a password. Breenix does none of this in any case.
 
 - **`--runtime`**\
-  systemd: have a change last only until the next start.
+  Have a change last only until the next start.
 
 - **`--preset-mode=MODE`**\
-  systemd: with preset, full, or enable-only, or disable-only.
+  With preset, full, or enable-only, or disable-only.
 
 - **`--wait`**, **`-T`**, **`--show-transaction`**, **`--marked`**\
-  systemd: with start, wait until the units have ended again, and tell the other jobs that it brings. With reload-or-restart, take the units that are marked for it.
+  With start, wait until the units have ended again. systemd: tell the other jobs that it brings, and with reload-or-restart take the units that are marked for it.
 
 - **`--job-mode=MODE`**, **`--fail`**\
-  systemd: what to do with jobs that are in the way, such as replace, fail, or ignore-dependencies.
+  What to do with jobs that are in the way, such as replace, fail, or ignore-dependencies.
 
 - **`-s`**, **`--signal=SIGNAL`**, **`--kill-whom=WHOM`**, **`--kill-value=NUMBER`**\
-  systemd: with kill, which signal, whether to the main process, the control process, or all, and a number to go with it. `-s` list names the signals.
+  With kill, which signal, and whether to the main process, the control process, or all. `-s` list names the signals. systemd: a number to go with it.
 
 - **`--what=RESOURCES`**\
   systemd: with clean, runtime, state, cache, logs, configuration, fdstore, or all.
 
 - **`--reverse`**, **`--before`**, **`--after`**, **`--with-dependencies`**, **`--show-types`**\
-  systemd: other lines of list-dependencies. With `--before` and `--after`, list-jobs has the jobs that wait for one another. With `--with-dependencies`, status, cat, show, list-units, and list-unit-files take what a unit needs too. list-sockets then has the types of sockets.
+  Other lines of list-dependencies. With `--before` and `--after`, list-jobs has the jobs that wait for one another. With `--with-dependencies`, status, cat, show, list-units, and list-unit-files take what a unit needs too. list-sockets then has the types of sockets.
 
 - **`--drop-in=NAME`**, **`--stdin`**\
-  systemd: with edit, another drop-in than override.conf, and the text from standard input.
+  With edit, another drop-in than override.conf, and the text from standard input.
 
 - **`--mkdir`**, **`--read-only`**\
   systemd: see bind.
@@ -147,16 +159,6 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
 - **`-h`**, **`--help`**, **`--version`**\
   Show the options, or the version. `--help` has the words of the system that it runs on.
 
-## Limits
-
-With systemd, `--machine`, `--capsule`, `--recursive`, `--image`, and `--image-policy` are refused.
-
-Where the service manager makes the links, it decides by itself which of them it replaces.
-
-On Breenix a service has no description, no dependencies but the services, the network, and the random numbers that it waits for, no control group, and no figures of its memory. Those lines and properties are left out.
-
-With a Breenix that is older than this command, enable, disable, and reload say that init does not know them, and status leaves out the times that init does not tell.
-
 ## Commands that show
 
 - **`status [NAME|PID]...`**\
@@ -166,7 +168,7 @@ With a Breenix that is older than this command, enable, disable, and reload say 
   Properties, one to a line, for programs. Without a name, those of the manager.
 
 - **`cat NAME...`**\
-  The unit files with their drop-ins, each after a comment with its path. On Breenix, the lines of the service in its table.
+  The unit files with their drop-ins, each after a comment with its path. For a service of Breenix's table, its lines there. A unit that is masked has a comment that says so.
 
 - **`is-active`**, **`is-failed`**, **`is-enabled NAME...`**\
   Print a word for each unit. `is-failed` without a name is about the system.
@@ -178,28 +180,28 @@ With a Breenix that is older than this command, enable, disable, and reload say 
   The units that run, have failed, or have a job, and with `--all` every one in memory. This is the command if there is none.
 
 - **`list-unit-files [PATTERN]...`**\
-  The unit files that there are, whether they start with the system, and what the vendor would have them do. On Breenix, the services of the tables.
+  The unit files that there are, whether they start with the system, and what the vendor would have them do. On Breenix, also the services of the table.
 
 - **`list-timers [PATTERN]...`**\
-  When timers start something next, and when they last did. On Breenix these are the jobs of [cron(8)](cron.md) by the time of their next run, with the table that each is in. What cron does not write down is left out. Tables that you may not read are named on standard error.
+  When timers start something next, and when they last did. On Breenix the jobs of [cron(8)](cron.md) follow by the time of their next run, with the table that each is in. What cron does not write down is left out. Tables that you may not read are named on standard error.
 
 - **`list-sockets`**, **`list-paths`**, **`list-automounts [PATTERN]...`**\
-  systemd: what these units listen on, watch, or mount, and what they start.
+  What these units listen on, watch, or mount, and what they start.
 
 - **`list-dependencies [NAME]...`**\
-  systemd: what a unit needs and wants, as a tree. Targets show what is below them, and with `--all` every unit does. Without a name, it is default.target. `--reverse` shows what needs it, and `--before` and `--after` the order.
+  What a unit needs and wants, as a tree. Targets show what is below them, and with `--all` every unit does. Without a name, it is default.target. `--reverse` shows what needs it, and `--before` and `--after` the order.
 
 - **`list-jobs [PATTERN]...`**, **`cancel [JOB]...`**\
-  systemd: the jobs that wait or run. Without a number, cancel ends all of them.
+  The jobs that wait or run. Without a number, cancel ends all of them.
 
 - **`help NAME|PID...`**\
-  systemd: the manual pages that the units name.
+  The manual pages that the units name.
 
 - **`whoami [PID]...`**\
-  systemd: the units that processes belong to, or that this command does.
+  The units that processes belong to, or that this command does.
 
 - **`list-machines`**\
-  systemd: the state of this system. Containers are not listed.
+  The state of this system, and with systemd of the containers that run here. Only root can ask a container.
 
 ## Commands that change
 
@@ -213,13 +215,13 @@ With a Breenix that is older than this command, enable, disable, and reload say 
   Reload what can, and restart another one.
 
 - **`isolate NAME`**\
-  systemd: start this unit and what it needs, and stop everything else.
+  Start this unit and what it needs, and stop everything else.
 
 - **`kill NAME...`**\
-  systemd: send a signal to the processes, SIGTERM without `--signal`.
+  Send a signal to the processes, SIGTERM without `--signal`.
 
 - **`reset-failed [NAME]...`**\
-  systemd: forget that units have failed, and how often they were started.
+  Forget that units have failed, and how often they were started.
 
 - **`clean`**, **`freeze`**, **`thaw NAME...`**\
   systemd: remove the cache, the runtime files, and with `--what` also other files of units that do not run. Stop all processes where they are, and let them go on.
@@ -238,33 +240,33 @@ With a Breenix that is older than this command, enable, disable, and reload say 
 On Linux these also work without systemd, as in a container or a chroot: they then make the links by themselves.
 
 - **`enable`**, **`disable`**, **`reenable NAME...`**\
-  Whether a unit starts with the system. enable and reenable also take the path of a unit file, and link it. With `--now` also start or stop it. On Breenix the names of disabled services are in `/etc/breenix/disabled`.
+  Whether a unit starts with the system. enable and reenable also take the path of a unit file, and link it. With `--now` also start or stop it. A template is enabled as the instance of its DefaultInstance=, and is not started. With disable and `--now` all of its instances that run are stopped. On Breenix the names of disabled services of the table are in `/etc/breenix/disabled`. That list is for good, so `--runtime` with one of them is refused. A link in a folder of a target that leads to `/dev/null` takes a link of the vendor's away, and does not count as enabled.
 
 - **`mask`**, **`unmask NAME...`**\
-  systemd: have a unit not start at all, also not when another one asks for it.
+  Have a unit not start at all, also not when another one asks for it.
 
 - **`preset NAME...`**, **`preset-all`**\
-  systemd: enable or disable units as the files in `/etc/systemd/system-preset` and `/usr/lib/systemd/system-preset` say.
+  Enable or disable units as the files in `/etc/systemd/system-preset` and `/usr/lib/systemd/system-preset` say.
 
 - **`link PATH...`**\
-  systemd: make a unit file from elsewhere known, without enabling it.
+  Make a unit file from elsewhere known, without enabling it.
 
 - **`edit NAME...`**\
-  systemd: change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of. A new one, or one in the place of a link, is yours, and can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
+  Change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. It is for the unit files of this system, so it is refused with `--host`, `--machine`, and `--capsule`. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of. A new one, or one in the place of a link, is yours, and can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
 
 - **`revert NAME...`**\
-  systemd: undo what edit, set-property, and mask have done, down to what the vendor has.
+  Undo what edit, set-property, and mask have done, down to what the vendor has. In the folder of drop-ins only the files that end in `.conf` go, which are those that count. When there is another file in it, that one and the folder stay.
 
 - **`add-wants`**, **`add-requires TARGET NAME...`**\
-  systemd: have a target start these units too.
+  Have a target start these units too.
 
 - **`get-default`**, **`set-default TARGET`**\
-  systemd: the target that the system starts.
+  The target that the system starts. One that is masked is refused.
 
 ## Commands for the manager
 
 - **`daemon-reload`**\
-  Read the unit files again. On Breenix, init reads its table of services again, and the command says what changed. When the table cannot be read, all services stay as they are, and the status is 1.
+  Read the unit files again. On Breenix, init reads its table of services again too, and the command says what changed there. When the table cannot be read, all services stay as they are, and the status is 1.
 
 - **`daemon-reexec`**\
   systemd: start the manager anew, and keep its units. Breenix refuses it, because init runs until the next start of the system.
@@ -277,11 +279,11 @@ On Linux these also work without systemd, as in a container or a chroot: they th
 
 ## Commands for the system
 
-- **`reboot`**, **`poweroff`**, **`halt`**, **`rescue`**\
-  Stop the services, and then restart the machine, turn it off, stop it, or go to the maintenance level. [shutdown(8)](shutdown.md) can do so later, and tells the users.
+- **`reboot`**, **`poweroff`**, **`halt`**, **`rescue`**, **`emergency`**, **`default`**\
+  Stop the services, and then restart the machine, turn it off, stop it, go to the maintenance level or to the smallest state, or come back to the usual one. [shutdown(8)](shutdown.md) can do so later, and tells the users. systemd: reboot takes a word for the boot loader. Breenix refuses it, because its init tells the boot loader nothing.
 
-- **`kexec`**, **`soft-reboot`**, **`emergency`**, **`default`**, **`exit`**, **`switch-root`**\
-  systemd: start another kernel or only the programs anew, go to the smallest or to the usual state, end the manager with a status, or go on in another root.
+- **`kexec`**, **`soft-reboot`**, **`exit`**, **`switch-root`**\
+  systemd: start another kernel or only the programs anew, end the manager with a status, or go on in another root.
 
 - **`sleep`**, **`suspend`**, **`hibernate`**, **`hybrid-sleep`**, **`suspend-then-hibernate`**\
   systemd: have the machine sleep.
@@ -309,13 +311,28 @@ The other end of the system's bus has to be root, or the account messagebus or d
 - **`5`**\
   There is no such unit to start, stop, restart, or reload.
 
+- **`75`**\
+  On Breenix, init is busy or does not answer. The state of a unit is then unknown.
+
+## Limits
+
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. A command that would change something in a file system that the running system can only read is refused. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
+
+`--image` refuses an image that is in use: one that another program has locked, as a virtual machine does with its disk, or that a loop device shows, and a disk that is mounted, or a partition of which is. Several commands can read one at a time, also where a loop device shows it that takes no writes. When the file system was not unmounted, and its journal is to be replayed, a command can read it, and one that would change something is refused: mount it once first, or run [fsck(8)](fsck.md) on it.
+
+Where the service manager makes the links, it decides by itself which of them it replaces.
+
+On Breenix a unit has no control group and no figures of its memory, and a service of the table also no description, and no dependencies but the services, the network, and the random numbers that it waits for. Those lines and properties are left out.
+
+An init of Breenix without `/run/breenix/units.sock` has only the services of its table. What needs a unit file is refused there.
+
 ## Where it works
 
 On Linux the commands that need a manager need systemd as process 1, and say so on a system without it. They were compared with systemd 257 of Debian 13. On macOS and FreeBSD the command works on the files of another system with `--root` alone.
 
 ## Files
 
-`/etc/systemd/system`, `/run/systemd/system`, `/usr/lib/systemd/system`, `/etc/breenix/services`, `/etc/breenix/disabled`, `/run/breenix/services`
+`/etc/systemd/system`, `/run/systemd/system`, `/usr/lib/systemd/system`, `/etc/breenix/services`, `/etc/breenix/disabled`, `/run/breenix/services`, `/run/breenix/units.sock`
 
 ## Related
 

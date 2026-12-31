@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/system/job-day.target.wants/job@day.service' → '/usr/lib/systemd/system/job@.service'.
+Unit /work/usr/lib/systemd/system/job@.service is added as a dependency to a non-existent unit job-day.target.

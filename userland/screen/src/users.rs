@@ -206,7 +206,7 @@ impl Session {
                     display.stopped = false;
                     display.enter();
                     self.arrive(id, pick.as_deref());
-                    return if at + 1 < bytes.len() { self.typed(id, &bytes[at + 1..]) };
+                    return if at + 1 < bytes.len() { self.take_typed(id, &bytes[at + 1..], false) };
                 }
                 3 | 4 | 7 => return self.detach(id, Leave::Refused),
                 8 | 127 => { pending.typed.pop(); }

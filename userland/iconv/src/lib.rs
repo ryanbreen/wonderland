@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
-use bu_locale::charset::{self, Charset, Decoder, Encoder, Error};
+use bu_locale::{
+    charset::{self, Decoder, Encoder, Error},
+    extra,
+};
 use bu_opt::{Arg, Spec};
 use bu_sys::{Signal, SignalSet};
 pub use locale::translit::transliterate;
@@ -79,8 +82,8 @@ impl Converter {
             let mut modes = modes.split([',', '/']);
             modes.any(|m| m.eq_ignore_ascii_case(mode))
         };
-        let from_set = Decoder::new(Charset::parse(from)?);
-        let to = Encoder::new(Charset::parse(name)?);
+        let from_set = Decoder::new(extra::parse(from)?);
+        let to = Encoder::new(extra::parse(name)?);
         let translit = has("TRANSLIT").then(|| Rc::new(locale::replacements()));
         Some(Self {
             bulk: bulk::Bulk::new(&from_set, &to, translit.as_ref()),
@@ -146,11 +149,13 @@ impl Converter {
                     }
                 }
                 let mut width;
-                let before = self.from.clone();
+                let looks_ahead = self.translit.is_some() || self.from.looks_ahead();
+                let before = looks_ahead.then(|| self.from.clone());
                 let taken = match self.from.next(bytes) {
                     Ok((Some(c), length))
                         if length == bytes.len() && count > 0 && self.from.goes_on(c) =>
                     {
+                        self.from = before.unwrap_or_else(|| self.from.clone());
                         break;
                     }
                     Ok((Some(c), length)) => {
@@ -166,7 +171,7 @@ impl Converter {
                             // What comes next can change this. Nothing else waits
                             // for it, as it can be the answer to the output.
                             if count > 0 && ended && translit.goes_on(&chars) {
-                                self.from = before;
+                                self.from = before.unwrap_or_else(|| self.from.clone());
                                 break;
                             }
                             match translit.replace(&chars, &mut self.to, text) {
@@ -436,6 +441,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return diag.finish(
             bu_diag::stdout(|out| {
                 let names = charset::names().chain(charset::aliases());
+                let names = names.chain(extra::names());
                 // Those with a slash in them have one at their end already.
                 let mut names: Vec<_> = names
                     .map(|name| match name.ends_with('/') {
@@ -467,7 +473,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let name = val(key).unwrap_or_default().as_bytes();
             [b"\x60", name, b"'"].concat()
         };
-        let known = |code| Charset::parse(split(code).0).is_some();
+        let known = |code| extra::parse(split(code).0).is_some();
         let what = match (known(from), known(to)) {
             (false, false) => {
                 let (from, to) = (quoted("from-code"), quoted("to-code"));

@@ -249,6 +249,9 @@ pub fn runs(o: &Options, journal: &mut Journal, option: &str) -> Did<Vec<super::
     }
     runs.sort_by_key(|&(_, first, _)| first);
     if runs.is_empty() && option.starts_with("--list") {
+        if o.quiet {
+            return Err(super::Wrong::Said(1));
+        }
         return fail(format!("No invocation ID for {name} found."));
     }
     Ok(runs)

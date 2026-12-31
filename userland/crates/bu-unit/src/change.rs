@@ -94,12 +94,15 @@ enum Put {
 }
 
 /// The kinds of folders with links, and the lists that fill them.
-type Hook = (&'static str, fn(&crate::Install) -> &Vec<String>);
-const HOOKS: [Hook; 3] = [
+pub(crate) type Hook = (&'static str, fn(&crate::Install) -> &Vec<String>);
+pub(crate) const HOOKS: [Hook; 3] = [
     ("wants", |i| &i.wanted_by),
     ("requires", |i| &i.required_by),
     ("upholds", |i| &i.upheld_by),
 ];
+
+/// Gets a link, and whether it leads in a circle. Says whether it was new, or that it stays.
+type Each<'a> = &'a mut dyn FnMut(PathBuf, bool) -> Result<bool, ()>;
 
 impl Units {
     pub(crate) fn expand(&self, text: &str, name: &Name) -> Result<String, Problem> {
@@ -140,6 +143,7 @@ impl Units {
     }
 
     fn put(&self, path: &Path, to: &Path, force: bool) -> io::Result<Put> {
+        self.around.take();
         let (folder, name) = self.spot(path, true)?;
         let at = |name| At {
             parent: Some(&folder),
@@ -336,7 +340,9 @@ impl Units {
     ) {
         let dir = self.at(how).join(format!("{target}.{kind}"));
         self.link(out, &dir.join(name.as_str()), &unit.path, how.force);
-        let stands = |name: &Name| self.entry(name).is_ok_and(|found| found.is_some());
+        let stands = |name: &Name| {
+            self.also.contains(name.as_str()) || self.entry(name).is_ok_and(|found| found.is_some())
+        };
         if !stands(target) && !target.template().is_some_and(|t| stands(&t)) {
             let source = self.shown(&unit.path);
             out.changes.push(Change::Absent(source, target.to_string()));
@@ -407,13 +413,31 @@ impl Units {
             }
         }
         if !gone.is_empty() {
-            self.sweep(out, &mut gone, how);
+            self.sweep(&mut gone, how, false, &mut |path, looped| {
+                let shown = self.shown(&path);
+                if looped {
+                    out.wrong(Problem::Linked(shown.display().to_string()));
+                    return Err(());
+                }
+                match self.erase(&path, false) {
+                    Ok(()) => {
+                        out.changes.push(Change::Removed(shown));
+                        Ok(true)
+                    }
+                    Err(e) => {
+                        out.wrong(Problem::Io(Some(shown), e));
+                        Err(())
+                    }
+                }
+            });
         }
         true
     }
 
-    /// Removes the links with the names, and those that lead to them, until none is left.
-    fn sweep(&self, out: &mut Outcome, gone: &mut HashSet<String>, how: How) {
+    /// Gives `each` the links with the names, and those that lead to them, until it says of none
+    /// that it was new. It also gets those that lead in a circle. Folders that are empty then go,
+    /// if this is not `dry`.
+    pub(crate) fn sweep(&self, gone: &mut HashSet<String>, how: How, dry: bool, each: Each) {
         let dir = self.at(how).to_owned();
         loop {
             let mut again = false;
@@ -422,15 +446,15 @@ impl Units {
                 if hooks(&name) {
                     let mut any = false;
                     for name in self.names(&path) {
-                        any |= self.drop(out, &path, &name, gone);
+                        any |= self.drop(&path, &name, gone, each);
                     }
-                    if any {
+                    if any && !dry {
                         // It stays as long as something else is in it.
                         let _ = self.erase(&path, true);
                     }
                     again |= any;
                 } else {
-                    again |= self.drop(out, &dir, &name, gone);
+                    again |= self.drop(&dir, &name, gone, each);
                 }
             }
             if !again {
@@ -439,8 +463,8 @@ impl Units {
         }
     }
 
-    /// Removes one link, if it is one of those that go.
-    fn drop(&self, out: &mut Outcome, dir: &Path, name: &str, gone: &mut HashSet<String>) -> bool {
+    /// Whether one link is one of those that go, and was new.
+    fn drop(&self, dir: &Path, name: &str, gone: &mut HashSet<String>, each: Each) -> bool {
         let path = dir.join(name);
         let Some(name) = Name::new(name) else {
             return false;
@@ -448,10 +472,9 @@ impl Units {
         let Ok(to) = self.target(dir, &path) else {
             return false;
         };
-        let shown = self.shown(&path);
         let looped = self.real(&path, true).err();
         if looped.is_some_and(|e| e.raw_os_error() == Some(bu_sys::errno::ELOOP)) {
-            out.wrong(Problem::Linked(shown.display().to_string()));
+            let _ = each(path, true);
             return false;
         }
         let leads = to.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -462,17 +485,11 @@ impl Units {
         if !goes {
             return false;
         }
-        match self.erase(&path, false) {
-            Ok(()) => {
-                out.changes.push(Change::Removed(shown));
-                gone.insert(name.to_string());
-                true
-            }
-            Err(e) => {
-                out.wrong(Problem::Io(Some(shown), e));
-                false
-            }
+        let new = each(path, false);
+        if new.is_ok() {
+            gone.insert(name.to_string());
         }
+        new == Ok(true)
     }
 
     pub fn reenable(&self, words: &[&str], how: How) -> Outcome {
@@ -576,10 +593,18 @@ impl Units {
             for folder in own {
                 let dir = folder.path.join(format!("{name}.d"));
                 if self.metadata(&dir).is_ok_and(|data| data.is_dir()) {
-                    for file in self.names(&dir) {
-                        self.remove(&mut out, &dir.join(file));
+                    for file in self.added(&dir) {
+                        let path = dir.join(file);
+                        if self.metadata(&path).is_ok_and(|data| !data.is_dir()) {
+                            self.remove(&mut out, &path);
+                        }
                     }
-                    self.remove(&mut out, &dir);
+                    // What is not read is somebody's own, and stays with its folder.
+                    match self.erase(&dir, true) {
+                        Ok(()) => out.changes.push(Change::Removed(self.shown(&dir))),
+                        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+                        Err(e) => out.wrong(Problem::Io(Some(self.shown(&dir)), e)),
+                    }
                 }
                 let file = folder.path.join(name.as_str());
                 if vendor && self.metadata(&file).is_ok_and(|data| !data.is_dir()) {
@@ -714,6 +739,13 @@ impl Units {
                 let path = self.at(How::default()).join(DEFAULT);
                 self.link(&mut out, &path, &found.path, true);
             }
+            // Where a file of it would be.
+            Err(Problem::Missing(name)) if self.also.contains(&name) => {
+                let vendor = self.folders.iter().rfind(|f| f.place == Place::Vendor);
+                let to = vendor.map_or(Path::new("/"), |f| &f.path).join(name);
+                let path = self.at(How::default()).join(DEFAULT);
+                self.link(&mut out, &path, &to, true);
+            }
             Err(problem) => out.wrong(problem),
         }
         out
@@ -721,7 +753,12 @@ impl Units {
 
     pub fn default(&self) -> Result<Name, Problem> {
         let name = Name::new(DEFAULT).ok_or(Problem::Argument)?;
-        self.find(&name, false).map(|found| found.name)
+        match self.find(&name, false) {
+            Err(Problem::Missing(name)) if self.also.contains(&name) => {
+                Name::new(&name).ok_or(Problem::Argument)
+            }
+            found => found.map(|found| found.name),
+        }
     }
 
     /// Hangs units on a target, by `kind`, which is `wants` or `requires`.
@@ -731,6 +768,7 @@ impl Units {
         };
         let target = match self.find(&target, false) {
             Ok(_) => target,
+            Err(Problem::Missing(name)) if self.also.contains(&name) => target,
             Err(problem) => return Outcome::fail(problem),
         };
         let mut units = Vec::new();

@@ -9,6 +9,7 @@
 //! system, and TIME from 1970. PID, UID, and SERVICE are the sender's as the kernel and init know it, and TAG and
 //! TAGPID are what the text says of itself.
 use std::{
+    ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
     str::FromStr,
@@ -124,12 +125,18 @@ pub fn path(folder: &Path, first: u64) -> PathBuf {
 
 /// The files of a folder by their first numbers, the oldest first.
 pub fn files(folder: &Path) -> io::Result<Vec<u64>> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        found.extend(entry?.file_name().to_str().and_then(first));
-    }
-    found.sort();
-    Ok(found)
+    let names: io::Result<Vec<_>> = fs::read_dir(folder)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect();
+    Ok(numbers(&names?))
+}
+
+/// The first numbers of those that are files of the journal, the lowest first.
+pub fn numbers(names: &[OsString]) -> Vec<u64> {
+    let names = names.iter().filter_map(|name| name.to_str());
+    let mut found: Vec<_> = names.filter_map(first).collect();
+    found.sort_unstable();
+    found
 }
 
 /// The identity of this start of the system: init's, or the kernel's in the same form if init could not write its own.

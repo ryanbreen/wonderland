@@ -10,6 +10,9 @@ pub struct Map {
     pub accents: Option<Vec<[u8; 3]>>,
 }
 
+/// The names of the maps that need no file. `pc` is another name of `us`.
+pub const BUILTIN: [&str; 5] = ["de", "dvorak", "fr", "uk", "us"];
+
 pub fn builtin(name: &[u8]) -> Option<&'static [u8]> {
     Some(match name.strip_suffix(b".map").unwrap_or(name) {
         b"us" => include_bytes!("../maps/us.map"),

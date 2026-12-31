@@ -105,6 +105,9 @@ pub struct Window {
     pub tty: String,
     pub ended: Option<std::process::ExitStatus>,
     pub is_zombie: bool,
+    /// It has a line of the computer in place of a program, whose bytes are in `program` once it is open.
+    pub is_line: bool,
+    pub line: Option<crate::line::Line>,
     pub vt: TermEmu,
     pub history: History,
     pub typed: Typed,
@@ -129,6 +132,7 @@ pub struct Window {
     pub writer: Option<usize>,
     pub bce: bool,
     pub encoding: crate::encoding::Encoding,
+    pub reader: crate::encoding::Reader,
     pub dynamic_title: bool,
     pub group: Option<Id>,
     pub is_group: bool,
@@ -183,7 +187,9 @@ pub struct Display {
     pub terminal: Terminal,
     /// What puts a text in the title, what ends it, and what takes it away.
     pub hard: Option<[Vec<u8>; 3]>,
-    pub utf8: bool,
+    /// What it reads and writes.
+    pub encoding: crate::encoding::Encoding,
+    pub reader: crate::encoding::Reader,
     pub w: usize,
     pub h: usize,
     pub shown: Option<Screen>,
@@ -268,15 +274,20 @@ pub enum Timer {
     Flush(Id),
     Paste(Id),
     Gone(Id, i32),
+    /// A line should be open by now.
+    Line(Id),
     Backtick(u32, u64),
     Idle(Id),
     Sleep(u64),
     Zombie(Id),
     Logs,
+    /// An escape sequence in the input of a display did not go on.
+    Escape(Id, u64),
 }
 
 pub struct Settings {
     pub new: Defaults,
+    pub break_type: usize,
     pub msgwait: Duration,
     pub msgminwait: Duration,
     pub vbell: bool,
@@ -452,11 +463,14 @@ impl Display {
     pub fn over(&mut self) -> Option<&mut Over> { self.region_mut().over.last_mut() }
 
     /// Bytes that a program sends as often as it likes. A terminal that is lent, or that is far behind, misses them.
-    pub fn offer(&mut self, bytes: &[u8]) { if !self.stopped && !self.ending { self.peer.offer(bytes); } }
+    pub fn offer(&mut self, bytes: &[u8]) { if !self.stopped && !self.ending { self.peer.offer(&self.recoded(bytes)); } }
+
+    /// What is drawn in UTF-8 for a terminal with another encoding. Only one for ISO 8859-1 is drawn like that.
+    fn recoded<'a>(&self, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> { if self.encoding.has_table() { self.encoding.draw(bytes) } else { bytes.into() } }
 
     /// What the session itself has for the terminal, which there is little of while that does not keep up.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        for part in bytes.chunks(1 << 16) { self.peer.send(bu_mux::wire::Kind::Output, part); }
+        for part in self.recoded(bytes).chunks(1 << 16) { self.peer.send(bu_mux::wire::Kind::Output, part); }
     }
 }
 

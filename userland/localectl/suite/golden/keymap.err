@@ -1,1 +1,1 @@
-{prog}: no set-keymap: Breenix has no setting for a keyboard map; loadkeys(1) loads one into the consoles
+Failed to set keymap: Access denied: only root can set it

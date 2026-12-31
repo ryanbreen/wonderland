@@ -9,7 +9,7 @@ Compared with **GNU Awk 5.2.1** in 378 and with **GNU Awk 5.4.2** in 1 of its [3
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Debugging](#debugging) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Debugging](#debugging) · [Instructions](#instructions) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -97,6 +97,9 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 - **`-D[FILE]`**, **`--debug[=FILE]`**\
   Run a program that comes from `-f` under the debugger, which reads commands from the terminal, from standard input, or from FILE. See [Debugging](#debugging).
+
+- **`-I`**, **`--trace`**\
+  Write the name of each inner instruction to standard error before it runs, as in + print. See [Instructions](#instructions).
 
 - **`-g`**, **`--gen-pot`**\
   Write a template with the strings marked for translation, `_"text"` and the arguments of dcgettext and dcngettext, and do not run the program.
@@ -215,7 +218,7 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 ## Debugging
 
-With `-D` the program waits for the command run. It stops before a line with a breakpoint, or when a value that is watched changes, and then takes commands until one of them lets it go on. A command can be cut short while no other one starts so. An empty line at the terminal repeats list, step, next, and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. A line without a file is one of the file shown last, which is the program itself before run, not a file that it includes. `-o` and `-p` do nothing with `-D`. ITEM is a variable, an element such as n\["a"], or a field such as `$1`, as the selected function sees it. A CONDITION is an expression in double quotes.
+With `-D` the program waits for the command run. It stops before a line with a breakpoint, or when a value that is watched changes, and then takes commands until one of them lets it go on. A command can be cut short while no other one starts so. An empty line at the terminal repeats list, step, next, stepi, nexti, and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. A line without a file is one of the file shown last, which is the program itself before run, not a file that it includes. `-o` and `-p` do nothing with `-D`. ITEM is a variable, an element such as n\["a"], or a field such as `$1`, as the selected function sees it. A CONDITION is an expression in double quotes.
 
 - **`break [PLACE] ["CONDITION"]`**, **`tbreak [PLACE] ["CONDITION"]`**\
   Stop at PLACE each time, or only once. Without PLACE, that is where the selected function goes on.
@@ -241,6 +244,12 @@ With `-D` the program waits for the command run. It stops before a line with a b
 - **`step [N]`**, **`next [N]`**, **`until [PLACE]`**\
   Go on to the next line, N times. step goes into the functions that are called, and next runs them to their end. until goes on to a later line, or to PLACE, or until the function returns.
 
+- **`stepi [N]`**, **`nexti [N]`**\
+  Run the next inner instruction, or N of them, and show the one that comes then. stepi goes into the functions that are called, and nexti runs them to their end. See [Instructions](#instructions).
+
+- **`dump [FILE]`**, **`trace on | off`**\
+  Show all inner instructions of the program, or write them to FILE. With trace on, show each one before it runs, with the line of the source where that is another.
+
 - **`finish`**, **`return [VALUE]`**\
   Go on until the selected function has returned, and show what it gives. Or leave it at once with VALUE.
 
@@ -263,12 +272,29 @@ With `-D` the program waits for the command run. It stops before a line with a b
   Tell of args, break, display, frame, functions, locals, source, sources, variables, or watch.
 
 - **`option [NAME[=VALUE]]`**\
-  Show or set `history_size`, listsize, which is how many lines list shows, outfile, where the program prints, prompt, `save_history`, and `save_options`.
+  Show or set `history_size`, listsize, which is how many lines list shows, outfile, where the program prints, prompt, `save_history`, `save_options`, and trace.
 
 - **`save FILE`**, **`source FILE`**, **`help [COMMAND]`**, **`quit`**\
   Write the commands that were typed to a file, run the commands of a file, describe a command, or leave.
 
 The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names of commands, functions, and variables, and quit leaves the lines in `.gawk_history` and the options in `.gawkrc` of the folder where the session began, for the next session there. Only the user can read these files.
+
+## Instructions
+
+Before a program runs, it is translated into small instructions for a machine with a stack: most of them take their values from the top of it, and leave a result there. `-I` and the debugger show them. This is one line of dump:
+
+```sh
+[    3:   26] print            : 1, stdout
+```
+
+It is the instruction at place 26, it comes from line 3 of the source, and it prints one value to standard output. Behind the colon stand names of variables, constants, regular expressions between slashes, how many values are taken, and the place where a jump goes on. A few instructions do the work of two or three, such as `jump_compare_num`, which compares with a number and jumps. The places have gaps, and an example is worth more than a list:
+
+```sh
+echo 'BEGIN { x = 1; print x + 2 }' > p.awk
+echo dump | gawk -D -f p.awk
+```
+
+The instructions and their names belong to this program and its version. They are not those of the original, and they can change with every release, so a script must not depend on them.
 
 ## Environment
 
@@ -288,7 +314,7 @@ The status is that of the program if it ran to its end, and 0 after quit if it d
 
 After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`, and waits at LPORT without a limit. There, a process that `fork()` made ends a TCP connection for the old one too when it ends. An empty datagram is the end of the input, but a server passes over one that comes first, where the original ends there too.
 
-`-I` (`--trace`) is refused, and so are modules not listed here. In the debugger, dump, stepi, nexti, and trace on stay refused for good, because the names of the inner instructions that they print are described nowhere. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+`-I`, dump, stepi, nexti, and trace show the instructions of this program, whose names and order are not the original's. Modules not listed here are refused. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
 
 In the debugger, a condition and the text of eval that have an error are refused with a message, and the session goes on. The original can end or crash there, and also at return from a function that a sort calls to compare, which ours refuses. In eval and in a condition, next, nextfile, and exit do nothing but say so, also in the functions called there, and getline without a file says so and gives 0. A return outside of a function is refused in the same way. A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a `.gawkrc`, only the lines with option count, and not outfile, because the folder can be someone else's. For the same reason, `.gawk_history` and `.gawkrc` are not written where a symbolic link, a file with a second name, or a file of another user has that name, and a warning says so. The original writes through a link. A value from the input that looks like a number is shown as one, where the original shows its text until the program has used it as a number. With `-M`, a whole number that a command has without a point and an exponent keeps all its digits, as in the program, where the original rounds it to PREC. The words of help are ours.
 
