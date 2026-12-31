@@ -1,6 +1,6 @@
 //! The relay, the certificates, and the logins that the administrator names: a few lines of
 //! /etc/mail/sendmail.cf, and /etc/mail/authinfo.
-use crate::{relay::Reply, said, shown};
+use crate::{address::NAMES, options::Options, relay::Reply, rules::Rules, said, shown};
 use bu_tls::{Authorities, Identity};
 use std::{
     ffi::OsStr,
@@ -37,6 +37,13 @@ pub struct Settings {
     certificate: Option<PathBuf>,
     key: Option<PathBuf>,
     logins: Option<PathBuf>,
+    pub rules: Rules,
+    /// More names of this host (Cw), and the files with others (Fw), each with whether it may be
+    /// absent.
+    pub names: Vec<Vec<u8>>,
+    pub lists: Vec<(PathBuf, bool)>,
+    /// What is wrong with the options of the mail server, which hinders nobody else.
+    pub wrong: Option<String>,
 }
 
 fn path(text: &[u8]) -> Option<PathBuf> {
@@ -78,12 +85,36 @@ impl Settings {
                 Some(b'O') if line.get(1) == Some(&b' ') => {
                     let end = rest.iter().position(|&b| b == b'=').unwrap_or(rest.len());
                     let value = rest.get(end + 1..).unwrap_or_default().trim_ascii();
-                    match rest[..end].trim_ascii().to_ascii_lowercase().as_slice() {
+                    let name = rest[..end].trim_ascii();
+                    match name.to_ascii_lowercase().as_slice() {
                         b"cacertfile" => set.authorities = path(value),
                         b"cacertpath" => set.folder = path(value),
                         b"clientcertfile" => set.certificate = path(value),
                         b"clientkeyfile" => set.key = path(value),
-                        _ => {}
+                        _ => {
+                            if let Err(why) = set.rules.set(name, value) {
+                                set.wrong.get_or_insert(why);
+                            }
+                        }
+                    }
+                }
+                Some(kind @ (b'C' | b'F')) => {
+                    let list = rest.strip_prefix(b"{w}").or_else(|| rest.strip_prefix(b"w"));
+                    let list = list.unwrap_or_default();
+                    let mut words = list.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty());
+                    if *kind == b'C' {
+                        // A macro or another class has no value here.
+                        set.names.extend(words.filter(|w| !w.contains(&b'$')).map(<[u8]>::to_vec));
+                    } else {
+                        let mut file = words.next().unwrap_or_default();
+                        let optional = file == b"-o";
+                        if optional {
+                            file = words.next().unwrap_or_default();
+                        }
+                        // The usual file counts in any case.
+                        if file.starts_with(b"/") && file != NAMES.as_bytes() {
+                            set.lists.extend(path(file).map(|file| (file, optional)));
+                        }
                     }
                 }
                 Some(b'K') => {
@@ -130,6 +161,15 @@ impl Settings {
                 words.nth(2).map(<[u8]>::to_vec)
             });
         Ok(set)
+    }
+
+    /// The options of the mail server, with those of the command line.
+    pub fn rules_with(&self, set: &Options) -> io::Result<Rules> {
+        let mut rules = self.rules.clone();
+        for (name, value) in &set.rules {
+            rules.set(name, value).map_err(|why| said(why, 78))?;
+        }
+        Ok(rules)
     }
 
     /// Whom to trust, or None for the authorities of the system.
@@ -299,6 +339,24 @@ mod tests {
         );
         assert_eq!(with("DSlocal:ann"), None);
         assert_eq!(with("DSann@example.org"), None);
+    }
+
+    #[test]
+    fn the_names_of_the_host() {
+        let text = b"Cwone.example two.example\nC{w}three.example $j\nCWfour.example\nCw $=X\n\
+            Fw/a/list\nFw-o /b/list %[^#]\nF{w} /c/list\nFw|/bin/names\nFw/etc/mail/local-host-names\n";
+        let set = Settings::parse(text).unwrap();
+        assert_eq!(set.names, [&b"one.example"[..], b"two.example", b"three.example"]);
+        let lists = [("/a/list", false), ("/b/list", true), ("/c/list", false)];
+        assert_eq!(set.lists, lists.map(|(file, optional)| (file.into(), optional)));
+    }
+
+    /// What only the server cannot do leaves the others their mail.
+    #[test]
+    fn a_wrong_option_of_the_server_is_kept() {
+        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=a\nO X=1\n").unwrap();
+        assert_eq!(set.rules.largest, 9);
+        assert!(set.wrong.unwrap().contains("DaemonPortOptions"));
     }
 
     #[test]

@@ -938,7 +938,7 @@ DNS lookups.
 
 ### Sendmail
 
-- [`sendmail`](sendmail.md): Send a prepared message, or run and list the mail queue
+- [`sendmail`](sendmail.md): Send a prepared message, run the mail server, or run and list the mail queue
 
 ### bsd-mailx
 

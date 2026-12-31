@@ -3,6 +3,7 @@ use crate::{
     message,
     relay::Reply,
     rights::{self, Unread},
+    settings::Settings,
 };
 use bu_sys::accounts::{self, User};
 use std::{
@@ -32,6 +33,10 @@ pub struct Recipient {
     /// Whose alias or .forward file leads here, if only that can say so again. That one waits
     /// in the queue instead, so the queue names no files, no programs, and no users for them.
     pub source: Option<Box<Recipient>>,
+    /// What the sender wants to hear about this one, and its first address, if a mail server
+    /// was told so (RFC 3461). What it leads to has the same.
+    pub notify: Option<String>,
+    pub original: Option<Vec<u8>>,
 }
 impl Recipient {
     pub fn new(address: Vec<u8>, direct: bool) -> Self {
@@ -43,7 +48,13 @@ impl Recipient {
             called: None,
             failed: None,
             source: None,
+            notify: None,
+            original: None,
         }
+    }
+    fn wishes(&mut self, other: &Self) {
+        self.notify.clone_from(&other.notify);
+        self.original.clone_from(&other.original);
     }
     /// Who waits in the queue when this one does.
     pub fn waiting(&self) -> &Self {
@@ -149,6 +160,9 @@ fn unread(path: &Path, e: &io::Error) -> Reply {
     Reply::ours(451, &format!("4.3.0 {}", named(path, e)))
 }
 
+/// More names of this host.
+pub const NAMES: &str = "/etc/mail/local-host-names";
+
 /// The names of this host, and its aliases.
 pub struct Site {
     pub host: Vec<u8>,
@@ -163,20 +177,28 @@ pub struct Site {
 type Aliases = BTreeMap<Vec<u8>, Vec<u8>>;
 
 impl Site {
-    pub fn read(aliases: Option<&Path>) -> io::Result<Self> {
+    pub fn read(aliases: Option<&Path>, settings: &Settings) -> io::Result<Self> {
         let (host, known) = host()?;
         let mut others = vec![b"localhost".to_vec()];
         if let Some(dot) = host.iter().position(|&b| b == b'.') {
             others.push(host[..dot].to_vec());
         }
         // The class of names that mail for this host may use, one on a line.
-        let (more, all) = names(Path::new("/etc/mail/local-host-names"));
+        let (mut more, mut all) = names(Path::new(NAMES));
+        for (path, optional) in &settings.lists {
+            match fs::read(path) {
+                Ok(text) => more = [&more[..], b"\n", &text].concat(),
+                Err(_) if *optional => {}
+                Err(e) => all = all.and(Err(unread(path, &e))),
+            }
+        }
         others.extend(
             more.split(|&b| b == b'\n')
                 .map(|line| line.split(|&b| b == b'#').next().unwrap_or_default())
                 .map(|line| line.trim_ascii().to_vec())
                 .filter(|line| !line.is_empty()),
         );
+        others.extend(settings.names.iter().cloned());
         let found = default_aliases();
         let path = aliases.unwrap_or(&found);
         let aliases = match fs::read(path) {
@@ -192,6 +214,22 @@ impl Site {
             known: known.and(all),
             aliases,
         })
+    }
+
+    /// Whether a domain is one of the names of this host.
+    pub fn is_own(&self, domain: &[u8]) -> bool {
+        domain.eq_ignore_ascii_case(&self.host)
+            || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain))
+    }
+
+    /// Whether this host has an alias or a mailbox for the name.
+    pub fn has(&self, name: &[u8]) -> Result<bool, Reply> {
+        let name = unquoted(name);
+        let key = name.to_ascii_lowercase();
+        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
+        let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
+        Ok([&key[..], &key[..detail]].iter().any(|key| aliases.contains_key(*key))
+            || mailbox(&name).is_some())
     }
 
     /// Whether the address can be one of this host's.
@@ -210,10 +248,7 @@ impl Site {
             .and_then(|d| d.strip_suffix(b"]"))
             .and_then(bu_inet::parse_ip)
             .is_some_and(|ip| ip.is_loopback());
-        let ours = literal
-            || domain.eq_ignore_ascii_case(&self.host)
-            || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain));
-        ours.then_some(&address[..at])
+        (literal || self.is_own(domain)).then_some(&address[..at])
     }
 
     /// The address with this host's name, if it has no domain.
@@ -231,8 +266,10 @@ impl Site {
             found.add(recipient.clone(), Err(reply.clone()));
             return;
         }
+        let mut bare = recipient.clone();
+        bare.wishes(&Recipient::new(Vec::new(), false));
         let mut walk = Walk {
-            source: recipient.clone(),
+            source: bare,
             forwarded: false,
             passed: Vec::new(),
             back: false,
@@ -241,8 +278,12 @@ impl Site {
         };
         match self.follow(&recipient.address, recipient, &mut walk) {
             Ok(()) => {
-                for (recipient, place) in walk.found.stops {
-                    found.add(recipient, place);
+                for (mut one, place) in walk.found.stops {
+                    one.wishes(recipient);
+                    if let Some(source) = &mut one.source {
+                        source.wishes(recipient);
+                    }
+                    found.add(one, place);
                 }
             }
             // The whole alias waits, and goes through the aliases again. Those of its
@@ -957,6 +998,15 @@ mod tests {
         let folder = std::env::temp_dir();
         assert!(names(&folder).1.is_err_and(|reply| reply.later()));
         assert!(names(&folder.join("no such file")).1.is_ok());
+        // Fw names a list that has to be there, unless it says otherwise.
+        for (optional, waits) in [(true, false), (false, true)] {
+            let mut settings = Settings::default();
+            settings.names.push(b"other.example".to_vec());
+            settings.lists.push((folder.join("no such file"), optional));
+            let site = Site::read(None, &settings).unwrap();
+            assert_eq!(site.known.is_err(), waits);
+            assert!(site.is_own(b"Other.example"));
+        }
 
         let mut site = site("");
         site.known = Err(Reply::ours(451, "4.3.0 no"));
