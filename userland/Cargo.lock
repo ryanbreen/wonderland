@@ -1272,6 +1272,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-hash",
+ "bu-regex",
  "bu-secret",
  "bu-sys",
  "bu-time",

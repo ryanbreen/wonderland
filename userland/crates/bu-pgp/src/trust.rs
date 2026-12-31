@@ -11,8 +11,9 @@ use crate::{
     packet::Bytes,
     ring::{replace, Lock, Rings},
     say::{day, now, Console, Failure, Result},
-    signature::Signature,
+    signature::{mailbox, sub, Signature},
 };
+use bu_regex::{Options, Regex};
 use std::{
     borrow::Cow,
     cell::RefCell,
@@ -21,6 +22,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
+    rc::Rc,
 };
 
 /// How far a name or an owner is trusted, as the file has it.
@@ -84,6 +86,8 @@ struct Row {
     /// The number of its record.
     at: usize,
     owner: u8,
+    /// What the trust signatures of others make of it.
+    lent: u8,
     names: Vec<Name>,
     /// Whether the list of names ends as it should.
     whole: bool,
@@ -106,9 +110,11 @@ pub fn name_hash(user: &User) -> Vec<u8> {
     Hash(3).of(&[&user.name])
 }
 
-/// What the trust of owners gives: the names of each key that can be believed, and until when.
+/// What the trust of owners gives: the names of each key that can be believed, the owners that
+/// trust signatures make trusted, and until when.
 struct Web {
     names: BTreeMap<Vec<u8>, Vec<Name>>,
+    lent: HashMap<Vec<u8>, u8>,
     until: Option<u64>,
 }
 
@@ -277,7 +283,7 @@ impl Trust {
             let Some([12, _, own @ ..]) = self.record(at) else {
                 continue;
             };
-            let (key, owner) = (own[..20].to_vec(), own[20]);
+            let (key, owner, lent) = (own[..20].to_vec(), own[20], own[22]);
             let mut names = Vec::new();
             let mut next = self.number(at * SIZE + 26);
             // A list that leads back into itself ends as well.
@@ -298,6 +304,7 @@ impl Trust {
             let row = Row {
                 at,
                 owner,
+                lent,
                 names,
                 whole,
             };
@@ -408,6 +415,7 @@ impl Trust {
         let row = Row {
             at,
             owner: 0,
+            lent: 0,
             names: Vec::new(),
             whole: true,
         };
@@ -526,6 +534,19 @@ impl Trust {
         }
         self.rows.get(&key).map_or(0, |own| own.owner)
     }
+    /// The same with what trust signatures lend, which counts where it is more.
+    pub fn trusted(&self, fingerprint: &[u8]) -> u8 {
+        let own = self.owner(fingerprint);
+        if self.model != Model::Pgp {
+            return own;
+        }
+        let key = cut(fingerprint);
+        let lent = match &self.web {
+            Some(web) => web.lent.get(&key).copied(),
+            None => self.rows.get(&key).map(|own| own.lent),
+        };
+        own & 0xf0 | (own & 15).max(lent.unwrap_or(0) & 15)
+    }
     /// What the file has for a key, which may be nothing.
     pub fn given(&self, fingerprint: &[u8]) -> Option<u8> {
         self.rows.get(&cut(fingerprint)).map(|own| own.owner)
@@ -614,6 +635,12 @@ impl Trust {
                 for key in rows.iter().filter(|own| !web.names.contains_key(*own)) {
                     own.put_names(key, &[])?;
                 }
+                for (key, row) in &own.rows.clone() {
+                    let lent = web.lent.get(key).copied().unwrap_or(0);
+                    if row.lent != lent {
+                        own.put(row.at * SIZE + 24, &[lent]);
+                    }
+                }
                 let all = web.names.iter();
                 all.into_iter()
                     .try_for_each(|(key, names)| own.put_names(key, names))
@@ -630,6 +657,7 @@ impl Trust {
         let quiet = Console::silent();
         let mut web = Web {
             names: BTreeMap::new(),
+            lent: HashMap::new(),
             until: None,
         };
         if !self.has_ultimate() {
@@ -672,7 +700,8 @@ impl Trust {
             .iter()
             .map(|own| own.state(rules, &find, &quiet))
             .collect();
-        let owner = |at: usize| self.owner(&blocks[at].primary.fingerprint) & 15;
+        let owners = blocks.iter().map(|own| self.owner(&own.primary.fingerprint) & 15);
+        let owners = owners.collect();
         let mut work = Vouching {
             trust: self,
             blocks: &blocks,
@@ -681,6 +710,8 @@ impl Trust {
             quiet: &quiet,
             vouch: HashMap::new(),
             seen: RefCell::default(),
+            owners,
+            lent: vec![None; blocks.len()],
         };
         // What is known of each name so far.
         let mut names: Vec<Vec<Option<Name>>> = blocks
@@ -692,7 +723,7 @@ impl Trust {
         let mut level: Vec<usize> = Vec::new();
         let mut done: HashSet<usize> = HashSet::new();
         for at in 0..blocks.len() {
-            if owner(at) != level::ULTIMATE {
+            if work.owners[at] != level::ULTIMATE {
                 continue;
             }
             done.insert(at);
@@ -740,7 +771,7 @@ impl Trust {
                 {
                     continue;
                 }
-                let (mut any, mut is_full) = (false, false);
+                let (mut any, mut is_full, mut lent) = (false, false, None);
                 for n in 0..blocks[at].users.len() {
                     // Each name counts for itself, and one that is believed stays so.
                     let is_done = names[at][n]
@@ -749,9 +780,16 @@ impl Trust {
                     if is_done || state.users[n].revoked.is_some() {
                         continue;
                     }
-                    let Some((full, marginal, end)) = work.of(at, n) else {
+                    let Some(Votes {
+                        full,
+                        marginal,
+                        until: end,
+                        lent: own,
+                    }) = work.of(at, n)
+                    else {
                         continue;
                     };
+                    Lent::join(&mut lent, own);
                     any = true;
                     keep(end);
                     let level = match () {
@@ -769,12 +807,16 @@ impl Trust {
                     });
                 }
                 signed += usize::from(any);
+                // What a key is worth stays as it was when it began to vouch.
+                if !vouches.contains(&at) {
+                    work.lent[at] = lent;
+                }
                 if is_full && vouches.insert(at) {
                     keep(state.primary.expires);
                     next.push(at);
                 }
             }
-            let count = |wanted: u8| level.iter().filter(|at| owner(**at) == wanted).count();
+            let count = |wanted: u8| level.iter().filter(|at| work.trust_in(**at) == wanted).count();
             con.info(format_args!(
                 "depth: {depth}  valid: {:3}  signed: {signed:3}  trust: {}-, {}q, {}n, {}m, {}f, {}u",
                 level.len(),
@@ -797,8 +839,86 @@ impl Trust {
                 web.names.insert(cut(&own.primary.fingerprint), names);
             }
         }
+        for (at, own) in blocks.iter().enumerate() {
+            // Only a key that can be believed gets anything.
+            if let Some(lent) = work.lent[at].as_ref().filter(|_| vouches.contains(&at)) {
+                web.lent.insert(cut(&own.primary.fingerprint), lent.value);
+            }
+        }
         web
     }
+}
+/// What a trust signature makes of the owner of a key: somebody who may vouch for others.
+#[derive(Clone)]
+struct Lent {
+    value: u8,
+    /// How many steps the way from this key may have.
+    depth: u8,
+    /// For which names alone.
+    limit: Option<Rc<Limit>>,
+}
+impl Lent {
+    /// Of several, the last one counts, though with the limit that an earlier one had.
+    fn join(own: &mut Option<Self>, next: Option<Self>) {
+        if let Some(mut next) = next {
+            next.limit = next.limit.or_else(|| own.take()?.limit);
+            *own = Some(next);
+        }
+    }
+}
+/// The pattern of a trust signature. One that cannot be read fits no name.
+struct Limit(Option<Regex>);
+impl Limit {
+    /// The syntax is that of RFC 9580, section 8: there are no intervals in it, and a backslash
+    /// takes any meaning from the character behind it.
+    fn new(raw: &[u8]) -> Self {
+        let raw = raw.strip_suffix(b"\0").unwrap_or(raw);
+        let mut own = Vec::new();
+        let mut left = raw.iter().copied().enumerate();
+        while let Some((at, one)) = left.next() {
+            match one {
+                b'\\' => {
+                    let next = left.next().map_or(b'\\', |own| own.1);
+                    if b"^.[]$()|*+?{}\\".contains(&next) {
+                        own.push(b'\\');
+                    }
+                    own.push(next);
+                }
+                b'{' => own.extend(b"\\{"),
+                b'[' => {
+                    // A bracket at the front of a set is in it.
+                    let front = 1 + usize::from(raw.get(at + 1) == Some(&b'^'));
+                    let rest = raw.get(at + front + 1..).unwrap_or(&[]);
+                    let end = rest.iter().position(|own| *own == b']');
+                    let end = at + front + 1 + end.unwrap_or(rest.len());
+                    own.extend(&raw[at..raw.len().min(end + 1)]);
+                    left.by_ref().take(end - at).for_each(drop);
+                }
+                _ => own.push(one),
+            }
+        }
+        let how = Options {
+            icase: true,
+            ..Options::default()
+        };
+        Self(Regex::new_bytes(&own, how).ok())
+    }
+    fn fits(&self, name: &[u8]) -> bool {
+        // A name that is an address and no more is one all the same.
+        let bare = !name.contains(&b'<') && mailbox(name).is_some();
+        let whole = bare.then(|| [b"<", name, b">"].concat());
+        let name = whole.as_deref().unwrap_or(name);
+        let own = self.0.as_ref().map(|own| own.is_match_bytes(name));
+        matches!(own, Some(Ok(true)))
+    }
+}
+/// What the keys that vouch for a name give it: how many do so fully and a little, until when,
+/// and what they make of the owner.
+struct Votes {
+    full: u8,
+    marginal: u8,
+    until: Option<u64>,
+    lent: Option<Lent>,
 }
 /// Who vouches for whom.
 struct Vouching<'a> {
@@ -812,14 +932,42 @@ struct Vouching<'a> {
     /// What became of each signature by each key, which nobody has to find out twice: those on a
     /// name of a key, by their places.
     seen: RefCell<HashMap<(usize, usize, usize, usize), bool>>,
+    /// The trust in the owner of each key that was given, and what others lend it.
+    owners: Vec<u8>,
+    lent: Vec<Option<Lent>>,
 }
 impl Vouching<'_> {
-    /// How many keys vouch for a name, fully and a little, and until when. None vouches without
-    /// any good signature.
-    fn of(&self, at: usize, user: usize) -> Option<(u8, u8, Option<u64>)> {
+    fn trust_in(&self, at: usize) -> u8 {
+        let lent = self.lent[at].as_ref().map_or(0, |own| own.value);
+        self.owners[at].max(lent)
+    }
+    /// What a trust signature by a key that counts makes of the owner of another.
+    fn lends(&self, by: usize, sig: &Signature) -> Option<Lent> {
+        let &[depth, amount, ..] = sig.sub(sub::TRUST)? else {
+            return None;
+        };
+        let value = match amount {
+            120.. => level::FULL,
+            60.. => level::MARGINAL,
+            _ => return None,
+        };
+        let depth = match (self.owners[by], &self.lent[by]) {
+            (level::ULTIMATE, _) => depth,
+            (_, Some(own)) => depth.min(own.depth.saturating_sub(1)),
+            _ => 0,
+        };
+        let limit = sig.sub(sub::REGEX).map(|own| Rc::new(Limit::new(own)));
+        (depth > 0 && self.trust.model == Model::Pgp).then_some(Lent {
+            value,
+            depth,
+            limit,
+        })
+    }
+    /// What the keys that can vouch have to say of a name. None without any good signature.
+    fn of(&self, at: usize, user: usize) -> Option<Votes> {
         let block = &self.blocks[at];
         // The last word of each key counts.
-        let mut last: BTreeMap<usize, &Signature> = BTreeMap::new();
+        let mut last: BTreeMap<usize, (usize, &Signature)> = BTreeMap::new();
         for (n, sig) in block.users[user].sigs.iter().enumerate() {
             // One without enough care says nothing, not even that an earlier one is over. Zero says
             // nothing about the care that was taken.
@@ -830,7 +978,7 @@ impl Vouching<'_> {
                 continue;
             };
             for by in from {
-                let fits = !matches!(last.get(by), Some(own) if own.created > sig.created);
+                let fits = !matches!(last.get(by), Some((_, own)) if own.created > sig.created);
                 let is_it = !self.blocks[*by].is_own(sig) || *by == at;
                 if is_it || !fits || !counts(sig, self.rules) {
                     continue;
@@ -842,20 +990,27 @@ impl Vouching<'_> {
                 };
                 let place = (at, user, n, *by);
                 if *self.seen.borrow_mut().entry(place).or_insert_with(holds) {
-                    last.insert(*by, sig);
+                    last.insert(*by, (n, sig));
                 }
             }
         }
         let (mut full, mut marginal, mut until) = (0_u8, 0_u8, None);
-        let mut any = false;
-        for (by, sig) in last {
+        let (mut any, mut lent) = (false, None);
+        let mut last: Vec<_> = last.into_iter().collect();
+        last.sort_by_key(|own| own.1 .0);
+        for (by, (_, sig)) in last {
             let able = self.states[by].primary.usage & CERTIFIES != 0;
             if sig.class == 0x30 || sig.is_expired(self.rules.now) || !able {
                 continue;
             }
+            let limit = self.lent[by].as_ref().and_then(|own| own.limit.as_ref());
+            if limit.is_some_and(|own| !own.fits(&block.users[user].name)) {
+                continue;
+            }
+            Lent::join(&mut lent, self.lends(by, sig));
             any = true;
             until = [until, sig.expires()].into_iter().flatten().min();
-            match self.trust.owner(&self.blocks[by].primary.fingerprint) & 15 {
+            match self.trust_in(by) {
                 // One's own word is enough.
                 level::ULTIMATE => full = full.max(self.trust.completes),
                 level::FULL => full = full.saturating_add(1),
@@ -863,7 +1018,12 @@ impl Vouching<'_> {
                 _ => {}
             }
         }
-        any.then_some((full, marginal, until))
+        any.then_some(Votes {
+            full,
+            marginal,
+            until,
+            lent,
+        })
     }
 }
 /// Whether the signature of another key counts at all: nobody vouches with SHA-1 any more since
@@ -883,4 +1043,37 @@ pub fn signer<'a>(rings: &'a Rings, sig: &Signature) -> Option<(&'a PublicKey, b
     };
     let (block, at) = rings.find(&crate::ring::Who::Id(id))?;
     Some((block.keys().nth(at)?, at == 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Limit;
+
+    #[test]
+    fn a_trust_signature_is_for_the_names_that_fit() {
+        let cases: [(&str, &str, &str); 7] = [
+            (
+                r"<[^>]+[@.]example\.org>$",
+                "Up <up@Example.ORG>|bare@example.org|S <s@mail.example.org>",
+                "N <n@badexample.org>|T <t@example.org> (tail)|example.org|",
+            ),
+            // There are no intervals, no classes by a letter, and no references.
+            ("a{2}", "a{2}", "aa"),
+            (r"\w\<", "w<", "a"),
+            (r"(a)\1", "a1", "aa"),
+            ("^[]x]$", "]|X", "a"),
+            ("^[^]x]$", "a", "]|x"),
+            // One that is broken fits nothing.
+            ("a(", "", "a|a(|"),
+        ];
+        for (own, yes, no) in cases {
+            let own = Limit::new(own.as_bytes());
+            for name in yes.split('|').filter(|own| !own.is_empty()) {
+                assert!(own.fits(name.as_bytes()), "{name}");
+            }
+            for name in no.split('|') {
+                assert!(!own.fits(name.as_bytes()), "{name}");
+            }
+        }
+    }
 }

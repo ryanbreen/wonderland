@@ -88,7 +88,7 @@ impl Gpg {
             self.person(format_args!("{} can revoke this key: {name}", hex(print)));
         }
         head(names[0], ' ', &block.primary, &state.primary);
-        let owner = trust.owner(&block.primary.fingerprint);
+        let owner = trust.trusted(&block.primary.fingerprint);
         let valid = match trust.key(block, &state) {
             _ if state.primary.revoked.is_some() => "revoked",
             _ if state.primary.is_expired(now) => "expired",

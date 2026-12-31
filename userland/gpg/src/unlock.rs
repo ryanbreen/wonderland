@@ -243,7 +243,7 @@ impl Gpg {
                         con.info(format_args!("Note: secret key {id} is revoked"));
                     }
                     let main = &block.primary.fingerprint;
-                    let owner = letter(self.trust.borrow().owner(main) & 15);
+                    let owner = letter(self.trust.borrow().trusted(main) & 15);
                     let print = key.hex();
                     con.status(format!("DECRYPTION_KEY {print} {} {owner}", hex(main)));
                     if hidden {

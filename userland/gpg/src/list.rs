@@ -672,7 +672,7 @@ impl Gpg {
         let trust = self.trust.borrow();
         let now = self.rules.now;
         let key = &block.primary;
-        let (valid, owner) = (trust.key(block, state), trust.owner(&key.fingerprint));
+        let (valid, owner) = (trust.key(block, state), trust.trusted(&key.fingerprint));
         let of = |own: &KeyState| match () {
             () if state.primary.revoked.is_some() || own.revoked.is_some() => 'r',
             () if state.primary.is_expired(now) || own.is_expired(now) => 'e',
