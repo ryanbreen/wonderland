@@ -635,6 +635,20 @@ pub fn call(member: &str, body: &[Value]) -> bu_dbus::Result<Vec<Value>> {
         "GetJobBefore" | "GetJobAfter" => Ok(rows(&[], &[])),
         "ListUnitFilesByPatterns" => Ok(rows(&ask::<&str>("list-unit-files", &[], false)?, &[])),
         "GetUnitFileState" => Ok(vec![(*enabled(text(0))?).into()]),
+        "GetUnitFileLinks" => {
+            let how = bu_unit::How {
+                runtime: body.get(1).and_then(Value::truth) == Some(true),
+                force: false,
+            };
+            let units = bu_unit::Units::new(None, bu_unit::Scope::System).ok();
+            let name = bu_unit::Name::new(text(0));
+            let links = units
+                .zip(name)
+                .map(|(units, name)| units.links_to(&name, how));
+            let links = links.unwrap_or_default();
+            let links = links.iter().filter_map(|link| link.to_str());
+            Ok(vec![Value::strings(links)])
+        }
         "Reload" => ask::<&str>("daemon-reload", &[], true).map(|_| vec![]),
         "ResetFailed" => ask::<&str>("reset-failed", &[], false).map(|_| vec![]),
         "ClearJobs" => ask::<&str>("cancel", &[], false).map(|_| vec![]),

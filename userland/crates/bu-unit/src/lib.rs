@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env,
     ffi::OsString,
     fmt, fs,
@@ -16,6 +16,7 @@ use std::{
 
 use bu_sys::{errno::ELOOP, Entry as At};
 
+mod around;
 mod change;
 mod name;
 mod preset;
@@ -206,6 +207,11 @@ pub struct Units {
     notes: RefCell<Vec<String>>,
     /// The sections that were read, by the name of the unit.
     read: RefCell<HashMap<String, Rc<Install>>>,
+    scope: Scope,
+    /// Units that are there without a file.
+    also: HashSet<String>,
+    /// What stands beside the files, until a link changes.
+    around: RefCell<Option<around::Around>>,
 }
 
 /// The folder below an open one, by names alone. None of them may be a link: whoever can write there
@@ -382,6 +388,14 @@ impl Units {
                 folders.push(one);
             }
         }
+        // Where /lib is a folder of its own and no link to /usr/lib, packages have units there too.
+        if !alone && scope == Scope::System {
+            let apart = fs::symlink_metadata(root.join("lib")).is_ok_and(|data| data.is_dir());
+            let late = folders.iter().rposition(|f| f.place == Place::Generated);
+            if let Some(late) = late.filter(|_| apart) {
+                folders.insert(late, folder("/lib/systemd/system", Place::Vendor));
+            }
+        }
         let mut presets: Vec<_> = ["/etc", "/run", "/usr/local/lib", "/usr/lib"]
             .iter()
             .map(|dir| PathBuf::from(format!("{dir}/systemd/{kind}-preset")))
@@ -398,6 +412,9 @@ impl Units {
             presets,
             notes: RefCell::default(),
             read: RefCell::default(),
+            scope,
+            also: HashSet::new(),
+            around: RefCell::default(),
         })
     }
 
@@ -493,6 +510,7 @@ impl Units {
 
     /// Removes an entry of a folder.
     fn erase(&self, path: &Path, directory: bool) -> io::Result<()> {
+        self.around.take();
         let (dir, name) = self.spot(path, false)?;
         let at = At {
             parent: Some(&dir),
@@ -650,7 +668,7 @@ impl Units {
         }
         let mut install = Install::default();
         self.take(&mut install, &unit.name, &unit.path)?;
-        for path in self.dropins(&unit.name) {
+        for path in self.own_dropins(&unit.name) {
             self.take(&mut install, &unit.name, &path)?;
         }
         let install = Rc::new(install);
@@ -659,8 +677,9 @@ impl Units {
         Ok(install)
     }
 
-    /// The files that add to a unit, in the order in which they are read.
-    pub fn dropins(&self, name: &Name) -> Vec<PathBuf> {
+    /// The files that can change the `[Install]` section of a unit: no others count for it than those
+    /// of its own name and of its template.
+    fn own_dropins(&self, name: &Name) -> Vec<PathBuf> {
         let mut found: HashMap<String, PathBuf> = HashMap::new();
         for name in [Some(name.clone()), name.template()].into_iter().flatten() {
             for folder in &self.folders {

@@ -217,6 +217,155 @@ fn presets_say_what_is_enabled() {
     assert_eq!(root.state("c.service"), "disabled");
 }
 
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+fn link(root: &Root, path: &str, to: &str) {
+    let path = root.0.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(to, path).unwrap();
+}
+
+/// The order is that of Debian's manager for the same files: each pair of folders got one name.
+#[test]
+fn the_strongest_drop_in_of_a_name_is_read() {
+    let root = Root::new("dropins");
+    root.unit("p-q-r@.service", "");
+    link(&root, "etc/systemd/system/al-q@.service", "p-q-r@.service");
+    let of = |names: &[&str]| {
+        let dirs = ["etc", "usr/lib"].into_iter();
+        let one = |dir: &str, name: &&str| format!("{dir}/systemd/system/{name}service.d");
+        dirs.flat_map(|dir| names.iter().map(move |name| one(dir, name)))
+            .collect::<Vec<_>>()
+    };
+    let mut order = of(&["p-q-r@x.", "p-q-r@.", "p-q-.", "p-."]);
+    order.extend(of(&["al-q@x.", "al-q@.", "al-."]));
+    order.extend(of(&[""]));
+    let mut wanted = Vec::new();
+    for (strong, a) in order.iter().enumerate() {
+        for (weak, b) in order.iter().enumerate().skip(strong + 1) {
+            let file = format!("{strong:02}-{weak:02}.conf");
+            root.file(&format!("{a}/{file}"), "[Unit]\n");
+            root.file(&format!("{b}/{file}"), "[Unit]\n");
+            wanted.push(PathBuf::from(format!("/{a}/{file}")));
+        }
+    }
+    // Neither of these is for this unit.
+    root.file("etc/systemd/system/p-q-r-.service.d/a.conf", "[Unit]\n");
+    root.file("etc/systemd/system/socket.d/a.conf", "[Unit]\n");
+    let units = root.units();
+    for asked in ["p-q-r@x.service", "al-q@x.service"] {
+        assert_eq!(units.dropins(&name(asked)), wanted);
+    }
+    let real = units.unit(&name("al-q@x.service")).unwrap();
+    assert_eq!(real.name, name("p-q-r@x.service"));
+    assert_eq!(units.names_of(&name("al-q@x.service")).len(), 2);
+}
+
+/// What Debian's manager said of the same links. Only the name of a link counts.
+#[test]
+fn links_hang_units_on_others() {
+    let root = Root::new("hung");
+    root.unit("p-q@.service", "");
+    root.unit("n.service", "");
+    root.unit("w1.service", "");
+    link(&root, "etc/systemd/system/al-q@.service", "p-q@.service");
+    let etc = |path: &str, to: &str| link(&root, &format!("etc/systemd/system/{path}"), to);
+    let units = |of: &str| {
+        let hung = root.units().hung(&name(of));
+        let text = |(kind, name): &(&str, Name)| format!("{kind} {name}");
+        hung.iter().map(text).collect::<Vec<_>>()
+    };
+    etc("p-q@.service.wants/w1.service", "../w1.service");
+    etc("p-q@x.service.wants/w2.service", "../w2.service");
+    etc("al-q@.service.wants/w3.service", "../w3.service");
+    etc("al-q@x.service.requires/w4.service", "../w4.service");
+    etc("p-.service.wants/w5.service", "../w5.service");
+    etc("service.wants/w6.service", "../w6.service");
+    let all = ["2", "1", "5", "3", "6"].map(|n| format!("wants w{n}.service"));
+    let mut all = all.to_vec();
+    all.push("requires w4.service".into());
+    assert_eq!(units("p-q@x.service"), all);
+    assert_eq!(units("al-q@x.service"), all);
+    root.file("etc/systemd/system/n.service.wants/w1.service", "[Unit]\n");
+    etc("n.service.wants/w2.service", "/nowhere/w9.service");
+    etc("n.service.wants/p-q@.service", "../p-q@.service");
+    link(
+        &root,
+        "usr/lib/systemd/system/n.service.wants/w7.service",
+        "../w7.service",
+    );
+    link(
+        &root,
+        "usr/lib/systemd/system/n.service.wants/w8.service",
+        "../w8.service",
+    );
+    etc("n.service.wants/w7.service", "/dev/null");
+    let own = ["p-q@n", "w2", "w8", "w6"].map(|n| format!("wants {n}.service"));
+    assert_eq!(units("n.service"), own);
+}
+
+#[test]
+fn units_can_be_there_without_a_file() {
+    let root = Root::new("also");
+    root.unit("web.service", "WantedBy=own.target");
+    let (web, how) = (["web.service"], How::default());
+    let missing = root.units().depend("own.target", &web, "wants", how);
+    assert!(missing.failed_or_missing());
+    let units = root.units().also(["own.target"]);
+    let made = units.depend("own.target", &web, "wants", how);
+    assert!(matches!(&made.changes[..], [Change::Made(..)]), "{made:?}");
+    assert!(units.enable(&web, how).changes.is_empty());
+    assert_eq!(units.set_default("own.target").changes.len(), 1);
+    assert_eq!(units.default().unwrap(), name("own.target"));
+    let links = units.links_to(&name("web.service"), how);
+    assert_eq!(
+        links,
+        [root
+            .0
+            .join("etc/systemd/system/own.target.wants/web.service")]
+    );
+    assert!(links[0].is_symlink());
+}
+
+/// Packages of a system whose /lib is a folder of its own have units in it.
+#[test]
+fn a_lib_of_its_own_has_units() {
+    let root = Root::new("lib");
+    root.file("lib/systemd/system/old.service", "[Service]\n");
+    root.file("lib/systemd/system/both.service", "[Service]\n");
+    root.unit("both.service", "");
+    let units = root.units();
+    let path = |text: &str| units.unit(&name(text)).unwrap().path;
+    assert_eq!(
+        path("old.service"),
+        Path::new("/lib/systemd/system/old.service")
+    );
+    assert_eq!(
+        path("both.service"),
+        Path::new("/usr/lib/systemd/system/both.service")
+    );
+}
+
+/// What Debian's manager made of the same words.
+#[test]
+fn specifiers_are_replaced() {
+    let root = Root::new("words");
+    root.file("etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n");
+    root.file("etc/machine-info", "PRETTY_HOSTNAME=\"My Pretty Box\"\n");
+    root.file("etc/passwd", "root:x:0:0:root:/root:/bin/bash\n");
+    let units = root.units();
+    let file = Path::new("/etc/systemd/system/s-t@.service");
+    let say = |of: &str, text: &str| units.resolve(text, &name(of), Some(file)).ok();
+    let words = "C%C D%D E%E f%f h%h i%i I%I j%j J%J L%L n%n N%N o%o p%p P%P S%S s%s t%t u%u U%U w%w y%y Y%Y q%q d%d %%";
+    let said = r"C/var/cache D/usr/share E/etc f/a/b-c h/root ia-b\x2dc Ia/b-c jt Jt L/var/log ns-t@a-b\x2dc.service Ns-t@a-b\x2dc odebian ps-t Ps/t S/var/lib s/bin/bash t/run uroot U0 w13 y/etc/systemd/system/s-t@.service Y/etc/systemd/system qMy Pretty Box d/run/credentials/s-t@a-b\x2dc.service %";
+    assert_eq!(say(r"s-t@a-b\x2dc.service", words).as_deref(), Some(said));
+    assert_eq!(say(r"s-t@\x2dx.service", "f%f").as_deref(), Some("f/-x"));
+    assert_eq!(say("s-t.service", "f%f a%").as_deref(), Some("f/s/t a%"));
+    assert_eq!(say(r"s-t@bad\xzz.service", "f%f"), None);
+    assert_eq!(say("s.service", "%e"), None);
+}
+
 /// No text makes the reader crash, run on, or take much memory.
 #[test]
 fn damaged_files_do_no_harm() {
@@ -233,6 +382,12 @@ fn damaged_files_do_no_harm() {
                 let _ = install.set(&name, &key, &value, |_| {});
                 for word in text::words(&value).unwrap_or_default() {
                     let _ = specifiers::expand(&word, &name, Path::new("/"), (0, "root"));
+                    let place = specifiers::Place {
+                        root: Path::new("/"),
+                        user: false,
+                        file: None,
+                    };
+                    let _ = specifiers::resolve(&word, &name, &place);
                     let found = meant(&word, "service");
                     let _ = (Name::new(&found.name), unescape(&word));
                 }

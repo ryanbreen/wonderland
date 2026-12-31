@@ -2,7 +2,10 @@
 use crate::{list, safe, Options, NAME};
 use bu_cron::spool;
 use bu_service::System;
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 struct Timer {
     next: Option<i64>,
@@ -12,7 +15,7 @@ struct Timer {
 
 /// The jobs of a table, or a line on standard error about one that cannot be read. cron does not
 /// use such a table either.
-fn jobs(path: &PathBuf, personal: Option<u32>, now: i64) -> Vec<Timer> {
+fn jobs(path: &Path, personal: Option<u32>, now: i64) -> Vec<Timer> {
     let name = path.display().to_string();
     let data = match personal {
         Some(uid) => spool::read_personal(path, uid),
