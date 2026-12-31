@@ -169,9 +169,13 @@ impl Gpg {
             stop(&self.con, text)
         })
     }
+    /// Whether the private part of a key is here, or in an agent that runs already.
+    pub fn has(&self, key: &bu_pgp::key::PublicKey) -> bool {
+        self.store.has(key) || self.link.has(key)
+    }
     /// Whether there is a private key for any part of a key.
     pub fn has_private(&self, block: &bu_pgp::keyblock::Keyblock) -> bool {
-        block.keys().any(|own| self.store.has(own))
+        block.keys().any(|own| self.has(own))
     }
     /// All keyrings for this run alone, with the keys that are in them now. What stands in the way
     /// of one is told by whoever has something to change in it.

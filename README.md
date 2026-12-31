@@ -5,11 +5,11 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **639 commands.** 636 stand in for programs from 115 existing packages. The other three are
+- **643 commands.** 640 stand in for programs from 115 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **1,186,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **1,297,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **Each command is a program of its own**, and builds as one static binary on Linux. Take
   the one you want, or [take them all](#build).
@@ -18,7 +18,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
   [Its README](userland/crates/bu-js/README.md) says what it leaves out, such as the
   internationalization library.
-- **More than 18,600 test cases.** For more than 16,800 of them, the expected output was
+- **More than 20,200 test cases.** For more than 18,300 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -140,7 +140,7 @@ the project's test tools and shared libraries.
 | **nginx** | 1 | [`teapot`](docs/commands/teapot.md) |
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
-| **GnuPG**<br>keys, encryption, and signatures; the agent and keyservers are still to come | 2 | [`gpg`](docs/commands/gpg.md) [`gpgv`](docs/commands/gpgv.md) |
+| **GnuPG**<br>keys, encryption, signatures, and the agent that remembers passphrases | 6 | [`gpg`](docs/commands/gpg.md) [`gpg-agent`](docs/commands/gpg-agent.md) [`gpg-connect-agent`](docs/commands/gpg-connect-agent.md) [`gpgconf`](docs/commands/gpgconf.md) [`gpgv`](docs/commands/gpgv.md) [`pinentry`](docs/commands/pinentry.md) |
 | **OpenSSL**<br>keys, certificates, digests, and tests of TLS | 1 | [`openssl`](docs/commands/openssl.md) |
 | **rsync** | 2 | [`rsync`](docs/commands/rsync.md) [`rsync-ssl`](docs/commands/rsync-ssl.md) |
 | **nftables**<br>the rules of the firewall | 1 | [`nft`](docs/commands/nft.md) |
@@ -313,7 +313,10 @@ Some of these commands are big programs in their own right:
   authority that signs, revokes, and answers for its certificates, signs and encrypts mail, and
   has the keys against quantum computers: ML-KEM, ML-DSA, and SLH-DSA.
 - **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
-  keeps the keys for it, in the same files as Debian's. **`gpgv`** checks signatures alone.
+  keeps the keys for it, in the same files as Debian's. It gets the keys of others from key servers
+  and from their mail domains. **`gpg-agent`** remembers passphrases for a while, in memory that is
+  never swapped, and holds keys for `ssh` too. It works with Debian's `gpg`, and ours with Debian's
+  agent. **`gpgv`** checks signatures alone.
 - **`tcpdump`** shows, filters, and saves the packets of a network, from DNS and TCP to the
   protocols of routers, and opens ESP with its keys. **`strace`** shows the system calls of a
   program, which it can also make fail.
@@ -419,9 +422,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 661 names, 633 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 665 names, 636 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  6 with no original yet. The last three are `bsh`, `psh`, and
+  7 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
@@ -460,7 +463,8 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Keys on smart cards. Security keys work on Linux only. |
 | [`sshd`](docs/commands/sshd.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
+| [`gpg`](docs/commands/gpg.md) | Smartcards, and key servers that speak LDAP. |
+| [`gpg-agent`](docs/commands/gpg-agent.md) | Smartcards. |
 | [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
@@ -764,13 +768,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,338 cases. bcapture records the 18,418 marked
-`"source":"gnu"`, and the 1,920 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,645 rows, for 625 commands: 19,503 name a pinned reference
-program (1,136 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,413 cases. bcapture records the 18,476 marked
+`"source":"gnu"`, and the 1,937 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,720 rows, for 629 commands: 19,578 name a pinned reference
+program (1,153 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 729 of 20,338
-cases have no ORACLE row (729 of the 1,920 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 729 of 20,413
+cases have no ORACLE row (729 of the 1,937 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

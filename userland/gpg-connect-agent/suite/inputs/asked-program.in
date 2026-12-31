@@ -1,0 +1,3 @@
+OPTION pinentry-mode=loopback
+/definqprog PASSPHRASE echo a  b
+GET_PASSPHRASE --data x X X X
