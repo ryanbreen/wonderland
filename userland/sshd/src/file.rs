@@ -623,6 +623,7 @@ impl Config {
         }
     }
     /// Whether the modules of pam.d(5) decide.
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     pub fn uses_pam(&self) -> bool {
         self.asks_for_pam() && bu_login::pam::governs()
     }
