@@ -1401,6 +1401,8 @@ impl Visual {
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'h' if editor.is_help(editor.number()) => "[Help]".into(),
             b'H' if editor.is_help(editor.number()) => ",HLP".into(),
+            b'w' if editor.flag("previewwindow") => "[Preview]".into(),
+            b'W' if editor.flag("previewwindow") => ",PRV".into(),
             b'r' if editor.readonly() => "[RO]".into(),
             b'R' if editor.readonly() => ",RO".into(),
             b'y' | b'Y' if !editor.value("filetype").is_empty() => {
@@ -1529,11 +1531,15 @@ impl Visual {
         let mut name = self.editor.called(self.editor.number()).to_vec();
         let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
         let help = self.editor.is_help(self.editor.number());
-        if modified || readonly || help {
+        let preview = self.editor.flag("previewwindow");
+        if modified || readonly || help || preview {
             name.push(b' ');
         }
         if help {
             name.extend(b"[Help]");
+        }
+        if preview {
+            name.extend(b"[Preview]");
         }
         if modified {
             name.extend(b"[+]");

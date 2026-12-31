@@ -65,6 +65,9 @@ KEYS                                                            *normal-index*
         without one.
 |gQ|
         Go on in line mode, as ex(1) has it, until :vi.
+|g@|
+        Pass the text that a motion crosses, or a selection, to the function
+        that the option operatorfunc (opfunc) names, as PLUG-INS shows.
 |gu| |gU| |g~| |g?|
         Make lowercase or uppercase, swap the case, and apply ROT13.
 |i| |a| |I| |A| |o| |O| |gi| |gI| |R| |gR|
@@ -90,12 +93,20 @@ KEYS                                                            *normal-index*
         and bytes.
 |g<|
         Show again what the last command printed.
-|gs| |gV|
+|gs|
         Wait a second, or as many as the count says, as :sl does.
 |CTRL-\_CTRL-N| |CTRL-\_CTRL-G|
         Leave the text that is typed, a selection, or a command line.
+|CTRL-\_CTRL-O|
+        While text is inserted, run one command as Ctrl-O does, and leave the
+        cursor where it is, also after the end of the line.
 |CTRL-Z|
         Stop vi and return to the shell.
+|gh| |gH| |g_CTRL-H|
+        Select a character, a line, or a block in this way.
+|gV|
+        Do not select the same text again after a mapping that started with a
+        selection in this mode.
 |quotea|
         A register of your own.
 |quote0|
@@ -114,6 +125,8 @@ KEYS                                                            *normal-index*
         the first place in the file, past comments and strings.
 |K|
         Open the manual page for the word at the cursor or for the selection.
+|F1|
+        Open the help, as :h does.
 |CTRL-]| |CTRL-T| |CTRL-W_]|
         Go to the definition of the word at the cursor or of the selection,
         which a file of the option tags names, and back to where Ctrl-] was
@@ -360,15 +373,24 @@ COMMANDS                                                        *ex-cmd-index*
 |:conf| |:confirm|
         Run a command and ask, where it would fail for a text with changes or
         for a file that exists.
+|:h| |:help| |:helpc| |:helpclose|
+        Open the help in a window, at the top or at what it says of NAME, and
+        close that window.
+|:go| |:goto|
+        Go to a byte of the text, as go does.
+|:rv| |:rviminfo| |:wv| |:wviminfo|
+        Read a file of the kind that BETWEEN SESSIONS describes, or write it.
+|:undoj| |:undojoin|
+        Make what follows one change with the last one, for u.
 |:his| |:history|
         List the command lines, the searches, both, or only some of them, by
         their numbers or from the newest back.
 |:redr| |:redraw|
         Draw the screen now, or draw all of it again.
-|:au| |:autocmd| |:aug| |:augroup| |:do| |:doautocmd|
+|:au| |:autocmd| |:aug| |:augroup| |:do| |:doautocmd| |:doautoa| |:doautoall|
         Run COMMAND each time that EVENT comes for a file whose name fits
         PATTERN, take such commands away, put those that follow into a group,
-        and run them now.
+        and run them now, with :doautoa for each buffer.
 |:com| |:command| |:delc| |:delcommand| |:comc| |:comclear|
         Make a command of your own, whose name starts with a capital letter,
         take it away, and take all away.
@@ -377,13 +399,17 @@ COMMANDS                                                        *ex-cmd-index*
         script, and set the options comments, formatoptions, textwidth, and
         others that go with it, and with indent those of indentation.
 |:fini| |:finish| |:ru| |:runtime|
-        Read no more of this file, and read a file below ~/.vim.
+        Read no more of this file, and read a file below the folders of
+        runtimepath, with ! each one of that name.
+|:compiler| |:colo| |:colorscheme|
+        Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+|:pa| |:packadd| |:packl| |:packloadall|
+        Read the plug-in in ~/.vim/pack/ANY/opt/NAME, with ! only make its
+        folders count, and read those of the start folders now.
 |:sy| |:syntax|
         Color the text by its type, or no longer.
 |:hi| |:highlight|
         List how groups of words look, or one of them.
-|:colo| |:colorscheme|
-        Take a color scheme, or say which one this is.
 |:mat| |:match| |:2mat| |:2match| |:3mat| |:3match|
         Show what fits PATTERN in this window in the colors of GROUP.
 |:NoMatchParen| |:DoMatchParen|
@@ -458,8 +484,9 @@ COMMANDS                                                        *ex-cmd-index*
         :messages, say them as an error, and give what follows the colors of a
         group.
 |:scr| |:scriptnames|
-        Read a file of commands, read one below ~/.vim, read no more of this
-        one, and list those that were read.
+        Read a file of commands, read the first one of that name below the
+        folders of runtimepath, or each one with !, read no more of this one,
+        and list those that were read.
 |:san| |:sandbox|
         Run a command that shows nothing, one that cannot write a file or run
         a program, and type keys.

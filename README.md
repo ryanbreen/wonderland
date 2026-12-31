@@ -245,7 +245,8 @@ Some of these commands are big programs in their own right:
   the line ends of files from Windows, asks before it opens a file that another `vi` has open,
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
-  dictionaries, and key mappings.
+  dictionaries, and key mappings. It loads the plug-ins and packages in `~/.vim`, and
+  `:help` opens a manual of its own.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -441,7 +442,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
+| [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, and pop-up windows, and the parts of plug-ins that need them. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |

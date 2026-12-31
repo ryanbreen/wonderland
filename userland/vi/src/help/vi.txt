@@ -126,9 +126,9 @@ OPTIONS                                                           *vi-options*
                                                                           *-u*
 -u VIMRC
     Read the settings in the file VIMRC, and none of the files that FILES
-    lists. NONE and NORC read none. With NONE Vim also turns its option
-    compatible on, so that it shows no ruler and a second u takes back the
-    first. vi does neither.
+    lists. NONE and NORC read none, and with NONE no plug-ins are read either.
+    With NONE Vim also turns its option compatible on, so that it shows no
+    ruler and a second u takes back the first. vi does neither.
 
                                                                           *-w*
 -w ROWS
@@ -148,16 +148,19 @@ OPTIONS                                                           *vi-options*
     refused, and so is :st. Ctrl-Z does nothing. Any file can still be read
     and written.
 
+                                                                  *--noplugin*
+--noplugin
+    Read the startup files, and none of the plug-ins that PLUG-INS describes.
+
                                                                    *--ttyfail*
 --ttyfail
     End with an error if the input or the output is no terminal.
 
-                                      *-f* *--nofork* *--literal* *--noplugin*
-                                                      *--not-a-term* *-U* *-X*
--f, --nofork, --literal, --noplugin, --not-a-term, -U FILE, -X
+                          *-f* *--nofork* *--literal* *--not-a-term* *-U* *-X*
+-f, --nofork, --literal, --not-a-term, -U FILE, -X
     Change nothing. What they ask for is always so: vi stays in the
-    foreground, takes names as they are, has no plug-ins, does not warn about
-    what is no terminal, and has no part of a window system.
+    foreground, takes names as they are, does not warn about what is no
+    terminal, and has no part of a window system.
 
                                                 *-h* *-?* *--help* *--version*
 -h, -?, --help, --version
@@ -248,12 +251,13 @@ gn, gN
 m, ', `
     mx names the cursor's place x. 'x goes to that line, and `x to the exact
     place. A place named with a capital letter can be in another file, which
-    is then opened. '' and `` return to where the last jump started, `. goes
-    to the last change, `[ and `] to the start and the end of the text that
-    was changed, put, or copied last, and `< and `> to the ends of the last
-    selection. With a g in front, as in g'x and g`x, a move is no jump for
-    Ctrl-O. ]' and [' go to the next line with a mark of a lowercase letter
-    and to the one before, and ]` and [` to the place itself.
+    is then opened. '' and `` return to where the last jump started, m' notes
+    a place for them, `. goes to the last change, `[ and `] to the start and
+    the end of the text that was changed, put, or copied last, and `< and `>
+    to the ends of the last selection. m sets these four too. With a g in
+    front, as in g'x and g`x, a move is no jump for Ctrl-O. ]' and [' go to
+    the next line with a mark of a lowercase letter and to the one before, and
+    ]` and [` to the place itself.
 
                                                     *CTRL-O* *<Tab>* *g;* *g,*
 Ctrl-O, Tab, g;, g,
@@ -314,6 +318,13 @@ gQ
     Go on in line mode, as |ex| has it, until :vi. Q does so too where it is
     not gq.
 
+                                              *g@* *'operatorfunc'* *'opfunc'*
+g@
+    Pass the text that a motion crosses, or a selection, to the function that
+    the option operatorfunc (opfunc) names, as PLUG-INS shows. The function is
+    told char, line, or block, and `[ and `] are the ends of the text. .
+    repeats it.
+
                                                            *gu* *gU* *g~* *g?*
 gu, gU, g~, g?
     Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the
@@ -370,15 +381,19 @@ ga, g8, Ctrl-G, g Ctrl-G
 g<
     Show again what the last command printed.
 
-                                                                     *gs* *gV*
-gs, gV
-    Wait a second, or as many as the count says, as :sl does. gV does nothing:
-    it stands in mappings for Vim's Select mode.
+                                                                          *gs*
+gs
+    Wait a second, or as many as the count says, as :sl does.
 
                                                *CTRL-\_CTRL-N* *CTRL-\_CTRL-G*
 Ctrl-\ Ctrl-N, Ctrl-\ Ctrl-G
     Leave the text that is typed, a selection, or a command line. A mapping
     can start with these keys to work everywhere.
+
+                                                               *CTRL-\_CTRL-O*
+Ctrl-\ Ctrl-O
+    While text is inserted, run one command as Ctrl-O does, and leave the
+    cursor where it is, also after the end of the line.
 
                                                                       *CTRL-Z*
 Ctrl-Z
@@ -401,6 +416,32 @@ the selection. In a block, I and A insert the text on each line, $ extends
 each line to its end, and r, c, and p work on every line. A colon starts a
 command line for the selected lines, and so does !, for a command that they
 pass through.
+
+                                                   *vi-selecting-to-type-over*
+Selecting to type over ~
+
+                                                           *'keymodel'* *'km'*
+In Select mode the next character that you type takes the place of what is
+selected, and Backspace deletes it. The arrow keys with Shift extend the
+selection if the option keymodel (km) has startsel, and those without it end
+it with stopsel. Ctrl-O runs one command with the selection.
+
+                                                          *gh* *gH* *g_CTRL-H*
+gh, gH, g Ctrl-H
+    Select a character, a line, or a block in this way.
+
+Ctrl-G
+    Change between the two ways to select.
+
+                                                                          *gV*
+gV
+    Do not select the same text again after a mapping that started with a
+    selection in this mode.
+
+                                                        *'selectmode'* *'slm'*
+selectmode (slm) says when a selection is of this kind: key for one that
+starts with Shift and an arrow, mouse, and cmd for v, V, and Ctrl-V. :smap and
+:snoremap are for this mode, :xmap for the other one, and :vmap for both.
 
                                                                 *vi-registers*
 Registers ~
@@ -470,8 +511,13 @@ gd, gD
                                                                            *K*
 K
     Open the manual page for the word at the cursor or for the selection. The
-    option keywordprg names another program than man. A count goes to the
-    program before the word, as the section 3 does in 3K.
+    option keywordprg names another program than man, or with a colon in front
+    a command of vi, such as :help. A count goes to the program before the
+    word, as the section 3 does in 3K.
+
+                                                                          *F1*
+F1
+    Open the help, as :h does.
 
                                                   *CTRL-]* *CTRL-T* *CTRL-W_]*
 Ctrl-], Ctrl-T, Ctrl-W ]
@@ -502,6 +548,8 @@ and another make one too.
 
                                           *vi-indenting-by-the-type-of-a-file*
 Indenting by the type of a file ~
+
+                                                       *'indentkeys'* *'indk'*
 The option indentexpr (inde) names a type of files whose rules the lines get:
 css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin,
 less, lua, perl, php, python, rust, scala, scss, sh, svg, swift, typescript,
@@ -509,8 +557,10 @@ typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from
 what the lines above leave open, and a line gets another one when its first
 word or bracket ends a block. Ctrl-F in insert mode and = do the same for
 lines that are there. :filet indent on sets it for these types, and cindent
-for others that are like C. In Vim its value is an expression of the script
-language, which vi refuses.
+for others that are like C. Any other value is an expression of the script
+language, as in Vim, whose value is the indent of the line v:lnum, and -1
+keeps the one that it has. indentkeys (indk) names the keys after which the
+expression is asked again, in the way of cinkeys.
 
                                                          *vi-indenting-c-code*
 Indenting C code ~
@@ -547,6 +597,13 @@ Ctrl-L a whole line, Ctrl-F the name of a file, Ctrl-V a word as on the
 command line, such as the name of a command or an option, and Ctrl-N or Ctrl-P
 a word of this file, after which Ctrl-X Ctrl-N goes on with the word that
 follows it there. Ctrl-X Ctrl-Z ends a completion.
+
+                                 *'completefunc'* *'cfu'* *'omnifunc'* *'ofu'*
+Ctrl-X Ctrl-U asks the function that the option completefunc (cfu) names, and
+Ctrl-X Ctrl-O that of omnifunc (ofu). It is called twice: first with 1 and an
+empty text, for the column where the word starts, and then with 0 and the
+word, for a list of texts, or of dictionaries with word, abbr, menu, kind, and
+others. A script or a mapping can also call complete().
 
 Where several fit, a list shows them. Ctrl-N, Ctrl-P, and the arrow keys go
 through it, Page Up and Page Down by almost a page of it. Ctrl-Y takes the
@@ -1059,13 +1116,14 @@ File names
                                                                *:unabbreviate*
 :map, :map!, :unmap, :ab, :una
     Map keys in command mode or insert mode, and define abbreviations. :nmap,
-    :vmap, :omap, :imap, and :cmap do so for one mode, :noremap and its
-    relatives map to keys as they are without mappings, and :mapc forgets all.
-    <buffer> in front of the keys makes a mapping for this file only, which
-    goes before one for all files, <unique> refuses one that is there already,
-    <nowait> with <buffer> waits for no longer one, and <silent> shows nothing
-    of its command line. Special keys have names such as <CR>, <Esc>, <Space>,
-    <C-W>, <C-Left>, <F2>, and <Leader>, which :let mapleader sets.
+    :vmap, :omap, :imap, and :cmap do so for one mode, as do :xmap and :smap
+    for the two kinds of selections, :noremap and its relatives map to keys as
+    they are without mappings, and :mapc forgets all. <buffer> in front of the
+    keys makes a mapping for this file only, which goes before one for all
+    files, <unique> refuses one that is there already, <nowait> with <buffer>
+    waits for no longer one, and <silent> shows nothing of its command line.
+    Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <C-Left>,
+    <F2>, and <Leader>, which :let mapleader sets.
 
                                                                   *:set* *:se*
 :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
@@ -1118,6 +1176,31 @@ File names
     Escape, does not run the command. For several texts, a saves all, and d
     saves none. :browse runs a command as it is, except for :ol.
 
+                                            *:h* *:help* *:helpc* *:helpclose*
+:h, :h NAME, :helpc
+                                                          *:helpt* *:helptags*
+    Open the help in a window, at the top or at what it says of NAME, and
+    close that window. NAME is a key, a command with a colon, an option in ',
+    a function with (), or another word, and Tab completes it. In the help,
+    Ctrl-] on a word between two bars goes to it, and Ctrl-T goes back. The
+    option helpheight (hh) is the least height of the window. The help is what
+    these manual pages say, in the words of vi and not of Vim, and to it
+    belong the .txt files in the doc folders of ~/.vim and of plug-ins, whose
+    names :helpt[ags] FOLDER, or :helpt ALL, puts into the file tags beside
+    them.
+
+                                                                 *:go* *:goto*
+:go N
+    Go to a byte of the text, as go does.
+
+                                           *:rv* *:rviminfo* *:wv* *:wviminfo*
+:rv FILE, :wv FILE
+    Read a file of the kind that |vi-between-sessions| describes, or write it.
+
+                                                          *:undoj* *:undojoin*
+:undoj
+    Make what follows one change with the last one, for u.
+
 :sil COMMAND, :sil! COMMAND
     Run a command and show nothing that it says or prints. An error still
     shows, except with !, and then the rest of a script goes on.
@@ -1157,46 +1240,85 @@ commands too. So can they have those of the script language: :let, :if, :for,
 explains with its expressions and functions.
 
                          *:au* *:autocmd* *:aug* *:augroup* *:do* *:doautocmd*
-:au EVENT PATTERN COMMAND, :au!, :aug NAME, :aug END, :do EVENT
+                                *:doautoa* *:doautoall* *'eventignore'* *'ei'*
+                                                    *'eventignorewin'* *'eiw'*
+:au EVENT PATTERN COMMAND, :au!, :aug NAME, :aug END, :do EVENT, :doautoa EVENT
     Run COMMAND each time that EVENT comes for a file whose name fits PATTERN,
     take such commands away, put those that follow into a group, and run them
-    now. PATTERN is as for files, with commas between several, and <buffer> is
-    this file. The events are BufRead, which is BufReadPost, BufNewFile,
-    BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite,
-    BufWritePost, FileType, ColorScheme, InsertEnter, InsertLeave, VimEnter,
-    VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave, and User NAME,
-    which comes only from :do User NAME. ++once runs a command one time, and
-    ++nested lets it lead to other events. BufWritePre and BufWritePost come
-    only for a write of the whole text to a file. When a command for
-    BufWritePre ends with :throw, nothing is written, and :wq and :x stay in
-    vi. What a command for BufWritePost or BufReadPost changes counts as not
-    saved. A file that is left for another runs BufLeave, and with its window
-    WinLeave. Then WinEnter, BufEnter, and BufWinEnter come, but for the first
-    file BufWinEnter is before BufEnter.
+    now, with :doautoa for each buffer. PATTERN is as for files, with commas
+    between several, and <buffer> is this file. The events are listed below.
+    ++once runs a command one time, and ++nested lets it lead to other events.
+    BufWritePre and BufWritePost come only for a write of the whole text to a
+    file. When a command for BufWritePre ends with :throw, nothing is written,
+    and :wq and :x stay in vi. What a command for BufWritePost or BufReadPost
+    changes counts as not saved. A file that is left for another runs
+    BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and
+    BufWinEnter come, but for the first file BufWinEnter is before BufEnter.
+    The options eventignore (ei) and, for one window, eventignorewin (eiw)
+    name events whose commands do not run, and all stands for each of them.
 
                                *:com* *:command* *:delc* *:delcommand* *:comc*
                                                                    *:comclear*
 :com NAME COMMAND, :delc NAME, :comc
     Make a command of your own, whose name starts with a capital letter, take
     it away, and take all away. In COMMAND, <args>, <q-args>, <f-args>,
-    <bang>, <count>, <line1>, <line2>, and <range> stand for what was typed.
-    In front of the name, -nargs, -range, -count, -bang, -bar, -buffer, and
-    -complete=file say what it takes. In <f-args> a backslash is in front of a
-    blank that belongs to an argument.
+    <bang>, <count>, <line1>, <line2>, <range>, <reg>, and <mods> stand for
+    what was typed. In front of the name, -nargs, -range, -count, -addr,
+    -bang, -bar, -register, -buffer, -keepscript, and -complete say what it
+    takes. In <f-args> a backslash is in front of a blank that belongs to an
+    argument. -complete=WORD is what Tab offers for its argument, such as
+    file, dir, buffer, command, function, help, option, or shellcmd. With
+    custom,NAME and customlist,NAME it is what a function gives: it is called
+    with the start of the word, the line, and the place of the cursor, and has
+    a text of lines, or a list.
 
                                    *:filet* *:filetype* *:setf* *:setfiletype*
 :filet on, :filet plugin indent on, :filet off, :setf TYPE
     Find out the type of each file by its name, or by the first line of a
     script, and set the options comments, formatoptions, textwidth, and others
-    that go with it, and with indent those of indentation. A file
-    ~/.vim/ftplugin/TYPE.vim comes after them. A file below ~/.vim that
-    another user owns or can write is not read, and vi says so. :setf says the
-    type itself, if none is known yet.
+    that go with it, and with indent those of indentation. With plugin and
+    indent the files for the type that PLUG-INS names come after them. Another
+    type takes back what the first one set. The files filetype.vim and
+    ftdetect/*.vim of these folders can tell more types. :setf says the type
+    itself, if none is known yet.
 
                                             *:fini* *:finish* *:ru* *:runtime*
 :fini, :ru FILE
-    Read no more of this file, and read a file below ~/.vim. The files that
-    come with Vim are not here, and :ru for one of them does nothing.
+    Read no more of this file, and read a file below the folders of
+    runtimepath, with ! each one of that name. The files that come with Vim
+    are not here, and :ru for one of them does nothing.
+
+                                            *:compiler* *:colo* *:colorscheme*
+:com[piler] NAME, :colo NAME
+    Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+
+These events have commands of their own to run:
+
+- for buffers and files, BufAdd, BufDelete, BufEnter, BufFilePre, BufFilePost,
+  BufHidden, BufLeave, BufNew, BufNewFile, BufReadPre, BufRead, which is
+  BufReadPost, BufReadCmd, BufUnload, BufWinEnter, BufWinLeave, BufWipeout,
+  BufWritePre, which is BufWrite, BufWritePost, BufWriteCmd, FileType,
+  FileReadPre, FileReadPost, FileReadCmd, FileWritePre, FileWritePost,
+  FileWriteCmd, FileAppendPre, FileAppendPost, FileAppendCmd, FileChangedRO,
+  and Syntax;
+
+- for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed,
+  WinResized, WinScrolled, TabNew, TabEnter, TabLeave, TabClosed, and
+  TabClosedPre;
+
+- for the text and the cursor, CursorHold, CursorHoldI, CursorMoved,
+  CursorMovedI, InsertEnter, InsertLeave, InsertLeavePre, InsertChange,
+  InsertCharPre, ModeChanged, TextChanged, TextChangedI, TextChangedP,
+  TextYankPost, CompleteChanged, CompleteDone, and CompleteDonePre;
+
+- for the command line, CmdlineEnter, CmdlineLeave, CmdlineChanged,
+  CursorMovedC, CmdwinEnter, CmdwinLeave, CmdUndefined, FuncUndefined,
+  SourcePre, SourcePost, SourceCmd, ShellCmdPost, and ShellFilterPost;
+
+- and for the editor, VimEnter, VimLeavePre, VimLeave, VimResized, VimSuspend,
+  VimResume, QuitPre, ExitPre, DirChangedPre, DirChanged, OptionSet,
+  ColorSchemePre, ColorScheme, SafeState, and User NAME, which comes only from
+  :do User NAME.
 
 An expression also stands in a mapping with <expr>, whose keys are its value,
 in \= at the start of a replacement of :s, in :put =, and in the register =,
@@ -1216,6 +1338,43 @@ the file, <abuf> its number, and <amatch> its whole name, or for FileType the
 type. In a file that :so reads or that vi reads at the start, <sfile> and
 <script> are that file, for a command of an event they are the file that has
 it, and <slnum> and <sflnum> the line.
+
+                                                                 *vi-plug-ins*
+Plug-ins ~
+A plug-in is a folder with files of the script language. vi reads those of
+your own folders, and never one of the current folder or of another user:
+
+- ~/.vim/plugin/ and the folders in it, at the start, after your settings
+
+- ~/.vim/pack/ANY/start/NAME/, a package, whose folders count as ~/.vim does,
+  so that unpacking a plug-in there installs it
+
+- ~/.vim/after/plugin/, last of all
+
+- ftplugin/TYPE.vim, ftplugin/TYPE_*.vim, ftplugin/TYPE/, and indent/TYPE.vim
+  in these folders, for each text of a type, if :filet has plugin or indent on
+
+- autoload/NAME.vim, when a script calls a function NAME#...
+
+                                   *'runtimepath'* *'rtp'* *'packpath'* *'pp'*
+runtimepath (rtp) and packpath (pp) name other folders than ~/.vim. Nothing of
+this is read with --clean, --noplugin, or :set noloadplugins (lpl) in a
+startup file. A file that another user owns or can write is not read, and vi
+says so.
+
+                                      *:pa* *:packadd* *:packl* *:packloadall*
+:pa NAME, :packl
+    Read the plug-in in ~/.vim/pack/ANY/opt/NAME, with ! only make its folders
+    count, and read those of the start folders now.
+
+Plug-ins that keep to what is here run as they do in Vim. |vi-limits| and
+|vimscript| name what some of them need and do not find. A key of your own for
+an operator is one like this, after which gsip sorts a paragraph:
+
+    function! SortText(kind) abort
+      '[,']sort
+    endfunction
+    nnoremap <silent> gs :set operatorfunc=SortText<CR>g@
 
                                                                    *vi-colors*
 Colors ~
@@ -1265,7 +1424,6 @@ HTML.
     Let GROUP look like OTHER, with ! also if it has a look of its own, take
     the look of GROUP away, and give all groups their first looks.
 
-                                                        *:colo* *:colorscheme*
 :colo NAME, :colo
     Take a color scheme, or say which one this is. The schemes are default,
     desert, elflord, habamax, and slate, and those in ~/.vim/colors/NAME.vim.
@@ -1365,7 +1523,7 @@ Short names are in parentheses.
 Indentation ~
 
                                    *'equalprg'* *'ep'* *'indentexpr'* *'inde'*
-                         *'cindent'* *'cin'* *'cinkeys'* *'cink'* *'cinwords'*
+                         *'cinkeys'* *'cink'* *'cindent'* *'cin'* *'cinwords'*
                            *'cinw'* *'cinscopedecls'* *'cinsd'* *'cinoptions'*
                               *'cino'* *'tabstop'* *'ts'* *'expandtab'* *'et'*
                                    *'autoindent'* *'ai'* *'copyindent'* *'ci'*
@@ -1603,12 +1761,25 @@ Long lines ~
 Windows ~
 
                                       *'hidden'* *'hid'* *'splitbelow'* *'sb'*
-                                 *'equalalways'* *'ea'* *'splitright'* *'spr'*
-cmdheight (ch), cmdwinheight (cwh), cursorbind (crb), equalalways (ea), hidden
-(hid), laststatus (ls), rulerformat (ruf), scrollbind (scb), scrollopt (sbo),
-showtabline (stal), splitbelow (sb), splitright (spr), statusline (stl),
-switchbuf (swb), tabline (tal), tabpagemax (tpm), winheight (wh), and winwidth
-(wiw).
+                                  *'helpheight'* *'hh'* *'equalalways'* *'ea'*
+                                                        *'splitright'* *'spr'*
+cmdheight (ch), cmdwinheight (cwh), cursorbind (crb), equalalways (ea),
+helpheight (hh), hidden (hid), laststatus (ls), previewwindow (pvw),
+rulerformat (ruf), scrollbind (scb), scrollopt (sbo), showtabline (stal),
+splitbelow (sb), splitright (spr), statusline (stl), switchbuf (swb), tabclose
+(tcl), tabline (tal), tabpagemax (tpm), winfixbuf (wfb), winfixheight (wfh),
+winfixwidth (wfw), winheight (wh), and winwidth (wiw).
+
+                               *'previewwindow'* *'pvw'* *'winfixbuf'* *'wfb'*
+                              *'winfixheight'* *'wfh'* *'winfixwidth'* *'wfw'*
+- winfixheight and winfixwidth keep the size of a window when others come and
+  go, and with winfixbuf it shows no other buffer unless the command has a !.
+  previewwindow only marks a window, for the status line and for scripts. A
+  new window has none of the four.
+
+                                                          *'tabclose'* *'tcl'*
+- tabclose is where to go when a page closes: to the one on the left with
+  left, or to the last one that was used with uselast.
 
                                 *'laststatus'* *'ls'* *'showtabline'* *'stal'*
 - laststatus=0 shows no status line for the last window, 1 one where there are
@@ -1685,13 +1856,18 @@ Text ~
                           *'formatprg'* *'fp'* *'digraph'* *'dg'* *'beautify'*
                           *'bf'* *'edcompatible'* *'ed'* *'joinspaces'* *'js'*
                                    *'sections'* *'sect'* *'wrapmargin'* *'wm'*
-beautify (bf), digraph (dg), edcompatible (ed), formatprg (fp), joinspaces
-(js), nrformats (nf), paragraphs (para), paste, sections (sect), textwidth
-(tw), and wrapmargin (wm)
+beautify (bf), digraph (dg), edcompatible (ed), formatexpr (fex), formatprg
+(fp), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
+(sect), textwidth (tw), and wrapmargin (wm)
 
                                                          *'iskeyword'* *'isk'*
 - iskeyword (isk) has the characters of a word besides letters, as in
   @,48-57,_,-. w, *, \<, Ctrl-N, and abbreviations follow it.
+
+                               *'formatexpr'* *'fex'* *'includeexpr'* *'inex'*
+- formatexpr is an expression that gq runs in the place of filling, for
+  v:count lines from v:lnum on, and includeexpr (inex) one that makes another
+  name of v:fname when gf finds no file.
 
 - comments (com) has what comments start with, each part after its flags and a
   colon, as in b:#,://.
@@ -1726,13 +1902,13 @@ Files and commands ~
 
                                *'viminfo'* *'vi'* *'binary'* *'bin'* *'write'*
                           *'modifiable'* *'ma'* *'path'* *'pa'* *'keywordprg'*
-                        *'kp'* *'autoread'* *'ar'* *'tagcase'* *'tc'* *'term'*
+                                 *'kp'* *'autoread'* *'ar'* *'tagcase'* *'tc'*
+                            *'directory'* *'dir'* *'filetype'* *'ft'* *'term'*
                                      *'modeline'* *'ml'* *'modelines'* *'mls'*
                               *'autoprint'* *'ap'* *'belloff'* *'bo'* *'bomb'*
-                                    *'buflisted'* *'bl'* *'directory'* *'dir'*
-                          *'endofline'* *'eol'* *'errorbells'* *'eb'* *'exrc'*
-                                 *'filetype'* *'ft'* *'fileencoding'* *'fenc'*
-                                 *'fileformat'* *'ff'* *'fileformats'* *'ffs'*
+                                    *'buflisted'* *'bl'* *'endofline'* *'eol'*
+                               *'errorbells'* *'eb'* *'exrc'* *'fileencoding'*
+                        *'fenc'* *'fileformat'* *'ff'* *'fileformats'* *'ffs'*
                               *'fixendofline'* *'fixeol'* *'modified'* *'mod'*
                            *'history'* *'hi'* *'mesg'* *'prompt'* *'readonly'*
                                   *'ro'* *'redraw'* *'remap'* *'shell'* *'sh'*
@@ -1741,21 +1917,27 @@ Files and commands ~
                          *'taglength'* *'tl'* *'terse'* *'updatecount'* *'uc'*
                         *'updatetime'* *'ut'* *'viminfofile'* *'vif'* *'warn'*
                                                            *'writeany'* *'wa'*
-autoprint (ap), autoread (ar), belloff (bo), binary (bin), bomb, buflisted
-(bl), directory (dir), endofline (eol), errorbells (eb), exrc, filetype (ft),
-fileencoding (fenc), fileencodings (fencs), fileformat (ff), fileformats
-(ffs), fixendofline (fixeol), modifiable (ma), without which no text changes,
-modeline (ml), modelines (mls), modified (mod), which :set nomod turns off so
-that the text counts as saved, write, without which no file is written,
-history (hi), which is how many command lines and searches are kept,
-keywordprg (kp), mesg, path (pa), whose folders can have * for any folder in
-one and ** for all folders below it, 30 deep or as deep as a number after the
-** says, prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow),
-suffixesadd (sua), which has endings that gf and :find try, swapfile (swf),
-swapsync (sws), tagcase (tc), which is followic, ignore, match, smart, or
-followscs and says when the case of a tag's name counts, taglength (tl), tags
-(tag), term, terse, updatecount (uc), updatetime (ut), viminfo (vi),
-viminfofile (vif), warn, and writeany (wa)
+autoprint (ap), autoread (ar), belloff (bo), binary (bin), bomb, bufhidden
+(bh), buflisted (bl), buftype (bt), directory (dir), endofline (eol),
+errorbells (eb), exrc, filetype (ft), fileencoding (fenc), fileencodings
+(fencs), fileformat (ff), fileformats (ffs), fixendofline (fixeol), modifiable
+(ma), without which no text changes, modeline (ml), modelines (mls), modified
+(mod), which :set nomod turns off so that the text counts as saved, write,
+without which no file is written, history (hi), which is how many command
+lines and searches are kept, keywordprg (kp), mesg, path (pa), whose folders
+can have * for any folder in one and ** for all folders below it, 30 deep or
+as deep as a number after the ** says, prompt, readonly (ro), redraw, remap,
+shell (sh), slowopen (slow), suffixesadd (sua), which has endings that gf and
+:find try, swapfile (swf), swapsync (sws), tagcase (tc), which is followic,
+ignore, match, smart, or followscs and says when the case of a tag's name
+counts, taglength (tl), tags (tag), term, terse, updatecount (uc), updatetime
+(ut), viminfo (vi), viminfofile (vif), warn, and writeany (wa)
+
+                                       *'bufhidden'* *'bh'* *'buftype'* *'bt'*
+- buftype says that a text belongs to no file: with nofile and nowrite nobody
+  is asked to save it and :w refuses it, and with acwrite a command for
+  BufWriteCmd saves it. bufhidden says what becomes of a text that no window
+  shows any more: hide, unload, delete, or wipe.
 
                                                               *'tags'* *'tag'*
 - tags has names of files with commas between them. One that starts with ./ is
@@ -1764,23 +1946,20 @@ viminfofile (vif), warn, and writeany (wa)
 
                                              *vi-settings-that-change-nothing*
 Settings that change nothing ~
-A startup file that was written for Vim names options that vi does not have.
-An option that Vim knows and vi does not is taken by :set and :let &OPTION
-without an error, and it has no effect. The list below has them all.
-exists("&OPTION") and exists("+OPTION") are 0 for it, :set OPTION? answers
-with the error E519, and in an expression its value is 0 or empty, but for
-&lines and &columns, which are the size of the screen. An option that no Vim
-knows is the error E518. A modeline sets none of them. The names of colors and
-keys of the terminal, t_xx, are taken in the same way, and only t_Co and t_vb
-mean something here. key, for encryption, is refused, so that nobody takes a
-file for encrypted.
+A startup file that was written for Vim names options that mean nothing to vi.
+:set and :let take them without an error, and they have no effect. The two
+lists below have them all, and an option that no Vim knows is the error E518.
+A modeline sets none of them. The names of colors and keys of the terminal,
+t_xx, are taken in the same way, and only t_Co and t_vb mean something here.
+key, for encryption, is refused, so that nobody takes a file for encrypted.
 
-                        *'define'* *'def'* *'include'* *'inc'* *'includeexpr'*
-                          *'inex'* *'showfulltag'* *'sft'* *'tagfunc'* *'tfu'*
+These keep the value that they are given, so that a script finds it again, and
+exists("&OPTION") is 1 for them:
+
+                        *'define'* *'def'* *'include'* *'inc'* *'showfulltag'*
+                                                   *'sft'* *'tagfunc'* *'tfu'*
 Tags and files that are included
-    cscoperelative, cscopetag, cscopeverbose, cscopepathcomp, cscopetagorder,
-    cscopeprg, cscopequickfix, define, include, includeexpr, showfulltag,
-    tagfunc.
+    define, include, showfulltag, tagfunc.
 
                                   *'errorfile'* *'ef'* *'errorformat'* *'efm'*
                                      *'grepformat'* *'gfm'* *'makeef'* *'mef'*
@@ -1794,17 +1973,16 @@ Programs that list errors
                                  *'shellredir'* *'srr'* *'shelltemp'* *'stmp'*
                               *'shellxescape'* *'sxe'* *'shellxquote'* *'sxq'*
 Running the shell
-    shellcmdflag, shellpipe, shellquote, shellredir, shellslash, shelltemp,
-    shelltype, shellxescape, shellxquote.
+    shellcmdflag, shellpipe, shellquote, shellredir, shelltemp, shellxescape,
+    shellxquote.
 
-                             *'completefunc'* *'cfu'* *'completefuzzycollect'*
-                                         *'cfc'* *'completeitemalign'* *'cia'*
-                             *'completepopup'* *'cpp'* *'dictionary'* *'dict'*
-                                    *'infercase'* *'inf'* *'omnifunc'* *'ofu'*
-                             *'thesaurus'* *'tsr'* *'thesaurusfunc'* *'tsrfu'*
+                        *'completefuzzycollect'* *'cfc'* *'completeitemalign'*
+                              *'cia'* *'completepopup'* *'cpp'* *'dictionary'*
+                          *'dict'* *'infercase'* *'inf'* *'thesaurus'* *'tsr'*
+                                                   *'thesaurusfunc'* *'tsrfu'*
 Completing words
-    completefunc, completefuzzycollect, completeitemalign, completepopup,
-    completeslash, dictionary, infercase, omnifunc, thesaurus, thesaurusfunc.
+    completefuzzycollect, completeitemalign, completepopup, dictionary,
+    infercase, thesaurus, thesaurusfunc.
 
                             *'mkspellmem'* *'msm'* *'spell'* *'spellcapcheck'*
                            *'spc'* *'spellfile'* *'spf'* *'spelllang'* *'spl'*
@@ -1815,23 +1993,19 @@ Checking the spelling
 
                         *'diffexpr'* *'dex'* *'diffopt'* *'dip'* *'patchexpr'*
                         *'pex'* *'patchmode'* *'pm'* *'previewheight'* *'pvh'*
-                            *'previewpopup'* *'pvp'* *'previewwindow'* *'pvw'*
+                                                      *'previewpopup'* *'pvp'*
 Comparing texts and the preview
     diff, diffexpr, diffopt, patchexpr, patchmode, previewheight,
-    previewpopup, previewwindow.
+    previewpopup.
 
-                                *'delcombine'* *'deco'* *'formatexpr'* *'fex'*
-                                 *'indentkeys'* *'indk'* *'insertmode'* *'im'*
+                                 *'delcombine'* *'deco'* *'insertmode'* *'im'*
                                        *'isfname'* *'isf'* *'isident'* *'isi'*
-                          *'jumpoptions'* *'jop'* *'keymodel'* *'km'* *'lisp'*
-                                  *'lispoptions'* *'lop'* *'lispwords'* *'lw'*
-                            *'operatorfunc'* *'opfunc'* *'quoteescape'* *'qe'*
-                            *'selectmode'* *'slm'* *'varsofttabstop'* *'vsts'*
-                                                        *'vartabstop'* *'vts'*
+                              *'jumpoptions'* *'jop'* *'lisp'* *'lispoptions'*
+                           *'lop'* *'lispwords'* *'lw'* *'quoteescape'* *'qe'*
+                            *'varsofttabstop'* *'vsts'* *'vartabstop'* *'vts'*
 Editing text
-    delcombine, formatexpr, formatlistpat, indentkeys, insertmode, isfname,
-    isident, jumpoptions, keymodel, lisp, lispoptions, lispwords,
-    operatorfunc, quoteescape, selectmode, varsofttabstop, vartabstop.
+    delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions,
+    lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
 
                           *'concealcursor'* *'cocu'* *'conceallevel'* *'cole'*
                                       *'highlight'* *'hl'* *'isprint'* *'isp'*
@@ -1843,35 +2017,21 @@ The screen
     redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
 
                                 *'cdhome'* *'cdh'* *'cdpath'* *'cd'* *'cedit'*
-                                   *'eadirection'* *'ead'* *'helpfile'* *'hf'*
-                                    *'helpheight'* *'hh'* *'helplang'* *'hlg'*
-                                     *'tabclose'* *'tcl'* *'viewdir'* *'vdir'*
-                                 *'viewoptions'* *'vop'* *'winfixbuf'* *'wfb'*
-                              *'winfixheight'* *'wfh'* *'winfixwidth'* *'wfw'*
-Windows, sessions, and help
-    autoshelldir, cdhome, cdpath, cedit, eadirection, helpfile, helpheight,
-    helplang, sessionoptions, tabclose, viewdir, viewoptions, winfixbuf,
-    winfixheight, winfixwidth.
+                                  *'eadirection'* *'ead'* *'viewdir'* *'vdir'*
+                                                       *'viewoptions'* *'vop'*
+Windows and sessions
+    cdhome, cdpath, cedit, eadirection, sessionoptions, viewdir, viewoptions.
 
                                 *'charconvert'* *'ccv'* *'cryptmethod'* *'cm'*
-                          *'endoffile'* *'eof'* *'fsync'* *'fs'* *'shortname'*
-                                                                        *'sn'*
+                           *'endoffile'* *'eof'* *'fsync'* *'fs'* *'helpfile'*
+                              *'hf'* *'helplang'* *'hlg'* *'shortname'* *'sn'*
 Reading and writing files
-    charconvert, cryptmethod, endoffile, fsync, osfiletype, shortname,
-    textauto, textmode.
+    charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, shortname.
 
-                           *'debug'* *'eventignore'* *'ei'* *'eventignorewin'*
-                          *'eiw'* *'findfunc'* *'ffu'* *'loadplugins'* *'lpl'*
-                              *'maxfuncdepth'* *'mfd'* *'maxmapdepth'* *'mmd'*
-                            *'maxmempattern'* *'mmp'* *'modelineexpr'* *'mle'*
-                                                     *'verbosefile'* *'vfile'*
-Scripts and memory
-    debug, eventignore, eventignorewin, findfunc, loadplugins, maxfuncdepth,
-    maxmapdepth, maxmem, maxmempattern, maxmemtot, modelineexpr, verbosefile.
-
-Other languages for scripts
-    luadll, mzquantum, mzschemedll, mzschemegcdll, perldll, pythondll,
-    pythonhome, pythonthreedll, pythonthreehome, pyxversion, rubydll, tcldll.
+                        *'debug'* *'findfunc'* *'ffu'* *'maxmapdepth'* *'mmd'*
+                            *'modelineexpr'* *'mle'* *'verbosefile'* *'vfile'*
+Scripts
+    debug, findfunc, maxmapdepth, modelineexpr, verbosefile.
 
                                    *'allowrevins'* *'ari'* *'arabic'* *'arab'*
                                *'arabicshape'* *'arshape'* *'casemap'* *'cmp'*
@@ -1882,52 +2042,68 @@ Other languages for scripts
                                         *'revins'* *'ri'* *'rightleft'* *'rl'*
                                *'rightleftcmd'* *'rlc'* *'termbidi'* *'tbidi'*
 Letters of other languages
-    allowrevins, altkeymap, arabic, arabicshape, casemap, fkmap, hkmap,
-    hkmapp, imactivatefunc, imactivatekey, imcmdline, imdisable, iminsert,
-    imsearch, imstatusfunc, imstyle, keymap, langmap, langmenu, langnoremap,
-    langremap, maxcombine, revins, rightleft, rightleftcmd, termbidi.
+    allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, iminsert,
+    imsearch, keymap, langmap, langmenu, langnoremap, langremap, revins,
+    rightleft, rightleftcmd, termbidi.
 
-                             *'termwinkey'* *'twk'* *'termwinscroll'* *'twsl'*
-                                 *'termwinsize'* *'tws'* *'writedelay'* *'wd'*
-The terminal
-    bioskey, columns, conskey, keyprotocol, lines, restorescreen, termwinkey,
-    termwinscroll, termwinsize, termwintype, ttybuiltin, ttyscroll, ttytype,
-    weirdinvert, winptydll, writedelay, xtermcodes.
-
+                                *'balloondelay'* *'bdlay'* *'balloonevalterm'*
+                         *'bevalterm'* *'balloonexpr'* *'bexpr'* *'guicursor'*
+                         *'gcr'* *'icon'* *'iconstring'* *'menuitems'* *'mis'*
                            *'printdevice'* *'pdev'* *'printencoding'* *'penc'*
                              *'printfont'* *'pfn'* *'printheader'* *'pheader'*
-                                                     *'printoptions'* *'popt'*
-Printing on paper
-    printdevice, printencoding, printexpr, printfont, printheader,
-    printmbcharset, printmbfont, printoptions.
+                              *'printoptions'* *'popt'* *'termwinkey'* *'twk'*
+                            *'termwinscroll'* *'twsl'* *'termwinsize'* *'tws'*
+                                                         *'writedelay'* *'wd'*
+The terminal, a desktop, and paper
+    balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring,
+    menuitems, printdevice, printencoding, printfont, printheader,
+    printoptions, termwinkey, termwinscroll, termwinsize, writedelay.
 
-                            *'balloonevalterm'* *'bevalterm'* *'balloondelay'*
-                             *'bdlay'* *'balloonexpr'* *'bexpr'* *'guicursor'*
-                         *'gcr'* *'icon'* *'iconstring'* *'menuitems'* *'mis'*
+These are for other systems, for windows of a desktop, or for what Vim's own
+build in a terminal has only by name. For them exists("&OPTION") and
+exists("+OPTION") are 0, :set OPTION? answers with the error E519, and in an
+expression the value is 0 or empty, but for &lines and &columns, which are the
+size of the screen:
+
+Files and the shell
+    autoshelldir, completeslash, cscopepathcomp, cscopeprg, cscopequickfix,
+    cscoperelative, cscopetag, cscopetagorder, cscopeverbose, osfiletype,
+    shellslash, shelltype, textauto, textmode.
+
+Other languages, for scripts and for typing
+    altkeymap, fkmap, hkmap, hkmapp, imactivatefunc, imactivatekey,
+    imstatusfunc, imstyle, luadll, maxcombine, maxmem, maxmemtot, mzquantum,
+    mzschemedll, mzschemegcdll, perldll, pythondll, pythonhome,
+    pythonthreedll, pythonthreehome, pyxversion, rubydll, tcldll.
+
+The terminal and paper
+    bioskey, columns, conskey, keyprotocol, lines, printexpr, printmbcharset,
+    printmbfont, restorescreen, termwintype, ttybuiltin, ttyscroll, ttytype,
+    weirdinvert, winptydll, xtermcodes.
+
 Windows of a desktop
-    antialias, ballooneval, balloonevalterm, balloondelay, balloonexpr,
-    browsedir, clipboard, guicursor, guifont, guifontset, guifontwide,
-    guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip,
-    icon, iconstring, linespace, macatsui, menuitems, mousefocus, mousehide,
-    mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus,
-    toolbar, toolbariconsize, winaltkeys.
+    antialias, ballooneval, browsedir, clipboard, guifont, guifontset,
+    guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel,
+    guitabtooltip, linespace, macatsui, mousefocus, mousehide, mousemoveevent,
+    mouseshape, opendevice, renderoptions, scrollfocus, toolbar,
+    toolbariconsize, winaltkeys.
 
-                         *'backspace'* *'bs'* *'bufhidden'* *'bh'* *'buftype'*
-                            *'bt'* *'cpoptions'* *'cpo'* *'selection'* *'sel'*
-                                  *'splitkeep'* *'spk'* *'ambiwidth'* *'ambw'*
-                             *'termencoding'* *'tenc'* *'regexpengine'* *'re'*
-                                   *'verbose'* *'vbs'* *'wildoptions'* *'wop'*
-                              *'winminheight'* *'wmh'* *'winminwidth'* *'wmw'*
-                           *'emoji'* *'emo'* *'esckeys'* *'ek'* *'tagbsearch'*
-                          *'tbs'* *'tagrelative'* *'tr'* *'tagstack'* *'tgst'*
-                               *'fileignorecase'* *'fic'* *'encoding'* *'enc'*
+                                    *'backspace'* *'bs'* *'cpoptions'* *'cpo'*
+                                   *'selection'* *'sel'* *'splitkeep'* *'spk'*
+                              *'ambiwidth'* *'ambw'* *'termencoding'* *'tenc'*
+                                   *'regexpengine'* *'re'* *'verbose'* *'vbs'*
+                              *'wildoptions'* *'wop'* *'winminheight'* *'wmh'*
+                         *'winminwidth'* *'wmw'* *'emoji'* *'emo'* *'esckeys'*
+                          *'ek'* *'tagbsearch'* *'tbs'* *'tagrelative'* *'tr'*
+                              *'tagstack'* *'tgst'* *'fileignorecase'* *'fic'*
+                                                          *'encoding'* *'enc'*
 These options have one value here, and another one is taken and changes
-nothing: backspace (indent,eol,start), bufhidden and buftype (empty),
-cpoptions (aABceFs), selection (inclusive), splitkeep (cursor), ambiwidth
-(single), termencoding (utf-8), regexpengine (0), verbose (0), wildoptions
-(empty), winminheight and winminwidth (1), emoji, esckeys, tagbsearch,
-tagrelative, and tagstack (on), and fileignorecase (off). :set OPTION? shows
-it. Only nocompatible and encoding=utf-8 say so when they get another value.
+nothing: backspace (indent,eol,start), cpoptions (aABceFs), selection
+(inclusive), splitkeep (cursor), ambiwidth (single), termencoding (utf-8),
+regexpengine (0), verbose (0), wildoptions (empty), winminheight and
+winminwidth (1), emoji, esckeys, tagbsearch, tagrelative, and tagstack (on),
+and fileignorecase (off). :set OPTION? shows it. Only nocompatible and
+encoding=utf-8 say so when they get another value.
 
                                                                       *'diff'*
 In the options that vi has, a word that Vim knows and that means nothing here
@@ -1980,6 +2156,11 @@ pages. In :set a blank in them has a \ in front, as in :set stl=%f\ %m%=%l,%c\
                                                              *stl-%y* *stl-%Y*
 %y, %Y
     The type of the file, as in [python] or ,PYTHON.
+
+                                           *stl-%h* *stl-%H* *stl-%w* *stl-%W*
+%h, %H, %w, %W
+    [Help] or ,HLP in a window with help, and [Preview] or ,PRV in one with
+    the option previewwindow.
 
                                         *stl-%{EXPRESSION}* *stl-%!EXPRESSION*
 %{EXPRESSION}, %!EXPRESSION
@@ -2037,6 +2218,11 @@ message line has the first and their number, and vi starts without a key,
 where Vim shows all and asks for Enter. :messages lists the warnings. A
 comment starts with ", and a line that starts with \ continues the one before,
 also in the text of :append. With -u it does not, until :set nocompatible.
+
+                                                       *~/.vim* *~/.vim/after*
+~/.vim, ~/.vim/after
+    Folders with files that vi reads by itself, as Plug-ins says, and with
+    colors, compiler, and doc.
 
                                                                     */var/tmp*
 /var/tmp
@@ -2099,9 +2285,10 @@ BETWEEN SESSIONS                                         *vi-between-sessions*
     highlighting of the last search at the start. Registers in the file that
     this session did not change stay whole. : and / with a number are for the
     command lines and the searches, which are as many as history says without
-    them, f0 keeps no marks from file to file, r/tmp none for files in a
-    folder, and n and a name at the end is the file. An empty value keeps
-    nothing. With -u it is empty at first, and ex with -s keeps nothing.
+    them, ! keeps the global variables whose names are in capitals, f0 keeps
+    no marks from file to file, r/tmp none for files in a folder, and n and a
+    name at the end is the file. An empty value keeps nothing. With -u it is
+    empty at first, and ex with -s keeps nothing.
 
                                                                 *.NAME.vi.un~*
 .NAME.vi.un~
@@ -2123,26 +2310,40 @@ BETWEEN SESSIONS                                         *vi-between-sessions*
 LIMITS                                                             *vi-limits*
 
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
-  among it Vim9 script, timers, jobs, and pop-up windows.
+  among it Vim9 script, jobs, pop-up windows, properties of text, and other
+  languages.
 
-- Plug-ins are not read: neither the files in ~/.vim/plugin and ~/.vim/pack
-  nor those that come with Vim, and :packadd says so. The files that a startup
-  file reads with :so or :ru run, and so do those in ~/.vim/autoload when one
-  of their functions is called. The reference manual, :help, is missing.
+- A plug-in that needs one of these does not work, or not all of it: Vim9
+  script, rules of its own for the colors, signs, lists of errors, sessions,
+  text that is hidden with conceal, jobs, terminals, and pop-up windows. The
+  plug-ins that come with Vim are not here, among them netrw, which shows
+  folders, matchit, and vimball.
 
-- Of what Tab completes after an own command, only files are here: with other
-  words after -complete= it offers nothing, and custom, customlist, and those
-  that Vim has beside color, command, function, and the like are refused.
-  -addr, -keepscript, and -register are refused too. The events of Vim that
-  never come here, such as CursorMoved, CursorHold, FocusGained, and
-  TextChanged, are taken too: their commands wait, :do runs them, and
-  exists("##EVENT") is 0. An event that no Vim knows is the error E216.
+- The help is that of vi, and has no names of Vim's chapters beyond the common
+  ones. :helpgrep, :helpfind, and help in other languages are missing.
+  :packadd, :packloadall, and :runtime are refused where :sandbox and
+  modelines have their rules.
+
+- The events of Vim that never come here are taken too: their commands wait,
+  :do runs them, and exists("##EVENT") is 0. They are DiffUpdated,
+  EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre,
+  FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost,
+  GUIEnter, GUIFailed, KeyInputPre, MenuPopup, QuickFixCmdPre,
+  QuickFixCmdPost, RemoteReply, SafeStateAgain, SessionLoadPost,
+  SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists,
+  TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll,
+  and TextChangedT. An event that no Vim knows is the error E216.
+
+- Some events come at other times than in Vim, or once more or less often:
+  ModeChanged for keys such as x, those of the command line for input() and
+  around q:, and FileType when a file is read again.
 
 - In an error that nobody catches, the number in <SNR>12_Name can be another
   one than in Vim, and the functions that led there are not all named.
 
 - About 200 types of files are known, and Vim knows more. A type sets only the
-  options that are named above, and has no keys or commands of its own.
+  options that are named above, and has no keys or commands of its own but
+  those of your ftplugin files.
 
 - Rules of your own for the colors, :syntax match, keyword, region, cluster,
   include, and case, are refused, and Vim colors some hundred more kinds of
@@ -2197,10 +2398,9 @@ LIMITS                                                             *vi-limits*
   one. :wundo and :rundo are missing. After such a file was read, U takes
   nothing back.
 
-- viminfo refuses ! and %, which keep variables and the list of buffers.
-  :rviminfo and :wviminfo are missing. What Vim has in its file for these
-  stays there. The older name " of its part < is one here too, where Vim takes
-  the rest for a comment.
+- viminfo refuses %, which keeps the list of buffers. What Vim has in its file
+  for it stays there. The older name " of its part < is one here too, where
+  Vim takes the rest for a comment.
 
 - Vim drops what a command for BufWritePost or BufReadPost changed when it
   closes the file, and vi asks for :q! as for all changes. After a command for
@@ -2210,18 +2410,21 @@ LIMITS                                                             *vi-limits*
   readonly, :w needs a !.
 
 - These commands of Vim are missing too, and a line fails at one: :arglocal
-  and :argglobal, :undojoin, :mkexrc and :mkvimrc, :balt, :behave, :fixdel,
-  :horizontal, :iput, :intro, :language, :syncbind, :winpos and :winsize, :*,
-  maps for the modes that are not here, such as :smap, :tmap, and :lmap, and
-  the l of :sort.
+  and :argglobal, :mkexrc and :mkvimrc, :balt, :behave, :fixdel, :iput,
+  :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and
+  :winsize, :*, :checkpath, :isearch, :ijump, :dsearch, :djump, and their
+  relatives, :hardcopy, and the l of :sort. :menu and its relatives are taken
+  and keep nothing, because vi shows no menu, and :emenu finds none. Maps for
+  a terminal and for the letters of other languages, :tmap and :lmap, are kept
+  and do nothing.
 
 - Of the options of Vim, -C, -d, -g, -l, -q, -T, -V, -x, -y, --log, --remote,
   and --startuptime are refused.
 
 - These parts of Vim are not here: the lists of errors of :make, :grep, and
-  :vimgrep, which :cdo, :ldo, and :ltag use, the preview window of :ptag,
-  :diffthis and all others that compare texts, :mksession and :mkview, :goto,
-  :terminal, encryption, spelling, signs, and help with the names of tags.
+  :vimgrep, which :cdo, :ldo, and :ltag use, the preview window of :ptag and
+  :pedit, :diffthis and all others that compare texts, :mksession and :mkview,
+  :terminal, encryption, spelling, and signs.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name
@@ -2269,14 +2472,14 @@ LIMITS                                                             *vi-limits*
 - The keys after Ctrl-W that are not named above are refused. Ctrl-Page Up and
   Ctrl-Page Down do nothing while text is inserted.
 
-- winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show
-  nothing, because there are no help files, previews, lists of errors, or
-  keymaps. The line of the pages follows the cursor, where Vim draws it again
-  only now and then.
+- winminheight and winminwidth are 1. In statusline, %q and %k show nothing,
+  because there are no lists of errors or keymaps. Where windows that keep
+  their size leave too little room for all, another one of them can give way
+  than in Vim. The line of the pages follows the cursor, where Vim draws it
+  again only now and then.
 
-- Text can be selected, and is not typed over at once as in Vim's Select mode,
-  which gh, gH, and Ctrl-G in a selection start there. g@ and its option
-  operatorfunc are missing, and so is Ctrl-\ Ctrl-O.
+- A selection always has the character at its end, as with the usual value of
+  the option selection in Vim.
 
 - u after p over a selection brings back the selection of that time for gv.
   Vim does so for every change.
@@ -2292,9 +2495,10 @@ LIMITS                                                             *vi-limits*
   answers, or commands of a debugger.
 
 - Completion does not take words from tags, a dictionary, a thesaurus,
-  definitions, registers, spelling, or a function. Each of these keys after
-  Ctrl-X says so. Files that are included are looked for in the folders of the
-  option path.
+  definitions, registers, or spelling. Each of these keys after Ctrl-X says
+  so. What a completion function gives as info is not shown, as there is no
+  preview. Files that are included are looked for in the folders of the option
+  path.
 
 - The registers "+ and "* are missing, and each says so. After the question of
   :ts, an error shows with the text and not below the list. gf opens no
@@ -2334,10 +2538,9 @@ LIMITS                                                             *vi-limits*
 
 - A mapping that maps to itself stops after 32 steps.
 
-- The options of Vim that are not here are in the list of Settings that change
-  nothing. In Vim, exists("&OPTION") is 1 also for one that a build only
-  knows, and here 0. The backup of a file is always a copy of it, and in Vim
-  it can be the old file itself or the link to it. On FreeBSD vi does not see
+- The options of Vim that are not here are in the lists of Settings that
+  change nothing. The backup of a file is always a copy of it, and in Vim it
+  can be the old file itself or the link to it. On FreeBSD vi does not see
   access control lists, and a copy or a new file has none. :set all& is
   refused, and :setl ul? shows the value for all while the file has none of
   its own, where Vim shows -123456.

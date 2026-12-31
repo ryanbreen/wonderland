@@ -21,6 +21,14 @@ over them, deferred calls, `:finally`, `:sandbox`, and wrong flags, and `script-
 other windows and pages. [`../tests/scripts.py`](../tests/scripts.py) makes random programs of the
 script language, runs them in Vim and in vi, and shows where they differ. They have all of these too.
 
+The cases that start with `plugins-` run a file of the fixtures `scripted`, `events`, and `completing` after the start of the editor, which
+notes what functions, events, options, and commands for plug-ins give. Those that start with `start-` have folders of settings in the fixture `start`, with `plugin`,
+`after`, `ftplugin`, `indent`, `autoload`, and `pack`, and note which files run, in what order, and with what options. No file of a plug-in
+that somebody else wrote is in them.
+
+[`../tests/windows.tsv`](../tests/windows.tsv) has the sizes of windows after random commands, which
+[`../tests/windows.py`](../tests/windows.py) records. It names the few cases that are left out.
+
 These cases have expectations that Vim did not give:
 
 - `recover-edit` recovers an insertion that `:preserve` saved. vi and Vim keep such edits
