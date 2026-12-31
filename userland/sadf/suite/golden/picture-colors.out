@@ -1,0 +1,663 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="1060" height="300" font-size="16">
+<text x="0" y="30" fill="#000000">Linux 7.0.14-linuxkit (made-up) &#9;2026-12-25 &#9;_aarch64_&#9;(3 CPU)</text>
+<g id="IFACE-0" transform="translate(0,60)">
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (1) [lo]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#112233">rxpck/s (2.00, 2.00)</text>
+<text x="795" y="55" fill="#445566">txpck/s (10.00, 10.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">2</text>
+<text x="-5" y="-76.0">4</text>
+<text x="-5" y="-116.0">6</text>
+<text x="-5" y="-156.0">8</text>
+<text x="-5" y="-196.0">10</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#112233" d="M0.00,-40.00L360.00,-40.00L720.00,-40.00"/>
+<path fill="none" stroke="#445566" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (2) [lo]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1affb2">rxkB/s (300.00, 300.00)</text>
+<text x="795" y="55" fill="#b21aff">txkB/s (300.01, 300.01)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.7">100</text>
+<text x="-5" y="-129.3">200</text>
+<text x="-5" y="-196.0">300</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.7H720M0,-133.3H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1affb2" d="M0.00,-199.99L360.00,-199.99L720.00,-199.99"/>
+<path fill="none" stroke="#b21aff" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (3) [lo]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1ab2ff">rxcmp/s (7.00, 7.00)</text>
+<text x="795" y="55" fill="#ff1a1a">txcmp/s (16.00, 16.00)</text>
+<text x="795" y="70" fill="#ffb31a">rxmcst/s (8.00, 8.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-58.5">5</text>
+<text x="-5" y="-121.0">10</text>
+<text x="-5" y="-183.5">15</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-62.5H720M0,-125.0H720M0,-187.5H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1ab2ff" d="M0.00,-87.50L360.00,-87.50L720.00,-87.50"/>
+<path fill="none" stroke="#ff1a1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path fill="none" stroke="#ffb31a" d="M0.00,-100.00L360.00,-100.00L720.00,-100.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+<g id="IFACE-1" transform="translate(0,990)">
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (1) [eth0]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#112233">rxpck/s (4.00, 4.00)</text>
+<text x="795" y="55" fill="#445566">txpck/s (20.00, 20.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-46.0">5</text>
+<text x="-5" y="-96.0">10</text>
+<text x="-5" y="-146.0">15</text>
+<text x="-5" y="-196.0">20</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-50.0H720M0,-100.0H720M0,-150.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#112233" d="M0.00,-40.00L360.00,-40.00L720.00,-40.00"/>
+<path fill="none" stroke="#445566" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (2) [eth0]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1affb2">rxkB/s (301.00, 301.00)</text>
+<text x="795" y="55" fill="#b21aff">txkB/s (301.02, 301.02)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.4">100</text>
+<text x="-5" y="-128.9">200</text>
+<text x="-5" y="-195.3">300</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.4H720M0,-132.9H720M0,-199.3H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1affb2" d="M0.00,-199.99L360.00,-199.99L720.00,-199.99"/>
+<path fill="none" stroke="#b21aff" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (3) [eth0]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1ab2ff">rxcmp/s (14.00, 14.00)</text>
+<text x="795" y="55" fill="#ff1a1a">txcmp/s (32.00, 32.00)</text>
+<text x="795" y="70" fill="#ffb31a">rxmcst/s (16.00, 16.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-58.5">10</text>
+<text x="-5" y="-121.0">20</text>
+<text x="-5" y="-183.5">30</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-62.5H720M0,-125.0H720M0,-187.5H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1ab2ff" d="M0.00,-87.50L360.00,-87.50L720.00,-87.50"/>
+<path fill="none" stroke="#ff1a1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path fill="none" stroke="#ffb31a" d="M0.00,-100.00L360.00,-100.00L720.00,-100.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,930)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (4) [eth0]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#b2ff1a">%ifutil (2.47, 2.47)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">20</text>
+<text x="-5" y="-76.0">40</text>
+<text x="-5" y="-116.0">60</text>
+<text x="-5" y="-156.0">80</text>
+<text x="-5" y="-196.0">100</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="#b2ff1a" d="M0.00,0.00V-4.93H360.00V0.00zM360.00,0.00V-4.93H720.00V0.00z"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+<g id="IFACE-2" transform="translate(0,2230)">
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (1) [wlp0s20f3]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#112233">rxpck/s (6.00, 6.00)</text>
+<text x="795" y="55" fill="#445566">txpck/s (30.00, 30.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.7">10</text>
+<text x="-5" y="-129.3">20</text>
+<text x="-5" y="-196.0">30</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.7H720M0,-133.3H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#112233" d="M0.00,-40.00L360.00,-40.00L720.00,-40.00"/>
+<path fill="none" stroke="#445566" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (2) [wlp0s20f3]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1affb2">rxkB/s (302.00, 302.00)</text>
+<text x="795" y="55" fill="#b21aff">txkB/s (302.03, 302.03)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.2">100</text>
+<text x="-5" y="-128.4">200</text>
+<text x="-5" y="-194.7">300</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.2H720M0,-132.4H720M0,-198.7H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1affb2" d="M0.00,-199.98L360.00,-199.98L720.00,-199.98"/>
+<path fill="none" stroke="#b21aff" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (3) [wlp0s20f3]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1ab2ff">rxcmp/s (21.00, 21.00)</text>
+<text x="795" y="55" fill="#ff1a1a">txcmp/s (48.00, 48.00)</text>
+<text x="795" y="70" fill="#ffb31a">rxmcst/s (24.00, 24.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-37.7">10</text>
+<text x="-5" y="-79.3">20</text>
+<text x="-5" y="-121.0">30</text>
+<text x="-5" y="-162.7">40</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-41.7H720M0,-83.3H720M0,-125.0H720M0,-166.7H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1ab2ff" d="M0.00,-87.50L360.00,-87.50L720.00,-87.50"/>
+<path fill="none" stroke="#ff1a1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path fill="none" stroke="#ffb31a" d="M0.00,-100.00L360.00,-100.00L720.00,-100.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,930)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (4) [wlp0s20f3]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#b2ff1a">%ifutil (49.48, 49.48)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">20</text>
+<text x="-5" y="-76.0">40</text>
+<text x="-5" y="-116.0">60</text>
+<text x="-5" y="-156.0">80</text>
+<text x="-5" y="-196.0">100</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="#b2ff1a" d="M0.00,0.00V-98.96H360.00V0.00zM360.00,0.00V-98.96H720.00V0.00z"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+<g id="IFACE-3" transform="translate(0,3470)">
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (1) [enx001122334455]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#112233">rxpck/s (8.00, 8.00)</text>
+<text x="795" y="55" fill="#445566">txpck/s (40.00, 40.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-46.0">10</text>
+<text x="-5" y="-96.0">20</text>
+<text x="-5" y="-146.0">30</text>
+<text x="-5" y="-196.0">40</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-50.0H720M0,-100.0H720M0,-150.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#112233" d="M0.00,-40.00L360.00,-40.00L720.00,-40.00"/>
+<path fill="none" stroke="#445566" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (2) [enx001122334455]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1affb2">rxkB/s (303.00, 303.00)</text>
+<text x="795" y="55" fill="#b21aff">txkB/s (303.04, 303.04)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.0">100</text>
+<text x="-5" y="-128.0">200</text>
+<text x="-5" y="-194.0">300</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.0H720M0,-132.0H720M0,-198.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1affb2" d="M0.00,-199.98L360.00,-199.98L720.00,-199.98"/>
+<path fill="none" stroke="#b21aff" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (3) [enx001122334455]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1ab2ff">rxcmp/s (28.00, 28.00)</text>
+<text x="795" y="55" fill="#ff1a1a">txcmp/s (64.00, 64.00)</text>
+<text x="795" y="70" fill="#ffb31a">rxmcst/s (32.00, 32.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-58.5">20</text>
+<text x="-5" y="-121.0">40</text>
+<text x="-5" y="-183.5">60</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-62.5H720M0,-125.0H720M0,-187.5H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1ab2ff" d="M0.00,-87.50L360.00,-87.50L720.00,-87.50"/>
+<path fill="none" stroke="#ff1a1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path fill="none" stroke="#ffb31a" d="M0.00,-100.00L360.00,-100.00L720.00,-100.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,930)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Network interfaces statistics (4) [enx001122334455]</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#b2ff1a">%ifutil (0.25, 0.25)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">20</text>
+<text x="-5" y="-76.0">40</text>
+<text x="-5" y="-116.0">60</text>
+<text x="-5" y="-156.0">80</text>
+<text x="-5" y="-196.0">100</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="#b2ff1a" d="M0.00,0.00V-0.50H360.00V0.00zM360.00,0.00V-0.50H720.00V0.00z"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+<g id="net-ip-0" transform="translate(0,4710)">
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">IPv4 traffic statistics (1)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#112233">irec/s (3.00, 3.00)</text>
+<text x="795" y="55" fill="#445566">fwddgm/s (6.00, 6.00)</text>
+<text x="795" y="70" fill="#1affb2">idel/s (9.00, 9.00)</text>
+<text x="795" y="85" fill="#b21aff">orq/s (10.00, 10.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">2</text>
+<text x="-5" y="-76.0">4</text>
+<text x="-5" y="-116.0">6</text>
+<text x="-5" y="-156.0">8</text>
+<text x="-5" y="-196.0">10</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#112233" d="M0.00,-60.00L360.00,-60.00L720.00,-60.00"/>
+<path fill="none" stroke="#445566" d="M0.00,-120.00L360.00,-120.00L720.00,-120.00"/>
+<path fill="none" stroke="#1affb2" d="M0.00,-180.00L360.00,-180.00L720.00,-180.00"/>
+<path fill="none" stroke="#b21aff" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">IPv4 traffic statistics (2)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#1ab2ff">asmrq/s (14.00, 14.00)</text>
+<text x="795" y="55" fill="#ff1a1a">asmok/s (15.00, 15.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.7">5</text>
+<text x="-5" y="-129.3">10</text>
+<text x="-5" y="-196.0">15</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.7H720M0,-133.3H720M0,-200.0H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#1ab2ff" d="M0.00,-186.67L360.00,-186.67L720.00,-186.67"/>
+<path fill="none" stroke="#ff1a1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">IPv4 traffic statistics (3)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#ffb31a">fragok/s (17.00, 17.00)</text>
+<text x="795" y="55" fill="#b2ff1a">fragcrt/s (19.00, 19.00)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-48.6">5</text>
+<text x="-5" y="-101.3">10</text>
+<text x="-5" y="-153.9">15</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(72.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(144.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(216.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(288.0,12) rotate(45)">09:07:05</text>
+<text transform="translate(360.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(432.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(504.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(576.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(648.0,12) rotate(45)">09:07:06</text>
+<text transform="translate(720.0,12) rotate(45)">09:07:07</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-52.6H720M0,-105.3H720M0,-157.9H720M72.0,0V-200M144.0,0V-200M216.0,0V-200M288.0,0V-200M360.0,0V-200M432.0,0V-200M504.0,0V-200M576.0,0V-200M648.0,0V-200M720.0,0V-200" fill="none" stroke="#101010"/>
+<path fill="none" stroke="#ffb31a" d="M0.00,-178.95L360.00,-178.95L720.00,-178.95"/>
+<path fill="none" stroke="#b2ff1a" d="M0.00,-200.00L360.00,-200.00L720.00,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+</svg>

@@ -1,0 +1,9 @@
+WARNING: Bus mapping can be reliable only with direct hardware access enabled.
+
+02:00.0 0604: 1234:5678 (rev 01)
+## 02:00.0 is a bridge from 02 to 03-03
+
+Summary of buses:
+
+02: Secondary host bus (?)
+	00.0 Bridge to 03-03

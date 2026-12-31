@@ -65,7 +65,7 @@ The heading comes with every interval if a report has several rows or names an i
   Read FILE, or the daily file of that folder.
 
 - **`-o [FILE]`**\
-  Show the samples and also append them to FILE, or to the daily file. The file holds every counter, not only those of the reports.
+  Show the samples and also append them to FILE, or to the daily file. The file holds every counter, not only those of the reports. When another collector has locked the file for 10 seconds, a message says that the sample is not added, and the report goes on.
 
 - **`-D`**\
   Name a new daily file saYYYYMMDD rather than saDD.
@@ -156,9 +156,10 @@ Without one, the report is `-u`.
 
 ## Files of sysstat
 
-A data file that sar or sadc of sysstat 12 wrote, as in Debian 13, is read like one of Wonderland. No description of these files is published, and what is known of them comes from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are refused with an error:
+A data file that sar or sadc of sysstat 11.7 to 12.7 wrote, as in Debian 13, is read like one of Wonderland. No description of these files is published, and what is known of them comes from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are refused with an error:
 
-- those in the form of another version, whose number in the first line of the original's `sadf -H` is not 0x2175,
+- those of an older version, which `sadf -c` converts,
+- those of a newer version, if the number of their form is not 0x2175, as `sadf -H` prints it,
 - those of a system with longs of 4 bytes, and
 - those of a system with the other order of bytes.
 
@@ -166,9 +167,9 @@ If a version of sysstat has another form for a report, a warning names that repo
 
 Such a file has the numbers of the disks and not their names. The names are those that the numbers have on the system that reads the file, or else those of the kernel's fixed numbers, or else as in dev259-0.
 
-## Limits
+On Linux `-o` writes such a file too, and adds to one, as [sadc(8)](sadc.md) says.
 
-sar does not add to a file of sysstat with `-o`, which is an error.
+## Limits
 
 `--sadc`, which prints where the original finds its collector, is refused: here sar collects by itself. With `-o` the options of sadc `-S` are not needed.
 
@@ -185,6 +186,8 @@ A report whose counters the sample before did not have shows a `-` for what they
 A name that a device, a file, or a comment brought has a ? in place of each control character, so that it cannot change the terminal.
 
 Where a file is damaged, or ends within a sample because the disk was full, sar shows what comes before that, and then an error. A sample that does not fit on the disk is taken out again, so that later ones can follow. A table of interrupts that names many more processors than it counts is damage too.
+
+A report that `-o` had nothing for in its first sample is not in the file.
 
 ## Where it works
 

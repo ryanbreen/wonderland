@@ -1,0 +1,6 @@
+perf_event_open({type=PERF_TYPE_HARDWARE, size=PERF_ATTR_SIZE_VER5, config=PERF_COUNT_HW_CPU_CYCLES, sample_period=1000, sample_type=PERF_SAMPLE_IP|PERF_SAMPLE_TID|PERF_SAMPLE_TIME, read_format=PERF_FORMAT_TOTAL_TIME_ENABLED|PERF_FORMAT_TOTAL_TIME_RUNNING, disabled=1, exclude_kernel=1, exclude_hv=1, mmap=1, precise_ip=0 /* arbitrary skid */, ...}, 0, -1, -1, PERF_FLAG_FD_CLOEXEC) = -1 EINVAL (Invalid argument) (INJECTED)
+perf_event_open({type=PERF_TYPE_SOFTWARE, size=PERF_ATTR_SIZE_VER5, config=PERF_COUNT_SW_CPU_MIGRATIONS, sample_freq=99, sample_type=PERF_SAMPLE_IP|PERF_SAMPLE_TID|PERF_SAMPLE_TIME|PERF_SAMPLE_PERIOD, read_format=0, freq=1, precise_ip=0 /* arbitrary skid */, ...}, 0, 0, -1, PERF_FLAG_FD_NO_GROUP) = -1 EINVAL (Invalid argument) (INJECTED)
+perf_event_open({type=PERF_TYPE_BREAKPOINT, size=PERF_ATTR_SIZE_VER5, config=0, sample_period=1, sample_type=PERF_SAMPLE_IP, read_format=0, disabled=1, precise_ip=0 /* arbitrary skid */, ...}, 0, -1, 5, 0) = -1 EINVAL (Invalid argument) (INJECTED)
+perf_event_open(0x700000000180, 0, 0, -1, 0) = -1 EINVAL (Invalid argument) (INJECTED)
+perf_event_open(NULL, 0, 0, -1, 0)      = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

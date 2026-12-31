@@ -1,0 +1,4 @@
+kill({time}<calls>, 0) = 0
+kill(-99999999, 0) = -1 ESRCH (No such process)
+kcmp(99999999, 99999999, KCMP_FILE, 1, 2) = 0 (INJECTED)
+kcmp(99999999, 99999999, KCMP_FS) = 0 (INJECTED)

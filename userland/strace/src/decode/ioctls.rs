@@ -1,6 +1,7 @@
 //! The commands of ioctl(2) that everyday programs give: terminals, files, block devices, and network interfaces.
 //! Any other command is shown by its name, or by its parts, with its argument as a number.
 use super::sockets::address_of;
+use crate::fds::Task;
 use crate::options::Names;
 use crate::show::{Record, Show};
 use bu_calls::*;
@@ -11,6 +12,9 @@ enum Form {
     /// The command takes none.
     Nothing,
     Number,
+    /// The number of a task that the thread knows, and one that the call returns.
+    TaskId(Task),
+    GivesTask(Task),
     Descriptor,
     /// One of these.
     Choice(Set, &'static str),
@@ -25,7 +29,6 @@ enum Form {
 #[derive(Clone, Copy)]
 enum Value {
     Int,
-    Pid,
     Short,
     Long,
     /// Two of them: where something starts, and its length.
@@ -125,6 +128,10 @@ fn form(name: &str) -> Option<Form> {
         | "NS_GET_USERNS" | "NS_GET_NSTYPE" => Nothing,
         "TCSBRK" | "TCSBRKP" | "TIOCSCTTY" | "LOOP_CTL_ADD" | "LOOP_CTL_REMOVE" | "KVM_CREATE_VM"
         | "KVM_CREATE_VCPU" => Number,
+        "NS_GET_PID_FROM_PIDNS" => GivesTask(Task::Thread),
+        "NS_GET_TGID_FROM_PIDNS" => GivesTask(Task::Process),
+        "NS_GET_PID_IN_PIDNS" => TaskId(Task::Thread),
+        "NS_GET_TGID_IN_PIDNS" => TaskId(Task::Process),
         "LOOP_SET_FD" | "LOOP_CHANGE_FD" | "FICLONE" => Descriptor,
         "TCFLSH" => Form::Choice(FLUSH, "TC???FLUSH"),
         "TCXONC" => Form::Choice(FLOW, "TC???"),
@@ -132,8 +139,8 @@ fn form(name: &str) -> Option<Form> {
             Form::Choice(&[("0", 0), ("PERF_IOC_FLAG_GROUP", 1)], "PERF_IOC_FLAG_???")
         }
         "FIONBIO" | "FIOASYNC" | "TIOCSETD" | "TIOCSPTLCK" | "TIOCPKT" | "TIOCSSOFTCAR" | "BLKROSET" => In(Int),
-        "FIOSETOWN" | "SIOCSPGRP" | "TIOCSPGRP" => In(Pid),
-        "FIOGETOWN" | "SIOCGPGRP" | "TIOCGPGRP" | "TIOCGSID" => Out(Pid),
+        "FIOSETOWN" | "SIOCSPGRP" | "TIOCSPGRP" => In(Int),
+        "FIOGETOWN" | "SIOCGPGRP" | "TIOCGPGRP" | "TIOCGSID" => Out(Int),
         "FIONREAD" | "TIOCOUTQ" | "TIOCGPTN" | "TIOCGETD" | "TIOCGDEV" | "TIOCGPKT" | "TIOCGPTLCK" | "TIOCGEXCL"
         | "SIOCATMARK" | "BLKROGET" | "BLKSSZGET" | "BLKPBSZGET" | "BLKIOMIN" | "BLKIOOPT" | "BLKALIGNOFF"
         | "TIOCGSOFTCAR" => Out(Int),
@@ -228,6 +235,14 @@ pub fn control(show: &mut Show<'_>) -> bool {
     match form {
         None | Some(Form::Nothing) => show.hex(argument),
         Some(Form::Number) => show.signed(i64::from(argument as i32)),
+        Some(Form::TaskId(kind)) => show.task(kind, argument as i32),
+        Some(Form::GivesTask(kind)) => {
+            if begins {
+                show.signed(i64::from(argument as i32));
+                return false;
+            }
+            show.result_task = Some(kind);
+        }
         Some(Form::Descriptor) => show.fd(argument as i32),
         Some(Form::Choice(set, unknown)) => show.choice(set, argument, unknown),
         Some(Form::In(value)) => pointed(show, argument, value),
@@ -261,7 +276,6 @@ const IFREQ: usize = 40;
 fn pointed(show: &mut Show<'_>, address: u64, value: Value) {
     match value {
         Value::Int => show.pointed::<4>(address, |show, value| show.signed(i64::from(value.i32(0)))),
-        Value::Pid => show.pointed::<4>(address, |show, value| show.pid(value.i32(0))),
         Value::Short => show.pointed::<2>(address, |show, value| show.number(u64::from(value.u16(0)))),
         Value::Long => show.pointed::<8>(address, |show, value| show.number(value.u64(0))),
         Value::Range => show.array::<8>(address, 2, |show, value, _| show.number(value.u64(0))),

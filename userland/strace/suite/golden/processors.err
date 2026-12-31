@@ -1,0 +1,4 @@
+sched_setaffinity(0, 8, [0 2])          = -1 EINVAL (Invalid argument) (INJECTED)
+sched_setaffinity(0, 4, [])             = -1 EINVAL (Invalid argument) (INJECTED)
+sched_getaffinity(0, 8, 0x700000000020) = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

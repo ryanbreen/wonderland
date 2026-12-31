@@ -1,0 +1,1 @@
+{prog}: SELinux context printing (--secontext option) is not supported by this build of strace

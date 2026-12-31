@@ -1,0 +1,6 @@
+{prog}: -k/--stack-trace has no effect with -c/--summary-only
+syscall              calls
+---------------- ---------
+close                    1
+---------------- ---------
+total                    1

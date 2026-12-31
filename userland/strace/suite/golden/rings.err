@@ -1,0 +1,8 @@
+io_uring_setup(8, {flags=IORING_SETUP_SQPOLL|IORING_SETUP_SINGLE_ISSUER, sq_thread_cpu=0x1, sq_thread_idle=2000}) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_enter(5, 1, 1, IORING_ENTER_GETEVENTS, NULL, 8) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_register(5, IORING_REGISTER_BUFFERS, [{iov_base=0x700000000080, iov_len=16}, {iov_base=0x1000, iov_len=4096}], 2) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_register(5, IORING_REGISTER_FILES, [1, -1], 2) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_register(5, IORING_REGISTER_FILES_UPDATE, {offset=2, fds=[1]}, 1) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_register(5, IORING_REGISTER_PERSONALITY, NULL, 0) = -1 EINVAL (Invalid argument) (INJECTED)
+io_uring_register(5, 0x63 /* IORING_REGISTER_??? */, 0x7000000000e0, 1) = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

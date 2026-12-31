@@ -88,6 +88,139 @@
       ],
       "source": "gnu",
       "fixture": "sysstat"
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "-r",
+        "day",
+        "--",
+        "-A"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "raw-debug",
+      "argv": [
+        "-r",
+        "-O",
+        "debug",
+        "day",
+        "--",
+        "-w",
+        "-n",
+        "DEV"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "old-header",
+      "argv": [
+        "-H",
+        "eleven"
+      ],
+      "source": "gnu",
+      "fixture": "old"
+    },
+    {
+      "id": "old-refused",
+      "argv": [
+        "-d",
+        "eleven"
+      ],
+      "source": "manual",
+      "fixture": "old"
+    },
+    {
+      "id": "old-convert",
+      "argv": [
+        "-c",
+        "eleven"
+      ],
+      "source": "manual",
+      "fixture": "old"
+    },
+    {
+      "id": "older-convert",
+      "argv": [
+        "-c",
+        "ten",
+        "-O",
+        "hz=100"
+      ],
+      "source": "manual",
+      "fixture": "old"
+    },
+    {
+      "id": "own-convert",
+      "argv": [
+        "-c",
+        "sample"
+      ],
+      "source": "manual",
+      "fixture": "history"
+    },
+    {
+      "id": "picture",
+      "argv": [
+        "-g",
+        "day",
+        "--",
+        "-B",
+        "-u",
+        "-w"
+      ],
+      "source": "manual",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "picture-words",
+      "argv": [
+        "-g",
+        "-O",
+        "showtoc,showinfo,showidle,packed",
+        "-T",
+        "day",
+        "--",
+        "-u",
+        "-r",
+        "-F"
+      ],
+      "source": "manual",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "picture-gray",
+      "argv": [
+        "-g",
+        "-O",
+        "bwcol,autoscale,oneday,debug",
+        "day",
+        "--",
+        "-r",
+        "ALL"
+      ],
+      "source": "manual",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "picture-colors",
+      "argv": [
+        "-g",
+        "-O",
+        "customcol,skipempty,height=300",
+        "day",
+        "--",
+        "-n",
+        "DEV,IP"
+      ],
+      "source": "manual",
+      "fixture": "sysstat",
+      "env": {
+        "S_COLORS_PALETTE": "0=112233:1=445566:G=101010:K=ffffff"
+      }
     }
   ]
 }

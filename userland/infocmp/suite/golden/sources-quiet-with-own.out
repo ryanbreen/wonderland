@@ -1,0 +1,25 @@
+In file 1 (a) only:
+	only-a
+In file 2 (b) only:
+	only-b
+The following entries are equivalent:
+base = base
+Differing entries:
+comparing one to one.
+	am: T, F.
+	cols: 80, 132.
+	bel: '^G', '^H'.
+	cr: -, '\r'.
+	is1: '\E[1m', -.
+	use: base, two.
+comparing two to two.
+	xon: T, F.
+	Xf: T, F.
+	lines: 24, 25.
+	is1: '\Eab c\,d', '\Eab c\,e'.
+	Xt: 'xx', 'xy'.
+comparing same to same.
+	bel: '\007$<5>', '^G'.
+comparing off to off.
+	am: ?, T.
+	cols: @, 8.

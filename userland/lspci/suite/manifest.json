@@ -1008,6 +1008,191 @@
       "env": {
         "BREENIX_BUS_ROOT": "."
       }
+    },
+    {
+      "id": "map",
+      "argv": [
+        "-M",
+        "-i",
+        "names",
+        "-F",
+        "map"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "map-bus",
+      "argv": [
+        "-M",
+        "-n",
+        "-F",
+        "map",
+        "-s",
+        "2:"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "map-domains",
+      "argv": [
+        "-M",
+        "-n",
+        "-F",
+        "domains"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "way-dump",
+      "argv": [
+        "-A",
+        "dump",
+        "-O",
+        "dump.name=map",
+        "-i",
+        "names"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "packed-names",
+      "argv": [
+        "-i",
+        "names.gz",
+        "-F",
+        "map",
+        "-nn"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "kept-names",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "older",
+        "-nn"
+      ],
+      "source": "gnu",
+      "fixture": "ways",
+      "env": {
+        "XDG_CACHE_HOME": "cache"
+      }
+    },
+    {
+      "id": "newer-registers",
+      "argv": [
+        "-vvv",
+        "-i",
+        "names",
+        "-F",
+        "newer"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "newer-short",
+      "argv": [
+        "-v",
+        "-i",
+        "names",
+        "-F",
+        "newer"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "ways",
+      "argv": [
+        "-A",
+        "help"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "parameters",
+      "argv": [
+        "-O",
+        "net.domain=example.org",
+        "-O",
+        "help"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "past-the-kernel",
+      "argv": [
+        "-H1"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "way-proc",
+      "argv": [
+        "-A",
+        "linux-proc",
+        "-k"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "module-table",
+      "argv": [
+        "-k",
+        "-p",
+        "modules",
+        "-O",
+        "proc.path=proc/bus/pci"
+      ],
+      "source": "manual",
+      "fixture": "ways",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "older-registers",
+      "argv": [
+        "-vvv",
+        "-i",
+        "names",
+        "-O",
+        "hwdb.disable=1",
+        "-F",
+        "older"
+      ],
+      "source": "manual",
+      "fixture": "ways"
+    },
+    {
+      "id": "way-sys",
+      "argv": [
+        "-A",
+        "linux-sysfs",
+        "-v",
+        "-i",
+        "names"
+      ],
+      "source": "manual",
+      "fixture": "ways",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
     }
   ]
 }

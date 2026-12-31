@@ -1,0 +1,3 @@
+"c", line 1, terminal 'one': resolution of use=gone failed
+"c", line 2, terminal 'two': resolution of use=two failed
+There are unresolved use entries in c:
