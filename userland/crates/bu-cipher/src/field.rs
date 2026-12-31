@@ -642,6 +642,10 @@ impl Group {
     /// Whether a public number is in the part of the group that the generator makes, as far as that
     /// is known.
     fn has(&self, y: &[u8]) -> bool {
+        let (p, q) = (number(&self.p), number(&self.q));
+        if q.shl(1).add(&Natural::from(1u64)) == p {
+            return dh::is_square(&self.p, y);
+        }
         self.q.is_empty() || number(&dh::public_power(&self.p, y, &self.q)) == Natural::from(1u64)
     }
     /// The parameters and the number of a public key, from the two parts of its

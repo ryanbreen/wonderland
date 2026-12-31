@@ -52,7 +52,11 @@ fn filled(digits: &str, bits: usize, add: u32) -> Vec<u8> {
 macro_rules! fitted {
     ($name:ident($modulus:expr $(, $arg:expr)*)) => {
         match $modulus.len() {
-            0..=256 => $name::<32>($modulus $(, $arg)*),
+            0..=32 => $name::<4>($modulus $(, $arg)*),
+            33..=64 => $name::<8>($modulus $(, $arg)*),
+            65..=128 => $name::<16>($modulus $(, $arg)*),
+            129..=192 => $name::<24>($modulus $(, $arg)*),
+            193..=256 => $name::<32>($modulus $(, $arg)*),
             257..=384 => $name::<48>($modulus $(, $arg)*),
             385..=512 => $name::<64>($modulus $(, $arg)*),
             513..=768 => $name::<96>($modulus $(, $arg)*),
@@ -91,6 +95,17 @@ pub fn public_power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     }
     fitted!(sized(modulus, base, exponent))
 }
+/// The product of two such powers, whose exponents are no longer than the modulus.
+pub fn public_powers(modulus: &[u8], sides: [(&[u8], &[u8]); 2]) -> Vec<u8> {
+    fn sized<const N: usize>(modulus: &[u8], sides: [(&[u8], &[u8]); 2]) -> Vec<u8> {
+        let f = Field::<N>::new(Num::read(modulus));
+        let sides = sides.map(|(base, exponent)| (f.encode(Num::read(base)), Num::read(exponent)));
+        let mut out = vec![0; 8 * N];
+        f.decode(f.powers(sides)).write(&mut out);
+        out.split_off(8 * N - modulus.len())
+    }
+    fitted!(sized(modulus, sides))
+}
 /// a - b * c modulo a public odd number that is above each of them.
 pub fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
@@ -108,6 +123,62 @@ pub fn product(modulus: &[u8], a: &[u8], b: &[u8]) -> Vec<u8> {
     let own = less_times(modulus, &[], &less, &[1]);
     bu_sys::wipe(&mut less);
     own
+}
+
+/// Whether a public number is a square modulo a prime, which its Jacobi symbol tells (as in
+/// Cohen, "A Course in Computational Algebraic Number Theory", section 1.4). Where the prime is
+/// one more than twice another, the squares are the numbers of that order, and 1.
+pub fn is_square(modulus: &[u8], x: &[u8]) -> bool {
+    let limbs = |raw: &[u8]| -> Vec<u64> {
+        let limb = |part: &[u8]| part.iter().fold(0, |n, b| n << 8 | u64::from(*b));
+        raw.rchunks(8).map(limb).collect()
+    };
+    let (mut n, mut a) = (limbs(modulus), limbs(x));
+    if a.len() > n.len() {
+        return false;
+    }
+    a.resize(n.len(), 0);
+    let mut sign = true;
+    // Two leaves the number with the symbol of two, for each time that it goes.
+    let twos = |n: u64, count: u32| count % 2 == 1 && matches!(n % 8, 3 | 5);
+    loop {
+        // Take all of the twos away, whole limbs of them first, which are an even number.
+        let whole = a.iter().take_while(|limb| **limb == 0).count();
+        if whole == a.len() {
+            return sign && n[0] == 1 && n[1..].iter().all(|limb| *limb == 0);
+        }
+        a.rotate_left(whole);
+        let by = a[0].trailing_zeros();
+        sign ^= twos(n[0], by);
+        for i in 0..if by > 0 { a.len() } else { 0 } {
+            let above = a.get(i + 1).map_or(0, |limb| limb << (64 - by));
+            a[i] = a[i] >> by | above;
+        }
+        // Both are odd. Take the smaller one from the other, and the twos of the difference away
+        // in the same go, until these are a whole limb.
+        while a[0] != 0 {
+            // Both have as many limbs, and those above are zero in both.
+            while n.len() > 1 && n.last() == Some(&0) && a.last() == Some(&0) {
+                n.pop();
+                a.pop();
+            }
+            if a.iter().rev().lt(n.iter().rev()) {
+                std::mem::swap(&mut a, &mut n);
+                sign ^= a[0] % 4 == 3 && n[0] % 4 == 3;
+            }
+            let (mut last, mut borrow) = a[0].overflowing_sub(n[0]);
+            let by = last.trailing_zeros() % 64;
+            sign ^= twos(n[0], by);
+            for i in 1..a.len() {
+                let (own, one) = a[i].overflowing_sub(n[i]);
+                let (own, two) = own.overflowing_sub(borrow.into());
+                a[i - 1] = (u128::from(own) << 64 | u128::from(last)).wrapping_shr(by) as u64;
+                (last, borrow) = (own, one | two);
+            }
+            let top = a.len() - 1;
+            a[top] = last >> by;
+        }
+    }
 }
 
 /// A private exponent in a group.
@@ -258,6 +329,31 @@ fn primes_of_rfc_7919() {
         let (m, x) = (prime(bits), [&[7][..], &[0xa5; 200]].concat());
         assert!(public_power(&m, &x, e) == power(&m, &x, e));
     }
+    // The two ways to tell a square agree, by Euler's criterion. So they do where whole limbs of
+    // a difference are zero.
+    let p = prime(2048);
+    let mut half = p.clone();
+    for i in (0..half.len()).rev() {
+        half[i] = p[i] >> 1 | if i > 0 { p[i - 1] << 7 } else { 0 };
+    }
+    let mut one = vec![0; 256];
+    one[255] = 1;
+    let mut squares = 0;
+    for i in 1..40u8 {
+        let mut near = p.clone();
+        near[usize::from(i) * 5] ^= 1;
+        let far = [&vec![i; usize::from(i)][..], &[i.wrapping_mul(77); 90]].concat();
+        for x in [near, far] {
+            let is_one = public_power(&p, &x, &half) == one;
+            assert_eq!(is_square(&p, &x), is_one, "{i}");
+            squares += i32::from(is_one);
+        }
+    }
+    assert!((20..60).contains(&squares));
+    for a in 1..23u8 {
+        assert_eq!(is_square(&[23], &[a]), (1..23u32).any(|b| b * b % 23 == a.into()));
+    }
+    assert!(!is_square(&[23], &[23]) && !is_square(&[23], &[0]) && !is_square(&[15], &[5]));
     // Fermat's theorem, for a modulus with other bits on top.
     assert_eq!(power(&[7], &[3], &[6]), [1]);
 }

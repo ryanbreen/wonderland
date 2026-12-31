@@ -3,10 +3,10 @@
 //! ordinary integers.
 use super::{
     joined,
-    num::{same, Field, Num},
+    num::{digits, same, Field, Num},
 };
 use std::sync::{
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicUsize, Ordering::Relaxed},
     OnceLock,
 };
 
@@ -32,18 +32,17 @@ impl<const N: usize> Point<N> {
         let f = &curve.field;
         let Self(x, y, z) = self;
         let zz = f.square(z);
+        // The rest takes twice the coordinate alone.
+        let y = f.twice(y);
         let yy = f.square(y);
         let m = match curve.a {
             None => f.triple(f.mul(f.sub(x, zz), f.add(x, zz))),
             Some(a) => f.add(f.triple(f.square(x)), f.mul(a, f.square(zz))),
         };
-        let s = f.twice(f.twice(f.mul(x, yy)));
+        let s = f.mul(x, yy);
         let u = f.sub(f.square(m), f.twice(s));
-        let v = f.sub(
-            f.mul(m, f.sub(s, u)),
-            f.twice(f.twice(f.twice(f.square(yy)))),
-        );
-        Self(u, v, f.twice(f.mul(y, z)))
+        let v = f.sub(f.mul(m, f.sub(s, u)), f.half(f.square(yy)));
+        Self(u, v, f.mul(y, z))
     }
 
     /// The sum of any two points, which are public.
@@ -121,10 +120,10 @@ pub struct Curve<const N: usize> {
     b: Num<N>,
     gx: Num<N>,
     gy: Num<N>,
-    /// Whether a secret number of times the generator was asked for before, and what makes that
-    /// quicker for those who ask again.
-    is_used: AtomicBool,
-    multiples: OnceLock<Vec<[Affine<N>; 15]>>,
+    /// How often a secret number of times the generator was asked for, and what makes that quicker
+    /// for those who ask often.
+    uses: AtomicUsize,
+    multiples: OnceLock<Vec<[Affine<N>; 32]>>,
 }
 
 impl<const N: usize> Curve<N> {
@@ -141,18 +140,19 @@ impl<const N: usize> Curve<N> {
     fn generator(&self) -> Affine<N> {
         Affine(self.gx, self.gy)
     }
-    /// The generator times 1 to 15, then 2^8 times as much, 2^16 times, and so on.
-    fn multiples(&self) -> Vec<[Affine<N>; 15]> {
+    /// The generator times 1 to 32, then 64 times as much, 64^2 times, and so on.
+    fn multiples(&self) -> Vec<[Affine<N>; 32]> {
         let f = &self.field;
         let mut base = Point(self.gx, self.gy, f.one());
         let mut points = Vec::new();
-        for _ in 0..8 * N {
+        let rows = 8 * self.size / 6 + 1;
+        for _ in 0..rows {
             let mut own = base;
-            for _ in 0..15 {
+            for _ in 0..32 {
                 points.push(own);
                 own = own.plus(base, self);
             }
-            for _ in 0..8 {
+            for _ in 0..6 {
                 base = base.double(self);
             }
         }
@@ -164,7 +164,7 @@ impl<const N: usize> Curve<N> {
             all = f.mul(all, *z);
         }
         let mut inverse = f.inverse(all);
-        let mut out = vec![[self.generator(); 15]; 8 * N];
+        let mut out = vec![[self.generator(); 32]; rows];
         let slots = out.as_flattened_mut().iter_mut().rev();
         for ((slot, Point(x, y, z)), before) in
             slots.zip(points.iter().rev()).zip(before.iter().rev())
@@ -303,30 +303,6 @@ impl<const N: usize> Curve<N> {
         let above = r.sub(f.m.sub(n.m).0).1 == 1;
         (same(r) || above && same(f.add(r, n.m))).then_some(())
     }
-}
-
-/// The digits of a public number, the lowest first, one for each bit and one
-/// more. Each is zero or odd and from -15 to 15, and four zeros or more follow
-/// every other one.
-fn digits<const N: usize>(k: Num<N>) -> Vec<i8> {
-    let bit = |i: usize| {
-        k.0.get(i / 64)
-            .map_or(0, |limb| (limb >> (i % 64) & 1) as i8)
-    };
-    let mut out = vec![0; 64 * N + 1];
-    let (mut i, mut carry) = (0, 0);
-    while i <= 64 * N {
-        if (bit(i) + carry) & 1 == 0 {
-            // A one and a carry leave the carry as it is.
-            i += 1;
-            continue;
-        }
-        let sum = (0..5).fold(carry, |sum, j| sum + (bit(i + j) << j));
-        carry = i8::from(sum > 16);
-        out[i] = sum - 32 * carry;
-        i += 5;
-    }
-    out
 }
 
 /// A curve that a certificate can name.
@@ -480,32 +456,60 @@ impl<const N: usize> Secret<N> {
         (fits && d.zero_bit() == 0).then_some(Self(d, curve))
     }
 
-    /// A public point as often as this secret number says, four bits at a time.
+    /// The digits of the number in base 2^width, the lowest first, each of which is between plus
+    /// and minus half of that, and as many as `count`.
+    fn digits(&self, width: usize, count: usize) -> Vec<i8> {
+        let limb = |i: usize| self.0 .0.get(i).map_or(0, |limb| *limb);
+        let mut carry = 0;
+        let digit = |i: usize| {
+            let (at, shift) = (i * width / 64, i * width % 64);
+            let both = u128::from(limb(at + 1)) << 64 | u128::from(limb(at));
+            let own = (both >> shift) as i8 & ((1 << width) - 1);
+            let own = own + carry;
+            // One if it is above the half.
+            carry = ((1 << (width - 1)) - own >> 7) & 1;
+            own - (carry << width)
+        };
+        (0..count).map(digit).collect()
+    }
+    /// Which entry of a table a digit asks for, and whether for the negative of it.
+    fn sizes(digit: i8) -> (u64, u64) {
+        (digit.unsigned_abs().into(), (digit >> 7) as u64 & 1)
+    }
+
+    /// A public point as often as this secret number says, five bits at a time.
     fn multiply(&self, Affine(x, y): Affine<N>) -> Affine<N> {
         let curve = self.1;
         let point = Point(x, y, curve.field.one());
-        let mut multiples = [Point::INFINITY; 16];
-        for i in 1..16 {
+        let f = &curve.field;
+        let mut multiples = [Point::INFINITY; 17];
+        for i in 1..17 {
             multiples[i] = multiples[i - 1].plus(point, curve);
         }
         let mut acc = Point::INFINITY;
-        for i in (0..16 * N).rev() {
-            for _ in 0..4 {
+        let mut digits = self.digits(5, 8 * curve.size / 5 + 1);
+        for (i, digit) in digits.iter().enumerate().rev() {
+            for _ in 0..5 {
                 acc = acc.double(curve);
             }
-            let digit = self.0 .0[i / 16] >> (4 * (i % 16)) & 15;
+            let (digit, minus) = Self::sizes(*digit);
             // Every entry is read, so that no address tells which one it is.
             let mut multiple = multiples[0];
             for (j, other) in (0..).zip(&multiples) {
                 multiple = multiple.select(*other, same(digit, j));
             }
-            // The two are never the same point. The first is a multiple of sixteen, or
-            // infinity, and with the digit it is at most the number, which is below the order.
-            let (sum, _) = acc.add(multiple, curve);
+            multiple.1 = multiple.1.select(f.negative(multiple.1), minus);
+            let (mut sum, is_same) = acc.add(multiple, curve);
+            // The two are the same point only at the end, for a number as far below the order as
+            // twice the digit is below zero. Before that they are too small.
+            if i == 0 {
+                sum = sum.select(acc.double(curve), is_same);
+            }
             acc = sum
                 .select(multiple, acc.2.zero_bit())
                 .select(acc, same(digit, 0));
         }
+        bu_sys::wipe(&mut digits);
         // Nonzero scalar, validated finite point, and prime order.
         acc.affine(&curve.field)
     }
@@ -513,33 +517,35 @@ impl<const N: usize> Secret<N> {
     /// The generator as often as this secret number says.
     fn generated(&self) -> Affine<N> {
         let curve = self.1;
-        // What makes it quicker takes longer to make than this takes once.
-        if !curve.is_used.swap(true, Relaxed) {
+        // What makes it quicker takes as long to make as this does about ten times.
+        if curve.multiples.get().is_none() && curve.uses.fetch_add(1, Relaxed) < 10 {
             return self.multiply(curve.generator());
         }
         let multiples = curve.multiples.get_or_init(|| curve.multiples());
+        let f = &curve.field;
         let mut acc = Point::INFINITY;
-        for shift in [4, 0] {
-            if shift == 0 {
-                acc = (0..4).fold(acc, |acc, _| acc.double(curve));
+        let mut digits = self.digits(6, multiples.len());
+        for (multiples, digit) in multiples.iter().zip(&digits) {
+            let (digit, minus) = Self::sizes(*digit);
+            // Every entry is read here too.
+            let mut own = multiples[0];
+            for (j, other) in (1..).zip(multiples) {
+                let is_it = same(digit, j);
+                own = Affine(own.0.select(other.0, is_it), own.1.select(other.1, is_it));
             }
-            for (i, multiples) in multiples.iter().enumerate() {
-                let digit = self.0 .0[i / 8] >> (8 * (i % 8) + shift) & 15;
-                // Every entry is read here too.
-                let mut own = multiples[0];
-                for (j, other) in (1..).zip(multiples) {
-                    let is_it = same(digit, j);
-                    own = Affine(own.0.select(other.0, is_it), own.1.select(other.1, is_it));
-                }
-                // The two are never the same point: as numbers, the first has zeros where the
-                // second has its digit, and both together are at most the number itself.
-                let sum = acc.add_affine(own, curve);
-                acc = sum
-                    .select(Point(own.0, own.1, curve.field.one()), acc.2.zero_bit())
-                    .select(acc, same(digit, 0));
-            }
+            own.1 = own.1.select(f.negative(own.1), minus);
+            // The two are never the same point. The number behind the first is less than half of
+            // 64 to the power of this row, and that of the second at least the whole. So they
+            // would have to differ by the order, and that is so for a sum below the order only
+            // if its quotient by the power is less than a half above a whole number. In the
+            // highest row with a digit, it is more than that for each curve here.
+            let sum = acc.add_affine(own, curve);
+            acc = sum
+                .select(Point(own.0, own.1, f.one()), acc.2.zero_bit())
+                .select(acc, same(digit, 0));
         }
-        acc.affine(&curve.field)
+        bu_sys::wipe(&mut digits);
+        acc.affine(f)
     }
 
     /// A number in as many bytes as a coordinate has.
@@ -648,7 +654,7 @@ pub static P256: Curve<4> = Curve {
         0x8ee7eb4a7c0f9e16,
         0x4fe342e2fe1a7f9b,
     ]),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -697,7 +703,7 @@ pub static P384: Curve<6> = Curve {
         0x5d9e98bf9292dc29,
         0x3617de4a96262c6f,
     ]),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -715,7 +721,7 @@ pub static SECP256K1: Curve<4> = Curve {
     b: Num::hex("0000000000000000000000000000000000000000000000000000000000000007"),
     gx: Num::hex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
     gy: Num::hex("483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -735,7 +741,7 @@ pub static BRAINPOOL_P256: Curve<4> = Curve {
     b: Num::hex("26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6"),
     gx: Num::hex("8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262"),
     gy: Num::hex("547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997"),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -761,7 +767,7 @@ pub static BRAINPOOL_P384: Curve<6> = Curve {
     gy: Num::hex(
         "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864e19c054ff99129280e4646217791811142820341263c5315",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -787,7 +793,7 @@ pub static BRAINPOOL_P512: Curve<8> = Curve {
     gy: Num::hex(
         "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -811,7 +817,7 @@ pub static P521: Curve<9> = Curve {
     gy: Num::hex(
         "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
     ),
-    is_used: AtomicBool::new(false),
+    uses: AtomicUsize::new(0),
     multiples: OnceLock::new(),
 }
 .ready();
@@ -912,6 +918,17 @@ fn sums_of_two_points() {
         let fixed = [(one, one, one), (two, last, two), (one, one, last)];
         let some = (0..20).map(|_| (random(), random(), random()));
         let cases: Vec<_> = fixed.into_iter().chain(some).collect();
+        // Numbers next to zero and to the order, where two points could be the same one.
+        for near in 1..40 {
+            let near = Num(std::array::from_fn(|i| if i == 0 { near } else { 0 }));
+            for k in [near, n.m.sub(near).0] {
+                let want = curve.both(k, Num::ZERO, curve.generator()).affine(&curve.field);
+                let key = Secret(k, curve);
+                for own in [key.generated(), key.multiply(curve.generator())] {
+                    assert!(own.0 == want.0 && own.1 == want.1);
+                }
+            }
+        }
         for (u, v, q) in cases {
             let Affine(x, y) = Secret(q, curve).multiply(curve.generator());
             let f = &curve.field;
