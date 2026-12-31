@@ -8,6 +8,7 @@ pub const WIFI: u16 = 105;
 pub const LOOP: u16 = 108;
 pub const COOKED: u16 = 113;
 pub const RADIOTAP: u16 = 127;
+pub const LOCALTALK: u16 = 114;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub const DOCSIS: u16 = 143;
 /// Those of Linux for USB, the second one for what is read from a mapped buffer.

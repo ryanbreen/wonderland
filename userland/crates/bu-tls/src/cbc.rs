@@ -30,8 +30,8 @@ pub(super) struct Cbc {
     bits: usize,
     /// Whether the HMAC is over what is encrypted, and follows it.
     outside: bool,
-    /// The last part of the version in the header of a record.
-    minor: u8,
+    /// The version in the header of a record.
+    pub(super) wire: [u8; 2],
     /// The end of the last record, or the vector from the keys, which TLS 1.0 combines the next
     /// record with (RFC 2246 section 6.2.3.2). Later versions send a new vector with each.
     chain: Option<[u8; 16]>,
@@ -47,7 +47,7 @@ impl Cbc {
             mac: mac.to_vec(),
             bits: suite.mac,
             outside,
-            minor: suite.version.minor(),
+            wire: [3, suite.version.minor()],
             chain: iv.try_into().ok(),
         }
     }
@@ -65,7 +65,7 @@ impl Cbc {
             Some(chain) => chain,
             None => random::<16>()?,
         };
-        let head = [kind, 3, self.minor];
+        let head = [kind, self.wire[0], self.wire[1]];
         let mut data = Vec::with_capacity(plain.len() + 96);
         data.extend(plain);
         if !self.outside {
@@ -112,7 +112,7 @@ impl Cbc {
     ) -> io::Result<usize> {
         let bad = || invalid("TLS authentication failed");
         let size = self.bits / 8;
-        let head = [kind, 3, self.minor];
+        let head = [kind, self.wire[0], self.wire[1]];
         if self.outside {
             let mac;
             (data, mac) = data.split_at_mut(data.len() - size);

@@ -558,15 +558,22 @@ fn zero_ended(p: Part<'_>, at: usize) -> (&[u8], Option<usize>) {
 }
 
 /// The remote procedure calls that wait for their answers, which do not say what they answer.
-#[derive(Default)]
-pub(super) struct Calls {
-    known: HashMap<(u32, u16), &'static str>,
-    order: std::collections::VecDeque<(u32, u16)>,
+pub(super) struct Calls<K, V> {
+    pub known: HashMap<K, V>,
+    order: std::collections::VecDeque<K>,
 }
-impl Calls {
+impl<K, V> Default for Calls<K, V> {
+    fn default() -> Self {
+        Calls {
+            known: HashMap::new(),
+            order: Default::default(),
+        }
+    }
+}
+impl<K: Copy + Eq + std::hash::Hash, V> Calls<K, V> {
     /// A program that captures for days must not remember every call.
     const MOST: usize = 4096;
-    fn put(&mut self, key: (u32, u16), name: &'static str) {
+    pub fn put(&mut self, key: K, name: V) {
         if self.known.insert(key, name).is_none() {
             self.order.push_back(key);
             if self.order.len() > Self::MOST {
