@@ -17,7 +17,7 @@ const SANDBOX_NAMED: &str = "E48: Not allowed in sandbox:";
 /// The commands that :sandbox lets run: Vim's reference manual, sandbox. Measured with each one.
 const SANDBOXED: &[&str] = &[
     "", "aboveleft", "ascii", "belowright", "botright", "break", "browse", "call", "catch",
-    "confirm", "const", "continue", "defer", "display", "echo", "echoerr", "echohl", "echomsg",
+    "confirm", "const", "continue", "defcompile", "defer", "display", "echo", "echoerr", "echohl", "echomsg",
     "echon", "else", "elseif", "endfor", "endif", "endtry", "endwhile", "eval", "execute",
     "finally", "finish", "fold", "foldclose", "foldopen", "for", "function", "global", "hide",
     "highlight", "if", "keepalt", "keepjumps", "keepmarks", "keeppatterns", "leftabove",
@@ -320,6 +320,7 @@ impl More {
             | More::Directory
             | More::Nothing
             | More::Refused(_)
+            | More::Newer(_)
             | More::Tab(Tabs::List)
             | More::Tag(Tags::List) => Nothing,
             More::Map(_)

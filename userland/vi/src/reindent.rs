@@ -59,6 +59,8 @@ impl<'a> Trigger<'a> {
             [key] => On::Key(Key::Byte(*key)),
             _ => return None,
         };
+        // Measured: the last letter of a word is always typed.
+        let only = only && !matches!(on, On::Word(..));
         Some(Self {
             only,
             early,
@@ -365,8 +367,9 @@ impl Visual {
         Ok(())
     }
 
-    /// A line that a command or Enter has opened gets its indent, if cinkeys says so.
-    pub(crate) fn indent_opened(&mut self, below: bool) -> Result<()> {
+    /// A line that a command or Enter has opened gets its indent, if cinkeys says so: by o or
+    /// O, or by the key itself, which has made the new line by then.
+    pub(crate) fn indent_opened(&mut self, below: bool, entered: bool) -> Result<()> {
         self.insertion.own_indent = false;
         let asks = self.asks_indent();
         let keys = self
@@ -374,12 +377,14 @@ impl Visual {
             .value(if asks { "indentkeys" } else { "cinkeys" })
             .to_vec();
         let mut keys = keys.split(|&b| b == b',').filter_map(Trigger::read);
-        let opens = |on: &On<'_>| match below {
-            true => matches!(on, On::Below),
-            false => matches!(on, On::Above),
+        let opens = |key: &Trigger<'_>| match key.on {
+            On::Below => below,
+            On::Above => !below,
+            On::Key(Key::Enter) => entered && !key.only && !key.early,
+            _ => false,
         };
         let named = asks && !self.editor.flag("paste") || self.indents_code();
-        match self.indents_own() && !asks || named && keys.any(|key| opens(&key.on)) {
+        match self.indents_own() && !asks || named && keys.any(|key| opens(&key)) {
             true => self.indent_typed(),
             false => Ok(()),
         }
