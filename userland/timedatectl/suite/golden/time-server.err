@@ -1,1 +1,0 @@
-{prog}: no timesync-status: use 'systemctl status ntp' and 'journalctl -u ntp'

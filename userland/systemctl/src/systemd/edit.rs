@@ -100,6 +100,12 @@ pub fn edit(o: &Options, words: &[&str]) -> Did<u8> {
         let sources = match units.files(&unit) {
             Ok(sources) => sources,
             Err(Problem::Missing(_)) if o.force > 0 => Vec::new(),
+            Err(Problem::Missing(_)) if o.breenix() && super::init::table(&name) => {
+                return fail(format!(
+                    "Cannot edit {}: it is in init's table. Edit /etc/breenix/services, and then use 'systemctl daemon-reload': services(5).",
+                    safe(&name)
+                ));
+            }
             Err(Problem::Missing(_)) => {
                 let user = if o.user() { " --user" } else { "" };
                 bu_sys::eprintln!("No files found for {}.", safe(&name));

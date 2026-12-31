@@ -3,7 +3,7 @@
 mod systemd;
 use bu_json::Json;
 use bu_opt::{Arg, Spec};
-use bu_service::{publish, safe, Program, Release};
+use bu_service::{change_settings, rewrite, safe, settings, Program, Release};
 use std::{
     ffi::OsString,
     fs,
@@ -14,15 +14,21 @@ use std::{
 
 const HELP: &str = "\
 Usage: hostnamectl [OPTION]... [COMMAND]
-Show and set the name of the machine.
+Show and set the name of the machine, and what it is.
 
-  status            the name, the system, and the kernel, as without a command
-  hostname [NAME]   show the name, or set it; also set-hostname NAME
+  status               all of it, as without a command
+  hostname [NAME]      show the name, or set all three names; also set-hostname NAME
+  icon-name [NAME]     the icon that stands for the machine
+  chassis [TYPE]       desktop, laptop, convertible, server, tablet, handset, watch,
+                       embedded, vm, or container
+  deployment [NAME]    what it is for, as production or development
+  location [TEXT]      where it is
 
-      --static      only the name of /etc/hostname, which lasts
-      --transient   only the name that the kernel has until the next start
-      --json=FORM   JSON: short, pretty, or off
-  -j                --json=pretty on a terminal, else --json=short
+      --static         only the name of /etc/hostname, which lasts
+      --transient      only the name that the kernel has until the next start
+      --pretty         only the name for people, which can have any letters
+      --json=FORM      JSON: short, pretty, or off
+  -j                   --json=pretty on a terminal, else --json=short
       --no-ask-password  nothing here asks for one
   -h, --help
       --version
@@ -35,33 +41,71 @@ const PROGRAM: Program = Program {
     options: &[
         Spec::new("static", None, Arg::Flag),
         Spec::new("transient", None, Arg::Flag),
+        Spec::new("pretty", None, Arg::Flag),
         Spec::new("json", None, Arg::Required),
         Spec::short_only("j", 'j'),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[(Spec::new("pretty", None, Arg::Flag), KEPT)],
-    refused: &[
-        ("icon-name", KEPT),
-        ("chassis", KEPT),
-        ("deployment", KEPT),
-        ("location", KEPT),
-        ("set-icon-name", KEPT),
-        ("set-chassis", KEPT),
-        ("set-deployment", KEPT),
-        ("set-location", KEPT),
-    ],
-    verbs: &[("status", 0, 0), ("hostname", 0, 1), ("set-hostname", 1, 1)],
+    foreign: &[],
+    refused: &[],
+    verbs: VERBS,
 };
-const KEPT: &str = "Breenix keeps only the name in /etc/hostname";
+const VERBS: &[(&str, usize, usize)] = &[
+    ("status", 0, 0),
+    ("hostname", 0, 1),
+    ("set-hostname", 1, 1),
+    ("icon-name", 0, 1),
+    ("set-icon-name", 1, 1),
+    ("chassis", 0, 1),
+    ("set-chassis", 1, 1),
+    ("deployment", 0, 1),
+    ("set-deployment", 1, 1),
+    ("location", 0, 1),
+    ("set-location", 1, 1),
+];
 
 const FILE: &str = "/etc/hostname";
+/// machine-info(5): what else is known of the machine.
+const INFO: &str = "/etc/machine-info";
+/// The names of the settings of that file, for the last five of `NAMES`.
+const KEYS: [&str; 5] = [
+    "PRETTY_HOSTNAME",
+    "ICON_NAME",
+    "CHASSIS",
+    "DEPLOYMENT",
+    "LOCATION",
+];
+const CHASSIS: [&str; 10] = [
+    "desktop",
+    "laptop",
+    "convertible",
+    "server",
+    "tablet",
+    "handset",
+    "watch",
+    "embedded",
+    "vm",
+    "container",
+];
+
+/// What can be set, with its name in messages and the last part of its method.
+const NAMES: [(&str, &str); 7] = [
+    ("static hostname", "StaticHostname"),
+    ("transient hostname", "Hostname"),
+    ("pretty hostname", "PrettyHostname"),
+    ("icon", "IconName"),
+    ("chassis", "Chassis"),
+    ("deployment", "Deployment"),
+    ("location", "Location"),
+];
 
 struct Machine {
     /// The name in the file, which each start gives to the kernel.
     fixed: String,
     now: String,
+    info: Release,
     boot: String,
     kernel: [String; 3],
     architecture: String,
@@ -69,17 +113,21 @@ struct Machine {
 }
 
 impl Machine {
+    /// The name in the file, without the comments around it.
+    fn fixed() -> String {
+        let file = fs::read_to_string(FILE).unwrap_or_default();
+        let mut lines = file.lines().map(str::trim);
+        let name = lines.find(|line| !line.is_empty() && !line.starts_with('#'));
+        name.unwrap_or_default().into()
+    }
+
     fn read() -> io::Result<Self> {
         let fields = bu_sys::system_fields()?.map(|field| field.to_string_lossy().into_owned());
         let [system, now, version, build, machine, _] = fields;
-        let file = fs::read_to_string(FILE).unwrap_or_default();
-        let name = file
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty() && !line.starts_with('#'));
         Ok(Self {
-            fixed: name.unwrap_or_default().into(),
+            fixed: Self::fixed(),
             now,
+            info: settings(Path::new(INFO))?,
             boot: fs::read_to_string("/run/breenix/boot-id")
                 .unwrap_or_default()
                 .trim()
@@ -96,7 +144,8 @@ impl Machine {
 
     fn status(&self) -> String {
         let [system, version, _] = &self.kernel;
-        let differs = self.now != self.fixed;
+        let [people, icon, chassis, deployment, location] =
+            KEYS.map(|key| self.info.get(key).to_owned());
         let rows = [
             (
                 "Static hostname",
@@ -108,20 +157,33 @@ impl Machine {
                 .into(),
             ),
             (
-                "Transient hostname",
-                if differs {
-                    self.now.clone()
-                } else {
+                "Pretty hostname",
+                if people == self.fixed {
                     String::new()
+                } else {
+                    people
                 },
             ),
+            (
+                "Transient hostname",
+                if self.now == self.fixed {
+                    String::new()
+                } else {
+                    self.now.clone()
+                },
+            ),
+            ("Icon name", icon),
+            ("Chassis", format!("{chassis}{}", sign(&chassis))),
+            ("Deployment", deployment),
+            ("Location", location),
             ("Boot ID", self.boot.clone()),
             ("Operating System", self.release.get("PRETTY_NAME").into()),
             ("Kernel", format!("{system} {version}")),
             ("Architecture", self.architecture.clone()),
         ];
         let rows = rows.iter().filter(|(_, value)| !value.is_empty());
-        let width = if differs { 18 } else { 16 };
+        let width = rows.clone().map(|(label, _)| label.len()).max();
+        let width = width.unwrap_or(0);
         rows.map(|(label, value)| format!("{label:>width$}: {}\n", safe(value)))
             .collect()
     }
@@ -140,15 +202,25 @@ impl Machine {
         } else {
             "transient"
         };
-        let lines = self
-            .release
-            .0
-            .iter()
-            .map(|(name, value)| Json::from(format!("{name}={value}")));
+        let lines = |of: &Release| {
+            let lines = of.0.iter();
+            Json::Array(
+                lines
+                    .map(|(name, value)| Json::from(format!("{name}={value}")))
+                    .collect(),
+            )
+        };
+        let [people, icon, chassis, deployment, location] =
+            KEYS.map(|key| text(self.info.get(key)));
         let keys = [
             ("Hostname", text(&self.now)),
             ("StaticHostname", text(&self.fixed)),
+            ("PrettyHostname", people),
             ("HostnameSource", text(source)),
+            ("IconName", icon),
+            ("Chassis", chassis),
+            ("Deployment", deployment),
+            ("Location", location),
             ("KernelName", text(system)),
             ("KernelRelease", text(version)),
             ("KernelVersion", text(build)),
@@ -157,7 +229,8 @@ impl Machine {
                 text(self.release.get("PRETTY_NAME")),
             ),
             ("OperatingSystemHomeURL", text(self.release.get("HOME_URL"))),
-            ("OperatingSystemReleaseData", Json::Array(lines.collect())),
+            ("OperatingSystemReleaseData", lines(&self.release)),
+            ("MachineInformationData", lines(&self.info)),
             ("BootID", text(&self.boot)),
         ];
         let keys: Vec<_> = keys
@@ -245,27 +318,155 @@ fn good(name: &str) -> bool {
     name.len() <= 64 && name.split('.').all(label)
 }
 
-/// Set the name of the file, of the kernel, or of both.
-fn set(name: &str, fixed: bool, now: bool) -> ExitCode {
-    let denied = |which: &str, e: io::Error| {
+/// What is left of a name for people that the kernel takes as the name of a host.
+fn simple(name: &str) -> String {
+    let mut kept = String::new();
+    for c in name.chars() {
+        let mark = c == '-' || c == '.';
+        let taken = if mark {
+            // No label is empty, and none begins with a hyphen.
+            !kept.is_empty() && !(kept.ends_with('.') || (c == '.' && kept.ends_with('-')))
+        } else {
+            c.is_ascii_alphanumeric()
+        };
+        if taken && kept.len() < 64 {
+            kept.push(c);
+        }
+    }
+    kept.truncate(kept.trim_end_matches(['-', '.']).len());
+    kept
+}
+
+/// The sign of a kind of machine.
+fn sign(chassis: &str) -> &'static str {
+    match chassis {
+        "desktop" => " \u{1f5a5}\u{fe0f}",
+        "laptop" => " \u{1f4bb}",
+        "server" => " \u{1f5b3}",
+        "tablet" => " \u{5177}",
+        "handset" => " \u{1f57b}",
+        "watch" => " \u{231a}",
+        "vm" => " \u{1f5b4}",
+        "container" => " \u{2610}",
+        _ => "",
+    }
+}
+
+/// The value of a setting of machine-info, if it can be one.
+fn fits(which: usize, value: &str) -> bool {
+    let shown = !value.chars().any(char::is_control);
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    match which {
+        _ if value.is_empty() => true,
+        3 => shown && value.len() < 256 && !value.contains('/') && ![".", ".."].contains(&value),
+        4 => CHASSIS.contains(&value),
+        5 => value.bytes().all(word),
+        _ => shown,
+    }
+}
+
+/// Set one of `NAMES`. An empty value takes it away.
+fn set(which: usize, value: &str) -> Result<(), String> {
+    let (what, _) = NAMES[which];
+    let fits = match which {
+        0 | 1 => value.is_empty() || good(value),
+        _ => fits(which, value),
+    };
+    if !fits {
+        let rule = match which {
+            0 | 1 => {
+                ": a name has letters, digits, hyphens, and periods, and at most 64 bytes".into()
+            }
+            4 => format!(": it is one of {}", CHASSIS.join(", ")),
+            _ => String::new(),
+        };
+        return Err(format!(
+            "Could not set {what}: Invalid {what} '{}'{rule}",
+            safe(value)
+        ));
+    }
+    let made = match which {
+        0 => rewrite(Path::new(FILE), |old| Ok(named(old, value))),
+        1 => {
+            // Without one of its own, the kernel has the name of the file again.
+            let fixed = Machine::fixed();
+            let name = [value, &fixed, "localhost"];
+            let name = name.into_iter().find(|name| !name.is_empty());
+            bu_sys::set_hostname(name.unwrap_or_default().as_bytes())
+        }
+        _ => change_settings(Path::new(INFO), &[(KEYS[which - 2], value)]),
+    };
+    made.map_err(|e| {
         let why = match e.kind() {
             ErrorKind::PermissionDenied => "Access denied: only root can set it".into(),
             _ => safe(&bu_sys::errno::reason(&e).to_string()),
         };
-        bu_sys::eprintln!("Could not set {which} hostname: {why}");
-        ExitCode::FAILURE
+        format!("Could not set {what}: {why}")
+    })
+}
+
+/// The file of the static name with another one, or with none. Its comments stay.
+fn named(old: &[u8], value: &str) -> Vec<u8> {
+    let mut new = Vec::new();
+    let mut value = Some(value).filter(|value| !value.is_empty());
+    let mut name = || {
+        value
+            .take()
+            .map_or(String::new(), |value| format!("{value}\n"))
     };
-    if fixed {
-        if let Err(e) = publish(Path::new(FILE), format!("{name}\n").as_bytes()) {
-            return denied("static", e);
+    for line in old.split_inclusive(|&b| b == b'\n') {
+        // The first of the others is the name, and none of them is one after it is gone.
+        if line.trim_ascii().is_empty() || line.trim_ascii_start().starts_with(b"#") {
+            new.extend(line);
+        } else {
+            new.extend(name().bytes());
         }
+    }
+    let name = name();
+    if !name.is_empty() && new.last().is_some_and(|&b| b != b'\n') {
+        new.push(b'\n');
+    }
+    new.extend(name.bytes());
+    if new.trim_ascii().is_empty() {
+        new.clear();
+    }
+    new
+}
+
+#[test]
+fn the_comments_of_the_file_stay() {
+    let old = b"# rack 3 \xff\n\n old \nother\n# end";
+    assert_eq!(named(old, "new"), b"# rack 3 \xff\n\nnew\n# end");
+    assert_eq!(named(old, ""), b"# rack 3 \xff\n\n# end");
+    assert_eq!(named(b"# a", "new"), b"# a\nnew\n");
+    assert_eq!(named(b"", "new"), b"new\n");
+    assert_eq!(named(b"old\n\n", ""), b"");
+}
+
+/// Set the names that were asked for, or all of them.
+fn rename(name: &str, asked: [bool; 3]) -> Result<(), String> {
+    let all = !asked.contains(&true);
+    let [fixed, now, people] = if all { [true; 3] } else { asked };
+    let mut name = name.to_owned();
+    if people {
+        // A name that says no more than the others is none of its own.
+        let plain = simple(&name);
+        if plain.is_empty() && !name.is_empty() && (fixed || now) {
+            return Err(format!(
+                "Could not set hostname: '{}' has no letter or digit that a hostname can have",
+                safe(&name)
+            ));
+        }
+        set(2, if all && good(&name) { "" } else { &name })?;
+        name = plain;
+    }
+    if fixed {
+        set(0, &name)?;
     }
     if now {
-        if let Err(e) = bu_sys::set_hostname(name.as_bytes()) {
-            return denied("transient", e);
-        }
+        set(1, &name)?;
     }
-    ExitCode::SUCCESS
+    Ok(())
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -282,40 +483,50 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         bu_sys::eprintln!("{text}");
         ExitCode::FAILURE
     };
-    let (mut fixed, mut now, mut json) = (false, false, None);
+    let (mut asked, mut json) = ([false; 3], None);
     for (name, value) in &line.options {
-        match (*name, &*value.to_string_lossy()) {
-            ("static", _) => fixed = true,
-            ("transient", _) => now = true,
-            ("j", _) => json = Some(io::stdout().is_terminal()),
-            ("json", value) => match form(value) {
+        match *name {
+            "static" => asked[0] = true,
+            "transient" => asked[1] = true,
+            "pretty" => asked[2] = true,
+            "j" => json = Some(io::stdout().is_terminal()),
+            "json" => match form(&value.to_string_lossy()) {
                 Ok(form) => json = form,
                 Err(status) => return status,
             },
             _ => {}
         }
     }
-    if let Some(name) = line.words.first().filter(|name| !good(name)) {
-        let rule = "a name has letters, digits, hyphens, and periods, and at most 64 bytes";
-        return wrong(format!(
-            "Could not set hostname: Invalid hostname '{}': {rule}",
-            safe(name)
-        ));
-    }
     if !bu_service::here() {
         return wrong(bu_service::stranger(PROGRAM.name));
     }
-    if let Some(name) = line.words.first() {
-        let both = fixed == now;
-        return set(name, both || fixed, both || now);
+    let what = line.verb.trim_start_matches("set-");
+    let own = match what {
+        "status" | "hostname" => asked.iter().position(|&asked| asked),
+        "icon-name" => Some(3),
+        "chassis" => Some(4),
+        "deployment" => Some(5),
+        _ => Some(6),
+    };
+    if let Some(word) = line.words.first() {
+        let made = match own.filter(|&which| which > 2) {
+            Some(which) => set(which, word),
+            None => rename(word, asked),
+        };
+        return made.map_or_else(wrong, |()| ExitCode::SUCCESS);
+    }
+    let one = json.is_some() && what == "status";
+    if !one && asked.iter().filter(|&&asked| asked).count() > 1 {
+        return wrong("Cannot query more than one name type at a time".into());
     }
     let write = || {
         let machine = Machine::read()?;
-        let text = match (line.verb, json) {
-            ("hostname", _) if fixed && !now => safe(&machine.fixed) + "\n",
-            ("hostname", _) => safe(&machine.now) + "\n",
-            (_, Some(pretty)) => machine.json(pretty),
-            _ => machine.status(),
+        let text = match (own, json) {
+            (_, Some(pretty)) if what == "status" => machine.json(pretty),
+            (None, _) if what == "status" => machine.status(),
+            (Some(0), _) => safe(&machine.fixed) + "\n",
+            (None | Some(1), _) => safe(&machine.now) + "\n",
+            (Some(which), _) => safe(machine.info.get(KEYS[which - 2])) + "\n",
         };
         let mut out = bu_sys::stdout();
         out.write_all(text.as_bytes())?;
@@ -341,6 +552,7 @@ mod tests {
         let machine = Machine {
             fixed: "web".into(),
             now: "web".into(),
+            info: Release::parse("CHASSIS=vm\n"),
             boot: String::new(),
             kernel: ["Breenix".into(), "6.12.0".into(), "#1".into()],
             architecture: "arm64".into(),
@@ -349,12 +561,12 @@ mod tests {
         let short = machine.json(false);
         assert!(
             short.starts_with(
-                r#"{"Hostname":"web","StaticHostname":"web","HostnameSource":"static","#
+                r#"{"Hostname":"web","StaticHostname":"web","PrettyHostname":null,"HostnameSource":"static","IconName":null,"Chassis":"vm","#
             ),
             "{short}"
         );
         assert!(
-            short.ends_with(":[\"PRETTY_NAME=A \\\"B\\\"\",\"ID=x\"],\"BootID\":null}\n"),
+            short.ends_with(":[\"PRETTY_NAME=A \\\"B\\\"\",\"ID=x\"],\"MachineInformationData\":[\"CHASSIS=vm\"],\"BootID\":null}\n"),
             "{short}"
         );
         let pretty = machine.json(true);
@@ -363,9 +575,7 @@ mod tests {
             "{pretty}"
         );
         assert!(
-            pretty.ends_with(
-                "[\n\t\t\"PRETTY_NAME=A \\\"B\\\"\",\n\t\t\"ID=x\"\n\t],\n\t\"BootID\" : null\n}\n"
-            ),
+            pretty.ends_with("[\n\t\t\"CHASSIS=vm\"\n\t],\n\t\"BootID\" : null\n}\n"),
             "{pretty}"
         );
     }
@@ -386,6 +596,48 @@ mod tests {
             &"a".repeat(65),
         ] {
             assert!(!good(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_name_for_people_becomes_one_for_the_kernel() {
+        for (name, kept) in [
+            ("My Box", "MyBox"),
+            ("Lennart's PC", "LennartsPC"),
+            ("bad_name!", "badname"),
+            ("a..b", "a.b"),
+            ("-lab-", "lab"),
+            (".a.", "a"),
+            ("\u{e9}t\u{e9}", "t"),
+            ("web-1.example.org", "web-1.example.org"),
+            ("", ""),
+        ] {
+            assert_eq!(simple(name), kept, "{name}");
+        }
+        assert_eq!(simple(&"a".repeat(99)).len(), 64);
+        for a in ["-", ".", "a", " "] {
+            for b in ["-", ".", "a", "--", "-.", ".-"] {
+                for c in ["-", ".", "a", "_"] {
+                    let name = simple(&[a, b, c, a, b].concat());
+                    assert!(name.is_empty() || good(&name), "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_setting_has_only_what_its_readers_take() {
+        for (which, good, bad) in [
+            (2, "Zo\u{eb}'s 1", "a\nb"),
+            (3, "bad name", "../x"),
+            (4, "laptop", "spaceship"),
+            (5, "a-1", "a_b"),
+            (6, "Rack \"3\"", "a\tb"),
+        ] {
+            assert!(
+                fits(which, good) && fits(which, "") && !fits(which, bad),
+                "{which}"
+            );
         }
     }
 }

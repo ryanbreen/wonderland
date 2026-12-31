@@ -91,6 +91,7 @@ impl Tree<'_> {
     fn below(&mut self, manager: &mut Manager, name: &str, edge: &str) -> Did<()> {
         self.above.push(name.into());
         let needs = self.known.needs(manager, self.o, name)?;
+        manager.look(&needs);
         let last = needs.len().saturating_sub(1);
         let mut loops = false;
         for (n, name) in needs.iter().enumerate() {

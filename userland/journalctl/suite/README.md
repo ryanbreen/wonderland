@@ -19,8 +19,9 @@ those that systemd-journal-remote wrote, because its own have tables of 4 MB. Th
 them, and `--verify` finds nothing wrong. Six of the cases with JSON are manual, because the order of the
 names there is another one in each run of the reference; the contents were compared.
 
-The manual cases are the fields that our logs do not have, the refused options (`-x` and
-`--rotate`), and three outputs whose order the reference leaves open.
+The manual cases are the fields that our logs do not have, the cursors of Breenix, which old logs
+`--vacuum-files` removes, what is refused (`-x`, and `--rotate` with a folder), and three outputs
+whose order the reference leaves open.
 
 The diagnostics are the reference's words with no `journalctl:` before them, as the
 [README of systemctl's suite](../../systemctl/suite/README.md) explains.

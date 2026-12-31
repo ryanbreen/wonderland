@@ -24,6 +24,11 @@ impl Journal {
         }
     }
 
+    /// Begin a new file with the next message.
+    pub fn rotate(&mut self) {
+        self.writer.rotate();
+    }
+
     /// Write a message. The first error after a message that could be written is told.
     pub fn keep(&mut self, message: &Message) -> Option<String> {
         let (tag, tag_pid, text) = parts(&message.body);

@@ -293,7 +293,10 @@ pub fn log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if !words.is_empty() {
         manager.ask(o);
     }
-    control(&mut manager.link.bus, CONTROL, what, words.first().copied())
+    match manager.bus() {
+        Ok(bus) => control(bus, CONTROL, what, words.first().copied()),
+        Err(e) => refused("Failed to connect to the bus", &e),
+    }
 }
 
 pub fn service_log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {

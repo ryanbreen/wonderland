@@ -1,5 +1,5 @@
 //! localectl over D-Bus, by org.freedesktop.locale1(5), where systemd runs.
-use bu_dbus::{Error, Link, Object, Properties, Value};
+use bu_dbus::{Error, Link, Object, Place, Properties, Value};
 use bu_opt::{Arg, Spec};
 use bu_service::{safe, Program};
 use std::{
@@ -32,6 +32,7 @@ Show and set the locale and the keyboard that sessions begin with.
       --no-pager        no pager
       --no-ask-password  do not ask for a password
   -H, --host=HOST       do it on another machine, over ssh(1)
+  -M, --machine=NAME    do it in a container that systemd-machined(8) knows
   -h, --help
       --version
 ";
@@ -46,13 +47,11 @@ const PROGRAM: Program = Program {
         Spec::new("no-pager", None, Arg::Flag),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("host", Some('H'), Arg::Required),
+        Spec::new("machine", Some('M'), Arg::Required),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[(
-        Spec::new("machine", Some('M'), Arg::Required),
-        "use --host, or run localectl in the container",
-    )],
+    foreign: &[],
     refused: &[],
     verbs: &[
         ("status", 0, 0),
@@ -90,12 +89,30 @@ pub fn main(args: &[OsString]) -> ExitCode {
 fn run(args: &[OsString]) -> Result<(), ExitCode> {
     let line = PROGRAM.read(args)?;
     let has = |name| line.options.iter().any(|(option, _)| *option == name);
-    let host = line.options.iter().rev().find(|(name, _)| *name == "host");
-    let host = host.map(|(_, host)| host.to_string_lossy());
+    let mut place = Place::Here;
+    for (name, value) in &line.options {
+        match *name {
+            "host" => place = Place::Host(value.to_string_lossy().into_owned()),
+            "machine" => place = Place::Machine(value.to_string_lossy().into_owned()),
+            _ => {}
+        }
+    }
+    let here = match &place {
+        Place::Here => true,
+        Place::Machine(name) => matches!(bu_dbus::place::machine(name), Some((_, None))),
+        _ => false,
+    };
+    if line.verb.starts_with("list-") && !here {
+        // The names come from files, and locale1 has no message that asks for them.
+        return wrong(format!(
+            "{}: {} reads the files of this system: run it on the other one itself",
+            PROGRAM.name, line.verb
+        ));
+    }
     let word = |at: usize| Value::from(line.words.get(at).map_or("", String::as_str));
     let convert = Value::Bool(!has("no-convert"));
     let set = |member, what, mut body: Vec<Value>| {
-        let mut link = open(host.as_deref())?;
+        let mut link = open(&place)?;
         if !has("no-ask-password") {
             link.ask(true);
         }
@@ -136,7 +153,7 @@ fn run(args: &[OsString]) -> Result<(), ExitCode> {
             lines(&found)?
         }
         "status" => {
-            let mut link = open(host.as_deref())?;
+            let mut link = open(&place)?;
             match link.bus.all(LOCALE) {
                 Ok(own) => status(&Properties(own)),
                 Err(e) => return failed("query server", &e),
@@ -163,8 +180,8 @@ fn failed<T>(what: &str, e: &Error) -> Result<T, ExitCode> {
     wrong(format!("Failed to {what}: {}", safe(&e.to_string())))
 }
 
-fn open(host: Option<&str>) -> Result<Link, ExitCode> {
-    Link::system(host).map_err(|why| {
+fn open(place: &Place) -> Result<Link, ExitCode> {
+    Link::system(place).map_err(|why| {
         why.lines()
             .for_each(|line| bu_sys::eprintln!("{}", safe(line)));
         ExitCode::FAILURE

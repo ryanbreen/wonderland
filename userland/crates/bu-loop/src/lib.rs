@@ -198,6 +198,22 @@ impl Loops<'_> {
         Ok(format!("/dev/loop{number}").into())
     }
 
+    /// Attaches a file that is open already to an unused device, whatever its name leads to by now.
+    /// The device keeps the open file, with its locks, for as long as it has it.
+    pub fn attach_open(&mut self, file: &File, setup: &Setup) -> io::Result<(PathBuf, File)> {
+        let mut busy = io::ErrorKind::ResourceBusy.into();
+        // Another process can take the unused one first.
+        for _ in 0..16 {
+            let path = self.free()?;
+            let device = OpenOptions::new().read(true).write(true).open(&path)?;
+            match loopdev::attach(&device, file, setup) {
+                Err(e) if e.kind() == io::ErrorKind::ResourceBusy => busy = e,
+                done => return done.map(|()| (path, device)),
+            }
+        }
+        Err(busy)
+    }
+
     /// The devices whose backing file is `file`.
     pub fn of_file(&mut self, file: &Path) -> Vec<Device> {
         let real = fs::canonicalize(file).ok();

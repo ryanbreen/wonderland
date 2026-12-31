@@ -158,6 +158,14 @@
     {"id": "sd-zstd", "argv": ["--file=packed/zstd.journal", "-o", "export"], "source": "gnu", "fixture": "packed"},
     {"id": "sd-compact", "argv": ["--file=packed/new.journal", "-o", "export"], "source": "gnu", "fixture": "packed"},
     {"id": "sd-packed-match", "argv": ["--file=packed/xz.journal", "_PID=201", "-o", "cat"], "source": "gnu", "fixture": "packed"},
-    {"id": "sd-packed-all", "argv": ["-D", "packed", "-p", "2", "-o", "short-iso"], "source": "gnu", "fixture": "packed"}
+    {"id": "sd-packed-all", "argv": ["-D", "packed", "-p", "2", "-o", "short-iso"], "source": "gnu", "fixture": "packed"},
+    {"id": "cursor", "argv": ["-D", "logs", "-c", "i=4;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989", "-n", "+2"], "source": "manual", "fixture": "logs"},
+    {"id": "after-cursor", "argv": ["-D", "logs", "--after-cursor", "i=4;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989", "-n", "+2"], "source": "manual", "fixture": "logs"},
+    {"id": "cursor-gone", "argv": ["-D", "logs", "-c", "i=99;b=22222222222222222222222222222222;m=9a78c9;t=663cede5a1989", "-n", "+2"], "source": "manual", "fixture": "logs"},
+    {"id": "cursor-wrong", "argv": ["-D", "logs", "-c", "nonsense"], "source": "gnu", "fixture": "logs"},
+    {"id": "show-cursor", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "--show-cursor"], "source": "manual", "fixture": "logs"},
+    {"id": "export", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "-o", "export"], "source": "manual", "fixture": "logs"},
+    {"id": "vacuum-files", "argv": ["-D", "logs", "--vacuum-files=1"], "source": "manual", "fixture": "logs", "tree": ["logs/journal"]},
+    {"id": "vacuum-wrong", "argv": ["-D", "logs", "--vacuum-size=x"], "source": "gnu", "fixture": "logs"}
   ]
 }

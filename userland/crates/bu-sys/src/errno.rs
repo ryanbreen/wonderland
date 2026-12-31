@@ -10,6 +10,8 @@ pub use crate::os::abi::{EBADF, EIO, ELOOP, EMFILE, ENODEV, ENOTTY, ENXIO, EPERM
 
 /// The system takes the file for no program. The number is the same everywhere.
 pub const ENOEXEC: i32 = 8;
+/// A folder where a file is needed, and the same number everywhere too.
+pub const EISDIR: i32 = 21;
 
 #[cfg(target_os = "breenix")]
 pub use guest::*;
