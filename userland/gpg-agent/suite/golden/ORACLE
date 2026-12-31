@@ -12,7 +12,7 @@ no-options	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b9492
 status	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
 shell	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
 version-asked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
-mistakes	sha256:5bba868d27362de68d3c55afbf53dd6939df34a9237313d14aec1649e7f90276 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
+mistakes	sha256:22d71745dfd62e8f8a050abe53866476fd4753e3eca7d7cd95f7fdb81664d190 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
 keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
 public	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
 sign	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-agent	gpg-agent 2.4.7-21+deb13u1+b5
