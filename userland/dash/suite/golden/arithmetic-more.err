@@ -1,0 +1,81 @@
+#1
+{prog}: 1: Illegal number: 1+1
+#2
+{prog}: 1: Illegal number: 0x
+#3
+{prog}: 1: arithmetic expression: expecting EOF: "0x"
+#4
+{prog}: 1: arithmetic expression: expecting EOF: "09"
+#5
+{prog}: 1: arithmetic expression: expecting EOF: "0xg"
+#6
+{prog}: 1: arithmetic expression: expecting EOF: "10#5"
+#7
+{prog}: 1: arithmetic expression: expecting EOF: "x=5, 3"
+#8
+#9
+#10
+{prog}: 1: arithmetic expression: expecting primary: "x++"
+#11
+#12
+{prog}: 1: arithmetic expression: expecting EOF: "1=2"
+#13
+{prog}: 1: arithmetic expression: expecting EOF: " (x)=2 "
+#14
+#15
+{prog}: 1: arithmetic expression: division by zero: "1%0"
+#16
+{prog}: 1: arithmetic expression: expecting EOF: "x=-9223372036854775807-1, 1"
+#17
+#18
+{prog}: 1: Illegal number: abc
+#19
+{prog}: 1: arithmetic expression: expecting primary: ""1"+1"
+#20
+{prog}: 1: arithmetic expression: expecting primary: " x+'1' "
+#21
+{prog}: 1: arithmetic expression: expecting EOF: "a.b"
+#22
+{prog}: 1: arithmetic expression: expecting primary: "3 +"
+#23
+{prog}: 1: arithmetic expression: expecting primary: "* 3"
+#24
+{prog}: 1: arithmetic expression: expecting EOF: "1 ? 2 : 3 : 4"
+#25
+{prog}: 1: arithmetic expression: expecting EOF: "x[1]"
+#26
+{prog}: 1: arithmetic expression: expecting primary: ";"
+#27
+{prog}: 1: arithmetic expression: expecting primary: "1 &"
+#28
+{prog}: 1: arithmetic expression: expecting primary: "1 <> 2"
+#29
+#30
+{prog}: 1: arithmetic expression: expecting EOF: "1a"
+#31
+#32
+#33
+{prog}: 1: arithmetic expression: expecting primary: """
+#34
+{prog}: 1: arithmetic expression: division by zero: "1
+/0"
+#35
+{prog}: 1: Illegal number: 1 2
+#36
+{prog}: 1: Illegal number: 08
+#37
+{prog}: 1: Illegal number: 1a
+#38
+{prog}: 1: Illegal number: 99999999999999999999
+#39
+{prog}: 1: arithmetic expression: expecting EOF: "1 + 2 3"
+#40
+#41
+{prog}: 1: arithmetic expression: expecting primary: " "3" + 1 "
+#42
+{prog}: 1: arithmetic expression: expecting primary: " "
+#43
+{prog}: 1: arithmetic expression: expecting primary: ""
+#44
+#45
+{prog}: 1: arithmetic expression: expecting primary: """"

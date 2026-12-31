@@ -207,6 +207,9 @@ impl Input {
     pub fn script() -> Self {
         Self::new(Source::Script, 1)
     }
+    pub fn is_text(&self) -> bool {
+        matches!(self.source, Source::Text { .. })
+    }
     pub fn is_stdin(&self) -> bool {
         matches!(self.source, Source::Stdin)
     }
@@ -446,7 +449,9 @@ impl Input {
                 self.buf.push(b'\n');
             }
         }
-        if !self.seen {
+        // Dash shows the lines of files, and not those of a text it has.
+        let kept = self.exact && self.is_text();
+        if !self.seen && !kept {
             host.line_read(&self.buf[start..]);
         }
         if self.buf[start..].contains(&0) {
@@ -676,6 +681,11 @@ impl Input {
     /// Whether this word follows an alias value that ends in a blank.
     pub fn after_alias(&mut self) -> bool {
         let pos = self.pos;
-        self.next_alias.take_if(|end| pos >= *end).is_some()
+        self.after_alias_at(pos)
+    }
+
+    /// The same for a word that began at a position.
+    pub fn after_alias_at(&mut self, start: usize) -> bool {
+        self.next_alias.take_if(|end| start >= *end).is_some()
     }
 }

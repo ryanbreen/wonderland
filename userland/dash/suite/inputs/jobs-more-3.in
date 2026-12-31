@@ -1,0 +1,27 @@
+jobs -x; echo $?; jobs %1; echo $?; jobs 1; echo $?; jobs x; echo $?; fg; echo $?; bg; echo $?; bg -x; fg -x; echo $?; bg %1; fg %1 ; echo $?
+%%
+sleep 0.05 & p=$!; jobs; jobs -p >pp; read a <pp; [ $a = $p ] && echo same; jobs -l | sed s/$p/P/; wait %1; echo $?; jobs; true & false & wait; jobs; echo $?; (exit 3) & wait $!; echo $?; jobs; (exit 4) & sleep 0.1; jobs; jobs; wait $!; echo $?
+%%
+kill -9 $$ | :; dash -c 'kill -9 $$'; echo $?; dash -c 'kill -TERM $$' | cat; dash -c 'kill -INT $$'; echo $?; dash -c 'kill -PIPE $$'; echo $?; x=$(dash -c 'kill -HUP $$'); echo $?; (dash -c 'kill -QUIT $$'); echo $?; dash -c 'kill -ABRT $$' 2>/dev/null; dash -c 'kill -USR1 $$'; echo $?
+%%
+set -C; echo a > f; echo b > f; echo $?; echo c >| f; cat f; echo d >>f; echo e >/dev/null; echo $?; mkdir d; echo x > d; echo $?; echo x <> f; cat f; mkfifo p; cat p & echo hi > p; wait
+%%
+a &&
+%%
+sleep 0 & wait $!; echo $?; wait $!; echo $?
+%%
+sleep 0 & wait $!; sleep 0.3 & jobs; wait
+%%
+sleep 0 & sleep 0.3 & wait $!; jobs; sleep 0.2 & jobs
+%%
+sleep 0.5 & kill %1; echo $?; kill -0 $!; echo $?; wait; jobs
+%%
+sleep 0.2 & sleep 0.2 & jobs %sleep; echo $?; jobs %-; jobs %1 %2; jobs %+; wait %3; wait %s
+%%
+sleep 0.2 & jobs %-; echo $?; jobs %; fg %-
+%%
+(exit 3) & sleep 0.1; jobs; jobs; wait $!; echo $?
+%%
+sleep 0.4 & sleep 0 & sleep 0.1; jobs; sleep 0.1 & jobs
+%%
+sleep 0 & sleep 0.4 & sleep 0.1; jobs; sleep 0.1 & jobs

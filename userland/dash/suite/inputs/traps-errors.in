@@ -1,0 +1,23 @@
+trap '
+(exit 3)
+x=$y' EXIT
+set -u
+:
+%%
+trap 'readonly x=1; x=2; echo no' EXIT
+exit 4
+%%
+trap 'set -e; false; echo no' EXIT
+exit 4
+%%
+trap 'exec </nosuch; echo no' EXIT
+exit 4
+%%
+trap 'if' EXIT
+exit 4
+%%
+trap 'return 5; echo no' EXIT
+exit 4
+%%
+trap 'break; echo yes' EXIT
+exit 4

@@ -1,0 +1,56 @@
+#1
+{prog}: 1: exec: ./s/x: not found
+#2
+{prog}: 1: exec: nosuch: not found
+#3
+{prog}: 1: Syntax error: Bad fd number
+#4
+{prog}: 1: Syntax error: Bad fd number
+#5
+{prog}: 1: Syntax error: Bad fd number
+#6
+{prog}: 1: Syntax error: Bad fd number
+#7
+{prog}: 2: Syntax error: Bad fd number
+#8
+{prog}: 1: Syntax error: Bad fd number
+#9
+{prog}: 1: Syntax error: Bad fd number
+#10
+{prog}: 1: Syntax error: Bad fd number
+#11
+{prog}: 1: Syntax error: Bad fd number
+#12
+{prog}: 1: Syntax error: Bad fd number
+#13
+{prog}: 1: Syntax error: Bad fd number
+#14
+{prog}: 1: Syntax error: word unexpected (expecting "}")
+#15
+#16
+{prog}: 1: Syntax error: word unexpected
+#17
+{prog}: 1: Syntax error: end of file unexpected
+#18
+{prog}: 1: Syntax error: end of file unexpected
+#19
+{prog}: 1: -: not found
+{prog}: 1: : Permission denied
+#20
+{prog}: 1: -: not found
+{prog}: 1: : Permission denied
+#21
+#22
+{prog}: 1: Syntax error: Bad fd number
+#23
+{prog}: 3: Syntax error: Bad fd number
+#24
+{prog}: 1: Syntax error: Bad fd number
+#25
+{prog}: 1: Syntax error: Bad fd number
+#26
+{prog}: 1: Syntax error: Bad fd number
+#27
+{prog}: 1: Syntax error: Bad fd number
+#28
+{prog}: 1: Syntax error: Bad fd number

@@ -1,0 +1,32 @@
+set -m; sleep 0.3 | cat | wc -l > /dev/null & jobs; jobs -l | sed 's/[0-9][0-9][0-9]*/N/'; wait
+%%
+set -m; sleep 0.3 && echo "$((1+2))" 'q' \x || ! false & jobs; wait
+%%
+set -m; x=1 y="a b" sleep 0.3 <<E & jobs; wait
+abc
+E
+%%
+set -m; f() { sleep 0.3; }; f & jobs; wait
+%%
+set -m; sleep 0.3 3>&1 4<&- 2>>x <y & jobs; wait
+%%
+set -m; sleep 0.3 & sleep 0.5 & jobs; fg %sleep; fg %?0.3; fg %1; fg %-
+%%
+sleep 0.1 & sleep 0.2 & jobs; wait; echo $?; jobs
+%%
+false & wait $!; echo $?; wait $!; echo $?; wait $!; echo $?
+%%
+false & p=$!; wait; echo $?; wait $p; echo $?
+%%
+false & true & wait %1; echo $?; wait %2 %1; echo $?; wait %+ ; echo $?
+%%
+echo a & echo b; wait
+%%
+echo a &
+wait; echo b; echo a & wait; { echo c & } ; wait; (echo d &) ; sleep 0.1
+%%
+echo a &&
+
+echo b
+%%
+wait -n; echo $?; wait %1; echo $?; wait %; echo $?; wait x; echo $?; wait 99999; echo $?; wait -1; echo $?; wait '' ; echo $?

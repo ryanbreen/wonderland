@@ -1,0 +1,24 @@
+set -u; echo $x; echo no
+%%
+set -u; echo ${x-a} ${x:-b} ${x+c} "$@" $# $*; shift 2; echo "$@" $* ; echo $1
+%%
+set -u; echo ${#x}
+%%
+set -u; echo $((x+1))
+%%
+set -u; echo $!
+%%
+set -u; echo ${#y}
+%%
+set -u; echo $1; echo $3; echo no
+%%
+set -u; set --; echo $@ $*; echo ${y-a} ${y+b}; echo $!; echo no
+%%
+set -u; cat <<E
+$z
+E
+echo b
+%%
+set -u; set --; echo "$@" ${@} ${#@} ${@#a} "${*%b}"; echo $*; echo ${@-c}; echo ${1-d}; echo $1
+%%
+f() { local v=1; set -u; : $nosuch; }; command eval f; echo "$? $v"; local

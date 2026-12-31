@@ -1,0 +1,30 @@
+#1
+{prog}: 1: set: can't access tty; job control turned off
+#2
+{prog}: 1: set: can't access tty; job control turned off
+#3
+{prog}: 1: set: can't access tty; job control turned off
+#4
+{prog}: 1: set: can't access tty; job control turned off
+#5
+{prog}: 1: set: can't access tty; job control turned off
+#6
+{prog}: 1: set: can't access tty; job control turned off
+{prog}: 1: fg: No such job: %sleep
+{prog}: 1: fg: No such job: %?0.3
+{prog}: 1: fg: job %1 not created under job control
+{prog}: 1: fg: job %- not created under job control
+#7
+#8
+#9
+#10
+#11
+#12
+#13
+#14
+{prog}: 1: wait: Illegal option -n
+{prog}: 1: wait: No such job: %1
+{prog}: 1: wait: No current job
+{prog}: 1: wait: Illegal number: x
+{prog}: 1: wait: Illegal option -1
+{prog}: 1: wait: Illegal number: 

@@ -1,0 +1,17 @@
+test; echo $?; test a; echo $?; test -n; echo $?; test -z ''; echo $?; test a = a; echo $?; test 1 -eq 01; echo $?; test 1 -eq x; echo $?; test a b; echo $?; test a b c; echo $?; test \( a = a \) -a ! b = c; echo $?
+%%
+[ a = a; echo $?; [ ]; echo $?; [ -f a -a -d . ]; echo $?; [ a ]; echo $?; [ ! ]; echo $?; [ -t 0 ]; echo $?; [ -t x ]; echo $?
+%%
+[ a -nt b ]; echo $?; [ a -ef a ]; echo $?; [ a '<' b ]; echo $?; [ a '>' b ]; echo $?; [ a == a ]; echo $?; [ -v x ]; echo $?; [ -o e ]; echo $?; [ -Q a ]; echo $?
+%%
+[ 1 -eq ' 1 ' ]; echo $?; [ 1 -lt 99999999999999999999 ]; echo $?; [ -1 -lt 0 ]; echo $?; [ + -eq 0 ]; echo $?; [ '' -eq 0 ]; echo $?
+%%
+[ a = a b ]; echo $?; [ a -a ]; echo $?; [ -a b ]; echo $?; [ ! a -o b ]; echo $?; [ \( a ]; echo $?; [ \( ]; echo $?; [ \( \) ]; echo $?
+%%
+for i in 1 2 3; do for j in a b; do [ $i = 2 ] && continue 2; [ $i$j = 3b ] && break 2; echo $i$j; done; done; for i in; do echo x; done; echo $?; for i in a; do false; done; echo $?; for i; do echo $i; done
+%%
+test; echo $?; test a; echo $?; test ''; echo $?; test ! ; echo $?; test ! ''; echo $?; test ! a; echo $?; test -n; echo $?; test -n ''; echo $?; test -z ''; echo $?; test a = a; echo $?; test a != a; echo $?; test ! a = a; echo $?; test \( a \); echo $?; test \( a = b \); echo $?; test a -a ''; echo $?; test a -o ''; echo $?; test ! a -a b; echo $?; test -f = -f; echo $?; test \( = \); echo $?; test ! = !; echo $?
+%%
+[ a = a ]; echo $?; [ a = b ]; echo $?; [ a; echo $?; [ ; echo $?; [ ]; echo $?; [ -f ]; echo $?; [ a ] b; echo $?; [ \( a ]; echo $?; [ 1 -eq ]; echo $?; [ a -eq 1 ]; echo $?; [ a == a ]; echo $?; [ -N /etc ]; echo $?; [ -v x ]; echo $?
+%%
+test 5 -eq 5abc; echo $?; test -5 -lt +5; echo $?; test ' 5 ' -eq 5; echo $?; test 99999999999999999999 -gt 1; echo $?; test '' -eq 0; echo $?; test 0x5 -eq 5; echo $?; test 010 -eq 10; echo $?

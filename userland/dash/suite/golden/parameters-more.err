@@ -1,0 +1,92 @@
+#1
+{prog}: 1: y: bad
+{prog}: 1: 1: need
+#2
+{prog}: 1: cannot create nodir/x: Directory nonexistent
+{prog}: 1: y: bad
+#3
+{prog}: 1: ./e1: n: x
+#4
+{prog}: 1: cannot create nodir/f: Directory nonexistent
+#5
+{prog}: 1: cannot create nodir/f: Directory nonexistent
+#6
+{prog}: 1: y: bad
+#7
+#8
+{prog}: 2: Syntax error: Missing '}'
+#9
+{prog}: 3: Syntax error: Missing '}'
+#10
+{prog}: 1: Bad substitution
+#11
+{prog}: 3: Syntax error: Missing '}'
+#12
+{prog}: 3: Syntax error: Missing '}'
+#13
+{prog}: 2: Syntax error: Unterminated quoted string
+#14
+{prog}: 2: Syntax error: Missing '}'
+#15
+{prog}: 2: Syntax error: Missing '}'
+#16
+{prog}: 2: Syntax error: Missing '}'
+#17
+{prog}: 3: Syntax error: Missing '}'
+#18
+{prog}: 3: Syntax error: Unterminated quoted string
+#19
+{prog}: 3: Syntax error: Missing '}'
+#20
+{prog}: 2: Syntax error: Missing '}'
+#21
+{prog}: 2: Syntax error: Unterminated quoted string
+#22
+{prog}: 1: Syntax error: Unterminated quoted string
+#23
+{prog}: 2: Syntax error: Unterminated quoted string
+#24
+{prog}: 2: Syntax error: Unterminated quoted string
+#25
+{prog}: 1: Bad substitution
+#26
+{prog}: 1: Bad substitution
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#27
+{prog}: 1: Bad substitution
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#28
+{prog}: 1: Syntax error: Unterminated quoted string
+#29
+{prog}: 1: Syntax error: Unterminated quoted string
+#30
+{prog}: 1: Syntax error: Unterminated quoted string
+#31
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#32
+{prog}: 1: x: no
+#33
+{prog}: 1: x: no
+#34
+{prog}: 1: x: no
+#35
+{prog}: 1: x: no
+#36
+{prog}: 1: x: no
+#37
+{prog}: 1: x: no
+#38
+{prog}: 1: Bad substitution
+#39
+{prog}: 1: x: no
+#40
+{prog}: 1: x: no
+#41
+{prog}: 1: x: no
+#42
+{prog}: 1: y: no
+#43
+#44
+{prog}: 1: Bad substitution
+#45
+{prog}: 1: Bad substitution

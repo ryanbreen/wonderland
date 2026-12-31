@@ -139,7 +139,7 @@ From the weakest to the strongest:
   Read a file of commands, read the first one of that name below the folders of runtimepath, or each one with !, read no more of this one, and list those that were read. WHERE is `start`, `opt`, `pack`, or `all`, for the folders of packages.
 
 - **`:sil[ent][!] COMMAND`**, **`:san[dbox] COMMAND`**, **`:norm[al][!] KEYS`**\
-  Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
+  Run a command that shows nothing, one that has the rules of the sandbox, and type keys. In the sandbox nothing can write a file, change a text, a window, or a mapping, or run a program. Channels, jobs, terminals, timers, pop-up windows, properties, signs, and registers are the error E48 there too, as is each function that acts on something other than the values it gets. `:let` of a register can still be used. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
 
 `<sfile>`, `<script>`, `<stack>`, `<slnum>`, and `<sflnum>` in `expand()` and in a command stand for the place that runs now, and `<SID>` in a mapping for the `s:` of its file.
 
@@ -250,13 +250,13 @@ chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filere
   Get the job and its exit status once the program ends, or the channel once nothing comes any more.
 
 - **`mode`**, **`in_mode`**, **`out_mode`**, **`err_mode`**\
-  What a message is: a line (nl), whatever comes (raw), a value (json or js), or a message of the Language Server Protocol (lsp). `ch_evalexpr()` sends a value and waits for the answer to it.
+  What a message is: a line (nl), whatever comes (raw), a value (json or js), or a message of the Language Server Protocol (lsp). `ch_evalexpr()` sends a value and waits for the answer to it. With json or js, the other side can also send the commands `ex`, `normal`, `expr`, `call`, and `redraw`: a program that was started here, a socket in a folder, or an address of this computer such as 127.0.0.1. From any other address they are refused, with an error that names the command and a line in the log.
 
 - **`in_io`**, **`out_io`**, **`err_io`**\
-  Where the input comes from and the output goes to: `pipe`, `null`, `file` with `in_name`, `out_name`, and `err_name`, `buffer` with those names or `in_buf`, `out_buf`, and `err_buf`, and for `err_io` also `out`. `in_top` and `in_bot` are the first line and the last one.
+  Where the input comes from and the output goes to: `pipe`, `null`, `file` with `in_name`, `out_name`, and `err_name`, `buffer` with those names or `in_buf`, `out_buf`, and `err_buf`, and for `err_io` also `out`. `in_top` and `in_bot` are the first line and the last one. A program gets its whole input, also when nothing of what it writes comes back.
 
 - **`timeout`**, **`waittime`**, **`drop`**, **`stoponexit`**, **`cwd`**, **`env`**, **`pty`**\
-  How long to wait for an answer or for a socket, whether a message without a function stays (never), the signal at the end of vi (term), the folder, more of the environment, and a terminal in place of pipes.
+  How long to wait for an answer or for a socket, whether a message without a function stays (never), the signal at the end of vi (term), the folder, more of the environment, and a terminal in place of the pipes for input and output. What `in_io`, `out_io`, and `err_io` send elsewhere goes there with pty too.
 
 Where `buftype` is `prompt`, the last line of a buffer is typed for a function: Enter gives its text to the one of `prompt_setcallback()`, and `Ctrl-C` calls that of `prompt_setinterrupt()`. The text before what is typed is that of `prompt_setprompt()`, or "% ". Only that line can be changed by typing.
 
@@ -354,7 +354,7 @@ browse, browsedir, `cscope_connection`, echoraw, foreground, getcellpixels, getf
 - The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for other programs that command vi: `remote_` and server2client; balloons, sounds, and tests of Vim itself: `balloon_`, `sound_`, and `test_`; other languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, and libcallnr; and bindtextdomain, debugbreak, lispindent, and `menu_info`.
 - `popup_findinfo()`, `popup_findpreview()`, and `popup_findecho()` always give 0, because no message and no preview is shown in a pop-up window.
 - The changes that a listener hears of are the steps that vi took, which can be fewer or more than Vim's. After more than 200 of them it hears of one that has all. A lambda has no entry of its own in `getstacktrace()`. `swapinfo()` reads the copies of vi, and gives `vi` as their version.
-- A channel keeps at most 64 MiB that nobody read, and whoever writes more has to wait. A value that is not whole is dropped when nothing more of it comes for a second. At most 1000 programs run at once. A file of `out_name` is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of `ch_logfile()` have words of their own.
+- A channel keeps at most 64 MiB and 65,536 values that nobody read, also while `ch_evalexpr()` waits for its answer, and whoever writes more has to wait. A value that is not whole is dropped when nothing more of it comes for a second. At most 1000 programs run at once. A file of `out_name` is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of `ch_logfile()` have words of their own.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
 - The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString, and besides them those of rules of your own. `synconcealed()` has the number 0 where nothing is concealed. `hlID()` and `synID()` give other numbers than Vim's.
 - The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.
@@ -369,6 +369,7 @@ browse, browsedir, `cscope_connection`, echoraw, foreground, getcellpixels, getf
 - b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 - Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and after a mistake in a class or a function vi says the first one and no more. `typename()` of a function of the older language says only that it is one.
 - An expression in the status line can only read.
+- The sandbox refuses more functions than in Vim, among them `setreg()`, `matchadd()`, and `win_gotoid()`. Without a part to read from, the channel of a job stays open as long as the program runs, and in Vim it is closed at once.
 - When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.
 
 ## Related

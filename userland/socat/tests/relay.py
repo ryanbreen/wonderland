@@ -1,5 +1,6 @@
 """Drive only private, pre-bound sockets and a newly allocated PTY."""
 
+import contextlib
 import itertools
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 
@@ -470,6 +472,225 @@ class Relay(unittest.TestCase):
                     for file in (proc.stdin, proc.stdout, proc.stderr):
                         file.close()
 
+    @unittest.skipUnless(sys.platform == "linux", "message queues are Linux's")
+    def test_message_queues(self):
+        name = f"/socat-test-{os.getpid()}"
+        # What is left goes with the last transfer.
+        self.addCleanup(run, "-u", f"POSIXMQ-RECV:{name},o-nonblock,unlink-close", "-")
+
+        def send(text, options=""):
+            self.assertEqual(run("-u", "-", f"POSIXMQ-SEND:{name}{options}", data=text), (0, b"", []))
+
+        def read(kind, options=""):
+            return run("-u", "-T0.3", f"POSIXMQ-{kind}:{name}{options}", "-")
+
+        for text, options in ((b"low ", ""), (b"high ", ",mq-prio=9"), (b"middle ", ",mq-prio=3")):
+            send(text, options)
+        self.assertEqual(read("RECV"), (0, b"high ", []))
+        self.assertEqual(read("READ"), (0, b"middle low ", []))
+        send(b"old")
+        send(b"new", ",mq-flush")
+        self.assertEqual(read("READ"), (0, b"new", []))
+        self.assertEqual(run("-t0.3", "-", f"POSIXMQ:{name}", data=b"echo"), (0, b"echo", []))
+        # A block has to have room for the longest message.
+        send(b"longer than four")
+        code, out, lines = run("-u", "-b4", f"POSIXMQ-READ:{name}", "-")
+        self.assertEqual((code, out), (1, b""))
+        self.assertIn("Message too long", lines[0])
+        code, out, lines = run("-u", "-b4", f"POSIXMQ-RECV:{name}", "-")
+        self.assertEqual((code, out), (1, b""))
+        self.assertIn("Message too long", lines[0])
+        self.assertEqual(read("READ")[1], b"longer than four")
+        for kind in ("READ", "RECV"):
+            send(b"longer than four")
+            code, out, lines = read(kind, ",readbytes=6")
+            self.assertEqual((code, out), (0, b"longer"))
+            self.assertIn("the rest of that is lost", lines[0])
+        # The end has to wait for room as the data does, unless -T says for how long.
+        data = os.urandom(81920)
+        with tempfile.NamedTemporaryFile(dir=".") as file:
+            file.write(data)
+            file.flush()
+            args = ["-u", f"OPEN:{file.name}", f"POSIXMQ-SEND:{name},shut-null"]
+            self.assertEqual(run("-T0.5", *args), (0, b"", []))
+            self.assertEqual(run("-u", "-T0.3", f"POSIXMQ-READ:{name}", "-"), (0, data, []))
+            proc = self.server(*args)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.5)
+            self.assertEqual(run("-u", f"POSIXMQ-READ:{name}", "-"), (0, data, []))
+            self.assertEqual(proc.wait(timeout=5), 0)
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            proc = self.server("-u", f"POSIXMQ-RECV:{name},fork", f"SYSTEM:read a; >{work}/$a")
+            for text in (b"one", b"two"):
+                send(text)
+            limit = time.monotonic() + 5
+            while sorted(os.listdir(work)) != ["one", "two"] and time.monotonic() < limit:
+                time.sleep(0.02)
+            self.assertEqual(sorted(os.listdir(work)), ["one", "two"])
+            self.assertIsNone(proc.poll())
+        self.assertEqual(read("READ", ",unlink-close"), (0, b"", []))
+        code, _, lines = read("READ", ",o-creat=0")
+        self.assertEqual(code, 1)
+        self.assertIn("No such file or directory", lines[0])
+
+    def test_dtls_on_a_bad_path(self):
+        """Both ends, with one datagram of each way lost, and every other one there twice."""
+        port = free_port(socket.SOCK_DGRAM)
+        self.server(
+            f"OPENSSL-DTLS-SERVER:{port},bind={HOST},fork,cert={KEYS}/one.pem,key={KEYS}/one.key"
+            f",cafile={KEYS}/two.pem",
+            "SYSTEM:echo $SOCAT_OPENSSL_X509_SUBJECT; cat",
+        )
+        near = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        far = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(near.close)
+        self.addCleanup(far.close)
+        near.bind((HOST, 0))
+        far.connect((HOST, port))
+        proc = subprocess.Popen(
+            [SOCAT, "-t2", "-", f"OPENSSL-DTLS-CLIENT:{HOST}:{near.getsockname()[1]},cn=one.test"
+             f",cafile={KEYS}/one.pem,cert={KEYS}/two.pem,key={KEYS}/two.key"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(proc.communicate)
+        proc.stdin.write(b"hello")
+        proc.stdin.flush()
+        peer, seen, got = None, {near: 0, far: 0}, b""
+        wanted = b"CN = *.two.test\nhello"
+        limit = time.monotonic() + 15
+        # The path stays until the client has said the end, and the server has heard it.
+        while proc.poll() is None and time.monotonic() < limit:
+            for source in select.select([near, far, proc.stdout], [], [], 0.1)[0]:
+                if source is proc.stdout:
+                    got += os.read(proc.stdout.fileno(), 99)
+                    if got == wanted and not proc.stdin.closed:
+                        proc.stdin.close()
+                    continue
+                try:
+                    data, sender = source.recvfrom(65536)
+                except ConnectionRefusedError:
+                    # The server does not listen yet, and the client asks again.
+                    seen[near] = 0
+                    continue
+                peer = sender if source is near else peer
+                seen[source] += 1
+                # The second end can come when the server has ended already.
+                with contextlib.suppress(ConnectionRefusedError):
+                    for _ in range(0 if seen[source] == 3 else 2):
+                        far.send(data) if source is near else near.sendto(data, peer)
+        proc.kill()
+        proc.stdin = None
+        self.assertEqual((got, proc.communicate()[1]), (wanted, b""))
+        self.assertGreater(min(seen.values()), 3)
+
+    def path(self, options):
+        """The addresses of two ends with DTLS, and the two sockets of the path between them."""
+        port = free_port(socket.SOCK_DGRAM)
+        near, far = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+        self.addCleanup(near.close)
+        self.addCleanup(far.close)
+        near.bind((HOST, 0))
+        far.connect((HOST, port))
+        return (
+            f"OPENSSL-DTLS-SERVER:{port},bind={HOST},verify=0,cert={KEYS}/one.pem,key={KEYS}/one.key"
+            + options,
+            f"OPENSSL-DTLS-CLIENT:{HOST}:{near.getsockname()[1]},verify=0",
+            near,
+            far,
+        )
+
+    def test_dtls_one_way(self):
+        # What ends the greeting gets lost once, and so does the end of the data. The side that has
+        # the file does not read, and has to give both again.
+        file = KEYS / "one.pem"
+        for serves in (True, False):
+            with self.subTest(serves=serves):
+                server, client, near, far = self.path("")
+                procs = []
+                for args in (
+                    [f"OPEN:{file}", server] if serves else [server, "-"],
+                    [client, "-"] if serves else [f"OPEN:{file}", client],
+                ):
+                    procs.append(subprocess.Popen(
+                        [SOCAT, "-u", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                    ))
+                    self.addCleanup(procs[-1].communicate)
+                    self.addCleanup(procs[-1].kill)
+                    time.sleep(0.3)
+                peer, lost, limit = None, set(), time.monotonic() + 10
+                while any(proc.poll() is None for proc in procs) and time.monotonic() < limit:
+                    for source in select.select([near, far], [], [], 0.05)[0]:
+                        try:
+                            data, sender = source.recvfrom(65536)
+                            peer = sender if source is near else peer
+                            # A change of keys, and an alert.
+                            if (source is far) == serves and data[0] in {20, 21} - lost:
+                                lost.add(data[0])
+                            elif source is near:
+                                far.send(data)
+                            else:
+                                near.sendto(data, peer)
+                        except ConnectionRefusedError:
+                            pass
+                self.assertEqual([proc.poll() for proc in procs], [0, 0])
+                self.assertEqual(lost, {20, 21} if serves else {21})
+                self.assertEqual(procs[serves].stdout.read(), file.read_bytes())
+
+    def test_dtls_with_a_slow_reader(self):
+        # The other side says its end and is gone before all of its data has been read here, where
+        # this side still says its own end again.
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            file = Path(work) / "data"
+            file.write_bytes(os.urandom(150_000))
+            server, client, near, far = self.path("")
+            far.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1_000_000)
+            self.server("-t5", server, f"SYSTEM:cat >/dev/null; cat {file}")
+            time.sleep(0.3)
+            proc = subprocess.Popen(
+                [SOCAT, "-t5", "-", client + ",rcvbuf=1000000"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            self.addCleanup(proc.communicate)
+            self.addCleanup(proc.kill)
+            peer, has_ended, limit = None, False, time.monotonic() + 5
+            while not has_ended and time.monotonic() < limit:
+                for source in select.select([near, far], [], [], 0.05)[0]:
+                    data, sender = source.recvfrom(65536)
+                    if source is near:
+                        peer = sender
+                        far.send(data)
+                    else:
+                        near.sendto(data, peer)
+                        # An alert.
+                        has_ended = data[0] == 21
+            near.close()
+            got = b""
+            while part := os.read(proc.stdout.fileno(), 4000):
+                got += part
+                time.sleep(0.01)
+            self.assertEqual((proc.wait(timeout=5), proc.stderr.read()), (0, b""))
+            self.assertEqual(len(got), 150_000)
+            self.assertEqual(got, file.read_bytes())
+
+    def test_a_greeting_that_stops(self):
+        server, client, near, far = self.path(",rcvtimeo=1")
+        proc = self.server("-u", server, "-")
+        time.sleep(0.3)
+        self.server("-u", client, "-")
+        near.settimeout(5)
+        far.settimeout(5)
+        data, peer = near.recvfrom(65536)
+        far.send(data)
+        near.sendto(far.recv(65536), peer)
+        # The cookie is there, and the last ten bytes never come (RFC 6347, sections 4.1 and 4.2.2).
+        data, _ = near.recvfrom(65536)
+        size, piece = (int.from_bytes(data[a:b], "big") - 10 for a, b in ((11, 13), (22, 25)))
+        far.send(data[:11] + size.to_bytes(2, "big") + data[13:22] + piece.to_bytes(3, "big")
+                 + data[25:-10])
+        self.assertIsNone(proc.poll())
+        self.assertIn(b"SSL_accept(): nobody answers", proc.communicate(timeout=5)[1])
+        self.assertEqual(proc.returncode, 1)
+
     def say(self, plain, tls, data, whole, stays=False):
         """Shake hands, and send with the last message of that DATA and, for a WHOLE one, the end.
         Then close this way of the connection, unless it STAYS."""
@@ -687,6 +908,201 @@ class Relay(unittest.TestCase):
         subprocess.run(link, check=True)
         got = run("-u", "-T.1", "INTERFACE:wltest0,promisc=0,allmulti=0", "-")
         self.assertEqual((got[0], int(flags.read_text(), 16) & both), (0, both))
+
+    def test_lines_with_a_history(self):
+        script = (
+            'printf "name: "; read a; printf "Password: "; read b; echo "$a has $b"; '
+            'while printf "> "; read c; do echo "($c)"; done'
+        )
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            history = Path(work) / "history"
+            history.write_text("before\n")
+            (Path(work) / "program").write_text(script)
+            own, far = os.openpty()
+            self.addCleanup(os.close, own)
+            modes = termios.tcgetattr(far)
+            proc = subprocess.Popen(
+                [SOCAT, "-t2", f"READLINE,history={history},noecho=^Pass", f"EXEC:sh {work}/program"],
+                stdin=far, stdout=far, stderr=far,
+                env={**os.environ, "TERM": "xterm", "INPUTRC": "/dev/null"},
+            )
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            seen = b""
+
+            def until(wanted):
+                nonlocal seen
+                limit = time.monotonic() + 5
+                while wanted not in seen:
+                    if not select.select([own], [], [], max(0, limit - time.monotonic()))[0]:
+                        self.fail(f"no {wanted} in {seen}")
+                    seen += os.read(own, 999)
+                part, seen = seen.split(wanted, 1)
+                return part + wanted
+
+            until(b"name: ")
+            os.write(own, b"mf\x02\x7fo\r")
+            until(b"Password: ")
+            # Nobody sees it, and a key can still take a letter back.
+            os.write(own, b"secret\x7fT\r")
+            self.assertNotIn(b"secre", until(b"of has "))
+            until(b"secreT")
+            until(b"> ")
+            # What comes sooner was typed ahead.
+            time.sleep(0.2)
+            # The line before the last one, and more at its end.
+            os.write(own, b"\x1b[A\x1b[A and after\r")
+            until(b"(before and after)")
+            until(b"> ")
+            os.write(own, b"\x04")
+            # On macOS the modes change back only when the terminal has taken what was written.
+            limit = time.monotonic() + 5
+            while proc.poll() is None and time.monotonic() < limit:
+                if select.select([own], [], [], 0.05)[0]:
+                    os.read(own, 999)
+            self.assertEqual(proc.poll(), 0)
+            self.assertEqual(history.read_text(), "before\nof\nbefore and after\n")
+            self.assertEqual(termios.tcgetattr(far), modes)
+            os.close(far)
+
+    def test_a_secret_that_is_pasted_ahead(self):
+        script = (
+            'sleep 0.5; printf "name: "; read a; sleep 0.3; printf "Password: "; read b; sleep 0.1; '
+            'printf "$a has $b\\n> "; read c; echo "($c)"; printf "more: "; read d'
+        )
+        plain = b"of\rsecret\rlast\r"
+        marked = b"\x1b[200~of\nsecret\nlast\x1b[201~\r"
+        for paste, waits in ((plain, False), (plain, True), (marked, True)):
+            with self.subTest(paste=paste, waits=waits), tempfile.TemporaryDirectory(dir=".") as work:
+                history = Path(work) / "history"
+                (Path(work) / "program").write_text(script)
+                own, far = os.openpty()
+                self.addCleanup(os.close, own)
+                proc = subprocess.Popen(
+                    [SOCAT, f"READLINE,history={history},noecho=^Pass", f"EXEC:sh {work}/program"],
+                    stdin=far, stdout=far, stderr=far,
+                    env={**os.environ, "TERM": "xterm", "INPUTRC": "/dev/null"},
+                )
+                self.addCleanup(proc.wait)
+                self.addCleanup(proc.kill)
+                seen, kept, limit = b"", "", time.monotonic() + 8
+                if not waits:
+                    # The terminal must not show it itself.
+                    while termios.tcgetattr(far)[3] & termios.ECHO and time.monotonic() < limit:
+                        time.sleep(0.01)
+                    os.write(own, paste)
+                while b"more: " not in seen and time.monotonic() < limit:
+                    if select.select([own], [], [], 0.05)[0]:
+                        seen += os.read(own, 999)
+                    if waits and b"name: " in seen:
+                        os.write(own, paste)
+                        waits, kept = False, "of\n"
+                self.assertIn(b"of has secret", seen)
+                self.assertIn(b"(last)", seen)
+                self.assertNotIn(b"secret", seen.split(b"of has ")[0])
+                self.assertNotIn(b"last", seen.split(b"(last)")[0])
+                # Only the line at the prompt was not ahead of anything.
+                self.assertEqual(history.read_text() if history.exists() else "", kept)
+                os.close(far)
+
+    @contextlib.contextmanager
+    def typist(self, script, options="", kept="", init=""):
+        """Someone at a terminal, with the functions that type and that wait for some output. KEPT is
+        what the history has at the end."""
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            history = Path(work) / "history"
+            history.write_text("before\n")
+            (Path(work) / "program").write_text(script)
+            (Path(work) / "init").write_text(init)
+            own, far = os.openpty()
+            self.addCleanup(os.close, own)
+            proc = subprocess.Popen(
+                [SOCAT, f"READLINE,history={history},noecho=^Pass",
+                 f"EXEC:sh {work}/program{options}"],
+                stdin=far, stdout=far, stderr=far,
+                env={**os.environ, "TERM": "xterm", "INPUTRC": f"{work}/init"},
+            )
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            os.close(far)
+            seen = b""
+
+            def until(wanted):
+                nonlocal seen
+                limit = time.monotonic() + 8
+                at = 0
+                while (end := seen.find(wanted, max(0, at - len(wanted)))) < 0:
+                    if not select.select([own], [], [], max(0, limit - time.monotonic()))[0]:
+                        self.fail(f"no {wanted} in {seen[-999:]}")
+                    at = len(seen)
+                    seen += os.read(own, 9999)
+                part, seen = seen[:end], seen[end + len(wanted):]
+                return part
+
+            def write(text):
+                # What comes sooner was typed ahead.
+                time.sleep(0.2)
+                os.write(own, text)
+
+            yield write, until
+            self.assertEqual(history.read_text(), "before\n" + kept)
+
+    def test_a_secret_behind_an_echo(self):
+        script = 'printf "$ "; read a; sleep 1; printf "Password: "; read b; echo "($b)"; sleep 5'
+        with self.typist(script, ",pty", "ssh\n") as (write, until):
+            until(b"$ ")
+            write(b"ssh\rsecret\r")
+            # The other terminal shows both, as it knows of no secret yet, and nobody else does.
+            seen = until(b"(secret)")
+            self.assertEqual(seen.count(b"secret"), 1, seen)
+
+    def test_a_secret_whose_prompt_is_late(self):
+        script = (
+            'printf "name: "; read a; echo Checking...; sleep 2; printf "Password: "; read b; '
+            'echo "($b)"; sleep 5'
+        )
+        with self.typist(script, kept="of\n") as (write, until):
+            until(b"name: ")
+            write(b"of\rsecret\r")
+            self.assertNotIn(b"secret", until(b"(secret)"))
+        # Typed only after a while, a line shows, but only until the prompt is there.
+        with self.typist(script, kept="of\n") as (write, until):
+            until(b"name: ")
+            write(b"of\r")
+            until(b"Checking...")
+            write(b"sec")
+            until(b"sec")
+            self.assertIn(b"\x1b[J", until(b"Password: "))
+            write(b"ret\r")
+            self.assertNotIn(b"ret", until(b"(secret)"))
+
+    def test_typing_beside_a_talker(self):
+        for pause in ("sleep 0.05", ":"):
+            script = f'while {pause}; do echo log; done & read a; kill $!; echo "($a)"; sleep 5'
+            with self.subTest(pause=pause), self.typist(script) as (write, until):
+                until(b"log")
+                for key in (b"s", b"t", b"o", b"p"):
+                    write(key)
+                # It shows, and as it answers no prompt, no history gets it.
+                until(b"stop")
+                write(b"\r")
+                until(b"(stop)")
+
+    def test_a_full_history(self):
+        script = (
+            'printf "> "; read a; echo "($a)"; read b; echo "($b)"; printf "> "; read c; '
+            'echo "($c)"; sleep 5'
+        )
+        init = "set history-size 1\n"
+        with self.typist(script, kept="one\ntwo\n", init=init) as (write, until):
+            until(b"> ")
+            write(b"one\r")
+            until(b"(one)")
+            write(b"blind\r")
+            until(b"(blind)")
+            until(b"> ")
+            write(b"\x1b[Atwo\r")
+            until(b"(two)")
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

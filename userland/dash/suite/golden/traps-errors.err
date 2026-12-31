@@ -1,0 +1,11 @@
+#1
+../script: 3: y: parameter not set
+#2
+../script: 1: x: is read only
+#3
+#4
+../script: 1: cannot open /nosuch: No such file
+#5
+../script: 1: Syntax error: end of file unexpected (expecting "then")
+#6
+#7

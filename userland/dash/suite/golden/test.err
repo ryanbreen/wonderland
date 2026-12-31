@@ -1,0 +1,37 @@
+#1
+{prog}: 1: test: Illegal number: x
+{prog}: 1: test: a: unexpected operator
+{prog}: 1: test: a: unexpected operator
+#2
+{prog}: 1: [: missing ]
+{prog}: 1: [: Illegal number: x
+#3
+{prog}: 1: [: a: unexpected operator
+{prog}: 1: [: -v: unexpected operator
+{prog}: 1: [: -o: unexpected operator
+{prog}: 1: [: -Q: unexpected operator
+#4
+{prog}: 1: [: Illegal number: 99999999999999999999
+{prog}: 1: [: Illegal number: +
+{prog}: 1: [: Illegal number: 
+#5
+{prog}: 1: [: a: unexpected operator
+{prog}: 1: [: -a: unexpected operator
+{prog}: 1: [: closing paren expected
+#6
+#7
+#8
+{prog}: 1: [: missing ]
+{prog}: 1: [: missing ]
+{prog}: 1: [: missing ]
+{prog}: 1: [: closing paren expected
+{prog}: 1: [: -eq: argument expected
+{prog}: 1: [: Illegal number: a
+{prog}: 1: [: a: unexpected operator
+{prog}: 1: [: -N: unexpected operator
+{prog}: 1: [: -v: unexpected operator
+#9
+{prog}: 1: test: Illegal number: 5abc
+{prog}: 1: test: Illegal number: 99999999999999999999
+{prog}: 1: test: Illegal number: 
+{prog}: 1: test: Illegal number: 0x5
