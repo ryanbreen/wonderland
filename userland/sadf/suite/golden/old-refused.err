@@ -1,0 +1,5 @@
+Invalid system activity file: eleven
+The form 0x2173 of sysstat 11.6.1 is not that of now.
+This makes a file that can be read:
+
+    sadf -c eleven > eleven.new

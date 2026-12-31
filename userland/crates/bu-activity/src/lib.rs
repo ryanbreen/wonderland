@@ -21,9 +21,13 @@ mod disk;
 mod export;
 mod history;
 mod look;
+mod old;
+mod picture;
+mod raw;
 mod report;
 mod sar;
 mod source;
+mod store;
 mod sysstat;
 mod task;
 #[cfg(test)]
@@ -270,7 +274,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
  "sadc"=>"[-DFfL] [-C TEXT] [-S DISK|INT|IPV6|POWER|SNMP|XDISK|ALL|XALL] [INTERVAL [COUNT]] [FILE]\nCollect activity in binary records. A dash selects the daily file.",
  "sa1"=>"[--boot|--rotate [iso]|--sleep [TEXT]] [SADC OPTIONS] [INTERVAL [COUNT]]\nAdd samples or a marker to the daily log. sysstat(5) has the settings.",
  "sa2"=>"[-DAYS] [REPORT OPTIONS]\nWrite the report of the day before, and compress and remove old files. sysstat(5) has the settings.",
- "sadf"=>"[-d|-j|-J|-p|-x] [-ChHTtU] [-P LIST|ALL] [-s [TIME]] [-e [TIME]] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [INTERVAL [COUNT]] [FILE|-DAYS] [-- REPORT OPTIONS]\nExport stored activity as delimited text, JSON, or XML.",
+ "sadf"=>"[-c|-d|-g|-j|-J|-p|-r|-x] [-ChHTtU] [-O WORD,...] [-P LIST|ALL] [-s [TIME]] [-e [TIME]] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [INTERVAL [COUNT]] [FILE|-DAYS] [-- REPORT OPTIONS]\nExport stored activity as delimited text, JSON, XML, raw counters, or SVG pictures. sadf(1) lists the words of -O.",
  _=>"[-ABbCDdHhprStuvWwxyz] [-F [MOUNT]] [-I [SUM|ALL]] [-j TYPE] [-m KEYWORD,...|ALL] [-n KEYWORD,...|ALL] [-P LIST|ALL] [-q [KEYWORD,...|ALL]] [-r [ALL]] [-u [ALL]] [--dec=0|1|2] [--human] [--pretty] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [-o [FILE]|-f [FILE]|-DAYS] [-s [TIME]] [-e [TIME]] [-i SECONDS] [INTERVAL [COUNT]]\nRead saved records or sample live counters. sar(1) lists the keywords."
  };
         bu_sys::println!("Usage: {name} {usage}");
@@ -292,10 +296,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
     match result {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
-            if let Some(f) = e
-                .get_ref()
-                .and_then(|v| v.downcast_ref::<history::FileError>())
-            {
+            if let Some(f) = history::FileError::of(&e) {
                 return f.print();
             }
             bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));

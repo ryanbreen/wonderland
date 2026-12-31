@@ -1,0 +1,8 @@
+is1: {SGR0}{RSR}{ISO US G0}{ISO DEC G1}{SC}{RC}{DECPNM}{DECPAM}{DECANSI}
+is2: {RIS}{DECSTR}{S7C1T}{ED2}{LL}{bel}{cr}{cub1}{RSR}\sx\\\0\E[99z
+rs1: {SGR:DOUBLEUNDER;FRAKTUR;99}{clear}$<50>
+rs2: {SGR:+BOLD;+REVERSE}{LL}{RSR}
+smcup: {clear}\E[H
+rmcup: {SGR:NORMAL;+BOLD;+UNDERLINE;38}\E[;m{SGR:+DELETED;MAIN-FONT;ALT-FONT-1;-DIM;-DELETED}
+smkx: {rmkx}
+rmkx: {smkx}

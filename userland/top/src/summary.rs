@@ -7,6 +7,7 @@ use super::{
     window::{Style, HEAD, SUMMARY},
     Options,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Between two things on one line, each of which ends with a space: a mark and a space.
 const GAP: usize = 2;
@@ -219,8 +220,20 @@ impl Painter<'_> {
 impl Frame {
     fn processors(&self, o: &Options) -> Vec<Processor> {
         let name = |i: usize| String::from_utf8_lossy(&self.cpus[i].0[3..]).into_owned();
-        if !o.cores || self.cpus.len() < 2 {
-            return vec![Processor::new('u', "(s)", self.cpus[0].1)];
+        let summary = || Processor::new('u', "(s)", self.cpus[0].1);
+        if self.cpus.len() < 2 {
+            return vec![summary()];
+        }
+        let nodes = if o.nodes {
+            self.source.proc.memory_nodes()
+        } else {
+            BTreeMap::new()
+        };
+        if !nodes.is_empty() {
+            return self.nodes(o, &nodes, summary());
+        }
+        if !o.cores {
+            return vec![summary()];
         }
         let all = 1..self.cpus.len();
         if o.combine > 1 {
@@ -251,6 +264,34 @@ impl Frame {
             Some(Processor::new(kind, &name(i), self.cpus[i].1))
         })
         .collect()
+    }
+    /// Each memory node, or one node and its processors.
+    fn nodes(
+        &self,
+        o: &Options,
+        nodes: &BTreeMap<usize, BTreeSet<usize>>,
+        summary: Processor,
+    ) -> Vec<Processor> {
+        let of = |cpus: &BTreeSet<usize>| {
+            let mut found = Vec::new();
+            for (name, time) in &self.cpus[1..] {
+                if number(&name[3..]).is_some_and(|id: usize| cpus.contains(&id)) {
+                    found.push((String::from_utf8_lossy(&name[3..]).into_owned(), *time));
+                }
+            }
+            found
+        };
+        let total = |node: &usize, cpus: &[(String, Cpu)]| Processor {
+            label: format!("%Node{node:<2}:"),
+            time: std::array::from_fn(|i| cpus.iter().map(|(_, time)| time[i]).sum()),
+        };
+        if let Some((node, cpus)) = o.node.and_then(|n| nodes.get_key_value(&n)) {
+            let cpus = of(cpus);
+            let each = cpus.iter().map(|(id, time)| Processor::new('u', id, *time));
+            return std::iter::once(total(node, &cpus)).chain(each).collect();
+        }
+        let each = nodes.iter().map(|(node, cpus)| total(node, &of(cpus)));
+        std::iter::once(summary).chain(each).collect()
     }
     /// The processors of cores that have more than one, if some have and some do not.
     fn kinds(&self, o: &Options) -> Option<Vec<usize>> {

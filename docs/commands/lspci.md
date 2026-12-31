@@ -4,14 +4,14 @@
 
 List PCI functions, their drivers, and their registers.
 
-Compared with **pciutils 3.13.0**, the version in Debian 13, in 75 of its [80 test cases](../../userland/lspci/suite).
+Compared with **pciutils 3.13.0**, the version in Debian 13, in 84 of its [95 test cases](../../userland/lspci/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -45,6 +45,12 @@ Save all that a machine says, and read it later, also somewhere else.
 lspci -xxxx > machine.txt; lspci -F machine.txt -v
 ```
 
+Look up what the list does not name yet.
+
+```sh
+lspci -q
+```
+
 ## Usage
 
 ```
@@ -53,7 +59,7 @@ lspci [OPTION]...
 
 Report PCI functions in address order, one to a line: the address, the class, the vendor, the device, and the revision.
 
-Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/hwdata/pci.ids`. Wonderland does not include one. What the list does not name, or everything when there is no list, is shown by its numeric code.
+Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/hwdata/pci.ids`, each of which may be compressed with gzip. Wonderland does not include one. What the list does not name, or everything when there is no list, is shown by its numeric code, unless an earlier run with `-q` kept its name.
 
 ## Options
 
@@ -106,6 +112,9 @@ Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/
 - **`-t`**\
   Draw the buses, bridges, and functions as a tree. With `-v`, functions are named.
 
+- **`-M`**\
+  Map the buses. Each function is listed as it is found, and each bridge with the buses that it leads to. A summary then says for every bus which bridge leads there and where its own bridges lead. A bridge that claims a bus that another one leads to already is marked `overlap bug`, and one that reaches outside the buses of the bridge above it `crossing bug`. `-s` and `-d` choose what is listed.
+
 ### Which functions
 
 - **`-s [[[DOMAIN]:]BUS:][SLOT][.FUNCTION]`**\
@@ -121,8 +130,34 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
 - **`-i FILE`**\
   Read names from FILE instead of the system's list. A FILE that cannot be read names nothing.
 
+- **`-q`**\
+  Ask over the network for the names that the list does not have. The keepers of the list answer such questions through DNS, below pci.id.ucw.cz, so they and the name servers on the way learn the codes of those devices, and nothing else. What they answer is kept in a file, which later runs read also without `-q`.
+
+- **`-qq`**\
+  The same, but ask anew also for the names that were kept. Those are forgotten, also where no new answer comes.
+
+- **`-Q`**\
+  Ask also for the names that the list has, and prefer the answers.
+
+- **`-p FILE`**\
+  Read which modules could drive a function from FILE, a table of older kernels called modules.pcimap, instead of the kernel's list.
+
 - **`-F FILE`**\
   List the functions in FILE, which holds what lspci `-x`, `-xxx`, or `-xxxx` printed, perhaps on another machine.
+
+- **`-A WAY`**\
+  Choose how to read the functions: `linux-sysfs`, the kernel's files in `/sys/bus/pci`; `linux-proc`, those in `/proc/bus/pci`; or `dump`, a file that `-F` or `-O` dump.name= names. Without `-A`, the registers come from `/proc/bus/pci`, and the rest from `/sys/bus/pci`. `-A` help lists the ways.
+
+- **`-O NAME=VALUE`**\
+  Set a parameter: `dump.name` is the file to read, `net.domain` the domain to ask for names in, `net.cache_name` the file that keeps what was answered, and `proc.path` and `sysfs.path` the folders to read in place of `/proc/bus/pci` and `/sys/bus/pci`. `hwdb.disable` is accepted, and changes nothing, since names never come from the hardware database of udev. `-O` help lists the parameters and what they are now.
+
+- **`-G`**\
+  Say on standard error which files and folders are read.
+
+## Environment
+
+- **`XDG_CACHE_HOME`**\
+  The folder that has pci-ids, the file of the names that `-q` found. Without this, it is `~/.cache`.
 
 ## Exit status
 
@@ -130,15 +165,13 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
 
 ## Limits
 
-With `-vv`, only the first line of a PCI-X, HyperTransport, AGP, or Enhanced Allocation capability is shown, and not its registers. Extended capabilities that are only named, such as those for data link features and lane margins, are only named by the original too. Nothing is said when the kernel's list of modules is missing. A compressed list of names is not read.
+lspci reads the registers through the kernel alone, so it refuses the ways that go past it: `-H1`, `-H2`, and `-A` with intel-conf1, intel-conf2, mmio-conf1, mmio-conf1-ext, and ecam. `-M` maps the buses that the kernel lists. Nothing is said when the kernel's list of modules is missing.
 
-The options that ask for names over the network (`-q`, `-qq`, and `-Q`), read a module map (`-p`), scan the bus directly (`-M`, `-H1`, and `-H2`), or choose and trace the way that the bus is read (`-A`, `-O`, and `-G`) are not known.
-
-With `-b` or `-F`, the original also lists the upper half of a 64-bit memory region as a region of its own. This one does not.
+A 64-bit memory region is one region, also with `-b` and `-F`, where the original gives its upper half a line of its own.
 
 As the original does, lspci says 32-bit of each memory window behind a bridge that the kernel lists, also of one above 4 GiB. `-b` shows the width that the registers have.
 
-In the product data, bytes that are not UTF-8, and the control characters above 127, are shown by their numbers, such as \\xff, so that no device can send commands to a terminal. The original writes those as they are.
+In the product data, bytes that are not UTF-8, and the control characters above 127, are shown by their numbers, such as \\xff, so that no device can send commands to a terminal. In a name from the network, a control character is shown as a question mark.
 
 ## Where it works
 

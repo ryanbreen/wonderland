@@ -7,9 +7,15 @@ use tools::{message, path, print_compiled, tell_form, Options};
 const KINDS: [&str; 3] = ["booleans", "numbers", "strings"];
 
 pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    if o.has(b'F') {
+        return sources::compare(o, out);
+    }
     let mut names = o.files.clone();
     let source = o.has(b'e') || o.has(b'E');
-    let compare = !source && (b"cdn".iter().any(|f| o.has(*f)) || names.len() > 1 && !o.has(b'u'));
+    let explain = !source && o.has(b'i');
+    let compare = !source
+        && !explain
+        && (b"cdn".iter().any(|f| o.has(*f)) || names.len() > 1 && !o.has(b'u'));
     if names.is_empty() || names.len() == 1 && (compare || o.has(b'u')) {
         // A comparison is with the terminal of the user.
         names.push(
@@ -32,14 +38,7 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
             let place = dir.map_or("database".into(), |_| format!("file {}", from.display()));
             bu_sys::eprintln!("infocmp: reading entry {} from {place}", name.display());
         }
-        if !o.extended() {
-            e.named.clear();
-            e.caps.retain(|k, _| find(k).is_some());
-            e.cancel.retain(|k| find(k).is_some());
-        }
-        if let Some(Value::Text(map)) = e.caps.get_mut(b"acsc".as_slice()) {
-            *map = source::sorted_map(map);
-        }
+        known(&mut e, o);
         entries.push((e, from));
     }
     let (e, from) = &entries[0];
@@ -52,6 +51,9 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
         } else {
             Ok(())
         };
+    }
+    if explain {
+        return explain::explain(e, out);
     }
     if compare {
         if entries.len() > 2 && !b"cdn".iter().any(|f| o.has(*f)) {
@@ -69,14 +71,12 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
         let others = others.join(b", ".as_slice());
         out.write_all(&[b"comparing ", names[0].as_bytes(), b" to ", &others, b".\n"].concat())?;
         let others: Vec<_> = entries[1..].iter().map(|(b, _)| b).collect();
-        return differences(e, &others, o, out);
+        return differences(e, &others, o, false, out);
     }
-    if o.has(b'u') && o.dump != 0 {
-        let text = b"-Q prints a whole entry, and -u only what differs";
-        return Err(message(&[text], true, false));
-    }
-    let relative = o.has(b'u').then(|| by_others(&entries, &names[1..], o));
-    if verbose && relative.is_some() {
+    // A compiled entry is always whole: it names no other.
+    let part = o.has(b'u') && o.dump == 0;
+    let relative = part.then(|| by_others(&entries, &names[1..], o));
+    if verbose && o.has(b'u') {
         bu_sys::eprintln!("infocmp: dumping use entry");
     } else if verbose {
         bu_sys::eprintln!("infocmp: about to dump {}", names[0].display());
@@ -102,12 +102,25 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
             .sum();
         bu_sys::eprintln!("infocmp: length {}", length - 1);
     }
-    if !o.has(b'q') && relative.is_none() {
+    if !o.has(b'q') && !o.has(b'u') {
         out.write_all(b"#\tReconstructed via infocmp from file: ")?;
         path(out, from)?;
         writeln!(out)?;
     }
     out.write_all(&text)
+}
+
+/// Keep to the names that a table has, unless -x or -a asks for all, and put
+/// the characters for lines in their order.
+pub(super) fn known(e: &mut Entry, o: &Options) {
+    if !o.extended() {
+        e.named.clear();
+        e.caps.retain(|k, _| find(k).is_some());
+        e.cancel.retain(|k| find(k).is_some());
+    }
+    if let Some(Value::Text(map)) = e.caps.get_mut(b"acsc".as_slice()) {
+        *map = source::sorted_map(map);
+    }
 }
 
 fn load(name: &OsStr, dir: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
@@ -130,7 +143,7 @@ fn load(name: &OsStr, dir: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
 }
 
 /// The entry's capabilities that no table names, by kind and name.
-fn own(e: &Entry) -> impl Iterator<Item = (usize, &[u8])> {
+pub(super) fn own(e: &Entry) -> impl Iterator<Item = (usize, &[u8])> {
     let caps = e.caps.iter().map(|(k, v)| (v.kind(), k.as_slice()));
     let named = e
         .named
@@ -145,17 +158,27 @@ fn own(e: &Entry) -> impl Iterator<Item = (usize, &[u8])> {
     all.dedup();
     all.into_iter()
 }
-fn canceled(e: &Entry, name: &[u8]) -> bool {
+pub(super) fn canceled(e: &Entry, name: &[u8]) -> bool {
     e.cancel.iter().any(|c| c == name)
 }
 
 /// The capabilities that the first of the others has with another value (-d), that
-/// all have with one value (-c), or that none has (-n).
-fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -> io::Result<()> {
+/// all have with one value (-c), or that none has (-n). `source` is for
+/// descriptions in source form, which tell more: what they build on, and
+/// which flags they cancel.
+pub(super) fn differences(
+    a: &Entry,
+    others: &[&Entry],
+    o: &Options,
+    source: bool,
+    out: &mut dyn Write,
+) -> io::Result<()> {
     let b = others[0];
     let brief = o.has(b'q');
     let long = o.has(b'L') || o.has(b'C');
-    let order = if o.has(b'C') {
+    let order = if source {
+        b'i'
+    } else if o.has(b'C') {
         o.sort.unwrap_or(b'c')
     } else {
         o.order()
@@ -182,7 +205,7 @@ fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -
         let shown = |k: &&Name| {
             k.kind == kind
                 && match k.short {
-                    b"OTbs" | b"OTug" | b"OTi2" => o.extended() || long || order == b'l',
+                    b"OTbs" | b"OTug" | b"OTi2" => o.extended() || source || long || order == b'l',
                     b"meml" | b"memu" => o.extended(),
                     n => o.extended() || !n.starts_with(b"OT") && n != b"box1",
                 }
@@ -190,6 +213,7 @@ fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -
         let mut keys: Vec<(_, &[u8], &[u8])> = Vec::new();
         for k in catalog().iter().filter(shown) {
             let name = match () {
+                () if source => k.short,
                 () if o.has(b'C') => k.termcap(),
                 () if o.has(b'L') => k.long,
                 () => k.short,
@@ -220,12 +244,14 @@ fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -
                 Some(Value::Flag) => b"T".to_vec(),
                 Some(Value::Number(n)) => n.to_string().into_bytes(),
                 Some(Value::Text(t)) => [b"'", quoted(t).as_slice(), b"'"].concat(),
+                None if source && kind == 0 && canceled(e, key) => b"?".to_vec(),
                 None if kind == 0 => b"F".to_vec(),
                 None if brief && canceled(e, key) => b"@".to_vec(),
                 None if brief => b"-".to_vec(),
                 None => b"NULL".to_vec(),
             };
-            let equal = if brief { alike(b) } else { same(b) };
+            let exact = brief || source && kind == 0;
+            let equal = if exact { alike(b) } else { same(b) };
             let line = if o.has(b'c') {
                 if !others.iter().all(|e| alike(e)) || absent(a) && kind > 0 {
                     continue;
@@ -246,10 +272,24 @@ fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -
             };
             out.write_all(&[b"\t", line.as_slice(), b".\n"].concat())?;
         }
-        if kind == 2 && o.has(b'n') {
-            // Neither builds on another description.
-            out.write_all(b"\t!use.\n")?;
+        if kind != 2 {
+            continue;
         }
+        // Compiled descriptions build on no other.
+        let used = [a, b].map(sources::uses);
+        let names = |i: usize| match &used[i][..] {
+            [] => b"NULL".to_vec(),
+            names => names.join(&b' '),
+        };
+        let line = match used[0] == used[1] {
+            true if o.has(b'n') && used[0].is_empty() => b"!use".to_vec(),
+            true if o.has(b'c') && !used[0].is_empty() => [b"use: ", &names(0)[..]].concat(),
+            false if !o.has(b'n') && !o.has(b'c') => {
+                [b"use: ", &names(0)[..], b", ", &names(1)].concat()
+            }
+            _ => continue,
+        };
+        out.write_all(&[b"\t", line.as_slice(), b".\n"].concat())?;
     }
     Ok(())
 }

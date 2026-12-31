@@ -1,0 +1,4 @@
+pidfd_open({time}, 0) = 3
+pidfd_getfd(3, 99, 0) = -1 EINVAL (Invalid argument) (INJECTED)
+close(3) = 0
++++ exited with 0 +++

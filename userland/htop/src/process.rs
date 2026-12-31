@@ -1,7 +1,7 @@
 //! The processes and their threads, read again at each refresh. A process costs one record
 //! of it and the owner of its directory; everything else is read once, or only for a column
 //! that is on the screen.
-use crate::fields as f;
+use crate::{delays::Delays, fields as f};
 use bu_proc::Proc;
 use std::{collections::HashMap, path::Path, rc::Rc};
 
@@ -136,6 +136,46 @@ pub struct Extra {
     pub cwd: Option<String>,
     pub autogroup: Option<(i64, i64)>,
     pub graphics: Option<Graphics>,
+    /// Nanoseconds waited for a processor, for a disk, and for swap, and the percent of the
+    /// time since the last refresh that this was.
+    pub delays: Option<[u64; 3]>,
+    pub waited: Option<[f32; 3]>,
+    /// How long after the last refresh the counters of `io` and of `delays` were read, where a
+    /// column needed them in between.
+    late: [f64; 2],
+}
+/// When the counters of a process are read.
+#[derive(Clone, Copy)]
+enum When {
+    /// At a refresh, so many seconds after the last one.
+    Refresh(f64),
+    /// At a refresh from which on they are of another kind.
+    Switched,
+    /// So many seconds after a refresh, because of other columns.
+    Between(f64),
+}
+impl When {
+    /// The time that counters grew since they were read, or None where this is no measurement.
+    /// `late` is that of the counters, and `known` whether there are any.
+    fn since(self, late: &mut f64, known: bool) -> Option<f64> {
+        match self {
+            Self::Refresh(elapsed) => Some(elapsed - std::mem::take(late)),
+            Self::Switched => {
+                *late = 0.;
+                None
+            }
+            Self::Between(time) => {
+                if !known {
+                    *late = time;
+                }
+                None
+            }
+        }
+    }
+    /// Whether what is known stays, so that the next refresh measures from the last one.
+    fn keeps(self, known: bool) -> bool {
+        known && matches!(self, Self::Between(_))
+    }
 }
 /// Time on graphics processors.
 #[derive(Clone, Default, Debug)]
@@ -278,6 +318,7 @@ impl Needs {
     const FOLDER: u16 = 512;
     const AUTOGROUP: u16 = 1024;
     const GRAPHICS: u16 = 2048;
+    const DELAYS: u16 = 4096;
 
     /// The need of these columns, of hiding containers, and of the meter for graphics.
     pub fn of(columns: impl Iterator<Item = u16>, containers: bool, graphics: bool) -> Self {
@@ -299,6 +340,7 @@ impl Needs {
                     f::CWD => Self::FOLDER,
                     f::AUTOGROUP_ID | f::AUTOGROUP_NICE => Self::AUTOGROUP,
                     f::GPU_TIME | f::GPU_PERCENT => Self::GRAPHICS,
+                    f::PERCENT_CPU_DELAY..=f::PERCENT_SWAP_DELAY => Self::DELAYS,
                     _ => 0,
                 }
         }))
@@ -345,6 +387,7 @@ pub struct Table {
     /// nanoseconds, and that time in seconds.
     pub engines: Vec<(String, u64)>,
     pub span: f64,
+    delays: Delays,
 }
 
 impl Table {
@@ -437,7 +480,10 @@ impl Table {
     ) -> Option<usize> {
         // Counters of another kind tell nothing of the time since the last scan.
         let switched = self.switched && pid == tgid;
-        let elapsed = (!switched).then_some(self.span);
+        let when = match switched {
+            true => When::Switched,
+            false => When::Refresh(self.span),
+        };
         let stat = if place.contains('/') {
             proc.task_stat(tgid, pid)
         } else {
@@ -547,8 +593,11 @@ impl Table {
         let page = self.page;
         task.size = task.counter(23) / 1024;
         task.resident = task.number(24).max(0) as u64 * page;
+        if how.needs.has(Needs::DELAYS) {
+            task.delay(&mut self.delays, proc, when);
+        }
         if pid == tgid {
-            task.fill(proc, place, how.needs, elapsed, page);
+            task.fill(proc, place, how.needs, when, page);
             if how.needs.has(Needs::GRAPHICS) {
                 let mut now = Graphics::read(proc, pid);
                 let before = std::mem::take(&mut task.extra.graphics);
@@ -582,19 +631,23 @@ impl Table {
         (task.size, task.resident) = (size, resident);
         task.extra.memory = [0, memory[1], memory[2]];
         task.extra.graphics = graphics;
-        task.fill(proc, place, how.needs, elapsed, page);
+        task.fill(proc, place, how.needs, when, page);
         None
     }
 
-    /// Read what other columns need, between two refreshes.
-    pub fn complete(&mut self, proc: &Proc, needs: Needs) {
+    /// Read what other columns need, between two refreshes. `now` is as in `Scan`.
+    pub fn complete(&mut self, proc: &Proc, needs: Needs, now: f64) {
+        let when = When::Between(now - self.last);
         for task in self.tasks.values_mut().filter(|t| t.gone.is_none()) {
             let place = if task.is_thread() {
                 format!("{}/task/{}", task.tgid, task.pid)
             } else {
                 task.pid.to_string()
             };
-            task.fill(proc, &place, needs, None, self.page);
+            if needs.has(Needs::DELAYS) {
+                task.delay(&mut self.delays, proc, when);
+            }
+            task.fill(proc, &place, needs, when, self.page);
         }
     }
 }
@@ -670,10 +723,32 @@ fn after(text: &[u8], key: &str) -> Option<u64> {
 }
 
 impl Task {
-    /// Read what the columns need. `elapsed` is the time since the last refresh in seconds,
-    /// where this is one and the counters are those of that time.
-    fn fill(&mut self, proc: &Proc, place: &str, needs: Needs, elapsed: Option<f64>, page: u64) {
-        if elapsed.is_some() {
+    /// Ask how long it has waited. The counters are of the one thread, so that of a process has
+    /// those of its first.
+    fn delay(&mut self, delays: &mut Delays, proc: &Proc, when: When) {
+        let extra = &mut self.extra;
+        let before = extra.delays;
+        if when.keeps(before.is_some()) {
+            return;
+        }
+        let elapsed = when.since(&mut extra.late[1], before.is_some());
+        let known = !proc.native() && !is_saved(proc);
+        extra.delays = known.then(|| delays.of(self.pid)).flatten();
+        if let Some(elapsed) = elapsed {
+            extra.waited = extra.delays.map(|now| match before {
+                Some(old) if elapsed > 0. => std::array::from_fn(|n| {
+                    let waited = now[n].wrapping_sub(old[n]) as f64;
+                    (waited / 1e7 / elapsed).min(100.) as f32
+                }),
+                _ => [0.; 3],
+            });
+        }
+    }
+
+    /// Read what the columns need.
+    fn fill(&mut self, proc: &Proc, place: &str, needs: Needs, when: When, page: u64) {
+        let measured = matches!(when, When::Refresh(_));
+        if measured {
             // What nobody looks at now is no start to measure from later.
             if !needs.has(Needs::IO) {
                 (self.extra.io, self.extra.rates) = (None, None);
@@ -683,6 +758,9 @@ impl Task {
             }
             if !needs.has(Needs::GRAPHICS) {
                 self.extra.graphics = None;
+            }
+            if !needs.has(Needs::DELAYS) {
+                (self.extra.delays, self.extra.waited) = (None, None);
             }
         }
         if needs == Needs::default() {
@@ -703,7 +781,7 @@ impl Task {
                 (self.size, self.resident) = (all * page, resident * page);
             }
         }
-        if needs.has(Needs::IO) {
+        if needs.has(Needs::IO) && !when.keeps(extra.io.is_some()) {
             const KEYS: [&str; 7] = [
                 "rchar:",
                 "wchar:",
@@ -714,6 +792,7 @@ impl Task {
                 "cancelled_write_bytes:",
             ];
             let before = extra.io;
+            let elapsed = when.since(&mut extra.late[0], before.is_some());
             extra.io = file("io")
                 .filter(|raw| !raw.is_empty())
                 .map(|raw| KEYS.map(|key| after(&raw, key).unwrap_or(0)));
@@ -751,7 +830,7 @@ impl Task {
             let voluntary = count("voluntary_ctxt_switches:");
             let all = voluntary.map(|n| n + count("nonvoluntary_ctxt_switches:").unwrap_or(0));
             extra.switches = all.map(|now| match extra.switches {
-                Some((old, last)) if elapsed.is_none() => (old, last),
+                Some((old, last)) if !measured => (old, last),
                 Some((old, _)) => (now, now.saturating_sub(old)),
                 None => (now, 0),
             });
@@ -806,8 +885,8 @@ mod tests {
     /// A process 7 with a thread 8 in a made-up proc(5). Its time is that of both.
     struct World(std::path::PathBuf);
     impl World {
-        fn new() -> Self {
-            let name = format!("htop-table-{}", std::process::id());
+        fn new(name: &str) -> Self {
+            let name = format!("htop-{name}-{}", std::process::id());
             let world = Self(std::env::temp_dir().join(name));
             for id in [7, 8] {
                 std::fs::create_dir_all(world.0.join(format!("proc/7/task/{id}"))).unwrap();
@@ -845,7 +924,7 @@ mod tests {
 
     #[test]
     fn what_a_process_did_before_is_not_of_this_refresh() {
-        let world = World::new();
+        let world = World::new("table");
         let proc = Proc::new(&world.0);
         let mut table = Table::default();
         let mut now = 0.;
@@ -889,6 +968,41 @@ mod tests {
         let task = table.tasks.get_mut(&7).unwrap();
         task.set_nice(5);
         assert_eq!((task.number(18), task.number(19)), (25, 5));
+    }
+
+    #[test]
+    fn a_column_shown_between_two_refreshes_measures_the_right_time() {
+        let world = World::new("between");
+        world.write(0, 0);
+        let proc = Proc::new(&world.0);
+        let mut table = Table::default();
+        let mut refresh = |table: &mut Table, needs, now, bytes: u64| {
+            let text = format!("read_bytes: {bytes}\nwrite_bytes: 0\n");
+            std::fs::write(world.0.join("proc/7/io"), text).unwrap();
+            let how = Scan {
+                no_containers: false,
+                threads: false,
+                needs,
+                ticks: 100.,
+                limit: 400.,
+                now,
+                linger: None,
+                names: false,
+                libraries: false,
+            };
+            table.read(&proc, &how);
+            table.tasks[&7].extra.rates.map(|rates| rates[0])
+        };
+        let (none, io) = (Needs::default(), Needs(Needs::IO));
+        refresh(&mut table, none, 10., 0);
+        // The column comes at 13, and at 14 another one too: 200 bytes in two seconds, not in five.
+        table.complete(&proc, io, 13.);
+        table.complete(&proc, io, 14.);
+        assert_eq!(refresh(&mut table, io, 15., 200), Some(100.));
+        // Counters that are known stay those of the refresh.
+        std::fs::write(world.0.join("proc/7/io"), "read_bytes: 900\n").unwrap();
+        table.complete(&proc, io, 19.);
+        assert_eq!(refresh(&mut table, io, 20., 1200), Some(200.));
     }
 
     #[test]
