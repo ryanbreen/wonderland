@@ -225,6 +225,45 @@ def test_login():
     Path("/etc/default/locale").unlink()
 
 
+def test_the_end_of_a_line():
+    """A program can take no notice of the hang-up, and the line and the session are free all the same."""
+    for keys in (b"", b"sleep 43", b"trap '' HUP; sleep 43", b"exec nohup sleep 43"):
+        t = Terminal("/bin/login", "-f", "ua").expect(b"$ ").send(keys + b"\n")
+        time.sleep(0.5)
+        assert Path("/run/user/2001").is_dir() and records("/run/utmp")[-1][0] == 7
+        os.close(t.master)
+        assert t.child.wait(10) == 0, keys
+        assert not Path("/run/user/2001").exists() and records("/run/utmp")[-1][0] == 8, keys
+        os.close(t.hold), os.close(t.ended)
+
+
+def test_whose_terminal():
+    """One of another session goes over only with the right to take it, as in Debian. That of a shell
+    of root is afterwards as it was before."""
+    about = lambda name: (os.stat(name).st_uid, os.stat(name).st_gid, os.stat(name).st_mode)
+    for right in (True, False):
+        other = Terminal("sleep", "60")
+        before = about(other.slave)
+        argv = ["/bin/login", "-f", "ua"]
+        login = subprocess.Popen(argv if right else ["setpriv", "--bounding-set=-sys_admin", *argv], start_new_session=True,
+                                 stdin=other.hold, stdout=other.hold, stderr=other.hold)
+        other.expect(b"$ ").send(b"(echo has it > /dev/tty) 2> /dev/null; echo end-$?\n").expect(b"end-$?").expect(b"end-")
+        assert (b"\nhas it\r" in other.seen) == right, other.seen
+        assert (about(other.slave) == before) != right and os.stat(other.slave).st_uid == (2001 if right else 0)
+        other.send(b"exit\n")
+        assert login.wait(20) == 0
+        other.child.kill()
+        other.end()
+    put("/etc/login.defs", "FAIL_DELAY 0\n")
+    t = Terminal("/bin/login", "-f", "root").expect(b"# ")
+    before = about(t.slave), Path("/run/utmp").read_bytes()
+    t.send(b"/bin/login -f ua\n").expect(b"$ ")
+    assert os.stat(t.slave).st_uid == 2001 and records("/run/utmp")[-1][2] == "ua"
+    t.send(b"exit\n").expect(b"# ")
+    assert (about(t.slave), Path("/run/utmp").read_bytes()) == before
+    t.send(b"exit\n").end(0)
+
+
 def test_login_refusals():
     """Every refusal is recorded, and starts nothing. All look the same, but for
     the right password of an account that has expired."""
@@ -492,7 +531,7 @@ def test_limits_of_sessions():
     assert kept() == before
     # login looks at this one from outside, where the shell must not be left.
     put("/etc/security/limits.conf", "ua - chroot /srv\n")
-    assert b"failed to execute /bin/sh" in Terminal("/bin/login", "-f", "ua").end(127)
+    assert b"failed to execute /bin/sh" in Terminal("/bin/login", "-f", "ua").end(0)
     assert len(kept()[0]) > len(before[0])
     # Two logins on a terminal, and none for a third session of any kind.
     put("/etc/security/limits.conf", "ua - maxlogins 2\n")
@@ -868,7 +907,8 @@ def test_a_left_program_does_not_keep_the_line():
 def test_telnetd():
     """A client that goes ends the shell and its job, and login closes the session."""
     listener = socket.create_server(("127.0.0.1", 0))
-    for leaves in (False, True):
+    for command, leaves in ((b"exec sleep 47", False), (b"exec sleep 47", True), (b"exec nohup sleep 47", True),
+                            (b"trap '' HUP; sleep 46", True)):
         client = socket.create_connection(listener.getsockname())
         server, _ = listener.accept()
         daemon = subprocess.Popen([BINS / "telnetd"], stdin=server, stdout=server, stderr=server)
@@ -891,9 +931,11 @@ def test_telnetd():
         client.sendall(b"ps -o pid=,sid=,pgid= -p $$; echo $XDG_RUNTIME_DIR.\r\n")
         expect(b"$$; echo $XDG_RUNTIME_DIR.")
         expect(b"/run/user/2001.")
-        client.sendall(b"exec sleep 47\r\n")
-        expect(b"47")
-        time.sleep(0.5)
+        client.sendall(command + b"\r\n")
+        expect(command[-2:])
+        # What is not read before the close would reset the connection.
+        while select.select([client], [], [], 0.5)[0]:
+            client.recv(4096)
         assert Path("/run/user/2001").is_dir() and records("/run/utmp")[-1][0] == 7
         client.sendall(b"" if leaves else b"\x03")
         if leaves:

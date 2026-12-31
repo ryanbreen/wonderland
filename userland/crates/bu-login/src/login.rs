@@ -374,7 +374,7 @@ impl Login<'_> {
             // The rules let in somebody who is nobody here.
             self.refuse(&shown, false, "unknown-or-malformed-account");
             talk.release();
-            input.print(b"\nSession setup problem, abort.\n");
+            input.print(b"login: \nSession setup problem, abort.\n");
             return Ok(Ok(1));
         };
         // From here on every signal waits, so that none ends login in an open session.
@@ -462,6 +462,10 @@ impl Login<'_> {
         let last = (u64::from(account.uid) <= self.config.number("LASTLOG_UID_MAX", u64::MAX))
             .then(|| self.warn("lastlog", store.last_login(&self.origin, account.uid, name)))
             .flatten();
+        // In a shell of root the line is that shell's again afterwards. FreeBSD keeps the records itself.
+        let stdin = io::stdin();
+        let is_guest = !cfg!(target_os = "freebsd") && launch::leads_session().is_ok_and(|leads| !leads);
+        let above = is_guest.then(|| (store.rows(&self.origin), session::terminal_rights(stdin.as_fd())));
         let started = store.started(&self.origin, std::process::id(), name);
         self.warn("login records", started);
         let (group, mode) = self.terminal();
@@ -508,7 +512,7 @@ impl Login<'_> {
             // A module can name another one.
             env.entry(runtime::VARIABLE.into()).or_insert_with(|| folder.path().into());
         }
-        let kept = match Kept::new(opened.map(|(opened, ..)| opened as _), folder) {
+        let kept = match Kept::new(opened.map(|(opened, ..)| opened as _), folder, is_guest) {
             Ok(kept) => kept,
             Err(error) => return fail(bu_diag::file_error(&error)),
         };
@@ -544,6 +548,12 @@ impl Login<'_> {
         if kept.is_some() {
             // getty(8) or init(8) does it where login has not stayed.
             self.warn("login records", store.ended(&self.origin));
+            if let Some((rows, rights)) = above {
+                self.warn("login records", store.put_back(&rows));
+                if let Some(Err(why)) = rights.map(|rights| session::put_back(stdin.as_fd(), &rights)) {
+                    complain(NAME, &[why.as_bytes()]);
+                }
+            }
         }
         status
     }

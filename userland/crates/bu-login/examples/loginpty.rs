@@ -174,8 +174,12 @@ fn keys(login: &str, user: &str) -> Result<()> {
     check(gone(pid), "the shell is gone", pid)
 }
 
+/// A job that the shell ends with, as its number shows.
+const JOB: &str = "sh -c 'echo \"<\"job $$\">\"; exec sleep 42'";
+
 /// The hang-up, or a signal for login, ends the shell and what it runs, and login closes the session.
-fn end(login: &str, user: &str, signal: Option<i32>) -> Result<()> {
+/// Of a program that takes no notice of the hang-up, only the shell has to end.
+fn end(login: &str, user: &str, signal: Option<i32>, runs: &str) -> Result<()> {
     let mut s = Session::begin(login, user)?;
     let folder = s.run("echo $XDG_RUNTIME_DIR")?;
     let line = s.run("tty")?;
@@ -187,9 +191,14 @@ fn end(login: &str, user: &str, signal: Option<i32>) -> Result<()> {
     check(active()?, "the session is in utmp", ())?;
     check(folder.is_empty() || Path::new(&folder).is_dir(), "the folder of the session is there", &folder)?;
     let shell_id: i32 = s.run("echo $$")?.parse()?;
-    s.type_in("sh -c 'echo \"<\"job $$\">\"; exec sleep 42'\n")?;
-    s.wait("<job ")?;
-    let job: i32 = s.wait(">")?.parse()?;
+    s.type_in(&format!("{runs}\n"))?;
+    let job = if runs == JOB {
+        s.wait("<job ")?;
+        s.wait(">")?.parse()?
+    } else {
+        std::thread::sleep(Duration::from_secs(1));
+        shell_id
+    };
     match signal {
         Some(signal) => kill(s.login.id() as i32, signal)?,
         None => s.line = None,
@@ -218,9 +227,12 @@ fn main() -> ExitCode {
     } else {
         &[
             ("keys", &|| keys(login, user)),
-            ("hang-up", &|| end(login, user, None)),
-            ("SIGTERM", &|| end(login, user, Some(SIGTERM))),
-            ("SIGHUP", &|| end(login, user, Some(SIGHUP))),
+            ("hang-up", &|| end(login, user, None, JOB)),
+            ("hang-up at the prompt", &|| end(login, user, None, "")),
+            ("hang-up, and a shell that ignores it", &|| end(login, user, None, "trap '' HUP; sleep 42")),
+            ("hang-up, and nohup", &|| end(login, user, None, "exec nohup sleep 42")),
+            ("SIGTERM", &|| end(login, user, Some(SIGTERM), JOB)),
+            ("SIGHUP", &|| end(login, user, Some(SIGHUP), JOB)),
         ]
     };
     let mut wrong = 0;

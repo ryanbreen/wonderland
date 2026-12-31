@@ -15,7 +15,7 @@ agetty [OPTION]... LINE [BAUD[,BAUD]...] [TERM]
 agetty [OPTION]... BAUD[,BAUD]... LINE [TERM]
 ```
 
-agetty opens a terminal line, makes it the controlling terminal of a new session, also if a program that the last session left behind has it, and returns it to root (mode 0620, group tty). It then revokes the line from programs the last session left behind, prints the issue text, reads a login name, and runs login.
+agetty opens a terminal line, makes it the controlling terminal of a new session, also if a program that the last session left behind has it, and returns it to root (mode 0620, group tty). To take the line from another session it needs `CAP_SYS_ADMIN` on Linux, and without that it says so and ends. It then revokes the line from programs the last session left behind, prints the issue text, reads a login name, and runs login.
 
 Start it from init or another supervisor, once per line. It serves one login and ends with it. The supervisor starts it again.
 

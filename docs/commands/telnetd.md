@@ -21,7 +21,7 @@ An administrator can enable telnetd as a stream service in inetd.conf, running a
 
 Telnet carries passwords and session data in clear text. Use it only on a trusted network.
 
-The server starts `/bin/login` on a pseudoterminal with the peer address for the login records. Login checks the password and the account policy, records accepted and refused logins, and starts the user's shell. Telnetd records the logout when the session ends. When the client goes, the line hangs up. That ends the shell and its jobs, and login closes the session.
+The server starts `/bin/login` on a pseudoterminal with the peer address for the login records. Login checks the password and the account policy, records accepted and refused logins, and starts the user's shell. Telnetd records the logout when the session ends. When the client goes, the line hangs up. That ends the shell and its jobs, and login closes the session. A login that has not ended after 15 seconds gets SIGTERM, and SIGKILL after 15 more, so the line is always free again.
 
 ## Options
 
