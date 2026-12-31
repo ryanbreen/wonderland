@@ -126,6 +126,8 @@ pub(crate) enum Expr {
     Function(Rc<Def>),
     /// Fail if the value has another type. The number is that of an argument.
     Check(Box<Expr>, Rc<Type>, u8),
+    /// A list or a dictionary for a variable that says what its items are.
+    Marked(Box<Expr>, Rc<Type>),
     Truth(Box<Expr>),
     /// The text of an expression in a text, or for a key.
     Text(Box<Expr>),
@@ -145,7 +147,6 @@ pub(crate) enum Free {
     Never,
     /// If nothing else holds the list or the dictionary.
     Alone,
-    Always,
 }
 /// See `Free`.
 #[derive(Clone, Copy, Debug)]

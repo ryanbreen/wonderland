@@ -237,7 +237,7 @@ impl<'a> Compiler<'a> {
             Expr::Call(..) | Expr::CallNamed(..) | Expr::CallValue(..) => !self.loose(),
             Expr::Method(..) | Expr::NamedMethod(..) | Expr::Fixed(..) => !self.loose(),
             Expr::AnyMath(b'+', pair) => self.is_declared(&pair.0),
-            Expr::Check(of, ..) => self.is_declared(of),
+            Expr::Check(of, ..) | Expr::Marked(of, _) => self.is_declared(of),
             Expr::Builtin(name, _, given) => {
                 let same = matches!(
                     *name,
@@ -711,7 +711,7 @@ impl<'a> Compiler<'a> {
                 let row = compiler.row_of(compiler.at.row);
                 let value = compiler.expression()?;
                 let value = match &returns {
-                    Some(want) if !matches!(want, Type::Void) => compiler.wanted(value, want, 0)?,
+                    Some(want) if !matches!(want, Type::Void) => compiler.fitting(value, want, 0)?,
                     _ => {
                         if let Some(making) = compiler.makings.last_mut() {
                             making.found = making.found.common(&value.whole());

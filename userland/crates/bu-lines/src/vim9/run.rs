@@ -744,6 +744,11 @@ impl<'a> Machine<'a> {
                 let value = self.value(of)?;
                 self.checked(value, kind, *argument)?
             }
+            Expr::Marked(of, kind) => {
+                let value = self.value(of)?;
+                kind.mark(&value);
+                value
+            }
             Expr::Kept(of) => {
                 let value = self.value(of)?;
                 value.lock(true, 100)?;
@@ -2146,7 +2151,11 @@ impl Machine<'_> {
                 return Ok(());
             }
             Place::Key(dict, key) => {
-                self.accepts(&*dict, [&value])?;
+                // Measured: a function can put anything into a dictionary through a name that
+                // says nothing of its items, and what is known of them was asked before.
+                if self.own.loose {
+                    self.accepts(&*dict, [&value])?;
+                }
                 let mut items = dict.items.borrow_mut();
                 if let Some(item) = items.get_mut(&key) {
                     dict.allows(Change::Key(&key)).or_else(|error| {

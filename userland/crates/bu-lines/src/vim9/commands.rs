@@ -2,7 +2,7 @@
 use super::{
     code::{Expr, Goal, Part, Says, Step, Target, Try, What},
     compile::{dotted, returns, Compiler, Found, Home, Taken},
-    expressions::Typed,
+    expressions::{marked, Typed},
     scopes::{Entry, Hold},
     text::{is_blank, is_word, starts_word, word_length},
     types::{Fit, Type},
@@ -1446,7 +1446,8 @@ impl Compiler<'_> {
                     }
                     kind => kind,
                 };
-                (kind, value.code)
+                let code = marked(value.code, &kind);
+                (kind, code)
             }
         };
         self.no_alias(&kind)?;
@@ -2132,7 +2133,7 @@ impl Compiler<'_> {
                 self.fail("E1096: Returning a value in a function without a return type")
             }
             Some(kind) => {
-                let code = self.wanted(value, &kind, 0)?;
+                let code = self.fitting(value, &kind, 0)?;
                 Ok(What::Return(Some(code)))
             }
             None => {
@@ -2232,10 +2233,32 @@ impl Compiler<'_> {
     }
     fn lock(&mut self, on: bool) -> Result<What> {
         let word: &[u8] = if on { b"lockvar" } else { b"unlockvar" };
-        let locks = self.locks(on);
+        let locks = self.all_locks(on);
         locks.map_err(|error| self.editor.caught_error(error, word))
     }
-    fn locks(&mut self, on: bool) -> Result<What> {
+    fn all_locks(&mut self, on: bool) -> Result<What> {
+        let depth = self.locks();
+        let mut all = Vec::new();
+        loop {
+            let what = self.one_lock(on, depth)?;
+            all.push(Step { row: 0, what });
+            let more = self.rest().first().is_some_and(is_blank);
+            self.blanks();
+            if !more || self.name_length() == 0 {
+                break;
+            }
+        }
+        self.ends()?;
+        Ok(match all.pop() {
+            Some(last) if all.is_empty() => last.what,
+            last => {
+                all.extend(last);
+                What::Block(all)
+            }
+        })
+    }
+    /// How deep the values are locked.
+    fn locks(&mut self) -> usize {
         let count = word_length(self.rest());
         self.go(count);
         let mut depth = if self.reads(b"!") { 100 } else { 2 };
@@ -2250,6 +2273,9 @@ impl Compiler<'_> {
             self.go(digits);
             self.blanks();
         }
+        depth
+    }
+    fn one_lock(&mut self, on: bool, depth: usize) -> Result<What> {
         let count = self.name_length();
         let name = self.rest()[..count].to_vec();
         let alone = !matches!(self.rest().get(count), Some(b'[' | b'.'));
@@ -2281,11 +2307,9 @@ impl Compiler<'_> {
         if alone {
             // Whether :const or :final keeps it is known now, and a lock when this runs.
             let (goal, _) = self.named_goal(&name)?;
-            self.ends()?;
             return Ok(What::Lock(goal, on, depth, name));
         }
         let (goal, _) = self.goal()?;
-        self.ends()?;
         if let Target::Shared(_) = goal.target {
             // Measured: one of another script is no variable for this.
             return self.fail("E715: Dictionary required");
@@ -2509,7 +2533,7 @@ impl Compiler<'_> {
             // is made here: those are in the sandbox too.
             let boxed = self.loose()
                 && line[..count]
-                    .split(|b| is_blank(b) || *b == b':')
+                    .split(|b| !b.is_ascii_alphabetic())
                     .any(|word| word.len() > 2 && b"sandbox".starts_with(word));
             let before = self.boxed;
             self.boxed |= boxed;

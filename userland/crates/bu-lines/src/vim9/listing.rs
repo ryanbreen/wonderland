@@ -236,7 +236,7 @@ impl Writer<'_> {
             Expr::IsNull(_, one) | Expr::Not(one) | Expr::Minus(one) | Expr::Plus(one) => {
                 self.expression(one, deeper);
             }
-            Expr::Check(one, ..) | Expr::Truth(one) | Expr::Text(one) | Expr::Length(one) => {
+            Expr::Check(one, ..) | Expr::Marked(one, _) | Expr::Truth(one) | Expr::Text(one) | Expr::Length(one) => {
                 self.expression(one, deeper);
             }
             Expr::Something(one) | Expr::Kept(one) | Expr::Member(one, _) => {

@@ -897,13 +897,7 @@ impl Compiler<'_> {
             }
         }
         self.go(1);
-        let kind = if self.loose() {
-            None
-        } else {
-            Some(Rc::new(item.clone()))
-        };
-        let kind = kind.filter(|kind| !matches!(**kind, Type::Unknown));
-        Ok(Typed::new(Expr::List(items, kind), Type::list(item)))
+        Ok(Typed::new(Expr::List(items, None), Type::list(item)))
     }
     fn dictionary(&mut self) -> Result<Typed> {
         self.go(1);
@@ -978,13 +972,7 @@ impl Compiler<'_> {
             }
         }
         self.go(1);
-        let kind = if self.loose() {
-            None
-        } else {
-            Some(Rc::new(item.clone()))
-        };
-        let kind = kind.filter(|kind| !matches!(**kind, Type::Unknown));
-        Ok(Typed::new(Expr::Dict(items, kind), Type::dict(item)))
+        Ok(Typed::new(Expr::Dict(items, None), Type::dict(item)))
     }
 
     /// The constants that are words.
@@ -1388,9 +1376,8 @@ impl Compiler<'_> {
         };
         let mut codes: Vec<Expr> = given.into_iter().map(|one| one.code).collect();
         let mut found = builtins::found(known);
-        found.free = match (known, codes.first(), kinds.first()) {
-            ("map", Some(_), Some(Type::Any)) if !self.loose() => Free::Always,
-            ("map", Some(first), _) if !self.is_declared(first) => Free::Alone,
+        found.free = match (known, codes.first()) {
+            ("map", Some(first)) if !self.is_declared(first) => Free::Alone,
             _ => Free::Never,
         };
         let kind = match kind {
@@ -1418,7 +1405,6 @@ impl Compiler<'_> {
         Ok(Typed::number(i64::from(there)))
     }
 
-    /// Make a value fit where a type is wanted. The number is that of an argument, or 0.
     /// Fail for the name of a type where a value stays.
     pub(super) fn no_alias(&mut self, kind: &Type) -> Result<()> {
         let Type::Alias(alias) = kind else {
@@ -1432,7 +1418,14 @@ impl Compiler<'_> {
             "E1403: Type alias \"{name}\" cannot be used as a value"
         ))
     }
+    /// Make a value fit where a type is wanted. The number is that of an argument, or 0. A list
+    /// that comes there knows what its items are from then on.
     pub(super) fn wanted(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
+        let code = self.fitting(value, want, argument)?;
+        Ok(marked(code, want))
+    }
+    /// The same for what a function gives back, which can be anything where it goes.
+    pub(super) fn fitting(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
         let Typed { code, kind, truth } = value;
         if self.skips {
             return Ok(code);
@@ -1456,8 +1449,6 @@ impl Compiler<'_> {
         }
         match want.takes(&kind) {
             Fit::Yes => Ok(match (code, want) {
-                (Expr::List(items, _), Type::List(item)) => Expr::List(items, Some(item.clone())),
-                (Expr::Dict(items, _), Type::Dict(item)) => Expr::Dict(items, Some(item.clone())),
                 // Who gets it may not put other things in it.
                 (code @ Expr::Value(_), Type::List(_) | Type::Dict(_)) => return later(code),
                 (code, _) => code,
@@ -1469,6 +1460,28 @@ impl Compiler<'_> {
     }
 }
 
+/// The code of a value for a variable of a type. Measured: a list or a dictionary can take
+/// anything until it has been in a variable that says what its items are, or in such a list.
+pub(super) fn marked(code: Expr, kind: &Type) -> Expr {
+    match (code, kind) {
+        (code, Type::List(item) | Type::Dict(item)) if matches!(**item, Type::Unknown) => code,
+        (Expr::List(items, _), Type::List(item)) => {
+            let items = items.into_iter().map(|one| marked(one, item));
+            Expr::List(items.collect(), Some(item.clone()))
+        }
+        (Expr::Dict(items, _), Type::Dict(item)) => {
+            let items = items.into_iter().map(|(key, one)| (key, marked(one, item)));
+            Expr::Dict(items.collect(), Some(item.clone()))
+        }
+        (code, Type::List(item) | Type::Dict(item)) if !item.is_open() => match code {
+            // These have been in one, or say it themselves.
+            Expr::Local(_) | Expr::Cell(_) | Expr::Outer(_) | Expr::Shared(_) => code,
+            Expr::Value(_) | Expr::Check(..) | Expr::Marked(..) | Expr::Fail(..) => code,
+            _ => Expr::Marked(Box::new(code), Rc::new(kind.clone())),
+        },
+        (code, _) => code,
+    }
+}
 /// Whether a condition that is known when the function is made holds.
 fn known(code: &Expr) -> Option<bool> {
     match code {

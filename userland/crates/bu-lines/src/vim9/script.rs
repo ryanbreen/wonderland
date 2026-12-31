@@ -1300,11 +1300,11 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Option<Result<()>> {
+        let pass = std::mem::take(&mut self.nine.pass);
         if line == b"\x01" {
             *next = None;
             return Some(self.go_on_new(out));
         }
-        let pass = std::mem::take(&mut self.nine.pass);
         let blanks = line
             .iter()
             .take_while(|b| is_blank(b) || **b == b':')

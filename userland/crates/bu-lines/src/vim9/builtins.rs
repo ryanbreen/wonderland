@@ -475,7 +475,7 @@ pub(super) fn fits(
 /// declared. One that nothing else holds, and that has no variable, can have other items from now
 /// on.
 pub(super) fn item_of_map(given: &[Value], free: Free) -> Option<Rc<Type>> {
-    let can = |holders| free == Free::Always || free == Free::Alone && holders == 1;
+    let can = |holders| free == Free::Alone && holders == 1;
     match given.first()? {
         Value::List(list) if can(Rc::strong_count(list)) => list.free(),
         Value::Dict(dict) if can(Rc::strong_count(dict)) => dict.free(),
