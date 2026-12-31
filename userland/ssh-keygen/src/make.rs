@@ -85,6 +85,38 @@ pub struct Place {
     fresh: bool,
     secret: Secret,
 }
+impl Place {
+    /// Whether one of its two files is this one, by whatever name.
+    pub fn takes(&self, file: &Path) -> bool {
+        let file = real(file);
+        [&self.file, &beside(&self.file, ".pub")]
+            .map(|own| real(own))
+            .contains(&file)
+    }
+}
+/// The path of a file without links, though the file need not be there.
+fn real(file: &Path) -> PathBuf {
+    /// The links that a name can go through.
+    const LINKS: usize = 40;
+    let mut file = file.to_path_buf();
+    for _ in 0..LINKS {
+        let folder = match file.parent() {
+            Some(folder) if folder != Path::new("") => folder,
+            _ => Path::new("."),
+        };
+        let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+        file = folder.join(file.file_name().unwrap_or_default());
+        match fs::read_link(&file) {
+            Ok(to) => file = folder.join(to),
+            Err(_) => break,
+        }
+    }
+    match cfg!(target_os = "macos") {
+        // Most disks there take capitals for small letters.
+        true => file.as_os_str().to_ascii_lowercase().into(),
+        false => file,
+    }
+}
 /// Ask for all of that, and whether files that are there may be lost.
 pub fn place(options: &Options) -> Result<Place> {
     let file = match &options.file {

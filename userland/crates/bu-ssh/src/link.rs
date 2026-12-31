@@ -24,8 +24,13 @@ pub trait Stream: Read + Write {
     /// These two fail with `WouldBlock` where the others wait.
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize>;
-    /// Wait until there is room to write, or something to read if `read` asks for that.
-    fn either(&mut self, read: bool) -> io::Result<()>;
+    /// Write what the stream has taken and still keeps, if it does that: one that puts bytes into
+    /// records of its own cannot take a part of a record back. `WouldBlock` says that some is left.
+    fn rest_now(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    /// Wait until some of what is left can go out, or there is something to read.
+    fn either(&mut self) -> io::Result<()>;
 }
 
 /// A connection with the other side.

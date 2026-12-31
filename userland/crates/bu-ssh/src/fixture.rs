@@ -10,7 +10,7 @@ use super::{
         Own, Transport,
     },
     wire::{names, Fields, Put},
-    Error, Key, Line, Offer, Result, Session, Stream,
+    Error, Key, Line, Link, Offer, Result, Session, Stream,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -136,6 +136,68 @@ pub fn serve(stream: impl Into<OwnedFd>, site: &Site) -> Result<()> {
     match attend(stream, site) {
         Err(Error::Left(..) | Error::Cut) => Ok(()),
         result => result,
+    }
+}
+/// One end of a connection on which the user is logged in, without a login.
+pub(crate) fn inner<S: Stream>(stream: S, serves: bool, limit: u64) -> Result<Transport<S>> {
+    let offer = Offer {
+        limit,
+        ..Offer::default()
+    };
+    let mut line = Transport::new(stream, offer);
+    line.serves = serves;
+    if serves {
+        let key = known_key(Kind::Ed25519).ok_or(ODD)?;
+        line.own = vec![Own::new(Arc::new(key))];
+        line.versions.swap(0, 1);
+    }
+    line.greet()?;
+    line.exchange(None)?;
+    line.enter();
+    Ok(line)
+}
+/// One end of a connection whose ends both write `count` messages of 32 KB at once, with new keys
+/// after `limit` bytes. The result is how often they agreed on keys.
+pub fn crowd<S: Stream>(stream: S, serves: bool, count: u32, limit: u64) -> Result<u32> {
+    let mut link = Link(inner(stream, serves, limit)?);
+    let mut message = vec![100; 32 << 10];
+    let (mut sent, mut came) = (0, 0);
+    // Each one comes once, and in its place.
+    let mut take = |link: &mut Link<S>, message: Vec<u8>| {
+        assert_eq!(message[1..5], u32::to_be_bytes(came));
+        came += 1;
+        link.done(message);
+        came == count
+    };
+    let mut all = count == 0;
+    loop {
+        while sent < count && link.waiting() < 256 << 10 {
+            message[1..5].copy_from_slice(&sent.to_be_bytes());
+            link.say(&message)?;
+            sent += 1;
+        }
+        if sent == count && all {
+            link.flush()?;
+            return Ok(link.0.rounds);
+        }
+        if link.due() && sent < count {
+            link.renew()?;
+            continue;
+        }
+        link.push()?;
+        while let Some(message) = link.come()? {
+            all = take(&mut link, message);
+        }
+        // The other end can be gone once both have all.
+        if sent == count && all || link.fill()? {
+            continue;
+        }
+        if link.waiting() > 0 {
+            link.0.stream.either()?;
+        } else if sent == count && !all {
+            let message = link.recv()?;
+            all = take(&mut link, message);
+        }
     }
 }
 fn attend<S: Stream>(stream: S, site: &Site) -> Result<()> {

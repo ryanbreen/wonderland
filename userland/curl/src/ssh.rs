@@ -56,6 +56,12 @@ struct Road {
     cable: Cable,
     line: Connection,
 }
+impl Road {
+    /// Whether a tunnel on the way keeps some for which its window has no room.
+    fn kept(&mut self) -> bool {
+        self.line.at_once(|| self.cable.waits())
+    }
+}
 impl Read for Road {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.cable.read(bytes)
@@ -71,19 +77,23 @@ impl Write for Road {
 }
 impl bu_ssh::Stream for Road {
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.line.glance(true);
-        let read = self.cable.read(bytes);
-        self.line.glance(false);
-        read
+        self.line.at_once(|| self.cable.read(bytes))
     }
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match self.line.watch(false, true, None)?.0 {
-            true => self.cable.dash(bytes),
-            false => Err(io::ErrorKind::WouldBlock.into()),
+        self.rest_now()?;
+        self.line.at_once(|| self.cable.dash(bytes))
+    }
+    fn rest_now(&mut self) -> io::Result<()> {
+        // What a tunnel kept until its window grew can stay at the socket after that.
+        match self.line.owes()? || self.kept() || self.line.owes()? {
+            true => Err(io::ErrorKind::WouldBlock.into()),
+            false => Ok(()),
         }
     }
-    fn either(&mut self, read: bool) -> io::Result<()> {
-        self.line.either(read)
+    fn either(&mut self) -> io::Result<()> {
+        // For a window of a tunnel, there is only something to read.
+        let write = self.line.owes()? || !self.kept();
+        self.line.either(write)
     }
 }
 
@@ -1253,4 +1263,142 @@ fn ranges() {
     ] {
         assert_eq!(range(text.as_bytes(), None), want, "{text}");
     }
+}
+
+/// Two ends of a connection that has room for little.
+#[cfg(test)]
+fn narrow() -> (UnixStream, UnixStream) {
+    use bu_sys::socket::{set, Setting};
+    use std::os::fd::AsFd;
+    let (near, far) = UnixStream::pair().unwrap();
+    for end in [&near, &far] {
+        set(end.as_fd(), Setting::SendBuffer, 4096).unwrap();
+    }
+    (near, far)
+}
+#[test]
+fn what_does_not_go_out_at_once_goes_first_later() {
+    let (near, mut far) = narrow();
+    let soon = Instant::now() + Duration::from_secs(60);
+    let mut line = Connection::lone(near, Some(soon));
+    let bytes: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+    let mut all = Vec::new();
+    while !line.owes().unwrap() {
+        assert_eq!(
+            line.at_once(|| line.clone().write(&bytes)).unwrap(),
+            bytes.len()
+        );
+        all.extend(&bytes);
+    }
+    let error = line.write(b"ahead").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    let total = all.len();
+    let reader = std::thread::spawn(move || {
+        let mut came = vec![0; total + 5];
+        far.read_exact(&mut came).unwrap();
+        came
+    });
+    while line.owes().unwrap() {
+        line.either(true).unwrap();
+    }
+    line.write_all(b"after").unwrap();
+    all.extend(b"after");
+    assert!(reader.join().unwrap() == all);
+}
+/// What the server with TLS has below it.
+#[cfg(test)]
+struct Below(UnixStream);
+#[cfg(test)]
+impl Read for Below {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.0.read(bytes)
+    }
+}
+#[cfg(test)]
+impl Write for Below {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[cfg(test)]
+impl bu_tls::fixture::Local for Below {
+    fn local(&self) -> io::Result<bool> {
+        Ok(true)
+    }
+}
+/// A server with TLS that reads nothing while it writes.
+#[cfg(test)]
+struct Busy {
+    tls: bu_tls::fixture::Server<Below>,
+    line: UnixStream,
+    /// The rest of a record.
+    came: io::Cursor<Vec<u8>>,
+}
+#[cfg(test)]
+impl Read for Busy {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.came.position() == self.came.get_ref().len() as u64 {
+            let mut record = vec![0; 1 << 15];
+            let size = self.tls.read(&mut record)?;
+            record.truncate(size);
+            self.came = io::Cursor::new(record);
+        }
+        self.came.read(bytes)
+    }
+}
+#[cfg(test)]
+impl Write for Busy {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.tls.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.tls.flush()
+    }
+}
+#[cfg(test)]
+impl bu_ssh::Stream for Busy {
+    fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        use bu_sys::accounts::session::{wait_ready, Ready};
+        use std::os::fd::AsFd;
+        let ready = &mut [Ready::new(self.line.as_fd(), true, false)];
+        let has = self.came.position() < self.came.get_ref().len() as u64;
+        match has || wait_ready(ready, Some(Duration::ZERO))? > 0 {
+            true => self.read(bytes),
+            false => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write(bytes)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn new_keys_inside_tls_while_both_ends_write() {
+    const COUNT: u32 = 60;
+    const LIMIT: u64 = 300 << 10;
+    let (near, far) = narrow();
+    let soon = Some(Duration::from_secs(60));
+    far.set_read_timeout(soon).unwrap();
+    far.set_write_timeout(soon).unwrap();
+    let server = std::thread::spawn(move || {
+        let line = far.try_clone().unwrap();
+        let tls = bu_tls::fixture::accept(Below(far), &bu_tls::fixture::Site::default()).unwrap();
+        let came = io::Cursor::default();
+        bu_ssh::fixture::crowd(Busy { tls, line, came }, true, COUNT, LIMIT)
+    });
+    let line = Connection::lone(near, soon.map(|time| Instant::now() + time));
+    let settings = bu_tls::Settings {
+        trust: bu_tls::Trust::Anyone,
+        ..Default::default()
+    };
+    let wire: connect::Wire = Box::new(line.clone());
+    let tls = bu_tls::Client::connect(wire, b"localhost", &settings).unwrap();
+    let cable = Cable::new(Box::new(tls));
+    let rounds = bu_ssh::fixture::crowd(Road { cable, line }, false, COUNT, LIMIT);
+    assert_eq!(server.join().unwrap().unwrap(), rounds.unwrap());
 }

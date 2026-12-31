@@ -64,13 +64,33 @@ pub struct Socket {
 }
 impl Socket {
     fn new(stream: UnixStream) -> io::Result<Self> {
-        // Whoever does not read has as long as one who does not write.
-        stream.set_write_timeout(Some(SILENCE))?;
         Ok(Self {
             stream,
             report: [0; REPORT],
             came: 0,
         })
+    }
+    /// Whoever does not read has as long for all of this as one who does not write. The system's own
+    /// limit can start over with each part that is taken, so no write is long.
+    fn send(&mut self, mut report: &[u8]) -> io::Result<()> {
+        let since = Instant::now();
+        while !report.is_empty() {
+            let left = SILENCE.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            self.stream.set_write_timeout(Some(left))?;
+            match self.stream.write(&report[..report.len().min(REPORT)]) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(size) => report = &report[size..],
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    return Err(ErrorKind::TimedOut.into())
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 }
 impl Device {
@@ -102,7 +122,7 @@ impl Pipe for Device {
                 out[1..].copy_from_slice(report);
                 own.write_all(&out)
             }
-            Self::Socket(own) => own.stream.write_all(report),
+            Self::Socket(own) => own.send(report),
         }
     }
     fn receive(&mut self, wait: Duration) -> io::Result<Option<Report>> {
@@ -156,6 +176,24 @@ fn a_report_in_pieces_has_the_time_of_a_whole_one() {
     assert!(device.receive(soon).unwrap().is_none());
     drop(other);
     assert!(device.receive(soon).is_err());
+}
+#[test]
+fn a_slow_reader_has_one_time_for_all() {
+    let (own, mut other) = UnixStream::pair().unwrap();
+    let mut socket = Socket::new(own).unwrap();
+    // It takes some of it again and again, and never as much as there is.
+    let reader = std::thread::spawn(move || {
+        let mut some = [0; 4 * REPORT];
+        while other.read(&mut some).unwrap() > 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let since = Instant::now();
+    let error = socket.send(&vec![7; 16 << 20]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(since.elapsed() < SILENCE + Duration::from_secs(20));
+    socket.stream.shutdown(std::net::Shutdown::Both).unwrap();
+    reader.join().unwrap();
 }
 #[test]
 fn a_key_is_known_by_its_descriptor() {

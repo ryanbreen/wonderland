@@ -112,8 +112,16 @@ fn failed(what: &str, why: &Problem) -> Exit {
 pub fn make(options: &Options, kind: Kind) -> Result<()> {
     let extras = Extras::read(options)?;
     let files = make::place(options)?;
-    if let Some(file) = extras.statement.as_ref().filter(|file| there(file)) {
-        if !overwrite(file)? {
+    let mut fresh = true;
+    if let Some(file) = &extras.statement {
+        if files.takes(file) {
+            let name = file.display();
+            return Err(fatal(&format!(
+                "The attestation cannot be in {name}, where the key goes"
+            )));
+        }
+        fresh = !there(file);
+        if !fresh && !overwrite(file)? {
             return Err(Exit(1));
         }
     }
@@ -143,7 +151,9 @@ pub fn make(options: &Options, kind: Kind) -> Result<()> {
         return Ok(());
     };
     let name = file.display();
-    own::renew(&file, &said, 0o600)
+    // Nobody was asked about one that is there only now.
+    let write = if fresh { own::create } else { own::renew };
+    write(&file, &said, 0o600)
         .map_err(|error| fatal(&format!("Unable to write \"{name}\": {}", why(&error))))?;
     if !options.quiet {
         print(&format!(

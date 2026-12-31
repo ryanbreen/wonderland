@@ -185,7 +185,7 @@ A new key can take the place of one that the security key keeps. So ssh-keygen a
     What the maker's certificate of the device is to sign: the bytes of FILE, and not a number by chance.
 
   - **`write-attestation=FILE`**\
-    Save what the device says about itself, for those who want to check which device made the key.
+    Save what the device says about itself, for those who want to check which device made the key. FILE cannot be one of the two files of the key.
 
 ### Keys that are there
 
@@ -291,7 +291,7 @@ A certificate is a public key that an authority has signed, which is a key itsel
 Such a list takes keys and certificates away before their time, for example after somebody lost a laptop. [sshd(8)](sshd.md) reads one with RevokedKeys, [ssh(1)](ssh.md) with RevokedHostKeys, and `-Y` verify with `-r`.
 
 - **`-k -f LIST FILE...`**\
-  Make LIST. Each FILE has public keys and certificates, one on each line, as a `.pub` file does, or lines that say more, which [Lines of revoked keys](#lines-of-revoked-keys) describes. `-` is the standard input. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
+  Make LIST. Each FILE has public keys and certificates, one on each line, as a `.pub` file does, or lines that say more, which [Lines of revoked keys](#lines-of-revoked-keys) describes. `-` is the standard input. A list is replaced as a whole, and has to be wherever you copy it, because the format has no end mark: one that is cut off between two of its parts reads as a whole list. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
 
 - **`-u`**\
   With `-k`, add to the LIST that is there.

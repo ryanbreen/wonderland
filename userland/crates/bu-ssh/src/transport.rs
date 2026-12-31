@@ -11,6 +11,7 @@ use super::{
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     link::later,
     serve::Signer,
+    windows::{Windows, TOO_MUCH},
     wire::{names, Fields, Put},
     Error, Result, Stream,
 };
@@ -58,9 +59,12 @@ const KEYS_LAST: u64 = 1 << 30;
 const PACKETS_LAST: u32 = 1 << 31;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
-/// What the other side can send at most between our lists for new keys and its own.
-/// The windows allow half of it, and each message counts for what it takes here.
-const HELD: usize = 16 << 20;
+/// What the other side can send beside the data of channels while we write, or wait for its lists: the
+/// packets of new keys, windows, and requests.
+const BESIDE: usize = 16 << 20;
+/// What a byte of a channel takes at most here, in the smallest messages that come in number: IP
+/// packets of 40 bytes in a tunnel. `BESIDE` has the room for those that are smaller still.
+const EACH: usize = 3;
 /// The room for what comes from the stream: a packet, and a part of what follows it.
 const ROOM: usize = MOST + (64 << 10);
 
@@ -152,8 +156,8 @@ pub(crate) struct Transport<S> {
     pub(crate) informed: bool,
     /// Whether the client takes one in the middle of the login too.
     pub(crate) retold: bool,
-    /// What `held` can have at most.
-    pub(crate) most: usize,
+    /// What the other side may still send of the data of channels.
+    windows: Windows,
     /// What came while this side was waiting for new keys.
     held: VecDeque<Vec<u8>>,
     /// A message that is done, whose memory the next one gets.
@@ -243,7 +247,7 @@ impl<S: Stream> Transport<S> {
             serves: false,
             informed: false,
             retold: false,
-            most: HELD,
+            windows: Windows::default(),
             held: VecDeque::new(),
             spare: Vec::new(),
             signatures: None,
@@ -291,27 +295,46 @@ impl<S: Stream> Transport<S> {
     pub(crate) fn flush(&mut self) -> Result<()> {
         self.drain().map(drop)
     }
+    /// What can be here at most of what came and nobody has taken. It is more than all that the other
+    /// side was allowed to send, so one that keeps to that never comes to the end of it, however
+    /// much waits to go out, and this side need never stop reading to save memory.
+    ///
+    /// The windows are open for whoever is logged in anyway. Those of all channels together are 8 MB
+    /// at most for curl, which has one channel, and 2 MB for each channel of ssh and sshd. They have
+    /// as many of those as they can have open files, and sshd up to 4,096 more that it has closed and
+    /// the client has not. Nobody has a window before the login.
+    fn most(&self) -> usize {
+        match self.inside {
+            true => BESIDE + EACH * self.windows.sum(),
+            false => ROOM,
+        }
+    }
     /// Write all that waits. The other side can be doing the same, and then takes nothing until this
-    /// one reads. So this reads too, up to a limit, and leaves what came to whoever asks for the
-    /// next packet. The answer is whether something came.
+    /// one reads. So this reads too, and leaves what came to whoever asks for the next packet. The
+    /// answer is whether something came.
     fn drain(&mut self) -> Result<bool> {
         let mut came = false;
-        while self.gone < self.out.len() {
-            match self.stream.write_now(&self.out[self.gone..]) {
-                Ok(0) => return Err(Error::Cut),
-                Ok(n) => {
+        loop {
+            let wrote = match self.gone < self.out.len() {
+                true => self.stream.write_now(&self.out[self.gone..]).map(Some),
+                false => self.stream.rest_now().map(|()| None),
+            };
+            match wrote {
+                Ok(None) => break,
+                Ok(Some(0)) => return Err(Error::Cut),
+                Ok(Some(n)) => {
                     self.gone += n;
                     continue;
                 }
                 Err(e) if later(&e) => {}
                 Err(e) => return Err(e.into()),
             }
-            // Nobody has any window before the login.
-            let most = if self.inside { self.most } else { ROOM };
-            let more = self.to - self.from < most;
-            match more && self.glance()? {
+            if self.to - self.from > self.most() {
+                return Err(TOO_MUCH);
+            }
+            match self.glance()? {
                 true => came = true,
-                false => self.stream.either(more)?,
+                false => self.stream.either()?,
             }
         }
         if !self.out.is_empty() {
@@ -472,7 +495,10 @@ impl<S: Stream> Transport<S> {
                 }
                 Ok(None)
             }
-            _ => Ok(Some(packet)),
+            _ => {
+                self.windows.hear(&packet)?;
+                Ok(Some(packet))
+            }
         }
     }
     /// Tell the other side about extensions.
@@ -546,6 +572,7 @@ impl<S: Stream> Transport<S> {
         if log::shows(Level::Debug3) {
             log::at(Level::Debug3, &format!("send packet: type {}", message[0]));
         }
+        self.windows.say(message);
         match &mut self.packs {
             Some(packer) => self.sends.seal(&packer.pack(message)?, &mut self.out),
             None => self.sends.seal(message, &mut self.out),
@@ -662,7 +689,7 @@ impl<S: Stream> Transport<S> {
     }
     /// How the other side begins an exchange that we began.
     fn begun(&mut self) -> Result<Vec<u8>> {
-        let mut size = 0;
+        let (mut size, most) = (0, self.most());
         loop {
             let packet = self.next(false)?;
             match packet[0] {
@@ -673,7 +700,7 @@ impl<S: Stream> Transport<S> {
                 // It was on its way when we began.
                 _ => {
                     size += packet.len() + 64;
-                    if size > self.most {
+                    if size > most {
                         return Err(Error::Wrong("too much instead of its new keys"));
                     }
                     self.held.push_back(packet);

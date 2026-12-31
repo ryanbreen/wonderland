@@ -25,9 +25,6 @@ const ODD: Error = Error::Wrong("something that a client does not send");
 /// begins like that of its own: it then says when nobody reads the output of a program, which
 /// would otherwise never end in `ssh host yes | head -1`.
 const VERSION: &[u8] = b"SSH-2.0-OpenSSH_compatible_Wonderland";
-/// What can wait of the client's messages while new keys are made. The windows of all channels
-/// allow this much.
-const HELD: usize = 64 << 20;
 
 /// A key of the server.
 #[derive(Clone)]
@@ -110,7 +107,6 @@ impl<S: Stream> Link<S> {
         };
         let mut line = Transport::new(stream, offer);
         line.serves = true;
-        line.most = HELD;
         let addendum = Some(&terms.addendum[..]).filter(|text| !text.is_empty());
         let name = [Some(VERSION), addendum].into_iter().flatten().collect::<Vec<_>>();
         line.versions = [Vec::new(), name.join(&b' ')];

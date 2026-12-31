@@ -38,7 +38,7 @@ impl Stream for Script<'_> {
     fn write_now(&mut self, data: &[u8]) -> io::Result<usize> {
         self.write(data)
     }
-    fn either(&mut self, _: bool) -> io::Result<()> {
+    fn either(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
@@ -68,8 +68,8 @@ impl Stream for Kept<'_> {
     fn write_now(&mut self, data: &[u8]) -> io::Result<usize> {
         self.0.write_now(data)
     }
-    fn either(&mut self, read: bool) -> io::Result<()> {
-        self.0.either(read)
+    fn either(&mut self) -> io::Result<()> {
+        self.0.either()
     }
 }
 

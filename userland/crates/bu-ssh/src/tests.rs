@@ -2,16 +2,13 @@
 use super::{
     algorithms::Family,
     cipher::{Cipher, MACS, MOST},
-    fixture::{known_key, line, serve, Node, Site},
+    fixture::{crowd, inner, known_key, line, serve, Node, Site},
     host::{self, Kind},
     key, scp, sftp,
     transport::{Own, Transport},
     Agent, Error, Key, Known, Line, Link, Method, Offer, Session, Shut, Stream, Unproven, Verdict,
 };
-use bu_sys::{
-    accounts::session::{wait_ready, Ready},
-    socket::{self, Setting},
-};
+use bu_sys::socket::{self, Setting};
 use std::{
     io::{self, Read, Write},
     os::{fd::AsFd, unix::net::UnixStream},
@@ -61,8 +58,8 @@ impl Stream for Meddler {
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.stream.write_now(bytes)
     }
-    fn either(&mut self, read: bool) -> io::Result<()> {
-        self.stream.either(read)
+    fn either(&mut self) -> io::Result<()> {
+        self.stream.either()
     }
 }
 impl Write for Meddler {
@@ -200,59 +197,118 @@ fn each_way_to_agree() {
 /// Whoever waits in a write then has to read too, as the other one can be waiting in a write.
 #[test]
 fn new_keys_while_both_ends_write() {
-    const COUNT: u32 = 3200;
     let (own, theirs) = UnixStream::pair().unwrap();
     let last = Instant::now() + Duration::from_secs(240);
     let run = move |end: UnixStream, serves| -> super::Result<u32> {
         socket::set(end.as_fd(), Setting::SendBuffer, 4096)?;
-        let offer = Offer {
-            limit: 300 << 10,
-            ..Offer::default()
-        };
-        let mut line = Transport::new(Line::new(end.into(), Some(last))?, offer);
-        line.serves = serves;
-        if serves {
-            line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
-            line.versions.swap(0, 1);
-        }
-        line.greet()?;
-        line.exchange(None)?;
-        line.enter();
-        let mut link = Link(line);
-        let mut message = vec![100; 32 << 10];
-        let (mut sent, mut came) = (0, 0);
-        loop {
-            while sent < COUNT && link.waiting() < 256 << 10 {
-                message[1..5].copy_from_slice(&u32::to_be_bytes(sent));
-                link.say(&message)?;
-                sent += 1;
-            }
-            link.push()?;
-            while let Some(message) = link.come()? {
-                // Each one comes once, and in its place.
-                assert_eq!(message[1..5], u32::to_be_bytes(came));
-                came += 1;
-                link.done(message);
-            }
-            if sent == COUNT && came == COUNT && link.waiting() == 0 {
-                return Ok(link.0.rounds);
-            }
-            if link.due() && sent < COUNT {
-                link.renew()?;
-                continue;
-            }
-            assert!(Instant::now() < last);
-            let fd = link.stream().as_fd();
-            let mut ready = [Ready::new(fd, true, link.waiting() > 0)];
-            wait_ready(&mut ready, Some(Duration::from_millis(100)))?;
-            link.fill()?;
-        }
+        crowd(Line::new(end.into(), Some(last))?, serves, 3200, 300 << 10)
     };
     let server = thread::spawn(move || run(theirs, true));
     let client = run(own, false);
     match (client, server.join().unwrap()) {
         (Ok(one), Ok(two)) if one == two => assert!(one > 200, "{one}"),
         both => panic!("{both:?}"),
+    }
+}
+
+/// An end that reads nothing while it writes.
+struct Deaf(Line);
+impl Read for Deaf {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+impl Write for Deaf {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+impl Stream for Deaf {
+    fn read_now(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read_now(buf)
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        self.0.either()
+    }
+}
+/// The side of a server that lets a deaf client send so much on each of so many channels, and asks
+/// for new keys with more on its way out than the connection holds. The client sends `sends` on each
+/// channel before it reads anything. The result is how much of that came.
+fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
+    use super::{
+        number::{DATA, OPENED},
+        wire::{Fields, Put},
+    };
+    const PIECE: usize = 32 << 10;
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let last = Instant::now() + Duration::from_secs(120);
+    let client = thread::spawn(move || -> super::Result<()> {
+        let mut line = inner(Deaf(Line::new(theirs.into(), Some(last))?), false, 1 << 30)?;
+        for _ in 0..channels {
+            line.recv()?;
+        }
+        for channel in 0..channels {
+            for from in (0..sends).step_by(PIECE) {
+                let mut message = vec![DATA];
+                message.number(channel);
+                message.string(&vec![channel as u8; PIECE.min(sends - from)]);
+                line.say(&message)?;
+                line.flush()?;
+            }
+        }
+        // The rest of what the server says, and its new keys.
+        while line.recv()? != [200] {}
+        line.say(&[200])?;
+        line.flush()
+    });
+    let mut line = inner(Line::new(own.into(), Some(last))?, true, 1 << 30)?;
+    for channel in 0..channels {
+        let mut message = vec![OPENED];
+        for own in [channel, channel, window, PIECE as u32] {
+            message.number(own);
+        }
+        line.say(&message)?;
+    }
+    line.flush()?;
+    for _ in 0..200 {
+        line.say(&[201; PIECE])?;
+    }
+    let mut link = Link(line);
+    link.renew()?;
+    link.say(&[200])?;
+    let mut came = 0;
+    loop {
+        let message = link.recv()?;
+        if message == [200] {
+            break;
+        }
+        let mut fields = Fields(&message[1..]);
+        let channel = fields.number()? as u8;
+        let bytes = fields.string()?;
+        assert!(bytes.iter().all(|own| *own == channel));
+        came += bytes.len();
+    }
+    client.join().unwrap()?;
+    assert_eq!(link.0.rounds, 2);
+    Ok(came)
+}
+/// Whatever was allowed fits here, also when both ends wait for new keys. More than that is not.
+#[test]
+fn what_the_windows_allow_comes_while_nothing_goes_out() {
+    const WINDOW: usize = 2 << 20;
+    let came = windows(24, WINDOW as u32, WINDOW).unwrap();
+    assert_eq!(came, 24 * WINDOW);
+    // One byte too many, which shows once the messages are read, and far too many before that.
+    for sends in [WINDOW + 1, 40 << 20] {
+        let error = windows(1, WINDOW as u32, sends).unwrap_err();
+        let error = error.to_string();
+        assert_eq!(error, "the server sent more than its windows allow");
     }
 }
 

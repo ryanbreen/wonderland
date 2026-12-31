@@ -50,6 +50,7 @@ pub mod system;
 mod tests;
 mod transport;
 pub mod tunnel;
+mod windows;
 pub mod wire;
 
 pub use agent::Agent;

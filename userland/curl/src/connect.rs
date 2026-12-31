@@ -221,6 +221,14 @@ struct Duplex {
     /// before it is still to be read, so the end of that has this error.
     broken: Option<io::ErrorKind>,
 }
+/// What the socket had no room for when nothing was to wait (`Connection::at_once`). TLS and
+/// tunnels put bytes into records, and cannot take back a part of one.
+#[derive(Default)]
+struct Rest {
+    /// Whether a write leaves here what does not go out.
+    keeps: bool,
+    bytes: Vec<u8>,
+}
 /// What arrived for HTTP/2, so that one look at the socket is enough for many
 /// small records and frames.
 #[derive(Default)]
@@ -290,6 +298,7 @@ pub(crate) struct Connection {
     floor: Common<Option<Floor>>,
     /// A read takes only what is there already.
     glance: Common<bool>,
+    rest: Arc<Mutex<Rest>>,
     /// The socket has no time limit for writes.
     free: Common<bool>,
     /// Set once another connection was faster than this new one.
@@ -309,6 +318,7 @@ impl Connection {
             deadline: Common::new(end),
             floor: Common::default(),
             glance: Common::default(),
+            rest: Arc::default(),
             free: Common::default(),
             rival: Common::default(),
             duplex: Arc::default(),
@@ -426,11 +436,11 @@ impl Connection {
             _ => Ok((both[0].ready, both[1].ready)),
         }
     }
-    /// Wait for room to write, or for something to read if `read` asks for that, or until the
+    /// Wait for something to read, or for room to write if `write` asks for that, or until the
     /// least speed has to be looked at.
-    pub(crate) fn either(&self, read: bool) -> io::Result<()> {
+    pub(crate) fn either(&self, write: bool) -> io::Result<()> {
         let time = self.patience()?;
-        match wait_ready(&mut [Ready::new(self.socket.fd(), read, true)], time) {
+        match wait_ready(&mut [Ready::new(self.socket.fd(), true, write)], time) {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
             _ => Ok(()),
         }
@@ -438,6 +448,39 @@ impl Connection {
     /// Let reads take only what is there already, or wait again.
     pub(crate) fn glance(&self, on: bool) {
         self.glance.set(on);
+    }
+    /// Let `call` use what is above the socket, and wait for nothing in it: a read takes only what is
+    /// there already, and what the socket does not take of a write stays here for `owes`.
+    pub(crate) fn at_once<T>(&self, call: impl FnOnce() -> T) -> T {
+        self.glance.set(true);
+        held(&self.rest).keeps = true;
+        let done = call();
+        held(&self.rest).keeps = false;
+        self.glance.set(false);
+        done
+    }
+    /// Write what stayed here, as far as there is room, and tell whether some of it still does.
+    pub(crate) fn owes(&self) -> io::Result<bool> {
+        let rest = &mut held(&self.rest).bytes;
+        while !rest.is_empty() {
+            match self.put(rest)? {
+                0 => return Ok(true),
+                n => drop(rest.drain(..n)),
+            }
+        }
+        Ok(false)
+    }
+    /// Write as much as there is room for.
+    fn put(&self, bytes: &[u8]) -> io::Result<usize> {
+        self.socket.set_nonblocking(true)?;
+        let written = self.socket.write(bytes);
+        self.socket.set_nonblocking(false)?;
+        let written = match written {
+            Err(e) if matches!(e.kind(), WouldBlock | io::ErrorKind::Interrupted) => 0,
+            written => written?,
+        };
+        self.tally(written as u64)?;
+        Ok(written)
     }
     /// See whether there is room to write, if that matters, and whether `other`
     /// has something. With `wait`, that takes until one of these is so or the
@@ -595,6 +638,11 @@ impl Connection {
         let new = Self::new(Socket::Unix(stream), limit, Default::default());
         new.duplex(false).unwrap();
         new
+    }
+    /// A connection of one transfer.
+    #[cfg(test)]
+    pub(crate) fn lone(stream: UnixStream, limit: Option<Instant>) -> Self {
+        Self::new(Socket::Unix(stream), limit, Default::default())
     }
     /// Whether something waits for the network, without another try.
     pub(crate) fn queued(&self) -> bool {
@@ -760,6 +808,24 @@ impl Write for Connection {
             // Several records go out at once with the next push or read.
             duplex.queue.extend(b);
             return Ok(b.len());
+        }
+        let owes = self.owes()?;
+        let keeps = held(&self.rest).keeps;
+        if keeps {
+            self.remaining()?;
+            let now = if owes { 0 } else { self.put(b)? };
+            let rest = &mut held(&self.rest).bytes;
+            // A record of what this side sends is far smaller. The rest are answers to what comes.
+            const MOST: usize = 2 << 20;
+            if rest.len() > MOST {
+                return Err(io::Error::other("the server reads nothing"));
+            }
+            rest.extend(&b[now..]);
+            return Ok(b.len());
+        }
+        // Nothing may go ahead of it, and only `at_once` leaves something.
+        if owes {
+            return Err(WouldBlock.into());
         }
         let left = self.remaining()?;
         let same = left.is_none() && self.free.get();
@@ -1703,22 +1769,19 @@ pub(crate) trait Stream: Read + Write {
     fn holds(&mut self) -> bool {
         false
     }
-    /// Write as much as goes out without a wait, where the socket has room. Room is at least 2 KB
-    /// everywhere, and what TLS or a tunnel makes of a piece of this size fits into that.
+    /// Write a part, inside of `at_once`. What TLS or a tunnel makes of it can wait there.
     fn dash(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        const PIECE: usize = 1900;
+        const PIECE: usize = 16 << 10;
         self.write(&bytes[..bytes.len().min(PIECE)])
     }
 }
 impl Stream for Connection {
     fn dash(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.remaining()?;
-        self.socket.set_nonblocking(true)?;
-        let written = self.socket.write(bytes);
-        self.socket.set_nonblocking(false)?;
-        let written = written?;
-        self.tally(written as u64)?;
-        Ok(written)
+        match self.put(bytes)? {
+            0 if !bytes.is_empty() => Err(WouldBlock.into()),
+            written => Ok(written),
+        }
     }
     fn quiet(&mut self) -> bool {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)

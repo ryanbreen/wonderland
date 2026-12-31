@@ -141,7 +141,7 @@ impl crate::Stream for Line {
         self.moved[0] += count as u64;
         Ok(count)
     }
-    fn either(&mut self, read: bool) -> io::Result<()> {
-        self.wait(read, true)
+    fn either(&mut self) -> io::Result<()> {
+        self.wait(true, true)
     }
 }

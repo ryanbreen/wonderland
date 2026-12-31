@@ -4,7 +4,10 @@ use bu_fido::fixture::StandIn;
 use std::{
     fs,
     io::Write,
-    os::unix::{fs::PermissionsExt, net::UnixListener},
+    os::unix::{
+        fs::{symlink, PermissionsExt},
+        net::UnixListener,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -167,4 +170,38 @@ fn a_key_that_does_not_fit_in_its_file_is_beside_it() {
     assert!(well, "{said}");
     let name = said.split(' ').nth(1).unwrap().trim();
     assert_eq!(name, desk.kept());
+}
+
+#[test]
+fn what_the_maker_says_never_takes_the_place_of_the_key() {
+    let desk = Desk::new("same");
+    let make = |statement: &str, file: &str| {
+        let statement = format!("write-attestation={statement}");
+        desk.run(
+            &["-t", "ed25519-sk", "-O", &statement, "-f", file],
+            "y\ny\n",
+        )
+    };
+    let here = |name: &str| desk.folder.join(name);
+    symlink(".", here("folder")).unwrap();
+    symlink("key", here("name")).unwrap();
+    let whole = here("key").to_str().unwrap().to_owned();
+    for statement in ["key", "key.pub", "./key", "folder/key.pub", "name", &whole] {
+        let (well, said) = make(statement, "key");
+        assert!(!well && said.contains("where the key goes"), "{said}");
+    }
+    let (well, said) = make("key", "name");
+    assert!(!well && said.contains("where the key goes"), "{said}");
+    assert_eq!(desk.uses(), 0);
+    assert!(!here("key").exists() && !here("key.pub").exists());
+
+    let (well, said) = make("said", "key");
+    assert!(well && here("said").exists(), "{said}");
+    // Nor does it take the place of a file that comes while the security key works.
+    let late = here("late");
+    *desk.before.lock().unwrap() = Some(Box::new(move || fs::write(late, "theirs").unwrap()));
+    let (well, said) = make("late", "other");
+    assert!(!well && said.contains("Unable to write \"late\""), "{said}");
+    assert_eq!(fs::read(here("late")).unwrap(), b"theirs");
+    assert!(here("other").exists() && here("other.pub").exists());
 }
