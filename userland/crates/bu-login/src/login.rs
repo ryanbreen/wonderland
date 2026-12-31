@@ -10,8 +10,9 @@ use super::{
     launch::{self, Session, Start},
     limits::Rules,
     log,
-    pam::{self, Opened, Refused as NotOpened, Speaker, Way},
+    pam::{self, Kept, Opened, Refused as NotOpened, Speaker, Way},
     parse, renew, root,
+    runtime::{self, Runtime},
     session::{self, LoginDefs, Status},
     su, value,
 };
@@ -479,6 +480,8 @@ impl Login<'_> {
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);
         }
+        // The one of the caller is not for this user.
+        env.remove(OsStr::new(runtime::VARIABLE));
         if let Some((opened, ..)) = opened {
             opened.add_variables(&mut env, Some(account.uid), |_, _, _| true);
         } else if self.apart {
@@ -495,6 +498,18 @@ impl Login<'_> {
             },
             |(_, umask, _)| umask,
         );
+        // A module that names the folder made it too.
+        let folder = match env.contains_key(OsStr::new(runtime::VARIABLE)) {
+            true => None,
+            false => self.warn("XDG_RUNTIME_DIR", Runtime::begin(account)).flatten(),
+        };
+        if let Some(folder) = &folder {
+            env.insert(runtime::VARIABLE.into(), folder.path().into());
+        }
+        let kept = match Kept::new(opened.map(|(opened, ..)| opened as _), folder) {
+            Ok(kept) => kept,
+            Err(error) => return fail(bu_diag::file_error(&error)),
+        };
         let file = self
             .shell
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
@@ -513,7 +528,7 @@ impl Login<'_> {
             umask,
             limits: opened.map_or(&[], |(_, _, limits)| limits),
             rules: rules.as_ref(),
-            opened: opened.map(|(opened, ..)| opened as _),
+            opened: kept.as_ref().map(|kept| kept as _),
             ceilings: &[],
             enter_home: true,
             env,

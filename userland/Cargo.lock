@@ -998,6 +998,7 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-utmp",
+ "rm",
 ]
 
 [[package]]

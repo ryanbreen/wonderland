@@ -38,6 +38,7 @@ use crate::{
     session::{self, origin, Visit},
     Exit,
 };
+use bu_login::runtime::Runtime;
 use bu_ssh::{
     algorithms::Family,
     certificate,
@@ -652,7 +653,18 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         (_, Some(Some(_))) => (None, None),
         (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
     };
+    let named = |entry: &Vec<u8>| entry.starts_with(b"XDG_RUNTIME_DIR=");
+    // A module that names the folder made it too, and who gets no session needs none.
+    let is_named = opened.as_ref().is_some_and(|opened| opened.variables.iter().any(named));
+    let folder = match barred.is_some() || is_named {
+        true => None,
+        false => Runtime::begin(&account).unwrap_or_else(|error| {
+            fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
+            None
+        }),
+    };
     let visit = Visit {
+        folder: folder.as_ref().map(|folder| folder.path().to_owned()),
         config,
         to,
         ends,
@@ -669,6 +681,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     let served = Connection::new(line, &visit).run();
     // Every program has lost its terminal and its client by now.
     drop(pam);
+    drop(folder);
     match served {
         Err(Error::Cut | Error::Left(..)) | Ok(()) => 0,
         // The client went away without a word.

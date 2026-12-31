@@ -62,6 +62,8 @@ pub struct Visit<'a> {
     /// What the modules of a session left, in the place of the rules and of the files with
     /// variables.
     pub opened: Option<Opened>,
+    /// The folder of XDG_RUNTIME_DIR, if this server made or found it.
+    pub folder: Option<PathBuf>,
 }
 /// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
 /// it forwards too, and all that it starts gets them from here. Nobody but root can.
@@ -399,6 +401,11 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         None => session::system_variables(&visit.account.name),
     };
     system.extend(files.into_iter().map(|(name, value)| format!("{name}={value}")));
+    let confinement = visit.confinement()?;
+    // Below another root there is no such folder.
+    if let Some(folder) = visit.folder.as_ref().filter(|_| confinement.is_none()) {
+        system.push(format!("{}={}", bu_login::runtime::VARIABLE, folder.display()));
+    }
     let set = visit.config.values("setenv", Some(&visit.to));
     let wanted = Wanted {
         client: setting.variables,
@@ -407,7 +414,6 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         more,
         last,
     };
-    let confinement = visit.confinement()?;
     let mut plan = Plan::new(visit, program, confinement)?;
     plan.rc = rc;
     plan.sftp = sftp;
@@ -974,6 +980,7 @@ mod tests {
             steps: Vec::new(),
             width: 0,
             opened: None,
+            folder: None,
         }
     }
     /// The user of this process.

@@ -5,6 +5,7 @@ use super::{
     input::{self, Input, Stop},
     launch::{self, Env, Limits},
     root,
+    runtime::Runtime,
     su::MAX_ANSWER,
 };
 use bu_accounts::Account;
@@ -385,6 +386,38 @@ impl Behind for Opened<'_> {
         }
         if credentials {
             pam.credentials(talk, false, silent);
+        }
+    }
+}
+/// A session of login: what the modules opened, if they did, and the folder that goes with its
+/// user, if login makes it.
+pub struct Kept<'a> {
+    opened: Option<&'a dyn Behind>,
+    folder: Option<Runtime>,
+    mask: SignalSet,
+}
+impl<'a> Kept<'a> {
+    /// Without modules the signals wait from here on.
+    pub fn new(opened: Option<&'a dyn Behind>, folder: Option<Runtime>) -> io::Result<Option<Self>> {
+        let mask = match (opened, &folder) {
+            (Some(opened), _) => opened.mask(),
+            (None, Some(_)) => input::all_signals().block()?,
+            (None, None) => return Ok(None),
+        };
+        Ok(Some(Self { opened, folder, mask }))
+    }
+}
+impl Behind for Kept<'_> {
+    fn mask(&self) -> SignalSet {
+        self.mask
+    }
+    fn close(&self) {
+        self.hold();
+        if let Some(opened) = self.opened {
+            opened.close();
+        }
+        if let Some(folder) = &self.folder {
+            let _ = folder.end();
         }
     }
 }

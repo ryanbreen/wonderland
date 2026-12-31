@@ -14,6 +14,7 @@ pub mod session;
 pub mod login;
 pub mod pam;
 mod proxy;
+pub mod runtime;
 pub mod su;
 pub mod sulogin;
 pub mod taps;
