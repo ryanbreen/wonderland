@@ -313,13 +313,7 @@ impl Login<'_> {
         handle.set(Item::UserPrompt, Some(&issue::prompt(!plain, false)));
         handle.set(Item::Terminal, Some(format!("/dev/{}", self.tty).as_bytes()));
         handle.set(Item::RemoteHost, Some(self.origin.host).filter(|host| !host.is_empty()));
-        let mut talk = Speaker::new(|hidden, prompt| {
-            if hidden {
-                return input.secret(prompt);
-            }
-            input.print(prompt);
-            input.line(su::MAX_ANSWER).map(session::Secret)
-        });
+        let mut talk = Speaker::new(|hidden, prompt| pam::typed(&input, hidden, prompt));
         let flags = Flags::default();
         let mut next = name;
         let mut attempt = 0;
@@ -486,7 +480,7 @@ impl Login<'_> {
             env.insert("HOME".into(), home);
         }
         if let Some((opened, ..)) = opened {
-            opened.add_variables(&mut env, |_, _| true);
+            opened.add_variables(&mut env, Some(account.uid), |_, _, _| true);
         } else if self.apart {
             let own = session::own_variables(&account.name).into_iter();
             env.extend(own.map(|(name, value)| (name.into(), value.into())));

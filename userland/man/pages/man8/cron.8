@@ -19,6 +19,11 @@ Each command runs with its account's IDs and groups, in its home folder, under S
 or /bin/sh. The environment holds HOME, LOGNAME, PATH, SHELL, and the assignments that
 come before the line. PATH is /usr/bin:/bin at first.
 .PP
+On a Linux or Breenix system with rules in
+.BR pam.d (5),
+those of the service cron are asked before a command runs. If they refuse the account, the command does not run, and the log says why. They need no password. Then they open a session, which is closed after the command.
+The groups, the limits, the umask, and the variables that the modules set are for the command, so with Debian's own rules /etc/environment and /etc/security/limits.conf count. SHELL, HOME, PATH, and LOGNAME stay as above, and what the table sets wins.
+.PP
 What a command prints is mailed to the address in MAILTO, or to the account when
 MAILTO is not set. An empty MAILTO sends nothing, and neither does an address that
 .BR crontab (1)
@@ -72,6 +77,9 @@ One table for each account. The folder belongs to root and is closed to others. 
 mode 0700, or mode 1730 with a group for crontab(1). Each table belongs to root or to
 its account, and is mode 0600 with one link.
 .TP
+.I /etc/pam.d/cron
+The rules, if this system has any. See pam.d(5).
+.TP
 .I /run/crond.pid
 The process ID, locked by the running daemon. It locks the folder /var/spool/cron too, so that no
 second daemon runs when a full disk has no room for this file.
@@ -97,9 +105,10 @@ the system or the daemon ends between the note and the start. The reference make
 mark before the first entry starts, so an entry that it could not read or start then is
 left out until the next start of the system.
 .PP
-The debugging option \-x of the reference is refused. PAM is not used, so a command has
+The debugging option \-x of the reference is refused. SELinux contexts are not set. Without rules in pam.d(5), a command has
 umask 022, and neither /etc/environment nor /etc/security/limits.conf takes effect.
-SELinux contexts are not set.
+.PP
+The commands of one table that are due in the same minute for the same account share one session of the modules. With the reference each has its own.
 .PP
 A line that the reference accepts but never runs as written makes its table wrong here:
 a day of the week over 7, a question mark, a tilde, an empty list item, and a missing
@@ -116,4 +125,4 @@ Messages go to syslog(3), and log(1) shows them.
 .SH SECURITY
 This command has had no outside audit.
 .SH SEE ALSO
-crontab(1), at(1), mail(1), anacron(8)
+crontab(1), at(1), mail(1), anacron(8), pam.d(5), pam_modules(8)

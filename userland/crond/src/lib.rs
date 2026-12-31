@@ -2,10 +2,12 @@
 //!
 //! The daemon reads the system tables as root, because only root can write them. It
 //! starts one worker for each account with work to do. The worker gives up root before
-//! it parses a personal table or starts a command.
+//! it parses a personal table or starts a command. Where the rules of PAM govern, a child of the
+//! worker does, because the session of the jobs is root's to close.
 #![forbid(unsafe_code)]
 mod startup;
 
+use bu_login::pam;
 use bu_opt::{Arg, Parsed, Spec};
 use startup::{Fault, Item, Notes};
 use std::{
@@ -134,6 +136,8 @@ struct Setting {
     /// The user and the table that an error is about.
     user: String,
     table: String,
+    /// The variables of the session, if PAM opened one.
+    session: Vec<(Vec<u8>, Vec<u8>)>,
 }
 impl Setting {
     fn log(&self, message: &[u8]) {
@@ -212,6 +216,11 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     });
     // crontab(5): a table can set SHELL, HOME, and PATH, but not LOGNAME.
     let mut env = Env::new();
+    for (key, value) in &set.session {
+        if !["SHELL", "HOME", "PATH", "LOGNAME"].map(str::as_bytes).contains(&&key[..]) {
+            env.insert(key.clone(), value.clone());
+        }
+    }
     for (key, value) in job.env.iter() {
         env.insert(key.to_vec(), value.to_vec());
     }
@@ -472,30 +481,80 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         .filter(|user| OsStr::new(&user.name) == name)
         .ok_or_else(|| bad(&format!("user ID {uid} has no account, or another name's")))?;
     let changed = |what: &str, e: io::Error| io::Error::new(e.kind(), format!("cannot set the {what}: {}", bu_diag::file_error(&e)));
-    take_account_groups(name.as_bytes(), user.gid, &user.groups).map_err(|e| changed("groups", e))?;
-    setresgid(user.gid, user.gid, user.gid).map_err(|e| changed("group ID", e))?;
-    setresuid(uid, uid, uid).map_err(|e| changed("user ID", e))?;
-    if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != user.gid {
-        return Err(bad("the user and group IDs did not change"));
-    }
-    let jobs = if order.table.is_some() {
-        let mut jobs = bu_cron::parse_system(&data)?;
-        jobs.retain(|j| j.user == name.as_bytes());
-        jobs
-    } else {
-        match bu_cron::parse(&data) {
-            Ok(jobs) => jobs,
-            Err(e) => {
-                if order.changed {
-                    let what = format!("crontab for user {}", name.display());
-                    ignored(&set.tag, &name.display().to_string(), &what, &e)
+    // Only then does anything look at what the user wrote.
+    let become_user = |has_groups: bool| {
+        if !has_groups {
+            take_account_groups(name.as_bytes(), user.gid, &user.groups).map_err(|e| changed("groups", e))?;
+        }
+        setresgid(user.gid, user.gid, user.gid).map_err(|e| changed("group ID", e))?;
+        setresuid(uid, uid, uid).map_err(|e| changed("user ID", e))?;
+        if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != user.gid {
+            return Err(bad("the user and group IDs did not change"));
+        }
+        Ok(())
+    };
+    // The jobs that are due, or nothing if the table is ignored.
+    let jobs = || {
+        let jobs = if order.table.is_some() {
+            let mut jobs = bu_cron::parse_system(&data)?;
+            jobs.retain(|j| j.user == name.as_bytes());
+            jobs
+        } else {
+            match bu_cron::parse(&data) {
+                Ok(jobs) => jobs,
+                Err(e) => {
+                    if order.changed {
+                        let what = format!("crontab for user {}", name.display());
+                        ignored(&set.tag, &name.display().to_string(), &what, &e)
+                    }
+                    return Ok(None);
                 }
-                return handled(1);
             }
+        };
+        due(jobs, &order.times, order.all).map(Some)
+    };
+    if !pam::governs() {
+        become_user(false)?;
+        return match jobs()? {
+            Some(jobs) => Ok(perform(jobs, set, true, startup)),
+            None => handled(1),
+        };
+    }
+    // This process stays root's, to close the session. So a child looks for jobs that are due, and
+    // without one no rule is asked.
+    const FAILED: u8 = 2;
+    const DUE: u8 = 3;
+    let found = pam::apart(bu_sys::SignalSet::current()?, || {
+        let found = become_user(false).and_then(|()| jobs());
+        found.map_or_else(
+            |e| {
+                set.error(&e, b"");
+                FAILED
+            },
+            |jobs| jobs.map_or(1, |jobs| if jobs.is_empty() { 0 } else { DUE }),
+        )
+    })?;
+    match found.code().map(|code| code as u8) {
+        Some(DUE) => (),
+        Some(status @ (0 | 1)) => return handled(status),
+        _ => return Ok(1),
+    }
+    let session = match pam::Unattended::open(&set.tag, "cron", Some("cron"), name.as_bytes(), &user.groups) {
+        Ok(session) => session,
+        Err(why) => {
+            set.error(&io::Error::other(format!("no job runs, because PAM says: {why}")), b"");
+            return handled(1);
         }
     };
-    let jobs = due(jobs, &order.times, order.all)?;
-    Ok(perform(jobs, set, true, startup))
+    let set = Setting { session: session.variables(uid).to_vec(), ..set.clone() };
+    let status = session.run(|| {
+        let jobs = become_user(true).and_then(|()| jobs());
+        jobs.map(|jobs| perform(jobs.unwrap_or_default(), &set, true, startup)).unwrap_or_else(|e| {
+            set.error(&e, b"");
+            1
+        })
+    })?;
+    Ok(u8::from(!status.success()))
 }
 /// The spool's files are named from its parent, as the reference names them.
 fn shown(path: &Path) -> String {
@@ -988,6 +1047,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             charset: charset(),
             user: "CRON".to_owned(),
             table: String::new(),
+            session: Vec::new(),
         })
     };
     if let Some(name) = value("dispatch") {

@@ -20,6 +20,8 @@ struct Who<'a, 'b> {
     /// Whether a name without brackets can be that of a group.
     groups: bool,
     separators: Vec<u8>,
+    /// The file and the line of the rule.
+    rule: String,
 }
 
 /// An IPv4 address stays one inside IPv6.
@@ -67,9 +69,13 @@ impl Who<'_, '_> {
         found && !(rest.len() > 1 && self.listed(&rest[1..].join(&self.separators[0]), one, !unsure))
     }
     fn is_user(&self, word: &[u8]) -> Option<bool> {
-        if word.starts_with(b"@") {
-            self.call.log(ERROR, "netgroups are not known here");
-            return None;
+        if let Some(group) = word.strip_prefix(b"@") {
+            // With two signs, the triple has to be for this host too.
+            let (group, host) = match group.strip_prefix(b"@") {
+                Some(group) => (group, Some(host_name())),
+                None => (group, None),
+            };
+            return in_netgroup(self.call, &self.rule, group, host.as_deref(), Some(&self.user.name));
         }
         let id = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u32>().ok();
         if let Some(group) = word.strip_prefix(b"(").and_then(|word| word.strip_suffix(b")")) {
@@ -83,9 +89,8 @@ impl Who<'_, '_> {
         if self.groups { member(self.call, &self.user, &Wanted::Name(word.to_vec())) } else { Some(false) }
     }
     fn is_origin(&self, word: &[u8]) -> Option<bool> {
-        if word.starts_with(b"@") {
-            self.call.log(ERROR, "netgroups are not known here");
-            return None;
+        if let Some(group) = word.strip_prefix(b"@") {
+            return in_netgroup(self.call, &self.rule, group, Some(&self.from), None);
         }
         if word.eq_ignore_ascii_case(b"ALL") {
             return Some(true);
@@ -150,7 +155,7 @@ pub fn check(call: &mut Call) -> Code {
     let separators = call.value("listsep=").filter(|sep| !sep.is_empty()).unwrap_or(b", \t").to_vec();
     let field = call.value("fieldsep=").and_then(<[u8]>::first).copied().unwrap_or(b':');
     let remote = host.is_some();
-    let who = Who { call, user, from: host.unwrap_or(local), remote, addresses, names, groups: !call.has("nodefgroup"), separators };
+    let mut who = Who { call, user, from: host.unwrap_or(local), remote, addresses, names, groups: !call.has("nodefgroup"), separators, rule: String::new() };
     let mut yes = None;
     for file in files {
         let text = rules::bytes(&file);
@@ -178,6 +183,7 @@ pub fn check(call: &mut Call) -> Code {
                 call.log(ERROR, &format!("{file}: line {}: neither + nor -", at + 1));
                 continue;
             }
+            who.rule = format!("{file}: line {}", at + 1);
             let no = sign == b"-";
             if who.listed(users, &Who::is_user, no) && who.listed(origins, &Who::is_origin, no) {
                 yes = Some(!no);

@@ -8,6 +8,7 @@ use crate::{
     grant::Grant,
     journal::{self, fault, note},
     keys::{encode, fingerprint, kind},
+    pam::{self, Pam},
     server,
     steps::{Method, Steps},
 };
@@ -38,7 +39,7 @@ use std::{
 const REQUEST: u8 = 50;
 const FAILURE: u8 = 51;
 const SUCCESS: u8 = 52;
-const BANNER: u8 = 53;
+pub(crate) const BANNER: u8 = 53;
 const KEY_FITS: u8 = 60;
 /// The requests that one connection can make, whatever they ask.
 const REQUESTS: usize = 100;
@@ -106,6 +107,8 @@ pub struct Login {
     pub stale: bool,
     /// Each step of the login, in the lines that ExposeAuthInfo has for a session.
     pub steps: Vec<u8>,
+    /// The modules, which have yet to open the session.
+    pub pam: Option<Pam>,
 }
 /// Why no one has.
 pub enum Failed {
@@ -141,6 +144,8 @@ pub struct Gate<'a> {
     /// The last of them as the client showed it, and a line for each step.
     shown: Vec<u8>,
     done: Vec<u8>,
+    /// The modules that decide, with UsePAM.
+    pub(crate) pam: Option<Pam>,
 }
 
 /// Who asks to log in, and what the configuration says about that.
@@ -204,6 +209,7 @@ impl<'a> Gate<'a> {
             used: Vec::new(),
             shown: Vec::new(),
             done: Vec::new(),
+            pam: None,
         }
     }
 
@@ -220,7 +226,11 @@ impl<'a> Gate<'a> {
 
     /// The account, if it and the configuration let this user log in at all.
     pub(crate) fn candidate(&self, asker: &Asker) -> Result<Status, String> {
-        let status = inspect(&asker.user)?;
+        let mut status = inspect(&asker.user)?;
+        if self.pam.is_some() {
+            // The modules judge its dates.
+            (status.expired, status.age, status.notice) = (false, PasswordAge::Current, None);
+        }
         let own = bu_sys::user_ids().1;
         if own != 0 && own != status.entry.account.uid {
             let why = "this server is not root's, and lets in only the account that runs it";
@@ -404,6 +414,7 @@ impl<'a> Gate<'a> {
                 continue;
             }
             let shut = match &answer {
+                _ if self.pam.is_some() => None,
                 Err(why) if [su::EXPIRED, su::LAPSED].contains(&&**why) => {
                     Some((format!("{}\n", su::CLOSED).into_bytes(), why.clone()))
                 }
@@ -428,7 +439,7 @@ impl<'a> Gate<'a> {
                 return Err(Failed::Closed);
             }
             let why = match (answer, method) {
-                (Ok((status, how)), Some(method)) => {
+                (Ok((mut status, how)), Some(method)) => {
                     let what = match method {
                         Method::Interactive => "keyboard-interactive/pam",
                         _ => method.name(),
@@ -442,7 +453,14 @@ impl<'a> Gate<'a> {
                     }
                     self.done.push(b'\n');
                     let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
-                    if steps.done(method) {
+                    let is_last = steps.done(method);
+                    if is_last {
+                        self.admit(line, asker, &mut status, method)?;
+                    }
+                    if let Some(pam) = &mut self.pam {
+                        pam.learn(&self.done);
+                    }
+                    if is_last {
                         note!("Accepted {what}");
                         let (_, asker, _) = begun.take().ok_or(wrong("nothing"))?;
                         return self.enter(line, asker, status, granted.unwrap_or_default());
@@ -456,6 +474,9 @@ impl<'a> Gate<'a> {
             };
             self.failures += 1;
             self.refuse(asker, &why, secret && asked, method);
+            if self.pam.as_ref().is_some_and(|pam| pam.spent) {
+                steps.end_passwords();
+            }
             if self.failures >= self.config.number("maxauthtries", Some(&asker.to)) {
                 let user = &asker.user;
                 fault!(
@@ -494,6 +515,19 @@ impl<'a> Gate<'a> {
         if asker.to.invalid {
             note!("Invalid user {} from {from}", shown(asker.user.as_bytes()));
         }
+        if self.config.uses_pam() {
+            self.pam = match Pam::start(self.config, &asker, self) {
+                Ok(pam) => {
+                    pam::watch(self.end);
+                    Some(pam)
+                }
+                Err(code) => {
+                    fault!("sshd: login of {:?} from {peer} refused: the rules of pam.d(5): {}", asker.user, code.text());
+                    leave(line, 14, "No login now");
+                    return Err(Failed::Closed);
+                }
+            };
+        }
         asker.known = self.candidate(&asker).err();
         if let Some(why) = asker.known.as_ref().filter(|_| !asker.to.invalid) {
             note!("{why}");
@@ -530,6 +564,7 @@ impl<'a> Gate<'a> {
             grant,
             stale,
             steps: std::mem::take(&mut self.done),
+            pam: self.pam.take(),
         })
     }
 
@@ -556,6 +591,8 @@ impl<'a> Gate<'a> {
         // is such an account, and how its password is kept.
         let wait = Duration::from_secs(LoginDefs::read(Path::new("/")).fail_delay.into());
         let since = self.began.map_or(wait, |began| began.elapsed());
+        // The modules can want a longer one.
+        let wait = self.pam.as_mut().map_or(wait, |pam| wait.max(std::mem::take(&mut pam.owed)));
         std::thread::sleep(wait.max(LEAST).saturating_sub(since));
     }
 

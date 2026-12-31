@@ -137,7 +137,8 @@ fn main() {
                         continue;
                     }
                     "env" => {
-                        let mut all: Vec<_> = pam.variables().iter()
+                        let user = pam.item(Item::User).and_then(bu_sys::accounts::database::user).map(|user| user.uid);
+                        let mut all: Vec<_> = pam.variables(user).iter()
                             .map(|(name, value)| format!("{}={}", name.escape_ascii(), value.escape_ascii())).collect();
                         all.sort();
                         all.join(" ")

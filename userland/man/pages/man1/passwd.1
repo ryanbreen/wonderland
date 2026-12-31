@@ -8,6 +8,12 @@ Ordinary callers must verify their existing password, if they have one. Administ
 .PP
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 .PP
+On a Linux or Breenix system with rules in
+.BR pam.d (5),
+those of the service passwd choose the new password, in place of what is said above: which questions there are, how often they come, how long the password must be, whether it may be an old one, and the method of its hash.
+.BR pwquality.conf (5)
+holds it against a dictionary, if a rule has pam_pwquality. If the rules refuse, the password stays, and passwd ends with status 10. That goes for a new password for this system. The other options, \-R, and \-P ask no rules, and neither do chpasswd(8) and newusers(8).
+.PP
 On Linux, the new password is stored with the method yescrypt ($y$), as Debian's passwd does it. That needs another program, /usr/libexec/yescrypt\-hash. Without it, passwd says so and uses SHA512 ($6$), as it always does on other systems. The current password can have a hash of another method. passwd(5) says which hashes can be checked, and which program a yescrypt one needs.
 .PP
 Only a process without elevated IDs may select an offline tree.
@@ -89,6 +95,9 @@ The options \-l, \-u, and \-d of one run exclude each other here.
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, syslogd(8) gets the record, and passwd warns. Its exit status is still that of the change.
+.TP
+.I /etc/pam.d/passwd
+The rules, if this system has any. See pam.d(5).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH HOSTS

@@ -13,9 +13,28 @@ fn unchanged() -> Failure {
     Kind::Status(10).with(text)
 }
 
+/// The new password by the rules of pam.d(5), if the system has them.
+pub(super) fn by_rules(a: &Args, uid: u32, user: &[u8], rules: Rules) -> Option<Result<()>> {
+    let from_stdin = a.has("stdin");
+    if from_stdin && uid != 0 {
+        return Some(Err(only_root()));
+    }
+    let answer = rules(Question::NewPassword {
+        user,
+        expired_only: a.has("keep-tokens"),
+        silent: a.has("quiet"),
+        from_stdin,
+    })?;
+    Some(answer.map_err(|why| Kind::Status(10).with(format!("{why}\npasswd: password unchanged"))))
+}
+
 /// Tell the user why a new password is not taken.
 pub(super) fn aloud(why: &str) {
     bu_sys::eprintln!("{why}");
+}
+
+fn only_root() -> Failure {
+    Kind::Option.with("only root can use --stdin/-s option")
 }
 
 /// Why passwd -u refuses a lock without a password behind it.
@@ -415,7 +434,7 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
     let plain = db.plain;
     let row = &mut db.passwords[n];
     if a.has("stdin") && uid != 0 {
-        return Err(Kind::Option.with("only root can use --stdin/-s option"));
+        return Err(only_root());
     }
     if !updates(a) {
         row[1] = match (a.has("stdin"), uid) {

@@ -172,12 +172,14 @@ pub(super) fn change(
     a: &Args,
     uid: u32,
     user: &[u8],
+    may_use: impl FnOnce() -> Option<std::result::Result<(), String>>,
 ) -> Result<()> {
     let i = lookup(&db.users, user)?;
     let hash = db.hash(&db.users[i]).to_vec();
     // What the caller may not change is refused before the password.
-    let known = || match uid {
-        0 => Ok(()),
+    let known = || match (may_use(), uid) {
+        (Some(answer), _) => answer.map_err(|why| Failure::from(format!("PAM: {why}"))),
+        (None, 0) => Ok(()),
         _ => passwords::verify(&hash, &passwords::answer("Password: ")?),
     };
     let row = &mut db.users[i];
