@@ -4,6 +4,8 @@ use super::{
     rules::{Host, Item, What, Who},
     Kind,
 };
+pub use bu_accounts::variables::listed;
+use bu_accounts::variables::RISKY;
 use bu_regex::Regex;
 use bu_sys::shell::Limit;
 
@@ -304,43 +306,6 @@ const KEEP: &[&str] = &[
     "XDG_CURRENT_DESKTOP",
 ];
 
-/// Variables that change what a program loads or runs. They come from the
-/// caller only where the rule lets the caller name them.
-const DELETE: &[&str] = &[
-    "LD_*",
-    "DYLD_*",
-    "LDR_*",
-    "_RLD*",
-    "LIBPATH",
-    "SHLIB_PATH",
-    "IFS",
-    "CDPATH",
-    "ENV",
-    "BASH_ENV",
-    "BASHOPTS",
-    "SHELLOPTS",
-    "PS4",
-    "GLOBIGNORE",
-    "LOCALDOMAIN",
-    "RES_OPTIONS",
-    "HOSTALIASES",
-    "NLSPATH",
-    "PATH_LOCALE",
-    "TERMCAP",
-    "TERMINFO",
-    "TERMINFO_DIRS",
-    "TERMPATH",
-    "PERL*",
-    "PYTHON*",
-    "RUBY*",
-    "JAVA_TOOL_OPTIONS",
-    "ZDOTDIR",
-    "FPATH",
-    "NULLCMD",
-    "READNULLCMD",
-    "TMPPREFIX",
-    "*=()*",
-];
 /// Variables that programs use in formats and file names. A reset environment keeps
 /// them too, if their values are harmless.
 const CHECK: &[&str] = &["COLORTERM", "LANG", "LANGUAGE", "LC_*", "LINGUAS", "TERM", "TZ"];
@@ -640,7 +605,7 @@ impl Default for Defaults {
             env_reset: true,
             env_keep: names(KEEP),
             env_check: names(CHECK),
-            env_delete: names(DELETE),
+            env_delete: names(RISKY),
             env_editor: true,
             authenticate: true,
             requiretty: false,
@@ -1272,43 +1237,4 @@ pub fn seconds(text: &str) -> Option<u32> {
         rest = rest.get(digits + 1..).unwrap_or_default();
     }
     (total <= i32::MAX as u32).then_some(total)
-}
-
-/// Whether one of the patterns, whose only wildcard is `*`, matches the
-/// variable's name, or `NAME=VALUE` for a pattern that has an `=`.
-pub fn listed<'a>(patterns: impl IntoIterator<Item = &'a [u8]>, name: &[u8], value: &[u8]) -> bool {
-    let whole = [name, b"=", value].concat();
-    patterns.into_iter().any(|pattern| {
-        if pattern.contains(&b'=') {
-            stars(pattern, &whole)
-        } else {
-            // A function that a shell would import needs its value named too.
-            !value.starts_with(b"()") && stars(pattern, name)
-        }
-    })
-}
-
-fn stars(pattern: &[u8], text: &[u8]) -> bool {
-    let mut parts = pattern.split(|&b| b == b'*');
-    let first = parts.next().unwrap_or_default();
-    let Some(mut rest) = text.strip_prefix(first) else {
-        return false;
-    };
-    let mut parts = parts.peekable();
-    if parts.peek().is_none() {
-        return rest.is_empty();
-    }
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            return rest.ends_with(part);
-        }
-        if part.is_empty() {
-            continue;
-        }
-        let Some(at) = rest.windows(part.len()).position(|w| w == part) else {
-            return false;
-        };
-        rest = &rest[at + part.len()..];
-    }
-    true
 }

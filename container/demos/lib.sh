@@ -61,8 +61,8 @@ race() {
         done
     done
     their_ms=$(middle "${a[@]}") our_ms=$(middle "${b[@]}")
-    awk -v label="$label" -v a="$their_ms" -v b="$our_ms" 'BEGIN {
+    label=$label awk -v a="$their_ms" -v b="$our_ms" 'BEGIN {
         form = a < 10 && b < 10 ? "%-39s %7.1f ms %7.1f ms   %.2f\n" : "%-39s %7.0f ms %7.0f ms   %.2f\n"
-        printf form, label, a, b, b / a
+        printf form, ENVIRON["label"], a, b, b / a
     }'
 }

@@ -6,11 +6,13 @@ mod access;
 mod exec;
 mod faillock;
 mod home;
+mod quality;
 mod small;
 mod tell;
 mod unix;
 mod variables;
 mod when;
+mod xauth;
 
 pub(crate) use faillock::settle;
 pub use faillock::{Attempt, Settings, Tally};
@@ -21,6 +23,7 @@ use crate::{
     engine::{Call, Handle, Item, Phase, ERROR},
     rules, Secret,
 };
+use bu_accounts::netgroup::Netgroups;
 use bu_sys::accounts::database::{self, Group, User};
 use std::{
     cell::OnceCell,
@@ -100,6 +103,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_nologin.so").auth(small::nologin, ignore).account(small::nologin),
     Module::new("pam_permit.so").auth(small::permit, success).account(success).session(success, success).password(success),
     Module::new("pam_pwhistory.so").password(unix::history),
+    Module::new("pam_pwquality.so").password(quality::check),
     Module::new("pam_rootok.so").auth(small::rootok, success).account(small::rootok).password(small::rootok),
     Module::new("pam_securetty.so").auth(small::securetty, success).account(small::securetty),
     Module::new("pam_shells.so").auth(small::shells, success).account(small::shells),
@@ -111,6 +115,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_usertype.so").all(small::usertype, ignore),
     Module::new("pam_warn.so").all(small::warn, small::warn),
     Module::new("pam_wheel.so").auth(small::wheel, success).account(small::wheel),
+    Module::new("pam_xauth.so").session(xauth::open, xauth::close),
 ];
 
 /// The module of this name, if there is one.
@@ -194,6 +199,26 @@ fn named_member(call: &Call, name: &[u8], group: &[u8]) -> Option<bool> {
     let wanted = Wanted::Name(group.to_vec());
     known(call, database::find_user(name).and_then(|user| user.map_or(Ok(false), |user| Member::new(&user).is_in(&wanted))))
 }
+/// Whether a netgroup has a triple for a host and a user, or None if that cannot be found out. One
+/// that is not given matches. Nobody is in a netgroup that is not there, and the log names the `rule`.
+fn in_netgroup(call: &Call, rule: &str, group: &[u8], host: Option<&[u8]>, user: Option<&[u8]>) -> Option<bool> {
+    let known = Netgroups::read(Path::new("/"));
+    let groups = known.map_err(|why| call.log(ERROR, &format!("cannot look up the netgroups: {why}"))).ok()?;
+    let (is_in, is_damaged) = (groups.has(group, |own| host.is_none_or(|host| own.eq_ignore_ascii_case(host)), user), groups.is_damaged(group));
+    let shown = group.escape_ascii();
+    if is_damaged && !is_in {
+        call.log_once(ERROR, &format!("{rule}: /etc/netgroup is damaged, and so it is not known who is in {shown}"));
+        return None;
+    }
+    if !groups.knows(group) {
+        call.log_once(ERROR, &format!("{rule}: there is no netgroup {shown}"));
+    }
+    Some(is_in)
+}
+/// The name of this host.
+fn host_name() -> Vec<u8> {
+    bu_sys::system_fields().map_or(Vec::new(), |own| own[1].as_bytes().to_vec())
+}
 /// Whether one of these is a yes. A no takes that all of them are known.
 fn any(answers: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
     answers.into_iter().fold(Some(false), |so_far, one| match (so_far, one) {
@@ -264,16 +289,23 @@ fn clock() -> (usize, u32) {
 
 /// Ask for a new password, twice. `TYPE` stands before the word password.
 fn new_password(call: &mut Call, kind: &str) -> Result<Secret, Code> {
+    new_password_with(call, kind, |_, _| true)
+}
+/// The same, and one that `is_good` refuses does not have to be typed again.
+fn new_password_with(call: &mut Call, kind: &str, mut is_good: impl FnMut(&mut Call, &Secret) -> bool) -> Result<Secret, Code> {
     let kind = match kind {
         "" => String::new(),
         kind => format!("{kind} "),
     };
-    let mut answers = Vec::new();
+    let mut answers: Vec<Secret> = Vec::new();
     for prompt in [format!("New {kind}password: "), format!("Retype new {kind}password: ")] {
         let Ok(answer) = call.talk.ask(true, prompt.as_bytes()) else {
             call.talk.tell(true, b"Password change has been aborted.");
             return Err(Code::AuthtokErr);
         };
+        if answers.is_empty() && !is_good(call, &answer) {
+            return Err(Code::TryAgain);
+        }
         answers.push(answer);
     }
     let (second, first) = (answers.pop(), answers.pop());

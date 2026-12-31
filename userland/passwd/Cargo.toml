@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-login = { path = "../crates/bu-login" }
 bu-shadow = { path = "../crates/bu-shadow" }
 
 [lints]

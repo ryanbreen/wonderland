@@ -1,0 +1,49 @@
+#!/bin/bash
+# search: rg and fd, Debian's and ours, over a tree of files in this image
+. /usr/lib/wonderland/demos/lib.sh
+
+# Python's libraries and what Debian says about its packages. Nothing here is a repository of git, and -uu
+# would search what rg and fd leave out: hidden files, and what .gitignore names.
+trees="/usr/lib/python3.13 /usr/lib/python3 /usr/share/doc"
+cat {"$originals","$programs"}/{rg,fdfind} > /dev/null  # so that nobody waits for the disk
+debian-rg -c . $trees > /dev/null
+
+files=$(debian-rg --files $trees | wc -l)
+size=$(debian-rg --files -0 $trees | xargs -0 cat | wc -c | awk '{ printf "%.0f", $1 / 1e6 }')
+echo "The trees are $trees:"
+echo "$files files, and $size MB. Each line here is run as it stands, and with debian- in"
+echo "front. They take turns, and the middle time of five counts. Both use all processors,"
+echo "so they find the same lines in another order each time, and the check sorts them."
+
+# compare LABEL COMMAND: the times of a command, and whether both found the same
+found=()
+compare() {
+    race 5 "  $1" "debian-$2" "$2"
+    sort theirs > theirs.sorted
+    sort ours > ours.sorted
+    cmp -s theirs.sorted ours.sorted || fail "$1: another result"
+    found+=("$(printf '%-39s %10d lines' "  $1" "$(wc -l < ours)")")
+}
+
+echo
+table "rg, searching in files"
+compare "rg -n 'import os'" "rg -n 'import os' $trees"
+compare "rg -n -i copyright" "rg -n -i copyright $trees"
+compare "rg -n '[A-Z]\w+Error\b'" "rg -n '[A-Z]\w+Error\b' $trees"
+compare "rg -n '(get|set)_[a-z]+\('" "rg -n '(get|set)_[a-z]+\(' $trees"
+compare "rg -l unlikely-word" "rg -l unlikely-word $trees || [ \$? = 1 ]"
+compare "rg -c def -t py" "rg -c def -t py $trees"
+echo
+table "fd, finding files (Debian says fdfind)"
+compare "fd . TREES" "fd . $trees"
+compare "fd -e py . TREES" "fd -e py . $trees"
+compare "fd '^test.*\.py\$' TREES" "fd '^test.*\.py\$' $trees"
+compare "fd -t d -d 2 . TREES" "fd -t d -d 2 . $trees"
+compare "fd -e py -X wc -l" "fd -e py . /usr/lib/python3 -X wc -l"
+
+echo
+if [ "$failures" = 0 ]; then
+    echo "Both found the same each time, which was so much:"
+    printf '%s\n' "${found[@]}"
+fi
+ending

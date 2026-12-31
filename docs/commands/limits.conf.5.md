@@ -32,7 +32,7 @@ backup     -
 
 The lines of `/etc/security/limits.conf`, and of the files in `/etc/security/limits.d` whose names end in `.conf`, set the resource limits of a session, a priority, a root directory, and how many sessions there can be. [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), and [sshd(8)](sshd.md) read them on Linux and Breenix when a session starts. What counts is the user that the session is for, not the one who asks.
 
-Where a system has rules in [pam.d(5)](pam.d.5.md), su, runuser, login, and sudo read these files only for a rule with `pam_limits`, which Debian's own rules have.
+Where a system has rules in [pam.d(5)](pam.d.5.md), su, runuser, login, sudo, cron, atd, and sshd with UsePAM yes read these files only for a rule with `pam_limits`, which Debian's own rules have.
 
 A line has four fields with blanks between them:
 
