@@ -96,7 +96,7 @@ The options, the configuration language, the variables, the signals, and the fil
 
 The service script and the log rotation of Debian's nginx package need a server that was started as nginx, for example with "service nginx start". They look for a process with that short name. If the server was started as teapot, they leave it alone and report no error: it is not reloaded or stopped, and after a rotation it still writes to the renamed log. teapot `-s` and nginx `-s` reach it by either name.
 
-teapot is a web server, and stands in front of others. It reads its settings from `/etc/nginx/nginx.conf`, which [teapot.conf(5)](teapot.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
+teapot is a web server, and stands in front of others, also of servers of mail and of any other protocol. It reads its settings from `/etc/nginx/nginx.conf`, which [teapot.conf(5)](teapot.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
 
 The addresses are open when the command returns, so a client can connect at once. An address that is in use is tried five times in two seconds and a half, and then nothing starts.
 
