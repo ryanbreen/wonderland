@@ -200,7 +200,8 @@ have is refused. In an SGI volume header, the
 file sgilabel is not written, and in a BSD label, i shows a partition and does not install the code
 that starts the system, which needs the files of a BSD system. A BSD label in a partition of a DOS disk counts
 from the start of the disk or from that of the partition. Its partition c says which: fdisk shows and
-changes the label in the way that it has, and only shows one whose c is neither.
+changes the label in the way that it has. When c doesn't tell, as after the partition was made smaller near the start of
+the disk, types and the data of the drive can be changed, and no partition can be made, deleted, or moved.
 .PP
 A type that is not known leaves the partition as it was, where the reference may
 set type 0, which stands for no partition. A UUID that another partition has is

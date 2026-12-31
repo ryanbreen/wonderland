@@ -2,11 +2,14 @@
 //! writes, the disk holds a table that can be read whole: the old one or the new one. So the
 //! parts that no reader of the old table looks at come first. Then one write leads from the old
 //! table to the new one, and only then goes what is left of the old one. Each step is on the
-//! disk before the next one begins.
+//! disk before the next one begins. A write that leads from one table to another is one sector
+//! long, so that it is done or not. When a write fails, what was there comes back.
 //!
 //! Two sectors cannot change in one write. Where an old and a new DOS table have an extended
 //! partition that starts in the same sector, the disk has for a moment the primary partitions
-//! of one of them and the logical ones of the other.
+//! of one of them and the logical ones of the other. Where a new table of another kind has to be
+//! read from more than one sector that the old one is read from, the disk has none for a moment,
+//! and an Apple partition map that takes the place of another has no partitions then.
 use super::{dos, foreign, gpt, read, write, Scheme, Table};
 use std::{
     fs::File,
@@ -46,6 +49,10 @@ pub(crate) struct Old {
     pub(crate) chain: Vec<usize>,
     /// The table, if it is a DOS table.
     pub(crate) dos: Option<Table>,
+    /// The sectors with the marks that it is found by.
+    pub(crate) gates: Vec<usize>,
+    /// How many entries it has, if it is an Apple partition map.
+    pub(crate) map: Option<usize>,
 }
 
 impl Old {
@@ -66,12 +73,15 @@ impl Old {
                 Ok(Some(found)) if found.hidden.is_some() => {}
                 Ok(Some(found)) if found.is_dos() => {
                     old.runs.push([0, 1]);
+                    old.gates.push(0);
                     old.chain.extend(&found.chain);
                     old.dos = Some(found);
                 }
                 Ok(Some(found)) => {
                     old.runs.extend(found.needed());
+                    old.gates.push(found.gate());
                     old.chain.extend(&found.chain);
+                    old.map = old.map.or(found.entries());
                 }
                 Ok(None) => {}
                 Err(e) if e.raw_os_error().is_some() => return Err(e),
@@ -82,12 +92,20 @@ impl Old {
         Ok(old)
     }
 
-    /// One whole copy of a GPT is enough: the first one, unless it is damaged.
+    /// One whole copy of a GPT is enough: the first one, unless it is damaged. The tables of
+    /// other machines leave the end of the disk alone, and so the second one.
     fn keep_gpt(&mut self, f: &mut File, t: &Table) -> Result<()> {
-        let Some((at, width)) = gpt::good(f, bu_probe::size(f)? as usize / t.sector, t.sector)? else {
+        let sectors = bu_probe::size(f)? as usize / t.sector;
+        let last = if t.is_dos() || t.is_gpt() { None } else { gpt::last(f, sectors, t.sector)? };
+        let good = match last {
+            None => gpt::good(f, sectors, t.sector)?,
+            last => last,
+        };
+        let Some((at, width)) = good else {
             return Ok(());
         };
         self.runs.push([0, 1]);
+        self.gates.push(0);
         self.runs.push(if at == 1 { [1, 2 + width] } else { [at - width, at + 1] });
         Ok(())
     }
@@ -99,7 +117,7 @@ impl Old {
     }
 
     /// Whether it is read from any of the sectors that these bytes go to.
-    fn needs(&self, (at, bytes): &Piece, sector: usize) -> bool {
+    pub(crate) fn needs(&self, (at, bytes): &Piece, sector: usize) -> bool {
         let [from, to] = [at / sector, (at + bytes.len()).div_ceil(sector)];
         let runs = self.runs.iter().any(|run| run[0] < to && from < run[1]);
         runs || self.chain.iter().any(|at| (from..to).contains(at))
@@ -142,15 +160,46 @@ fn each(f: &mut File, sector: usize, step: Step) -> Result<Step> {
     Ok(whole)
 }
 
+/// The sectors of a piece that change, each as a piece of its own.
+fn split(f: &mut File, sector: usize, piece: Option<Piece>) -> Result<Step> {
+    let Some((at, bytes)) = piece else {
+        return Ok(Step::new());
+    };
+    let had = read(f, at, bytes.len())?;
+    let all = bytes.chunks_exact(sector).zip(had.chunks_exact(sector)).enumerate();
+    let changed = all.filter(|(_, (new, had))| new != had);
+    Ok(changed.map(|(i, (new, _))| (at + i * sector, new.to_vec())).collect())
+}
+
 /// Write the steps, each of them down to the disk before the next.
 fn run(f: &mut File, steps: &[Step]) -> Result<()> {
-    for step in steps {
-        for (at, bytes) in step {
-            write(f, *at, bytes)?;
+    run_by(f, steps, write)
+}
+
+/// The same with PUT for each write. When one fails, what was there goes back, the last step
+/// first, for as long as the disk takes it. So the disk has the old table then, or stops at a
+/// moment between two steps.
+fn run_by(f: &mut File, steps: &[Step], mut put: impl FnMut(&mut File, usize, &[u8]) -> Result<()>) -> Result<()> {
+    let mut undo = Vec::new();
+    let Err(e) = steps.iter().try_for_each(|step| {
+        let had: Result<Step> = step.iter().map(|(at, bytes)| Ok((*at, read(f, *at, bytes.len())?))).collect();
+        undo.push(had?);
+        step.iter().try_for_each(|(at, bytes)| put(f, *at, bytes))?;
+        f.sync_all()
+    }) else {
+        return Ok(());
+    };
+    // Whatever is wrong with the way back, the first error is the one to tell.
+    let _ = undo.iter().rev().try_for_each(|step| {
+        for (at, had) in step {
+            // A sector that takes no write can have its bytes still.
+            if read(f, *at, had.len())? != *had {
+                put(f, *at, had)?;
+            }
         }
-        f.sync_all()?;
-    }
-    Ok(())
+        f.sync_all()
+    });
+    Err(e)
 }
 
 /// The bytes of the old tables that would still show one of them, outside of what a new table
@@ -168,19 +217,22 @@ fn marks(f: &mut File, sector: usize, spare: bool) -> Result<Vec<[usize; 2]>> {
     Ok(found)
 }
 
-/// The step that clears these bytes, but for those that the new table has, given by their
-/// first and their end.
-fn clearing(f: &mut File, clear: Vec<[usize; 2]>, besides: &Besides, own: &mut [[usize; 2]]) -> Result<Step> {
-    let mut all = clear;
-    all.extend(besides.clear.iter().map(|run| run.map(|n| n as usize)));
+/// The steps that clear these marks, and then what is to go besides, but for the bytes that the
+/// new table has, given by their first and their end.
+fn clearing(f: &mut File, mut marks: Vec<[usize; 2]>, besides: &Besides, own: &mut [[usize; 2]]) -> Result<[Step; 2]> {
     for (at, bytes) in &besides.marks {
         if read(f, *at as usize, bytes.len())? == *bytes {
-            all.push([*at as usize, bytes.len()]);
+            marks.push([*at as usize, bytes.len()]);
         }
     }
     own.sort_unstable();
+    let runs: Vec<_> = besides.clear.iter().map(|run| run.map(|n| n as usize)).collect();
+    Ok([zeros(f, &marks, own)?, zeros(f, &runs, own)?])
+}
+
+fn zeros(f: &mut File, runs: &[[usize; 2]], own: &[[usize; 2]]) -> Result<Step> {
     let mut step = Step::new();
-    for [mut at, length] in all {
+    for &[mut at, length] in runs {
         let end = at + length;
         for &[from, to] in own.iter().chain(&[[end, end]]) {
             let stop = from.clamp(at, end);
@@ -216,11 +268,14 @@ impl Table {
         match self.scheme {
             Scheme::Gpt => {
                 let [mbr, first, second] = gpt::images(f, self)?;
-                match old.needs(&second, size) {
-                    true => late.push(vec![second]),
-                    false => early.push(vec![second]),
+                let is_free = !old.needs(&second, size);
+                match is_free {
+                    true => early.push(vec![second]),
+                    false => late.push(vec![second]),
                 }
                 match old.needs(&first, size) {
+                    // The second one is there, and stands in for it.
+                    true if is_free => late.push(vec![first]),
                     true => head.push(first),
                     false => early.push(vec![first]),
                 }
@@ -257,11 +312,18 @@ impl Table {
         for step in early {
             steps.push(each(f, size, step)?);
         }
-        steps.push(join(f, size, &head)?.into_iter().collect());
+        let head = join(f, size, &head)?;
+        match self.scheme {
+            Scheme::Dos | Scheme::Gpt => steps.push(head.into_iter().collect()),
+            _ => {
+                let sectors = split(f, size, head)?;
+                steps.extend(self.order(f, &old, sectors)?);
+            }
+        }
         for step in late {
             steps.push(each(f, size, step)?);
         }
-        steps.push(gone);
+        steps.extend(gone);
         steps.retain(|step| !step.is_empty());
         Ok(steps)
     }
@@ -279,7 +341,7 @@ fn without(f: &mut File, sector: usize, text: &[u8], besides: &Besides) -> Resul
     let gone = marks(f, sector, false)?;
     let gone = clearing(f, gone, besides, &mut [[0, sector]])?;
     let first = join(f, sector, &[(0, first)])?.into_iter().collect();
-    Ok(vec![first, gone])
+    Ok([vec![first], gone.to_vec()].concat())
 }
 
 #[cfg(test)]
@@ -290,8 +352,9 @@ mod tests {
     const SECTORS: usize = 409600;
     const CYLINDER: usize = 16065;
 
-    /// What a reader has of a table: the kind, the identifier, and the partitions.
-    type Seen = Option<(Scheme, String, Vec<Row>)>;
+    /// What a reader has of a table: the kind, the identifier, the partitions, and whether it is
+    /// damaged.
+    type Seen = Option<(Scheme, String, Vec<Row>, bool)>;
     type Row = (usize, usize, usize, String, String, usize, Uuid);
 
     fn rows(t: &Table) -> Vec<Row> {
@@ -307,7 +370,7 @@ mod tests {
         let mut all = Vec::new();
         for kinds in known {
             let found = Table::load_of(f, 512, &kinds);
-            all.push(found.unwrap_or(None).map(|t| (t.scheme, t.id.clone(), rows(&t))));
+            all.push(found.unwrap_or(None).map(|t| (t.scheme, t.id.clone(), rows(&t), t.is_damaged())));
         }
         all
     }
@@ -368,14 +431,24 @@ mod tests {
         steps.iter().map(Vec::len).sum()
     }
 
-    /// Stop after each write that can have been done, and judge what each reader has then.
+    /// The parts of a write of several sectors that can be there when it ends early, as the bytes
+    /// that they start and end with.
+    fn torn(length: usize) -> Vec<[usize; 2]> {
+        let n = length.div_ceil(512);
+        let cuts = [1, 2, n / 2, n - 1].into_iter().filter(|k| (1..n).contains(k));
+        cuts.flat_map(|k| [[0, k * 512], [k * 512, length]]).collect()
+    }
+
+    /// Stop after each write that can have been done, and in the middle of each, and judge what
+    /// each reader has then.
     fn stop_everywhere(f: &mut File, steps: &[Step], judge: impl Fn(&[Seen], &[Seen], &[Seen], &str)) -> Vec<Seen> {
         let old = see(f);
-        let undo: Vec<Step> = steps
-            .iter()
-            .map(|step| step.iter().map(|(at, bytes)| (*at, read(f, *at, bytes.len()).unwrap())).collect())
-            .collect();
-        run(f, steps).unwrap();
+        // A sector can be written twice, so each step has a way back of its own.
+        let mut undo: Vec<Step> = Vec::new();
+        for step in steps {
+            undo.push(step.iter().map(|(at, bytes)| (*at, read(f, *at, bytes.len()).unwrap())).collect());
+            run(f, std::slice::from_ref(step)).unwrap();
+        }
         let new = see(f);
         for step in undo.iter().rev() {
             step.iter().for_each(|(at, bytes)| write(f, *at, bytes).unwrap());
@@ -391,6 +464,13 @@ mod tests {
                 chosen().for_each(|(_, (piece, _))| write(f, piece.0, &piece.1).unwrap());
                 judge(&old, &new, &see(f), &format!("step {n} of {}, writes {set:b}", steps.len()));
                 chosen().for_each(|(_, (_, had))| write(f, had.0, &had.1).unwrap());
+            }
+            for ((at, bytes), had) in step.iter().zip(&undo[n]) {
+                for [from, to] in torn(bytes.len()) {
+                    write(f, at + from, &bytes[from..to]).unwrap();
+                    judge(&old, &new, &see(f), &format!("step {n} of {}, bytes {from} to {to} of the write at {at}", steps.len()));
+                    write(f, *at, &had.1).unwrap();
+                }
             }
             run(f, std::slice::from_ref(step)).unwrap();
         }
@@ -425,10 +505,12 @@ mod tests {
         found
     }
 
-    /// Every kind of table over every other, and over a GPT with a damaged copy.
+    /// Every kind of table over every other, and over a GPT with a damaged copy. Where both are
+    /// read from the same sectors, there can be none for a moment, or a map without partitions.
     #[test]
     fn at_every_moment_there_is_the_old_table_or_the_new_one() {
         let mut f = image("save-pairs", SECTORS as u64, |_| ());
+        let gaps = std::cell::RefCell::new(std::collections::BTreeSet::new());
         for (old_name, old) in all(1) {
             for damaged in [None, Some(1), Some(SECTORS - 1)] {
                 if damaged.is_some() && old_name != "gpt" {
@@ -447,7 +529,15 @@ mod tests {
                         Err(e) => panic!("{old_name} and {new_name}: {e}"),
                     };
                     let shown = |old: &[Seen], new: &[Seen], now: &[Seen], at: &str| {
-                        one_of_both(old, new, now, &format!("{new_name} over {old_name}, {damaged:?}, {at}"));
+                        let is_gap = |seen: &Seen| seen.as_ref().is_none_or(|seen| new_name == "mac" && old_name == "mac" && seen.2.len() == 1);
+                        let mut now = now.to_vec();
+                        for (i, now) in now.iter_mut().enumerate().filter(|(_, now)| is_gap(now)) {
+                            if *now != old[i] && *now != new[i] {
+                                gaps.borrow_mut().insert((new_name.clone(), old_name.clone(), damaged));
+                                *now = new[i].clone();
+                            }
+                        }
+                        one_of_both(old, new, &now, &format!("{new_name} over {old_name}, {damaged:?}, {at}"));
                     };
                     let done = stop_everywhere(&mut f, &steps, shown);
                     // Whoever knows the kind has the new table in the end, and nobody the old one.
@@ -460,6 +550,13 @@ mod tests {
                     assert_eq!(left.count(), 0, "{new_name} over {old_name}");
                 }
             }
+        }
+        // A GPT with a good copy at the end of the disk is none of these, nor is a DOS table.
+        let is_long = |name: &str| ["amiga", "bsd", "mac", "pc98"].contains(&name.trim_start_matches("empty "));
+        let gaps = gaps.into_inner();
+        assert!(!gaps.is_empty());
+        for (new, old, damaged) in gaps {
+            assert!(is_long(&new) && (is_long(&old) || damaged == Some(SECTORS - 1)), "{new} over {old}, {damaged:?}");
         }
     }
 
@@ -514,6 +611,122 @@ mod tests {
             let steps = t.steps(&mut f, &Besides::default()).unwrap();
             assert!(whole(&steps) > 0, "{name}");
             stop_everywhere(&mut f, &steps, |old, new, now, at| one_of_both(old, new, now, &format!("{name}, {at}")));
+        }
+    }
+
+    /// Tables with a sector for each partition, of which one is made, resized, renamed, or
+    /// deleted, many times over. What is free in a map is never in a partition of it.
+    #[test]
+    fn a_partition_changes_as_a_whole() {
+        let mut f = image("save-steps", SECTORS as u64, |_| ());
+        let same = std::cell::RefCell::new(f.try_clone().unwrap());
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut random = |most: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 16) as usize % most
+        };
+        let word = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        let sound = |at: &str| {
+            let m = read(&mut same.borrow_mut(), 0, 64 * 512).unwrap();
+            let (mut parts, mut free) = (Vec::new(), Vec::new());
+            for e in m.chunks_exact(512).skip(1).take(word(&m, 516)) {
+                assert_eq!(&e[..2], b"PM", "{at}");
+                let run = [word(e, 8), word(e, 8) + word(e, 12)];
+                if e[48..].starts_with(b"Apple_Free\0") { &mut free } else { &mut parts }.push(run);
+            }
+            for (i, a) in parts.iter().enumerate() {
+                let others = parts[i + 1..].iter().chain(&free);
+                assert!(others.clone().all(|b| a[1] <= b[0] || b[1] <= a[0]), "{at}: {parts:?} {free:?}");
+            }
+        };
+        for kind in [Scheme::Mac, Scheme::Amiga] {
+            f.set_len(0).unwrap();
+            f.set_len(SECTORS as u64 * 512).unwrap();
+            Table::new(SECTORS, kind, 512).unwrap().save(&mut f).unwrap();
+            let mut done = [0; 5];
+            for n in 0..150 {
+                let mut t = Table::load_of(&mut f, 512, &[kind]).unwrap().unwrap();
+                let own: Vec<_> = t.parts().filter(|(_, p)| p.size != 63).map(|(i, _)| i - 1).collect();
+                let what = if own.is_empty() || own.len() < 8 && random(3) == 0 { 0 } else { 1 + random(4) };
+                if what == 0 {
+                    // Without an end, up to the next one.
+                    let areas: Vec<_> = t.areas().into_iter().map(|(at, n)| (at.next_multiple_of(CYLINDER), at + n)).filter(|(at, end)| at + CYLINDER <= *end).collect();
+                    let Some(&(at, end)) = areas.get(random(areas.len().max(1))) else { continue };
+                    let most = (end - at) / CYLINDER;
+                    let slot = t.slots.iter().position(Option::is_none).unwrap();
+                    t.slots[slot] = Some(part(&t, at, if random(2) == 0 { most } else { 1 + random(most) } * CYLINDER));
+                } else {
+                    let i = own[random(own.len())];
+                    let limit = t.limit(t.slots[i].as_ref().unwrap().start, false);
+                    let p = t.slots[i].as_mut().unwrap();
+                    let most = (limit - p.start) / CYLINDER;
+                    match what {
+                        1 => p.size = CYLINDER * (1 + random(p.size / CYLINDER)),
+                        2 => p.size = CYLINDER * (p.size / CYLINDER + random(most + 1 - p.size / CYLINDER)),
+                        3 => p.name = format!("name {n}"),
+                        _ => t.slots[i] = None,
+                    }
+                }
+                let steps = t.steps(&mut f, &Besides::default()).unwrap();
+                done[what] += usize::from(!steps.is_empty());
+                stop_everywhere(&mut f, &steps, |old, new, now, at| {
+                    let at = format!("{kind:?}, change {n} of the kind {what}, {at}");
+                    one_of_both(old, new, now, &at);
+                    if kind == Scheme::Mac {
+                        sound(&at);
+                    }
+                });
+            }
+            assert!(done.iter().all(|n| *n > 4), "{kind:?} {done:?}");
+        }
+    }
+
+    /// A write fails in its middle. When the disk takes others, it has all of the old table again,
+    /// and otherwise one of both.
+    #[test]
+    fn a_failed_write_is_taken_back() {
+        let mut f = image("save-failed", SECTORS as u64, |_| ());
+        let bytes = |f: &mut File| [read(f, 0, 64 * 512).unwrap(), read(f, (SECTORS - 64) * 512, 64 * 512).unwrap()].concat();
+        let pairs = [(Scheme::Dos, Scheme::Gpt), (Scheme::Gpt, Scheme::Gpt), (Scheme::Gpt, Scheme::Mac), (Scheme::Amiga, Scheme::Mac), (Scheme::Mac, Scheme::Mac), (Scheme::Mac, Scheme::Bsd)];
+        for (old, new) in pairs {
+            f.set_len(0).unwrap();
+            f.set_len(SECTORS as u64 * 512).unwrap();
+            table(old, 1).save(&mut f).unwrap();
+            let mut t = table(new, 3);
+            if (old, new) == (Scheme::Mac, Scheme::Mac) {
+                t = Table::load_of(&mut f, 512, &[new]).unwrap().unwrap();
+                t.slots[3] = Some(part(&t, 10 * CYLINDER, CYLINDER));
+            }
+            let steps = t.steps(&mut f, &Besides::default()).unwrap();
+            let before = bytes(&mut f);
+            let was = see(&mut f);
+            assert!(whole(&steps) > 1);
+            for ends in [false, true] {
+                for n in 0..whole(&steps) {
+                    let mut count = 0;
+                    let failed = run_by(&mut f, &steps, |f, at, bytes| {
+                        count += 1;
+                        if count == n + 1 {
+                            write(f, at, &bytes[..bytes.len() / 1024 * 512])?;
+                        }
+                        match count == n + 1 || ends && count > n {
+                            true => Err(Error::other("the write failed")),
+                            false => write(f, at, bytes),
+                        }
+                    });
+                    assert_eq!(failed.unwrap_err().to_string(), "the write failed");
+                    if !ends {
+                        assert!(bytes(&mut f) == before, "{new:?} over {old:?}, write {n}");
+                        continue;
+                    }
+                    let now = see(&mut f);
+                    assert!(now[0] == was[0] || now[0].as_ref().is_none_or(|now| now.0 == new && !now.3), "{new:?} over {old:?}, write {n}: {:?}", now[0]);
+                    write(&mut f, 0, &before[..64 * 512]).unwrap();
+                    write(&mut f, (SECTORS - 64) * 512, &before[64 * 512..]).unwrap();
+                }
+            }
         }
     }
 

@@ -82,14 +82,29 @@ pub(super) fn is_corrupt(f: &mut File, sectors: usize, sector: usize) -> Result<
 /// The sector of the header of a copy that is whole, and the sectors of its entries: those of
 /// the first copy, unless that is damaged.
 pub(super) fn good(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, usize)>> {
-    let whole = |found: Result<Option<(usize, usize)>>| match found {
-        Err(e) if e.raw_os_error().is_none() => Ok(None),
-        found => found,
-    };
     let first = copy(f, 1, sector).map(|found| found.map(|(_, entries)| (1, width(entries.len() / 128, sector))));
     match whole(first)? {
         None => whole(second(f, sectors, sector).map(|found| found.map(|(at, (_, entries))| (at, width(entries.len() / 128, sector))))),
         found => Ok(found),
+    }
+}
+
+/// The same of the second copy alone, if it is at the end of the disk, where it is found without
+/// the first one.
+pub(super) fn last(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, usize)>> {
+    let at = sectors - 1;
+    let found = whole(copy(f, at, sector).map(|found| {
+        let found = found.filter(|(h, _)| quad(h, 32) == 1);
+        found.map(|(_, entries)| (at, width(entries.len() / 128, sector)))
+    }));
+    found
+}
+
+/// A copy that is made otherwise is none.
+fn whole(found: Result<Option<(usize, usize)>>) -> Result<Option<(usize, usize)>> {
+    match found {
+        Err(e) if e.raw_os_error().is_none() => Ok(None),
+        found => found,
     }
 }
 

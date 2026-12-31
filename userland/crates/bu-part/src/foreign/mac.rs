@@ -1,5 +1,6 @@
 //! The Apple partition map: a sector that names the size of the blocks, then a sector for each
-//! partition, the map and the free space among them.
+//! partition, the map and the free space among them. Each entry has a field for their number, of
+//! which that of the first one counts.
 use super::*;
 
 /// The type of the partition that the map is in, and that of free space.
@@ -83,7 +84,7 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
     let mut maps = Vec::new();
     t.slots = vec![None; count];
     for (i, e) in m.chunks_exact(t.sector).skip(1).enumerate() {
-        if &e[..2] != ENTRY || be32(e, 4) != count {
+        if &e[..2] != ENTRY {
             good = false;
             continue;
         }
@@ -104,6 +105,44 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
     }
     t.own.body = m;
     Ok(())
+}
+
+/// The order in which these changed sectors go to the disk, on which a map has OLD entries.
+///
+/// Entries that no reader comes to go first. Then the first entry has the new number, and after
+/// it come the others, and what is left behind the last one. A partition that is smaller or gone
+/// goes before the first entry, and one that is larger or new after free space, so that nothing
+/// that is free is ever in a partition. A new map first says that it has one entry, itself.
+pub(super) fn order(f: &mut File, t: &Table, body: &[u8], old: usize, sectors: Step) -> Result<Vec<Step>> {
+    let size = t.sector;
+    let new = count(body, size);
+    let mut steps = vec![Step::new(); 6];
+    if !t.loaded {
+        let first = &body[size..2 * size];
+        let mut alone = first.to_vec();
+        set32(&mut alone, 4, 1);
+        steps[0].push((size, alone));
+        steps[2].push((size, first.to_vec()));
+        for piece in sectors.into_iter().filter(|piece| piece.0 != size) {
+            steps[if piece.0 / size <= new { 1 } else { 3 }].push(piece);
+        }
+        return Ok(steps);
+    }
+    for (at, e) in sectors {
+        let i = match at / size {
+            1 => 2,
+            i if i > new => 5,
+            i if i > old => 0,
+            _ => match (decode(&read(f, at, size)?), decode(&e)) {
+                (Some(_), None) => 1,
+                (Some(had), Some(p)) if p.start == had.start && p.size < had.size => 1,
+                (None, None) => 3,
+                _ => 4,
+            },
+        };
+        steps[i].push((at, e));
+    }
+    Ok(steps)
 }
 
 /// The free areas, as entries.
@@ -219,8 +258,17 @@ mod tests {
         assert_eq!(t.parts().map(|(i, p)| (i, p.start, p.size)).collect::<Vec<_>>(), [(1, 1, 63), (2, 20480, 100), (5, 64, 100)]);
         t.slots[0] = None;
         assert!(t.validate().is_err());
-        // Two entries that disagree about their number.
+        // The first entry has the number that counts. The next change puts another one right.
         put(&mut f, 3, 7, b"\x09");
+        let mut t = Table::load_of(&mut f, 512, &[Scheme::Mac]).unwrap().unwrap();
+        assert_eq!((t.changeable().is_ok(), t.parts().count()), (true, 3));
+        assert_eq!(t.body().unwrap(), t.own.body);
+        t.slots[4] = None;
+        t.save(&mut f).unwrap();
+        let m = read(&mut f, 0, 64 * 512).unwrap();
+        assert!((1..=count(&m, 512)).all(|i| be32(&m, 512 * i + 4) == count(&m, 512)));
+        // One without its mark is damage.
+        put(&mut f, 3, 0, b"x");
         assert!(Table::load_of(&mut f, 512, &[Scheme::Mac]).unwrap().unwrap().changeable().is_err());
         // fdisk does not know the kind, and a new table of a PC leaves nothing of it.
         assert!(Table::load(&mut f).unwrap().is_none());

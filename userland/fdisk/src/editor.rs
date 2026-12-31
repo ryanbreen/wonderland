@@ -1174,7 +1174,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 self.changed = true;
             }
             _ => {
-                self.table.changeable()?;
+                self.table.movable()?;
                 let Some(outer) = &self.outer else { return Ok(()) };
                 let parts: Vec<_> = outer.table.parts().filter(|(_, p)| !outer.table.is_outer(p)).map(|(i, p)| (i, p.clone())).collect();
                 let ids: Vec<_> = parts.iter().map(|(i, _)| *i).collect();
@@ -1355,8 +1355,10 @@ impl<'a, W: Write> Editor<'a, W> {
             (_, "g" | "G" | "o" | "I") if self.outer.is_some() => return self.both(letter),
             _ => {}
         }
-        if matches!(letter, "n" | "d" | "t" | "e" | "a" | "b" | "c") {
-            self.table.changeable()?
+        match letter {
+            "n" | "d" => self.table.movable()?,
+            "t" | "e" | "a" | "b" | "c" => self.table.changeable()?,
+            _ => {}
         }
         match letter {
             "m" if self.outer.is_some() => {

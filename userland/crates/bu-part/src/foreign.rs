@@ -8,7 +8,7 @@
 //! at a time.
 use super::{
     invalid, read,
-    save::{in_the_way, Old, Step},
+    save::{in_the_way, Old, Piece, Step},
     Partition, Scheme, Table,
 };
 use bu_uuid::Uuid;
@@ -57,6 +57,8 @@ pub struct Own {
     pub slice: Option<[usize; 2]>,
     /// The sector of the disk that a BSD label counts from.
     pub base: usize,
+    /// Why nobody can tell where the partitions of a BSD label are. They stay where they are.
+    pub adrift: Option<&'static str>,
     /// The partition, counted from 0, that a new label has by itself, and that a line of a
     /// script for it replaces.
     pub made: Option<usize>,
@@ -164,6 +166,18 @@ pub(super) fn marks(f: &mut File, sector: usize, sectors: usize) -> Result<Vec<[
     let second = read(f, sector, 512)?;
     if second[..4] == bsd::MAGIC || &second[..2] == b"PM" {
         found.push([sector, 512]);
+    }
+    Ok(found)
+}
+
+/// These sectors without the marks of a table, wherever its kind has them.
+fn hide(f: &mut File, sector: usize, gates: &[usize]) -> Result<Vec<Piece>> {
+    let mut found = Vec::new();
+    for at in gates {
+        let mut m = read(f, at * sector, sector)?;
+        m[..8].fill(0);
+        m[510..512].fill(0);
+        found.push((at * sector, m));
     }
     Ok(found)
 }
@@ -292,13 +306,16 @@ impl Table {
             Scheme::Bsd if self.own.label != 0 => matches!(i, 2 | 3) && p.start == 0 && p.size >= self.all(),
             // The fourth one is the whole disk, where the third one is only a part of it.
             Scheme::Bsd if self.own.slice == Some([p.start, p.last()]) => true,
-            Scheme::Bsd => i == 2 || i == 3 && p.kind == "0" && (p.start, p.size) == (0, self.all()),
+            Scheme::Bsd => i == 2 || i == 3 && p.kind == "0" && p.start == 0 && p.size >= self.all(),
             _ => false,
         }
     }
 
     pub(super) fn validate_foreign(&self) -> Result<()> {
         self.changeable()?;
+        if self.own.adrift.is_some() {
+            return bsd::validate(self);
+        }
         let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
         let most = u32::MAX as usize;
         let mut taken = Vec::new();
@@ -377,8 +394,73 @@ impl Table {
         match self.scheme {
             Scheme::Amiga => self.own.blocks.iter().chain([&self.own.label]).map(|at| [*at, at + 1]).collect(),
             Scheme::Mac => vec![[0, mac::count(&self.own.body, self.sector) + 1]],
+            // The list of bad sectors behind it says nothing of partitions.
+            Scheme::Atari => vec![[0, 1]],
             _ => vec![[first, first + self.own.body.len().div_ceil(self.sector)]],
         }
+    }
+
+    /// The sector with the mark that this table is found by.
+    pub(super) fn gate(&self) -> usize {
+        match self.scheme {
+            Scheme::Amiga => self.own.label,
+            _ => self.own.at / self.sector,
+        }
+    }
+
+    /// The entries of an Apple partition map.
+    pub(super) fn entries(&self) -> Option<usize> {
+        (self.scheme == Scheme::Mac).then(|| mac::count(&self.own.body, self.sector))
+    }
+
+    /// The order in which the changed sectors of the table go to the disk. Of a new one, first
+    /// go those that nobody reads yet, then the marks that it is found by, and last of these the
+    /// one that takes the mark of the old table away. What the new one does not read follows.
+    /// Where the old table is read from a sector that has to go before that, its mark goes first.
+    pub(super) fn order(&self, f: &mut File, old: &Old, sectors: Step) -> Result<Vec<Step>> {
+        let size = self.sector;
+        // One sector changes as a whole.
+        if sectors.len() < 2 {
+            return Ok(vec![sectors]);
+        }
+        let body = self.body()?;
+        let (mut marks, others) = match (self.scheme, old.map) {
+            (Scheme::Mac, Some(count)) => return mac::order(f, self, &body, count, sectors),
+            (Scheme::Amiga, _) if self.loaded => return Ok(amiga::order(self, &body, sectors)),
+            _ if self.loaded => return Ok(vec![sectors]),
+            (Scheme::Mac, None) => (vec![1, 0], (2..=mac::count(&body, size)).collect()),
+            // The label is not looked for behind a DOS table with partitions.
+            (Scheme::Amiga, _) => (vec![self.own.label, 0], amiga::chain(self, &body)),
+            (Scheme::Bsd, _) if self.gate() == 1 => (vec![1, 0], Vec::new()),
+            (Scheme::Pc98, _) => (vec![0], vec![1]),
+            _ => (vec![self.gate()], Vec::new()),
+        };
+        if let Some(i) = marks.iter().position(|at| old.gates.contains(at)) {
+            let gate = marks.remove(i);
+            marks.push(gate);
+        }
+        let (mut first, mut rest) = (Step::new(), Step::new());
+        let mut last = vec![Step::new(); marks.len()];
+        for piece in sectors {
+            let at = piece.0 / size;
+            match marks.iter().position(|mark| *mark == at) {
+                Some(i) => last[i].push(piece),
+                None if others.contains(&at) => first.push(piece),
+                None => rest.push(piece),
+            }
+        }
+        let mut before = first.iter().chain(last[..marks.len() - 1].iter().flatten());
+        let mut hidden = Step::new();
+        if before.any(|piece| old.needs(piece, size)) {
+            hidden = hide(f, size, &old.gates)?;
+            // Both can have the same mark there, which comes back then.
+            for (at, step) in marks.iter().zip(&mut last) {
+                if step.is_empty() && old.gates.contains(at) {
+                    step.push((at * size, read(f, at * size, size)?));
+                }
+            }
+        }
+        Ok([vec![hidden, first], last, vec![rest]].concat())
     }
 
     /// The sectors that the table takes: the first, and how many.

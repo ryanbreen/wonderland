@@ -164,7 +164,9 @@ boot, root, raid, and lvm
 A bsd label has no place for flags, so setting one changes nothing, and parted says so.
 .SH SAFETY
 The second copy of a GPT is written first, and the first one once the disk has it, so that a disk
-always has a whole table, the old or the new one, also when the power fails. The kernel gets the
+always has a whole table, the old or the new one, also when the power fails. The other kinds have an order for that too.
+When both tables have to be read from the same sectors, as with a new mac table on a disk with a pc98 one,
+mklabel takes the old one away first. When the disk refuses a write, parted puts back what was there. The kernel gets the
 new partitions afterward. If it can't take one because it is in use, parted says so.
 .PP
 Before it writes, parted reads the table again. When another program has changed it since you saw it, nothing is
@@ -176,6 +178,8 @@ at all. The same holds for one that would get another number, as the logical par
 .PP
 When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes
 both. When both are, or a boot record of a logical partition is, or a table of another kind does not hold together, nothing but mklabel changes the disk.
+Each entry of a mac table has the number of all entries, and that of the first one counts. When another entry has a different one,
+as after a power failure, the next change puts it right.
 When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on
 with the table as it is (Ignore). \-s goes on, and \-s \-f repairs it. Then resizepart can use the
 new space. parted warns when the copies of a GPT differ, and when the boot records of logical partitions lead in a circle.

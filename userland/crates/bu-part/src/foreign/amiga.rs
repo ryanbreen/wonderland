@@ -153,6 +153,34 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
     Ok(())
 }
 
+/// The sectors of the blocks of the partitions that BODY has, in the order of their list.
+pub(super) fn chain(t: &Table, body: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut next = word(&body[t.own.label * t.sector..], 7);
+    while next != NONE {
+        found.push(next);
+        next = word(&body[next * t.sector..], 4);
+    }
+    found
+}
+
+/// The order of these changed sectors: blocks that no list leads to yet, then those that are in
+/// the list and stay, with the block of the disk, and then those that are gone.
+pub(super) fn order(t: &Table, body: &[u8], sectors: Step) -> Vec<Step> {
+    let new = chain(t, body);
+    let mut steps = vec![Step::new(); 3];
+    for piece in sectors {
+        let at = piece.0 / t.sector;
+        let i = match (new.contains(&at), t.own.blocks.contains(&at)) {
+            (true, false) => 0,
+            (false, true) => 2,
+            _ => 1,
+        };
+        steps[i].push(piece);
+    }
+    steps
+}
+
 pub(super) fn write(t: &Table) -> Result<Vec<u8>> {
     let mut body = t.own.body.clone();
     let size = t.sector;

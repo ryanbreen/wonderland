@@ -369,6 +369,11 @@ impl Table {
             "the boot records of the logical partitions are damaged; the table can only be shown or replaced, not changed",
         ))
     }
+    /// The same for a change of where partitions are.
+    pub fn movable(&self) -> Result<()> {
+        self.changeable()?;
+        self.own.adrift.map_or(Ok(()), |why| Err(Error::other(why)))
+    }
     /// Delete every partition.
     pub fn clear(&mut self) {
         self.slots = vec![None; if self.is_dos() { 4 } else { self.slots.len() }];
