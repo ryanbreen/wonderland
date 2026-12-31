@@ -5,9 +5,11 @@ mod charset;
 mod client;
 mod files;
 mod logs;
+pub mod mail;
 mod process;
 mod program;
 pub mod proxy;
+pub mod stream;
 mod userid;
 
 use crate::{
@@ -63,6 +65,10 @@ const ANY: usize = usize::MAX;
 const TOP: u16 = HTTP | SERVER;
 const ALL_PLACES: u16 = HTTP | SERVER | LOCATION;
 const WITH_IF: u16 = ALL_PLACES | IF;
+/// A stream block and its servers.
+const STREAMS: u16 = STREAM | STREAM_SERVER;
+const MAILS: u16 = MAIL | MAIL_SERVER;
+const OTHERS: u16 = STREAMS | MAILS;
 const STEPS: u16 = SERVER | LOCATION | SERVER_IF | IF;
 
 macro_rules! table {
@@ -91,7 +97,7 @@ table! {
     "working_directory" MAIN, 1..1, Simple(working_directory);
     "pid" MAIN, 1..1, Simple(pid);
     "user" MAIN, 1..2, Simple(user);
-    "error_log" MAIN | ALL_PLACES, 1..ANY, Simple(logs::error_log);
+    "error_log" MAIN | ALL_PLACES | OTHERS, 1..ANY, Simple(logs::error_log);
     // The original uses the file of this one only where a processor lacks what it needs.
     "lock_file" MAIN, 1..1, Nothing;
     // Patterns and libraries here have nothing to turn on, and no debugger waits.
@@ -123,9 +129,9 @@ table! {
     "use" EVENTS, 1..1, Simple(method);
 
     // Servers and locations.
-    "server" HTTP, 0..0, Block(|r, s, _| r.server(s));
-    "listen" SERVER, 1..ANY, Simple(listen);
-    "server_name" SERVER, 1..ANY, Simple(server_name);
+    "server" HTTP | STREAM | MAIL, 0..0, Block(|r, s, _| r.server(s));
+    "listen" SERVER | STREAM_SERVER | MAIL_SERVER, 1..ANY, Simple(listen);
+    "server_name" SERVER | STREAM_SERVER, 1..ANY, Simple(server_name);
     "location" SERVER | LOCATION, 1..2, Block(location);
     "limit_except" LOCATION, 1..ANY, Block(limit_except);
     "root" WITH_IF, 1..1, Simple(|r, _, w| root(r, w, false));
@@ -140,15 +146,15 @@ table! {
         let any = choice(&w[0], &[("all", false), ("any", true)])?;
         put(&mut r.said().satisfy_any, "satisfy", any)
     });
-    "allow" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], true));
-    "deny" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], false));
-    "set_real_ip_from" ALL_PLACES, 1..1, Simple(client::set_real_ip_from);
+    "allow" ALL_PLACES | LIMIT | STREAMS, 1..1, Simple(|r, s, w| rule(r, s, &w[0], true));
+    "deny" ALL_PLACES | LIMIT | STREAMS, 1..1, Simple(|r, s, w| rule(r, s, &w[0], false));
+    "set_real_ip_from" ALL_PLACES | OTHERS, 1..1, Simple(client::set_real_ip_from);
     "real_ip_header" ALL_PLACES, 1..1, Simple(client::real_ip_header);
     "real_ip_recursive" ALL_PLACES, 1..1, Flag(|s| &mut s.real_ip_recursive);
     "valid_referers" SERVER | LOCATION, 1..ANY, Simple(client::valid_referers);
     "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_max_size", w));
     "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_bucket_size", w));
-    "geo" HTTP, 1..2, Block(client::geo);
+    "geo" HTTP | STREAM, 1..2, Block(client::geo);
     "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| answers::makes(r, Maker::Tally));
     "secure_link" ALL_PLACES, 1..1, Simple(|r, _, w| {
         answers::link(r, "secure_link", w, |s| &mut s.secure_link)
@@ -157,7 +163,7 @@ table! {
         answers::link(r, "secure_link_md5", w, |s| &mut s.secure_link_md5)
     });
     "secure_link_secret" ALL_PLACES, 1..1, Simple(answers::link_word);
-    "split_clients" HTTP, 2..2, Block(answers::split_clients);
+    "split_clients" HTTP | STREAM, 2..2, Block(answers::split_clients);
     "auth_basic" ALL_PLACES | LIMIT, 1..1, Simple(auth_basic);
     "auth_basic_user_file" ALL_PLACES | LIMIT, 1..1, Simple(|r, _, w| {
         let path = r.path_value(&w[0], true)?;
@@ -251,8 +257,8 @@ table! {
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
     });
-    "resolver" ALL_PLACES, 1..ANY, Simple(proxy::resolver);
-    "resolver_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.resolver_timeout);
+    "resolver" ALL_PLACES | OTHERS, 1..ANY, Simple(proxy::resolver);
+    "resolver_timeout" ALL_PLACES | OTHERS, 1..1, Time(|s| &mut s.resolver_timeout);
     "if_modified_since" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let kinds = [("off", Since::Off), ("exact", Since::Exact), ("before", Since::Before)];
         put(&mut r.said().if_modified_since, "if_modified_since", choice(&w[0], &kinds)?)
@@ -276,13 +282,13 @@ table! {
         put(&mut r.said().limit_req_log_level, "limit_req_log_level", choice(&w[0], &LEVELS)?)
     });
     "limit_req_dry_run" ALL_PLACES, 1..1, Flag(|s| &mut s.limit_req_dry_run);
-    "limit_conn_zone" HTTP, 2..2, Simple(limit_conn_zone);
-    "limit_conn" ALL_PLACES, 2..2, Simple(limit_conn);
+    "limit_conn_zone" HTTP | STREAM, 2..2, Simple(limit_conn_zone);
+    "limit_conn" ALL_PLACES | STREAMS, 2..2, Simple(limit_conn);
     "limit_conn_status" ALL_PLACES, 1..1, Simple(|r, _, w| refusal(r, "limit_conn_status", w, |s| &mut s.limit_conn_status));
-    "limit_conn_log_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
+    "limit_conn_log_level" ALL_PLACES | STREAMS, 1..1, Simple(|r, _, w| {
         put(&mut r.said().limit_conn_log_level, "limit_conn_log_level", choice(&w[0], &LEVELS)?)
     });
-    "limit_conn_dry_run" ALL_PLACES, 1..1, Flag(|s| &mut s.limit_conn_dry_run);
+    "limit_conn_dry_run" ALL_PLACES | STREAMS, 1..1, Flag(|s| &mut s.limit_conn_dry_run);
     "http2" TOP, 1..1, Flag(|s| &mut s.http2);
     "http2_max_concurrent_streams" TOP, 1..1, Simple(|r, _, w| {
         let name = "http2_max_concurrent_streams";
@@ -351,7 +357,7 @@ table! {
         let kinds = [("off", Tokens::Off), ("on", Tokens::On), ("build", Tokens::Build)];
         put(&mut r.said().server_tokens, "server_tokens", choice(&w[0], &kinds)?)
     });
-    "tcp_nodelay" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nodelay);
+    "tcp_nodelay" ALL_PLACES | STREAMS, 1..1, Flag(|s| &mut s.tcp_nodelay);
     "tcp_nopush" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nopush);
     "aio" ALL_PLACES, 1..1, Simple(files::aio);
     "aio_write" ALL_PLACES, 1..1, Simple(|r, _, w| process::once(r, "aio_write", w, |w| {
@@ -390,12 +396,12 @@ table! {
     // The tables here grow as they need to.
     "types_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_max_size", w));
     "types_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_bucket_size", w));
-    "server_names_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("server_names_hash_max_size", w));
-    "server_names_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("server_names_hash_bucket_size", w));
-    "variables_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("variables_hash_max_size", w));
-    "variables_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("variables_hash_bucket_size", w));
-    "map_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("map_hash_max_size", w));
-    "map_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("map_hash_bucket_size", w));
+    "server_names_hash_max_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("server_names_hash_max_size", w));
+    "server_names_hash_bucket_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("server_names_hash_bucket_size", w));
+    "variables_hash_max_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("variables_hash_max_size", w));
+    "variables_hash_bucket_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("variables_hash_bucket_size", w));
+    "map_hash_max_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("map_hash_max_size", w));
+    "map_hash_bucket_size" HTTP | STREAM, 1..1, Simple(|_, _, w| table_size("map_hash_bucket_size", w));
 
     // Answers.
     "empty_gif" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Pixel));
@@ -504,13 +510,13 @@ table! {
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
     // Other servers.
-    "upstream" HTTP, 1..1, Block(proxy::upstream);
-    "server" UPSTREAM, 1..ANY, Simple(proxy::server);
-    "least_conn" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Least));
-    "random" UPSTREAM, 0..2, Simple(proxy::random);
-    "zone" UPSTREAM, 1..2, Simple(proxy::zone);
+    "upstream" HTTP | STREAM, 1..1, Block(proxy::upstream);
+    "server" UPSTREAM | STREAM_UPSTREAM, 1..ANY, Simple(proxy::server);
+    "least_conn" UPSTREAM | STREAM_UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Least));
+    "random" UPSTREAM | STREAM_UPSTREAM, 0..2, Simple(proxy::random);
+    "zone" UPSTREAM | STREAM_UPSTREAM, 1..2, Simple(proxy::zone);
     "ip_hash" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Address));
-    "hash" UPSTREAM, 1..2, Simple(proxy::hash);
+    "hash" UPSTREAM | STREAM_UPSTREAM, 1..2, Simple(proxy::hash);
     "keepalive" UPSTREAM, 1..1, Simple(proxy::keepalive);
     "keepalive_requests" UPSTREAM, 1..1, Simple(proxy::keepalive_requests);
     "keepalive_time" UPSTREAM, 1..1, Simple(proxy::keepalive_time);
@@ -561,37 +567,37 @@ table! {
     "memcached_gzip_flag" ALL_PLACES, 1..1, Number(|s| &mut s.memcached_gzip_flag);
 
     // TLS.
-    "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
-    "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
-    "ssl_password_file" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_certificate" TOP | OTHERS, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
+    "ssl_certificate_key" TOP | OTHERS, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
+    "ssl_password_file" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         let path = passwords(r, w)?;
         put(&mut r.said().ssl_password_file, "ssl_password_file", Some(path))
     });
-    "ssl_protocols" TOP, 1..ANY, Simple(|r, _, w| {
+    "ssl_protocols" TOP | OTHERS, 1..ANY, Simple(|r, _, w| {
         put(&mut r.said().ssl_protocols, "ssl_protocols", protocols("ssl_protocols", w)?)
     });
-    "ssl_ciphers" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_ciphers" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ciphers, "ssl_ciphers", Rc::new(w[0].clone()))
     });
-    "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
-    "ssl_conf_command" TOP, 2..2, Simple(|r, _, w| {
+    "ssl_prefer_server_ciphers" TOP | OTHERS, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
+    "ssl_conf_command" TOP | OTHERS, 2..2, Simple(|r, _, w| {
         let own = command(r, w);
         Rc::make_mut(r.said().ssl_conf_command.get_or_insert_default()).push(own);
         Ok(())
     });
-    "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_ecdh_curve" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
     });
-    "ssl_dhparam" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_dhparam", w, |s| &mut s.ssl_dhparam));
+    "ssl_dhparam" TOP | OTHERS, 1..1, Simple(|r, _, w| file(r, "ssl_dhparam", w, |s| &mut s.ssl_dhparam));
     "ssl_buffer_size" TOP, 1..1, Bytes(|s| &mut s.ssl_buffer_size);
-    "ssl_reject_handshake" TOP, 1..1, Flag(|s| &mut s.ssl_reject_handshake);
-    "ssl_session_cache" TOP, 1..2, Simple(ssl_session_cache);
-    "ssl_session_tickets" TOP, 1..1, Flag(|s| &mut s.ssl_session_tickets);
-    "ssl_session_ticket_key" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_reject_handshake" TOP | STREAMS, 1..1, Flag(|s| &mut s.ssl_reject_handshake);
+    "ssl_session_cache" TOP | OTHERS, 1..2, Simple(ssl_session_cache);
+    "ssl_session_tickets" TOP | OTHERS, 1..1, Flag(|s| &mut s.ssl_session_tickets);
+    "ssl_session_ticket_key" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         let path = r.path(&w[0], true);
         more(&mut r.said().ssl_session_ticket_key, path)
     });
-    "ssl_session_timeout" TOP, 1..1, Time(|s| &mut s.ssl_session_timeout);
+    "ssl_session_timeout" TOP | OTHERS, 1..1, Time(|s| &mut s.ssl_session_timeout);
     "ssl_stapling" TOP, 1..1, Flag(|s| &mut s.ssl_stapling);
     "ssl_stapling_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_stapling_file", w, |s| &mut s.ssl_stapling_file));
     "ssl_stapling_responder" TOP, 1..1, Simple(|r, _, w| {
@@ -609,7 +615,7 @@ table! {
     });
     "ssl_ocsp_cache" TOP, 1..1, Simple(ssl_ocsp_cache);
     "ssl_early_data" TOP, 1..1, Flag(|s| &mut s.ssl_early_data);
-    "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_verify_client" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         let demand = choice(&w[0], &[
             ("off", Demand::Off),
             ("on", Demand::On),
@@ -618,28 +624,95 @@ table! {
         ])?;
         put(&mut r.said().ssl_verify_client, "ssl_verify_client", demand)
     });
-    "ssl_verify_depth" TOP, 1..1, Simple(|r, _, w| {
+    "ssl_verify_depth" TOP | OTHERS, 1..1, Simple(|r, _, w| {
         let depth = proxy::number("ssl_verify_depth", &w[0])?;
         put(&mut r.said().ssl_verify_depth, "ssl_verify_depth", depth)
     });
-    "ssl_client_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_client_certificate", w, |s| &mut s.ssl_client_certificate));
-    "ssl_trusted_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_trusted_certificate", w, |s| &mut s.ssl_trusted_certificate));
-    "ssl_crl" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_crl", w, |s| &mut s.ssl_crl));
+    "ssl_client_certificate" TOP | OTHERS, 1..1, Simple(|r, _, w| file(r, "ssl_client_certificate", w, |s| &mut s.ssl_client_certificate));
+    "ssl_trusted_certificate" TOP | OTHERS, 1..1, Simple(|r, _, w| file(r, "ssl_trusted_certificate", w, |s| &mut s.ssl_trusted_certificate));
+    "ssl_crl" TOP | OTHERS, 1..1, Simple(|r, _, w| file(r, "ssl_crl", w, |s| &mut s.ssl_crl));
 
     // The access log.
-    "log_format" HTTP, 2..ANY, Simple(logs::log_format);
-    "access_log" WITH_IF | LIMIT, 1..ANY, Simple(logs::access_log);
-    "open_log_file_cache" ALL_PLACES, 1..4, Simple(logs::open_log_file_cache);
+    "log_format" HTTP | STREAM, 2..ANY, Simple(logs::log_format);
+    "access_log" WITH_IF | LIMIT | STREAMS, 1..ANY, Simple(logs::access_log);
+    "open_log_file_cache" ALL_PLACES | STREAMS, 1..4, Simple(logs::open_log_file_cache);
 
     // Variables and new URIs.
-    "map" HTTP, 2..2, Block(map);
-    "set" STEPS, 2..2, Simple(set);
+    "map" HTTP | STREAM, 2..2, Block(map);
+    "set" STEPS | STREAM_SERVER, 2..2, Simple(set);
     "if" SERVER | LOCATION, 1..ANY, Block(condition);
     "return" STEPS, 1..2, Simple(give_back);
     "rewrite" STEPS, 2..3, Simple(rewrite);
     "break" STEPS, 0..0, Simple(|r, _, _| step(r, Step::Break));
     "rewrite_log" HTTP | STEPS, 1..1, Flag(|s| &mut s.rewrite_log);
     "uninitialized_variable_warn" HTTP | STEPS, 1..1, Flag(|s| &mut s.uninitialized_variable_warn);
+
+    // What only the servers of a stream block have.
+    "stream" MAIN, 0..0, Block(|r, s, _| r.other_world(s, World::Stream));
+    "preread_buffer_size" STREAMS, 1..1, Bytes(|s| &mut s.stream.preread_buffer_size);
+    "preread_timeout" STREAMS, 1..1, Time(|s| &mut s.stream.preread_timeout);
+    "proxy_protocol_timeout" STREAMS, 1..1, Time(|s| &mut s.stream.proxy_protocol_timeout);
+    "ssl_handshake_timeout" STREAMS, 1..1, Time(|s| &mut s.stream.ssl_handshake_timeout);
+    "ssl_preread" STREAMS, 1..1, Flag(|s| &mut s.stream.ssl_preread);
+    "ssl_alpn" STREAMS, 1..ANY, Simple(stream::protocols);
+    "proxy_pass" STREAM_SERVER, 1..1, Simple(stream::proxy_pass);
+    "return" STREAM_SERVER, 1..1, Simple(stream::give_back);
+    "pass" STREAM_SERVER, 1..1, Simple(stream::pass);
+    "proxy_buffer_size" STREAMS, 1..1, Simple(|r, _, w| stream::buffer(r, "proxy_buffer_size", w));
+    "proxy_downstream_buffer" STREAMS, 1..1, Simple(|r, s, w| stream::old_buffer(r, s, "proxy_downstream_buffer", w));
+    "proxy_upstream_buffer" STREAMS, 1..1, Simple(|r, s, w| stream::old_buffer(r, s, "proxy_upstream_buffer", w));
+    "proxy_download_rate" STREAMS, 1..1, Simple(|r, _, w| {
+        rate(r, "proxy_download_rate", &w[0], |s| &mut s.stream.download_rate)
+    });
+    "proxy_upload_rate" STREAMS, 1..1, Simple(|r, _, w| {
+        rate(r, "proxy_upload_rate", &w[0], |s| &mut s.stream.upload_rate)
+    });
+    "proxy_half_close" STREAMS, 1..1, Flag(|s| &mut s.stream.half_close);
+    "proxy_next_upstream" STREAMS, 1..1, Flag(|s| &mut s.stream.next_upstream);
+    "proxy_protocol" STREAMS, 1..1, Flag(|s| &mut s.stream.says_who);
+    "proxy_requests" STREAMS, 1..1, Number(|s| &mut s.stream.requests);
+    "proxy_responses" STREAMS, 1..1, Simple(|r, _, w| {
+        let count = proxy::number("proxy_responses", &w[0])?;
+        put(&mut r.said().stream.responses, "proxy_responses", Some(count))
+    });
+    "proxy_ssl" STREAMS, 1..1, Flag(|s| &mut s.stream.has_tls);
+    "proxy_timeout" STREAMS, 1..1, Time(|s| &mut s.stream.timeout);
+
+    // What only the servers of a mail block have.
+    "mail" MAIN, 0..0, Block(|r, s, _| r.other_world(s, World::Mail));
+    "protocol" MAIL_SERVER, 1..1, Simple(mail::protocol);
+    "server_name" MAILS, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().mail.server_name, "server_name", Some(Rc::new(w[0].clone())))
+    });
+    "max_errors" MAILS, 1..1, Number(|s| &mut s.mail.max_errors);
+    "timeout" MAILS, 1..1, Time(|s| &mut s.mail.timeout);
+    "auth_http" MAILS, 1..1, Simple(mail::auth_http);
+    "auth_http_header" MAILS, 2..2, Simple(|r, _, w| {
+        proxy::push(&mut r.said().mail.auth_http_header, (w[0].clone(), w[1].clone()))
+    });
+    "auth_http_pass_client_cert" MAILS, 1..1, Flag(|s| &mut s.mail.auth_http_pass_client_cert);
+    "auth_http_timeout" MAILS, 1..1, Time(|s| &mut s.mail.auth_http_timeout);
+    // Nothing here would do without it.
+    "proxy" MAILS, 1..1, Simple(|r, _, w| process::once(r, "proxy", w, |w| flag("proxy", w).map(drop)));
+    "proxy_buffer" MAILS, 1..1, Bytes(|s| &mut s.mail.proxy_buffer);
+    "proxy_pass_error_message" MAILS, 1..1, Flag(|s| &mut s.mail.proxy_pass_error_message);
+    "proxy_protocol" MAILS, 1..1, Flag(|s| &mut s.mail.proxy_protocol);
+    "proxy_smtp_auth" MAILS, 1..1, Flag(|s| &mut s.mail.proxy_smtp_auth);
+    "proxy_timeout" MAILS, 1..1, Time(|s| &mut s.mail.proxy_timeout);
+    "xclient" MAILS, 1..1, Flag(|s| &mut s.mail.xclient);
+    "imap_auth" MAILS, 1..ANY, Simple(|r, s, w| mail::ways(r, s, Mailing::Imap, w));
+    "imap_capabilities" MAILS, 1..ANY, Simple(|r, _, w| mail::abilities(r, w, |s| &mut s.mail.imap_capabilities));
+    "imap_client_buffer" MAILS, 1..1, Bytes(|s| &mut s.mail.imap_client_buffer);
+    "pop3_auth" MAILS, 1..ANY, Simple(|r, s, w| mail::ways(r, s, Mailing::Pop3, w));
+    "pop3_capabilities" MAILS, 1..ANY, Simple(|r, _, w| mail::abilities(r, w, |s| &mut s.mail.pop3_capabilities));
+    "smtp_auth" MAILS, 1..ANY, Simple(|r, s, w| mail::ways(r, s, Mailing::Smtp, w));
+    "smtp_capabilities" MAILS, 1..ANY, Simple(|r, _, w| mail::abilities(r, w, |s| &mut s.mail.smtp_capabilities));
+    "smtp_client_buffer" MAILS, 1..1, Bytes(|s| &mut s.mail.smtp_client_buffer);
+    "smtp_greeting_delay" MAILS, 1..1, Time(|s| &mut s.mail.smtp_greeting_delay);
+    "starttls" MAILS, 1..1, Simple(|r, _, w| {
+        let kinds = [("off", Upgrade::Never), ("on", Upgrade::Can), ("only", Upgrade::Must)];
+        put(&mut r.said().mail.starttls, "starttls", choice(&w[0], &kinds)?)
+    });
 }
 
 // What each kind of other server has, behind a prefix of its own.
@@ -648,44 +721,44 @@ table! {
     "pass" LOCATION | IF, 1..1, Shared(program::pass);
     "param" ALL_PLACES, 2..3, Shared(program::param);
     "set_header" ALL_PLACES, 2..2, Shared(proxy::set_header);
-    "ssl_protocols" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| {
+    "ssl_protocols" ALL_PLACES | STREAMS, 1..ANY, Shared(|r, _, w, of| {
         put(&mut of.said(r).ssl_protocols, of.name, protocols(of.name, w)?)
     });
-    "ssl_ciphers" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_ciphers" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
     });
-    "ssl_conf_command" ALL_PLACES, 2..2, Shared(|r, _, w, of| {
+    "ssl_conf_command" ALL_PLACES | STREAMS, 2..2, Shared(|r, _, w, of| {
         let own = command(r, w);
         Rc::make_mut(of.said(r).ssl_conf_command.get_or_insert_default()).push(own);
         Ok(())
     });
-    "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_name" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let name = Value::parse(&w[0], &mut r.names)?;
         put(&mut of.said(r).ssl_name, of.name, Some(name))
     });
-    "ssl_server_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_server_name));
-    "ssl_session_reuse" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_session_reuse));
-    "ssl_verify" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_verify));
-    "ssl_verify_depth" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_server_name" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_server_name));
+    "ssl_session_reuse" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_session_reuse));
+    "ssl_verify" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_verify));
+    "ssl_verify_depth" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         put(&mut of.said(r).ssl_verify_depth, of.name, proxy::number(of.name, &w[0])?)
     });
-    "ssl_trusted_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_trusted_certificate" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let path = r.path(&w[0], true);
         put(&mut of.said(r).ssl_trusted_certificate, of.name, Some(path))
     });
-    "ssl_crl" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_crl" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let path = r.path(&w[0], true);
         put(&mut of.said(r).ssl_crl, of.name, Some(path))
     });
-    "ssl_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_certificate" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let named = proxy::secret(r, of.name, w)?;
         put(&mut of.said(r).ssl_certificate, of.name, named)
     });
-    "ssl_certificate_key" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_certificate_key" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let named = proxy::secret(r, of.name, w)?;
         put(&mut of.said(r).ssl_certificate_key, of.name, named)
     });
-    "ssl_password_file" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "ssl_password_file" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         let path = passwords(r, w)?;
         put(&mut of.said(r).ssl_password_file, of.name, Some(path))
     });
@@ -694,7 +767,7 @@ table! {
     "hide_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).hide_header, w[0].clone()));
     "pass_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).pass_header, w[0].clone()));
     "ignore_headers" ALL_PLACES, 1..ANY, Shared(proxy::ignore_headers);
-    "connect_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.connect_timeout));
+    "connect_timeout" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.connect_timeout));
     "send_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.send_timeout));
     "read_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.read_timeout));
     "buffering" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.buffering));
@@ -722,14 +795,14 @@ table! {
     "intercept_errors" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.intercept_errors));
     "ignore_client_abort" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ignore_client_abort));
     "limit_rate" ALL_PLACES, 1..1, Shared(|r, _, w, of| put(&mut of.said(r).limit_rate, of.name, of.size(w)?));
-    "bind" ALL_PLACES, 1..2, Shared(proxy::bind);
-    "socket_keepalive" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.socket_keepalive));
+    "bind" ALL_PLACES | STREAMS, 1..2, Shared(proxy::bind);
+    "socket_keepalive" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.socket_keepalive));
     "force_ranges" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.force_ranges));
     "next_upstream" ALL_PLACES, 1..ANY, Shared(proxy::next_upstream);
-    "next_upstream_tries" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+    "next_upstream_tries" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| {
         put(&mut of.said(r).next_upstream_tries, of.name, proxy::number(of.name, &w[0])?)
     });
-    "next_upstream_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.next_upstream_timeout));
+    "next_upstream_timeout" ALL_PLACES | STREAMS, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.next_upstream_timeout));
     "send_lowat" ALL_PLACES, 1..1, Shared(|r, s, w, of| {
         of.size(w)?;
         r.warn(s, &format!("\"{}\" is not supported, ignored", of.name));
@@ -1048,6 +1121,7 @@ fn zone(
     let place = reader.zones.iter().position(|zone| zone.name == name);
     let Some(place) = place else {
         reader.zones.push(Declared {
+            world: reader.world,
             name: name.to_vec(),
             kind,
             size,
@@ -1056,7 +1130,7 @@ fn zone(
         return Ok(reader.zones.len() - 1);
     };
     let zone = &mut reader.zones[place];
-    if zone.kind != kind {
+    if zone.kind != kind || zone.world != reader.world {
         return Err(format!(
             "the shared memory zone \"{}\" is already declared for a different use",
             text(name)
@@ -1078,7 +1152,18 @@ fn zone(
 }
 
 fn listen(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
-    let listen = listen::parse(words)?;
+    let listen = listen::parse(words, reader.world)?;
+    for word in words[1..]
+        .iter()
+        .filter(|word| word.starts_with(b"accept_filter="))
+    {
+        // Only the systems that this server does not run on have any.
+        let text = format!(
+            "accept filters \"{}\" are not supported on this platform, ignored",
+            text(word)
+        );
+        reader.warn(source, &text);
+    }
     if listen.has_h2 {
         let text =
             "the \"listen ... http2\" directive is deprecated, use the \"http2\" directive instead";

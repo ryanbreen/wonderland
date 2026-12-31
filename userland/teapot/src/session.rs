@@ -1,0 +1,589 @@
+//! One client of a stream block: who may come in, what it is told or which server gets it, and
+//! what the two say to each other.
+mod toward;
+
+use crate::{
+    access::verdict,
+    channel::Channel,
+    conf::*,
+    conn::{done, is_early, timed_out, write_logs, Shared},
+    door::{Client, Closed, Door},
+    hello::{self, Hello},
+    listen::Address,
+    log::{cause, report, shown, Clock},
+    proxy::{To, Url},
+    request::Request,
+    serve::{Exchange, Link},
+    tally::Doing,
+    tls::Choice,
+    value::Hint,
+};
+use bu_sys::events::Interest;
+use std::{
+    collections::VecDeque,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+use toward::Toward;
+
+/// What the log says of a client that is on its way in.
+pub const BEGINS: &str = " while initializing session";
+/// How long a client has to take the end of an answer that it did not wait for.
+const LINGER: Duration = Duration::from_secs(5);
+/// How much of what datagrams bring may wait for a server.
+const WAITING: usize = 1 << 20;
+
+/// What the variables and the log have of a client besides what a request has.
+#[derive(Default)]
+pub struct Talk {
+    pub is_datagram: bool,
+    /// Whether a server is to get what the client says.
+    pub is_proxying: bool,
+    pub hello: Hello,
+}
+impl Talk {
+    pub fn kind(&self) -> &'static str {
+        match self.is_datagram {
+            true => "udp ",
+            false => "",
+        }
+    }
+}
+impl Hello {
+    pub fn value(&self, hint: Hint) -> Option<Vec<u8>> {
+        match hint {
+            Hint::Version => self.version.map(Into::into),
+            Hint::Name => self.name.clone(),
+            Hint::Protocols => self.protocols.clone(),
+        }
+    }
+}
+impl Exchange {
+    /// How much went each way, for the log.
+    pub fn moved(&self) -> String {
+        let own = self.attempts.last();
+        let (received, sent) = own.map_or((0, 0), |own| (own.received, own.sent));
+        format!(
+            ", bytes from/to client:{}/{}, bytes from/to upstream:{received}/{sent}",
+            self.length, self.sent
+        )
+    }
+}
+
+/// Bytes on their way out, and how many of them are gone.
+#[derive(Default)]
+struct Pipe {
+    bytes: Vec<u8>,
+    gone: usize,
+}
+impl Pipe {
+    fn rest(&self) -> &[u8] {
+        &self.bytes[self.gone..]
+    }
+    fn is_empty(&self) -> bool {
+        self.gone == self.bytes.len()
+    }
+    fn skip(&mut self, count: usize) {
+        self.gone += count;
+        if self.is_empty() {
+            self.bytes.clear();
+            self.gone = 0;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    /// Ahead of the end of the header that says whose connection it is.
+    Origin,
+    /// In the handshake of TLS.
+    Greeting,
+    /// Ahead of the end of the first message of TLS that somebody else gets.
+    Preread,
+    /// Ahead of what the server does with it.
+    Content,
+    /// The name of the server that gets it has to have an address.
+    Resolve,
+    Connect,
+    /// The connection is there, and TLS begins.
+    Greet,
+    Relay,
+    /// The client gets a text.
+    Answer,
+    /// All is said, and the client may still be sending.
+    Linger,
+    Over,
+}
+/// How far one step came.
+enum Turn {
+    On,
+    Wait(Interest),
+    Over,
+}
+
+pub struct Session {
+    door: Door,
+    x: Box<Exchange>,
+    settings: Rc<Settings>,
+    stage: Stage,
+    deadline: Instant,
+    /// When something has to have moved between the two.
+    stuck: Instant,
+    /// Whether the logs have it.
+    is_done: bool,
+    /// Whether nothing more comes from the client, or from the server.
+    is_gone: bool,
+    has_ended: bool,
+    /// What goes to the client.
+    back: Pipe,
+    /// The datagrams of the client, their size, how many there were, and how many came back.
+    queue: VecDeque<Vec<u8>>,
+    waiting: usize,
+    packets: [u64; 2],
+    to: Option<Box<Toward>>,
+    heir: Option<usize>,
+}
+
+fn silent(status: u16) -> Closed {
+    Closed {
+        status,
+        level: Level::Info,
+        text: String::new(),
+    }
+}
+fn wrong(status: u16, text: impl Into<String>) -> Closed {
+    Closed {
+        status,
+        level: Level::Error,
+        text: text.into(),
+    }
+}
+
+impl Session {
+    pub fn new(door: Door, is_datagram: bool, clock: &Rc<Clock>) -> Self {
+        let config = Rc::clone(&door.config);
+        let server = door.site().default_server();
+        let link = Rc::clone(&door.link);
+        let request = Rc::new(Request::default());
+        let mut x = Box::new(Exchange::new(
+            Rc::clone(&config),
+            Rc::clone(clock),
+            link,
+            request,
+            server,
+        ));
+        x.talk = Some(Box::new(Talk {
+            is_datagram,
+            ..Talk::default()
+        }));
+        let settings = x.settings();
+        let now = Instant::now();
+        let this = Self {
+            deadline: now + settings.stream.proxy_protocol_timeout,
+            stage: match door.site().is_proxied {
+                true => Stage::Origin,
+                false => Stage::Content,
+            },
+            door,
+            x,
+            settings,
+            stuck: now,
+            is_done: false,
+            is_gone: false,
+            has_ended: false,
+            back: Pipe::default(),
+            queue: VecDeque::new(),
+            waiting: 0,
+            packets: [0; 2],
+            to: None,
+            heir: None,
+        };
+        let peer = this.door.link.peer.get();
+        let peer = peer.map_or_else(|| "unix:".into(), |peer| peer.to_string());
+        let to = &this.door.link.address;
+        let kind = if is_datagram { "udp " } else { "" };
+        this.say(&format!("{kind}client {peer} connected to {to}"));
+        this
+    }
+    fn is_datagram(&self) -> bool {
+        self.x.talk.as_ref().is_some_and(|talk| talk.is_datagram)
+    }
+    /// Write a message that says itself whom it is about.
+    fn say(&self, text: &str) {
+        let logs = &self.x.link.logs(&self.settings.error_log);
+        let number = Some(self.x.link.number);
+        let (files, clock) = (&self.x.config.logs, &self.x.clock);
+        report(files, clock, logs, Level::Info, number, text);
+    }
+    /// Write the logs, and give up what others could have.
+    fn finish(&mut self, status: u16) {
+        if std::mem::replace(&mut self.is_done, true) {
+            return;
+        }
+        self.x.status = status;
+        if let Some(mut to) = self.to.take() {
+            to.leave(&mut self.x);
+        }
+        write_logs(&mut self.x);
+        self.x.holds.clear();
+    }
+    fn refuse(&mut self, closed: &Closed) {
+        if !closed.text.is_empty() {
+            self.x.log(closed.level, &closed.text);
+        }
+        self.finish(closed.status);
+        self.stage = Stage::Over;
+    }
+
+    /// Whether the client may come in, as far as that is known without a word of it.
+    fn enter(&mut self) -> Result<(), Closed> {
+        self.x.find_client();
+        self.x.set_all();
+        self.x.limit_connections().map_err(silent)?;
+        if verdict(&self.settings.access, self.x.address()) == Some(false) {
+            return Err(wrong(403, "access forbidden by rule".to_owned() + BEGINS));
+        }
+        let now = Instant::now();
+        let is_open = self.x.link.agreed.get().is_some();
+        if self.door.site().has_tls && !is_open && !self.is_datagram() {
+            self.door.hurry();
+            self.deadline = now + self.settings.stream.ssl_handshake_timeout;
+            self.stage = Stage::Greeting;
+        } else {
+            self.read_ahead();
+        }
+        Ok(())
+    }
+    fn read_ahead(&mut self) {
+        self.deadline = Instant::now() + self.settings.stream.preread_timeout;
+        self.stage = match self.settings.stream.ssl_preread {
+            true => Stage::Preread,
+            false => Stage::Content,
+        };
+    }
+    /// Go on with the server of a name.
+    fn serve_as(&mut self, name: Option<&[u8]>) {
+        let choice = Choice {
+            site: self.door.site(),
+            config: &self.door.config,
+            clock: &self.x.clock,
+            link: &self.door.link,
+        };
+        let found = choice.find(name.unwrap_or_default());
+        let server = found.as_ref().map(|found| *found.value);
+        let groups = found.and_then(|found| {
+            let (pattern, groups) = found.by?;
+            Some((Rc::clone(pattern), groups))
+        });
+        self.x.server = server.unwrap_or(self.door.site().default_server());
+        self.x.node = self.x.config.servers[self.x.server].node;
+        if let Some((pattern, groups)) = groups {
+            let name = name.unwrap_or_default().to_ascii_lowercase();
+            self.x.matched(&pattern, name, groups);
+        }
+        self.settings = self.x.settings();
+    }
+    fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Result<Turn, Closed> {
+        if let Err(interest) = self.door.greet(is_readable, shared)? {
+            return Ok(Turn::Wait(interest));
+        }
+        let name = self.x.link.agreed.get().and_then(|own| own.name.clone());
+        self.serve_as(name.as_deref());
+        self.door.admit(self.settings.ssl_verify_client)?;
+        self.read_ahead();
+        Ok(Turn::On)
+    }
+    /// Look at the first message of TLS, all of which a server gets later.
+    fn preread(&mut self, is_readable: &mut bool, shared: &mut Shared) -> Result<Turn, Closed> {
+        let first = self.queue.front().filter(|_| self.is_datagram());
+        let size = self.settings.stream.preread_buffer_size;
+        let ahead = &self.door.input[..self.door.input.len().min(size)];
+        let hello = match hello::read(first.map_or(ahead, |own| own)) {
+            hello::Read::Whole(hello) => Some(hello),
+            hello::Read::Part if !self.is_datagram() => None,
+            _ => Some(Hello::default()),
+        };
+        if let Some(hello) = hello {
+            if hello.name.is_some() {
+                self.serve_as(hello.name.as_deref());
+            }
+            if let Some(talk) = &mut self.x.talk {
+                talk.hello = hello;
+            }
+            self.stage = Stage::Content;
+            return Ok(Turn::On);
+        }
+        if self.door.input.len() >= size {
+            let text = "preread buffer full while prereading client data";
+            return Err(wrong(400, text));
+        }
+        if !std::mem::take(is_readable) && !self.door.stream.is_over() {
+            return Ok(Turn::Wait(Interest::Read));
+        }
+        match self.door.stream.read(&mut shared.room) {
+            Ok(0) => Err(silent(200)),
+            Ok(count) => {
+                self.door.input.extend(&shared.room[..count]);
+                Ok(Turn::On)
+            }
+            Err(error) if is_early(&error) => Ok(Turn::Wait(Interest::Read)),
+            Err(error) => Err(Closed {
+                text: format!(
+                    "recv() failed ({}) while prereading client data",
+                    cause(&error)
+                ),
+                ..silent(200)
+            }),
+        }
+    }
+
+    /// Do what the server has for the client.
+    fn begin_content(&mut self) -> Result<Turn, Closed> {
+        let config = Rc::clone(&self.x.config);
+        match &config.nodes[self.x.node].content {
+            Some(Content::Return(value)) => {
+                self.back.bytes = self.x.expand(value);
+                self.stage = Stage::Answer;
+                self.deadline = Instant::now() + self.settings.stream.timeout;
+            }
+            Some(Content::Pass(value)) => {
+                self.heir = Some(self.next_listener(value)?);
+                // The next one writes the logs.
+                self.is_done = true;
+                self.x.holds.clear();
+                return Ok(Turn::Over);
+            }
+            Some(Content::Proxy(to)) => {
+                if let Some(talk) = &mut self.x.talk {
+                    talk.is_proxying = true;
+                }
+                self.x.length += self.door.input.len() as u64;
+                self.to = Some(Box::new(self.toward(to)?));
+                self.stage = Stage::Resolve;
+            }
+            None => return Err(silent(500)),
+        }
+        Ok(Turn::On)
+    }
+    /// The number of the listener that a directive passes the client to.
+    fn next_listener(&mut self, value: &crate::value::Value) -> Result<usize, Closed> {
+        let word = self.x.expand(value);
+        let url = Url::of_program(&word).ok();
+        let addresses = url.and_then(|url| url.addresses(false));
+        let is_it = |listener: &crate::listen::Listener, all: bool| {
+            let Some(wanted) = addresses.as_ref().and_then(|own| own.first()) else {
+                return false;
+            };
+            let fits = match (listener.address(), wanted) {
+                (Address::Net(own), Address::Net(wanted)) if all => {
+                    own.ip().is_unspecified()
+                        && own.port() == wanted.port()
+                        && own.is_ipv4() == wanted.is_ipv4()
+                }
+                (own, wanted) => own == wanted,
+            };
+            fits && !listener.is_quic() && !listener.is_datagram()
+        };
+        let listeners = &self.x.config.listeners;
+        let find = |all| listeners.iter().position(|own| is_it(own, all));
+        let found = find(false).or_else(|| find(true));
+        found.filter(|_| !self.is_datagram()).ok_or_else(|| {
+            let word = shown(&word);
+            let text = format!("port not found for \"{word}\" while passing connection to port");
+            wrong(200, text)
+        })
+    }
+    /// Where the client goes, as far as that is known.
+    fn toward(&mut self, to: &To) -> Result<Toward, Closed> {
+        let config = Rc::clone(&self.x.config);
+        let now = Instant::now();
+        let (group, host, unknown) = match to {
+            To::Group(number, host, _) => (Rc::clone(&config.groups[*number]), host.clone(), None),
+            To::Open(value) => {
+                let text = self.x.expand(value);
+                let url = Url::of_program(&text).map_err(|text| wrong(500, text))?;
+                let known = config.groups.iter().find(|group| group.is(&url));
+                if known.is_none() && url.port.is_none() && !url.is_local() {
+                    let text = format!("no port in upstream \"{}\"", shown(&text));
+                    return Err(wrong(500, text));
+                }
+                let host = url.names().0;
+                match (known, url.addresses(false), &self.settings.resolver) {
+                    (Some(group), ..) => (Rc::clone(group), host, None),
+                    (None, Some(all), _) => (toward::group(&url, all), host, None),
+                    (None, None, Some(resolver)) => {
+                        let group = toward::group(&url, Vec::new());
+                        (group, host, Some((Rc::clone(resolver), url)))
+                    }
+                    (None, None, None) => {
+                        let host = shown(&url.host);
+                        let text = format!("no resolver defined to resolve {host}");
+                        return Err(wrong(500, text));
+                    }
+                }
+            }
+        };
+        let is_safe = self.settings.stream.has_tls && !self.is_datagram();
+        Ok(Toward::new(group, host, is_safe, unknown, now))
+    }
+
+    /// Send the text of `return`.
+    fn answer(&mut self) -> Turn {
+        while !self.back.is_empty() || self.is_datagram() {
+            match done(self.door.stream.write(self.back.rest())) {
+                Ok(0) if !self.is_datagram() => return Turn::Wait(Interest::Write),
+                Ok(count) => {
+                    self.back.skip(count);
+                    self.x.sent += count as u64;
+                }
+                Err(_) => self.back = Pipe::default(),
+            }
+            if self.is_datagram() {
+                break;
+            }
+        }
+        match self.door.stream.flush() {
+            Ok(false) => Turn::Wait(Interest::Write),
+            _ => self.part(200),
+        }
+    }
+    /// End with a client that has all that there is for it. If it has said something that nobody
+    /// took, the end of the connection would take the last words with it.
+    fn part(&mut self, status: u16) -> Turn {
+        self.finish(status);
+        if self.is_datagram() || self.is_gone {
+            return Turn::Over;
+        }
+        self.door.stream.end();
+        self.deadline = Instant::now() + LINGER;
+        self.stage = Stage::Linger;
+        Turn::On
+    }
+    fn linger(&mut self, shared: &mut Shared) -> Turn {
+        // Nothing is there as a rule, and then there is nothing to wait for.
+        let mut has_more = self.is_gone;
+        loop {
+            match self.door.stream.read(&mut shared.room) {
+                Ok(1..) => has_more = true,
+                Err(error) if is_early(&error) && has_more => {
+                    // From here on only the end counts.
+                    self.is_gone = true;
+                    return Turn::Wait(Interest::Read);
+                }
+                _ => return Turn::Over,
+            }
+        }
+    }
+
+    fn step(&mut self, is_readable: &mut bool, shared: &mut Shared) -> Result<Turn, Closed> {
+        match self.stage {
+            Stage::Origin => {
+                if !std::mem::take(is_readable) || !self.door.read_origin(shared)? {
+                    return Ok(Turn::Wait(Interest::Read));
+                }
+                self.enter()?;
+                // More can be here already.
+                *is_readable = !self.door.input.is_empty();
+                Ok(Turn::On)
+            }
+            Stage::Greeting => self.greet(std::mem::take(is_readable), shared),
+            Stage::Preread => self.preread(is_readable, shared),
+            Stage::Content => self.begin_content(),
+            Stage::Resolve => self.resolve(shared),
+            Stage::Connect => self.connected(shared),
+            Stage::Greet => self.greet_server(shared),
+            Stage::Relay if self.is_datagram() => self.relay_datagrams(shared),
+            Stage::Relay => self.relay(std::mem::take(is_readable), shared),
+            Stage::Answer => Ok(self.answer()),
+            Stage::Linger => Ok(self.linger(shared)),
+            Stage::Over => Ok(Turn::Over),
+        }
+    }
+}
+
+impl Client for Session {
+    fn stream(&mut self) -> &mut Channel {
+        &mut self.door.stream
+    }
+    fn link(&self) -> &Link {
+        &self.door.link
+    }
+    fn doing(&self) -> Doing {
+        Doing::Waits
+    }
+    fn is_gone(&self) -> bool {
+        self.is_gone
+    }
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+    fn go(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
+        loop {
+            match self.step(&mut is_readable, shared) {
+                Ok(Turn::On) => (),
+                Ok(Turn::Wait(interest)) => return Some(interest),
+                Ok(Turn::Over) => return None,
+                Err(closed) => {
+                    self.refuse(&closed);
+                    return None;
+                }
+            }
+        }
+    }
+    fn begin(&mut self, shared: &mut Shared) -> Option<Interest> {
+        if self.stage != Stage::Origin {
+            if let Err(closed) = self.enter() {
+                self.refuse(&closed);
+                return None;
+            }
+        }
+        self.go(true, shared)
+    }
+    fn expire(&mut self, shared: &mut Shared) -> Option<Interest> {
+        let closed = match self.stage {
+            Stage::Origin => Door::late_origin(),
+            Stage::Greeting => silent(500),
+            Stage::Preread => silent(200),
+            Stage::Resolve => return self.go(false, shared),
+            Stage::Connect | Stage::Greet => match self.is_late(shared) {
+                Ok(()) => return self.go(false, shared),
+                Err(closed) => closed,
+            },
+            Stage::Relay if Instant::now() < self.stuck => return self.go(false, shared),
+            Stage::Relay => self.stand_still(),
+            Stage::Answer => Closed {
+                text: timed_out() + " while sending to client",
+                ..silent(200)
+            },
+            Stage::Content | Stage::Linger | Stage::Over => return None,
+        };
+        self.refuse(&closed);
+        None
+    }
+    fn close_exchange(&mut self) {
+        if self.stage == Stage::Relay && !self.is_done {
+            self.say_end(true);
+        }
+        self.finish(200);
+    }
+    fn receive(&mut self, datagram: &[u8]) -> bool {
+        let most = self.settings.stream.requests as u64;
+        if !self.is_datagram() || self.is_done || most != 0 && self.packets[0] >= most {
+            return false;
+        }
+        self.packets[0] += 1;
+        self.x.length += datagram.len() as u64;
+        // What finds no room is lost, as with any other stop on its way.
+        if self.waiting + datagram.len() <= WAITING {
+            self.waiting += datagram.len();
+            self.queue.push_back(datagram.into());
+        }
+        true
+    }
+    fn heir(&self) -> Option<usize> {
+        self.heir
+    }
+    fn into_door(self: Box<Self>) -> Option<Door> {
+        Some(self.door)
+    }
+}

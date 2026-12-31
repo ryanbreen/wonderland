@@ -1,5 +1,8 @@
 //! The connection to a client, with or without TLS.
-use crate::{listen::Stream, tls::Choice};
+use crate::{
+    listen::{Pair, Stream},
+    tls::Choice,
+};
 use bu_sys::events::Interest;
 use bu_tls::server::{Agreed, Server, Site, Sites};
 use std::{io, os::fd::BorrowedFd, rc::Rc};
@@ -53,6 +56,20 @@ impl Sites for Nowhere {
     }
 }
 
+impl Default for Tls {
+    fn default() -> Self {
+        Self {
+            server: Server::default(),
+            size: 16384,
+            gone: 0,
+            records: Vec::new(),
+            is_stuck: false,
+            has_begun: false,
+            is_broken: false,
+            has_ended: false,
+        }
+    }
+}
 impl Tls {
     /// Send what waits. False means that not all of it went.
     fn flush(&mut self, stream: &mut Stream) -> io::Result<bool> {
@@ -77,23 +94,18 @@ impl Tls {
 impl Channel {
     /// A connection, whose client has to begin with a handshake if it is one with TLS.
     pub fn new(stream: Stream, has_tls: bool) -> Self {
-        let tls = || {
-            Box::new(Tls {
-                server: Server::default(),
-                size: 16384,
-                gone: 0,
-                records: Vec::new(),
-                is_stuck: false,
-                has_begun: false,
-                is_broken: false,
-                has_ended: false,
-            })
-        };
         Self {
             stream,
             ahead: Vec::new(),
-            tls: has_tls.then(tls),
+            tls: has_tls.then(Box::default),
         }
+    }
+    /// Have the client begin with TLS from now on. What is here of it already counts.
+    pub fn begin_tls(&mut self, ahead: Vec<u8>) {
+        if self.tls.is_none() {
+            self.tls = Some(Box::default());
+        }
+        self.ahead = ahead;
     }
     /// Put so much of an answer into a record, once it is known which server the client wants.
     pub fn set_size(&mut self, size: usize) {
@@ -107,9 +119,18 @@ impl Channel {
     pub fn is_net(&self) -> bool {
         matches!(self.stream, Stream::Net(_))
     }
-    /// Whether it is only there for a line, which has all that comes and goes.
-    pub fn is_quic(&self) -> bool {
-        matches!(self.stream, Stream::Quic(_))
+    /// Whether it has a socket of its own. One for a line has not, nor has one for datagrams.
+    pub fn has_socket(&self) -> bool {
+        !matches!(self.stream, Stream::Quic(_) | Stream::Datagram(..))
+    }
+    /// Whose the datagrams are: the address that they come to, and who sends them.
+    pub fn pair(&self) -> Option<Pair> {
+        match &self.stream {
+            Stream::Datagram(socket, peer, local) => {
+                Some((socket.local_addr().ok()?.port(), *local, *peer))
+            }
+            _ => None,
+        }
     }
     pub fn has_tls(&self) -> bool {
         self.tls.is_some()
@@ -265,6 +286,11 @@ impl Channel {
         if let Some(tls) = &mut self.tls {
             tls.has_ended = true;
         }
+        self.stream.end();
+    }
+    /// Say that nothing more comes, and go on with what the client sends.
+    pub fn end_answer(&mut self) {
+        self.close();
         self.stream.end();
     }
     /// Let the client see that the answer is not all of it.

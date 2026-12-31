@@ -17,9 +17,11 @@ mod conn;
 mod content;
 mod dav;
 mod directives;
+mod door;
 mod fastcgi;
 mod geo;
 mod grpc;
+mod hello;
 mod inner;
 mod lex;
 mod limits;
@@ -47,6 +49,7 @@ mod request;
 mod resolver;
 mod saving;
 mod serve;
+mod session;
 mod sessions;
 mod signals;
 mod slice;
@@ -340,7 +343,7 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         read::HOLDS => (holds.borrow_mut())(),
         text => first.tell(level, text),
     };
-    let (config, dump) = match read::configuration(&ways, zone(), None, &tell) {
+    let (config, dump) = match read::configuration(&ways, zone(), (None, None), &tell) {
         Ok(read) => read,
         Err(Fault::Here(text)) => return fail(&first, Level::Emerg, &text),
         Err(Fault::Placed(level, text)) => return fail(&first, level, &text),

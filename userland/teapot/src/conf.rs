@@ -13,7 +13,7 @@ use crate::{
     opened::{self, Links},
     outward::{Named, Outward},
     owned::Owned,
-    proxy::{next, Flags, Pass, Swap},
+    proxy::{next, Flags, Pass, Swap, To},
     quic::Seed,
     referer::Referers,
     resolver::Resolver,
@@ -43,6 +43,31 @@ pub mod place {
     pub const IF: u16 = 0x40;
     pub const LIMIT: u16 = 0x80;
     pub const UPSTREAM: u16 = 0x100;
+    pub const STREAM: u16 = 0x200;
+    pub const STREAM_SERVER: u16 = 0x400;
+    pub const STREAM_UPSTREAM: u16 = 0x800;
+    pub const MAIL: u16 = 0x1000;
+    pub const MAIL_SERVER: u16 = 0x2000;
+}
+
+/// What the servers of a block at the top speak. Each of the three has servers, variables, and
+/// formats of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum World {
+    #[default]
+    Http,
+    Stream,
+    Mail,
+}
+impl World {
+    /// The places of its servers, and of the servers that its groups have.
+    pub fn places(self) -> [u16; 2] {
+        match self {
+            Self::Http => [place::SERVER, place::UPSTREAM],
+            Self::Stream => [place::STREAM_SERVER, place::STREAM_UPSTREAM],
+            Self::Mail => [place::MAIL_SERVER, 0],
+        }
+    }
 }
 
 /// How a path comes out of a request.
@@ -273,8 +298,89 @@ settings! {
     cache_bypass: Rc<Vec<Value>> = Rc::default();
     no_cache: Rc<Vec<Value>> = Rc::default();
 }
+// What only the servers of a stream block have.
+settings! {
+    SaidStream, Stream; []
+    preread_buffer_size: usize = 16384;
+    preread_timeout: Duration = seconds(30);
+    proxy_protocol_timeout: Duration = seconds(30);
+    ssl_handshake_timeout: Duration = seconds(60);
+    ssl_preread: bool = false;
+    ssl_alpn: Rc<Vec<Vec<u8>>> = Rc::default();
+    timeout: Duration = seconds(600);
+    download_rate: Value = Value::text(b"0");
+    upload_rate: Value = Value::text(b"0");
+    requests: usize = 0;
+    responses: Option<usize> = None;
+    half_close: bool = false;
+    next_upstream: bool = true;
+    has_tls: bool = false;
+    says_who: bool = false;
+}
+/// What a client of a mail server speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mailing {
+    Imap,
+    Pop3,
+    Smtp,
+}
+/// Whether a client can begin TLS itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upgrade {
+    Never,
+    Can,
+    Must,
+}
+/// The ways to say who one is, one bit each.
+pub mod login {
+    pub const PLAIN: u16 = 1;
+    pub const LOGIN: u16 = 2;
+    pub const APOP: u16 = 4;
+    pub const CRAM: u16 = 8;
+    pub const EXTERNAL: u16 = 16;
+    pub const NONE: u16 = 32;
+}
+/// The HTTP server that knows the users of a mail server.
+pub struct Authority {
+    pub address: crate::listen::Address,
+    pub host: Vec<u8>,
+    pub uri: Vec<u8>,
+}
+fn words(list: &[&str]) -> Rc<Vec<Vec<u8>>> {
+    Rc::new(list.iter().map(|word| word.as_bytes().to_vec()).collect())
+}
+// What only the servers of a mail block have.
+settings! {
+    SaidMail, Mail; []
+    protocol: Option<Mailing> = None;
+    server_name: Option<Rc<Vec<u8>>> = None;
+    max_errors: usize = 5;
+    timeout: Duration = seconds(60);
+    auth_http: Option<Rc<Authority>> = None;
+    auth_http_header: Rc<Vec<(Vec<u8>, Vec<u8>)>> = Rc::default();
+    auth_http_pass_client_cert: bool = false;
+    auth_http_timeout: Duration = seconds(60);
+    proxy_buffer: usize = 4096;
+    proxy_pass_error_message: bool = false;
+    proxy_protocol: bool = false;
+    proxy_smtp_auth: bool = false;
+    proxy_timeout: Duration = seconds(24 * 3600);
+    xclient: bool = true;
+    imap_auth: u16 = login::PLAIN;
+    imap_capabilities: Rc<Vec<Vec<u8>>> = words(&["IMAP4", "IMAP4rev1", "UIDPLUS"]);
+    imap_client_buffer: usize = 4096;
+    pop3_auth: u16 = login::PLAIN;
+    pop3_capabilities: Rc<Vec<Vec<u8>>> = words(&["TOP", "USER", "UIDL"]);
+    smtp_auth: u16 = login::PLAIN | login::LOGIN;
+    smtp_capabilities: Rc<Vec<Vec<u8>>> = Rc::default();
+    smtp_client_buffer: usize = 4096;
+    smtp_greeting_delay: Duration = seconds(0);
+    starttls: Upgrade = Upgrade::Never;
+}
 settings! {
     Said, Settings; [
+        mail: SaidMail, Mail = SaidMail::settle;
+        stream: SaidStream, Stream = SaidStream::settle;
         proxy: SaidOnward, Onward = |said| settled(said, crate::ANSWERS);
         fastcgi: SaidOnward, Onward = |said| settled(said, crate::FASTCGI);
         uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
@@ -798,6 +904,14 @@ pub enum Maker {
     Flv,
 }
 
+/// What a server of a stream block does with a connection.
+pub enum Content {
+    Proxy(To),
+    Return(Value),
+    /// Give it to the server that listens at this address.
+    Pass(Value),
+}
+
 /// Which requests a location is for.
 pub enum Kind {
     /// The settings of http, of a server, of an if block, or of limit_except.
@@ -821,6 +935,7 @@ pub struct Node {
     pub pass: Option<Rc<Pass>>,
     /// What makes its answers in place of files and other servers.
     pub maker: Option<Maker>,
+    pub content: Option<Content>,
     /// Whether it is a whole server or location, whose sizes have to fit together.
     pub is_place: bool,
     /// The methods of limit_except, and the block for all others.
@@ -844,6 +959,7 @@ impl Node {
             internal: false,
             pass: None,
             maker: None,
+            content: None,
             is_place: false,
             limit: None,
             exact: HashMap::new(),
@@ -934,7 +1050,10 @@ pub struct User {
 /// A configuration that was read, with its open files and sockets. All that a reload makes is in
 /// here, so that one that fails is undone when this goes away.
 pub struct Config {
-    pub main: Main,
+    pub world: World,
+    /// The other two, as far as there are any. What they share is the same everywhere.
+    pub others: Vec<Rc<Config>>,
+    pub main: Rc<Main>,
     pub nodes: Vec<Node>,
     pub servers: Vec<Server>,
     pub maps: Vec<Lookup>,
@@ -942,23 +1061,39 @@ pub struct Config {
     pub names: Names,
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,
-    pub listeners: Vec<Listener>,
+    /// Those of all of them.
+    pub listeners: Rc<Vec<Listener>>,
     /// The other servers, by the numbers that proxy_pass has.
     pub groups: Vec<Rc<Group>>,
     /// What the workers share.
-    pub memory: Memory,
+    pub memory: Rc<Memory>,
     /// What authorities say of the certificates of the servers.
     pub staplers: Staplers,
     /// Whether there are private keys in the memory of this process.
     pub has_keys: bool,
     /// The pid file, once it is written.
     pub pid: RefCell<Option<Rc<Owned>>>,
-    pub logs: crate::log::Files,
+    pub logs: Rc<crate::log::Files>,
     pub prefix: Vec<u8>,
     pub zone: Zone,
     pub hostname: Vec<u8>,
 }
 impl Config {
+    /// This one, and the others that belong to it.
+    pub fn all(&self) -> impl Iterator<Item = &Config> {
+        std::iter::once(self).chain(self.others.iter().map(|own| &**own))
+    }
+    /// The part of it for the servers of a kind.
+    pub fn of(self: &Rc<Self>, world: World) -> &Rc<Self> {
+        let mut others = self.others.iter();
+        others.find(|own| own.world == world).unwrap_or(self)
+    }
+    /// Whether anybody else still needs this one, or a part of it.
+    pub fn is_used(self: &Rc<Self>) -> bool {
+        std::iter::once(self)
+            .chain(&self.others)
+            .any(|own| Rc::strong_count(own) > 1)
+    }
     /// The settings of a server, outside of its locations.
     pub fn settings(&self, server: usize) -> Rc<Settings> {
         Rc::clone(&self.nodes[self.servers[server].node].settings)

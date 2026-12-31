@@ -1,6 +1,8 @@
 //! What all workers know of TLS sessions, so that a client can go on with one at any of them.
 use crate::{
-    cache, dav,
+    cache,
+    conf::World,
+    dav,
     limits::{self, Table, Use},
     log::{cause, shown, since_epoch},
     quic::Seed,
@@ -285,6 +287,8 @@ pub struct Memory {
 }
 /// Memory that a directive names. One can speak of it ahead of the one that makes it.
 pub struct Declared {
+    /// The block that names it. Another one would count other things there.
+    pub world: World,
     pub name: Vec<u8>,
     pub kind: Use,
     pub size: Option<usize>,

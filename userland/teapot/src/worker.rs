@@ -2,14 +2,17 @@
 use crate::{
     access::verdict,
     cache,
+    channel::Channel,
     conf::*,
     conn::{Connection, Shared},
+    door::{Client, Door},
     inner::Inner,
-    listen::{Address, Listener, Stream},
+    listen::{Address, Listener, Pair, Stream},
     log::{cause, report, Clock},
     quic::{self, open_letter, Line, Mail, Port, LARGEST},
     reads::Crews,
     serve::Link,
+    session::Session,
     signals::{self, Signals},
     status::{Errand, Stapler},
     tally::{Counter, Doing},
@@ -42,13 +45,45 @@ pub enum End {
     Reload,
 }
 
-/// A place for a connection. The number of its turn is in the token, so that nothing meant for
-/// one connection reaches the next one in its place.
-#[derive(Default)]
+/// A place for a client. The number of its turn is in the token, so that nothing meant for one
+/// client reaches the next one in its place.
 struct Slot {
     turn: u32,
-    connection: Option<Box<Connection>>,
+    client: Option<Box<dyn Client>>,
+    /// What the poller watches it for, and whether it does at all.
+    interest: Interest,
+    is_watched: bool,
+    /// The turn of the worker in which one of these two changed last.
+    changed: u64,
+    /// When the worker looks at the deadline next.
+    alarm: Option<Instant>,
 }
+impl Default for Slot {
+    fn default() -> Self {
+        Self {
+            turn: 0,
+            client: None,
+            interest: Interest::Read,
+            is_watched: true,
+            changed: 0,
+            alarm: None,
+        }
+    }
+}
+/// How a client comes to a listener.
+#[derive(Default)]
+struct Arrival {
+    line: Option<Box<Line>>,
+    peer: Option<SocketAddr>,
+    local: Option<SocketAddr>,
+    /// What another listener knows of it already, and what it left unread.
+    link: Option<Rc<Link>>,
+    input: Vec<u8>,
+    /// Its first datagram.
+    datagram: Option<Vec<u8>>,
+}
+/// How often one client can go from listener to listener.
+const PASSES: usize = 16;
 
 pub struct Worker {
     config: Rc<Config>,
@@ -84,6 +119,11 @@ pub struct Worker {
     ports: HashMap<u32, Rc<Port>>,
     /// The connections over QUIC, by the IDs that their clients use.
     lines: HashMap<Vec<u8>, u64>,
+    /// The sessions of clients that send datagrams, and the buffer for those.
+    sessions: HashMap<Pair, u64>,
+    parcels: Option<Inbox>,
+    /// How many listeners the present client went through at once.
+    passes: usize,
     mail: Option<Mail>,
     inbox: Option<Inbox>,
     /// When it may say again that there is no place for a client.
@@ -149,6 +189,9 @@ impl Worker {
             last: None,
             ports: HashMap::new(),
             lines: HashMap::new(),
+            sessions: HashMap::new(),
+            parcels: None,
+            passes: 0,
             mail,
             inbox: None,
             silence: None,
@@ -173,8 +216,9 @@ impl Worker {
     }
     /// Take as large a buffer as the configuration asks for, if it asks for more.
     fn make_buffer(&mut self) {
-        let servers = 0..self.config.servers.len();
-        let sizes = servers.map(|server| self.config.settings(server).http2_recv_buffer_size);
+        let config = self.config.of(World::Http);
+        let servers = 0..config.servers.len();
+        let sizes = servers.map(|server| config.settings(server).http2_recv_buffer_size);
         let size = sizes.max().unwrap_or(0).max(1 << 16);
         if size > self.shared.room.len() {
             self.shared.room = vec![0; size];
@@ -234,7 +278,8 @@ impl Worker {
     }
     /// The other servers of them all.
     fn groups(&self) -> impl Iterator<Item = &Rc<Group>> {
-        self.configs().flat_map(|config| &config.groups)
+        let all = self.configs().flat_map(|config| config.all());
+        all.flat_map(|config| &config.groups)
     }
     /// Write what waits for the logs.
     fn flush(&self) {
@@ -301,8 +346,8 @@ impl Worker {
     /// all of it.
     fn drop_all(&mut self) {
         for slot in &mut self.slots {
-            if let Some(connection) = &mut slot.connection {
-                connection.stream.break_off();
+            if let Some(client) = &mut slot.client {
+                client.stream().break_off();
             }
         }
     }
@@ -385,10 +430,10 @@ impl Worker {
     /// End the connections that wait for another request, and each other one behind its answer.
     fn let_go(&mut self) {
         for index in 0..self.slots.len() {
-            let Some(connection) = &mut self.slots[index].connection else {
+            let Some(client) = &mut self.slots[index].client else {
                 continue;
             };
-            if connection.leave() {
+            if client.leave() {
                 self.close(index);
             }
         }
@@ -396,8 +441,8 @@ impl Worker {
     /// End what is left when time is up.
     fn break_off(&mut self) {
         for index in 0..self.slots.len() {
-            if let Some(connection) = &mut self.slots[index].connection {
-                connection.close_exchange();
+            if let Some(client) = &mut self.slots[index].client {
+                client.close_exchange();
                 self.close(index);
             }
         }
@@ -482,7 +527,10 @@ impl Worker {
     /// Ask about the certificates of this server that clients want to know more of.
     fn renew_staples(&mut self) {
         let mut said = Vec::new();
-        let configs: Vec<_> = self.configs().map(Rc::clone).collect();
+        let configs = self
+            .configs()
+            .flat_map(|own| std::iter::once(own).chain(&own.others));
+        let configs: Vec<_> = configs.map(Rc::clone).collect();
         for config in configs {
             if !config.staplers.bell.take() {
                 continue;
@@ -559,19 +607,20 @@ impl Worker {
         let Some(index) = self.index(event.token) else {
             return;
         };
-        let Some(connection) = &mut self.slots[index].connection else {
+        let slot = &mut self.slots[index];
+        let Some(client) = &mut slot.client else {
             return;
         };
-        let next = match connection.interest {
+        let next = match slot.interest {
             // Another event of this turn came first, and this one is for what was watched until
             // then. An end is news again in the next turn.
-            Interest::Nothing if connection.changed == self.waits => return,
+            Interest::Nothing if slot.changed == self.waits => return,
             // All that can come then is the end of the connection.
             Interest::Nothing => {
-                connection.close_exchange();
+                client.close_exchange();
                 None
             }
-            _ => connection.go(event.readable, &mut self.shared),
+            _ => client.go(event.readable, &mut self.shared),
         };
         self.settle(index, next);
     }
@@ -592,14 +641,17 @@ impl Worker {
         let Some(index) = self.index(token) else {
             return;
         };
-        if let Some(connection) = &mut self.slots[index].connection {
-            let next = connection.hear_upstream(&mut self.shared);
+        if let Some(client) = &mut self.slots[index].client {
+            let next = client.hear_upstream(&mut self.shared);
             self.settle(index, next);
         }
     }
     fn accept(&mut self, number: usize) {
         let config = Rc::clone(&self.config);
         let listener = &config.listeners[number];
+        if listener.is_datagram() {
+            return self.take_datagrams(number, listener);
+        }
         loop {
             if self.is_full() && !self.make_room() {
                 self.say_full();
@@ -616,7 +668,12 @@ impl Worker {
                         }
                         _ => None,
                     };
-                    self.begin(number, stream, None, (peer, local));
+                    let arrival = Arrival {
+                        peer,
+                        local,
+                        ..Arrival::default()
+                    };
+                    self.begin(number, Channel::new(stream, false), arrival);
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
                 // The client was gone already.
@@ -642,46 +699,113 @@ impl Worker {
     }
     /// Close the connection that has waited longest for another request.
     fn make_room(&mut self) -> bool {
-        let connections = self.slots.iter().enumerate().filter_map(|(index, slot)| {
-            let connection = slot
-                .connection
-                .as_ref()
-                .filter(|connection| connection.is_kept())?;
-            Some((connection.deadline, index))
+        let clients = self.slots.iter().enumerate().filter_map(|(index, slot)| {
+            let client = slot.client.as_ref().filter(|client| client.is_kept())?;
+            Some((client.deadline(), index))
         });
-        let oldest = connections.min();
+        let oldest = clients.min();
         if let Some((_, index)) = oldest {
-            if let Some(connection) = &mut self.slots[index].connection {
-                connection.leave();
+            if let Some(client) = &mut self.slots[index].client {
+                client.leave();
             }
             self.close(index);
         }
         oldest.is_some()
     }
-    /// Take a connection. The answer is its token.
-    fn begin(
-        &mut self,
-        number: usize,
-        stream: Stream,
-        line: Option<Box<Line>>,
-        (peer, local): (Option<SocketAddr>, Option<SocketAddr>),
-    ) -> Option<u64> {
-        let listener = &self.config.listeners[number];
+    /// Take the datagrams that came to a listener, each for the session of whoever sent it.
+    fn take_datagrams(&mut self, number: usize, listener: &Listener) {
+        /// The most that one can have.
+        const SIZE: usize = 1 << 16;
+        let (Ok(socket), Address::Net(address)) =
+            (listener.datagrams(self.number), listener.address())
+        else {
+            return;
+        };
+        let mut inbox = self.parcels.take().unwrap_or_else(|| Inbox::new(SIZE));
+        let count = inbox.receive(&socket).unwrap_or(0);
+        let mut touched: Vec<u64> = Vec::new();
+        for at in 0..count {
+            let (datagram, peer, local) = inbox.get(at);
+            let pair = (address.port(), local, peer);
+            let token = self.sessions.get(&pair).copied();
+            let index = token.and_then(|token| self.index(token));
+            let session = index.and_then(|index| self.slots[index].client.as_mut());
+            if session.is_some_and(|session| session.receive(datagram)) {
+                let token = token.unwrap_or_default();
+                if !touched.contains(&token) {
+                    touched.push(token);
+                }
+                continue;
+            }
+            if self.is_full() && !self.make_room() {
+                let now = Instant::now();
+                if self.silence.is_none_or(|silence| silence <= now) {
+                    self.silence = Some(now + PAUSE);
+                    self.say_full();
+                }
+                continue;
+            }
+            let arrival = Arrival {
+                peer: Some(peer),
+                local: local.map(|local| (local, address.port()).into()),
+                datagram: Some(datagram.to_vec()),
+                ..Arrival::default()
+            };
+            let stream = Stream::Datagram(Rc::clone(&socket), peer, local);
+            if let Some(token) = self.begin(number, Channel::new(stream, false), arrival) {
+                if self.index(token).is_some() {
+                    self.sessions.insert(pair, token);
+                }
+            }
+        }
+        self.parcels = Some(inbox);
+        for token in touched {
+            self.go_on(token);
+        }
+    }
+    /// Take a client. The answer is its token.
+    fn begin(&mut self, number: usize, mut stream: Channel, arrival: Arrival) -> Option<u64> {
+        let Arrival {
+            line,
+            peer,
+            local,
+            link: earlier,
+            mut input,
+            datagram,
+        } = arrival;
+        let config = Rc::clone(&self.config);
+        let listener = &config.listeners[number];
         let site = listener.site(|| local.map(|local| local.ip()));
-        self.count += 1;
+        let own = &listener.sites[site];
+        self.count += u64::from(earlier.is_none());
+        if own.has_tls && line.is_none() && !stream.has_tls() && datagram.is_none() {
+            stream.begin_tls(std::mem::take(&mut input));
+        }
+        let is_passed = earlier.is_some();
+        // It counts as a client of the port that it was passed to.
+        let mut local = local;
+        if let (true, Some(local), Address::Net(own)) = (is_passed, &mut local, &own.address) {
+            local.set_port(own.port());
+        }
         let link = Link {
-            number: self.count,
+            number: earlier.as_ref().map_or(self.count, |own| own.number),
             peer: Cell::new(peer),
             local,
-            address: listener.sites[site].address.clone(),
-            started: Instant::now(),
+            address: own.address.clone(),
+            started: earlier
+                .as_ref()
+                .map_or_else(Instant::now, |own| own.started),
             requests: Cell::new(0),
             pipelined: Cell::new(false),
             doing: Cell::new(Doing::Waits),
             left: Cell::new(0),
-            origin: OnceCell::new(),
+            origin: earlier
+                .as_ref()
+                .map_or_else(OnceCell::new, |own| own.origin.clone()),
             is_plain: Cell::new(false),
-            agreed: OnceCell::new(),
+            agreed: earlier
+                .as_ref()
+                .map_or_else(OnceCell::new, |own| own.agreed.clone()),
             is_early: Cell::new(false),
             token: Cell::new(0),
             crews: Rc::clone(&self.crews),
@@ -690,8 +814,22 @@ impl Worker {
                 rules => verdict(rules, peer.map(|peer| peer.ip())) == Some(true),
             },
         };
-        let config = Rc::clone(&self.config);
-        let mut connection = Connection::new(stream, line, link, config, (number, site));
+        let link = Rc::new(link);
+        let world = listener.world();
+        let door = Door {
+            stream,
+            link: Rc::clone(&link),
+            config: Rc::clone(config.of(world)),
+            place: (number, site),
+            input,
+        };
+        let mut client: Box<dyn Client> = match world {
+            World::Http => Box::new(Connection::new(door, line)),
+            _ => Box::new(Session::new(door, datagram.is_some(), &self.shared.clock)),
+        };
+        if let Some(datagram) = datagram {
+            client.receive(&datagram);
+        }
         let index = self
             .free
             .pop()
@@ -700,12 +838,11 @@ impl Worker {
             self.slots.push(Slot::default());
         }
         let token = self.token(index);
-        connection.token = token;
-        connection.link.token.set(token);
+        link.token.set(token);
         let mut poller = self.shared.net.poller.borrow_mut();
-        let added = match connection.stream.is_quic() {
-            true => Ok(()),
-            false => poller.add(connection.stream.fd(), token, connection.interest),
+        let added = match client.stream().has_socket() {
+            false => Ok(()),
+            true => poller.add(client.stream().fd(), token, Interest::Read),
         };
         drop(poller);
         if let Err(error) = added {
@@ -717,9 +854,20 @@ impl Worker {
             return None;
         }
         self.open += 1;
-        self.shared.counter.accept();
-        self.slots[index].connection = Some(Box::new(connection));
-        self.settle(index, Some(Interest::Read));
+        if !is_passed {
+            self.shared.counter.accept();
+        }
+        let next = match (world, is_passed) {
+            // What another listener left has to be looked at now.
+            (World::Http, true) => client.go(true, &mut self.shared),
+            _ => client.begin(&mut self.shared),
+        };
+        self.slots[index] = Slot {
+            turn: self.slots[index].turn,
+            client: Some(client),
+            ..Slot::default()
+        };
+        self.settle(index, next);
         Some(token)
     }
 
@@ -821,8 +969,8 @@ impl Worker {
         let Some(index) = self.index(token) else {
             return;
         };
-        let connection = self.slots[index].connection.as_mut();
-        if let Some(line) = connection.and_then(|connection| connection.line()) {
+        let client = self.slots[index].client.as_mut();
+        if let Some(line) = client.and_then(|client| client.line()) {
             line.receive(way, datagram);
             if !touched.contains(&token) {
                 touched.push(token);
@@ -843,9 +991,14 @@ impl Worker {
             Ok(quic::Next::Nothing) => (),
             Ok(quic::Next::Accept(line)) => {
                 let local = way.local.unwrap_or(port.address.ip());
-                let places = (Some(way.peer), Some((local, port.address.port()).into()));
-                let stream = Stream::Quic(Rc::clone(port));
-                touched.extend(self.begin(port.number, stream, Some(line), places));
+                let arrival = Arrival {
+                    line: Some(line),
+                    peer: Some(way.peer),
+                    local: Some((local, port.address.port()).into()),
+                    ..Arrival::default()
+                };
+                let stream = Channel::new(Stream::Quic(Rc::clone(port)), false);
+                touched.extend(self.begin(port.number, stream, arrival));
             }
             Err(error) => {
                 let text = format!("a connection over QUIC failed ({})", cause(&error));
@@ -860,8 +1013,8 @@ impl Worker {
             let Some(index) = self.index(token) else {
                 continue;
             };
-            if let Some(connection) = &mut self.slots[index].connection {
-                let next = connection.go(true, &mut self.shared);
+            if let Some(client) = &mut self.slots[index].client {
+                let next = client.go(true, &mut self.shared);
                 self.settle(index, next);
             }
         }
@@ -874,33 +1027,35 @@ impl Worker {
     fn index(&self, token: u64) -> Option<usize> {
         let index = token as u32 as usize;
         let slot = self.slots.get(index)?;
-        (self.token(index) == token && slot.connection.is_some()).then_some(index)
+        (self.token(index) == token && slot.client.is_some()).then_some(index)
     }
     /// Watch a connection for what it needs next, or end it.
     fn settle(&mut self, index: usize, next: Option<Interest>) {
         let token = self.token(index);
-        let Some(connection) = &mut self.slots[index].connection else {
+        let slot = &mut self.slots[index];
+        let Some(client) = &mut slot.client else {
             return;
         };
         let Some(interest) = next else {
             return self.close(index);
         };
-        let doing = connection.doing();
-        let before = connection.link.doing.replace(doing);
+        let doing = client.doing();
+        let before = client.link().doing.replace(doing);
         self.shared.counter.change(before, Some(doing));
         // The end of a client that is gone would be news without an end.
-        let is_watched = !connection.is_gone || interest != Interest::Nothing;
-        if let Some(line) = connection.line() {
+        let is_watched = !client.is_gone() || interest != Interest::Nothing;
+        let has_socket = client.stream().has_socket();
+        if let Some(line) = client.line() {
             for name in line.gone.drain(..) {
                 self.lines.remove(&name);
             }
             for name in line.made.drain(..) {
                 self.lines.insert(name, token);
             }
-        } else if interest != connection.interest || is_watched != connection.is_watched {
-            (connection.interest, connection.changed) = (interest, self.waits);
-            let before = std::mem::replace(&mut connection.is_watched, is_watched);
-            let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), connection.stream.fd());
+        } else if has_socket && (interest != slot.interest || is_watched != slot.is_watched) {
+            (slot.interest, slot.changed) = (interest, self.waits);
+            let before = std::mem::replace(&mut slot.is_watched, is_watched);
+            let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), client.stream().fd());
             let result = match (before, is_watched) {
                 (true, false) => poller.remove(fd),
                 (false, true) => poller.add(fd, token, interest),
@@ -913,33 +1068,37 @@ impl Worker {
             }
         }
         // Most deadlines move on before they pass, so that one alarm at a time is enough.
-        if connection
-            .alarm
-            .is_none_or(|alarm| connection.deadline < alarm)
-        {
-            connection.alarm = Some(connection.deadline);
-            self.alarms.push(Reverse((connection.deadline, token)));
+        let deadline = client.deadline();
+        if slot.alarm.is_none_or(|alarm| deadline < alarm) {
+            slot.alarm = Some(deadline);
+            self.alarms.push(Reverse((deadline, token)));
         }
     }
     fn close(&mut self, index: usize) {
+        let token = self.token(index);
         let slot = &mut self.slots[index];
-        if let Some(mut connection) = slot.connection.take() {
-            let doing = connection.link.doing.get();
+        if let Some(mut client) = slot.client.take() {
+            let doing = client.link().doing.get();
             self.shared.counter.change(doing, None);
-            match connection.line() {
-                Some(line) => {
-                    for name in line.names().iter().chain(&line.gone) {
-                        self.lines.remove(name);
-                    }
+            if let Some(line) = client.line() {
+                for name in line.names().iter().chain(&line.gone) {
+                    self.lines.remove(name);
                 }
-                None => {
-                    let fd = connection.stream.fd();
-                    let _ = self.shared.net.poller.borrow_mut().remove(fd);
+            } else if client.stream().has_socket() {
+                let fd = client.stream().fd();
+                let _ = self.shared.net.poller.borrow_mut().remove(fd);
+            } else if let Some(pair) = client.stream().pair() {
+                // Another session of the same client can have the place by now.
+                if self.sessions.get(&pair) == Some(&token) {
+                    self.sessions.remove(&pair);
                 }
             }
             slot.turn = (slot.turn + 1) & 0x1fff_ffff;
             self.free.push(index as u32);
             self.open -= 1;
+            if let Some(number) = client.heir() {
+                self.pass(number, client);
+            }
         }
         // Alarms for connections that are over are only in the way.
         if self.alarms.len() > 1024 + 4 * self.open {
@@ -950,6 +1109,33 @@ impl Worker {
                     .is_some_and(|slot| u64::from(slot.turn) == token >> 32)
             });
         }
+    }
+    /// Let another listener go on with a client.
+    fn pass(&mut self, number: usize, client: Box<dyn Client>) {
+        let Some(door) = client.into_door() else {
+            return;
+        };
+        // The numbers of the listeners are those of its configuration.
+        let is_new = !Rc::ptr_eq(&door.config.listeners, &self.config.listeners);
+        if is_new || self.passes == PASSES {
+            let why = if is_new {
+                "the configuration changed"
+            } else {
+                "a cycle"
+            };
+            let text = format!("{why} while passing connection to port{}", door.link.whom());
+            return self.log(Level::Error, &text);
+        }
+        let arrival = Arrival {
+            peer: door.link.peer.get(),
+            local: door.link.local,
+            input: door.input,
+            link: Some(door.link),
+            ..Arrival::default()
+        };
+        self.passes += 1;
+        self.begin(number, door.stream, arrival);
+        self.passes -= 1;
     }
     /// Look after everything whose time has come.
     fn ring(&mut self) {
@@ -967,17 +1153,18 @@ impl Worker {
             let Some(index) = self.index(token) else {
                 continue;
             };
-            let Some(connection) = &mut self.slots[index].connection else {
+            let slot = &mut self.slots[index];
+            let Some(client) = &mut slot.client else {
                 continue;
             };
-            if connection.alarm != Some(when) {
+            if slot.alarm != Some(when) {
                 continue;
             }
-            connection.alarm = None;
+            slot.alarm = None;
             self.shared.net.begin_turn();
-            let next = match connection.deadline <= now {
-                true => connection.expire(&mut self.shared),
-                false => Some(connection.interest),
+            let next = match client.deadline() <= now {
+                true => client.expire(&mut self.shared),
+                false => Some(slot.interest),
             };
             self.settle(index, next);
         }
@@ -1011,7 +1198,7 @@ impl Worker {
         }
         self.sweep_ports();
         self.before.retain(|config| {
-            let is_used = Rc::strong_count(config) > 1;
+            let is_used = config.is_used();
             if !is_used {
                 config.logs.flush(None);
             }

@@ -241,7 +241,7 @@ impl Journal {
         });
         let tables = own.collect::<io::Result<_>>()?;
         let mut groups: Vec<(Rc<Group>, Common)> = Vec::new();
-        for group in &config.groups {
+        for group in config.all().flat_map(|own| &own.groups) {
             // Each proxy_pass has its own number for the same group.
             if groups.iter().any(|(known, _)| Rc::ptr_eq(known, group)) {
                 continue;
@@ -384,6 +384,10 @@ impl Exchange {
         }
         let config = Rc::clone(&self.config);
         let is_dry = settings.limit_conn_dry_run;
+        let doing = match self.talk {
+            Some(_) => crate::session::BEGINS,
+            None => "",
+        };
         for &(number, most) in settings.limit_conn.iter() {
             let Some(zone) = &config.memory.limits[number] else {
                 continue;
@@ -405,11 +409,11 @@ impl Exchange {
             self.connection_limit = Some((Verdict::Rejected, is_dry));
             if refusal == Refusal::Full {
                 let text = format!("no memory in limit_conn_zone \"{name}\"");
-                self.log(Level::Crit, &text);
+                self.log(Level::Crit, &(text + doing));
             } else {
                 let dry = if is_dry { ", dry run," } else { "" };
                 let text = format!("limiting connections{dry} by zone \"{name}\"");
-                self.log(settings.limit_conn_log_level, &text);
+                self.log(settings.limit_conn_log_level, &(text + doing));
             }
             return match is_dry {
                 true => Ok(()),

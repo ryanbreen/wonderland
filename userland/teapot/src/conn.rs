@@ -8,7 +8,7 @@ use crate::{
     callers::{admit, Refusal},
     channel::{Channel, Greeting},
     conf::*,
-    listen::Stream,
+    door::{Client, Door},
     log::{cause, report, shown, Clock},
     names::Match,
     proxied::{self, Start},
@@ -74,8 +74,8 @@ enum State {
 }
 
 pub struct Connection {
-    pub stream: Channel,
-    pub link: Rc<Link>,
+    stream: Channel,
+    link: Rc<Link>,
     config: Rc<Config>,
     /// The listener and its site.
     place: (usize, usize),
@@ -100,22 +100,13 @@ pub struct Connection {
     /// When reading what nobody wants ends.
     until: Instant,
     /// When something has to have happened.
-    pub deadline: Instant,
+    deadline: Instant,
     /// When the client has to have taken something of the answer, or sent more of its body.
     stuck: Option<Instant>,
     /// Whether nothing more comes from the client, and its request goes on without it.
-    pub is_gone: bool,
-    /// What events have that are for it.
-    pub token: u64,
-    /// What the poller watches it for, and when the worker looks at the deadline next.
-    pub interest: Interest,
-    /// Whether the poller has it at all.
-    pub is_watched: bool,
-    /// The turn of the worker in which one of these two changed last.
-    pub changed: u64,
-    pub alarm: Option<Instant>,
+    is_gone: bool,
     /// Whether it ends behind the present answer: the worker ends, or has other settings now.
-    pub is_last: bool,
+    is_last: bool,
     /// Whether the client heard that no other request gets an answer.
     is_ending: bool,
 }
@@ -132,18 +123,80 @@ enum Sent {
     Broken,
 }
 
+impl Client for Connection {
+    fn stream(&mut self) -> &mut Channel {
+        &mut self.stream
+    }
+    fn link(&self) -> &Link {
+        &self.link
+    }
+    /// The line of a connection over QUIC.
+    fn line(&mut self) -> Option<&mut Line> {
+        match &mut self.state {
+            State::Streams(session) => session.line(),
+            _ => None,
+        }
+    }
+    fn doing(&self) -> Doing {
+        match &self.state {
+            State::Preface | State::Greeting | State::Asking(_) | State::Idle => Doing::Waits,
+            State::Head => Doing::Reads,
+            State::Streams(session) if session.is_idle() => Doing::Waits,
+            _ => Doing::Writes,
+        }
+    }
+    fn is_kept(&self) -> bool {
+        let is_idle = match &self.state {
+            State::Streams(session) => session.is_over() && !session.is_in_request(),
+            _ => self.is_idle(),
+        };
+        is_idle && self.link.requests.get() != 0
+    }
+    fn leave(&mut self) -> bool {
+        self.is_last = true;
+        if let State::Streams(session) = &mut self.state {
+            session.leave(&mut self.stream);
+            return session.is_over();
+        }
+        self.is_kept()
+    }
+    fn is_gone(&self) -> bool {
+        self.is_gone
+    }
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+    fn go(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Interest> {
+        self.advance(is_readable, shared)
+    }
+    fn hear_upstream(&mut self, shared: &mut Shared) -> Option<Interest> {
+        match self.state {
+            State::Streams(_) => self.converse(None, shared),
+            _ => self.go(false, shared),
+        }
+    }
+    fn expire(&mut self, shared: &mut Shared) -> Option<Interest> {
+        self.run_out(shared)
+    }
+    fn close_exchange(&mut self) {
+        self.close_exchange_as(None);
+    }
+}
+
 impl Connection {
-    /// One for a stream of bytes, or for a line, which comes with a stream that has none.
-    pub fn new(
-        stream: Stream,
-        line: Option<Box<Line>>,
-        link: Link,
-        config: Rc<Config>,
-        place: (usize, usize),
-    ) -> Self {
+    /// One for a client that just came in, or for a line, which comes with a stream that has no
+    /// bytes.
+    pub fn new(door: Door, line: Option<Box<Line>>) -> Self {
+        let Door {
+            stream,
+            link,
+            config,
+            place,
+            input,
+        } = door;
         let site = &config.listeners[place.0].sites[place.1];
         let server = site.default_server();
-        let stream = Channel::new(stream, site.tls.is_some() && line.is_none());
+        let is_open = link.agreed.get().is_some();
         let settings = config.settings(server);
         let began = link.started;
         // The parts of a handshake are small, and none may wait for the next.
@@ -158,21 +211,21 @@ impl Connection {
                 deadline,
             ))),
             (None, true, _) => State::Preface,
-            (None, false, true) => State::Greeting,
-            (None, false, false) => State::Idle,
+            (None, false, true) if !is_open => State::Greeting,
+            (None, false, _) => State::Idle,
         };
         Self {
             stream,
             server,
             is_astray: false,
-            link: Rc::new(link),
+            link,
             config,
             place,
             deadline,
             settings,
             parser: Parser::default(),
-            input: Vec::new(),
-            is_fresh: false,
+            is_fresh: !input.is_empty(),
+            input,
             intake: Intake::default(),
             state,
             began,
@@ -183,46 +236,9 @@ impl Connection {
             until: began,
             stuck: None,
             is_gone: false,
-            token: 0,
-            interest: Interest::Read,
-            is_watched: true,
-            changed: 0,
-            alarm: None,
             is_last: false,
             is_ending: false,
         }
-    }
-    /// The line of a connection over QUIC.
-    pub fn line(&mut self) -> Option<&mut Line> {
-        match &mut self.state {
-            State::Streams(session) => session.line(),
-            _ => None,
-        }
-    }
-    pub fn doing(&self) -> Doing {
-        match &self.state {
-            State::Preface | State::Greeting | State::Asking(_) | State::Idle => Doing::Waits,
-            State::Head => Doing::Reads,
-            State::Streams(session) if session.is_idle() => Doing::Waits,
-            _ => Doing::Writes,
-        }
-    }
-    /// Whether it had requests, and waits for another.
-    pub fn is_kept(&self) -> bool {
-        let is_idle = match &self.state {
-            State::Streams(session) => session.is_over() && !session.is_in_request(),
-            _ => self.is_idle(),
-        };
-        is_idle && self.link.requests.get() != 0
-    }
-    /// End behind the requests that are here. True means that there are none.
-    pub fn leave(&mut self) -> bool {
-        self.is_last = true;
-        if let State::Streams(session) = &mut self.state {
-            session.leave(&mut self.stream);
-            return session.is_over();
-        }
-        self.is_kept()
     }
     /// Whether it waits for a request of which nothing is here.
     fn is_idle(&self) -> bool {
@@ -230,12 +246,12 @@ impl Connection {
     }
 
     /// Go on as far as it goes. Nothing means that the connection is over.
-    pub fn go(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
+    fn advance(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
         loop {
             if let State::Answer(x, _) | State::Rest(x) | State::Held(x) | State::Tunnel(x) =
                 &mut self.state
             {
-                x.go_beside(&shared.net, self.token);
+                x.go_beside(&shared.net, self.link.token.get());
             }
             match &mut self.state {
                 State::Preface => {
@@ -366,13 +382,18 @@ impl Connection {
     }
     /// Read whose connection it is. False means that not all of that is here.
     fn preface(&mut self, shared: &mut Shared) -> Option<bool> {
-        let text = match self.stream.read_ahead(&mut shared.room) {
-            Ok(0) => {
+        let more = self.stream.read_ahead(&mut shared.room);
+        let more = match more {
+            Err(error) if is_early(&error) && std::mem::take(&mut self.is_fresh) => Ok(None),
+            more => more.map(Some),
+        };
+        let text = match more {
+            Ok(Some(0)) => {
                 self.break_preface("client closed connection", shared);
                 return None;
             }
             Ok(count) => {
-                self.input.extend(&shared.room[..count]);
+                self.input.extend(&shared.room[..count.unwrap_or(0)]);
                 match proxied::read(&self.input) {
                     Start::Part => return Some(false),
                     Start::Whole(size, origin) => {
@@ -471,7 +492,7 @@ impl Connection {
         self.server = choice.server(agreed.name.as_deref());
         self.settings = self.config.settings(self.server);
         let caller = agreed.caller.as_ref()?;
-        Inquest::new(choice.checks(self.server)?, caller, self.token)
+        Inquest::new(choice.checks(self.server)?, caller, self.link.token.get())
     }
     /// Take what the handshake came to, with what a responder has against the client.
     fn settle_agreed(&mut self, mut agreed: Agreed, refusal: Option<&'static str>) {
@@ -616,7 +637,7 @@ impl Connection {
     }
 
     /// Nothing happened in time. The answer is what `go` gives.
-    pub fn expire(&mut self, shared: &mut Shared) -> Option<Interest> {
+    fn run_out(&mut self, shared: &mut Shared) -> Option<Interest> {
         if std::mem::take(&mut self.is_paused) {
             return self.go(false, shared);
         }
@@ -1136,9 +1157,6 @@ impl Connection {
         (self.is_fresh || !self.is_last && !self.is_gone).then_some(())
     }
     /// Log a request whose connection breaks, or is broken off.
-    pub fn close_exchange(&mut self) {
-        self.close_exchange_as(None);
-    }
     fn close_exchange_as(&mut self, code: Option<u16>) {
         let mut state = std::mem::replace(&mut self.state, State::Linger);
         match &mut state {
@@ -1167,13 +1185,6 @@ impl Connection {
         self.close_exchange_as(Some(code));
     }
 
-    /// There is news of the server that has the request.
-    pub fn hear_upstream(&mut self, shared: &mut Shared) -> Option<Interest> {
-        match self.state {
-            State::Streams(_) => self.converse(None, shared),
-            _ => self.go(false, shared),
-        }
-    }
     /// Take input while another server has the request, or notice that the client is gone. The
     /// error is a code.
     fn receive_part(&mut self, shared: &mut Shared) -> Option<Result<(), u16>> {
@@ -1242,7 +1253,7 @@ impl Connection {
                 return None;
             }
             let outcome = match collected {
-                Ok(()) => x.fetch(&shared.net, self.token),
+                Ok(()) => x.fetch(&shared.net, self.link.token.get()),
                 Err(code) => {
                     self.intake = Intake::endless();
                     x.closes = true;
@@ -1262,7 +1273,7 @@ impl Connection {
                 collected = self.collect(shared);
                 continue;
             }
-            x.go_beside(&shared.net, self.token);
+            x.go_beside(&shared.net, self.link.token.get());
             let is_awaited = x.takes_body();
             let far = Instant::now() + Duration::from_secs(1 << 20);
             let until = if is_awaited { self.until } else { far };
@@ -1436,13 +1447,13 @@ impl Connection {
 }
 
 /// How much of a write was done, where none is no error.
-fn done(result: io::Result<usize>) -> io::Result<usize> {
+pub fn done(result: io::Result<usize>) -> io::Result<usize> {
     match result {
         Err(error) if is_early(&error) => Ok(0),
         result => result,
     }
 }
-fn timed_out() -> String {
+pub fn timed_out() -> String {
     let error = io::Error::from_raw_os_error(TIMED_OUT);
     format!("client timed out ({})", cause(&error))
 }
@@ -1475,7 +1486,7 @@ pub fn is_missing(error: &io::Error) -> bool {
     matches!(error.kind(), InvalidInput | Unsupported)
 }
 /// How much of an answer may go out now, or how long nothing may.
-fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize, Duration> {
+pub fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize, Duration> {
     // One buffer goes out at once.
     let allowed = u128::from(after)
         + u128::from(rate.min(32768))

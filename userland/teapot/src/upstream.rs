@@ -21,7 +21,7 @@ use std::{
     fs::File,
     hash::{BuildHasher, Hasher, RandomState},
     io,
-    net::{IpAddr, SocketAddr, TcpStream},
+    net::{IpAddr, SocketAddr, TcpStream, UdpSocket},
     os::fd::AsFd,
     rc::{Rc, Weak},
     sync::{
@@ -159,6 +159,8 @@ pub struct Ways {
     pub protocol: Protocol,
     pub from: Option<SocketAddr>,
     pub keeps_alive: bool,
+    /// Whether what goes there are datagrams.
+    pub is_datagram: bool,
     /// What TLS has to have, for a server that speaks it.
     pub safety: Option<Safety>,
 }
@@ -183,6 +185,9 @@ pub struct Raw {
     gone: Cell<usize>,
 }
 impl Raw {
+    fn is_datagram(&self) -> bool {
+        matches!(self.stream, Stream::Packet(_))
+    }
     fn place<T>(&self, act: impl FnOnce(&mut Place) -> T) -> T {
         act(&mut self.net.places.borrow_mut()[self.place])
     }
@@ -196,7 +201,8 @@ impl Raw {
         }
         let result = read();
         let is_all = match &result {
-            Ok(count) => *count < most && *count > 0,
+            // Another datagram can wait behind one that is short.
+            Ok(count) => *count < most && *count > 0 && !self.is_datagram(),
             Err(error) => error.kind() == io::ErrorKind::WouldBlock,
         };
         if is_all {
@@ -268,6 +274,15 @@ impl Socket {
         owner: u64,
     ) -> io::Result<Self> {
         let stream = match to {
+            Address::Net(address) if ways.is_datagram => {
+                let socket = UdpSocket::from(socket::create(*address, Kind::Datagram)?);
+                socket.set_nonblocking(true)?;
+                if let Some(from) = ways.from {
+                    socket::set_local(socket.as_fd(), from)?;
+                }
+                socket.connect(address)?;
+                Stream::Packet(socket)
+            }
             Address::Net(address) => {
                 let stream = TcpStream::from(socket::create(*address, Kind::Stream)?);
                 stream.set_nonblocking(true)?;
@@ -333,13 +348,18 @@ impl Socket {
     pub fn flush(&self) -> io::Result<bool> {
         self.raw.flush()
     }
+    /// Take no connection for granted before the system says that there is one.
+    pub fn expect(&self) {
+        self.raw.place(|place| place.has_room = false);
+    }
     /// The error of an attempt to connect, or whether it is still going on.
     pub fn is_connected(&self) -> io::Result<bool> {
         let error = match &self.raw.stream {
             Stream::Net(stream) => stream.take_error()?,
             Stream::Local(stream) => stream.take_error()?,
+            Stream::Packet(socket) => socket.take_error()?,
             // No other server gets its requests that way.
-            Stream::Quic(_) => None,
+            Stream::Quic(_) | Stream::Datagram(..) => None,
         };
         error.map_or(Ok(()), Err)?;
         Ok(self.raw.place(|place| place.has_room))
@@ -424,6 +444,27 @@ impl Socket {
             }
         }
         Ok(false)
+    }
+    /// The address of this side.
+    pub fn local(&self) -> Option<Address> {
+        let address = match &self.raw.stream {
+            Stream::Net(stream) => stream.local_addr().ok()?,
+            Stream::Packet(socket) => socket.local_addr().ok()?,
+            _ => return None,
+        };
+        Some(Address::Net(address))
+    }
+    /// Send these bytes ahead of everything else, that of TLS included.
+    pub fn put_ahead(&self, bytes: &[u8]) {
+        self.raw.put(bytes);
+    }
+    /// Say that nothing more comes, and go on with what the server sends.
+    pub fn end(&mut self) {
+        if let Some(safe) = &mut self.safe {
+            safe.end();
+            let _ = self.raw.flush();
+        }
+        self.raw.stream.end();
     }
     /// Give it to a client, or keep it for none.
     pub fn give(&mut self, owner: Option<u64>) {
