@@ -1,0 +1,59 @@
+"box": 3 messages 3 new
+>N  1 zoe@example.org    Mon Dec 28 09:15   39/965   Grüße aus Köln and more
+ N  2 shop@example.net   Tue Dec 29 11:00   11/410   Only HTML
+ N  3 MAILER-DAEMON@exa  Tue Dec 29 12:00   27/532   Returned
+From zoe@example.org Mon Dec 28 09:15:00 2026
+Received: by example.org; Mon, 28 Dec 2026 09:15:00 -0500
+From: Zoë A. <zoe@example.org>
+To: ann@example.org
+Subject: Grüße aus Köln and more
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="one two"
+Status: R
+
+Hello Ann,
+
+the café is open, and this line goes on here.
+
+[Part 2: ../list.txt, text/plain, 8 bytes]
+
+[Part 3: menü.pdf, application/pdf, 10 bytes]
+
+From shop@example.net Tue Dec 29 11:00:00 2026
+From: shop@example.net
+To: ann@example.org
+Subject: Only HTML
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Status: R
+
+Sale
+
+Tea & coffee for 3 €. See the shop <https://example.net/?a=1&b=2>.
+
+* green
+* black
+
+From MAILER-DAEMON Tue Dec 29 12:00:00 2026
+From: Mail Delivery System <MAILER-DAEMON@example.org>
+To: ann@example.org
+Subject: Returned
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=b
+Status: R
+
+Nobody has this address.
+
+Reporting-MTA: dns; example.org
+
+Final-Recipient: rfc822; bob@example.org
+Action: failed
+Status: 5.1.1
+
+From: ann@example.org
+To: bob@example.org
+Subject: Für dich
+
+Hello Bob
+
+    1 zoe@example.org    Mon Dec 28 09:15   39/965   Grüße aus Köln and more

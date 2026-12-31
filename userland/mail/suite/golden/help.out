@@ -1,4 +1,4 @@
-Usage: mail [-dEIinv] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT] NAME...
+Usage: mail [-dEIinv] [-A FILE] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT] NAME...
        mail [-deHIiNnv] [-u USER]
        mail [-deHIiNnv] -f [FILE]
 Send a message to NAMEs, or read the messages that came.
@@ -6,6 +6,7 @@ Send a message to NAMEs, or read the messages that came.
   -s SUBJECT   the subject
   -c NAMES     send copies to NAMES
   -b NAMES     send blind copies to NAMES
+  -A FILE      attach FILE, and again for each other one
   -a FIELD     add a line "NAME: VALUE" to the header
   -r FROM      the sender's address
   -E           send nothing if the message is empty

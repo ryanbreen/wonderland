@@ -1,5 +1,5 @@
 //! The command line, as sendmail(8) describes it.
-use crate::{message::addresses, queue, said, usage};
+use crate::{message::addresses, queue, rules::Rules, said, usage};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -12,6 +12,7 @@ const HELP: &str = "Usage: sendmail [OPTION]... [RECIPIENT]...
        sendmail -q[TIME] [-qI ID] [-qR PART] [-qS PART]
        mailq
        newaliases
+       smtpd
 Send standard input as mail: to this host's mail server or another relay, or to
 the mailboxes of this host. SMTPHOST and SMTPPORT name the relay (port 25 here),
 or else /etc/mail/sendmail.cf does.
@@ -23,6 +24,8 @@ or else /etc/mail/sendmail.cf does.
   -bm            submit one message, as without it
   -bv            say where mail for the recipients would go
   -bp            list the messages that wait, as mailq does
+  -bd, -bD       wait for mail from other hosts, in the background or not
+  -bs            take mail with SMTP from standard input
   -bi            check the aliases and count them, as newaliases does
   -q[TIME]       try the waiting messages now, or every TIME in the background
   -qI, -qR, -qS  try only those with an ID, a recipient, or a sender like this;
@@ -31,7 +34,7 @@ or else /etc/mail/sendmail.cf does.
   -odb, -odi     deliver at once, as without them; -odq and -odd only queue
   -oeX           on a refusal, mail a report (m, p, or w), do so and end with
                  status 0 (e), or only set the status (q)
-  -N WHEN        report never, or on success, failure, or both
+  -N WHEN        report never, or on success, failure, delay, or several of them
   -R full|hdrs   return the whole message with a report, or its header
   -V KEY         put a key of your own into the reports
   -n             leave the aliases out
@@ -40,9 +43,11 @@ or else /etc/mail/sendmail.cf does.
   -L TAG         sign the lines in the system log with TAG
   -v             show the conversation with the relay
   -O NAME=VALUE, -oXVALUE  set AliasFile (A), DeliveryMode (d), ErrorMode (e),
-                 IgnoreDots (i), MeToo (m), QueueDirectory (Q), or Verbose (v)
+                 IgnoreDots (i), MeToo (m), QueueDirectory (Q), Verbose (v),
+                 or an option of the mail server, by its name alone
   -C FILE        read this file in place of /etc/mail/sendmail.cf
-  -Ac, -Am       choose a configuration, of which there is one here
+  -Ac, -Am       give the message to the mail server, or act as that server does:
+                 use its queue, and send to other domains without a relay
 Blind addresses are removed from the message.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,6 +56,12 @@ pub enum Mode {
     Verify,
     Queue,
     Aliases,
+    /// Wait for clients, in the foreground or not.
+    Server(bool),
+    /// Talk SMTP over standard input and output.
+    Talk,
+    /// What the original keeps about other hosts is not kept here.
+    Nothing,
 }
 
 /// What -q asks for.
@@ -88,6 +99,12 @@ pub struct Options {
     /// -n
     pub plain: bool,
     pub gateway: bool,
+    /// -Am: act as the mail server does, and not as somebody who gives it a message.
+    pub server: bool,
+    /// Whether -A chose that.
+    pub chosen: bool,
+    /// The options of the mail server.
+    pub rules: Vec<(Vec<u8>, Vec<u8>)>,
     /// Only queue the message.
     pub wait: bool,
     pub hops: usize,
@@ -111,6 +128,7 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
     let (called, mode) = match called {
         Some(b"mailq") => ("mailq", Mode::Queue),
         Some(b"newaliases") => ("newaliases", Mode::Aliases),
+        Some(b"smtpd") => ("smtpd", Mode::Server(false)),
         _ => ("sendmail", Mode::Deliver),
     };
     let mut set = Options {
@@ -122,6 +140,9 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
         verbose: false,
         plain: false,
         gateway: false,
+        server: false,
+        chosen: false,
+        rules: Vec::new(),
         wait: false,
         hops: 0,
         errors: b'p',
@@ -209,8 +230,9 @@ fn unsupported(flag: u8, value: &[u8]) -> io::Error {
     ))
 }
 
-/// A time such as 1h30m. A number alone counts minutes.
-fn interval(text: &[u8]) -> io::Result<Duration> {
+/// The seconds of a time such as 1h30m, where a number alone counts `unit` seconds. The error is
+/// the letter that is no unit.
+fn time(text: &[u8], unit: u64) -> Result<u64, u8> {
     let mut total = 0u64;
     let mut number: Option<u64> = None;
     for &b in text {
@@ -219,7 +241,7 @@ fn interval(text: &[u8]) -> io::Result<Duration> {
             number = Some(next.saturating_add(u64::from(b - b'0')));
             continue;
         }
-        let unit = match b {
+        let letter = match b {
             b's' => 1,
             b'm' => 60,
             b'h' => 3600,
@@ -227,15 +249,23 @@ fn interval(text: &[u8]) -> io::Result<Duration> {
             b'w' => 604_800,
             _ => 0,
         };
-        let Some(count) = number.take().filter(|_| unit > 0) else {
-            return Err(said(
-                format!("Invalid time unit \x60{}'", b.escape_ascii()),
-                64,
-            ));
-        };
-        total = total.saturating_add(count.saturating_mul(unit));
+        let count = number.take().filter(|_| letter > 0).ok_or(b)?;
+        total = total.saturating_add(count.saturating_mul(letter));
     }
-    total = total.saturating_add(number.unwrap_or(0).saturating_mul(60));
+    Ok(total.saturating_add(number.unwrap_or(0).saturating_mul(unit)))
+}
+
+/// The value of an option that is a time.
+pub fn seconds(text: &[u8], unit: u64) -> Option<i64> {
+    let known = time(text, unit).ok().filter(|_| !text.is_empty())?;
+    Some(known.min(366 * 86400).cast_signed())
+}
+
+/// The time between two runs of the queue. A number alone counts minutes.
+fn interval(text: &[u8]) -> io::Result<Duration> {
+    let total = time(text, 60).map_err(|b| {
+        said(format!("Invalid time unit \x60{}'", b.escape_ascii()), 64)
+    })?;
     if total == 0 {
         return Err(said("The time between two queue runs must not be zero", 64));
     }
@@ -256,7 +286,10 @@ impl Options {
                 run.only
                     .push((*letter, not, OsStr::from_bytes(part).to_owned()));
             }
-            [b'p' | b'G' | b'Q', ..] => return Err(unsupported(b'q', value)),
+            // One process that runs the queue again and again is all that there is here.
+            [b'p'] if !not => run.every = Some(Duration::from_secs(1)),
+            [b'p', time @ ..] if !not => run.every = Some(interval(time)?),
+            [b'G' | b'Q', ..] => return Err(unsupported(b'q', value)),
             time => run.every = Some(interval(time)?),
         }
         Ok(())
@@ -265,7 +298,7 @@ impl Options {
     fn take(&mut self, flag: u8, value: &[u8]) -> io::Result<()> {
         let text = || String::from_utf8_lossy(value).into_owned();
         match (flag, value) {
-            (b'A', b"c" | b"m") => {}
+            (b'A', b"c" | b"m") => (self.server, self.chosen) = (value == b"m", true),
             (b'C', _) => self.settings = Some(OsStr::from_bytes(value).into()),
             (b'F', _) => self.name = value.to_vec(),
             (b'f' | b'r', _) => self.sender = Some(value.to_vec()),
@@ -291,7 +324,11 @@ impl Options {
             (b'b', b"v") => self.mode = Mode::Verify,
             (b'b', b"p") => self.mode = Mode::Queue,
             (b'b', b"i") => self.mode = Mode::Aliases,
-            (b'b', [b'a' | b'd' | b'D' | b'h' | b'H' | b'P' | b's' | b't', ..]) => {
+            (b'b', b"d") => self.mode = Mode::Server(false),
+            (b'b', b"D") => self.mode = Mode::Server(true),
+            (b'b', b"s") => self.mode = Mode::Talk,
+            (b'b', b"h" | b"H") => self.mode = Mode::Nothing,
+            (b'b', [b'a' | b'P' | b't', ..]) => {
                 return Err(unsupported(flag, value));
             }
             (b'b', _) => {
@@ -303,6 +340,15 @@ impl Options {
             (b'O', _) => {
                 let (name, value) =
                     value.split_at(value.iter().position(|&b| b == b'=').unwrap_or(value.len()));
+                let own = value.get(1..).unwrap_or_default().trim_ascii();
+                match Rules::default().set(name.trim_ascii(), own) {
+                    Ok(true) => {
+                        self.rules.push((name.trim_ascii().to_vec(), own.to_vec()));
+                        return Ok(());
+                    }
+                    Ok(false) => {}
+                    Err(why) => return Err(said(why, 78)),
+                }
                 let letter = match name.trim_ascii().to_ascii_lowercase().as_slice() {
                     b"aliasfile" => b'A',
                     b"deliverymode" => b'd',
@@ -313,7 +359,7 @@ impl Options {
                     b"verbose" => b'v',
                     _ => return Err(unsupported(flag, name)),
                 };
-                self.set(letter, value.get(1..).unwrap_or_default().trim_ascii())?;
+                self.set(letter, own)?;
             }
             _ => return Err(unsupported(flag, value)),
         }
@@ -350,14 +396,14 @@ impl Options {
 }
 
 /// The words of -N in the form that RFC 3461 gives them.
-fn notify(value: &[u8]) -> io::Result<String> {
+pub fn notify(value: &[u8]) -> io::Result<String> {
     let mut words = Vec::new();
     for word in value.split(|&b| b == b',') {
         words.push(match word.trim_ascii().to_ascii_lowercase().as_slice() {
             b"never" => "NEVER",
             b"success" => "SUCCESS",
             b"failure" => "FAILURE",
-            b"delay" => return Err(unsupported(b'N', value)),
+            b"delay" => "DELAY",
             _ => return Err(said("Invalid -N argument", 64)),
         });
     }
@@ -367,8 +413,15 @@ fn notify(value: &[u8]) -> io::Result<String> {
     Ok(words.join(","))
 }
 
+/// The value of ORCPT: a type, a semicolon, and the address (RFC 3461, section 4.2).
+pub fn original(value: &[u8]) -> bool {
+    let end = value.iter().position(|&b| b == b';').unwrap_or(0);
+    let atom = |b: &u8| b.is_ascii_alphanumeric() || *b == b'-';
+    end > 0 && value.len() <= 500 && value[..end].iter().all(atom) && xtext(&value[end + 1..])
+}
+
 /// RFC 3461, section 4: printable, and a plus sign only before two hexadecimal digits.
-fn xtext(key: &[u8]) -> bool {
+pub fn xtext(key: &[u8]) -> bool {
     let hex = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(b));
     key.iter().enumerate().all(|(i, &b)| {
         b.is_ascii_graphic()

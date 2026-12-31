@@ -388,8 +388,9 @@ impl Daemon {
                 Some(LONGEST)
             });
             self.workers.retain(|worker| !worker.is_finished());
-            // What is missing may be there in a minute.
-            let wait = if has_name && pipe.is_some() { wait } else { wait.or(Some(LONGEST)) };
+            // What is missing may be there in a minute, and so may a job that nobody tells of.
+            let sure = has_name && pipe.is_some() && !self.spool.has_another();
+            let wait = if sure { wait } else { wait.or(Some(LONGEST)) };
             // A little later than asked for is not a round too early.
             let wait = wait.map_or(-1, |wait| wait.min(LONGEST).as_millis() as i32 + 1);
             let inputs: Vec<_> = pipe.iter().map(File::as_fd).collect();
@@ -738,8 +739,10 @@ fn run(name: &OsStr, is_private: bool, log: Log) -> io::Result<ExitCode> {
         let account = owner(&head)?;
         shell.current_dir("/").stderr(io::stdout().as_fd().try_clone_to_owned()?);
         if pam::governs() {
-            let refused = |why| refusal(format!("PAM says of {}: {why}", bu_diag::option_value(bu_sys::os_str(&head.account))));
-            let session = pam::Unattended::open(NAME, NAME, None, &head.account, &account.groups).map_err(refused)?;
+            let user = AsRef::<OsStr>::as_ref(&account.name);
+            let refused = |why| refusal(format!("PAM says of {}: {why}", bu_diag::option_value(user)));
+            let session =
+                pam::Unattended::open(NAME, NAME, None, user.as_encoded_bytes(), &account.groups).map_err(refused)?;
             let status = session.run(|| {
                 let error = become_owner(&head, account, true).and_then(|()| turn_into(shell, &file)).err();
                 let why = error.map_or(String::new(), |e| bu_diag::file_error(&e));
@@ -768,9 +771,14 @@ fn turn_into(mut shell: Command, file: &File) -> io::Result<()> {
 /// The account of a job's owner. One that is not the one of then gets nothing of the job.
 fn owner(head: &Head) -> io::Result<bu_sys::identity::Account> {
     let uid = head.uid;
+    let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
+    if head.account.is_empty() {
+        // Debian's at names no account. Then the number decides, as for the original.
+        return account.ok_or_else(|| refusal(format!("user ID {uid} has no account")));
+    }
     let shown = bu_diag::option_value(bu_sys::os_str(&head.account));
     let fits = bu_sys::accounts::user(&head.account).is_some_and(|user| user.uid == uid);
-    bu_sys::identity::session::account_by_uid(Path::new("/"), uid)
+    account
         // The name is an OsString, and on Breenix a String.
         .filter(|account| fits && AsRef::<OsStr>::as_ref(&account.name).as_encoded_bytes() == head.account)
         .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))

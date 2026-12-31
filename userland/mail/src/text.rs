@@ -43,7 +43,13 @@ fn is_date(words: &[&[u8]]) -> bool {
 
 /// Where the lines are, each with its line end.
 pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
-    text.split_inclusive(|c| *c == b'\n')
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let end = bu_bytes::find_byte(rest, b'\n').map_or(rest.len(), |at| at + 1);
+        let (line, more) = rest.split_at(end);
+        rest = more;
+        (!line.is_empty()).then_some(line)
+    })
 }
 fn is_blank(line: &[u8]) -> bool {
     matches!(line, b"\n" | b"\r\n")

@@ -431,6 +431,39 @@ fn a_message_over_the_file_size_limit_is_refused() {
     std::fs::remove_dir_all(queue).unwrap();
 }
 
+/// There is no room to make the report in. The next run makes it, and nobody gets the message again.
+#[test]
+fn a_report_waits_for_room() {
+    let post = Post::new("room", "");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let queue = post.folder.join("queue");
+    let none = post.folder.join("none");
+    for (to, what) in [("one", "relayed"), ("4two", "delayed"), ("5three", "failed")] {
+        let text = format!(
+            "Wonderland sendmail 1\nT{}\nSme@example.invalid\nD{to}@example.invalid\n\
+             NSUCCESS,DELAY,FAILURE\nV\nEm\nM\n.\n",
+            now - 5 * 3600
+        );
+        std::fs::write(queue.join("qfX1"), text).unwrap();
+        std::fs::write(queue.join("dfX1"), "Subject: s\n\nbody\n").unwrap();
+        let port = post.relay.local_addr().unwrap().port();
+        let mut command = post.command(port, &["-q"]);
+        let child = command.env("TMPDIR", &none).stderr(Stdio::piped()).spawn().unwrap();
+        let got = serve(&post.relay, "250 here", "250 OK");
+        let said = String::from_utf8(child.wait_with_output().unwrap().stderr).unwrap();
+        assert!(said.contains("qfX1: No such file or directory"), "{said}");
+        assert_eq!((count(&got, b"Action: "), post.waiting()), (0, 2));
+        let shown = post.command(9, &["-bp"]).output().unwrap().stdout;
+        let owed = count(&shown, b"(Deferred: the report to the sender)");
+        assert_eq!(owed, usize::from(to == "one"));
+        let got = post.send(&["-q"], b"");
+        let action = format!("Action: {what}\r\n");
+        assert_eq!(count(&got, action.as_bytes()), 1, "{}", got.escape_ascii());
+        assert_eq!(count(&got, b"RCPT TO:<one@"), 0);
+        assert_eq!(post.waiting(), if to == "4two" { 2 } else { 0 });
+    }
+}
+
 /// The sender, postmaster, and root refuse the report.
 #[test]
 fn a_message_that_nobody_takes_back_ends_when_it_is_old() {

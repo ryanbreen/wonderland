@@ -24,11 +24,15 @@ These differ from the reference on purpose:
 - With `-d` nothing is written and no command runs (`send-debug`).
 - A letter that is given up at the fields of `~h` is kept in dead.letter (`fields-given-up`).
 - `~.` asks for copies as a period does (`end-asks`).
+- The parts of a MIME message are decoded, listed, and saved, a reply has a subject that is decoded, and what
+  is more than ASCII is encoded in a header that is sent (`read-mime`, `shell-files`, `reply-mime`).
+- Files can be attached, with `-A` and with `~@` (`send-files`, `send-typed-files`, `send-no-file`). The boundary is new for
+  each message, so the script in place of sendmail writes another text for it.
 - `--help`, `--version`, the usage, and the first line for a reader are our own.
 
 `cargo test -p mail` covers what a case cannot show: a message that arrives while mail reads, the
 locks, a mailbox that is a link, names that would be commands, and a change of the mailbox that is cut off at
-every step.
+every step. It also gives the MIME code damaged messages, and ones with more parts than it takes.
 
 `userland/mail/tests/steps.sh` ends mail at every system call from the first write of the mailbox to the last, and
 lets calls fail as on a full disk. No message may be lost. It changes the system that it runs on, so it asks for
