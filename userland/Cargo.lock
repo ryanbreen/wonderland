@@ -5979,10 +5979,13 @@ dependencies = [
 name = "sendmail"
 version = "0.1.1"
 dependencies = [
+ "bu-accounts",
  "bu-diag",
  "bu-dns",
  "bu-inet",
+ "bu-login",
  "bu-mac",
+ "bu-pam",
  "bu-sys",
  "bu-syslog",
  "bu-time",
