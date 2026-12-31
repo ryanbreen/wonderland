@@ -455,7 +455,7 @@ impl Shell {
     /// The value of a variable without a subscript.
     pub fn value(&self, name: &[u8]) -> Option<Bytes> {
         let Some(variable) = self.variables.get(name) else {
-            return (name == b"LINENO" && !self.bash).then(|| self.line.to_string().into());
+            return (name == b"LINENO" && !self.bash && !self.dash).then(|| self.line.to_string().into());
         };
         if variable.reference {
             let (name, subscript) = self.follow(name);
@@ -899,6 +899,10 @@ impl Shell {
         if name == b"OPTIND" {
             // The next `getopts` starts over, even at the same number.
             self.getopts.1 = 0;
+            if self.dash {
+                let value = self.value(name).unwrap_or_default();
+                crate::dash::restart_getopts(self, &value)?;
+            }
         }
         if name == b"BASH_XTRACEFD" && self.bash && !self.for_program {
             let value = self.value(name);
@@ -961,7 +965,8 @@ impl Shell {
     pub fn can_change(&self, name: &[u8]) -> bool {
         let readonly = self.variables.get(name).is_some_and(|v| v.readonly);
         if readonly {
-            self.error_about(name, "readonly variable");
+            let dash = "is read only";
+            self.error_about(name, if self.dash { dash } else { "readonly variable" });
         }
         !readonly && !name.is_empty()
     }

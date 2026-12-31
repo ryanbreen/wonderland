@@ -206,10 +206,10 @@ impl Shell {
         self.status = status;
     }
 
-    /// Leave only the variables outside every function and command.
-    pub fn drop_layers(&mut self) {
-        while let Some(last) = self.layers.len().checked_sub(1) {
-            self.uncover(last);
+    /// Leave only the variables of the first COUNT functions and commands.
+    pub fn drop_layers(&mut self, count: usize) {
+        while self.layers.len() > count {
+            self.uncover(self.layers.len() - 1);
         }
     }
 

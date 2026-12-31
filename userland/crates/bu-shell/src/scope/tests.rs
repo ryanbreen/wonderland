@@ -7,6 +7,7 @@ static BASH: Program = Program {
     version: "",
     help: "",
     bash: true,
+    dash: false,
     loadables: &[],
 };
 

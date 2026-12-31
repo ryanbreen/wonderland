@@ -19,7 +19,7 @@ fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
 }
 
-fn physical() -> io::Result<Bytes> {
+pub fn physical() -> io::Result<Bytes> {
     Ok(env::current_dir()?.into_os_string().into_vec())
 }
 
@@ -226,7 +226,7 @@ fn export(shell: &mut Shell, name: &[u8], value: Bytes) -> Flow<bool> {
 }
 
 /// Change directory and return the new value of `PWD`.
-fn change(directory: &[u8], from: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
+pub fn change(directory: &[u8], from: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
     if directory.is_empty() {
         return Err(io::ErrorKind::NotFound.into());
     }

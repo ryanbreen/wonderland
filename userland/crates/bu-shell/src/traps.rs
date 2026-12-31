@@ -103,7 +103,7 @@ pub struct Traps {
     numbers: Vec<i32>,
     set: SignalSet,
     /// Whether the action for EXIT has started.
-    exiting: bool,
+    pub exiting: bool,
     /// Whether a signal that ends the shell waits, as with an action for EXIT.
     held: bool,
     /// Whether there is an action for a condition that only bash has.
@@ -611,7 +611,7 @@ impl Traps {
     }
 
     /// Set the action of a condition, or go back to the default without one.
-    fn set(&mut self, number: i32, action: Option<&[u8]>) {
+    pub fn set(&mut self, number: i32, action: Option<&[u8]>) {
         self.inherited = None;
         if number >= DEBUG {
             match action {
@@ -749,6 +749,11 @@ impl Traps {
         let trapped = action.is_some_and(|action| !action.is_empty());
         self.pending()
             .find(|&number| number != SIGWINCH && (number != SIGCHLD || trapped))
+    }
+
+    /// The actions of this shell itself, in the order of their numbers.
+    pub fn own_actions(&self) -> impl Iterator<Item = (&i32, &Bytes)> {
+        self.actions.iter()
     }
 
     /// The conditions to list, with their actions.
@@ -942,13 +947,17 @@ impl Shell {
         let outer = self.trapped.replace((status, self.returns));
         // `set -e` also ends an action that interrupted a condition.
         let guarded = std::mem::take(&mut self.guarded);
+        let place = self.own.place.take();
         let result = self.run_inside(&mut Input::text(action, first), label);
+        self.own.place = place;
         self.guarded = guarded;
         self.trapped = outer;
         self.line = line;
         self.trap_answer = self.status;
         match result {
             Err(Unwind::Discard) if self.subshells > 0 => result,
+            // In dash each error that ends a script does so from here too.
+            Err(Unwind::Abort) if self.dash => result,
             // An error of the action's syntax is written, and no more.
             Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {
                 self.status = status;
@@ -969,8 +978,11 @@ impl Shell {
     /// Whether `exit` runs the action for EXIT where it is. In a function, the
     /// action has the local variables, the parameters, and the redirections
     /// that `exit` has, its own included, and so it does in a subshell. Else
-    /// it comes after the end of all commands that run.
+    /// it comes after the end of all commands that run. In dash it always does.
     pub fn ends_in_place(&self) -> bool {
+        if self.dash {
+            return false;
+        }
         !self.frames.is_empty() || self.subshells > 0 && !self.substitutes
     }
 
@@ -985,12 +997,18 @@ impl Shell {
             return;
         };
         self.guarded = false;
+        self.own.place = None;
         let status = self.status;
         self.trapped = Some((status, self.returns));
         // The trace of a subshell shows it one level deeper.
         self.levels += usize::from(self.bash && self.subshells > 0 && !self.substitutes);
         let result = self.run(&mut Input::text(action, 1), "exit trap");
-        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal | Unwind::Return)) {
+        let ends = match result {
+            Err(Unwind::Exit | Unwind::Fatal) => true,
+            Err(Unwind::Return) => !self.dash,
+            _ => false,
+        };
+        if !ends {
             self.status = status;
         }
     }
@@ -1008,15 +1026,18 @@ impl Shell {
             return;
         }
         if self.subshells == 0 {
-            self.drop_layers();
+            self.drop_layers(0);
         }
         self.run_exit_action();
     }
 
     /// End as the signal would have ended the shell.
     pub fn die(&mut self, number: i32) -> ! {
-        self.run_exit_trap();
-        if number == SIGHUP {
+        // In dash such an end is only the system's.
+        if !self.dash {
+            self.run_exit_trap();
+        }
+        if number == SIGHUP && !self.dash {
             self.hang_up();
             self.save_history();
         }

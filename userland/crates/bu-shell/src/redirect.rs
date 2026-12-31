@@ -123,8 +123,10 @@ impl Shell {
         let mut source = b"here-document".to_vec();
         let opened = match &redirect.target {
             Target::Here { body, .. } => {
-                let text = match body.get() {
-                    Some(word) => self.expand_document(word)?,
+                let text = match body.get().map(|word| self.expand_document(word)) {
+                    // There an error does not end the shell of itself.
+                    Some(Err(Unwind::Abort)) if self.dash => return Ok(false),
+                    Some(text) => text?,
                     None => Vec::new(),
                 };
                 here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
@@ -140,6 +142,11 @@ impl Shell {
                 };
                 if let Some(variable) = &redirect.variable {
                     return self.duplicate_chosen(variable, &name);
+                }
+                if self.dash && !crate::dash::is_descriptor(&name) {
+                    self.line = self.own.read.max(1);
+                    self.error(b"Syntax error: Bad fd number");
+                    return Err(self.abort());
                 }
                 let number = name.strip_suffix(b"-").unwrap_or(&name);
                 let number = number.iter().all(u8::is_ascii_digit);
@@ -224,6 +231,11 @@ impl Shell {
                 }
                 Ok(done)
             }
+            Err((name, error)) if self.dash => {
+                let text = crate::dash::cannot_open(self, &redirect.target, &name, &error);
+                self.error(&text);
+                Ok(false)
+            }
             Err((name, error)) => {
                 let reason = if error.get_ref().is_some() {
                     bu_diag::file_error(&error)
@@ -292,7 +304,7 @@ impl Shell {
         let mut job = self.new_job(std::rc::Rc::default());
         // In bash an interrupt reaches these commands with the shell.
         let place = (!self.bash).then_some((&mut job, false));
-        let loops = if self.bash { self.loops } else { 0 };
+        let loops = if self.bash || self.dash { self.loops } else { 0 };
         match self.spawn(place)? {
             Fork::Child => {
                 self.loops = loops;

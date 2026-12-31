@@ -345,6 +345,8 @@ pub struct Separators {
     /// Whether each byte can start a separator.
     starts: [bool; 256],
     charset: Charset,
+    /// Whether escaped bytes after the last separator of a line leave with it, as in dash.
+    pub drops_escaped: bool,
 }
 
 impl Separators {
@@ -360,6 +362,7 @@ impl Separators {
             other: Vec::new(),
             starts: [false; 256],
             charset,
+            drops_escaped: false,
         };
         for (start, unit) in charset.unit_indices(ifs) {
             let text = &ifs[start..start + unit.width()];
@@ -438,7 +441,9 @@ impl Separators {
                 i = skip(i + width);
             }
         }
-        if i < len {
+        if i < len && self.drops_escaped {
+            fields.push(line[i..self.end_of_last(&text, i)].to_vec());
+        } else if i < len {
             let mut end = len;
             while end > i && self.is_blank(&text, end - 1) {
                 end -= 1;
@@ -452,6 +457,41 @@ impl Separators {
             fields.push(line[i..end].to_vec());
         }
         fields
+    }
+}
+
+impl Separators {
+    /// Where the last field of a line ends in dash. It loses the one separator after its only
+    /// word, or the white space at its end, with all escaped bytes that follow.
+    fn end_of_last(&self, text: &Text, start: usize) -> usize {
+        let len = text.bytes.len();
+        // Where these begin, if they are at the end. `closed` says that no other separator
+        // can be part of the only one.
+        let (mut only, mut blanks) = (None, None);
+        let (mut many, mut closed) = (false, false);
+        let mut i = start;
+        while i < len {
+            let mut width = 1;
+            if text.flags[i] != SPLIT {
+                closed = true;
+            } else if self.is_blank(text, i) {
+                blanks = blanks.or(Some(i));
+                if only.is_none() {
+                    (only, closed) = (Some(i), false);
+                }
+            } else if let Some(other) = self.other(text, i) {
+                width = other;
+                blanks = None;
+                many |= only.is_some() && closed;
+                only = only.or(Some(i));
+                closed = true;
+            } else {
+                blanks = None;
+                many |= only.is_some();
+            }
+            i += width;
+        }
+        only.filter(|_| !many).or(blanks).unwrap_or(len)
     }
 }
 

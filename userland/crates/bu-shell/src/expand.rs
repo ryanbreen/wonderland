@@ -19,6 +19,8 @@ use crate::{
 use bu_jobs::input::Separators;
 use std::{borrow::Cow, rc::Rc};
 
+mod dash;
+
 pub use bu_glob::Text;
 use bu_glob::{QUOTED, SPLIT};
 
@@ -39,6 +41,9 @@ struct Output {
     fields: Vec<Text>,
     text: Text,
     role: Role,
+    /// The fields that come after an end like white space, as between the
+    /// parameters of an unquoted `$@` in dash.
+    loose: Vec<usize>,
 }
 
 impl Output {
@@ -47,6 +52,7 @@ impl Output {
             fields: Vec::new(),
             text: Text::default(),
             role,
+            loose: Vec::new(),
         }
     }
     fn splits(&self) -> bool {
@@ -230,7 +236,21 @@ impl Shell {
         }
         let ifs = self.value(b"IFS");
         let separators = Separators::new(ifs.as_deref(), || self.charset());
-        for text in out.fields.iter().chain([&out.text]) {
+        // Whether the last word can still have the separator that ends it.
+        let mut open = false;
+        for (at, text) in out.fields.iter().chain([&out.text]).enumerate() {
+            let cut;
+            let mut text = text;
+            if self.dash {
+                if open && out.loose.contains(&at) {
+                    if let Some(start) = dash::after_separator(&separators, text) {
+                        cut = text.range(start..text.bytes.len());
+                        text = &cut;
+                        open = false;
+                    }
+                }
+                open = dash::is_open(&separators, text).unwrap_or(open);
+            }
             let mut result = Ok(());
             separators.split(text, |range| {
                 if result.is_ok() {
@@ -280,6 +300,8 @@ impl Shell {
 
     /// The files that a pattern names, without those that `GLOBIGNORE` does.
     pub fn found_paths(&self, field: &Text) -> Vec<Bytes> {
+        let settled = self.dash.then(|| dash::settled(field));
+        let field = settled.as_ref().unwrap_or(field);
         let mut how = Paths {
             rules: Rules {
                 folds: self.toggles.is(Toggle::NoCaseGlob),
@@ -287,7 +309,7 @@ impl Shell {
             },
             dots: self.toggles.is(Toggle::DotGlob),
             deep: self.toggles.is(Toggle::GlobStar),
-            itself: !self.toggles.is(Toggle::GlobSkipDots),
+            itself: self.dash || !self.toggles.is(Toggle::GlobSkipDots),
         };
         let ignored = self.ignored_names.as_ref();
         let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
@@ -398,6 +420,8 @@ impl Shell {
 
     /// Whether a text matches an expanded pattern, which can have `groups`.
     pub fn matches_pattern(&self, pattern: &Text, groups: bool, text: &[u8]) -> bool {
+        let settled = self.dash.then(|| dash::settled(pattern));
+        let pattern = settled.as_ref().unwrap_or(pattern);
         if !self.toggles.is(Toggle::NoCaseMatch) {
             if let Some(quick) = Quick::new(&pattern.bytes, &pattern.flags, text) {
                 return quick.matches();
@@ -459,7 +483,12 @@ impl Shell {
         // In bash, the commands inside have lines of their own.
         let line = if self.bash { 1 } else { self.line };
         let mut input = Input::fragment(text.clone(), line);
-        match Parser::new(&mut input, self).prompt_text() {
+        let word = if self.dash {
+            crate::dash::parser::Parser::new(&mut input, self).here_text()
+        } else {
+            Parser::new(&mut input, self).prompt_text()
+        };
+        match word {
             Ok(word) => {
                 // A command in the prompt must not change `$?`.
                 let (status, substituted) = (self.status, self.substituted);
@@ -591,7 +620,8 @@ impl Shell {
             none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
         }
         if before == (out.fields.len(), out.text.bytes.len()) {
-            if none {
+            // In dash that is only `"$@"` itself.
+            if none && (!self.dash || parts.len() == 1) {
                 return Ok(Produced::NoParameters);
             }
             out.text.mark_empty();
@@ -601,6 +631,10 @@ impl Shell {
 
     /// Expand an arithmetic expression and evaluate it.
     pub fn calculate(&mut self, parts: &[Part]) -> Flow<i64> {
+        if self.dash {
+            let (text, _) = self.expression(parts)?;
+            return crate::dash::arith::evaluate(self, &text);
+        }
         self.calculate_for(parts)?
             .map_err(|message| self.arithmetic_error(&message, b""))
     }
@@ -741,6 +775,9 @@ impl Shell {
             let quoted = flags & QUOTED != 0;
             out.text.extend(value, if quoted { QUOTED } else { SPLIT });
             return Ok(Produced::Something);
+        }
+        if self.dash {
+            return self.dash_param(param, flags, out);
         }
         match &param.op {
             Op::Bad(text) => {
@@ -1115,14 +1152,18 @@ impl Shell {
         // Between unquoted values a separator that is not white space is part
         // of the text to split, where it also ends an empty field.
         let blank = matches!(first, b"" | b" " | b"\t" | b"\n");
+        let blank = blank || self.dash;
         let separate = out.splits() && if quoted { every == b'@' } else { blank };
         let joint = match every {
-            b'@' if !out.splits() => b" ",
+            b'@' if !out.splits() && !self.dash => b" ",
             _ => first,
         };
         for (i, value) in values.iter().enumerate() {
             if i > 0 && separate {
                 out.next_field();
+                if self.dash && !quoted {
+                    out.loose.push(out.fields.len());
+                }
             } else if i > 0 {
                 out.text.extend(joint, result);
             }
@@ -1154,7 +1195,10 @@ impl Shell {
                 longest,
                 pattern,
             } => {
-                let text = self.expand_one(&pattern.0, 0)?;
+                let mut text = self.expand_one(&pattern.0, 0)?;
+                if self.dash {
+                    text = dash::settled(&text);
+                }
                 let mut pattern = None;
                 for value in values {
                     let quick = Quick::new(&text.bytes, &text.flags, value);

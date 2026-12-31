@@ -255,7 +255,7 @@ impl Shell {
     }
 
     /// Ctrl-C or Ctrl-Z from just before a job had the terminal is for the job.
-    fn pass_keys(&mut self, group: i32) {
+    pub fn pass_keys(&mut self, group: i32) {
         if self.traps.take_stop() {
             // It fails if the job has ended.
             let _ = send(-group, SIGTSTP);
@@ -432,6 +432,9 @@ impl Shell {
 
     /// The line about a job, or with `long` one for each of its processes.
     fn job_line(&self, job: &Job, long: bool) -> Bytes {
+        if self.dash {
+            return crate::dash::jobs::line(self, job, long);
+        }
         if !self.bash {
             return self.jobs.line(job, long);
         }
@@ -563,6 +566,12 @@ impl Shell {
             Some(Signal::PIPE.number()),
             None,
         ];
+        if self.dash {
+            if !self.own.quiet && !quiet.contains(&status.signal()) {
+                self.error_text((death(status) + "\n").as_bytes());
+            }
+            return;
+        }
         // The reference is silent for `-c`.
         if !quiet.contains(&status.signal()) && !self.from_string {
             self.error(death(status).as_bytes());
@@ -572,6 +581,9 @@ impl Shell {
     /// Wait for the job that has the shell's place, and set the status. The
     /// result has the status of each process.
     pub fn finish_foreground(&mut self, mut job: Job) -> Flow<Vec<i32>> {
+        if self.dash && job.number == 0 {
+            job.number = crate::dash::jobs::take_number(self);
+        }
         let control = job.group.is_some();
         while job.state() == State::Running {
             let mut pids = job.running();
@@ -612,9 +624,14 @@ impl Shell {
             if self.interactive && !(self.bash && self.from_string) {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
                 let line = job.map(|job| self.news_line(job));
-                self.error_text(&[b"\n", &line.unwrap_or_default()[..]].concat());
+                // In dash the line comes right after the key, as the terminal shows it.
+                let before: &[u8] = if self.dash { b"" } else { b"\n" };
+                self.error_text(&[before, &line.unwrap_or_default()[..]].concat());
             } else if !self.bash {
                 self.check()?;
+            }
+            if self.dash {
+                return Ok(Vec::new());
             }
             if !self.bash {
                 // The rest of the list does not run without this command.
@@ -675,6 +692,10 @@ impl Shell {
     /// Let a started job run beside the shell.
     pub fn finish_background(&mut self, mut job: Job) {
         let mut pid = job.id();
+        if self.dash {
+            pid = job.last();
+            job.number = crate::dash::jobs::take_number(self);
+        }
         if self.bash {
             pid = job.last();
             job.place = self.shown_directory();
@@ -684,7 +705,7 @@ impl Shell {
         self.status = 0;
         // Bash says it of the commands of the user, not of those of a file.
         let in_file = self.bash && (self.starting || !self.scripts.is_empty());
-        if self.interactive && !in_file {
+        if self.interactive && !in_file && !self.dash {
             self.error_text(format!("[{number}] {pid}\n").as_bytes());
         }
     }
@@ -766,7 +787,7 @@ impl Shell {
 
     /// Whether the user hears of a job at once, for `set -b`.
     pub fn notifies(&self) -> bool {
-        self.interactive && self.control && self.option(Opt::Notify)
+        self.interactive && self.control && self.option(Opt::Notify) && !self.dash
     }
 
     /// Tell the user which jobs have changed.
@@ -913,6 +934,9 @@ impl Shell {
         }
         let what = if stopped { "stopped" } else { "running" };
         let mut text = format!("There are {what} jobs.\n").into_bytes();
+        if self.dash {
+            text = b"You have stopped jobs.\n".to_vec();
+        }
         if lists {
             let jobs = self.jobs.list.iter();
             let shown = jobs.filter(|job| !job.hidden && !job.ended());
@@ -1362,7 +1386,7 @@ impl Shell {
 
     /// Wait for a job in the list. The result is the number of a signal that
     /// interrupted the wait. With `ends` a job that stops has not ended.
-    fn wait_job(&mut self, number: usize, pid: Option<i32>, ends: bool) -> Result<i32, i32> {
+    pub fn wait_job(&mut self, number: usize, pid: Option<i32>, ends: bool) -> Result<i32, i32> {
         let held = self.bash && self.control && !ends;
         loop {
             let Some(index) = self.jobs.index(number) else {
@@ -1398,7 +1422,7 @@ impl Shell {
         };
         // Ending a background command with SIGTERM is routine.
         let routine = |state| matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
-        if !routine(state) {
+        if self.dash || !routine(state) {
             self.report_death(state);
         }
         let job = &mut self.jobs.list[index];

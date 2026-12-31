@@ -1133,6 +1133,7 @@ mod tests {
         version: "",
         help: "",
         bash: true,
+        dash: false,
         loadables: &[],
     };
 

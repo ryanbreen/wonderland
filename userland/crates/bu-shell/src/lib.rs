@@ -24,6 +24,7 @@ mod builtins;
 mod complete;
 mod compspec;
 mod condition;
+mod dash;
 mod declare;
 mod directory;
 mod edit;
@@ -63,6 +64,8 @@ pub struct Program {
     pub help: &'static str,
     /// Whether it has the language of bash.
     pub bash: bool,
+    /// Whether it has that of dash. Without either, it is psh.
+    pub dash: bool,
     /// What `enable -f` can turn on, which psh does not have.
     pub loadables: &'static [loadable::Loadable],
 }
@@ -92,6 +95,7 @@ pub fn main(program: &'static Program, argv: impl Iterator<Item = OsString>) -> 
             Ok(Some(what)) => print(&shell, what),
             Err(message) => refuse(&shell, &message),
         },
+        _ if program.dash => dash::start(&mut shell, words),
         _ => start(&mut shell, words, &startup),
     };
     // The process ends, so nothing has to be given back piece by piece. That

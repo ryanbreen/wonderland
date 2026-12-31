@@ -9,6 +9,7 @@ static PSH: Program = Program {
     name: "psh",
     version: env!("CARGO_PKG_VERSION"),
     bash: false,
+    dash: false,
     loadables: &[],
     help: "\
 Usage: psh [OPTION]... [SCRIPT [ARG]...]
