@@ -88,6 +88,10 @@ fn bin([r, g, b, a]: Pixel) -> usize {
 impl Table {
     /// How many bytes it takes to find the colors of so many pixels, beside the places.
     pub fn need(count: u64) -> u64 {
+        if count <= 256 {
+            // Each pixel can have a color of its own, so there is nothing to choose.
+            return 1 << 13;
+        }
         let own = size_of::<([u64; 4], u64, usize)>() + size_of::<Bin>();
         (BINS * size_of::<u32>()) as u64 + count.min(BINS as u64) * own as u64
     }
