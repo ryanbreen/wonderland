@@ -2,6 +2,7 @@
 use crate::decode::signals::signal_info;
 use crate::filter::MACHINE;
 use crate::inject::{Answer, Injection};
+use crate::names::KERNEL_ERRORS;
 use crate::options::{error_words, quiet, refuse, status, Config, Refusal};
 use crate::output::{self, Output};
 use crate::show::{local_zone, signal_name, Outcome, Record, Show};
@@ -999,7 +1000,10 @@ impl<'a> Tracer<'a> {
                 516 => show.put("? ERESTART_RESTARTBLOCK (Interrupted by signal)"),
                 _ => match bu_calls::error_name(error as u64) {
                     Some(name) => show.write(format_args!("-1 {name} ({})", error_words(error as i32))),
-                    None => show.write(format_args!("-1 (errno {error})")),
+                    None => match KERNEL_ERRORS.iter().find(|known| known.1 == error) {
+                        Some((name, _)) => show.write(format_args!("-1 {name} (Unknown error {error})")),
+                        None => show.write(format_args!("-1 (errno {error})")),
+                    },
                 },
             }
         } else {
@@ -1035,6 +1039,7 @@ impl<'a> Tracer<'a> {
             }
         }
         match signature.name {
+            "perf_event_open" => self.is_wanted(id, arguments[3] as i32),
             "mmap" => arguments[3] & 0x20 == 0 && self.is_wanted(id, arguments[4] as i32),
             "poll" | "ppoll" => (0..arguments[1].min(1 << 20)).any(|index| {
                 let fd = self.show.get_u32(arguments[0].wrapping_add(index * 8));

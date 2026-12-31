@@ -1,5 +1,5 @@
 //! Every system call: its classes for -e trace=%CLASS, how its arguments are shown, and what it returns.
-use crate::decode::{files, ioctls, process, signals, sockets, system};
+use crate::decode::{aio, bpf, files, ioctls, perf, process, ring, signals, sockets, system};
 use crate::show::Show;
 use bu_calls::*;
 use Arg::*;
@@ -269,7 +269,7 @@ fn ring_signals(show: &mut Show<'_>, address: u64) {
     if show.arguments[3] & 8 != 0 {
         show.pointer(address);
     } else {
-        signals::set_in(show, address);
+        show.signals(address, show.arguments[5]);
     }
 }
 fn both_waiters(show: &mut Show<'_>, address: u64) {
@@ -325,7 +325,7 @@ pub static TABLE: &[Signature] = &[
     call("add_key", 0, &[Text, Text, Data(3), ULong, Do(system::serial)]),
     call("adjtimex", CLOCKS, &[Rest(signals::clock_change)]),
     call("bind", NETWORK, &[Fd, Rest(sockets::address_in)]).takes(3),
-    call("bpf", DESC, &[Choice(BPF, "BPF_???"), Pointer, UInt]),
+    call("bpf", DESC, &[Choice(BPF, "BPF_???"), Rest(bpf::attributes)]).takes(3),
     call("brk", MEMORY, &[Pointer]).gives(Address),
     call("cachestat", DESC, &[Fd, Do(files::cache_range), End(files::cache_numbers), Hex]),
     call("capget", CREDS, &[Do(process::capability_header), End(process::capabilities)]),
@@ -428,19 +428,19 @@ pub static TABLE: &[Signature] = &[
     call("inotify_add_watch", BOTH, &[Fd, Path, Flags(IN, "IN_???")]),
     call("inotify_init1", DESC, &[Flags(IN_INIT, "IN_???")]).gives(Descriptor),
     call("inotify_rm_watch", DESC, &[Fd, Int]),
-    call("io_cancel", 0, &[Pointer, Pointer, Pointer]),
+    call("io_cancel", 0, &[Pointer, Do(aio::cancelled), Pointer]),
     call("io_destroy", MEMORY, &[Pointer]),
     call("io_getevents", 0, &[Pointer, Long, Long, End(finished_events), TIME]),
     call("io_pgetevents", 0, &[Pointer, Long, Long, End(finished_events), TIME, Pointer]),
     call("io_setup", MEMORY, &[UInt, End(system::address_out)]),
-    call("io_submit", 0, &[Pointer, Long, Pointer]),
+    call("io_submit", 0, &[Pointer, Long, Do(aio::operations)]),
     call(
         "io_uring_enter",
         DESC | SIGNALS,
         &[Fd, UInt, UInt, Flags(IORING_ENTER, "IORING_ENTER_???"), Do(ring_signals), ULong],
     ),
-    call("io_uring_register", DESC | MEMORY, &[UInt, Do(system::ring_command), Pointer, UInt]),
-    call("io_uring_setup", DESC, &[UInt, Pointer]).gives(Descriptor),
+    call("io_uring_register", DESC | MEMORY, &[Fd, Rest(ring::register)]).takes(4),
+    call("io_uring_setup", DESC, &[UInt, Rest(ring::setup)]).takes(2).gives(Descriptor),
     call("ioctl", DESC, &[Fd, Rest(ioctls::control)]).takes(3),
     call("ioprio_get", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Int, Rest(system::disk_priority_result)]).takes(2),
     call("ioprio_set", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Int, Do(system::disk_priority)]),
@@ -553,7 +553,7 @@ pub static TABLE: &[Signature] = &[
     call("open_tree", BOTH, &[Dir, Path, Flags(OPEN_TREE, "OPEN_TREE_???")]).gives(Descriptor),
     call("openat", BOTH, &[Dir, Path, Rest(files::open_mode)]).takes(4).gives(Descriptor),
     call("openat2", BOTH, &[Dir, Path, Do(files::open_how), ULong]).gives(Descriptor),
-    call("perf_event_open", DESC, &[Pointer, Pid, Int, Fd, LongFlags(PERF_FLAG, "PERF_FLAG_???")]).gives(Descriptor),
+    call("perf_event_open", DESC, &[Rest(perf::open)]).takes(5).gives(Descriptor),
     call("personality", 0, &[Do(process::personality), Rest(process::personality_result)]).takes(1),
     call("pidfd_getfd", DESC, &[Fd, Int, Hex]).gives(Descriptor),
     call("pidfd_open", DESC, &[Pid, Flags(PIDFD, "PIDFD_???")]).gives(Descriptor),

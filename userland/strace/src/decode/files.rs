@@ -364,7 +364,10 @@ pub fn pieces(show: &mut Show<'_>, address: u64, count: u64, length: Option<u64>
             None => show.pointer(base),
             Some(left) => {
                 let there = size.min(*left);
-                *left -= there;
+                // Without a limit the lengths can add up to more than there is a number for.
+                if *left != u64::MAX {
+                    *left -= there;
+                }
                 show.buffer(base, there);
             }
         }

@@ -595,14 +595,3 @@ pub fn random_bytes(show: &mut Show<'_>, address: u64) {
         show.data_in_hex(address, show.result() as u64);
     }
 }
-
-/// The command and flags of io_uring_register(2).
-pub fn ring_command(show: &mut Show<'_>, value: u64) {
-    const REGISTERED: u64 = 1 << 31;
-    let value = value & 0xffff_ffff;
-    show.choice(IORING_REGISTER, value & !REGISTERED, "IORING_REGISTER_???");
-    if value & REGISTERED != 0 {
-        show.put("|");
-        show.named(|show| show.hex(REGISTERED), |show| show.put("IORING_REGISTER_USE_REGISTERED_RING"));
-    }
-}

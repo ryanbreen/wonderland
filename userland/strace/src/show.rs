@@ -273,6 +273,18 @@ impl<'a> Show<'a> {
             None => self.unknown(value, unknown),
         }
     }
+    /// The same for values that are written in decimal.
+    pub fn choice_in_tens(&mut self, set: Set, value: u64, unknown: &str) {
+        match set.iter().find(|known| known.1 == value) {
+            Some((name, _)) => self.named(|show| show.number(value), |show| show.put(name)),
+            None => {
+                self.number(value);
+                if self.names != Names::Raw {
+                    self.write(format_args!(" /* {unknown} */"));
+                }
+            }
+        }
+    }
     /// A value of 32 bits that is one of a set.
     pub fn choice32(&mut self, set: Set, value: u64, unknown: &str) {
         match set.iter().find(|known| known.1 as u32 == value as u32) {
@@ -475,11 +487,11 @@ impl<'a> Show<'a> {
         count: u64,
         mut element: impl FnMut(&mut Self, Record<'_>, usize),
     ) {
+        if address != 0 && count == 0 {
+            return self.put("[]");
+        }
         if address == 0 || !self.follow {
             return self.pointer(address);
-        }
-        if count == 0 {
-            return self.put("[]");
         }
         let most = self.most();
         for index in 0..count {

@@ -297,11 +297,13 @@ pub fn limits_got(show: &mut Show<'_>, address: u64) {
 }
 
 /// A set of processors, by the bits that are set.
-fn bits(show: &mut Show<'_>, address: u64, length: u64) {
+pub fn bits(show: &mut Show<'_>, address: u64, length: u64) {
     if address == 0 || !show.follow {
         return show.pointer(address);
     }
-    let mut bytes = vec![0; length.min(1024) as usize];
+    // As many as a cpu_set_t of the C library has, for 1024 processors.
+    const MOST: u64 = 128;
+    let mut bytes = vec![0; length.min(MOST) as usize];
     if show.read(address, &mut bytes) < bytes.len() {
         return show.hex(address);
     }
@@ -315,6 +317,9 @@ fn bits(show: &mut Show<'_>, address: u64, length: u64) {
         }
         is_first = false;
         show.number(bit as u64);
+    }
+    if length > MOST {
+        show.put(if is_first { "..." } else { " ..." });
     }
     show.put("]");
 }
