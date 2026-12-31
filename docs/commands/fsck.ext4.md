@@ -4,7 +4,7 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [6 test cases](../../userland/fsck-ext4/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 6 of its [8 test cases](../../userland/fsck-ext4/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -147,7 +147,7 @@ A volume that was not unmounted has changes in its journal that are not in their
 
 When a damaged journal may give up a block that a file has now, copying the older contents there could destroy the file. Then nothing is copied, the journal stays, and the check ends with status 4. The original copies the block. A file with a count of links of zero counts when a directory names it. The journal is also left when it asks for a feature that this check does not know, with status 8, and when the image has been mounted since the check began.
 
-The fast commits (`fast_commit`) that follow the last transaction are done as well, up to the first one that is not whole. What they change goes to the journal as one more transaction before anything is written to its place. When one of them cannot be true of the volume, `-p` stops with status 4, and the other modes ask whether to leave them out. A full check follows when some were left out, when a damaged one stands before others, and on a volume with quota, which is counted again.
+The fast commits (`fast_commit`) that follow the last transaction are done as well, up to the first one that is not whole. What they change goes to the journal as one more transaction before anything is written to its place. A record in them that cannot be true of the volume is left out, with what hangs on it, and a line says how many there were: `-p` goes on, and the other modes ask first. When the volume is too damaged to follow them, `-p` stops with status 4, and the other modes ask whether to leave them all out. A full check follows when some were left out, when a damaged one stands before others, when a new directory was made, and on a volume with quota, which is counted again.
 
 A journal on a device of its own is replayed and emptied in the same way, but only when it names this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID too. Else nothing is written to the volume or to the journal, also with `-y` and `-j`, and the check says to which volume the journal belongs. The same goes for a device that is not found, and for a journal whose superblock is of the first version, which does not say who uses it. A copy of a volume that has the same UUID cannot be told from it.
 

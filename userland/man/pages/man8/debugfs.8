@@ -201,7 +201,8 @@ Ask for a new value of each field of an inode, and show the old one. An empty an
 Copy one inode over another one.
 .TP
 .B bmap [\-a] FILE NUMBER [BLOCK]
-Have block NUMBER of a file be stored in BLOCK, or with \-a in one that was free.
+Have block NUMBER of a file be stored in BLOCK, or with \-a in one that was free. With a BLOCK the
+bitmaps are not changed: setb and freeb do that, or a check with e2fsck.
 .TP
 .B punch FILE START [END], fallocate FILE START [END]
 Free the blocks of a file from START to END, or all from START on, or give it blocks

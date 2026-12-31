@@ -4,7 +4,7 @@
 use super::super::files::Use;
 use super::super::layout::*;
 use super::super::*;
-use super::cuts::{cut, kept, made, Case, Chance, Folder, Image, Tree};
+use super::cuts::{cut, kept, made, Case, Chance, Folder, Image, Thing, Tree};
 use super::fast::{ADD, CUT, END, HEAD, INODE, LINK, MAKE, PAD, UNLINK};
 use super::journal::{put_high, Log};
 use super::tests::asks;
@@ -52,6 +52,9 @@ struct Model<'a> {
     pages: Vec<Vec<u8>>,
     page: Vec<u8>,
     sum: u32,
+    /// The files without a name that are open, and the directories that were made.
+    open: Vec<(usize, Thing)>,
+    folders: Vec<Vec<u8>>,
 }
 
 /// The volume of a case, with a log of one transaction, and the model of it.
@@ -152,6 +155,8 @@ fn begin<'a>(image: &'a mut Image, case: &Case, folder: &Folder, seed: u64) -> M
         pages: Vec::new(),
         page: Vec::new(),
         sum: 0,
+        open: Vec::new(),
+        folders: Vec::new(),
     };
     let mut head = vec![0; 8];
     head[4] = 2;
@@ -168,8 +173,15 @@ impl Model<'_> {
             if left >= 4 {
                 self.tag(PAD, left - 4);
             }
+            let end = self.page.len();
             self.page.resize(self.size, 0);
-            self.sum = crc32c(self.sum, &self.page);
+            // Bytes that are too few for a record can be left out of the sum.
+            let summed = if left < 4 && self.chance.below(2) == 0 {
+                end
+            } else {
+                self.size
+            };
+            self.sum = crc32c(self.sum, &self.page[..summed]);
             self.pages.push(std::mem::take(&mut self.page));
         }
         self.tag(kind, value.len());
@@ -216,8 +228,11 @@ impl Model<'_> {
         self.say(kind, &value);
     }
     fn say_inode(&mut self, n: usize) {
+        self.say_raw(n, &self.nodes[&n].raw.clone());
+    }
+    fn say_raw(&mut self, n: usize, raw: &[u8]) {
         let mut value = (n as u32).to_le_bytes().to_vec();
-        value.extend(&self.nodes[&n].raw);
+        value.extend(raw);
         // Where an index lies that was never written, and how many blocks there are with it.
         for at in (4 + 28..4 + 32).chain(4 + 48..4 + 100) {
             value[at] = self.chance.below(256) as u8;
@@ -263,12 +278,66 @@ impl Model<'_> {
         (path.clone(), n)
     }
     fn new_path(&mut self) -> Vec<u8> {
-        let folder = FOLDERS[self.chance.below(FOLDERS.len())];
+        let i = self.chance.below(FOLDERS.len() + self.folders.len());
+        let new = |i: usize| self.folders[i - FOLDERS.len()].as_slice();
+        let folder = FOLDERS.get(i).copied().unwrap_or_else(|| new(i));
+        let folder = folder.to_vec();
         let i = self.chance.below(1 << 30);
         let more = "x".repeat(self.chance.below(40));
-        [folder, format!("/new {i} {more}").as_bytes()].concat()
+        [&folder, format!("/new {i} {more}").as_bytes()].concat()
     }
     fn create(&mut self) -> usize {
+        let n = self.new_inode();
+        let path = self.new_path();
+        self.say_inode(n);
+        self.say_name(MAKE, &path, n);
+        self.say_inode(n);
+        self.numbers.insert(path, n);
+        self.show(n);
+        n
+    }
+    /// Make a file that never had a name.
+    fn nameless(&mut self) {
+        let n = self.new_inode();
+        put(&mut self.nodes.get_mut(&n).unwrap().raw, 26, 0);
+        self.open.push((n, Thing::default()));
+        self.fill(n, 0, 3, false);
+    }
+    /// Take the only name of a file that stays open.
+    fn hold(&mut self, path: &[u8], n: usize) {
+        self.numbers.remove(path);
+        let thing = self.tree.remove(path).unwrap();
+        self.say_name(UNLINK, path, n);
+        put(&mut self.nodes.get_mut(&n).unwrap().raw, 26, 0);
+        self.say_inode(n);
+        self.open.push((n, thing));
+    }
+    /// Give a file without a name one.
+    fn give_name(&mut self, n: usize, thing: Thing) {
+        let path = self.new_path();
+        put(&mut self.nodes.get_mut(&n).unwrap().raw, 26, 1);
+        self.say_name(LINK, &path, n);
+        self.say_inode(n);
+        self.tree.insert(path.clone(), thing);
+        self.numbers.insert(path, n);
+        self.show(n);
+    }
+    fn make_folder(&mut self) {
+        let (n, path) = (self.new_inode(), self.new_path());
+        let mut raw = self.nodes.remove(&n).unwrap().raw;
+        put(&mut raw, 0, 0o40750);
+        put(&mut raw, 26, 2);
+        put32(&mut raw, 4, self.size);
+        self.say_raw(n, &raw);
+        self.say_name(MAKE, &path, n);
+        self.say_raw(n, &raw);
+        let mut thing = self.tree[FOLDERS[1]].clone();
+        thing.inode = kept(&raw);
+        self.tree.insert(path.clone(), thing);
+        self.numbers.insert(path.clone(), n);
+        self.folders.push(path);
+    }
+    fn new_inode(&mut self) -> usize {
         let n = self.inodes.pop().unwrap();
         let any = self.nodes.values().next().unwrap();
         let mut raw = vec![0; any.raw.len()];
@@ -294,12 +363,6 @@ impl Model<'_> {
         };
         self.nodes.insert(n, node);
         self.touch(n);
-        let path = self.new_path();
-        self.say_inode(n);
-        self.say_name(MAKE, &path, n);
-        self.say_inode(n);
-        self.numbers.insert(path, n);
-        self.show(n);
         n
     }
     /// Write to some blocks of a file, or only give it the blocks.
@@ -440,7 +503,7 @@ impl Model<'_> {
     /// Do one thing at random. Those that are `safe` write over nothing that is there already.
     fn step(&mut self, safe: bool) {
         let (path, n) = self.some_file();
-        match self.chance.below(if safe { 6 } else { 11 }) {
+        match self.chance.below(if safe { 6 } else { 15 }) {
             0 => {
                 let n = self.create();
                 let (first, count) = (self.chance.below(3), self.chance.below(9) + 1);
@@ -490,6 +553,17 @@ impl Model<'_> {
                 let first = self.chance.below(end + 1);
                 self.dig(n, first, None);
             }
+            10 => self.nameless(),
+            11 if word(&self.nodes[&n].raw, 26) == 1 => self.hold(&path, n),
+            12 if !self.open.is_empty() => {
+                let n = self.open[self.chance.below(self.open.len())].0;
+                self.fill(n, 1, 4, false);
+            }
+            13 if !self.open.is_empty() => {
+                let (n, thing) = self.open.pop().unwrap();
+                self.give_name(n, thing);
+            }
+            14 if self.folders.len() < 3 && self.chance.below(3) == 0 => self.make_folder(),
             _ => {
                 let end = self.nodes[&n].data.len() / self.size;
                 let first = self.chance.below(end + 1);
@@ -613,6 +687,7 @@ fn fast_commits_are_done() {
                     break;
                 }
             }
+            let folders = !model.folders.is_empty();
             let expected = model.end();
             if let Some(keep) = &keep {
                 fs::write(keep.join(format!("{}-{seed}", case.name)), image.bytes()).unwrap();
@@ -621,11 +696,13 @@ fn fast_commits_are_done() {
             let name = format!("{} {seed}: {said}", case.name);
             let done = done.unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(done.halted.is_none() && !done.errors, "{name}");
-            // Only quota is not counted with it.
-            assert_eq!(done.skipped, case.name != "log-quota", "{name}");
-            if case.name != "log-quota" {
+            // Only quota is not counted with it, and the links of a directory with a new one in it.
+            let skips = case.name != "log-quota" && !folders;
+            assert_eq!(done.skipped, skips, "{name}");
+            if skips {
                 assert!(said.is_empty(), "{name}");
             }
+            assert!(!said.contains("cannot be true"), "{name}");
             let whole = image.whole(&expected);
             whole.unwrap_or_else(|text| panic!("{name}: {text}"));
         }
@@ -648,6 +725,7 @@ fn a_replay_of_fast_commits_that_is_cut_short_goes_on() {
         }
         model.commit();
         let expected = model.tree.clone();
+        let folders = !model.folders.is_empty();
         for _ in 0..5 {
             model.step(true);
         }
@@ -658,7 +736,7 @@ fn a_replay_of_fast_commits_that_is_cut_short_goes_on() {
         model.end();
         let start = image.bytes();
         let ((done, said), steps) = record(|| replay(&mut image));
-        assert!(done.is_ok() && said.is_empty(), "{}: {said}", case.name);
+        assert!(done.is_ok() && (folders || said.is_empty()), "{said}");
         image.whole(&expected).unwrap();
         let (cuts, bad) = cut(&mut image, &start, &steps, &expected, 1);
         assert!(cuts > 60, "{}: {cuts}", case.name);
@@ -755,6 +833,68 @@ fn damaged_fast_commits_do_no_harm() {
     bu_sys::println!("{ends:?}");
     assert!(ends[0] > 100 && ends[1] < ends[0] / 10, "{ends:?}");
 }
+/// One record that cannot be true costs what hangs on it, and is not left out without a word.
+#[test]
+fn a_record_that_does_not_fit_costs_no_other() {
+    let folder = Folder::new();
+    for case in volumes() {
+        let mut image = Image::new(case.name);
+        let mut model = begin(&mut image, &case, &folder, 0x0dd_ba11);
+        let n = model.create();
+        model.fill(n, 0, 4, false);
+        // Behind the end of the volume, of an inode that there is not, and in a file.
+        model.say_range(n, (9, 2, Some((1 << 30, false))));
+        model.say_range(1 << 30, (0, 1, None));
+        model.say(
+            MAKE,
+            &[&(n as u32).to_le_bytes()[..], &[0xff; 4], b"name"].concat(),
+        );
+        let n = model.create();
+        model.fill(n, 2, 3, false);
+        model.commit();
+        let expected = model.end();
+        let (done, said) = replay(&mut image);
+        let done = done.unwrap_or_else(|e| panic!("{}: {e}: {said}", case.name));
+        assert!(done.halted.is_none() && !done.errors, "{said}");
+        assert!(said.contains("3 records of the fast"), "{said}");
+        image.whole(&expected).unwrap();
+    }
+}
+
+/// A log of any length could be made of one block.
+#[test]
+fn a_journal_does_not_have_a_block_twice() {
+    let folder = Folder::new();
+    let mut cases = volumes();
+    // The inode of the journal has no checksum there, and its blocks are one extent.
+    let case = cases.remove(2);
+    let mut image = Image::new(case.name);
+    let mut model = begin(&mut image, &case, &folder, 1);
+    model.create();
+    model.commit();
+    model.end();
+    let disk = Disk::open(&mut image.f, How::default()).unwrap();
+    let mut inode = disk.inode(&mut image.f, 8).unwrap();
+    let count = word(&inode, 56);
+    assert_eq!((word(&inode, 42), word(&inode, 46), count % 2), (1, 0, 0));
+    let half = count / 2;
+    put(&mut inode, 42, 2);
+    put(&mut inode, 56, half);
+    let first: [u8; 12] = inode[52..64].try_into().unwrap();
+    inode[64..76].copy_from_slice(&first);
+    put32(&mut inode, 64, half);
+    let at = disk.group(&mut image.f, 0).unwrap().table * disk.size + 7 * inode.len();
+    let mut bytes = image.bytes();
+    bytes[at..at + inode.len()].copy_from_slice(&inode);
+    // The superblock has a copy of where the journal is.
+    bytes[1024 + 0xfd] = 0;
+    image.hold(&bytes);
+    let (done, said) = replay(&mut image);
+    let halted = done.map(|report| report.halted.is_some());
+    assert!(halted != Ok(false), "{said}");
+    assert!(image.bytes()[at..at + inode.len()] == inode[..]);
+}
+
 /// Give the commits the checksums that they had if this were true.
 fn sign(bytes: &mut [u8], area: &[usize], size: usize) {
     let mut sum = 0;

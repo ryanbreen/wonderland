@@ -8,6 +8,8 @@
     {"id": "unmounted-repair", "argv": ["-fy", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "torn-preen", "argv": ["-p", "disk"], "fixture": "torn", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "torn-repair", "argv": ["-fy", "disk"], "fixture": "torn", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "fast-commits", "argv": ["-p", "disk"], "source": "gnu", "fixture": "fast", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC", "E2FSCK_TIME": "1800000000"}}
+    {"id": "fast-commits", "argv": ["-p", "disk"], "source": "gnu", "fixture": "fast", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC", "E2FSCK_TIME": "1800000000"}},
+    {"id": "fast-commits-nameless", "argv": ["-p", "disk"], "source": "manual", "fixture": "fast-nameless", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC", "E2FSCK_TIME": "1800000000"}},
+    {"id": "fast-commits-folders", "argv": ["-p", "disk"], "source": "manual", "fixture": "fast-folders", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC", "E2FSCK_TIME": "1800000000"}}
   ]
 }

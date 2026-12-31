@@ -182,11 +182,14 @@ image has been mounted since the check began.
 .PP
 The fast commits (fast_commit) that follow the last transaction are done as well, up to the first
 one that is not whole. What they change goes to the journal as one more transaction before anything
-is written to its place. When one of them cannot be true of the volume,
+is written to its place. A record in them that cannot be true of the volume is left out, with what
+hangs on it, and a line says how many there were:
 .B \-p
-stops with status 4, and the other modes ask whether to leave them out. A full check follows when some
-were left out, when a damaged one stands before others, and on a volume with quota, which is counted
-again.
+goes on, and the other modes ask first. When the volume is too damaged to follow them,
+.B \-p
+stops with status 4, and the other modes ask whether to leave them all out. A full check follows when
+some were left out, when a damaged one stands before others, when a new directory was made, and on a
+volume with quota, which is counted again.
 .PP
 A journal on a device of its own is replayed and emptied in the same way, but only when it names
 this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID

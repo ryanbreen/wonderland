@@ -21,7 +21,7 @@ const MOST: usize = 10_240_000;
 
 /// The most bytes of a damaged log that are held in memory to see what it would
 /// do.
-const HELD: usize = 1 << 30;
+pub(super) const HELD: usize = 1 << 30;
 
 pub(in crate::admin) const MAGIC: usize = 0xc03b_3998;
 pub(in crate::admin) const DESCRIPTOR: usize = 1;
@@ -361,14 +361,20 @@ impl Volume<'_> {
         if mode(&inode) >> 12 != 8 || word(&inode, 26) == 0 {
             return None;
         }
-        let mut places = Vec::new();
+        let (mut places, mut runs) = (Vec::new(), Vec::new());
         for run in self.disk.map(self.f, n, &inode).ok()? {
             if let Use::Data(first) = run.place {
                 if first != places.len() || run.unwritten || first + run.count > MOST {
                     return None;
                 }
                 places.extend(run.block..run.block + run.count);
+                runs.push((run.block, run.count));
             }
+        }
+        // A block that is there twice would make a log of any length out of little.
+        runs.sort_unstable();
+        if runs.windows(2).any(|two| two[0].0 + two[0].1 > two[1].0) {
+            return None;
         }
         // mke2fs(8): a journal has at least 1024 blocks. The upper half of its size
         // is looked at with the other inodes.
@@ -1029,12 +1035,12 @@ impl Volume<'_> {
     /// goes to the log as one more transaction before anything is written to its place, so that
     /// a cut leaves either the fast commits or that.
     fn fast_commits(&mut self, log: &mut Log, found: &Found) -> Result<Outcome> {
-        let Some(commits) = self.read_fast(log, found.next)? else {
+        let Some(commits) = self.find_fast(log, found.next)? else {
             return Ok(Outcome::None);
         };
         self.read_again()?;
-        let (blocks, sure) = match self.do_fast(&commits.records) {
-            Ok(done) => done,
+        let changes = match self.do_fast(log, commits.last) {
+            Ok(changes) => changes,
             Err(e) if !is_unfit(&e) => return Err(e),
             Err(_) => {
                 self.read_again()?;
@@ -1046,13 +1052,21 @@ impl Volume<'_> {
                 return Ok(Outcome::Lost);
             }
         };
-        self.append(log, found, &blocks)?;
+        if changes.passed > 0 {
+            let (n, s) = (changes.passed, if changes.passed == 1 { "" } else { "s" });
+            let text = format!("{n} record{s} of the fast commits cannot be true of the volume.");
+            let problem = Problem::new(text).line();
+            if !self.ask(problem.verb("Leave them out", "LEFT OUT"))? {
+                return Err(self.no_journal());
+            }
+        }
+        self.append(log, found, &changes.blocks)?;
         self.is_ours()?;
-        self.write_blocks(blocks)?;
+        self.write_blocks(changes.blocks)?;
         if commits.damaged {
             (self.tell)(&self.label, Event::About("Journal corrupted in"))?;
         }
-        Ok(match sure && !commits.damaged {
+        Ok(match changes.sure && !commits.damaged {
             true => Outcome::Done,
             false => Outcome::Unsure,
         })

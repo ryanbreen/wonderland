@@ -164,7 +164,7 @@ The image may be a file or a block device. `-w` refuses one that is mounted or i
   Copy one inode over another one.
 
 - **`bmap [-a] FILE NUMBER [BLOCK]`**\
-  Have block NUMBER of a file be stored in BLOCK, or with `-a` in one that was free.
+  Have block NUMBER of a file be stored in BLOCK, or with `-a` in one that was free. With a BLOCK the bitmaps are not changed: setb and freeb do that, or a check with e2fsck.
 
 - **`punch FILE START [END]`**, **`fallocate FILE START [END]`**\
   Free the blocks of a file from START to END, or all from START on, or give it blocks where it has none. Those are marked as never written when the file has extents, and filled with zeros otherwise. The length of the file stays.
