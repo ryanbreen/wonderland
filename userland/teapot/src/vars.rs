@@ -230,6 +230,11 @@ impl Exchange {
             }),
             Var::Scheme => Some(self.link.scheme().into()),
             Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
+            Var::Transport => self.talk.as_ref().map(|talk| match talk.is_datagram {
+                true => b"UDP".into(),
+                false => b"TCP".into(),
+            }),
+            Var::Preread(hint) => self.talk.as_ref()?.hello.value(*hint),
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),
             Var::Early => self.link.is_early.get().then(|| b"1".to_vec()),
             Var::SecureLink => self.secure_link(),

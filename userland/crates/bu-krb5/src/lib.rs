@@ -10,6 +10,7 @@ mod der;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod gss;
+mod kept;
 mod message;
 mod realm;
 pub use realm::{Ask, Client, Give};

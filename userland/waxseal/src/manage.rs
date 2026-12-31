@@ -4,7 +4,7 @@ use crate::keys::Signer;
 use crate::lineage::{self, Lineage};
 use crate::options::REASONS;
 use crate::talk::{shown, wrap};
-use crate::{accounts, clock, files, obtain::PLUGINS, Failure, Run};
+use crate::{accounts, clock, files, Failure, Run};
 use bu_cipher::private::Private;
 use std::path::Path;
 
@@ -195,6 +195,9 @@ pub fn revoke(run: &Run) -> Result<(), Failure> {
     let run = &Run {
         server,
         asked: Default::default(),
+        credentials: Default::default(),
+        installer: Default::default(),
+        locks: Default::default(),
         ..*run
     };
     let signer = match options.text("key_path") {
@@ -250,17 +253,15 @@ pub fn plugins(run: &Run) -> Result<(), Failure> {
         run.options.on("authenticators"),
         run.options.on("installers"),
     );
-    if installs && !answers {
-        run.talk
-            .notice("There is no plug-in that installs certificates.");
-        return Ok(());
-    }
-    let all: Vec<_> = PLUGINS
-        .iter()
+    // Each of them answers challenges.
+    let server = |name| crate::site::Kind::named(name).is_some();
+    let all: Vec<_> = crate::obtain::plugins()
+        .filter(|(name, _)| answers || !installs || server(name))
         .map(|(name, about)| {
             format!(
-                "* {name}\n{}\nInterfaces: Authenticator",
-                wrap(&format!("Description: {about}"))
+                "* {name}\n{}\nInterfaces: Authenticator{}",
+                wrap(&format!("Description: {about}")),
+                if server(name) { ", Installer" } else { "" }
             )
         })
         .collect();

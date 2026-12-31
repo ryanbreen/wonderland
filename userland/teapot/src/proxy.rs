@@ -560,6 +560,7 @@ impl Exchange {
             protocol: target.protocol,
             from,
             keeps_alive: onward.socket_keepalive,
+            is_datagram: false,
             safety: match target.is_safe {
                 true => Some(self.safety(onward, &target.host)?),
                 false => None,

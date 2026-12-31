@@ -1,0 +1,13 @@
+Account registered.
+Requesting a certificate for sure.test
+
+Successfully received certificate.
+Certificate is saved at: /work/etc/live/sure.test/fullchain.pem
+Key is saved at:         /work/etc/live/sure.test/privkey.pem
+This certificate expires on 2049-12-31.
+These files will be updated when the certificate renews.
+waxseal has set up a scheduled task to automatically renew this certificate in the background.
+
+Deploying certificate
+Successfully deployed certificate for sure.test to /work/web/apache2.conf
+Congratulations! You have successfully enabled HTTPS on https://sure.test

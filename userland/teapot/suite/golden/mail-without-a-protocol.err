@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown mail protocol for server in ./mail-without-a-protocol:6
+{prog}: configuration file ./mail-without-a-protocol test failed

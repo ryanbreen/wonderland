@@ -2136,6 +2136,184 @@
       "timeout_ms": 30000
     },
     {
+      "id": "acme-manual-hooks",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--manual",
+        "--disable-hook-validation",
+        "--manual-auth-hook",
+        "echo \"ask $CERTBOT_DOMAIN of $CERTBOT_ALL_DOMAINS, $CERTBOT_REMAINING_CHALLENGES more\"",
+        "--manual-cleanup-hook",
+        "echo \"$CERTBOT_DOMAIN was: $CERTBOT_AUTH_OUTPUT\"; echo wrong >&2; exit 3",
+        "-d",
+        "site.test,www.site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-manual-star",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--manual",
+        "--preferred-challenges",
+        "dns",
+        "--disable-hook-validation",
+        "--manual-auth-hook",
+        "echo \"ask $CERTBOT_DOMAIN of $CERTBOT_ALL_DOMAINS, $CERTBOT_REMAINING_CHALLENGES more\"",
+        "--manual-cleanup-hook",
+        "echo \"$CERTBOT_DOMAIN was: $CERTBOT_AUTH_OUTPUT\"; echo wrong >&2; exit 3",
+        "-d",
+        "site.test,*.site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-dns-standalone",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-a",
+        "dns-standalone",
+        "--dns-standalone-address",
+        "127.0.0.1",
+        "--dns-standalone-port",
+        "29496",
+        "--dns-standalone-propagation-seconds",
+        "0",
+        "-d",
+        "*.site.test,site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/site.test/cert.pem",
+        "etc/live/site.test/chain.pem",
+        "etc/live/site.test/fullchain.pem",
+        "etc/live/site.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-nginx",
+      "argv": [
+        "run",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--nginx",
+        "--nginx-server-root",
+        "web",
+        "--nginx-ctl",
+        "./web/nginx",
+        "--nginx-sleep-seconds",
+        "0",
+        "--redirect",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "web",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-apache",
+      "argv": [
+        "run",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--apache",
+        "--apache-server-root",
+        "web",
+        "--apache-ctl",
+        "./web/apachectl",
+        "--redirect",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "web",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "version",
       "argv": [
         "--version"
@@ -2150,7 +2328,7 @@
       "source": "manual"
     },
     {
-      "id": "unsupported-command",
+      "id": "rollback-nothing",
       "argv": [
         "rollback",
         "--config-dir",
@@ -2168,12 +2346,8 @@
     {
       "id": "unsupported-option",
       "argv": [
-        "certonly",
-        "--manual",
-        "-d",
-        "a.test",
-        "--manual-auth-hook",
-        "true",
+        "install",
+        "--auto-hsts",
         "--config-dir",
         "etc",
         "--work-dir",
@@ -2190,7 +2364,9 @@
       "id": "unsupported-plugin",
       "argv": [
         "certonly",
-        "--nginx",
+        "-n",
+        "-a",
+        "dns-linode",
         "-d",
         "a.test",
         "--config-dir",

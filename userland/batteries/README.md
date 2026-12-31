@@ -32,8 +32,8 @@ The batteries are:
   truncate, strings, sum, head, tail, cat, tac, nl, cut, wc, and tee;
 - `web-server`: a site served by nginx (ours is teapot), asked by curl and nc for pages, parts of
   files, passwords, and things that are wrong, plain, over TLS, and over HTTP/2, some of them from a server
-  behind it, with a reload, a
-  renewed certificate, and new logs in between.
+  behind it, with a reload, a renewed certificate, and new logs in between, and then streams that it
+  passes on by the name that the client asks for, and mail over IMAP, POP3, and SMTP.
 
 ## The script
 

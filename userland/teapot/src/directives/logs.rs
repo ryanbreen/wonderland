@@ -67,6 +67,11 @@ pub fn log_format(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outc
     Ok(())
 }
 pub fn access_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    // Only http has a format that is always there.
+    let is_other = reader.world != World::Http;
+    if is_other && words.len() == 1 && words[0] != b"off" {
+        return Err("log format is not specified".into());
+    }
     let said = reader.said().access_log.take();
     let mut logs = said.map_or(Vec::new(), |logs| Rc::try_unwrap(logs).unwrap_or_default());
     if words == [b"off"] {
@@ -81,7 +86,10 @@ pub fn access_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outc
             None if path.contains(&b'$') => LogTarget::Named(reader.path_value(path, false)?),
             None => LogTarget::File(reader.logs.add(&reader.path(path, false))),
         },
-        format: reader.formats[0].clone(),
+        format: match reader.formats.first() {
+            Some(format) => Rc::clone(format),
+            None => Err(format!("unknown log format \"{}\"", text(&words[1])))?,
+        },
         only: None,
     };
     let (mut size, mut flush, mut level) = (None, None, None);

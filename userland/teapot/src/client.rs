@@ -2,7 +2,7 @@
 //! the proxies of geo.
 use crate::{
     access,
-    conf::{RealHeader, Rule},
+    conf::{RealHeader, Rule, World},
     serve::Exchange,
 };
 use std::net::{IpAddr, SocketAddr};
@@ -82,7 +82,11 @@ impl Exchange {
         if self.real.is_some() || access::verdict(trusted, peer).is_none() {
             return;
         }
-        let mut lines = match &*settings.real_ip_header {
+        let header = match self.config.world {
+            World::Http => &*settings.real_ip_header,
+            _ => &RealHeader::Proxied,
+        };
+        let mut lines = match header {
             RealHeader::Proxied => {
                 let origin = self.link.origin.get();
                 let port = |port| Some(port).filter(|port| *port != 0);

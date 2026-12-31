@@ -173,6 +173,7 @@ impl Errand {
             }
             Answer::Addresses(list) => own.learn(Ok(list), said),
             Answer::Nothing(code) => own.learn(Err(resolver::reason(code)), said),
+            Answer::Name(_) => own.learn(Err(resolver::reason(resolver::NO_NAME)), said),
         }
         own
     }
@@ -220,6 +221,7 @@ impl Errand {
                     self.peer = Some(address.to_string());
                     self.until = Instant::now() + PATIENCE;
                     let ways = Ways {
+                        is_datagram: false,
                         protocol: Protocol::Http,
                         from: None,
                         keeps_alive: false,

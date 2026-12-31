@@ -1,7 +1,9 @@
-//! The answers to the http-01 challenges (RFC 8555 section 8.3): files for a web server
-//! that runs, or a server of our own while the authority asks.
-use crate::{stop, talk::shown, talk::Talk, Failure, Run};
-use bu_sys::socket::{self, Kind, Setting};
+//! The answers to the challenges (RFC 8555 section 8). For http-01, files for a web server
+//! that runs, or a server of our own while the authority asks. Records in the DNS, and what
+//! the user does by hand, are in modules of their own.
+use crate::{dns, manual, site, stop, talk::shown, talk::Talk, Failure, Run};
+use bu_cipher::pem;
+use bu_sys::socket::{self, Setting};
 use bu_sys::Entry;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -16,13 +18,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where the authority asks.
-const PATH: &str = ".well-known/acme-challenge";
+pub const PATH: &str = ".well-known/acme-challenge";
 
 /// The answers of one order. They are gone once this is dropped.
 #[derive(Default)]
-pub struct Answers {
+pub struct Answers<'r> {
     made: Vec<Made>,
     server: Option<Server>,
+    by_hand: Option<manual::Manual<'r>>,
+    records: Option<dns::Records<'r>>,
+    settings: Option<site::Held<'r>>,
 }
 /// A file or a folder that we made, by the open folder that it is in.
 struct Made {
@@ -30,7 +35,7 @@ struct Made {
     name: String,
     folder: bool,
 }
-impl Drop for Answers {
+impl Drop for Answers<'_> {
     fn drop(&mut self) {
         // What is inside of a folder came after it. A folder that somebody else has put
         // something into stays.
@@ -46,11 +51,73 @@ fn entry<'a>(place: &'a File, name: &'a str) -> Entry<'a> {
     }
 }
 
-/// A name with the last part of the address, and what is to be there.
+/// How a name is proven.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A file of the name's web server (section 8.3).
+    Http,
+    /// A TXT record below the name (section 8.4). Only this one proves names with `*`.
+    Dns,
+}
+impl Kind {
+    /// Its name in the protocol.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Http => "http-01",
+            Self::Dns => "dns-01",
+        }
+    }
+    fn of(text: &str) -> Option<Self> {
+        match text {
+            "http" | "http-01" => Some(Self::Http),
+            "dns" | "dns-01" => Some(Self::Dns),
+            _ => None,
+        }
+    }
+}
+/// The kinds of challenge that a plug-in can answer and that the user takes, the best first.
+pub fn kinds(plugin: &str, wish: Option<&str>) -> Vec<Kind> {
+    let able: &[Kind] = match plugin {
+        "manual" => &[Kind::Http, Kind::Dns],
+        name if name.starts_with("dns-") => &[Kind::Dns],
+        _ => &[Kind::Http],
+    };
+    let Some(wish) = wish else {
+        return able.to_vec();
+    };
+    let wish = wish.split(',').filter_map(|kind| Kind::of(kind.trim()));
+    wish.filter(|kind| able.contains(kind)).collect()
+}
+
+/// A name, and what is to be there for it.
+#[derive(Clone)]
 pub struct Wanted {
+    pub kind: Kind,
+    /// Without the `*.` of a wildcard.
     pub name: String,
     pub token: String,
     pub text: String,
+}
+impl Wanted {
+    pub fn new(kind: Kind, name: &str, token: &str, print: &str) -> Self {
+        let whole = format!("{token}.{print}");
+        Self {
+            kind,
+            name: name.strip_prefix("*.").unwrap_or(name).into(),
+            token: token.into(),
+            text: match kind {
+                Kind::Http => whole,
+                Kind::Dns => pem::encode_url(&bu_cipher::hash(256, whole.as_bytes())),
+            },
+        }
+    }
+    /// Where the authority looks for the text: an address, or a name of the DNS.
+    pub fn place(&self) -> String {
+        match self.kind {
+            Kind::Http => format!("http://{}/{PATH}/{}", self.name, self.token),
+            Kind::Dns => format!("_acme-challenge.{}", self.name),
+        }
+    }
 }
 
 /// Whether a token has only the characters that it can have, so that it is a file's name
@@ -60,12 +127,24 @@ pub fn is_token(token: &str) -> bool {
     (1..=200).contains(&token.len()) && token.chars().all(digit)
 }
 
-pub fn put(run: &Run, plugin: &str, wanted: &[Wanted]) -> Result<Answers, Failure> {
+pub fn put<'r>(run: &'r Run<'r>, plugin: &str, wanted: &[Wanted]) -> Result<Answers<'r>, Failure> {
     let talk = run.talk;
     let mut answers = Answers::default();
     talk.info("Performing the following challenges:");
     for one in wanted {
-        talk.info(&format!("http-01 challenge for {}", one.name));
+        talk.info(&format!("{} challenge for {}", one.kind.name(), one.name));
+    }
+    if plugin == "manual" {
+        answers.by_hand = Some(manual::put(run, wanted)?);
+        return Ok(answers);
+    }
+    if let Some(kind) = site::Kind::named(plugin) {
+        answers.settings = Some(site::put(run, kind, wanted)?);
+        return Ok(answers);
+    }
+    if let Some(plugin) = dns::plugin(plugin) {
+        answers.records = Some(dns::put(run, plugin, wanted)?);
+        return Ok(answers);
     }
     if plugin == "standalone" {
         let texts = wanted
@@ -145,7 +224,7 @@ fn ask(talk: &Talk, name: &str, known: &[String]) -> Result<String, Failure> {
         }
     }
 }
-impl Answers {
+impl Answers<'_> {
     fn write(&mut self, root: &Path, one: &Wanted) -> io::Result<()> {
         // The web server has to be able to read all of it, whatever our umask.
         let mask = bu_sys::replace_umask(0o022);
@@ -295,7 +374,7 @@ impl Drop for Server {
     }
 }
 fn listen(address: SocketAddr) -> io::Result<TcpListener> {
-    let own = socket::create(address, Kind::Stream)?;
+    let own = socket::create(address, socket::Kind::Stream)?;
     // Connections of an earlier run can still be ending.
     socket::set(own.as_fd(), Setting::ReuseAddress, 1)?;
     if address.is_ipv6() {
@@ -380,6 +459,35 @@ fn serve(stream: TcpStream, texts: &BTreeMap<String, String>) -> io::Result<()> 
     let mut out = &stream;
     out.write_all([head.as_bytes(), body.as_bytes()].concat().as_slice())?;
     out.flush()
+}
+
+/// The user's order counts, and a plug-in takes only what it can do.
+#[test]
+fn kinds_of_challenge() {
+    use Kind::*;
+    for (plugin, wish, found) in [
+        ("manual", None, &[Http, Dns][..]),
+        ("manual", Some("dns, http-01"), &[Dns, Http]),
+        ("manual", Some("tls-alpn-01,dns-01"), &[Dns]),
+        ("webroot", Some("dns"), &[]),
+        ("dns-rfc2136", Some("http,dns"), &[Dns]),
+        ("dns-rfc2136", None, &[Dns]),
+    ] {
+        assert_eq!(kinds(plugin, wish), found, "{plugin} {wish:?}");
+    }
+}
+
+/// The key authorization is that of RFC 8555 section 8.1.
+#[test]
+fn a_wildcard_is_proven_below_its_domain() {
+    let own = Wanted::new(
+        Kind::Dns,
+        "*.example.org",
+        "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA",
+        "nP1qzpXGymHBrUEepNY9HCsQk7K8KhOypzEt62jcerQ",
+    );
+    assert_eq!(own.place(), "_acme-challenge.example.org");
+    assert_eq!(own.text.len(), 43);
 }
 
 #[test]
