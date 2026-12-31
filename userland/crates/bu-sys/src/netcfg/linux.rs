@@ -19,6 +19,8 @@ extern "C" {
         fromlen: *mut u32,
     ) -> isize;
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
+    fn mmap(place: *mut u8, size: usize, access: i32, kind: i32, fd: i32, at: i64) -> *mut u8;
+    fn munmap(place: *mut u8, size: usize) -> i32;
 }
 
 const AF_INET: i32 = 2;
@@ -63,6 +65,74 @@ pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<(
     if unsafe { c_ioctl(socket.as_raw_fd(), request as usize, record.as_mut_ptr()) } < 0 {
         return Err(Error::last_os_error());
     }
+    Ok(())
+}
+
+const SIOCETHTOOL: usize = 0x8946;
+/// As large as the pages of any host.
+const PAGE: usize = 1 << 16;
+/// Memory that ends where a page that nobody may touch begins.
+struct Fenced {
+    at: *mut u8,
+    size: usize,
+}
+impl Fenced {
+    fn new(bytes: usize) -> Result<Self> {
+        const NO_ACCESS: i32 = 0;
+        const READ_WRITE: i32 = 3;
+        const PRIVATE: i32 = 0x02;
+        const FIXED: i32 = 0x10;
+        const ANONYMOUS: i32 = 0x20;
+        let size = bytes
+            .checked_next_multiple_of(PAGE)
+            .and_then(|n| n.checked_add(PAGE))
+            .ok_or(ErrorKind::InvalidInput)?;
+        // SAFETY: a new private mapping, which replaces nothing.
+        let at = unsafe {
+            mmap(std::ptr::null_mut(), size, NO_ACCESS, PRIVATE | ANONYMOUS, -1, 0)
+        };
+        if at as isize == -1 {
+            return Err(Error::last_os_error());
+        }
+        let fenced = Self { at, size };
+        // SAFETY: this replaces all pages of our own mapping but the last ones.
+        let open = unsafe {
+            mmap(at, size - PAGE, READ_WRITE, PRIVATE | ANONYMOUS | FIXED, -1, 0)
+        };
+        if open as isize == -1 {
+            return Err(Error::last_os_error());
+        }
+        Ok(fenced)
+    }
+}
+impl Drop for Fenced {
+    fn drop(&mut self) {
+        // SAFETY: the whole mapping that new made, which nothing uses any more.
+        unsafe { munmap(self.at, self.size) };
+    }
+}
+/// Run one request of SIOCETHTOOL. How much the kernel writes depends on the
+/// driver, so the record is copied to the end of a mapping with a fence behind
+/// it: a longer answer is an error, and overwrites nothing.
+pub fn port(name: &[u8; 16], record: &mut [u8]) -> Result<()> {
+    let socket = open(AF_INET, SOCK_DGRAM, 0)?;
+    let fenced = Fenced::new(record.len())?;
+    // SAFETY: the record is no longer than the open part of the mapping.
+    let copy = unsafe { fenced.at.add(fenced.size - PAGE - record.len()) };
+    // SAFETY: `copy` is writable for the record's length, and is new memory.
+    unsafe { std::ptr::copy_nonoverlapping(record.as_ptr(), copy, record.len()) };
+    let mut ifreq = [0u64; super::IFREQ / 8];
+    ifreq[0] = u64::from_ne_bytes(name[..8].try_into().unwrap());
+    ifreq[1] = u64::from_ne_bytes(name[8..].try_into().unwrap());
+    ifreq[2] = copy as u64;
+    // SAFETY: the ifreq is a whole one, and its pointer is to the record. No
+    // request of SIOCETHTOOL has a pointer in its record.
+    let done = unsafe { c_ioctl(socket.as_raw_fd(), SIOCETHTOOL, ifreq.as_mut_ptr()) };
+    if done < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: the same bytes, which the kernel has finished with.
+    unsafe { std::ptr::copy_nonoverlapping(copy, record.as_mut_ptr(), record.len()) };
     Ok(())
 }
 

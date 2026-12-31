@@ -362,6 +362,32 @@ impl Net {
         }
         Ok(())
     }
+    /// Make one request of SIOCETHTOOL about a network port. A transcript has
+    /// the name, of 16 bytes, before the record.
+    pub fn port(&mut self, dev: &[u8], record: &mut [u8]) -> Result<()> {
+        const SIOCETHTOOL: u32 = 0x8946;
+        let mut device = [0; 16];
+        device[..existing(dev)?.len()].copy_from_slice(dev);
+        let asked = [&device[..], record].concat();
+        if let Some(r) = &self.replay {
+            let kernel = r.kernel.as_ref().ok_or_else(invalid)?;
+            let answer = kernel.lock().unwrap().answer(SIOCETHTOOL, &asked)?;
+            if let Ok(errno) = <[u8; 4]>::try_from(&answer[..]) {
+                return Err(io::Error::from_raw_os_error(i32::from_le_bytes(errno)));
+            }
+            let n = answer.len().min(record.len());
+            record[..n].copy_from_slice(&answer[..n]);
+            return Ok(());
+        }
+        live()?;
+        let result = bu_sys::netcfg::port(&device, record);
+        let answer = match &result {
+            Ok(()) => record.to_vec(),
+            Err(e) => e.raw_os_error().unwrap_or(0).to_le_bytes().to_vec(),
+        };
+        kernel::note(SIOCETHTOOL, &asked, &answer)?;
+        result
+    }
     fn interface(&mut self, op: u32, buf: &mut [u8; 40]) -> Result<()> {
         self.send(op, buf, |b| bu_sys::netcfg::interface(op, b))
     }

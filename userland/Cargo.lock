@@ -2608,6 +2608,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ethtool"
+version = "0.1.0"
+dependencies = [
+ "bu-inet",
+ "bu-netcfg",
+ "bu-sys",
+ "libbreenix",
+]
+
+[[package]]
 name = "ex"
 version = "0.1.5"
 dependencies = [
