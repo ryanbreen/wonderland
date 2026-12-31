@@ -241,11 +241,22 @@ impl Stream for Deaf {
 /// for new keys with more on its way out than the connection holds. The client sends `sends` on each
 /// channel before it reads anything. The result is how much of that came.
 fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
+    flood(channels, window, sends, PIECE, false).map(|(came, _)| came)
+}
+const PIECE: usize = 32 << 10;
+/// The same with messages of `piece` bytes, and with all channels closed by the server at once if
+/// `shut`. The second result is the most that the server would hold.
+fn flood(
+    channels: u32,
+    window: u32,
+    sends: usize,
+    piece: usize,
+    shut: bool,
+) -> super::Result<(usize, usize)> {
     use super::{
-        number::{DATA, OPENED},
+        number::{CLOSE, DATA, OPENED},
         wire::{Fields, Put},
     };
-    const PIECE: usize = 32 << 10;
     let (own, theirs) = UnixStream::pair().unwrap();
     let last = Instant::now() + Duration::from_secs(120);
     let client = thread::spawn(move || -> super::Result<()> {
@@ -254,14 +265,17 @@ fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
             line.recv()?;
         }
         for channel in 0..channels {
-            for from in (0..sends).step_by(PIECE) {
+            for from in (0..sends).step_by(piece) {
                 let mut message = vec![DATA];
                 message.number(channel);
-                message.string(&vec![channel as u8; PIECE.min(sends - from)]);
+                message.string(&vec![channel as u8; piece.min(sends - from)]);
                 line.say(&message)?;
-                line.flush()?;
+                if line.out.len() > PIECE {
+                    line.flush()?;
+                }
             }
         }
+        line.flush()?;
         // The rest of what the server says, and its new keys.
         while line.recv()? != [200] {}
         line.say(&[200])?;
@@ -275,6 +289,12 @@ fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
         }
         line.say(&message)?;
     }
+    for channel in 0..if shut { channels } else { 0 } {
+        let mut message = vec![CLOSE];
+        message.number(channel);
+        line.say(&message)?;
+    }
+    let most = line.most();
     line.flush()?;
     for _ in 0..200 {
         line.say(&[201; PIECE])?;
@@ -296,7 +316,7 @@ fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
     }
     client.join().unwrap()?;
     assert_eq!(link.0.rounds, 2);
-    Ok(came)
+    Ok((came, most))
 }
 /// Whatever was allowed fits here, also when both ends wait for new keys. More than that is not.
 #[test]
@@ -310,6 +330,30 @@ fn what_the_windows_allow_comes_while_nothing_goes_out() {
         let error = error.to_string();
         assert_eq!(error, "the server sent more than its windows allow");
     }
+}
+/// The smallest messages take the most room for what they carry.
+#[test]
+fn a_window_full_of_single_bytes_comes_while_nothing_goes_out() {
+    const WINDOW: usize = 2 << 20;
+    let came = flood(1, WINDOW as u32, WINDOW, 1, false).unwrap();
+    assert_eq!(came, (WINDOW, (16 << 20) + 16 * WINDOW));
+}
+/// The other side can leave its end of a closed channel open for as long as it likes. That does not
+/// let it fill the memory here.
+#[test]
+fn channels_that_are_closed_here_hold_nothing() {
+    let came = flood(4000, 2 << 20, 20 << 10, PIECE, true).unwrap();
+    assert_eq!(came, (0, 16 << 20));
+}
+/// However many windows are open, there is an end to what is held.
+#[test]
+fn all_windows_together_have_a_limit() {
+    const WINDOW: usize = 2 << 20;
+    let error = windows(150, WINDOW as u32, WINDOW).unwrap_err();
+    let error = error.to_string();
+    assert_eq!(error, "the server sent more than its windows allow");
+    let (came, most) = flood(4000, WINDOW as u32, 1, 1, false).unwrap();
+    assert_eq!((came, most), (4000, 256 << 20));
 }
 
 /// With a cipher in CBC mode, a wrong length and a wrong MAC look alike from outside: more of the
