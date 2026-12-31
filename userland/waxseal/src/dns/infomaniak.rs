@@ -1,5 +1,5 @@
 //! Records at Infomaniak.
-use super::{above, clean, escape, listed, Api, Credentials, Plugin, Provider};
+use super::{above, clean, escape, listed, number, Api, Credentials, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::{Failure, Run};
 use bu_json::Json;
@@ -29,13 +29,6 @@ pub fn of(api: Api) -> Infomaniak {
     }
 }
 
-/// A number that can come as a text too.
-fn number(json: &Json) -> Option<String> {
-    match json {
-        Json::Number(own) | Json::String(own) if !own.is_empty() => Some(own.clone()),
-        _ => None,
-    }
-}
 impl Infomaniak<'_> {
     /// Ask, and get the data of the answer.
     fn ask(&mut self, method: &str, path: &str, body: Option<&Json>) -> Result<Json, Failure> {

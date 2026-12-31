@@ -2347,7 +2347,7 @@
       "id": "unsupported-option",
       "argv": [
         "install",
-        "--auto-hsts",
+        "--init",
         "--config-dir",
         "etc",
         "--work-dir",

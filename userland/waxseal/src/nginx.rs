@@ -807,6 +807,7 @@ impl Site for Nginx {
         };
         let lines = match extra {
             Extra::Redirect => return self.redirect(names),
+            Extra::Steps => return Err(crate::steps::unknown()),
             Extra::Upgrade => {
                 return Err(
                     "Upgrade-Insecure-Requests is not supported by the nginx plugin.".into(),

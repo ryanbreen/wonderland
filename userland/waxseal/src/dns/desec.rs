@@ -1,15 +1,11 @@
 //! Records at deSEC.
 use super::{change, clean, escape, Api, Credentials, Plugin, Provider};
 use crate::acme::{at, text as field};
-use crate::{stop, Failure, Run};
+use crate::{Failure, Run};
 use bu_json::Json;
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 const BASE: &str = "https://desec.io/api/v1";
-/// The longest wait that the server can ask for, as it takes only so many requests in a
-/// minute.
-const LONGEST: u64 = 120;
 
 pub struct Desec<'r> {
     api: Api<'r>,
@@ -40,17 +36,7 @@ impl Desec<'_> {
         path: &str,
         body: Option<&Json>,
     ) -> Result<Option<Json>, Failure> {
-        let mut tries = 0;
-        let answer = loop {
-            let answer = self.api.send(method, path, body)?;
-            tries += 1;
-            if answer.status != 429 || tries == 5 {
-                break answer;
-            }
-            let wait = answer.header("Retry-After");
-            let wait = wait.and_then(|own| own.trim().parse().ok()).unwrap_or(5);
-            stop::sleep(Duration::from_secs(LONGEST.min(wait)))?;
-        };
+        let answer = self.api.patiently(method, path, body)?;
         match answer.status {
             404 => Ok(None),
             204 => Ok(Some(Json::Null)),

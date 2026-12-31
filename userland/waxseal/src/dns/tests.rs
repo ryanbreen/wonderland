@@ -50,6 +50,9 @@ fn read(stream: &mut impl BufRead) -> Option<String> {
         if name.eq_ignore_ascii_case("Content-Length") {
             length = value.parse().ok()?;
         }
+        if name == "X-Filter" {
+            request += &format!(" {value}");
+        }
     }
     let mut body = vec![0; length];
     stream.read_exact(&mut body).ok()?;
@@ -336,10 +339,412 @@ fn route53_keeps_what_others_put_there() {
     server.join().unwrap();
 }
 
+/// Add a record, delete it by its number, look for one that is not there, and look for one that is
+/// there from another run. Then there is a name that the account does not have.
+fn numbered(steps: Vec<Step>, of: impl for<'r> Fn(Api<'r>) -> Box<dyn Provider + 'r>) -> String {
+    let (base, server) = expect(steps);
+    let talk = talk();
+    let mut own = of(Api::new(&talk, "X", &base).unwrap());
+    all_well(own.add(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    all_well(own.remove(NAME, "old"));
+    all_well(own.remove(NAME, "left"));
+    let why = own.add("_acme-challenge.b.test", "x").unwrap_err().text();
+    server.join().unwrap();
+    why
+}
+#[test]
+fn digitalocean_goes_by_the_number_of_a_record() {
+    const LIST: &str =
+        "GET /domains/zone.test/records?type=TXT&name=_acme-challenge.a.zone.test&per_page=200";
+    const HAS: &str =
+        r#"{"domain_records":[{"id":7,"data":"other"},{"id":8,"data":"left"}],"links":{}}"#;
+    let steps = vec![
+        (
+            "GET /domains/a.zone.test",
+            404,
+            r#"{"id":"not_found","message":"no"}"#,
+        ),
+        (
+            "GET /domains/zone.test",
+            200,
+            r#"{"domain":{"name":"zone.test","ttl":1800}}"#,
+        ),
+        (
+            r#"POST /domains/zone.test/records {"data":"text","name":"_acme-challenge.a","ttl":60,"type":"TXT"}"#,
+            201,
+            r#"{"domain_record":{"id":28448433,"type":"TXT"}}"#,
+        ),
+        ("DELETE /domains/zone.test/records/28448433", 204, ""),
+        (LIST, 200, HAS),
+        (LIST, 200, HAS),
+        ("DELETE /domains/zone.test/records/8", 204, ""),
+        ("GET /domains/b.test", 404, "{}"),
+        (
+            "GET /domains/test",
+            401,
+            r#"{"id":"Unauthorized","message":"Unable to authenticate you"}"#,
+        ),
+    ];
+    let why = numbered(steps, |api| Box::new(digitalocean::of(api)));
+    assert_eq!(
+        why,
+        "X answered with status 401: Unable to authenticate you"
+    );
+}
+#[test]
+fn dnsimple_finds_the_account_of_a_user() {
+    const LIST: &str =
+        "GET /2/zones/zone.test/records?name=_acme-challenge.a&type=TXT&per_page=100";
+    const HAS: &str = r#"{"data":[{"id":8,"content":"\"left\""}]}"#;
+    let steps = vec![
+        (
+            "GET /whoami",
+            200,
+            r#"{"data":{"user":{"id":1},"account":null}}"#,
+        ),
+        ("GET /accounts", 200, r#"{"data":[{"id":1},{"id":2}]}"#),
+        ("GET /1/zones/a.zone.test", 404, "{}"),
+        ("GET /2/zones/a.zone.test", 404, "{}"),
+        ("GET /1/zones/zone.test", 404, "{}"),
+        ("GET /2/zones/zone.test", 200, r#"{"data":{"id":9}}"#),
+        (
+            r#"POST /2/zones/zone.test/records {"content":"text","name":"_acme-challenge.a","ttl":60,"type":"TXT"}"#,
+            201,
+            r#"{"data":{"id":5}}"#,
+        ),
+        ("DELETE /2/zones/zone.test/records/5", 204, ""),
+        (LIST, 200, HAS),
+        (LIST, 200, HAS),
+        ("DELETE /2/zones/zone.test/records/8", 204, ""),
+        ("GET /1/zones/b.test", 404, "{}"),
+        ("GET /2/zones/b.test", 404, "{}"),
+        ("GET /1/zones/test", 404, "{}"),
+        ("GET /2/zones/test", 404, "{}"),
+    ];
+    let why = numbered(steps, |api| Box::new(dnsimple::of(api)));
+    assert_eq!(
+        why,
+        "The account at DNSimple has no domain for b.test, using the names: ['b.test', 'test']."
+    );
+}
+#[test]
+fn dnsmadeeasy_signs_the_time() {
+    // The example of its documentation.
+    let own = dnsmadeeasy::signed("c9b5625f-9834-4ff8-baba-4ed5f32cae55", 1_297_544_344);
+    assert_eq!(own[0].1, "Sat, 12 Feb 2011 20:59:04 GMT");
+    assert_eq!(own[1].1, "b3502e6116a324f3cf4a8ed693d78bcee8d8fe3c");
+    const LIST: &str = "GET /dns/managed/4/records?recordName=_acme-challenge.a&type=TXT";
+    const HAS: &str = r#"{"data":[{"id":8,"value":"\"left\""}],"totalPages":1}"#;
+    let steps = vec![
+        (
+            "GET /dns/managed/",
+            200,
+            r#"{"totalPages":2,"data":[{"name":"x.test","id":3}]}"#,
+        ),
+        (
+            "GET /dns/managed/?page=1",
+            200,
+            r#"{"totalPages":2,"data":[{"name":"zone.test","id":4}]}"#,
+        ),
+        (
+            r#"POST /dns/managed/4/records/ {"gtdLocation":"DEFAULT","name":"_acme-challenge.a","ttl":60,"type":"TXT","value":"text"}"#,
+            201,
+            r#"{"id":5}"#,
+        ),
+        ("DELETE /dns/managed/4/records/5", 200, ""),
+        (LIST, 200, HAS),
+        (LIST, 200, HAS),
+        ("DELETE /dns/managed/4/records/8", 200, ""),
+    ];
+    let why = numbered(steps, |api| Box::new(dnsmadeeasy::of(api)));
+    assert!(why.starts_with("The account at DNS Made Easy has no domain for b.test"));
+}
+#[test]
+fn linode_filters_its_domains() {
+    let list = |page: u32| &*format!("GET /domains/4/records?page_size=500&page={page}").leak();
+    const ONE: &str =
+        r#"{"data":[{"id":7,"type":"A","name":"_acme-challenge.a","target":"left"}],"pages":2}"#;
+    const TWO: &str =
+        r#"{"data":[{"id":8,"type":"TXT","name":"_acme-challenge.a","target":"left"}],"pages":2}"#;
+    let steps = vec![
+        (
+            r#"GET /domains {"domain":"a.zone.test"}"#,
+            200,
+            r#"{"data":[],"pages":1}"#,
+        ),
+        (
+            r#"GET /domains {"domain":"zone.test"}"#,
+            200,
+            r#"{"data":[{"id":4,"domain":"zone.test"}]}"#,
+        ),
+        (
+            r#"POST /domains/4/records {"name":"_acme-challenge.a","target":"text","ttl_sec":300,"type":"TXT"}"#,
+            200,
+            r#"{"id":5}"#,
+        ),
+        ("DELETE /domains/4/records/5", 200, "{}"),
+        (list(1), 200, ONE),
+        (list(2), 200, TWO),
+        (list(1), 200, ONE),
+        (list(2), 200, TWO),
+        ("DELETE /domains/4/records/8", 200, "{}"),
+        (
+            r#"GET /domains {"domain":"b.test"}"#,
+            401,
+            r#"{"errors":[{"reason":"Invalid Token"},{"reason":"Try again","field":"x"}]}"#,
+        ),
+    ];
+    let why = numbered(steps, |api| Box::new(linode::of(api)));
+    assert_eq!(why, "X answered with status 401: Invalid Token; Try again");
+}
+#[test]
+fn luadns_takes_whole_names() {
+    const LIST: &str = "GET /zones/4/records?limit=500&page=1";
+    const HAS: &str = r#"[{"id":7,"name":"zone.test.","type":"TXT","content":"left"},{"id":8,"name":"_acme-challenge.a.zone.test.","type":"TXT","content":"left"}]"#;
+    let steps = vec![
+        ("GET /zones?query=a.zone.test&limit=500&page=1", 200, "[]"),
+        (
+            "GET /zones?query=zone.test&limit=500&page=1",
+            200,
+            r#"[{"id":3,"name":"my-zone.test"},{"id":4,"name":"zone.test"}]"#,
+        ),
+        (
+            r#"POST /zones/4/records {"content":"text","name":"_acme-challenge.a.zone.test.","ttl":300,"type":"TXT"}"#,
+            200,
+            r#"{"id":5}"#,
+        ),
+        ("DELETE /zones/4/records/5", 200, r#"{"id":5}"#),
+        (LIST, 200, HAS),
+        (LIST, 200, HAS),
+        ("DELETE /zones/4/records/8", 404, "{}"),
+        (
+            "GET /zones?query=b.test&limit=500&page=1",
+            403,
+            r#"{"status":"Forbidden","request_id":"1","message":"API key is\nnot valid"}"#,
+        ),
+    ];
+    let why = numbered(steps, |api| Box::new(luadns::of(api)));
+    assert_eq!(why, "X answered with status 403: API key is not valid");
+    assert_eq!(
+        basic("Aladdin", "open sesame").1,
+        "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+    );
+}
+#[test]
+fn ovh_puts_its_changes_into_service() {
+    // "secret+consumer+GET+https://eu.api.ovh.com/1.0/me++1366560945", through sha1sum.
+    let keys = ("secret".to_string(), "consumer".to_string());
+    let own = ovh::signature(
+        &keys,
+        "GET",
+        "https://eu.api.ovh.com/1.0/me",
+        "",
+        1_366_560_945,
+    );
+    assert_eq!(own, "$1$6034a744d2c29709d3bb35232f73e16cc77f7246");
+    const LIST: &str =
+        "GET /domain/zone/zone.test/record?fieldType=TXT&subDomain=_acme-challenge.a";
+    const FRESH: Step = ("POST /domain/zone/zone.test/refresh", 200, "null");
+    let steps = vec![
+        ("GET /auth/time", 200, "1366560945"),
+        (
+            "GET /domain/zone/a.zone.test",
+            404,
+            r#"{"message":"This service does not exist"}"#,
+        ),
+        ("GET /domain/zone/zone.test", 200, r#"{"name":"zone.test"}"#),
+        (
+            r#"POST /domain/zone/zone.test/record {"fieldType":"TXT","subDomain":"_acme-challenge.a","target":"text","ttl":60}"#,
+            200,
+            r#"{"id":5}"#,
+        ),
+        FRESH,
+        ("DELETE /domain/zone/zone.test/record/5", 200, "null"),
+        FRESH,
+        (LIST, 200, "[]"),
+        (LIST, 200, "[7,8]"),
+        (
+            "GET /domain/zone/zone.test/record/7",
+            200,
+            r#"{"id":7,"target":"other"}"#,
+        ),
+        (
+            "GET /domain/zone/zone.test/record/8",
+            200,
+            r#"{"id":8,"target":"\"left\""}"#,
+        ),
+        ("DELETE /domain/zone/zone.test/record/8", 200, "null"),
+        FRESH,
+        (
+            "GET /domain/zone/b.test",
+            403,
+            r#"{"message":"This call has not been granted"}"#,
+        ),
+    ];
+    let why = numbered(steps, |api| Box::new(ovh::of(api, "secret", "consumer")));
+    assert_eq!(
+        why,
+        "X answered with status 403: This call has not been granted"
+    );
+}
+
+/// The three that have all texts of a name together: those of others stay.
+#[test]
+fn gehirn_keeps_what_others_put_there() {
+    const SET: &str = "GET /zones/z/versions/v/records/_acme-challenge.a.zone.test./IN/TXT";
+    let put = |ttl: u32, texts: &str| {
+        &*format!(
+            "PUT /zones/z/versions/v/records/_acme-challenge.a.zone.test./IN/TXT \
+             {{\"enable_alias\":false,\"name\":\"_acme-challenge.a.zone.test.\",\"records\":[{texts}],\
+             \"ttl\":{ttl},\"type\":\"TXT\"}}"
+        )
+        .leak()
+    };
+    const OTHER: &str = r#"{"name":"_acme-challenge.a.zone.test.","type":"TXT","enable_alias":false,"ttl":30,"records":[{"data":"other"}]}"#;
+    const BOTH: &str = r#"{"name":"_acme-challenge.a.zone.test.","type":"TXT","enable_alias":false,"ttl":30,"records":[{"data":"other"},{"data":"text"}]}"#;
+    const OURS: &str = r#"{"name":"_acme-challenge.a.zone.test.","type":"TXT","enable_alias":false,"ttl":60,"records":[{"data":"text"}]}"#;
+    let (base, server) = expect(vec![
+        (
+            "GET /zones",
+            200,
+            r#"[{"id":"y","name":"b.zone.test","current_version_id":"w"},{"id":"z","name":"zone.test","current_version_id":"v"}]"#,
+        ),
+        (SET, 404, "{}"),
+        (put(60, r#"{"data":"text"}"#), 200, "{}"),
+        // Somebody else wrote theirs in the same moment.
+        (SET, 200, OTHER),
+        (put(30, r#"{"data":"other"},{"data":"text"}"#), 200, "{}"),
+        (SET, 200, BOTH),
+        (SET, 200, BOTH),
+        (put(30, r#"{"data":"other"}"#), 200, "{}"),
+        (SET, 200, OTHER),
+        // Where ours is the last one, the name has no text anymore.
+        (SET, 200, OURS),
+        (
+            "DELETE /zones/z/versions/v/records/_acme-challenge.a.zone.test./IN/TXT",
+            204,
+            "",
+        ),
+        (SET, 404, "{}"),
+        (SET, 200, r#"{"enable_alias":true,"alias_to":"b.test."}"#),
+    ]);
+    let talk = talk();
+    let mut own = gehirn::of(Api::new(&talk, "Gehirn", &base).unwrap());
+    all_well(own.add(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    let why = own.add(NAME, "text").unwrap_err().text();
+    assert!(why.contains("alias of another name"), "{why}");
+    let why = own.add("_acme-challenge.b.test", "x").unwrap_err().text();
+    assert!(why.contains("no domain for b.test"), "{why}");
+    server.join().unwrap();
+}
+#[test]
+fn nsone_keeps_what_others_put_there() {
+    const SET: &str = "GET /zones/zone.test/_acme-challenge.a.zone.test/TXT";
+    const NEW: &str = r#"PUT /zones/zone.test/_acme-challenge.a.zone.test/TXT {"answers":[{"answer":["text"]}],"domain":"_acme-challenge.a.zone.test","ttl":60,"type":"TXT","zone":"zone.test"}"#;
+    const OTHER: &str = r#"{"answers":[{"answer":["other"],"id":"1","meta":{"up":true}}]}"#;
+    const BOTH: &str =
+        r#"{"answers":[{"answer":["text"]},{"answer":["other"],"id":"1","meta":{"up":true}}]}"#;
+    let (base, server) = expect(vec![
+        (
+            "GET /zones/a.zone.test",
+            404,
+            r#"{"message":"zone not found"}"#,
+        ),
+        ("GET /zones/zone.test", 200, r#"{"zone":"zone.test"}"#),
+        (SET, 404, r#"{"message":"record not found"}"#),
+        // Somebody else made it in between.
+        (NEW, 400, r#"{"message":"record already exists"}"#),
+        (SET, 200, OTHER),
+        (SET, 200, OTHER),
+        (
+            r#"POST /zones/zone.test/_acme-challenge.a.zone.test/TXT {"answers":[{"answer":["other"],"id":"1","meta":{"up":true}},{"answer":["text"]}]}"#,
+            200,
+            "{}",
+        ),
+        (SET, 200, BOTH),
+        (SET, 200, BOTH),
+        (
+            r#"POST /zones/zone.test/_acme-challenge.a.zone.test/TXT {"answers":[{"answer":["other"],"id":"1","meta":{"up":true}}]}"#,
+            200,
+            "{}",
+        ),
+        (SET, 200, OTHER),
+        (SET, 200, r#"{"answers":[{"answer":["text"]}]}"#),
+        (
+            "DELETE /zones/zone.test/_acme-challenge.a.zone.test/TXT",
+            200,
+            "{}",
+        ),
+        (SET, 404, "{}"),
+        (SET, 404, "{}"),
+        (NEW, 403, r#"{"message":"no permission"}"#),
+        (SET, 404, "{}"),
+    ]);
+    let talk = talk();
+    let mut own = nsone::of(Api::new(&talk, "NS1", &base).unwrap());
+    all_well(own.add(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    let why = own.add(NAME, "text").unwrap_err().text();
+    assert_eq!(why, "NS1 answered with status 403: no permission");
+    server.join().unwrap();
+}
+#[test]
+fn sakuracloud_changes_only_the_zone_that_it_read() {
+    const ITEM: &str = "GET /commonserviceitem/11";
+    let has = |hash: &str, records: &str| {
+        &*format!(
+            "{{\"CommonServiceItem\":{{\"ID\":\"11\",\"SettingsHash\":\"{hash}\",\"Settings\":{{\"DNS\":\
+             {{\"More\":1,\"ResourceRecordSets\":[{records}]}}}}}}}}"
+        )
+        .leak()
+    };
+    let put = |hash: &str, records: &str| {
+        &*format!(
+            "PUT /commonserviceitem/11 {{\"CommonServiceItem\":{{\"Settings\":{{\"DNS\":\
+             {{\"More\":1,\"ResourceRecordSets\":[{records}]}}}}}},\"OriginalSettingsHash\":\"{hash}\"}}"
+        )
+        .leak()
+    };
+    const OURS: &str = r#"{"Name":"_acme-challenge.a","RData":"text","TTL":60,"Type":"TXT"}"#;
+    const OTHER: &str = r#"{"Name":"www","RData":"192.0.2.1","Type":"A"}"#;
+    let both = &*format!("{OTHER},{OURS}").leak();
+    let query = r#"{"Count":100,"Filter":{"Provider.Class":"dns"},"From":0}"#;
+    let (base, server) = expect(vec![
+        (
+            format!("GET /commonserviceitem?{}", escape(query)).leak(),
+            200,
+            r#"{"From":0,"Count":1,"Total":1,"CommonServiceItems":[{"ID":"11","Status":{"Zone":"zone.test"}}]}"#,
+        ),
+        (ITEM, 200, has("h1", "")),
+        (put("h1", OURS), 409, r#"{"error_msg":"changed"}"#),
+        (ITEM, 200, has("h2", OTHER)),
+        (put("h2", both), 200, "{}"),
+        (ITEM, 200, has("h3", both)),
+        (put("h3", OTHER), 200, "{}"),
+        (ITEM, 200, has("h4", OTHER)),
+        (
+            put("h4", both),
+            401,
+            r#"{"error_code":"unauthorized","error_msg":"No."}"#,
+        ),
+    ]);
+    let talk = talk();
+    let mut own = sakuracloud::of(Api::new(&talk, "Sakura Cloud", &base).unwrap());
+    all_well(own.add(NAME, "text"));
+    all_well(own.remove(NAME, "text"));
+    let why = own.add(NAME, "text").unwrap_err().text();
+    assert_eq!(why, "Sakura Cloud answered with status 401: No.");
+    server.join().unwrap();
+}
+
 /// Whatever a provider answers, there is an error or none, and an end.
 #[test]
 fn damaged_answers() {
-    let good = r#"{"success":true,"result":"success","data":[{"id":7,"customer_name":"zone.test"}],"name":"zone.test","managedZones":[{"name":"z"}],"rrsets":[{"rrdatas":["x"]}],"records":["a"],"id":"1","status":"done","errors":[{"code":1}]}"#;
+    let good = r#"{"success":true,"result":"success","data":[{"id":7,"customer_name":"zone.test","name":"zone.test","domain":"zone.test"}],"name":"zone.test","managedZones":[{"name":"z"}],"rrsets":[{"rrdatas":["x"]}],"records":["a",{"data":"text"}],"domain":{"name":"zone.test"},"answers":[{"answer":["text"]}],"totalPages":2,"pages":3,"Total":300,"CommonServiceItems":[{"ID":"5","Status":{"Zone":"zone.test"}}],"CommonServiceItem":{"SettingsHash":"h","Settings":{"DNS":{"ResourceRecordSets":[{"Name":"_acme-challenge.a","Type":"TXT","RData":"text"}]}}},"id":"1","status":"done","errors":[{"code":1}]}"#;
     let mut seed = 7u32;
     let mut random = move || {
         seed ^= seed << 13;
@@ -373,11 +778,20 @@ fn damaged_answers() {
     let talk = talk();
     let api = || Api::new(&talk, "x", &base).unwrap();
     for _ in 0..100 {
-        let all: [Box<dyn Provider + '_>; 4] = [
+        let all: [Box<dyn Provider + '_>; 13] = [
             Box::new(cloudflare::of(api())),
             Box::new(desec::of(api())),
             Box::new(google::of(api(), "p")),
             Box::new(infomaniak::of(api())),
+            Box::new(digitalocean::of(api())),
+            Box::new(dnsimple::of(api())),
+            Box::new(dnsmadeeasy::of(api())),
+            Box::new(gehirn::of(api())),
+            Box::new(linode::of(api())),
+            Box::new(luadns::of(api())),
+            Box::new(nsone::of(api())),
+            Box::new(ovh::of(api(), "s", "c")),
+            Box::new(sakuracloud::of(api())),
         ];
         for mut own in all {
             let _ = own.add(NAME, "text");
