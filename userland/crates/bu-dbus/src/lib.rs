@@ -153,9 +153,7 @@ impl Bus {
         let Some(folder) = folder.map(PathBuf::from) else {
             return Err(Error::Io(io::ErrorKind::NotFound.into()));
         };
-        let mut bus = Self::open(UnixStream::connect(folder.join("bus"))?)?;
-        bus.hello()?;
-        Ok(bus)
+        Self::over(UnixStream::connect(folder.join("bus"))?)
     }
 
     /// A bus at an address, and a name there.
@@ -163,17 +161,20 @@ impl Bus {
         let mut last = io::Error::from(io::ErrorKind::NotFound);
         for socket in sockets(address) {
             match UnixStream::connect_addr(&socket) {
-                Ok(stream) => {
-                    let mut bus = Self::open(stream)?;
-                    bus.hello()?;
-                    return Ok(bus);
-                }
+                Ok(stream) => return Self::over(stream),
                 // A socket that is there says more than one that is not.
                 Err(e) if last.kind() == io::ErrorKind::NotFound => last = e,
                 Err(_) => {}
             }
         }
         Err(last.into())
+    }
+
+    /// A bus at the other end of a stream, and a name there.
+    pub fn over(stream: UnixStream) -> Result<Self> {
+        let mut bus = Self::open(stream)?;
+        bus.hello()?;
+        Ok(bus)
     }
 
     /// One program at the end of a socket, without a bus.
@@ -194,7 +195,9 @@ impl Bus {
         };
         let uid = bu_sys::user_ids().1.to_string();
         let hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
-        let hello = format!("\0AUTH EXTERNAL {hex}\r\n");
+        // The end of the login goes along. The service manager without a bus can overlook a call
+        // that comes right behind it, and there is only one way to log in anyway.
+        let hello = format!("\0AUTH EXTERNAL {hex}\r\nBEGIN\r\n");
         bus.stream.write_all(hello.as_bytes())?;
         let deadline = Instant::now() + bus.timeout;
         let end = loop {
@@ -210,7 +213,6 @@ impl Bus {
         if !line.starts_with(b"OK ") && line != b"OK\r\n" {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
         }
-        bus.stream.write_all(b"BEGIN\r\n")?;
         Ok(bus)
     }
 

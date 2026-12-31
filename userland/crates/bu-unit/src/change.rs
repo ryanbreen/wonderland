@@ -88,7 +88,7 @@ impl Units {
     }
 
     /// The folder in which links are made.
-    fn at(&self, how: How) -> &Path {
+    pub fn at(&self, how: How) -> &Path {
         let wanted = if how.runtime {
             Place::Runtime
         } else {

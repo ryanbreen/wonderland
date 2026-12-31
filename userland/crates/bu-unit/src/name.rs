@@ -139,15 +139,15 @@ pub fn unescape(text: &str) -> Option<Vec<u8>> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Meant {
     pub name: String,
-    /// The word had to be escaped.
-    pub escaped: bool,
+    /// The word as it had to be escaped, still without a type.
+    pub escaped: Option<String>,
 }
 
 /// The name of the unit that a word means, with `kind` where it names no type.
 pub fn meant(word: &str, kind: &str) -> Meant {
     let fine = |name: String| Meant {
         name,
-        escaped: false,
+        escaped: None,
     };
     let typed = |text: &str| {
         text.rsplit_once('.')
@@ -171,6 +171,7 @@ pub fn meant(word: &str, kind: &str) -> Meant {
         }
         escaped = true;
     }
+    let escaped = escaped.then(|| name.clone());
     if !typed(&name) {
         name = name + "." + kind;
     }
