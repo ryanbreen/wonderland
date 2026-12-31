@@ -1,0 +1,69 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "main",
+      "text": "first\n.so part\nlast\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "part",
+      "text": "inside one\ninside two\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "open",
+      "text": "no end of line",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "a b",
+      "text": "a space in the name\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "a\\b",
+      "text": "a backslash in the name\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "directory",
+      "path": "sub",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "sub/part",
+      "text": "another part\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "sub/only",
+      "text": "only here\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "deep",
+      "text": ".so main\n.so sub/part\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "loop",
+      "text": "again\n.so loop\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "codes",
+      "hex": "610d0a62016320e920c3a90a",
+      "mtime": 1700000000
+    }
+  ]
+}

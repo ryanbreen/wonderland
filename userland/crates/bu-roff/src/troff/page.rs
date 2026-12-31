@@ -2,11 +2,11 @@
 //! (groff(7), "Traps" and "Diversions").
 use super::{
     input::{Item, Kind, Text},
-    layout::{width, Partial, Style},
-    tty::{joined, Cell, DOWN, LEFT, RIGHT, UP},
+    layout::{width, Partial, Shape, Style},
+    tty::{Attributes, Sheet},
     Fault, Node, Troff, HORIZONTAL, VERTICAL,
 };
-use std::{collections::BTreeMap, rc::Rc};
+use std::rc::Rc;
 
 /// The page itself, below every diversion.
 #[derive(Debug, Default)]
@@ -24,9 +24,10 @@ pub(crate) struct Top {
     /// Positions as `.wh` was given them, which count from the bottom when
     /// negative, and macro names.
     pub traps: Vec<(i64, String)>,
-    pub cells: Vec<Cell>,
-    /// The arms of the lines that `\D` drew, by row and column.
-    pub lines: BTreeMap<(i64, i64), u8>,
+    /// How far the last trap cut a space short, and what `.ne` needed there.
+    pub truncated: i64,
+    pub needed: i64,
+    pub sheet: Sheet,
 }
 
 #[derive(Debug)]
@@ -42,15 +43,6 @@ pub(crate) struct Diversion {
     pub mark: i64,
     /// `.ns` outside, which holds again at the end.
     pub no_space: bool,
-}
-
-/// The row of a position. One halfway between two rows belongs to the lower one.
-fn row_of(v: i64) -> i64 {
-    (v + VERTICAL / 2).div_euclid(VERTICAL)
-}
-
-fn column_of(h: i64) -> i64 {
-    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0)
 }
 
 /// How many traps may run inside one another.
@@ -75,6 +67,9 @@ impl Troff<'_> {
 
     /// The first trap below the current position.
     pub(crate) fn next_trap(&self) -> Option<(i64, String)> {
+        if self.trapless {
+            return None;
+        }
         self.top
             .traps
             .iter()
@@ -97,17 +92,21 @@ impl Troff<'_> {
 
     /// Run a macro now, in the middle of whatever caused it.
     pub(crate) fn spring(&mut self, name: &str) {
+        if let Some(later) = &mut self.deferred {
+            later.push(name.to_owned());
+            return;
+        }
         if self.nested == NESTED {
             self.say("fatal error: input stack limit exceeded (probable infinite loop)");
             self.fault = Some(Fault::Failed);
             return;
         }
-        let call: Vec<Item> = super::input::text(&format!("{}{name}\n", self.env.control));
+        let call = format!("{}{name}\n", self.env.control);
         let hold = std::mem::take(&mut self.hold);
         let floor = std::mem::replace(&mut self.floor, self.frames.len());
         let tok = self.tok.clone();
         self.nested += 1;
-        self.push(call.into(), Kind::Text, "", None);
+        self.push(call, Kind::Text, "", None);
         self.run();
         self.nested -= 1;
         self.tok = tok;
@@ -122,6 +121,9 @@ impl Troff<'_> {
         }
         self.top.started = true;
         self.top.position = 0;
+        if self.for_driver() {
+            self.begin_output();
+        }
         self.top_of_page();
     }
 
@@ -142,6 +144,9 @@ impl Troff<'_> {
         if self.done {
             self.top.started = false;
             return;
+        }
+        if self.for_driver() {
+            self.begin_output();
         }
         self.top_of_page();
     }
@@ -183,6 +188,7 @@ impl Troff<'_> {
         match self.next_trap().filter(|(at, _)| *at <= target) {
             Some((at, name)) => {
                 self.top.position = at;
+                self.top.truncated = target - at;
                 self.spring(&name);
             }
             None => {
@@ -225,7 +231,8 @@ impl Troff<'_> {
         };
         let (above, below) = (extra(true), extra(false));
         let spacing = self.env.spacing;
-        let below = below + (self.env.line_spacing - 1).max(0) * spacing;
+        let extra = below;
+        let below = below + self.env.after + (self.env.line_spacing - 1).max(0) * spacing;
         if let Some(d) = self.diversions.last_mut() {
             self.top.no_space = false;
             d.width = d.width.max(width(&nodes));
@@ -241,7 +248,13 @@ impl Troff<'_> {
         self.top.position += above + spacing;
         self.top.high = self.top.high.max(self.top.position);
         let (h, v) = (self.top.offset, self.top.position);
-        self.place(&nodes, h, v);
+        if self.settings.approximate {
+            self.approximate_line(&nodes);
+        } else if self.settings.intermediate {
+            self.write_line(&nodes, h, v, above + spacing, extra);
+        } else {
+            self.place(&nodes, h, v);
+        }
         match trap.filter(|(at, _)| *at <= self.top.position) {
             Some((_, name)) => self.spring(&name),
             None if self.top.position >= self.top.length => self.new_page(),
@@ -254,20 +267,24 @@ impl Troff<'_> {
     fn place(&mut self, nodes: &[Node], mut h: i64, mut v: i64) -> (i64, i64) {
         for node in nodes {
             match node {
-                Node::Glyph(g) => self.cell(h, v, g.text.clone(), g.style, false),
+                Node::Glyph(g) => self.cell(h, v, g.text.clone(), g.style),
                 Node::Space {
                     width,
                     style: Some(style),
                     ..
                 } => {
                     for i in 0..width / HORIZONTAL {
-                        self.cell(h + i * HORIZONTAL, v, " ".into(), *style, false);
+                        self.cell(h + i * HORIZONTAL, v, " ".into(), *style);
                     }
                 }
                 Node::Raise(n) => v -= n,
-                Node::Draw(across, down) => {
-                    self.draw_line((h, v), (h + across, v + down));
-                    v += down;
+                Node::Ink(style) => {
+                    let fill = style.fill.filter(|_| self.colors);
+                    self.top.sheet.ink(h, v, fill);
+                }
+                Node::Shape(shape) => {
+                    self.figure(shape, (h, v));
+                    v += shape.down;
                 }
                 Node::Over(parts, width) => {
                     for part in parts {
@@ -289,10 +306,9 @@ impl Troff<'_> {
                     (_, v) = self.place(parts, h, v);
                 }
                 Node::Link(target) => {
-                    // A control character would end the address early.
-                    let target = target.replace(char::is_control, "");
-                    let text = format!("\x1b]8;;{target}\x1b\\");
-                    self.cell(h, v, text.into(), Style::default(), true);
+                    if let Err(why) = self.top.sheet.link(h, v, target) {
+                        self.say(&format!("error: {why}"));
+                    }
                 }
                 _ => (),
             }
@@ -301,77 +317,48 @@ impl Troff<'_> {
         (h, v)
     }
 
-    /// Draw a line across or down, both ends included. A terminal has no others.
-    fn draw_line(&mut self, from: (i64, i64), to: (i64, i64)) {
-        if from.0 != to.0 && from.1 != to.1 {
-            return;
-        }
-        let place = |(h, v): (i64, i64)| (row_of(v), column_of(h));
-        let ((top, left), (bottom, right)) = (
-            place((from.0.min(to.0), from.1.min(to.1))),
-            place((from.0.max(to.0), from.1.max(to.1))),
-        );
-        if top < 1 {
-            self.say("error: output above first line discarded");
-        }
-        // What is above the page does not print. A line is no longer than the text that a
-        // page can hold.
-        let last = top.max(1).saturating_add(super::tty::COLUMNS);
-        for row in top.max(1)..=bottom.min(last) {
-            for column in left..=right.min(super::tty::COLUMNS - 1) {
-                let mut arms = 0;
-                for (there, arm) in [
-                    (row > top, UP),
-                    (row < bottom, DOWN),
-                    (column > left, LEFT),
-                    (column < right, RIGHT),
-                ] {
-                    arms |= if there { arm } else { 0 };
-                }
-                *self.top.lines.entry((row, column)).or_default() |= arms;
-            }
+    fn figure(&mut self, shape: &Shape, at: (i64, i64)) {
+        let look = Attributes {
+            color: shape.style.color.filter(|_| self.colors),
+            fill: shape.style.fill.filter(|_| self.colors),
+            ..Attributes::default()
+        };
+        let sides = shape.numbers.chunks(2);
+        let sides: Vec<_> = sides
+            .map(|n| [n[0], n.get(1).copied().unwrap_or(0)])
+            .collect();
+        let done = match shape.kind {
+            'l' => self
+                .top
+                .sheet
+                .line(at, (at.0 + shape.width, at.1 + shape.down), look),
+            'p' => self.top.sheet.polygon(at, &sides, look),
+            _ => Ok(()),
+        };
+        if let Err(why) = done {
+            self.say(&format!("error: {why}"));
         }
     }
 
-    fn cell(&mut self, h: i64, v: i64, text: Rc<str>, mut style: Style, link: bool) {
+    fn cell(&mut self, h: i64, v: i64, text: Rc<str>, mut style: Style) {
         if !self.colors {
             style.color = None;
             style.fill = None;
         }
-        let row = row_of(v);
-        if row < 1 {
-            self.say("error: output above first line discarded");
-            return;
+        if let Err(why) = self.top.sheet.cell(h, v, &text, style, false) {
+            self.say(&format!("error: {why}"));
         }
-        let column = column_of(h);
-        if column >= super::tty::COLUMNS {
-            self.say("error: character with ridiculous horizontal position discarded");
-            return;
-        }
-        self.top.cells.push(Cell {
-            row,
-            column,
-            text,
-            style,
-            link,
-        });
     }
 
     /// Print the page so far.
     pub(crate) fn flush_page(&mut self) {
-        // Lines come before the text over them.
-        let device = self.settings.device;
-        let mut cells: Vec<Cell> = std::mem::take(&mut self.top.lines)
-            .into_iter()
-            .map(|((row, column), arms)| Cell {
-                row,
-                column,
-                text: joined(arms, device).to_string().into(),
-                style: Style::default(),
-                link: false,
-            })
-            .collect();
-        cells.append(&mut self.top.cells);
+        if self.for_driver() {
+            if !self.done && !self.settings.approximate && !self.settings.truncated {
+                self.finish_output();
+            }
+            return;
+        }
+        let mut sheet = std::mem::take(&mut self.top.sheet);
         let wanted = self.settings.pages.is_empty()
             || self
                 .settings
@@ -379,12 +366,17 @@ impl Troff<'_> {
                 .iter()
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number));
         if wanted {
-            cells.sort_by_key(|c| (c.row, c.column));
-            // A page keeps the text below its end, as when `.pl` made it shorter.
-            let last = cells.last().map_or(0, |c| c.row);
-            let rows = last.max(self.top.length / VERTICAL);
-            let rows = rows.min(i64::from(i32::MAX) / VERTICAL);
-            super::tty::render(&cells, rows, self.settings, &mut self.out);
+            let (length, settings) = (self.top.length, self.settings);
+            let (device, plain) = (settings.device, settings.plain);
+            let reach = &settings.reach;
+            sheet.render(
+                length,
+                device,
+                settings.terminal,
+                plain,
+                reach,
+                &mut self.out,
+            );
         }
     }
 
@@ -392,7 +384,8 @@ impl Troff<'_> {
     pub(crate) fn title(&mut self, left: Vec<Node>, center: Vec<Node>, right: Vec<Node>) {
         let length = self.env.title_length;
         let mut nodes = left;
-        let start = (length - width(&center) + HORIZONTAL) / 2 / HORIZONTAL * HORIZONTAL;
+        let hor = self.dev.hor;
+        let start = (length - width(&center) + hor) / 2 / hor * hor;
         nodes.push(Node::Motion(start - width(&nodes)));
         nodes.extend(center);
         nodes.push(Node::Motion(length - width(&nodes) - width(&right)));
@@ -401,6 +394,8 @@ impl Troff<'_> {
     }
 
     pub(crate) fn define(&mut self, name: &str, value: Vec<Item>) {
+        // Appending to a string copies all of it.
+        self.pay(value.len());
         let value: Text = value.into();
         match self.names.get(name) {
             Some(&super::Name::Object(i)) => self.objects[i] = value,

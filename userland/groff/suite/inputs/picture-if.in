@@ -1,0 +1,5 @@
+Before.
+.PS
+x = 3; if x > 2 then { "large" } else { "small" }
+.PE
+After.

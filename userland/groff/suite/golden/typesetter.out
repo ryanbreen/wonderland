@@ -1,0 +1,1 @@
+troff -Tlatin1 a | grotty

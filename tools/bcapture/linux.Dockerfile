@@ -230,3 +230,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ripgrep fd-find
     && ln -s fdfind /usr/bin/fd \
     && dpkg-query -W -f='${Package}\t${Version}\n' ripgrep fd-find >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# groff, whose package has the drivers for PDF and for pages of the web. groff-base is above.
+RUN apt-get update && apt-get install -y --no-install-recommends groff=1.23.0-9 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' groff >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

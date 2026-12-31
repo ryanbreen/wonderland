@@ -1,0 +1,5 @@
+{prog}: invalid option -- 'q'
+usage: pic [-CnSU] [FILE...]
+usage: pic -t [-cCSUz] [FILE...]
+usage: pic {-v | --version}
+usage: pic --help

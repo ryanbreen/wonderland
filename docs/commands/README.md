@@ -418,7 +418,21 @@ Manual pages, their index, and their search.
 
 ### GNU groff
 
+Documents for paper, terminals, and the web.
+
+- [`eqn`](eqn.md): Set equations for troff, or as MathML
+- [`groff`](groff.md): Format documents for a printer, a terminal, or a browser
+- [`gropdf`](gropdf.md): Turn the output of troff into a PDF
+- [`grops`](grops.md): Turn the output of troff into PostScript
+- [`grotty`](grotty.md): Print the output of troff on a terminal
+- [`neqn`](neqn.md): Set equations for a terminal
 - [`nroff`](nroff.md): Format documents for a terminal
+- [`pic`](pic.md): Draw pictures for troff or TeX
+- [`post-grohtml`](post-grohtml.md): Turn the output of troff into a page of the web
+- [`preconv`](preconv.md): Make documents in any character set ready for troff
+- [`soelim`](soelim.md): Put the files that a document names into it
+- [`tbl`](tbl.md): Lay out tables for troff
+- [`troff`](troff.md): Format documents for the driver of a device
 
 ### GNU Texinfo
 

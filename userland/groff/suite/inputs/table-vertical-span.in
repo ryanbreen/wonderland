@@ -1,0 +1,7 @@
+Before.
+.TS
+l l,^ l.
+both	one
+	two
+.TE
+After.

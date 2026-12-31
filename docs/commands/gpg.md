@@ -43,7 +43,8 @@ gpg -a -b notes-1.0.tar.gz
 Turn the key of a software source into the form that apt(8) wants.
 
 ```sh
-curl -fsSL https://packages.example.org/key.asc | gpg --dearmor -o /etc/apt/keyrings/example.gpg
+curl -fsSL https://packages.example.org/key.asc |
+    gpg --dearmor -o /etc/apt/keyrings/example.gpg
 ```
 
 Get the key of an address from its mail domain, and look at its fingerprint.

@@ -195,6 +195,11 @@ impl Terminal {
                 attrs.c_lflag = self.saved.c_lflag & !(ICANON | ECHO | ECHONL) | ISIG;
                 attrs.c_oflag = (self.saved.c_oflag | OPOST) & !ONLCR;
                 attrs.c_cc[VLNEXT] = u8::MAX;
+                // ^Y and ^T are keys too, which these terminals take for themselves.
+                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+                for key in [cc::VDSUSP, cc::VSTATUS] {
+                    attrs.c_cc[key] = screen::DISABLED;
+                }
             }
             InputMode::Boxes => {
                 // whiptail/suite Linux PTY captures.

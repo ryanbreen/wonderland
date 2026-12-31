@@ -1,0 +1,218 @@
+.TH GROFF 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+groff \- format documents for a printer, a terminal, or a browser
+.SH SYNOPSIS
+\fBgroff\fR [\fB\-abcCeEgGijklNpRsStUVXzZ\fR] [\fIOPTION\fR...] [\fIFILE\fR...]
+.br
+\fBgroff\fR \fB\-T\fR \fIDEVICE\fR \fB\-man\fR [\fIFILE\fR...]
+.SH DESCRIPTION
+Format each FILE, or standard input, which is written in the roff(7) language, and
+write a document for DEVICE. A FILE of \- is standard input. The usual device is ps, for
+PostScript.
+.PP
+groff stands for a row of programs, each of which is a command too. The preprocessors
+come first, when an option asks for them: preconv(1), soelim(1), pic(1), tbl(1), and
+eqn(1), in this order. troff(1) sets the text. The driver of the device then writes the
+document: grops(1), gropdf(1), post\-grohtml(1), or grotty(1). Here all of them run in
+one program, and nothing has to be in PATH.
+.SH "OPTIONS THAT PREPARE THE TEXT"
+.TP
+\fB\-e\fR
+Set the equations between .EQ and .EN, as eqn(1) does.
+.TP
+\fB\-k\fR
+Read UTF-8, or the encoding that a file declares, as preconv(1) does. Without this
+option and the next two, input is ISO-8859-1.
+.TP
+\fB\-D\fR \fIENCODING\fR
+Like \-k, with ENCODING for a file that does not say what it is.
+.TP
+\fB\-K\fR \fIENCODING\fR
+Like \-k, with ENCODING for every file.
+.TP
+\fB\-N\fR
+Let no equation between delimiters go past the end of its line, as \-N of eqn.
+.TP
+\fB\-p\fR
+Draw the pictures between .PS and .PE, as pic(1) does.
+.TP
+\fB\-s\fR
+Read the files that .so names first, as soelim(1) does, so that they are prepared too.
+.TP
+\fB\-t\fR
+Lay out the tables between .TS and .TE, as tbl(1) does.
+.TP
+\fB\-R\fR, \fB\-g\fR, \fB\-G\fR, \fB\-j\fR
+Run refer, grn, grap, or chem on the text. These are programs of their own, which have to be
+in PATH.
+.SH "OPTIONS FOR THE TEXT"
+.TP
+\fB\-a\fR
+Write the text of the pages without their layout.
+.TP
+\fB\-b\fR, \fB\-C\fR
+Accepted for compatibility. A \-C also goes to the preprocessors.
+.TP
+\fB\-c\fR
+Use no colors.
+.TP
+\fB\-d NAME\fR=\fITEXT\fR
+Define a string. Without =, the name is the first letter.
+.TP
+\fB\-E\fR
+Give no messages of the formatter.
+.TP
+\fB\-f\fR \fIFAMILY\fR
+Set the text in this family of fonts. The families are A (Avant Garde), BM (Bookman), C (Courier),
+H (Helvetica), HN (Helvetica Narrow), N (New Century Schoolbook), P (Palatino), and T
+(Times), which is the usual one.
+.TP
+\fB\-I\fR \fIFOLDER\fR
+Look for files that a document names in FOLDER before the current one, unless their
+names begin with a slash. This option can be repeated.
+.TP
+\fB\-i\fR
+Read standard input after the files.
+.TP
+\fB\-m\fR \fIPACKAGE\fR
+Load a package of macros. The packages man, mdoc, and mandoc, which are for manual
+pages, are built in, as are cs, de, den, en, fr, it, ja, sv, and zh, for the rules of a
+language. Any other one is a file PACKAGE.tmac or tmac.PACKAGE in a FOLDER of \-M or of GROFF_TMAC_PATH.
+.TP
+\fB\-M\fR \fIFOLDER\fR
+Look for packages in FOLDER. This option can be repeated.
+.TP
+\fB\-n\fR \fINUMBER\fR
+Number the first page NUMBER.
+.TP
+\fB\-o\fR \fILIST\fR
+Print only these pages, such as 1,4-6,9-.
+.TP
+\fB\-r NAME\fR=\fINUMBER\fR
+Set a register. Without =, the name is the first letter. nroff(1) names those of
+manual pages.
+.TP
+\fB\-S\fR
+Let the document run no commands and write no files. That is the usual way. Of \-S and
+\-U, the last one counts, and those of GROFF_OPTIONS come before those of the command line.
+.TP
+\fB\-U\fR
+Allow a document to run commands and write files. Use it only for a document that you
+trust.
+.TP
+\fB\-w\fR \fIKIND\fR, \fB\-W\fR \fIKIND\fR
+Give warnings of a kind, or none of it. nroff(1) names the kinds.
+.SH "OPTIONS FOR THE OUTPUT"
+.TP
+\fB\-T\fR \fIDEVICE\fR
+Write for this device:
+.RS
+.IP "ps" 8
+PostScript, for printers
+.IP "pdf" 8
+PDF
+.IP "html, xhtml" 8
+a page of the web
+.IP "utf8, latin1, ascii" 8
+text for a terminal
+.RE
+.TP
+\fB\-l\fR
+Send the document to the printer with lpr.
+.TP
+\fB\-L\fR \fIARGUMENT\fR
+Give ARGUMENT to lpr. This option can be repeated.
+.TP
+\fB\-P\fR \fIARGUMENT\fR
+Give ARGUMENT to the driver of the device, as in \-P\-pa4 for paper of the size A4 or
+\-P\-l for wide pages. This option can be repeated.
+.TP
+\fB\-V\fR
+Write the commands that would do the same, and run nothing.
+.TP
+\fB\-X\fR
+Show the document in a window with gxditview, which has to be in PATH.
+.TP
+\fB\-z\fR
+Print only the diagnostics.
+.TP
+\fB\-Z\fR
+Write what the driver would read, which groff_out(5) describes, and run no driver.
+.SH "OTHER OPTIONS"
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.PP
+\fB\-F\fR \fIFOLDER\fR is accepted and has no effect: the measures of the fonts are built in.
+.SH LANGUAGE
+All that nroff(1) says of the language is true here as well. For ps, pdf, and html there
+are more characters, sizes of type, kerning, ligatures, colors, and drawings. The fonts
+are the 35 that PostScript printers have, by their names in groff, such as TR, HB, CW,
+and S, and .fp and .ftr give them others. Such a printer or viewer has the fonts
+itself, so no document holds them.
+.PP
+For pdf there are the macros that gropdf(1) describes, for bookmarks, links, and the
+properties of the document. For html there are those of groff_www(7) that set a link, a
+picture, a line, a list, or the title.
+.SH "EXIT STATUS"
+0 on success, 1 when a file could not be read or formatted, when a picture had a mistake
+and was left out, or after a usage error, and 3 when the device is not known or its driver
+could not go on. Warnings do not change the status.
+.SH ENVIRONMENT
+.TP
+.B GROFF_OPTIONS
+Options to use before those of the command.
+.TP
+.B GROFF_TMAC_PATH
+Folders of packages, separated by colons, after those of \-M.
+.TP
+.B GROFF_TYPESETTER
+The device when there is no \-T.
+.TP
+.B PAPERCONF
+A file that names the paper, instead of /etc/papersize.
+.TP
+.B SOURCE_DATE_EPOCH
+The date for the document, in seconds since 1970, instead of the present. It is told in
+UTC.
+.TP
+.B TZ
+The time zone of the present.
+.SH EXAMPLES
+A manual page as a PDF.
+.EX
+groff \-Tpdf \-man draft.1 >draft.pdf
+.EE
+.PP
+A page of the web, from a text with tables and equations, in UTF-8.
+.EX
+groff \-Thtml \-k \-t \-e notes.roff >notes.html
+.EE
+.PP
+Print on A4.
+.EX
+groff \-l \-P\-pa4 letter.roff
+.EE
+.SH LIMITS
+The packages ms, me, mm, and mom are not here. Their files work when a folder of \-M has
+them.
+.PP
+The devices are those above. There are none for TeX's dvi, for particular printers of
+Canon and HP, or for the X Window System, and no other fonts can be added. A preprocessor for
+bibliographies, refer, is not here either.
+.PP
+A character of East Asia is two columns wide on a terminal, and here the text after it
+begins there. The original counts one column.
+.PP
+Without \-U, a mark that lets a viewer of pdf run a program or open a file is left out
+with a warning.
+.PP
+Line and page breaks come out where the original has them, for the same measures of the
+same fonts. What these requests ask for is left out: .backtrace, .brnl, .brpnl, .cp, .hpf,
+\&.hpfa, .hpfcode, .pev, .pm, .pnr, .ptr, .spreadwarn, .troff, and .warnscale.
+.SH "SEE ALSO"
+eqn(1), gropdf(1), grops(1), grotty(1), man(1), nroff(1), pic(1), post\-grohtml(1),
+preconv(1), soelim(1), tbl(1), troff(1)

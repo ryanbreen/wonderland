@@ -1,0 +1,16 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+x font 5 TR
+f5
+s10000
+V12000
+H72000
+md
+DFd
+t0
+n12000 0
+x trailer
+V792000
+x stop

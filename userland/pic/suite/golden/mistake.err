@@ -1,0 +1,4 @@
+{prog}:<standard input>:3: error: there is no variable 'foo'
+{prog}:<standard input>:3: error: giving up on this picture
+{prog}:<standard input>:8: error: division by zero
+{prog}:<standard input>:8: error: giving up on this picture

@@ -187,8 +187,7 @@ impl Reader<'_> {
         self.last = step.last;
         self.view.point = step.point;
         self.view.top = step.top.min(self.view.rows.len() - 1);
-        let height = self.height();
-        self.view.show_point(height);
+        self.show_cursor();
         typed.text.truncate(step.letters);
         typed.back = step.back;
         typed.failing = step.failing;

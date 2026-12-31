@@ -1,0 +1,13 @@
+usage: soelim [-Crt] [-I FOLDER] [FILE...]
+usage: soelim {-v | --version}
+usage: soelim --help
+
+Write each FILE, or standard input, with the files that its '.so FILE' lines name in the
+place of those lines.
+
+  -C              know .so whatever follows the name of the request
+  -I FOLDER       look for files in FOLDER before the current one; can be repeated
+  -r              do not say in requests which file and line the text comes from
+  -t              say it in comments of TeX instead
+  -v, --version   show the version and exit
+      --help      show this help and exit

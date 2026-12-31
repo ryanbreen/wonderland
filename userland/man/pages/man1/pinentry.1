@@ -93,7 +93,8 @@ SETKEYINFO, SETQUALITYBAR, SETGENPIN, and SETREPEATOK are accepted, and a termin
 Ask for a passphrase in a script. The answer is in the line that begins with D.
 .EX
 terminal=$(tty)
-printf '%s\en' 'SETDESC The disk of the archive' 'SETPROMPT Passphrase:' GETPIN |
+printf '%s\en' 'SETDESC The disk of the archive' \e
+    'SETPROMPT Passphrase:' GETPIN |
     gpg\-connect\-agent \-\-exec pinentry \-\-ttyname "$terminal"
 .EE
 .SH LIMITS

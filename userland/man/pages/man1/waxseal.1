@@ -477,29 +477,26 @@ waxseal \-\-nginx \-d example.com \-d www.example.com
 .PP
 Try it with the test server, and then get a certificate for a site whose files are in /srv/www:
 .PP
-.RS
 .nf
-waxseal certonly \-\-dry\-run \-\-webroot \-w /srv/www \-d example.com \-d www.example.com
-waxseal certonly \-\-webroot \-w /srv/www \-d example.com \-d www.example.com \e
+waxseal certonly \-\-dry\-run \-\-webroot \-w /srv/www \e
+    \-d example.com \-d www.example.com
+waxseal certonly \-\-webroot \-w /srv/www \e
+    \-d example.com \-d www.example.com \e
     \-\-deploy\-hook '/usr/sbin/teapot \-s reload'
 .fi
-.RE
 .PP
 Renew what is due, twice a day, with a line in the crontab(5) of root:
 .PP
-.RS
 .nf
 17 5,17 * * * waxseal renew \-q
 .fi
-.RE
 .PP
 Get one where no web server runs, without a question:
 .PP
-.RS
 .nf
-waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \-d example.com
+waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \e
+    \-d example.com
 .fi
-.RE
 .SH LIMITS
 Of the plug\-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For
 these, \-\-manual\-auth\-hook can run a command of yours. \-\-dns\-route53 cannot take on a role, sign in with SSO, or run a credential_process by itself: put

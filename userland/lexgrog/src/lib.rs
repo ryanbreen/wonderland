@@ -65,7 +65,7 @@ fn read(file: &OsStr, formatted: bool, encoding: Option<&str>) -> Page {
         page::read(Path::new(file))
     } else {
         let path = Path::new(file);
-        match page::resolve(path, &page::hierarchy(path)) {
+        match page::resolve(path, &page::hierarchy(path), &Default::default()) {
             Ok(Ok((_, text))) => Ok(text),
             Ok(Err(name)) => {
                 command::report(

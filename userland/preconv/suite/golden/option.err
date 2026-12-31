@@ -1,0 +1,4 @@
+{prog}: invalid option -- 'q'
+usage: preconv [-dr] [-D ENCODING] [-e ENCODING] [FILE...]
+usage: preconv {-v | --version}
+usage: preconv {-h | --help}

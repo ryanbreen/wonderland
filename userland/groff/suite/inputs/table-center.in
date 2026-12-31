@@ -1,0 +1,8 @@
+Before.
+.TS
+center tab(;);
+l r.
+one;1
+twenty;20
+.TE
+After.

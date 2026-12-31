@@ -1,0 +1,11 @@
+Before.
+.TS
+box tab(;);
+c s s
+l | l | r.
+A Title over All;;
+=
+a;b;1
+c;d;22
+.TE
+After.

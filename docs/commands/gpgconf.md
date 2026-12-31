@@ -23,7 +23,8 @@ gpgconf --launch gpg-agent
 Remember passphrases for an hour, from now on.
 
 ```sh
-echo default-cache-ttl:0:3600 | gpgconf --runtime --change-options gpg-agent
+echo default-cache-ttl:0:3600 |
+    gpgconf --runtime --change-options gpg-agent
 ```
 
 See whether the option files are fine.

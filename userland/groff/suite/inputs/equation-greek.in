@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+alpha + beta GAMMA = delta sup 2 , omega
+.EN
+holds.

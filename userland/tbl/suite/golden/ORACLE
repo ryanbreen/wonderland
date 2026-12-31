@@ -1,0 +1,9 @@
+nothing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl main	groff-base 1.23.0-9; manual: our requests for the formatter are of our own, and put everything in the same place: see groff's cases that start with table
+table	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl table	groff-base 1.23.0-9; manual: our requests for the formatter are of our own, and put everything in the same place: see groff's cases that start with table
+mistake	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl 	groff-base 1.23.0-9; manual: the messages are worded in another way
+not-ended	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl 	groff-base 1.23.0-9; manual: the messages are worded in another way
+old-names	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl -C	groff-base 1.23.0-9; manual: our requests for the formatter are of our own, and put everything in the same place: see groff's cases that start with table
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl main none	groff-base 1.23.0-9; manual: the messages are worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 tbl --version	groff-base 1.23.0-9; manual: the version is our own

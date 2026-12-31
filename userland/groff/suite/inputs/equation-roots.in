@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+sqrt x + sqrt {a + b} = sqrt {a over b}
+.EN
+holds.

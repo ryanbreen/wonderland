@@ -1,0 +1,8 @@
+.sp 1i
+\D'l 1i 0'\D'l 0 .5i'
+.sp
+\D'c .5i'\D'e 1i .5i'\D'a 0 .5i .5i 0'
+.sp
+\D'~ 1i 0 0 .5i -.5i 0'\D'p 1i 0 0 .5i'\D'P .5i 0 0 .25i -.5i 0'
+.br
+\l'2i'\L'-1i'\l'1i\(ru'\b'abc'\o'o/'

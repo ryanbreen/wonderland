@@ -1,0 +1,62 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "one",
+      "text": "First file.\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "two",
+      "text": "Second \\*(xy \\*v \\n(ab.\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "directory",
+      "path": "inc",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "inc/part",
+      "text": "A part.\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "with",
+      "text": ".so part\nThe rest.\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "warn",
+      "text": "\\*[none]\\n[none]\n.nosuch\n.sp x\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "old",
+      "hex": "636166e90a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "new",
+      "text": "café — naïve\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "directory",
+      "path": "lib",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "lib/my.tmac",
+      "text": ".ds xy from the package\n",
+      "mtime": 1700000000
+    }
+  ]
+}

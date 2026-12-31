@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+x sub i + y sup 2 = z sub i sup n
+.EN
+holds.

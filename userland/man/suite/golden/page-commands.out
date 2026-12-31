@@ -1,0 +1,72 @@
+x T utf8
+x res 240 24 40
+x init
+p1
+x font 2 I
+f2
+s10
+V40
+H0
+md
+DFd
+tLAMP
+x font 1 R
+f1
+t(7)
+h384
+tMiscellaneous
+wh24
+tInformation
+wh24
+tManual
+f2
+h384
+tLAMP
+f1
+t(7)
+n40 0
+x font 3 B
+f3
+V120
+H0
+tNAME
+n40 0
+f1
+V160
+H168
+tLAMP
+wh24
+N45
+wh48
+tthe
+wh24
+tword
+wh24
+tin
+wh24
+tcapitals
+n40 0
+f3
+V240
+H0
+tDESCRIPTION
+n40 0
+f1
+V280
+H168
+tThe
+wh24
+tpage
+wh24
+tLAMP(7).
+n40 0
+f2
+V360
+H1704
+tLAMP
+f1
+t(7)
+n40 0
+x trailer
+V360
+x stop

@@ -1,0 +1,70 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "old",
+      "hex": "636166e9206e61ef76650a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "new",
+      "text": "café € 😀 á\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "marked",
+      "hex": "efbbbf636166c3a90a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "wide",
+      "hex": "fffe6300e9000a00",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "polish",
+      "hex": "2e5c22202d2a2d206d6f64653a20783b20636f64696e673a2069736f2d383835392d323b202d2a2d0ab10a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "second",
+      "hex": "275c2220740a2e5c22202d2a2d20636f64696e673a206c6174696e2d31202d2a2d0a636166e90a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "emacs",
+      "hex": "275c222074202d2a2d20636f64696e673a206c6174696e2d312d756e6978202d2a2d0a636166e90a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "third",
+      "hex": "6f6e650a74776f0a2e5c22202d2a2d20636f64696e673a206b6f69382d72202d2a2d0a636166c3a90a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "codes",
+      "hex": "615c655c28636f207f20010a",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "open",
+      "hex": "6e6f20656e64206f66206c696e65",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "empty",
+      "hex": "",
+      "mtime": 1700000000
+    }
+  ]
+}
