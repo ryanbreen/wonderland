@@ -57,6 +57,11 @@ pub const OPTIONS: &[Row] = &[
         Flag,
         "nothing, since no session is renegotiated",
     ),
+    (
+        "no_ticket",
+        Flag,
+        "no tickets, so that a server keeps the sessions itself",
+    ),
     ("allow_no_dhe_kex", Missing, ""),
     ("bugs", Missing, ""),
     ("client_renegotiation", Missing, ""),
@@ -70,7 +75,6 @@ pub const OPTIONS: &[Row] = &[
     ("no_legacy_server_connect", Missing, ""),
     ("no_middlebox", Missing, ""),
     ("no_resumption_on_reneg", Missing, ""),
-    ("no_ticket", Missing, ""),
     ("prefer_no_dhe_kex", Missing, ""),
     ("prioritize_chacha", Missing, ""),
     ("record_padding", Missing, ""),
@@ -370,8 +374,8 @@ pub fn verdict(code: u8) -> &'static str {
     }
 }
 
-/// Signature schemes that only a list of names has: those of DSA (RFC 5246 section 7.4.1.4.1),
-/// and those of ML-DSA by the numbers that servers send for them.
+/// The names that a list has for some signature schemes: those of DSA (RFC 5246 section 7.4.1.4.1),
+/// which nothing here signs with, and those of ML-DSA.
 const OTHERS: [(&str, u16); 7] = [
     ("DSA+SHA224", 0x302),
     ("DSA+SHA256", 0x402),
@@ -388,10 +392,11 @@ pub fn schemes(list: impl Iterator<Item = u16>) -> String {
         if !out.is_empty() {
             out.push(':');
         }
-        let mut all = names::SCHEMES
-            .iter()
-            .chain(&OTHERS)
-            .filter(|row| row.1 == own);
+        if let Some((name, _)) = OTHERS.iter().find(|row| row.1 == own) {
+            out += name;
+            continue;
+        }
+        let mut all = names::SCHEMES.iter().filter(|row| row.1 == own);
         let first = all.next();
         let short = first
             .filter(|row| row.0.contains('+'))
@@ -450,7 +455,7 @@ pub fn exchange(group: u16, field: usize) -> Option<String> {
 pub fn key(info: &[u8]) -> (String, usize) {
     use keys::Public;
     match Public::read(info) {
-        Some(Public::Rsa(n, ..)) => {
+        Some(Public::Rsa(n, ..) | Public::Pss(n, ..)) => {
             let bits = keys::bits(n);
             (format!("RSA, {bits} (bit)"), bits)
         }

@@ -3,7 +3,7 @@
 use super::{
     args::{Any, Args, Asked, Flag, Missing, Rest, Row, SOURCES},
     files::Out,
-    keys,
+    keys, make,
     names::Look,
     trust::{self, Trust},
     Fault, Result,
@@ -35,7 +35,11 @@ const OPTIONS: &[Row] = &[
     ),
     ("nameopt", Any("LIST"), "how names are shown"),
     ("crl_download", Missing, ""),
-    ("vfyopt", Missing, ""),
+    (
+        "vfyopt",
+        Any("NAME:VALUE"),
+        "distid or hexdistid, which changes nothing: certificates name no such identifier",
+    ),
 ];
 
 pub fn main(args: &[OsString]) -> Result<()> {
@@ -48,6 +52,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         }
     };
     let look = trust::look(&own)?;
+    make::named_signer(&own.all("vfyopt")).map_err(|own| Fault { status: 2, ..own })?;
     let [trusted, others, lists] = ["trusted", "untrusted", "CRLfile"].map(|name| own.all(name));
     let trust = Trust::read(&own, &trusted, &others, &lists)?;
     let mut good = true;

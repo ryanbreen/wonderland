@@ -1,0 +1,2 @@
+CMP error: received unsupported PKIStatus 7 for certificate
+CMP error: error parsing pkistatus:PKIStatus: invalid=7; cannot extract certificate from response

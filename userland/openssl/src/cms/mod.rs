@@ -4,7 +4,7 @@ mod ber;
 #[cfg(test)]
 mod damaged;
 mod mime;
-mod sealed;
+pub mod sealed;
 mod show;
 pub mod signed;
 mod store;
@@ -15,13 +15,13 @@ use super::{
     digests::{self, Kind},
     fail, fault,
     files::{self, Out},
-    generate, keys, make,
+    generate, keys, make, pss,
     trust::{self, Trust},
     Fault, Result,
 };
 use bu_cipher::{
     der::{self, sequence, value, Der},
-    pem,
+    ec, pem,
     private::Private,
 };
 use bu_flate::Work;
@@ -715,9 +715,9 @@ impl<'a> Task<'a> {
     /// Those who sign.
     fn hands(&self) -> Result<Vec<Hand>> {
         let digest = match self.own.text("md") {
-            None => digests::SHA256,
+            None => None,
             Some(name) => match digests::chosen(&[name.to_string()]) {
-                Ok(Some(own)) => own,
+                Ok(Some(own)) => Some(own),
                 _ if digests::is(&name) => return Err(digests::chosen(&[name.into()]).unwrap_err()),
                 _ => {
                     let name = format!("Unknown option or message digest: {name}");
@@ -745,15 +745,35 @@ impl<'a> Task<'a> {
                 return end(3, "The private key does not belong to the certificate");
             }
             let options: Vec<_> = own.options.iter().map(|own| own.into()).collect();
-            let how = with(3, make::How::read(Some(digest), &options))?;
-            if how.pss && !matches!(key, Private::Rsa(_)) {
-                return end(3, "parameter error \"rsa_padding_mode:pss\"");
+            let how = with(3, make::How::read(digest, &options))?;
+            let whole = matches!(key, Private::Edwards(..) | Private::Quantum(_));
+            if whole && self.is_older() {
+                return end(3, "signing not supported for this key type");
+            }
+            let digest = match (digest, &key) {
+                (Some(own), _) => own,
+                (None, _) if whole => {
+                    return end(
+                        3,
+                        "A key of this kind has no usual digest: name one with -md",
+                    );
+                }
+                (None, Private::Pss(_, only)) => with(3, pss::digest(*only))?,
+                (None, Private::Curve(ec::Name::Sm2, _)) => digests::SM3,
+                (None, _) => digests::SHA256,
+            };
+            match (&key, how.pss) {
+                (Private::Pss(..) | Private::Curve(ec::Name::Sm2, _), _) if self.is_older() => {
+                    return end(3, "signing not supported for this key type");
+                }
+                (Private::Rsa(_), _) | (Private::Pss(..), _) | (_, None) => {}
+                _ => return end(3, "parameter error \"rsa_padding_mode\""),
             }
             Ok(Hand {
                 certificate,
                 key,
                 digest,
-                pss: how.pss,
+                how,
             })
         };
         pairs.iter().map(hand).collect()
@@ -860,7 +880,7 @@ impl<'a> Task<'a> {
                 .iter()
                 .filter_map(|raw| signed::digest(Der::sequence(raw)?));
             if !names.any(|had| had.name == own.digest.name) {
-                digests.push(signed::identifier(own.digest, manner.older)?);
+                digests.push(signed::told_digest(own.digest, manner.older)?);
             }
             signers.push(with(3, own.sign(kind, hashed, manner))?);
             if !self.own.has("nocerts") {
@@ -945,7 +965,7 @@ impl<'a> Task<'a> {
         if !self.own.has("nocerts") {
             certificates.push(hand.certificate.clone());
         }
-        let digest = signed::identifier(hand.digest, false)?;
+        let digest = signed::told_digest(hand.digest, false)?;
         let (before, behind) = signed::around(
             signed::RECEIPT,
             &[digest],

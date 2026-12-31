@@ -29,7 +29,7 @@ impl Parameters {
     }
     /// Those of one block.
     pub fn block(label: &[u8], raw: &[u8]) -> Option<Self> {
-        if label == b"EC PARAMETERS" {
+        if [&b"EC PARAMETERS"[..], b"SM2 PARAMETERS"].contains(&label) {
             let mut own = Der(raw);
             let name = ec::Name::of(own.oid()?)?;
             return own.end().map(|()| Self::Curve(name));
@@ -41,7 +41,7 @@ impl Parameters {
     pub fn put(&self, out: &mut Out, der: bool) {
         match self {
             Self::Curve(own) => {
-                keys::put(out, der, "EC PARAMETERS", &der::value(6, own.oid()));
+                keys::put(out, der, keys::curve_label(*own), &der::value(6, own.oid()));
             }
             Self::Field(own) => keys::put(out, der, own.kind.label(), &own.der()),
         }
@@ -325,7 +325,7 @@ pub fn unfit(group: &Group) -> &'static str {
     match group.unfit() {
         None => "",
         Some(Flaw::Size) => "\nThe prime has less than 512 bits, or too many",
-        Some(Flaw::Order) => "\nThe order of the parameters is none",
+        Some(Flaw::Order) => "\nThe parameters have no order that fits",
         Some(Flaw::Generator) => "\nThe generator of the parameters does not fit them",
         Some(Flaw::Prime | Flaw::Safe) => "\nThe parameters have no prime",
     }

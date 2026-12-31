@@ -1,5 +1,5 @@
 //! Files, streams, and passwords.
-use super::{fail, fault, Result};
+use super::{fail, fault, Fault, Result};
 use bu_sys::{
     accounts::session::{read_password, Secret},
     handlers::caught,
@@ -20,6 +20,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::OnceLock,
+    time::Duration,
 };
 
 /// The most that is read of a file with keys, certificates, or settings.
@@ -145,6 +146,11 @@ struct Beside {
     /// Whether the new file can take the place of the old one. One with several names, or with an
     /// owner that nobody can give away, is written over instead.
     moves: bool,
+    /// Nothing is ever written over the old file: the new one takes its place, or there is an
+    /// error. Another name of the old file keeps the old content.
+    whole: bool,
+    /// The group of the old file has no rights to the new one, which could not get that group.
+    alone: bool,
 }
 /// A new file beside the target, or among the temporary ones. Nobody can guess its name, and
 /// nobody else can read it, whatever goes into it.
@@ -234,7 +240,7 @@ pub fn behind(path: &Path) -> Option<PathBuf> {
     Some(folder.canonicalize().unwrap_or(folder.into()).join(name))
 }
 impl To {
-    fn open(path: &OsStr) -> io::Result<Self> {
+    fn open(path: &OsStr, whole: bool) -> io::Result<Self> {
         let told = fs::metadata(path);
         let is_file = told.as_ref().map_or(true, Metadata::is_file);
         let target =
@@ -255,14 +261,22 @@ impl To {
         let near = scratch(target.parent().unwrap_or(Path::new("/")));
         let (mut moves, (scratch, file)) = match near {
             Ok(own) => (true, own),
-            Err(e) if old.is_none() => return Err(e),
+            Err(e) if old.is_none() || whole => return Err(e),
             Err(_) => (false, scratch(&std::env::temp_dir())?),
         };
+        let mut alone = false;
         if let Some(old) = &old {
             let now = file.metadata()?;
             let same = (old.uid(), old.gid()) == (now.uid(), now.gid());
-            moves &= old.nlink() < 2;
-            moves = moves && (same || fchown(&file, Some(old.uid()), Some(old.gid())).is_ok());
+            moves &= old.nlink() < 2 || whole;
+            let given = same || moves && fchown(&file, Some(old.uid()), Some(old.gid())).is_ok();
+            if whole {
+                alone = !given
+                    && old.gid() != now.gid()
+                    && fchown(&file, None, Some(old.gid())).is_err();
+            } else {
+                moves &= given;
+            }
         }
         Ok(Self::Beside(Box::new(Beside {
             scratch,
@@ -270,6 +284,8 @@ impl To {
             target,
             old,
             moves,
+            whole,
+            alone,
         })))
     }
     fn write(&mut self, raw: &[u8]) -> io::Result<()> {
@@ -290,7 +306,9 @@ impl To {
             }
             (Self::Beside(own), Self::Beside(other)) => {
                 let old = own.old.clone().map(id);
-                own.target == other.target || old.is_some() && old == other.old.clone().map(id)
+                let over = !own.whole && !other.whole;
+                let same = old.is_some() && old == other.old.clone().map(id);
+                own.target == other.target || over && same
             }
             _ => false,
         }
@@ -302,10 +320,11 @@ impl Beside {
     fn settle(self, private: bool, had: &mut Vec<(u64, u64)>) -> Result<()> {
         let now = fs::metadata(&self.target).ok();
         let again = now.is_some_and(|own| had.contains(&(own.dev(), own.ino())));
-        if again || !self.moves {
+        if !self.whole && (again || !self.moves) {
             return self.over(private, again);
         }
-        let mode = Permissions::from_mode(rights(self.old.as_ref(), private));
+        let mode = rights(self.old.as_ref(), private);
+        let mode = Permissions::from_mode(if self.alone { mode & !0o070 } else { mode });
         let moved = || {
             let own = self.file.metadata()?;
             self.file.set_permissions(mode)?;
@@ -318,7 +337,7 @@ impl Beside {
                 self.scratch.keep().or_else(|e| unwritten(&e))
             }
             // What is mounted on its own can only be written over.
-            Err(_) if self.old.is_some() => self.over(private, false),
+            Err(_) if self.old.is_some() && !self.whole => self.over(private, false),
             Err(e) => unwritten(&e),
         }
     }
@@ -401,10 +420,18 @@ impl Out {
     }
     /// Make a file, or take standard output without a name.
     pub fn open(name: &str, path: Option<&OsStr>) -> Result<Self> {
-        let Some(path) = path.filter(|own| *own != "-") else {
-            return Ok(Self::standard());
-        };
-        To::open(path).map(Self::to).or_else(|e| {
+        match path.filter(|own| *own != "-") {
+            Some(path) => Self::file(name, path, false),
+            None => Ok(Self::standard()),
+        }
+    }
+    /// Make a file that takes the place of an old one as a whole, whatever other names that has.
+    /// It is for a list or a number that has to be there after any end of the command.
+    pub fn whole(path: &Path) -> Result<Self> {
+        Self::file("", path.as_os_str(), true)
+    }
+    fn file(name: &str, path: &OsStr, whole: bool) -> Result<Self> {
+        To::open(path, whole).map(Self::to).or_else(|e| {
             let (path, why) = (path.to_string_lossy(), bu_diag::file_error(&e));
             let name = match name {
                 "" => String::new(),
@@ -517,13 +544,19 @@ pub struct Outs {
 impl Outs {
     /// Open one more, and give its number.
     pub fn open(&mut self, name: &str, path: Option<&OsStr>) -> Result<usize> {
-        let mut own = Out::open(name, path)?;
+        Ok(self.with(Out::open(name, path)?))
+    }
+    /// The same for a file that `Out::whole` makes.
+    pub fn whole(&mut self, path: &Path) -> Result<usize> {
+        Ok(self.with(Out::whole(path)?))
+    }
+    fn with(&mut self, mut own: Out) -> usize {
         if let Some(at) = self.all.iter().position(|had| had.to.is(&own.to)) {
-            return Ok(at);
+            return at;
         }
         own.held = !self.turns.is_empty();
         self.all.push(own);
-        Ok(self.all.len() - 1)
+        self.all.len() - 1
     }
     /// What is opened from here on gets its content only when all before it is on the disk for
     /// good, whatever ends the command or the machine.
@@ -580,6 +613,56 @@ impl std::ops::IndexMut<usize> for Outs {
     fn index_mut(&mut self, at: usize) -> &mut Out {
         &mut self.all[at]
     }
+}
+
+/// The folders of some files, each of which one run at a time has for itself.
+pub struct Turn(#[allow(dead_code)] Vec<File>);
+impl Turn {
+    /// Wait for the other runs that use one of these files, to read them and to write new ones.
+    /// The folders are locked, since the files change, and always in the same order, so that no
+    /// two runs wait for each other. The locks end with this. A folder that is not there has no
+    /// file, which is told soon.
+    pub fn take(who: &str, paths: &[PathBuf]) -> Result<Self> {
+        let mut folders = Vec::new();
+        for path in paths {
+            let target = behind(path);
+            let Some(folder) = target.as_deref().and_then(Path::parent) else {
+                continue;
+            };
+            let opened = File::open(folder).and_then(|own| Ok((own.metadata()?, own)));
+            match opened {
+                Ok((told, own)) => folders.push(((told.dev(), told.ino()), own, folder.to_owned())),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(unlocked(who, folder, &e)),
+            }
+        }
+        folders.sort_by_key(|own| own.0);
+        folders.dedup_by_key(|own| own.0);
+        let mut waited = 0;
+        for (_, own, folder) in &folders {
+            loop {
+                match bu_sys::lock_exclusive(own.as_fd()) {
+                    Ok(()) => break,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
+                        return Err(unlocked(who, folder, &e))
+                    }
+                    Err(_) => {}
+                }
+                waited += 1;
+                if waited == 100 {
+                    let folder = folder.display();
+                    bu_sys::eprintln!("{who}: Waiting for another run that uses {folder}");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        Ok(Self(folders.into_iter().map(|own| own.1).collect()))
+    }
+}
+fn unlocked(who: &str, folder: &Path, e: &io::Error) -> Fault {
+    let why = bu_diag::file_error(e);
+    fault(format!("{who}: Cannot lock {}, {why}", folder.display()))
 }
 
 /// A line from an open descriptor, one byte at a time, since what follows it can be for another
@@ -783,6 +866,57 @@ mod tests {
             assert_eq!(fs::read(&hard).unwrap(), b"one two");
         }
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn a_list_is_never_written_over() {
+        let folder = Folder::new("whole");
+        let (old, hard) = (folder.write("list", "old"), folder.0.join("list.old"));
+        fs::set_permissions(&old, Permissions::from_mode(0o640)).unwrap();
+        fs::hard_link(&old, &hard).unwrap();
+        let one = fs::metadata(&old).unwrap().ino();
+        // Both names are written, and each gets its own content.
+        let mut outs = Outs::default();
+        let kept = outs.whole(&hard).unwrap();
+        let next = outs.whole(&old).unwrap();
+        outs[kept].add("old");
+        outs[next].add("new");
+        let other = folder.0.join("other");
+        fs::hard_link(&old, &other).unwrap();
+        outs.close().unwrap();
+        for (path, text) in [(&old, "new"), (&hard, "old"), (&other, "old")] {
+            assert_eq!(fs::read_to_string(path).unwrap(), text);
+        }
+        let now = fs::metadata(&old).unwrap();
+        assert!(now.ino() != one && now.mode() & 0o777 == 0o640);
+        assert_eq!(fs::metadata(&other).unwrap().ino(), one);
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn folders_that_two_runs_use() {
+        let folder = Folder::new("turn");
+        for name in ["a", "b"] {
+            fs::create_dir(folder.0.join(name)).unwrap();
+        }
+        let paths = |names: [&str; 3]| names.map(|own| folder.0.join(own));
+        let (one, two) = (paths(["a/x", "b/y", "a/z"]), paths(["b/y", "a/x", "c/z"]));
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for own in [&one, &two, &one, &two] {
+                let count = &count;
+                scope.spawn(move || {
+                    for _ in 0..5 {
+                        let turn = Turn::take("test", own).unwrap();
+                        use std::sync::atomic::Ordering::SeqCst;
+                        assert_eq!(count.fetch_add(1, SeqCst), 0);
+                        std::thread::yield_now();
+                        count.fetch_sub(1, SeqCst);
+                        drop(turn);
+                    }
+                });
+            }
+        });
     }
 
     #[test]

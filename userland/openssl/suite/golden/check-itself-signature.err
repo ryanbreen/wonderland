@@ -1,0 +1,3 @@
+CN=ed25519
+error 7 at 0 depth lookup: certificate signature failure
+error bad.pem: verification failed

@@ -1,0 +1,3 @@
+user "ann" revoked. t
+user "nosuch" does not exist, operation ignored. t
+user "cat" revoked. t

@@ -175,6 +175,9 @@ impl Caller {
                 b"this copy does not run as root, so it cannot switch users; use the system's su",
             ]));
         }
+        // From here on the caller has no signals for su: one that stops it could keep a lock that
+        // every login needs, and one that kills it could hide a guess.
+        session::become_root().map_err(|e| self.fail(&[bu_diag::file_error(&e).as_bytes()]))?;
         let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
         let mut umask = self.umask;
         let mut limits = reset(&self.limits);

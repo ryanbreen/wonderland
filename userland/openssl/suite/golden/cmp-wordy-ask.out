@@ -1,0 +1,9 @@
+CMP info: using section(s) 'cmp,ask' of OpenSSL configuration file 'cmp.cnf'
+CMP warning: server will not be able to handle PBM-protected requests since -srv_secret is not given
+CMP warning: -certout option is ignored for commands other than 'ir', 'cr', and 'kur', and 'p10cr'
+CMP warning: -newkey option is ignored for 'p10cr', 'rr', and 'genm' commands
+CMP warning: No specific support for -infotype signKeyPairTypes available
+CMP info: will contact mock server
+CMP info: sending GENM
+CMP info: received GENP
+CMP info: ITAV #1 from genp infoType=id-it-signKeyPairTypes

@@ -16,11 +16,13 @@ use bu_sys::{
 };
 use bu_tls::{
     names, printable,
-    server::{Callers, Failure, Keeps, Server, Site, Sites},
+    server::{Callers, Failure, Keeps, Keys, Server, Sessions, Site, Sites, TicketKey},
     x509::View,
     Version,
 };
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     ffi::OsString,
     fs::File,
     io::{self, ErrorKind, Read, Write},
@@ -115,6 +117,16 @@ const OPTIONS: &[Row] = &[
     ("brief", Flag, "sum each connection up in a few lines"),
     ("quiet", Flag, "show only what clients send"),
     ("crlf", Flag, "send each line with CR and LF at its end"),
+    (
+        "num_tickets",
+        Number,
+        "how many tickets a new client of TLS 1.3 gets, which is 2 without this",
+    ),
+    (
+        "no_cache",
+        Flag,
+        "keep no session here, which counts with -no_ticket",
+    ),
     ("CRL", Missing, ""),
     ("CRLform", Missing, ""),
     ("anti_replay", Missing, ""),
@@ -137,13 +149,11 @@ const OPTIONS: &[Row] = &[
     ("max_early_data", Missing, ""),
     ("no_anti_replay", Missing, ""),
     ("no_ca_names", Missing, ""),
-    ("no_cache", Missing, ""),
     ("no_dhe", Missing, ""),
     ("no_ign_eof", Missing, ""),
     ("no_proxy", Missing, ""),
     ("no_resume_ephemeral", Missing, ""),
     ("nocert", Missing, ""),
-    ("num_tickets", Missing, ""),
     ("proxy", Missing, ""),
     ("psk_hint", Missing, ""),
     ("recv_max_early_data", Missing, ""),
@@ -160,6 +170,35 @@ const OPTIONS: &[Row] = &[
     ("verify_quiet", Missing, ""),
     ("zerocopy_sendfile", Missing, ""),
 ];
+
+/// The most sessions that are kept here.
+const SESSIONS: usize = 1024;
+/// How long clients can go on with a session.
+const LIFE: Duration = Duration::from_secs(7200);
+/// The sessions without tickets, the oldest first.
+#[derive(Default)]
+struct Cache(RefCell<VecDeque<([u8; 32], Vec<u8>)>>);
+impl Sessions for Cache {
+    fn put(&self, name: &[u8; 32], state: &[u8]) {
+        let mut own = self.0.borrow_mut();
+        if own.len() == SESSIONS {
+            own.pop_front();
+        }
+        own.push_back((*name, state.to_vec()));
+    }
+    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let own = self.0.borrow();
+        let own = own.iter().find(|own| own.0 == name);
+        own.map(|own| own.1.clone())
+    }
+}
+/// The key of the tickets, which lives as long as the server.
+struct Key(TicketKey);
+impl Keys for Key {
+    fn keys(&self) -> Vec<TicketKey> {
+        vec![self.0.clone()]
+    }
+}
 
 /// The site for all clients, and one for those that ask for its name.
 struct Both(Rc<Site>, Option<(String, Rc<Site>)>);
@@ -255,6 +294,14 @@ pub fn main(args: &[OsString]) -> Result<()> {
     }
     let look = trust::look(&own)?;
     let mut callers = callers(&own)?.map(Rc::new);
+    let random = bu_cipher::random::<48>().map_err(|_| super::make::no_random())?;
+    let tickets = TicketKey::new(&random).map(|own| Rc::new(Key(own)) as Rc<dyn Keys>);
+    let tickets = tickets.filter(|_| !own.has("no_ticket"));
+    let is_kept = tickets.is_none() && !own.has("no_cache");
+    let cache = is_kept.then(|| Rc::new(Cache::default()) as Rc<dyn Sessions>);
+    let count = own.number("num_tickets").unwrap_or(2);
+    let count = u8::try_from(count)
+        .map_err(|_| fault(format!("s_server: {count} is no number of tickets")))?;
     let mut site = |options: [&str; 3], usual: &str| -> Result<Rc<Site>> {
         let [certificate, key, chain] = options.map(|name| match name {
             "" => None,
@@ -267,6 +314,10 @@ pub fn main(args: &[OsString]) -> Result<()> {
         site.prefers_own = own.has("serverpref");
         site.protocols = tls::protocols(&own)?;
         site.schemes.clone_from(&terms.schemes);
+        site.life = LIFE;
+        site.count = count;
+        site.tickets.clone_from(&tickets);
+        site.sessions.clone_from(&cache);
         if !terms.suites.is_empty() {
             site.suites.clone_from(&terms.suites);
         }
@@ -595,6 +646,9 @@ impl Visit<'_> {
             out.line(printable(own));
         }
         out.line(format!("Protocol: {version}\nCIPHER is {suite}"));
+        if agreed.is_resumed {
+            out.line("Reused session-id");
+        }
     }
     /// Wait until the client sends something, or takes what waits.
     fn wait(&mut self) -> io::Result<()> {

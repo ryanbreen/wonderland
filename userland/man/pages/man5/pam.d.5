@@ -184,7 +184,14 @@ auth  [success=1 default=ignore]  pam_unix.so
 auth  [default=die]  pam_faillock.so authfail
 auth  required  pam_faillock.so authsucc
 .fi
+.PP
+Let sshd(8) ask for a password and then for a code of the user's phone:
+.PP
+.nf
+auth  required  pam_unix.so
+auth  required  pam_google_authenticator.so
+.fi
 .SH LIMITS
 sulogin(8), vlock(1), ftpd(8), chpasswd(8), newusers(8), and gpasswd(1) do not read these files. They check passwords and accounts themselves, as their pages say.
 .SH SEE ALSO
-pam_modules(8), faillock(8), pwquality.conf(5), limits.conf(5), su(1), runuser(1), login(1), sudo(8), sudoers(5), passwd(1), sshd(8), cron(8), atd(8), sulogin(8)
+pam_modules(8), google\-authenticator(1), faillock(8), pwquality.conf(5), limits.conf(5), su(1), runuser(1), login(1), sudo(8), sudoers(5), passwd(1), sshd(8), cron(8), atd(8), sulogin(8)

@@ -61,8 +61,8 @@ late=21200101000000Z
 mv revoked.pem "$here"
 
 # Make keys.pem for the keys_of_every_kind test in src/cert/tests.rs: certificates that
-# sign themselves, each before its key. The last two are RSA keys for PSS alone,
-# one with any hash, and one with SHA-384 only.
+# sign themselves, each before its key. The two before the last one are RSA keys for PSS
+# alone, one with any hash, and one with SHA-384 only.
 own() {
     openssl req -x509 -nodes -days 36500 -subj /CN=own -keyout own.key -out own.pem "$@" 2>>log
     cat own.pem own.key
@@ -76,6 +76,7 @@ own() {
     own -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 -sha256
     own -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha384 \
         -pkeyopt rsa_pss_keygen_mgf1_md:sha384 -pkeyopt rsa_pss_keygen_saltlen:48 -sha384
+    own -newkey ML-DSA-44 -provparam ml-dsa.output_formats=seed-only
 } >keys.pem
 mv keys.pem "$here"
 

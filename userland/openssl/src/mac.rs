@@ -330,6 +330,27 @@ impl Told {
         }
         Ok(())
     }
+    /// Take each of the options of a command.
+    pub fn take_all(&mut self, kind: Kind, own: &Args) -> Result<()> {
+        for (option, value) in &own.given {
+            let value = value.to_string_lossy();
+            let text = match *option {
+                "macopt" => value.into_owned(),
+                "cipher" | "digest" if kind.knows(option) => format!("{option}:{value}"),
+                _ => continue,
+            };
+            self.take(kind, &text).map_err(|why| {
+                // The value can be the key, so the message has only the name.
+                let word = text.split(':').next().unwrap_or_default();
+                fault(match why {
+                    Bad::Name => format!("Parameter unknown '{word}'"),
+                    Bad::Value if word == "digest" => "MAC parameter error".into(),
+                    Bad::Value => format!("Parameter error '{word}'"),
+                })
+            })?;
+        }
+        Ok(())
+    }
     pub fn has_key(&self) -> bool {
         self.key.is_some()
     }
@@ -425,23 +446,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         return fail(format!("Invalid MAC name {name}\n{}", usage.text));
     };
     let mut told = Told::default();
-    for (option, value) in &own.given {
-        let value = value.to_string_lossy();
-        let text = match *option {
-            "macopt" => value.into_owned(),
-            "cipher" | "digest" if kind.knows(option) => format!("{option}:{value}"),
-            _ => continue,
-        };
-        told.take(kind, &text).map_err(|why| {
-            // The value can be the key, so the message has only the name.
-            let word = text.split(':').next().unwrap_or_default();
-            fault(match why {
-                Bad::Name => format!("Parameter unknown '{word}'"),
-                Bad::Value if word == "digest" => "MAC parameter error".into(),
-                Bad::Value => format!("Parameter error '{word}'"),
-            })
-        })?;
-    }
+    told.take_all(kind, &own)?;
     if !told.has_key() {
         return fail("The code needs a key: use -macopt key:TEXT or hexkey:DIGITS");
     }

@@ -36,7 +36,7 @@ pub fn stand_by(
 ) -> io::Result<Outcome> {
     // The caller may signal a process with the caller's real user ID, and so
     // could lift the time limit, or keep the end from the records.
-    bu_sys::process::setuid(0)?;
+    bu_sys::accounts::session::become_root()?;
     let mut watched = SignalSet::default();
     for &sig in RELAYED.iter().chain(&[SIGCHLD]) {
         if let Some(signal) = Signal::from_number(sig) {

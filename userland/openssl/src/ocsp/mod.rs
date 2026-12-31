@@ -255,7 +255,7 @@ impl Session<'_> {
     }
     fn run(&self) -> Result<()> {
         let own = self.own;
-        let place = web::Place::read(own)?;
+        let place = crate::web::Place::read(own)?;
         let questions = self.questions()?;
         let port = own.number("port");
         let request = self.request(&questions)?;
@@ -400,10 +400,7 @@ impl Session<'_> {
         let Some(view) = View::read(&certificate) else {
             return fail(failure);
         };
-        let how = How {
-            digest: None,
-            pss: false,
-        };
+        let how = How { ..How::default() };
         others.insert(0, certificate.clone());
         if own.has("no_certs") {
             others.clear();

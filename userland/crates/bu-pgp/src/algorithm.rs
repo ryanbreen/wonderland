@@ -268,7 +268,7 @@ pub fn holds(
                 signature::Algorithm::Pkcs1(bits),
                 digest,
                 &sig,
-                signature::Salt::Any,
+                signature::Salt::ANY,
             )
         }
         DSA => {

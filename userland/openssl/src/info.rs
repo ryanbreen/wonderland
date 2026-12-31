@@ -303,7 +303,7 @@ pub fn info(args: &[OsString]) -> Result<()> {
 }
 
 /// Names in four columns, and an empty line behind them.
-fn columns(names: &[String]) -> String {
+pub fn columns(names: &[String]) -> String {
     let mut out = String::new();
     for row in names.chunks(4) {
         out.extend(row.iter().map(|own| format!("{own:<18}")));
@@ -311,10 +311,10 @@ fn columns(names: &[String]) -> String {
     }
     out
 }
-fn commands() -> Vec<String> {
+pub fn commands() -> Vec<String> {
     COMMANDS.iter().map(|own| own.0.to_string()).collect()
 }
-fn digest_commands() -> Vec<String> {
+pub fn digest_commands() -> Vec<String> {
     digests::ALL
         .iter()
         .filter(|own| own.name != "md5-sha1")
@@ -325,7 +325,7 @@ fn digest_commands() -> Vec<String> {
         })
         .collect()
 }
-fn cipher_commands() -> Vec<String> {
+pub fn cipher_commands() -> Vec<String> {
     let own = ciphers::all().into_iter();
     own.filter(|own| own.contains('-') || own == "des3" || own == "chacha20")
         .collect()
@@ -362,84 +362,6 @@ pub fn help(args: &[OsString]) -> Result<()> {
     out.line("\nCiphers, which are commands too, as base64 is (enc has their options)");
     out.add(columns(&cipher_commands()));
     out.line("");
-    out.close()
-}
-
-const LIST: &[Row] = &[
-    ("1", Flag, "one name on each line"),
-    ("commands", Flag, "the commands"),
-    ("digest-commands", Flag, "the digests that are commands"),
-    ("cipher-commands", Flag, "the ciphers that are commands"),
-    ("objects", Flag, "the object identifiers that have a name"),
-    ("standard-commands", Flag, "the commands"),
-    ("verbose", Missing, ""),
-    ("select", Missing, ""),
-    ("all-algorithms", Missing, ""),
-    ("digest-algorithms", Missing, ""),
-    ("kdf-algorithms", Missing, ""),
-    ("random-instances", Missing, ""),
-    ("random-generators", Missing, ""),
-    ("mac-algorithms", Missing, ""),
-    ("cipher-algorithms", Missing, ""),
-    ("encoders", Missing, ""),
-    ("decoders", Missing, ""),
-    ("key-managers", Missing, ""),
-    ("skey-managers", Missing, ""),
-    ("key-exchange-algorithms", Missing, ""),
-    ("kem-algorithms", Missing, ""),
-    ("tls-groups", Missing, ""),
-    ("all-tls-groups", Missing, ""),
-    ("tls1_2", Missing, ""),
-    ("tls1_3", Missing, ""),
-    ("signature-algorithms", Missing, ""),
-    ("tls-signature-algorithms", Missing, ""),
-    ("asymcipher-algorithms", Missing, ""),
-    ("public-key-algorithms", Missing, ""),
-    ("public-key-methods", Missing, ""),
-    ("store-loaders", Missing, ""),
-    ("providers", Missing, ""),
-    ("engines", Missing, ""),
-    ("disabled", Missing, ""),
-    ("options", Missing, ""),
-];
-pub fn list(args: &[OsString]) -> Result<()> {
-    let tables = &[LIST, SOURCES];
-    let own = match Args::read("list", tables, Rest::None, 0, args)? {
-        Asked::Run(own) => own,
-        Asked::Help => {
-            return super::help("list [OPTION]...", "List what there is.", tables);
-        }
-    };
-    let mut out = Out::standard();
-    let mut listed = false;
-    for (name, _) in &own.given {
-        let names = match *name {
-            "commands" | "standard-commands" => commands(),
-            "digest-commands" => digest_commands(),
-            "cipher-commands" => cipher_commands(),
-            "objects" => {
-                for (number, short, long) in bu_tls::x509::OBJECTS {
-                    out.line(match short == long {
-                        true => format!("{short} = {number}"),
-                        false => format!("{short} = {long}, {number}"),
-                    });
-                }
-                listed = true;
-                continue;
-            }
-            _ => continue,
-        };
-        listed = true;
-        if own.has("1") {
-            names.iter().for_each(|own| out.line(own));
-        } else {
-            out.add(columns(&names));
-            out.line("");
-        }
-    }
-    if !listed {
-        return Err(own.usage());
-    }
     out.close()
 }
 
