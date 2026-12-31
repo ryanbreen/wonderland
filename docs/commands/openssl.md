@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [811 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [855 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -1527,6 +1527,381 @@ FILE can also be a URI such as `file:/etc/ssl/cert.pem`. The exit status is the 
 
 - **`-noout`**\
   Do not write the things themselves.
+
+### cmp
+
+`openssl cmp [OPTION]...`
+
+Ask an authority for certificates over the Certificate Management Protocol.
+
+Those under Checks of a certificate count too.
+
+The names of commands are those of RFC 9810 and RFC 9483. A request goes out signed with `-cert` and `-key`, or with a code that a password makes, which `-ref` names and `-secret` has. The answer has to be protected too, by the same password or by a server that `-trusted` or `-srvcert` vouches for. A new certificate counts when its key is the one that was asked for, and with `-out_trusted` when those authorities vouch for it. If not, the server learns so, no file has it, and the exit status is 1.
+
+All options but `-config` and `-section` can stand in the settings, without the hyphen and in the section cmp or in those that `-section` names. An empty value there or here takes the option back. Several files have commas between them.
+
+The word pass, env, or file stands ahead of a password, as under Passwords above. A key that the server makes comes signed and locked, and goes into the file of `-newkeyout`, which nobody else can read.
+
+With `-use_mock_srv` the program is its own server, and with `-port` it is one for others over HTTP. Such a server is for trying a client: it gives everybody the certificate of `-rsp_cert` and the key of `-rsp_key`, and makes neither.
+
+What `-reqout` and `-rspout` write can be sent again with `-reqin`, or read again with `-rspin`.
+
+- **`-config FILE`**\
+  Read settings from this file, or from none with an empty word.
+
+- **`-section NAMES`**\
+  The sections of the settings that count, the last one most.
+
+- **`-verbosity NUMBER`**\
+  How much to say, from 0 to 8, where 3 is errors and 6 is usual.
+
+- **`-cmd WORD`**\
+  What to do: ir asks for a first certificate, cr for one more, p10cr for one with the request of `-csr`, kur for a new one in the place of an old one, rr for a revocation, and genm for information.
+
+- **`-infotype NAME`**\
+  The information for genm: caCerts, rootCaCert, certReqTemplate, crlStatusList, or another.
+
+- **`-profile NAME`**\
+  The profile of the certificate.
+
+- **`-geninfo LIST`**\
+  More in the head of requests, such as 1.2.3:int:5,1.2.4:str:text.
+
+- **`-template FILE`**\
+  Write the template for requests that comes to this file.
+
+- **`-keyspec FILE`**\
+  Write what that says about keys to this file.
+
+- **`-newkey FILE`**\
+  The key of the new certificate, which is private or, without a proof, public.
+
+- **`-newkeypass SOURCE`**\
+  Where the password of `-newkey` comes from.
+
+- **`-centralkeygen`**\
+  Let the server make the key.
+
+- **`-newkeyout FILE`**\
+  Write the key that the server made to this file.
+
+- **`-subject NAME`**\
+  The subject of the new certificate, such as "/O=Example/CN=www.example.com".
+
+- **`-days NUMBER`**\
+  How many days the new certificate should be valid from now.
+
+- **`-reqexts SECTION`**\
+  Ask for the extensions of this section of the settings.
+
+- **`-sans LIST`**\
+  Ask for these other names of the subject: hosts, addresses, mail, and URIs.
+
+- **`-san_nodefault`**\
+  Do not take other names from the old certificate.
+
+- **`-policies SECTION`**\
+  Ask for the policies of this section of the settings.
+
+- **`-policy_oids LIST`**\
+  Ask for these policies.
+
+- **`-policy_oids_critical`**\
+  Make the policies of `-policy_oids` critical.
+
+- **`-popo NUMBER`**\
+  How to prove to have the key: `-1` not at all, as the server makes it, 0 by the word of a registration authority, 1 by a signature, 2 by reading what comes back.
+
+- **`-csr FILE`**\
+  Take what a request (PKCS #10) says.
+
+- **`-out_trusted FILES`**\
+  Check the new certificate against these authorities.
+
+- **`-implicit_confirm`**\
+  Ask the server to go without a confirmation.
+
+- **`-disable_confirm`**\
+  Send no confirmation in any case.
+
+- **`-certout FILE`**\
+  Write the new certificate to this file.
+
+- **`-chainout FILE`**\
+  Write the certificates that lead from the new one to its root to this file.
+
+- **`-oldcert FILE`**\
+  The certificate to renew or to revoke.
+
+- **`-issuer NAME`**\
+  The issuer of the certificate to revoke, or the one to ask for a new one.
+
+- **`-serial NUMBER`**\
+  The number of the certificate to revoke.
+
+- **`-revreason NUMBER`**\
+  Why the certificate is revoked, from 0 to 10.
+
+- **`-server URL`**\
+  Where the server is, such as `http://ca.example.com:8080/pkix`.
+
+- **`-proxy URL`**\
+  A proxy on the way to the server.
+
+- **`-no_proxy LIST`**\
+  Hosts that need no proxy.
+
+- **`-recipient NAME`**\
+  The name of the server.
+
+- **`-path PATH`**\
+  The path on the server.
+
+- **`-keep_alive NUMBER`**\
+  Keep the connection open: 0 is no, 1 is if the server does, 2 is always.
+
+- **`-msg_timeout NUMBER`**\
+  How many seconds one answer can take.
+
+- **`-total_timeout NUMBER`**\
+  How many seconds all answers can take.
+
+- **`-trusted FILES`**\
+  Authorities for the signatures of the server.
+
+- **`-untrusted FILES`**\
+  Certificates that may stand between a signer and an authority.
+
+- **`-srvcert FILE`**\
+  The certificate of the server, which counts in any case.
+
+- **`-expect_sender NAME`**\
+  The name that the server has to have.
+
+- **`-ignore_keyusage`**\
+  Do not ask whether a certificate is for signatures.
+
+- **`-unprotected_errors`**\
+  Believe refusals that nothing protects.
+
+- **`-no_cache_extracerts`**\
+  Do not keep the certificates of a message for the next one.
+
+- **`-srvcertout FILE`**\
+  Write the certificate of the server to this file.
+
+- **`-extracertsout FILE`**\
+  Write the certificates that came along to this file.
+
+- **`-cacertsout FILE`**\
+  Write the certificates of authorities that came to this file.
+
+- **`-oldwithold FILE`**\
+  The root to renew with `-infotype` rootCaCert.
+
+- **`-newwithnew FILE`**\
+  Write the new root to this file.
+
+- **`-newwithold FILE`**\
+  Write the new root, signed by the old one, to this file.
+
+- **`-oldwithnew FILE`**\
+  Write the old root, signed by the new one, to this file.
+
+- **`-crlcert FILE`**\
+  A certificate whose list of revoked ones is wanted.
+
+- **`-oldcrl FILE`**\
+  The list of revoked certificates that is there already.
+
+- **`-crlout FILE`**\
+  Write the list of revoked certificates that came to this file.
+
+- **`-ref TEXT`**\
+  The name of the password of `-secret`.
+
+- **`-secret SOURCE`**\
+  Where the password that both sides have comes from.
+
+- **`-cert FILE`**\
+  The certificate to sign with, with others that lead to its root.
+
+- **`-own_trusted FILES`**\
+  Check that certificate against these authorities.
+
+- **`-key FILE`**\
+  The private key of `-cert`.
+
+- **`-keypass SOURCE`**\
+  Where the password of `-key` comes from.
+
+- **`-digest DIGEST`**\
+  Sign with this digest, and not with sha256.
+
+- **`-mac NAME`**\
+  The code with a password: hmac-sha1, or such as hmacWithSHA256.
+
+- **`-extracerts FILES`**\
+  Send these certificates along with each message.
+
+- **`-unprotected_requests`**\
+  Protect no request.
+
+- **`-certform FORMAT`**\
+  Write certificates in PEM or DER.
+
+- **`-crlform FORMAT`**\
+  Write lists of revoked ones in PEM or DER.
+
+- **`-keyform FORMAT`**\
+  The format of private keys.
+
+- **`-otherpass SOURCE`**\
+  Where the password of files with certificates comes from.
+
+- **`-tls_used`**\
+  Speak TLS with the server.
+
+- **`-tls_cert FILE`**\
+  The certificate to show over TLS, with others that lead to its root.
+
+- **`-tls_key FILE`**\
+  The private key of `-tls_cert`.
+
+- **`-tls_keypass SOURCE`**\
+  Where the password of `-tls_key` comes from.
+
+- **`-tls_extra FILES`**\
+  Show the certificates of these files over TLS too.
+
+- **`-tls_trusted FILES`**\
+  Authorities for the certificate of the server over TLS.
+
+- **`-tls_host NAME`**\
+  The name in that certificate, if not that of `-server`.
+
+- **`-batch`**\
+  Do not ask for passwords.
+
+- **`-repeat NUMBER`**\
+  Do all of it this many times.
+
+- **`-reqin FILES`**\
+  Send the requests in these files.
+
+- **`-reqin_new_tid`**\
+  Give the requests of `-reqin` a new identifier of the transaction.
+
+- **`-reqout FILES`**\
+  Write the requests to these files.
+
+- **`-reqout_only FILE`**\
+  Write the first request to this file, and send nothing.
+
+- **`-rspin FILES`**\
+  Take the answers from these files, and not from a server.
+
+- **`-rspout FILES`**\
+  Write the answers to these files.
+
+- **`-use_mock_srv`**\
+  Ask the server in this program, without a network.
+
+- **`-port PORT`**\
+  Be a server that answers at this port.
+
+- **`-max_msgs NUMBER`**\
+  End after this many requests.
+
+- **`-srv_ref TEXT`**\
+  The name of the password of this server.
+
+- **`-srv_secret SOURCE`**\
+  Where the password that this server and its clients have comes from.
+
+- **`-srv_cert FILE`**\
+  The certificate of this server.
+
+- **`-srv_key FILE`**\
+  The private key of `-srv_cert`.
+
+- **`-srv_keypass SOURCE`**\
+  Where the password of `-srv_key` comes from.
+
+- **`-srv_trusted FILES`**\
+  Authorities for the clients of this server.
+
+- **`-srv_untrusted FILES`**\
+  Certificates that may stand between a client and an authority.
+
+- **`-ref_cert FILE`**\
+  The certificate that this server gives, ahead of `-rsp_cert`.
+
+- **`-rsp_cert FILE`**\
+  The certificate that this server gives.
+
+- **`-rsp_key FILE`**\
+  The private key that this server gives.
+
+- **`-rsp_keypass SOURCE`**\
+  Where the password of `-rsp_key` comes from.
+
+- **`-rsp_crl FILE`**\
+  The list of revoked certificates that this server gives.
+
+- **`-rsp_extracerts FILES`**\
+  Certificates to send along with that of `-rsp_cert`.
+
+- **`-rsp_capubs FILES`**\
+  Certificates of authorities that this server gives.
+
+- **`-rsp_newwithnew FILE`**\
+  The new root that this server gives.
+
+- **`-rsp_newwithold FILE`**\
+  The new root, signed by the old one.
+
+- **`-rsp_oldwithnew FILE`**\
+  The old root, signed by the new one.
+
+- **`-poll_count NUMBER`**\
+  How many times a client has to ask again.
+
+- **`-check_after NUMBER`**\
+  How many seconds a client should wait before it asks again.
+
+- **`-grant_implicitconf`**\
+  Go without a confirmation if the client asks for that.
+
+- **`-pkistatus NUMBER`**\
+  The status that this server gives, from 0 to 6.
+
+- **`-failure NUMBER`**\
+  Why this server refuses: the number of one reason, from 0 to 26.
+
+- **`-failurebits NUMBER`**\
+  The reasons of a refusal as a sum of bits.
+
+- **`-statusstring TEXT`**\
+  The reason of a refusal in words.
+
+- **`-send_error`**\
+  Answer all requests with an error.
+
+- **`-send_unprotected`**\
+  Protect no answer.
+
+- **`-send_unprot_err`**\
+  Protect no refusal.
+
+- **`-accept_unprotected`**\
+  Take requests that nothing protects.
+
+- **`-accept_unprot_err`**\
+  Take errors that nothing protects.
+
+- **`-accept_raverified`**\
+  Take the word of a registration authority for a proof.
 
 ### ocsp
 
@@ -3528,7 +3903,7 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 What is not here is refused with a line that says so, and never passed over.
 
 - `list` has no `-encoders`, `-decoders`, `-options`, and `-verbose`.
-- The command cmp is missing.
+- `cmp` shows no certificate in full, whatever `-verbosity` says, and a setting that has no meaning here is refused.
 - Nothing can be loaded, so `engine` shows nothing but its own name, `fipsinstall` only checks the code of a file, and `skeyutl` makes no key.
 - There are no other curves, such as secp256k1. TLS signs nothing with a key for SM2, and no authority with one counts for it. A certificate and a list of revoked ones are signed without an identifier, unless `-sigopt` names one, and a check of such a signature finds it wrong.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3 (which is for SM2 alone), BLAKE2, and the short forms of SHA-512.

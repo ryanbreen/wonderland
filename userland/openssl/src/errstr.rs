@@ -27,6 +27,13 @@ fn reason(library: u64, number: u64) -> Option<&'static str> {
         (u64::from_str_radix(code, 16) == Ok(number)).then_some(text)
     })
 }
+/// The number of an error by the number of its part and its reason.
+pub fn number_of(library: u64, text: &str) -> Option<u64> {
+    let own = part(library).skip(1).filter_map(|own| own.split_once(' '));
+    let mut own = own.filter(|own| own.1 == text);
+    let code = u64::from_str_radix(own.next()?.0, 16).ok()?;
+    Some(library << 23 | code)
+}
 fn meaning(code: u64) -> String {
     // Beside the reason stand marks: for one of every part, and for a grave one.
     let bare = |own: u64| own & !0x7c_0000;

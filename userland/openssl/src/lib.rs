@@ -8,6 +8,7 @@ mod asn1parse;
 mod base64;
 mod ca;
 mod ciphers;
+mod cmp;
 mod cms;
 mod config;
 mod crl;
@@ -51,6 +52,7 @@ mod tls;
 mod trust;
 mod ts;
 mod verify;
+mod web;
 mod x509;
 
 use std::{ffi::OsString, process::ExitCode};
@@ -80,10 +82,11 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 53] = [
+const COMMANDS: [(&str, Run); 54] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
+    ("cmp", cmp::main),
     ("cms", cms::cms),
     ("crl", crl::main),
     ("crl2pkcs7", cms::crl2pkcs7),
@@ -135,8 +138,6 @@ const COMMANDS: [(&str, Run); 53] = [
     ("version", info::version),
     ("x509", x509::main),
 ];
-/// Those of the original that are missing here.
-const MISSING: [&str; 1] = ["cmp"];
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.skip(1).collect();
@@ -175,7 +176,7 @@ fn run(args: &[OsString]) -> Result<()> {
     if name == "base64" || ciphers::is(name) {
         return enc::named(name, rest);
     }
-    if MISSING.contains(&name) || ["zlib", "brotli", "zstd"].contains(&name) {
+    if ["zlib", "brotli", "zstd"].contains(&name) {
         return fail(format!("{name}: This command is not built"));
     }
     let shown = String::from_utf8_lossy(&bu_tls::printable(name.as_bytes())).into_owned();

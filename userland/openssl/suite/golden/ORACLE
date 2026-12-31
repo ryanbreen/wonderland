@@ -809,3 +809,47 @@ sm2-open	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382
 sm2-open-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -decrypt -inkey all.pem -in sealed	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 sm2-derive	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -derive -inkey all.pem -peerkey all.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 sm2-vfyopt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-first	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-more	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-renew	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-older-request	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-revoke	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-chain	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-saved	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-password-codes	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-implicit	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-poll	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-refused	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-refused-bits	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unknown-status	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -pkistatus 7	manual: the reference writes one more line	openssl 3.5.10-1~deb13u1
+cmp-error	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-bare-error	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-bare	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unprotected	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-unprotected-taken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-word-of-another	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-word-taken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-other-sender	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-key-made-there	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-authorities	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-same-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-new-root	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-no-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-wordy	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 6	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-wordy-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -section cmp,key -verbosity 6	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-wordy-ask	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -section cmp,ask -verbosity 6 -infotype signKeyPairTypes	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-command	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd 	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-other-command	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd xy	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-server	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -rspin 	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-url	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -server ftp://x	manual: the reference writes one more line	openssl 3.5.10-1~deb13u1
+cmp-bad-proof	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -popo 5	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-reason	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -cmd rr -revreason 7	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-bad-code	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -mac nope	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-no-section	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,nope	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-from-files	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+cmp-from-few-files	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl cmp -config cmp.cnf -verbosity 3 -section cmp,from -rspin ip.der	manual: the reference writes the same with the name and the line of its source ahead of it	openssl 3.5.10-1~deb13u1
+cmp-old-requests	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1

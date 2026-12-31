@@ -132,7 +132,7 @@ impl<'a> Signer<'a> {
         Some(signer)
     }
     /// Whether the key of this certificate signed the attributes, or the content when there are
-    /// none.
+    /// none. The attributes tell nothing about this content before `is_of` compared them with it.
     pub fn is_made_by(&self, raw: &[u8], digest_of_content: &[u8]) -> bool {
         let read = || {
             let own = View::read(raw)?;

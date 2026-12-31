@@ -211,6 +211,28 @@ impl Args {
             _ => Ok(()),
         }
     }
+    /// Take what a file of settings says about options. What is given already counts more.
+    pub fn settle(&mut self, find: impl Fn(&str) -> Option<String>) -> Result<()> {
+        let mut all = Vec::new();
+        for (option, kind, _) in self.tables.iter().flat_map(|own| own.iter()) {
+            let value = find(option).filter(|own| !own.is_empty());
+            let Some(value) = value.filter(|_| *kind != Title) else {
+                continue;
+            };
+            match (kind, number(&value)) {
+                (Flag, None | Some(0)) | (Missing, Some(0)) => continue,
+                (Flag, Some(_)) => {}
+                (Missing, _) => {
+                    let name = self.name;
+                    return Err(fault(format!("{name}: The option -{option} is not built")));
+                }
+                _ => self.check(option, *kind, &value)?,
+            }
+            all.push((*option, value.into()));
+        }
+        self.given.splice(0..0, all);
+        Ok(())
+    }
     /// What went wrong with the options.
     pub fn wrong(&self, text: &str) -> Fault {
         let name = self.name;

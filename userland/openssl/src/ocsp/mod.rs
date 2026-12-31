@@ -255,7 +255,7 @@ impl Session<'_> {
     }
     fn run(&self) -> Result<()> {
         let own = self.own;
-        let place = web::Place::read(own)?;
+        let place = crate::web::Place::read(own)?;
         let questions = self.questions()?;
         let port = own.number("port");
         let request = self.request(&questions)?;

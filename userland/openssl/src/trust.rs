@@ -237,20 +237,6 @@ impl Trust {
     /// `trusted` are files that count alone, `others` those with certificates that may stand
     /// between, and `lists` those with lists of revoked ones.
     pub fn read(own: &Args, trusted: &Paths, others: &Paths, lists: &Paths) -> Result<Self> {
-        let wrong = |what: &str, value: &str| -> Fault {
-            fault(format!("{}: Invalid {what} {value}", own.name))
-        };
-        let purpose = match own.text("purpose") {
-            None => None,
-            Some(word) => {
-                let found = Purpose::ALL.iter().find(|own| own.1 == word);
-                Some(found.ok_or_else(|| wrong("purpose", &word))?.0)
-            }
-        };
-        let address = match own.text("verify_ip") {
-            None => None,
-            Some(text) => Some(text.parse().map_err(|_| wrong("IP address", &text))?),
-        };
         let mut more = Vec::new();
         for path in others {
             let path = Some(OsStr::new(&path[..]));
@@ -283,10 +269,33 @@ impl Trust {
         if let Some(path) = own.value("CApath").filter(|_| looks) {
             raws.extend(hashed(path.as_ref(), "r"));
         }
+        Self::over(own, all, more, raws)
+    }
+    /// The same over certificates and lists that were read already.
+    pub fn over(
+        own: &Args,
+        trusted: Vec<Vec<u8>>,
+        others: Vec<Vec<u8>>,
+        raws: Vec<Vec<u8>>,
+    ) -> Result<Self> {
+        let wrong = |what: &str, value: &str| -> Fault {
+            fault(format!("{}: Invalid {what} {value}", own.name))
+        };
+        let purpose = match own.text("purpose") {
+            None => None,
+            Some(word) => {
+                let found = Purpose::ALL.iter().find(|own| own.1 == word);
+                Some(found.ok_or_else(|| wrong("purpose", &word))?.0)
+            }
+        };
+        let address = match own.text("verify_ip") {
+            None => None,
+            Some(text) => Some(text.parse().map_err(|_| wrong("IP address", &text))?),
+        };
         let number = |option| own.number(option).and_then(|own| usize::try_from(own).ok());
         Ok(Self {
-            trusted: all,
-            others: more,
+            trusted,
+            others,
             revoked: Revocations::of(raws.clone()),
             raws,
             lists: match own.has("crl_check_all") {
@@ -335,6 +344,31 @@ impl Trust {
             mail: None,
             address: None,
         })
+    }
+    /// The same for a certificate whose name no option is about.
+    pub fn unnamed(mut self) -> Self {
+        (self.hosts, self.mail, self.address) = (Vec::new(), None, None);
+        self
+    }
+    /// The same for one that has to name this host, which can be an address.
+    pub fn host(mut self, name: &str) -> Self {
+        match name.parse() {
+            Ok(own) => self.address = Some(own),
+            Err(_) => self.hosts = vec![name.as_bytes().to_vec()],
+        }
+        self
+    }
+    /// The same with other certificates that may stand between.
+    pub fn with(&self, others: &[Vec<u8>]) -> Self {
+        Self {
+            trusted: self.trusted.clone(),
+            others: others.to_vec(),
+            revoked: Revocations::of(self.raws.clone()),
+            raws: self.raws.clone(),
+            hosts: self.hosts.clone(),
+            mail: self.mail.clone(),
+            ..*self
+        }
     }
     /// Take these lists of revoked certificates too.
     pub fn revoke(&mut self, more: &[&[u8]]) {

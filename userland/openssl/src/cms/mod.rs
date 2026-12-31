@@ -4,7 +4,7 @@ mod ber;
 #[cfg(test)]
 mod damaged;
 mod mime;
-mod sealed;
+pub mod sealed;
 mod show;
 pub mod signed;
 mod store;
