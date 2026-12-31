@@ -1426,20 +1426,30 @@ impl Session {
             Some((c, None)) => return refuse(format!("Bad count - {}", show(c))),
         };
         self.mapped()?;
+        let mut last = None;
+        let mut out = io::BufWriter::new(out);
         for n in (first..first.saturating_add(count)).map(|n| usize::try_from(n).unwrap_or(0)) {
             if n < d.first || n == 0 || n >= d.blocks {
+                out.flush()?;
                 return refuse(format!("Invalid block number {n}"));
             }
             let g = (n - d.first) / d.per;
-            let group = d.group(f, g)?;
-            let used = bit(&d.block_map(f, g, &group)?, (n - d.first) % d.per / d.ratio);
+            let map = match last.take() {
+                Some((of, map)) if of == g => map,
+                _ => {
+                    let group = d.group(f, g)?;
+                    d.block_map(f, g, &group)?
+                }
+            };
+            let used = bit(&map, (n - d.first) % d.per / d.ratio);
+            last = Some((g, map));
             writeln!(
                 out,
                 "Block {n} {} use",
                 if used { "marked in" } else { "not in" }
             )?;
         }
-        Ok(())
+        out.flush()
     }
     /// List the files that were deleted and still say which blocks they had, with how
     /// many of these are free.
