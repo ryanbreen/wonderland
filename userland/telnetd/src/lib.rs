@@ -179,9 +179,10 @@ fn serve(config: Settings) -> io::Result<()> {
     drop(command);
 
     let result = relay(&config, server, stream, &mut master, &mut child, first);
-    // The open slave pins the line until both logout and ownership restoration.
-    // Child::kill is a no-op when try_wait has already observed the exit.
-    let _ = child.kill();
+    // Without a client the line hangs up. That ends the shell and what it runs in the foreground,
+    // and then login closes the session. The open slave pins the line until both logout and
+    // ownership restoration.
+    drop(master);
     let waited = child.wait();
     let ended = Store(Path::new("/")).ended(&Origin::local(line.as_bytes()));
     return_terminal(slave.as_fd()).map_err(io::Error::other)?;

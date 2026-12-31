@@ -2,8 +2,11 @@
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
 sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
-userdel, pwconv, pwunconv, passwd, ftpd, and sshd, with ssh and ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
-SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
+userdel, pwconv, pwunconv, passwd, ftpd, telnetd, and sshd, with ssh and
+ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where
+/.dockerenv exists. The container needs the SYS_TTY_CONFIG, SYS_RESOURCE, and
+SYS_ADMIN capabilities (vhangup, raising a limit, and taking a terminal from
+another session).
 """
 import fcntl
 import os
@@ -205,7 +208,7 @@ def test_login():
     assert b"H=/home/ua S=/bin/sh U=ua P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n" in seen, seen
     # A group of the user's own gets the owner's bits of UMASK 027.
     assert b"\n0007\n/home/ua\n" in seen and GOOD not in seen, seen
-    assert records("/run/utmp") == [(7, line, "ua")] and records("/var/log/wtmp") == [(7, line, "ua")]
+    assert records("/run/utmp") == [(8, line, "")] and records("/var/log/wtmp") == [(7, line, "ua"), (8, line, "")]
     assert os.stat("/var/log/wtmp").st_mode & 0o777 == 0o644
     t = Terminal("/bin/login", "2001").password().expect(b"Last login: ").expect(f" on {line}".encode())
     t.send(b"exit\n").end(0)
@@ -823,6 +826,82 @@ def test_getty():
     quiet = Terminal(BINS / "agetty", "-J", "-t", "1", "@line", attach=False)
     quiet.end(0)
     assert b"\x1b" not in quiet.seen, quiet.seen
+
+
+SQUATTER = """import fcntl, os, termios, time
+os.setsid()
+while True:
+    try:
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        break
+    except OSError:
+        time.sleep(0.001)
+open('/tmp/taken', 'w').close()
+time.sleep(60)
+"""
+
+
+def test_a_left_program_does_not_keep_the_line():
+    """Something of the last user takes the terminal as soon as the session has ended. The next getty gets it all the same,
+    and nobody else has it."""
+    put("/tmp/squatter", SQUATTER)
+    Path("/tmp/taken").unlink(missing_ok=True)
+    t = Terminal(BINS / "agetty", "@line", attach=False)
+    line = t.slave.removeprefix("/dev/")
+    t.expect(b"login: ").send(b"ua\n").password().expect(b"$ ")
+    t.send(b"(trap '' HUP; python3 /tmp/squatter <&1 &); sleep 1; test -e /tmp/taken || echo not yet\n").expect(b"\nnot yet")
+    t.send(b"exit\n")
+    t.child.wait(20)
+    end = time.monotonic() + 10
+    while not Path("/tmp/taken").exists():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    second = subprocess.Popen([BINS / "agetty", line], stdin=subprocess.DEVNULL, start_new_session=True)
+    t.expect(b"login: ").send(b"ua\n").password().expect(b"$ ").send(b"ps -o comm= -t " + line.encode() + b"; echo end\n")
+    assert b"python" not in t.expect(b"\nend").seen[-200:], t.seen
+    t.send(b"exit\n")
+    assert second.wait(20) == 0
+    t.end()
+    subprocess.run(["pkill", "-f", "/tmp/squatter"], check=True)
+
+
+def test_telnetd():
+    """A client that goes ends the shell and its job, and login closes the session."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    for leaves in (False, True):
+        client = socket.create_connection(listener.getsockname())
+        server, _ = listener.accept()
+        daemon = subprocess.Popen([BINS / "telnetd"], stdin=server, stdout=server, stderr=server)
+        server.close()
+        seen = b""
+
+        def expect(text):
+            nonlocal seen
+            client.settimeout(20)
+            while text not in seen:
+                data = client.recv(4096)
+                assert data, seen
+                seen += data
+            seen = seen.partition(text)[2]
+        expect(b"login: ")
+        client.sendall(b"ua\r\n")
+        expect(b"assword: ")
+        client.sendall(GOOD + b"\r\n")
+        expect(b"$ ")
+        client.sendall(b"ps -o pid=,sid=,pgid= -p $$; echo $XDG_RUNTIME_DIR.\r\n")
+        expect(b"$$; echo $XDG_RUNTIME_DIR.")
+        expect(b"/run/user/2001.")
+        client.sendall(b"exec sleep 47\r\n")
+        expect(b"47")
+        time.sleep(0.5)
+        assert Path("/run/user/2001").is_dir() and records("/run/utmp")[-1][0] == 7
+        client.sendall(b"" if leaves else b"\x03")
+        if leaves:
+            client.close()
+        assert daemon.wait(20) == 0
+        client.close()
+        assert not Path("/run/user/2001").exists() and records("/run/utmp")[-1][0] == 8
+        assert subprocess.run(["pgrep", "-f", "sleep 47"]).returncode == 1
 
 
 def test_sulogin():

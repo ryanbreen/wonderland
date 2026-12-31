@@ -178,6 +178,32 @@ def jobs():
     os.close(terminal.end)
 
 
+def ends():
+    """However a login ends, its shell ends, and the modules close the session, once."""
+    put("/t/note", '#!/bin/sh\necho "$PAM_TYPE" >> /t/seen\n', 0o755)
+    rules("auth required pam_permit.so\naccount required pam_permit.so\nsession required pam_exec.so /t/note\n")
+    for how in ("exit", "hang-up", signal.SIGTERM, signal.SIGHUP):
+        put("/t/seen", "")
+        terminal = Terminal([f"{OURS}/login", "-f", "ann"], 0)
+        time.sleep(0.5)
+        terminal.send("stty -echo; echo pid=$$.\n")
+        terminal.wait("pid=", 5)
+        terminal.wait("pid=", 5)
+        shell = int(re.match(r"(\d+)?", terminal.said)[0] or 0)
+        terminal.send("exit\n" if how == "exit" else "sleep 48\n")
+        time.sleep(0.5)
+        if how == "hang-up":
+            os.close(terminal.end)
+        elif how != "exit":
+            os.kill(terminal.pid, how)
+        status = os.waitstatus_to_exitcode(os.waitpid(terminal.pid, 0)[1])
+        time.sleep(0.2)
+        left = run("pgrep -f 'sleep 48'").strip()
+        seen = open("/t/seen").read()
+        is_good = status == 0 and shell and not os.path.exists(f"/proc/{shell}") and not left and seen == "open_session\nclose_session\n"
+        expect(f"a login that ends by {how} closes its session", is_good, f"{status} {shell} {left}\n{seen}{terminal.said}")
+
+
 def codes():
     """What is on the disk, and when, and who waits for whom."""
     put("/w0/users", f"HOTP/E ann + {KEY}\nHOTP/E bob + {KEY}\n", 0o600)
@@ -334,7 +360,7 @@ def main():
         sys.exit(__doc__)
     sys.stdout.reconfigure(line_buffering=True)
     prepare()
-    for part in (callers, jobs, codes, folders):
+    for part in (callers, jobs, ends, codes, folders):
         if not sys.argv[2:] or part.__name__ in sys.argv[2:]:
             part()
     print(f"{len(WRONG)} wrong")

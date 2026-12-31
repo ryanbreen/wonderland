@@ -465,9 +465,7 @@ impl Login<'_> {
         let started = store.started(&self.origin, std::process::id(), name);
         self.warn("login records", started);
         let (group, mode) = self.terminal();
-        if let Err(why) = session::grant_terminal_as(io::stdin().as_fd(), account, group, mode) {
-            return fail(why);
-        }
+        let give = || session::grant_terminal_as(io::stdin().as_fd(), account, group, mode);
         let safe = self.config.value("LOGIN_ENV_SAFELIST").unwrap_or_default();
         let term = if cfg!(target_os = "breenix") {
             "breenix"
@@ -518,7 +516,7 @@ impl Login<'_> {
             .shell
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
         let greet = || self.greet(account, last.as_ref());
-        Start {
+        let status = Start {
             noexec: false,
             open: None,
             shell_scripts: false,
@@ -542,7 +540,12 @@ impl Login<'_> {
             // The modules have done it, if they are to.
             greet: if opened.is_some() { None } else { Some(&greet) },
         }
-        .run(Session::Same)
+        .run(Session::Login(&give));
+        if kept.is_some() {
+            // getty(8) or init(8) does it where login has not stayed.
+            self.warn("login records", store.ended(&self.origin));
+        }
+        status
     }
 
     /// The group and the mode of the session's terminal: TTYGROUP, a name or a

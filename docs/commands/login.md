@@ -31,6 +31,14 @@ While `/etc/nologin` exists, only root can log in. Everyone gets the text of the
 
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 
+### The terminal of a session
+
+Where login waits for the shell, as the next two parts say, the shell leads a session of its own on the terminal, as with Debian's login. The keys that stop or end a job reach what the shell runs, and not login. Until the shell has the terminal, only root can open it.
+
+When the line hangs up, the shell and its jobs get SIGHUP. SIGTERM or SIGHUP for login ends the shell too, after 2 seconds with SIGKILL. In each case login then closes the session, and writes the logout to utmp and wtmp.
+
+If root starts login in a shell, the new shell stays in the session of that one, which goes on afterwards.
+
 ### The folder of a session
 
 On Linux and Breenix the user gets the folder `/run/user/UID` with the first session, which `XDG_RUNTIME_DIR` names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and it is gone after the last session, whether that came from login or from [sshd(8)](sshd.md). It is a file system of its own in memory, with room for a tenth of the memory and a file for each 4096 bytes of that, so no user can fill `/run` for the others. No file in it is a device or has the rights of its owner. For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.

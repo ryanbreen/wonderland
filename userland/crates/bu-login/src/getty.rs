@@ -511,7 +511,8 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     if !bu_sys::isatty(line.as_fd()) {
         return Err(format!("{path}: not a tty").into());
     }
-    check(sys::set_controlling_terminal(line.as_fd()))?;
+    // Something that the last session left can have it.
+    check(sys::take_over_terminal(line.as_fd()))?;
     // This comes before the hangup. A process of the last account loses its open
     // terminal in the hangup, and could open it again while the account owns it.
     return_terminal(line.as_fd(), logs)?;
@@ -524,7 +525,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     check(install(line, 0..=2))?;
     let stdin = std::io::stdin();
     if sys::foreground_group(stdin.as_fd()).is_err() {
-        check(sys::set_controlling_terminal(stdin.as_fd()))?;
+        check(sys::take_over_terminal(stdin.as_fd()))?;
     }
     check(sys::set_foreground_group(stdin.as_fd(), sid))?;
     if check(sys::foreground_group(stdin.as_fd()))? != sid {
