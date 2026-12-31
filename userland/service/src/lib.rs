@@ -3,14 +3,19 @@
 use bu_service::{safe, System};
 use std::{ffi::OsString, path::Path, process::ExitCode};
 
+#[cfg(target_os = "linux")]
+mod scripts;
+
 const NAME: &str = "service";
 const USAGE: &str = "\
-Usage: service NAME COMMAND
+Usage: service NAME COMMAND [WORD]...
        service NAME --full-restart
        service --status-all
-Control a service of Breenix's init, as systemctl(1) does.
+Control a service of Breenix's init or of systemd, as systemctl(1) does, or run a
+script in /etc/init.d.
 
 COMMAND is start, stop, restart, status, reload, force-reload, or try-restart.
+A script may know more, and gets every WORD.
 
       --full-restart  stop the service, and then start it
       --status-all    every service, with + for those that run
@@ -54,14 +59,24 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match &args[..] {
-        ["-h" | "--help", ..] => return diag.help(USAGE, 0),
-        ["--version", ..] => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-        [] => {
-            bu_sys::eprint!("{USAGE}");
-            return ExitCode::FAILURE;
+    for word in &args {
+        match *word {
+            "-h" | "--help" => return diag.help(USAGE, 0),
+            "--version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+            _ => {}
         }
-        _ => {}
+    }
+    if args.is_empty() {
+        bu_sys::eprint!("{USAGE}");
+        return ExitCode::FAILURE;
+    }
+    #[cfg(target_os = "linux")]
+    if !bu_service::here() {
+        return match &args[..] {
+            ["--status-all"] => scripts::all(),
+            [name, words @ ..] => scripts::run(name, words),
+            [] => ExitCode::FAILURE,
+        };
     }
     // Only a script of System V's init would get more words, and there are none here.
     let most = if args[0] == "--status-all" { 1 } else { 2 };

@@ -532,6 +532,16 @@ pub fn main(args: &[OsString]) -> u8 {
     done.unwrap_or_else(|status| status)
 }
 
+/// Whether a unit can take its settings again without a restart. False where nobody can tell.
+pub fn can_reload(unit: &str) -> bool {
+    let Ok(mut manager) = manager::Manager::open(&Options::default()) else {
+        return false;
+    };
+    let unit = bu_unit::meant(unit, "service").name;
+    let can = manager.ask_unit(&unit, "CanReload").ok();
+    can.and_then(|can| can.truth()) == Some(true)
+}
+
 fn run(o: &Options, words: &[String]) -> Did<u8> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let (verb, words) = words

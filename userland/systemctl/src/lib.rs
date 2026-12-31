@@ -17,6 +17,8 @@ mod status;
 mod systemd;
 mod timers;
 
+pub use systemd::can_reload;
+
 const NAME: &str = "systemctl";
 const HELP: &str = "\
 Usage: systemctl [OPTION]... [COMMAND] [NAME]...

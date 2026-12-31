@@ -418,8 +418,9 @@ impl Shown<'_> {
         let load = own.text("LoadState");
         let why = own.items("LoadError").get(1).and_then(Value::text);
         let why = why.unwrap_or_default();
-        let path = match own.text("FragmentPath") {
-            "" => own.text("SourcePath"),
+        // What a generator made a unit from tells more than the unit.
+        let path = match own.text("SourcePath") {
+            "" => own.text("FragmentPath"),
             path => path,
         };
         let value = if load != "loaded" && !why.is_empty() {
