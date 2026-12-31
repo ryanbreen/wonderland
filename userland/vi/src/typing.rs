@@ -4,6 +4,7 @@ use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
 use crate::mouse;
 use crate::scripted::{COMMAND, PLUG, SCRIPT};
+use crate::select::Select;
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
@@ -31,12 +32,7 @@ impl Visual {
         let before = self.look();
         // Measured: what the commands for the start and the end of insert mode change is a part
         // of what is typed.
-        let events = [
-            "InsertEnter",
-            "InsertLeave",
-            "InsertLeavePre",
-            "TextYankPost",
-        ];
+        let events = ["InsertEnter", "InsertLeave", "InsertLeavePre"];
         self.choosing = false;
         let holds =
             events.iter().any(|event| self.editor.awaits(event)) && !self.editor.buffer.hold(true);
@@ -170,13 +166,14 @@ impl Visual {
             () if self.inserting && self.editor.flag("paste") => return None,
             () if self.inserting => b'i',
             () if self.asking.is_some() => b'c',
+            () if self.is_replacing_selection() => b's',
             () if self.anchor.is_some() => b'x',
             () if self.is_operating() => b'o',
             () => b'n',
         })
     }
 
-    fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
+    pub(crate) fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
         let mut bytes = Vec::new();
         encode(&key, &mut bytes);
         if matches!(key, Key::Paste(_)) || bytes.is_empty() {
@@ -260,9 +257,10 @@ impl Visual {
             self.watch_mode(out);
             return self.fire("InsertLeave", out);
         }
+        self.editor.completed(None);
         self.editor.insert_kind = match self.mode_name() {
-            "Rv" => "v",
-            "R" => "r",
+            mode if mode.starts_with("Rv") => "v",
+            mode if mode.starts_with('R') => "r",
             _ => "i",
         };
         if !self.editor.awaits("InsertEnter") {
@@ -292,7 +290,10 @@ impl Visual {
         for key in &self.waiting {
             encode(key, &mut bytes);
         }
-        let (longer, found) = match self.map_mode() {
+        // Vim's reference manual, ins-completion: a key that goes on with a completion is not
+        // mapped.
+        let own = self.inserting && self.is_for_completion(&self.waiting[0]);
+        let (longer, found) = match self.map_mode().filter(|_| !own) {
             Some(mode) => self.editor.mapping(mode, &bytes),
             None => (false, None),
         };
@@ -318,12 +319,27 @@ impl Visual {
             let skip = mapping.keys.starts_with(&bytes[..taken]);
             let silent = self.silent;
             self.silent |= mapping.silent;
+            let as_visual = self.is_replacing_selection()
+                && self.editor.maps_together(b'x', &bytes[..taken], &mapping);
+            let once = self.select == Select::Once(self.expansion);
+            let before = (self.selected_in(), self.reselects);
+            if as_visual {
+                (self.select, self.reselects) = (Select::No, true);
+            }
             let keys = self.keys_of(&mapping, out);
             // A key that the expression itself typed is mapped where it can be.
             let skip = skip && !mapping.expression;
             self.local = mapping.local;
             self.expand(&keys, 1, mapping.again || mapping.local, skip, out);
             self.silent = silent;
+            if as_visual {
+                self.select_after_mapping(before.0);
+                self.reselects = before.1;
+            }
+            if once && self.select == Select::Once(self.expansion) {
+                self.naming = false;
+            }
+            self.settle_selecting();
             if !self.failed {
                 self.feed_all(rest.into_iter(), asked, out);
             }

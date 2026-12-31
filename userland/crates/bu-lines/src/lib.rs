@@ -95,7 +95,7 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape, Text};
 pub use buffers::{Jump, Trail};
 pub use builtin::{Nest, Shape};
-pub use calls::{Offer, Start};
+pub use calls::{Completing, Offer, Start};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
@@ -461,6 +461,10 @@ pub struct Editor {
     timers: timers::Timers,
     /// Whether a menu of completion is there.
     pub menu: bool,
+    /// What functions are told of the completion that goes on, and the matches that complete()
+    /// offers from a column on.
+    pub completing: Option<Completing>,
+    pub offered: Option<(usize, Vec<Offer>)>,
     /// Whether the command line shows what it can be completed with.
     pub wild: bool,
     /// The register that keys are recorded into, and the one whose keys run.

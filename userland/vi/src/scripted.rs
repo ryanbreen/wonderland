@@ -1,5 +1,7 @@
 //! What scripts want of the screen: where its windows are, the keys and the command of a
 //! mapping, the lines that expressions make, and what the user says to them.
+use crate::complete::Prefix;
+use crate::select::Select;
 use crate::{
     edit::{Result, Visual, EXPRESSION},
     layout::Place,
@@ -27,12 +29,31 @@ impl Visual {
     pub(crate) fn mode_name(&self) -> &'static str {
         match (self.asking, self.inserting, self.anchor) {
             (Some(_), ..) => "c",
-            (_, true, _) if self.insertion.over_cells() => "Rv",
-            (_, true, _) if self.insertion.replacing() => "R",
-            (_, true, _) => "i",
-            (_, _, Some((_, Shape::Lines))) => "V",
-            (_, _, Some((_, Shape::Block))) => "\x16",
-            (_, _, Some(_)) => "v",
+            (_, true, _) => {
+                let names = match () {
+                    () if self.insertion.over_cells() => ["Rv", "Rvx", "Rvc"],
+                    () if self.insertion.replacing() => ["R", "Rx", "Rc"],
+                    () => ["i", "ix", "ic"],
+                };
+                let kind = match &self.insertion {
+                    insertion if insertion.prefix == Some(Prefix::Any) => 1,
+                    insertion if insertion.prefix.is_some() => 0,
+                    insertion => usize::from(insertion.completion.is_some()) * 2,
+                };
+                names[kind]
+            }
+            (_, _, Some((_, shape))) => {
+                let names = match shape {
+                    Shape::Lines => ["V", "S", "Vs"],
+                    Shape::Block => ["\x16", "\x13", "\x16s"],
+                    _ => ["v", "s", "vs"],
+                };
+                names[match self.select {
+                    Select::No => 0,
+                    Select::Yes => 1,
+                    Select::Once(_) => 2,
+                }]
+            }
             _ if self.is_operating() => "no",
             // Ctrl-O runs one command from there.
             _ if self.insertion.once.is_some() => match () {
@@ -57,7 +78,7 @@ impl Visual {
             Some(Shape::Block) => "\x16",
             Some(_) => "v",
         };
-        self.editor.menu = self.insertion.completion.is_some();
+        self.inform_completion();
         self.editor.wild = self.prompt.listing.is_some();
         self.editor.macros[0] = self.recording.as_ref().map(|(name, _)| *name);
         self.editor.typing = self.asking.map(|kind| {
@@ -183,6 +204,7 @@ impl Visual {
             return Ok(());
         }
         self.take_prompt();
+        self.take_offers();
         if self.asking.is_some() {
             let mark = |b| if b == b'\n' { b'\r' } else { b };
             self.prompt
@@ -190,6 +212,9 @@ impl Visual {
             return Ok(());
         }
         if self.inserting {
+            if !text.is_empty() {
+                self.stop_completing();
+            }
             return self.type_text(&text);
         }
         let shape = match text.strip_suffix(b"\n") {

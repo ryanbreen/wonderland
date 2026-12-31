@@ -237,6 +237,26 @@ impl Editor {
         };
         self.run_with(&coming, out)
     }
+    /// Something about the text that is edited, with a value of v:event.
+    pub(crate) fn run_of_text(
+        &mut self,
+        event: &'static str,
+        values: Vec<(&'static str, Value)>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if !self.awaits(event) {
+            return Ok(());
+        }
+        self.run_coming(out)?;
+        let coming = Coming {
+            event,
+            file: self.name.clone(),
+            about: None,
+            number: self.number,
+            values,
+        };
+        self.run_with(&coming, out)
+    }
     /// The mode is another one: ModeChanged.
     pub fn run_mode(&mut self, old: &str, new: &str, out: &mut dyn Write) -> Result<()> {
         let what = facts([

@@ -1013,7 +1013,7 @@ impl Visual {
 
     /// Run the commands for an event in the middle of a key, whose words come with the next
     /// screen.
-    fn fire_unseen(&mut self, event: &str) {
+    pub(crate) fn fire_unseen(&mut self, event: &str) {
         if self.editor.awaits(event) {
             let mut said = Vec::new();
             self.fire(event, &mut said);

@@ -87,9 +87,9 @@ impl Shape {
     /// Send what an option has for the mode, and keep what goes back to the usual shape.
     pub fn set(&mut self, editor: &bu_lines::Editor) -> io::Result<()> {
         let name = match editor.mode {
-            "i" => "t_SI",
-            "R" if editor.value("t_SR").is_empty() => "t_SI",
-            "R" => "t_SR",
+            mode if mode.starts_with('i') => "t_SI",
+            "R" | "Rx" | "Rc" if editor.value("t_SR").is_empty() => "t_SI",
+            "R" | "Rx" | "Rc" => "t_SR",
             _ => "t_EI",
         };
         let (inside, text) = (name != "t_EI", editor.value(name));

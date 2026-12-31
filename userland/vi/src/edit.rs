@@ -5,6 +5,7 @@ use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
+use crate::select::{Select, REPLACED};
 
 use crate::mouse::{Event, Mouse};
 use crate::operate::{Replaced, Selection, Size};
@@ -98,6 +99,8 @@ pub(crate) const NO_CHARACTER: &str = "This key has no character";
 #[derive(Clone, Default)]
 struct Change {
     keys: Vec<Key>,
+    /// Whether they were typed over a selection.
+    over: bool,
     /// The size of the selection that the keys changed.
     size: Option<Size>,
 }
@@ -200,6 +203,8 @@ pub struct Visual {
     pub(crate) starting: bool,
     /// The rows of the text that the screen showed last.
     pub(crate) drawn: Vec<Vec<u8>>,
+    /// The rows below it, with the messages.
+    pub(crate) drawn_below: Vec<Vec<u8>>,
     /// What they said, for the screen when there is one.
     pub(crate) unseen: Vec<u8>,
     /// Output that covers the text.
@@ -299,10 +304,18 @@ pub struct Visual {
     /// Where the last change was, for the mark that . names.
     pub(crate) changed: Option<Pos>,
     /// The last keys named a register for the command that follows.
-    naming: bool,
+    pub(crate) naming: bool,
+    /// Whether what is typed takes the place of the selection.
+    pub(crate) select: Select,
+    /// Whether the selection comes back after a mapping of Select mode that ends it: not after gV.
+    pub(crate) reselects: bool,
+    /// The change is of what was typed over a selection.
+    pub(crate) over: bool,
+    /// Keys that a command leaves for insert mode.
+    pub(crate) pushed: Vec<Key>,
     pub(crate) count: usize,
     op: Option<(u8, usize)>,
-    prefix: Option<u8>,
+    pub(crate) prefix: Option<u8>,
     /// The first bytes of a character whose others are to come.
     partial: Vec<u8>,
     pub(crate) keys: Vec<Key>,
@@ -462,11 +475,11 @@ impl Visual {
         };
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"gGuwW=",
-            Key::Byte(b'g') => b"\x08hHQRx",
+            Key::Byte(b'g') => b"QRx",
             Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsS",
             Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
-            _ => b"\x07\x1cK",
+            _ => b"\x1cK",
         };
         known.contains(last)
     }
@@ -674,6 +687,7 @@ impl Visual {
             }
             self.keys.clear();
             self.size = None;
+            self.over = false;
             self.register = None;
             self.place();
             // The mouse can start and end what Ctrl-O does at once.
@@ -684,6 +698,11 @@ impl Visual {
                 }
                 self.resume_insertion();
             }
+        }
+        self.settle_selecting();
+        for key in std::mem::take(&mut self.pushed) {
+            self.fire_mode(out);
+            self.feed(key, out);
         }
     }
 
@@ -763,6 +782,7 @@ impl Visual {
         if !self.keys.is_empty() && !self.repeating {
             self.last = Rc::new(Change {
                 keys: std::mem::take(&mut self.keys),
+                over: std::mem::take(&mut self.over),
                 size: self.size.take(),
             });
         }
@@ -960,7 +980,7 @@ impl Visual {
         if let Some(event) = Event::of(&key) {
             return self.mouse_event(event, out);
         }
-        let key = meaning(key);
+        let key = meaning(self.key_of_model(key)?);
         if self.line_window_key(&key, out)? {
             return Ok(());
         }
@@ -1012,6 +1032,12 @@ impl Visual {
                 self.insertion.stops = self.insertion.once.take().is_some();
             }
             self.unselect();
+            return Ok(());
+        }
+        if self.is_replacing_selection()
+            && self.prefix.is_none()
+            && self.select_key(&key, character, out)?
+        {
             return Ok(());
         }
         let k = match key {
@@ -1221,6 +1247,7 @@ impl Visual {
                 self.asking = Some(EXPRESSION);
                 Ok(())
             }
+            (REPLACED, r) => self.name_replaced(r),
             (b'"', r) if r.is_ascii_alphanumeric() || b"\"-_/:.%#".contains(&r) => {
                 self.register = Some(r);
                 self.naming = true;
@@ -1504,7 +1531,11 @@ impl Visual {
             // Dot does not repeat a command line, but it does the operator !.
             let keys = std::mem::take(&mut self.keys);
             if std::mem::take(&mut self.filtering) && !self.repeating {
-                self.last = Rc::new(Change { keys, size: None });
+                self.last = Rc::new(Change {
+                    keys,
+                    over: false,
+                    size: None,
+                });
             }
             return self.ex(&line, out);
         }
@@ -1628,7 +1659,7 @@ impl Visual {
         let keys = if keys == (0, 17) { (0, 22) } else { keys };
         let k = keys.1;
         self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
-        let selects = keys.0 == 0 && matches!(k, b'v' | b'V' | 22);
+        let selects = matches!(keys, (0, b'v' | b'V' | 22) | (b'g', b'h' | b'H' | 8));
         let keeps = !self.editor.flag("startofline")
             && matches!(
                 k,
@@ -1774,13 +1805,17 @@ impl Visual {
                 self.tell(note);
                 self.keys.clear();
             }
-            (0, b'v' | b'V' | 22) => {
+            (0, b'v' | b'V' | 22) | (b'g', b'h' | b'H' | 8) => {
                 let shape = match k {
-                    b'v' => Shape::Inclusive,
-                    b'V' => Shape::Lines,
+                    b'v' | b'h' => Shape::Inclusive,
+                    b'V' | b'H' => Shape::Lines,
                     _ => Shape::Block,
                 };
                 self.anchor = Some((self.pos, shape));
+                match keys.0 {
+                    0 => self.select_as_for(b"cmd"),
+                    _ => self.select = Select::Yes,
+                }
                 self.goal = Some(self.goal.unwrap_or_else(|| self.goal_here(&self.rows())));
                 if let Some((first, last)) = self.editor.closed_fold(self.pos.row) {
                     // Measured: all of a closed fold is selected.
@@ -1798,6 +1833,7 @@ impl Visual {
                 self.origin = self.pos;
             }
             (b'g', b'v') => self.select_again()?,
+            (b'g', b'V') => self.reselects = false,
             (b'g', b't' | b'T' | 9) => {
                 self.page_key(k, (count > 0).then_some(count), out)?;
             }
@@ -1812,6 +1848,7 @@ impl Visual {
                     if !self.repeating {
                         self.last = Rc::new(Change {
                             keys: vec![Key::Byte(k)],
+                            over: false,
                             size: None,
                         });
                     }
@@ -1879,7 +1916,6 @@ impl Visual {
                 self.origin = self.pos;
             }
             // It is for a mapping that types over a selection in Vim's Select mode.
-            (b'g', b'V') => {}
             (b'g', b'<') => match self.printed.clone() {
                 Some(printed) => self.pager = Some(printed),
                 None => self.keys.clear(),
@@ -2027,8 +2063,12 @@ impl Visual {
     }
 
     fn repeat(&mut self, n: usize, out: &mut dyn io::Write) -> Result<()> {
-        let Change { mut keys, size } = (*self.last).clone();
-        if keys.is_empty() {
+        let Change {
+            mut keys,
+            over,
+            size,
+        } = (*self.last).clone();
+        if keys.is_empty() && !over {
             return Err("No previous change");
         }
         self.keys.clear();
@@ -2042,7 +2082,11 @@ impl Visual {
                 let digit = |k: &&Key| matches!(k, Key::Byte(b'0'..=b'9'));
                 keys.iter().take_while(digit).count()
             };
-            let at = if keys[0] == Key::Byte(b'"') { 2 } else { 0 };
+            let at = if keys.first() == Some(&Key::Byte(b'"')) {
+                2
+            } else {
+                0
+            };
             keys.drain(at..at + digits(&keys[at..]));
             // POSIX vi Repeat replaces both counts. Keep the 0 motion.
             let op = match &keys[at..] {
@@ -2061,6 +2105,13 @@ impl Visual {
             self.select_size(size);
         }
         self.repeating = true;
+        if over {
+            let replaced = self.replace_with_typed(out);
+            if replaced.is_err() {
+                self.repeating = false;
+                return replaced;
+            }
+        }
         for k in keys {
             self.raw_key(k, out);
             self.fire_mode(out);

@@ -20,6 +20,8 @@ pub(crate) struct Watch {
     text: Option<(usize, u64)>,
     /// The command line that is typed.
     prompt: Option<(u8, Vec<u8>, usize)>,
+    /// The menu that CompleteChanged was told of.
+    menu: Option<(usize, Vec<u8>, Option<usize>)>,
     /// What each window showed: its width, its height, and what is at its corner.
     windows: Option<BTreeMap<usize, [i64; 5]>>,
     /// When the last key came, and whether the events of a rest had their turn since.
@@ -30,7 +32,7 @@ pub(crate) struct Watch {
 
 impl Visual {
     /// Run something of the editor for an event, wherever the cursor is.
-    fn tell_all(
+    pub(crate) fn tell_all(
         &mut self,
         run: impl FnOnce(&mut Editor, &mut dyn io::Write) -> Result<()>,
         out: &mut dyn io::Write,
@@ -49,6 +51,8 @@ impl Visual {
         if self.editor.has_coming() {
             self.tell_all(Editor::run_coming, out);
         }
+        self.take_offers();
+        self.watch_completion(out);
         self.watch_prompt(out);
         self.watch_mode(out);
         // Measured: what :normal types is a part of its command.
@@ -58,6 +62,24 @@ impl Visual {
         }
         self.watch_place("CursorMoved", out);
         self.watch_text("TextChanged", out);
+    }
+    /// Tell of a menu with other matches, or with another one selected.
+    fn watch_completion(&mut self, out: &mut dyn io::Write) {
+        if !self.editor.awaits("CompleteChanged") {
+            return;
+        }
+        let now = self.listed();
+        if self.watch.menu == now || now.is_none() {
+            self.watch.menu = now;
+            return;
+        }
+        self.watch.menu = now;
+        // Where it is on the screen is known once it is drawn.
+        let (rows, cols) = self.screen;
+        if rows > 0 {
+            self.frame(rows, cols);
+        }
+        self.tell_all(Editor::run_completion, out);
     }
     fn watch_place(&mut self, event: &'static str, out: &mut dyn io::Write) {
         if !self.editor.awaits(event) {

@@ -943,6 +943,9 @@ impl Visual {
         if self.inserting {
             self.pause_for_command()?;
         }
+        if self.anchor.is_none() {
+            self.select_as_for(b"mouse");
+        }
         self.anchor = Some((self.clamp(anchor, true), shape));
         self.show_selecting();
         Ok(())

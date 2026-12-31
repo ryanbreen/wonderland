@@ -7,6 +7,7 @@ use std::{io::Write, rc::Rc};
 const MOST: usize = 10_000;
 const UNSET: &str = "E764: Option not set";
 const NO_OPERATOR: &str = "E774: 'operatorfunc' is empty";
+const ONLY_THERE: &str = "E785: complete() can only be used in Insert mode";
 const NO_TEXT: &str = "E731: Using a Dictionary as a String";
 
 /// One match that a function offers.
@@ -27,6 +28,44 @@ pub struct Offer {
     /// What v:completed_item is once it is taken.
     data: Option<Value>,
 }
+impl Offer {
+    /// One that is a word and nothing else.
+    pub fn named(text: &[u8]) -> Self {
+        Self {
+            text: text.to_vec(),
+            ..Self::default()
+        }
+    }
+    /// What complete_info() and v:completed_item say of it.
+    fn item(&self) -> Value {
+        if let Some(data) = &self.data {
+            return data.clone();
+        }
+        let text = |text: &[u8]| Value::Text(text.to_vec());
+        super::editing::dictionary([
+            ("word", text(&self.text)),
+            ("abbr", text(&self.shown)),
+            ("menu", text(&self.menu)),
+            ("kind", text(&self.kind)),
+            ("info", text(&self.info)),
+            ("user_data", text(b"")),
+        ])
+    }
+}
+
+/// What functions are told of a completion that goes on.
+#[derive(Clone)]
+pub struct Completing {
+    pub mode: &'static str,
+    pub offers: Rc<Vec<Offer>>,
+    /// Those that go with what is typed, and the one that is selected.
+    pub visible: Vec<usize>,
+    pub selected: Option<usize>,
+    /// Where the menu is, if there is one: its height, width, row, column, and whether it has
+    /// a bar at its side.
+    pub place: Option<([usize; 4], bool)>,
+}
+
 /// Where a completion starts, as a function says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Start {
@@ -197,21 +236,157 @@ impl Editor {
         }
         Ok((offers, again))
     }
-    /// complete_add(): 0 if the match is there already or is no match, and 2 where no function
-    /// looks for matches.
+    /// complete_add(): 0 if it is no match or no function looks for matches, and 2 if it is
+    /// there already.
     pub(crate) fn add_offer(&mut self, value: &Value) -> i64 {
         let Some(offers) = &mut self.offers else {
             return 0;
         };
-        i64::from(add_offers(offers, std::slice::from_ref(value)) > 0)
+        match offer_of(value) {
+            Ok(Some(_)) if add_offers(offers, std::slice::from_ref(value)) > 0 => 1,
+            Ok(Some(_)) => 2,
+            _ => 0,
+        }
     }
     /// Say which match a completion took, for v:completed_item.
     pub fn completed(&mut self, offer: Option<&Offer>) {
-        let item = offer.and_then(|offer| offer.data.clone());
-        let item =
-            item.unwrap_or_else(|| Value::Dict(super::value::Shared::new(Default::default())));
+        let item = offer.map_or_else(|| super::editing::dictionary([]), Offer::item);
         self.own_variables.insert(b"completed_item".to_vec(), item);
     }
+    /// The functions about a completion: Vim's reference manual, complete() and what follows it.
+    pub(crate) fn on_completing(
+        &mut self,
+        name: &[u8],
+        given: &[Value],
+        _: &mut dyn Write,
+    ) -> Result<Option<Value>> {
+        Ok(Some(match name {
+            b"complete" => {
+                if !self.mode.starts_with(['i', 'R']) {
+                    return Err(ONLY_THERE);
+                }
+                self.unlocked()?;
+                let at = given[0].number()?;
+                let Value::List(list) = &given[1] else {
+                    return Err("E1211: List required for argument 2");
+                };
+                let mut offers = Vec::new();
+                add_offers(&mut offers, &list.items.borrow());
+                if at > 0 {
+                    self.offered = Some((at as usize - 1, offers));
+                }
+                Value::Number(0)
+            }
+            b"complete_add" => {
+                if let Value::List(_) = &given[0] {
+                    return Err("E730: Using a List as a String");
+                }
+                Value::Number(self.add_offer(&given[0]))
+            }
+            b"complete_check" => Value::Number(super::interrupted().into()),
+            b"complete_info" => self.completion_facts(given.first())?,
+            b"pum_getpos" => match &self.completing {
+                Some(completing) => super::editing::dictionary(menu_facts(completing)),
+                None => super::editing::dictionary([]),
+            },
+            _ => return Ok(None),
+        }))
+    }
+    fn completion_facts(&self, what: Option<&Value>) -> Result<Value> {
+        let wanted: Vec<Vec<u8>> = match what {
+            Some(Value::List(list)) => {
+                let items = list.items.borrow();
+                items.iter().map(Value::text).collect::<Result<_>>()?
+            }
+            Some(_) => return Err("E714: List required"),
+            None => ["mode", "pum_visible", "items", "selected"]
+                .iter()
+                .map(|name| name.as_bytes().to_vec())
+                .collect(),
+        };
+        let now = self.completing.as_ref();
+        let wants = |name: &str| wanted.iter().any(|item| item == name.as_bytes());
+        let both = wants("items") && wants("matches");
+        let mut facts = Vec::new();
+        if wants("mode") {
+            let mode = now.map_or("", |now| now.mode);
+            facts.push(("mode", Value::Text(mode.into())));
+        }
+        if wants("pum_visible") {
+            facts.push(("pum_visible", Value::Number(self.menu.into())));
+        }
+        if wants("items") || wants("matches") {
+            let mut list = Vec::new();
+            for (at, offer) in now.iter().flat_map(|now| now.offers.iter().enumerate()) {
+                let fits = now.is_some_and(|now| now.visible.binary_search(&at).is_ok());
+                if !fits && !wants("items") {
+                    continue;
+                }
+                let item = match (offer.item(), both) {
+                    (Value::Dict(dict), true) => {
+                        let mut items = dict.items.borrow().clone();
+                        items.insert(b"match".to_vec(), Value::from_truth(fits));
+                        Value::Dict(super::value::Shared::new(items))
+                    }
+                    (item, _) => item,
+                };
+                list.push(item);
+            }
+            let name = if wants("items") { "items" } else { "matches" };
+            facts.push((name, list.into()));
+        }
+        let selected = now.and_then(|now| now.selected);
+        if wants("selected") {
+            let at = selected.map_or(-1, |at| at as i64);
+            facts.push(("selected", Value::Number(at)));
+        }
+        if let Some((at, now)) = selected.zip(now).filter(|_| wants("completed")) {
+            facts.push(("completed", now.offers[at].item()));
+        }
+        Ok(super::editing::dictionary(facts))
+    }
+    /// The list of matches is another one, or another match is selected: CompleteChanged.
+    pub fn run_completion(&mut self, out: &mut dyn Write) -> Result<()> {
+        let Some(now) = &self.completing else {
+            return Ok(());
+        };
+        let item = match now.selected {
+            Some(at) => now.offers[at].item(),
+            None => super::editing::dictionary([]),
+        };
+        let mut facts = menu_facts(now);
+        facts.push(("completed_item", item));
+        let what = super::coming::facts(facts);
+        self.run_of_text("CompleteChanged", vec![what], out)
+    }
+    /// A completion is over, with a match that was taken or without one: CompleteDone.
+    pub fn run_completed(
+        &mut self,
+        mode: &'static str,
+        word: Vec<u8>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let what = super::coming::facts([
+            ("complete_word", Value::Text(word)),
+            ("complete_type", Value::Text(mode.into())),
+        ]);
+        self.run_of_text("CompleteDone", vec![what], out)
+    }
+}
+
+fn menu_facts(now: &Completing) -> Vec<(&'static str, Value)> {
+    let Some(([height, width, row, col], bar)) = now.place else {
+        return Vec::new();
+    };
+    let number = |n: usize| Value::Number(n as i64);
+    vec![
+        ("height", number(height)),
+        ("width", number(width)),
+        ("row", number(row)),
+        ("col", number(col)),
+        ("size", number(now.visible.len())),
+        ("scrollbar", Value::from_truth(bar)),
+    ]
 }
 
 /// Add matches to others, but for those that are there already. Returns how many it added.
@@ -223,9 +398,8 @@ pub(crate) fn add_offers(all: &mut Vec<Offer>, list: &[Value]) -> usize {
         // Vim's reference manual, complete-items: one that is wrong ends the list.
         let Ok(offer) = offer_of(value) else { break };
         let Some(offer) = offer else { continue };
-        let is_known = known.contains(&offer.text)
-            || offer.any_case && all.iter().any(|o| o.text.eq_ignore_ascii_case(&offer.text));
-        if offer.twice || !is_known {
+        // Measured: case counts here, whatever the match says of it.
+        if offer.twice || !known.contains(&offer.text) {
             known.insert(offer.text.clone());
             all.push(offer);
         }

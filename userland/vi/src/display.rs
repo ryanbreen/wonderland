@@ -474,9 +474,14 @@ impl Visual {
             };
             let selected = match self.anchor {
                 _ if self.inserting => "",
-                Some((_, Shape::Lines)) => "VISUAL LINE",
-                Some((_, Shape::Block)) => "VISUAL BLOCK",
-                Some(_) => "VISUAL",
+                Some((_, shape)) => {
+                    let names = match shape {
+                        Shape::Lines => ["VISUAL LINE", "SELECT LINE"],
+                        Shape::Block => ["VISUAL BLOCK", "SELECT BLOCK"],
+                        _ => ["VISUAL", "SELECT"],
+                    };
+                    names[usize::from(self.is_replacing_selection())]
+                }
                 None => "",
             };
             let mut words = vec![&kind[..], selected];
@@ -1308,6 +1313,7 @@ impl Visual {
         } {
             cursor = at;
         }
+        self.drawn_below = lines[rows - below..].to_vec();
         (lines, cursor.0, cursor.1)
     }
 

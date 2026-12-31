@@ -783,6 +783,12 @@ impl Editor {
         (longer, found)
     }
 
+    /// Whether the command that made a mapping made it for another mode too.
+    pub fn maps_together(&self, mode: u8, keys: &[u8], mapping: &Mapping) -> bool {
+        let other = self.map_of(mode, keys, true);
+        other.is_some_and(|(_, other)| other.made == mapping.made)
+    }
+
     /// Whether a key is the one of pastetoggle.
     pub fn is_paste_key(&self, key: &[u8]) -> bool {
         let value = self.value("pastetoggle");

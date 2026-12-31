@@ -6,10 +6,11 @@ use crate::motion::{next, prev, Pos};
 use crate::paint::dressed;
 use bu_bytes::ByteSlice;
 use bu_lines::colors::Part;
-use bu_lines::{classes::class, in_name, Reader};
+use bu_lines::{classes::class, in_name, Offer, Reader, Start};
 use bu_screen::Key;
 use std::{
     collections::{HashSet, VecDeque},
+    rc::Rc,
     str::from_utf8,
 };
 
@@ -23,24 +24,101 @@ pub(crate) enum What {
     Files,
     /// What can come next on a command line of ex.
     Commands,
+    /// What a function finds: Vim's reference manual, complete-functions.
+    Function(Asked),
+}
+
+/// The function that finds matches: that of an option, or one that called complete().
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Asked {
+    Own,
+    Omni,
+    Given,
+}
+
+impl Asked {
+    fn option(self) -> &'static str {
+        match self {
+            Asked::Omni => "omnifunc",
+            _ => "completefunc",
+        }
+    }
+}
+
+impl What {
+    /// Vim's reference manual, complete_info_mode.
+    fn name(self) -> &'static str {
+        match self {
+            What::Words | What::Local => "keyword",
+            What::Lines => "whole_line",
+            What::Files => "files",
+            What::Commands => "cmdline",
+            What::Function(Asked::Own) => "function",
+            What::Function(Asked::Omni) => "omni",
+            What::Function(Asked::Given) => "eval",
+        }
+    }
 }
 
 /// The keys that the one after Ctrl-X is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Prefix {
     Any,
+    /// The same after a function that found nothing to complete and said so. Measured: nobody
+    /// can see it.
+    Still,
     /// Ctrl-E and Ctrl-Y scroll until another key comes.
     Scroll,
 }
 
+#[derive(Default)]
 struct Match {
     text: Vec<u8>,
+    /// What a function says of it.
+    offer: Option<Offer>,
     /// The name of the file it comes from, if it is not the one that is edited.
     file: Option<Vec<u8>>,
     /// It ends with a word from the next line.
     below: bool,
     /// Where it ends in this text.
     end: Option<Pos>,
+}
+
+impl From<Offer> for Match {
+    fn from(offer: Offer) -> Self {
+        Self {
+            text: offer.text.clone(),
+            offer: Some(offer),
+            ..Self::default()
+        }
+    }
+}
+
+impl Match {
+    fn offered(&self) -> Offer {
+        let offer = self.offer.clone();
+        offer.unwrap_or_else(|| Offer::named(&self.text))
+    }
+    /// What the list has for it: its text, its kind, and what else there is to say.
+    fn columns(&self) -> [Vec<u8>; 3] {
+        // Measured: a tab is two blanks there.
+        let plain = |text: &[u8]| {
+            text.split(|&b| b == b'\t')
+                .collect::<Vec<_>>()
+                .join(&b"  "[..])
+        };
+        match &self.offer {
+            Some(offer) => {
+                let text = Some(&offer.shown).filter(|shown| !shown.is_empty());
+                let text = text.unwrap_or(&offer.text);
+                [plain(text), plain(&offer.kind), plain(&offer.menu)]
+            }
+            None => {
+                let file = self.file.clone().unwrap_or_default();
+                [self.text.clone(), Vec::new(), file]
+            }
+        }
+    }
 }
 
 /// A completion that has not ended.
@@ -69,6 +147,12 @@ pub(crate) struct Completion {
     height: usize,
     /// Whether matches are listed on the screen.
     list: bool,
+    /// The place of that list, as Completing has it.
+    place: Option<([usize; 4], bool)>,
+    /// The function is asked again when what is typed changes.
+    again: bool,
+    /// The matches for complete_info(), once something can ask for them.
+    offers: Option<Rc<Vec<Offer>>>,
     status: String,
 }
 
@@ -84,12 +168,18 @@ enum Move {
 impl Completion {
     /// The matches that start with what is typed.
     fn visible(&self, same: impl Fn(&[u8], &[u8]) -> bool) -> Vec<usize> {
-        let starts = |text: &[u8]| {
-            let head = text.get(..self.typed.len());
-            head.is_some_and(|head| same(head, &self.typed))
+        let starts = |found: &Match| {
+            let Some(head) = found.text.get(..self.typed.len()) else {
+                return found.offer.as_ref().is_some_and(|offer| offer.equal);
+            };
+            match &found.offer {
+                Some(offer) if offer.equal => true,
+                Some(offer) if offer.any_case => head.eq_ignore_ascii_case(&self.typed),
+                _ => same(head, &self.typed),
+            }
         };
         (0..self.matches.len())
-            .filter(|&at| starts(&self.matches[at].text))
+            .filter(|&at| starts(&self.matches[at]))
             .collect()
     }
 
@@ -122,7 +212,9 @@ impl Visual {
         let mode = self.editor.flag("showmode");
         match (self.insertion.prefix, &self.insertion.completion) {
             (Some(_), _) if !mode => None,
-            (Some(Prefix::Any), _) => Some("-- ^X mode (^E^F^L^N^P^V^Y)".into()),
+            (Some(Prefix::Any | Prefix::Still), _) => {
+                Some("-- ^X mode (^E^F^L^N^O^P^U^V^Y)".into())
+            }
             (Some(Prefix::Scroll), _) => Some("-- (insert) Scroll (^E/^Y)".into()),
             (None, Some(c)) if !mode => Some(c.status.clone()),
             (None, Some(c)) => {
@@ -132,6 +224,9 @@ impl Visual {
                     What::Lines => "Whole line completion (^L^N^P)",
                     What::Files => "File name completion (^F^N^P)",
                     What::Commands => "Command-line completion (^V^N^P)",
+                    What::Function(Asked::Own) => "User defined completion (^U^N^P)",
+                    What::Function(Asked::Omni) => "Omni completion (^O^N^P)",
+                    What::Function(Asked::Given) => "Keyword completion (^N^P)",
                 };
                 let adding = if c.adding { "Adding " } else { "" };
                 let whole = format!("-- {adding}{name} {}", c.status);
@@ -146,6 +241,35 @@ impl Visual {
         }
     }
 
+    /// Whether a key is for the completion that goes on, whatever it is mapped to.
+    pub(crate) fn is_for_completion(&self, key: &Key) -> bool {
+        let Key::Byte(b) = *key else {
+            return false;
+        };
+        if self.insertion.prefix == Some(Prefix::Scroll) {
+            return matches!(b, 5 | 25);
+        }
+        if self.insertion.prefix.is_some() {
+            let own = [
+                4, 5, 6, 9, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 29, b's',
+            ];
+            return own.contains(&b);
+        }
+        let Some(c) = &self.insertion.completion else {
+            return false;
+        };
+        match (b, c.what) {
+            // That of the option complete has no keys of its own.
+            (_, What::Words) => false,
+            (14 | 16, _)
+            | (6, What::Files)
+            | (12, What::Lines)
+            | (17 | 22, What::Commands)
+            | (21, What::Function(Asked::Own))
+            | (15, What::Function(Asked::Omni)) => true,
+            _ => false,
+        }
+    }
     /// Take a key of a completion, or of one that starts. Returns whether it was one.
     pub(crate) fn completion_key(&mut self, key: &Key, character: &[u8]) -> Result<bool> {
         if let Some(prefix) = self.insertion.prefix.take() {
@@ -175,6 +299,8 @@ impl Visual {
         let by = match (key, c.what) {
             (Key::Byte(14), _)
             | (Key::Byte(6), What::Files)
+            | (Key::Byte(21), What::Function(Asked::Own))
+            | (Key::Byte(15), What::Function(Asked::Omni))
             | (Key::Byte(22 | 17), What::Commands) => Some((Move::Next, true)),
             (Key::Byte(16), _) | (Key::Byte(12), What::Lines) => Some((Move::Previous, true)),
             (Key::Down, _) if listed => Some((Move::Next, false)),
@@ -206,8 +332,14 @@ impl Visual {
             Key::Byte(5) => {
                 self.keys.pop();
                 self.complete_with(&typed)?;
-                self.end_completion();
+                self.editor.completed(None);
+                self.end_completion(false);
                 return Ok(true);
+            }
+            // What an expression makes can go on with it: Vim's reference manual,
+            // popupmenu-completion.
+            Key::Byte(18) => {
+                return Ok(false);
             }
             Key::Enter if listed && !settled && selected.is_some() => {
                 self.keys.pop();
@@ -247,7 +379,7 @@ impl Visual {
             }
             _ => (),
         }
-        self.end_completion();
+        self.end_completion(false);
         Ok(false)
     }
 
@@ -256,10 +388,184 @@ impl Visual {
         completion.is_some_and(|c| c.matches.is_empty())
     }
 
-    fn end_completion(&mut self) {
-        self.insertion.completion = None;
+    /// End it, and tell so. `taken` is set if a key took the match that is selected.
+    fn end_completion(&mut self, taken: bool) {
+        if self.editor.awaits("CompleteDonePre") {
+            self.fire_unseen("CompleteDonePre");
+        }
+        let ended = self.insertion.completion.take();
         // What it put there is not the name of an abbreviation.
         self.insertion.completed = Some(self.pos);
+        let Some(ended) = ended.filter(|_| self.editor.awaits("CompleteDone")) else {
+            return;
+        };
+        let word = ended.selected.filter(|_| taken);
+        let word = word.map(|at| ended.matches[at].text.clone());
+        let (mode, word) = (ended.what.name(), word.unwrap_or_default());
+        self.tell_unseen(|editor, out| editor.run_completed(mode, word, out));
+    }
+    /// Text comes that is no key of a completion.
+    pub(crate) fn stop_completing(&mut self) {
+        if self.insertion.completion.is_some() {
+            self.end_completion(false);
+        }
+    }
+    /// Run something for an event in the middle of a key. What it says is shown after that.
+    fn tell_unseen(
+        &mut self,
+        run: impl FnOnce(&mut bu_lines::Editor, &mut dyn std::io::Write) -> Result<()>,
+    ) {
+        let mut said = Vec::new();
+        self.tell_all(run, &mut said);
+        self.unseen.append(&mut said);
+    }
+    /// What functions can ask about the completion.
+    pub(crate) fn inform_completion(&mut self) {
+        let visible = self.visible();
+        let waits = match self.insertion.prefix {
+            Some(Prefix::Any) => Some("ctrl_x"),
+            Some(Prefix::Scroll) => Some("scroll"),
+            _ => None,
+        };
+        self.editor.completing = waits.map(|mode| bu_lines::Completing {
+            mode,
+            offers: Rc::default(),
+            visible: Vec::new(),
+            selected: None,
+            place: None,
+        });
+        self.editor.menu = false;
+        if waits.is_some() {
+            return;
+        }
+        let Some(c) = self.insertion.completion.as_mut() else {
+            return;
+        };
+        self.editor.menu = c.list && !visible.is_empty();
+        if !self.editor.menu {
+            c.place = None;
+        }
+        let matches = &c.matches;
+        let offers = c.offers.get_or_insert_with(|| {
+            let offer = |found: &Match| match &found.offer {
+                Some(offer) => offer.clone(),
+                None => Offer::named(&found.text),
+            };
+            Rc::new(matches.iter().map(offer).collect())
+        });
+        self.editor.completing = Some(bu_lines::Completing {
+            mode: c.what.name(),
+            offers: offers.clone(),
+            visible,
+            selected: c.selected,
+            place: c.place,
+        });
+    }
+    /// The list for the events of a menu: how many matches it has, what they start with, and the
+    /// one that is selected.
+    pub(crate) fn listed(&self) -> Option<(usize, Vec<u8>, Option<usize>)> {
+        let c = self.insertion.completion.as_ref()?;
+        let one = (c.matches.len(), c.typed.clone(), c.selected);
+        (c.list && !c.matches.is_empty()).then_some(one)
+    }
+
+    /// The matches of a function. The text that they take the place of is not there while it
+    /// looks for them.
+    fn found_by(&mut self, asked: Asked, typed: &[u8]) -> Vec<Match> {
+        let Some(held) = self.insertion.completion.take() else {
+            return Vec::new();
+        };
+        let start = held.start;
+        let whole = self.editor.buffer.hold(true);
+        let mut offers = (Vec::new(), false);
+        let mut said = Vec::new();
+        let result = self.replace_before(typed, b"").and_then(|()| {
+            self.run_unseen(|editor| {
+                offers = editor.completion_offers(asked.option(), typed, &mut said)?;
+                Ok(())
+            })
+        });
+        self.unseen.append(&mut said);
+        self.pos = self.clamp(start, true);
+        let result = result.and(self.replace_before(b"", typed));
+        self.editor.buffer.hold(whole);
+        if let Err(error) = result {
+            self.complain(error);
+        }
+        self.insertion.completion = Some(Completion {
+            again: offers.1,
+            ..held
+        });
+        offers.0.into_iter().map(Match::from).collect()
+    }
+    /// Ask a function where the text starts that it completes. None if there is nothing to
+    /// complete.
+    fn start_asked(&mut self, asked: Asked) -> Result<Option<usize>> {
+        let col = self.pos.col;
+        let place = self.pos;
+        let mut start = Start::Leaves;
+        let mut said = Vec::new();
+        let result = self.run_unseen(|editor| {
+            start = editor.completion_start(asked.option(), col, &mut said)?;
+            Ok(())
+        });
+        self.unseen.append(&mut said);
+        self.pos = place;
+        result?;
+        if start == Start::Stays {
+            self.insertion.prefix = Some(Prefix::Still);
+        }
+        let line = self.line(self.pos.row);
+        Ok(match start {
+            Start::At(mut at) => {
+                while !line.is_boundary(at) {
+                    at -= 1;
+                }
+                Some(at)
+            }
+            _ => None,
+        })
+    }
+    /// Take the matches that a function gave with complete().
+    pub(crate) fn take_offers(&mut self) {
+        let Some((col, offers)) = self.editor.offered.take() else {
+            return;
+        };
+        if !self.inserting || self.asking.is_some() {
+            return;
+        }
+        let line = self.line(self.pos.row);
+        let mut start = col.min(self.pos.col);
+        while !line.is_boundary(start) {
+            start -= 1;
+        }
+        self.message.clear();
+        let typed = self.text_since(Pos::new(self.pos.row, start));
+        self.insertion.prefix = None;
+        self.insertion.completion = Some(Completion {
+            what: What::Function(Asked::Given),
+            adding: false,
+            start: Pos::new(self.pos.row, start),
+            asked: typed.clone(),
+            before: typed.clone(),
+            keys: self.keys.len(),
+            typed,
+            matches: Vec::new(),
+            backward: false,
+            selected: None,
+            shown: None,
+            first: 0,
+            height: 0,
+            list: false,
+            place: None,
+            again: false,
+            offers: None,
+            status: String::new(),
+        });
+        self.offer(offers.into_iter().map(Match::from).collect());
+        if let Err(error) = self.settle_matches(false, false) {
+            self.complain(error);
+        }
     }
 
     /// Take a key after Ctrl-X. Returns whether it was one of those.
@@ -297,7 +603,8 @@ impl Visual {
             4 => return self.lacks("Completion of definitions is not available"),
             9 => return self.lacks("Completion from included files is not available"),
             11 | 20 => return self.lacks("Completion from a dictionary is not available"),
-            15 | 21 => return self.lacks("Completion by a function is not available"),
+            15 => What::Function(Asked::Omni),
+            21 => What::Function(Asked::Own),
             19 | b's' => return self.lacks("Spell checking is not available"),
             17 | 22 => What::Commands,
             18 => return self.lacks("Completion from registers is not available"),
@@ -345,6 +652,8 @@ impl Visual {
             return Vec::new();
         };
         match c.what {
+            // What a function found is there until other text is typed.
+            What::Function(_) if c.typed == c.asked => (0..c.matches.len()).collect(),
             What::Words | What::Local => c.visible(self.same_case(&c.typed)),
             _ => c.visible(|a, b| a == b),
         }
@@ -364,8 +673,22 @@ impl Visual {
         let earlier = self.insertion.completion.take().filter(|c| {
             let words = |what| matches!(what, What::Words | What::Local);
             let alike = c.what == what || words(c.what) && words(what);
-            alike && c.shown.is_some() && !matches!(what, What::Files | What::Commands)
+            let single = matches!(what, What::Files | What::Commands | What::Function(_));
+            alike && c.shown.is_some() && !single
         });
+        let mut asked = None;
+        if let What::Function(function) = what {
+            asked = match self.start_asked(function) {
+                Ok(asked) => asked,
+                Err(error) => {
+                    self.complain(error);
+                    None
+                }
+            };
+            if asked.is_none() {
+                return Ok(());
+            }
+        }
         let line = self.line(self.pos.row);
         let before = &line[..self.pos.col];
         let mut start = match what {
@@ -379,6 +702,7 @@ impl Visual {
                 .editor
                 .endings(before)
                 .map_or(before.len(), |found| found.0),
+            What::Function(_) => asked.unwrap_or(before.len()),
         };
         let mut keys = self.keys.len();
         let mut unedited = before[start..].to_vec();
@@ -421,22 +745,31 @@ impl Visual {
             first: 0,
             height: 0,
             list: false,
+            place: None,
+            again: false,
+            offers: None,
             status: String::new(),
         });
         match found {
             Some(found) => self.offer(found),
             None => self.look_up(backward),
         }
+        self.settle_matches(backward, self.has_choice(b"longest"))
+    }
+    /// Put the first match in the text, or what the option completeopt wants in its place.
+    fn settle_matches(&mut self, backward: bool, longest: bool) -> Result<()> {
         let visible = self.visible();
         let Some(c) = &mut self.insertion.completion else {
             return Ok(());
         };
         if visible.is_empty() {
             c.describe();
+            // Measured: then it is what was typed.
+            self.editor.completed(Some(&Offer::named(&c.typed)));
             self.alert = self.editor.flag("errorbells");
             return Ok(());
         }
-        if self.has_choice(b"longest") {
+        if longest {
             let common = common(
                 self.insertion
                     .completion
@@ -475,12 +808,11 @@ impl Visual {
                 let endings = self.editor.endings(before).map(|found| found.1);
                 let whole = |ending: bu_lines::Ending| Match {
                     text: ending.text,
-                    file: None,
-                    below: false,
-                    end: None,
+                    ..Match::default()
                 };
                 endings.unwrap_or_default().into_iter().map(whole).collect()
             }
+            What::Function(asked) => self.found_by(asked, &typed),
         };
         if let Some(c) = &mut self.insertion.completion {
             c.backward = backward;
@@ -495,6 +827,7 @@ impl Visual {
             (c.selected, c.shown, c.first) = (None, None, 0);
             c.matches = matches;
             c.list = menu;
+            (c.place, c.offers) = (None, None);
             c.describe();
         }
     }
@@ -714,6 +1047,7 @@ impl Visual {
         };
         c.selected = there.checked_sub(1).map(|at| visible[at]);
         c.describe();
+        let offer = c.selected.map(|at| c.matches[at].offered());
         let text = match c.selected {
             Some(at) => c.matches[at].text.clone(),
             None => c.typed.clone(),
@@ -721,19 +1055,21 @@ impl Visual {
         if put {
             c.shown = c.selected;
             self.complete_with(&text)?;
+            self.editor.completed(offer.as_ref());
         }
         Ok(())
     }
 
     /// End with a match in the text.
     fn accept(&mut self, selected: Option<usize>) -> Result<()> {
-        let text = selected
+        let offer = selected
             .zip(self.insertion.completion.as_ref())
-            .map(|(at, c)| c.matches[at].text.clone());
-        if let Some(text) = text {
-            self.complete_with(&text)?;
+            .map(|(at, c)| c.matches[at].offered());
+        if let Some(offer) = offer {
+            self.complete_with(&offer.text)?;
+            self.editor.completed(Some(&offer));
         }
-        self.end_completion();
+        self.end_completion(true);
         Ok(())
     }
 
@@ -743,7 +1079,7 @@ impl Visual {
         let Some(c) = &mut self.insertion.completion else {
             return Ok(());
         };
-        if count(&text) >= count(&c.asked) {
+        if count(&text) >= count(&c.asked) || matches!(c.what, What::Function(_)) {
             return self.retype(text);
         }
         if c.what == What::Local {
@@ -767,6 +1103,13 @@ impl Visual {
             c.shown = None;
         }
         self.complete_with(&text)?;
+        self.editor.completed(None);
+        if self.insertion.completion.as_ref().is_some_and(|c| c.again) {
+            // Measured: with refresh the matches are not for other text, and nothing asks for
+            // new ones until a key does.
+            self.end_completion(false);
+            return Ok(());
+        }
         let visible = self.visible();
         if let Some(c) = &mut self.insertion.completion {
             if let Some(at) = c.selected.filter(|at| !visible.contains(at)) {
@@ -835,15 +1178,16 @@ impl Visual {
         if height == 0 {
             return;
         }
-        let texts = visible.iter().map(|&at| &c.matches[at]);
-        let wide = texts
-            .clone()
-            .map(|m| PLAIN.width(&m.text))
-            .max()
-            .unwrap_or(0);
-        let files = texts.clone().filter_map(|m| m.file.as_ref());
-        let files = files.map(|file| PLAIN.width(file) + 1).max().unwrap_or(0);
-        let whole = wide + files;
+        // The columns of the list: the texts, their kinds, and what else there is to say.
+        let columns = visible.iter().map(|&at| c.matches[at].columns());
+        let mut widths = [0; 3];
+        for texts in columns {
+            for (width, text) in widths.iter_mut().zip(texts) {
+                *width = (*width).max(PLAIN.width(&text));
+            }
+        }
+        let more = |width: usize| width + usize::from(width > 0);
+        let whole = widths[0] + more(widths[1]) + more(widths[2]);
         // Measured: the bar beside a list that is longer has a blank before it.
         let bar = usize::from(visible.len() > height);
         let least = self.editor.num("pumwidth");
@@ -872,13 +1216,15 @@ impl Visual {
         let chosen = |at: usize| Some(at) == selected;
         let thumb = first * height / visible.len()..(first + height) * height / visible.len();
         for (at, line) in drawn.lines[top..top + height].iter_mut().enumerate() {
-            let found = &c.matches[visible[first + at]];
-            let mut text = crate::display::one_row(&found.text, 0, width);
-            let mut cells = PLAIN.width(&text);
-            if let Some(file) = found.file.as_ref().filter(|_| wide + 1 < width) {
-                text.resize(text.len() + wide + 1 - cells, b' ');
-                text.extend(crate::display::one_row(file, 0, width - wide - 1));
-                cells = wide + 1 + PLAIN.width(file).min(width - wide - 1);
+            let columns = c.matches[visible[first + at]].columns();
+            let (mut text, mut cells, mut start) = (Vec::new(), 0, 0);
+            for (column, wide) in columns.iter().zip(widths) {
+                if !column.is_empty() && start < width {
+                    text.resize(text.len() + start - cells, b' ');
+                    text.extend(crate::display::one_row(column, 0, width - start));
+                    cells = start + PLAIN.width(column).min(width - start);
+                }
+                start += more(wide);
             }
             text.resize(text.len() + width - cells, b' ');
             let pad = usize::from(col > 0);
@@ -891,6 +1237,7 @@ impl Visual {
         }
         if let Some(c) = &mut self.insertion.completion {
             (c.first, c.height) = (first, height);
+            c.place = Some(([height, width, top, col], bar > 0));
         }
     }
 }
@@ -993,8 +1340,8 @@ impl Found {
         let found = Match {
             text: text.to_vec(),
             file,
-            below: false,
             end,
+            ..Match::default()
         };
         if self.backward {
             self.list.push_front(found);
@@ -1023,8 +1370,7 @@ impl Found {
         let found = Match {
             text: text.to_vec(),
             file: Some(file.to_vec()),
-            below: false,
-            end: None,
+            ..Match::default()
         };
         self.list.insert(at, found);
         self.last = at;
@@ -1179,6 +1525,7 @@ fn continues(what: What, character: &[u8]) -> bool {
         What::Words | What::Local => class > 1,
         What::Lines => character.first().is_some_and(|b| !b.is_ascii_control()),
         What::Files | What::Commands => character.first().is_some_and(in_name),
+        What::Function(_) => class > 0 && character.first().is_some_and(|b| !b.is_ascii_control()),
     }
 }
 
@@ -1214,9 +1561,7 @@ fn files(editor: &bu_lines::Editor, typed: &[u8]) -> Vec<Match> {
     let names = editor.files_in(folder, start);
     let whole = |name: Vec<u8>| Match {
         text: [folder, &name].concat(),
-        file: None,
-        below: false,
-        end: None,
+        ..Match::default()
     };
     names.into_iter().map(whole).collect()
 }

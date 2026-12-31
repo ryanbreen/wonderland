@@ -3,6 +3,7 @@
 use crate::edit::{Result, Text, Visual, MAX_COUNT};
 use crate::insert::Edge;
 use crate::motion::{blank, first, next, prev, Keys, Pos, Shape};
+use crate::select::Select;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{
     pattern::{Area, Place},
@@ -930,6 +931,7 @@ impl Visual {
             self.unselect();
         }
         self.anchor = Some((self.clamp(last.anchor, true), last.shape));
+        self.select_as_for(b"cmd");
         self.show_selecting();
         self.pos = last.pos;
         self.goal = last.goal;
@@ -1242,6 +1244,7 @@ impl Visual {
                     self.unselect();
                 } else {
                     self.anchor = Some((anchor, new));
+                    self.select_as_for(b"cmd");
                 }
                 return Ok(true);
             }
@@ -1264,6 +1267,21 @@ impl Visual {
             }
             (b'g', b'v') => {
                 self.select_again()?;
+                return Ok(true);
+            }
+            (b'g', b'h' | b'H' | 8) => {
+                // Measured.
+                self.unselect();
+                return Err("No character");
+            }
+            (b'g', b'V') => {
+                self.reselects = false;
+                return Ok(true);
+            }
+            // Ctrl-G, and Ctrl-O once more
+            (0, 7) | (0, 15) if k == 7 || matches!(self.select, Select::Once(_)) => {
+                self.select = Select::Yes;
+                self.show_selecting();
                 return Ok(true);
             }
             _ => (),
@@ -1327,6 +1345,10 @@ impl Visual {
             (0, b'I' | b'A') => (k, false),
             _ => return Ok(false),
         };
+        if matches!(op, b'd' | b'c' | b'p' | b'P') {
+            // Vim's reference manual, Select-mode-mapping: a mapping does not bring it back.
+            self.reselects = false;
+        }
         self.origin = self.pos;
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&self.rows()));
         self.end_selection(anchor, shape);
@@ -1476,6 +1498,25 @@ impl Visual {
             }
         }
         Ok(true)
+    }
+
+    /// Take whole lines away as text, and start insert mode in their place.
+    pub(crate) fn change_lines(&mut self, anchor: Pos) -> Result<()> {
+        self.take_count()?;
+        self.editor.modifiable()?;
+        let (first, last) = (anchor.row.min(self.pos.row), anchor.row.max(self.pos.row));
+        let to_end = self.goal == Some(usize::MAX);
+        self.origin = self.pos;
+        self.end_selection(anchor, Shape::Lines);
+        let size = self.size(anchor, Shape::Lines, to_end);
+        self.operated = Some(size);
+        self.changed_selection(size, Vec::new());
+        let to = match last < self.end() {
+            true => Pos::new(last + 1, 0),
+            false => Pos::new(last, self.line(last).len()),
+        };
+        self.including = true;
+        self.operate(b'c', Pos::new(first, 0), to, false, false)
     }
 
     /// End a selection at the command that uses it.

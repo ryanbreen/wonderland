@@ -1045,7 +1045,8 @@ impl Visual {
                 true
             }
             WindowCommand::Screen(row) => {
-                let line = self.drawn.get(row).map(|line| crate::display::bare(line));
+                let mut lines = self.drawn.iter().chain(&self.drawn_below);
+                let line = lines.nth(row).map(|line| crate::display::bare(line));
                 self.editor.screen_row = line.unwrap_or_default();
                 true
             }

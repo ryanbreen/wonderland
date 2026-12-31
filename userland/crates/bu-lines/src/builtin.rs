@@ -143,6 +143,7 @@ impl Editor {
             Self::on_assertions,
             Self::on_digraphs,
             Self::on_timing,
+            Self::on_completing,
         ] {
             let done = run(self, name, &given, out);
             if let Some(value) = done.map_err(|error| self.blame_call(name, error))? {
@@ -1011,7 +1012,7 @@ impl Editor {
     pub(crate) fn stand_at(&mut self, row: usize, col: usize) {
         self.buffer.focus(row);
         let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
-        let last = match matches!(self.mode, "i" | "R" | "Rv") {
+        let last = match self.mode.starts_with(['i', 'R']) {
             true => line.len(),
             false => line.len() - line.units().next_back().map_or(0, |unit| unit.width()),
         };
@@ -1172,7 +1173,12 @@ impl Editor {
                     Some(what) => self.place_named(what)?,
                     None => Some((self.buffer.dot.max(1), self.cursor)),
                 };
-                let (row, col) = place.map_or((0, 0), |(row, col)| (row, col + 1));
+                let (row, mut col) = place.map_or((0, 0), |(row, col)| (row, col + 1));
+                let lines = self.last_selection == "V" && row > 0;
+                if lines && matches!(given.first(), Some(Text(name)) if name == b"'>") {
+                    // Vim's reference manual, getpos(): whole lines have no last column.
+                    col = i32::MAX as usize;
+                }
                 let mut all = vec![0, row, col, 0];
                 if name == b"getcurpos" {
                     let line = self.buffer.line(row).unwrap_or_default();

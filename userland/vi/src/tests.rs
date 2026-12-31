@@ -1695,3 +1695,96 @@ fn an_expression_of_the_sandbox_for_a_register_runs_there_later_too() {
         assert_eq!(std::fs::remove_file(&out).is_ok(), runs, "{way}");
     }
 }
+
+/// What is left after keys on three lines.
+fn after_keys(keys: &[u8]) -> Vec<u8> {
+    edit(b"one two\nthree\nfour", keys).editor.buffer.bytes()
+}
+
+#[test]
+fn what_is_typed_takes_the_place_of_a_selection() {
+    // With characters, lines, the last line, and a block.
+    assert_eq!(after_keys(b"ghllX\x1b"), b"llXne two\nthree\nfour\n");
+    assert_eq!(after_keys(b"ve\x07new\x1b"), b"new two\nthree\nfour\n");
+    assert_eq!(after_keys(b"Vj\x07X\x1b"), b"Xfour\n");
+    assert_eq!(after_keys(b"GgHX\x1b"), b"one two\nthree\nX\n");
+    assert_eq!(after_keys(b"\x16j\x07X\x1b"), b"Xne two\nXhree\nfour\n");
+    // Dot takes as much text again, Ctrl-R names the register, and Ctrl-O is for one command.
+    assert_eq!(after_keys(b"ve\x07A\x1bj0."), b"A two\nAee\nfour\n");
+    assert_eq!(
+        after_keys(b"ve\x07\x12aA\x1b\"aP"),
+        b"oneA two\nthree\nfour\n"
+    );
+    assert_eq!(after_keys(b"gh\x0feX\x1b"), b"X two\nthree\nfour\n");
+    // Backspace deletes it.
+    assert_eq!(after_keys(b"ve\x07\x08x"), b"two\nthree\nfour\n");
+}
+
+#[test]
+fn mappings_of_select_mode() {
+    let mapped = |command: &[u8], keys: &[u8]| {
+        let keys = [b":", command, b"\r", keys].concat();
+        after_keys(&keys)
+    };
+    // One of both modes acts as in Visual mode, and what is typed next replaces the selection.
+    assert_eq!(
+        mapped(b"vnoremap Q e", b"ghQX\x1b"),
+        b"X two\nthree\nfour\n"
+    );
+    assert_eq!(
+        mapped(b"vnoremap Q <Esc>", b"ghQX\x1b"),
+        b"Xne two\nthree\nfour\n"
+    );
+    assert_eq!(
+        mapped(b"vnoremap Q <Esc>gV", b"ghQx"),
+        b"ne two\nthree\nfour\n"
+    );
+    assert_eq!(mapped(b"vnoremap Q d", b"ghQx"), b"e two\nthree\nfour\n");
+    assert_eq!(
+        mapped(b"xnoremap Q d", b"ghQ\x1b"),
+        b"Qne two\nthree\nfour\n"
+    );
+    assert_eq!(
+        mapped(b"snoremap Q <C-G>\"_d", b"ghQ"),
+        b"ne two\nthree\nfour\n"
+    );
+    assert_eq!(
+        mapped(b"inoremap Q new", b"ghQ\x1b"),
+        b"newne two\nthree\nfour\n"
+    );
+}
+
+#[test]
+fn shifted_keys_select() {
+    let keys = |setting: &[u8], keys: &[Key]| {
+        let mut vi = edit(b"one two", &[b":set ", setting, b"\r"].concat());
+        for key in keys {
+            vi.key(key.clone(), &mut io::sink());
+        }
+        vi.editor.buffer.bytes()
+    };
+    let right = Key::Modified(Key::Right.into(), 1);
+    let model = b"keymodel=startsel,stopsel selectmode=key";
+    let typed = [right.clone(), right.clone(), Key::Byte(b'X'), Key::Escape];
+    assert_eq!(keys(model, &typed), b"X two\n");
+    let stopped = [right.clone(), right.clone(), Key::Right, Key::Byte(b'x')];
+    assert_eq!(keys(model, &stopped), b"onetwo\n");
+    let visual = [right.clone(), right, Key::Byte(b'd')];
+    assert_eq!(keys(b"keymodel=startsel", &visual), b" two\n");
+}
+
+#[test]
+fn completion_by_a_function() {
+    let script = b":exe \"fu! C(f, b)\\nreturn a:f ? 0 : filter(['alpha', 'also', 'beta'], \
+        'stridx(v:val, a:b) == 0')\\nendf\" | set cfu=C\r";
+    let typed = |keys: &[u8]| {
+        edit(b"", &[&script[..], keys].concat())
+            .editor
+            .buffer
+            .bytes()
+    };
+    assert_eq!(typed(b"oal\x18\x15\x1b"), b"\nalpha\n");
+    assert_eq!(typed(b"oal\x18\x15\x0e.\x1b"), b"\nalso.\n");
+    assert_eq!(typed(b"oal\x18\x15\x05\x1b"), b"\nal\n");
+    assert_eq!(typed(b"ozz\x18\x15y\x1b"), b"\nzzy\n");
+}

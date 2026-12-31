@@ -26,6 +26,7 @@ mod prompt;
 mod reindent;
 mod rows;
 mod scripted;
+mod select;
 mod status;
 mod styles;
 #[cfg(test)]
