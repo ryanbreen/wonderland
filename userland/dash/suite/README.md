@@ -29,7 +29,11 @@ dash differs from the reference on purpose in these places, which the cases leav
   have their usage lines.
 - A `.` that reads itself without end, and arithmetic or functions that go too deep, end
   with an error.
-- `umask` refuses a word after its mask.
+- `umask` refuses a wrong word after its mask, and `local` outside a function is refused in a
+  here-document too.
+- In `{ (cmd) >a; } >b` the command writes to `a`.
+- A few forms of `"$@"` that is joined to other text differ in empty words: `"$@"$x` where
+  `$x` begins with white space, and `"${@#PATTERN}"` where a parameter begins with `-` or `*`.
 - An interactive shell prompts only for lines that it reads from the standard input, and
   not for those of a script after `set -i`.
 - An unset `PS1` gives no prompt, and `PS4` is expanded once for each line of `set -x`.
