@@ -283,6 +283,8 @@ pub(crate) struct Def {
     pub lines: Rc<Lines>,
     pub head: Place,
     pub body: Place,
+    /// The line of its :enddef.
+    pub last: usize,
     /// The names that it sees, and the script and the class that have it.
     pub scope: Rc<Scope>,
     pub class: Option<Rc<Class>>,

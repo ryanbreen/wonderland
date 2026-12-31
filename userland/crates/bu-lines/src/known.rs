@@ -465,7 +465,8 @@ fn refused(letter: u8, value: &Value) -> Result<Option<&'static str>> {
                 value => value.number()?,
             };
             if letter == b'y' && !(0..=1).contains(&n) {
-                return Err(about(n.to_string(), "E1023: Using a Number as a Bool:"));
+                let error = "E1023: Using a Number as a Bool:";
+                return super::value::wrong(error, n.to_string().as_bytes());
             }
             return Ok(None);
         }

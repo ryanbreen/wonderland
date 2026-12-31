@@ -149,6 +149,11 @@ fn value_of(def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
         loose: false,
     }))
 }
+/// Whether a name with g: is that of a function.
+pub(crate) fn is_global(editor: &Editor, name: &[u8]) -> bool {
+    let plain = name.strip_prefix(b"g:");
+    plain.is_some_and(|name| editor.functions.contains_key(name))
+}
 fn type_of_callee(callee: &Callee) -> Type {
     let known = callee
         .function
@@ -157,7 +162,8 @@ fn type_of_callee(callee: &Callee) -> Type {
     let Some(def) = known else {
         let mut open = Signature::open(match (&callee.name[..], &callee.function) {
             (b"", _) | (_, Some(_)) => Type::Unknown,
-            (name, None) => builtins::returns_of(name),
+            (name, None) if crate::known::is_known(name) => builtins::returns_of(name),
+            _ => Type::Any,
         });
         if crate::known::is_known(&callee.name) {
             open.params.push(Type::Unknown);
@@ -176,8 +182,28 @@ fn type_of_callee(callee: &Callee) -> Type {
     Type::Function(Rc::new(left))
 }
 /// The name of the type of a value: Vim's reference manual, typename().
-pub(crate) fn type_name(value: &Value) -> String {
-    Type::of(value).name()
+pub(crate) fn type_name(editor: &Editor, value: &Value) -> String {
+    let function = match value {
+        Value::Function(callee) if callee.function.is_none() => {
+            let function = editor.functions.get(&callee.name).cloned();
+            function.map(|function| Callee {
+                function: Some(function),
+                name: callee.name.clone(),
+                given: callee.given.clone(),
+                ..(*no_function()).clone()
+            })
+        }
+        _ => None,
+    };
+    match function.filter(|callee| {
+        callee
+            .function
+            .as_ref()
+            .is_some_and(|f| def_of(f).is_some())
+    }) {
+        Some(callee) => type_of_callee(&callee).name(),
+        None => Type::of(value).name(),
+    }
 }
 
 impl Editor {

@@ -988,6 +988,10 @@ impl<'a> Machine<'a> {
         let value = self.editor.variable_or_loaded(name, self.out)?;
         match value {
             Some(value) => Ok(value),
+            // A function for all is a value by its name too.
+            None if super::is_global(self.editor, name) => {
+                self.editor.callee(&[Text(name.to_vec())], false, self.out)
+            }
             None => self.blame(name, crate::script::UNDEFINED),
         }
     }

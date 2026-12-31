@@ -71,7 +71,7 @@ impl Compiler<'_> {
         if self.rest().first().is_some_and(|b| !is_blank(b)) {
             return self.fail_here("E1315: White space required after name: ");
         }
-        if self.scope.names.borrow().contains_key(&name) {
+        if self.is_taken(&name) {
             return self.fail(format!(
                 "E1041: Redefining script item: \"{}\"",
                 shown(&name)
@@ -815,6 +815,7 @@ impl Compiler<'_> {
                 lines: self.lines.clone(),
                 head: place,
                 body: place,
+                last: place.row,
                 scope: self.scope.clone(),
                 class,
                 fixed: false,
@@ -944,6 +945,12 @@ impl Compiler<'_> {
                 ));
             }
             Some(_) => {
+                return self.fail(format!(
+                    "E1041: Redefining script item: \"{}\"",
+                    shown(&name)
+                ))
+            }
+            None if self.is_taken(&name) => {
                 return self.fail(format!(
                     "E1041: Redefining script item: \"{}\"",
                     shown(&name)

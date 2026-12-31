@@ -500,6 +500,7 @@ impl Editor {
             let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => {
                     let result = self.source_file(&path, input, out);
+                    let result = result.and_then(|()| self.went_well(&path));
                     result.or_else(|error| self.mind(error, line))
                 }
                 None => self.command_from(line, &mut input.within(&mut after), out),

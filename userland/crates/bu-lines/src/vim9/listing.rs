@@ -23,6 +23,78 @@ impl Editor {
     }
 }
 
+impl Def {
+    /// How :function shows its first line: each parameter with its type, and what it returns.
+    pub(crate) fn heading(&self) -> Vec<u8> {
+        let signature = self.signature();
+        let mut text = Vec::new();
+        for row in self.head.row..=self.body.row {
+            let Some((_, line)) = self.lines.get(row) else {
+                break;
+            };
+            let line = match row == self.head.row {
+                true => line.get(self.head.col..).unwrap_or_default(),
+                false => line.trim_ascii_start(),
+            };
+            let line = match row == self.body.row {
+                true => line,
+                false => line.trim_ascii_end(),
+            };
+            if row > self.head.row && !text.ends_with(b"(") {
+                text.push(b' ');
+            }
+            text.extend_from_slice(line);
+        }
+        let mut out = [b"def ", &self.name[..]].concat();
+        let (mut depth, mut quote, mut param, mut starts) = (0, None, 0, false);
+        let mut place = 0;
+        while let Some(&byte) = text.get(place) {
+            if starts && !matches!(byte, b' ' | b'.') {
+                // A parameter that has no type of its own has that of its usual value.
+                starts = false;
+                let name = &text[place..];
+                let count = super::text::word_length(name);
+                let kind = signature.params.get(param);
+                if let (true, Some(kind)) = (count > 0 && name.get(count) != Some(&b':'), kind) {
+                    out.extend_from_slice(&name[..count]);
+                    out.extend(format!(": {}", kind.name()).bytes());
+                    place += count;
+                    continue;
+                }
+            }
+            place += 1;
+            match (quote, byte) {
+                (Some(end), _) => quote = (end != byte).then_some(end),
+                (None, b'"' | b'\'') => quote = Some(byte),
+                (None, b'(' | b'[' | b'{') => {
+                    depth += 1;
+                    starts = depth == 1;
+                }
+                (None, b')' | b']' | b'}') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        out.push(byte);
+                        break;
+                    }
+                }
+                (None, b',') if depth == 1 => (param, starts) = (param + 1, true),
+                _ => {}
+            }
+            out.push(byte);
+        }
+        if signature.returns != super::types::Type::Void {
+            out.extend(format!(": {}", signature.returns.name()).bytes());
+        }
+        out
+    }
+    /// The lines of its text.
+    pub(crate) fn text(&self) -> &[(usize, Vec<u8>)] {
+        self.lines
+            .get(self.body.row + 1..self.last)
+            .unwrap_or_default()
+    }
+}
+
 fn write_code(def: &Def, code: &Code, out: &mut String) {
     let mut writer = Writer {
         def,

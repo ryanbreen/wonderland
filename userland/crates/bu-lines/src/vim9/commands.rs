@@ -1281,14 +1281,20 @@ impl Compiler<'_> {
         };
         self.fail(format!("{error}{}", shown(name)))
     }
+    /// Whether a name is one of the script's items, or that of a function for all, which
+    /// would stand in its way.
+    pub(super) fn is_taken(&self, name: &[u8]) -> bool {
+        self.scope.names.borrow().contains_key(name)
+            || self.scope.new && self.editor.functions.contains_key(name)
+    }
     /// Fail if a name is one of something else already.
     fn is_new_name(&mut self, name: &[u8]) -> Result<()> {
         if self.loose() {
             let there = self.scope.names.borrow().get(name).cloned();
             let error = match there {
-                None => return Ok(()),
+                None if !self.is_taken(name) => return Ok(()),
                 Some(Entry::Import(_)) => "E1213: Redefining imported item",
-                Some(_) => "E1041: Redefining script item:",
+                _ => "E1041: Redefining script item:",
             };
             return self.fail(format!("{error} \"{}\"", shown(name)));
         }

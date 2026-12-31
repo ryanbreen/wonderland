@@ -1068,7 +1068,8 @@ impl Editor {
         self.buffer.hold(held);
         // Each command has said what it did.
         self.quiet = true;
-        result
+        result?;
+        self.went_well(path)
     }
     pub(crate) fn execute(
         &mut self,

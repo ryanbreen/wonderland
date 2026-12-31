@@ -780,6 +780,7 @@ impl<'a> Compiler<'a> {
             lines: self.lines.clone(),
             head: start,
             body,
+            last: body.row,
             scope: self.scope.clone(),
             class: self.class.clone(),
             fixed: true,

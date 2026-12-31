@@ -1871,6 +1871,10 @@ impl Editor {
         if rest.first().is_some_and(|b| !blank(b)) || name == b"exrc" || name == b"secure" {
             self.trusts_option(name)?;
         }
+        if name == b"all" && rest.starts_with(b"&") {
+            *s = &rest[1..];
+            return self.set_all_back();
+        }
         if name == b"all" && rest.first().is_none_or(blank) {
             self.table = true;
             for &entry in OPTIONS {
@@ -2397,6 +2401,21 @@ impl Editor {
         }
     }
 
+    /// :set all&: each option gets the value it has without any setting, but for those of the
+    /// terminal and of the text's encryption, as Vim's reference manual says.
+    fn set_all_back(&mut self) -> Result<()> {
+        for &entry in OPTIONS {
+            let key = entry.0;
+            if matches!(key, "cryptmethod" | "term" | "ttymouse") {
+                continue;
+            }
+            self.set_default(entry)?;
+            self.settings.touched.push(key);
+            self.settings.origins.remove(key);
+        }
+        self.tell_syntax();
+        Ok(())
+    }
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
             Flag(on) if key == "binary" => self.set_binary(on),

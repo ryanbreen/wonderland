@@ -466,7 +466,7 @@ impl Compiler<'_> {
                 });
                 continue;
             }
-            let there = self.scope.names.borrow().contains_key(&one.name);
+            let there = self.is_taken(&one.name);
             let free = match there {
                 true => self.fail(format!(
                     "E1041: Redefining script item: \"{}\"",
@@ -831,6 +831,7 @@ impl Compiler<'_> {
             lines: self.lines.clone(),
             head,
             body,
+            last: self.at.row,
             scope: self.scope.clone(),
             class: self.class.clone(),
             fixed,
@@ -910,12 +911,10 @@ impl Compiler<'_> {
         if global && !force {
             let script = self.scope.script;
             let old = self.editor.functions.get(&whole);
-            if self.scope.new
-                && old.is_some_and(|old| old.script == script && old.read == self.editor.reading)
-            {
-                return self.fail(format!("E1073: Name already defined: {}", shown(&whole)));
-            }
             if old.is_some_and(|old| old.script != script || old.read == self.editor.reading) {
+                if self.scope.new {
+                    return self.fail(format!("E1073: Name already defined: {}", shown(&whole)));
+                }
                 return self.fail(format!(
                     "E122: Function {} already exists, add ! to replace it",
                     shown(&whole)
@@ -945,8 +944,13 @@ impl Compiler<'_> {
         let line = self.rest().to_vec();
         if !crate::functions::defines(&line) {
             self.at = start;
-            let text = self.rest().to_vec();
+            let mut text = self.rest().to_vec();
             self.go(text.len());
+            // One of the script itself is listed by its plain name.
+            let name = line.trim_ascii();
+            if matches!(self.scope.find(name), Some(Entry::Function(_))) {
+                text = [&b"function s:"[..], name].concat();
+            }
             let before = self.editor.speak(None);
             let result = self
                 .editor
@@ -980,6 +984,10 @@ impl Compiler<'_> {
             row: row.min(last),
             col: usize::MAX,
         };
+        if result == Err(crate::functions::EXISTS) && self.scope.new {
+            let name = String::from_utf8_lossy(&self.editor.detail).into_owned();
+            return self.fail(format!("E1073: Name already defined: {name}"));
+        }
         result.map(drop)
     }
     /// :export and what it is in front of.
@@ -1345,6 +1353,18 @@ impl Editor {
         None
     }
     /// Run a text as commands of this language.
+    /// An error that ended a file of this language, which it said, is one of the command that
+    /// read the file too: it ends the loop or the script around that. Measured.
+    pub(crate) fn went_well(&self, path: &[u8]) -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let file = std::path::absolute(std::ffi::OsStr::from_bytes(path)).unwrap_or_default();
+        let known = |script: &Vec<u8>| script[..] == *file.as_os_str().as_bytes();
+        let script = self.scripts.iter().position(known).map(|at| at + 1);
+        match script.and_then(|script| self.nine.scripts.get(&script)) {
+            Some(scope) if scope.new && scope.wrong.get() => Err(ALREADY),
+            _ => Ok(()),
+        }
+    }
     fn run_text(&mut self, text: &[u8], scope: &Rc<Scope>, out: &mut dyn Write) -> Result<()> {
         let row = self.sources.last().map_or(0, |source| source.row);
         let lines: Lines = text

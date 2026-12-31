@@ -2142,6 +2142,7 @@ impl Editor {
                     feature => has(feature).into(),
                 }
             }
+            b"typename" => Text(super::vim9::type_name(self, &given[0]).into_bytes()),
             b"exists" => {
                 let what = given[0].text()?;
                 number(self.exists(&what, out)?)
@@ -2490,6 +2491,7 @@ impl Editor {
         Ok(usize::from(match what {
             [] | b"##" => false,
             b"*" => return Err("E129: Function name required"),
+            name if self.speaks_new() && super::vim9::is_global(self, name) => true,
             [b'&' | b'+', name @ ..] => {
                 let scope = usize::from(matches!(name, [b'g' | b'l', b':', ..])) * 2;
                 self.option_in(&name[..scope], &name[scope..]).is_some()

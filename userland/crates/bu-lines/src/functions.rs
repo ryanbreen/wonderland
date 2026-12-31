@@ -152,6 +152,9 @@ impl Function {
     }
     /// How a listing starts with it.
     fn head(&self) -> Vec<u8> {
+        if let Some(def) = super::vim9::def_of(self) {
+            return def.heading();
+        }
         let mut out = [b"function ", &self.name[..], b"("].concat();
         for (i, param) in self.params.iter().enumerate() {
             out.extend(if i > 0 { &b", "[..] } else { b"" });
@@ -1670,14 +1673,25 @@ impl Editor {
                 return Err(self.blame(args, NONE_THERE));
             };
             text.extend([b"   ", &function.head()[..], b"\n"].concat());
-            if let Body::Lines(lines) = &function.body {
-                for (row, line) in lines.iter() {
-                    text.extend(format!("{row:<3}").bytes());
-                    let line = if line.is_empty() { &b" "[..] } else { line };
-                    text.extend([line, b"\n"].concat());
-                }
+            let def = super::vim9::def_of(&function);
+            let numbered = def.map(|def| {
+                let lines = def.text().iter().zip(1..);
+                lines.map(|((_, line), row)| (row, line.clone())).collect()
+            });
+            let lines: Vec<(usize, Vec<u8>)> = match (numbered, &function.body) {
+                (Some(lines), _) => lines,
+                (None, Body::Lines(lines)) => lines.to_vec(),
+                _ => Vec::new(),
+            };
+            for (row, line) in &lines {
+                text.extend(format!("{row:<3}").bytes());
+                let line = if line.is_empty() { &b" "[..] } else { line };
+                text.extend([line, b"\n"].concat());
             }
-            text.extend(b"   endfunction\n");
+            text.extend(match def {
+                Some(_) => &b"   enddef\n"[..],
+                None => b"   endfunction\n",
+            });
         }
         match text.strip_suffix(b"\n") {
             Some(text) => self.echo(text, false, out),
@@ -1715,7 +1729,8 @@ impl Editor {
             return Err(self.blame(&whole, STAYS));
         }
         let there = self.functions.get(&whole);
-        if there.is_some_and(|there| matches!(there.body, Body::Nine(_))) && !name.starts_with(b"g:")
+        if there.is_some_and(|there| matches!(there.body, Body::Nine(_)))
+            && whole.starts_with(b"<SNR>")
         {
             let name = String::from_utf8_lossy(name);
             self.detail =

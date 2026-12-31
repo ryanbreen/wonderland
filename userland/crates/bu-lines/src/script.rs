@@ -1273,6 +1273,9 @@ impl Editor {
             return out.write_all(&seen(&text)).map_err(|_| WRITE);
         }
         self.keep_message(&text[..text.len() - 1]);
+        if self.options.script && !self.capturing {
+            return Ok(());
+        }
         written
             .again(|| out.write_all(&seen(&text)))
             .map_err(|_| WRITE)
