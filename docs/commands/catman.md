@@ -7,7 +7,9 @@ Format manual pages ahead of time.
 Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [8 test cases](../../userland/catman/suite).
 
 > [!NOTE]
-> **Limits:** A file that a page includes may be in any of the hierarchies in the list, as [man(1)](man.md) has it. The original looks only in the page's own, and leaves out the rest. The text of a page may be 64 MiB at most, expanded and with the files that it includes.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
 ## Examples
 
@@ -51,6 +53,12 @@ Pages are formatted as [man(1)](man.md) formats them for a terminal of 80 column
 
 - **`-V`**, **`--version`**\
   Show the version and exit.
+
+## Limits
+
+A file that a page includes may be in any of the hierarchies in the list, as [man(1)](man.md) has it, but nowhere else, and the place of a page itself adds none. The original looks only in the page's own, and leaves out the rest. The text of a page may be 64 MiB at most, expanded and with the files that it includes. A page that is a link to a file outside of the hierarchies is left out, and [man(1)](man.md) formats it itself.
+
+Everybody may read a formatted page. So a page that not everybody may read is left out, and so is one that includes such a file, with a message that names the file.
 
 ## Exit status
 

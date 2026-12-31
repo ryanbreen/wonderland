@@ -13,6 +13,7 @@ mod keyfiles;
 mod keys;
 mod layout;
 mod line;
+mod links;
 mod more;
 mod mouse;
 mod names;
@@ -34,6 +35,7 @@ use input::{InputFile, Source};
 use keys::Ahead;
 use layout::{Layout, Page, Position};
 use line::{Edited, Line};
+use links::{Opener, Selected};
 use options::{Amount, Options};
 use prompt::PromptInfo;
 use search::{Hunt, Search};
@@ -106,8 +108,15 @@ struct Visit {
     typed: Vec<Vec<u8>>,
     /// The last command of `!`.
     shell: command::Command,
+    /// The link that ^O^N or ^O^P found, and its file.
+    link: Option<(OsString, Selected)>,
 }
 impl Visit {
+    fn link_in(&self, name: &OsStr) -> Option<&Selected> {
+        let link = self.link.as_ref().filter(|link| link.0 == name);
+        link.map(|link| &link.1)
+    }
+
     fn marks_in(&self, name: &OsStr) -> BTreeMap<u8, (usize, bool)> {
         let marks = self.marks.iter().filter(|(_, mark)| mark.0 == name);
         marks.map(|(&id, mark)| (id, (mark.1, mark.2))).collect()
@@ -353,7 +362,7 @@ enum Wait {
     /// `m`, `M`, or `'`, and `u` for ESC-m, which removes a mark.
     Mark(u8),
     CtrlX,
-    /// ^O and the keys after it are about links, which less(1) has under LIMITS.
+    /// ^O and the keys after it are about links.
     Link,
     Option(Dialog),
     /// `|`, and the mark that it goes to.
@@ -575,6 +584,8 @@ fn view(
     let mut covered = None;
     // What an option became is told under the screen as it was before.
     let mut painted = Vec::new();
+    // What each row of the screen has, as it was drawn last.
+    let mut drawn: Vec<Option<layout::Place>> = Vec::new();
     let mut still = false;
     // The width of the screen, and the byte where a top row inside a line starts.
     let mut folded = None;
@@ -621,8 +632,9 @@ fn view(
         }
         let len = src.len;
         let arrived = if src.pipe || following {
-            // A wait can have read it.
-            src.update()? | std::mem::take(&mut src.fresh) | rotated
+            // What a wait has read is shown before more is read, so that the first screen never
+            // knows the end of a pipe that has more text than it.
+            std::mem::take(&mut src.fresh) || src.update()? || rotated
         } else {
             false
         };
@@ -740,6 +752,9 @@ fn view(
             underline: None,
             marks: &marks,
             highlight: search.as_ref().filter(|q| !q.hidden),
+            link: visit
+                .link_in(&here)
+                .map(|link| (link.line, link.text.start, link.text.end)),
         };
         if let Some((columns, place, byte)) = folded.take() {
             // Another width, and the text at the top is in another row.
@@ -849,6 +864,7 @@ fn view(
                 first: filename,
                 shift,
                 height: full,
+                uri: None,
             };
             let mut label = if part {
                 PART.to_vec()
@@ -885,15 +901,18 @@ fn view(
                 if display.drawn {
                     // The file from before stays on the screen.
                     display.notice(opt, &label)?;
+                    drawn.clear();
                     first = false;
                     changed = false;
                     continue;
                 }
                 page.rows = vec![Vec::new(); full];
+                page.places.clear();
                 still = false;
             }
             page.short = bottom_align && page.rows.len() < full && display.inline();
             if bottom_align && page.rows.len() < full && !page.short {
+                page.lower(full);
                 page.rows.splice(
                     0..0,
                     std::iter::repeat_n(Vec::new(), full - page.rows.len()),
@@ -903,7 +922,12 @@ fn view(
             if still {
                 page.rows.clone_from(&painted)
             } else {
-                painted.clone_from(&page.rows)
+                painted.clone_from(&page.rows);
+                drawn.clone_from(&page.places);
+                if page.short {
+                    // Only the terminal knows which rows these are.
+                    drawn.clear()
+                }
             }
             let bottom = if edit {
                 let after = if part { b"" } else { editor.after_cursor() };
@@ -950,6 +974,7 @@ fn view(
         }
         let layout = Layout {
             highlight: None,
+            link: None,
             ..layout
         };
         let mut said = unmet.take();
@@ -1079,6 +1104,9 @@ fn view(
         }
         let mut new_search = editing.is_some();
         let mut repeat = None;
+        // A link to go to, and whether to open the one that is selected.
+        let mut jump = None;
+        let mut opens = false;
         // What an option became, for what depends on it.
         let mut adapt = false;
         let mut pin = None;
@@ -1270,6 +1298,7 @@ fn view(
                                     first: false,
                                     shift,
                                     height: full,
+                                    uri: None,
                                 };
                                 (b'#', command::Command::new(&info.parts(src, &line)?))
                             }
@@ -1307,7 +1336,7 @@ fn view(
                             display.notice(opt, message.as_deref().unwrap_or_default())?;
                             changed = false;
                         } else if !quiet {
-                            pending_input = shell::done(display, ahead.decoder, mark)?;
+                            pending_input = shell::done(display, ahead.decoder, &[mark])?;
                         }
                         continue;
                     }
@@ -1460,9 +1489,40 @@ fn view(
                     message = say(MISSING)
                 }
                 (Wait::CtrlX, Key::Byte(22)) => editing = Some(Ask::Examine),
-                (Wait::Link, Key::Byte(14..=16)) => message = say(MISSING),
+                (Wait::Link, Key::Byte(c @ (b'n' | b'p' | 14 | 16))) => {
+                    let forward = matches!(c, b'n' | 14);
+                    let selected = visit.link_in(&here);
+                    let mut hunt = links::Hunt { opt, src, display };
+                    match hunt.step(&page, body, selected, forward, n.max(1))? {
+                        Some(link) => {
+                            let uri = layout::printable(&link.uri);
+                            message = say([b"Link: ", uri.as_slice()].concat());
+                            jump = Some(link.clone());
+                            visit.link = Some((here.clone(), link));
+                        }
+                        None => message = say(NO_LINK),
+                    }
+                }
+                (Wait::Link, Key::Byte(b'l' | 12)) => match visit.link_in(&here) {
+                    Some(link) => jump = Some(link.clone()),
+                    None => message = say(UNSELECTED),
+                },
+                (Wait::Link, Key::Byte(15)) => {
+                    if opt.closed.has(Feature::Osc8) {
+                        message = say(MISSING)
+                    } else if visit.link_in(&here).is_some() {
+                        opens = true
+                    } else {
+                        message = say(UNSELECTED)
+                    }
+                }
                 (Wait::Mouse(event), _) => {
                     let down = matches!(event, mouse::Event::Down) ^ (opt.mouse == 2);
+                    // The file can be shorter by now.
+                    let place = |row: usize, src: &Source| {
+                        let place = drawn.get(row + display.raised).copied().flatten();
+                        place.filter(|place| place.0 < src.len)
+                    };
                     match event {
                         mouse::Event::Up | mouse::Event::Down => {
                             number = opt.wheel.to_string().into_bytes();
@@ -1470,15 +1530,34 @@ fn view(
                             pending_input = Some(Input::Key(Key::Byte(key)));
                         }
                         mouse::Event::Press(0, row) => {
-                            let at = page.offsets.get(row).filter(|_| page.lead == 0);
-                            if let Some(&at) = at {
+                            if let Some((at, _)) = place(row, src) {
                                 clicked = Some(row);
                                 visit.marks.insert(b'#', (here.clone(), at, false));
                                 marks = visit.marks_in(&here);
                             }
                         }
+                        mouse::Event::Release(0, row, column) => {
+                            let link = match place(row, src) {
+                                Some(place) => links::at(&layout, src, place, column)?,
+                                None => None,
+                            };
+                            if let Some(link) = link {
+                                let same = |old: &Selected| old.place() == link.place();
+                                if visit.link_in(&here).is_some_and(same) {
+                                    if opt.closed.has(Feature::Osc8) {
+                                        message = say(MISSING)
+                                    } else {
+                                        opens = true
+                                    }
+                                } else {
+                                    let uri = layout::printable(&link.uri);
+                                    message = say([b"Link: ", uri.as_slice()].concat());
+                                    visit.link = Some((here.clone(), link));
+                                }
+                            }
+                        }
                         // The same as '#, whatever a key file makes of these keys.
-                        mouse::Event::Release(2, _) => {
+                        mouse::Event::Release(2, ..) => {
                             waiting = Some(Wait::Mark(b'\''));
                             ahead.pending.queue.push_front(Key::Byte(b'#'));
                         }
@@ -1749,7 +1828,7 @@ fn view(
                 }
                 _ => display.bell(opt, false)?,
             }
-            if repeat.is_none() && !adapt {
+            if repeat.is_none() && !adapt && jump.is_none() && !opens {
                 continue;
             }
         } else {
@@ -2131,6 +2210,7 @@ fn view(
                         first: false,
                         shift,
                         height: full,
+                        uri: None,
                     };
                     let command = command::Command::new(&info.parts(src, &form)?);
                     shell::run(display, opt, &command, b"", None)?;
@@ -2177,6 +2257,104 @@ fn view(
                 }
             }
         }
+        if let Some(link) = visit.link_in(&here).filter(|_| opens).cloned() {
+            if let Some(id) = link.uri.strip_prefix(b"#") {
+                let mut hunt = links::Hunt { opt, src, display };
+                match hunt.named(id, &link, body)? {
+                    Some((found, above)) => {
+                        jump = Some(found);
+                        if above {
+                            message = say("Search hit bottom; continuing at top")
+                        }
+                    }
+                    None => message = say(NO_LINK),
+                }
+            } else {
+                let mut opener = links::opener(opt, &link.uri);
+                if let Opener::Ask(form) = &opener {
+                    let info = PromptInfo {
+                        opt,
+                        page: &page,
+                        index,
+                        first: false,
+                        shift,
+                        height: full,
+                        uri: Some(&link.uri),
+                    };
+                    let handler = info.parts(src, form)?;
+                    opener = links::ask(display, opt, &handler)?;
+                }
+                match opener {
+                    Opener::Refused(why) => message = say(why),
+                    // A handler writes no other handler.
+                    Opener::Ask(_) => (),
+                    Opener::Run(form) => {
+                        let command = command::Command::new(&form);
+                        shell::run(display, opt, &command, b"", None)?;
+                        filename = true;
+                        pending_input = shell::done(display, ahead.decoder, b"link ")?;
+                    }
+                    Opener::File(_) if opt.closed.has(Feature::Examine) => message = say(MISSING),
+                    Opener::File(name) => {
+                        let file = names::os(name);
+                        let known = names::find(&opt.files, &file).is_some();
+                        let input = InputFile::examine(&file, opt);
+                        match opened(input, opt, display, ahead.decoder)? {
+                            Opened::File(input) => {
+                                let (place, new) = names::enlist(&mut opt.files, index, &[file]);
+                                if new > 0 {
+                                    opt.tag = None
+                                }
+                                if place != index {
+                                    return Ok(match known {
+                                        false => Action::Examine(place, input),
+                                        true => Action::File(place),
+                                    });
+                                }
+                            }
+                            Opened::Trouble(e) => message = say(open_trouble(&file, &e)),
+                            Opened::Left(key) => pending_input = Some(key),
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(link) = jump {
+            let layout = Layout {
+                opt,
+                width,
+                height,
+                shift,
+                tabs: &tabs,
+                header_start,
+                header_rows,
+                body,
+                unread: None,
+                underline: None,
+                marks: &marks,
+                highlight: None,
+                link: None,
+            };
+            let before = top;
+            // The row that has the link, which can be inside a long line.
+            let mut at = layout.visible(src, Position::at(link.line.max(body)))?;
+            let chops = opt.chops() || shift > 0;
+            // One that is cut has only one row, which is shifted to the link.
+            if at.byte == link.line && !chops {
+                at = layout.locate(src, link.place())?
+            }
+            top = layout.target(src, at)?;
+            if chops {
+                let end = src.next(link.line, false)?;
+                let text = src.text(link.line, end)?;
+                let ruler = Ruler { opt, tabs: &tabs };
+                shift = search::shift_for(&text, link.text.clone(), ruler, width, shift);
+            }
+            if !near(&layout, src, &page, before, at)? {
+                last = before
+            }
+            unread = None;
+        }
         if let Some(repeat) = repeat {
             if search.is_none() {
                 *search = visit.last_search(opt);
@@ -2215,6 +2393,7 @@ fn view(
                     underline: None,
                     marks: &marks,
                     highlight: None,
+                    link: None,
                 };
                 unread = None;
                 let alone = query.across;
@@ -2337,6 +2516,8 @@ fn view(
 
 /// What less says to a command that LESSSECURE turned off.
 const MISSING: &str = "Command not available";
+const NO_LINK: &str = "OSC 8 link not found";
+const UNSELECTED: &str = "No OSC8 link selected";
 const PART: &[u8] = b"Sub-pattern (1-5):";
 /// An empty pattern where the last one cannot be read as the command asks.
 const REFUSED: &str = "Please re-enter search pattern";
@@ -2420,6 +2601,7 @@ fn position(
         first: false,
         shift,
         height,
+        uri: None,
     };
     info.label(src, b'=')
 }

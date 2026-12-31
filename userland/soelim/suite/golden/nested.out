@@ -1,0 +1,12 @@
+.lf 1 ./deep
+.lf 1 ./main
+first
+.lf 1 ./part
+inside one
+inside two
+.lf 3 ./main
+last
+.lf 2 ./deep
+.lf 1 ./sub/part
+another part
+.lf 3 ./deep

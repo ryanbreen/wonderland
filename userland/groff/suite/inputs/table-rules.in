@@ -1,0 +1,10 @@
+Before.
+.TS
+l | l.
+a	b
+_
+c	_
+=
+d	\_
+.TE
+After.

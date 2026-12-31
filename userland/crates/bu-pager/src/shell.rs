@@ -70,10 +70,10 @@ pub(crate) fn run(
 pub(crate) fn done(
     display: &mut Display,
     decoder: &mut Decoder,
-    mark: u8,
+    mark: &[u8],
 ) -> io::Result<Option<Input>> {
     let mut out = bu_sys::stdout();
-    out.write_all(&[mark])?;
+    out.write_all(mark)?;
     out.write_all(b"done")?;
     out.write_all(super::RETURN)?;
     out.flush()?;

@@ -1,0 +1,2 @@
+{prog}:<standard input>:2: error: the step of a loop changes nothing, so it would never end
+{prog}:<standard input>:2: error: giving up on this picture

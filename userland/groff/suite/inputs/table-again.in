@@ -1,0 +1,9 @@
+Before.
+.TS
+l l.
+left	left
+.T&
+r r.
+r	r
+.TE
+After.

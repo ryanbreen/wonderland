@@ -1,0 +1,4 @@
+{prog}: invalid option -- 'q'
+usage: soelim [-Crt] [-I FOLDER] [FILE...]
+usage: soelim {-v | --version}
+usage: soelim --help

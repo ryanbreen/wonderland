@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "main",
+      "text": "Text\n.PS\nbox \"a\"\n.PE\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "plain",
+      "text": "Text one\nand two\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "part",
+      "text": "box\ncircle\n",
+      "mtime": 1700000000
+    }
+  ]
+}

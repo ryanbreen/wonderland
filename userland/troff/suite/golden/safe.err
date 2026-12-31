@@ -1,0 +1,3 @@
+{prog}:<standard input>:1: error: 'sy' request is not allowed in safer mode
+{prog}:<standard input>:2: error: 'pso' request is not allowed in safer mode
+{prog}:<standard input>:3: error: 'open' request is not allowed in safer mode

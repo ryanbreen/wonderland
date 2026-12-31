@@ -143,10 +143,10 @@ This command edits ELF files, of 32 and 64 bits and of both byte orders, and reg
 Some cases differ from GNU objcopy 2.44:
 
 - **A loaded section that is removed from a linked file**\
-  The program headers stay as they were, and the dynamic symbols get the new section numbers. GNU objcopy writes the headers anew without the one for RELRO, and leaves the old numbers.
+  The program headers stay as they were, and the dynamic symbols get the new section numbers. GNU objcopy writes the headers anew.
 
 - **A new load address for a section of a linked file**\
-  It moves only with its whole segment, and by a multiple of the alignment of the segment. GNU objcopy divides the segment, or writes a file that may not load.
+  It moves only with its whole segment, and by a multiple of the alignment of the segment. GNU objcopy can divide the segment.
 
 ## Related
 

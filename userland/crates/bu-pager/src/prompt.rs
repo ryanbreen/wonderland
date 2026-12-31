@@ -21,6 +21,8 @@ pub struct PromptInfo<'a> {
     pub first: bool,
     pub shift: usize,
     pub height: usize,
+    /// Where the link leads that is about to be opened.
+    pub uri: Option<&'a [u8]>,
 }
 impl PromptInfo<'_> {
     fn value(&self, src: &mut Source, kind: u8, which: u8) -> io::Result<Option<Vec<u8>>> {
@@ -66,6 +68,7 @@ impl PromptInfo<'_> {
                 .files
                 .get(self.index + 1)
                 .map(|s| s.as_bytes().to_vec()),
+            b'o' => self.uri.map(<[u8]>::to_vec),
             b'c' => numeric(self.shift),
             b'b' => numeric(at),
             b's' | b'B' if known => numeric(src.len),
@@ -159,6 +162,9 @@ impl PromptInfo<'_> {
                             if b"fFgx".contains(&k) {
                                 done.push(Part::Text(std::mem::take(&mut out)));
                                 done.push(Part::Name(value, k == b'g'));
+                            } else if k == b'o' {
+                                done.push(Part::Text(std::mem::take(&mut out)));
+                                done.push(Part::Word(value));
                             } else {
                                 out.extend(value)
                             }

@@ -12,7 +12,8 @@
 //! /run/user-sessions, where only root can look, has two files for each user. `UID.lock` is held
 //! while a session begins or ends. `UID` is held, together with the others, by the process that
 //! stays behind each session, so the system lets go of it however that process ends. Its mode says
-//! whether the folder was made here: what another program made is for that program to remove. The
+//! whether the folder was made here: what another program made is for that program to remove. It
+//! also says whether something was left that could not be removed, which no session gets. The
 //! mode is there before the folder, and takes no room when /run is full.
 use super::root;
 use bu_accounts::Account;
@@ -46,6 +47,7 @@ const AT_ONCE: i32 = 4;
 /// The modes of the file of the holders, which nobody runs.
 const NOT_MADE: u32 = 0o600;
 const MADE_HERE: u32 = 0o700;
+const LEFT_OVER: u32 = 0o701;
 
 /// Flags of mount(2): no program gets rights from its file, and no file is a device.
 const NO_SUID: u64 = 2;
@@ -232,7 +234,10 @@ impl Runtime {
         &self.path
     }
     fn is_made_here(&self) -> io::Result<bool> {
-        Ok(self.holders.metadata()?.mode() & 0o777 == MADE_HERE)
+        Ok(self.noted()? == MADE_HERE)
+    }
+    fn noted(&self) -> io::Result<u32> {
+        Ok(self.holders.metadata()?.mode() & 0o777)
     }
     fn note(&self, mode: u32) -> io::Result<()> {
         self.holders.set_permissions(Permissions::from_mode(mode))
@@ -240,8 +245,11 @@ impl Runtime {
     /// Take the folder away, if it was made here, and no session is left that needs it. If something
     /// is left in it, that is an error, and the next session tries again.
     fn remove(&self) -> io::Result<()> {
-        if !self.is_made_here()? || is_elsewhere(&self.run, &self.name) {
-            return Ok(());
+        match self.noted()? {
+            // Nobody has it, whatever the records say of a session that was refused it.
+            LEFT_OVER => {}
+            MADE_HERE if !is_elsewhere(&self.run, &self.name) => {}
+            _ => return Ok(()),
         }
         let parent = File::open(self.run.join("user"))?;
         let name = self.path.file_name().unwrap_or_default();
@@ -257,7 +265,10 @@ impl Runtime {
         }
         match rm::removal::within(REMOVAL, &parent, name) {
             true => self.note(NOT_MADE),
-            false => Err(io::Error::other("what the last session left in it cannot be removed")),
+            false => {
+                self.note(LEFT_OVER)?;
+                Err(io::Error::other("what the last session left in it cannot be removed"))
+            }
         }
     }
     /// Go back to the mounts that there were before a module made others for the session, in which
@@ -358,13 +369,31 @@ mod tests {
             match Runtime::begin_in(run.clone(), &account) {
                 Ok(_next) => assert_eq!(fs::read_dir(&folder).unwrap().count(), 0),
                 Err(_) => {
+                    // The session goes on without the folder, and is in the records. The next one gets
+                    // no more than it did.
+                    let mut child = in_the_records(&run);
+                    assert!(Runtime::begin_in(run.clone(), &account).is_err());
                     assert!(deep.join("old").exists());
+                    child.kill().unwrap();
+                    child.wait().unwrap();
                     fs::set_permissions(&deep, Permissions::from_mode(0o700)).unwrap();
                 }
             }
             let _next = Runtime::begin_in(run.clone(), &account).unwrap();
             assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         });
+    }
+    /// A session of the user that the records know, with its program.
+    fn in_the_records(run: &Path) -> std::process::Child {
+        let child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let record = bu_utmp::Record {
+            kind: bu_utmp::USER,
+            pid: child.id() as i32,
+            user: b"me".into(),
+            ..Default::default()
+        };
+        fs::write(run.join("utmp"), record.encode(bu_utmp::Layout::native()).unwrap()).unwrap();
+        child
     }
 
     #[test]
@@ -434,14 +463,7 @@ mod tests {
     #[test]
     fn a_session_in_the_records_keeps_the_folder() {
         within("records", |run, account| {
-            let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
-            let record = bu_utmp::Record {
-                kind: bu_utmp::USER,
-                pid: child.id() as i32,
-                user: b"me".into(),
-                ..Default::default()
-            };
-            fs::write(run.join("utmp"), record.encode(bu_utmp::Layout::native()).unwrap()).unwrap();
+            let mut child = in_the_records(&run);
             let folder = {
                 let login = Runtime::begin_in(run.clone(), &account).unwrap();
                 login.path().to_owned()

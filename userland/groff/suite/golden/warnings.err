@@ -1,0 +1,4 @@
+troff:warn:1: warning: macro 'none' not defined
+troff:warn:1: warning: register 'none' not defined
+troff:warn:2: warning: macro 'nosuch' not defined
+troff:warn:3: warning: expected numeric expression, got 'x'

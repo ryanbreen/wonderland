@@ -126,6 +126,8 @@ TASKS = {
     "egrep": "{0} o text", "fgrep": "{0} o text",
     "less": "{0} text; {0} text.gz", "more": "{0} text",
     "ldd": "{0} /usr/lib/debian/bin/ls", "tzselect": "printf '2\\n49\\n1\\n1\\n' | {0}", "nroff": "{0} -man page.1",
+    "groff": "{0} -k -s -p -t -e -Tutf8 page.1; {0} -Tps -man page.1; {0} -Tpdf -man page.1; {0} -Thtml -man page.1",
+    "neqn": "{0} text", "troff": "{0} -man page.1",
     "info": "{0} ls", "locale": "{0} -a; {0} -m", "localedef": "{0} --list-archive",
     "locate": "{0} text", "updatedb": "{0} --localpaths=/tmp/names --output=db",
     "ssh": "{0} -o BatchMode=yes -J localhost localhost ./given",

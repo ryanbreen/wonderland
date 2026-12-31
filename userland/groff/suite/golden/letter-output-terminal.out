@@ -1,0 +1,110 @@
+x T utf8
+x res 240 24 40
+x init
+p1
+V40
+H0
+DFd
+x font 3 B
+f3
+s10
+H696
+md
+tNotice
+n40 0
+x font 1 R
+f1
+V120
+H0
+tThe
+wh48
+tlamps
+wh24
+tin
+wh24
+tthe
+wh24
+thall
+wh24
+tare
+wh24
+tout.
+wx font 2 I
+f2
+h24
+tSomeone
+wf1
+h24
+twill
+wh24
+tlook
+wh24
+tat
+wh24
+tthem
+wh24
+ton
+wh24
+tMon
+Chy
+h24
+n40 0
+V160
+H0
+tday,
+wh24
+tand
+wh24
+tuntil
+wh24
+tthen
+wh24
+tplease
+wh24
+tuse
+wh24
+tthe
+wh24
+tstairs
+wh24
+tat
+wh24
+tthe
+wh24
+tother
+wh24
+tend
+wh24
+tof
+wh24
+tthe
+n40 0
+V200
+H0
+tbuilding.
+n40 0
+V240
+H48
+Cbu
+wh48
+tbring
+wh24
+ta
+wh24
+tlight
+n40 0
+V280
+H48
+Cbu
+wh48
+tmind
+wh24
+tthe
+wh24
+tthird
+wh24
+tstep
+n40 0
+x trailer
+V2640
+x stop

@@ -1,0 +1,33 @@
+text	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+text-pdf	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+text-terminal	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+text-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+text-latin1	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+shapes	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+colors	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+no-colors	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+pages	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+pages-some	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+pages-number	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+families	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+family-given	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+tracks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+plain	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+definitions	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+package	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+package-missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+include-folder	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+files	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+input-last	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+warnings	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+warnings-none	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+quiet	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+nothing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+safe	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+manual-page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+transparent	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff	groff-base 1.23.0-9
+device-missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff -Tnosuch	groff-base 1.23.0-9; manual: the message names our own devices
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 troff --version	groff-base 1.23.0-9; manual: the version is our own

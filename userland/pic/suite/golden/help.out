@@ -1,0 +1,16 @@
+usage: pic [-CnSU] [FILE...]
+usage: pic -t [-cCSUz] [FILE...]
+usage: pic {-v | --version}
+usage: pic --help
+
+Turn the pictures between .PS and .PE in each FILE, or standard input, into roff or TeX.
+
+  -c                  write for TeX as tpic does, where .ps sets the thickness of lines
+  -C                  know .PS and .PE whatever character follows them
+  -n                  use no drawing commands that only groff has
+  -S                  run no commands of the document; this is usual
+  -t                  write for TeX
+  -U                  run the commands that the document gives to sh
+  -z                  with -t, make dots of lines without a length
+  -v, --version       show the version and exit
+      --help          show this help and exit

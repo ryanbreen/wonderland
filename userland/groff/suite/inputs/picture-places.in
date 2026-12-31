@@ -1,0 +1,20 @@
+Before.
+.PS
+box "one"; arrow; box "two" wid 1.2; line; box "three" "lines"
+.PE
+After.
+Before.
+.PS
+A: box "a"; move right 1; B: box "b"; line from A.e to B.w "way" above
+.PE
+After.
+Before.
+.PS
+[ box "in" ; box "side" ]; move; [ down; box "x"; move .2; box "y" ]
+.PE
+After.
+Before.
+.PS
+circle; arc -> ; ellipse; spline right then down .5; box dashed; line dotted; box fill .3 rad .1
+.PE
+After.

@@ -1,0 +1,87 @@
+x T pdf
+x res 72000 1 1
+x init
+p1
+x font 5 TR
+f5
+s10000
+V12000
+H72000
+md
+DFd
+tThe
+wh2500
+Cfi
+h5560
+trst
+wh2500
+tline,
+wx font 36 TB
+f36
+h2500
+tbold
+f5
+t,
+wx font 38 TI
+f38
+h2500
+tslanted
+f5
+t,
+wh2500
+tand
+wx font 6 CR
+f6
+h2500
+ttyped
+f5
+t:
+wh2500
+Cco
+wh10100
+Cem
+wh12500
+C'e
+wx font 11 S
+f11
+h6940
+C<=
+wf5
+h7990
+tf
+H278730
+Cfi
+h5560
+t.
+n12000 0
+V96000
+H72000
+mr 65535 0 0
+DFr 44461 55512 59110
+DP 72000 0 0 36000
+Dp 72000 0 0 36000
+md
+DFd
+Dl 72000 -36000
+Dc 36000
+DC 18000 0
+De 72000 36000
+Da 0 36000 36000 0
+D~ 36000 0 0 36000
+n12000 0
+V792000
+p2
+x font 5 TR
+f5
+s18000
+V12000
+H72000
+tT
+H81558
+tw
+H94374
+to
+n12000 0
+x trailer
+V792000
+x stop

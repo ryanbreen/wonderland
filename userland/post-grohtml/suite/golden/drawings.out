@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Creator: groff (Wonderland) -->
+<title></title>
+<style>
+h1 { text-align: center }
+p, pre, table { margin: 0 }
+pre { overflow-x: auto }
+td { vertical-align: top; padding: 0 }
+svg { max-width: 100% }
+</style>
+</head>
+<body>
+<p>The first line, <b>bold</b>, <i>slanted</i>, and typed: © — é ≤ ffi.</p>
+<p><span style="font-size:180%;">Two</span></p>
+<hr>
+</body>
+</html>

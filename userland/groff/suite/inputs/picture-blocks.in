@@ -1,0 +1,5 @@
+Before.
+.PS
+[ box "in" ; box "side" ]; move; [ down; box "x"; move .2; box "y" ]
+.PE
+After.

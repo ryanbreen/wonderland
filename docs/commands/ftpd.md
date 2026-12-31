@@ -118,7 +118,7 @@ USER PASS QUIT              log in, and end the session
 CWD CDUP PWD                move between directories
 LIST NLST MLSD              list files over a data connection
 STAT MLST SIZE MDTM         tell about a file over the control connection
-RETR STOR APPE STOU         fetch, store, add to, and store under a new name
+RETR STOR APPE STOU         fetch, store, append, and store as a new file
 REST                        start the next RETR or STOR at an offset
 RNFR RNTO DELE MKD RMD      change names and directories
 PORT EPRT LPRT              the client waits for the data connection

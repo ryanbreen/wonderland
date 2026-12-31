@@ -3,6 +3,7 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     os::unix::ffi::{OsStrExt, OsStringExt},
+    process::Command,
 };
 
 /// Mark the characters that less(1) gives a meaning in a prompt. A dollar sign
@@ -74,6 +75,16 @@ pub fn display(
         cmd.env("LESSCHARSET", charset);
     }
     bu_page::feed(cmd, pager.is_none(), |out| out.write_all(data))
+}
+
+/// Show the formatter's output in a window.
+pub fn window(data: &[u8], title: &OsStr) -> io::Result<()> {
+    let mut icon = OsString::from("*iconName:");
+    icon.push(title);
+    let mut cmd = Command::new("gxditview");
+    cmd.arg("-title").arg(title).arg("-xrm").arg(icon).arg("-");
+    bu_page::feed(cmd, false, |out| out.write_all(data))
+        .map_err(|e| io::Error::other(format!("cannot run gxditview: {}", bu_diag::file_error(&e))))
 }
 
 #[cfg(test)]

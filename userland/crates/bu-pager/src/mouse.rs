@@ -5,9 +5,10 @@
 pub enum Event {
     Up,
     Down,
-    /// A button went down or up in a row, counted from 0.
+    /// A button went down in a row, counted from 0.
     Press(u8, usize),
-    Release(u8, usize),
+    /// A button went up in a row and a column.
+    Release(u8, usize, usize),
     /// Something that less does nothing with.
     Other,
 }
@@ -23,32 +24,34 @@ impl Event {
 /// What a whole sequence of the terminal says, if it is a report.
 pub fn report(bytes: &[u8]) -> Option<Event> {
     match bytes.strip_prefix(b"\x1b[")? {
-        [b'M', button, _, row] => {
+        [b'M', button, column, row] => {
             let button = button.wrapping_sub(32);
             let row = usize::from(row.wrapping_sub(33));
-            Some(event(button.into(), row, button & 3 != 3))
+            let column = usize::from(column.wrapping_sub(33));
+            Some(event(button.into(), (row, column), button & 3 != 3))
         }
         [b'<', fields @ .., end @ (b'M' | b'm')] => {
             let text = std::str::from_utf8(fields).ok()?;
             let mut numbers = text.split(';').map(str::parse::<usize>);
-            let (Some(Ok(button)), Some(Ok(_)), Some(Ok(row))) =
+            let (Some(Ok(button)), Some(Ok(column)), Some(Ok(row))) =
                 (numbers.next(), numbers.next(), numbers.next())
             else {
                 return None;
             };
-            Some(event(button, row.saturating_sub(1), *end == b'M'))
+            let place = (row.saturating_sub(1), column.saturating_sub(1));
+            Some(event(button, place, *end == b'M'))
         }
         _ => None,
     }
 }
 
-fn event(button: usize, row: usize, down: bool) -> Event {
+fn event(button: usize, (row, column): (usize, usize), down: bool) -> Event {
     match (button, down) {
         (64, _) => Event::Up,
         (65, _) => Event::Down,
         (0..=2, true) => Event::Press(button as u8, row),
-        (0..=2, false) => Event::Release(button as u8, row),
-        (3, false) => Event::Release(0, row),
+        (0..=2, false) => Event::Release(button as u8, row, column),
+        (3, false) => Event::Release(0, row, column),
         _ => Event::Other,
     }
 }
@@ -61,7 +64,7 @@ mod tests {
     fn both_forms() {
         assert_eq!(report(b"\x1b[<65;3;4M"), Some(Event::Down));
         assert_eq!(report(b"\x1b[<0;3;4M"), Some(Event::Press(0, 3)));
-        assert_eq!(report(b"\x1b[<2;3;4m"), Some(Event::Release(2, 3)));
+        assert_eq!(report(b"\x1b[<2;3;4m"), Some(Event::Release(2, 3, 2)));
         assert_eq!(report(b"\x1b[M\x60!!"), Some(Event::Up));
         assert_eq!(report(b"\x1b[M !$"), Some(Event::Press(0, 3)));
         assert_eq!(report(b"\x1b[I"), None);

@@ -1,0 +1,20 @@
+usage: neqn [-CNrR] [-d XY] [-f FONT] [-m SIZE] [-M FOLDER] [-p SMALLER] [-s SIZE] [-T DEVICE]
+            [FILE...]
+usage: neqn {-v | --version}
+usage: neqn --help
+
+Set the equations between .EQ and .EN in each FILE, or standard input, as roff.
+
+  -C                  know .EQ and .EN whatever character follows them
+  -d XY               also set what stands between the characters X and Y
+  -f FONT             set letters in FONT
+  -m SIZE             never use type smaller than SIZE
+  -M FOLDER           ignored: the definitions to begin with are built in
+  -N                  let no equation between X and Y go past the end of its line
+  -p SMALLER          make each script this many points smaller, and not 70% as large
+  -r                  make only the first of the scripts of scripts smaller
+  -R                  use nothing that depends on the device
+  -s SIZE             set equations at SIZE
+  -T DEVICE           write for this device, such as ps or utf8, or MathML
+  -v, --version       show the version and exit
+      --help          show this help and exit

@@ -1,0 +1,31 @@
+faces	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike-once	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike-plain-bold	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike-no-lines	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike-lines-only	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+overstrike-asked	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+italics	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+reverse	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+both-kinds	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+colors	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+colors-overstrike	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+lines	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+lines-left-out	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+box	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+box-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+one-place	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+one-place-last	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+tabs	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+form-feed	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+latin1	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+characters	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+links	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+files	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+no-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+no-command	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+empty	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty	groff-base 1.23.0-9
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 grotty --version	groff-base 1.23.0-9; manual: the version is our own

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "program": "eqn",
+  "binary": "eqn",
+  "cases": [
+    {"id": "marks", "argv": ["-TMathML"], "source": "manual"},
+    {"id": "delimiters-given", "argv": ["-TMathML", "-d@#"], "source": "manual"},
+    {"id": "over-lines", "argv": ["-TMathML", "-d$$"], "source": "manual"},
+    {"id": "one-line", "argv": ["-TMathML", "-N", "-d$$"], "source": "manual"},
+    {"id": "old-names", "argv": ["-TMathML", "-C"], "source": "manual"},
+    {"id": "mistake", "argv": ["-TMathML"], "source": "manual"},
+    {"id": "not-ended", "argv": ["-TMathML"], "source": "manual"},
+    {"id": "missing", "argv": ["-TMathML", "main", "none"], "source": "manual", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

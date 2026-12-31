@@ -367,16 +367,18 @@ impl Login {
             }
         }
         let parts = [8, 6].map(|digits| secrets::tail(given, digits).filter(|(before, _)| is_tail || before.is_empty()));
-        let (mut noted, mut after) = (lines.clone(), None);
+        let (mut noted, mut after, mut counts) = (lines.clone(), None, self.counts);
         if let (Some(_), true, Some(Ok(count))) = (parts[1], how.counts_wrong, lines.counter()) {
             // Only this login has counted from the one to the other.
             let count = self.counts.filter(|(_, after)| *after == count).map_or(count, |(before, _)| before);
-            self.counts = Some((count, count + 1));
+            counts = Some((count, count + 1));
             lines.set("HOTP_COUNTER", &count.to_string());
             noted.set("HOTP_COUNTER", &(count + 1).to_string());
             after = Some(count + 1);
         }
         disk.write(&noted)?;
+        // What is not on the disk was not counted, and another login can have taken that step since.
+        self.counts = counts;
         self.is_counted = true;
         let mut done = (noted, Err("this is no code".to_owned()));
         for (before, code) in parts.into_iter().flatten() {
@@ -621,6 +623,25 @@ mod tests {
             assert!(attempt(&code(5)) && now().contains("RATE_LIMIT 3 30 100\n") && now().contains("HOTP_COUNTER 6"));
             // Another login does not get back what this one counted.
             assert!(own.with(|disk| Login::default().attempt(disk, &code(5), true, None, 101)).unwrap().unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn a_count_that_was_not_written_is_not_gone_back_to() {
+        on_disk("unwritten", "\" HOTP_COUNTER 5\n", |own, now| {
+            let folder = own.path.parent().unwrap();
+            let away = folder.with_extension("away");
+            let mut login = Login::default();
+            let failed = own.with(|disk| {
+                std::fs::rename(folder, &away).unwrap();
+                let done = login.attempt(disk, b"000000", true, None, 100);
+                std::fs::rename(&away, folder).unwrap();
+                done
+            });
+            assert!(failed.is_err() && now().contains("HOTP_COUNTER 5"));
+            let takes = |login: &mut Login| own.with(|disk| login.attempt(disk, &code(5), true, None, 101)).unwrap().unwrap().is_ok();
+            assert!(takes(&mut Login::default()));
+            assert!(!takes(&mut login), "another login has used this code");
         });
     }
 

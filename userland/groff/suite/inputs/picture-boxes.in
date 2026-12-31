@@ -1,0 +1,5 @@
+Before.
+.PS
+box "one"; arrow; box "two" wid 1.2; line; box "three" "lines"
+.PE
+After.

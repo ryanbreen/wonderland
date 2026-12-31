@@ -1,0 +1,8 @@
+page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml -C	groff 1.23.0-9; manual: our pages are written in another way, with the marks of today's HTML
+page-plain	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml -CGlr	groff 1.23.0-9; manual: our pages are written in another way, with the marks of today's HTML
+page-old	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml -C -x 4	groff 1.23.0-9; manual: our pages are written in another way, with the marks of today's HTML
+drawings	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml -C	groff 1.23.0-9; manual: our pages are written in another way, with the marks of today's HTML
+no-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml text	groff 1.23.0-9; manual: the message is worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml -q	groff 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml --help	groff 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 post-grohtml --version	groff 1.23.0-9; manual: the version is our own

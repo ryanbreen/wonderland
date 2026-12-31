@@ -1,0 +1,5 @@
+{prog}: invalid option -- 'q'
+usage: grops [-glm] [-b FLAGS] [-c COPIES] [-I FOLDER] [-p PAPER] [-P PROLOGUE] [-w THICKNESS]
+             [FILE...]
+usage: grops {-v | --version}
+usage: grops --help

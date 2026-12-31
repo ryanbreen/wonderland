@@ -16,7 +16,20 @@ The man of `pages` is a shell script in the case's own folder, so the expected o
 the machine. The reference prints a page only in its reader: without a terminal, a name with
 only a manual page has the message and status 1.
 
+`keys` has files of keys, written for the suite. Of the cases with several windows, commands by name,
+and variables, each starts with the first page and compares the screens after it, because that one has
+the reference's welcome line. `strategy` has two manuals with the same name.
+
 Observed, and followed:
+
+- A window that is split leaves the cursor in the upper half, and the lower one gets half of its lines
+  less one. A window that closes gives its lines to the next one, or to the one before when it is
+  the last. C-x ^ does all that the count says, or nothing when a window would have less than two lines.
+- A `(manual)node` of `--node` is looked for in the directories of INFOPATH, and beside the manual of
+  `--file` only when it is in none of them, whatever `follow-strategy` is.
+- TAB writes what all names share, and shows the names when there is nothing to add. They stand below
+  the window, or in its place when there is no room. C-g takes the answer back first, and then ends it.
+- Of several lines in a file of keys for the same key, the first one counts.
 
 - When the output is not a terminal, the nodes in the menus are printed too,
   each once and in the order of the menus. An index's menu is not followed. `-o`
@@ -94,9 +107,19 @@ place is named:
 - When it quits, the reference clears the last line of the screen that was there
   before, and leaves the cursor on it. Wonderland leaves that screen as it was,
   so the cases do not compare it.
-- `-v`, `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`,
-  `--init-file`, `--restore`, `--dribble`, `--speech-friendly`, commands by name, and more
-  than one window are not provided.
+- `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`,
+  `--restore`, `--dribble`, and `--speech-friendly` are not provided.
+- The descriptions of commands and variables, the heads of the pages that the reader writes, and the
+  version are in Wonderland's own words too. A page of the reader has no pointers of its own.
+- The mode line of a window that cuts long lines has the `$` that the manual describes.
+- `set-variable` shows the nodes on view anew. The reference uses `nodeline` and
+  `hide-note-references` for nodes that it reads later. A value that a variable cannot have is an
+  error with status 1 for every kind, but `-v` goes on after the message when it is no number.
+- ESC and an arrow or a page key are the keys that the manual lists for them.
+- C-u in an answer cuts what is before the cursor. The reference starts a count.
+- When the screen changes its size, the window with the cursor gets the new lines, and the largest one
+  gives those that are gone. Windows without room for two lines close, the last one first.
+- `visit-menu` opens as many windows as there is room for, and says when that is not enough.
 - `}` and `{` go on with a search that C-s or C-r began, and those with one that `/` began. The
   reference keeps the two apart. The match of either kind is the last one for the other too: after
   C-s and RET, `}` finds a match that starts where the last one ended, and `{` the one before it.

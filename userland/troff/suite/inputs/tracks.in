@@ -1,0 +1,19 @@
+.tkf R 10 1p 12 2p
+spread text
+.br
+.kern 0
+AV To We
+.br
+.lg 0
+fi ffi fl
+.br
+.kern 1
+.lg 1
+AV To We fi ffi fl
+.br
+.cs R 36
+constant
+.cs R
+.br
+.bd I 3
+\fIthick\fP

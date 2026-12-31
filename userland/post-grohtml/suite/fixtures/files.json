@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "text",
+      "text": "not output\n",
+      "mtime": 1700000000
+    }
+  ]
+}

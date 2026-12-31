@@ -1,0 +1,27 @@
+utf-8	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+latin-1	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+default	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+byte-order	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+byte-order-wide	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+byte-order-first	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+comment	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+comment-second-line	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+comment-emacs-name	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+comment-too-late	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+koi8-r	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+cp1047	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+big5	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+euc-jp	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+control	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+no-names	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+several	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+standard-input	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+no-end-of-line	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+empty	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv	groff-base 1.23.0-9
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv --version	groff-base 1.23.0-9; manual: the version is our own
+encoding-unknown	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv -e nosuch new	groff-base 1.23.0-9; manual: the message is worded in another way
+tells	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv -d polish new	groff-base 1.23.0-9; manual: what -d tells is worded in another way
+found-without-a-word	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 preconv old	groff-base 1.23.0-9; manual: Latin-1 is found as what is no UTF-8, where the reference goes by the locale

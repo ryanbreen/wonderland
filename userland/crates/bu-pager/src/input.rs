@@ -1,6 +1,7 @@
 //! less(1) INPUT PREPROCESSOR. Keep the file name out of shell source:
 //! substitute a quoted positional parameter and pass the original bytes as argv.
 use super::{
+    command::Open,
     filter::Hidden,
     names,
     options::{Options, Processing},
@@ -29,20 +30,27 @@ fn command(template: &[u8]) -> Option<(OsString, usize)> {
     let mut script = Vec::new();
     let mut rest = template;
     let mut used = 0;
+    let mut open = Open::default();
     while let Some((&b, tail)) = rest.split_first() {
         rest = tail;
         if b != b'%' {
+            open.take_up(b);
             script.push(b);
             continue;
         }
         match rest.split_first() {
             Some((b'%', more)) => {
+                open.take_up(b'%');
                 script.push(b'%');
                 rest = more;
             }
             Some((b's', more)) => {
                 used += 1;
+                // Quotes of the command end before the parameter, and start again behind it.
+                let quote = open.quote();
+                script.extend(quote);
                 script.extend(format!("\"${used}\"").bytes());
+                script.extend(quote);
                 rest = more;
             }
             _ => return None,
@@ -749,5 +757,28 @@ impl Source {
             }
         }
         Ok(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_in_a_command_may_be_in_quotes() {
+        let name = "a b'\"$(echo x);*";
+        for (place, seen) in [
+            ("%s", "[A]"),
+            ("'%s'", "[A]"),
+            ("\"%s\"", "[A]"),
+            ("\"$(printf %%s '%s')\"", "[A]"),
+            ("'x %s y' %%", "[x A y][%]"),
+        ] {
+            let (script, _) = command(format!("printf '[%%s]' {place}").as_bytes()).unwrap();
+            let mut shell = Command::new("/bin/sh");
+            let out = shell.arg("-c").arg(script).args(["x", name, name]).output();
+            let out = String::from_utf8(out.unwrap().stdout).unwrap();
+            assert_eq!(out, seen.replace('A', name), "{place}");
+        }
     }
 }
