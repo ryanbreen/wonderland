@@ -1,5 +1,7 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
+mod given;
+
 use super::{
     kinds,
     names::in_class,
@@ -196,6 +198,7 @@ struct Auto {
     nested: bool,
     /// The file that has it, and the number of the script whose own names it knows.
     from: Option<Vec<u8>>,
+    row: usize,
     script: usize,
     action: Action,
 }
@@ -545,6 +548,7 @@ impl Editor {
         }
         if !s.is_empty() {
             let from = self.sources.last().and_then(|source| source.file.clone());
+            let row = self.sources.last().map_or(0, |source| source.row);
             for &event in &chosen {
                 for (pattern, file) in &own {
                     self.events.list.push(Auto {
@@ -555,6 +559,7 @@ impl Editor {
                         once,
                         nested,
                         from: from.clone(),
+                        row,
                         script: self.script,
                         action: Action::Command(s.to_vec()),
                     });
@@ -780,6 +785,7 @@ impl Editor {
                     let place = [place.as_bytes(), &auto.pattern, b"\""].concat();
                     self.sources.push(Source {
                         file: auto.from.clone(),
+                        from: (0, auto.row),
                         ..Source::other(&place)
                     });
                     let mut nobody = io::empty();
@@ -940,6 +946,7 @@ impl Editor {
                     once: false,
                     nested: false,
                     from: None,
+                    row: 0,
                     script: 0,
                     action,
                 });

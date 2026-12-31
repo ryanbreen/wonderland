@@ -752,6 +752,10 @@ const MOST_BOXED: usize = 10_000;
 pub(crate) fn is_flag(name: &str) -> bool {
     matches!(lookup(name.as_bytes()), Some((_, _, Flag(_))))
 }
+/// The whole name of an option.
+pub(crate) fn full_name_of(key: &[u8]) -> Option<&'static str> {
+    lookup(key).map(|(name, ..)| name)
+}
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
     let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
@@ -2870,7 +2874,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "wildignore" | "backupskip" => !value.contains(&b'{'),
         "showbreak" => value
             .units()
-            .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
+            .all(|unit| unit.scalar().is_some_and(|c| super::width_of(c) == 1)),
         _ => true,
     }
 }
@@ -2944,7 +2948,7 @@ impl ListChars {
             let (name, tail) = rest.split_once(':')?;
             // A comma can be one of the characters itself.
             let mut chars = tail.chars();
-            let first = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            let first = chars.next().filter(|&c| super::width_of(c) == 1)?;
             let place = match name {
                 "eol" => &mut all.eol,
                 "space" => &mut all.space,
@@ -2955,7 +2959,7 @@ impl ListChars {
                 "precedes" => &mut all.precedes,
                 "conceal" => &mut all.conceal,
                 "tab" => {
-                    let second = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+                    let second = chars.next().filter(|&c| super::width_of(c) == 1)?;
                     let mut third = None;
                     if !chars.as_str().is_empty() && !chars.as_str().starts_with(',') {
                         third = chars.next();
@@ -3014,7 +3018,7 @@ impl FillChars {
         while !rest.is_empty() {
             let (name, tail) = rest.split_once(':')?;
             let mut chars = tail.chars();
-            let c = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            let c = chars.next().filter(|&c| super::width_of(c) == 1)?;
             match name {
                 "vert" => all.vert = c,
                 "eob" => all.eob = c,

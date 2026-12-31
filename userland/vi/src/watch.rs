@@ -63,6 +63,9 @@ impl Visual {
         self.watch_prompt(out);
         self.watch_mode(out);
         if !self.normal {
+            if self.editor.listens() {
+                self.tell_all(Editor::tell_listeners, out);
+            }
             self.watch_popups(out);
         }
         // Measured: what :normal types is a part of its command.

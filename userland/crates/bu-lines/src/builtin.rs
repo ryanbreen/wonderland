@@ -149,6 +149,10 @@ impl Editor {
             Self::on_lists,
             Self::on_signs,
             Self::on_popups,
+            Self::on_events,
+            Self::on_tag_stack,
+            Self::on_further,
+            Self::on_listeners,
             Self::on_properties,
             Self::on_spelling,
             Self::on_comparing,
@@ -2277,6 +2281,7 @@ impl Editor {
                     _ => {
                         let key = asker.key(number_at(given, 0, -1)? == -1);
                         self.answers.extend_from_slice(&key);
+                        self.key_signs = signs_of(&key);
                         key_value(name, key)
                     }
                 };
@@ -2319,7 +2324,10 @@ impl Editor {
                 return Ok(None);
             }
             return Ok(match self.key_ahead() {
-                Coming::Key(key) => Some(key_value(name, key)),
+                Coming::Key(key) => {
+                    self.key_signs = signs_of(&key);
+                    Some(key_value(name, key))
+                }
                 Coming::End => Some(key_value(name, vec![27])),
                 _ => None,
             });
@@ -2651,6 +2659,13 @@ pub struct Shape {
     pub page_folder: Folder,
 }
 /// A key as getchar() or getcharstr() has it.
+/// Which keys were held with a key: Vim's reference manual, getcharmod().
+fn signs_of(key: &[u8]) -> i64 {
+    match key {
+        [0x80, 0xfc, signs, ..] => (*signs).into(),
+        _ => 0,
+    }
+}
 fn key_value(name: &[u8], key: Vec<u8>) -> Value {
     let plain = std::str::from_utf8(&key).ok().and_then(|key| {
         let mut all = key.chars();

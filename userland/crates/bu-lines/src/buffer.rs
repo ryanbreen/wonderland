@@ -11,6 +11,7 @@ use std::{
 };
 
 pub(crate) mod folds;
+pub(crate) mod heard;
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
@@ -294,6 +295,7 @@ impl Buffer {
     }
     pub(crate) fn load(&mut self, data: impl Into<Vec<u8>>, partial: bool) {
         let data = data.into();
+        let heard = self.lines.heard.take().map(|_| heard::Heard::default());
         *self = Self {
             clock: self.clock,
             ticks: self.ticks + u64::from(self.ticks > 0 || !data.is_empty()),
@@ -310,6 +312,7 @@ impl Buffer {
                 Line { id, text }
             })
             .collect();
+        self.lines.heard = heard;
         self.clock = id;
         self.dot = self.len();
         self.partial = partial;
@@ -641,7 +644,12 @@ impl Buffer {
                 .last()
                 .is_some_and(|e| e.at == at && e.remove == 1)
         {
-            self.lines[at].text = std::mem::take(&mut lines[0].text);
+            let new = std::mem::take(&mut lines[0].text);
+            let col = heard::first_other(&self.lines[at].text, &new);
+            if let Some(heard) = &mut self.lines.heard {
+                heard.add(at, 1, 1, col);
+            }
+            self.lines[at].text = new;
             self.dot = at + 1;
             self.alter();
         } else {

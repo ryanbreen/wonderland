@@ -116,7 +116,7 @@ pub(crate) fn command_names() -> BTreeSet<&'static str> {
 }
 
 /// The command that a name or a short form of it stands for.
-fn command_named(name: &[u8]) -> Option<&'static str> {
+pub(crate) fn command_named(name: &[u8]) -> Option<&'static str> {
     commands::name_of(name).or_else(|| more::name_of(name))
 }
 

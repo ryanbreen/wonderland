@@ -206,7 +206,7 @@ fn two_cells(text: &[u8]) -> Option<Vec<u8>> {
     let known = std::str::from_utf8(text).ok()?;
     let mut cells = 0;
     for c in known.chars() {
-        cells += usize::try_from(bu_locale::wcwidth(c)).ok()?;
+        cells += usize::try_from(crate::width_of(c)).ok()?;
     }
     if !(1..=2).contains(&cells) || text.len() > 64 {
         return None;

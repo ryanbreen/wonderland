@@ -855,6 +855,8 @@ pub(crate) struct Source {
     pub row: usize,
     /// It is a function.
     pub function: bool,
+    /// The number of its script, and the line before its own first one there, for getstacktrace().
+    pub from: (usize, usize),
 }
 
 impl Source {

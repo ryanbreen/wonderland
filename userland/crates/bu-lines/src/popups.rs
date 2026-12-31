@@ -169,7 +169,7 @@ fn place(value: &Value, cursor: usize) -> Result<i64> {
     let more = more.ok_or_else(|| about(text, WRONG_PLACE))?;
     Ok((cursor as i64 + sign * more.min(FAR)).max(1))
 }
-fn items(value: &Value) -> Result<Vec<Value>> {
+pub(crate) fn items(value: &Value) -> Result<Vec<Value>> {
     match value {
         List(list) => Ok(list.items.borrow().clone()),
         _ => Err(NO_LIST),

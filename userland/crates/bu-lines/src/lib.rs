@@ -40,6 +40,7 @@ mod folders;
 mod folds;
 mod format;
 mod functions;
+mod further;
 mod fuzzy;
 mod help;
 mod here;
@@ -51,6 +52,7 @@ mod json;
 mod kinds;
 mod known;
 mod library;
+mod listeners;
 mod lists;
 mod locks;
 mod maps;
@@ -119,6 +121,7 @@ pub use commands::{global_command, is_substitution, takes_text};
 pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
 pub use folders::Folder;
+pub use further::width_of;
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -482,6 +485,14 @@ pub struct Editor {
     /// The pop-up windows, as they were made, and where they and their windows are, after
     /// WindowCommand::Describe.
     popups: Vec<Popup>,
+    /// The key and the character of the last f, t, F, or T.
+    pub looked_for: (u8, Vec<u8>),
+    /// Which keys were held with the last one that getchar() took.
+    key_signs: i64,
+    /// Something rang, or would have.
+    pub rang: bool,
+    listeners: Vec<listeners::Listener>,
+    listened: i64,
     pub placed: Vec<Placed>,
     pub popup_shapes: Vec<Shape>,
     /// The window that WindowCommand::Pop made.
@@ -874,6 +885,7 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            looked_for: (b't', Vec::new()),
             manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,

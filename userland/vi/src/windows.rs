@@ -1235,6 +1235,9 @@ impl Visual {
             }
             WindowCommand::Redraw => {
                 let (rows, cols) = self.screen;
+                if self.editor.listens() {
+                    self.tell_all(bu_lines::Editor::tell_listeners, out);
+                }
                 if rows > 0 && self.pager.is_none() {
                     let message = self.message.clone();
                     let (lines, row, col) = self.frame(rows, cols);

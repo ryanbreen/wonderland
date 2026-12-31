@@ -1,6 +1,11 @@
 //! The lines of a text, in blocks, so that a line that comes or goes moves only those of its
 //! block, and not all the lines after it.
-use super::{folds::Folds, hunks::Hunks, Line};
+use super::{
+    folds::Folds,
+    heard::{first_other, Heard},
+    hunks::Hunks,
+    Line,
+};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -36,6 +41,8 @@ pub(crate) struct Lines {
     /// Rows that lists outside of the text name: each one as they have it, and where it is now.
     anchors: Vec<(usize, usize)>,
     moved: bool,
+    /// What changed, if a script listens.
+    pub heard: Option<Heard>,
     /// The lines that go away do so one after the other, as with :g.
     pub singly: bool,
 }
@@ -76,6 +83,8 @@ impl Lines {
     pub fn inherit(&mut self, old: &mut Self) {
         self.anchors = std::mem::take(&mut old.anchors);
         self.moved = old.moved;
+        // Measured: nobody is told of a text that is read.
+        self.heard = old.heard.take().map(|_| Heard::default());
     }
     /// A block of lines goes to another place, whose row counts without it.
     pub fn lift(&mut self, at: usize, count: usize, to: usize) -> Vec<(usize, usize)> {
@@ -201,6 +210,15 @@ impl Lines {
         self.note(rows.start, rows.len(), insert.len());
         let (at, new) = (rows.start, insert.len());
         let old = self.exchange(rows, insert);
+        if self.heard.is_some() {
+            let col = match old.len() == 1 && new == 1 {
+                true => first_other(&old[0].text, &self[at].text),
+                false => 0,
+            };
+            if let Some(heard) = &mut self.heard {
+                heard.add(at, old.len(), new, col);
+            }
+        }
         if !self.folds.is_empty() || !self.anchors.is_empty() && old.len() != new {
             self.move_folds(at, &old, new);
         }

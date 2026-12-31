@@ -342,7 +342,7 @@ fn render(
         if let Some(own) = concealed.peek().filter(|own| own.from <= place.at) {
             let mut left = place.end - paint.col.max(place.start);
             if let Some(sign) = own.sign.filter(|_| stood != Some(own.number)) {
-                let cells = bu_locale::wcwidth(sign).clamp(1, 2) as usize;
+                let cells = bu_lines::width_of(sign).clamp(1, 2) as usize;
                 let text = sign.encode_utf8(&mut utf8).as_bytes();
                 let look = Layers {
                     text: behind.concealed,
@@ -1490,7 +1490,7 @@ impl Visual {
             if stood != Some(own.number) {
                 let sign = own
                     .sign
-                    .map_or(0, |sign| bu_locale::wcwidth(sign).clamp(1, 2));
+                    .map_or(0, |sign| bu_lines::width_of(sign).clamp(1, 2));
                 cells -= cells.min(sign as usize);
             }
             stood = Some(own.number);

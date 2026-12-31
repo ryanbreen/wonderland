@@ -109,6 +109,8 @@ pub(crate) struct Function {
     /// The number of the script that made it, and which reading of it did.
     pub script: usize,
     pub read: usize,
+    /// The line of the script that it starts in.
+    pub row: usize,
     /// The variables around a function without a name, or one with "closure".
     pub outer: Option<Rc<Frame>>,
     /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
@@ -144,6 +146,7 @@ impl Function {
             body: Body::Lines(Rc::default()),
             script: 0,
             read: 0,
+            row: 0,
             outer: None,
         }
     }
@@ -1316,6 +1319,7 @@ impl Editor {
     ) -> Result<Value> {
         self.sources.push(Source {
             function: true,
+            from: (function.script, function.row),
             ..Source::other(&function.name)
         });
         let branches = std::mem::take(&mut self.branches);
@@ -1482,6 +1486,7 @@ impl Editor {
         };
         let whole = s;
         let mut function = Function::named(&target.name);
+        function.row = self.sources.last().map_or(0, |source| source.row);
         loop {
             s = s.trim_ascii_start();
             if let Some(tail) = s.strip_prefix(b")") {

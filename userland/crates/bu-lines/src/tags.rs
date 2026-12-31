@@ -1,5 +1,7 @@
 //! Tags: the places where names are defined, from the files that ctags writes, and the way
 //! back from them. Vim's reference manual, tagsrch.txt.
+mod given;
+
 use super::{
     address::{number, Matcher},
     buffers::Leaving,
@@ -216,6 +218,9 @@ struct Visit {
     row: usize,
     line: Option<u64>,
     col: usize,
+    /// The file that the tag was in, and what a script keeps with it.
+    shows: usize,
+    data: Option<Value>,
 }
 
 /// The tags that were gone to in a window, and how many of them the way back has yet to undo.
@@ -247,17 +252,16 @@ impl Editor {
         if what != Tags::List && !force && self.flag("winfixbuf") {
             return Err(crate::buffers::FIXED);
         }
-        let stack = &self.tag_stack;
+        let place = self.tag_stack.at;
         match what {
             Tags::List | Tags::Select | Tags::Jump => return self.list_tags(out),
             Tags::Go if !name.is_empty() => return self.go_to_tag(name, n, force, out),
-            _ if stack.visits.is_empty() => return Err(EMPTY),
+            _ if self.tag_stack.visits.is_empty() => return Err(EMPTY),
             Tags::Go | Tags::Back => {}
             _ => {
                 // Measured: after the way back these start from the tag that comes next.
-                let at = stack.at.saturating_sub(1);
-                let visit = &stack.visits[at];
-                let (all, which) = (visit.all.clone(), visit.which);
+                let at = place.saturating_sub(1);
+                let (all, which) = self.visited(at)?;
                 let last = all.len();
                 let to = match what {
                     Tags::First => n,
@@ -279,15 +283,17 @@ impl Editor {
         }
         if what == Tags::Go {
             // Forward again, through the tags that the way back came past.
-            let to = stack.at + n;
-            let visit = stack.visits.get(to - 1).ok_or("At top of tag stack")?;
-            let (all, which) = (visit.all.clone(), visit.which);
+            let to = place.saturating_add(n);
+            if to > self.tag_stack.visits.len() {
+                return Err("At top of tag stack");
+            }
+            let (all, which) = self.visited(to - 1)?;
             self.open_tag(&all[which - 1], force, out)?;
             self.tag_stack.at = to;
             return Ok(());
         }
-        let to = stack.at.checked_sub(n).ok_or("At bottom of tag stack")?;
-        let visit = &stack.visits[to];
+        let to = place.checked_sub(n).ok_or("At bottom of tag stack")?;
+        let visit = &self.tag_stack.visits[to];
         let (file, row, line, col) = (visit.file, visit.row, visit.line, visit.col);
         if file != self.number {
             let how = Leaving {
@@ -335,8 +341,9 @@ impl Editor {
         let name = &plain[..];
         if name.is_empty() {
             let at = self.tag_stack.at.saturating_sub(1);
-            let visit = self.tag_stack.visits.get(at).ok_or(EMPTY)?;
-            return Ok((visit.name.clone(), visit.all.clone(), Some(at), visit.which));
+            let (all, which) = self.visited(at)?;
+            let name = self.tag_stack.visits[at].name.clone();
+            return Ok((name, all, Some(at), which));
         }
         let all: Rc<[Definition]> = self.definitions(name).into();
         match all.is_empty() {
@@ -367,7 +374,7 @@ impl Editor {
             return Ok(());
         }
         let row = self.buffer.dot.max(1);
-        let visit = Visit {
+        let mut visit = Visit {
             name: name.to_vec(),
             all: all.clone(),
             which,
@@ -375,8 +382,11 @@ impl Editor {
             row,
             line: self.buffer.line_id(row),
             col: self.cursor,
+            shows: 0,
+            data: None,
         };
         self.open_tag(&all[which - 1], force, out)?;
+        visit.shows = self.number;
         let stack = &mut self.tag_stack;
         stack.visits.truncate(stack.at);
         stack.visits.push(visit);

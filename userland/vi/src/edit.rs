@@ -352,7 +352,6 @@ pub struct Visual {
     pub(crate) exact: bool,
     pub(crate) last: Rc<Change>,
     pub(crate) repeating: bool,
-    find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
     /// Where the cursor was when an operator was typed.
@@ -529,6 +528,7 @@ impl Visual {
         if !quiet && !told && self.expansion > 0 && self.editor.throw(error) {
             return;
         }
+        self.editor.rang |= quiet || told;
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         if quiet {
@@ -1073,6 +1073,7 @@ impl Visual {
             if key == Key::Byte(3) && nothing && self.anchor.is_none() {
                 self.say(how);
             }
+            self.editor.rang |= nothing && self.anchor.is_none();
             // Measured: a key that waits for another one takes any, and the selection stays.
             let waited = self.prefix.is_some() && self.anchor.is_some();
             self.reset();
@@ -1329,7 +1330,7 @@ impl Visual {
             (b'f' | b'F' | b't' | b'T', _) => {
                 let (op, n) = self.take_count()?;
                 let target = if entered { b"\r" } else { character };
-                self.find = Some((prefix, target.to_vec()));
+                self.editor.looked_for = (prefix, target.to_vec());
                 self.note_command(op, (0, prefix));
                 self.goal = None;
                 let (p, shape) = self.find_char(prefix, target, n, false)?;
@@ -1818,7 +1819,10 @@ impl Visual {
         }
         let n = count.max(1);
         if keys.0 == 0 && matches!(k, b';' | b',') {
-            let (mut kind, target) = self.find.clone().ok_or("No previous find")?;
+            let (mut kind, target) = self.editor.looked_for.clone();
+            if target.is_empty() {
+                return Err("No previous find");
+            }
             if k == b',' {
                 kind ^= 0x20;
             } // ASCII case bit swaps the search direction

@@ -119,7 +119,8 @@ const COMMANDS: &[&str] = &[
     "call cursor(99, 99)",
     "call deletebufline(1, 1, '$')",
     "call deletebufline('%', 1, '$')",
-    "call feedkeys('ab')",
+    // At each change of a command line this would never end.
+    "if mode() isnot 'c' | call feedkeys('ab') | endif",
     "call feedkeys(\"\\<Esc>\")",
     "call feedkeys(\":\\<Up>\\<Tab>\")",
     "call histdel(':')",
@@ -319,6 +320,16 @@ const COMMANDS: &[&str] = &[
     "silent! call win_execute(g:p, 'new')",
     "silent! exe 'bwipe!' winbufnr(g:p)",
     "call popup_clear()",
+    "call listener_add({b, s, e, a, all -> setline(1, string(all))})",
+    "call listener_add({b, s, e, a, all -> execute('silent! new')}, bufnr('$'))",
+    "silent! call listener_remove(1) | call listener_flush()",
+    "call autocmd_add([#{event: ['TextChanged', 'CursorMoved'], pattern: '*', cmd: 'silent! call autocmd_delete([{}, #{event: \"*\"}])', group: 'r', replace: v:true}])",
+    "call settagstack(win_getid(), #{items: [#{tagname: 'main', from: [9, 99, 99, 9], matchnr: 99}, #{tagname: '', from: [0, 0, 0, 0]}], curidx: 1})",
+    "call settagstack(1, gettagstack()) | silent! tnext | silent! pop",
+    "silent! call setcellwidths([[0x80, 0x10ffff, 2]])",
+    "call setcellwidths([])",
+    "silent! call assert_nobeep('normal! hhhh')",
+    "call setcharsearch(#{char: 'é', forward: 0, until: 0}) | silent! normal! ;",
     "let g:a = string(popup_list()) . popup_locate(3, 3) . screenattr(2, 2) . string(getwininfo())",
 ];
 
