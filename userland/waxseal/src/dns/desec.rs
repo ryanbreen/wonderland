@@ -65,7 +65,7 @@ impl Desec<'_> {
             Some((field(own, "name")?, least.unwrap_or(3600)))
         });
         // The rest of the name goes into addresses.
-        let own = own.filter(|(zone, _)| name.ends_with(&format!(".{zone}")));
+        let own = own.filter(|(zone, _)| name == zone || name.ends_with(&format!(".{zone}")));
         let own = own.ok_or_else(|| {
             Failure::Plain(format!(
                 "The account at deSEC has no domain that {name} is in"
@@ -79,9 +79,11 @@ impl Desec<'_> {
     /// records ahead of it, wrote them behind it.
     fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
         let (zone, least) = self.zone(name)?;
-        let below = &name[..name.len() - zone.len() - 1];
+        let below = name[..name.len() - zone.len()].trim_end_matches('.');
         let place = format!("/domains/{}/rrsets/", escape(&zone));
-        let path = format!("{place}{}/TXT/", escape(below));
+        // An address has a sign of its own for the zone itself.
+        let own = if below.is_empty() { "@" } else { below };
+        let path = format!("{place}{}/TXT/", escape(own).replace("%40", "@"));
         let old = self.ask("GET", &path, None)?;
         let old = old.as_ref();
         let mut texts = match old.and_then(|own| at(own, "records")) {

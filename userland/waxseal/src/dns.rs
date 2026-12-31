@@ -269,6 +269,23 @@ fn altered(
     }
     Some(all)
 }
+/// The values that a name had beside ours ahead of our last change.
+#[derive(Default)]
+struct Others(Vec<Json>);
+impl Others {
+    /// Put those behind the list that are no longer in it, since somebody else wrote it as a whole
+    /// at the same time. False means that all of them are there. Each comes back once, so that one
+    /// that somebody deletes stays away.
+    fn put_back(&mut self, all: &mut Vec<Json>, same: impl Fn(&Json, &Json) -> bool) -> bool {
+        let count = all.len();
+        for old in std::mem::take(&mut self.0) {
+            if !all.iter().any(|own| same(own, &old)) {
+                all.push(old);
+            }
+        }
+        all.len() > count
+    }
+}
 /// The records of one order. They are gone once this is dropped.
 pub struct Records<'r> {
     run: &'r Run<'r>,
@@ -332,6 +349,10 @@ fn above(name: &str) -> impl Iterator<Item = &str> {
         Some(own)
     })
 }
+/// What a record of ours is for.
+fn domain(name: &str) -> &str {
+    name.split_once('.').map_or(name, |(_, rest)| rest)
+}
 /// The same names as messages show them.
 fn listed(name: &str) -> String {
     let all: Vec<_> = above(name).map(|name| format!("'{name}'")).collect();
@@ -362,28 +383,29 @@ impl Zones {
         let known = BTreeMap::new();
         Self { owner, known }
     }
-    /// The zone of a record: the longest name above it that the account has.
+    /// The zone of a record: the longest name above it that the account has, or its own name,
+    /// which can be a zone by itself.
     fn of(
         &mut self,
         name: &str,
         mut look: impl FnMut(&str) -> Result<Option<String>, Failure>,
     ) -> Result<Zone, Failure> {
-        let domain = name.split_once('.').map_or(name, |(_, rest)| rest);
-        if let Some(own) = self.known.get(domain) {
+        if let Some(own) = self.known.get(name) {
             return Ok(own.clone());
         }
-        for name in above(domain) {
-            if let Some(id) = look(name)? {
-                let name = name.to_string();
-                let own = Zone { name, id };
-                self.known.insert(domain.into(), own.clone());
+        for zone in above(name) {
+            if let Some(id) = look(zone)? {
+                let zone = zone.to_string();
+                let own = Zone { name: zone, id };
+                self.known.insert(name.into(), own.clone());
                 return Ok(own);
             }
         }
         Err(Failure::Plain(format!(
-            "The account at {} has no domain for {domain}, using the names: {}.",
+            "The account at {} has no domain for {}, using the names: {}.",
             self.owner,
-            listed(domain)
+            domain(name),
+            listed(name)
         )))
     }
 }

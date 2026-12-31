@@ -88,7 +88,8 @@ impl Sakura<'_> {
             Some(Json::Array(all)) => all,
             _ => Vec::new(),
         };
-        let below = zone.below(name);
+        let below = Some(zone.below(name)).filter(|below| !below.is_empty());
+        let below = below.unwrap_or("@");
         let own = Json::object([
             ("Name", below.into()),
             ("Type", "TXT".into()),

@@ -116,7 +116,8 @@ fn next(step: usize, age: f64, renewed: bool) -> Option<(u32, Option<usize>)> {
     }
     (age >= PAUSE).then(|| (STEPS[step + 1], Some(step + 1)))
 }
-/// Take the sites of a certificate one step further, if it is time.
+/// Take the sites of a certificate one step further, if it is time. One that somebody has changed
+/// by hand does not keep the others from theirs.
 pub fn go_on(run: &Run, names: &[String], renewed: bool) -> Result<(), Failure> {
     let options = run.options;
     if options.on("dry_run") || options.on("disable_renew_updates") {
@@ -140,11 +141,15 @@ pub fn go_on(run: &Run, names: &[String], renewed: bool) -> Result<(), Failure> 
     stop::check()?;
     let mut site = kind.open(run)?;
     let mut taken = false;
+    let mut failed = Vec::new();
     for mark in site.marks(names) {
         let Some((time, step)) = due.get(&mark) else {
             continue;
         };
-        site.set_step(&mark, *time).map_err(Failure::Plain)?;
+        if let Err(why) = site.set_step(&mark, *time) {
+            failed.push(why);
+            continue;
+        }
         run.talk.info(&format!(
             "The time of Strict-Transport-Security becomes {time} seconds for {}",
             names.join(", ")
@@ -155,14 +160,17 @@ pub fn go_on(run: &Run, names: &[String], renewed: bool) -> Result<(), Failure> 
         }
         taken = true;
     }
-    if !taken {
-        return Ok(());
+    if taken {
+        let changes = site.texts().changes();
+        if !changes.is_empty() {
+            kind.change(run, &changes)?.keep()?;
+        }
+        record.write()?;
     }
-    let changes = site.texts().changes();
-    if !changes.is_empty() {
-        kind.change(run, &changes)?.keep()?;
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(Failure::Plain(failed.join("\n"))),
     }
-    record.write()
 }
 
 /// The answer of a plug-in without steps.

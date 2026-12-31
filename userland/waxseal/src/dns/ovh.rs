@@ -100,7 +100,12 @@ impl Service for Ovh<'_> {
         self.ready()?;
         // A zone goes by its name.
         let path = format!("/domain/zone/{}", escape(name));
-        let found = self.api.ask("GET", &path, None)?;
+        let answer = self.api.patiently("GET", &path, None)?;
+        // A key can be good for one zone alone, and says no to all others.
+        if answer.status == 403 && name.starts_with("_acme-challenge.") {
+            return Ok(None);
+        }
+        let found = self.api.good(&answer)?;
         Ok(found.map(|_| name.into()))
     }
     fn make(&mut self, zone: &Zone, name: &str, text: &str) -> Result<Option<String>, Failure> {

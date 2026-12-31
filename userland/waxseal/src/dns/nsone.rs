@@ -1,5 +1,5 @@
 //! Records at NS1, over version 1 of its interface.
-use super::{altered, change, escape, Api, Credentials, Plugin, Provider, Zones};
+use super::{altered, change, escape, Api, Credentials, Others, Plugin, Provider, Zones};
 use crate::acme::{at, list};
 use crate::{Failure, Run};
 use bu_json::Json;
@@ -27,9 +27,15 @@ pub fn of(api: Api) -> Nsone {
 
 impl Nsone<'_> {
     /// Give a name one text more or one less. True means that it was so already. The provider
-    /// takes no condition along with a change, so a second look shows whether somebody else wrote
-    /// the answers at the same time.
-    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
+    /// takes all answers of a name together, and no condition along with them, so a second look
+    /// shows whether somebody else wrote them at the same time.
+    fn change(
+        &mut self,
+        name: &str,
+        text: &str,
+        goes: bool,
+        others: &mut Others,
+    ) -> Result<bool, Failure> {
         let zone = self.zones.of(name, |zone| {
             // A zone goes by its name.
             let found = self
@@ -40,14 +46,24 @@ impl Nsone<'_> {
         let path = format!("/zones/{}/{}/TXT", escape(&zone.id), escape(name));
         let old = self.api.ask("GET", &path, None)?;
         let answers = old.as_ref().map(|old| list(old, "answers").to_vec());
+        let mut answers = answers.unwrap_or_default();
         let own = Json::object([("answer", Json::Array(vec![text.into()]))]);
         let is = |own: &Json| match list(own, "answer") {
             [Json::String(own)] => own.trim_matches('"') == text,
             _ => false,
         };
-        let Some(answers) = altered(answers.unwrap_or_default(), goes, own, is) else {
-            return Ok(true);
+        let words = |own: &Json| at(own, "answer").map(Json::to_string);
+        let same = |one: &Json, other: &Json| words(one) == words(other);
+        let is_less = others.put_back(&mut answers, same);
+        let theirs = answers.iter().filter(|own| !is(own)).cloned().collect();
+        let answers = match altered(answers.clone(), goes, own, is) {
+            Some(answers) => answers,
+            None if is_less => answers,
+            None => return Ok(true),
         };
+        if !is_less {
+            others.0 = theirs;
+        }
         if answers.is_empty() {
             self.api.ask("DELETE", &path, None)?;
             return Ok(false);
@@ -78,9 +94,11 @@ impl Nsone<'_> {
 }
 impl Provider for Nsone<'_> {
     fn add(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        change(name, || self.change(name, text, false))
+        let mut others = Others::default();
+        change(name, || self.change(name, text, false, &mut others))
     }
     fn remove(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        change(name, || self.change(name, text, true))
+        let mut others = Others::default();
+        change(name, || self.change(name, text, true, &mut others))
     }
 }

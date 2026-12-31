@@ -1,5 +1,5 @@
 //! Records at Infomaniak.
-use super::{above, clean, escape, listed, number, Api, Credentials, Plugin, Provider};
+use super::{above, clean, domain, escape, listed, number, Api, Credentials, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::{Failure, Run};
 use bu_json::Json;
@@ -47,11 +47,10 @@ impl Infomaniak<'_> {
         )))
     }
     fn zone(&mut self, name: &str) -> Result<(String, String), Failure> {
-        let domain = name.split_once('.').map_or(name, |(_, rest)| rest);
-        if let Some(own) = self.zones.get(domain) {
+        if let Some(own) = self.zones.get(name) {
             return Ok(own.clone());
         }
-        for zone in above(domain) {
+        for zone in above(name) {
             let path = format!(
                 "/1/product?service_name=domain&customer_name={}",
                 escape(zone)
@@ -64,13 +63,14 @@ impl Infomaniak<'_> {
                 .find(|own| field(own, "customer_name").as_deref() == Some(zone));
             if let Some(id) = own.and_then(|own| number(at(own, "id")?)) {
                 let own = (zone.to_string(), id);
-                self.zones.insert(domain.into(), own.clone());
+                self.zones.insert(name.into(), own.clone());
                 return Ok(own);
             }
         }
         Err(Failure::Plain(format!(
-            "The account at Infomaniak has no domain for {domain}, using the names: {}.",
-            listed(domain)
+            "The account at Infomaniak has no domain for {}, using the names: {}.",
+            domain(name),
+            listed(name)
         )))
     }
 }

@@ -253,7 +253,13 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
         match one(&mut turn, &certificate, &mut servers, &mut waits) {
             Ok(renewed) => {
                 let names = renewed.as_ref().unwrap_or(&certificate.names);
-                let went = steps::go_on(&turn.run, names, renewed.is_some());
+                // Browsers shall not count on HTTPS for longer than the certificate does.
+                let lineage = &turn.lineage;
+                let holds = renewed.is_some() || !lineage.due(&certificate);
+                let went = match holds && lineage.renews_itself() {
+                    true => steps::go_on(&turn.run, names, renewed.is_some()),
+                    false => Ok(()),
+                };
                 let whole = shown(&turn.lineage.link("fullchain"));
                 if let Some(names) = renewed {
                     run.hooks.count(true, &names);

@@ -1,5 +1,7 @@
 //! Records in the DNS of Gehirn Infrastructure Services, over version 1 of its interface.
-use super::{altered, basic, change, escape, Api, Credentials, Plugin, Provider, Zone, Zones};
+use super::{
+    altered, basic, change, escape, Api, Credentials, Others, Plugin, Provider, Zone, Zones,
+};
 use crate::acme::{at, list, text as field};
 use crate::{Failure, Run};
 use bu_json::Json;
@@ -55,13 +57,19 @@ impl Gehirn<'_> {
         })
     }
     /// Give a name one text more or one less. True means that it was so already. The provider
-    /// takes no condition along with a change, so a second look shows whether somebody else wrote
-    /// the records at the same time.
-    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
+    /// takes all records of a name together, and no condition along with them, so a second look
+    /// shows whether somebody else wrote them at the same time.
+    fn change(
+        &mut self,
+        name: &str,
+        text: &str,
+        goes: bool,
+        others: &mut Others,
+    ) -> Result<bool, Failure> {
         let zone = self.zone(name)?;
         let path = format!("{}/records/{}./IN/TXT", zone.id, escape(name));
         let old = self.api.ask("GET", &path, None)?;
-        let (alias, texts) = match &old {
+        let (alias, mut texts) = match &old {
             Some(old) => (
                 matches!(at(old, "enable_alias"), Some(Json::Bool(true))),
                 list(old, "records").to_vec(),
@@ -70,9 +78,17 @@ impl Gehirn<'_> {
         };
         let own = Json::object([("data", text.into())]);
         let is = |own: &Json| field(own, "data").is_some_and(|own| own.trim_matches('"') == text);
-        let Some(texts) = altered(texts, goes, own, is) else {
-            return Ok(true);
+        let same = |one: &Json, other: &Json| field(one, "data") == field(other, "data");
+        let is_less = others.put_back(&mut texts, same);
+        let theirs = texts.iter().filter(|own| !is(own)).cloned().collect();
+        let texts = match altered(texts.clone(), goes, own, is) {
+            Some(texts) => texts,
+            None if is_less => texts,
+            None => return Ok(true),
         };
+        if !is_less {
+            others.0 = theirs;
+        }
         if alias {
             return Err(Failure::Plain(format!(
                 "{name} is an alias of another name at Gehirn, so it takes no text of its own"
@@ -99,9 +115,11 @@ impl Gehirn<'_> {
 }
 impl Provider for Gehirn<'_> {
     fn add(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        change(name, || self.change(name, text, false))
+        let mut others = Others::default();
+        change(name, || self.change(name, text, false, &mut others))
     }
     fn remove(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        change(name, || self.change(name, text, true))
+        let mut others = Others::default();
+        change(name, || self.change(name, text, true, &mut others))
     }
 }

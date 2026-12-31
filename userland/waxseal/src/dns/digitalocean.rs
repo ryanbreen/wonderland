@@ -28,9 +28,10 @@ impl Service for DigitalOcean<'_> {
         Ok(found.and_then(|own| field(at(&own, "domain")?, "name")))
     }
     fn make(&mut self, zone: &Zone, name: &str, text: &str) -> Result<Option<String>, Failure> {
+        let below = zone.below(name);
         let record = Json::object([
             ("type", "TXT".into()),
-            ("name", zone.below(name).into()),
+            ("name", if below.is_empty() { "@" } else { below }.into()),
             ("data", text.into()),
             ("ttl", Json::number(60)),
         ]);

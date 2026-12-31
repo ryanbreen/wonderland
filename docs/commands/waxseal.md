@@ -275,7 +275,7 @@ FILE has lines such as `"dns_cloudflare_api_token = TEXT"`. Whoever reads it can
   Add the header Strict-Transport-Security with a time of one year. Browsers then use only HTTPS for the site, so be sure that it stays there.
 
 - **`--auto-hsts`**\
-  The same header, for Apache only, with a time that begins with one minute, so that a mistake is over soon. Each renew that comes two days or more after the last step makes it longer, without a new certificate too: 5 minutes, 15 minutes, 1 hour, 6 hours, 12 hours, and 1 day. The first new certificate behind the last of them makes it a year. A comment in the virtual host and the file `.pluginstorage.json` of the configuration folder hold the state, as those of the original do. Where the header is there already, or together with `--hsts`, this is an error.
+  The same header, for Apache only, with a time that begins with one minute, so that a mistake is over soon. Each renew that comes two days or more after the last step makes it longer, without a new certificate too: 5 minutes, 15 minutes, 1 hour, 6 hours, 12 hours, and 1 day. The first new certificate behind the last of them makes it a year. The time grows only while the certificate renews itself: not with `--no-autorenew`, not after a renewal that failed, and not where one was due and did not happen. Where a virtual host was changed by hand and no longer has the header, the others go on, and renew ends with a failure that names it. A comment in the virtual host and the file `.pluginstorage.json` of the configuration folder hold the state, as those of the original do. Where the header is there already, or together with `--hsts`, this is an error.
 
 - **`--uir`**\
   Add the header "Content-Security-Policy: upgrade-insecure-requests", for Apache only.
@@ -502,7 +502,7 @@ The plug-ins for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, 
 
 In Apache, a virtual host whose own rewrites are off can take those from outside of it with InheritBefore or InheritDownBefore. These would begin to run with a rule of waxseal's, ahead of everything that could stop them, so there it stops too, and says what to change.
 
-Route 53, Google, and Sakura Cloud refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC, Gehirn, and NS1 have no such condition: waxseal looks whether its own record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost.
+Route 53, Google, and Sakura Cloud refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC, Gehirn, and NS1 have no such condition: waxseal looks whether its own record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost. With Gehirn and NS1, it reads the records again right before a change, and looks behind it whether all that was there before still is, and puts back once what is missing. Even so, a change by somebody else in the same second can be lost.
 
 Refused are `--apache-enmod`, `--apache-dismod`, `--apache-bin`, `--apache-logs-root`, `--debug`, `--init`, `--prepare`, and `--eff-email`.
 
