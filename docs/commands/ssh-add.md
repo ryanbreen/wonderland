@@ -12,7 +12,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [2 tes
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
 ## Examples
 
@@ -129,6 +129,20 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk
 - **`--version`**\
   Show the version.
 
+## Limits
+
+A security key works on Linux and Breenix only.
+
+It differs from the original here:
+
+- `-s` and `-e` take a reader, and no library, which would run in the agent and see its keys.
+- `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
+- An agent of another user gets no key and no password, also from root. The original gives it both.
+- A key of a host that a line with `@revoked` takes back does not count for `-h`.
+- `-K` ends with 0 when the security key keeps no key for SSH, and says so.
+- `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
+- When a FILE is not a key, ssh-add says what is wrong with it.
+
 ## Keys with a passphrase
 
 A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. ssh-add looks for it in the folders of PATH, as [ssh(1)](ssh.md) does. When there is none, it says so and goes on with the next FILE.
@@ -147,20 +161,6 @@ A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `h
 
 - **`PATH`**\
   The folders where ssh-add looks for bcrypt-pbkdf.
-
-## Limits
-
-A security key works on Linux and Breenix only.
-
-It differs from the original here:
-
-- `-s` and `-e` take a reader, and no library, which would run in the agent and see its keys.
-- `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
-- An agent of another user gets no key and no password, also from root. The original gives it both.
-- A key of a host that a line with `@revoked` takes back does not count for `-h`.
-- `-K` ends with 0 when the security key keeps no key for SSH, and says so.
-- `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
-- When a FILE is not a key, ssh-add says what is wrong with it.
 
 ## Related
 
