@@ -2,9 +2,10 @@
 //! one, was measured with word lists that were made for it; Vim's reference manual, spell.txt,
 //! has the rest.
 use super::list::{
-    case_of, fold, is_letter, upper, with_capital, Case, Found, List, BANNED, KEEP, LONGEST,
+    case_of, is_letter, upper, with_capital, Case, Found, List, BANNED, KEEP, LONGEST,
     ONLY_IN_COMPOUND, RARE,
 };
+use super::word::Word;
 use crate::{colors::Part, pattern::Pattern};
 use bu_bytes::ByteSlice;
 use std::{
@@ -71,7 +72,7 @@ pub(super) enum Verdict {
 
 const TRIES: usize = 2000;
 
-type Char = (usize, char);
+pub(super) type Char = (usize, char);
 
 pub(crate) struct Checker {
     /// The lists, and the bits of the regions that count in each.
@@ -93,20 +94,21 @@ pub(crate) struct Checker {
     /// Whether a sentence starts after this character and a blank: not known yet, no, or yes.
     after: [Cell<Option<bool>>; 128],
     ends: RefCell<HashMap<String, bool>>,
-    /// Room for a word, with its case and without it, and the places where it can end.
-    scratch: RefCell<(String, String, Vec<(usize, usize, usize)>)>,
+    /// Room for a word, and the places where it can end: in the line, and in the word.
+    scratch: RefCell<(Word, Vec<(usize, usize)>)>,
     /// What was found in lines before, by the numbers of their texts.
     known: RefCell<HashMap<u64, Rc<[Mistake]>>>,
 }
 
-/// The characters of a line, by where they are.
-fn chars(line: &[u8]) -> Vec<Char> {
+/// The characters of a line, by where they are. Measured: a byte that is no part of one is a
+/// letter of a word that nobody knows.
+pub(super) fn chars(line: &[u8]) -> Vec<Char> {
     if line.is_ascii() {
         return line.iter().map(|b| char::from(*b)).enumerate().collect();
     }
     let units = line.unit_indices();
     units
-        .map(|(at, unit)| (at, unit.scalar().unwrap_or('\u{1}')))
+        .map(|(at, unit)| (at, unit.scalar().unwrap_or(char::REPLACEMENT_CHARACTER)))
         .collect()
 }
 
@@ -164,7 +166,13 @@ impl Checker {
         }
     }
     /// What the lists say of a word, or None if none has it.
-    pub(super) fn verdict(&self, typed: &str, low: &str) -> Option<Verdict> {
+    pub(super) fn verdict_of(&self, typed: &str) -> Option<Verdict> {
+        let word = Word::of(typed);
+        self.verdict(&word, word.len())
+    }
+    /// The same for the first characters of a word.
+    pub(super) fn verdict(&self, word: &Word, len: usize) -> Option<Verdict> {
+        let (typed, low) = (word.typed(0..len), word.low(0..len));
         let mut all: Option<Verdict> = None;
         for (list, regions) in &self.lists {
             let mut best: Option<Verdict> = None;
@@ -189,7 +197,7 @@ impl Checker {
             }
             if best.is_none() && !(long && self.tries.get() == 0) {
                 for part in &list.parts {
-                    if let Some(rare) = part.is_compound(typed, low, &compound_fits) {
+                    if let Some(rare) = part.is_compound(word, len, &compound_fits) {
                         best = Some(if rare { Verdict::Rare } else { Verdict::Good });
                         break;
                     }
@@ -238,17 +246,15 @@ impl Checker {
         }
         // Where the word can end: in the text, and in both of these.
         let mut own = self.scratch.take();
-        let (typed, low, ends) = (&mut own.0, &mut own.1, &mut own.2);
-        typed.clear();
-        low.clear();
+        let (word, ends) = (&mut own.0, &mut own.1);
+        word.clear();
         ends.clear();
         let (mut at, mut gaps) = (from, 0);
-        while at < text.len() && low.len() < LONGEST {
+        while at < text.len() && word.low(0..word.len()).len() < LONGEST {
             let end = self.run(&text[..text.len().min(at + LONGEST)], at);
             if end > at {
-                for (_, c) in &text[at..end] {
-                    typed.push(*c);
-                    low.push(fold(*c));
+                for (at, c) in &text[at..end] {
+                    word.push(*c, *at);
                 }
                 at = end;
             } else {
@@ -268,19 +274,15 @@ impl Checker {
                     at += 1;
                 }
                 let c = if blank { ' ' } else { c };
-                typed.push(c);
-                low.push(fold(c));
+                word.push(c, at);
                 if blank || self.is_letter(text, at) {
                     continue;
                 }
             }
-            ends.push((at, typed.len(), low.len()));
+            ends.push((at, word.len()));
         }
         let mut all = ends.iter().rev();
-        let found = all.find_map(|(end, typed_end, low_end)| {
-            let verdict = self.verdict(&typed[..*typed_end], &low[..*low_end])?;
-            Some((*end, verdict))
-        });
+        let found = all.find_map(|(end, len)| Some((*end, self.verdict(word, *len)?)));
         self.scratch.replace(own);
         found
     }
@@ -317,8 +319,7 @@ impl Checker {
             let first = piece(near());
             if first < near().len() {
                 let typed: String = text[from..from + first].iter().map(|(_, c)| *c).collect();
-                let low: String = typed.chars().map(fold).collect();
-                let kind = match self.verdict(&typed, &low) {
+                let kind = match self.verdict_of(&typed) {
                     Some(Verdict::Good) => None,
                     Some(Verdict::Rare) => Some(Kind::Rare),
                     Some(Verdict::Local) => Some(Kind::Local),
@@ -362,14 +363,11 @@ impl Checker {
         // From each place, the ends of the words that start there, the longest first.
         let mut words: Vec<Vec<usize>> = vec![Vec::new(); len];
         for (start, ends) in words.iter_mut().enumerate() {
-            let mut typed = String::new();
+            let mut word = Word::default();
             for (at, c) in chars[start..].iter().enumerate().take(40) {
-                typed.push(*c);
-                let low: String = typed.chars().map(fold).collect();
-                if self
-                    .verdict(&typed, &low)
-                    .is_some_and(|one| one != Verdict::Banned)
-                {
+                word.push(*c, at);
+                let verdict = self.verdict(&word, word.len());
+                if verdict.is_some_and(|one| one != Verdict::Banned) {
                     ends.insert(0, start + at + 1);
                 }
             }
@@ -505,7 +503,7 @@ impl Checker {
             return false;
         }
         let mut own = self.scratch.take();
-        let low = &mut own.1;
+        let typed = &mut own.0;
         let mut at = 0;
         let mut good = true;
         while good {
@@ -535,13 +533,12 @@ impl Checker {
                 at = from + len;
             }
             good = long.is_some()
-                || len < LONGEST
-                    && std::str::from_utf8(&rest[..len]).is_ok_and(|typed| {
-                        low.clear();
-                        low.push_str(typed);
-                        low.make_ascii_lowercase();
-                        self.verdict(typed, low) == Some(Verdict::Good)
-                    });
+                || len < LONGEST && {
+                    typed.clear();
+                    let letters = rest[..len].iter().enumerate();
+                    letters.for_each(|(at, b)| typed.push(char::from(*b), at + 1));
+                    self.verdict(typed, len) == Some(Verdict::Good)
+                };
             good = good && !(rest[0].is_ascii_lowercase() && self.may_start(line, from, before));
         }
         self.scratch.replace(own);

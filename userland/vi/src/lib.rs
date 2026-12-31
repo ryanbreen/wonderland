@@ -26,6 +26,8 @@ mod mouse;
 mod nesting;
 mod notice;
 mod object;
+#[cfg(test)]
+mod odd_tests;
 mod operate;
 mod pager;
 mod paint;
@@ -36,6 +38,8 @@ mod prompt;
 mod prompt_text;
 #[cfg(test)]
 mod random;
+#[cfg(test)]
+mod random_calls;
 mod reindent;
 mod rows;
 mod scripted;
@@ -821,6 +825,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     // Where the cursor was drawn, if nothing but a timer had its turn since.
     let mut waited = None;
     let mut at = (0, 0);
+    // When the copy went to the disk last.
+    let mut copied = Instant::now();
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -915,34 +921,46 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             })?;
         }
         let mut patience = vi.patience();
-        if parts.screen.is_some() && !parts.decoder.in_paste() {
-            if let Some(due) = vi.due() {
-                // What a timer does in between makes no longer mapping of the keys.
-                patience = patience.saturating_sub(vi.since_key()).min(due);
-            }
+        let works = parts.screen.is_some() && !parts.decoder.in_paste();
+        let jobs = works && vi.editor.has_jobs();
+        let due = vi.due().filter(|_| works);
+        if jobs || due.is_some() {
+            // What a timer or a program does in between makes no longer mapping of the keys.
+            patience = patience.saturating_sub(vi.since_key());
+            patience = patience.min(due.unwrap_or(patience));
         }
-        let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
+        // The copy waits for a time without keys, whatever else goes on in it.
+        let still = vi.since_key().min(copied.elapsed());
+        let pause = vi.editor.copy_waits();
+        let pause = pause.map(|pause| pause.saturating_sub(still));
+        let pause = pause.filter(|pause| *pause <= patience);
+        let asked_at = Instant::now();
         let mut news = false;
         let mut input = match early {
             Some(input) => input,
             None => {
-                let jobs = parts.screen.is_some() && !parts.decoder.in_paste();
                 let time = pause.unwrap_or(patience);
-                if jobs && vi.editor.has_jobs() {
+                if jobs {
                     wait_with_jobs(console, parts, vi, time, &mut news)?
                 } else {
                     console.input(parts, time, vi.key_patience())?
                 }
             }
         };
-        if let (Input::Timeout, Some(pause), false) = (&input, pause, news) {
+        let pause = pause.filter(|pause| input == Input::Timeout && asked_at.elapsed() >= *pause);
+        if let Some(pause) = pause {
             // Nobody types, so this is the time to get the copy on the disk.
+            copied = Instant::now();
             if let Some(e) = vi.editor.settle_copy() {
                 vi.say(e);
                 continue;
             }
-            if !parts.decoder.in_paste() {
-                input = console.input(parts, patience - pause, vi.key_patience())?;
+            if !parts.decoder.in_paste() && !news {
+                let left = patience.saturating_sub(pause);
+                input = match jobs {
+                    true => wait_with_jobs(console, parts, vi, left, &mut news)?,
+                    false => console.input(parts, left, vi.key_patience())?,
+                };
             }
         }
         if input == Input::Timeout && parts.screen.is_some() && !parts.decoder.in_paste() {
@@ -950,10 +968,13 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             drop(own);
             bu_lines::begin_work();
             let asked = vi.editor.asked;
-            let passed = match news {
-                true => vi.pass_jobs(&mut said),
-                false => vi.pass_time(&mut said),
-            };
+            // Programs that always have something to say leave the timers their time, and the
+            // keys that wait for longer mappings.
+            if news {
+                vi.pass_jobs(&mut said);
+            }
+            let passed = vi.pass_time(&mut said);
+            let given_up = news && vi.patience() <= vi.since_key();
             let worked = bu_lines::end_work();
             own = console.parts()?;
             if worked {
@@ -966,7 +987,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if !said.is_empty() {
                     vi.print(&since_redraw(said), own.tty.size().0);
                 }
-                continue;
+                if !given_up {
+                    continue;
+                }
             }
         }
         let parts = &mut *own;

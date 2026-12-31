@@ -10,6 +10,7 @@ mod sound;
 mod suggest;
 #[cfg(test)]
 mod tests;
+mod word;
 
 use crate::{
     files::expanded,
@@ -19,6 +20,7 @@ use crate::{
     value::Value,
     Buffer, Editor, Input, Result, WRITE,
 };
+use bu_bytes::{ByteSlice, Unit};
 use check::{Before, Checker};
 pub use check::{Kind, Mistake};
 pub(crate) use commands::Spell;
@@ -36,6 +38,7 @@ use std::{
 };
 pub use suggest::Hint;
 use suggest::{Method, Wanted};
+use word::Word;
 
 pub(crate) const OFF: &str = "E756: Spell checking is not possible";
 const NOT_SET: &str = "E764: Option 'spellfile' is not set";
@@ -688,23 +691,18 @@ impl Editor {
             return Ok((found.from, found.to));
         }
         let line = self.buffer.line(row).ok_or(NO_WORD)?;
-        let text = String::from_utf8_lossy(line);
-        if text.len() != line.len() {
-            return Err(NO_WORD);
-        }
         let letters = |c: char| list::is_letter(c) || c == '_' || c == '\'';
         let mut from = None;
-        for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
+        for (at, c) in check::chars(line).into_iter().chain([(line.len(), ' ')]) {
             match (letters(c), from) {
                 (true, None) => from = Some(at),
                 (false, Some(start)) if at > col => {
                     // What is around a word is not a part of it.
-                    let word = &text[start..at];
-                    let lead = word.len() - word.trim_start_matches('\'').len();
-                    return Ok((
-                        start + lead,
-                        start + word.trim_end_matches('\'').len().max(lead),
-                    ));
+                    let word = &line[start..at];
+                    let quote = |b: &&u8| **b == b'\'';
+                    let lead = word.iter().take_while(quote).count();
+                    let after = word.iter().rev().take_while(quote).count();
+                    return Ok((start + lead, (at - after).max(start + lead)));
                 }
                 (false, _) => from = None,
                 _ => {}
@@ -888,11 +886,12 @@ impl Editor {
             return Some((found.from, found.to));
         }
         let line = self.buffer.line(row)?;
-        let text = String::from_utf8_lossy(line.get(..col)?);
-        let end = text.trim_end_matches(|c: char| !list::is_letter(c)).len();
-        let word = |c: char| list::is_letter(c) || c == '\'';
-        let from = text[..end].trim_end_matches(word).len();
-        (from < end && text.len() == col).then_some((from, end))
+        let text = check::chars(line.get(..col)?);
+        let last = text.iter().rposition(|(_, c)| list::is_letter(*c))?;
+        let other = |c: char| !list::is_letter(c) && c != '\'';
+        let before = text[..last].iter().rposition(|(_, c)| other(*c));
+        let from = before.map_or(0, |before| text[before + 1].0);
+        Some((from, text.get(last + 1).map_or(col, |(at, _)| *at)))
     }
     /// Where the first word of a text ends: the mistake there, or the word.
     pub(crate) fn end_of_word(&self, text: &[u8]) -> usize {
@@ -901,10 +900,10 @@ impl Editor {
         match found.as_deref().and_then(|found| found.first()) {
             Some(first) if first.from == 0 => first.to,
             _ => {
-                let text = String::from_utf8_lossy(text);
-                let other = |c: char| !list::is_letter(c);
-                let end = text.find(other).unwrap_or(text.len());
-                end.max(text.chars().next().map_or(0, char::len_utf8))
+                let chars = check::chars(text);
+                let letters = chars.iter().take_while(|(_, c)| list::is_letter(*c));
+                let end = chars.get(letters.count().max(1));
+                end.map_or(text.len(), |(at, _)| *at)
             }
         }
     }
@@ -918,11 +917,13 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<Vec<Hint>> {
         let checker = self.any_checker().ok_or(OFF)?;
-        let text = String::from_utf8_lossy(text).into_owned();
-        let end = (end..=text.len())
-            .find(|end| text.is_char_boundary(*end))
-            .unwrap_or(text.len());
-        let word = text[..end].to_owned();
+        // As much as a word can have, and what it can go on with.
+        let text = Word::read(text, 4 * list::LONGEST);
+        let len = text.chars_to(end);
+        if text.text_end(len) < end {
+            return Ok(Vec::new());
+        }
+        let (word, end) = (text.typed(0..len).to_owned(), text.text_end(len));
         let (mut method, mut limit, mut own) = (Method::Best, 5000, None);
         let mut hints: Vec<Hint> = Vec::new();
         let parts = items(self.value("spellsuggest"));
@@ -953,7 +954,7 @@ impl Editor {
         {
             hints = checker.hints(&Wanted {
                 text: &text,
-                end,
+                end: len,
                 capital,
                 most,
                 method,
@@ -969,9 +970,9 @@ impl Editor {
                     let pair = line.split_once('/');
                     let good = pair.filter(|(bad, _)| list::folded(bad) == list::folded(&word));
                     let Some((_, good)) = good else { continue };
-                    let known = good.split(' ').all(|part| {
-                        checker.verdict(part, &list::folded(part)) == Some(check::Verdict::Good)
-                    });
+                    let known = good
+                        .split(' ')
+                        .all(|part| checker.verdict_of(part) == Some(check::Verdict::Good));
                     if known {
                         let first = list::case_of(&word) == list::Case::First;
                         let good = match capital || first {
@@ -1240,8 +1241,14 @@ impl Editor {
     /// `:spellrepall`: what the last suggestion took the place of goes everywhere. Returns how
     /// often it was there.
     pub fn replace_everywhere(&mut self) -> Result<usize> {
-        let Some((old, new)) = self.spelling.replaced.clone() else {
+        let last = self.spelling.replaced.clone();
+        let Some((old, new)) = last.filter(|(old, _)| !old.is_empty()) else {
             return Err(NOTHING_BEFORE);
+        };
+        self.modifiable()?;
+        // Characters, not bytes: a dash or a quotation mark is none of a word.
+        let is_word = |unit: Option<Unit>| {
+            unit.is_some_and(|unit| crate::classes::class(unit.scalar().unwrap_or('\u{1}')) == 2)
         };
         let mut count = 0;
         let mut lines = 0;
@@ -1252,17 +1259,17 @@ impl Editor {
             let mut made = Vec::new();
             let mut at = 0;
             let mut here = 0;
-            while at < line.len() {
-                let is_word = |at: Option<&u8>| at.is_some_and(|b| crate::classes::is_word(*b));
-                let starts = at == 0 || !is_word(line.get(at - 1));
-                if starts && line[at..].starts_with(&old) && !is_word(line.get(at + old.len())) {
-                    made.extend_from_slice(&new);
-                    at += old.len();
-                    here += 1;
-                } else {
-                    made.push(line[at]);
-                    at += 1;
-                }
+            let mut before = None;
+            while let Some(unit) = line[at..].units().next() {
+                let after = line[at..].strip_prefix(&old[..]);
+                let ends = after.is_some_and(|after| !is_word(after.units().next()));
+                let found = ends && !is_word(before);
+                let width = if found { old.len() } else { unit.width() };
+                let own = &line[at..at + width];
+                made.extend_from_slice(if found { &new } else { own });
+                before = own.units().next_back();
+                here += usize::from(found);
+                at += width;
             }
             if here > 0 {
                 self.buffer.edit(row - 1, 1, vec![made.into()])?;

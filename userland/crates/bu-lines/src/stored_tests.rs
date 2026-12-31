@@ -501,3 +501,25 @@ fn the_number_of_the_changes_only_grows() {
         assert_eq!(printed(e, "echo g:x getbufvar(1, 'changedtick')"), format!("{last} {last}\n"));
     });
 }
+
+#[test]
+fn a_session_never_goes_over_a_file_that_somebody_else_made() {
+    with_file("somebody", b"one\n", |e, dir| {
+        for command in ["mksession", "mkview", "mkexrc", "mkvimrc"] {
+            let name = dir.join(command);
+            let made = |e: &mut Editor, bang| run(e, format!("{command}{bang} {}", name.display()));
+            made(e, "").unwrap();
+            fs::write(&name, "theirs").unwrap();
+            made(e, "").unwrap_err();
+            assert_eq!(fs::read(&name).unwrap(), b"theirs");
+            made(e, "!").unwrap();
+            assert_ne!(fs::read(&name).unwrap(), b"theirs");
+        }
+        // It came there after it was looked for.
+        let late = dir.join("late");
+        fs::write(&late, "theirs").unwrap();
+        let name = std::os::unix::ffi::OsStrExt::as_bytes(late.as_os_str());
+        e.write_script(name, false, b"ours").unwrap_err();
+        assert_eq!(fs::read(&late).unwrap(), b"theirs");
+    });
+}

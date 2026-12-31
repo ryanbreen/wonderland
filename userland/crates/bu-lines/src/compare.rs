@@ -42,6 +42,36 @@ pub struct Block {
     placed: bool,
 }
 
+/// Lines that two texts do not have in common, from 0.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Change {
+    pub one: Range<usize>,
+    pub two: Range<usize>,
+    /// Whether the change counts, or is only one of blank lines, which nobody asks for. The
+    /// lines after it are at other places all the same.
+    pub counts: bool,
+}
+
+/// The line of the second text where the first one has a line that no change that counts is
+/// around. Changes that end there without counting are above it, except at the end of a block.
+fn place_there(changes: &[Change], line: usize, ends: bool) -> usize {
+    let mut place = (0, 0);
+    for change in changes {
+        let one = &change.one;
+        let above =
+            one.end < line || one.end == line && (one.start < line || ends == change.counts);
+        if !above {
+            if one.start < line {
+                // It is in the middle of blank lines.
+                return change.two.start + (line - one.start).min(change.two.len());
+            }
+            break;
+        }
+        place = (one.end, change.two.end);
+    }
+    place.1 + line - place.0
+}
+
 impl Block {
     pub(crate) fn end(&self, own: usize) -> usize {
         self.at[own] + self.count[own]
@@ -181,7 +211,7 @@ impl How {
     }
 
     /// Where the lines of two texts differ.
-    fn changes(&self, one: &[&[u8]], two: &[&[u8]]) -> Vec<(Range<usize>, Range<usize>)> {
+    fn changes(&self, one: &[&[u8]], two: &[&[u8]]) -> Vec<Change> {
         let options = Options {
             space: match self.space {
                 Space3::Exact | Space3::Ends => Space::Exact,
@@ -201,7 +231,7 @@ impl How {
             ..Options::default()
         };
         let find = |one: &[&[u8]], two: &[&[u8]]| compare_lines(one, two, &options);
-        let mut all = match self.case {
+        let all = match self.case {
             true => find(one, two),
             false => {
                 let folded = [one, two].map(|lines| {
@@ -218,17 +248,16 @@ impl How {
                 find(&one, &two)
             }
         };
-        if !self.blank {
-            let blank = |line: &&[u8]| match self.space {
-                Space3::Exact => line.is_empty(),
-                _ => line.trim_ascii().is_empty(),
-            };
-            all.retain(|(a, b)| {
-                let (a, b) = (&one[a.clone()], &two[b.clone()]);
-                !a.iter().chain(b).all(blank)
-            });
-        }
-        all
+        let blank = |line: &&[u8]| match self.space {
+            Space3::Exact => line.is_empty(),
+            _ => line.trim_ascii().is_empty(),
+        };
+        let change = |(a, b): (Range<usize>, Range<usize>)| Change {
+            counts: self.blank || !one[a.clone()].iter().chain(&two[b.clone()]).all(blank),
+            one: a,
+            two: b,
+        };
+        all.into_iter().map(change).collect()
     }
 }
 
@@ -306,35 +335,32 @@ impl Comparison {
 }
 
 /// Bring the changes between the first text and each of the others together.
-fn blocks(changes: &[(usize, Vec<(Range<usize>, Range<usize>)>)], first: usize) -> Vec<Block> {
+fn blocks(changes: &[(usize, Vec<Change>)], first: usize) -> Vec<Block> {
     let mut all: Vec<Block> = Vec::new();
-    // How far each list is, and how far its text is ahead of the first one there.
+    // Up to where each list is done: `next` for the changes that count, and `done` for the last
+    // one above the block, which says where its text is.
     let mut next = vec![0; changes.len()];
-    let mut ahead = vec![0isize; changes.len()];
-    let near = |list: &[(Range<usize>, Range<usize>)], at: usize| list.get(at).cloned();
+    let mut done = vec![0; changes.len()];
+    let near = |n: usize, at: usize| {
+        let (_, list): &(usize, Vec<Change>) = &changes[n];
+        let rest = list.iter().enumerate().skip(at);
+        rest.clone().find(|(_, change)| change.counts)
+    };
     loop {
-        let starts = changes.iter().zip(&next);
-        let starts = starts.filter_map(|((_, list), &at)| near(list, at));
-        let Some(from) = starts.map(|(own, _)| own.start).min() else {
+        let starts = (0..changes.len()).filter_map(|n| near(n, next[n]));
+        let Some(from) = starts.map(|(_, change)| change.one.start).min() else {
             return all;
         };
         let mut to = from;
-        let mut before = ahead.clone();
-        let mut seen = vec![false; changes.len()];
         // Those that overlap are one block.
         loop {
             let mut more = false;
-            for (n, (_, list)) in changes.iter().enumerate() {
-                while let Some((own, other)) =
-                    near(list, next[n]).filter(|(own, _)| own.start <= to)
+            for (n, next) in next.iter_mut().enumerate() {
+                while let Some((at, change)) =
+                    near(n, *next).filter(|(_, change)| change.one.start <= to)
                 {
-                    to = to.max(own.end);
-                    if !std::mem::replace(&mut seen[n], true) {
-                        // Changes that do not count can be between.
-                        before[n] = other.start as isize - own.start as isize;
-                    }
-                    ahead[n] = other.end as isize - own.end as isize;
-                    next[n] += 1;
+                    to = to.max(change.one.end);
+                    *next = at + 1;
                     more = true;
                 }
             }
@@ -344,10 +370,14 @@ fn blocks(changes: &[(usize, Vec<(Range<usize>, Range<usize>)>)], first: usize) 
         }
         let mut block = Block::default();
         (block.at[first], block.count[first]) = (from, to - from);
-        for (n, (place, _)) in changes.iter().enumerate() {
-            let start = from.saturating_add_signed(before[n]);
-            let end = to.saturating_add_signed(ahead[n]);
+        for (n, (place, list)) in changes.iter().enumerate() {
+            let own = &list[done[n]..];
+            let start = place_there(own, from, false);
+            let end = place_there(own, to, true).max(start);
             (block.at[*place], block.count[*place]) = (start, end - start);
+            done[n] += own
+                .partition_point(|change| change.one.end < from)
+                .saturating_sub(1);
         }
         all.push(block);
     }
@@ -580,10 +610,15 @@ impl Editor {
         text: usize,
         others: &[(usize, usize)],
         how: &How,
-    ) -> Result<Vec<(usize, Vec<(Range<usize>, Range<usize>)>)>> {
+    ) -> Result<Vec<(usize, Vec<Change>)>> {
         // The manual says that it is tried with two lines first.
         let tried = self.asked_change(b"line1\n", b"line2\n");
-        if tried != Ok(vec![(0..1, 0..1)]) {
+        let expected = Change {
+            one: 0..1,
+            two: 0..1,
+            counts: true,
+        };
+        if tried != Ok(vec![expected]) {
             return Err(tried
                 .err()
                 .filter(|error| *error != NO_FILES)
@@ -597,11 +632,7 @@ impl Editor {
         }
         Ok(all)
     }
-    fn asked_change(
-        &mut self,
-        one: &[u8],
-        two: &[u8],
-    ) -> Result<Vec<(Range<usize>, Range<usize>)>> {
+    fn asked_change(&mut self, one: &[u8], two: &[u8]) -> Result<Vec<Change>> {
         let mut names = Vec::new();
         for text in [Some(one), Some(two), None] {
             let name = self.scratch_name()?;
@@ -622,7 +653,14 @@ impl Editor {
         }
         asked?;
         let rows = |text: &[u8]| text.iter().filter(|b| **b == b'\n').count();
-        listed_changes(&found.map_err(|_| NO_FILES)?, rows(one), rows(two)).ok_or(NO_CHANGES)
+        let found = found.map_err(|_| NO_FILES)?;
+        let changes = listed_changes(&found, rows(one), rows(two)).ok_or(NO_CHANGES)?;
+        let changes = changes.into_iter().map(|(one, two)| Change {
+            one,
+            two,
+            counts: true,
+        });
+        Ok(changes.collect())
     }
     /// A text as a file has it. Lowercase where letters of both cases are the same.
     fn whole_text(&self, number: usize, how: &How) -> Vec<u8> {
@@ -1075,8 +1113,8 @@ impl Editor {
             let parts = parts.into_iter().map(|(changes, ..)| {
                 // Measured: without the lines around them.
                 let (first, last) = (&changes[0], &changes[changes.len() - 1]);
-                let own = first.0.start..last.0.end;
-                let other = first.1.start..last.1.end;
+                let own = first.one.start..last.one.end;
+                let other = first.two.start..last.two.end;
                 dictionary([
                     ("from_idx", number(own.start)),
                     ("from_count", number(own.len())),
@@ -1243,7 +1281,8 @@ impl Editor {
             let set = [b"filetype=", &kind[..]].concat();
             self.set_options(super::settings::Scope::Local, &set, out)?;
         }
-        self.set_flag("modified", false);
+        // No file has it: whoever leaves it is asked.
+        self.set_flag("modified", true);
         self.compare_with(old, 1, out)?;
         self.stand_at(1, 0);
         Ok(())
@@ -1516,47 +1555,58 @@ fn numbers(text: &[u8], between: u8) -> Option<(usize, Option<usize>)> {
     Some((number()??, number()?))
 }
 
-type Part<'a> = (
-    &'a [(Range<usize>, Range<usize>)],
-    Range<usize>,
-    Range<usize>,
-);
+type Part<'a> = (&'a [Change], Range<usize>, Range<usize>);
 
-/// The changes with the lines around them, where those that meet are one part.
-fn grouped(
-    changes: &[(Range<usize>, Range<usize>)],
-    context: usize,
-    one: usize,
-    two: usize,
-) -> Vec<Part<'_>> {
+/// The changes with the lines around them, where those that meet are one part. Measured: those
+/// that do not count are in it too if they are nearer to one of it than the lines around it go,
+/// and the lines of others are between the parts.
+fn grouped(changes: &[Change], context: usize, one: usize, two: usize) -> Vec<Part<'_>> {
     let mut all = Vec::new();
-    let mut rest = changes;
-    while let Some(first) = rest.first() {
-        let mut count = 1;
-        while count < rest.len() && rest[count].0.start - rest[count - 1].0.end <= 2 * context {
-            count += 1;
+    let mut at = 0;
+    let counting = |from: usize| (from..changes.len()).find(|at| changes[*at].counts);
+    // How many lines are the same between a change and the one before it.
+    let same = |at: usize| changes[at].one.start - changes[at - 1].one.end;
+    let near = |at: usize| same(at) < context;
+    // The first change of a part that has one that counts.
+    let start = |low: usize, at: usize| {
+        let far = (low + 1..=at).rev().find(|at| !near(*at));
+        far.unwrap_or(low)
+    };
+    while let Some(first) = counting(at) {
+        let mut last = first;
+        let first = start(at, first);
+        while last + 1 < changes.len() {
+            if near(last + 1) {
+                last += 1;
+                continue;
+            }
+            let Some(count) = counting(last + 1) else {
+                break;
+            };
+            let next = start(last + 1, count);
+            let lines = |change: &Change| change.one.len() + change.two.len();
+            let gap = (last + 1..=next).map(same).sum::<usize>()
+                + changes[last + 1..next].iter().map(lines).sum::<usize>();
+            if gap > context.saturating_mul(2) {
+                break;
+            }
+            last = count;
         }
-        let (own, after) = rest.split_at(count);
-        let last = &own[count - 1];
-        let above = context.min(first.0.start).min(first.1.start);
-        let below = context.min(one - last.0.end).min(two - last.1.end);
+        at = last + 1;
+        let (from, to) = (&changes[first], &changes[last]);
+        let above = context.min(from.one.start).min(from.two.start);
+        let below = context.min(one - to.one.end).min(two - to.two.end);
         all.push((
-            own,
-            first.0.start - above..last.0.end + below,
-            first.1.start - above..last.1.end + below,
+            &changes[first..=last],
+            from.one.start - above..to.one.end + below,
+            from.two.start - above..to.two.end + below,
         ));
-        rest = after;
     }
     all
 }
 
 /// The changes in the unified format.
-fn unified(
-    changes: &[(Range<usize>, Range<usize>)],
-    context: usize,
-    one: &[&[u8]],
-    two: &[&[u8]],
-) -> Vec<u8> {
+fn unified(changes: &[Change], context: usize, one: &[&[u8]], two: &[&[u8]]) -> Vec<u8> {
     let mut text = Vec::new();
     let mut put = |sign: u8, line: &[u8]| {
         text.push(sign);
@@ -1573,18 +1623,20 @@ fn unified(
             b'@',
             format!("@ -{} +{} @@", range(&from), range(&to)).as_bytes(),
         );
-        let mut at = from.start;
-        for (a, b) in own {
-            two[b.start - (a.start - at)..b.start]
+        let mut at = to.start;
+        for change in own {
+            two[at..change.two.start]
                 .iter()
                 .for_each(|line| put(b' ', line));
-            one[a.clone()].iter().for_each(|line| put(b'-', line));
-            two[b.clone()].iter().for_each(|line| put(b'+', line));
-            at = a.end;
+            one[change.one.clone()]
+                .iter()
+                .for_each(|line| put(b'-', line));
+            two[change.two.clone()]
+                .iter()
+                .for_each(|line| put(b'+', line));
+            at = change.two.end;
         }
-        two[to.end - (from.end - at)..to.end]
-            .iter()
-            .for_each(|line| put(b' ', line));
+        two[at..to.end].iter().for_each(|line| put(b' ', line));
     }
     text
 }

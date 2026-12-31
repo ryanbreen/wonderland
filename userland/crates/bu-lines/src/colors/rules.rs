@@ -506,8 +506,9 @@ impl Editor {
             return;
         }
         traits.contained = true;
-        if let Some(at) = rules.list.filter(|_| !traits.inner) {
-            let list = &mut Rc::make_mut(&mut rules.clusters[at]).list;
+        let list = rules.list.filter(|_| !traits.inner);
+        if let Some(cluster) = list.and_then(|at| rules.clusters.get_mut(at)) {
+            let list = &mut Rc::make_mut(cluster).list;
             let own = Wanted::Group(traits.group);
             if !list.contains(&own) {
                 list.push(own);
@@ -676,11 +677,14 @@ impl Editor {
             return Err("E847: Too many syntax includes");
         }
         rules.tags += 1;
-        let before = (rules.tag, rules.list);
-        (rules.tag, rules.list) = (rules.tags, list);
+        let cluster = rules.list.and_then(|at| rules.clusters.get(at)).cloned();
+        let tag = std::mem::replace(&mut rules.tag, rules.tags);
+        rules.list = list;
         let result = self.read_own(files, out);
+        // The file can have taken all rules away, with the clusters.
+        let list = cluster.and_then(|own| self.cluster_named(own.name.as_bytes()));
         let rules = self.rules_mut();
-        (rules.tag, rules.list) = before;
+        (rules.tag, rules.list) = (tag, list);
         if let Some(known) = known.filter(|_| self.variable(CURRENT).is_none()) {
             // As with the file for it that Vim has.
             self.set_variable(CURRENT, Value::Text(known.as_bytes().to_vec()))?;
@@ -690,6 +694,12 @@ impl Editor {
 
     /// `:syntax clear`.
     pub(super) fn clear_rules(&mut self, args: &[u8]) -> Result<()> {
+        let rules = self.buffer.rules.as_ref();
+        if rules.is_some_and(|rules| rules.tag > 0) {
+            // Vim's user manual, 44.9: a file that is included clears nothing. Measured: also
+            // no group.
+            return Ok(());
+        }
         if args.is_empty() {
             self.drop_rules();
             self.events.bare.insert(self.number);

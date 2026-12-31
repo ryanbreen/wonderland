@@ -5,11 +5,12 @@ use super::{
     buffers::Leaving,
     builtin::path_of,
     editing::dictionary,
-    lists::{texts_in, Entry, How, NO_ERRORS, NO_LOCATIONS, QUICKFIX},
+    lists::{texts_in, Entry, How, Numbers, NO_ERRORS, NO_LOCATIONS, QUICKFIX},
     maps::{Side, Size, WindowCommand},
     more::{More, COMMANDS},
     pattern::{self, Place, Source},
     settings::Scope,
+    shell_line::{ShellLine, Taker},
     tags::Definition,
     value::Value,
     Editor, Input, Pattern, Result, Shape, ADDRESS, WRITE,
@@ -345,11 +346,12 @@ impl Editor {
         let entries = &list.entries;
         // Measured: a list without a place is walked through by all of its lines.
         let any = !list.has_errors();
-        let counts = |at: &usize| any || entries[*at].valid;
-        let other = |at: usize, from: usize| entries[at].file > 0 && entries[at].file != from;
+        let counts = |at: &usize| any || entries.get(*at).is_some_and(|entry| entry.valid);
+        let file = |at: usize| entries.get(at).map_or(0, |entry| entry.file);
+        let other = |at: usize, from: usize| file(at) > 0 && file(at) != from;
         let mut at = list.at;
         for step in 0..steps {
-            let from = entries[at].file;
+            let from = file(at);
             let next = match what {
                 Next => (at + 1..entries.len()).find(counts),
                 Previous => (0..at).rev().find(counts),
@@ -405,7 +407,9 @@ impl Editor {
             return Ok(false);
         };
         self.settle_entries();
-        let at = self.buffer.dot.max(1) - 1;
+        // Measured: a line below the last entry is for that one.
+        let count = self.lists.list(key).map_or(0, |list| list.entries.len());
+        let at = self.buffer.dot.max(1).min(count.max(1)) - 1;
         self.go_to_entry(key, at, false, split, out).map(|()| true)
     }
     /// Whether the text shows a list.
@@ -455,10 +459,11 @@ impl Editor {
         };
         let count = list.entries.len();
         let id = list.id;
-        let before = std::mem::replace(&mut list.at, at);
+        // A command can have made the list anew since the number was chosen.
         let Some(entry) = list.entries.get(at).cloned() else {
-            return Err(NO_ERRORS);
+            return Err(if count == 0 { NO_ERRORS } else { NO_MORE });
         };
+        let before = std::mem::replace(&mut list.at, at);
         self.mark_entry(key, out)?;
         self.note.clear();
         if entry.file == 0 {
@@ -1028,8 +1033,6 @@ impl Editor {
         let program = self
             .value(if makes { "makeprg" } else { "grepprg" })
             .to_vec();
-        let program = self.with_names(&program)?;
-        let args = self.with_names(args)?;
         // Vim's reference manual, makeprg: $* stands for the arguments, and otherwise they come
         // at the end.
         let mut command = Vec::new();
@@ -1038,7 +1041,7 @@ impl Editor {
         while !rest.is_empty() {
             match rest.strip_prefix(b"$*") {
                 Some(tail) => {
-                    command.extend(&args);
+                    command.extend(args);
                     (rest, placed) = (tail, true);
                 }
                 None => {
@@ -1049,24 +1052,27 @@ impl Editor {
         }
         if !placed && !args.is_empty() {
             command.push(b' ');
-            command.extend(&args);
+            command.extend(args);
         }
+        let ShellLine {
+            script,
+            names,
+            shown,
+        } = self.shell_line(&command, Taker::Shell)?;
         let file = self.output_file()?;
-        let mut run = command.clone();
         let pipe = self.value("shellpipe").to_vec();
-        if !pipe.is_empty() {
-            match pipe.windows(2).position(|two| two == b"%s") {
-                Some(at) => run.extend([b" ", &pipe[..at], &file, &pipe[at + 2..]].concat()),
-                None => run.extend([b" ", &pipe[..], b" ", &file].concat()),
-            }
-        }
+        let pipe = match pipe.windows(2).position(|two| two == b"%s") {
+            _ if pipe.is_empty() => Vec::new(),
+            Some(at) => [b" ", &pipe[..at], &file, &pipe[at + 2..]].concat(),
+            None => [b" ", &pipe[..], b" ", &file].concat(),
+        };
         if !self.options.script || self.capturing {
-            let line = [b":!", &run[..], b"\n"].concat();
+            let line = [b":!", &shown[..], &pipe, b"\n"].concat();
             out.write_all(&super::seen(&line)).map_err(|_| WRITE)?;
         }
-        self.run_program(&run, out)?;
+        self.run_program(&[script, pipe].concat(), &names, out)?;
         let mut title = vec![b':'];
-        title.extend(&command);
+        title.extend(&shown);
         let format = match makes {
             true => self.value("errorformat"),
             false => self.value("grepformat"),
@@ -1137,6 +1143,8 @@ impl Editor {
             return Err(NOTHING_NAMED);
         }
         let mut entries = Vec::new();
+        let mut numbers = Numbers::default();
+        let here = self.loaded();
         for file in files {
             self.checkpoint()?;
             if search.most == 0 {
@@ -1144,8 +1152,8 @@ impl Editor {
             }
             self.keep_said(&super::seen(&file), out)?;
             let loaded = self
-                .number_of(&file)
-                .filter(|own| self.loaded().contains(own));
+                .known_number(&mut numbers, &file)
+                .filter(|own| here.contains(own));
             let found = match loaded {
                 Some(own) => {
                     let found = |editor: &mut Self| editor.found_in(&mut search, &editor.buffer);
@@ -1168,10 +1176,7 @@ impl Editor {
             if found.is_empty() {
                 continue;
             }
-            let number = match loaded.or_else(|| self.number_of(&file)) {
-                Some(number) => number,
-                None => self.new_file(&super::find::plain(&file)),
-            };
+            let number = self.number_for(&mut numbers, &file);
             entries.extend(found.into_iter().map(|mut entry| {
                 entry.file = number;
                 entry
@@ -1326,6 +1331,7 @@ impl Editor {
             most: usize::MAX,
         };
         let mut entries = Vec::new();
+        let mut numbers = Numbers::default();
         for name in self.help_texts(language.as_ref().map(|language| &language[..])) {
             self.checkpoint()?;
             let data = match self.own_help(&name) {
@@ -1337,10 +1343,7 @@ impl Editor {
             if found.is_empty() {
                 continue;
             }
-            let number = match self.number_of(&name) {
-                Some(number) => number,
-                None => self.new_file(&name),
-            };
+            let number = self.number_for(&mut numbers, &name);
             entries.extend(found.into_iter().map(|mut entry| {
                 (entry.file, entry.kind) = (number, HELP);
                 entry
@@ -1363,11 +1366,9 @@ impl Editor {
         let (name, all, ..) = self.definitions_of(args)?;
         let title = [b"ltag ", &name[..]].concat();
         let mut entries = Vec::new();
+        let mut numbers = Numbers::default();
         for one in all.iter() {
-            let file = match self.number_of(&one.path) {
-                Some(number) => number,
-                None => self.new_file(&one.path),
-            };
+            let file = self.number_for(&mut numbers, &one.path);
             let (line, pattern) = one.place();
             entries.push(Entry {
                 file,

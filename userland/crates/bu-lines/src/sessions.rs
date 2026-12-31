@@ -11,7 +11,14 @@ use super::{
     value::Value,
     Editor, Input, Nest, Result, Shape,
 };
-use std::{collections::BTreeMap, io::Write, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{ErrorKind, Write},
+    path::PathBuf,
+};
+
+const THERE: &str = "It exists";
 
 /// What a command writes, or reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,7 +237,7 @@ impl Editor {
             return Err(self.blame(&name, super::files::IS_FOLDER));
         }
         if !force && std::fs::symlink_metadata(path_of(&name)).is_ok() {
-            return Err(self.blame(&name, "It exists"));
+            return Err(self.blame(&name, THERE));
         }
         let script = match what {
             Saved::Session => self.session_script(&name, out)?,
@@ -254,8 +261,21 @@ impl Editor {
         Ok(())
     }
 
-    fn write_script(&mut self, name: &[u8], force: bool, script: &[u8]) -> Result<()> {
+    pub(crate) fn write_script(&mut self, name: &[u8], force: bool, script: &[u8]) -> Result<()> {
         self.may(Changes::Files)?;
+        if !force {
+            // Whoever makes one meanwhile keeps it: open(2), O_EXCL.
+            let new = File::options()
+                .write(true)
+                .create_new(true)
+                .open(path_of(name));
+            let written =
+                new.and_then(|mut file| file.write_all(script).and_then(|()| file.sync_all()));
+            return written.map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => self.blame(name, THERE),
+                _ => self.blame(name, "Cannot open for writing"),
+            });
+        }
         let way = Way {
             forced: force,
             ..Way::default()

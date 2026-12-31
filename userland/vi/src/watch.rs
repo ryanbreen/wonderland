@@ -336,6 +336,10 @@ impl Visual {
         if self.due().is_none_or(|due| !due.is_zero()) {
             return false;
         }
+        // The event does not wait for a timer that is always due.
+        let holds = self
+            .holds()
+            .filter(|_| self.since_key().as_millis() >= self.editor.num("updatetime") as u128);
         if self.editor.next_timer().is_some_and(|due| due.is_zero()) {
             self.tell_all(
                 |editor, out| {
@@ -345,7 +349,8 @@ impl Visual {
                 out,
             );
             self.take_prompt();
-        } else if let Some(event) = self.holds() {
+        }
+        if let Some(event) = holds.filter(|event| self.holds() == Some(event)) {
             self.watch.held = true;
             self.watch.safe = false;
             self.fire(event, out);

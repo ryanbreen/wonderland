@@ -79,6 +79,7 @@ mod script;
 mod session;
 mod sessions;
 pub mod settings;
+mod shell_line;
 pub mod signs;
 mod sources;
 pub mod spell;

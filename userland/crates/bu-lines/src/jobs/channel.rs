@@ -17,6 +17,8 @@ use std::{
 
 /// Local bound for what one part keeps that nobody took.
 const MOST_KEPT: usize = 64 << 20;
+/// The same for the messages among it that were taken apart, which are larger then.
+const MOST_VALUES: usize = 1 << 16;
 /// The most that one part reads at a time, so that the others have their turn.
 const TURN: usize = 1 << 20;
 /// The longest head that a message of the Language Server Protocol has.
@@ -110,8 +112,10 @@ pub(crate) struct Part {
     scan: Scan,
     /// When a byte came last.
     since: Instant,
-    /// The messages of `held` that were taken apart already.
-    pub values: VecDeque<Value>,
+    /// The messages that were taken apart already, each with how many bytes it came in.
+    values: VecDeque<(Value, usize)>,
+    /// The bytes of all of these.
+    taken: usize,
     /// Who waits for the answer to which message.
     pub asked: Vec<(i64, Value)>,
     queue: Vec<u8>,
@@ -142,6 +146,7 @@ impl Part {
             scan: Scan::default(),
             since: Instant::now(),
             values: VecDeque::new(),
+            taken: 0,
             asked: Vec::new(),
             queue: Vec::new(),
             sent: 0,
@@ -164,6 +169,38 @@ impl Part {
     }
     pub(crate) fn has_more(&self) -> bool {
         self.from < self.held.len() || !self.values.is_empty()
+    }
+    /// Whether more is read: what nobody took yet has a bound, whole or in pieces.
+    pub(crate) fn has_room(&self) -> bool {
+        self.held.len() - self.from + self.taken < MOST_KEPT && self.values.len() < MOST_VALUES
+    }
+    /// Keep a message for whoever reads it later.
+    pub(crate) fn hold(&mut self, value: Value, size: usize) {
+        self.taken += size;
+        self.values.push_back((value, size));
+    }
+    /// Take the first message out of those that were kept that fits.
+    pub(crate) fn kept(&mut self, fits: impl Fn(&Value) -> bool) -> Option<(Value, usize)> {
+        let at = self.values.iter().position(|(value, _)| fits(value))?;
+        let kept = self.values.remove(at)?;
+        self.taken -= kept.1;
+        Some(kept)
+    }
+    /// The same for the next one that comes, while those before it are kept.
+    pub(crate) fn next_kept(&mut self, fits: impl Fn(&Value) -> bool) -> Result<Option<Value>> {
+        while self.has_room() {
+            let Some((value, size)) = self.new_value()? else {
+                return Ok(None);
+            };
+            if fits(&value) {
+                return Ok(Some(value));
+            }
+            self.hold(value, size);
+        }
+        Ok(None)
+    }
+    pub(crate) fn forget_values(&mut self) {
+        (self.values, self.taken) = (VecDeque::new(), 0);
     }
     fn rest(&self) -> &[u8] {
         &self.held[self.from..]
@@ -202,7 +239,7 @@ impl Part {
             return false;
         };
         let (mut file, mut count, mut changed) = (&*file, 0, false);
-        while count < TURN && self.held.len() - self.from < MOST_KEPT {
+        while count < TURN && self.has_room() {
             match file.read(block) {
                 Ok(n) if n > 0 => {
                     self.keep(&block[..n]);
@@ -318,18 +355,18 @@ impl Part {
     /// Forget what came.
     pub(crate) fn drop_all(&mut self) {
         self.all();
-        self.values.clear();
+        self.forget_values();
     }
     /// Take the next value out of what came. An error is one of what is there, which is gone
     /// then.
-    pub(crate) fn value(&mut self) -> Result<Option<Value>> {
-        if let Some(value) = self.values.pop_front() {
+    pub(crate) fn value(&mut self) -> Result<Option<(Value, usize)>> {
+        if let Some(value) = self.kept(|_| true) {
             return Ok(Some(value));
         }
         self.new_value()
     }
-    /// The same for one that no one saw before.
-    pub(crate) fn new_value(&mut self) -> Result<Option<Value>> {
+    /// The same for one that no one saw before. Both come with how many bytes they had.
+    pub(crate) fn new_value(&mut self) -> Result<Option<(Value, usize)>> {
         let blanks = |b: &&u8| b.is_ascii_whitespace();
         let count = self.rest().iter().take_while(blanks).count();
         if count > 0 && self.scan.at == 0 {
@@ -363,7 +400,7 @@ impl Part {
             let all = [data, self.all()].concat();
             return Err(about(all, json::WRONG));
         }
-        decoded.map(Some)
+        decoded.map(|value| Some((value, data.len())))
     }
     /// Where the value ends that comes first.
     fn end_of_value(&mut self) -> Option<(usize, usize)> {
@@ -442,6 +479,8 @@ pub(crate) struct State {
     pub keeps: bool,
     /// Where a socket goes to.
     pub address: Option<(Vec<u8>, u16)>,
+    /// Whether that is another machine.
+    pub afar: bool,
     pub job: Weak<super::Job>,
     /// The number of the last message that waits for an answer.
     pub last: i64,
@@ -462,6 +501,7 @@ impl Channel {
                 close: None,
                 keeps: false,
                 address: None,
+                afar: false,
                 job: Weak::new(),
                 last: 0,
                 done: false,
@@ -481,7 +521,7 @@ impl Channel {
     /// The descriptors that something can come from, and those that take something later.
     pub(crate) fn files(&self, reads: &mut Vec<Rc<File>>, writes: &mut Vec<Rc<File>>) {
         for part in &self.state.borrow().parts {
-            if part.held.len() - part.from < MOST_KEPT {
+            if part.has_room() {
                 reads.extend(part.reads.clone());
             }
             writes.extend(part.writes.clone().filter(|_| part.waits() > 0));
@@ -500,9 +540,23 @@ impl State {
     pub(crate) fn part(&mut self, which: Which) -> &mut Part {
         &mut self.parts[which as usize]
     }
-    /// Whether something can still come.
-    pub(crate) fn reads(&self) -> bool {
+    /// Whether something still goes to a program that takes it.
+    pub(crate) fn feeds(&self) -> bool {
+        let input = &self.parts[Which::In as usize];
+        let more = input.waits() > 0 || input.feed.is_some();
+        input.writes.is_some() && more && self.runs()
+    }
+    fn runs(&self) -> bool {
+        self.job.upgrade().is_some_and(|job| job.status() == "run")
+    }
+    /// Whether it goes on: something can still come, or go to a program. One whose program has
+    /// nothing to say here is there for as long as that runs.
+    pub(crate) fn lives(&self) -> bool {
+        let said = |part: &Part| part.used && matches!(part.io, "pipe" | "buffer" | "socket");
+        let [socket, out, err, _] = &self.parts;
         self.parts.iter().any(Part::reads)
+            || self.feeds()
+            || !self.done && ![socket, out, err].into_iter().any(said) && self.runs()
     }
     /// The part that is read where none is named.
     pub(crate) fn first(&self) -> Which {
@@ -564,7 +618,8 @@ impl State {
         for part in &mut self.parts {
             all.extend(part.callback.take());
             all.extend(part.asked.drain(..).map(|(_, callback)| callback));
-            all.extend(part.values.drain(..));
+            all.extend(part.values.drain(..).map(|(value, _)| value));
+            part.taken = 0;
         }
         all
     }

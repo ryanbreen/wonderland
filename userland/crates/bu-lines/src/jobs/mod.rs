@@ -32,6 +32,8 @@ use Value::{Number, Text};
 
 /// How long calls of functions go on before a key has its turn.
 const TURN: Duration = Duration::from_millis(50);
+/// What a channel at another machine asks for and does not get.
+const FROM_AFAR: &str = "A command from another machine was refused:";
 /// How often it is looked whether a program ended, or whether something came where that cannot
 /// be waited for.
 const LOOK: Duration = Duration::from_millis(10);
@@ -201,7 +203,7 @@ impl Editor {
         let came = self.pump_jobs();
         let over = |channel: &Rc<Channel>| {
             let state = channel.state.borrow();
-            !state.done && !state.reads()
+            !state.done && !state.lives()
         };
         let ended = |job: &Rc<Job>| {
             job.look();
@@ -219,12 +221,14 @@ impl Editor {
         self.feed_jobs();
         self.pump_jobs();
         self.jobs.runs = true;
-        let end = Instant::now() + TURN;
         self.jobs.more = false;
         let mut ran = false;
-        for channel in self.jobs.channels.clone() {
+        let channels = self.jobs.channels.clone();
+        // One that never ends leaves some of the turn for the others, and for its errors.
+        let time = TURN / (2 * channels.len().max(1) as u32);
+        for channel in channels {
             for (which, _) in PARTS {
-                ran |= self.serve(&channel, which, end, out);
+                ran |= self.serve(&channel, which, Instant::now() + time, out);
             }
             ran |= self.finish(&channel, out);
         }
@@ -261,7 +265,8 @@ impl Editor {
             let channel = job.channel.borrow();
             let useful = channel.as_ref().is_some_and(|channel| {
                 let state = channel.state.borrow();
-                Rc::strong_count(channel) > 2 || (!state.done && state.has_callbacks())
+                Rc::strong_count(channel) > 2
+                    || !state.done && (state.has_callbacks() || state.feeds())
             });
             let keep = !alone || waits || useful;
             if !keep {
@@ -271,7 +276,7 @@ impl Editor {
         });
         channels.retain(|channel| {
             let state = channel.state.borrow();
-            Rc::strong_count(channel) > 1 || (!state.done && state.has_callbacks())
+            Rc::strong_count(channel) > 1 || !state.done && (state.has_callbacks() || state.feeds())
         });
     }
     /// Call a function for a program, apart from all that runs now.
@@ -364,13 +369,14 @@ impl Editor {
             // Values that stay for a script to read have been looked at already.
             let next = match callback.is_some() {
                 true => part.value(),
+                false if keeps && !part.has_room() => return ran,
                 false => part.new_value(),
             };
-            let value = match next {
-                Ok(Some(value)) => value,
+            let (value, size) = match next {
+                Ok(Some(next)) => next,
                 Ok(None) => {
                     if !keeps && callback.is_none() {
-                        part.values.clear();
+                        part.forget_values();
                     }
                     return ran;
                 }
@@ -409,7 +415,7 @@ impl Editor {
             }
             if callback.is_none() && buffer.is_none() {
                 if keeps {
-                    part.values.push_back(value);
+                    part.hold(value, size);
                 }
                 continue;
             }
@@ -439,7 +445,7 @@ impl Editor {
     fn finish(&mut self, channel: &Rc<Channel>, out: &mut dyn Write) -> bool {
         let close = {
             let mut state = channel.state.borrow_mut();
-            if state.done || state.reads() {
+            if state.done || state.lives() {
                 return false;
             }
             let keeps = state.keeps || state.close.is_some();
@@ -472,13 +478,20 @@ impl Editor {
         let Some(name) = items.first().and_then(|name| name.text().ok()) else {
             return;
         };
+        let afar = channel.state.borrow().afar;
+        if afar {
+            self.log_job(&[FROM_AFAR.as_bytes(), b" ", &name].concat());
+        }
         let answer = self.unlocked_do(|editor| {
-            editor.apart_from_all(|editor| match editor.do_command(&name, &items, out) {
-                Ok(answer) => answer,
-                Err(error) => {
+            editor.apart_from_all(|editor| {
+                let result = match afar {
+                    true => Err(editor.blame(&name, FROM_AFAR)),
+                    false => editor.do_command(&name, &items, out),
+                };
+                result.unwrap_or_else(|error| {
                     let _ = editor.report(error, out);
                     None
-                }
+                })
             })
         });
         let at = if name == b"call" { 3 } else { 2 };
@@ -572,8 +585,10 @@ impl Editor {
 fn split(value: &Value, lsp: bool) -> Option<(i64, Value)> {
     match value {
         Value::Dict(dict) if lsp => {
-            let id = match dict.items.borrow().get(&b"id"[..]) {
-                Some(Number(id)) => *id,
+            let items = dict.items.borrow();
+            // One with a method asks for something: its ID is one of the server.
+            let id = match items.get(&b"id"[..]) {
+                Some(Number(id)) if !items.contains_key(&b"method"[..]) => *id,
                 _ => 0,
             };
             Some((id, value.clone()))

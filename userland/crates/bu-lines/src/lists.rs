@@ -211,7 +211,7 @@ impl Lists {
 /// The numbers of files by their names, while a list is made: to look for each name among all
 /// files would take long.
 #[derive(Default)]
-struct Numbers {
+pub(crate) struct Numbers {
     names: HashMap<Vec<u8>, usize>,
     keys: Option<HashMap<Vec<u8>, usize>>,
 }
@@ -359,28 +359,32 @@ impl Editor {
         }
     }
 
-    /// The number of a file of the output, which nobody has to have named before.
-    fn number_for(&mut self, numbers: &mut Numbers, name: &[u8]) -> usize {
-        if name.is_empty() {
-            return 0;
-        }
+    /// The number of a file that has a name.
+    pub(crate) fn known_number(&self, numbers: &mut Numbers, name: &[u8]) -> Option<usize> {
         if let Some(number) = numbers.names.get(name) {
-            return *number;
+            return Some(*number);
         }
         let keys = numbers.keys.get_or_insert_with(|| {
             let named = |(name, number)| Some((recovery::key(name).ok()?, number));
             self.all_names().filter_map(named).collect()
         });
-        let key = recovery::key(name).unwrap_or_else(|_| name.to_vec());
-        let number = match keys.get(&key) {
-            Some(number) => *number,
-            None => {
-                let plain = Some(find::plain(name)).filter(|plain| !plain.is_empty());
-                let number = self.new_file(plain.as_deref().unwrap_or(name));
-                keys.insert(key, number);
-                number
-            }
-        };
+        let number = *keys.get(&recovery::key(name).ok()?)?;
+        numbers.names.insert(name.to_vec(), number);
+        Some(number)
+    }
+    /// The number of a file of the output, which nobody has to have named before.
+    pub(crate) fn number_for(&mut self, numbers: &mut Numbers, name: &[u8]) -> usize {
+        if name.is_empty() {
+            return 0;
+        }
+        if let Some(number) = self.known_number(numbers, name) {
+            return number;
+        }
+        let plain = Some(find::plain(name)).filter(|plain| !plain.is_empty());
+        let number = self.new_file(plain.as_deref().unwrap_or(name));
+        if let (Some(keys), Ok(key)) = (&mut numbers.keys, recovery::key(name)) {
+            keys.insert(key, number);
+        }
         numbers.names.insert(name.to_vec(), number);
         number
     }

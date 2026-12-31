@@ -18,6 +18,7 @@ pub(crate) const SANDBOX: &str = "E48: Not allowed in sandbox";
 const SANDBOX_NAMED: &str = "E48: Not allowed in sandbox:";
 
 /// The commands that :sandbox lets run: Vim's reference manual, sandbox. Measured with each one.
+/// Which functions run there is in their own table.
 const SANDBOXED: &[&str] = &[
     "", "aboveleft", "ascii", "belowright", "botright", "break", "browse", "call", "catch",
     "confirm", "const", "continue", "defcompile", "defer", "display", "echo", "echoerr", "echohl", "echomsg",
@@ -29,74 +30,6 @@ const SANDBOXED: &[&str] = &[
     "rightbelow", "runtime", "sandbox", "scriptnames", "set", "setglobal", "setlocal", "silent",
     "source", "tab", "throw", "topleft", "try", "unlet", "unlockvar", "unsilent", "verbose",
     "vertical", "vglobal", "while",
-];
-/// The functions that it does not.
-const UNTRUSTED: &[&str] = &[
-    "append",
-    "appendbufline",
-    "autocmd_add",
-    "autocmd_delete",
-    "bufadd",
-    "bufload",
-    "chdir",
-    "complete",
-    "complete_add",
-    "delete",
-    "deletebufline",
-    "feedkeys",
-    "filecopy",
-    "ch_logfile",
-    "ch_open",
-    "histadd",
-    "histdel",
-    "job_start",
-    "mapset",
-    "mkdir",
-    "popup_atcursor",
-    "popup_beval",
-    "popup_create",
-    "popup_dialog",
-    "popup_menu",
-    "popup_notification",
-    "popup_setoptions",
-    "prompt_setcallback",
-    "prompt_setinterrupt",
-    "prompt_setprompt",
-    "readblob",
-    "rename",
-    "setbufline",
-    "setbufvar",
-    "setcharpos",
-    "setcmdline",
-    "setcursorcharpos",
-    "setenv",
-    "setfperm",
-    "setloclist",
-    "setqflist",
-    "settagstack",
-    "sign_define",
-    "sign_place",
-    "sign_placelist",
-    "sign_undefine",
-    "sign_unplace",
-    "sign_unplacelist",
-    "win_execute",
-    "win_splitmove",
-    "setline",
-    "setpos",
-    "settabvar",
-    "settabwinvar",
-    "setwinvar",
-    "system",
-    "systemlist",
-    "term_dumpdiff",
-    "term_dumpload",
-    "term_dumpwrite",
-    "term_sendkeys",
-    "term_setrestore",
-    "term_start",
-    "timer_start",
-    "writefile",
 ];
 /// The options that nothing changes there, because a program or a file is behind them, or the
 /// text itself could be lost, or because it names a function that runs later.
@@ -302,12 +235,6 @@ impl Editor {
         match self.sandboxes {
             0 => Ok(()),
             _ => Err(SANDBOX),
-        }
-    }
-    pub(crate) fn trusts_function(&self, name: &[u8]) -> Result<()> {
-        match UNTRUSTED.iter().any(|known| known.as_bytes() == name) {
-            true => self.trusted(),
-            false => Ok(()),
         }
     }
     pub(crate) fn trusts_option(&self, name: &[u8]) -> Result<()> {

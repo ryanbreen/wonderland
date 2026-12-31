@@ -1,9 +1,11 @@
 //! Random lists and texts, and files that something damaged.
 use super::{
     check::{Before, Checker},
-    list::{folded, is_letter, List},
+    list::{folded, List},
     suggest::{Method, Wanted},
-    unpacked, HEAD,
+    unpacked,
+    word::Word,
+    HEAD,
 };
 use std::{
     collections::HashSet,
@@ -231,8 +233,9 @@ fn files_that_something_damaged_and_long_lines_end_nothing() {
                     "{one:?} in {text:?}"
                 );
             }
-            let text = String::from_utf8_lossy(&text);
-            let end = text.find(|c| !is_letter(c)).unwrap_or(text.len());
+            let text = Word::read(&text, usize::MAX);
+            let end = (0..text.len()).find(|at| !text.is_letter(*at));
+            let end = end.unwrap_or(text.len()).min(120);
             let hints = checker.hints(&Wanted {
                 text: &text,
                 end,
@@ -244,8 +247,9 @@ fn files_that_something_damaged_and_long_lines_end_nothing() {
             let words: HashSet<_> = hints.iter().map(|hint| (&hint.text, hint.len)).collect();
             assert!(
                 words.len() == hints.len() && hints.len() < 10,
-                "{} {text:?}",
-                hints.len()
+                "{} {}",
+                hints.len(),
+                text.typed(0..text.len())
             );
         }
     }
