@@ -193,7 +193,52 @@ fn channel(answers: Vec<u8>) -> Channel {
 fn run(answers: Vec<u8>) -> io::Result<(Answer, Work)> {
     let fields = [Field::new(b"Subject: s".into(), false)];
     let mut text = Saved::from(b"Subject: s\n\nbody\n").unwrap();
-    channel(answers).message(&fields, &mut text, 12, 1000, &Macros::default(), &|_| None)
+    let mut left = ALL_CHANGES;
+    channel(answers).message(&fields, &mut text, 12, (1000, &mut left), &Macros::default(), &|_| None)
+}
+
+/// A filter hears only what its version has a word for.
+#[test]
+fn the_steps_of_an_older_filter() {
+    let steps = |version: u8| {
+        let said = [&b"O\0\0\0"[..], &[version], b"\0\0\0\0\0\0\0\0"].concat();
+        let mut open = channel(frame(&said));
+        open.agree().map(|()| (open.steps & step::NO_UNKNOWN != 0, open.steps & step::NO_DATA != 0)).ok()
+    };
+    let expected = [None, Some((true, true)), Some((false, true)), Some((false, false)), Some((false, false))];
+    assert_eq!([1, 2, 3, 4, 6].map(steps), expected);
+}
+
+/// What a filter asks for has a limit in all, and not only one for each part of it.
+#[test]
+fn what_a_filter_may_cost() {
+    let mut open = channel(frame(b"O\0\0\0\x06\0\0\x01\xff\0\0\0\0\0\0\0\0j i j j,i\0"));
+    open.agree().unwrap();
+    assert_eq!(open.lists[0], Some(vec!["j".to_string(), "i".into()]));
+    let first = open.told(Stage::Connect, b'C', &Macros::default(), &|_| Some("x".repeat(MACROS / 2 - 100)));
+    assert!((MACROS - 300..MACROS + 10).contains(&first.unwrap().len()));
+    let more = open.told(Stage::Connect, b'C', &Macros::default(), &|_| Some("x".repeat(MACROS / 2)));
+    assert!(more.is_err());
+
+    let field = |size: usize| frame(&[&b"hA\0"[..], &b"x".repeat(size), b"\0"].concat());
+    let costs = |fields: &[Vec<u8>], left: &mut usize| {
+        let answers = [frame(b"c").repeat(3), fields.concat(), frame(b"c")].concat();
+        let mut text = Saved::from(b"\n\nbody\n").unwrap();
+        let fields = [Field::new(b"Subject: s".into(), false)];
+        let done = channel(answers).message(&fields, &mut text, 1, (1000, left), &Macros::default(), &|_| None);
+        done.map(|(_, work)| work.changes.len()).ok()
+    };
+    let mut left = ALL_CHANGES;
+    let large = field(60_000);
+    assert_eq!(costs(&vec![large.clone(); 16], &mut left), Some(16));
+    assert_eq!(costs(&vec![large.clone(); 18], &mut ALL_CHANGES.clone()), None);
+    // Many small ones cost what it takes to keep them.
+    assert_eq!(costs(&vec![field(0); CHANGES / 64], &mut ALL_CHANGES.clone()), None);
+    // All filters of a message share the rest.
+    assert!(ALL_CHANGES - left > 960_000);
+    left = 60_000;
+    assert_eq!(costs(&[large], &mut left), None);
+    assert_eq!(costs(&[field(100)], &mut left), Some(1));
 }
 
 #[test]
@@ -239,7 +284,7 @@ fn a_message_goes_to_a_filter() {
     let mut text = Saved::from(b"\n\nbody\n").unwrap();
     let fields = [Field::new(b"Subject: s".into(), false)];
     assert!(poor
-        .message(&fields, &mut text, 1, 1000, &Macros::default(), &|_| None)
+        .message(&fields, &mut text, 1, (1000, &mut ALL_CHANGES.clone()), &Macros::default(), &|_| None)
         .is_err());
 }
 

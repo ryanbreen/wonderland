@@ -29,6 +29,9 @@ const COMMAND: usize = 2048;
 /// How long a client may stay without a message that is taken.
 const STAY: Duration = Duration::from_secs(3600);
 
+/// What the last wrong login of a connection hears.
+const OVER: &str = "4.7.0 Too many failed logins; closing connection";
+
 /// The logins at a port.
 #[derive(Default)]
 pub struct Door {
@@ -105,6 +108,7 @@ impl From<io::Error> for End {
 }
 
 /// The message that a client is about to send.
+#[derive(Clone)]
 struct Letter {
     id: String,
     sender: Vec<u8>,
@@ -161,24 +165,7 @@ type Step = Result<(), End>;
 
 /// Serve one client until it goes.
 pub fn serve(house: &House<'_>, peer: Peer, link: &mut Link) {
-    let client = match &house.policy {
-        Ok(policy) => Ok(policy.client(&peer)),
-        Err(reply) => Err(reply.clone()),
-    };
-    let mut session = Session {
-        house,
-        peer,
-        link,
-        client,
-        hello: None,
-        modern: false,
-        login: None,
-        way: "",
-        barred: None,
-        letter: None,
-        wrong: 0,
-        strangers: 0,
-    };
+    let mut session = Session::new(house, peer, link);
     if let Err(End::Said(code, text)) = session.talk() {
         let _ = session.say(code, &text);
     }
@@ -186,7 +173,28 @@ pub fn serve(house: &House<'_>, peer: Peer, link: &mut Link) {
     link.close();
 }
 
-impl Session<'_> {
+impl<'a> Session<'a> {
+    fn new(house: &'a House<'a>, peer: Peer, link: &'a mut Link) -> Self {
+        let client = match &house.policy {
+            Ok(policy) => Ok(policy.client(&peer)),
+            Err(reply) => Err(reply.clone()),
+        };
+        Self {
+            house,
+            peer,
+            link,
+            client,
+            hello: None,
+            modern: false,
+            login: None,
+            way: "",
+            barred: None,
+            letter: None,
+            wrong: 0,
+            strangers: 0,
+        }
+    }
+
     fn log(&self, text: &str) {
         let tag = format!("{}[{}]", self.house.tag, std::process::id());
         // LOG_MAIL and LOG_INFO.
@@ -573,7 +581,7 @@ impl Session<'_> {
                 }
                 Ok(Answer::Never) => {
                     self.say(535, "5.7.8 Authentication failed")?;
-                    return Err(End::Said(421, "4.7.0 Too many failed logins; closing connection".into()));
+                    return Err(End::Said(421, OVER.into()));
                 }
                 Ok(Answer::Damaged) => {
                     self.wrong += 1;
@@ -594,14 +602,16 @@ impl Session<'_> {
                     if !crate::link::line(self.link, self.peer.ip.is_some(), logins::LONGEST, &mut text)? {
                         return Err(End::Said(500, "5.5.6 Authentication exchange line is too long".into()));
                     }
-                    if text == b"*" {
+                    let said = if text == b"*" { None } else { decode(&text) };
+                    let Some(said) = said else {
+                        let why = if text == b"*" { "5.0.0 AUTH aborted" } else { "5.5.2 cannot decode the AUTH response" };
                         self.wrong += 1;
-                        self.say(501, "5.0.0 AUTH aborted")?;
-                        break;
-                    }
-                    let Some(said) = decode(&text) else {
-                        self.wrong += 1;
-                        self.say(501, "5.5.2 cannot decode the AUTH response")?;
+                        // After a name this counts like a wrong password.
+                        if guard.as_mut().map_or_else(|| Err(gone()), Guard::cancel)? == Answer::Never {
+                            self.say(501, why)?;
+                            return Err(End::Said(421, OVER.into()));
+                        }
+                        self.say(501, why)?;
                         break;
                     };
                     said
@@ -743,12 +753,7 @@ impl Session<'_> {
             return Err(no(553, "5.1.3 User address required"));
         }
         let (notify, original) = wishes(&words, !rules.privacy.no_receipts)?;
-        // The address of this host that the client reached is this host.
-        let near = self.house.near.map(|ip| format!("@{}", literal(ip)).into_bytes());
-        let address = match near.and_then(|near| address.to_ascii_lowercase().strip_suffix(&near.to_ascii_lowercase()[..]).map(<[u8]>::len)) {
-            Some(size) => [&address[..=size], &site.host].concat(),
-            None => address,
-        };
+        let address = self.near(address);
         // The one who looks after the mail hears everybody (RFC 5321, section 4.5.1).
         let local = site.local(&address);
         let post = local.is_some_and(|name| name.eq_ignore_ascii_case(b"postmaster"));
@@ -766,7 +771,7 @@ impl Session<'_> {
             original,
             ..Recipient::new(address, false)
         };
-        let same = |other: &Recipient| other.address == recipient.address;
+        let same = |other: &Recipient| site.same(&other.address, &recipient.address);
         if keep && !letter.recipients.iter().any(same) {
             letter.recipients.push(recipient);
         } else if !keep {
@@ -972,7 +977,12 @@ impl Session<'_> {
         let user = user.unwrap_or_default();
         self.log(&format!("{id}: from=<{from}>, size={size}, nrcpts={count}, relay={peer}{user}"));
         if letter.recipients.is_empty() || letter.dropped {
-            self.log(&format!("{id}: discarded"));
+            let why = match (letter.dropped, letter.discard) {
+                (true, _) => " by a filter",
+                (_, true) => "",
+                _ => ", because a filter removed each recipient",
+            };
+            self.log(&format!("{id}: discarded{why}"));
             return Ok(Ok(id));
         }
         if let Some(reason) = &held {
@@ -992,6 +1002,7 @@ impl Session<'_> {
             warned: false,
             owed: Vec::new(),
             held,
+            unnamed: None,
         };
         let kept = self.house.queue.keep(&envelope, &mut saved).and_then(|()| (self.house.accepted)(&id));
         Ok(match kept {
@@ -1033,30 +1044,19 @@ impl Session<'_> {
             if let Some(body) = work.body {
                 (text, start, touched) = (body, 0, true);
             }
-            let blanks = self.house.filters.borrow().has_blanks(at);
-            for change in work.changes {
-                let done = match change {
-                    Change::Add(..) | Change::Set(..) => {
-                        touched = true;
-                        filter::alter(fields, &change, blanks)
-                    }
-                    Change::To(address, words) => self.more(letter, &address, &words).is_ok(),
-                    Change::NotTo(address) => {
-                        let gone = bare(&address).and_then(|address| self.owner(&address));
-                        letter.recipients.retain(|to| gone.as_ref() != Ok(&to.address));
-                        gone.is_ok()
-                    }
-                    Change::From(address, words) => self.other(letter, &address, &words).is_ok(),
-                    Change::Hold(reason) => {
-                        held = Some(reason);
-                        true
-                    }
-                };
-                if !done {
-                    self.log(&format!("{}: a change that a filter wanted cannot be made", letter.id));
+            let (name, blanks) = self.house.filters.borrow().known(at);
+            touched |= work.changes.iter().any(|change| matches!(change, Change::Add(..) | Change::Set(..)));
+            match self.changed(letter, fields, &work.changes, blanks) {
+                Ok((new, header, reason)) => {
+                    (*letter, *fields) = (new, header);
+                    held = reason.or(held);
+                }
+                Err(reply) => {
+                    let id = &letter.id;
+                    self.log(&format!("{id}: filter {name}: a change cannot be made: {}", shown(&reply)));
+                    return Err(reply);
                 }
             }
-            fields.retain(|field| !field.gone);
         }
         if touched {
             if !filter::fits(fields) {
@@ -1070,6 +1070,49 @@ impl Session<'_> {
             text = whole.map_err(|e| no(452, &format!("4.3.1 the message cannot be kept: {}", bu_diag::file_error(&e))))?;
         }
         Ok((text, held))
+    }
+    /// The letter and its header after all that one filter wants, and why it is to be held. When one of
+    /// the changes cannot be made, none is, and the client hears why: nobody would have a message whose
+    /// new recipient is none.
+    fn changed(
+        &self,
+        letter: &Letter,
+        fields: &[Field],
+        changes: &[Change],
+        blanks: bool,
+    ) -> Result<(Letter, Vec<Field>, Option<String>), Reply> {
+        let (mut letter, mut fields, mut held) = (letter.clone(), fields.to_vec(), None);
+        for change in changes {
+            match change {
+                Change::Add(..) | Change::Set(..) => {
+                    if !filter::alter(&mut fields, change, blanks) {
+                        return Err(unable("a field without a right name"));
+                    }
+                }
+                Change::To(address, words) => self.more(&mut letter, address, words)?,
+                Change::NotTo(address) => {
+                    let gone = self.owner(&self.near(bare(address)?))?;
+                    let before = letter.recipients.len();
+                    letter.recipients.retain(|to| !self.house.site.same(&to.address, &gone));
+                    if letter.recipients.len() == before {
+                        let gone = clean(&gone);
+                        self.log(&format!("{}: a filter removes {gone}, which is no recipient", letter.id));
+                    }
+                }
+                Change::From(address, words) => self.other(&mut letter, address, words)?,
+                Change::Hold(reason) => held = Some(reason.clone()),
+            }
+        }
+        fields.retain(|field| !field.gone);
+        Ok((letter, fields, held))
+    }
+    /// The address of this host that the client reached is this host.
+    fn near(&self, address: Vec<u8>) -> Vec<u8> {
+        let near = self.house.near.map(|ip| format!("@{}", literal(ip)).to_ascii_lowercase().into_bytes());
+        match near.and_then(|near| address.to_ascii_lowercase().strip_suffix(&near[..]).map(<[u8]>::len)) {
+            Some(size) => [&address[..=size], &self.house.site.host].concat(),
+            None => address,
+        }
     }
     /// The address of this host's own that stands for this one.
     fn owner(&self, address: &[u8]) -> Result<Vec<u8>, Reply> {
@@ -1086,11 +1129,14 @@ impl Session<'_> {
     }
     /// A filter adds a recipient, which may be anybody.
     fn more(&self, letter: &mut Letter, address: &[u8], words: &[u8]) -> Result<(), Reply> {
-        let address = self.owner(&bare(address)?)?;
+        let address = self.owner(&self.near(bare(address)?))?;
+        if address.is_empty() {
+            return Err(no(553, "5.1.3 User address required"));
+        }
         self.house.site.takes(&address)?;
         let words: Words<'_> = words.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()).collect();
-        let (notify, original) = wishes(&words, true)?;
-        if !address.is_empty() && !letter.recipients.iter().any(|to| to.address == address) {
+        let (notify, original) = wishes(&words, true).map_err(|reply| unable(&reply.text))?;
+        if !letter.recipients.iter().any(|to| self.house.site.same(&to.address, &address)) {
             letter.recipients.push(Recipient { notify, original, ..Recipient::new(address, false) });
         }
         Ok(())
@@ -1102,7 +1148,7 @@ impl Session<'_> {
             let (name, value) = pair(word);
             // The others say how the message came, which is over.
             if matches!(&name[..], b"RET" | b"ENVID") {
-                letter.wish(&name, value)?;
+                letter.wish(&name, value).map_err(|reply| unable(&reply.text))?;
             }
         }
         Ok(())
@@ -1243,6 +1289,10 @@ fn no(code: u16, text: &str) -> Reply {
         text: text.into(),
         remote: false,
     }
+}
+/// What a client hears when a filter wants what cannot be done. The client did nothing wrong.
+fn unable(why: &str) -> Reply {
+    no(451, &format!("4.3.0 a filter wants what cannot be done: {why}"))
 }
 fn unknown(name: &[u8]) -> Reply {
     no(555, &format!("5.5.4 {} parameter unrecognized", clean(name)))
@@ -1433,6 +1483,10 @@ mod tests {
         hold_with(ip, said, name, Filters::default())
     }
     fn hold_with(ip: &str, said: &[u8], name: &str, filters: Filters) -> (String, usize) {
+        let (got, queue) = hold_and_see(ip, said, name, filters);
+        (got, queue.len())
+    }
+    fn hold_and_see(ip: &str, said: &[u8], name: &str, filters: Filters) -> (String, Vec<Envelope>) {
         use std::{io::Read, os::unix::net::UnixStream};
         let folder = std::env::temp_dir().join(format!("sendmail-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1468,10 +1522,13 @@ mod tests {
         settings.names.names = vec![b"own.example".to_vec(), b"same.example".to_vec()];
         settings.hosts.names = vec![b"virt.example".to_vec()];
         settings.tables[1] = Some(crate::tables::Source::File(table, false));
+        let (relays, access) = (folder.join("relays"), folder.join("access"));
+        std::fs::write(&relays, "friend.example\n").unwrap();
+        std::fs::write(&access, "spam@x.example REJECT\n").unwrap();
         let house = House {
             site: &Site::read(Some(&empty), &settings).unwrap(),
             rules: &rules,
-            policy: Ok(Policy::parse(b"friend.example\nvirt.example\n", b"spam@x.example REJECT\n")),
+            policy: Policy::of(&settings, &relays, &access),
             queue: &queue,
             near: ip.parse().ok(),
             door: Door::default(),
@@ -1490,9 +1547,9 @@ mod tests {
         serve(&house, peer, &mut link);
         drop(link);
         let got = client.join().unwrap();
-        let count = queue.list().unwrap().len();
+        let left = queue.list().unwrap().iter().map(|id| queue.envelope(id).unwrap()).collect();
         std::fs::remove_dir_all(folder).unwrap();
-        (got, count)
+        (got, left)
     }
     fn codes(text: &str) -> String {
         let last = text.lines().filter(|line| line.as_bytes()[3] == b' ');
@@ -1564,11 +1621,149 @@ mod tests {
         assert_eq!(codes(&got), "220 250 250 250");
     }
 
+    /// Who may send to whom: whoever is in a class that this server relays for may send to everybody,
+    /// and everybody may send to those whom it takes mail for. A domain of the second kind makes no
+    /// client of its own trusted.
+    #[test]
+    fn who_may_send_to_whom() {
+        use std::os::unix::net::UnixStream;
+        let folder = std::env::temp_dir().join(format!("sendmail-who-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str, text: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let cf = file("cf", "Cwown.example\nCRpartner.example\nC{VirtHost}virt.example\nCGgen.example\n");
+        let settings = Settings::read(Some(&cf)).unwrap();
+        let aliases = file("aliases", "ann: /dev/null\n");
+        let house = House {
+            site: &Site::read(Some(&aliases), &settings).unwrap(),
+            rules: &Rules::default(),
+            policy: Policy::of(&settings, &file("relays", "listed.example\n"), &file("access", "")),
+            queue: &Queue { directory: folder.clone() },
+            near: None,
+            door: Door::default(),
+            own: None,
+            tag: "sendmail",
+            accepted: &|_| Ok(()),
+            ends: Ends::default(),
+            filters: RefCell::default(),
+        };
+        // The class w, the class R, relay-domains, VirtHost, the class G, and none.
+        let domains = ["own", "partner", "listed", "virt", "gen", "far"];
+        let relayed = ["partner", "listed"];
+        // Of these all that is in them counts, and of the others only the name itself.
+        let taken = |to: &str| match to.strip_prefix("sub.") {
+            Some(to) => relayed.contains(&to),
+            None => ["own", "virt"].contains(&to) || relayed.contains(&to),
+        };
+        let far = "192.0.2.1".parse().ok();
+        let named = |name: String, sure| Peer { ip: far, name: Some(name.into_bytes()), sure, user: None };
+        let mut clients = vec![
+            ("a program of this host".to_string(), Peer::default(), None, true),
+            ("this host".into(), Peer { ip: "127.0.0.1".parse().ok(), ..Peer::default() }, None, true),
+            ("no name".into(), Peer { ip: far, ..Peer::default() }, None, false),
+            ("a login".into(), Peer { ip: far, ..Peer::default() }, Some("ann"), true),
+        ];
+        for domain in domains {
+            for host in [format!("{domain}.example"), format!("mail.{domain}.example")] {
+                clients.push((format!("{host}, sure"), named(host.clone(), true), None, relayed.contains(&domain)));
+                clients.push((format!("{host}, not sure"), named(host.clone(), false), None, false));
+                clients.push((format!("{host}, a login"), named(host, false), Some("ann"), true));
+            }
+        }
+        for (who, peer, login, all) in clients {
+            let (one, other) = UnixStream::pair().unwrap();
+            let mut link = Link::new(Box::new(one), Box::new(other));
+            let mut session = Session::new(&house, peer, &mut link);
+            session.login = login.map(String::from);
+            session.hello = Some(b"x".to_vec());
+            for to in domains.into_iter().flat_map(|domain| [domain.to_string(), format!("sub.{domain}")]) {
+                let Ok(mut letter) = session.mail(b"FROM:<>") else {
+                    panic!("{who} sends nothing");
+                };
+                let done = session.add(&mut letter, format!("TO:<ann@{to}.example>").as_bytes());
+                let code = done.map_or_else(|reply| reply.code, |()| 250);
+                let expected = if all || taken(&to) { 250 } else { 550 };
+                assert_eq!(code, expected, "{who} to {to}");
+            }
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A filter whose answers at the end of the message are these. After them it goes, or stays silent.
+    fn filter_at(place: &std::path::Path, answer: Vec<u8>, stays: bool) -> std::thread::JoinHandle<()> {
+        use std::{io::Read, os::unix::net::UnixListener};
+        let socket = UnixListener::bind(place).unwrap();
+        std::thread::spawn(move || {
+            let (mut link, _) = socket.accept().unwrap();
+            let mut size = [0; 4];
+            while link.read_exact(&mut size).is_ok() {
+                let mut data = vec![0; u32::from_be_bytes(size) as usize];
+                link.read_exact(&mut data).unwrap();
+                let known: &[u8] = match data[0] {
+                    b'O' => b"\0\0\0\x0dO\0\0\0\x06\0\0\x01\xff\0\0\0\0",
+                    b'D' | b'A' | b'Q' => continue,
+                    b'E' => &answer,
+                    _ => b"\0\0\0\x01c",
+                };
+                link.write_all(known).unwrap();
+                if data[0] == b'E' && !stays {
+                    return;
+                }
+            }
+        })
+    }
+    fn filters_at(place: &std::path::Path, flag: &str) -> Filters {
+        let line = format!("one, S=local:{}, {flag}T=R:5s;E:1s", place.display());
+        let filters = [filter::Filter::parse(line.as_bytes()).unwrap()];
+        Filters::open(&filters, &filter::Macros::default())
+    }
+
+    /// All that a filter wants is done, or nothing of it, and then the client keeps the message.
+    #[test]
+    fn a_filter_changes_all_or_nothing() {
+        let place = std::env::temp_dir().join(format!("sendmail-changes-{}.sock", std::process::id()));
+        for (wants, code, left) in [
+            (&["-<ann@localhost>\0", "+<zed@far.example>\0"][..], "250", &["zed@far.example"][..]),
+            (&["+<zed@far.example>\0"], "250", &["ann@localhost", "zed@far.example"]),
+            // Whoever the address itself would not lead to gets the same answer.
+            (&["-<ann@localhost>\0", "+<nobody-here@localhost>\0"], "550", &[]),
+            (&["-<ann@localhost>\0", "+<a b>\0"], "553", &[]),
+            (&["-<ann@localhost>\0", "+<>\0"], "553", &[]),
+            (&["+<zed@far.example>\0", "-<a b>\0"], "553", &[]),
+            (&["+<zed@far.example>\0", "hA B\0value\0"], "451", &[]),
+            (&["2<zed@far.example>\0NOTIFY=SOMETIMES\0"], "451", &[]),
+            // Without a recipient nobody has it, which is what the filter wants.
+            (&["-<ann@localhost>\0"], "250", &[]),
+            // The same person has more than one address.
+            (&["-<ANN@LocalHost>\0"], "250", &[]),
+            (&["-<\"ann\"@localhost>\0"], "250", &[]),
+            (&["-<ann@[192.0.2.1]>\0"], "250", &[]),
+            (&["-<ann>\0"], "250", &[]),
+            (&["+<Ann@LOCALHOST>\0"], "250", &["ann@localhost"]),
+            // One that is no recipient changes nothing.
+            (&["-<zed@localhost>\0"], "250", &["ann@localhost"]),
+        ] {
+            let frame = |text: &str| [&(text.len() as u32).to_be_bytes()[..], text.as_bytes()].concat();
+            let answer: Vec<u8> = wants.iter().chain(&["c"]).flat_map(|text| frame(text)).collect();
+            let filter = filter_at(&place, answer, false);
+            let (got, queue) = hold_and_see("192.0.2.1", LETTER.as_bytes(), "changes", filters_at(&place, ""));
+            filter.join().unwrap();
+            std::fs::remove_file(&place).unwrap();
+            assert_eq!(codes(&got), format!("220 250 250 250 354 {code}"), "{wants:?}: {got}");
+            assert_eq!(queue.len(), usize::from(!left.is_empty()), "{wants:?}");
+            let people = queue.iter().flat_map(|one| &one.recipients);
+            let people: Vec<_> = people.map(|to| String::from_utf8_lossy(&to.address)).collect();
+            assert_eq!(people, left, "{wants:?}");
+        }
+    }
+
     /// Whatever a filter does, its client hears whether the message was taken, and it is in the queue
     /// then, and only then.
     #[test]
     fn no_filter_loses_a_message() {
-        use std::{io::Read, os::unix::net::UnixListener};
         let place = std::env::temp_dir().join(format!("sendmail-filter-{}.sock", std::process::id()));
         // What the filter answers at the end of the message, after which it goes, or stays silent.
         let ends: [(&str, &[u8], bool); 6] = [
@@ -1581,29 +1776,8 @@ mod tests {
         ];
         for (what, answer, stays) in ends {
             for (flag, failed) in [("", "250"), ("F=T, ", "451"), ("F=R, ", "554")] {
-                let socket = UnixListener::bind(&place).unwrap();
-                let filter = std::thread::spawn(move || {
-                    let (mut link, _) = socket.accept().unwrap();
-                    let mut size = [0; 4];
-                    while link.read_exact(&mut size).is_ok() {
-                        let mut data = vec![0; u32::from_be_bytes(size) as usize];
-                        link.read_exact(&mut data).unwrap();
-                        let known: &[u8] = match data[0] {
-                            b'O' => b"\0\0\0\x0dO\0\0\0\x06\0\0\x01\xff\0\0\0\0",
-                            b'D' | b'A' | b'Q' => continue,
-                            b'E' => answer,
-                            _ => b"\0\0\0\x01c",
-                        };
-                        link.write_all(known).unwrap();
-                        if data[0] == b'E' && !stays {
-                            return;
-                        }
-                    }
-                });
-                let line = format!("one, S=local:{}, {flag}T=R:5s;E:1s", place.display());
-                let filters = [filter::Filter::parse(line.as_bytes()).unwrap()];
-                let filters = Filters::open(&filters, &filter::Macros::default());
-                let (got, count) = hold_with("192.0.2.1", LETTER.as_bytes(), "filter", filters);
+                let filter = filter_at(&place, answer.to_vec(), stays);
+                let (got, count) = hold_with("192.0.2.1", LETTER.as_bytes(), "filter", filters_at(&place, flag));
                 filter.join().unwrap();
                 std::fs::remove_file(&place).unwrap();
                 let end = match what {

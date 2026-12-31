@@ -74,6 +74,18 @@ pub struct Envelope {
     pub owed: Vec<(Fate, Line)>,
     /// Why nobody is to get the message until somebody has looked at it.
     pub held: Option<String>,
+    /// The senders of the header do not have the names yet that genericstable gives them.
+    pub unnamed: Option<Unnamed>,
+}
+
+/// What the header of a message gets as soon as its senders have their names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unnamed {
+    /// The host behind each address that has none.
+    All,
+    /// The same only in From, which this command added.
+    From,
+    Nothing,
 }
 
 #[cfg(test)]
@@ -139,7 +151,7 @@ impl Envelope {
         // The wishes of a mail server's client about one recipient, and the reports that are owed.
         let wishes = |to: &Recipient| to.notify.is_some() || to.original.is_some();
         let first = match self.owed.is_empty() && !self.recipients.iter().any(wishes) {
-            _ if self.held.is_some() => THIRD,
+            _ if self.held.is_some() || self.unnamed.is_some() => THIRD,
             true => FIRST,
             false => SECOND,
         };
@@ -198,6 +210,13 @@ impl Envelope {
         if let Some(reason) = &self.held {
             line(b'Q', reason.replace(char::is_control, " ").as_bytes());
         }
+        if let Some(unnamed) = self.unnamed {
+            line(b'G', match unnamed {
+                Unnamed::All => b"a",
+                Unnamed::From => b"f",
+                Unnamed::Nothing => b"n",
+            });
+        }
         line(b'M', self.reason.replace(char::is_control, " ").as_bytes());
         line(b'.', b"");
         out
@@ -226,6 +245,7 @@ impl Envelope {
             warned: false,
             owed: Vec::new(),
             held: None,
+            unnamed: None,
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
         let (mut failed, mut plain) = (None, false);
@@ -260,6 +280,14 @@ impl Envelope {
                 b'o' if options::original(value) => original = Some(value.to_vec()),
                 b'W' => envelope.warned = true,
                 b'Q' => envelope.held = Some(string(value).replace(char::is_control, " ")),
+                b'G' => {
+                    envelope.unnamed = Some(match value {
+                        b"a" => Unnamed::All,
+                        b"f" => Unnamed::From,
+                        b"n" => Unnamed::Nothing,
+                        _ => return Err(wrong("a wrong line")),
+                    });
+                }
                 b'F' => {
                     let text = string(value);
                     let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
@@ -563,6 +591,7 @@ mod tests {
             reason: "Connection refused\nX".into(),
             warned: true,
             held: Some("odd one".into()),
+            unnamed: Some(Unnamed::From),
             owed: vec![
                 (
                     Fate::Delivered,
@@ -606,6 +635,8 @@ mod tests {
         let first = |envelope: &Envelope| envelope.encode()[..FIRST.len()].to_vec();
         assert_eq!(first(&envelope), THIRD);
         read.held = None;
+        assert_eq!(first(&read), THIRD);
+        read.unnamed = None;
         assert_eq!(first(&read), SECOND);
         // The first version reads what has nothing new.
         read.owed.clear();
@@ -643,6 +674,7 @@ mod tests {
             warned: false,
             owed: Vec::new(),
             held: None,
+            unnamed: None,
         };
         let first = envelope.room(&found, 0);
         assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");

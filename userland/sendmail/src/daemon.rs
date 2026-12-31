@@ -47,8 +47,9 @@ const WAITING: usize = 10_000;
 const WRONG: u32 = 10;
 const FIRST: Duration = Duration::from_secs(60);
 const LAST: Duration = Duration::from_secs(3600);
-/// Of how many addresses the server knows that.
+/// Of how many addresses the server knows that, and for how many of one network it counts apart.
 const KNOWN: usize = 10_000;
+const FRIENDS: usize = 100;
 
 fn log(tag: &str, text: &str) {
     let tag = format!("{tag}[{}]", std::process::id());
@@ -147,8 +148,9 @@ struct Child {
     rest: Vec<u8>,
     /// Whether the pipe is over.
     over: bool,
-    /// How many wrong logins it told of.
+    /// How many wrong logins it told of, and whether one worked.
     wrong: u32,
+    good: bool,
 }
 
 /// Do something in a process of its own, which gets the other end of a pipe.
@@ -169,6 +171,7 @@ fn start(ip: Option<IpAddr>, what: impl FnOnce(PipeWriter)) -> io::Result<Child>
             rest: Vec::new(),
             over: false,
             wrong: 0,
+            good: false,
         }),
     }
 }
@@ -186,6 +189,7 @@ impl Child {
                     let line: Vec<u8> = self.rest.drain(..=end).collect();
                     let id = &line[..end];
                     self.wrong += u32::from(line == logins::MARK);
+                    self.good |= line == logins::GOOD;
                     if (1..=32).contains(&id.len()) && id.iter().all(u8::is_ascii_alphanumeric) {
                         ids.push(String::from_utf8_lossy(id).into_owned());
                     }
@@ -285,7 +289,7 @@ pub fn run(set: &Options, front: bool) -> io::Result<u8> {
         doors,
         children: Vec::new(),
         ids: VecDeque::new(),
-        wrong: BTreeMap::new(),
+        marks: Marks::default(),
         // What waits from before gets its chance at once.
         all: true,
     }
@@ -299,8 +303,7 @@ struct Server<'a> {
     children: Vec<Child>,
     /// The messages that nobody delivers yet.
     ids: VecDeque<String>,
-    /// How many wrong logins came from an address, and when the last one did.
-    wrong: BTreeMap<IpAddr, (u32, Instant)>,
+    marks: Marks,
     /// Whether the whole queue is to be run.
     all: bool,
 }
@@ -347,10 +350,12 @@ impl Server<'_> {
                     child.read(&mut ids);
                 }
             }
-            let wrong: Vec<_> = self.children.iter_mut().filter(|child| child.wrong > 0).collect();
-            let wrong: Vec<_> = wrong.into_iter().filter_map(|c| Some((c.ip?, std::mem::take(&mut c.wrong)))).collect();
-            for (ip, count) in wrong {
-                self.blame(ip, count);
+            for child in &mut self.children {
+                let (wrong, good) = (std::mem::take(&mut child.wrong), std::mem::take(&mut child.good));
+                // This host's own programs log in for many users.
+                if let Some(ip) = child.ip.filter(|ip| !ip.is_loopback()) {
+                    self.marks.note(ip, wrong, good, Instant::now());
+                }
             }
             self.children.retain(|child| {
                 let gone = child.is_gone();
@@ -380,26 +385,6 @@ impl Server<'_> {
                 }
             }
         }
-    }
-
-    /// Remember the wrong logins of an address. This host's own programs log in for many users.
-    fn blame(&mut self, ip: IpAddr, count: u32) {
-        if ip.is_loopback() {
-            return;
-        }
-        let now = Instant::now();
-        self.wrong.retain(|_, (_, last)| now.duration_since(*last) < LAST);
-        if self.wrong.len() >= KNOWN {
-            let oldest = self.wrong.iter().min_by_key(|(_, (_, last))| *last).map(|(ip, _)| *ip);
-            oldest.and_then(|ip| self.wrong.remove(&ip));
-        }
-        let known = self.wrong.entry(network(ip)).or_insert((0, now));
-        *known = (known.0.saturating_add(count), now);
-    }
-    /// Whether an address has to wait before it may try to log in again.
-    fn is_held(&self, ip: IpAddr) -> bool {
-        let known = self.wrong.get(&network(ip));
-        known.is_some_and(|(count, last)| waits(*count).is_some_and(|wait| last.elapsed() < wait))
     }
 
     /// Start processes that deliver, while there is something to do for them.
@@ -455,7 +440,7 @@ impl Server<'_> {
             return refuse(client, "Too many connections");
         }
         let (set, port) = (self.set, self.doors[at].1.clone());
-        let held = self.is_held(ip);
+        let held = self.marks.hold(ip, Instant::now());
         let spare = client.try_clone();
         let child = start(Some(ip), |end| {
             self.leave();
@@ -473,6 +458,57 @@ impl Server<'_> {
                 }
             }
         }
+    }
+}
+
+/// The wrong logins of each address, or of its network with IPv6, and when the last one came. In such
+/// a network, an address from which a login worked has a count of its own, so that nobody beside it can
+/// keep it out.
+#[derive(Default)]
+struct Marks {
+    networks: BTreeMap<IpAddr, (u32, Instant)>,
+    /// The same for those addresses, and when a login worked last.
+    friends: BTreeMap<IpAddr, (u32, Instant, Instant)>,
+}
+impl Marks {
+    fn note(&mut self, ip: IpAddr, wrong: u32, good: bool, now: Instant) {
+        if wrong > 0 {
+            self.networks.retain(|_, (_, last)| now.duration_since(*last) < LAST);
+            if self.networks.len() >= KNOWN {
+                let oldest = self.networks.iter().min_by_key(|(_, (_, last))| *last).map(|(ip, _)| *ip);
+                oldest.and_then(|ip| self.networks.remove(&ip));
+            }
+            let known = self.networks.entry(network(ip)).or_insert((0, now));
+            *known = (known.0.saturating_add(wrong), now);
+            if let Some((count, last, _)) = self.friends.get_mut(&ip) {
+                let old = if now.duration_since(*last) < LAST { *count } else { 0 };
+                (*count, *last) = (old.saturating_add(wrong), now);
+            }
+        }
+        if !good || ip.is_ipv4() {
+            return;
+        }
+        if let Some((.., worked)) = self.friends.get_mut(&ip) {
+            *worked = now;
+            return;
+        }
+        // Whoever has one login and a whole network does not get a count for each of its addresses.
+        let beside: Vec<_> = self.friends.keys().filter(|other| network(**other) == network(ip)).copied().collect();
+        let worked = |ip: &IpAddr| self.friends.get(ip).map(|(.., worked)| *worked);
+        let oldest = match (beside.len() >= FRIENDS, self.friends.len() >= KNOWN) {
+            (true, _) => beside.iter().min_by_key(|ip| worked(ip)).copied(),
+            (_, true) => self.friends.keys().min_by_key(|ip| worked(ip)).copied(),
+            _ => None,
+        };
+        oldest.and_then(|ip| self.friends.remove(&ip));
+        // What it did wrong before, others can have done.
+        self.friends.insert(ip, (wrong, now, now));
+    }
+    /// Whether an address has to wait before it may try to log in again.
+    fn hold(&self, ip: IpAddr, now: Instant) -> bool {
+        let own = self.friends.get(&ip).map(|(count, last, _)| (*count, *last));
+        let known = own.or_else(|| self.networks.get(&network(ip)).copied());
+        known.is_some_and(|(count, last)| waits(count).is_some_and(|wait| now.duration_since(last) < wait))
     }
 }
 
@@ -605,9 +641,11 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let client = TcpStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     if let Ok(from) = client.peer_addr() {
+        // Each client has a server of its own here, so nobody would count the wrong logins.
         let port = Port {
             tls: false,
             upgrade: true,
+            logins: false,
             ..rules(set)?.doors().swap_remove(0)
         };
         let ip = from.ip().to_canonical();
@@ -666,9 +704,35 @@ mod tests {
     fn wrong_logins_of_an_address() {
         assert_eq!([0, 9, 10, 11, 15, 16, u32::MAX].map(|n| waits(n).map(|wait| wait.as_secs())),
             [None, None, Some(60), Some(120), Some(1920), Some(3600), Some(3600)]);
-        let ip = |text: &str| network(text.parse().unwrap());
-        assert_eq!(ip("2001:db8:1:2:3::4"), ip("2001:db8:1:2::9"));
-        assert_ne!(ip("2001:db8:1:3::4"), ip("2001:db8:1:2::4"));
-        assert_ne!(ip("192.0.2.1"), ip("192.0.2.2"));
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let start = Instant::now();
+        let mut marks = Marks::default();
+        // A login worked for one of them. Then somebody beside it tries passwords.
+        let (friend, other, beside) = (ip("2001:db8:1:2:3::4"), ip("2001:db8:1:2::9"), ip("2001:db8:1:2::1"));
+        marks.note(friend, 0, true, start);
+        marks.note(other, 6, false, start);
+        marks.note(beside, 4, false, start);
+        let held = |marks: &Marks, ips: &[IpAddr], after: u64| -> Vec<bool> {
+            ips.iter().map(|ip| marks.hold(*ip, start + Duration::from_secs(after))).collect()
+        };
+        let all = [friend, other, beside, ip("2001:db8:1:2:ff::"), ip("2001:db8:1:3::9"), ip("192.0.2.1")];
+        assert_eq!(held(&marks, &all, 59), [false, true, true, true, false, false]);
+        assert_eq!(held(&marks, &all, 60), [false; 6]);
+        // Its own wrong logins count as those of all others do.
+        marks.note(friend, 10, false, start);
+        assert_eq!(held(&marks, &[friend], 59), [true]);
+        // A login that works ends no wait, and takes no mark away.
+        marks.note(friend, 0, true, start);
+        assert_eq!(held(&marks, &[friend], 59), [true]);
+        // With IPv4 one address is all that somebody has.
+        let (one, two) = (ip("192.0.2.1"), ip("192.0.2.2"));
+        marks.note(one, 0, true, start);
+        marks.note(one, 10, false, start);
+        assert_eq!(held(&marks, &[one, two], 1), [true, false]);
+        // One network does not fill the list.
+        for i in 0..3 * FRIENDS {
+            marks.note(ip(&format!("2001:db8:9:9::{i:x}")), 0, true, start + Duration::from_secs(1));
+        }
+        assert_eq!(marks.friends.len(), FRIENDS + 1);
     }
 }

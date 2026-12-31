@@ -75,9 +75,6 @@ impl Lock {
             server: part(b"server "),
         }
     }
-    pub fn rounds(&self) -> u32 {
-        self.rounds
-    }
     pub fn opens(&self, password: &Secret) -> bool {
         let other = Self::new(password, self.salt.clone(), self.rounds);
         same(&other.stored, &self.stored)
@@ -181,6 +178,14 @@ impl Exchange {
             Way::Plain | Way::Scram => Vec::new(),
         };
         (Self { way, nonce, state: State::First }, first)
+    }
+
+    /// Whose login waits for the next answer, if the client gave a name and has not proved it yet.
+    pub fn waits(&self) -> Option<&str> {
+        match &self.state {
+            State::Named(name) | State::Asked { name, .. } => Some(name),
+            State::First | State::Shown(_) => None,
+        }
     }
 
     /// Hear an answer of the client.

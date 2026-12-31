@@ -242,6 +242,33 @@ impl Site {
         }
     }
 
+    /// Whether two addresses are those of one recipient. A name of this host has no case, and each of
+    /// its domains means the same one, unless virtusertable has a line for one of the two.
+    pub fn same(&self, one: &[u8], other: &[u8]) -> bool {
+        let split = |address: &[u8]| address.iter().rposition(|&b| b == b'@').unwrap_or(address.len());
+        let ((name, domain), (other_name, other_domain)) = (one.split_at(split(one)), other.split_at(split(other)));
+        // Most are two people, which is seen at once.
+        let quoted = name.starts_with(b"\"") || other_name.starts_with(b"\"");
+        let (name, other_name) = match quoted {
+            true => (unquoted(name), unquoted(other_name)),
+            false if name.eq_ignore_ascii_case(other_name) => (name.to_vec(), other_name.to_vec()),
+            false => return false,
+        };
+        if !name.eq_ignore_ascii_case(&other_name) {
+            return false;
+        }
+        let full = |domain: &[u8]| match domain {
+            b"" => [b"@", &self.host[..]].concat().to_ascii_lowercase(),
+            domain => domain.to_ascii_lowercase(),
+        };
+        let (domain, other_domain) = (full(domain), full(other_domain));
+        let local = self.local(one).is_some() && self.local(other).is_some();
+        if domain == other_domain {
+            return name == other_name || local || self.stands_for(one);
+        }
+        local && !self.stands_for(one) && !self.stands_for(other)
+    }
+
     /// Whether virtusertable has a line for the address.
     pub fn stands_for(&self, address: &[u8]) -> bool {
         !matches!(self.tables.person(address, |name| self.is_own(name)), Ok(None))

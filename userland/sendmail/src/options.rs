@@ -79,6 +79,10 @@ pub struct Run {
     only: Vec<(u8, bool, OsString)>,
 }
 impl Run {
+    /// Whether it can take a message of which only the ID is known.
+    pub fn may_take(&self, id: &str) -> bool {
+        self.only.iter().all(|(letter, not, part)| *letter != b'I' || queue::has(id.as_bytes(), part) != *not)
+    }
     pub fn takes(&self, envelope: &queue::Envelope) -> bool {
         envelope.held.is_some() == self.held && self.only.iter().all(|(letter, not, part)| {
             let found = match letter {

@@ -59,24 +59,30 @@ type Entry = (Vec<u8>, Vec<u8>, Option<Verdict>);
 /// Both files, or why one of them cannot be read. Nobody gets in then who might be shut out.
 #[derive(Debug, Default)]
 pub struct Policy {
+    /// Whom the server relays for: names and addresses of clients, and domains of recipients, each with
+    /// all that is in it.
     relays: Vec<Vec<u8>>,
+    /// The domains of others that it takes mail for, and nothing that is in them. No client is asked
+    /// about here: whoever has a name in such a domain is a stranger.
+    takes: Vec<Vec<u8>>,
     entries: Vec<Entry>,
 }
 
 impl Policy {
-    /// The domains of virtusertable are relayed too.
     pub fn read(set: &Settings) -> Result<Self, Reply> {
-        let (relays, all) = set.relays.read(Some(Path::new(RELAYS)));
-        let (hosts, whole) = set.hosts.read(None);
+        Self::of(set, Path::new(RELAYS), Path::new(ACCESS))
+    }
+    pub fn of(set: &Settings, relays: &Path, access: &Path) -> Result<Self, Reply> {
+        let (relays, all) = set.relays.read(Some(relays));
+        let (takes, whole) = set.hosts.read(None);
         all.and(whole)?;
-        let access = match fs::read(ACCESS) {
+        let access = match fs::read(access) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(address::unread(Path::new(ACCESS), &e)),
+            Err(e) => return Err(address::unread(access, &e)),
         };
-        let mut policy = Self::parse(b"", &access);
-        policy.relays = [relays, hosts].concat().iter().map(|name| name.to_ascii_lowercase()).collect();
-        Ok(policy)
+        let small = |names: Vec<Vec<u8>>| names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        Ok(Self { relays: small(relays), takes: small(takes), ..Self::parse(b"", &access) })
     }
 
     pub fn parse(relays: &[u8], access: &[u8]) -> Self {
@@ -105,6 +111,7 @@ impl Policy {
         };
         Self {
             relays: relays.collect(),
+            takes: Vec::new(),
             entries: lines(access).into_iter().map(entry).collect(),
         }
     }
@@ -147,7 +154,8 @@ impl Policy {
     pub fn recipient(&self, address: &[u8]) -> Option<Verdict> {
         let keys = people(address);
         let found = self.find(b"to:", &keys);
-        let listed = keys.iter().any(|key| self.relays.contains(key));
+        let domain = address.rsplit(|&b| b == b'@').next().unwrap_or_default().to_ascii_lowercase();
+        let listed = keys.iter().any(|key| self.relays.contains(key)) || self.takes.contains(&domain);
         match found {
             None | Some(Verdict::Fine) if listed => Some(Verdict::Relay),
             found => found,

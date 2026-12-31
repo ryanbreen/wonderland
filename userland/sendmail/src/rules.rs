@@ -200,7 +200,7 @@ impl Rules {
                 // In the order of the numbers that the filters have for them.
                 let all = [&b"connect"[..], b"helo", b"envfrom", b"envrcpt", b"data", b"eom", b"eoh"];
                 let stage = all.iter().position(|one| *one == stage).ok_or_else(wrong)?;
-                self.macros[stage] = filter::names(&text());
+                self.macros[stage] = filter::macros(&text());
             }
             b"privacyoptions" => self.privacy = privacy(value)?,
             _ => return Ok(false),

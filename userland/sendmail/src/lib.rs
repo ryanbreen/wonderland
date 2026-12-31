@@ -27,7 +27,7 @@ mod tests;
 use address::{Found, Place, Recipient, Rights, Site, Stop};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
-use queue::{Envelope, Had, Queue};
+use queue::{Envelope, Had, Queue, Unnamed};
 use relay::{Extras, Relay, Reply, Route, To};
 use report::{Fate, Line, Report};
 use rules::Rules;
@@ -63,6 +63,10 @@ impl std::error::Error for Said {}
 fn said(text: impl Into<String>, status: u8) -> io::Error {
     let text = text.into();
     io::Error::new(io::ErrorKind::InvalidInput, Said { text, status })
+}
+/// An error after which the same command can still do its work.
+fn still(text: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, text)
 }
 fn usage(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
@@ -786,6 +790,50 @@ impl Service {
         done
     }
 
+    /// Give the senders of the header the names that genericstable has for them, in a message that
+    /// came while nobody could say what those are.
+    fn name(&self, unnamed: Unnamed, message: &mut Saved) -> io::Result<Result<(), Reply>> {
+        let host = &self.site.host;
+        let mut text = message.text()?;
+        let mut mail = message::Message::header(&mut text)?;
+        // A mail server of this host does it itself.
+        if !self.gives() {
+            if let Err(reply) = mail.rename(&self.site.tables, host) {
+                // The line of the table can be repaired while the message waits.
+                let text = reply.text.strip_prefix(&reply.status()).unwrap_or(&reply.text);
+                return Ok(Err(Reply::ours(451, &format!("4.3.5 {}", text.trim_start()))));
+            }
+        }
+        match unnamed {
+            Unnamed::All => mail.complete(host),
+            Unnamed::From => mail.complete_in(&[b"from"], host),
+            Unnamed::Nothing => {}
+        }
+        let named = Saved::new(!elevated(), |out| {
+            mail.write(out)?;
+            out.write_all(b"\n")?;
+            io::copy(&mut text, out).map(drop)
+        })?;
+        drop(text);
+        *message = named;
+        Ok(Ok(()))
+    }
+
+    /// The way of a message as `expand` has it, or none yet if its senders cannot get their names.
+    fn plan(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Plan> {
+        let Some(unnamed) = envelope.unnamed else {
+            return Ok(self.expand(envelope));
+        };
+        Ok(match self.name(unnamed, message)? {
+            Ok(()) => self.expand(envelope),
+            Err(reply) => {
+                let all = envelope.recipients.iter();
+                let found: Vec<_> = all.map(|r| (r.clone(), Err(reply.clone()))).collect();
+                Plan { room: envelope.room(&found, 0), found, led: 0 }
+            }
+        })
+    }
+
     /// Try to deliver, and keep the message for those who can still get it later. What is
     /// left are the recipients that do not get it, and whether some of them wait.
     fn attempt(&self, envelope: &Envelope, plan: Plan, message: &mut Saved) -> Settled {
@@ -866,6 +914,7 @@ impl Service {
             warned: true,
             owed: Vec::new(),
             held: None,
+            unnamed: None,
         };
         loop {
             let settled = self.attempt(&own, self.expand(&own), &mut text);
@@ -1022,13 +1071,22 @@ impl Service {
         let id = queue::id(created)?;
         let hops = set.hops + mail.count(b"received");
         // A mail server of this host does that itself.
-        let mut renamed = None;
+        let (mut renamed, mut unnamed) = (None, None);
         if !self.gives() {
-            let trouble = |reply: Reply| said(reply.text, 75);
-            mail.rename(&self.site.tables, host).map_err(trouble)?;
-            renamed = self.site.tables.sender(&short, host).map_err(trouble)?;
+            let found = self.site.tables.sender(&short, host);
+            match found.and_then(|found| mail.rename(&self.site.tables, host).map(|()| found)) {
+                Ok(found) => renamed = found,
+                // The queue asks the table again.
+                Err(_) => {
+                    unnamed = Some(match (set.gateway, mail.has(b"from")) {
+                        (false, _) => Unnamed::All,
+                        (true, false) => Unnamed::From,
+                        (true, true) => Unnamed::Nothing,
+                    });
+                }
+            }
         }
-        if !set.gateway {
+        if !set.gateway && unnamed.is_none() {
             mail.complete(host);
         }
         let mut added: Vec<Vec<u8>> = Vec::new();
@@ -1055,6 +1113,8 @@ impl Service {
         if !mail.has(b"from") {
             let from = match &renamed {
                 Some(renamed) => renamed,
+                None if unnamed.is_some() && short.is_empty() => &user,
+                None if unnamed.is_some() => &short,
                 None if sender.is_empty() => &self.site.qualify(&user),
                 None => &sender,
             };
@@ -1127,6 +1187,7 @@ impl Service {
             warned: false,
             owed: Vec::new(),
             held: None,
+            unnamed,
         };
         let lost = hops > self.rules.hops;
         if set.wait && !lost {
@@ -1143,7 +1204,8 @@ impl Service {
                 ..Settled::default()
             }
         } else {
-            self.attempt(&envelope, self.expand(&envelope), &mut message)
+            let plan = self.plan(&envelope, &mut message)?;
+            self.attempt(&envelope, plan, &mut message)
         };
         if !settled.later.is_empty() {
             let mut waiting = envelope.clone();
@@ -1210,7 +1272,7 @@ impl Service {
                 Ok(envelope) => run.takes(&envelope),
                 // Another user's message is that user's to send.
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => false,
-                Err(_) => true,
+                Err(_) => run.may_take(id),
             };
             if !chosen {
                 continue;
@@ -1230,17 +1292,35 @@ impl Service {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
-        for id in ids {
+        let change = |id: &str| -> io::Result<()> {
             // One that somebody works on is on its way already.
-            let Some((mut envelope, _, _lock)) = self.queue.take(&id)? else {
-                continue;
+            let Some((mut envelope, _, _lock)) = self.queue.take(id)? else {
+                return Ok(());
             };
             if run.takes(&envelope) && envelope.held.as_deref() != reason {
                 envelope.held = reason.map(String::from);
                 self.queue.write(&envelope)?;
             }
+            Ok(())
+        };
+        let mut left = 0;
+        for id in ids.iter().filter(|id| run.may_take(id)) {
+            let Err(e) = change(id) else {
+                continue;
+            };
+            let path = self.queue.directory.join(format!("qf{id}"));
+            let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
+            if e.kind() == io::ErrorKind::NotFound && path.symlink_metadata().is_err_and(gone) {
+                continue;
+            }
+            bu_sys::eprintln!("sendmail: {}", address::named(&path, &e));
+            left += 1;
         }
-        Ok(())
+        match left {
+            0 => Ok(()),
+            1 => Err(still("one message stays as it was")),
+            _ => Err(still(&format!("{left} messages stay as they were"))),
+        }
     }
 
     /// Try one message of the queue, if nobody else does. One that is held goes only if that is
@@ -1270,7 +1350,7 @@ impl Service {
         // Without a recipient only a report is left to do.
         if !envelope.recipients.is_empty() {
             // The queue has to know who got the message, or they would get it again.
-            let plan = self.expand(&envelope);
+            let plan = self.plan(&envelope, &mut message)?;
             let room = self.queue.reserve(&envelope, plan.room)?;
             settled = self.attempt(&envelope, plan, &mut message);
             let left = [&settled.later[..], &settled.never].concat();
@@ -1623,11 +1703,16 @@ fn run_all(set: &Options, run: &Run) -> io::Result<()> {
         Some(reason) => service.hold(run, reason.as_deref()),
         None => service.run(run),
     };
-    work(Service::new(set)?)?;
-    if has_two(set) && bu_sys::user_ids().0 == 0 {
-        work(Service::server(set)?)?;
+    let done = work(Service::new(set)?);
+    if !has_two(set) || bu_sys::user_ids().0 != 0 {
+        return done;
     }
-    Ok(())
+    // What is wrong with one of them does not keep the other waiting.
+    let other = Service::server(set).and_then(work);
+    if let (Err(e), Err(_)) = (&done, &other) {
+        bu_sys::eprintln!("sendmail: {}", bu_diag::file_error(e));
+    }
+    other.and(done)
 }
 
 fn start(argv: Vec<OsString>) -> io::Result<u8> {

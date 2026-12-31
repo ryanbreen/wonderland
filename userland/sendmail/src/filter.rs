@@ -5,6 +5,7 @@
 //! filter talking to each other: a size of four bytes, a letter, and its data.
 use crate::{address, options, relay::Reply, saved::Saved, shown};
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     io::{self, BufRead, Read, Seek, SeekFrom, Write},
     net::TcpStream,
@@ -18,6 +19,9 @@ use std::{
 
 /// The version that this server speaks.
 const VERSION: u32 = 6;
+/// The first versions in which a filter hears of commands that nobody knows, and of DATA.
+const UNKNOWN: u32 = 3;
+const DATA: u32 = 4;
 /// What a filter may do to a message, by the constants of the library.
 mod act {
     pub const ADD: u32 = 1;
@@ -61,9 +65,15 @@ mod step {
 /// The largest answer, and how much of a body goes at once.
 const MOST: usize = 1 << 20;
 const PART: usize = 65535;
-/// How much a filter can change in one message besides the body, and how long it can say that it is
-/// not done yet.
-const CHANGES: usize = 8 << 20;
+/// The largest answer to the greeting, which can have lists of macros.
+const GREETING: usize = 1 << 16;
+/// How much all macros of one step can have, with their names. The largest that a client chooses is a
+/// field of the header, and the others are short, so no client gets there.
+const MACROS: usize = 1 << 18;
+/// How much one filter can change in a message besides the body, how much all of them can, and how long
+/// one can say that it is not done yet.
+const CHANGES: usize = 1 << 20;
+const ALL_CHANGES: usize = 4 << 20;
 const LONGEST: Duration = Duration::from_secs(1800);
 /// The largest header, and the longest line in it (RFC 5322, section 2.1.1).
 const HEADER: usize = 1 << 16;
@@ -198,6 +208,13 @@ pub type Macros = [Vec<String>; 7];
 /// What a macro stands for now.
 pub type Look<'a> = &'a dyn Fn(&str) -> Option<String>;
 
+/// The names of macros, each of them once.
+pub fn macros(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut found = names(text);
+    found.retain(|name| seen.insert(name.clone()));
+    found
+}
 /// The names in an option or a filter's own list.
 pub fn names(text: &str) -> Vec<String> {
     let words = text
@@ -258,10 +275,18 @@ impl Field {
 trait Stream: Read + Write {
     /// Wait so long for something to read.
     fn patience(&self, limit: Duration) -> io::Result<()>;
+    /// Tell the other end at once that this one has all that came, because more is to come.
+    fn confirm(&self) {}
 }
 impl Stream for TcpStream {
     fn patience(&self, limit: Duration) -> io::Result<()> {
         self.set_read_timeout(Some(limit))
+    }
+    /// A filter that sends its changes one by one waits for this after the first one, and the system
+    /// would hold it back for 40 ms (RFC 1122, section 4.2.3.2, and RFC 896).
+    #[cfg(target_os = "linux")]
+    fn confirm(&self) {
+        let _ = std::os::linux::net::TcpStreamExt::set_quickack(self, true);
     }
 }
 impl Stream for UnixStream {
@@ -360,7 +385,7 @@ impl Channel {
             said.extend(number.to_be_bytes());
         }
         self.put(b'O', &[&said])?;
-        let (letter, data) = self.get(Instant::now() + self.filter.read)?;
+        let (letter, data) = self.get(Instant::now() + self.filter.read, GREETING)?;
         let mut rest = &data[..];
         let mut number = || {
             let (head, more) = rest.split_first_chunk::<4>()?;
@@ -375,7 +400,15 @@ impl Channel {
         if version < 2 || acts & !act::ALL != 0 || steps & !step::ALL != 0 {
             return Err(odd("it wants what this server does not have"));
         }
-        (self.acts, self.steps) = (acts, steps);
+        // An older filter has no word for what came later, and cannot say that it does not want it.
+        let mut unknown = 0;
+        if version < UNKNOWN {
+            unknown |= step::NO_UNKNOWN;
+        }
+        if version < DATA {
+            unknown |= step::NO_DATA;
+        }
+        (self.acts, self.steps) = (acts, steps | unknown);
         while let Some((stage, more)) = rest.split_first_chunk::<4>() {
             let stage = usize::try_from(u32::from_be_bytes(*stage)).unwrap_or(usize::MAX);
             let end = more
@@ -386,49 +419,66 @@ impl Channel {
                 .lists
                 .get_mut(stage)
                 .ok_or_else(|| odd("a list of macros for no stage"))?;
-            *list = Some(names(&String::from_utf8_lossy(&more[..end])));
+            *list = Some(macros(&String::from_utf8_lossy(&more[..end])));
             rest = &more[end + 1..];
         }
         Ok(())
     }
 
     fn put(&mut self, letter: u8, parts: &[&[u8]]) -> io::Result<()> {
-        let size: usize = 1 + parts.iter().map(|part| part.len()).sum::<usize>();
-        let size = u32::try_from(size).map_err(io::Error::other)?;
-        let whole = [&size.to_be_bytes()[..], &[letter], &parts.concat()].concat();
+        self.put_after(Vec::new(), letter, parts)
+    }
+    /// Send something, and in front of it what is packed already.
+    fn put_after(&mut self, mut whole: Vec<u8>, letter: u8, parts: &[&[u8]]) -> io::Result<()> {
+        pack(&mut whole, letter, parts)?;
         let link = self.link.as_mut().ok_or(io::ErrorKind::NotConnected)?;
         link.write_all(&whole).map_err(slow)
     }
 
-    /// Read what comes until then.
-    fn get(&mut self, until: Instant) -> io::Result<(u8, Vec<u8>)> {
-        let link = self.link.as_mut().ok_or(io::ErrorKind::NotConnected)?;
-        let mut fill = |out: &mut [u8]| {
-            let mut have = 0;
-            while have < out.len() {
-                let left = until.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(io::Error::from(io::ErrorKind::TimedOut));
-                }
-                link.patience(left)?;
-                match link.read(&mut out[have..]) {
-                    Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                    Ok(size) => have += size,
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                    Err(e) => return Err(slow(e)),
-                }
-            }
-            Ok(())
-        };
+    /// Read an answer that is no larger than this, until then.
+    fn get(&mut self, until: Instant, most: usize) -> io::Result<(u8, Vec<u8>)> {
+        let (letter, size) = self.head(until)?;
+        if size > most {
+            return Err(odd("an answer that is too large"));
+        }
+        Ok((letter, self.data(size, until)?))
+    }
+    /// The letter of the next answer, and the size of what follows it.
+    fn head(&mut self, until: Instant) -> io::Result<(u8, usize)> {
         let mut head = [0; 5];
-        fill(&mut head)?;
+        self.fill(&mut head, until)?;
         let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         if !(1..=MOST).contains(&size) {
             return Err(odd("an answer without a size that can be"));
         }
-        let mut data = vec![0; size - 1];
-        fill(&mut data)?;
-        Ok((head[4], data))
+        Ok((head[4], size - 1))
+    }
+    fn data(&mut self, size: usize, until: Instant) -> io::Result<Vec<u8>> {
+        let mut data = vec![0; size];
+        self.fill(&mut data, until)?;
+        Ok(data)
+    }
+    fn fill(&mut self, out: &mut [u8], until: Instant) -> io::Result<()> {
+        let link = self.link.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+        let mut have = 0;
+        while have < out.len() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+            match link.patience(left) {
+                // macOS says so when the other end is gone, and what it said before is still there.
+                Err(e) if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::InvalidInput => {}
+                done => done?,
+            }
+            match link.read(&mut out[have..]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(size) => have += size,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(slow(e)),
+            }
+        }
+        Ok(())
     }
 
     /// Tell the filter something, and hear what it says to that. It gets the macros first.
@@ -441,16 +491,17 @@ impl Channel {
         own: &Macros,
         look: Look<'_>,
     ) -> io::Result<Answer> {
-        if let Some(stage) = stage {
-            self.tell(stage, letter, own, look)?;
-        }
-        self.put(letter, parts)?;
+        let told = match stage {
+            Some(stage) => self.told(stage, letter, own, look)?,
+            None => Vec::new(),
+        };
+        self.put_after(told, letter, parts)?;
         if self.steps & quiet != 0 {
             return Ok(Answer::Go);
         }
         let start = Instant::now();
         loop {
-            match self.get(Instant::now() + self.filter.read)? {
+            match self.get(Instant::now() + self.filter.read, MOST)? {
                 // It is not done yet.
                 (b'p', _) if start.elapsed() < LONGEST => {}
                 (letter, data) => {
@@ -460,23 +511,29 @@ impl Channel {
             }
         }
     }
-    fn tell(&mut self, stage: Stage, letter: u8, own: &Macros, look: Look<'_>) -> io::Result<()> {
+    /// The macros of a step, packed.
+    fn told(&self, stage: Stage, letter: u8, own: &Macros, look: Look<'_>) -> io::Result<Vec<u8>> {
         let list = self.lists[stage as usize]
             .as_ref()
             .unwrap_or(&own[stage as usize]);
+        let mut whole = Vec::new();
         if list.is_empty() {
-            return Ok(());
+            return Ok(whole);
         }
-        let mut out = vec![letter];
+        let mut out = Vec::new();
         for name in list {
             if let Some(value) = look(name) {
+                if out.len() + name.len() + value.len() + 2 > MACROS {
+                    return Err(odd("too many macros"));
+                }
                 for text in [name, &value] {
                     out.extend(text.bytes().filter(|&b| b != 0));
                     out.push(0);
                 }
             }
         }
-        self.put(b'D', &[&out])
+        pack(&mut whole, b'D', &[&[letter], &out])?;
+        Ok(whole)
     }
 
     /// Whether the filter has a word in the message.
@@ -500,13 +557,14 @@ impl Channel {
         Ok(())
     }
 
-    /// Give it a whole message, and hear what it does to it.
+    /// Give it a whole message, and hear what it does to it. The new body can have the size `most`, and
+    /// the other changes what is `left`.
     fn message(
         &mut self,
         fields: &[Field],
         text: &mut Saved,
         start: u64,
-        most: u64,
+        (most, left): (u64, &mut usize),
         own: &Macros,
         look: Look<'_>,
     ) -> io::Result<(Answer, Work)> {
@@ -586,21 +644,23 @@ impl Channel {
                 part.clear();
             }
         }
-        self.tell(Stage::End, b'E', own, look)?;
-        self.put(b'E', &[])?;
-        self.end(most)
+        let told = self.told(Stage::End, b'E', own, look)?;
+        self.put_after(told, b'E', &[])?;
+        self.end(most, left)
     }
 
     /// Hear what it does to the message, and its last word.
-    fn end(&mut self, most: u64) -> io::Result<(Answer, Work)> {
+    fn end(&mut self, most: u64, left: &mut usize) -> io::Result<(Answer, Work)> {
         let mut changes = Vec::new();
-        let mut size = 0;
+        let mut own = CHANGES;
         let start = Instant::now();
         let mut until = start + self.filter.end;
         let mut next = |this: &mut Self| -> io::Result<(u8, Vec<u8>)> {
             loop {
-                let (letter, data) = this.get(until.min(start + LONGEST))?;
+                let limit = until.min(start + LONGEST);
+                let (letter, size) = this.head(limit)?;
                 if letter == b'p' {
+                    this.data(size, limit)?;
                     until = Instant::now() + this.filter.end;
                     continue;
                 }
@@ -613,17 +673,25 @@ impl Channel {
                     b'e' => act::FROM,
                     b'q' => act::HOLD,
                     b'b' => act::BODY,
-                    _ => return Ok((letter, data)),
+                    _ => return Ok((letter, this.data(size, limit)?)),
                 };
                 if this.acts & needs == 0 {
                     return Err(odd("a change that it did not ask for before"));
                 }
+                if letter != b'b' {
+                    // What is not allowed takes no memory.
+                    let cost = size + 64;
+                    if cost > own.min(*left) {
+                        return Err(odd("too many changes"));
+                    }
+                    (own, *left) = (own - cost, *left - cost);
+                }
+                let data = this.data(size, limit)?;
+                if let Some(link) = &this.link {
+                    link.confirm();
+                }
                 if letter == b'b' {
                     return Ok((letter, data));
-                }
-                size += data.len() + 64;
-                if size > CHANGES {
-                    return Err(odd("too many changes"));
                 }
                 changes.push(change(letter, &data).ok_or_else(|| odd("a damaged change"))?);
             }
@@ -660,6 +728,14 @@ impl Channel {
         let answer = answer(letter, &data)?.ok_or_else(|| odd("an answer that has no meaning"))?;
         Ok((answer, Work { changes, body }))
     }
+}
+/// Add a letter and its data, with their size in front of them.
+fn pack(whole: &mut Vec<u8>, letter: u8, parts: &[&[u8]]) -> io::Result<()> {
+    let size: usize = 1 + parts.iter().map(|part| part.len()).sum::<usize>();
+    whole.extend(u32::try_from(size).map_err(io::Error::other)?.to_be_bytes());
+    whole.push(letter);
+    parts.iter().for_each(|part| whole.extend_from_slice(part));
+    Ok(())
 }
 /// A limit that is over is the same as one that std tells in another way.
 fn slow(e: io::Error) -> io::Error {
@@ -901,6 +977,8 @@ pub struct Filters {
     log: Vec<String>,
     /// The one that spoke last.
     last: usize,
+    /// How much the filters can still change in this message.
+    left: usize,
 }
 impl Filters {
     /// Connect to each of them. This takes the rights that a local socket can need.
@@ -1030,6 +1108,7 @@ impl Filters {
         for one in &mut self.all {
             (one.inside, one.rests) = (one.link.is_some(), false);
         }
+        self.left = ALL_CHANGES;
         let verdict = self.each(
             Some(Stage::Mail),
             b'M',
@@ -1120,7 +1199,7 @@ impl Filters {
         if !one.listens() {
             return (Verdict::Go, Work::default());
         }
-        let done = one.message(fields, text, start, most, &self.macros, look);
+        let done = one.message(fields, text, start, (most, &mut self.left), &self.macros, look);
         one.inside = false;
         let (answer, work) = match done {
             Ok((answer, work)) => (Ok(answer), work),
@@ -1133,9 +1212,10 @@ impl Filters {
         };
         (verdict, work)
     }
-    /// Whether the values of this one come with their blanks.
-    pub fn has_blanks(&self, at: usize) -> bool {
-        self.all[at].steps & step::BLANKS != 0
+    /// The name of this one, and whether its values come with their blanks.
+    pub fn known(&self, at: usize) -> (String, bool) {
+        let one = &self.all[at];
+        (one.filter.name.clone(), one.steps & step::BLANKS != 0)
     }
 
     /// The message that the client began is over.

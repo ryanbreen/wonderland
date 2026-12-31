@@ -63,7 +63,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Run the mail server, in the background or in the foreground. The name smtpd does the first.
 
 - **`-bs`**\
-  Talk SMTP over standard input and output. When that is a connection, as [inetd(8)](inetd.md) makes one, the other end is a client of the mail server. Otherwise it is a program of this host, whose messages go the same way as others of its user.
+  Talk SMTP over standard input and output. When that is a connection, as [inetd(8)](inetd.md) makes one, the other end is a client of the mail server, which cannot log in there: only `-bd` counts the wrong logins. Otherwise it is a program of this host, whose messages go the same way as others of its user.
 
 - **`-bh`**, **`-bH`**\
   Print nothing. The original keeps notes about the hosts that it could not reach, and this command does not.
@@ -81,7 +81,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sen
   Take only the messages that a filter or `-Q` holds, those with this in the reason. Without it, `-q` and `-bp` leave them out. `-qQ` sends them all the same.
 
 - **`-Q[REASON]`**\
-  Hold the messages that `-q` and its letters name, for this reason, and send none. Without a reason, let those go that `-qQ` names. A message that is held stays until then, however long that is:
+  Hold the messages that `-q` and its letters name, for this reason, and send none. Without a reason, let those go that `-qQ` names. A message that is held stays until then, however long that is. An entry of the queue that cannot be read or changed is named and passed over, and the exit status is then 75:
 
 ```
     mailq -qQ
@@ -204,7 +204,7 @@ The server takes mail from everybody for the aliases and accounts of this host, 
     To:old@example.org        ERROR:5.1.1:550 Ann has left
 ```
 
-When one of these files cannot be read, clients are told to come back later. A sender needs a domain that exists, unless the client may send to everybody. Each line of a client ends with a carriage return and a line feed, and one that ends in another way ends the connection.
+When one of these files cannot be read, clients are told to come back later. A sender needs a domain that exists, unless the client may send to everybody. The names in these files are for whom the server passes mail on. The names of this host and those of the class VirtHost, in [Tables of addresses](#tables-of-addresses) below, say only what it takes mail for: a client with such a name is a stranger as any other. Each line of a client ends with a carriage return and a line feed, and one that ends in another way ends the connection.
 
 These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
 
@@ -258,12 +258,15 @@ A client that logs in may send to everybody, from wherever it comes. This opens 
 The server offers it only inside TLS, so it needs a certificate. Names and passwords come from two places:
 
 - **`/etc/mail/logins`**\
-  Names for mail alone, each with a password of its own, as `--login` writes them. A line has a name, a colon, and what SCRAM-SHA-256 keeps of a password (RFC 5803), from which nobody can read it. The line Klogins hash FILE names another file. One that others can read is refused. A name that is there has only this password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
+  Names for mail alone, each with a password of its own, as `--login` writes them. A line has a name, a colon, and what SCRAM-SHA-256 keeps of a password (RFC 5803), from which nobody can read it. The line Klogins hash FILE names another file. It belongs to root, and others may not read it, nor may a group, unless the server itself runs with that group. Otherwise nobody can log in, and `--login` puts it right. A name that is there has only this password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
+
+- **`/etc/mail/logins.secret`**\
+  What the server answers with SCRAM-SHA-256 for a name that is not in the file, so that nobody learns which names are. `--login` or the first login makes it, with random bytes, and it stays the same. Only root can read it. A file that Klogins names has its own, with `.secret` after its name.
 
 - **`The accounts`**\
   Any other name is an account of this host, with its own password, on Linux and Breenix. The rules in `/etc/pam.d/smtp`, or else `/etc/pam.d/other`, decide on Linux, and may use pam\_faillock(8). Root, accounts whose shell is not in `/etc/shells`, and those that are locked or have expired cannot log in. SCRAM-SHA-256 works only for the names in the file, since an account does not keep what it needs.
 
-A wrong login gets the same answer in each case, after three seconds, and the third one ends the connection. An address with ten of them has to wait for a minute, and for twice as long after each further one, up to an hour. This host does not wait. The system log has who logged in and who was refused, but a name that is not known only as UNKNOWN, since it can be a password.
+A wrong login gets the same answer in each case, after three seconds, and the third one ends the connection. A login that is broken off after the client gave its name counts as a wrong one. After ten of them an address has to wait for a minute, and for twice as long after each further one, up to an hour. With IPv6 all addresses that have the first 64 bits in common count as one, except those from which a login has worked since the server started: each of these counts alone, and does not wait for the others. Whoever waits cannot log in, and can still send mail to this host. This host does not wait. The system log has who logged in and who was refused, but a name that is not known only as UNKNOWN, since it can be a password.
 
 The From field of a message can name anybody, as for a client in relay-domains.
 
@@ -286,7 +289,11 @@ Another program can look at the mail that the server takes while its client wait
 - **`T=C:TIME;S:TIME;R:TIME;E:TIME`**\
   How long to wait for the connection (5m), for the filter to take something (10s), for an answer (10s), and for the answer to a whole message (5m). A filter that says that it is still at work gets that time again, for half an hour in all.
 
-A filter hears of the client, its greeting, the sender, each recipient that the server would take, and the message, one part after the other. It can refuse each of them in words of its own, or accept the message, or drop it. At the end it can add, change, and remove fields, give the message another body, another sender, and more or fewer recipients, or hold it. The next filter sees the message as the one before left it. Each connection of a client has one connection to each filter, and the server opens it with the rights of root. The message is in the queue only once the last filter has taken it, and only then does its client hear that it was taken. A filter can name any recipient, on other hosts too.
+A filter hears of the client, its greeting, the sender, each recipient that the server would take, and the message, one part after the other. It can refuse each of them in words of its own, or accept the message, or drop it. At the end it can add, change, and remove fields, give the message another body, another sender, and more or fewer recipients, or hold it. The next filter sees the message as the one before left it. All changes of a filter are made, or none. When one cannot be, the client hears why and keeps the message: it gets the answer that a client gets who names that address, or 451 for anything else. The system log names the filter. An address that a filter removes is compared as the server does it: a name of this host counts in capitals or not, and with each of its domains. When it is no recipient, the log says so. A message whose recipients a filter has removed is taken and dropped, which the log says too.
+
+A filter of version 2 or later of the protocol works. One of version 2 does not hear of unknown commands, and one of version 2 or 3 does not hear of DATA, since these versions have no word for them.
+
+Each connection of a client has one connection to each filter, and the server opens it with the rights of root. The message is in the queue only once the last filter has taken it, and only then does its client hear that it was taken. A filter can name any recipient, on other hosts too.
 
 A filter gets the macros that these options name for each step, and by default none. Many filters want some of them, such as opendkim the first two of these lines:
 
@@ -300,13 +307,13 @@ A filter gets the macros that these options name for each step, and by default n
     O Milter.macros.eom={msg_id}, {msg_size}
 ```
 
-There are also b, f, r, s, v, `{client_addr}`, `{client_name}`, `{client_port}`, `{client_ptr}`, `{client_resolve}`, `{daemon_addr}`, `{daemon_port}`, `{if_name}`, `{mail_addr}`, `{mail_from}`, `{mail_host}`, `{mail_mailer}`, {nbadrcpts}, and {verify}. A filter that names its own macros gets those.
+There are also b, f, r, s, v, `{client_addr}`, `{client_name}`, `{client_port}`, `{client_ptr}`, `{client_resolve}`, `{daemon_addr}`, `{daemon_port}`, `{if_name}`, `{mail_addr}`, `{mail_from}`, `{mail_host}`, `{mail_mailer}`, {nbadrcpts}, and {verify}. A filter that names its own macros gets those, each of them once.
 
 A message that a filter holds waits in the queue, with the reason, until `-Q` lets it go.
 
 ## Tables of addresses
 
-Three files in `/etc/mail` have a key and a value on each line, with blanks between them. They count when they are there, and are read as text, and not from the tables that makemap makes of them. A line such as Kmailertable hash FILE names another file, and Kvirtuser and Kgenerics do so for the other two. In a value, %1 and the like stand for parts of the address, and %% for a percent sign. The first line with a key counts, in capitals or not. When a file cannot be read, the mail that it is about waits.
+Three files in `/etc/mail` have a key and a value on each line, with blanks between them. They count when they are there, and are read as text, and not from the tables that makemap makes of them. A line such as Kmailertable hash FILE names another file, and Kvirtuser and Kgenerics do so for the other two. In a value, %1 and the like stand for parts of the address, and %% for a percent sign. The first line with a key counts, in capitals or not. When a file cannot be read, the mail that it is about waits. Mail that this command sends waits in the queue then, and its senders get their names when it goes.
 
 - **`/etc/mail/virtusertable`**\
   Whom an address of this host stands for, before the aliases are read. A key is an address, or @ and a domain for all others there. A name with a plus sign finds the line with the whole name, with user++ if something follows the plus sign, with user+\*, and with user, in this order, and then +\*@ and @ with the domain. %1 is the name before the plus sign, %2 what follows it, and %3 that with the plus sign. The value is one address here or elsewhere, which can have a line too, or an answer such as error:nouser 550 No such user or error:5.7.0:550 Not here.
@@ -318,7 +325,7 @@ Three files in `/etc/mail` have a key and a value on each line, with blanks betw
     @shop.example          %1%3@example.org
 ```
 
-The domains are those of this host and of the class VirtHost, which the lines C{VirtHost}NAME and F{VirtHost}FILE fill. The server also takes mail for the domains of that class from everybody, and what no line of the table is about goes on to their mail servers. Through a line, a stranger reaches only the address that it names. A name with a percent sign, a bang, or another at sign is refused to a stranger when a line would send it on.
+The domains are those of this host and of the class VirtHost, which the lines C{VirtHost}NAME and F{VirtHost}FILE fill. The server also takes mail for the domains of that class from everybody, but not for those that are in them, and what no line of the table is about goes on to their mail servers. Through a line, a stranger reaches only the address that it names. A name with a percent sign, a bang, or another at sign is refused to a stranger when a line would send it on.
 
 - **`/etc/mail/mailertable`**\
   Which way mail for another domain takes when this command or the server sends it to the mail servers of the domains. A key is a domain, or a period and a domain for all that are in it, and a period alone for all others. The value is a mailer and its host: smtp:, esmtp:, smtp8:, dsmtp:, or relay: and a host, whose MX records count unless it is in brackets, or several hosts with colons between them. %1 is what stands before the period of the key. A mailer has the port of its line with M, or else 25. local:NAME gives the mail to a name of this host, and error: answers as above. A line does not let anybody send to that domain: relay-domains does.
@@ -401,7 +408,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
 - **`/etc/mail/sendmail.cf`**, **`/etc/mail/authinfo`**\
   The relay, and how to sign in there. The first has the options of the mail server too.
 
-- **`/etc/mail/relay-domains`**, **`/etc/mail/access`**, **`/etc/mail/logins`**\
+- **`/etc/mail/relay-domains`**, **`/etc/mail/access`**, **`/etc/mail/logins`**, **`/etc/mail/logins.secret`**\
   Who may send through the mail server.
 
 - **`/etc/mail/mailertable`**, **`/etc/mail/virtusertable`**, **`/etc/mail/genericstable`**\
@@ -411,7 +418,7 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
   The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail. So is a queue that `-oQ` names. The server does not start with a queue that this user cannot write.
 
 - **`/var/spool/mqueue-client`**\
-  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. A message that all have stays while its sender is still to hear of that, and the next run makes the report. A report can come twice when a run is ended in between. Their format is that of this command, in one of three versions: the second has reports that are still to be sent, and the third the reason why a message is held. Files of the original are refused, and so are those of a newer version with lines that this one does not know: they stay as they are, and the log names them.
+  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. A message that all have stays while its sender is still to hear of that, and the next run makes the report. A report can come twice when a run is ended in between. Their format is that of this command, in one of three versions: the second has reports that are still to be sent, and the third the reason why a message is held, or that its senders wait for genericstable. Files of the original are refused, and so are those of a newer version with lines that this one does not know: they stay as they are, and the log names them.
 
 ## Limits
 
@@ -423,7 +430,7 @@ The host in DS is called itself, and never a mail exchanger of its domain. Addre
 
 A message waits for five days unless an option says otherwise, and then the sender gets it back. A report that cannot be delivered goes to postmaster, or to root when nobody has that name. If root refuses it too, the message is tried until that time is over and then dropped, which the system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is refused, with a report to the sender.
 
-A filter can answer with 1 MiB at a time, and with 8 MiB of changes besides the body, which can be as large as a message. Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
+A filter can answer with 1 MiB at a time, and with 1 MiB of changes in all besides the body, which can be as large as a message. All filters of a message have 4 MiB of changes together. The macros of one step fill at most 256 KiB. A filter that goes beyond this counts as one that failed. Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
 
 An alias called owner-NAME does not get the reports about the list NAME: they go to the sender.
 
