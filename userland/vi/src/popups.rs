@@ -135,6 +135,14 @@ impl Visual {
 
     /// Work out where a pop-up window is, and give it that size.
     fn lay_popup(&mut self, popup: &Popup) -> Laid {
+        self.with_laid(popup, |_, laid| laid)
+    }
+    /// The same, and then something with that in the window, as going there takes a while.
+    fn with_laid<T: Default>(
+        &mut self,
+        popup: &Popup,
+        act: impl FnOnce(&mut Self, Laid) -> T,
+    ) -> T {
         let beside = popup
             .beside
             .as_ref()
@@ -171,7 +179,7 @@ impl Visual {
                 // Measured: it waits in the corner until its property is there again.
                 (laid.shown, laid.corner) = (false, (0, 0));
             }
-            laid
+            act(vi, laid)
         })
         .unwrap_or_default()
     }
@@ -370,58 +378,47 @@ impl Visual {
         }
     }
 
-    /// The rows of its text, each as wide as that is.
+    /// The rows of its text, each as wide as that is, in its window.
     fn popup_text(&mut self, popup: &Popup, laid: &Laid, base: Look) -> Vec<Vec<u8>> {
         let (height, width) = laid.room;
-        let id = popup.id - FIRST_WINDOW;
         let chosen = self.editor.colors.named(b"PopupSelected");
-        self.in_popup(id, |vi| {
-            let number = vi.editor.number();
-            let screen = vi.editor.terminal_screen(number, height, width);
-            let mut at = None;
-            let text = match screen {
-                Some(shown) => crate::terminal::painted(shown),
-                None => {
-                    vi.editor.update_folds();
-                    vi.tell_folds();
-                    if popup.cursorline {
-                        let from = vi.between(vi.top, vi.pos.row.max(vi.top));
-                        at = Some(from..from + vi.tall(vi.pos.row));
-                    }
-                    // A line that is cut has no sign for that here.
-                    vi.height = laid.rows.max(1);
-                    let mut rows = vi.text_rows(vi.pos, false).0;
-                    vi.height = height.max(1);
-                    rows.truncate(laid.rows);
-                    rows
+        let number = self.editor.number();
+        let screen = self.editor.terminal_screen(number, height, width);
+        let mut at = None;
+        let text = match screen {
+            Some(shown) => crate::terminal::painted(shown),
+            None => {
+                self.editor.update_folds();
+                self.tell_folds();
+                if popup.cursorline {
+                    let from = self.between(self.top, self.pos.row.max(self.top));
+                    at = Some(from..from + self.tall(self.pos.row));
                 }
+                // A line that is cut has no sign for that here.
+                self.height = laid.rows.max(1);
+                let mut rows = self.text_rows(self.pos, false).0;
+                self.height = height.max(1);
+                rows.truncate(laid.rows);
+                rows
+            }
+        };
+        let mut text = text.into_iter();
+        let rows = 0..height;
+        rows.map(|row| {
+            let own = text.next().unwrap_or_default();
+            let over = match &at {
+                Some(at) if at.contains(&row) => chosen,
+                _ => Look::NONE,
             };
-            let mut text = text.into_iter();
-            let rows = 0..height;
-            rows.map(|row| {
-                let own = text.next().unwrap_or_default();
-                let over = match &at {
-                    Some(at) if at.contains(&row) => chosen,
-                    _ => Look::NONE,
-                };
-                tinted(
-                    &clip(&own.text, width),
-                    base,
-                    over,
-                    width.saturating_sub(own.cells),
-                )
-            })
-            .collect()
+            let blanks = width.saturating_sub(own.cells);
+            tinted(&clip(&own.text, width), base, over, blanks)
         })
-        .unwrap_or_default()
+        .collect()
     }
 
-    /// The rows of a pop-up window with what is around its text.
+    /// The rows of a pop-up window with what is around its text, in that window.
     fn popup_rows(&mut self, popup: &Popup, laid: &Laid) -> Vec<Vec<u8>> {
-        let id = popup.id - FIRST_WINDOW;
-        let color = self
-            .in_popup(id, |vi| vi.editor.value("wincolor").to_vec())
-            .unwrap_or_default();
+        let color = self.editor.value("wincolor").to_vec();
         let named = |name: &[u8], usual: Look| match name.is_empty() {
             true => usual,
             false => self.editor.colors.named(name),
@@ -531,13 +528,16 @@ impl Visual {
             if popup.hidden || (popup.index < MENU) != low {
                 continue;
             }
-            let laid = self.lay_popup(&popup);
+            let (laid, own) = self.with_laid(&popup, |vi, laid| {
+                let own = laid.shown.then(|| vi.popup_rows(&popup, &laid));
+                (laid, own.unwrap_or_default())
+            });
             if !laid.shown {
                 continue;
             }
             let (top, left) = laid.corner;
             let width = laid.size.1.min(cols.saturating_sub(left));
-            for (at, piece) in self.popup_rows(&popup, &laid).into_iter().enumerate() {
+            for (at, piece) in own.into_iter().enumerate() {
                 let row = top + at;
                 let Some(line) = lines.get_mut(row).filter(|_| rows.contains(&row)) else {
                     continue;

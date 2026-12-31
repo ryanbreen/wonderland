@@ -26,6 +26,10 @@ notes what functions, events, options, and commands for plug-ins give. Those tha
 `after`, `ftplugin`, `indent`, `autoload`, and `pack`, and note which files run, in what order, and with what options. No file of a plug-in
 that somebody else wrote is in them.
 
+The cases of `lists-`, `syntax-`, `beside-` (signs and spelling), `comparing-`, `sessions-`, `jobs-`, `terminals-`, `popups-`,
+`properties-`, and `changes-` note what the commands and functions of each part give, in the same way. The
+programs that those of `jobs-` and `terminals-` start are cat, sleep, printf, and the shell.
+
 [`../tests/windows.tsv`](../tests/windows.tsv) has the sizes of windows after random commands, which
 [`../tests/windows.py`](../tests/windows.py) records. It names the few cases that are left out.
 

@@ -489,11 +489,11 @@ impl Editor {
             (0, Some(_)) => self.signs.next(group),
             (id, _) => id,
         };
-        let all = self.signs.placed.get(&file).into_iter().flatten();
-        let mut all = all.enumerate();
-        let old = all.find(|(_, own)| {
-            own.id == id && own.group == group && line.is_none_or(|line| own.line == line)
-        });
+        let all = self.signs.placed.get(&file).map_or(&[][..], |all| all);
+        let from = line.map_or(0, |line| all.partition_point(|own| own.line < line));
+        let all = all.iter().enumerate().skip(from);
+        let mut all = all.take_while(|(_, own)| line.is_none_or(|line| own.line == line));
+        let old = all.find(|(_, own)| own.id == id && own.group == group);
         let old = old.map(|(at, own)| (at, own.line));
         let Some(line) = line.or(old.map(|(_, line)| line)) else {
             return Err(self.blame(name, FIXED));

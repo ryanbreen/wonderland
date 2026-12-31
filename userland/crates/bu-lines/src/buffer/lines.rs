@@ -63,7 +63,17 @@ fn shift(anchors: &mut [(usize, usize)], [row, gone, come]: [usize; 3], len: usi
 impl Lines {
     /// Follow some rows, counted from 1, as well as those that are followed already.
     pub fn follow(&mut self, rows: Vec<usize>) {
-        self.anchors.extend(rows.into_iter().map(|row| (row, row)));
+        let rows = rows.into_iter().map(|row| (row, row));
+        if rows.len() < 8 {
+            // A script places many signs one at a time.
+            for row in rows {
+                if let Err(at) = self.anchors.binary_search(&row) {
+                    self.anchors.insert(at, row);
+                }
+            }
+            return;
+        }
+        self.anchors.extend(rows);
         self.anchors.sort_unstable();
         self.anchors.dedup();
     }
@@ -99,6 +109,7 @@ impl Lines {
     }
     pub fn drop_in(&mut self, own: Vec<(usize, usize)>) {
         self.anchors.extend(own);
+        self.anchors.sort_unstable();
     }
     pub fn len(&self) -> usize {
         self.len
