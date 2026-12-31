@@ -1,7 +1,7 @@
 //! A picture as input of TeX: a box that holds \special commands of tpic, as a driver
 //! that knows version 2 of them takes them, with positions in thousandths of an inch.
 use super::draw::{Drawn, Paper, Pen, Shape};
-use super::run::{Point, sub, Text};
+use super::run::{sub, Point, Text};
 use std::f64::consts::PI;
 
 pub struct Tex {
@@ -21,7 +21,13 @@ fn mils(n: f64) -> i64 {
 
 impl Tex {
     pub fn new(compatible: bool, zero: bool) -> Self {
-        Tex { out: Vec::new(), compatible, zero, usual: 8.0, pen: None }
+        Tex {
+            out: Vec::new(),
+            compatible,
+            zero,
+            usual: 8.0,
+            pen: None,
+        }
     }
 
     pub fn begin(&mut self, name: &str, width: f64) {
@@ -33,7 +39,9 @@ impl Tex {
     }
 
     pub fn end(&mut self, height: f64) {
-        self.say(&format!("\\vrule height 0pt depth {height:.3}in width 0pt\\hss}}}}"));
+        self.say(&format!(
+            "\\vrule height 0pt depth {height:.3}in width 0pt\\hss}}}}"
+        ));
     }
 
     fn say(&mut self, line: &str) {
@@ -45,7 +53,12 @@ impl Tex {
     }
 
     fn thickness(&mut self, thick: f64) {
-        let mils = if thick < 0.0 { self.usual } else { thick / 72.0 * 1000.0 }.round() as i64;
+        let mils = if thick < 0.0 {
+            self.usual
+        } else {
+            thick / 72.0 * 1000.0
+        }
+        .round() as i64;
         if self.pen != Some(mils) {
             self.pen = Some(mils);
             self.special(&format!("pn {mils}"));
@@ -80,7 +93,11 @@ impl Tex {
             }
             Shape::Arc(arc) => {
                 // Angles of tpic go with the clock.
-                let turn = |p: Point| (p.1 - arc.center.1).atan2(p.0 - arc.center.0).rem_euclid(2.0 * PI);
+                let turn = |p: Point| {
+                    (p.1 - arc.center.1)
+                        .atan2(p.0 - arc.center.0)
+                        .rem_euclid(2.0 * PI)
+                };
                 let radius = super::run::length(sub(arc.start, arc.center));
                 let (from, mut to) = (turn(arc.end), turn(arc.start));
                 if to < from {
@@ -97,7 +114,12 @@ impl Tex {
             Shape::Dot(at) => {
                 let half = self.pen.unwrap_or(8) as f64 / 2000.0;
                 self.special("sh 1");
-                self.special(&format!("ia {} {} {r} {r} 0 6.28319", mils(at.0), mils(at.1), r = mils(half)));
+                self.special(&format!(
+                    "ia {} {} {r} {r} 0 6.28319",
+                    mils(at.0),
+                    mils(at.1),
+                    r = mils(half)
+                ));
             }
         }
     }

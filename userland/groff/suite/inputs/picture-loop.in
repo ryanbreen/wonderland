@@ -1,0 +1,5 @@
+Before.
+.PS
+for i = 1 to 3 do { box wid .6 sprintf("%g", i); line right .3 }
+.PE
+After.

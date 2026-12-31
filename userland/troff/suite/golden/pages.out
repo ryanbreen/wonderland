@@ -1,0 +1,141 @@
+x T ps
+x res 72000 1 1
+x init
+p1
+x font 5 TR
+f5
+s10000
+V12000
+H72000
+md
+DFd
+tline
+wh2500
+t1
+n12000 0
+V24000
+H72000
+tline
+wh2500
+t2
+n12000 0
+V36000
+H72000
+tline
+wh2500
+t3
+n12000 0
+V48000
+H72000
+tline
+wh2500
+t4
+n12000 0
+V60000
+H72000
+tline
+wh2500
+t5
+n12000 0
+V72000
+H72000
+tline
+wh2500
+t6
+n12000 0
+V84000
+H72000
+tline
+wh2500
+t7
+n12000 0
+V96000
+H72000
+tline
+wh2500
+t8
+n12000 0
+V108000
+H72000
+tline
+wh2500
+t9
+n12000 0
+V120000
+H72000
+tline
+wh2500
+t10
+n12000 0
+V132000
+H72000
+tline
+wh2500
+t11
+n12000 0
+V144000
+H72000
+tline
+wh2500
+t12
+n12000 0
+V216000
+p2
+x font 5 TR
+f5
+s10000
+V12000
+H72000
+tline
+wh2500
+t13
+n12000 0
+V24000
+H72000
+tline
+wh2500
+t14
+n12000 0
+V36000
+H72000
+tline
+wh2500
+t15
+n12000 0
+V48000
+H72000
+tline
+wh2500
+t16
+n12000 0
+V60000
+H72000
+tline
+wh2500
+t17
+n12000 0
+V72000
+H72000
+tline
+wh2500
+t18
+n12000 0
+V84000
+H72000
+tline
+wh2500
+t19
+n12000 0
+V96000
+H72000
+tleft
+h208455
+tcenter
+h195395
+tright
+wh2500
+t2
+n12000 0
+x trailer
+V216000
+x stop

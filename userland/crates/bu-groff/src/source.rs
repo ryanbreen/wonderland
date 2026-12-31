@@ -53,7 +53,9 @@ pub fn characters(text: &[u8]) -> String {
 }
 
 pub fn bytes(text: &str) -> Vec<u8> {
-    text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect()
+    text.chars()
+        .map(|c| u8::try_from(c).unwrap_or(b'?'))
+        .collect()
 }
 
 /// Read a file, or standard input for `-`. A relative name is sought in `folders`

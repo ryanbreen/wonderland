@@ -1,0 +1,6 @@
+{prog}: invalid option -- 'q'
+usage: troff [-acCEiRUz] [-d STRING=TEXT] [-f FAMILY] [-I FOLDER] [-m PACKAGE] [-M FOLDER]
+             [-n PAGE] [-o PAGES] [-r REGISTER=NUMBER] [-T DEVICE] [-w KIND] [-W KIND]
+             [FILE...]
+usage: troff {-v | --version}
+usage: troff {-h | --help}

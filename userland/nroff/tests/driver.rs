@@ -39,16 +39,16 @@ fn equivalent_command() {
 }
 
 #[test]
-fn preprocessors_run_only_when_needed() {
+fn a_picture_needs_no_other_program() {
     let host = Host::new("nroff-pic");
-    host.file("plain", "text\n")
-        .file("picture", ".PS\nbox\n.PE\n");
+    host.file("picture", ".PS\nbox \"a\"\n.PE\n");
     let variables = [("PATH", "/nonexistent")];
-    let (status, out, err) = host.with(BIN, &["-p", "plain"], &variables, b"");
-    assert!(status == 0 && out.starts_with("text\n") && err.is_empty());
-    let (status, _, err) = host.with(BIN, &["-p", "picture"], &variables, b"");
-    let message = "nroff: cannot run pic: No such file or directory\n";
-    assert_eq!((status, err.as_str()), (1, message));
+    let (status, out, err) = host.with(BIN, &["-p", "picture"], &variables, b"");
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("┌──────┐\n│      │\n│  a   │\n└──────┘\n"),
+        "{out}"
+    );
 }
 
 /// The lines of a macro are not those of the file that calls it, so the table has

@@ -58,7 +58,10 @@ impl Troff<'_> {
             "sy" => {
                 let command = self.rest_text();
                 let _ = self.err.flush();
-                let status = shell(&command).stdin(Stdio::null()).stdout(io::stderr()).status();
+                let status = shell(&command)
+                    .stdin(Stdio::null())
+                    .stdout(io::stderr())
+                    .status();
                 let status = status.ok().map_or(-1, exit_number);
                 self.set_register("systat", status);
             }
@@ -81,7 +84,9 @@ impl Troff<'_> {
                     }
                     Err(e) => {
                         let reason = bu_diag::file_error(&e);
-                        self.say(&format!("error: can't open pipe to process '{command}': {reason}"));
+                        self.say(&format!(
+                            "error: can't open pipe to process '{command}': {reason}"
+                        ));
                     }
                 }
             }
@@ -94,7 +99,8 @@ impl Troff<'_> {
         let stream = self.word();
         let mut text = if name == "writem" {
             let from = self.word();
-            self.object(&from).map_or(String::new(), |body| plain(&body))
+            self.object(&from)
+                .map_or(String::new(), |body| plain(&body))
         } else {
             self.rest_text()
         };
@@ -117,7 +123,9 @@ impl Troff<'_> {
         };
         if let Err(e) = file.write_all(&bytes) {
             let reason = bu_diag::file_error(&e);
-            self.say(&format!("error: can't write to stream '{stream}': {reason}"));
+            self.say(&format!(
+                "error: can't write to stream '{stream}': {reason}"
+            ));
         }
     }
 
@@ -135,7 +143,10 @@ impl Troff<'_> {
         }
         let command = std::mem::take(&mut self.streams.pipe).join(" | ");
         let output = std::mem::take(&mut self.out);
-        let child = shell(&command).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+        let child = shell(&command)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn();
         let Ok(mut child) = child else {
             self.fault = Some(Fault::Failed);
             return;

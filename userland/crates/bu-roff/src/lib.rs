@@ -2,6 +2,7 @@
 //! and escapes of groff(7), its man(7) and mdoc(7) macros, and the tables of
 //! tbl(1). Requests that would run a program or write a file do nothing.
 #![forbid(unsafe_code)]
+pub mod clock;
 pub mod fonts;
 mod glyphs;
 mod hyphen;
@@ -36,7 +37,13 @@ pub fn character(name: &str) -> Option<String> {
     let codes = name.strip_prefix('u')?;
     codes
         .split('_')
-        .map(|code| char::from_u32(u32::from_str_radix(code, 16).ok().filter(|_| code.len() >= 4)?))
+        .map(|code| {
+            char::from_u32(
+                u32::from_str_radix(code, 16)
+                    .ok()
+                    .filter(|_| code.len() >= 4)?,
+            )
+        })
         .collect()
 }
 

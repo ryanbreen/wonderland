@@ -77,7 +77,10 @@ const TAGS: &[(&str, &[&str])] = &[
     ("ISO-8859-15", &["iso-latin-9", "latin-0", "latin-9"]),
     ("KOI8-R", &["cp878", "cyrillic-koi8", "koi8"]),
     ("US-ASCII", &["csascii"]),
-    ("UTF-8", &["mule-utf-8", "iso-10646/utf8", "iso-10646/utf-8"]),
+    (
+        "UTF-8",
+        &["mule-utf-8", "iso-10646/utf8", "iso-10646/utf-8"],
+    ),
     (
         "UTF-16",
         &[
@@ -90,17 +93,28 @@ const TAGS: &[(&str, &[&str])] = &[
             "utf-16le-with-signature",
         ],
     ),
-    ("UTF-16BE", &["mule-utf-16be", "mule-utf-16-be", "utf-16-be"]),
-    ("UTF-16LE", &["mule-utf-16le", "mule-utf-16-le", "utf-16-le"]),
+    (
+        "UTF-16BE",
+        &["mule-utf-16be", "mule-utf-16-be", "utf-16-be"],
+    ),
+    (
+        "UTF-16LE",
+        &["mule-utf-16le", "mule-utf-16-le", "utf-16-le"],
+    ),
 ];
 
 /// The set that a tag names, and its usual name.
 fn named(tag: &str) -> (String, Option<Charset>) {
     let lower = tag.to_ascii_lowercase();
-    let plain = ["-unix", "-dos", "-mac"].iter().find_map(|end| lower.strip_suffix(end));
+    let plain = ["-unix", "-dos", "-mac"]
+        .iter()
+        .find_map(|end| lower.strip_suffix(end));
     let plain = plain.unwrap_or(&lower);
     let known = TAGS.iter().find(|(_, tags)| tags.contains(&plain));
-    let name = known.map_or_else(|| tag[..plain.len()].to_owned(), |(name, _)| (*name).to_owned());
+    let name = known.map_or_else(
+        || tag[..plain.len()].to_owned(),
+        |(name, _)| (*name).to_owned(),
+    );
     let set = Charset::parse(&name);
     (name, set)
 }
@@ -152,7 +166,11 @@ fn detect(text: &[u8], fallback: Option<&str>) -> (String, &'static str) {
     }
     // Between the two halves of Latin-1, Windows has letters and quotes.
     let windows = text.iter().any(|b| matches!(b, 0x80..=0x9f));
-    let name = if windows { "windows-1252" } else { "ISO-8859-1" };
+    let name = if windows {
+        "windows-1252"
+    } else {
+        "ISO-8859-1"
+    };
     (name.into(), "its bytes, which are not valid UTF-8")
 }
 
@@ -188,7 +206,10 @@ fn convert(text: &[u8], encoding: &str) -> Result<Vec<u8>, String> {
             Err(Error::Invalid(width)) => {
                 // One sign stands for a whole sequence of UTF-8 that is not valid.
                 let rest = text.get(at + 1..).unwrap_or_default().iter();
-                let more = rest.take(3).take_while(|b| matches!(b, 0x80..=0xbf)).count();
+                let more = rest
+                    .take(3)
+                    .take_while(|b| matches!(b, 0x80..=0xbf))
+                    .count();
                 if set.name() == "UTF-8" {
                     (Some(char::REPLACEMENT_CHARACTER), 1 + more)
                 } else {

@@ -91,7 +91,8 @@ impl Soelim<'_> {
         self.out.extend_from_slice(before.as_bytes());
         self.out.extend_from_slice(name);
         if !between.is_empty() {
-            self.out.extend_from_slice(format!(", {between} {line}").as_bytes());
+            self.out
+                .extend_from_slice(format!(", {between} {line}").as_bytes());
         }
         self.out.push(b'\n');
     }
@@ -152,7 +153,11 @@ impl Soelim<'_> {
                 }
             }
             if self.out.len() + line.len() > MOST {
-                self.error(&name, number, "the files that .so names make too long a text");
+                self.error(
+                    &name,
+                    number,
+                    "the files that .so names make too long a text",
+                );
                 self.stopped = true;
                 return;
             }

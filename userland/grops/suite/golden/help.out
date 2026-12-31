@@ -1,0 +1,21 @@
+usage: grops [-glm] [-b FLAGS] [-c COPIES] [-I FOLDER] [-p PAPER] [-P PROLOGUE] [-w THICKNESS]
+             [FILE...]
+usage: grops {-v | --version}
+usage: grops --help
+
+Turn the output of troff -T ps in each FILE, or standard input, into PostScript.
+
+  -b FLAGS            work around old readers: add up 1 (no comments about the document's
+                      setup), 2 and 4 (leave comments out of included files), 8 (say that
+                      the file has version 2.0 of the conventions), and 16 (name no size
+                      of paper)
+  -c COPIES           print this many copies of each page
+  -g                  let the printer say how long its paper is
+  -I FOLDER           look for included files in FOLDER before the current one
+  -l                  turn the pages on their sides
+  -m                  feed the paper by hand
+  -p PAPER            the paper, such as letter, a4, or a height and a width: 11i,8.5i
+  -P PROLOGUE         use the procedures in this file and not our own
+  -w THICKNESS        draw lines this many thousandths of an em thick, for 40
+  -v, --version       show the version and exit
+      --help          show this help and exit

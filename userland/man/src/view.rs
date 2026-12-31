@@ -173,6 +173,11 @@ pub fn format(
     how: &Format,
 ) -> Result<Vec<u8>, Trouble> {
     let device = how.encoding.device;
+    let asked = how.filters.clone().unwrap_or_else(|| requested(source));
+    let mut letters: String = asked.chars().filter(|c| matches!(c, 'e' | 'p')).collect();
+    if !device.is_terminal() || letters.contains('e') {
+        letters.push('t');
+    }
     let mut settings = Settings {
         device,
         macros: macros::of(device),
@@ -185,8 +190,8 @@ pub fn format(
         },
         man: true,
         mandoc: true,
-        // The rest have them from tbl.
-        tables: device.is_terminal(),
+        // Those of the other devices, and those with equations, are from tbl.
+        tables: device.is_terminal() && !letters.contains('e'),
         warnings: how.warnings.clone().unwrap_or_default(),
         ..Settings::default()
     };
@@ -214,11 +219,6 @@ pub fn format(
     // The formatter has the page from man, and its messages say so.
     let name = "<standard input>";
     let mut text = encoding::detect(source, assumed);
-    let asked = how.filters.clone().unwrap_or_else(|| requested(source));
-    let mut letters: String = asked.chars().filter(|c| matches!(c, 'e' | 'p')).collect();
-    if !device.is_terminal() {
-        letters.push('t');
-    }
     if !letters.is_empty() {
         text = filters::apply(&letters, device, name, &text, &mut problems);
     }

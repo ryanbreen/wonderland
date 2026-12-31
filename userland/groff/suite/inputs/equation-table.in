@@ -1,0 +1,9 @@
+.EQ
+delim $$
+.EN
+.TS
+box delim($$);
+l l.
+$x sup 2$	b
+c	$y$
+.TE

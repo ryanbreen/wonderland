@@ -1,0 +1,10 @@
+.TH LAMP 1 "2026-01-02" "lamp 1.2" "User Commands"
+.SH NAME
+lamp \- turn a light on
+.SH SYNOPSIS
+.B lamp
+[\fB\-b\fR \fILEVEL\fR] \fIROOM\fR...
+.SH OPTIONS
+.TP
+.BI \-b " LEVEL"
+How bright it is, from 1 to 9.

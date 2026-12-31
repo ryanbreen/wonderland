@@ -231,7 +231,9 @@ impl Troff<'_> {
 
     /// The size of the text and the distance of its lines, on a typesetter.
     fn body_type(&mut self) {
-        let Some((size, vee)) = self.man.as_ref().map(|man| (man.size, man.vee)) else { return };
+        let Some((size, vee)) = self.man.as_ref().map(|man| (man.size, man.vee)) else {
+            return;
+        };
         if !self.dev.tty {
             self.set_size(size);
             self.env.spacing = vee;
@@ -240,7 +242,10 @@ impl Troff<'_> {
 
     /// The font that a string names, for headings or for the names of pages.
     fn named_font(&self, name: &str, usual: &str) -> String {
-        let font = self.object(name).map(|v| plain(&v)).filter(|v| !v.is_empty());
+        let font = self
+            .object(name)
+            .map(|v| plain(&v))
+            .filter(|v| !v.is_empty());
         font.unwrap_or_else(|| usual.into())
     }
 
@@ -501,7 +506,11 @@ impl Troff<'_> {
                 self.env.indent = self.man_state().margin;
             }
             "PD" => {
-                let usual = if self.dev.tty { VERTICAL } else { self.man_state().vee * 2 / 5 };
+                let usual = if self.dev.tty {
+                    VERTICAL
+                } else {
+                    self.man_state().vee * 2 / 5
+                };
                 let space = match args.first() {
                     Some(arg) => self.measure(&source(arg), 'v').unwrap_or(usual),
                     None => usual,
@@ -730,13 +739,21 @@ impl Troff<'_> {
                 let inch = self.dev.inch;
                 self.space(if self.dev.tty { 3 * VERTICAL } else { inch / 2 });
                 self.print_header();
-                let more = if self.dev.tty { 2 * VERTICAL } else { inch - self.top.position };
+                let more = if self.dev.tty {
+                    2 * VERTICAL
+                } else {
+                    inch - self.top.position
+                };
                 self.space(more.max(0));
                 self.top.no_space = true;
             }
             "an-foot" => {
                 let place = self.top.length - self.man_state().footer - self.top.position;
-                self.space(if self.dev.tty { 3 * VERTICAL } else { place.max(0) });
+                self.space(if self.dev.tty {
+                    3 * VERTICAL
+                } else {
+                    place.max(0)
+                });
                 self.print_footer(true);
                 let numbered = self.number_of("C") != 0;
                 let first = self.number_of("P");

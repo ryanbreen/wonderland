@@ -1,11 +1,6 @@
 //! Characters that a typesetter's fonts lack, drawn from what they have. The
 //! shapes are those of the reference's output.
-use super::{
-    faces::scaled,
-    input::text,
-    look::Mount,
-    Node, Troff,
-};
+use super::{faces::scaled, input::text, look::Mount, Node, Troff};
 use crate::glyphs::GLYPHS;
 use std::{collections::HashMap, sync::OnceLock};
 
@@ -27,10 +22,22 @@ const DEFINED: &[(&str, &str)] = &[
     ("Fl", r"f\[fl]"),
     ("IJ", "IJ"),
     ("ij", "ij"),
-    ("18", r"\v'-.28m'\s[\n[.ps]u*6u/10u]1\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0"),
-    ("38", r"\v'-.28m'\s[\n[.ps]u*6u/10u]3\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0"),
-    ("58", r"\v'-.28m'\s[\n[.ps]u*6u/10u]5\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0"),
-    ("78", r"\v'-.28m'\s[\n[.ps]u*6u/10u]7\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0"),
+    (
+        "18",
+        r"\v'-.28m'\s[\n[.ps]u*6u/10u]1\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0",
+    ),
+    (
+        "38",
+        r"\v'-.28m'\s[\n[.ps]u*6u/10u]3\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0",
+    ),
+    (
+        "58",
+        r"\v'-.28m'\s[\n[.ps]u*6u/10u]5\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0",
+    ),
+    (
+        "78",
+        r"\v'-.28m'\s[\n[.ps]u*6u/10u]7\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0",
+    ),
     ("<<", r"<\h'-.2m'<"),
     (">>", r">\h'-.2m'>"),
     ("ne", r"\Z'\h'.13m'\v'.07m'\fR/\fP'\[==]"),
@@ -47,10 +54,7 @@ const DEFINED: &[(&str, &str)] = &[
     ("u2025", r".\|."),
     ("u203D", r"\o'?!'"),
     ("eu", r"\f[EURO]\N'0'\fP"),
-    (
-        "radicalex",
-        r"\h'-\w'\[sr]'u'\[radicalex]\h'\w'\[sr]'u'",
-    ),
+    ("radicalex", r"\h'-\w'\[sr]'u'\[radicalex]\h'\w'\[sr]'u'"),
     ("sqrtex", r"\[radicalex]"),
 ];
 
@@ -144,7 +148,8 @@ impl Troff<'_> {
                 Some(defined.map_or(format!("u{:04X}", first as u32), |row| row.0.to_owned()))
             }
             Some(_) => {
-                let codes: Vec<String> = text.chars().map(|c| format!("{:04X}", c as u32)).collect();
+                let codes: Vec<String> =
+                    text.chars().map(|c| format!("{:04X}", c as u32)).collect();
                 Some(format!("u{}", codes.join("_")))
             }
         }
@@ -170,7 +175,11 @@ impl Troff<'_> {
             }
             let slanted = super::faces::find("SS").map(super::faces::face);
             let id = super::faces::glyph_named(name);
-            if slanted.zip(id).and_then(|(face, id)| face.metric(id)).is_some() {
+            if slanted
+                .zip(id)
+                .and_then(|(face, id)| face.metric(id))
+                .is_some()
+            {
                 let slant = std::mem::replace(&mut self.env.slant, 16);
                 let node = self.symbol(name);
                 self.env.slant = slant;
@@ -192,8 +201,8 @@ impl Troff<'_> {
         }
         if let Some(c @ '\u{2160}'..='\u{217f}') = number(name) {
             const NUMERALS: [&str; 16] = [
-                "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "L", "C", "D",
-                "M",
+                "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "L", "C",
+                "D", "M",
             ];
             let at = c as usize - 0x2160;
             let mut letters = NUMERALS[at % 16].to_owned();

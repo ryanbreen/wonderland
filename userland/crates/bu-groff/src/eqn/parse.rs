@@ -123,12 +123,64 @@ struct Source {
 
 /// The words that mean something, except for the names of macros.
 const KEYWORDS: &[&str] = &[
-    "above", "accent", "back", "bar", "big", "bold", "ccol", "chartype", "col", "copy", "cpile",
-    "define", "delim", "down", "fat", "font", "from", "fwd", "gbfont", "gfont", "grfont", "gsize",
-    "ifdef", "include", "italic", "lcol", "left", "lineup", "lpile", "mark", "matrix", "ndefine",
-    "nosplit", "opprime", "over", "pile", "rcol", "right", "roman", "rpile", "sdefine", "set",
-    "size", "smallover", "space", "special", "split", "sqrt", "sub", "sup", "tdefine", "to",
-    "type", "uaccent", "undef", "under", "up", "vcenter",
+    "above",
+    "accent",
+    "back",
+    "bar",
+    "big",
+    "bold",
+    "ccol",
+    "chartype",
+    "col",
+    "copy",
+    "cpile",
+    "define",
+    "delim",
+    "down",
+    "fat",
+    "font",
+    "from",
+    "fwd",
+    "gbfont",
+    "gfont",
+    "grfont",
+    "gsize",
+    "ifdef",
+    "include",
+    "italic",
+    "lcol",
+    "left",
+    "lineup",
+    "lpile",
+    "mark",
+    "matrix",
+    "ndefine",
+    "nosplit",
+    "opprime",
+    "over",
+    "pile",
+    "rcol",
+    "right",
+    "roman",
+    "rpile",
+    "sdefine",
+    "set",
+    "size",
+    "smallover",
+    "space",
+    "special",
+    "split",
+    "sqrt",
+    "sub",
+    "sup",
+    "tdefine",
+    "to",
+    "type",
+    "uaccent",
+    "undef",
+    "under",
+    "up",
+    "vcenter",
 ];
 
 /// Bounds for input that would never end.
@@ -814,7 +866,8 @@ impl<'a> Parser<'a> {
             };
             let kind = self.state.kinds.get(name).copied().unwrap_or_default();
             let letter = self.state.letters.get(name).copied();
-            let letter = letter.unwrap_or(name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic());
+            let letter =
+                letter.unwrap_or(name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic());
             list.push(Tree::Glyph(name.into(), kind, letter));
         }
         match list.pop() {

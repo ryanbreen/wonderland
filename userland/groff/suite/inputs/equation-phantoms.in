@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+vphantom x hphantom {abc} y phantom z w vcenter u
+.EN
+holds.

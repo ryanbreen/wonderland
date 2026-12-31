@@ -698,14 +698,20 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
         .filter(|list| !list.is_empty());
     if let Some(list) = &filters {
         if let Some(program) = view::missing(list) {
-            return Err(diag.error(format!("can't execute {program}: No such file or directory"), CHILD));
+            return Err(diag.error(
+                format!("can't execute {program}: No such file or directory"),
+                CHILD,
+            ));
         }
         if let Some(other) = list.chars().find(|c| !"ept".contains(*c)) {
             bu_sys::eprintln!("{NAME}: ignoring unknown preprocessor '{other}'");
         }
     }
     // Of the options that name a device, the last one does. Its output is as it is.
-    let last = parsed.options.iter().rfind(|o| matches!(o.name, "troff-device" | "html" | "gxditview"));
+    let last = parsed
+        .options
+        .iter()
+        .rfind(|o| matches!(o.name, "troff-device" | "html" | "gxditview"));
     let device = match last {
         Some(option) if option.name == "html" => Some("html".into()),
         Some(option) if option.name == "troff-device" => {
@@ -722,7 +728,13 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
     let raw = match &device {
         Some(name) => match Device::named(name) {
             // A character set is one of a terminal.
-            Some(device) if !device.is_terminal() && parsed.has("encoding") && matches!(place, Place::Output) => None,
+            Some(device)
+                if !device.is_terminal()
+                    && parsed.has("encoding")
+                    && matches!(place, Place::Output) =>
+            {
+                None
+            }
             Some(device) => Some(device),
             None => return Err(diag.error(format!("-T: device '{name}' is not available"), CHILD)),
         },

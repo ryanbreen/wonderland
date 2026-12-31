@@ -1,0 +1,36 @@
+.sp 2
+The rule
+.EQ
+{a over b} over {c over d} + {1 over x} sup 2
+.EN
+holds.
+.sp 2
+The rule
+.EQ
+sqrt x + sqrt {a + b} = sqrt {a over b}
+.EN
+holds.
+.sp 2
+The rule
+.EQ
+sum from {i = 0} to n x sub i = prod from 1 to n y
+.EN
+holds.
+.sp 2
+The rule
+.EQ
+left ( a over b right ) + left [ x right ] - left { y right nothing
+.EN
+holds.
+.sp 2
+The rule
+.EQ
+left [ matrix { ccol { 1 above 0 } ccol { 0 above 1 } } right ]
+.EN
+holds.
+.sp 2
+The rule
+.EQ
+x hat + y bar = z dot + w dotdot + v vec + u tilde + t under + s dyad
+.EN
+holds.

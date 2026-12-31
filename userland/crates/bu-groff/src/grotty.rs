@@ -123,13 +123,16 @@ impl Driver for Grotty {
     }
 
     fn end_page(&mut self, length: i64) {
-        self.sheet.render(length, self.device, self.terminal, false, &mut self.out);
+        self.sheet
+            .render(length, self.device, self.terminal, false, &mut self.out);
     }
 
     fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64 {
         match bu_roff::printed(self.device, name) {
             Some(text) => self.put(state, fonts, &text),
-            None => self.errors.push(format!("error: the device has no '{name}'")),
+            None => self
+                .errors
+                .push(format!("error: the device has no '{name}'")),
         }
         // Every character is as wide.
         self.inch / 10
@@ -153,7 +156,8 @@ impl Driver for Grotty {
         let done = match figure {
             Figure::Line([across, down]) => {
                 if *across != 0 && *down != 0 {
-                    self.errors.push("warning: cannot draw diagonal line".into());
+                    self.errors
+                        .push("warning: cannot draw diagonal line".into());
                 }
                 self.sheet.line(at, (at.0 + across, at.1 + down), look)
             }
@@ -175,7 +179,8 @@ impl Driver for Grotty {
     }
 
     fn thickness(&mut self) {
-        self.errors.push("warning: ignoring unsupported drawing command 't'".into());
+        self.errors
+            .push("warning: ignoring unsupported drawing command 't'".into());
     }
 
     fn ink(&mut self, state: &State) {
@@ -196,7 +201,8 @@ impl Driver for Grotty {
             }
             _ => {
                 let word = command.split(' ').next().unwrap_or("");
-                self.errors.push(format!("warning: unrecognized X command '{word}' ignored"));
+                self.errors
+                    .push(format!("warning: unrecognized X command '{word}' ignored"));
             }
         }
     }
@@ -220,7 +226,13 @@ pub fn convert(terminal: Terminal, inputs: &[Input]) -> Result<Converted, String
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
-        convert(plan(&parsed.options), inputs)
-    })
+    output::main(
+        NAME,
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, inputs| convert(plan(&parsed.options), inputs),
+    )
 }

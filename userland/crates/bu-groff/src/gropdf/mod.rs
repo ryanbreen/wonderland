@@ -13,7 +13,7 @@ use crate::{
     source,
 };
 use bu_opt::{Arg::*, Spec};
-use bu_roff::{fonts, paper};
+use bu_roff::{clock::Clock, fonts, paper};
 use file::Objects;
 use mark::{Entries, Value};
 use std::{
@@ -22,7 +22,6 @@ use std::{
     fmt::Write as _,
     path::PathBuf,
     process::ExitCode,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const NAME: &str = "gropdf";
@@ -223,7 +222,11 @@ fn paint(color: Color, lines: bool) -> String {
         Color::Cmyk(parts) => (parts.to_vec(), "k"),
     };
     let mut words: Vec<String> = parts.into_iter().map(part).collect();
-    words.push(if lines { name.to_uppercase() } else { name.into() });
+    words.push(if lines {
+        name.to_uppercase()
+    } else {
+        name.into()
+    });
     words.join(" ")
 }
 
@@ -365,7 +368,10 @@ impl Gropdf {
             0 => 1.0,
             height => height as f64 / self.face.size.max(1) as f64,
         };
-        let special = self.used.get(self.face.font).is_some_and(|name| name == "SS");
+        let special = self
+            .used
+            .get(self.face.font)
+            .is_some_and(|name| name == "SS");
         let lean = (self.face.slant as f64).to_radians().tan() * height
             + if special { 0.277 * height } else { 0.0 };
         let wide = self.narrow() * if self.face.reversed { -1.0 } else { 1.0 };
@@ -398,7 +404,11 @@ impl Gropdf {
         if !std::mem::replace(&mut self.in_text, true) {
             self.command("BT");
         }
-        self.command(&format!("/F{} {} Tf", face.font, decimal(face.size as f64 / 1000.0)));
+        self.command(&format!(
+            "/F{} {} Tf",
+            face.font,
+            decimal(face.size as f64 / 1000.0)
+        ));
         self.face = face;
     }
 
@@ -612,7 +622,8 @@ impl Gropdf {
                 format!("[{}]", list.join(" "))
             }
             _ => {
-                self.errors.push("error: a note has no place on the page".into());
+                self.errors
+                    .push("error: a note has no place on the page".into());
                 return;
             }
         };
@@ -661,7 +672,8 @@ impl Gropdf {
             }
             "ANN" => self.annotate(&entries, None),
             "DEST" => {
-                let Some(Value::Name(name) | Value::Text(name)) = mark::get(&entries, "Dest") else {
+                let Some(Value::Name(name) | Value::Text(name)) = mark::get(&entries, "Dest")
+                else {
                     return Err("a place has no name".into());
                 };
                 let place = self.view(mark::get(&entries, "View"), self.page.object);
@@ -785,7 +797,9 @@ impl Gropdf {
 
     fn transition(&self, kind: usize) -> String {
         let [mode, duration, dimension, motion, direction, scale, opaque] = &self.transitions[kind];
-        if self.transitions[kind].iter().all(|word| word.chars().all(char::is_alphanumeric))
+        if self.transitions[kind]
+            .iter()
+            .all(|word| word.chars().all(char::is_alphanumeric))
             && mode == "R"
             && duration == "1"
         {
@@ -798,7 +812,10 @@ impl Gropdf {
         if matches!(mode.as_str(), "Split" | "Box" | "Fly") {
             out += &format!("/M/{motion}");
         }
-        if matches!(mode.as_str(), "Wipe" | "Glitter" | "Fly" | "Cover" | "Uncover" | "Push") {
+        if matches!(
+            mode.as_str(),
+            "Wipe" | "Glitter" | "Fly" | "Cover" | "Uncover" | "Push"
+        ) {
             let name = if direction == "None" { "/" } else { " " };
             out += &format!("/Di{name}{direction}");
         }
@@ -886,9 +903,14 @@ impl Gropdf {
         }
         let page = kind.contains("page");
         let mut corners = [0.0; 4];
-        let given = corners.iter_mut().zip(&list).map(|(to, n)| *to = *n).count();
+        let given = corners
+            .iter_mut()
+            .zip(&list)
+            .map(|(to, n)| *to = *n)
+            .count();
         if given < 4 && !page {
-            self.errors.push("error: 'pdf: background' needs four places".into());
+            self.errors
+                .push("error: 'pdf: background' needs four places".into());
             return;
         }
         corners[3] = bottom(corners[3]);
@@ -1007,7 +1029,9 @@ impl Gropdf {
             "transition" => self.change(rest),
             "background" => self.background(state, rest),
             "pdfpic" => self.draw_picture(state, rest),
-            name => self.errors.push(format!("error: X command 'pdf: {name}' not recognized")),
+            name => self
+                .errors
+                .push(format!("error: X command 'pdf: {name}' not recognized")),
         }
     }
 
@@ -1078,7 +1102,11 @@ impl Gropdf {
         // How many show below each one when it is open.
         let mut shown = vec![0_i64; count + 1];
         for at in (1..=count).rev() {
-            let own = if self.marks[at - 1].open { shown[at] } else { 0 };
+            let own = if self.marks[at - 1].open {
+                shown[at]
+            } else {
+                0
+            };
             shown[parents[at]] += 1 + own;
         }
         let first = self.objects.reserve();
@@ -1133,7 +1161,9 @@ impl Gropdf {
             let base = long.replace("Helvetica-Narrow", "Helvetica");
             let base = base.trim_end_matches("-Roman");
             let base = if base == "Times" { "Times-Roman" } else { base };
-            let base = if special || base.starts_with("Helvetica") || base.starts_with("Courier")
+            let base = if special
+                || base.starts_with("Helvetica")
+                || base.starts_with("Courier")
                 || base.starts_with("Times")
             {
                 base
@@ -1152,7 +1182,8 @@ impl Gropdf {
                         let _ = write!(list, "/{}", names::text(name));
                         last = Some(*code);
                     }
-                    self.objects.add(format!("<</Type/Encoding/Differences[{list}]>>"))
+                    self.objects
+                        .add(format!("<</Type/Encoding/Differences[{list}]>>"))
                 });
                 body += &format!("/Encoding {encoding} 0 R");
                 if let Characters::Ours | Characters::Given(_) = self.plan.characters {
@@ -1180,12 +1211,19 @@ impl Gropdf {
                 let _ = write!(body, "{}{end}", (*wide as f64 / narrow).round());
             }
             body.push(']');
-            if base == long && !special && !base.starts_with("Times") && !base.starts_with("Cour")
+            if base == long
+                && !special
+                && !base.starts_with("Times")
+                && !base.starts_with("Cour")
                 && !base.starts_with("Helv")
             {
                 // A reader finds a font like it by these.
-                let (bold, lean) = (name.ends_with('B') || name.ends_with("BI"), name.ends_with('I'));
-                let flags = 32 | if name.starts_with('A') { 0 } else { 2 } | if lean { 64 } else { 0 };
+                let (bold, lean) = (
+                    name.ends_with('B') || name.ends_with("BI"),
+                    name.ends_with('I'),
+                );
+                let flags =
+                    32 | if name.starts_with('A') { 0 } else { 2 } | if lean { 64 } else { 0 };
                 let descriptor = self.objects.add(format!(
                     "<</Type/FontDescriptor/FontName/{base}/Flags {flags}/FontBBox[-170 -260 1100 950]\
                      /ItalicAngle {}/Ascent 720/Descent -240/CapHeight 700/StemV {}>>",
@@ -1233,7 +1271,8 @@ impl Gropdf {
             let _ = write!(kids, "{} 0 R\n", page.object);
         }
         let count = pages.len();
-        self.objects.set(tree, format!("<</Type/Pages/Count {count}/Kids[{kids}]>>"));
+        self.objects
+            .set(tree, format!("<</Type/Pages/Count {count}/Kids[{kids}]>>"));
         let mut root = format!("<</Type/Catalog/Pages {tree} 0 R{}", self.catalog);
         if let Some(outline) = outline {
             root += &format!("/Outlines {outline} 0 R");
@@ -1247,8 +1286,15 @@ impl Gropdf {
             root += &format!("/Dests {places} 0 R");
         }
         let root = self.objects.add(root + ">>");
-        let mut info = String::from("<</Creator(groff \\(Wonderland\\))/Producer(gropdf \\(Wonderland\\))");
-        info += &format!("/CreationDate(D:{}Z)", now("%Y%m%d%H%M%S")?);
+        let mut info =
+            String::from("<</Creator(groff \\(Wonderland\\))/Producer(gropdf \\(Wonderland\\))");
+        info += &format!(
+            "/CreationDate(D:{}Z)",
+            Clock::read()
+                .map_err(|why| format!(" fatal error: {why}"))?
+                .universal()
+                .format("%Y%m%d%H%M%S")
+        );
         for (key, value) in &self.info {
             info += &format!("/{key} {}", value.written());
         }
@@ -1259,21 +1305,6 @@ impl Gropdf {
         }
         Ok((out, self.errors))
     }
-}
-
-/// The present, or the moment that the build of a package gives.
-pub(crate) fn now(format: &str) -> Result<String, String> {
-    let seconds = match env::var("SOURCE_DATE_EPOCH") {
-        Ok(text) => text
-            .parse()
-            .map_err(|_| format!(" fatal error: SOURCE_DATE_EPOCH is no time: '{text}'"))?,
-        Err(_) => SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |time| time.as_secs() as i64),
-    };
-    bu_time::Timestamp::new(seconds, 0)
-        .and_then(|time| bu_time::Zone::utc().format(time, format))
-        .map_err(|_| " fatal error: the time is out of range".to_owned())
 }
 
 /// The CMap that says which characters a font's codes stand for.
@@ -1292,7 +1323,12 @@ fn cmap(codes: &[(u32, &str)]) -> String {
          1 begincodespacerange\n<00><FF>\nendcodespacerange\n",
     );
     for part in lines.chunks(100) {
-        let _ = writeln!(out, "{} beginbfchar\n{}endbfchar", part.len(), part.concat());
+        let _ = writeln!(
+            out,
+            "{} beginbfchar\n{}endbfchar",
+            part.len(),
+            part.concat()
+        );
     }
     out + "endcmap\nCMapName currentdict/CMap defineresource pop\nend\nend\n"
 }
@@ -1387,7 +1423,11 @@ impl Driver for Gropdf {
         let middle = |x: f64, y: f64| [(h + x) / self.unit, self.high() - (v + y) / self.unit];
         let words = match figure {
             Figure::Line([a, b]) => {
-                format!("{} m {} l S", self.at(h, v), self.at(h + *a as f64, v + *b as f64))
+                format!(
+                    "{} m {} l S",
+                    self.at(h, v),
+                    self.at(h + *a as f64, v + *b as f64)
+                )
             }
             Figure::Ellipse([wide, high], _) => {
                 let high = if *high == 0 { *wide } else { *high };
@@ -1495,7 +1535,13 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
-        convert(plan(&parsed.options)?, inputs)
-    })
+    output::main(
+        NAME,
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, inputs| convert(plan(&parsed.options)?, inputs),
+    )
 }

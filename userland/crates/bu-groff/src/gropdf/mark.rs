@@ -83,7 +83,12 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
                 chars.next();
                 let digits: Vec<_> = digits.chars().filter_map(|c| c.to_digit(16)).collect();
                 let byte = |pair: &[u32]| pair[0] * 16 + pair.get(1).copied().unwrap_or(0);
-                Token::Text(digits.chunks(2).filter_map(|p| char::from_u32(byte(p))).collect())
+                Token::Text(
+                    digits
+                        .chunks(2)
+                        .filter_map(|p| char::from_u32(byte(p)))
+                        .collect(),
+                )
             }
             '/' => Token::Name(word(&mut chars)),
             '(' => Token::Text(string(&mut chars)?),
@@ -212,7 +217,9 @@ fn pairs(rest: &mut Peekable<std::vec::IntoIter<Token>>) -> Result<Entries, Stri
     while let Some(Token::Name(key)) = rest.next_if(|t| matches!(t, Token::Name(_))) {
         // The last name says what the list is for.
         if matches!(rest.peek(), None | Some(Token::Word(_)))
-            && rest.peek().is_none_or(|t| *t == Token::Word("pdfmark".into()))
+            && rest
+                .peek()
+                .is_none_or(|t| *t == Token::Word("pdfmark".into()))
         {
             entries.push((key, Value::Other(String::new())));
             break;

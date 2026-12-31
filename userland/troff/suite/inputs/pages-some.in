@@ -1,0 +1,9 @@
+.pl 3i
+.de FT
+'bp
+..
+.wh -1i FT
+.nf
+.nr i 0 1
+.while \n+i<20 line \ni
+.tl 'left'center'right %'

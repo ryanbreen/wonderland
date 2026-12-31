@@ -83,9 +83,8 @@ pub fn window(data: &[u8], title: &OsStr) -> io::Result<()> {
     icon.push(title);
     let mut cmd = Command::new("gxditview");
     cmd.arg("-title").arg(title).arg("-xrm").arg(icon).arg("-");
-    bu_page::feed(cmd, false, |out| out.write_all(data)).map_err(|e| {
-        io::Error::other(format!("cannot run gxditview: {}", bu_diag::file_error(&e)))
-    })
+    bu_page::feed(cmd, false, |out| out.write_all(data))
+        .map_err(|e| io::Error::other(format!("cannot run gxditview: {}", bu_diag::file_error(&e))))
 }
 
 #[cfg(test)]

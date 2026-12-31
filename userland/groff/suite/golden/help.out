@@ -1,0 +1,42 @@
+usage: groff [-abcCeEgGijklNpRsStUVXzZ] [-d STRING=TEXT] [-D ENCODING] [-f FAMILY] [-F FOLDER]
+             [-I FOLDER] [-K ENCODING] [-L ARGUMENT] [-m PACKAGE] [-M FOLDER] [-n PAGE]
+             [-o PAGES] [-P ARGUMENT] [-r REGISTER=NUMBER] [-T DEVICE] [-w KIND] [-W KIND]
+             [FILE...]
+usage: groff {-v | --version}
+usage: groff {-h | --help}
+
+Format each FILE, or standard input, for a printer, a terminal, or a browser.
+
+  -a                  write a plain text approximation of the pages
+  -c                  use no colors
+  -d STRING=TEXT      define a string, whose name may have one letter without =
+  -D ENCODING         read a file that does not say what it is in this encoding; as -k
+  -e                  set equations first, which .EQ and .EN enclose (eqn)
+  -E                  give no messages of the formatter's own
+  -f FAMILY           set text in this family of fonts, such as H
+  -i                  read standard input after the files
+  -I FOLDER           look for files in FOLDER before the current one
+  -k                  read UTF-8, or the encoding that a file declares (preconv)
+  -K ENCODING         read files in this encoding; as -k
+  -l                  send the output to the printer
+  -L ARGUMENT         give this argument to lpr with -l
+  -m PACKAGE          load a package of macros, such as man or mdoc
+  -M FOLDER           look for packages in FOLDER
+  -n PAGE             number the first page PAGE
+  -N                  allow no new line inside the delimiters of an equation
+  -o PAGES            print only these pages, such as 1,4-6
+  -p                  draw pictures first, which .PS and .PE enclose (pic)
+  -P ARGUMENT         give this argument to the driver of the device
+  -r REGISTER=NUMBER  set a register, whose name may have one letter without =
+  -R                  look references up first (refer)
+  -s                  read the files that .so names first (soelim)
+  -S                  run no commands and write no files, as is usual
+  -t                  lay out tables first, which .TS and .TE enclose (tbl)
+  -T DEVICE           format for ps, pdf, html, utf8, latin1, or ascii
+  -U                  allow a document to run commands and write files
+  -V                  show the commands that do the same, and run nothing
+  -w KIND, -W KIND    give warnings of this kind, or none; w is every kind
+  -z                  report errors and print nothing
+  -Z                  write what the driver would read
+  -v, --version       show the version and exit
+  -h, --help          show this help and exit

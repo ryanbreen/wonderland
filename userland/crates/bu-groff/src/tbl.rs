@@ -148,7 +148,10 @@ impl Tables {
             let mut entries: Vec<Option<Entry>> = Vec::with_capacity(self.count);
             let mut last = None;
             for column in 0..self.count {
-                let left = || Key { kind: 'l', ..Key::default() };
+                let left = || Key {
+                    kind: 'l',
+                    ..Key::default()
+                };
                 let key = format.keys.get(column).cloned().unwrap_or_else(left);
                 if let (true, Some(last)) = (key.kind == 's', last) {
                     // Its data, if any, have no place.
@@ -178,7 +181,8 @@ impl Tables {
                             Content::Above
                         }
                         _ if first => {
-                            problems.push((line, "first row cannot contain a vertical span".into()));
+                            problems
+                                .push((line, "first row cannot contain a vertical span".into()));
                             Content::Empty
                         }
                         _ => {
@@ -189,7 +193,12 @@ impl Tables {
                     content => content,
                 };
                 last = Some(column);
-                entries.push(Some(Entry { content, span: 1, key, top }));
+                entries.push(Some(Entry {
+                    content,
+                    span: 1,
+                    key,
+                    top,
+                }));
             }
             let excess = cells.filter(|c| !matches!(c, Cell::Source(text) if text.is_empty()));
             for cell in excess {
@@ -220,7 +229,11 @@ impl Tables {
     }
 
     fn content(&self, text: &str) -> Content {
-        let text = if self.options.no_spaces { text.trim_matches(' ') } else { text };
+        let text = if self.options.no_spaces {
+            text.trim_matches(' ')
+        } else {
+            text
+        };
         match text {
             "" => Content::Empty,
             "_" | "=" => Content::Rule(text == "="),
@@ -272,7 +285,9 @@ impl Tables {
                 continue;
             }
             let split = match (&entry.content, entry.key.kind) {
-                (Content::Text(text), 'n') => units(text, &self.options).map(|at| text.split_at(at)),
+                (Content::Text(text), 'n') => {
+                    units(text, &self.options).map(|at| text.split_at(at))
+                }
                 _ => None,
             };
             if let Some((whole, part)) = split {
@@ -322,7 +337,8 @@ impl Tables {
             }
         }
         let expands: Vec<bool> = (0..count).map(|c| self.keys(c).any(|k| k.expand)).collect();
-        let grows = |column: usize, entry: &Entry| expands[column..column + entry.span].contains(&true);
+        let grows =
+            |column: usize, entry: &Entry| expands[column..column + entry.span].contains(&true);
         self.blocks(&pieces, |column, entry| !grows(column, entry));
         self.equalize();
         self.expand(&expands, line, name);
@@ -333,7 +349,13 @@ impl Tables {
         for (row, piece) in pieces.iter().enumerate() {
             if let Piece::Row(cells) = piece {
                 for (column, entry) in cells.entries.iter().enumerate() {
-                    if matches!(entry, Some(Entry { content: Content::Block(..), .. })) {
+                    if matches!(
+                        entry,
+                        Some(Entry {
+                            content: Content::Block(..),
+                            ..
+                        })
+                    ) {
                         self.line(&format!(".rm tbl*d{row},{column}"));
                     }
                 }
@@ -362,14 +384,19 @@ impl Tables {
             let least: Vec<String> = self.keys(column).filter_map(|k| k.least.clone()).collect();
             for expression in least {
                 // An expression without a unit is in ens.
-                self.line(&format!(".nr tbl*w{column} \\n[tbl*w{column}]>?(n;{expression})"));
+                self.line(&format!(
+                    ".nr tbl*w{column} \\n[tbl*w{column}]>?(n;{expression})"
+                ));
             }
         }
     }
 
     /// The gap after a column, in ens.
     fn gap(&self, column: usize) -> i64 {
-        self.keys(column).filter_map(|k| k.separation).max().unwrap_or(3)
+        self.keys(column)
+            .filter_map(|k| k.separation)
+            .max()
+            .unwrap_or(3)
     }
 
     /// Whether there is a line at the left or right edge, with its space.
@@ -401,10 +428,16 @@ impl Tables {
         for (row, piece) in pieces.iter().enumerate() {
             let Piece::Row(cells) = piece else { continue };
             for (column, entry) in cells.entries.iter().enumerate() {
-                let Some(entry) = entry.as_ref().filter(|e| which(column, e)) else { continue };
-                let Content::Block(line, source) = &entry.content else { continue };
+                let Some(entry) = entry.as_ref().filter(|e| which(column, e)) else {
+                    continue;
+                };
+                let Content::Block(line, source) = &entry.content else {
+                    continue;
+                };
                 let all = column..column + entry.span;
-                let given = all.clone().any(|c| self.keys(c).any(|k| k.least.is_some() || k.expand));
+                let given = all
+                    .clone()
+                    .any(|c| self.keys(c).any(|k| k.least.is_some() || k.expand));
                 let own: Vec<String> = all.clone().map(|c| format!("\\n[tbl*w{c}]")).collect();
                 let gaps: i64 = all.clone().take(entry.span - 1).map(|c| self.gap(c)).sum();
                 self.line(&format!(".nr tbl*t {}+({gaps}*\\n[tbl*n])", own.join("+")));
@@ -424,7 +457,9 @@ impl Tables {
                 self.line(&format!(".lf {line}"));
                 self.out.push_str(source);
                 self.line(".br\n.ev\n.di");
-                self.line(&format!(".nr tbl*h{place} \\n[dn]\n.nr tbl*x{place} \\n[dl]"));
+                self.line(&format!(
+                    ".nr tbl*h{place} \\n[dn]\n.nr tbl*x{place} \\n[dl]"
+                ));
                 if entry.key.ignored {
                     continue;
                 }
@@ -451,8 +486,9 @@ impl Tables {
 
     /// Give the columns that ask for it the same width.
     fn equalize(&mut self) {
-        let equal: Vec<usize> =
-            (0..self.count).filter(|c| self.keys(*c).any(|k| k.equal)).collect();
+        let equal: Vec<usize> = (0..self.count)
+            .filter(|c| self.keys(*c).any(|k| k.equal))
+            .collect();
         if equal.is_empty() {
             return;
         }
@@ -481,7 +517,9 @@ impl Tables {
         self.line(".nr tbl*g \\n[tbl*n]");
         let growing = expands.iter().filter(|x| **x).count();
         if growing > 0 {
-            self.line(&format!(".nr tbl*t (\\n[tbl*t]-({all}*\\n[tbl*n])>?0)/{growing}"));
+            self.line(&format!(
+                ".nr tbl*t (\\n[tbl*t]-({all}*\\n[tbl*n])>?0)/{growing}"
+            ));
             for (column, _) in expands.iter().enumerate().filter(|(_, x)| **x) {
                 self.line(&format!(".nr tbl*w{column} +\\n[tbl*t]"));
             }
@@ -504,9 +542,13 @@ impl Tables {
             for column in 0..self.count {
                 self.line(&format!(".nr tbl*c{column} {start}"));
                 if let Some(before) = column.checked_sub(1) {
-                    self.line(&format!(".nr tbl*m{column} \\n[tbl*e{before}]+\\n[tbl*c{column}]/2"));
+                    self.line(&format!(
+                        ".nr tbl*m{column} \\n[tbl*e{before}]+\\n[tbl*c{column}]/2"
+                    ));
                 }
-                self.line(&format!(".nr tbl*e{column} \\n[tbl*c{column}]+\\n[tbl*w{column}]"));
+                self.line(&format!(
+                    ".nr tbl*e{column} \\n[tbl*c{column}]+\\n[tbl*w{column}]"
+                ));
                 start = format!("\\n[tbl*e{column}]+({}*\\n[tbl*g])", self.gap(column));
             }
             self.line(&format!(".nr tbl*z \\n[tbl*e{}]{after}", self.count - 1));
@@ -538,8 +580,12 @@ impl Tables {
             }
         }
         for (column, entry) in row.entries.iter().enumerate() {
-            if entry.is_none() && !row.entries[..column].iter().rev().find_map(|e| e.as_ref())
-                .is_some_and(|e| matches!(e.content, Content::Rule(_)))
+            if entry.is_none()
+                && !row.entries[..column]
+                    .iter()
+                    .rev()
+                    .find_map(|e| e.as_ref())
+                    .is_some_and(|e| matches!(e.content, Content::Rule(_)))
             {
                 // Text covers the lines between its columns.
                 bars[column] = 0;
@@ -603,7 +649,11 @@ impl Tables {
              .ne 2v\n.mk #T\n.nr T. 0\n.nr tbl*y \\n[.d]+\\n[tbl*l]",
         );
         let (left, right) = ("\\n[tbl*L]u", "\\n[tbl*z]u");
-        let thick = self.options.thickness.clone().filter(|t| t.parse::<f64>().is_ok());
+        let thick = self
+            .options
+            .thickness
+            .clone()
+            .filter(|t| t.parse::<f64>().is_ok());
         if let Some(points) = &thick {
             self.aside(&format!("\\D't {points}p'"));
         }
@@ -619,7 +669,9 @@ impl Tables {
             self.advance();
             self.across(left, right);
             (open[0], open[count]) = (1, 1);
-            self.line(&format!(".nr tbl*v0 \\n[tbl*y]\n.nr tbl*v{count} \\n[tbl*y]"));
+            self.line(&format!(
+                ".nr tbl*v0 \\n[tbl*y]\n.nr tbl*v{count} \\n[tbl*y]"
+            ));
         }
         self.down(&open);
         let least = |bars: &[u8]| -> (bool, bool) { (bars[0] > 1, bars[count] > 1) };
@@ -652,7 +704,9 @@ impl Tables {
                         self.change(&mut open, &bars);
                     }
                     self.row(at, row, next, (left, right), pieces);
-                    let more = pieces[at + 1..].iter().find(|p| !matches!(p, Piece::Request(_)));
+                    let more = pieces[at + 1..]
+                        .iter()
+                        .find(|p| !matches!(p, Piece::Request(_)));
                     if self.options.all && matches!(more, Some(Piece::Row(_))) {
                         self.rule(false, next, (left, right));
                     }
@@ -686,8 +740,11 @@ impl Tables {
 
     /// End and begin lines down.
     fn change(&mut self, open: &mut Vec<u8>, bars: &[u8]) {
-        let ended: Vec<u8> =
-            open.iter().zip(bars).map(|(old, new)| if old == new { 0 } else { *old }).collect();
+        let ended: Vec<u8> = open
+            .iter()
+            .zip(bars)
+            .map(|(old, new)| if old == new { 0 } else { *old })
+            .collect();
         if ended.iter().any(|b| *b > 0) {
             // They end at the first line of two.
             self.down(&ended);
@@ -777,17 +834,25 @@ impl Tables {
                 self.advance();
                 middle = "-1p";
             }
-            self.aside(&format!("\\v'\\n[tbl*y]u-\\n[.d]u-1v+\\n[tbl*l]u{middle}'{line}"));
+            self.aside(&format!(
+                "\\v'\\n[tbl*y]u-\\n[.d]u-1v+\\n[tbl*l]u{middle}'{line}"
+            ));
             return;
         }
         self.line(".nr tbl*h 1v");
         for (column, entry) in row.entries.iter().enumerate() {
-            let block = entry.as_ref().is_some_and(|e| matches!(e.content, Content::Block(..)));
+            let block = entry
+                .as_ref()
+                .is_some_and(|e| matches!(e.content, Content::Block(..)));
             if block && !goes_on(column) {
-                self.line(&format!(".nr tbl*h \\n[tbl*h]>?\\n[tbl*h{number},{column}]"));
+                self.line(&format!(
+                    ".nr tbl*h \\n[tbl*h]>?\\n[tbl*h{number},{column}]"
+                ));
             }
         }
-        self.line(&format!(".if \\n[.t]<\\n[tbl*h] .tbl*p\n.mk tbl*r{number}\n.nr tbl*b \\n[.d]"));
+        self.line(&format!(
+            ".if \\n[.t]<\\n[tbl*h] .tbl*p\n.mk tbl*r{number}\n.nr tbl*b \\n[.d]"
+        ));
         // Entries of one line are set together.
         let mut line = String::new();
         let mut later = vec![];
@@ -830,7 +895,10 @@ impl Tables {
             self.line(&format!(".nr tbl*b \\n[tbl*b]>?(\\n[tbl*r{top}]+{height})"));
         }
         for (column, entry, top) in &later {
-            let (start, end) = (format!("\\n[tbl*c{column}]"), format!("\\n[tbl*e{}]", column + entry.span - 1));
+            let (start, end) = (
+                format!("\\n[tbl*c{column}]"),
+                format!("\\n[tbl*e{}]", column + entry.span - 1),
+            );
             let height = match entry.content {
                 Content::Block(..) => format!("\\n[tbl*h{top},{column}]"),
                 _ => "1v".into(),
@@ -841,7 +909,9 @@ impl Tables {
                 () if entry.key.bottom => free,
                 () => format!("({free}/2)"),
             };
-            self.line(&format!(".nr tbl*t \\n[tbl*r{top}]+{down}\n.sp |\\n[tbl*t]u"));
+            self.line(&format!(
+                ".nr tbl*t \\n[tbl*r{top}]+{down}\n.sp |\\n[tbl*t]u"
+            ));
             if let Content::Block(..) = entry.content {
                 let wide = format!("\\n[tbl*x{top},{column}]");
                 let x = match entry.key.kind {
@@ -895,7 +965,10 @@ impl Tables {
                 let far = column + entry.span;
                 let from = match column {
                     0 => left.to_owned(),
-                    _ => self.bars(column, bars[column].max(1)).pop().unwrap_or_default(),
+                    _ => self
+                        .bars(column, bars[column].max(1))
+                        .pop()
+                        .unwrap_or_default(),
                 };
                 let to = match far == self.count {
                     true => right.to_owned(),
@@ -903,12 +976,12 @@ impl Tables {
                 };
                 line(&from, &to, *double)
             }
-            Content::Short(double) => {
-                line(&format!("{start}u"), &format!("{end}u"), *double)
-            }
+            Content::Short(double) => line(&format!("{start}u"), &format!("{end}u"), *double),
             Content::Repeat(what) => {
                 let text = Self::dressed(&entry.key, what);
-                let Some((q, _)) = around(&text) else { return String::new() };
+                let Some((q, _)) = around(&text) else {
+                    return String::new();
+                };
                 // As many as fit.
                 format!(
                     "\\h'|{start}u'{}\\l{q}({end}u-{start}u)\\&{what}{q}\\*[tbl*0]",
@@ -969,8 +1042,14 @@ impl Tables {
         if let Some(double) = above {
             let _ = write!(whole, "border-bottom:{};", frame(double));
         }
-        let place = if self.options.center { "center" } else { "left" };
-        self.line(&format!(".br\n.nr TW 1\n.output x X devtag:.table {place} {whole}"));
+        let place = if self.options.center {
+            "center"
+        } else {
+            "left"
+        };
+        self.line(&format!(
+            ".br\n.nr TW 1\n.output x X devtag:.table {place} {whole}"
+        ));
         for (at, row, above) in &rows {
             self.line(".output x X devtag:.tr");
             for (column, entry) in row.entries.iter().enumerate() {
@@ -1015,7 +1094,9 @@ impl Tables {
                     let _ = write!(tag, " rowspan=\"{high}\"");
                 }
                 let style = style.trim_end_matches(';');
-                self.line(&format!(".output x X devtag:.td <td{tag} style=\"{style}\">"));
+                self.line(&format!(
+                    ".output x X devtag:.td <td{tag} style=\"{style}\">"
+                ));
                 self.cell(entry);
             }
         }
@@ -1060,18 +1141,52 @@ fn entries(pieces: &[Piece]) -> impl Iterator<Item = (usize, &Entry)> {
         Piece::Row(row) => Some(row),
         _ => None,
     });
-    rows.flat_map(|row| row.entries.iter().enumerate().filter_map(|(c, e)| Some((c, e.as_ref()?))))
+    rows.flat_map(|row| {
+        row.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(c, e)| Some((c, e.as_ref()?)))
+    })
+}
+
+/// The lines of a table without the option for equations: eqn, which reads them next, would
+/// take the delimiters in it for an empty one.
+fn undelimited(lines: &[String]) -> Vec<String> {
+    let mut lines = lines.to_vec();
+    let Some(last) = lines.iter().position(|line| line.contains(';')) else {
+        return lines;
+    };
+    for line in &mut lines[..=last] {
+        let Some(at) = line.to_ascii_lowercase().find("delim") else {
+            continue;
+        };
+        let after = line[at + 5..].trim_start();
+        let length = after
+            .char_indices()
+            .nth(3)
+            .filter(|_| after.starts_with('('))
+            .map(|(i, _)| i);
+        if let Some((rest, true)) = length.map(|i| (&after[i + 1..], after[i..].starts_with(')'))) {
+            *line = format!("{}{rest}", &line[..at]);
+        }
+    }
+    lines
 }
 
 /// Set the tables of one document.
 fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -> String {
     let mut out = String::with_capacity(text.len());
     let mut lines = text.split_terminator('\n');
-    let mut shown = if name == "-" { "<standard input>" } else { name };
+    let mut shown = if name == "-" {
+        "<standard input>"
+    } else {
+        name
+    };
     let mut number = 0;
     let mut defined = false;
     let begins = |line: &str, name: &str| {
-        line.strip_prefix(name).is_some_and(|rest| old || rest.is_empty() || rest.starts_with(' '))
+        line.strip_prefix(name)
+            .is_some_and(|rest| old || rest.is_empty() || rest.starts_with(' '))
     };
     // Without a space, -C would have named another macro.
     let spaced = |line: &str| match line.as_bytes().get(3) {
@@ -1107,7 +1222,11 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
                 break;
             }
             let goes_on = line.ends_with('\\') && !line.ends_with("\\\\");
-            let part = if goes_on { &line[..line.len() - 1] } else { line };
+            let part = if goes_on {
+                &line[..line.len() - 1]
+            } else {
+                line
+            };
             match inside.last_mut().filter(|_| joined) {
                 Some(last) => last.push_str(part),
                 None => inside.push(part.to_owned()),
@@ -1120,14 +1239,29 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
         if ended.is_none() {
             say(number, "end of input before '.TE'");
         }
-        let raw = format!("{}\n.TE\n", inside.join("\n"));
+        let raw = format!("{}\n.TE\n", undelimited(&inside).join("\n"));
         let formatted = tables::read(inside, number).and_then(|table| {
-            let Table { options, formats, parts, line } = table;
-            let count = formats.iter().map(|f| f.keys.len()).max().unwrap_or(1).max(1);
+            let Table {
+                options,
+                formats,
+                parts,
+                line,
+            } = table;
+            let count = formats
+                .iter()
+                .map(|f| f.keys.len())
+                .max()
+                .unwrap_or(1)
+                .max(1);
             if count > MOST as usize {
                 return Err("too many columns".into());
             }
-            let mut tables = Tables { out: String::new(), count, options, formats };
+            let mut tables = Tables {
+                out: String::new(),
+                count,
+                options,
+                formats,
+            };
             let mut problems = vec![];
             if web {
                 tables.page(parts, &mut problems);
@@ -1167,14 +1301,23 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
 
 /// Set the tables of documents, as groff's -t does.
 pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Write) -> bool {
-    run(context.old, context.device == bu_roff::Device::Html, documents, err);
+    run(
+        context.old,
+        context.device == bu_roff::Device::Html,
+        documents,
+        err,
+    );
     // A table that cannot be set is left out, and is no failure.
     true
 }
 
 fn run(old: bool, web: bool, documents: &mut [Document], err: &mut dyn Write) {
     for file in documents {
-        if !file.text.split(|b| *b == b'\n').any(|line| line.starts_with(b".TS")) {
+        if !file
+            .text
+            .split(|b| *b == b'\n')
+            .any(|line| line.starts_with(b".TS"))
+        {
             continue;
         }
         let text = document(&file.name, &source::characters(&file.text), old, web, err);
@@ -1202,9 +1345,17 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         Spec::new("version", Some('v'), Flag),
         Spec::new("help", None, Flag),
     ];
-    crate::filters::command("tbl", SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, documents| {
-        let old = parsed.options.iter().any(|o| o.name == "C");
-        run(old, false, documents, &mut std::io::stderr());
-        Ok(true)
-    })
+    crate::filters::command(
+        "tbl",
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, documents| {
+            let old = parsed.options.iter().any(|o| o.name == "C");
+            run(old, false, documents, &mut std::io::stderr());
+            Ok(true)
+        },
+    )
 }

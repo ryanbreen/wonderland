@@ -96,13 +96,25 @@ pub(crate) enum Node {
 }
 
 impl Node {
+    /// How the first thing in it that is seen looks.
+    pub fn style(&self) -> Option<Style> {
+        match self {
+            Self::Glyph(glyph) => Some(glyph.style),
+            Self::Shape(shape) => Some(shape.style),
+            Self::Special(_, style) | Self::Ink(style) => Some(*style),
+            Self::Over(parts, _) | Self::Pile(parts) | Self::Zero(parts) | Self::Group(parts) => {
+                parts.iter().find_map(Self::style)
+            }
+            _ => None,
+        }
+    }
+
     pub fn width(&self) -> i64 {
         match self {
             Self::Glyph(g) => g.width,
             Self::Space { width, .. }
             | Self::Motion(width)
             | Self::Kern(width)
-
             | Self::Over(_, width) => *width,
             Self::Shape(shape) => shape.width,
             Self::Pile(nodes) => nodes.iter().map(Self::width).max().unwrap_or(0),
@@ -955,7 +967,11 @@ impl Troff<'_> {
         };
         let face = self.face_at(last.style.font);
         let width = face.metric(hyphen).unwrap_or_default().width;
-        let closer = if self.kerning { face.kern(last.id, hyphen) } else { 0 };
+        let closer = if self.kerning {
+            face.kern(last.id, hyphen)
+        } else {
+            0
+        };
         super::faces::scaled(width + closer, self.units(i64::from(last.style.size))) - kern
     }
 

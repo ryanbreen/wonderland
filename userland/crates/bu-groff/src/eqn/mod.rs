@@ -225,11 +225,19 @@ fn displayed(markup: &str, arguments: &str) -> String {
         _ => "text-align:center;",
     };
     let markup = markup.replacen("<math>", "<math display=\"block\">", 1);
-    let mut label = label.trim_matches('"').replace('&', "&amp;").replace('<', "&lt;");
+    let mut label = label
+        .trim_matches('"')
+        .replace('&', "&amp;")
+        .replace('<', "&lt;");
     if !label.is_empty() {
-        label = format!("<span style=\"float:right\">{}</span>", label.replace('\\', "&#92;"));
+        label = format!(
+            "<span style=\"float:right\">{}</span>",
+            label.replace('\\', "&#92;")
+        );
     }
-    format!(".br\n.output x X devtag:.block <div style=\"{align}margin:.5em 0\">{label}{markup}</div>")
+    format!(
+        ".br\n.output x X devtag:.block <div style=\"{align}margin:.5em 0\">{label}{markup}</div>"
+    )
 }
 
 /// One run of eqn over its files.
@@ -243,7 +251,11 @@ struct Eqn<'a> {
 impl Eqn<'_> {
     fn complain(&mut self, file: &str, line: usize, what: &str) {
         self.failed = true;
-        let file = if file == "-" { "<standard input>" } else { file };
+        let file = if file == "-" {
+            "<standard input>"
+        } else {
+            file
+        };
         let _ = writeln!(self.err, "eqn:{file}:{line}: error: {what}");
     }
 
@@ -271,7 +283,9 @@ impl Eqn<'_> {
                 before: String::new(),
                 text: match self.state.web {
                     // The formatter hands it to the driver as it is.
-                    true => mathml::write(&self.state, &tree).replace('\\', "&#92;").replace('\n', " "),
+                    true => mathml::write(&self.state, &tree)
+                        .replace('\\', "&#92;")
+                        .replace('\n', " "),
                     false => mathml::write(&self.state, &tree),
                 },
                 next: first,
@@ -292,7 +306,8 @@ impl Eqn<'_> {
             if lines.peek().is_none() && ended && line.is_empty() {
                 break;
             }
-            if let Some((number, file)) = request(line, "lf", false).and_then(crate::source::place) {
+            if let Some((number, file)) = request(line, "lf", false).and_then(crate::source::place)
+            {
                 shift = number.wrapping_sub(at + 1);
                 name = file.map_or(name, str::to_owned);
             }
@@ -308,7 +323,11 @@ impl Eqn<'_> {
                         break;
                     }
                     if request(line, "EQ", self.state.old).is_some() {
-                        self.complain(&name, here + 1, "'.EQ' stands before the end of an equation");
+                        self.complain(
+                            &name,
+                            here + 1,
+                            "'.EQ' stands before the end of an equation",
+                        );
                         continue;
                     }
                     body += line;
@@ -425,7 +444,9 @@ fn run(state: State, documents: &mut [Document], err: &mut dyn Write) -> bool {
     };
     for document in documents {
         let text = crate::source::characters(&document.text);
-        let has = text.lines().any(|line| request(line, "EQ", eqn.state.old).is_some());
+        let has = text
+            .lines()
+            .any(|line| request(line, "EQ", eqn.state.old).is_some());
         if has || eqn.state.delimited {
             document.text = crate::source::bytes(&eqn.document(&document.name, &text));
         }
@@ -443,6 +464,12 @@ usage: eqn [-CNrR] [-d XY] [-f FONT] [-m SIZE] [-M FOLDER] [-p SMALLER] [-s SIZE
 usage: eqn {-v | --version}
 usage: eqn --help
 ";
+    const NEQN: &str = "\
+usage: neqn [-CNrR] [-d XY] [-f FONT] [-m SIZE] [-M FOLDER] [-p SMALLER] [-s SIZE] [-T DEVICE]
+            [FILE...]
+usage: neqn {-v | --version}
+usage: neqn --help
+";
     const HELP: &str = "
 Set the equations between .EQ and .EN in each FILE, or standard input, as roff.
 
@@ -450,6 +477,7 @@ Set the equations between .EQ and .EN in each FILE, or standard input, as roff.
   -d XY               also set what stands between the characters X and Y
   -f FONT             set letters in FONT
   -m SIZE             never use type smaller than SIZE
+  -M FOLDER           ignored: the definitions to begin with are built in
   -N                  let no equation between X and Y go past the end of its line
   -p SMALLER          make each script this many points smaller, and not 70% as large
   -r                  make only the first of the scripts of scripts smaller
@@ -476,42 +504,65 @@ Set the equations between .EQ and .EN in each FILE, or standard input, as roff.
         Spec::new("help", None, Flag),
     ];
 
-    pub fn main(name: &'static str, argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-        let usual = if name == "neqn" { "ascii" } else { "ps" };
-        crate::filters::command(name, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, documents| {
-            let last = |name: &str| {
-                let mut options = parsed.options.iter().rev();
-                let option = options.find(|o| o.name == name)?;
-                Some(option.value.unwrap_or_default().to_string_lossy().into_owned())
-            };
-            let mut state = State::new(&last("T").unwrap_or_else(|| usual.into()));
-            state.old = last("C").is_some();
-            state.single = last("N").is_some();
-            state.once = last("r").is_some();
-            if let Some(font) = last("f") {
-                state.fonts[0] = font;
-            }
-            if let Some(pair) = last("d") {
-                let mut chars = pair.chars();
-                let (Some(left), Some(right), None) = (chars.next(), chars.next(), chars.next())
-                else {
-                    return Err("-d needs two characters".into());
+    pub fn main(
+        name: &'static str,
+        argv: impl Iterator<Item = OsString>,
+        version: &str,
+    ) -> ExitCode {
+        let (usual, synopsis) = if name == "neqn" {
+            ("ascii", NEQN)
+        } else {
+            ("ps", SYNOPSIS)
+        };
+        crate::filters::command(
+            name,
+            synopsis,
+            HELP,
+            OPTIONS,
+            argv,
+            version,
+            |parsed, documents| {
+                let last = |name: &str| {
+                    let mut options = parsed.options.iter().rev();
+                    let option = options.find(|o| o.name == name)?;
+                    Some(
+                        option
+                            .value
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
                 };
-                state.delimiters = Some((left, right));
-                (state.delimited, state.fixed) = (true, true);
-            }
-            let number = |name: &str| match last(name).map(|n| n.parse::<i64>()) {
-                None => Ok(None),
-                Some(Ok(n)) if (0..=10_000).contains(&n) => Ok(Some(n)),
-                Some(_) => Err(format!("-{name} needs a number")),
-            };
-            if let Some(size) = number("m")? {
-                state.parameters.insert("minimum_size", size);
-            }
-            state.script_change = number("p")?;
-            state.size = number("s")?.map(|size| size.to_string());
-            Ok(run(state, documents, &mut std::io::stderr()))
-        })
+                let mut state = State::new(&last("T").unwrap_or_else(|| usual.into()));
+                state.old = last("C").is_some();
+                state.single = last("N").is_some();
+                state.once = last("r").is_some();
+                if let Some(font) = last("f") {
+                    state.fonts[0] = font;
+                }
+                if let Some(pair) = last("d") {
+                    let mut chars = pair.chars();
+                    let (Some(left), Some(right), None) =
+                        (chars.next(), chars.next(), chars.next())
+                    else {
+                        return Err("-d needs two characters".into());
+                    };
+                    state.delimiters = Some((left, right));
+                    (state.delimited, state.fixed) = (true, true);
+                }
+                let number = |name: &str| match last(name).map(|n| n.parse::<i64>()) {
+                    None => Ok(None),
+                    Some(Ok(n)) if (0..=10_000).contains(&n) => Ok(Some(n)),
+                    Some(_) => Err(format!("-{name} needs a number")),
+                };
+                if let Some(size) = number("m")? {
+                    state.parameters.insert("minimum_size", size);
+                }
+                state.script_change = number("p")?;
+                state.size = number("s")?.map(|size| size.to_string());
+                Ok(run(state, documents, &mut std::io::stderr()))
+            },
+        )
     }
 }
 

@@ -1,7 +1,7 @@
 //! What a picture means: its statements run as they are read, and leave objects.
 use super::{
-    Failure, Pic,
     lex::{self, Input, Loop, Token},
+    Failure, Pic,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -44,15 +44,103 @@ pub const VARIABLES: &[(&str, f64, bool)] = &[
 
 /// Names that are no variables.
 const KEYWORDS: &[&str] = &[
-    "above", "aligned", "and", "arc", "arrow", "at", "atan2", "below", "between", "bottom", "box", "by",
-    "ccw", "center", "chop", "circle", "color", "colored", "colour", "coloured", "command", "copy", "cos",
-    "cw", "dashed", "define", "diam", "diameter", "do", "dotted", "down", "east", "ellipse", "else", "end",
-    "exp", "figname", "fill", "filled", "for", "from", "height", "ht", "if", "int", "invis", "invisible",
-    "last", "left", "line", "ljust", "log", "lower", "max", "min", "move", "north", "of", "outline",
-    "outlined", "plot", "print", "rad", "radius", "rand", "reset", "right", "rjust", "same", "sh", "shaded",
-    "sin", "solid", "south", "spline", "sprintf", "sqrt", "srand", "start", "the", "then", "thick",
-    "thickness", "thru", "to", "top", "undef", "until", "up", "upper", "way", "west", "wid", "width",
-    "with", "xslanted", "yslanted",
+    "above",
+    "aligned",
+    "and",
+    "arc",
+    "arrow",
+    "at",
+    "atan2",
+    "below",
+    "between",
+    "bottom",
+    "box",
+    "by",
+    "ccw",
+    "center",
+    "chop",
+    "circle",
+    "color",
+    "colored",
+    "colour",
+    "coloured",
+    "command",
+    "copy",
+    "cos",
+    "cw",
+    "dashed",
+    "define",
+    "diam",
+    "diameter",
+    "do",
+    "dotted",
+    "down",
+    "east",
+    "ellipse",
+    "else",
+    "end",
+    "exp",
+    "figname",
+    "fill",
+    "filled",
+    "for",
+    "from",
+    "height",
+    "ht",
+    "if",
+    "int",
+    "invis",
+    "invisible",
+    "last",
+    "left",
+    "line",
+    "ljust",
+    "log",
+    "lower",
+    "max",
+    "min",
+    "move",
+    "north",
+    "of",
+    "outline",
+    "outlined",
+    "plot",
+    "print",
+    "rad",
+    "radius",
+    "rand",
+    "reset",
+    "right",
+    "rjust",
+    "same",
+    "sh",
+    "shaded",
+    "sin",
+    "solid",
+    "south",
+    "spline",
+    "sprintf",
+    "sqrt",
+    "srand",
+    "start",
+    "the",
+    "then",
+    "thick",
+    "thickness",
+    "thru",
+    "to",
+    "top",
+    "undef",
+    "until",
+    "up",
+    "upper",
+    "way",
+    "west",
+    "wid",
+    "width",
+    "with",
+    "xslanted",
+    "yslanted",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +186,10 @@ impl Kind {
         }
     }
     pub fn open(self) -> bool {
-        matches!(self, Kind::Arc | Kind::Line | Kind::Arrow | Kind::Spline | Kind::Move)
+        matches!(
+            self,
+            Kind::Arc | Kind::Line | Kind::Arrow | Kind::Spline | Kind::Move
+        )
     }
 }
 
@@ -364,7 +455,10 @@ impl Object {
         };
         let first = all.pop().unwrap_or_default();
         all.iter().fold((first, first), |(low, high), p| {
-            ((low.0.min(p.0), low.1.min(p.1)), (high.0.max(p.0), high.1.max(p.1)))
+            (
+                (low.0.min(p.0), low.1.min(p.1)),
+                (high.0.max(p.0), high.1.max(p.1)),
+            )
         })
     }
 }
@@ -464,7 +558,11 @@ impl<'a> Picture<'a> {
         }
         // The variables of the picture are there in the next one.
         self.pic.variables.extend(scope.variables);
-        Done { items: scope.inner.items, bounds: scope.bounds, name: self.name }
+        Done {
+            items: scope.inner.items,
+            bounds: scope.bounds,
+            name: self.name,
+        }
     }
 
     fn fetch(&mut self) -> Res<Token> {
@@ -484,7 +582,11 @@ impl<'a> Picture<'a> {
             return Ok(Token::Newline);
         }
         let now = self.variable(&each.variable)?;
-        let next = if each.times { now * each.step } else { now + each.step };
+        let next = if each.times {
+            now * each.step
+        } else {
+            now + each.step
+        };
         self.assign(&each.variable, next, false)?;
         let goes_on = goes_on(next, &each);
         self.input.again(goes_on)?;
@@ -494,7 +596,10 @@ impl<'a> Picture<'a> {
     /// Say what is wrong, and go on.
     fn complain(&mut self, what: &str) {
         self.pic.failed = true;
-        let text = format!("pic:{}:{}: error: {what}\n", self.pic.shown, self.input.line);
+        let text = format!(
+            "pic:{}:{}: error: {what}\n",
+            self.pic.shown, self.input.line
+        );
         self.pic.messages.extend_from_slice(text.as_bytes());
     }
 
@@ -565,10 +670,14 @@ impl<'a> Picture<'a> {
 
     fn lookup(&self, name: &str) -> Option<f64> {
         let mut scopes = self.scopes.iter().rev();
-        scopes.find_map(|s| s.variables.get(name)).or_else(|| self.pic.variables.get(name)).copied()
+        scopes
+            .find_map(|s| s.variables.get(name))
+            .or_else(|| self.pic.variables.get(name))
+            .copied()
     }
     fn variable(&self, name: &str) -> Res<f64> {
-        self.lookup(name).ok_or_else(|| format!("there is no variable '{name}'").into())
+        self.lookup(name)
+            .ok_or_else(|| format!("there is no variable '{name}'").into())
     }
     fn assign(&mut self, name: &str, value: f64, outer: bool) -> Res<()> {
         if outer {
@@ -642,7 +751,10 @@ impl<'a> Picture<'a> {
                         }
                     }
                 }
-                self.scope().inner.items.push(Item::Line(line, number.saturating_sub(1)));
+                self.scope()
+                    .inner
+                    .items
+                    .push(Item::Line(line, number.saturating_sub(1)));
                 Ok(())
             }
             Token::Op("{") => {
@@ -696,9 +808,10 @@ impl<'a> Picture<'a> {
         }
         let place = self.position()?;
         Ok(match place {
-            Value::Place(Place { object: Some((object, shift)), .. }) => {
-                Named::Object(Rc::new(moved(&object, shift)))
-            }
+            Value::Place(Place {
+                object: Some((object, shift)),
+                ..
+            }) => Named::Object(Rc::new(moved(&object, shift))),
             other => Named::Point(other.point().unwrap_or_default()),
         })
     }
@@ -724,7 +837,10 @@ impl<'a> Picture<'a> {
                 self.next()?;
                 let line = self.printed()?;
                 let number = self.input.line;
-                self.scope().inner.items.push(Item::Line(line, number.saturating_sub(1)));
+                self.scope()
+                    .inner
+                    .items
+                    .push(Item::Line(line, number.saturating_sub(1)));
                 Ok(())
             }
             "define" => {
@@ -827,7 +943,12 @@ impl<'a> Picture<'a> {
             return Err("the step of a loop changes nothing, so it would never end".into());
         }
         self.assign(&variable, first, false)?;
-        let each = Loop { variable, limit, step, times };
+        let each = Loop {
+            variable,
+            limit,
+            step,
+            times,
+        };
         self.pic.free = true;
         match goes_on(first, &each) {
             true => self.input.push(body.into(), Some(each)),
@@ -846,7 +967,8 @@ impl<'a> Picture<'a> {
             false => Vec::new(),
         };
         self.pic.free = true;
-        self.input.push(if yes { first } else { second }.into(), None)
+        self.input
+            .push(if yes { first } else { second }.into(), None)
     }
 
     fn copy(&mut self) -> Res<()> {
@@ -867,14 +989,22 @@ impl<'a> Picture<'a> {
                     let word = line.get(..3).unwrap_or_default();
                     matches!(word, b".PS" | b".PE" | b".PF" | b".PY")
                 };
-                Some(lines.filter(|line| !ends(line)).collect::<Vec<_>>().concat())
+                Some(
+                    lines
+                        .filter(|line| !ends(line))
+                        .collect::<Vec<_>>()
+                        .concat(),
+                )
             }
         };
         if let Some(text) = &text {
             // Only `thru` may follow in the same line.
             if !matches!(self.peek()?, Token::Name(n) if n == "thru") {
                 let after = std::mem::take(&mut self.ahead);
-                if after.iter().any(|t| !matches!(t, Token::Newline | Token::End | Token::Op(";"))) {
+                if after
+                    .iter()
+                    .any(|t| !matches!(t, Token::Newline | Token::End | Token::Op(";")))
+                {
                     self.ahead = after;
                     return self.unexpected();
                 }
@@ -895,9 +1025,14 @@ impl<'a> Picture<'a> {
                     lines.pop();
                 }
                 let first = |line: &Vec<u8>| {
-                    line.split(u8::is_ascii_whitespace).find(|w| !w.is_empty()).map(Vec::from)
+                    line.split(u8::is_ascii_whitespace)
+                        .find(|w| !w.is_empty())
+                        .map(Vec::from)
                 };
-                if let Some(end) = lines.iter().position(|l| until.is_some() && first(l) == until) {
+                if let Some(end) = lines
+                    .iter()
+                    .position(|l| until.is_some() && first(l) == until)
+                {
                     lines.truncate(end);
                 }
                 lines
@@ -909,8 +1044,11 @@ impl<'a> Picture<'a> {
         };
         let mut all = Vec::new();
         for line in lines {
-            let words: Vec<Vec<u8>> =
-                line.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty()).map(Vec::from).collect();
+            let words: Vec<Vec<u8>> = line
+                .split(u8::is_ascii_whitespace)
+                .filter(|w| !w.is_empty())
+                .map(Vec::from)
+                .collect();
             if words.is_empty() {
                 continue;
             }
@@ -928,7 +1066,10 @@ impl<'a> Picture<'a> {
     fn printed(&mut self) -> Res<Vec<u8>> {
         let mut out = Vec::new();
         let mut some = false;
-        while !matches!(self.peek()?, Token::Newline | Token::End | Token::Op(";" | "}" | "]")) {
+        while !matches!(
+            self.peek()?,
+            Token::Newline | Token::End | Token::Op(";" | "}" | "]")
+        ) {
             some = true;
             let value = self.any()?;
             match self.complete(value)? {
@@ -1064,7 +1205,9 @@ impl<'a> Picture<'a> {
                 }
             };
         }
-        let Value::Number(part) = value else { return Ok(value) };
+        let Value::Number(part) = value else {
+            return Ok(value);
+        };
         let mut found = matches!(self.peek()?, Token::Name(n) if n == "between");
         if !found && matches!(self.peek()?, Token::Name(n) if n == "of") {
             self.next()?;
@@ -1094,7 +1237,12 @@ impl<'a> Picture<'a> {
             let (a, b) = (self.number_of(value)?, self.number_of(b)?);
             if b == 0.0 && op != "*" {
                 self.peek()?;
-                return Err(if op == "/" { "division by zero" } else { "modulus by zero" }.into());
+                return Err(if op == "/" {
+                    "division by zero"
+                } else {
+                    "modulus by zero"
+                }
+                .into());
             }
             value = Value::Number(match op {
                 "*" => a * b,
@@ -1137,7 +1285,9 @@ impl<'a> Picture<'a> {
 
     /// Make a position of a number that a comma follows.
     fn complete(&mut self, value: Value) -> Res<Value> {
-        let Value::Number(x) = value else { return Ok(value) };
+        let Value::Number(x) = value else {
+            return Ok(value);
+        };
         if !self.accept(",")? {
             return Ok(value);
         }
@@ -1218,7 +1368,8 @@ impl<'a> Picture<'a> {
             return Ok(Value::Place(place));
         };
         let object = place.object.as_ref().map(|o| &o.0);
-        let object = object.filter(|o| !o.kind.open() || o.kind == Kind::Arc && name.starts_with("rad"));
+        let object =
+            object.filter(|o| !o.kind.open() || o.kind == Kind::Arc && name.starts_with("rad"));
         let value = match (&name[..], object) {
             ("x", _) => place.at.0,
             ("y", _) => place.at.1,
@@ -1314,9 +1465,13 @@ impl<'a> Picture<'a> {
     /// The corner of `top of`, `upper left of`, and their like, and how many words it has.
     /// Without `of`, such a word is no corner.
     fn corner_words(&mut self) -> Res<Option<(&'static str, usize)>> {
-        let Token::Name(first) = self.peek()?.clone() else { return Ok(None) };
+        let Token::Name(first) = self.peek()?.clone() else {
+            return Ok(None);
+        };
         if first == "upper" || first == "lower" {
-            let Token::Name(second) = self.peek_at(1)? else { return Ok(None) };
+            let Token::Name(second) = self.peek_at(1)? else {
+                return Ok(None);
+            };
             return Ok(Some((
                 match (&first[..], &second[..]) {
                     ("upper", "left") => "nw",
@@ -1331,7 +1486,9 @@ impl<'a> Picture<'a> {
         if first.len() < 3 || !KEYWORDS.contains(&&first[..]) {
             return Ok(None);
         }
-        let Some(corner) = corner_name(&first) else { return Ok(None) };
+        let Some(corner) = corner_name(&first) else {
+            return Ok(None);
+        };
         let of = matches!(self.peek_at(1)?, Token::Name(n) if n == "of");
         Ok(of.then_some((corner, 1)))
     }
@@ -1345,14 +1502,18 @@ impl<'a> Picture<'a> {
             }
             self.accept_name("of")?;
         } else if let Token::Dot(name) = self.peek()?.clone() {
-            let Some(corner) = corner_name(&name) else { return self.unexpected() };
+            let Some(corner) = corner_name(&name) else {
+                return self.unexpected();
+            };
             self.next()?;
             self.accept_name("of")?;
             first = Some((corner, 1));
         }
         let mut place = self.whole_place()?;
         loop {
-            let Token::Dot(name) = self.peek()?.clone() else { break };
+            let Token::Dot(name) = self.peek()?.clone() else {
+                break;
+            };
             if name.starts_with(|c: char| c.is_ascii_uppercase()) {
                 self.next()?;
                 place = part_of(&place, &name)?;
@@ -1372,13 +1533,21 @@ impl<'a> Picture<'a> {
     fn whole_place(&mut self) -> Res<Place> {
         let mut count = None;
         match self.next()? {
-            Token::Label(name) if name == "Here" => return Ok(Place { at: self.here, object: None }),
+            Token::Label(name) if name == "Here" => {
+                return Ok(Place {
+                    at: self.here,
+                    object: None,
+                })
+            }
             Token::Label(name) => {
                 let mut scopes = self.scopes.iter().rev();
                 let named = scopes.find_map(|s| s.inner.labels.get(&name)).cloned();
                 return match named {
                     Some(Named::Point(at)) => Ok(Place { at, object: None }),
-                    Some(Named::Object(o)) => Ok(Place { at: o.center, object: Some((o, (0.0, 0.0))) }),
+                    Some(Named::Object(o)) => Ok(Place {
+                        at: o.center,
+                        object: Some((o, (0.0, 0.0))),
+                    }),
                     None => Err(format!("there is no place '{name}'").into()),
                 };
             }
@@ -1429,7 +1598,10 @@ impl<'a> Picture<'a> {
             }
         });
         match found {
-            Some(o) => Ok(Place { at: o.center, object: Some((o.clone(), (0.0, 0.0))) }),
+            Some(o) => Ok(Place {
+                at: o.center,
+                object: Some((o.clone(), (0.0, 0.0))),
+            }),
             None => {
                 let last = if last { "last " } else { "" };
                 Err(format!("there is no {} {last}{}", ordinal(count), kind.name()).into())
@@ -1448,8 +1620,11 @@ impl<'a> Picture<'a> {
             Token::Number(_) | Token::Ordinal(_) | Token::Label(_) => true,
             Token::Op(op) => ["(", "-", "!", "`", "'"].contains(op),
             Token::Name(name) => {
-                ["sin", "cos", "log", "exp", "sqrt", "int", "rand", "srand", "atan2", "max", "min", "last"]
-                    .contains(&&name[..])
+                [
+                    "sin", "cos", "log", "exp", "sqrt", "int", "rand", "srand", "atan2", "max",
+                    "min", "last",
+                ]
+                .contains(&&name[..])
                     || !KEYWORDS.contains(&&name[..])
             }
             _ => false,
@@ -1466,12 +1641,20 @@ impl<'a> Picture<'a> {
         let mut texts = Vec::new();
         let kind = match self.next()? {
             Token::Text(text) => {
-                texts.push(Text { text, side: 0, up: 0 });
+                texts.push(Text {
+                    text,
+                    side: 0,
+                    up: 0,
+                });
                 Kind::Text
             }
             Token::Name(name) if name == "sprintf" => {
                 self.ahead.push_front(Token::Name(name));
-                texts.push(Text { text: self.sprintf()?, side: 0, up: 0 });
+                texts.push(Text {
+                    text: self.sprintf()?,
+                    side: 0,
+                    up: 0,
+                });
                 Kind::Text
             }
             Token::Name(name) if name == "plot" => {
@@ -1480,7 +1663,11 @@ impl<'a> Picture<'a> {
                     Token::Text(_) => self.text()?,
                     _ => b"%g".to_vec(),
                 };
-                texts.push(Text { text: self.formatted(&format, &[value]), side: 0, up: 0 });
+                texts.push(Text {
+                    text: self.formatted(&format, &[value]),
+                    side: 0,
+                    up: 0,
+                });
                 Kind::Text
             }
             Token::Name(name) => Kind::named(&name).unwrap_or(Kind::Box),
@@ -1518,8 +1705,8 @@ impl<'a> Picture<'a> {
         scope.bounds = Some(match scope.bounds {
             None => bounds,
             Some((low, high)) => (
-                (low.0.min(bounds.0.0), low.1.min(bounds.0.1)),
-                (high.0.max(bounds.1.0), high.1.max(bounds.1.1)),
+                (low.0.min(bounds.0 .0), low.1.min(bounds.0 .1)),
+                (high.0.max(bounds.1 .0), high.1.max(bounds.1 .1)),
             ),
         });
         scope.inner.objects.push(object.clone());
@@ -1536,7 +1723,11 @@ impl<'a> Picture<'a> {
             let name = match &token {
                 Token::Text(text) => {
                     self.next()?;
-                    object.texts.push(Text { text: text.clone(), side: 0, up: 0 });
+                    object.texts.push(Text {
+                        text: text.clone(),
+                        side: 0,
+                        up: 0,
+                    });
                     continue;
                 }
                 Token::Op("->") => {
@@ -1558,9 +1749,9 @@ impl<'a> Picture<'a> {
                 Token::Name(name) => &name[..],
                 _ => "",
             };
-            if let Some(direction) = Direction::named(name).filter(|_| {
-                !matches!(self.ahead.get(1), Some(Token::Name(n)) if n == "of")
-            }) {
+            if let Some(direction) = Direction::named(name)
+                .filter(|_| !matches!(self.ahead.get(1), Some(Token::Name(n)) if n == "of"))
+            {
                 self.next()?;
                 self.go(object.kind, &mut w, direction)?;
                 continue;
@@ -1572,14 +1763,19 @@ impl<'a> Picture<'a> {
                 continue;
             }
             match name {
-                "ht" | "height" | "wid" | "width" | "rad" | "radius" | "diam" | "diameter" | "then"
-                | "from" | "to" | "at" | "with" | "by" | "same" | "chop" | "thick" | "thickness" | "dotted"
-                | "dashed" | "solid" | "invis" | "invisible" | "fill" | "filled" | "xslanted" | "yslanted"
-                | "colored" | "color" | "colour" | "coloured" | "outline" | "outlined" | "shaded" | "cw"
-                | "ccw" | "ljust" | "rjust" | "above" | "below" | "aligned" => _ = self.next()?,
+                "ht" | "height" | "wid" | "width" | "rad" | "radius" | "diam" | "diameter"
+                | "then" | "from" | "to" | "at" | "with" | "by" | "same" | "chop" | "thick"
+                | "thickness" | "dotted" | "dashed" | "solid" | "invis" | "invisible" | "fill"
+                | "filled" | "xslanted" | "yslanted" | "colored" | "color" | "colour"
+                | "coloured" | "outline" | "outlined" | "shaded" | "cw" | "ccw" | "ljust"
+                | "rjust" | "above" | "below" | "aligned" => _ = self.next()?,
                 "sprintf" => {
                     let text = self.sprintf()?;
-                    object.texts.push(Text { text, side: 0, up: 0 });
+                    object.texts.push(Text {
+                        text,
+                        side: 0,
+                        up: 0,
+                    });
                     continue;
                 }
                 _ => return Ok(w),
@@ -1631,7 +1827,9 @@ impl<'a> Picture<'a> {
                 "ccw" => object.cw = false,
                 "aligned" => object.aligned = true,
                 _ => {
-                    let Some(text) = object.texts.last_mut() else { continue };
+                    let Some(text) = object.texts.last_mut() else {
+                        continue;
+                    };
                     match name {
                         "ljust" => text.side = -1,
                         "rjust" => text.side = 1,
@@ -1699,7 +1897,14 @@ impl<'a> Picture<'a> {
     }
 
     fn same(&mut self, object: &Object, w: &mut Wanted) {
-        let Some(last) = self.scope().inner.objects.iter().rev().find(|o| o.kind == object.kind).cloned()
+        let Some(last) = self
+            .scope()
+            .inner
+            .objects
+            .iter()
+            .rev()
+            .find(|o| o.kind == object.kind)
+            .cloned()
         else {
             return;
         };
@@ -1733,7 +1938,11 @@ impl<'a> Picture<'a> {
                 (object.wid, object.ht) = (self.known(wid), self.known(ht));
             }
             _ => {
-                let lines = if object.kind == Kind::Text { object.texts.len() as f64 } else { 1.0 };
+                let lines = if object.kind == Kind::Text {
+                    object.texts.len() as f64
+                } else {
+                    1.0
+                };
                 object.wid = w.wid.unwrap_or_else(|| self.known(wid));
                 object.ht = w.ht.unwrap_or_else(|| self.known(ht) * lines);
             }
@@ -1783,7 +1992,10 @@ impl<'a> Picture<'a> {
             Some(With::Offset(p)) if object.kind == Kind::Block => Ok(sub(*p, natural)),
             Some(With::Offset(p)) => Ok(*p),
             Some(With::Path(path, corner)) => {
-                let mut place = Place { at: object.center, object: Some((Rc::new(object.clone()), (0.0, 0.0))) };
+                let mut place = Place {
+                    at: object.center,
+                    object: Some((Rc::new(object.clone()), (0.0, 0.0))),
+                };
                 for name in path {
                     place = part_of(&place, name)?;
                 }
@@ -1858,7 +2070,11 @@ impl<'a> Picture<'a> {
             (Some(at), None) if w.from.is_some() => {
                 let from = sub(start, at);
                 object.rad = length(from);
-                let end = if object.cw { (from.1, -from.0) } else { (-from.1, from.0) };
+                let end = if object.cw {
+                    (from.1, -from.0)
+                } else {
+                    (-from.1, from.0)
+                };
                 (start, add(at, end), at)
             }
             (at, None) => {
@@ -1880,7 +2096,11 @@ impl<'a> Picture<'a> {
                     (start, to, middle)
                 } else {
                     let away = (radius * radius - half * half).sqrt();
-                    let side = if object.cw { (chord.1, -chord.0) } else { (-chord.1, chord.0) };
+                    let side = if object.cw {
+                        (chord.1, -chord.0)
+                    } else {
+                        (-chord.1, chord.0)
+                    };
                     (start, to, add(middle, mul(side, away / (2.0 * half))))
                 }
             }
@@ -1925,7 +2145,12 @@ fn truth(value: &Value) -> bool {
 /// An object at another place.
 fn moved(object: &Object, by: Point) -> Object {
     let mut object = object.clone();
-    for p in [&mut object.center, &mut object.start, &mut object.end, &mut object.shift] {
+    for p in [
+        &mut object.center,
+        &mut object.start,
+        &mut object.end,
+        &mut object.shift,
+    ] {
         *p = add(*p, by);
     }
     object.points.iter_mut().for_each(|p| *p = add(*p, by));
@@ -1935,10 +2160,22 @@ fn moved(object: &Object, by: Point) -> Object {
 fn part_of(place: &Place, name: &str) -> Res<Place> {
     if let Some((object, shift)) = &place.object {
         let shift = add(*shift, object.shift);
-        match object.inner.as_ref().and_then(|inner| inner.labels.get(name)) {
-            Some(Named::Point(p)) => return Ok(Place { at: add(*p, shift), object: None }),
+        match object
+            .inner
+            .as_ref()
+            .and_then(|inner| inner.labels.get(name))
+        {
+            Some(Named::Point(p)) => {
+                return Ok(Place {
+                    at: add(*p, shift),
+                    object: None,
+                })
+            }
             Some(Named::Object(o)) => {
-                return Ok(Place { at: add(o.center, shift), object: Some((o.clone(), shift)) });
+                return Ok(Place {
+                    at: add(o.center, shift),
+                    object: Some((o.clone(), shift)),
+                });
             }
             None => (),
         }
@@ -1990,7 +2227,12 @@ fn formatted(format: &[u8], values: &[f64]) -> (Vec<u8>, Option<String>) {
         }
         let rest = &format[i..];
         let flags = rest.iter().take_while(|c| b"#-+ 0".contains(c)).count();
-        let digits = |from: usize| rest[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let digits = |from: usize| {
+            rest[from..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit())
+                .count()
+        };
         let mut length = flags + digits(flags);
         let mut most = length - flags;
         if rest.get(length) == Some(&b'.') {
@@ -2003,7 +2245,9 @@ fn formatted(format: &[u8], values: &[f64]) -> (Vec<u8>, Option<String>) {
             // Whatever is no conversion stays as it is.
             fault = Some(match (known, rest.get(length)) {
                 (true, _) => "too few arguments to sprintf".into(),
-                (false, Some(c)) => format!("invalid sprintf conversion specifier '{}'", *c as char),
+                (false, Some(c)) => {
+                    format!("invalid sprintf conversion specifier '{}'", *c as char)
+                }
                 (false, None) => "the format of sprintf ends in a conversion".into(),
             });
             out.push(b'%');

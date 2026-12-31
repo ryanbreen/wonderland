@@ -132,7 +132,11 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
             if !whole || !format.keys.iter().all(|key| is_rule(key.kind)) {
                 break;
             }
-            parts.push(Part::Row(format.clone(), vec![], end.saturating_sub(lines.len())));
+            parts.push(Part::Row(
+                format.clone(),
+                vec![],
+                end.saturating_sub(lines.len()),
+            ));
             row += 1;
         }
         if matches!(line.as_str(), "_" | "=") {
@@ -145,7 +149,10 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
         let cells = table_cells(line, choices.tab, lines, end);
         parts.push(Part::Row(format, cells, at));
     }
-    if !parts.iter().any(|p| matches!(p, Part::Row(..) | Part::Rule(_))) {
+    if !parts
+        .iter()
+        .any(|p| matches!(p, Part::Row(..) | Part::Rule(_)))
+    {
         return Err("no real data".into());
     }
     // Every row has a place for every column.
@@ -153,7 +160,12 @@ pub fn read(lines: Vec<String>, end: usize) -> Result<Table, String> {
     if parts.len().saturating_mul(columns) > 1_000_000 {
         return Err("too many entries".into());
     }
-    Ok(Table { options: choices, formats: all_formats, parts, line: data })
+    Ok(Table {
+        options: choices,
+        formats: all_formats,
+        parts,
+        line: data,
+    })
 }
 
 pub fn is_rule(kind: char) -> bool {
@@ -377,7 +389,10 @@ fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Format>, String> {
         if finished {
             return if rows.iter().all(|row| row.keys.is_empty()) {
                 Err("no format".into())
-            } else if rows.last().is_some_and(|row| row.keys.iter().all(|k| is_rule(k.kind))) {
+            } else if rows
+                .last()
+                .is_some_and(|row| row.keys.iter().all(|k| is_rule(k.kind)))
+            {
                 Err("last row of format is all lines".into())
             } else {
                 Ok(rows)
@@ -389,12 +404,7 @@ fn formats(lines: &mut IntoIter<String>) -> Result<Vec<Format>, String> {
 
 /// Split a line of data into cells, reading on for text blocks. A cell's
 /// text is apart when it is a block. The table ends in line `end`.
-fn table_cells(
-    line: String,
-    tab: char,
-    lines: &mut IntoIter<String>,
-    end: usize,
-) -> Vec<Cell> {
+fn table_cells(line: String, tab: char, lines: &mut IntoIter<String>, end: usize) -> Vec<Cell> {
     let mut cells = vec![];
     let mut line = line;
     loop {

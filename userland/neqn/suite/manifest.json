@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "program": "neqn",
+  "binary": "neqn",
+  "cases": [
+    {"id": "marks", "argv": ["-TMathML"], "source": "manual"},
+    {"id": "mistake", "argv": ["-TMathML"], "source": "manual"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

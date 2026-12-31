@@ -164,7 +164,9 @@ pub(crate) fn codes() -> Vec<(u32, &'static str)> {
         names.insert(*id, name);
     }
     let codes = library.codes.iter();
-    codes.filter_map(|(code, id)| Some((*code, *names.get(id)?))).collect()
+    codes
+        .filter_map(|(code, id)| Some((*code, *names.get(id)?)))
+        .collect()
 }
 
 pub(crate) fn code_of(name: &str) -> Option<u8> {

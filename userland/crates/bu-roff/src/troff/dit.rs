@@ -82,10 +82,7 @@ impl Troff<'_> {
                 inch, hor, vert, ..
             } = self.dev;
             let name = self.settings.device.name();
-            let _ = write!(
-                self.out,
-                "x T {name}\nx res {inch} {hor} {vert}\nx init\n"
-            );
+            let _ = write!(self.out, "x T {name}\nx res {inch} {hor} {vert}\nx init\n");
         }
     }
 
@@ -139,7 +136,9 @@ impl Troff<'_> {
         if self.settings.approximate {
             return self.command("<beginning of page>");
         }
-        let Page { color, fill, web, .. } = std::mem::take(&mut self.page);
+        let Page {
+            color, fill, web, ..
+        } = std::mem::take(&mut self.page);
         self.page = Page {
             color,
             fill,
@@ -172,12 +171,12 @@ impl Troff<'_> {
             Some((x, y)) => {
                 match h - x {
                     0 => (),
-                    d if d > 0 => self.command(&format!("h{d}")),
+                    d if d > 0 && d < h => self.command(&format!("h{d}")),
                     _ => self.command(&format!("H{h}")),
                 }
                 match v - y {
                     0 => (),
-                    d if d > 0 => self.command(&format!("v{d}")),
+                    d if d > 0 && d < v => self.command(&format!("v{d}")),
                     _ => self.command(&format!("V{v}")),
                 }
             }
@@ -239,6 +238,9 @@ impl Troff<'_> {
     }
 
     fn say_colors(&mut self, style: &Style) {
+        if self.settings.colorless || !self.wanted() {
+            return;
+        }
         let color = style.color.filter(|_| self.colors);
         if self.page.color != Some(color) {
             let value = color.map(|c| self.palette.paint(c));
@@ -249,6 +251,9 @@ impl Troff<'_> {
     }
 
     fn say_fill(&mut self, style: &Style) {
+        if self.settings.colorless || !self.wanted() {
+            return;
+        }
         let fill = style.fill.filter(|_| self.colors);
         if self.page.fill != Some(fill) {
             let value = fill.map(|c| self.palette.paint(c));
@@ -259,10 +264,15 @@ impl Troff<'_> {
 
     fn write_glyph(&mut self, glyph: &Glyph, h: i64, v: i64, still: bool) {
         let mut chars = glyph.text.chars();
-        let single = chars.next().filter(|c| *c != '\0' && chars.next().is_none());
+        let single = chars
+            .next()
+            .filter(|c| *c != '\0' && chars.next().is_none());
         // The formatter's own lines have no name, so their number is one.
         if let Some(c) = single.filter(|c| glyph.id == NAMELESS && !c.is_ascii()) {
-            let named = Glyph { text: format!("u{:04X}", c as u32).into(), ..glyph.clone() };
+            let named = Glyph {
+                text: format!("u{:04X}", c as u32).into(),
+                ..glyph.clone()
+            };
             return self.write_glyph(&named, h, v, still);
         }
         if let Some(c) = single.filter(|_| !still) {
@@ -303,14 +313,9 @@ impl Troff<'_> {
 
     fn write_shape(&mut self, shape: &Shape, h: i64, v: i64) {
         self.flush_word();
-        if self.page.font.is_none() {
-            self.say_font(&shape.style);
-        }
-        self.say_size(&shape.style);
         self.reach(h, v);
-        if !matches!(shape.kind, 't' | 'f') {
-            self.say_colors(&shape.style);
-        }
+        self.say_colors(&shape.style);
+        self.say_size(&shape.style);
         let numbers: String = shape.numbers.iter().map(|n| format!(" {n}")).collect();
         self.command(&format!("D{}{numbers}", shape.kind));
         let (h, v) = match shape.kind {
@@ -348,7 +353,20 @@ impl Troff<'_> {
 
     /// Returns where the next glyph would go.
     fn write_nodes(&mut self, nodes: &[Node], mut h: i64, mut v: i64, still: bool) -> (i64, i64) {
-        for node in nodes {
+        for (i, node) in nodes.iter().enumerate() {
+            // Room before the first text takes the background too.
+            if self.page.fill.is_none()
+                && !self.page.inside
+                && matches!(
+                    node,
+                    Node::Motion(_) | Node::Raise(_) | Node::Space { breaks: false, .. }
+                )
+            {
+                if let Some(style) = nodes[i..].iter().find_map(Node::style) {
+                    self.reach(h, v);
+                    self.say_fill(&style);
+                }
+            }
             match node {
                 Node::Glyph(glyph) => self.write_glyph(glyph, h, v, still),
                 Node::Underline(on, style) => {

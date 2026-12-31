@@ -136,7 +136,9 @@ fn number(text: &[u8]) -> (Option<i64>, &[u8]) {
         .position(|b| !b.is_ascii_digit())
         .unwrap_or(text.len() - sign);
     let (digits, rest) = text.split_at(sign + digits);
-    let value = std::str::from_utf8(digits).ok().and_then(|d| d.parse().ok());
+    let value = std::str::from_utf8(digits)
+        .ok()
+        .and_then(|d| d.parse().ok());
     // More than a page can hold is of no use, and must not overflow.
     let value = value.map(|n: i64| n.clamp(-(1 << 40), 1 << 40));
     (value, rest)
@@ -168,7 +170,9 @@ fn color(text: &[u8]) -> Color {
 }
 
 fn pairs(list: &[i64]) -> Vec<[i64; 2]> {
-    list.chunks(2).map(|c| [c[0], c.get(1).copied().unwrap_or(0)]).collect()
+    list.chunks(2)
+        .map(|c| [c[0], c.get(1).copied().unwrap_or(0)])
+        .collect()
 }
 
 /// Output of the formatter, and the name of its file.
@@ -207,7 +211,12 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
         let mut rest = line;
         while let Some((&command, after)) = rest.split_first() {
             rest = after;
-            if !open && !matches!(command, b'x' | b'p' | b'#' | b' ' | b'\t' | b'\r' | b'm' | b'V') {
+            if !open
+                && !matches!(
+                    command,
+                    b'x' | b'p' | b'#' | b' ' | b'\t' | b'\r' | b'm' | b'V'
+                )
+            {
                 return bad(match (known, resolved) {
                     (false, _) => "the first command must be 'x T'",
                     (_, false) => "the second command must be 'x res'",
@@ -341,7 +350,8 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
                         Some(b'X') => {
                             let text = arguments.strip_prefix(b" ").unwrap_or(arguments);
                             let mut text = crate::source::characters(text);
-                            while let Some((_, more)) = lines.next_if(|(_, l)| l.starts_with(b"+")) {
+                            while let Some((_, more)) = lines.next_if(|(_, l)| l.starts_with(b"+"))
+                            {
                                 text.push('\n');
                                 text += &crate::source::characters(&more[1..]);
                             }
@@ -353,7 +363,9 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
                 }
                 _ => {
                     let name = char::from(command);
-                    driver.errors().push(format!("warning: unrecognized command '{name}'"));
+                    driver
+                        .errors()
+                        .push(format!("warning: unrecognized command '{name}'"));
                     rest = &[];
                 }
             }
@@ -365,14 +377,16 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
     }
     let before = driver.errors().len();
     if !input.is_empty() {
-        driver.errors().push("warning: no final 'x stop' command".into());
-        ended(lines_of(input).count(), driver, before);
+        driver
+            .errors()
+            .push("warning: no final 'x stop' command".into());
+        ended(lines_of(input).count() + 1, driver, before);
     }
     Ok(())
 }
 
 fn draw(text: &[u8], state: &mut State, fonts: &Fonts, driver: &mut dyn Driver) {
-    let Some((kind, rest)) = text.split_first() else {
+    let Some((kind, rest)) = text.trim_ascii_start().split_first() else {
         return;
     };
     if *kind == b'F' {
@@ -476,22 +490,21 @@ pub fn decimal(n: f64) -> String {
 }
 
 /// Read the files that a driver is given, or standard input. The files that cannot be
-/// read are left out, with a message.
-fn gather(program: &str, files: &[&OsStr]) -> (Vec<Input>, bool) {
+/// read are left out with a message, and do not change the status.
+fn gather(program: &str, files: &[&OsStr]) -> Vec<Input> {
     let input = [OsStr::new("-")];
     let files = if files.is_empty() { &input } else { files };
     let mut inputs = Vec::new();
     for file in files {
         match crate::source::read(file, &[]) {
             Ok(text) => inputs.push((crate::source::name_of(file), text)),
-            Err(e) => {
-                let (name, reason) = (file.to_string_lossy(), bu_diag::file_error(&e));
-                let _ = writeln!(io::stderr(), "{program}: error: can't open file '{name}': {reason}");
+            Err(_) => {
+                let name = file.to_string_lossy();
+                let _ = writeln!(io::stderr(), "{program}: error: can't open file '{name}'");
             }
         }
     }
-    let complete = inputs.len() == files.len();
-    (inputs, complete)
+    inputs
 }
 
 /// The status of a driver that had to give up.
@@ -523,10 +536,9 @@ pub fn main(
         crate::source::option_error(name, synopsis, &error);
         return FAILURE.into();
     }
-    let (inputs, complete) = gather(name, &parsed.operands);
-    let status = if complete { 0 } else { FAILURE };
+    let inputs = gather(name, &parsed.operands);
     finish(name, convert(&parsed, &inputs), |document| {
-        diag.finish(send(document), status)
+        diag.finish(send(document), 0)
     })
 }
 

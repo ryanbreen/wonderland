@@ -1,0 +1,6 @@
+.lf 1 main
+The rule
+.EQ
+<math><mrow><mi>x</mi><mo>&equals;</mo><mn>1</mn></mrow></math>
+.EN
+holds.

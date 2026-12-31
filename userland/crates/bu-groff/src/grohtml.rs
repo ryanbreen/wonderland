@@ -5,13 +5,8 @@
 //! what `x X devtag:` says of them.
 use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
 use bu_opt::{Arg::*, OptionValue, Spec};
-use bu_roff::Device;
-use std::{
-    collections::HashSet,
-    ffi::OsString,
-    fmt::Write as _,
-    process::ExitCode,
-};
+use bu_roff::{clock::Clock, Device};
+use std::{collections::HashSet, ffi::OsString, fmt::Write as _, process::ExitCode};
 
 const NAME: &str = "post-grohtml";
 pub(crate) const SYNOPSIS: &str = "\
@@ -105,7 +100,9 @@ pub(crate) fn plan(options: &[OptionValue<'_>]) -> Result<Plan, String> {
         stem: None,
         size: 10,
         level: 1,
-        now: crate::gropdf::now("%Y-%m-%d %H:%M:%S UTC")?,
+        now: Clock::read()
+            .map_err(|why| format!(" fatal error: {why}"))?
+            .told(),
     };
     for option in options {
         let value = option.value.unwrap_or_default().to_string_lossy();
@@ -428,7 +425,9 @@ impl Page {
         let text = self.known(text);
         if self.picture {
             // A drawing has no such elements in its labels, so only their text goes there.
-            let parts = text.split('<').map(|part| part.split_once('>').map_or(part, |p| p.1));
+            let parts = text
+                .split('<')
+                .map(|part| part.split_once('>').map_or(part, |p| p.1));
             self.line.html.extend(parts);
         } else {
             self.line.html.push_str(&text);
@@ -492,7 +491,11 @@ impl Page {
             // A narrow window has narrow margins.
             let _ = write!(style, "margin-left:{}%;", (inside * 100 + WIDE / 2) / WIDE);
         } else if inside > 0 {
-            let _ = write!(style, "margin-left:{}em;", output::decimal(inside as f64 / 48.0));
+            let _ = write!(
+                style,
+                "margin-left:{}em;",
+                output::decimal(inside as f64 / 48.0)
+            );
         }
         if rows > 0 {
             let _ = write!(style, "margin-top:{}em;", rows.min(100));
@@ -555,9 +558,10 @@ impl Page {
     fn write_paragraph(&mut self, line: Line, rows: i64) {
         let (align, at) = (self.align, line.start);
         let goes_on = match self.block {
-            Block::Paragraph { align: before, at: first } => {
-                before == align && (first == at || align != Align::Left)
-            }
+            Block::Paragraph {
+                align: before,
+                at: first,
+            } => before == align && (first == at || align != Align::Left),
             _ => false,
         };
         if goes_on && rows <= 0 {
@@ -568,16 +572,20 @@ impl Page {
             // The lines after the first one can begin elsewhere.
             let hangs = self.indent - at;
             let (at, more) = match align {
-                Align::Left if hangs != 0 && self.fill && self.indent > 0 => {
-                    (self.indent, format!("text-indent:{}em;", output::decimal(-hangs as f64 / 48.0)))
-                }
+                Align::Left if hangs != 0 && self.fill && self.indent > 0 => (
+                    self.indent,
+                    format!("text-indent:{}em;", output::decimal(-hangs as f64 / 48.0)),
+                ),
                 Align::Left => (at, String::new()),
                 Align::Center => (0, "text-align:center;".into()),
                 Align::Right => (0, "text-align:right;".into()),
             };
             let start = format!("<p{}>", self.placed(at, rows, &more));
             self.out().push_str(&start);
-            self.block = Block::Paragraph { align, at: line.start };
+            self.block = Block::Paragraph {
+                align,
+                at: line.start,
+            };
         }
         self.out().push_str(&line.html);
     }
@@ -595,7 +603,10 @@ impl Page {
                 let at = self.indent.clamp(least, line.start.max(least));
                 let start = format!("<pre{}>", self.placed(at, rows, ""));
                 self.out().push_str(&start);
-                self.block = Block::Lines { align: self.align, at };
+                self.block = Block::Lines {
+                    align: self.align,
+                    at,
+                };
                 at
             }
         };
@@ -610,7 +621,10 @@ impl Page {
         }
         self.end_block();
         let html = if self.plan.bold_headings {
-            format!("<p style=\"text-align:center\"><b style=\"font-size:150%\">{}</b></p>\n", line.html)
+            format!(
+                "<p style=\"text-align:center\"><b style=\"font-size:150%\">{}</b></p>\n",
+                line.html
+            )
         } else {
             format!("<h1>{}</h1>\n", line.html)
         };
@@ -642,7 +656,10 @@ impl Page {
         let element = (level + 1).clamp(2, 6);
         let id = escaped(&name);
         let html = if self.plan.bold_headings {
-            format!("<p style=\"margin-top:1em\"><b id=\"{id}\" style=\"font-size:120%\">{}</b></p>\n", line.html)
+            format!(
+                "<p style=\"margin-top:1em\"><b id=\"{id}\" style=\"font-size:120%\">{}</b></p>\n",
+                line.html
+            )
         } else {
             format!("<h{element} id=\"{id}\">{}</h{element}>\n", line.html)
         };
@@ -650,7 +667,12 @@ impl Page {
         // A link in a link would be none.
         let shown = escaped(line.plain.trim());
         let part = self.parts.len() - 1;
-        self.headings.push(Heading { level, name, html: shown, part });
+        self.headings.push(Heading {
+            level,
+            name,
+            html: shown,
+            part,
+        });
     }
 
     /// A line with columns, which are a tag and its text, or cells of a list.
@@ -666,7 +688,11 @@ impl Page {
         self.end_block();
         let next = matches!(self.nests.last(), Some(Nest::Beside { from: outer, at })
             if *outer == from && line.start == *at);
-        let top = if rows > 0 { format!("padding-top:{}em;", rows.min(100)) } else { String::new() };
+        let top = if rows > 0 {
+            format!("padding-top:{}em;", rows.min(100))
+        } else {
+            String::new()
+        };
         let mut out = String::new();
         if next {
             out += "</td></tr>\n";
@@ -686,10 +712,16 @@ impl Page {
         };
         self.out().push_str(&out);
         if !next {
-            self.nests.push(Nest::Beside { from, at: line.start });
+            self.nests.push(Nest::Beside {
+                from,
+                at: line.start,
+            });
         }
         // The text goes on in the same way below.
-        self.block = Block::Paragraph { align: Align::Left, at: line.start };
+        self.block = Block::Paragraph {
+            align: Align::Left,
+            at: line.start,
+        };
         let start = "<p>".to_owned() + &line.html;
         self.out().push_str(&start);
     }
@@ -712,7 +744,11 @@ impl Page {
         match name {
             "fi" => self.fill = number != 0,
             "ce" | "rj" => {
-                let kind = if name == "ce" { Align::Center } else { Align::Right };
+                let kind = if name == "ce" {
+                    Align::Center
+                } else {
+                    Align::Right
+                };
                 match number {
                     0 if self.align == kind => self.align = Align::Left,
                     0 => (),
@@ -749,7 +785,11 @@ impl Page {
             "tr" => {
                 self.close_cell();
                 if let Some(Nest::Table { row }) = self.nests.last_mut() {
-                    let end = if std::mem::replace(row, true) { "</tr>\n<tr>" } else { "<tr>" };
+                    let end = if std::mem::replace(row, true) {
+                        "</tr>\n<tr>"
+                    } else {
+                        "<tr>"
+                    };
                     self.out().push_str(end);
                 }
             }
@@ -767,7 +807,11 @@ impl Page {
                 self.close_cell();
                 if let Some(Nest::Table { row }) = self.nests.last().copied() {
                     self.nests.pop();
-                    self.out().push_str(if row { "</tr>\n</table>\n" } else { "</table>\n" });
+                    self.out().push_str(if row {
+                        "</tr>\n</table>\n"
+                    } else {
+                        "</table>\n"
+                    });
                 }
                 self.last = Some(state.v);
             }
@@ -831,7 +875,9 @@ impl Page {
         }
         for heading in &self.headings {
             let file = match (&self.plan.stem, heading.part) {
-                (Some(stem), part) if part > 0 => escaped(&format!("{}-{part}.html", file_name(stem))),
+                (Some(stem), part) if part > 0 => {
+                    escaped(&format!("{}-{part}.html", file_name(stem)))
+                }
                 _ => String::new(),
             };
             let inset = match heading.level {
@@ -874,7 +920,11 @@ impl Page {
         if !self.plan.undated {
             let _ = writeln!(out, "<!-- CreationDate: {} -->", self.plan.now);
         }
-        let background = if self.plan.white { "body { background: white }\n" } else { "" };
+        let background = if self.plan.white {
+            "body { background: white }\n"
+        } else {
+            ""
+        };
         let _ = write!(
             out,
             "<title>{}</title>\n<style>\n{background}\
@@ -932,8 +982,12 @@ impl Page {
                 let ways = format!("<p>[ {} ]</p>\n", ways.join(" | "));
                 let page = self.head(&title) + &ways + &rule + part + &rule + &ways + &self.foot();
                 let path = format!("{stem}-{n}.html");
-                write_beside(&path, page.as_bytes())
-                    .map_err(|e| format!(" fatal error: can't write '{path}': {}", bu_diag::file_error(&e)))?;
+                write_beside(&path, page.as_bytes()).map_err(|e| {
+                    format!(
+                        " fatal error: can't write '{path}': {}",
+                        bu_diag::file_error(&e)
+                    )
+                })?;
             }
         }
         let document = first + &rule + &self.foot();
@@ -984,7 +1038,8 @@ impl Driver for Page {
             Some(text) => self.put(state, fonts, &text),
             None => {
                 if self.unknown.insert(name.to_owned()) {
-                    self.errors.push(format!("error: the device has no '{name}'"));
+                    self.errors
+                        .push(format!("error: the device has no '{name}'"));
                 }
                 COLUMN
             }
@@ -1065,7 +1120,13 @@ pub(crate) fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String>
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
-        convert(plan(&parsed.options)?, inputs)
-    })
+    output::main(
+        NAME,
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, inputs| convert(plan(&parsed.options)?, inputs),
+    )
 }

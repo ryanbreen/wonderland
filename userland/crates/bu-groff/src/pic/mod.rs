@@ -75,7 +75,10 @@ fn trimmed(line: &[u8]) -> &[u8] {
 impl Pic {
     fn new() -> Pic {
         Pic {
-            variables: run::VARIABLES.iter().map(|(name, usual, _)| ((*name).into(), *usual)).collect(),
+            variables: run::VARIABLES
+                .iter()
+                .map(|(name, usual, _)| ((*name).into(), *usual))
+                .collect(),
             macros: lex::Macros::new(),
             seed: 0x5851_f42d_4c95_7f2d,
             messages: Vec::new(),
@@ -103,7 +106,8 @@ impl Pic {
         use std::os::unix::ffi::OsStrExt;
         let path = std::ffi::OsStr::from_bytes(name);
         let shown = String::from_utf8_lossy(name);
-        let cannot = |e: std::io::Error| format!("can't open '{shown}': {}", bu_diag::file_error(&e));
+        let cannot =
+            |e: std::io::Error| format!("can't open '{shown}': {}", bu_diag::file_error(&e));
         let text = fs::read(path).map_err(cannot)?;
         match text.len() > LARGEST {
             true => Err(format!("'{shown}' is too large").into()),
@@ -115,13 +119,23 @@ impl Pic {
         use std::os::unix::ffi::OsStrExt;
 
         let body = std::ffi::OsStr::from_bytes(body);
-        let result = std::process::Command::new("/bin/sh").arg("-c").arg(body).status();
-        result.map(drop).map_err(|e| format!("can't run sh: {}", bu_diag::file_error(&e)).into())
+        let result = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(body)
+            .status();
+        result
+            .map(drop)
+            .map_err(|e| format!("can't run sh: {}", bu_diag::file_error(&e)).into())
     }
 
     /// Set the pictures of one document.
     fn document(&mut self, name: &str, text: &[u8], err: &mut dyn Write) -> Vec<u8> {
-        self.shown = if name == "-" { "<standard input>" } else { name }.into();
+        self.shown = if name == "-" {
+            "<standard input>"
+        } else {
+            name
+        }
+        .into();
         let mut out = Vec::with_capacity(text.len());
         let whole = text;
         let lines: Vec<(usize, usize)> = spans(whole);
@@ -129,7 +143,9 @@ impl Pic {
         if self.files == 0 && self.tex.is_none() {
             // Documents may use pictures without a macro package.
             for name in ["PS", "PE", "PF", "PY"] {
-                out.extend_from_slice(format!(".if !d {name} \\{{\\\n.de {name}\n..\n.\\}}\n").as_bytes());
+                out.extend_from_slice(
+                    format!(".if !d {name} \\{{\\\n.de {name}\n..\n.\\}}\n").as_bytes(),
+                );
             }
             out.extend_from_slice(b".lf 1\n");
         }
@@ -162,7 +178,9 @@ impl Pic {
                         out.extend_from_slice(&self.document(&inner, &text, err));
                         self.files -= 1;
                         self.shown = here;
-                        out.extend_from_slice(format!(".lf {} {}\n", number + 1, self.name()).as_bytes());
+                        out.extend_from_slice(
+                            format!(".lf {} {}\n", number + 1, self.name()).as_bytes(),
+                        );
                     }
                     Err(failure) => self.complain(err, number, &failure),
                 }
@@ -170,7 +188,9 @@ impl Pic {
             }
             let ends = |&(from, to): &(usize, usize)| {
                 let line = trimmed(&whole[from..to]);
-                ["PE", "PF", "PY"].iter().any(|name| request(line, name, self.old).is_some())
+                ["PE", "PF", "PY"]
+                    .iter()
+                    .any(|name| request(line, name, self.old).is_some())
             };
             let (length, end) = match lines[at..].iter().position(ends) {
                 Some(length) => (length, lines[at + length]),
@@ -227,9 +247,15 @@ impl Pic {
         self.free = false;
         let commands = tex.is_none_or(|tex| tex.compatible);
         let input = lex::Input::new(body, line, !commands);
-        let run::Done { items, bounds, name: figure } = Picture::new(self, input).run();
+        let run::Done {
+            items,
+            bounds,
+            name: figure,
+        } = Picture::new(self, input).run();
         let known = |name: &str| self.variables.get(name).copied().unwrap_or_default();
-        let Some((low, high)) = bounds else { return Ok(Vec::new()) };
+        let Some((low, high)) = bounds else {
+            return Ok(Vec::new());
+        };
         let mut factor = 1.0 / known("scale");
         let (width, height) = ((high.0 - low.0).abs(), (high.1 - low.1).abs());
         if let Some(wanted) = limits.first().filter(|n| **n > 0.0 && width > 0.0) {
@@ -246,10 +272,18 @@ impl Pic {
             }
         }
         let (width, height) = (width * factor, height * factor);
-        if !(factor.is_finite() && width.is_finite() && height.is_finite() && width.max(height) < 1e4) {
+        if !(factor.is_finite()
+            && width.is_finite()
+            && height.is_finite()
+            && width.max(height) < 1e4)
+        {
             return Err("the picture has no size that can be drawn".into());
         }
-        let view = View { left: low.0, top: high.1, factor };
+        let view = View {
+            left: low.0,
+            top: high.1,
+            factor,
+        };
         if let Some(tex) = tex {
             let mut paper = tex::Tex::new(tex.compatible, tex.zero);
             paper.begin(&figure, width);
@@ -312,7 +346,10 @@ pub fn filter(context: &Context, documents: &mut Vec<Document>, err: &mut dyn Wr
 
 fn run_all(mut pic: Pic, documents: &mut [Document], err: &mut dyn Write) -> bool {
     for document in documents {
-        let has = document.text.split(|c| *c == b'\n').any(|l| request(l, "PS", pic.old).is_some());
+        let has = document
+            .text
+            .split(|c| *c == b'\n')
+            .any(|l| request(l, "PS", pic.old).is_some());
         if has {
             document.text = pic.document(&document.name, &document.text, err);
         }
@@ -358,16 +395,27 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         Spec::new("version", Some('v'), Flag),
         Spec::new("help", None, Flag),
     ];
-    crate::filters::command("pic", SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, documents| {
-        let has = |name: &str| parsed.options.iter().any(|o| o.name == name);
-        let mut pic = Pic::new();
-        pic.old = has("C");
-        pic.plain = has("n");
-        let mut last = parsed.options.iter().rev().map(|o| o.name);
-        pic.unsafer = last.find(|n| *n == "S" || *n == "U") == Some("U");
-        if has("t") || has("c") {
-            pic.tex = Some(Tex { compatible: has("c"), zero: has("z") });
-        }
-        Ok(run_all(pic, documents, &mut std::io::stderr()))
-    })
+    crate::filters::command(
+        "pic",
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, documents| {
+            let has = |name: &str| parsed.options.iter().any(|o| o.name == name);
+            let mut pic = Pic::new();
+            pic.old = has("C");
+            pic.plain = has("n");
+            let mut last = parsed.options.iter().rev().map(|o| o.name);
+            pic.unsafer = last.find(|n| *n == "S" || *n == "U") == Some("U");
+            if has("t") || has("c") {
+                pic.tex = Some(Tex {
+                    compatible: has("c"),
+                    zero: has("z"),
+                });
+            }
+            Ok(run_all(pic, documents, &mut std::io::stderr()))
+        },
+    )
 }

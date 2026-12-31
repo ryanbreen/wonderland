@@ -185,11 +185,16 @@ impl<'a> Reader<'a> {
             let gap = rest.iter().position(|b| !is_space(*b)).unwrap_or(0);
             rest[gap..].starts_with(b"endstream")
         };
-        let end = length.and_then(|n: usize| start.checked_add(n)).filter(ends).or_else(|| {
-            let mark = b"endstream";
-            let end = self.data[start..].windows(mark.len()).position(|w| w == mark)?;
-            Some(start + end)
-        })?;
+        let end = length
+            .and_then(|n: usize| start.checked_add(n))
+            .filter(ends)
+            .or_else(|| {
+                let mark = b"endstream";
+                let end = self.data[start..]
+                    .windows(mark.len())
+                    .position(|w| w == mark)?;
+                Some(start + end)
+            })?;
         self.at = end;
         Some(Object::Stream(entries, self.data[start..end].to_vec()))
     }
@@ -210,7 +215,10 @@ pub(super) struct Source {
 
 impl Source {
     pub(super) fn read(data: &[u8]) -> Result<Self, &'static str> {
-        if !data[..data.len().min(1024)].windows(5).any(|w| w == b"%PDF-") {
+        if !data[..data.len().min(1024)]
+            .windows(5)
+            .any(|w| w == b"%PDF-")
+        {
             return Err("it is no PDF");
         }
         let mut objects = HashMap::new();
@@ -255,11 +263,16 @@ impl Source {
                 }
             }
         }
-        if roots.iter().any(|entries| find(entries, b"Encrypt").is_some()) {
+        if roots
+            .iter()
+            .any(|entries| find(entries, b"Encrypt").is_some())
+        {
             return Err("it is encrypted");
         }
         source.unpack_objects();
-        let root = roots.iter().find_map(|entries| source.book(find(entries, b"Root")?));
+        let root = roots
+            .iter()
+            .find_map(|entries| source.book(find(entries, b"Root")?));
         let root = root.ok_or("it has no list of pages")?;
         source.first_page(&root).ok_or("it has no page")?;
         Ok(source)
@@ -459,13 +472,17 @@ impl Source {
         let mut waiting = Vec::new();
         let own = out.reserve();
         let object = Object::Stream(entries, data);
-        let body = written(&object, &mut |n| self.new_number(n, out, &mut numbers, &mut waiting));
+        let body = written(&object, &mut |n| {
+            self.new_number(n, out, &mut numbers, &mut waiting)
+        });
         out.set(own, body);
         while let Some((old, new)) = waiting.pop() {
             let Some(object) = self.objects.get(&old) else {
                 continue;
             };
-            let body = written(object, &mut |n| self.new_number(n, out, &mut numbers, &mut waiting));
+            let body = written(object, &mut |n| {
+                self.new_number(n, out, &mut numbers, &mut waiting)
+            });
             out.set(new, body);
         }
         Ok(own)
@@ -521,8 +538,11 @@ fn written(object: &Object, number: &mut dyn FnMut(usize) -> Option<usize>) -> V
             out
         }
         Object::Stream(entries, data) => {
-            let mut entries: Vec<_> =
-                entries.iter().filter(|(key, _)| key != b"Length").cloned().collect();
+            let mut entries: Vec<_> = entries
+                .iter()
+                .filter(|(key, _)| key != b"Length")
+                .cloned()
+                .collect();
             let length = data.len().to_string().into_bytes();
             entries.push((b"Length".to_vec(), Object::Plain(length)));
             let mut out = written(&Object::Book(entries), number);

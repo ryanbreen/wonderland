@@ -80,12 +80,18 @@ pub fn fill_in(body: &[u8], arguments: &[Vec<u8>]) -> Vec<u8> {
     let mut i = 0;
     while let Some(&c) = body.get(i) {
         i += 1;
-        let digits = body[i..].iter().take(2).take_while(|c| c.is_ascii_digit()).count();
+        let digits = body[i..]
+            .iter()
+            .take(2)
+            .take_while(|c| c.is_ascii_digit())
+            .count();
         if c != b'$' || digits == 0 || body[i] == b'0' {
             out.push(c);
             continue;
         }
-        let number = body[i..i + digits].iter().fold(0, |n, d| n * 10 + usize::from(d - b'0'));
+        let number = body[i..i + digits]
+            .iter()
+            .fold(0, |n, d| n * 10 + usize::from(d - b'0'));
         i += digits;
         if let Some(argument) = arguments.get(number - 1) {
             out.extend_from_slice(argument);
@@ -96,8 +102,20 @@ pub fn fill_in(body: &[u8], arguments: &[Vec<u8>]) -> Vec<u8> {
 
 impl Input {
     pub fn new(text: &[u8], line: usize, tex: bool) -> Input {
-        let frame = Frame { text: text.into(), at: 0, rest: Rest::Nothing, counted: true };
-        Input { frames: vec![frame], line, line_start: true, made: 0, tex, faults: Vec::new() }
+        let frame = Frame {
+            text: text.into(),
+            at: 0,
+            rest: Rest::Nothing,
+            counted: true,
+        };
+        Input {
+            frames: vec![frame],
+            line,
+            line_start: true,
+            made: 0,
+            tex,
+            faults: Vec::new(),
+        }
     }
 
     /// Put text before what is still to be read.
@@ -110,7 +128,12 @@ impl Input {
             return Err("the macros and loops of this picture make too much text".into());
         }
         let rest = each.map_or(Rest::Nothing, Rest::Loop);
-        self.frames.push(Frame { text, at: 0, rest, counted: false });
+        self.frames.push(Frame {
+            text,
+            at: 0,
+            rest,
+            counted: false,
+        });
         Ok(())
     }
 
@@ -235,7 +258,11 @@ impl Input {
             quoted = c == b'"';
             out.push(c);
         }
-        Err(format!("missing '{}' at the end of a body", if first == b'{' { '}' } else { first as char }).into())
+        Err(format!(
+            "missing '{}' at the end of a body",
+            if first == b'{' { '}' } else { first as char }
+        )
+        .into())
     }
 
     /// Whether this word comes next in the line; it is read if so.
@@ -244,7 +271,10 @@ impl Input {
         while matches!(self.peek_byte(blanks), Some(b' ' | b'\t')) {
             blanks += 1;
         }
-        let fits = word.iter().enumerate().all(|(i, c)| self.peek_byte(blanks + i) == Some(*c));
+        let fits = word
+            .iter()
+            .enumerate()
+            .all(|(i, c)| self.peek_byte(blanks + i) == Some(*c));
         if !fits || self.peek_byte(blanks + word.len()).is_some_and(word_byte) {
             return false;
         }
@@ -355,14 +385,18 @@ impl Input {
                 return Ok(Token::Line(line));
             }
             self.skip_blanks();
-            let Some(c) = self.peek_byte(0) else { return Ok(Token::End) };
+            let Some(c) = self.peek_byte(0) else {
+                return Ok(Token::End);
+            };
             if c == b'\n' {
                 if self.byte().is_none() {
                     return Ok(Token::End);
                 }
                 return Ok(Token::Newline);
             }
-            if c.is_ascii_digit() || (c == b'.' && self.peek_byte(1).is_some_and(|c| c.is_ascii_digit())) {
+            if c.is_ascii_digit()
+                || (c == b'.' && self.peek_byte(1).is_some_and(|c| c.is_ascii_digit()))
+            {
                 return Ok(self.number());
             }
             if c.is_ascii_alphabetic() {
@@ -414,7 +448,11 @@ impl Input {
                 (0..3).for_each(|_| _ = self.byte());
                 return Ok(Token::Th);
             }
-            let fits = |op: &&&str| op.bytes().enumerate().all(|(i, c)| self.peek_byte(i) == Some(c));
+            let fits = |op: &&&str| {
+                op.bytes()
+                    .enumerate()
+                    .all(|(i, c)| self.peek_byte(i) == Some(c))
+            };
             if let Some(op) = OPERATORS.iter().find(fits) {
                 (0..op.len()).for_each(|_| _ = self.byte());
                 return Ok(Token::Op(op));
@@ -435,7 +473,9 @@ impl Input {
         take(self, &mut text);
         if let Ok(ordinal) = text.parse() {
             let next = [self.peek_byte(0), self.peek_byte(1)];
-            let known = [b"st", b"nd", b"rd", b"th"].iter().any(|w| next == [Some(w[0]), Some(w[1])]);
+            let known = [b"st", b"nd", b"rd", b"th"]
+                .iter()
+                .any(|w| next == [Some(w[0]), Some(w[1])]);
             if known && !self.peek_byte(2).is_some_and(word_byte) {
                 self.byte();
                 self.byte();

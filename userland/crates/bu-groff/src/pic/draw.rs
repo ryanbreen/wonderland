@@ -1,6 +1,6 @@
 //! What a picture draws: the objects as strokes, fillings, and text, apart from how
 //! the formatter or TeX is told of them.
-use super::run::{Item, Kind, Object, Point, Stroke, Text, add, length, mul, sub};
+use super::run::{add, length, mul, sub, Item, Kind, Object, Point, Stroke, Text};
 use std::{
     f64::consts::{FRAC_PI_2, PI},
     rc::Rc,
@@ -68,7 +68,10 @@ pub struct View {
 
 impl View {
     fn at(&self, p: Point) -> Point {
-        ((p.0 - self.left) * self.factor, (self.top - p.1) * self.factor)
+        (
+            (p.0 - self.left) * self.factor,
+            (self.top - p.1) * self.factor,
+        )
     }
 }
 
@@ -89,12 +92,18 @@ pub fn items(paper: &mut dyn Paper, items: &[Item], view: View) {
 }
 
 fn object(paper: &mut dyn Paper, object: &Rc<Object>, view: View, inside: View) {
-    let pen = Pen { thick: object.thick, color: object.outline.as_deref() };
+    let pen = Pen {
+        thick: object.thick,
+        color: object.outline.as_deref(),
+    };
     if let Some(inner) = &object.inner {
         items(paper, &inner.items, inside);
     }
     let center = view.at(object.center);
-    let half = (object.wid * view.factor / 2.0, object.ht * view.factor / 2.0);
+    let half = (
+        object.wid * view.factor / 2.0,
+        object.ht * view.factor / 2.0,
+    );
     let fill = match (&object.shade, object.fill) {
         (None, None) => None,
         (shade, gray) => Some((gray.unwrap_or(1.0), shade.as_deref())),
@@ -125,14 +134,18 @@ fn object(paper: &mut dyn Paper, object: &Rc<Object>, view: View, inside: View) 
                 one(Shape::Polygon(corners), &|by, dots| {
                     // Every side begins and ends with a whole dash.
                     let sides = [(3, 0), (0, 1), (1, 2), (2, 3)];
-                    let sides = sides.iter().map(|(a, b)| broken_line(around[*a], around[*b], by, dots));
+                    let sides = sides
+                        .iter()
+                        .map(|(a, b)| broken_line(around[*a], around[*b], by, dots));
                     sides.flatten().collect()
                 });
             }
         }
         Kind::Circle | Kind::Ellipse => {
             let half = (half.0.abs(), half.1.abs());
-            one(Shape::Ellipse(center, half), &|by, dots| broken_ellipse(center, half, by, dots));
+            one(Shape::Ellipse(center, half), &|by, dots| {
+                broken_ellipse(center, half, by, dots)
+            });
         }
         Kind::Arc => arc(paper, object, view, pen),
         Kind::Line | Kind::Arrow | Kind::Spline => line(paper, object, view, pen),
@@ -168,25 +181,43 @@ fn stroked(
         Stroke::Dashed(by) => (by * factor, false),
         Stroke::Dotted(by) => (by * factor, true),
     };
-    let pieces = if by > 0.0 { broken(by, dots) } else { Vec::new() };
-    if pieces.is_empty() { vec![shape] } else { pieces }
+    let pieces = if by > 0.0 {
+        broken(by, dots)
+    } else {
+        Vec::new()
+    };
+    if pieces.is_empty() {
+        vec![shape]
+    } else {
+        pieces
+    }
 }
 
 /// How many steps of this length fill a way.
 fn steps(long: f64, step: f64) -> usize {
     let n = (long / step + 0.5).floor();
-    if n >= 0.0 && n < PIECES as f64 { n as usize } else { 0 }
+    if n >= 0.0 && n < PIECES as f64 {
+        n as usize
+    } else {
+        0
+    }
 }
 
 fn broken_line(from: Point, to: Point, by: f64, dots: bool) -> Vec<Shape> {
     let way = sub(to, from);
     let long = length(way);
     if long == 0.0 {
-        return if dots { vec![Shape::Dot(from)] } else { Vec::new() };
+        return if dots {
+            vec![Shape::Dot(from)]
+        } else {
+            Vec::new()
+        };
     }
     if dots {
         let n = steps(long, by).max(1);
-        return (0..=n).map(|i| Shape::Dot(add(from, mul(way, i as f64 / n as f64)))).collect();
+        return (0..=n)
+            .map(|i| Shape::Dot(add(from, mul(way, i as f64 / n as f64))))
+            .collect();
     }
     let n = steps(long - by, 2.0 * by);
     if n == 0 {
@@ -204,7 +235,10 @@ fn broken_line(from: Point, to: Point, by: f64, dots: bool) -> Vec<Shape> {
 
 fn on_circle(center: Point, radius: f64, angle: f64) -> Point {
     // Angles go against the clock, as seen on the paper.
-    (center.0 + radius * angle.cos(), center.1 - radius * angle.sin())
+    (
+        center.0 + radius * angle.cos(),
+        center.1 - radius * angle.sin(),
+    )
 }
 
 fn part(center: Point, radius: f64, from: f64, to: f64) -> Shape {
@@ -215,12 +249,25 @@ fn part(center: Point, radius: f64, from: f64, to: f64) -> Shape {
     })
 }
 
-fn broken_arc(center: Point, radius: f64, from: f64, sweep: f64, by: f64, dots: bool) -> Vec<Shape> {
+fn broken_arc(
+    center: Point,
+    radius: f64,
+    from: f64,
+    sweep: f64,
+    by: f64,
+    dots: bool,
+) -> Vec<Shape> {
     let long = radius * sweep;
     if dots {
         let n = steps(long, by).max(1);
         return (0..=n)
-            .map(|i| Shape::Dot(on_circle(center, radius, from + sweep * i as f64 / n as f64)))
+            .map(|i| {
+                Shape::Dot(on_circle(
+                    center,
+                    radius,
+                    from + sweep * i as f64 / n as f64,
+                ))
+            })
             .collect();
     }
     let n = steps(long - by, 2.0 * by);
@@ -244,12 +291,19 @@ fn broken_ellipse(center: Point, half: Point, by: f64, dots: bool) -> Vec<Shape>
     const FINE: usize = 720;
     let at = |i: f64| {
         let angle = 2.0 * PI * i / FINE as f64;
-        (center.0 + half.0 * angle.cos(), center.1 - half.1 * angle.sin())
+        (
+            center.0 + half.0 * angle.cos(),
+            center.1 - half.1 * angle.sin(),
+        )
     };
     for i in 0..FINE {
         table.push(table[i] + length(sub(at(i as f64 + 1.0), at(i as f64))));
     }
-    let around = if round { 2.0 * PI * half.0 } else { table[FINE] };
+    let around = if round {
+        2.0 * PI * half.0
+    } else {
+        table[FINE]
+    };
     if around <= 0.0 {
         return Vec::new();
     }
@@ -260,19 +314,30 @@ fn broken_ellipse(center: Point, half: Point, by: f64, dots: bool) -> Vec<Shape>
         }
         let i = table.partition_point(|t| *t < way).clamp(1, FINE);
         let step = table[i] - table[i - 1];
-        at(i as f64 - 1.0 + if step > 0.0 { (way - table[i - 1]) / step } else { 0.0 })
+        at(i as f64 - 1.0
+            + if step > 0.0 {
+                (way - table[i - 1]) / step
+            } else {
+                0.0
+            })
     };
     let fourths = |n: f64| (n * 4.0).clamp(0.0, PIECES as f64);
     if dots {
         let n = around / (4.0 * by);
         let n = fourths(if round { n.floor() } else { (n + 0.5).floor() }).max(2.0);
-        return (0..n as usize).map(|i| Shape::Dot(place(around * i as f64 / n))).collect();
+        return (0..n as usize)
+            .map(|i| Shape::Dot(place(around * i as f64 / n)))
+            .collect();
     }
     let count = around / (2.0 * by);
     if count < 1.0 {
         return Vec::new();
     }
-    let n = if count < 2.0 { 2.0 } else { fourths((count / 4.0).ceil()) };
+    let n = if count < 2.0 {
+        2.0
+    } else {
+        fourths((count / 4.0).ceil())
+    };
     let mut all = Vec::new();
     for i in 0..n as usize {
         let middle = around * i as f64 / n;
@@ -311,21 +376,33 @@ fn round_box(
     let (a, b) = (half.0.abs() - radius, half.1.abs() - radius);
     // The centers of the corners, from the lower right one against the clock, each with
     // the angle where its arc begins.
-    let corners: Vec<(Point, f64)> = [((a, b), -1.0), ((a, -b), 0.0), ((-a, -b), 1.0), ((-a, b), 2.0)]
-        .iter()
-        .map(|(by, quarter)| (add(center, *by), quarter * FRAC_PI_2))
-        .collect();
+    let corners: Vec<(Point, f64)> = [
+        ((a, b), -1.0),
+        ((a, -b), 0.0),
+        ((-a, -b), 1.0),
+        ((-a, b), 2.0),
+    ]
+    .iter()
+    .map(|(by, quarter)| (add(center, *by), quarter * FRAC_PI_2))
+    .collect();
     if let Some((gray, shade)) = fill {
         const FINE: usize = 12;
         let points = corners.iter().flat_map(|(center, from)| {
-            (0..=FINE).map(move |i| on_circle(*center, radius, from + FRAC_PI_2 * i as f64 / FINE as f64))
+            (0..=FINE)
+                .map(move |i| on_circle(*center, radius, from + FRAC_PI_2 * i as f64 / FINE as f64))
         });
-        paper.draw(Drawn::Fill(Shape::Polygon(points.collect()), gray, shade), pen);
+        paper.draw(
+            Drawn::Fill(Shape::Polygon(points.collect()), gray, shade),
+            pen,
+        );
     }
     let sides = |i: usize| {
         let (center, from) = corners[i];
         let (next, after) = corners[(i + 1) % 4];
-        (on_circle(center, radius, from + FRAC_PI_2), on_circle(next, radius, after))
+        (
+            on_circle(center, radius, from + FRAC_PI_2),
+            on_circle(next, radius, after),
+        )
     };
     let (by, dots) = match object.stroke {
         Stroke::None => return,
@@ -334,7 +411,10 @@ fn round_box(
         _ => {
             for i in [3, 2, 1, 0] {
                 let (center, from) = corners[i];
-                paper.draw(Drawn::Stroke(part(center, radius, from, from + FRAC_PI_2)), pen);
+                paper.draw(
+                    Drawn::Stroke(part(center, radius, from, from + FRAC_PI_2)),
+                    pen,
+                );
             }
             for i in 0..4 {
                 let (from, to) = sides(i);
@@ -360,15 +440,26 @@ fn round_box(
             let half = if dots { 0.0 } else { by / 2.0 };
             let mut begins = 0.0;
             for (k, (long, line)) in ways.iter().enumerate() {
-                let (start, end) = ((middle - half).max(begins) - begins, (middle + half).min(begins + long) - begins);
-                let inside = if dots { start < *long && end >= 0.0 } else { end - start > 1e-9 };
+                let (start, end) = (
+                    (middle - half).max(begins) - begins,
+                    (middle + half).min(begins + long) - begins,
+                );
+                let inside = if dots {
+                    start < *long && end >= 0.0
+                } else {
+                    end - start > 1e-9
+                };
                 begins += long;
                 if !inside {
                     continue;
                 }
                 let shape = if let Some((a, b)) = line {
                     let at = |way: f64| add(*a, mul(sub(*b, *a), way / long));
-                    if dots { Shape::Dot(at(start)) } else { Shape::Path(vec![at(start), at(end)]) }
+                    if dots {
+                        Shape::Dot(at(start))
+                    } else {
+                        Shape::Path(vec![at(start), at(end)])
+                    }
                 } else {
                     // The second half of this corner, or the first one of the next.
                     let (center, from) = corners[(i + k / 2) % 4];
@@ -408,7 +499,10 @@ fn head(paper: &mut dyn Paper, object: &Object, tip: Point, back: Point, wid: f6
     }
     let by = mul(way, short(pen) / long);
     for end in [ends[1], ends[0]] {
-        paper.draw(Drawn::Stroke(Shape::Path(vec![add(end, by), add(tip, by)])), pen);
+        paper.draw(
+            Drawn::Stroke(Shape::Path(vec![add(end, by), add(tip, by)])),
+            pen,
+        );
     }
 }
 
@@ -427,7 +521,14 @@ fn line(paper: &mut dyn Paper, object: &Object, view: View, pen: Pen<'_>) {
         if !there || long == 0.0 {
             continue;
         }
-        head(paper, object, points[at], add(points[at], mul(way, ht / long)), wid, pen);
+        head(
+            paper,
+            object,
+            points[at],
+            add(points[at], mul(way, ht / long)),
+            wid,
+            pen,
+        );
         let less = match (object.solid_heads, spline) {
             (false, _) => short(pen),
             // A curve bends away from its head, so it goes on into it.
@@ -437,7 +538,10 @@ fn line(paper: &mut dyn Paper, object: &Object, view: View, pen: Pen<'_>) {
         points[at] = add(points[at], mul(way, less / long));
     }
     if spline {
-        if last == 1 || !matches!(object.stroke, Stroke::Dashed(_) | Stroke::Dotted(_)) || !paper.broken_splines() {
+        if last == 1
+            || !matches!(object.stroke, Stroke::Dashed(_) | Stroke::Dotted(_))
+            || !paper.broken_splines()
+        {
             paper.draw(Drawn::Stroke(Shape::Spline(points)), pen);
             return;
         }
@@ -445,7 +549,9 @@ fn line(paper: &mut dyn Paper, object: &Object, view: View, pen: Pen<'_>) {
     for pair in points.windows(2) {
         let (from, to) = (pair[0], pair[1]);
         let whole = Shape::Path(vec![from, to]);
-        let shapes = stroked(object.stroke, view.factor, whole, &|by, dots| broken_line(from, to, by, dots));
+        let shapes = stroked(object.stroke, view.factor, whole, &|by, dots| {
+            broken_line(from, to, by, dots)
+        });
         for shape in shapes {
             paper.draw(Drawn::Stroke(shape), pen);
         }
@@ -474,16 +580,29 @@ fn arc(paper: &mut dyn Paper, object: &Object, view: View, pen: Pen<'_>) {
         let into = if i == 0 { forward } else { -forward };
         let by = |chord: f64| 2.0 * (chord / 2.0 / radius).clamp(-1.0, 1.0).asin();
         let tip = angles[i];
-        head(paper, object, ends[i], on_circle(center, radius, tip + into * by(ht)), wid, pen);
+        head(
+            paper,
+            object,
+            ends[i],
+            on_circle(center, radius, tip + into * by(ht)),
+            wid,
+            pen,
+        );
         angles[i] = tip + into * by(ht);
     }
-    let (from, to) = if object.cw { (angles[1], angles[0]) } else { (angles[0], angles[1]) };
+    let (from, to) = if object.cw {
+        (angles[1], angles[0])
+    } else {
+        (angles[0], angles[1])
+    };
     let sweep = (to - from).rem_euclid(2.0 * PI);
-    let shapes = stroked(object.stroke, view.factor, part(center, radius, from, to), &|by, dots| {
-        broken_arc(center, radius, from, sweep, by, dots)
-    });
+    let shapes = stroked(
+        object.stroke,
+        view.factor,
+        part(center, radius, from, to),
+        &|by, dots| broken_arc(center, radius, from, sweep, by, dots),
+    );
     for shape in shapes {
         paper.draw(Drawn::Stroke(shape), pen);
     }
 }
-

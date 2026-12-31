@@ -1,0 +1,70 @@
+\expandafter\ifx\csname graph\endcsname\relax
+  \csname newbox\expandafter\endcsname\csname graph\endcsname
+\fi
+\expandafter\setbox\csname graph\endcsname
+=\vtop{\vskip 0pt\hbox to 3.000in{%
+\special{pn 8}%
+\special{pa 600 2320}%
+\special{pa 600 1920}%
+\special{pa 0 1920}%
+\special{pa 0 2320}%
+\special{pa 600 2320}%
+\special{fp}%
+\rlap{\kern 0.300in\smash{\lower 2.120in\hbox to 0pt{\hss \lower .5ex\hbox{\raise 0.0\baselineskip\hbox{one}}\hss}}}%
+\special{sh 1}%
+\special{pa 1000 2120}%
+\special{pa 920 2140}%
+\special{pa 920 2100}%
+\special{pa 1000 2120}%
+\special{ip}%
+\special{pa 600 2120}%
+\special{pa 920 2120}%
+\special{fp}%
+\special{ar 1200 2120 200 200 6.18319 6.38319}%
+\special{ar 1200 2120 200 200 5.79049 5.99049}%
+\special{ar 1200 2120 200 200 5.39779 5.59779}%
+\special{ar 1200 2120 200 200 5.00509 5.20509}%
+\special{ar 1200 2120 200 200 4.61239 4.81239}%
+\special{ar 1200 2120 200 200 4.21969 4.41969}%
+\special{ar 1200 2120 200 200 3.82699 4.02699}%
+\special{ar 1200 2120 200 200 3.43429 3.63429}%
+\special{ar 1200 2120 200 200 3.04159 3.24159}%
+\special{ar 1200 2120 200 200 2.64889 2.84889}%
+\special{ar 1200 2120 200 200 2.25619 2.45619}%
+\special{ar 1200 2120 200 200 1.86350 2.06350}%
+\special{ar 1200 2120 200 200 1.47080 1.67080}%
+\special{ar 1200 2120 200 200 1.07810 1.27810}%
+\special{ar 1200 2120 200 200 0.68540 0.88540}%
+\special{ar 1200 2120 200 200 0.29270 0.49270}%
+\rlap{\kern 1.200in\smash{\lower 2.120in\hbox to 0pt{\hss \lower .5ex\hbox{\raise 0.0\baselineskip\hbox{two}}\hss}}}%
+\special{sh 1}%
+\special{ia 1400 2120 4 4 0 6.28319}%
+\special{sh 1}%
+\special{ia 1480 2120 4 4 0 6.28319}%
+\special{sh 1}%
+\special{ia 1560 2120 4 4 0 6.28319}%
+\special{sh 1}%
+\special{ia 1640 2120 4 4 0 6.28319}%
+\special{sh 1}%
+\special{ia 1720 2120 4 4 0 6.28319}%
+\special{sh 1}%
+\special{ia 1800 2120 4 4 0 6.28319}%
+\special{sh 0.500}%
+\special{ia 2100 2120 300 200 0 6.28319}%
+\special{ar 2100 2120 300 200 0 6.28319}%
+\special{ar 2400 2320 200 200 4.71239 6.28319}%
+\special{pa 2600 2320}%
+\special{pa 3000 2320}%
+\special{pa 3000 1920}%
+\special{sp}%
+\rlap{\kern 0.300in\smash{\lower 1.680in\hbox to 0pt{\lower .5ex\hbox{\raise 0.0\baselineskip\hbox{text}}\hss}}}%
+\special{pa 300 1520}%
+\special{pa 300 1320}%
+\special{fp}%
+\special{pa 300 1160}%
+\special{pa 300 760}%
+\special{fp}%
+\special{pa 300 600}%
+\special{pa 300 0}%
+\special{fp}%
+\vrule height 0pt depth 2.320in width 0pt\hss}}

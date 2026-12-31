@@ -1,7 +1,7 @@
 //! A picture as input of the formatter. Every stroke and every text is a line of its
 //! own, after which the formatter goes back to the line before it.
 use super::draw::{Drawn, Paper, Pen, Shape};
-use super::run::{Point, sub};
+use super::run::{sub, Point};
 use std::fmt::Write as _;
 
 pub struct Roff {
@@ -42,7 +42,12 @@ const AROUND: &[u8] = b"'\"@~^`!|;_\x02\x03\x05\x06";
 
 impl Roff {
     pub fn new(plain: bool) -> Self {
-        Roff { out: Vec::new(), plain, thick: None, colors: Default::default() }
+        Roff {
+            out: Vec::new(),
+            plain,
+            thick: None,
+            colors: Default::default(),
+        }
     }
 
     /// Begin a picture of this size.
@@ -70,7 +75,11 @@ impl Roff {
     fn put(&mut self, at: Point, what: &str) {
         let at = rounded(at);
         let (before, after) = self.colors.clone();
-        self.request(&format!("\\v'{}'\\h'{}'{before}{what}{after}\n.sp -1", In(at.1), In(at.0)));
+        self.request(&format!(
+            "\\v'{}'\\h'{}'{before}{what}{after}\n.sp -1",
+            In(at.1),
+            In(at.0)
+        ));
     }
 
     /// Draw with these colors for lines and for what is filled.
@@ -90,7 +99,11 @@ impl Roff {
             return;
         }
         self.thick = Some(thick);
-        let size = if thick < 0.0 { "-1p".into() } else { format!("{thick:.3}p") };
+        let size = if thick < 0.0 {
+            "-1p".into()
+        } else {
+            format!("{thick:.3}p")
+        };
         self.typeset(&format!("\\D't {size}'"));
     }
 
@@ -126,7 +139,10 @@ impl Roff {
                 self.put(from, &format!("\\D'{size}'"));
             }
             Shape::Arc(arc) => {
-                self.put(arc.start, &format!("\\D'a{}'", moves(&[arc.start, arc.center, arc.end])));
+                self.put(
+                    arc.start,
+                    &format!("\\D'a{}'", moves(&[arc.start, arc.center, arc.end])),
+                );
             }
             Shape::Dot(at) if self.plain => self.put(*at, "\\h'-(\\w'.'u/2u)'."),
             Shape::Dot(at) => self.put(*at, "\\D'l 0 0'"),
@@ -138,7 +154,9 @@ impl Roff {
             return;
         }
         let mut free = AROUND.iter().filter(|c| !text.text.contains(c));
-        let (Some(outer), Some(inner)) = (free.next(), free.next()) else { return };
+        let (Some(outer), Some(inner)) = (free.next(), free.next()) else {
+            return;
+        };
         let at = rounded(at);
         let half_lines = 2 * line as i64 - (lines as i64 - 1) - i64::from(text.up);
         // One motion each, because terminals round each of them.

@@ -71,7 +71,10 @@ fn words(text: &str) -> String {
                 }
                 Some(c) if delimited => {
                     let start = c.len_utf8();
-                    (start, rest[start..].find(c).map_or(rest.len(), |i| i + start))
+                    (
+                        start,
+                        rest[start..].find(c).map_or(rest.len(), |i| i + start),
+                    )
                 }
                 Some(c) => (0, c.len_utf8()),
                 None => return "",
@@ -111,7 +114,11 @@ fn words(text: &str) -> String {
 /// Markup with numbers for the names of characters, which only HTML knows.
 pub fn numeric(text: &str) -> String {
     let words: Vec<&str> = ENTITIES.split_whitespace().collect();
-    let more = [("nbsp", '\u{a0}'), ("ThinSpace", '\u{2009}'), ("ensp", '\u{2002}')];
+    let more = [
+        ("nbsp", '\u{a0}'),
+        ("ThinSpace", '\u{2009}'),
+        ("ensp", '\u{2002}'),
+    ];
     let marks = [("macr", '\u{af}'), ("lowbar", '_')];
     let mut out = String::with_capacity(text.len());
     for (i, part) in text.split('&').enumerate() {
@@ -121,7 +128,11 @@ pub fn numeric(text: &str) -> String {
         }
         let end = part.find(';').unwrap_or(0);
         let name = &part[..end];
-        let own = more.iter().chain(&marks).find(|(known, _)| *known == name).map(|(_, c)| *c);
+        let own = more
+            .iter()
+            .chain(&marks)
+            .find(|(known, _)| *known == name)
+            .map(|(_, c)| *c);
         let known = || {
             let pair = words.chunks(2).find(|pair| pair[1] == name)?;
             bu_roff::character(pair[0])?.chars().next()

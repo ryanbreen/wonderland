@@ -1,0 +1,5 @@
+{prog}: invalid option -- 'q'
+usage: grotty [-dfho] [-i | -r] [FILE...]
+usage: grotty -c [-bBdfhouU] [FILE...]
+usage: grotty {-v | --version}
+usage: grotty --help

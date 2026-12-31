@@ -29,10 +29,32 @@ const KINDS: [(&str, bool, bool); 22] = [
 /// What each kind counts for in `.warn` (groff(7), "Warnings").
 fn value_of(name: &str) -> i64 {
     const NAMES: [&str; 21] = [
-        "char", "number", "break", "delim", "el", "scale", "range", "syntax", "di", "mac", "reg",
-        "tab", "right-brace", "missing", "input", "escape", "space", "font", "ig", "color", "file",
+        "char",
+        "number",
+        "break",
+        "delim",
+        "el",
+        "scale",
+        "range",
+        "syntax",
+        "di",
+        "mac",
+        "reg",
+        "tab",
+        "right-brace",
+        "missing",
+        "input",
+        "escape",
+        "space",
+        "font",
+        "ig",
+        "color",
+        "file",
     ];
-    NAMES.iter().position(|n| *n == name).map_or(0, |at| 1 << at)
+    NAMES
+        .iter()
+        .position(|n| *n == name)
+        .map_or(0, |at| 1 << at)
 }
 
 /// The kinds of warnings that are on.
@@ -77,6 +99,8 @@ impl Warnings {
 
     pub(crate) fn has(&self, name: &str) -> bool {
         let kinds = KINDS.iter().zip(self.0);
-        kinds.into_iter().any(|((kind, ..), on)| on && *kind == name)
+        kinds
+            .into_iter()
+            .any(|((kind, ..), on)| on && *kind == name)
     }
 }

@@ -1,0 +1,7 @@
+% file ./main, line 1
+first
+% file ./part, line 1
+inside one
+inside two
+% file ./main, line 3
+last

@@ -88,7 +88,13 @@ fn row_of(v: i64) -> i64 {
 }
 
 fn column_of(h: i64) -> i64 {
-    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0)
+    place_of(h).max(0)
+}
+
+/// The same for text, which may begin before the first column: the terminal then goes back
+/// as far as it can.
+fn place_of(h: i64) -> i64 {
+    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(-COLUMNS)
 }
 
 impl Sheet {
@@ -110,7 +116,7 @@ impl Sheet {
         style: Style,
         link: bool,
     ) -> Result<(), Outside> {
-        let (row, column) = (row_of(v), column_of(h));
+        let (row, column) = (row_of(v), place_of(h));
         if row < 1 {
             return Err(Outside::Above);
         }
@@ -211,7 +217,10 @@ impl Sheet {
         sides: &[[i64; 2]],
         look: Attributes,
     ) -> Result<(), Outside> {
-        if sides.iter().any(|[across, down]| *across != 0 && *down != 0) {
+        if sides
+            .iter()
+            .any(|[across, down]| *across != 0 && *down != 0)
+        {
             return Ok(());
         }
         let back = sides.iter().fold([0, 0], |[h, v], [a, d]| [h - a, v - d]);
@@ -248,8 +257,11 @@ impl Sheet {
         cells.append(&mut self.cells);
         cells.sort_by_key(|c| (c.row, c.column, !c.ink));
         // Text in the same place has its own background.
-        let over: std::collections::HashSet<_> =
-            cells.iter().filter(|c| !c.link).map(|c| (c.row, c.column)).collect();
+        let over: std::collections::HashSet<_> = cells
+            .iter()
+            .filter(|c| !c.link)
+            .map(|c| (c.row, c.column))
+            .collect();
         cells.retain(|c| !c.ink || !over.contains(&(c.row, c.column)));
         if terminal.single {
             cells.reverse();
@@ -468,8 +480,10 @@ fn is_mark(text: &str) -> bool {
 fn plain(cells: &[Cell]) -> String {
     let mut row: BTreeMap<i64, char> = BTreeMap::new();
     let mut marks: Vec<(i64, char)> = Vec::new();
+    // A terminal cannot go back past its first column, so all of the row moves along.
+    let shift = cells.first().map_or(0, |cell| cell.column.min(0));
     for cell in cells.iter().filter(|cell| !cell.link) {
-        let mut column = cell.column;
+        let mut column = cell.column - shift;
         if &*cell.text == "\u{ad}" {
             continue;
         }

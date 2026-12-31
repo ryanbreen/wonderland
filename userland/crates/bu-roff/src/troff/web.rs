@@ -15,7 +15,12 @@ pub(crate) struct Lines {
 
 impl Default for Lines {
     fn default() -> Self {
-        Self { fill: true, center: false, right: false, indent: 0 }
+        Self {
+            fill: true,
+            center: false,
+            right: false,
+            indent: 0,
+        }
     }
 }
 

@@ -7,8 +7,8 @@ mod fallback;
 mod files;
 mod input;
 mod layout;
-mod look;
 mod locale;
+mod look;
 mod man;
 mod mdoc;
 mod names;
@@ -25,13 +25,12 @@ use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
 pub use locale::has_locale;
-pub use warning::Warnings;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
-
     sync::OnceLock,
 };
+pub use warning::Warnings;
 
 /// On a terminal, the unit of measure is 1/240 inch, of which a character takes
 /// 24 across and 40 down.
@@ -214,7 +213,11 @@ impl Font {
         } else {
             Self::ROMAN
         };
-        Some(if name.starts_with('C') { style.constant() } else { style })
+        Some(if name.starts_with('C') {
+            style.constant()
+        } else {
+            style
+        })
     }
 
     fn italic(self) -> bool {
@@ -264,6 +267,7 @@ impl Write for Messages<'_> {
 
 struct Troff<'a> {
     settings: &'a Settings,
+    clock: std::cell::OnceCell<[i64; 7]>,
     dev: Machine,
     err: &'a mut dyn Write,
     out: Vec<u8>,
@@ -464,6 +468,7 @@ impl<'a> Troff<'a> {
         let dev = settings.device.machine();
         let mut troff = Self {
             settings,
+            clock: std::cell::OnceCell::new(),
             dev,
             err,
             out: Vec::new(),
@@ -534,9 +539,12 @@ impl<'a> Troff<'a> {
             choosing: settings.man && settings.mandoc,
             font_names: match dev.tty && settings.device != Device::Html {
                 true => HashMap::new(),
-                false => FONT_NAMES.iter().map(|(n, f)| ((*n).into(), (*f).into())).collect(),
+                false => FONT_NAMES
+                    .iter()
+                    .map(|(n, f)| ((*n).into(), (*f).into()))
+                    .collect(),
             },
-            mounts: look::mounts(settings.device),
+            mounts: look::mounts(settings.device, settings.family.as_deref()),
 
             lean: false,
             underline_font: "I".into(),
@@ -682,7 +690,11 @@ impl<'a> Troff<'a> {
                 .map(|&(name, utf8, latin1, ascii)| (name, [utf8, latin1, ascii]))
                 .collect()
         });
-        let column = if device == Device::Html { 0 } else { device as usize };
+        let column = if device == Device::Html {
+            0
+        } else {
+            device as usize
+        };
         if name == "ru" {
             return Some("_".into());
         }
@@ -832,7 +844,10 @@ impl<'a> Troff<'a> {
             let known = name.len() == 1 || GLYPHS.iter().any(|row| row.0 == name);
             glyph.text = match name {
                 _ if known => name.into(),
-                _ => self.canonical(name).unwrap_or_else(|| name.to_owned()).into(),
+                _ => self
+                    .canonical(name)
+                    .unwrap_or_else(|| name.to_owned())
+                    .into(),
             };
             return Node::Glyph(glyph);
         }
@@ -902,7 +917,11 @@ impl<'a> Troff<'a> {
     /// An ordinary input character.
     fn character(&mut self, c: char) -> Option<Node> {
         if self.in_title && Some(c) == self.page_char {
-            let number = self.register_text("%");
+            // The first page may begin with this title.
+            let number = match !self.top.started && self.pages == 0 {
+                true => self.page_number.to_string(),
+                false => self.register_text("%"),
+            };
             let page_char = self.page_char.take();
             let nodes = number.chars().filter_map(|c| self.character(c)).collect();
             self.page_char = page_char;
@@ -949,7 +968,10 @@ impl<'a> Troff<'a> {
         // Whatever the device, no control character reaches the terminal.
         if c.is_ascii_control() {
             let code = c as u32;
-            self.warn("char", &format!("character with input code {code} not defined"));
+            self.warn(
+                "char",
+                &format!("character with input code {code} not defined"),
+            );
             return None;
         }
         // A soft hyphen has no form of its own in the smaller sets.

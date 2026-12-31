@@ -93,20 +93,34 @@ impl Random {
 }
 
 fn check(option: &str, text: &str, seed: u64) {
-    let (_, filter) = ORDER.iter().find(|(options, _)| options.contains(option)).unwrap();
+    let (_, filter) = ORDER
+        .iter()
+        .find(|(options, _)| options.contains(option))
+        .unwrap();
     let mut random = Random(seed);
     for round in 0..150 {
         let mut damaged = text.as_bytes().to_vec();
         random.damage(&mut damaged);
         let began = Instant::now();
         let device = [Device::Ps, Device::Utf8, Device::Html][round % 3];
-        let context = Context { device, ..Context::default() };
-        let mut documents = vec![Document { name: "x".into(), text: damaged.clone() }];
+        let context = Context {
+            device,
+            ..Context::default()
+        };
+        let mut documents = vec![Document {
+            name: "x".into(),
+            text: damaged.clone(),
+        }];
         filter(&context, &mut documents, &mut Vec::new());
-        let documents: Vec<_> =
-            documents.into_iter().map(|d| (d.name, source::latin1(&d.text))).collect();
-        let settings =
-            Settings { device, intermediate: device == Device::Ps, ..Settings::default() };
+        let documents: Vec<_> = documents
+            .into_iter()
+            .map(|d| (d.name, source::latin1(&d.text)))
+            .collect();
+        let settings = Settings {
+            device,
+            intermediate: device == Device::Ps,
+            ..Settings::default()
+        };
         let (output, _) = nroff(&settings, &documents, &mut Vec::new());
         if device == Device::Ps && !output.is_empty() {
             let plan = grops::plan(&[]).unwrap();
@@ -194,10 +208,14 @@ fn output() {
     let picture = folder.join("x.pdf");
     let text = OUTPUT.replace('@', picture.to_str().unwrap());
     let mut random = Random(4_000_037);
-    let plan = |plain: bool| gropdf::Plan { plain, ..gropdf::Plan::default() };
+    let plan = |plain: bool| gropdf::Plan {
+        plain,
+        ..gropdf::Plan::default()
+    };
     for round in 0..300 {
         // A picture that is damaged, and one that is whole.
-        let (page, _) = gropdf::convert(plan(true), &[("x".into(), text.clone().into_bytes())]).unwrap();
+        let (page, _) =
+            gropdf::convert(plan(true), &[("x".into(), text.clone().into_bytes())]).unwrap();
         let mut page = page;
         if round % 2 == 1 {
             random.damage(&mut page);

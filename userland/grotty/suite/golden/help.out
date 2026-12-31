@@ -1,0 +1,21 @@
+usage: grotty [-dfho] [-i | -r] [FILE...]
+usage: grotty -c [-bBdfhouU] [FILE...]
+usage: grotty {-v | --version}
+usage: grotty --help
+
+Print the output of troff -T utf8, -T latin1, or -T ascii in each FILE, or standard input,
+on a terminal.
+
+  -b                  with -c, print bold characters once
+  -B                  with -c, do not underline bold and italic characters
+  -c                  overstrike instead of using terminal control sequences
+  -d                  leave out the lines that a document draws
+  -f                  end a page whose last line is empty with a form feed
+  -h                  use tabs for wide spaces
+  -i                  slant italic text instead of underlining it
+  -o                  print only the last of the characters in one place
+  -r                  print italic text in reverse instead of underlining it
+  -u                  with -c, do not underline
+  -U                  with -c, only underline bold and italic characters
+  -v, --version       show the version and exit
+      --help          show this help and exit

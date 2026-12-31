@@ -373,7 +373,9 @@ impl Troff<'_> {
     fn dispatch(&mut self) {
         let name = self.bare_word();
         // tbl(1) of this project leaves a terminal's tables to this formatter.
-        if name == "TS" && self.settings.tables || name == "tbl*set" && self.dev.tty && !self.is_web() {
+        if name == "TS" && self.settings.tables
+            || name == "tbl*set" && self.dev.tty && !self.is_web()
+        {
             if !self.ended() {
                 self.arguments();
             }
@@ -448,10 +450,7 @@ impl Troff<'_> {
 
     fn request(&mut self, name: &str) {
         // A trap that the break before one of these springs runs after the request.
-        let waits = matches!(
-            name,
-            "sp" | "fi" | "nf" | "in" | "ti" | "ce" | "rj" | "po"
-        );
+        let waits = matches!(name, "sp" | "fi" | "nf" | "in" | "ti" | "ce" | "rj" | "po");
         if waits && self.deferred.is_none() {
             self.deferred = Some(Vec::new());
             self.perform(name);
@@ -684,7 +683,9 @@ impl Troff<'_> {
                 }
             }
             "sty" => {
-                let at = self.optional('u', 0).and_then(|at| usize::try_from(at).ok());
+                let at = self
+                    .optional('u', 0)
+                    .and_then(|at| usize::try_from(at).ok());
                 let style = self.word();
                 if let Some(at) = at.filter(|_| !style.is_empty()) {
                     self.mount(at, super::look::Mount::Style(style.as_str().into()));

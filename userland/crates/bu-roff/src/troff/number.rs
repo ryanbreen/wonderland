@@ -453,29 +453,18 @@ impl Troff<'_> {
         Some(value.to_string())
     }
 
-    /// The date and time, in UTC (time(7)).
+    /// The date and time, which stand still while the formatter runs.
     fn clock(&self, name: &str) -> i64 {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        let (days, second) = (now.div_euclid(86400), now.rem_euclid(86400));
-        // Count from 1 March 2000, so that a leap day ends its year.
-        let since = days - 11017;
-        let era = since.div_euclid(146_097);
-        let day = since.rem_euclid(146_097);
-        let year = (day - day / 1460 + day / 36524 - day / 146_096) / 365;
-        let of_year = day - (365 * year + year / 4 - year / 100);
-        let month = (5 * of_year + 2) / 153;
-        let year = 2000 + era * 400 + year + i64::from(month >= 10);
+        let now = self.clock.get_or_init(crate::clock::Clock::registers);
         match name {
-            "year" => year,
-            "yr" => year - 1900,
-            "mo" => (month + 2) % 12 + 1,
-            "dy" => of_year - (153 * month + 2) / 5 + 1,
-            "dw" => (days + 4).rem_euclid(7) + 1,
-            "hours" => second / 3600,
-            "minutes" => second / 60 % 60,
-            _ => second % 60,
+            "year" => now[0],
+            "yr" => now[0] - 1900,
+            "mo" => now[1],
+            "dy" => now[2],
+            "dw" => now[3],
+            "hours" => now[4],
+            "minutes" => now[5],
+            _ => now[6],
         }
     }
 }

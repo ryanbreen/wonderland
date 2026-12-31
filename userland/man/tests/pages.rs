@@ -294,3 +294,19 @@ fn patterns_match_every_name_of_a_page() {
     let found = files(&["-w", "--wildcard", "--names-only", "foo*"]);
     assert_eq!(found, ["foo.1", "bar.8"]);
 }
+
+#[test]
+fn a_browser_gets_the_page_in_a_file_that_goes_away() {
+    let browser = "cat \"$1\"\necho \"$1\"\n";
+    let tree = Tree::new("browser", &[("man1/ls.1", MAN), ("browser", browser)]);
+    let command = format!("-Hsh {} %s", tree.0.join("browser").display());
+    let out = tree.man(&[&command, "ls"]);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("<h1>LS(1)</h1>"), "{text}");
+    let file = text.lines().last().unwrap();
+    assert!(
+        file.ends_with(".html") && !PathBuf::from(file).exists(),
+        "{file}"
+    );
+}

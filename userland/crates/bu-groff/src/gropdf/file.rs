@@ -28,9 +28,14 @@ impl Objects {
         if !plain {
             packed = pack(data).ok().filter(|p| p.len() < data.len());
         }
-        let filter = if packed.is_some() { "/Filter/FlateDecode" } else { "" };
+        let filter = if packed.is_some() {
+            "/Filter/FlateDecode"
+        } else {
+            ""
+        };
         let data = packed.as_deref().unwrap_or(data);
-        let mut body = format!("<<{entries}{filter}/Length {}>>\nstream\n", data.len()).into_bytes();
+        let mut body =
+            format!("<<{entries}{filter}/Length {}>>\nstream\n", data.len()).into_bytes();
         body.extend_from_slice(data);
         body.extend_from_slice(b"\nendstream");
         self.add(body)

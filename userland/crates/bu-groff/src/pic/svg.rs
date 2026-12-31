@@ -32,14 +32,20 @@ fn arc(arc: &Arc) -> String {
     let sweep = (turn(arc.end) - turn(arc.start)).rem_euclid(std::f64::consts::TAU);
     let large = i32::from(sweep > std::f64::consts::PI);
     let radius = decimal(radius * INCH);
-    format!("path d=\"M{}A{radius} {radius} 0 {large} 0 {}\"", at(arc.start), at(arc.end))
+    format!(
+        "path d=\"M{}A{radius} {radius} 0 {large} 0 {}\"",
+        at(arc.start),
+        at(arc.end)
+    )
 }
 
 /// The curve that troff draws: from the first point straight to the middle of the first
 /// side, and round every point to the middle of the next side.
 fn spline(points: &[Point]) -> String {
     let middle = |a: Point, b: Point| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    let [first, second, .., last] = points else { return path(points, "") };
+    let [first, second, .., last] = points else {
+        return path(points, "");
+    };
     let mut text = format!("path d=\"M{}L{}", at(*first), at(middle(*first, *second)));
     for pair in points[1..].windows(2) {
         let _ = write!(text, "Q{} {}", at(pair[0]), at(middle(pair[0], pair[1])));
@@ -68,7 +74,10 @@ fn element(shape: &Shape) -> String {
 
 impl Svg {
     pub fn new() -> Self {
-        Svg { out: Vec::new(), turn: None }
+        Svg {
+            out: Vec::new(),
+            turn: None,
+        }
     }
 
     fn request(&mut self, line: &str) {
@@ -103,14 +112,20 @@ impl Svg {
             }
         }
         let element = element(shape);
-        self.request(&format!("{out}\\X\u{1}devtag:.draw {how} {element}\u{1}{back}\n.br"));
+        self.request(&format!(
+            "{out}\\X\u{1}devtag:.draw {how} {element}\u{1}{back}\n.br"
+        ));
     }
 }
 
 impl Paper for Svg {
     fn draw(&mut self, drawn: Drawn<'_>, pen: Pen<'_>) {
         // The usual thickness is a 25th of the size of the text.
-        let thick = decimal(if pen.thick < 0.0 { 0.4 } else { pen.thick.max(0.1) });
+        let thick = decimal(if pen.thick < 0.0 {
+            0.4
+        } else {
+            pen.thick.max(0.1)
+        });
         match drawn {
             Drawn::Fill(shape, gray, color) => {
                 let gray = ((1.0 - gray.clamp(0.0, 1.0)) * 255.0).round() as u8;

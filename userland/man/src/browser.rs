@@ -89,7 +89,11 @@ pub fn display(document: &[u8], own: Option<&OsStr>, title: &OsStr) -> io::Resul
     let file = folder.0.join(name);
     fs::write(&file, document)?;
     let mut last = io::Error::other("BROWSER names no browser");
-    for browser in browsers.as_bytes().split(|&b| b == b':').filter(|b| !b.is_empty()) {
+    for browser in browsers
+        .as_bytes()
+        .split(|&b| b == b':')
+        .filter(|b| !b.is_empty())
+    {
         let browser = OsStr::from_bytes(browser);
         let shown = command(browser, &file).and_then(|mut command| {
             bu_sys::launch::with_pager_signals(|| match command.status()? {
@@ -101,7 +105,10 @@ pub fn display(document: &[u8], own: Option<&OsStr>, title: &OsStr) -> io::Resul
             Ok(()) => return Ok(()),
             Err(e) => bu_diag::file_error(&e),
         };
-        last = io::Error::other(format!("cannot show it with {}: {reason}", browser.display()));
+        last = io::Error::other(format!(
+            "cannot show it with {}: {reason}",
+            browser.display()
+        ));
     }
     Err(last)
 }
@@ -114,11 +121,18 @@ mod tests {
     fn the_file_goes_where_the_command_says() {
         let words = |text: &str| {
             let command = command(OsStr::new(text), Path::new("/t/a b.html")).unwrap();
-            let words = [command.get_program()].into_iter().chain(command.get_args());
-            words.map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>()
+            let words = [command.get_program()]
+                .into_iter()
+                .chain(command.get_args());
+            words
+                .map(|w| w.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
         };
         assert_eq!(words("lynx -x"), ["lynx", "-x", "/t/a b.html"]);
-        assert_eq!(words("b 'u%cfile//%s' 5%%"), ["b", "u:file///t/a b.html", "5%"]);
+        assert_eq!(
+            words("b 'u%cfile//%s' 5%%"),
+            ["b", "u:file///t/a b.html", "5%"]
+        );
         assert_eq!(words("b 5%"), ["b", "5%", "/t/a b.html"]);
     }
 }

@@ -222,7 +222,11 @@ impl Troff<'_> {
         let given = self.man.as_ref().and_then(|man| man.hyphenation);
         if !self.dev.tty {
             // The last line of a page is not divided either.
-            return if given == Some(0) { 0 } else { self.locale.title_mode | 2 };
+            return if given == Some(0) {
+                0
+            } else {
+                self.locale.title_mode | 2
+            };
         }
         given.unwrap_or(self.locale.title_mode)
     }

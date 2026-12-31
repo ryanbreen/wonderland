@@ -99,6 +99,10 @@ struct Columns {
     after: i64,
 }
 
+/// The first and the last line of what the eqn of bu-groff defines for an equation.
+const EQUATION: &str = ".nr 0C \\n(.C";
+const EQUATION_ENDS: &str = ".cp \\n(0C";
+
 impl Columns {
     fn start(&self, column: usize) -> i64 {
         self.before
@@ -178,13 +182,33 @@ impl Troff<'_> {
 
     fn set_table(&mut self, lines: Vec<String>) -> Result<(), String> {
         let end = self.line;
-        let Table { options: choices, formats: all_formats, parts, line: data } =
-            tables::read(lines, end)?;
+        let Table {
+            options: choices,
+            formats: all_formats,
+            parts,
+            line: data,
+        } = tables::read(lines, end)?;
         self.break_line(false);
         let count = all_formats.iter().map(|f| f.keys.len()).max().unwrap_or(1);
         let mut above = vec![];
         let mut set = Vec::with_capacity(parts.len());
+        // What eqn defines for the row that follows, which has to be there to measure it.
+        let mut equation: Option<String> = None;
         for part in parts {
+            if let tables::Part::Request(line) = &part {
+                if line == EQUATION {
+                    equation = Some(String::new());
+                }
+                if let Some(lines) = &mut equation {
+                    lines.push_str(line);
+                    lines.push('\n');
+                    if line == EQUATION_ENDS {
+                        let lines = equation.take().unwrap_or_default();
+                        self.run_text(&lines, None);
+                    }
+                    continue;
+                }
+            }
             set.push(match part {
                 tables::Part::Row(format, cells, _) => {
                     let sources = cells.into_iter().map(|cell| match cell {
@@ -956,8 +980,10 @@ fn widen(columns: &mut Columns, parts: &[Part], choices: &Options) {
                     }
                 }
             }
-            if entry.key.kind == 'a' {
+            if entry.key.kind == 'a' && entry.width > 0 {
                 columns.alpha[column] = columns.alpha[column].max(entry.width);
+                // An en stays free at each side.
+                wide += 2 * HORIZONTAL;
             }
             columns.width[column] = columns.width[column].max(wide);
         }
@@ -1020,6 +1046,7 @@ fn place(
             let x = match entry.key.kind {
                 'r' => from + wide - widest,
                 'c' => from + (wide - widest) / 2,
+                'a' => from + HORIZONTAL,
                 _ => from,
             };
             for (line, nodes) in lines.iter_mut().zip(block) {

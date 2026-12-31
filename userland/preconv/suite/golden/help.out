@@ -1,0 +1,17 @@
+usage: preconv [-dr] [-D ENCODING] [-e ENCODING] [FILE...]
+usage: preconv {-v | --version}
+usage: preconv {-h | --help}
+
+Write each FILE, or standard input, with the characters outside of ASCII as the escape
+sequences that troff reads.
+
+  -d              say on standard error how the encoding of each file is found
+  -D ENCODING     read a file that does not say what it is in this encoding
+  -e ENCODING     read every file in this encoding
+  -r              do not name each file in a request for messages
+  -v, --version   show the version and exit
+  -h, --help      show this help and exit
+
+Without -e, the encoding is that of a mark of the byte order, or that which a comment on
+the first or second line names, as in '.\" -*- coding: latin-1 -*-'. A file with neither
+is read as UTF-8 if it is valid.

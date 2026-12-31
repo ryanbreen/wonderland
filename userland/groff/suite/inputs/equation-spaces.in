@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+a~b^c + a b, c ... d cdots e
+.EN
+holds.

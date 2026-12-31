@@ -9,11 +9,10 @@ use crate::{
 };
 
 use bu_opt::{Arg::*, Spec};
-use bu_roff::{fonts, paper};
+use bu_roff::{clock::Clock, fonts, paper};
 use std::{
     ffi::{OsStr, OsString},
     fmt::Write as _,
-
     path::PathBuf,
     process::ExitCode,
 };
@@ -71,6 +70,8 @@ pub struct Plan {
     pub prologue: Option<String>,
     pub rule: i64,
     pub folders: Vec<PathBuf>,
+    /// When the document is made.
+    pub now: String,
 }
 
 impl Default for Plan {
@@ -85,6 +86,7 @@ impl Default for Plan {
             prologue: None,
             rule: 40,
             folders: vec![],
+            now: String::new(),
         }
     }
 }
@@ -397,7 +399,8 @@ impl Grops {
             Ok(data) => Some(data),
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
-                self.errors.push(format!("error: can't open '{name}': {reason}"));
+                self.errors
+                    .push(format!("error: can't open '{name}': {reason}"));
                 None
             }
         }
@@ -421,8 +424,7 @@ impl Grops {
         for line in output::lines_of(data) {
             let sun = self.plan.flags & 2 != 0 && line.starts_with(b"%!");
             let paged = [&b"%%Page"[..], b"%%Trailer", b"%%EndProlog"];
-            let paged =
-                self.plan.flags & 4 != 0 && paged.iter().any(|name| line.starts_with(name));
+            let paged = self.plan.flags & 4 != 0 && paged.iter().any(|name| line.starts_with(name));
             if sun || paged {
                 continue;
             }
@@ -442,13 +444,16 @@ impl Grops {
             [a, b, c, d, width] => ([a, b, c, d], width, None),
             [a, b, c, d, width, height] => ([a, b, c, d], width, Some(height)),
             _ => {
-                self.errors.push(format!("error: wrong arguments of 'ps: import': '{arguments}'"));
+                self.errors.push(format!(
+                    "error: wrong arguments of 'ps: import': '{arguments}'"
+                ));
                 return;
             }
         };
         let [left, low, right, high] = corners;
         if right <= left || high <= low {
-            self.errors.push(format!("error: the picture '{name}' has no size"));
+            self.errors
+                .push(format!("error: the picture '{name}' has no size"));
             return;
         }
         let Some(data) = self.included(name) else {
@@ -492,6 +497,9 @@ impl Grops {
             "%!PS-Adobe-3.0\n"
         };
         head += "%%Creator: grops (Wonderland)\n";
+        if !self.plan.now.is_empty() {
+            let _ = writeln!(head, "%%CreationDate: {}", self.plan.now);
+        }
         let mut needed: Vec<&str> = Vec::new();
         for name in self.used.iter().filter(|name| *name != "EURO") {
             let name = names::font(name);
@@ -504,7 +512,10 @@ impl Grops {
             let _ = writeln!(head, "{lead} font {name}");
             lead = "%%+";
         }
-        let _ = writeln!(head, "%%DocumentSuppliedResources: procset wonderland-grops 1.0 0");
+        let _ = writeln!(
+            head,
+            "%%DocumentSuppliedResources: procset wonderland-grops 1.0 0"
+        );
         for file in &self.supplied {
             let _ = writeln!(head, "%%+ {file}");
         }
@@ -588,7 +599,9 @@ impl Grops {
         }
         self.pages += "%%Trailer\n%%EOF\n";
         let bytes = |text: &str| -> Vec<u8> {
-            text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect()
+            text.chars()
+                .map(|c| u8::try_from(c).unwrap_or(b'?'))
+                .collect()
         };
         let mut out = bytes(&head);
         out.append(&mut bytes(&self.pages));
@@ -669,10 +682,7 @@ impl Driver for Grops {
             return;
         }
         self.flush();
-        let solid = matches!(
-            figure,
-            Figure::Ellipse(_, true) | Figure::Polygon(_, true)
-        );
+        let solid = matches!(figure, Figure::Ellipse(_, true) | Figure::Polygon(_, true));
         self.colored(if solid { state.fill } else { state.stroke });
         if !solid {
             self.thick(state);
@@ -714,7 +724,8 @@ impl Driver for Grops {
             }
             Figure::Spline(points) => {
                 let (ends, pieces) = curves(points);
-                let mut words = format!("{} M {} lineto ", at(0.0, 0.0), at(ends[0][0], ends[0][1]));
+                let mut words =
+                    format!("{} M {} lineto ", at(0.0, 0.0), at(ends[0][0], ends[0][1]));
                 for piece in pieces {
                     for [x, y] in piece {
                         words += &format!("{} ", at(x, y));
@@ -780,14 +791,18 @@ impl Driver for Grops {
                         self.definitions += body[end..].get(1..).unwrap_or("");
                         self.definitions.push('\n');
                     }
-                    _ => self.errors.push("error: 'ps: mdef' needs a number first".into()),
+                    _ => self
+                        .errors
+                        .push("error: 'ps: mdef' needs a number first".into()),
                 }
             }
             "import" => {
                 self.flush();
                 self.import(state, body);
             }
-            _ => self.errors.push(format!("error: X command '{name}' not recognized")),
+            _ => self
+                .errors
+                .push(format!("error: X command '{name}' not recognized")),
         }
     }
 }
@@ -803,7 +818,13 @@ pub fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String> {
 
 /// Take the options over from their list. The error is what is wrong.
 pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
-    let mut plan = Plan::default();
+    let now = Clock::read()
+        .map_err(|why| format!(" fatal error: {why}"))?
+        .told();
+    let mut plan = Plan {
+        now,
+        ..Plan::default()
+    };
     for option in options {
         let text = option.value.unwrap_or_default().to_string_lossy();
         let number = |what: &str, least: i64| match text.parse() {
@@ -814,20 +835,20 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
             "b" => plan.flags = number("flags for old readers", 0)?,
             "c" => plan.copies = number("number of copies", 1)?,
             "g" => plan.guess = true,
-            "I" => plan.folders.push(PathBuf::from(option.value.unwrap_or_default())),
+            "I" => plan
+                .folders
+                .push(PathBuf::from(option.value.unwrap_or_default())),
             "l" => plan.landscape = true,
             "m" => plan.manual = true,
             "p" => {
-                plan.paper =
-                    paper::named(&text)
+                plan.paper = paper::named(&text)
                     .ok_or_else(|| format!(" fatal error: unknown paper format '{text}'"))?;
             }
             "P" => {
-                let text = source::read(option.value.unwrap_or_default(), &[])
-                    .map_err(|e| {
-                        let reason = bu_diag::file_error(&e);
-                        format!(" fatal error: can't open '{text}': {reason}")
-                    })?;
+                let text = source::read(option.value.unwrap_or_default(), &[]).map_err(|e| {
+                    let reason = bu_diag::file_error(&e);
+                    format!(" fatal error: can't open '{text}': {reason}")
+                })?;
                 plan.prologue = Some(source::latin1(&text));
             }
             "w" => plan.rule = number("thickness of lines", 0)?,
@@ -838,7 +859,13 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
-        convert(plan(&parsed.options)?, inputs)
-    })
+    output::main(
+        NAME,
+        SYNOPSIS,
+        HELP,
+        OPTIONS,
+        argv,
+        version,
+        |parsed, inputs| convert(plan(&parsed.options)?, inputs),
+    )
 }

@@ -523,7 +523,8 @@ impl Troff<'_> {
         if !self.dev.tty {
             self.define("Ba", text("\\fR|\\fP"));
             // The asterisk of an expression stands lower than that of a note.
-            self.translations.insert("*".into(), Tok::Special("**".into()));
+            self.translations
+                .insert("*".into(), Tok::Special("**".into()));
         }
         // groff_mdoc(7) itself shows these.
         for name in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
@@ -830,7 +831,8 @@ impl Troff<'_> {
                 let first = args.first().filter(|a| !closing(&plain(a)));
                 if let Some(name) = first.cloned().or_else(|| doc.name.clone()) {
                     let font = if self.dev.tty { "\\f[B]" } else { "\\f[CB]" };
-                    let wide = width(&self.nodes_of(&[&text(font), &name[..], &text("\\ ")].concat()));
+                    let wide =
+                        width(&self.nodes_of(&[&text(font), &name[..], &text("\\ ")].concat()));
                     self.doc().named = true;
                     self.hang(wide);
                 }

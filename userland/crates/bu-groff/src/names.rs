@@ -459,7 +459,10 @@ pub fn special(font: &str, name: &str) -> Option<u8> {
 
 /// The glyphs of the Symbol font by their places.
 pub fn symbols() -> Vec<(u32, &'static str)> {
-    let mut list: Vec<_> = SYMBOLS.iter().map(|(name, code)| (u32::from(*code), *name)).collect();
+    let mut list: Vec<_> = SYMBOLS
+        .iter()
+        .map(|(name, code)| (u32::from(*code), *name))
+        .collect();
     list.sort_by_key(|(code, _)| *code);
     list.dedup_by_key(|(code, _)| *code);
     list

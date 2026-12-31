@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "program": "tbl",
+  "binary": "tbl",
+  "cases": [
+    {"id": "nothing", "argv": ["main"], "source": "manual", "fixture": "files"},
+    {"id": "table", "argv": ["table"], "source": "manual", "fixture": "files"},
+    {"id": "mistake", "argv": [], "source": "manual"},
+    {"id": "not-ended", "argv": [], "source": "manual"},
+    {"id": "old-names", "argv": ["-C"], "source": "manual"},
+    {"id": "missing", "argv": ["main", "none"], "source": "manual", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

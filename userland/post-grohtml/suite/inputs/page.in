@@ -1,0 +1,118 @@
+x T html
+x res 240 24 40
+x init
+p1
+V40
+H0
+x font 1 R
+f1
+s10
+V40
+H0
+md
+DFd
+x X devtag:.tl
+tLAMP(1)
+n40 0
+x X devtag:.in 168
+V120
+H0
+x font 3 B
+f3
+V120
+H0
+x X devtag:.NH 1
+tNAME
+n40 0
+f1
+V160
+H168
+tlamp
+wh24
+t-
+wh24
+tturn
+wh24
+ta
+wh24
+tlight
+wh24
+ton
+n40 0
+V240
+H0
+f3
+V240
+H0
+x X devtag:.NH 1
+tDESCRIPTION
+n40 0
+V280
+H168
+tlamp
+wf1
+h24
+tturns
+wh24
+ton
+wh24
+tthe
+wh24
+tlights
+wh24
+tof
+wh24
+ta
+wx font 2 I
+f2
+h24
+troom
+f1
+t.
+wh48
+tSee
+wV280
+H1152
+x X tty: link http://example.com/lamps
+tthe
+wh24
+tlist
+V280
+H1344
+x X tty: link
+t.
+n40 0
+f3
+V360
+H168
+t-b
+f2
+h24
+tLEVEL
+n40 0
+x X devtag:.in 336
+f1
+V400
+H336
+tHow
+wh24
+tbright
+wh24
+tit
+wh24
+tis.
+n40 0
+x X devtag:.fi 0
+V440
+H336
+tlamp
+wh24
+t-b
+wh24
+t3
+wh24
+thall
+n40 0
+x trailer
+V440
+x stop

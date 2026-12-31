@@ -28,15 +28,23 @@ impl Mount {
 /// The most positions that a document can mount fonts at.
 const POSITIONS: usize = 10_000;
 
-pub(crate) fn mounts(device: Device) -> Vec<Option<Mount>> {
+/// The fonts that a device has from the start, the one of the family first. TR comes only
+/// when it is asked for, if the family is another one.
+pub(crate) fn mounts(device: Device, family: Option<&str>) -> Vec<Option<Mount>> {
     let list = match device {
         Device::Ps => faces::PS,
         Device::Pdf | Device::Html => faces::PDF,
         _ => return vec![],
     };
     let styles = ["R", "I", "B", "BI"].map(|s| Some(Mount::Style(s.into())));
-    let fonts = list
+    let first = family.map(|family| format!("{family}R"));
+    let first = list
         .iter()
+        .find(|name| first.as_deref() == Some(**name))
+        .unwrap_or(&list[0]);
+    let fonts = [first]
+        .into_iter()
+        .chain(list[1..].iter().filter(|name| *name != first))
         .map(|&name| Some(Mount::Face(name.into(), faces::find(name)?)));
     [None].into_iter().chain(styles).chain(fonts).collect()
 }
@@ -71,7 +79,8 @@ impl Palette {
             return palette;
         }
         for line in include_str!("../../data/colors.txt").lines() {
-            let Some((name, value)) = line.split_once(' ').filter(|_| !line.starts_with('#')) else {
+            let Some((name, value)) = line.split_once(' ').filter(|_| !line.starts_with('#'))
+            else {
                 continue;
             };
             let value = u32::from_str_radix(value, 16).unwrap_or(0);
@@ -90,7 +99,10 @@ impl Palette {
     }
 
     fn define(&mut self, name: &str, paint: Paint) {
-        if self.find(name).is_some_and(|color| self.paint(color) == paint) {
+        if self
+            .find(name)
+            .is_some_and(|color| self.paint(color) == paint)
+        {
             return;
         }
         let Ok(next) = u16::try_from(self.colors.len()) else {
@@ -201,9 +213,7 @@ impl Troff<'_> {
             }
             "tkf" => {
                 tuning.track = match numbers[..] {
-                    [small, less, big, more] => {
-                        Some([(small, less), (big.max(small), more)])
-                    }
+                    [small, less, big, more] => Some([(small, less), (big.max(small), more)]),
                     _ => None,
                 }
             }
@@ -341,7 +351,10 @@ impl Troff<'_> {
         let font = if self.env.underline > 0 {
             self.mounts
                 .iter()
-                .position(|m| m.as_ref().is_some_and(|m| **m.name() == *self.underline_font))
+                .position(|m| {
+                    m.as_ref()
+                        .is_some_and(|m| **m.name() == *self.underline_font)
+                })
                 .map_or(self.env.font, |at| Font(at as u16))
         } else {
             self.env.font
@@ -562,7 +575,10 @@ impl Troff<'_> {
         }
         if c.is_ascii_control() {
             let code = c as u32;
-            self.warn("char", &format!("character with input code {code} not defined"));
+            self.warn(
+                "char",
+                &format!("character with input code {code} not defined"),
+            );
             return None;
         }
         if c.is_ascii() {
@@ -580,7 +596,11 @@ impl Troff<'_> {
         }
         // These stand a little further to the right than its width says.
         let shift = scaled(800, self.drawn_em());
-        Some(Node::Group(vec![Node::Motion(shift), node, Node::Motion(-shift)]))
+        Some(Node::Group(vec![
+            Node::Motion(shift),
+            node,
+            Node::Motion(-shift),
+        ]))
     }
 
     fn found_glyph(&mut self, word: &str, name: &str, code: char) -> Option<Node> {
@@ -715,11 +735,12 @@ impl Troff<'_> {
             let name = if glyph.code == 'i' { "fi" } else { "fl" };
             let id = faces::glyph_named(name);
             // Letters that are all as wide as each other stay apart.
-            let wider = |metric: &Metric| metric.width > face.metric(last.id).map_or(0, |m| m.width);
+            let wider =
+                |metric: &Metric| metric.width > face.metric(last.id).map_or(0, |m| m.width);
             let joint = id.and_then(|id| Some((id, face.metric(id).filter(|m| wider(m))?)));
             if let Some((id, metric)) = joint {
                 let size = self.units(i64::from(glyph.style.size));
-                glyph.width = scaled(metric.width, size);
+                glyph.width = scaled(metric.width, size) + i64::from(last.track);
                 glyph.id = id;
                 glyph.text = name.into();
                 glyph.code = if glyph.code == 'i' { 'ﬁ' } else { 'ﬂ' };
@@ -767,6 +788,9 @@ impl Troff<'_> {
         if !self.kerning {
             return 0;
         }
-        scaled(face.kern(last.id, glyph.id), self.units(i64::from(glyph.style.size)))
+        scaled(
+            face.kern(last.id, glyph.id),
+            self.units(i64::from(glyph.style.size)),
+        )
     }
 }

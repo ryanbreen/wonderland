@@ -1,0 +1,92 @@
+letter	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-latin1	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-output-pdf	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-output-terminal	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+letter-plain	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-scripts	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-fractions	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-nested-fractions	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-roots	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-sums	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-integral	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-fences	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -e -Tutf8	groff-base 1.23.0-9; manual: the text is the same, without messages from the reference's own definitions
+equation-piles	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-matrix	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -e -Tutf8	groff-base 1.23.0-9; manual: the text is the same, without messages from the reference's own definitions
+equation-marks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-greek	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-symbols	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-fonts	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-sizes	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-moves	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-limits	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-spaces	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-functions	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-primes	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-accents	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-phantoms	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-types	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-plain	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-box	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-allbox	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-doublebox	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-center	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-expand	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-span	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-vertical-span	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-text-blocks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-numbers	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-rules	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-fonts	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-widths	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-again	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-short-rows	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+table-ascii	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+picture-boxes	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-down	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-labels	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-loop	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-macros	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-blocks	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-if	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+picture-text	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Tutf8	groff-base 1.23.0-9; manual: the picture is the same, without a warning, and without what a terminal cannot show of an arrow
+equation-places	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -e -Z	groff-base 1.23.0-9; manual: everything stands in the same place, but other commands move there
+table-places	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -t -Z	groff-base 1.23.0-9; manual: everything stands in the same place, but other commands move there
+picture-places	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -p -Z	groff-base 1.23.0-9; manual: everything stands in the same place, but other commands move there
+equation-inline	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-define	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+equation-table	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+manual-page	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+manual-page-mdoc	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+driver-option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+driver-options	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+no-colors	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+definitions	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+package	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+files	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+input-last	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+folder	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+included-first	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+encoding	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+encoding-given	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+encoding-default	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+pages	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+page-number	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+family	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+warnings	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+quiet	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+only-errors	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+empty	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows-more	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows-options	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows-device	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows-output	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+shows-printer	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+typesetter	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff	groff-base 1.23.0-9
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff --version	groff-base 1.23.0-9; manual: the version is our own
+device-missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 groff -Tnosuch	groff-base 1.23.0-9; manual: the message names our own devices

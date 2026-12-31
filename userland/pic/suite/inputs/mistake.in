@@ -1,0 +1,8 @@
+a
+.PS
+box foo
+.PE
+b
+.PS
+print 1 / 0
+.PE

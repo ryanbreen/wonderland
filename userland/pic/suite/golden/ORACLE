@@ -1,0 +1,14 @@
+tex	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+tex-tpic	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -tc	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+tex-dots	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -tz	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+prints	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+macros	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+copies	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the drawing is written in another way, and is the same
+mistake	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
+refuses	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
+endless	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
+not-ended	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t	groff-base 1.23.0-9; manual: the messages are worded in another way
+missing	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -t main none	groff-base 1.23.0-9; manual: the messages are worded in another way
+option	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic -q	groff-base 1.23.0-9; manual: the usage after the message is written fresh, never copied
+help	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic --help	groff-base 1.23.0-9; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:3cc39bb63cc065c936e8efa5262932faf8feb135831fcde4622c5b5f15133363 pic --version	groff-base 1.23.0-9; manual: the version is our own

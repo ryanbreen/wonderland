@@ -68,7 +68,10 @@ pub fn apply(letters: &str, device: Device, name: &str, text: &str, err: &mut dy
         device,
         ..Context::default()
     };
-    for (_, filter) in ORDER.iter().filter(|(own, _)| own.contains(|c| letters.contains(c))) {
+    for (_, filter) in ORDER
+        .iter()
+        .filter(|(own, _)| own.contains(|c| letters.contains(c)))
+    {
         filter(&context, &mut documents, err);
     }
     documents.iter().map(|d| source::latin1(&d.text)).collect()
@@ -110,7 +113,11 @@ pub fn command(
     for file in files {
         match source::read(file, &[]) {
             Ok(text) => documents.push(Document {
-                name: if *file == "-" { "-".into() } else { source::name_of(file) },
+                name: if *file == "-" {
+                    "-".into()
+                } else {
+                    source::name_of(file)
+                },
                 text,
             }),
             Err(e) => {

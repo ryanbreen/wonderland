@@ -81,6 +81,7 @@ pub(crate) struct Plan {
 impl Plan {
     /// Take over the options. An error is ready to be the exit status.
     pub fn new(parsed: &Parsed<'_>, device: Device) -> Result<Self, ExitCode> {
+        bu_roff::clock::Clock::read().map_err(|why| source::fatal(&why))?;
         let mut plan = Self {
             settings: Settings {
                 device,
@@ -91,7 +92,8 @@ impl Plan {
         };
         let folders = |name: &str| {
             let of = parsed.options.iter().filter(|o| o.name == name);
-            of.map(|o| PathBuf::from(o.value.unwrap_or_default())).collect::<Vec<_>>()
+            of.map(|o| PathBuf::from(o.value.unwrap_or_default()))
+                .collect::<Vec<_>>()
         };
         plan.folders = folders("I");
         let packages = source::macro_folders(folders("M"));

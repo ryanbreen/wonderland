@@ -886,7 +886,11 @@ impl Troff<'_> {
             _ => amount,
         };
         if tall {
-            self.env.height = if i64::from(new) == self.env.size { 0 } else { new };
+            self.env.height = if i64::from(new) == self.env.size {
+                0
+            } else {
+                new
+            };
         } else {
             self.env.slant = new;
         }
@@ -914,9 +918,8 @@ impl Troff<'_> {
             _ => (shown.last().copied(), 0),
         };
         let before = match shown[..] {
-            [Node::Kern(more), Node::Glyph(_)] | [Node::Kern(more), Node::Glyph(_), Node::Kern(_)] => {
-                *more
-            }
+            [Node::Kern(more), Node::Glyph(_)]
+            | [Node::Kern(more), Node::Glyph(_), Node::Kern(_)] => *more,
             _ => 0,
         };
         let (mut skew, mut subscript) = (0, 0);
@@ -1109,7 +1112,10 @@ impl Troff<'_> {
         let mut words = command.split_whitespace();
         let shape = words.next()?;
         if let Some(scheme) = shape.strip_prefix('F') {
-            let words = Some(scheme).filter(|s| !s.is_empty()).into_iter().chain(words);
+            let words = Some(scheme)
+                .filter(|s| !s.is_empty())
+                .into_iter()
+                .chain(words);
             self.fill_escape(words.collect::<Vec<_>>().join(" ").as_str());
             return None;
         }

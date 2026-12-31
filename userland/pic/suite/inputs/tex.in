@@ -1,0 +1,6 @@
+.PS 3
+A: box "one"; arrow; circle "two" dashed; line dotted .1
+ellipse fill .5; arc cw; spline right then up
+"text" at A.n + (0, .3) ljust
+for i = 1 to 3 do { move .2; line up i / 4 }
+.PE

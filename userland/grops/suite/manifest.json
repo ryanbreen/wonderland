@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "program": "grops",
+  "binary": "grops",
+  "provenance": "groff 1.23.0 grops in the pinned Debian image",
+  "cases": [
+    {"id": "no-output", "argv": ["text"], "source": "gnu", "fixture": "files"},
+    {"id": "before-a-page", "argv": ["early"], "source": "manual", "fixture": "files"},
+    {"id": "other-device", "argv": ["other"], "source": "manual", "fixture": "files"},
+    {"id": "page", "argv": [], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "drawings", "argv": [], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "paper", "argv": ["-pa4", "-l", "-c2"], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "missing", "argv": ["none"], "source": "manual", "env": {"SOURCE_DATE_EPOCH": "1767323045"}},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}

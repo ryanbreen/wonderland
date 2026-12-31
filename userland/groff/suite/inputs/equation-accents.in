@@ -1,0 +1,6 @@
+.sp 2
+The rule
+.EQ
+x uaccent "~" + y accent "*"
+.EN
+holds.

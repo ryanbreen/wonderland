@@ -1,0 +1,29 @@
+x T utf8
+x res 240 24 40
+x init
+p1
+x font 1 R
+x font 2 I
+x font 3 B
+x font 4 BI
+f1
+s10
+V40
+H24
+D l 120 0
+V120
+H24
+D l 120 0
+V40
+H24
+D l 0 80
+V40
+H144
+D l 0 80
+V80
+H48
+tin
+n40 0
+x trailer
+V160
+x stop

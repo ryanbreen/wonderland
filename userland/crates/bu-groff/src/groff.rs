@@ -41,7 +41,7 @@ Format each FILE, or standard input, for a printer, a terminal, or a browser.
   -K ENCODING         read files in this encoding; as -k
   -l                  send the output to the printer
   -L ARGUMENT         give this argument to lpr with -l
-  -m PACKAGE          load a package of macros, such as man, mdoc, or ms
+  -m PACKAGE          load a package of macros, such as man or mdoc
   -M FOLDER           look for packages in FOLDER
   -n PAGE             number the first page PAGE
   -N                  allow no new line inside the delimiters of an equation
@@ -106,7 +106,6 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", Some('h'), Flag),
 ];
 
-
 /// A word as a shell would read it.
 fn shown(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=,+@%".contains(c);
@@ -143,7 +142,9 @@ impl<'a> Options<'a> {
     }
 
     fn texts(&self, name: &'a str) -> Vec<String> {
-        self.values(name).map(|v| v.to_string_lossy().into_owned()).collect()
+        self.values(name)
+            .map(|v| v.to_string_lossy().into_owned())
+            .collect()
     }
 }
 
@@ -155,13 +156,25 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
         stages.push([vec![name.to_owned()], words].concat());
     };
     let with = |letter: &str, values: Vec<String>| -> Vec<String> {
-        values.into_iter().map(|v| format!("-{letter}{v}")).collect()
+        values
+            .into_iter()
+            .map(|v| format!("-{letter}{v}"))
+            .collect()
     };
-    let old = || if has("C") { vec!["-C".to_owned()] } else { vec![] };
+    let old = || {
+        if has("C") {
+            vec!["-C".to_owned()]
+        } else {
+            vec![]
+        }
+    };
     let folders = with("I", options.texts("I"));
     let packages = with("M", options.texts("M"));
     if has("kKD") {
-        stage("preconv", [with("e", options.texts("K")), with("D", options.texts("D"))].concat());
+        stage(
+            "preconv",
+            [with("e", options.texts("K")), with("D", options.texts("D"))].concat(),
+        );
     }
     if has("sI") {
         stage("soelim", [folders.clone(), old()].concat());
@@ -185,7 +198,10 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
     if has("e") {
         let single = if has("N") { vec!["-N".into()] } else { vec![] };
         let name = format!("-T{}", device.name());
-        stage("eqn", [packages.clone(), single, old(), vec![name]].concat());
+        stage(
+            "eqn",
+            [packages.clone(), single, old(), vec![name]].concat(),
+        );
     }
     let mut words = Vec::new();
     if has("U") {
@@ -195,7 +211,21 @@ fn pipeline(options: &Options<'_>, device: Device) -> String {
         let value = option.value.unwrap_or_default().to_string_lossy();
         if matches!(
             option.name,
-            "a" | "b" | "c" | "C" | "d" | "E" | "f" | "I" | "m" | "M" | "n" | "o" | "r" | "w" | "W" | "z"
+            "a" | "b"
+                | "c"
+                | "C"
+                | "d"
+                | "E"
+                | "f"
+                | "I"
+                | "m"
+                | "M"
+                | "n"
+                | "o"
+                | "r"
+                | "w"
+                | "W"
+                | "z"
         ) {
             words.push(format!("-{}{value}", option.name));
         }
@@ -280,7 +310,11 @@ pub fn document(name: &str, output: Vec<u8>, err: &mut dyn Write) -> Option<Vec<
         name: "x",
         value: None,
     };
-    let options = if name == "xhtml" { vec![strict(), strict()] } else { Vec::new() };
+    let options = if name == "xhtml" {
+        vec![strict(), strict()]
+    } else {
+        Vec::new()
+    };
     let (document, errors) = match convert(device, &options, output) {
         Ok((document, errors)) => (Some(document), errors),
         Err(reason) => (None, vec![reason]),
@@ -293,7 +327,10 @@ pub fn document(name: &str, output: Vec<u8>, err: &mut dyn Write) -> Option<Vec<
 
 /// Give a document to a program, such as lpr for the printer.
 fn give(program: &str, document: &[u8], arguments: &[&OsStr]) -> io::Result<()> {
-    let mut child = Command::new(program).args(arguments).stdin(Stdio::piped()).spawn()?;
+    let mut child = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .spawn()?;
     if let Some(mut input) = child.stdin.take() {
         input.write_all(document)?;
     }
@@ -346,7 +383,9 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     }
     for (option, program) in [("G", "grap"), ("g", "grn"), ("j", "chem")] {
         if options.has(option) {
-            return fatal(&format!("couldn't exec {program}: No such file or directory"));
+            return fatal(&format!(
+                "couldn't exec {program}: No such file or directory"
+            ));
         }
     }
     let mut plan = match Plan::new(&parsed, device) {
@@ -384,8 +423,8 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         encoding: options.texts("K").pop(),
         fallback: options.texts("D").pop(),
     };
-    // The formatter sets the tables of a terminal itself.
-    plan.settings.tables = options.has("t") && device.is_terminal();
+    // The formatter sets the tables of a terminal itself, but not from before their equations.
+    plan.settings.tables = options.has("t") && device.is_terminal() && !options.has("e");
     let tables = plan.settings.tables;
     let stages = filters::ORDER
         .iter()
@@ -407,7 +446,10 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     } else if shown {
         match give("gxditview", &output, &[OsStr::new("-")]) {
             Ok(()) => status.into(),
-            Err(e) => fatal(&format!("couldn't exec gxditview: {}", bu_diag::file_error(&e))),
+            Err(e) => fatal(&format!(
+                "couldn't exec gxditview: {}",
+                bu_diag::file_error(&e)
+            )),
         }
     } else if !driven {
         diag.finish(output::send(&output), status)
@@ -416,7 +458,13 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             .values("I")
             .filter(|_| matches!(device, Device::Ps | Device::Pdf))
             .flat_map(|v| [OsString::from("-I"), v.to_owned()])
-            .chain(options.values("T").last().filter(|name| *name == "xhtml").map(|_| "-xx".into()))
+            .chain(
+                options
+                    .values("T")
+                    .last()
+                    .filter(|name| *name == "xhtml")
+                    .map(|_| "-xx".into()),
+            )
             .chain(options.values("P").map(OsStr::to_owned))
             .collect();
         drive(device, output, &arguments, |document| {

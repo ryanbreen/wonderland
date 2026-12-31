@@ -47,7 +47,6 @@ pub(crate) struct Diversion {
 
 /// The row of a position. One halfway between two rows belongs to the lower one.
 
-
 /// How many traps may run inside one another.
 const NESTED: usize = 100;
 
@@ -327,9 +326,14 @@ impl Troff<'_> {
             ..Attributes::default()
         };
         let sides = shape.numbers.chunks(2);
-        let sides: Vec<_> = sides.map(|n| [n[0], n.get(1).copied().unwrap_or(0)]).collect();
+        let sides: Vec<_> = sides
+            .map(|n| [n[0], n.get(1).copied().unwrap_or(0)])
+            .collect();
         let done = match shape.kind {
-            'l' => self.top.sheet.line(at, (at.0 + shape.width, at.1 + shape.down), look),
+            'l' => self
+                .top
+                .sheet
+                .line(at, (at.0 + shape.width, at.1 + shape.down), look),
             'p' => self.top.sheet.polygon(at, &sides, look),
             _ => Ok(()),
         };
@@ -351,7 +355,7 @@ impl Troff<'_> {
     /// Print the page so far.
     pub(crate) fn flush_page(&mut self) {
         if self.for_driver() {
-            if !self.done && !self.settings.approximate {
+            if !self.done && !self.settings.approximate && !self.settings.truncated {
                 self.finish_output();
             }
             return;

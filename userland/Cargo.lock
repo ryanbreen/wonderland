@@ -1302,6 +1302,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-locale",
+ "bu-time",
 ]
 
 [[package]]

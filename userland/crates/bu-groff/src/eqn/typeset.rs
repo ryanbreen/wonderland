@@ -10,13 +10,13 @@ use std::fmt::Write;
 
 /// What the equations use of roff macros, once in each file.
 ///
-/// `0<` and `0>` keep the font and the size of the text around an equation. `0M`
+/// `0<` and `0>` keep the font and the size of the text around an equation. `eq*M`
 /// measures a box. `0D` makes a delimiter of the height `0n` around the axis `0a`, from
 /// one character or a stack of pieces, which `0P` measures and `0A` adds. `0S` makes a
-/// root sign for what is `0n` high. `0X` makes room for an equation in the line.
+/// root sign for what is `0n` high. `eq*X` makes room for an equation in the line.
 pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps]'\s0\R'0q \En[.ps]'
 .ds 0> "\f[\En[0F]]\f[\En[0f]]\s[\En[0q]u]\s[\En[0p]u]
-.de 0M
+.de eq*M
 .nr 0w\\$1 0+\w'\\*[0t\\$1]'
 .nr 0T \\n[rst]-\\n[rsb]
 .nr 0B 0+\\n[rsb]
@@ -38,7 +38,7 @@ pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps
 .if !'\\$3'-' .as 0t\\$1 \v'\\n[0u\\$2]u'\Z'\[\\$3]'\v'\\n[0v\\$2]u'
 ..
 .de 0D
-.0M \\$1
+.eq*M \\$1
 .nr 0i 0
 .if \\n[0T]<\\n[0n] .if !'\\$2'-' .if c\[\\$2] .nr 0i 1
 .ie \\n[0i] \{\
@@ -54,7 +54,7 @@ pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps
 .nr 0N \\n[0n]-\\n[0T]/\\n[0m]>?0+\\n[0e]-1/\\n[0e]<?1000
 .if \\n[0e]<2 .nr 0N 0
 .nr 0T +\\n[0e]*\\n[0N]*\\n[0m]
-.ds 0t\\$1 "\s[\\n[.ps]u]\v'-\\n[0a]u-(\\n[0T]u/2u)'
+.ds 0t\\$1 "\s[\\n[.ps]u]\f[\\$6]\v'-\\n[0a]u-(\\n[0T]u/2u)'
 .0A \\$1 t \\$3
 .nr 0i 0 1
 .while \\n+[0i]<=\\n[0N] .0A \\$1 e \\$2
@@ -96,7 +96,7 @@ pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps
 .as 0t\\$1 "\Z'\h'\\n[0w\\$1]u-\\n[0w\\$2]u+\\n[0v]u/2u'\E*[0t\\$2]'\h'\\n[0w\\$1]u'
 .ps \\n[0z]u
 ..
-.de 0X
+.de eq*X
 .if !r0x .nr 0x 0
 .ds 0x\\$1
 .if !\\n[0x] \{\
@@ -245,7 +245,10 @@ fn inside(tree: &Tree) -> Option<&[Tree]> {
 fn rooms(list: &[&Tree], small: bool) -> Vec<Option<&'static str>> {
     let mut kinds: Vec<Kind> = list.iter().map(|tree| kind(tree)).collect();
     settle(&mut kinds);
-    let mut rooms: Vec<_> = kinds.windows(2).map(|k| between(k[0], k[1], small)).collect();
+    let mut rooms: Vec<_> = kinds
+        .windows(2)
+        .map(|k| between(k[0], k[1], small))
+        .collect();
     rooms.push(None);
     rooms
 }
@@ -308,7 +311,7 @@ impl Typesetter<'_> {
     }
 
     fn measure(&mut self, id: usize, exact: bool) {
-        let _ = writeln!(self.out, ".0M {id}");
+        let _ = writeln!(self.out, ".eq*M {id}");
         if !exact {
             self.register("k", id, "0");
             self.register("s", id, "0");
@@ -380,7 +383,10 @@ impl Typesetter<'_> {
         let text = self.text(&items);
         let id = self.number();
         self.string(id, &text);
-        self.measure(id, matches!(items.last(), Some(Item::Glyph(..) | Item::Text(..))));
+        self.measure(
+            id,
+            matches!(items.last(), Some(Item::Glyph(..) | Item::Text(..))),
+        );
         if let Some(Item::Whole(last)) = items.last() {
             self.register("k", id, &format!("\\n[0k{last}]"));
         }
@@ -401,7 +407,9 @@ impl Typesetter<'_> {
                 .filter(|i| !matches!(i, Item::Whole(_) | Item::Mark))
                 .cloned()
                 .collect();
-            let only = texts.iter().any(|i| matches!(i, Item::Glyph(..) | Item::Text(..)));
+            let only = texts
+                .iter()
+                .any(|i| matches!(i, Item::Glyph(..) | Item::Text(..)));
             if only {
                 let text = self.text(&texts);
                 let part = self.number();
@@ -583,11 +591,13 @@ impl Typesetter<'_> {
                 let (height, depth) = (format!("\\n[0h{inner}]"), format!("\\n[0d{inner}]"));
                 let more = 5 * rule;
                 if above {
-                    let text = format!("\\Z'\\v'-\\n[0h{inner}]u-({gap}M/2u)'{line}'\\E*[0t{inner}]");
+                    let text =
+                        format!("\\Z'\\v'-\\n[0h{inner}]u-({gap}M/2u)'{line}'\\E*[0t{inner}]");
                     self.string(id, &text);
                     self.sized(id, [&width, &format!("{height}+{more}M"), &depth]);
                 } else {
-                    let text = format!("\\Z'\\v'\\n[0d{inner}]u+({gap}M/2u)'{line}'\\E*[0t{inner}]");
+                    let text =
+                        format!("\\Z'\\v'\\n[0d{inner}]u+({gap}M/2u)'{line}'\\E*[0t{inner}]");
                     self.string(id, &text);
                     self.sized(id, [&width, &height, &format!("{depth}+{more}M")]);
                 }
@@ -644,11 +654,23 @@ impl Typesetter<'_> {
                 let inner = self.whole(inner);
                 let id = self.number();
                 let _ = writeln!(self.out, ".ds 0s \"\\*[0t{inner}]");
-                for (name, of) in [("w", "w"), ("h", "h"), ("d", "d"), ("skern", "k"), ("skew", "s")] {
+                for (name, of) in [
+                    ("w", "w"),
+                    ("h", "h"),
+                    ("d", "d"),
+                    ("skern", "k"),
+                    ("skew", "s"),
+                ] {
                     let _ = writeln!(self.out, ".nr 0{name} \\n[0{of}{inner}]");
                 }
                 let _ = writeln!(self.out, ".{name}\n.rn 0s 0t{id}");
-                for (name, of) in [("w", "w"), ("h", "h"), ("d", "d"), ("skern", "k"), ("skew", "s")] {
+                for (name, of) in [
+                    ("w", "w"),
+                    ("h", "h"),
+                    ("d", "d"),
+                    ("skern", "k"),
+                    ("skew", "s"),
+                ] {
                     self.register(of, id, &format!("\\n[0{name}]"));
                 }
                 id
@@ -692,7 +714,10 @@ impl Typesetter<'_> {
         } else {
             ">?\\w'\\[ru]'"
         };
-        let width = format!("\\n[0w{top}]>?\\n[0w{bottom}]{least}+{}M", 2 * (side + hang));
+        let width = format!(
+            "\\n[0w{top}]>?\\n[0w{bottom}]{least}+{}M",
+            2 * (side + hang)
+        );
         let (up, down) = if small {
             (self.em("num2"), self.em("denom2"))
         } else {
@@ -702,8 +727,16 @@ impl Typesetter<'_> {
         self.register("b", id, &down);
         let more = format!("({rule}M/2)+{gap}M");
         let (p, b) = (format!("\\n[0p{id}]"), format!("\\n[0b{id}]"));
-        self.register("p", id, &format!("{p}+((\\n[0d{top}]-{p}+{axis}+{more})>?0)"));
-        self.register("b", id, &format!("{b}+((\\n[0h{bottom}]-{b}-{axis}+{more})>?0)"));
+        self.register(
+            "p",
+            id,
+            &format!("{p}+((\\n[0d{top}]-{p}+{axis}+{more})>?0)"),
+        );
+        self.register(
+            "b",
+            id,
+            &format!("{b}+((\\n[0h{bottom}]-{b}-{axis}+{more})>?0)"),
+        );
         let height = format!("{p}+\\n[0h{top}]");
         let depth = format!("{b}+\\n[0d{bottom}]");
         self.sized(id, [&width, &height, &depth]);
@@ -836,9 +869,7 @@ impl Typesetter<'_> {
         let (mut height, mut depth) = (format!("\\n[0h{base}]"), format!("\\n[0d{base}]"));
         let mut text = String::new();
         let room = self.em("big_op_spacing5");
-        let place = |part: usize, shift: &str| {
-            format!("\\h'\\n[0l{id}]u{shift}'\\E*[0t{part}]")
-        };
+        let place = |part: usize, shift: &str| format!("\\h'\\n[0l{id}]u{shift}'\\E*[0t{part}]");
         if let Some(to) = to {
             let up = format!(
                 "{}+\\n[0d{to}]>?{}+\\n[0h{base}]",
@@ -931,7 +962,11 @@ impl Typesetter<'_> {
             let font = self.fonts[1].clone();
             self.string(side, &format!("\\f[{font}]{name}"));
             let [ext, top, middle, bottom] = pieces(name).unwrap_or(["-"; 4]);
-            let _ = writeln!(self.out, ".0D {side} {ext} {top} {middle} {bottom}");
+            let _ = writeln!(
+                self.out,
+                ".0D {side} {ext} {top} {middle} {bottom} {}",
+                self.fonts[0]
+            );
             *part = Some(side);
         }
         let mut width = format!("\\n[0w{inner}]");
@@ -944,11 +979,7 @@ impl Typesetter<'_> {
         }
         self.sized(id, [&width, &height, &depth]);
         let shown = |part: Option<usize>| part.map_or(String::new(), |n| format!("\\E*[0t{n}]"));
-        let text = format!(
-            "{}\\E*[0t{inner}]{}",
-            shown(parts[0]),
-            shown(parts[1])
-        );
+        let text = format!("{}\\E*[0t{inner}]{}", shown(parts[0]), shown(parts[1]));
         self.string(id, &text);
         id
     }
@@ -998,7 +1029,9 @@ impl Typesetter<'_> {
             let _ = write!(width, "+(2*{side})");
         }
         for (at, (rows, column)) in sets.iter().zip(columns).enumerate() {
-            let wide = rows.iter().fold("0".to_owned(), |all, n| format!("{all}>?\\n[0w{n}]"));
+            let wide = rows
+                .iter()
+                .fold("0".to_owned(), |all, n| format!("{all}>?\\n[0w{n}]"));
             let name = format!("c{at},");
             self.register(&name, id, &wide);
             let wide = format!("\\n[0{name}{id}]");
@@ -1070,7 +1103,7 @@ pub fn set(state: &State, tree: &Tree, first: usize) -> Set {
         Some(_) => String::new(),
         None => {
             let (height, depth) = (typesetter.em("body_height"), typesetter.em("body_depth"));
-            let _ = writeln!(typesetter.out, ".0X {id} {height} {depth}");
+            let _ = writeln!(typesetter.out, ".eq*X {id} {height} {depth}");
             format!("\\E*[0x{id}]")
         }
     };

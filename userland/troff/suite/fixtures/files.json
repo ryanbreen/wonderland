@@ -1,0 +1,50 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "one",
+      "text": "one file\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "two",
+      "text": "\\*(xy \\*v \\n(ab \\nc\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "directory",
+      "path": "lib",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "lib/my.tmac",
+      "text": ".ds xy from the package\n.de HI\nHello, \\\\$1.\n..\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "main",
+      "text": ".so inc/part\nafter\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "directory",
+      "path": "inc",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "inc/part",
+      "text": "a part\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "warn",
+      "text": "\\*[none]\\n[none]\n.nosuch\n.sp x\n",
+      "mtime": 1700000000
+    }
+  ]
+}

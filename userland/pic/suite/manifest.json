@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "program": "pic",
+  "binary": "pic",
+  "cases": [
+    {"id": "tex", "argv": ["-t"], "source": "manual"},
+    {"id": "tex-tpic", "argv": ["-tc"], "source": "manual"},
+    {"id": "tex-dots", "argv": ["-tz"], "source": "manual"},
+    {"id": "prints", "argv": ["-t"], "source": "manual"},
+    {"id": "macros", "argv": ["-t"], "source": "manual"},
+    {"id": "copies", "argv": ["-t"], "source": "manual", "fixture": "files"},
+    {"id": "mistake", "argv": ["-t"], "source": "manual"},
+    {"id": "refuses", "argv": ["-t"], "source": "manual"},
+    {"id": "endless", "argv": ["-t"], "source": "manual"},
+    {"id": "not-ended", "argv": ["-t"], "source": "manual"},
+    {"id": "missing", "argv": ["-t", "main", "none"], "source": "manual", "fixture": "files"},
+    {"id": "option", "argv": ["-q"], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "version", "argv": ["--version"], "source": "manual"}
+  ]
+}
