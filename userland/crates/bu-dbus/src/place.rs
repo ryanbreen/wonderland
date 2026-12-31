@@ -4,7 +4,6 @@
 use crate::{trusted, Bus, Object, Result, Value};
 use bu_sys::{namespace, passing, process, shell};
 use std::{
-    ffi::CStr,
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     os::{
