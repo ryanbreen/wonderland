@@ -10,6 +10,48 @@ use crate::{
 use bu_cipher::{ct_eq, dh, dsa, edwards, fresh, rsa, signature, x25519, x448};
 use bu_secret::Secret;
 
+/// Who does what a private key does: the key, or a program that keeps it. An error is that nobody
+/// did it, as where the owner gave no passphrase.
+pub trait Holder {
+    fn key(&self) -> &PublicKey;
+    /// The numbers of a signature over a digest.
+    fn sign(&self, hash: Hash, digest: &[u8]) -> Result<Vec<Vec<u8>>>;
+    /// The first coordinate of the point that this key and another one share. The wrapped key of
+    /// the message is for whoever wants to know what it is asked for.
+    fn shared(&self, point: &[u8], wrapped: &[u8]) -> Result<Option<Secret>>;
+    /// What the numbers of a message say to a key of RSA or ElGamal, without the padding.
+    fn opened(&self, numbers: &[Vec<u8>]) -> Result<Option<Secret>>;
+}
+impl Holder for Private {
+    fn key(&self) -> &PublicKey {
+        &self.key
+    }
+    fn sign(&self, hash: Hash, digest: &[u8]) -> Result<Vec<Vec<u8>>> {
+        Self::sign(self, hash, digest)
+    }
+    fn shared(&self, point: &[u8], _: &[u8]) -> Result<Option<Secret>> {
+        let own = self.shared(point);
+        Ok(own.and_then(|own| Some(Secret(first(&own)?.to_vec()))))
+    }
+    fn opened(&self, numbers: &[Vec<u8>]) -> Result<Option<Secret>> {
+        let own = self.opened(numbers);
+        Ok(own.and_then(|own| unpadded(&own)))
+    }
+}
+/// The first coordinate of a point in any of its forms.
+pub fn first(point: &[u8]) -> Option<&[u8]> {
+    match point {
+        [4, own @ ..] if own.len() % 2 == 0 => Some(&own[..own.len() / 2]),
+        [0x40, own @ ..] if own.len() % 2 == 0 => Some(own),
+        own => (own.len() % 2 == 0 && !own.is_empty()).then_some(own),
+    }
+}
+/// What stands behind the padding of a message to RSA or ElGamal, with or without its first zero.
+pub fn unpadded(own: &[u8]) -> Option<Secret> {
+    let own = own.strip_prefix(&[0]).unwrap_or(own).strip_prefix(&[2])?;
+    let end = own.iter().position(|b| *b == 0)?;
+    (end >= 8).then(|| Secret(own[end + 1..].to_vec()))
+}
 /// The numbers of a private key that belong to a public one.
 pub struct Private {
     pub key: PublicKey,
@@ -183,31 +225,25 @@ impl Private {
             }),
         })
     }
-    /// The first coordinate of the point that this key and another one share.
+    /// The point that this key and another one share, in the form that the curve has for it.
     pub fn shared(&self, point: &[u8]) -> Option<Secret> {
         let (curve, own) = self.scalar()?;
         let shared = curve.shared(&own, point);
         bu_cipher::clear_stack();
         shared
     }
-    /// What the numbers of a message say to a key of RSA or ElGamal, without the padding.
+    /// What the numbers of a message say to a key of RSA or ElGamal, padding and all.
     pub fn opened(&self, numbers: &[Vec<u8>]) -> Option<Secret> {
         let own = match (self.key.algorithm, numbers) {
-            (algorithm::RSA | algorithm::RSA_ENCRYPTS, [own]) => {
-                self.rsa()?.decrypt(own).map(Secret)
-            }
+            (algorithm::RSA | algorithm::RSA_ENCRYPTS, [own]) => self.rsa()?.raw(plain(own)),
             (algorithm::ELGAMAL, [a, b]) => {
                 let p = plain(&self.key.numbers[0]);
-                let own = bu_cipher::elgamal::decrypt(p, &self.numbers[0], plain(a), plain(b))?;
-                let own = Secret(own);
-                let end = own.iter().skip(2).position(|b| *b == 0)? + 2;
-                let right = own[..2] == [0, 2] && end >= 10;
-                right.then(|| Secret(own[end + 1..].to_vec()))
+                bu_cipher::elgamal::decrypt(p, &self.numbers[0], plain(a), plain(b))
             }
             _ => None,
         };
         bu_cipher::clear_stack();
-        own
+        own.map(Secret)
     }
     /// The numbers as a packet has them.
     fn raw(&self) -> Secret {
@@ -458,7 +494,7 @@ impl Curve {
     fn shared(&self, own: &[u8], point: &[u8]) -> Option<Secret> {
         let short = point.strip_prefix(b"\x40").unwrap_or(point);
         let shared = match self.does() {
-            Doing::Ecdsa(name) => name.key(own)?.shared(point)?,
+            Doing::Ecdsa(name) => name.key(own)?.product(point)?,
             Doing::X25519 => x25519::x25519(own.try_into().ok()?, short.try_into().ok()?).to_vec(),
             Doing::X448 => x448::x448(own.try_into().ok()?, short.try_into().ok()?).to_vec(),
             _ => return None,
@@ -471,6 +507,7 @@ impl Curve {
     pub fn once(&self, point: &[u8]) -> Result<Option<(Vec<u8>, Secret)>> {
         let own = self.random()?;
         let shared = self.shared(&own, point);
+        let shared = shared.and_then(|own| Some(Secret(first(&own)?.to_vec())));
         let mut mine = self.public(&own);
         if let (Some(mine), Doing::X25519 | Doing::X448) = (&mut mine, self.does()) {
             mine.insert(0, 0x40);

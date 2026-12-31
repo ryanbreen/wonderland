@@ -1,0 +1,3 @@
+/let a 5
+/echo ${+ $a 1}|${/ 1 0}|${% 1 0}|${+ x 1}|${nope 1}|${}|
+/echo ${get a}|${get nope}|

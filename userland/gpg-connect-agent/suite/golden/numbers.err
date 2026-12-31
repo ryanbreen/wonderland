@@ -1,0 +1,5 @@
+{prog}: unknown variable function 'nope'
+{prog}: invalid argument 'a' for variable function 'get'
+{prog}: valid are: cwd, {home,bin,lib,libexec,data}dir, serverpid
+{prog}: invalid argument 'nope' for variable function 'get'
+{prog}: valid are: cwd, {home,bin,lib,libexec,data}dir, serverpid

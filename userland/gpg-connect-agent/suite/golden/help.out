@@ -1,0 +1,33 @@
+Usage: gpg-connect-agent [OPTION...] [COMMAND...]
+       gpg-connect-agent [OPTION...] --exec PROGRAM [WORD...]
+Send commands to gpg-agent, or to another server that speaks the same
+protocol, and print its answers.
+
+Each COMMAND is a line of its own, and lines from standard input follow them.
+A line that starts with / is for this program itself: /help lists those.
+
+Where the server is:
+      --homedir DIR           the folder with the keys, not ~/.gnupg
+  -S, --raw-socket FILE       a socket of any server
+  -T, --tcp-socket HOST:PORT  a server at a port
+  -E, --exec                  start PROGRAM, and talk to it
+      --no-ext-connect        give it two pipes instead of a socket
+      --dirmngr, --keyboxd    these servers of another package
+      --no-autostart          end where no server runs, and start none
+      --agent-program FILE    start this as the agent
+      --dirmngr-program FILE, --keyboxd-program FILE
+                              the same for those
+      --chuid USER            be this user first, which only root can
+
+What goes in and comes out:
+  -r, --run FILE              begin with the lines of FILE
+  -s, --subst                 replace variables, as /subst does
+      --hex                   print data as numbers
+      --decode                print data without escapes
+      --no-history            keep no file with the lines that were typed
+  -u, --unbuffered            nothing here waits for more anyway
+
+  -v, --verbose               tell more
+  -q, --quiet                 tell less
+  -h, --help                  print this help
+      --version               print the version

@@ -1,0 +1,23 @@
+Monitor:1:0:What the program tells:0:0::::
+verbose:12:0:tell more:0:0::::
+quiet:8:0:tell less:0:0::::
+log-file:8:1:write messages to a file:32:1:FILE:::
+Configuration:1:0:What the agent does:0:0::::
+enable-ssh-support:0:0:hold the keys of ssh too:0:0::::
+ssh-fingerprint-digest:24:2:the digest that names a key of ssh:1:1:ALGO:"sha256::
+Security:1:0:How long passphrases are remembered:0:0::::
+default-cache-ttl:24:0:forget a passphrase that was not used for N seconds:3:3:N:600::
+default-cache-ttl-ssh:24:1:the same for the keys of ssh:3:3:N:1800::
+max-cache-ttl:24:2:forget every passphrase after N seconds:3:3:N:7200::900
+max-cache-ttl-ssh:24:2:the same for the keys of ssh:3:3:N:7200::
+ignore-cache-for-signing:8:0:ask for each signature:0:0::::
+no-allow-mark-trusted:8:1:let no program add to the list of trusted keys:0:0::::
+Passphrase policy:1:1:What a new passphrase must be like:0:0::::
+enforce-passphrase-constraints:8:2:refuse a weak passphrase:0:0::::
+min-passphrase-len:24:1:at least N characters:3:3:N:8::
+min-passphrase-nonalpha:24:2:at least N of them no letters:3:3:N:1::
+check-passphrase-pattern:8:2:none of the words and patterns in a file:32:1:FILE:::
+check-sym-passphrase-pattern:8:2:the same for the passphrases of messages:32:1:FILE:::
+Pinentry:1:1:How a passphrase is asked for:0:0::::
+no-allow-loopback-pinentry:8:2:let no other program ask instead:0:0::::
+pinentry-timeout:8:1:give up after N seconds:3:3:N:::

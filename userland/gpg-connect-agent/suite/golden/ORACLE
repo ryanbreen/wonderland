@@ -1,0 +1,29 @@
+help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
+version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: the version is our own	gpgconf 2.4.7-21+deb13u1+b5
+bogus	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+no-server	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: the reason that the system gives	gpgconf 2.4.7-21+deb13u1+b5
+no-start	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+no-program	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
+commands	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+bye	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+ends	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+data	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+hex	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+decode	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+variables	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+functions	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+last	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: the process number is another one each time, and is not shown	gpgconf 2.4.7-21+deb13u1+b5
+numbers	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+if	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+while	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+asked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+asked-file	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+asked-program	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+answers	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: a line for a person without a process number	gpgconf 2.4.7-21+deb13u1+b5
+run	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+run-first	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+data-file	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+mistakes	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+long	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5
+too-long	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	manual: words of our own	gpgconf 2.4.7-21+deb13u1+b5
+arguments	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg-connect-agent	gpgconf 2.4.7-21+deb13u1+b5

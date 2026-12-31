@@ -49,6 +49,16 @@ Commands for keys:
                                 read how far owners are trusted
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
+      --export-ssh-key KEY      write a public key as a line for ssh
+
+Commands that ask others:
+      --receive-keys KEY...     get keys from a keyserver by their fingerprints
+      --search-keys WORD...     search a keyserver, and get those that you choose
+      --send-keys KEY...        give keys to a keyserver
+      --refresh-keys [KEY...]   get what is new of keys that are here
+      --fetch-keys ADDRESS...   get keys from web pages
+      --locate-keys WORD...     show keys, and get those of mail addresses that are
+                                not here; --locate-external-keys always gets them
 
 Commands for keys of your own:
       --quick-generate-key NAME [KIND [USE [END]]]
@@ -112,6 +122,16 @@ Options for keys:
       --trust-model MODEL       pgp, classic, direct, always, or auto
       --trusted-key KEY         trust KEY as one's own
 
+Options for asking others:
+      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org
+      --keyserver-options LIST  what is taken and given; help shows the names
+      --auto-key-locate LIST    ways to a missing key: local, wkd, keyserver, dane,
+                                cert, or a server (default: local,wkd)
+      --auto-key-retrieve       get the key that a signature needs
+      --auto-key-import         take it out of the signature
+      --include-key-block       put it into signatures
+      --disable-dirmngr         ask nobody
+
 Other options:
       --batch                   ask nothing
       --no-tty                  do not use the terminal
@@ -127,5 +147,5 @@ Other options:
       --help                    show this help and exit
       --version                 show the version and exit
 
-There is no agent that remembers passphrases, and there are no smartcards and no
-keyservers. A command that needs one says so and ends with 2.
+Keyservers and proxies are set in dirmngr.conf. There are no smartcards: a command
+that needs one says so and ends with 2.

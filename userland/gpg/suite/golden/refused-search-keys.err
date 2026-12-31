@@ -1,1 +1,2 @@
-{prog}: --search-keys is not here: this gpg makes keys, encrypts, signs, and checks, but it asks no servers yet
+{prog}: error searching keyserver: No dirmngr
+{prog}: keyserver search failed: No dirmngr

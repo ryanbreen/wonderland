@@ -1,0 +1,214 @@
+.TH GPG-CONNECT-AGENT 1 "December 2026" "Wonderland"
+.SH NAME
+gpg-connect-agent \- send commands to the agent of gpg, and print its answers
+.SH SYNOPSIS
+.B gpg\-connect\-agent
+.RI [ option ]...
+.RI [ command ]...
+.br
+.B gpg\-connect\-agent
+.RI [ option ]...
+.B \-\-exec
+.I program
+.RI [ word ]...
+.SH DESCRIPTION
+gpg\-connect\-agent is a line to gpg\-agent(1), for scripts, for a look at what it does, and for a search for faults. It speaks to other servers with the same
+protocol as well. It starts the agent if none runs.
+.PP
+Each
+.I command
+is one line, so one with spaces needs quotes. When all are done, the lines of standard input follow, until its end or
+.BR /bye .
+On a terminal it shows a prompt, and the lines that you typed before can be called back.
+.PP
+A line without a slash in front goes to the server. HELP there lists its commands, and HELP with the name of one explains it. Each answer ends with a line that begins with OK, or with
+ERR, a number, and the reason. Lines with D have data, lines with S tell what goes on, and INQUIRE is a question.
+.SS "Lines for this program"
+.TP
+.B /bye
+End.
+.TP
+.BI "/echo " text
+Print
+.IR text .
+.TP
+.BR "/subst" ", " "/nosubst"
+Replace variables in the lines that follow, or no longer.
+.TP
+.BI "/let " "name value"
+Set a variable. It is replaced where $name or ${name} stands. $$ is a dollar sign.
+.TP
+.B /showvar
+Print all variables.
+.TP
+.BI "/if " text
+Do the lines up to /end if
+.I text
+is true, yes, or a number other than 0.
+.TP
+.BI "/while " text
+Do them again and again as long as it is.
+.TP
+.B /end
+End such a block. There can be blocks in blocks.
+.TP
+.BI "/run " file
+Do the lines of
+.IR file .
+.TP
+.B /sleep
+Wait for a second.
+.TP
+.BR /hex ", " /nohex
+Print data as numbers with the text beside them, or not.
+.TP
+.BR /decode ", " /nodecode
+Print data without its escapes, and without the D in front, or not.
+.TP
+.BI "/datafile " file
+Write data to
+.IR file ,
+or for a hyphen to standard output, without its escapes. Then nothing else is written there, and a line with ERR goes to standard error. Without a name, everything is printed again.
+.TP
+.BI "/definq " "name variable"
+Answer the question
+.I name
+of the server with a variable. An asterisk stands for every question.
+.TP
+.BI "/definqfile " "name file"
+Answer it with the content of a file.
+.TP
+.BI "/definqprog " "name program"
+Answer it with what a program prints. The shell runs it.
+.TP
+.BR /showdef ", " /cleardef
+Print these answers, or forget them. A question without one is answered with nothing.
+.TP
+.BI "/open " "variable file \fR[\fPmode\fR]"
+Open a file, and set the variable to its number. The mode is r, w, a, or one of them with a plus sign.
+.TP
+.BI "/close " number "\fR, \fP/showopen"
+Close it, or print the numbers of all open files.
+.TP
+.BI "/sendfd " "file \fR[\fPmode\fR]"
+Open a file, and pass it to the server.
+.TP
+.B /serverpid
+Ask for the process of the server, which ${get serverpid} then is.
+.TP
+.B "/history \-\-clear"
+Forget the lines that were typed.
+.TP
+.B /help
+List these lines.
+.SS Functions
+With /subst, ${\fIfunction text\fR} is replaced too. In
+.I text
+there can be others.
+.TP
+.BI "${get " what }
+cwd, homedir, bindir, libdir, libexecdir, sysconfdir, datadir, or serverpid.
+.TP
+.BI "${unescape " text }
+Escapes such as \et, \ex41, and \e101 replaced.
+.TP
+.BI "${percent " text "}\fR, \fP${percent+ " text }
+Special characters as a percent sign with two digits. With the plus sign, a space becomes one.
+.TP
+.BI "${unpercent " text "}\fR, \fP${unpercent+ " text }
+The way back.
+.TP
+.BI "${errcode " n "}\fR, \fP${errsource " n "}\fR, \fP${errstring " n }
+The parts of the number behind ERR, and what it means.
+.TP
+.BI "${+ " "a b\fR...\fP" }
+A sum. The other signs are \-, *, /, %, ! for not, | for or, and & for and.
+.SH OPTIONS
+.TP
+.BI "\-\-homedir " folder
+The folder with the keys, in place of
+.IR ~/.gnupg .
+.TP
+.BR \-S ", " \-\-raw\-socket " \fIfile\fR"
+Speak to the server at this socket.
+.TP
+.BR \-T ", " \-\-tcp\-socket " \fIhost\fR:\fIport\fR"
+Speak to one at this port.
+.TP
+.BR \-E ", " \-\-exec
+Start the
+.IR program ,
+and speak to it over a socket.
+.TP
+.B \-\-no\-ext\-connect
+Speak to it over its standard input and output.
+.TP
+.BR \-\-dirmngr ", " \-\-keyboxd
+Speak to these servers, which are in packages of others.
+.TP
+.B \-\-no\-autostart
+Start no server.
+.TP
+.BI "\-\-agent\-program " file "\fR, \fP\-\-dirmngr\-program " file "\fR, \fP\-\-keyboxd\-program " file
+Start this one.
+.TP
+.BI "\-\-chuid " user
+Be this user first, which only root can.
+.TP
+.BR \-r ", " \-\-run " \fIfile\fR"
+Begin with the lines of a file.
+.TP
+.BR \-s ", " \-\-subst ", " \-\-hex ", " \-\-decode
+The same as these lines at the start.
+.TP
+.B \-\-no\-history
+Write the lines that were typed to no file.
+.TP
+.BR \-v ", " \-\-verbose ", " \-q ", " \-\-quiet
+Tell more, or less.
+.TP
+.BR \-\-help ", " \-\-version
+Show a summary, or the version.
+.SH ENVIRONMENT
+.TP
+.B GNUPGHOME
+The folder with the keys.
+.SH FILES
+.TP
+.I ~/.gnupg/.gpg\-connect_history
+The lines that were typed at a terminal. Only you can read it.
+.SH "EXIT STATUS"
+0 when the lines were done, also if the server answered some of them with ERR, and when
+.B \-\-no\-autostart
+finds no server, 1 when no server can be reached or a file cannot be read, 2 for a wrong option, and 130 after an interrupt.
+.SH EXAMPLES
+Start the agent if none runs.
+.EX
+gpg\-connect\-agent /bye
+.EE
+.PP
+See which keys the agent has, and whether it remembers their passphrases (a 1 in the seventh field).
+.EX
+gpg\-connect\-agent 'keyinfo \-\-list' /bye
+.EE
+.PP
+Forget all passphrases.
+.EX
+gpg\-connect\-agent reloadagent /bye
+.EE
+.PP
+Print the process number of the agent alone.
+.EX
+gpg\-connect\-agent '/datafile \-' 'getinfo pid' /bye
+.EE
+.SH LIMITS
+These differ from the original on purpose:
+.IP \(bu 2
+Each /if and /while ends at its own /end, also with other blocks inside.
+.IP \(bu 2
+A program of /definqprog gets the words of the question as its arguments.
+.IP \(bu 2
+Remarks of a server are shown for HELP alone, and with
+.BR \-v .
+.SH "SEE ALSO"
+gpg\-agent(1), gpgconf(1), gpg(1)

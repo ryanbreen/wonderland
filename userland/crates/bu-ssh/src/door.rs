@@ -35,10 +35,9 @@ impl Door {
     /// whoever finds one that does not would take it for a leftover.
     pub fn listen(path: &Path) -> io::Result<Self> {
         let own = socket::create_local()?;
-        let mut first = path.as_os_str().to_owned();
-        let random = u64::from_ne_bytes(bu_cipher::random()?);
-        first.push(format!(".{random:016x}"));
-        let first = PathBuf::from(first);
+        // A path of a socket is short, and this is shorter than most of the names.
+        let random = u32::from_ne_bytes(bu_cipher::random()?);
+        let first = path.with_file_name(format!(".{random:08x}"));
         socket::bind_local(own.as_fd(), &first)?;
         // Nobody can knock before it listens, and it does not until it is the user's alone.
         let named = fs::set_permissions(&first, fs::Permissions::from_mode(0o600))

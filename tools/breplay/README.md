@@ -120,6 +120,8 @@ all before it starts.
 | chroot | id, pwd, or touch as named in the arguments, and psh for `shell` |
 | stdbuf | echo or printenv as named in the arguments |
 | ssh-agent | ssh-add for `keys` |
+| gpg-agent | gpg-connect-agent and ssh-add, for the cases that run a script |
+| gpg-connect-agent | gpg-agent, for the cases with a server in a pipe |
 | scp | cp |
 | rsync | cat and dd, for the script that stands for a daemon |
 | make | ar, cat, sed, and what else the recipes run |

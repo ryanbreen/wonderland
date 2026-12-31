@@ -1,0 +1,4 @@
+/run s/words
+/echo after
+/run absent
+/echo end

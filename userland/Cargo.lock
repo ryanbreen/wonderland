@@ -460,6 +460,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-assuan"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
+ "bu-diag",
+ "bu-hash",
+ "bu-privilege",
+ "bu-secret",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-at"
 version = "0.1.0"
 dependencies = [
@@ -3122,12 +3134,60 @@ dependencies = [
 name = "gpg"
 version = "0.1.0"
 dependencies = [
+ "bu-assuan",
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
+ "bu-http",
+ "bu-idn",
+ "bu-inet",
  "bu-pgp",
  "bu-secret",
  "bu-sys",
+ "bu-tls",
+ "gpg-agent",
  "libbreenix",
+ "pinentry",
+]
+
+[[package]]
+name = "gpg-agent"
+version = "0.1.0"
+dependencies = [
+ "bu-assuan",
+ "bu-cipher",
+ "bu-damage",
+ "bu-diag",
+ "bu-pgp",
+ "bu-regex",
+ "bu-secret",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
+name = "gpg-connect-agent"
+version = "0.1.0"
+dependencies = [
+ "bu-assuan",
+ "bu-damage",
+ "bu-diag",
+ "bu-pgp",
+ "bu-prompt",
+ "bu-secret",
+ "bu-sys",
+]
+
+[[package]]
+name = "gpgconf"
+version = "0.1.0"
+dependencies = [
+ "bu-assuan",
+ "bu-damage",
+ "bu-diag",
+ "bu-pgp",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5039,6 +5099,17 @@ name = "pidwait"
 version = "0.1.5"
 dependencies = [
  "pgrep",
+]
+
+[[package]]
+name = "pinentry"
+version = "0.1.0"
+dependencies = [
+ "bu-assuan",
+ "bu-diag",
+ "bu-opt",
+ "bu-secret",
+ "bu-sys",
 ]
 
 [[package]]
