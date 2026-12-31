@@ -520,7 +520,10 @@
     {"id": "version", "argv": ["--version"], "source": "manual"},
     {"id": "version-build", "argv": ["-V"], "source": "manual"},
     {"id": "option-wrong", "argv": ["--wrong"], "source": "manual"},
-    {"id": "optimize", "argv": ["-o", "-c", "-f", "-"], "source": "manual"},
+    {"id": "join-sets", "argv": ["-c", "-o", "-f", "join-sets.nft"], "source": "gnu", "fixture": "join", "env": {"BU_NETCFG_ROOT": ".", "TZ": "UTC"}},
+    {"id": "join-maps", "argv": ["-c", "-o", "-f", "join-maps.nft"], "source": "gnu", "fixture": "join", "env": {"BU_NETCFG_ROOT": ".", "TZ": "UTC"}},
+    {"id": "join-nat", "argv": ["-c", "-o", "-f", "join-nat.nft"], "source": "gnu", "fixture": "join", "env": {"BU_NETCFG_ROOT": ".", "TZ": "UTC"}},
+    {"id": "own-join", "argv": ["-c", "-o", "--debug=netlink", "-f", "joined.nft"], "source": "manual", "fixture": "own-join", "env": {"BU_NETCFG_ROOT": ".", "TZ": "UTC"}},
     {"id": "monitor-xml", "argv": ["monitor", "xml"], "source": "manual"}
   ]
 }

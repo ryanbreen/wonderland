@@ -864,7 +864,7 @@ The rules of the firewall.
 
 ### iproute2
 
-- [`ip`](ip.md): Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces
+- [`ip`](ip.md): Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnels, and network namespaces
 - [`ss`](ss.md): Show sockets
 
 ### ethtool

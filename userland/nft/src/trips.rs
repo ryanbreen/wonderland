@@ -51,7 +51,7 @@ const PARTS: &[&str] = &[
 const ENDS: &[&str] = &["accept", "drop", "reject", "reject with tcp reset", "reject with icmp port-unreachable", "reject with icmpv6 no-route", "reject with icmpx port-unreachable", "reject with icmpx admin-prohibited", "jump other", "counter"];
 
 /// The ruleset that some commands make, if all of them are possible.
-fn made(commands: &[Command]) -> Option<State> {
+pub fn made(commands: &[Command]) -> Option<State> {
     let mut state = State::new();
     let mut changer = Changer::new(&mut state, false, false);
     changer.look(commands);

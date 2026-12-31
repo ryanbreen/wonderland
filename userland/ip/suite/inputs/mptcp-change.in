@@ -1,0 +1,10 @@
+mptcp endpoint add 10.1.0.2 dev d0 id 5 signal
+mptcp endpoint add 10.1.0.2 port 80 signal subflow backup
+mptcp endpoint add 2001:db8:1::2 fullmesh subflow
+mptcp endpoint delete id 5
+mptcp endpoint delete id 0 10.1.0.2
+mptcp endpoint change id 5 backup
+mptcp endpoint change 10.1.0.2 port 80 fullmesh
+mptcp endpoint change id 5 nofullmesh backup
+mptcp endpoint flush
+mptcp limits set add_addr_accepted 3 subflows 4

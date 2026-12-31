@@ -1,6 +1,9 @@
 //! The system process (RFC 5905 section 11.2): which servers agree, which of
 //! them are best, and what time they give together.
-use crate::peer::{flash, Peer};
+use crate::{
+    clocks::Kind,
+    peer::{flash, Peer},
+};
 use std::net::{IpAddr, SocketAddr};
 
 /// The numbers of the tos line.
@@ -40,6 +43,8 @@ pub(super) mod place {
     pub const OUTLIER: u8 = 3;
     pub const CANDIDATE: u8 = 4;
     pub const SYSTEM: u8 = 6;
+    /// The same, whose seconds are those of a pulse.
+    pub const PULSE: u8 = 7;
 }
 
 #[derive(Debug, PartialEq)]
@@ -67,7 +72,9 @@ fn acceptable(peer: &mut Peer, rules: &Rules, now: f64) -> bool {
     use flash::*;
     peer.flash &= !(STRATUM | DISTANCE | LOOP | UNREACH);
     let stratum = peer.last.stratum;
-    if peer.last.leap == 3 || stratum < rules.floor || stratum >= 16 || stratum > rules.ceiling {
+    // A reference clock has a stratum of 0, which a server cannot have.
+    let low = stratum < rules.floor && peer.source.clock.is_none();
+    if peer.last.leap == 3 || low || stratum >= 16 || stratum > rules.ceiling {
         peer.flash |= STRATUM;
     }
     if peer.distance(now, rules.min_distance) >= rules.max_distance {
@@ -132,6 +139,19 @@ pub(super) fn select(peers: &mut [Peer], old: Option<usize>, rules: &Rules, now:
             candidates.push((index, peer.error(now, rules.min_distance)));
         }
     }
+    let kind = |index: usize| peers[index].source.clock.as_ref().map(|device| device.kind);
+    // A pulse does not say which second it begins, so the others choose first.
+    let pulses: Vec<_> = candidates.iter().map(|(i, _)| *i).filter(|i| kind(*i) == Some(Kind::Pps)).collect();
+    candidates.retain(|(index, _)| !pulses.contains(index));
+    // The clock of this host is there for the time without anything better.
+    let own = |index: usize| kind(index) == Some(Kind::Local) && !peers[index].source.prefer;
+    let mut idle = Vec::new();
+    if candidates.iter().any(|(index, _)| !own(*index)) {
+        idle.extend(candidates.iter().map(|(index, _)| *index).filter(|index| own(*index)));
+        candidates.retain(|(index, _)| !own(*index));
+    }
+    let alone = pulses.iter().copied().find(|i| peers[*i].source.prefer || rules.minsane == 0);
+    pulses.iter().chain(&idle).for_each(|index| peers[*index].selection = place::REJECT);
     let spans: Vec<_> = candidates.iter().map(|(i, d)| (peers[*i].offset, *d)).collect();
     let agreed = intersection(&spans);
     candidates.retain(|(index, distance)| {
@@ -144,7 +164,9 @@ pub(super) fn select(peers: &mut [Peer], old: Option<usize>, rules: &Rules, now:
         inside && within(peer.offset, agreed) || peer.source.truth
     });
     if candidates.len() < rules.minsane.max(1) {
-        return None;
+        let peer = alone?;
+        peers[peer].selection = place::PULSE;
+        return Some(Choice { peer, offset: peers[peer].offset, jitter: peers[peer].jitter, leap: 0 });
     }
     let order = |(index, distance): &(usize, f64)| {
         f64::from(peers[*index].last.stratum) * rules.max_distance + distance
@@ -202,6 +224,13 @@ pub(super) fn select(peers: &mut [Peer], old: Option<usize>, rules: &Rules, now:
         peers[index].selection = place::OUTLIER;
     }
     peers[chosen].selection = place::SYSTEM;
+    // A pulse counts when the one that is preferred knows the second.
+    let trusted = peers[chosen].source.prefer && offset.abs() < 0.4;
+    if let Some(pulse) = pulses.iter().copied().find(|_| trusted).or(alone) {
+        peers[chosen].selection = place::CANDIDATE;
+        peers[pulse].selection = place::PULSE;
+        (chosen, offset, jitter) = (pulse, peers[pulse].offset, peers[pulse].jitter);
+    }
     Some(Choice { peer: chosen, offset, jitter, leap })
 }
 
@@ -269,6 +298,34 @@ mod tests {
         let mut one = [peer(0.0, 0.01, 1)];
         assert!(select(&mut one, None, &rules, 60.0).is_some());
         assert!(select(&mut one, None, &rules, 110_000.0).is_none());
+    }
+
+    #[test]
+    fn pulses_and_the_clock_of_this_host() {
+        use crate::clocks::Device;
+        let clock = |kind, offset| {
+            let mut peer = peer(offset, 0.001, 0);
+            peer.source.clock = Some(Device::new(kind, 0));
+            peer
+        };
+        let rules = Rules::default();
+        let mut peers = [clock(Kind::Local, 0.0), clock(Kind::Nmea, 0.02), clock(Kind::Pps, -0.001)];
+        // Nobody vouches for the second that the pulse begins, and the clock of this host waits.
+        assert_eq!(select(&mut peers, None, &rules, 0.0).unwrap().peer, 1);
+        assert_eq!(places(&peers), [0, 6, 0]);
+        peers[1].source.prefer = true;
+        let choice = select(&mut peers, None, &rules, 0.0).unwrap();
+        assert_eq!((choice.peer, choice.offset), (2, -0.001));
+        assert_eq!(places(&peers), [0, 4, 7]);
+        // Half a second and more is too far to know which it is.
+        peers[1].offset = 0.45;
+        assert_eq!(select(&mut peers, None, &rules, 0.0).unwrap().peer, 1);
+        peers[1].reach = 0;
+        assert_eq!(select(&mut peers, None, &rules, 0.0).unwrap().peer, 0);
+        peers[0].reach = 0;
+        assert_eq!(select(&mut peers, None, &rules, 0.0), None);
+        peers[2].source.prefer = true;
+        assert_eq!(select(&mut peers, None, &rules, 0.0).unwrap().peer, 2);
     }
 
     #[test]

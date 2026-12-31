@@ -1,6 +1,6 @@
 //! Symmetric keys: the file of ntp.keys(5), and the message authentication
 //! code that follows a packet (RFC 5905 section 7.3, RFC 8573, and RFC 4493).
-use bu_cipher::aes::Aes;
+use bu_cipher::siv::Cmac;
 use std::collections::{BTreeMap, BTreeSet};
 
 enum Kind {
@@ -137,7 +137,7 @@ impl Keys {
                 code.truncate(LONGEST);
                 code
             }
-            Kind::Cmac => cmac(&key.secret, message).to_vec(),
+            Kind::Cmac => Cmac::new(&key.secret).hash(message).to_vec(),
         }
     }
     /// Put the number of a key and the code of the message behind it. Without
@@ -175,7 +175,7 @@ impl Keys {
     }
 }
 
-fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn unhex(text: &[u8]) -> Option<Vec<u8>> {
     let digit = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     text.chunks(2)
         .map(|pair| match pair {
@@ -185,54 +185,9 @@ fn unhex(text: &[u8]) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// RFC 4493.
-fn cmac(key: &[u8], message: &[u8]) -> [u8; 16] {
-    let aes = Aes::new(key);
-    let double = |block: [u8; 16]| {
-        let value = u128::from_be_bytes(block);
-        ((value << 1) ^ if value >> 127 == 1 { 0x87 } else { 0 }).to_be_bytes()
-    };
-    let mut first = [0; 16];
-    aes.encrypt_block(&mut first);
-    let first = double(first);
-    let whole = !message.is_empty() && message.len() % 16 == 0;
-    let blocks = message.len().div_ceil(16).max(1);
-    let mut state = [0u8; 16];
-    for index in 0..blocks {
-        let part = &message[index * 16..message.len().min(index * 16 + 16)];
-        for (to, from) in state.iter_mut().zip(part) {
-            *to ^= from;
-        }
-        if index + 1 == blocks {
-            if !whole {
-                state[part.len()] ^= 0x80;
-            }
-            let subkey = if whole { first } else { double(first) };
-            for (to, from) in state.iter_mut().zip(subkey) {
-                *to ^= from;
-            }
-        }
-        aes.encrypt_block(&mut state);
-    }
-    state
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cmac_of_rfc_4493() {
-        let key = unhex(b"2b7e151628aed2a6abf7158809cf4f3c").unwrap();
-        let text = unhex(b"6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411").unwrap();
-        for (size, wanted) in [
-            (0, "bb1d6929e95937287fa37d129b756746"),
-            (16, "070a16b46b4d4144f79bdd9dd04a287c"),
-            (40, "dfa66747de9ae63030ca32611497c827"),
-        ] {
-            assert_eq!(bu_mac::hex(&cmac(&key, &text[..size])), wanted);
-        }
-    }
 
     #[test]
     fn a_code_needs_its_trusted_key_and_its_message() {

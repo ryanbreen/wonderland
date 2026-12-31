@@ -17,6 +17,7 @@ mod cbc;
 mod cert;
 mod client;
 mod exchange;
+mod export;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod hello;
@@ -57,6 +58,7 @@ pub mod x509 {
 pub use bu_cipher::locked::Shut;
 pub use cert::{endpoint, printable, Answer, Card, Inquiry, Naming, Revocations, Sheet, Status};
 pub use client::{Asked, Authorities, Client, Grounds, Settings, Trust, Version};
+pub use export::Exporter;
 pub use identity::{Identity, IdentityError};
 pub use keylog::KeyLog;
 pub use met::Met;

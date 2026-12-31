@@ -1,10 +1,15 @@
 //! File and DNS lookups from getent(1). Keys and names are byte strings.
 #![forbid(unsafe_code)]
+#[cfg(target_os = "linux")]
+mod accounts;
 mod lists;
 mod switch;
 use bu_inet::{stub, Family, Machine, Resolver};
 use bu_opt::{Arg::*, Spec};
-use bu_sys::helper::{ASKED, NOT_OURS};
+use bu_sys::{
+    accounts::{Group, User},
+    helper::{ASKED, NOT_OURS},
+};
 use lists::Alias;
 use switch::{Answer, Rule, Source};
 use std::{
@@ -303,6 +308,49 @@ fn dns_host(
         None => Answer::Absent,
     })
 }
+/// What the name servers say about the name of a network: RFC 1101 has its number as the name of a
+/// PTR record. They are not asked about a number, as in the original.
+fn dns_network(key: &[u8], rules: &Resolver, out: &mut impl Write) -> io::Result<Answer<()>> {
+    if bu_inet::inet_aton(key).is_some() {
+        return Ok(Answer::Away);
+    }
+    let is_plain = |name: &[u8]| !name.is_empty() && name.iter().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b));
+    if !is_plain(key) {
+        return Ok(Answer::Absent);
+    }
+    let mut is_told = true;
+    for (_, name) in stub::spellings(key, rules) {
+        let Some(targets) = pointers(&name, rules) else {
+            is_told = false;
+            continue;
+        };
+        if let Some(network) = targets.iter().find_map(|name| network_of(name)) {
+            let names: Vec<_> = targets.iter().filter(|name| is_plain(name)).map(|name| &name[..]).collect();
+            let network = network.to_string();
+            let line = [&[key, network.as_bytes()][..], &names].concat();
+            return print_record("networks", &line.join(&b' '), None, out).map(|_| Answer::Found(()));
+        }
+        if !targets.is_empty() {
+            break;
+        }
+    }
+    Ok(if is_told { Answer::Absent } else { Answer::Away })
+}
+/// The network of a name such as 0.2.0.192.in-addr.arpa, with zeros for parts that are not there.
+fn network_of(name: &[u8]) -> Option<Ipv4Addr> {
+    let at = name.len().checked_sub(b".in-addr.arpa".len())?;
+    let (own, end) = name.split_at(at);
+    let mut bytes = [0; 4];
+    let parts: Vec<_> = own.split(|b| *b == b'.').collect();
+    if !end.eq_ignore_ascii_case(b".in-addr.arpa") || parts.len() > 4 {
+        return None;
+    }
+    // One part alone is the last byte, as in the original.
+    for (byte, part) in bytes.iter_mut().rev().zip(parts) {
+        *byte = number(part).and_then(|part| u8::try_from(part).ok())?;
+    }
+    Some(bytes.into())
+}
 /// What this machine says about itself.
 fn machine_host(key: &[u8], family: Family, out: &mut impl Write) -> io::Result<bool> {
     let machine = Machine::here();
@@ -313,7 +361,11 @@ fn machine_host(key: &[u8], family: Family, out: &mut impl Write) -> io::Result<
         }
         return Ok(true);
     }
-    let Some((name, found)) = machine.named(key, family) else { return Ok(false) };
+    let Some((name, mut found)) = machine.named(key, family) else { return Ok(false) };
+    if name == b"_outbound" {
+        // The other databases have them by the metric of their routes.
+        found.sort_by_key(SocketAddr::ip);
+    }
     for ip in found.iter().map(SocketAddr::ip) {
         // The address that stands for a machine without one is also that of localhost.
         let is_shared = ip == Ipv6Addr::LOCALHOST && name != b"localhost";
@@ -325,26 +377,30 @@ fn machine_host(key: &[u8], family: Family, out: &mut impl Write) -> io::Result<
 /// The first name that a name server has for an address. One that cannot tell
 /// passes the question on.
 fn name_of(ip: IpAddr, rules: &Resolver) -> Option<Vec<u8>> {
-    let question = bu_dns::reverse(ip);
+    pointers(&bu_dns::reverse(ip), rules)?.into_iter().next()
+}
+/// The names that the PTR records of a name have, or None if no server can tell.
+fn pointers(question: &[u8], rules: &Resolver) -> Option<Vec<Vec<u8>>> {
     let timeout = std::time::Duration::from_secs(rules.timeout.unwrap_or(5).clamp(1, 30));
     let attempts = rules.attempts.unwrap_or(2).min(5);
     let reply = (0..attempts).flat_map(|_| &rules.servers).find_map(|server| {
         let client = bu_dns::Client { server: *server, timeout, tcp: false, edns: false, signed: false };
         // No error (0), or no such name (3).
-        client.ask(&question, 12, true).ok().filter(|reply| matches!(reply.flags & 15, 0 | 3))
+        client.ask(question, 12, true).ok().filter(|reply| matches!(reply.flags & 15, 0 | 3))
     })?;
     let bare = |name: &[u8]| name.strip_suffix(b".").unwrap_or(name).to_vec();
-    let mut owner = bare(&question);
+    let mut owner = bare(question);
+    let mut found = Vec::new();
     for record in reply.records.iter().filter(|r| r.section == 0) {
         if bare(&record.name).eq_ignore_ascii_case(&owner) {
             match record.ty {
                 5 => owner = bare(&record.data),
-                12 => return Some(bare(&record.data)),
+                12 => found.push(bare(&record.data)),
                 _ => {}
             }
         }
     }
-    None
+    Some(found)
 }
 
 /// Which hosts to look for, and where.
@@ -507,7 +563,10 @@ fn others(options: &[&[u8]], db: &str, keys: &[&[u8]], out: &mut impl Write) -> 
             }
             Ok(None) => status = 2,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-            Err(e) => return Some(Err(e)),
+            Err(e) => {
+                bu_sys::eprintln!("getent: The system's own getent gave no answer: {}", bu_diag::file_error(&e));
+                return Some(Ok(1));
+            }
         }
     }
     Some(Ok(status))
@@ -526,6 +585,16 @@ fn print_groups(place: &Place, keys: &[&[u8]], out: &mut impl Write) -> io::Resu
         for (source, own) in &sources {
             let data = match source {
                 Source::Files | Source::Compat => place.data.as_ref(),
+                #[cfg(target_os = "linux")]
+                Source::Accounts(source) => {
+                    for id in accounts::groups(source, key) {
+                        if !seen.contains(&id) {
+                            write!(out, " {id}")?;
+                            seen.push(id);
+                        }
+                    }
+                    continue;
+                }
                 _ => own.as_ref(),
             };
             for line in data.iter().flat_map(|data| data.split(|b| *b == b'\n')) {
@@ -603,6 +672,12 @@ fn list(place: &Place, db: &str, out: &mut impl Write) -> io::Result<()> {
                     print_record(db, line, None, out)?;
                 }
             }
+            #[cfg(target_os = "linux")]
+            Source::Accounts(source) => {
+                if let Answer::Found(lines) = accounts::lines(source, db, None) {
+                    out.write_all(&lines)?;
+                }
+            }
             Source::Dns | Source::Machine | Source::Other => (),
             _ if db.contains("hosts") => {
                 all_hosts(place.data.as_deref().unwrap_or_default(), out)?;
@@ -628,8 +703,14 @@ fn entry(place: &Place, db: &str, source: Source, key: &[u8], family: Family) ->
     let mut text = Vec::new();
     let found = match (source, &place.data) {
         (Source::Dns, _) => {
-            return dns_host(key, place.servers(), family, &mut text)?.map(|()| Ok(text));
+            let answer = match db {
+                "networks" => dns_network(key, place.servers(), &mut text)?,
+                _ => dns_host(key, place.servers(), family, &mut text)?,
+            };
+            return answer.map(|()| Ok(text));
         }
+        #[cfg(target_os = "linux")]
+        (Source::Accounts(source), _) => return Ok(accounts::lines(source, db, Some(key))),
         (Source::Machine, _) => machine_host(key, family, &mut text)?,
         (Source::Directory, _) => {
             let found = directory(db, Some(key));
@@ -711,19 +792,21 @@ fn look_up(place: &Place, db: &str, keys: &[&[u8]], out: &mut impl Write) -> io:
     }
     Ok(status)
 }
+fn user_line(user: &User, secret: &str) -> Vec<u8> {
+    let ids = format!(":{secret}:{}:{}:", user.uid, user.gid);
+    [&user.name, ids.as_bytes(), &user.gecos, b":", &user.home, b":", &user.shell, b"\n"].concat()
+}
+fn group_line(group: &Group, secret: &str) -> Vec<u8> {
+    let id = format!(":{secret}:{}:", group.gid);
+    [&group.name[..], id.as_bytes(), &group.members.join(&b','), b"\n"].concat()
+}
 /// The accounts or the groups of macOS, which keeps few of them in the file, as
 /// the file would have them: the one that a key asks for, or all. An account can
 /// have more names there than the one it is listed with.
 fn directory(db: &str, key: Option<&[u8]>) -> Vec<u8> {
-    use bu_sys::accounts::{self, Group, User};
-    let user = |user: User| {
-        let ids = format!(":*:{}:{}:", user.uid, user.gid);
-        [&user.name, ids.as_bytes(), &user.gecos, b":", &user.home, b":", &user.shell, b"\n"].concat()
-    };
-    let group = |group: Group| {
-        let id = format!(":*:{}:", group.gid);
-        [&group.name[..], id.as_bytes(), &group.members.join(&b','), b"\n"].concat()
-    };
+    use bu_sys::accounts;
+    let user = |user: User| user_line(&user, "*");
+    let group = |group: Group| group_line(&group, "*");
     let one = |key: &[u8]| match (db, number(key)) {
         ("passwd", None) => accounts::user(key).map(user),
         ("passwd", Some(id)) => accounts::user_by_id(id).map(user),
@@ -954,6 +1037,53 @@ mod tests {
         );
         peer.join().unwrap();
         assert_eq!(out, format!("{addr:<16}ns\n").repeat(2).as_bytes());
+    }
+    /// The answers of Debian 13's for these records, but for the name, which it does not have.
+    #[test]
+    fn networks_of_name_servers() {
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let server = socket.local_addr().unwrap();
+        let zone: [(&str, &[&str]); 5] = [
+            ("two.example", &["0.0.16.128.in-addr.arpa", "0.0.17.128.IN-ADDR.ARPA"]),
+            ("mixed.example", &["nope.example", "0.0.9.10.in-addr.arpa"]),
+            ("part.example", &["16.128.in-addr.arpa"]),
+            ("long.example", &["1.0.0.0.12.in-addr.arpa", "0.0.9.10.in-addr.arpa.example"]),
+            ("short.lab", &["0.0.0.12.in-addr.arpa"]),
+        ];
+        std::thread::spawn(move || loop {
+            let mut packet = [0; 512];
+            let (len, from) = socket.recv_from(&mut packet).unwrap();
+            let mut reply = packet[..len].to_vec();
+            let wire = |name: &str| bu_inet::message::name(name.as_bytes(), &[0]).unwrap().to_vec();
+            let found = zone.iter().find(|(name, _)| packet[12..].starts_with(&wire(name)));
+            assert_eq!(packet[len - 4..len], [0, 12, 0, 1]);
+            (reply[2], reply[3]) = (0x81, if found.is_some() { 0x80 } else { 0x83 });
+            for target in found.iter().flat_map(|(_, all)| *all) {
+                reply[7] += 1;
+                let target = wire(target);
+                reply.extend([192, 12, 0, 12, 0, 1, 0, 0, 0, 1, 0, target.len() as u8]);
+                reply.extend(target);
+            }
+            socket.send_to(&reply, from).unwrap();
+        });
+        let look = |key: &str| {
+            let rules = Resolver { servers: vec![server], search: vec![b"lab".to_vec()], ..Default::default() };
+            let mut out = Vec::new();
+            let status = lookup("networks", b"infile 10.7.0.0\n", &[key.as_bytes()], &mut out, Some(rules)).unwrap();
+            (status, String::from_utf8(out).unwrap())
+        };
+        for (key, expected) in [
+            ("two.example", "128.16.0.0 0.0.16.128.in-addr.arpa 0.0.17.128.IN-ADDR.ARPA"),
+            ("mixed.example", "10.9.0.0 nope.example 0.0.9.10.in-addr.arpa"),
+            ("part.example", "0.0.128.16 16.128.in-addr.arpa"),
+            ("short", "12.0.0.0 0.0.0.12.in-addr.arpa"),
+            ("infile", "10.7.0.0"),
+        ] {
+            assert_eq!(look(key), (0, format!("{key:<21} {expected}\n")));
+        }
+        for key in ["long.example", "nosuch.example", "10.9.0.0", "a b"] {
+            assert_eq!(look(key), (2, String::new()), "{key}");
+        }
     }
     #[test]
     fn database_specific_keys_and_aliases() {

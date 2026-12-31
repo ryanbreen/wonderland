@@ -16,6 +16,10 @@ bu-quote = { path = "../crates/bu-quote" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }
+bu-tls = { path = "../crates/bu-tls" }
+
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
 
 [lints]
 workspace = true

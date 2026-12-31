@@ -608,19 +608,40 @@ impl Net {
         number.ok_or_else(invalid).map(Some)
     }
     /// The attributes of a generic netlink family: its number, its requests,
-    /// and its multicast groups.
+    /// and its multicast groups. None as for `family`.
     pub fn family_details(&mut self, name: &[u8]) -> Result<Option<Vec<u8>>> {
         const GET_FAMILY: u8 = 3;
         const NAME: u16 = 2;
         let mut r = Request::new(CONTROL, 0, &[GET_FAMILY, 1, 0, 0]);
         r.name(NAME, name);
-        let answer = self.ask(Netlink::Generic, r)?;
+        let answer = match self.ask(Netlink::Generic, r) {
+            // EPROTONOSUPPORT: a kernel without generic netlink has none of its families.
+            Err(e) if e.raw_os_error() == Some(93) => return Ok(None),
+            answer => answer?,
+        };
         if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
             return Ok(None);
         }
         let list = answer.check()?;
         let body = list.first().and_then(|m| m.body.get(4..));
         Ok(Some(body.ok_or_else(invalid)?.into()))
+    }
+    /// The number of a multicast group of a generic netlink family, for
+    /// `listen`.
+    pub fn group(&mut self, family: &[u8], group: &[u8]) -> Result<Option<u32>> {
+        const GROUPS: u16 = 7;
+        const NAME: u16 = 1;
+        const NUMBER: u16 = 2;
+        let Some(details) = self.family_details(family)? else {
+            return Ok(None);
+        };
+        for (_, value) in Attrs::parse(&details)?.nest(GROUPS)?.0 {
+            let g = Attrs::parse(value)?;
+            if g.text(NAME) == Some(group) {
+                return g.u32(NUMBER).ok_or_else(invalid).map(Some);
+            }
+        }
+        Ok(None)
     }
     /// Send one request and read its whole answer.
     pub fn ask(&mut self, protocol: Netlink, request: Request) -> Result<Answer> {
