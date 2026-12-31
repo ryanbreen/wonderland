@@ -174,6 +174,9 @@ pub struct Settings<'a> {
     /// How many certificates may come between that of the server and its authority, for one
     /// that these settings trust.
     pub depth: Option<usize>,
+    /// The clock counts as at least this, in seconds since 1970, for a host whose clock can be
+    /// lost (RFC 8915 section 8.5). It is not for `Trust::System` of macOS, which has its own.
+    pub since: i64,
     /// Ask for the status of the server's certificate, which `status` tells.
     pub status: bool,
     /// Take this up again if the server still knows it.
@@ -241,6 +244,7 @@ impl Default for Settings<'_> {
             silent: false,
             fragment: None,
             depth: None,
+            since: i64::MIN,
             status: false,
             session: None,
             tickets: false,

@@ -153,6 +153,8 @@ pub(super) struct Peer {
     pub asking: bool,
     pub attempts: u32,
     pub retry: f64,
+    /// How often keys were asked for in all.
+    pub turns: usize,
     /// A reference clock, which is read here.
     pub clock: Option<Unit>,
 }
@@ -206,6 +208,7 @@ impl Peer {
             asking: false,
             attempts: 0,
             retry: f64::NEG_INFINITY,
+            turns: 0,
             clock: None,
         }
         .cleared()
@@ -356,6 +359,7 @@ impl Peer {
         let (first, growth, most) = RETRY;
         self.retry = now + (first * growth.powi(self.attempts.min(100) as i32)).min(most);
         self.attempts += 1;
+        self.turns += 1;
         self.asking = true;
     }
     /// It is time to ask, and there are no keys to do that with.
@@ -476,9 +480,33 @@ impl Peer {
         self.shift(sample, now, precision)
     }
 
+    /// The server lost the keys, which is all that it can say without them (RFC 8915 section
+    /// 5.7). Anyone on the way can say so too, so the request still waits for its answer, and
+    /// nothing changes but that new keys may be asked for later.
+    pub fn refused(&mut self, packet: &Packet) -> bool {
+        let expected = self.request.as_ref().is_some_and(|r| r.cookie == packet.origin);
+        let kiss = packet.stratum == 0 && packet.leap == 3 && packet.refid == *b"NTSN";
+        if !(expected && kiss && packet.mode == SERVER) {
+            return false;
+        }
+        self.counts.received += 1;
+        self.flash = flash::AUTH;
+        if let Some(session) = &mut self.nts {
+            session.refused.get_or_insert(self.counts.sent);
+        }
+        true
+    }
     /// A kiss-o'-death packet (RFC 5905 section 7.4).
     fn kiss(&mut self, packet: &Packet, now: f64) {
         match &packet.refid {
+            // A server that keys vouch for is asked again at its usual interval, as Debian's
+            // ntpd does it. Nobody else could take its place.
+            b"DENY" | b"RSTR" if self.source.nts.is_some() => {
+                self.last.refid = packet.refid;
+                self.burst = 0;
+                self.flash = flash::DENIED;
+                self.note(Event::AccessDenied);
+            }
             b"DENY" | b"RSTR" => {
                 self.restart(now, &packet.refid);
                 self.denied = true;

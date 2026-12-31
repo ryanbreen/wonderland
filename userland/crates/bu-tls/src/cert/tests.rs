@@ -282,6 +282,13 @@ fn all_doubts() {
             assert_eq!(noted.get(), Doubts { path, ..doubts });
         }
     }
+    // The certificate ends in December 2030. A clock that was lost counts as later than it says.
+    let roots = Authorities::new(root.to_vec());
+    for (since, end) in [(1_900_000_000, None), (2_000_000_000, Some(Untrusted(Path(10))))] {
+        let settings = crate::Settings { since, ..Default::default() };
+        let found = trusted(&leaf, b"B", &settings, true, Judge::Roots(&roots, None));
+        assert_eq!(found.err().and_then(|e| crate::Fault::of(&e)), end);
+    }
 }
 
 /// A caller that looks at the name itself takes a common name too, so the system

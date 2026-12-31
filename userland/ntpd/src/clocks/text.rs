@@ -83,7 +83,8 @@ impl Nmea {
             return talk.count(4);
         }
         let own = body.iter().fold(0, |sum, byte| sum ^ byte);
-        let good = sum.is_none_or(|sum| {
+        // Without a sum, nothing tells a digit that changed on the way.
+        let good = sum.is_some_and(|sum| {
             std::str::from_utf8(sum).is_ok_and(|text| u8::from_str_radix(text.trim(), 16) == Ok(own))
         });
         if !good {

@@ -176,6 +176,7 @@ fn includes_start_at_their_file() {
         &[
             ("a", "includefile b\nserver 127.0.0.1\nfoo\nserver 127.0.0.4\n"),
             ("b", "server 127.0.0.2\n"),
+            ("lost", "server time.example nts nst\n"),
             ("loop", "includefile loop\n"),
             ("gone", "server 127.0.0.1\nincludefile none\n"),
             ("main", "includefile conf.d\nserver 127.0.0.3\n"),
@@ -193,7 +194,11 @@ fn includes_start_at_their_file() {
         ],
     );
     let (lines, said) = folder.load("a");
-    assert_eq!(hosts(&lines.unwrap()), ["127.0.0.2", "127.0.0.1", "127.0.0.4"]);
+    let lines = lines.unwrap();
+    // DHCP is not to take the place of a source whose line was wrong.
+    let lost = folder.load("lost").0.unwrap();
+    assert!(lost == [Line::Lost] && !lines.contains(&Line::Lost), "{lost:?}");
+    assert_eq!(hosts(&lines), ["127.0.0.2", "127.0.0.1", "127.0.0.4"]);
     assert!(said[0].contains("line 3: column 1 syntax error") && said.len() == 1, "{said:?}");
     assert!(folder.load("loop").0.is_err());
     // What a file asks for is not known without it. Only the usual one may be

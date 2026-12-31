@@ -276,7 +276,7 @@ Values can be ranges, networks, and lists. The lines of the rules go to standard
 
 Rules are joined only where the new rule does the same as they did. So they compare with a value, and not with !=, \<, or `@SET`, and they compare before they do anything else. What they do then is count, log, notrack, reject, translate, or give a verdict. With different verdicts, each element of the map can have a counter, but a log would be written for all of them, so such rules stay. A packet that fits two rules ends a group, unless both accept it or both drop it. Rules with a limit, a quota, or "set" stay too. Counts add up in one counter, and comments are lost.
 
-A chain that a joined rule jumps to should not change what the rule compared: the packet meets the other rules of the group no more when it comes back.
+Nothing is joined over a rule that jumps or goes to another chain, or that lets the packet go on with notrack, because what later rules ask for may have changed then. Such a rule can only be the last one of a group.
 
 ## Files
 

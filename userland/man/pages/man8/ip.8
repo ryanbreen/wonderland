@@ -687,7 +687,8 @@ Delete a tunnel with all of its sessions.
 Delete one session.
 .SH MACSEC
 A key on the command line can be seen by every user of the host. Put the line in a
-file that only root can read, and give that to \-batch. No error shows a key.
+file that only root can read, and give that to \-batch, which reads a pipe too.
+No error shows a key, and none shows a word that is long enough to be one.
 .TP
 .B macsec show \fR[IFACE]
 Show the links of MACsec with their channels and associations. \-s adds what they
@@ -724,7 +725,7 @@ of one. port needs signal, which fullmesh excludes.
 Delete one. The address goes with ID 0.
 .TP
 .B mptcp endpoint change \fR{id ID | ADDRESS} FLAG...
-Change backup or fullmesh of one.
+Set backup or fullmesh of one, or take it away with nobackup or nofullmesh.
 .TP
 .B mptcp endpoint flush
 Delete all of them.
@@ -1048,6 +1049,13 @@ ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out \e
     tmpl proto esp reqid 1 mode transport
 ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in \e
     tmpl proto esp reqid 1 mode transport
+.EE
+.PP
+Give a link of MACsec its keys from a file that only root can read, or from a pipe. Its
+lines are like "macsec add macsec0 tx sa 0 pn 1 on key 01 KEY".
+.EX
+ip \-batch /etc/macsec.keys
+gpg \-\-decrypt /etc/macsec.keys.gpg | ip \-batch \-
 .EE
 .PP
 Join the networks of two sites with a tunnel, seen from the first one.

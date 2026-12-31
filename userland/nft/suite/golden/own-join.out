@@ -1,6 +1,8 @@
-tcp dport vmap { 25 : drop, 26 : accept, 40-50 : accept }tcp dport { 45, 48-60 } accepttcp flags & (syn | ack) == { syn, ack } accepttcp dport { 1, 2 } counter accepttcp dport { 1-5, 90, 100-200 } acceptct state { established, related, new } acceptip saddr { 192.0.2.10, 192.0.2.11, 192.0.2.12 } dropiifname "eth*" acceptip saddr . tcp dport vmap { 192.0.2.1 . 22 : accept, 192.0.2.2 . 23 : drop, 192.0.2.2 . 25 : accept }dnat to tcp dport map { 81 : 10.0.0.2, 82 : 10.0.0.2, 83 : 10.0.0.2 }dnat ip to ip daddr . tcp dport map { 192.0.2.5 . 25 : 10.0.0.5 . 2525, 192.0.2.6 . 26 : 10.0.0.5 . 2525 }snat ip to ip saddr map { 10.0.0.3 : 192.0.2.1-192.0.2.5, 10.0.0.4 : 192.0.2.6-192.0.2.9 }ip t other use 0
+tcp dport vmap { 25 : drop, 26 : accept, 40-50 : accept }tcp dport { 45, 48-60 } accepttcp flags & (syn | ack) == { syn, ack } acceptmeta mark vmap { 1 : accept, 2 : drop, 3 : goto other }tcp flags == syn accepttcp dport { 1, 2 } counter accepttcp dport { 1-5, 90, 100-200 } acceptct state { established, related, new } acceptip saddr { 192.0.2.10, 192.0.2.11, 192.0.2.12 } dropiifname "eth*" acceptip saddr . tcp dport vmap { 192.0.2.1 . 22 : accept, 192.0.2.2 . 23 : drop, 192.0.2.2 . 25 : accept }dnat to tcp dport map { 81 : 10.0.0.2, 82 : 10.0.0.2, 83 : 10.0.0.2 }dnat ip to ip daddr . tcp dport map { 192.0.2.5 . 25 : 10.0.0.5 . 2525, 192.0.2.6 . 26 : 10.0.0.5 . 2525 }snat ip to ip saddr map { 10.0.0.3 : 192.0.2.1-192.0.2.5, 10.0.0.4 : 192.0.2.6-192.0.2.9 }ip t other use 0
 ip t overlaps use 0
 ip t order use 0
+ip t away use 0
+ip t bits use 0
 ip t sums use 0
 ip t lists use 0
 ip t nat use 0
@@ -96,6 +98,46 @@ ip t order
   [ payload load 1b @ transport header + 13 => reg 1 ]
   [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
   [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 jump -> other ]
+__map%d t b
+__map%d t 0
+	element 00000001  : accept 0 [end]	element 00000002  : drop 0 [end]	element 00000003  : goto -> other 0 [end]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000004 ]
+  [ immediate reg 0 accept ]
+ip t away
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ notrack ]
+ip t away
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000040 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ notrack ]
+ip t bits
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 accept ]
+ip t bits
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+ip t bits
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
   [ immediate reg 0 accept ]
 __set%d t 3
 __set%d t 0

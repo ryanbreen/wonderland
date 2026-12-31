@@ -4,30 +4,34 @@ join-maps.nft:8:3-37: 		ct state established,related accept
 into:
 	
 Merging:
-join-maps.nft:9:3-25: 		tcp dport 22 jump other
-join-maps.nft:10:3-19: 		tcp dport 23 drop
-join-maps.nft:11:3-28: 		tcp dport 24-30 goto other
-join-maps.nft:12:3-21: 		tcp dport 31 return
-join-maps.nft:13:3-23: 		tcp dport 32 continue
+join-maps.nft:9:3-19: 		tcp dport 23 drop
+join-maps.nft:10:3-21: 		tcp dport 31 return
+join-maps.nft:11:3-23: 		tcp dport 32 continue
+join-maps.nft:12:3-25: 		tcp dport 22 jump other
 into:
 	
 Merging:
-join-maps.nft:16:3-49: 		ip saddr 192.0.2.1 ip daddr 198.51.100.2 accept
-join-maps.nft:17:3-47: 		ip saddr 192.0.2.2 ip daddr 198.51.100.3 drop
+join-maps.nft:13:3-21: 		udp dport 23 accept
+join-maps.nft:14:3-28: 		udp dport 24-30 goto other
 into:
 	
 Merging:
-join-maps.nft:18:3-29: 		iifname lan0 counter accept
-join-maps.nft:19:3-27: 		iifname wan0 counter drop
+join-maps.nft:17:3-49: 		ip saddr 192.0.2.1 ip daddr 198.51.100.2 accept
+join-maps.nft:18:3-47: 		ip saddr 192.0.2.2 ip daddr 198.51.100.3 drop
 into:
 	
 Merging:
-join-maps.nft:22:3-29: 		tcp dport { 22, 23 } accept
-join-maps.nft:23:3-27: 		tcp dport { 24, 25 } drop
+join-maps.nft:19:3-29: 		iifname lan0 counter accept
+join-maps.nft:20:3-27: 		iifname wan0 counter drop
 into:
 	
 Merging:
-join-maps.nft:26:3-34: 		iifname eth0 tcp dport 22 accept
-join-maps.nft:27:3-32: 		iifname eth0 tcp dport 23 drop
+join-maps.nft:23:3-29: 		tcp dport { 22, 23 } accept
+join-maps.nft:24:3-27: 		tcp dport { 24, 25 } drop
+into:
+	
+Merging:
+join-maps.nft:27:3-34: 		iifname eth0 tcp dport 22 accept
+join-maps.nft:28:3-32: 		iifname eth0 tcp dport 23 drop
 into:
 	

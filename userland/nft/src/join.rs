@@ -3,8 +3,10 @@
 //!
 //! Rules are joined only where the one rule does the same as the many. Each of them has to ask only
 //! whether something has some value, and to ask it before it does anything. What a packet can meet in
-//! two of them ends the group, except where both say the same and end the rules for the packet. The
-//! joined rule is compiled before it is taken, and where that is not possible, the rules stay.
+//! two of them ends the group, except where both say the same and end the rules for the packet. So
+//! does a rule after which the packet can come on with something else in what is asked for: one that
+//! jumps to a chain, or that ends the tracking. The joined rule is compiled before it is taken, and
+//! where that is not possible, the rules stay.
 use crate::ast::*;
 use crate::kernel::State;
 use crate::kx::ACCEPT;
@@ -77,9 +79,16 @@ fn is_plain(verdict: &Expr) -> bool {
     }
 }
 
+/// Whether the rules of another chain see the packet.
+fn is_away(verdict: &Expr) -> bool {
+    matches!(verdict.node, Node::Verdict(_, Some(_)))
+}
+
 /// What can be asked for in a set beside something else.
 fn is_field(e: &Expr) -> bool {
     match &e.node {
+        // It has another value each time.
+        Node::Meta(key) if key.word == "random" => false,
         Node::Payload(_) | Node::Meta(_) | Node::Ct(..) | Node::Rt(_) | Node::Socket(..) => true,
         Node::Exthdr(x) => !x.present,
         Node::Fib { check, .. } => !check,
@@ -88,6 +97,11 @@ fn is_field(e: &Expr) -> bool {
 }
 fn is_state(e: &Expr) -> bool {
     matches!(e.node, Node::Ct(key, None) if key.word == "state")
+}
+
+/// Whether a value is one state, which is asked for in the same way by itself and in a set.
+fn is_one_state(ask: &Expr, ends: (u128, u128)) -> bool {
+    is_state(ask) && ends.0 == ends.1 && ends.0.is_power_of_two()
 }
 
 /// A value, if it is one that a set can hold.
@@ -200,7 +214,21 @@ impl Shape {
             }
             _ => vec![row(names, &asks, vec![right.clone()])?],
         };
+        let is_odd = |ask: &Expr, ends| is_state(ask) && !is_one_state(ask, ends);
+        if rel == Rel::Implicit && values.iter().any(|r| asks.iter().zip(&r.ends).any(|(a, e)| is_odd(a, *e))) {
+            return None;
+        }
         self.with(asks, values)
+    }
+
+    /// Whether what is asked for can be another thing when a later rule asks.
+    fn changes(&self) -> bool {
+        let is_away = match &self.end {
+            End::Verdict(verdict) => verdict.as_ref().is_some_and(is_away),
+            End::Verdicts => self.rows.iter().filter_map(|r| r.verdict.as_ref()).any(is_away),
+            End::Nat(..) => false,
+        };
+        is_away || self.does.iter().any(|s| s.act == Act::Notrack) && !is_final(&self.does, &self.end)
     }
 
     /// Ask for more: each of the new values beside each of those that are there.
@@ -315,11 +343,14 @@ struct Group {
     count: usize,
     /// The ends of its translations, one for each row.
     targets: Vec<Target>,
+    /// The last rule changes things for those after it.
+    is_last: bool,
 }
 
 impl Group {
     fn new(shape: Shape) -> Option<Self> {
-        let mut group = Self { covered: Covered::default(), count: 1, targets: Vec::new(), shape };
+        let is_last = shape.changes();
+        let mut group = Self { covered: Covered::default(), count: 1, targets: Vec::new(), shape, is_last };
         let is_final = is_final(&group.shape.does, &group.shape.end) && group.shape.asks.len() == 1;
         for row in &group.shape.rows {
             if group.covered.meets(&row.ends) && !is_final {
@@ -335,9 +366,10 @@ impl Group {
 
     /// Take one more rule, or give it back.
     fn take(&mut self, mut next: Shape) -> std::result::Result<(), Shape> {
-        if next.order(&self.shape.asks).is_none() {
+        if self.is_last || next.order(&self.shape.asks).is_none() {
             return Err(next);
         }
+        let is_last = next.changes();
         let ours = &mut self.shape;
         let is_same = match (&ours.end, &next.end) {
             (End::Nat(a, x), End::Nat(b, y)) => {
@@ -388,7 +420,7 @@ impl Group {
                 ours.rows.push(row);
             }
         }
-        self.count += 1;
+        (self.count, self.is_last) = (self.count + 1, is_last);
         Ok(())
     }
 
@@ -424,7 +456,9 @@ impl Group {
         let mut stmts = Vec::new();
         match end {
             End::Verdict(verdict) => {
-                let rel = if is_field(&key) || asks.len() > 1 { Rel::Implicit } else { Rel::Eq };
+                // One value of several bits is all of them, as it is in a set.
+                let is_exact = !is_set && plain_type(&key.node).first().ty.is_mask() && !is_one_state(&key, rows[0].ends[0]);
+                let rel = if !is_exact && (is_field(&key) || asks.len() > 1) { Rel::Implicit } else { Rel::Eq };
                 // One value that covers all others needs no set.
                 let right = if is_set { elems } else { rows[0].values[0].clone() };
                 stmts.push(stmt(Act::Match(rel, key, right)));
@@ -543,14 +577,27 @@ mod tests {
     const ASKS: &[&str] = &[
         "tcp dport 1", "tcp dport 2", "tcp dport 3", "tcp dport { 4, 5 }", "tcp dport 1-3", "tcp dport { 2-4, 6 }", "tcp dport != 2", "tcp sport 1", "tcp sport 2", "tcp sport { 1, 3 }",
         "ip saddr 10.0.0.1", "ip saddr 10.0.0.2", "ip saddr 10.0.0.0/30", "ip saddr { 10.0.0.3, 10.0.0.4/31 }", "ip daddr 10.0.0.1", "ip daddr 10.0.0.2", "ct state new", "ct state established,related", "ct state invalid",
+        "ct state == new", "ct state { new, untracked }", "ct state untracked", "ct state 3", "ct state == 9",
+        "meta mark 0", "meta mark 1", "meta mark 2", "meta mark { 1, 3 }", "meta mark 1-2", "meta mark != 1", "meta mark & 1 == 1", "meta mark & 1 == 0", "meta mark & 1 == { 0, 1 }",
         "tcp flags & (syn | ack) == syn", "tcp flags & (syn | ack) == ack", "tcp flags & (syn | ack) == { ack, 0 }", "ip saddr . tcp dport { 10.0.0.1 . 1, 10.0.0.2 . 2-4 }", "tcp flags syn", "tcp flags ack",
+        "tcp flags == syn", "tcp flags { syn }", "tcp flags == ack", "tcp flags { syn, ack }", "tcp flags != syn", "tcp flags == 18", "tcp flags syn,ack",
+        "ct status assured", "ct status == assured", "ct status { assured }", "ct status == snat", "ct status 20",
         "iifname \"e*\"", "iifname \"e1\"", "iifname f",
     ];
-    const DOES: &[&str] = &["", "", "", "counter", "log prefix \"a\"", "meta mark set 5", "limit rate 1/second", "counter log"];
+    const DOES: &[&str] = &["", "", "", "counter", "log prefix \"a\"", "meta mark set 5", "limit rate 1/second", "counter log", "notrack", "counter notrack"];
     const ENDS: &[&str] = &[
-        "accept", "accept", "accept", "drop", "drop", "jump d", "goto d", "return", "continue", "", "reject with tcp reset", "tcp dport vmap { 1 : accept, 2 : drop }", "tcp dport vmap { 3 : accept, 6 counter : jump d }",
-        "dnat to 10.0.0.9", "dnat to 10.0.0.8", "dnat to 10.0.0.8:80", "dnat to 10.0.0.9:81", "redirect to :80", "redirect to :81", "masquerade", "dnat to 10.0.0.5-10.0.0.7",
+        "accept", "accept", "accept", "drop", "drop", "jump d", "jump d", "goto d", "return", "continue", "", "reject with tcp reset", "tcp dport vmap { 1 : accept, 2 : drop }", "tcp dport vmap { 3 : accept, 6 counter : jump d }",
+        "meta mark vmap { 0 : jump d, 3 : drop }", "dnat to 10.0.0.9", "dnat to 10.0.0.8", "dnat to 10.0.0.8:80", "dnat to 10.0.0.9:81", "redirect to :80", "redirect to :81", "masquerade", "dnat to 10.0.0.5-10.0.0.7",
     ];
+    /// Chains to begin with, and what is in the one that they lead to. Each of them has rules that
+    /// can be joined, beside one that changes what the next one asks for.
+    const KNOWN: &[(&str, &str)] = &[
+        ("counter", "tcp flags == syn accept; tcp flags { syn } accept"),
+        ("meta mark set 2", "meta mark 3 accept; meta mark 0 jump d; meta mark 1 accept; meta mark 2 drop"),
+        ("counter", "ct state invalid counter notrack; ct state new counter notrack; ct state untracked counter notrack"),
+    ];
+    /// The rules of the chain that some of the others lead to.
+    const AWAY: &[&str] = &["", "counter", "meta mark set 1", "meta mark set 2 return", "meta mark 0 meta mark set 1", "meta mark 1 accept", "tcp dport 1-2 meta mark set 3 drop", "notrack"];
 
     fn read(text: &str) -> (Vec<Source>, Vec<Command>) {
         let mut parser = Parser::new(Vec::new());
@@ -559,43 +606,57 @@ mod tests {
         assert!(parser.troubles.is_empty(), "{:?}", parser.troubles[0]);
         (parser.sources, parser.commands)
     }
-    fn rules(commands: &[Command]) -> &[Rule] {
+    fn chains(commands: &[Command]) -> &[Chain] {
         let Task::Table(_, _, table) = &commands[0].task else { panic!() };
-        &table.chains.last().unwrap().rules
+        &table.chains
+    }
+    fn rules(commands: &[Command]) -> &[Rule] {
+        &chains(commands).last().unwrap().rules
     }
 
-    /// What a packet has where a rule asks.
-    fn has(packet: &[(String, u128)], state: &State, e: &Expr) -> u128 {
-        let word = state.printer(Shown::default()).expr(e);
-        packet.iter().find(|p| p.0 == word).unwrap_or_else(|| panic!("{word}")).1
+    /// A packet, by the names of what rules ask for.
+    #[derive(Clone, Debug)]
+    struct Fields(Vec<(&'static str, u128)>);
+    impl Fields {
+        fn has(&self, state: &State, e: &Expr) -> u128 {
+            if let Node::Binary(Op::And, of, by) = &e.node {
+                return self.has(state, of) & constant(&state.names, by, plain_type(&of.node).first()).unwrap().number().unwrap();
+            }
+            let word = state.printer(Shown::default()).expr(e);
+            self.0.iter().find(|p| p.0 == word).unwrap_or_else(|| panic!("{word}")).1
+        }
+        fn set(&mut self, name: &str, value: u128) {
+            self.0.iter_mut().find(|p| p.0 == name).unwrap().1 = value;
+        }
     }
-    fn is_in(packet: &[(String, u128)], state: &State, left: &Expr, right: &Expr) -> bool {
+    /// Whether a value is there. `any` asks for any of its bits, which a set never does.
+    fn is_in(packet: &Fields, state: &State, left: &Expr, right: &Expr, any: bool) -> bool {
         let parts = |e: &Expr| if let Node::Concat(parts) = &e.node { parts.clone() } else { vec![e.clone()] };
         parts(left).iter().zip(parts(right)).all(|(ask, e)| {
-            let n = has(packet, state, ask);
+            let n = packet.has(state, ask);
             let part = plain_type(&ask.node).first();
             let (low, high) = wide_ends(&constant(&state.names, &e, part).unwrap(), part).unwrap();
-            let is_flags = part.ty.is_mask() && !is_state(ask) && is_field(ask);
-            if is_flags { n & low != 0 } else { low <= n && n <= high }
+            if any && part.ty.is_mask() && is_field(ask) { n & low != 0 } else { low <= n && n <= high }
         })
     }
-    fn find<'a>(packet: &[(String, u128)], state: &State, left: &Expr, right: &'a Expr) -> Option<&'a Elem> {
+    fn find<'a>(packet: &Fields, state: &State, left: &Expr, right: &'a Expr) -> Option<&'a Elem> {
         let Node::Set(elems) = &right.node else { panic!() };
-        elems.iter().find(|e| is_in(packet, state, left, &e.key))
+        elems.iter().find(|e| is_in(packet, state, left, &e.key, false))
     }
 
-    /// All that the rules do with a packet, without its place in the rules.
-    fn walk(packet: &[(String, u128)], state: &State, rules: &[Rule]) -> Vec<String> {
-        let mut out = Vec::new();
+    /// All that a chain does with a packet, without its place in the rules. True when no rule
+    /// after it sees the packet.
+    fn walk(packet: &mut Fields, state: &State, chains: &[Chain], name: &str, out: &mut Vec<String>) -> bool {
         let show = |e: &Expr| state.printer(Shown::default()).expr(e);
-        'rules: for rule in rules {
+        'rules: for rule in &chains.iter().find(|c| c.name == name).unwrap().rules {
             for stmt in &rule.stmts {
                 let end = match &stmt.act {
                     Act::Match(rel, left, right) => {
+                        let any = *rel == Rel::Implicit;
                         let is_there = match &right.node {
                             Node::Set(_) => find(packet, state, left, right).is_some(),
-                            Node::List(items) => items.iter().any(|i| is_in(packet, state, left, i)),
-                            _ => is_in(packet, state, left, right),
+                            Node::List(items) => items.iter().any(|i| is_in(packet, state, left, i, any)),
+                            _ => is_in(packet, state, left, right, any),
                         };
                         if is_there == (*rel == Rel::Ne) {
                             continue 'rules;
@@ -612,6 +673,14 @@ mod tests {
                         out.push("counter".into());
                         continue;
                     }
+                    Act::Set(to, value) => {
+                        packet.set("meta mark", constant(&state.names, value, plain_type(&to.node).first()).unwrap().number().unwrap());
+                        continue;
+                    }
+                    Act::Notrack => {
+                        packet.set("ct state", 64);
+                        continue;
+                    }
                     Act::Nat(kind, target) => {
                         let given = target.addr.as_ref().or(target.port.as_ref());
                         let to = match given.map(|e| &e.node) {
@@ -625,59 +694,72 @@ mod tests {
                     }
                     _ => state.printer(Shown::default()).stmt(stmt),
                 };
-                if end != "continue" {
-                    out.push(end.clone());
+                match &end[..] {
+                    "continue" => {}
+                    "return" => return false,
+                    "jump d" => {
+                        if walk(packet, state, chains, "d", out) {
+                            return true;
+                        }
+                    }
+                    "goto d" => return walk(packet, state, chains, "d", out),
+                    _ => out.push(end.clone()),
                 }
-                if ["accept", "drop", "goto d", "return"].contains(&&end[..]) || matches!(stmt.act, Act::Nat(..) | Act::Reject(_)) {
-                    return out;
+                if ["accept", "drop"].contains(&&end[..]) || matches!(stmt.act, Act::Nat(..) | Act::Reject(_)) {
+                    return true;
                 }
             }
         }
-        out
+        false
     }
 
     #[test]
     fn a_joined_rule_does_what_the_rules_did() {
         let mut seed = 0x510e_527f_ade6_82d1;
         let state = State::new();
-        let (mut count, mut joined) = (0, 0);
-        for _ in 0..4_000 {
+        let (mut joined, mut pairs) = (0, 0);
+        for n in 0..12_000 {
             // Few things to choose from make rules that can be joined.
             let mut few = |from: &[&'static str], n: usize| -> Vec<&'static str> { (0..n).map(|_| from[next(&mut seed) % from.len()]).collect() };
-            let (does, ends) = (few(DOES, 1), few(ENDS, 2));
+            let (does, ends, away) = (few(DOES, 1), few(ENDS, 2), few(AWAY, 2));
             let from = next(&mut seed) % (ASKS.len() - 3);
             let (asks, seconds) = (&ASKS[from..from + 4], &ASKS[next(&mut seed) % ASKS.len()..][..1]);
             let has_second = next(&mut seed) % 3 == 0;
-            let mut text = String::from("table ip t {\n\tchain d { }\n\tchain c {\n\t\ttype nat hook prerouting priority 0;\n");
+            let mut text = format!("table ip t {{\n\tchain d {{\n\t\t{}\n\t\t{}\n\t}}\n\tchain c {{\n\t\ttype nat hook prerouting priority 0;\n", away[0], away[1]);
             for _ in 0..next(&mut seed) % 5 + 2 {
                 let of = |seed: &mut u64, from: &[&'static str]| from[next(seed) % from.len()];
                 let second = if has_second { of(&mut seed, seconds) } else { "" };
                 let _ = writeln!(text, "\t\t{} {second} {} {}", of(&mut seed, asks), of(&mut seed, &does), of(&mut seed, &ends));
             }
+            if let Some((away, rules)) = KNOWN.get(n) {
+                text = format!("table ip t {{\n\tchain d {{ {away}; }}\n\tchain c {{\n\t\ttype nat hook prerouting priority 0;\n{}\n", rules.replace("; ", "\n"));
+            }
             text += "\t}\n}\n";
             let (sources, before) = read(&text);
             let mut after = before.clone();
             let told = join(&state, &sources, &mut after);
-            if made(&before).is_none() {
+            if told.is_empty() || made(&before).is_none() {
                 continue;
             }
-            count += 1;
-            joined += usize::from(!told.is_empty());
+            joined += 1;
             assert!(made(&after).is_some(), "{text}\n{told:?}");
             for _ in 0..60 {
                 let mut n = |most: usize| (next(&mut seed) % most) as u128;
                 let name = |word: &str| u128::from_be_bytes(std::array::from_fn(|i| word.as_bytes().get(i).copied().unwrap_or(0)));
-                let packet = [
+                let packet = Fields(vec![
                     ("tcp dport", n(8)), ("tcp sport", n(5)), ("ip saddr", 0x0a00_0000 + n(7)), ("ip daddr", 0x0a00_0000 + n(4)), ("ct state", [1, 2, 4, 8, 64][n(5) as usize]),
-                    ("tcp flags & (syn | ack)", [0, 2, 16, 18][n(4) as usize]), ("tcp flags", 0), ("iifname", name(["e1", "e2", "f", "g"][n(4) as usize])),
-                ];
-                let mut packet = packet.map(|p| (p.0.to_string(), p.1));
-                packet[6].1 = packet[5].1;
-                let walks = (walk(&packet, &state, rules(&before)), walk(&packet, &state, rules(&after)));
-                assert_eq!(walks.0, walks.1, "{packet:?}\n{text}\n{told:?}");
+                    ("tcp flags", [0, 2, 3, 16, 18, 20][n(6) as usize]), ("iifname", name(["e1", "e2", "f", "g"][n(4) as usize])), ("meta mark", n(5)), ("ct status", [0, 4, 16, 20][n(4) as usize]),
+                ]);
+                let done = |rules: &[Command]| {
+                    let (mut own, mut out) = (packet.clone(), Vec::new());
+                    let is_over = walk(&mut own, &state, chains(rules), "c", &mut out);
+                    (out, is_over, own.0)
+                };
+                assert_eq!(done(&before), done(&after), "{packet:?}\n{text}\n{told:?}");
+                pairs += 1;
             }
         }
-        assert!(count > 1500 && joined > 400, "{joined} of {count}");
+        assert!(pairs > 100_000, "{pairs} packets for {joined} chains with joined rules");
     }
 
     #[test]

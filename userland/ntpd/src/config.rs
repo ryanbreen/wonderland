@@ -215,6 +215,8 @@ pub(super) enum Command {
     Reset(Counters),
     /// Something to say, which changes nothing.
     Note(String),
+    /// The line of a source was skipped.
+    Lost,
 }
 
 /// What is wrong with a line.
@@ -352,6 +354,8 @@ fn lacking(what: &str) -> Fault {
 }
 
 /// The commands of one line. `includefile` is for the reader of files.
+/// The words that begin the line of a source.
+const SOURCES: [&str; 4] = ["server", "pool", "peer", "refclock"];
 pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
     let mut line = Line::new(text);
     let mut out = Vec::new();
@@ -359,7 +363,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
         return Ok(out);
     };
     match kind {
-        "server" | "pool" | "peer" | "refclock" => {
+        _ if SOURCES.contains(&kind) => {
             out = vec![Command::Source(source(&mut line, kind)?)];
         }
         "fudge" => {
@@ -1086,7 +1090,12 @@ impl Reader<'_> {
                         }
                     }
                 }
-                Err(fault @ Fault::Syntax(..)) => (self.say)(format!("{place}: {fault}, line skipped")),
+                Err(fault @ Fault::Syntax(..)) => {
+                    (self.say)(format!("{place}: {fault}, line skipped"));
+                    if Line::new(body).text().is_some_and(|word| SOURCES.contains(&word)) {
+                        self.out.push(Command::Lost);
+                    }
+                }
                 Err(fault) => return Err(io::Error::other(format!("{place}: {fault}"))),
             }
         }

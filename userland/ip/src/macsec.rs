@@ -89,12 +89,24 @@ const HEARD_BY: &[(u16, &str)] = &[
 fn usage() -> std::io::Error {
     refuse(HELP, 255)
 }
+/// A word for a message. A long one can be a key in the wrong place, which nobody else is to
+/// read, in a log for example.
+fn shown_word(word: &[u8]) -> &[u8] {
+    if word.len() > 20 {
+        b"..."
+    } else {
+        word
+    }
+}
+fn wrong(word: &[u8], why: &str) -> std::io::Error {
+    crate::args::wrong(shown_word(word), why)
+}
 /// One of these names, as its number.
 fn choice(words: &mut Words, option: &str, list: &[&str]) -> Result<u8> {
     let word = words.value()?;
     let n = list.iter().position(|n| n.as_bytes() == word);
     let names: Vec<_> = list.iter().map(|n| format!("\"{n}\"")).collect();
-    let n = n.ok_or_else(|| must(option, &format!("one of {}", names.join(", ")), word))?;
+    let n = n.ok_or_else(|| must(option, &format!("one of {}", names.join(", ")), shown_word(word)))?;
     Ok(n as u8)
 }
 fn port(word: &[u8]) -> Result<u16> {
@@ -118,6 +130,7 @@ fn joined(address: [u8; 6], port: u16) -> u64 {
 }
 fn mac(word: &[u8]) -> Result<[u8; 6]> {
     let bytes = hardware(word).ok().and_then(|b| b.try_into().ok());
+    let word = shown_word(word);
     bytes.ok_or_else(|| {
         let first: [&[u8]; 5] = [
             b"\"",
@@ -211,7 +224,7 @@ pub fn read(words: &mut Words) -> Result<Data> {
             b"validate" => data.push((13, vec![choice(words, "validate", &VALIDATION)?])),
             b"encodingsa" => encoding = Some(association(words.value()?)?),
             b"offload" => data.push((15, vec![choice(words, "offload", &OFFLOAD)?])),
-            _ => return Err(unknown_word(b"macsec", "command", key)),
+            _ => return Err(unknown_word(b"macsec", "command", shown_word(key))),
         }
     }
     let refused = |text: String| Err(say(&[text.as_bytes()], 1));
@@ -359,21 +372,20 @@ impl Settings {
                     let word = words.value()?;
                     let salt = bytes(word).filter(|b| b.len() == 12);
                     let salt = salt.ok_or_else(|| wrong(word, "expected salt of 24 digits"))?;
-                    once(&mut s.salt, "salt", word, salt)?
+                    once(&mut s.salt, "salt", shown_word(word), salt)?
                 }
                 b"ssci" => {
                     let word = words.value()?;
                     let hexadecimal = word.strip_prefix(b"0x").unwrap_or(word);
                     let n = digits(hexadecimal, 16);
                     let n = n.ok_or_else(|| wrong(word, "expected ssci"))?;
-                    once(&mut s.short_channel, "ssci", word, n)?
+                    once(&mut s.short_channel, "ssci", shown_word(word), n)?
                 }
                 b"key" => {
                     let word = words.value()?;
                     let id = bytes(word).filter(|b| b.len() <= 16);
                     let mut id = id.ok_or_else(|| wrong(word, "expected key id"))?;
                     id.resize(16, 0);
-                    // The key is not repeated in a message.
                     let secret = bytes(words.value()?).filter(|b| matches!(b.len(), 16 | 32));
                     let text = b"macsec: a key has 32 or 64 hexadecimal digits";
                     let secret = secret.ok_or_else(|| say(&[text], 255))?;
@@ -386,7 +398,7 @@ impl Settings {
                 _ => {
                     let text: [&[u8]; 4] = [
                         b"macsec: unknown command \"",
-                        key,
+                        shown_word(key),
                         b"\"?\n",
                         HELP.as_bytes(),
                     ];

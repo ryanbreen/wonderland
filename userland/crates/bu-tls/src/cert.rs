@@ -215,7 +215,7 @@ pub(crate) fn trusted(
         Judge::Noted(judge, doubts) => (*judge, Some(doubts)),
         judge => (judge, None),
     };
-    let now = now()?;
+    let now = now()?.max(settings.since);
     let strict = doubts.is_some();
     let named = settings.unnamed || leaf.matches(host);
     let rules = Rules {

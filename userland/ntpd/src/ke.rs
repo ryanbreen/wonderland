@@ -7,9 +7,10 @@ use crate::{
 use bu_sys::socket::{self, Kind, Setting};
 use bu_tls::{
     server::{Server, Site, Sites},
-    Authorities, Client, Fault, Identity, Settings, Trust, Version,
+    Authorities, Client, Fault, Identity, Reason, Settings, Trust, Version,
 };
 use std::{
+    cell::Cell,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     os::fd::AsFd,
@@ -67,6 +68,10 @@ pub(super) struct Question {
     pub authorities: Option<PathBuf>,
     /// Take any certificate.
     pub anyone: bool,
+    /// The clock counts as at least this, in seconds since 1970.
+    pub since: i64,
+    /// Which question it is. Each begins with another address of a name.
+    pub turn: usize,
     pub suites: Vec<u16>,
     pub groups: Vec<u16>,
 }
@@ -139,41 +144,79 @@ pub(super) fn obtain(question: &Question) -> Result<Gain, String> {
         Some(own) => Trust::Only(own),
         None => Trust::System,
     };
+    // macOS itself judges by its own clock, unless a file names the authorities.
+    let own = cfg!(target_os = "macos") && matches!(trust, Trust::System);
+    let since = if own { i64::MIN } else { question.since };
     let settings = Settings {
         trust,
         protocols: &[nts::PROTOCOL],
         oldest: Version::Tls13,
         suites: &question.suites,
         groups: &question.groups,
+        since,
         ..Settings::default()
     };
     let addresses = bu_inet::endpoints_of(host, *port, config::family(question.v4));
     let addresses = addresses.map_err(|e| bu_diag::file_error(&e))?;
-    let mut why = "no usable address".to_owned();
-    for address in addresses.into_iter().filter(|a| config::unicast(a.ip())).take(4) {
-        let stream = match TcpStream::connect_timeout(&address, PATIENCE) {
-            Ok(stream) => stream,
-            Err(e) => {
-                why = format!("{address}: {}", bu_diag::file_error(&e));
-                continue;
-            }
-        };
-        // Another address of the same name would say nothing else.
-        return talk(question, address, stream, &settings).map_err(|e| format!("{address}: {e}"));
+    let (mut why, dated) = (Vec::new(), Cell::new(false));
+    // Each address can be another host, so whatever is wrong with one says nothing of the next.
+    for address in usable(addresses, question.turn).into_iter().take(4) {
+        let stream = TcpStream::connect_timeout(&address, PATIENCE);
+        let gain = stream
+            .map_err(|e| bu_diag::file_error(&e))
+            .and_then(|stream| talk(question, address, stream, &settings, &dated));
+        match gain {
+            Ok(gain) => return Ok(gain),
+            Err(e) => why.push(format!("{address}: {e}")),
+        }
     }
-    Err(why)
+    if why.is_empty() {
+        return Err("no usable address".into());
+    }
+    let advice = if dated.get() { advice(since) } else { String::new() };
+    Err(why.join("; ") + &advice)
+}
+/// The addresses that one host can have, from another one on with each turn.
+fn usable(mut all: Vec<SocketAddr>, turn: usize) -> Vec<SocketAddr> {
+    all.retain(|a| config::unicast(a.ip()));
+    let start = turn % all.len().max(1);
+    all.rotate_left(start);
+    all
+}
+/// A certificate with a wrong date can mean that the clock of this host is the wrong one.
+fn is_dated(e: &io::Error) -> bool {
+    let fault = e.get_ref().and_then(|e| e.downcast_ref::<Fault>());
+    matches!(fault, Some(Fault::Untrusted(Reason::Path(9 | 10))))
+}
+/// What to do then.
+fn advice(since: i64) -> String {
+    let day = |time| {
+        let time = bu_time::Timestamp::new(time, 0).ok();
+        time.and_then(|t| bu_time::Zone::utc().format(t, "%Y-%m-%d").ok()).unwrap_or_default()
+    };
+    let clock = crate::daemon::unix();
+    let least = match since > clock {
+        true => format!(" and counts as {}, when ntpd was built or wrote its driftfile", day(since)),
+        false => String::new(),
+    };
+    let clock = day(clock);
+    format!(". The clock here says {clock}{least}. If that is wrong, set it with date(1), and start ntpd again")
 }
 fn talk(
     question: &Question,
     address: SocketAddr,
     stream: TcpStream,
     settings: &Settings<'_>,
+    dated: &Cell<bool>,
 ) -> Result<Gain, String> {
     let end = Instant::now() + PATIENCE;
     let _ = stream.set_nodelay(true);
     let stream = Hurried { stream, end };
     let mut client =
-        Client::connect(stream, &question.host, settings).map_err(|e| reason(&e))?;
+        Client::connect(stream, &question.host, settings).map_err(|e| {
+            dated.set(dated.get() || is_dated(&e));
+            reason(&e)
+        })?;
     if client.protocol() != Some(nts::PROTOCOL) {
         return Err("the server does not speak ntske/1".into());
     }
@@ -207,8 +250,8 @@ fn talk(
             let found = bu_inet::endpoints_of(name, port, config::family(question.v4));
             let name = String::from_utf8_lossy(name);
             let found = found.map_err(|e| format!("{name}: {}", bu_diag::file_error(&e)))?;
-            let mut usable = found.into_iter().filter(|a| config::unicast(a.ip()));
-            usable.next().ok_or_else(|| format!("{name}: no usable address"))?
+            let found = usable(found, question.turn);
+            *found.first().ok_or_else(|| format!("{name}: no usable address"))?
         }
     };
     Ok(Gain { address, session: Session::new(keys, deal.cookies), said })
@@ -467,5 +510,19 @@ impl Give {
         let cookies = (0..COOKIES).map(|_| jar.make(&keys)).collect::<io::Result<Vec<_>>>();
         let cookies = cookies.map_err(|e| broken(&bu_diag::file_error(&e)))?;
         Ok((aead, nts::answer(aead, &cookies)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_question_begins_with_another_address() {
+        let all = [[127, 0, 0, 1], [0, 0, 0, 0], [127, 0, 0, 2], [127, 0, 0, 3]];
+        let all: Vec<_> = all.iter().map(|ip| SocketAddr::from((*ip, 1))).collect();
+        let last = |turn| usable(all.clone(), turn).iter().map(|a| a.to_string().as_bytes()[8]).collect::<Vec<_>>();
+        assert_eq!([0, 1, 2, 3].map(last), [b"123", b"231", b"312", b"123"].map(|a| a.to_vec()));
+        assert!(usable(Vec::new(), 3).is_empty());
     }
 }

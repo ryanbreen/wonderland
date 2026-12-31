@@ -189,12 +189,12 @@ Words after the name:
   Add SECONDS to its time, ask another port than 123, or speak an older version of the protocol. `port` is an addition of ours.
 
 - **`nts`**\
-  Get keys from HOST with Network Time Security (NTS, RFC 8915) and take only answers that have them. HOST is then the server that gives the keys, and HOST:PORT names another port than 4460. The server for the time can be another one, which HOST names. Its certificate has to be good for HOST. For a pool, HOST is asked for one server after the other.
+  Get keys from HOST with Network Time Security (NTS, RFC 8915) and take only answers that have them. HOST is then the server that gives the keys, and HOST:PORT names another port than 4460. The server for the time can be another one, which HOST names. Its certificate has to be good for HOST. For a pool, HOST is asked for one server after the other. When another line gives the same address without `nts`, this one stays and the other one goes. An answer without these keys changes nothing. Only the one that says that the server has lost them leads to new keys, when the next question has no good answer either. A server that says, with its keys, that it serves nobody here is asked again at the usual interval.
 
 - **`ca FILE`**, **`aead NAME`**, **`noval`**\
   Words for `nts`: check the certificate with those in FILE instead of the ones of this system, ask for the cipher `AES_SIV_CMAC_256`, `AES_SIV_CMAC_384`, or `AES_SIV_CMAC_512`, or take any certificate, which is for tests alone.
 
-When the file and the command line name no server, ntpd uses those that DHCP offered (option 42), which Linux and Breenix list in `/proc/net/pnp`. This is an addition of ours.
+When the file and the command line name no server, ntpd uses those that DHCP offered (option 42), which Linux and Breenix list in `/proc/net/pnp`. It does not when a line for a server was wrong and skipped. This is an addition of ours.
 
 ### Network Time Security
 
@@ -218,7 +218,9 @@ A line that starts with `nts` has one or more of these words. What is wrong with
 - **`mintls VERSION`**, **`maxtls VERSION`**\
   Only TLS1.3 is there, as RFC 8915 asks for.
 
-When a server does not give keys, ntpd asks again after 10 seconds, and then after longer and longer times, up to five days. The commands nts and ntsinfo of ntpq show how it goes.
+When a server does not give keys, ntpd asks again after 10 seconds, and then after longer and longer times, up to five days. When the name of the server has several addresses, up to four are tried each time, from another one on. The commands nts and ntsinfo of ntpq show how it goes.
+
+Certificates have dates, and a host without a battery for its clock can start in 1970. To check them, the clock counts as no earlier than the day when ntpd was built and the time when it last wrote the `driftfile`, so that ntpd can get keys and set the clock. A clock that is ahead, or a certificate that began after that, needs help: the log says so, and what to do. On macOS, that is for servers with `ca` alone, because the system itself checks the other ones.
 
 ### Reference clocks
 
@@ -263,7 +265,7 @@ The drivers, their numbers, and their devices, where U is the unit:
   The Arbiter 1088A and 1088B, at 9600 baud. With flag4, clockstats can have the place too.
 
 - **`nmea (20)`**, **`/dev/gpsU`**\
-  GPS receivers that write NMEA 0183: the sentences RMC, GGA, GLL, ZDA, PGRMF, and ZDG. The mode is a sum: 1 for RMC, 2 for GGA, 4 for GLL, 8 for ZDA and ZDG, 256 for PGRMF, 16 to 80 for 9600, 19200, 38400, 57600, and 115200 baud instead of 4800, and 65536 for counters in clockstats. With flag1, pulses of `/dev/gpsppsU` count, and flag2 takes their falling edge. time1 is for the pulses, and time2 for the sentences. flag4 hides the place.
+  GPS receivers that write NMEA 0183: the sentences RMC, GGA, GLL, ZDA, PGRMF, and ZDG. The mode is a sum: 1 for RMC, 2 for GGA, 4 for GLL, 8 for ZDA and ZDG, 256 for PGRMF, 16 to 80 for 9600, 19200, 38400, 57600, and 115200 baud instead of 4800, and 65536 for counters in clockstats. With flag1, pulses of `/dev/gpsppsU` count, and flag2 takes their falling edge. time1 is for the pulses, and time2 for the sentences. flag4 hides the place. A sentence without its checksum, or with another one, does not count.
 
 - **`pps (22)`**, **`/dev/ppsU`**\
   Pulses that begin each second. They do not say which one, so they count when a server with the word `prefer` is followed and off by less than 0.4 seconds, or when the pps line has that word itself. flag2 takes the falling edge.

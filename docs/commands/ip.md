@@ -4,7 +4,7 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnels, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 188 of its [223 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in 188 of its [226 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -48,6 +48,13 @@ ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out \
     tmpl proto esp reqid 1 mode transport
 ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in \
     tmpl proto esp reqid 1 mode transport
+```
+
+Give a link of MACsec its keys from a file that only root can read, or from a pipe. Its lines are like "macsec add macsec0 tx sa 0 pn 1 on key 01 KEY".
+
+```sh
+ip -batch /etc/macsec.keys
+gpg --decrypt /etc/macsec.keys.gpg | ip -batch -
 ```
 
 Join the networks of two sites with a tunnel, seen from the first one.
@@ -519,7 +526,7 @@ These are tunnels of version 3 (RFC 3931) that the kernel carries without a daem
 
 ## Macsec
 
-A key on the command line can be seen by every user of the host. Put the line in a file that only root can read, and give that to `-batch`. No error shows a key.
+A key on the command line can be seen by every user of the host. Put the line in a file that only root can read, and give that to `-batch`, which reads a pipe too. No error shows a key, and none shows a word that is long enough to be one.
 
 - **`macsec show [IFACE]`**\
   Show the links of MACsec with their channels and associations. `-s` adds what they counted. Keys are shown by their names alone.
@@ -551,7 +558,7 @@ A key on the command line can be seen by every user of the host. Put the line in
   Delete one. The address goes with ID 0.
 
 - **`mptcp endpoint change {id ID | ADDRESS} FLAG...`**\
-  Change backup or fullmesh of one.
+  Set backup or fullmesh of one, or take it away with nobackup or nofullmesh.
 
 - **`mptcp endpoint flush`**\
   Delete all of them.

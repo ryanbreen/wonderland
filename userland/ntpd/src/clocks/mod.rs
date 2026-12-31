@@ -400,11 +400,13 @@ fn listen(
                 Err(e) => talk.tell(Word::Port(Some(bu_diag::file_error(&e)))),
             }
         }
+        // An order, which can come more often than that, does not begin the wait again.
+        let mut end = Instant::now() + AGAIN;
         loop {
-            match orders.recv_timeout(AGAIN) {
+            match orders.recv_timeout(end.saturating_duration_since(Instant::now())) {
                 Err(RecvTimeoutError::Disconnected) => return,
                 Ok(()) => continue,
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => end = Instant::now() + AGAIN,
             }
             if let Ok(new) = port.open() {
                 file = Some(new);

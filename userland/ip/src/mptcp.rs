@@ -59,8 +59,8 @@ struct Endpoint {
     port: u16,
     device: Option<u32>,
     flags: u32,
-    /// Whether a flag is taken away, which only a change can do.
-    named: bool,
+    /// Whether a flag is taken away. A change says so also when no flag is left.
+    cleared: bool,
 }
 impl Endpoint {
     fn read(ip: &mut Ip, words: &mut Words) -> Result<Self> {
@@ -68,13 +68,12 @@ impl Endpoint {
         while let Some(key) = words.next() {
             if let Some((bit, _)) = BITS.iter().find(|b| b.1.as_bytes() == key) {
                 e.flags |= bit;
-                e.named = true;
                 continue;
             }
             match key {
                 b"nobackup" | b"nofullmesh" => {
                     e.flags &= !if key == b"nobackup" { BACKUP } else { FULLMESH };
-                    e.named = true
+                    e.cleared = true
                 }
                 b"id" => {
                     let word = words.value()?;
@@ -107,10 +106,10 @@ impl Endpoint {
         }
         Ok(e)
     }
-    fn attributes(&self) -> Data {
+    fn attributes(&self, command: u8) -> Data {
         let mut data: Data = vec![];
         data.extend(self.id.map(|n| (ID, vec![n])));
-        if self.flags != 0 {
+        if self.flags != 0 || self.cleared && command == SET_FLAGS {
             data.push((FLAGS, self.flags.to_ne_bytes().into()))
         }
         data.extend(self.device.map(|n| (DEVICE, n.to_ne_bytes().to_vec())));
@@ -219,7 +218,7 @@ impl Ip<'_> {
     fn endpoint_request(&mut self, command: u8, e: &Endpoint) -> Result<Request> {
         let mut r = Request::new(self.mptcp_family()?, 0, &[command, 1, 0, 0]);
         r.nest(ENDPOINT, true, |r| {
-            for (attr, value) in e.attributes() {
+            for (attr, value) in e.attributes(command) {
                 r.attr(attr, &value);
             }
         });

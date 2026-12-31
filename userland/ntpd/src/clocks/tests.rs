@@ -82,6 +82,8 @@ fn position(state: u8, ahead: f32) -> Vec<u8> {
 fn what_each_receiver_says() {
     let good = Ok((250, 0));
     let text = |text: &str| text.as_bytes().to_vec();
+    let mut changed = nmea("GPRMC,235958,A,1,N,1,W,0,0,311226,,");
+    changed[8] = b'2';
     let cases: Vec<(&str, Vec<u8>, Vec<Result<(i64, u8), Wrong>>)> = vec![
         ("nmea", nmea("GPRMC,235958.00,A,1,N,1,W,0,0,311226,,"), vec![good]),
         // Ten bits for the weeks end in 19.6 years.
@@ -93,8 +95,9 @@ fn what_each_receiver_says() {
         ("nmea", nmea("PGRMF,1,2,311226,235958,18,1,N,1,W,A,2,0,0,1,1"), vec![good]),
         ("nmea", nmea("GPRMC,235958,V,1,N,1,W,0,0,311226,,"), vec![Err(Wrong::Signal)]),
         ("nmea", nmea("GPRMC,235958,A,1,N,1,W,0,0,321226,,"), vec![Err(Wrong::Date)]),
-        ("nmea", text("$GPRMC,235958,A,1,N,1,W,0,0,311226,,*00\r\n"), vec![Err(Wrong::Format)]),
-        ("nmea", text("$GPRMC,235958,A,1,N,1,W,0,0,311226,,\r\n"), vec![good]),
+        // One digit changed on the way.
+        ("nmea", changed, vec![Err(Wrong::Format)]),
+        ("nmea", text("$GPRMC,235958,A,1,N,1,W,0,0,311226,,\r\n"), vec![Err(Wrong::Format)]),
         // One a second is enough, and the mode says which.
         ("nmea", [nmea("GPGLL,1,N,1,W,235958,A"), nmea("GPZDA,235958,31,12,2026,,")].concat(), vec![good]),
         ("nmea mode 8", nmea("GPGLL,1,N,1,W,235958,A"), vec![]),
@@ -224,4 +227,23 @@ fn a_poll_takes_the_middle_of_what_was_heard() {
     // The place of the user is not for everybody.
     let line = nmea("GPRMC,235958.00,A,3726.0785,N,12212.2605,W,0,0,311226,,");
     assert_eq!(text::hidden(&line), b"$GPRMC,235958.00,A,_,_,_,_,0,0,311226,,");
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn a_receiver_that_comes_back_is_found_between_orders() {
+    let mut own = device("nmea");
+    let path = std::env::temp_dir().join(format!("ntpd-back-{}", std::process::id()));
+    own.path = Some(path.clone());
+    let mut unit = Unit::open(own).0;
+    // The daemon gives an order each second with minpoll 0, which is more often than the thread tries.
+    std::os::unix::fs::symlink("/dev/ptmx", &path).unwrap();
+    let end = Instant::now() + 2 * AGAIN;
+    let mut back = false;
+    while !back && Instant::now() < end {
+        unit.gather();
+        std::thread::sleep(Duration::from_millis(500));
+        back = unit.hear(0).log.iter().any(|text| text.contains("again"));
+    }
+    std::fs::remove_file(path).unwrap();
+    assert!(back);
 }
