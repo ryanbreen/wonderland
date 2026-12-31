@@ -16,6 +16,7 @@ mod names;
 mod negotiate;
 mod neighbor;
 mod ospf;
+mod pim;
 mod radius;
 mod resp;
 mod route;

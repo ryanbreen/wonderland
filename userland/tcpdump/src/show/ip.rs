@@ -587,6 +587,7 @@ impl Show {
             50 => self.esp(p, h, hops),
             51 => self.ah(p, h, hops),
             89 => self.ospf(p, h.is_six()),
+            103 => self.pim(p, h),
             108 => {
                 // What is compressed (RFC 3173) is not decompressed.
                 self.proto = "ipcomp";
