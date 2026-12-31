@@ -147,6 +147,7 @@ the project's test tools and shared libraries.
 | **rsync** | 2 | [`rsync`](docs/commands/rsync.md) [`rsync-ssl`](docs/commands/rsync-ssl.md) |
 | **nftables**<br>the rules of the firewall | 1 | [`nft`](docs/commands/nft.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
+| **ethtool** | 1 | [`ethtool`](docs/commands/ethtool.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
 | **traceroute** | 1 | [`traceroute`](docs/commands/traceroute.md) |
@@ -330,6 +331,8 @@ Some of these commands are big programs in their own right:
 - **`tcpdump`** shows, filters, and saves the packets of a network, from DNS and TCP to the
   protocols of routers, and opens ESP with its keys. **`strace`** shows the system calls of a
   program, which it can also make fail.
+- **`ethtool`** shows and sets how a network port runs: its speed, its queues, and the work it
+  does for the kernel. It also reads what a plugged-in optical module measures.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -748,13 +751,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,369 cases. bcapture records the 19,218 marked
-`"source":"gnu"`, and the 2,151 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,680 rows, for 643 commands: 20,538 name a pinned reference
-program (1,371 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,454 cases. bcapture records the 19,288 marked
+`"source":"gnu"`, and the 2,166 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,767 rows, for 643 commands: 20,625 name a pinned reference
+program (1,388 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,369
-cases have no ORACLE row (725 of the 2,151 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,454
+cases have no ORACLE row (723 of the 2,166 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

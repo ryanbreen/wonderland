@@ -6,6 +6,10 @@ pub fn ioctl(_: super::Family, _: u32, _: &mut [u8]) -> Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
 
+pub fn port(_: &[u8; 16], _: &mut [u8]) -> Result<()> {
+    Err(ErrorKind::Unsupported.into())
+}
+
 pub fn answers(_: i32) -> bool {
     false
 }

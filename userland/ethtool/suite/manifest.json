@@ -1,0 +1,2178 @@
+{
+  "format": 1,
+  "program": "ethtool",
+  "binary": "ethtool",
+  "cases": [
+    {
+      "id": "link",
+      "argv": [
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-json",
+      "argv": [
+        "--json",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "driver",
+      "argv": [
+        "-i",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "driver-json",
+      "argv": [
+        "--json",
+        "-i",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "features",
+      "argv": [
+        "-k",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "features-json",
+      "argv": [
+        "--json",
+        "-k",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "pause",
+      "argv": [
+        "-a",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "pause-json",
+      "argv": [
+        "--json",
+        "-a",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "pause-counters",
+      "argv": [
+        "-I",
+        "-a",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rings",
+      "argv": [
+        "-g",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rings-json",
+      "argv": [
+        "--json",
+        "-g",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "coalesce",
+      "argv": [
+        "-c",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "coalesce-json",
+      "argv": [
+        "--json",
+        "-c",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "channels",
+      "argv": [
+        "-l",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "channels-json",
+      "argv": [
+        "--json",
+        "-l",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "eee",
+      "argv": [
+        "--show-eee",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "eee-json",
+      "argv": [
+        "--json",
+        "--show-eee",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "fec",
+      "argv": [
+        "--show-fec",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "fec-json",
+      "argv": [
+        "--json",
+        "--show-fec",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "fec-counters",
+      "argv": [
+        "-I",
+        "--show-fec",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "private-flags",
+      "argv": [
+        "--show-priv-flags",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "private-flags-json",
+      "argv": [
+        "--json",
+        "--show-priv-flags",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "time-stamping",
+      "argv": [
+        "-T",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "time-stamping-json",
+      "argv": [
+        "--json",
+        "-T",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics",
+      "argv": [
+        "-S",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-json",
+      "argv": [
+        "--json",
+        "-S",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "phy-statistics",
+      "argv": [
+        "--phy-statistics",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "groups",
+      "argv": [
+        "-S",
+        "eth0",
+        "--all-groups"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "groups-json",
+      "argv": [
+        "--json",
+        "-S",
+        "eth0",
+        "--all-groups"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "some-groups",
+      "argv": [
+        "-S",
+        "eth0",
+        "--groups",
+        "eth-mac",
+        "rmon"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "address",
+      "argv": [
+        "-P",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "address-json",
+      "argv": [
+        "--json",
+        "-P",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-down",
+      "argv": [
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "link-down",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-down-json",
+      "argv": [
+        "--json",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "link-down-json",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "phys",
+      "argv": [
+        "--show-phys",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "phys-json",
+      "argv": [
+        "--json",
+        "--show-phys",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "tunnels",
+      "argv": [
+        "--show-tunnels",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "module-power",
+      "argv": [
+        "--show-module",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "module-power-json",
+      "argv": [
+        "--json",
+        "--show-module",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "merge",
+      "argv": [
+        "-I",
+        "--show-mm",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "merge-json",
+      "argv": [
+        "--json",
+        "-I",
+        "--show-mm",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "plca",
+      "argv": [
+        "--get-plca-cfg",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "plca-json",
+      "argv": [
+        "--json",
+        "--get-plca-cfg",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "plca-status",
+      "argv": [
+        "--get-plca-status",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "pse",
+      "argv": [
+        "--show-pse",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stamping",
+      "argv": [
+        "--get-hwtimestamp-cfg",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stamping-json",
+      "argv": [
+        "--json",
+        "--get-hwtimestamp-cfg",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "spreading",
+      "argv": [
+        "-x",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "spreading-json",
+      "argv": [
+        "--json",
+        "-x",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "hash-fields",
+      "argv": [
+        "-n",
+        "eth0",
+        "rx-flow-hash",
+        "tcp4"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "dump",
+      "argv": [
+        "-w",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "tunable",
+      "argv": [
+        "--get-tunable",
+        "eth0",
+        "rx-copybreak"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "downshift",
+      "argv": [
+        "--get-phy-tunable",
+        "eth0",
+        "downshift"
+      ],
+      "source": "gnu",
+      "fixture": "parts",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rules",
+      "argv": [
+        "-n",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "rules",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rule",
+      "argv": [
+        "-n",
+        "eth0",
+        "rule",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "rule",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-speed",
+      "argv": [
+        "-s",
+        "eth0",
+        "speed",
+        "100",
+        "duplex",
+        "full",
+        "autoneg",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-speed",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-wake",
+      "argv": [
+        "-s",
+        "eth0",
+        "wol",
+        "ug",
+        "sopass",
+        "1:2:3:4:5:6",
+        "msglvl",
+        "drv",
+        "on",
+        "link",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-wake",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-advertise",
+      "argv": [
+        "-s",
+        "eth0",
+        "advertise",
+        "1000baseT/Full",
+        "on",
+        "100baseT/Full",
+        "off",
+        "--",
+        "mdix",
+        "auto"
+      ],
+      "source": "gnu",
+      "fixture": "set-advertise",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-negotiate",
+      "argv": [
+        "-s",
+        "eth0",
+        "autoneg",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-negotiate",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-port",
+      "argv": [
+        "-s",
+        "eth0",
+        "port",
+        "tp",
+        "phyad",
+        "3",
+        "master-slave",
+        "forced-master"
+      ],
+      "source": "gnu",
+      "fixture": "set-port",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-features",
+      "argv": [
+        "-K",
+        "eth0",
+        "gro",
+        "off",
+        "tso",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-features",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-feature-refused",
+      "argv": [
+        "-K",
+        "eth0",
+        "gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-feature-refused",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-pause",
+      "argv": [
+        "-A",
+        "eth0",
+        "autoneg",
+        "off",
+        "rx",
+        "on",
+        "tx",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-pause",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-rings",
+      "argv": [
+        "-G",
+        "eth0",
+        "rx",
+        "512",
+        "tx",
+        "1024",
+        "tcp-data-split",
+        "on",
+        "tx-push",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-rings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-channels",
+      "argv": [
+        "-L",
+        "eth0",
+        "combined",
+        "2",
+        "other",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "set-channels",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-coalesce",
+      "argv": [
+        "-C",
+        "eth0",
+        "adaptive-rx",
+        "on",
+        "rx-usecs",
+        "20",
+        "tx-frames",
+        "64"
+      ],
+      "source": "gnu",
+      "fixture": "set-coalesce",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-eee",
+      "argv": [
+        "--set-eee",
+        "eth0",
+        "eee",
+        "on",
+        "tx-lpi",
+        "off",
+        "tx-timer",
+        "20",
+        "advertise",
+        "0x28"
+      ],
+      "source": "gnu",
+      "fixture": "set-eee",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-fec",
+      "argv": [
+        "--set-fec",
+        "eth0",
+        "encoding",
+        "rs",
+        "baser"
+      ],
+      "source": "gnu",
+      "fixture": "set-fec",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-private-flag",
+      "argv": [
+        "--set-priv-flags",
+        "eth0",
+        "flag-one",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-private-flag",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-merge",
+      "argv": [
+        "--set-mm",
+        "eth0",
+        "verify-enabled",
+        "on",
+        "verify-time",
+        "10",
+        "pmac-enabled",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-merge",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-plca",
+      "argv": [
+        "--set-plca-cfg",
+        "eth0",
+        "enable",
+        "on",
+        "node-id",
+        "1",
+        "node-cnt",
+        "8"
+      ],
+      "source": "gnu",
+      "fixture": "set-plca",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-module",
+      "argv": [
+        "--set-module",
+        "eth0",
+        "power-mode-policy",
+        "high"
+      ],
+      "source": "gnu",
+      "fixture": "set-module",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-pse",
+      "argv": [
+        "--set-pse",
+        "eth0",
+        "c33-pse-admin-control",
+        "enable"
+      ],
+      "source": "gnu",
+      "fixture": "set-pse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "restart",
+      "argv": [
+        "-r",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "restart",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "blink",
+      "argv": [
+        "-p",
+        "eth0",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "blink",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "test",
+      "argv": [
+        "-t",
+        "eth0",
+        "online"
+      ],
+      "source": "gnu",
+      "fixture": "test",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "reset",
+      "argv": [
+        "--reset",
+        "eth0",
+        "mgmt",
+        "irq-shared"
+      ],
+      "source": "gnu",
+      "fixture": "reset",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "firmware",
+      "argv": [
+        "-f",
+        "eth0",
+        "firmware.bin",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "firmware",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "eeprom",
+      "argv": [
+        "-e",
+        "eth0",
+        "offset",
+        "8",
+        "length",
+        "20"
+      ],
+      "source": "gnu",
+      "fixture": "eeprom",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "eeprom-byte",
+      "argv": [
+        "-E",
+        "eth0",
+        "magic",
+        "0x1234",
+        "offset",
+        "4",
+        "value",
+        "7"
+      ],
+      "source": "gnu",
+      "fixture": "eeprom-byte",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "dump-level",
+      "argv": [
+        "-W",
+        "eth0",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "dump-level",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-tunable",
+      "argv": [
+        "--set-tunable",
+        "eth0",
+        "rx-copybreak",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "set-tunable",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-downshift",
+      "argv": [
+        "--set-phy-tunable",
+        "eth0",
+        "downshift",
+        "on",
+        "count",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "set-downshift",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "spread-equal",
+      "argv": [
+        "-X",
+        "eth0",
+        "equal",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "spread-equal",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "spread-weight",
+      "argv": [
+        "-X",
+        "eth0",
+        "weight",
+        "1",
+        "0",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "spread-weight",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "spread-context",
+      "argv": [
+        "-X",
+        "eth0",
+        "context",
+        "new",
+        "equal",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "spread-context",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-rule",
+      "argv": [
+        "-N",
+        "eth0",
+        "flow-type",
+        "tcp4",
+        "src-ip",
+        "10.0.0.1",
+        "m",
+        "0.0.0.255",
+        "dst-port",
+        "443",
+        "vlan",
+        "5",
+        "action",
+        "2",
+        "loc",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "add-rule",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-rule6",
+      "argv": [
+        "-N",
+        "eth0",
+        "flow-type",
+        "udp6",
+        "src-ip",
+        "fe80::1",
+        "dst-port",
+        "53",
+        "action",
+        "-1",
+        "loc",
+        "6"
+      ],
+      "source": "gnu",
+      "fixture": "add-rule6",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-ether-rule",
+      "argv": [
+        "-N",
+        "eth0",
+        "flow-type",
+        "ether",
+        "src",
+        "1:2:3:4:5:6",
+        "proto",
+        "0x800",
+        "context",
+        "3",
+        "loc",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "add-ether-rule",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-rule",
+      "argv": [
+        "-N",
+        "eth0",
+        "delete",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "delete-rule",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-hash-fields",
+      "argv": [
+        "-N",
+        "eth0",
+        "rx-flow-hash",
+        "tcp4",
+        "sdfn"
+      ],
+      "source": "gnu",
+      "fixture": "set-hash-fields",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "queue",
+      "argv": [
+        "-Q",
+        "eth0",
+        "queue_mask",
+        "0x2",
+        "-c"
+      ],
+      "source": "gnu",
+      "fixture": "queue",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-queue",
+      "argv": [
+        "-Q",
+        "eth0",
+        "queue_mask",
+        "0x2",
+        "-C",
+        "rx-usecs",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "set-queue",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cable-test",
+      "argv": [
+        "--cable-test",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "cable-test",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cable-test-json",
+      "argv": [
+        "--json",
+        "--cable-test",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "cable-test-json",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cable-pulse",
+      "argv": [
+        "--cable-test-tdr",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "cable-pulse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "module-firmware",
+      "argv": [
+        "--flash-module-firmware",
+        "eth0",
+        "file",
+        "a.bin"
+      ],
+      "source": "gnu",
+      "fixture": "module-firmware",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor",
+      "argv": [
+        "--monitor"
+      ],
+      "source": "gnu",
+      "fixture": "monitor",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-one",
+      "argv": [
+        "--monitor",
+        "-s",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "monitor",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sfp",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "sfp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sfp-hex",
+      "argv": [
+        "-m",
+        "eth0",
+        "hex",
+        "on",
+        "offset",
+        "20",
+        "length",
+        "16"
+      ],
+      "source": "gnu",
+      "fixture": "sfp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "qsfp",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "qsfp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "qsfp-json",
+      "argv": [
+        "--json",
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "qsfp-json",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cmis",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "cmis",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cmis-json",
+      "argv": [
+        "--json",
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "cmis-json",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "qsfp-fast",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "qsfp-fast",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cmis-laser",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "cmis-laser",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "registers-e1000e",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "registers-e1000e",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "registers-e1000",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "registers-e1000",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "registers-igb",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "registers-igb",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "registers-tg3",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "registers-tg3",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "registers-hex",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "registers-hex",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older",
+      "argv": [
+        "--disable-netlink",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-features",
+      "argv": [
+        "--disable-netlink",
+        "-k",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-pause",
+      "argv": [
+        "--disable-netlink",
+        "-a",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-rings",
+      "argv": [
+        "--disable-netlink",
+        "-g",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-coalesce",
+      "argv": [
+        "--disable-netlink",
+        "-c",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-channels",
+      "argv": [
+        "--disable-netlink",
+        "-l",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-eee",
+      "argv": [
+        "--disable-netlink",
+        "--show-eee",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-fec",
+      "argv": [
+        "--disable-netlink",
+        "--show-fec",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-stamping",
+      "argv": [
+        "--disable-netlink",
+        "-T",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-flags",
+      "argv": [
+        "--disable-netlink",
+        "--show-priv-flags",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "older",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set",
+      "argv": [
+        "--disable-netlink",
+        "-s",
+        "eth0",
+        "speed",
+        "100",
+        "duplex",
+        "full"
+      ],
+      "source": "gnu",
+      "fixture": "older-set",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-wake",
+      "argv": [
+        "--disable-netlink",
+        "-s",
+        "eth0",
+        "wol",
+        "ug"
+      ],
+      "source": "gnu",
+      "fixture": "older-wake",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-features",
+      "argv": [
+        "--disable-netlink",
+        "-K",
+        "eth0",
+        "tx-checksum-ip-generic",
+        "off"
+      ],
+      "source": "manual",
+      "fixture": "older-set-features",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-pause",
+      "argv": [
+        "--disable-netlink",
+        "-A",
+        "eth0",
+        "rx",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "older-set-pause",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-rings",
+      "argv": [
+        "--disable-netlink",
+        "-G",
+        "eth0",
+        "rx",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "older-set-rings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-coalesce",
+      "argv": [
+        "--disable-netlink",
+        "-C",
+        "eth0",
+        "rx-usecs",
+        "77"
+      ],
+      "source": "gnu",
+      "fixture": "older-set-coalesce",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-channels",
+      "argv": [
+        "--disable-netlink",
+        "-L",
+        "eth0",
+        "rx",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "older-set-channels",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-set-flag",
+      "argv": [
+        "--disable-netlink",
+        "--set-priv-flags",
+        "eth0",
+        "flag-one",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "older-set-flag",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "unknown",
+      "argv": [
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-driver",
+      "argv": [
+        "-i",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-features",
+      "argv": [
+        "-k",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-rings",
+      "argv": [
+        "-g",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-pause",
+      "argv": [
+        "-a",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-statistics",
+      "argv": [
+        "-S",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-module",
+      "argv": [
+        "-m",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-registers",
+      "argv": [
+        "-d",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-stamping",
+      "argv": [
+        "-T",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-rules",
+      "argv": [
+        "-n",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-address",
+      "argv": [
+        "-P",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "absent",
+      "argv": [
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "absent",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "reason",
+      "argv": [
+        "-L",
+        "eth0",
+        "rx",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "reason",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-port",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "--nothing",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "bad-value",
+      "argv": [
+        "-s",
+        "eth0",
+        "speed",
+        "fast"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "bad-word",
+      "argv": [
+        "-A",
+        "eth0",
+        "sideways",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-value",
+      "argv": [
+        "-G",
+        "eth0",
+        "rx"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "many-options",
+      "argv": [
+        "-i"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "long-name",
+      "argv": [
+        "abcdefghijklmnopqrst"
+      ],
+      "source": "gnu",
+      "fixture": "nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-feature-in-part",
+      "argv": [
+        "-K",
+        "eth0",
+        "sg",
+        "off",
+        "gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-feature-in-part",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-no-feature",
+      "argv": [
+        "-K",
+        "eth0",
+        "ufo",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-no-feature",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-one-known",
+      "argv": [
+        "-K",
+        "eth0",
+        "ufo",
+        "on",
+        "gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-one-known",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-refused-another",
+      "argv": [
+        "-K",
+        "eth0",
+        "rx-gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-refused-another",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-unnamed",
+      "argv": [
+        "-K",
+        "eth0",
+        "tso",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-unnamed",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-unnamed-refused",
+      "argv": [
+        "-K",
+        "eth0",
+        "rx-gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-unnamed-refused",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-sub-state",
+      "argv": [
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "link-sub-state",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-sub-state-json",
+      "argv": [
+        "--json",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "link-sub-state",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-count",
+      "argv": [
+        "--disable-netlink",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older-count",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    }
+  ]
+}

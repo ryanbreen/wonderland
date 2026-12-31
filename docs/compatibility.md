@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 529 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 546 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -125,6 +125,7 @@ the one that these cases were run from.
 | [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpg-agent 2.4.7-21+deb13u1+b5, gpgconf 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 775 | `gpg gpg-agent gpg-connect-agent gpgconf gpgv` |
 | [nftables](https://www.netfilter.org/projects/nftables/) | 1.1.3 | same | nftables 1.1.3-1 | 490 | `nft` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 284 | `ip ss` |
+| [ethtool](https://www.kernel.org/pub/software/network/ethtool/) | 6.14.2 | same | ethtool 1:6.14.2-1 | 142 | `ethtool` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
@@ -341,6 +342,7 @@ written by hand.
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 79 | `cve-2008-3916-long-name` |
 | `eqn` | GNU groff 1.23.0 | 0 | `marks delimiters-given over-lines one-line old-names mistake not-ended missing option help version` |
+| `ethtool` | ethtool 6.14.2 | 142 | `eee-json qsfp-fast cmis-laser registers-e1000e registers-igb older older-pause older-rings older-coalesce older-channels older-eee older-fec older-stamping older-set-features link-sub-state link-sub-state-json older-count` |
 | `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
 | `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |

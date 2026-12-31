@@ -359,6 +359,13 @@ ID in `BCAPTURE_LINUX_IMAGE`.
 
     docker build -t breenix-bcapture-getino -f getino.Dockerfile .
 
+A container has no network hardware, so the cases of ethtool ask a stand-in for the
+kernel, `ethtool.c`, a library of our own that answers with the case's fixture.
+`ethtool.Dockerfile` adds it and Debian's ethtool to the Linux image. Capture with
+`--linux` and the new image's ID in `BCAPTURE_LINUX_IMAGE`.
+
+    docker build -t breenix-bcapture-ethtool -f ethtool.Dockerfile .
+
 The cases of bash whose names start with `loadable` need the loadable built-ins of the
 reference. `bash-loadables.Dockerfile` adds them, compiled, to the Linux image. Build that
 one first, then capture with `--linux` and the new image's ID in `BCAPTURE_LINUX_IMAGE`.

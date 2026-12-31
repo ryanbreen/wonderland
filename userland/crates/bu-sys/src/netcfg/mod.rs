@@ -80,6 +80,15 @@ pub fn interface(request: u32, ifreq: &mut [u8; IFREQ]) -> Result<()> {
     backend::ioctl(Family::Inet, request, ifreq)
 }
 
+/// Run one request of netdevice(7)'s SIOCETHTOOL about a network port. The
+/// record begins with the request's number, and the answer takes its place.
+pub fn port(name: &[u8; 16], record: &mut [u8]) -> Result<()> {
+    if record.len() < 4 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    backend::port(name, record)
+}
+
 /// The address family of the socket that takes a request.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Family {
@@ -180,12 +189,13 @@ pub enum Netlink {
 pub fn answers(protocol: Netlink) -> bool {
     match protocol {
         _ if cfg!(target_os = "linux") => true,
-        Netlink::Route | Netlink::SockDiag | Netlink::Netfilter => {
-            static ANSWERS: [std::sync::OnceLock<bool>; 3] =
-                [const { std::sync::OnceLock::new() }; 3];
+        Netlink::Route | Netlink::SockDiag | Netlink::Netfilter | Netlink::Generic => {
+            static ANSWERS: [std::sync::OnceLock<bool>; 4] =
+                [const { std::sync::OnceLock::new() }; 4];
             let known = &ANSWERS[match protocol {
                 Netlink::Route => 0,
                 Netlink::SockDiag => 1,
+                Netlink::Generic => 3,
                 _ => 2,
             }];
             *known.get_or_init(|| backend::answers(protocol as i32))

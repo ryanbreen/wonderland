@@ -1,0 +1,11 @@
+Channel parameters for eth0:
+Pre-set maximums:
+RX:		1
+TX:		2
+Other:		3
+Combined:	4
+Current hardware settings:
+RX:		1
+TX:		1
+Other:		0
+Combined:	3
