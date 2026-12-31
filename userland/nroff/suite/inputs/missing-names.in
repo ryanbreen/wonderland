@@ -1,0 +1,14 @@
+a
+.de
+b
+.nr
+.nr x
+.rn x
+.so
+.char
+.af x
+.di
+.wh
+.ev
+.return
+c

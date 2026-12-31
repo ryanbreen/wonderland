@@ -611,12 +611,15 @@ impl<'a> Troff<'a> {
     }
 
     fn say_as(&mut self, who: &str, message: &str) {
-        let place = match self.file_name() {
-            file if file.is_empty() => String::new(),
+        let _ = writeln!(self.err, "{who}:{}{message}", self.whereabouts());
+    }
+
+    /// The current place in the input, as a message shows it.
+    fn whereabouts(&self) -> String {
+        match self.file_name() {
+            file if file.is_empty() => " ".into(),
             file => format!("{file}:{}: ", self.line),
-        };
-        let place = if place.is_empty() { " " } else { &place };
-        let _ = writeln!(self.err, "{who}:{place}{message}");
+        }
     }
 
     fn file_name(&self) -> String {
