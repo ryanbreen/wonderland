@@ -12,6 +12,7 @@ mod forward;
 mod helper;
 mod keywords;
 mod login;
+mod mux;
 mod options;
 mod place;
 mod reach;
@@ -25,7 +26,11 @@ mod trust;
 mod veil;
 mod x11;
 
-use bu_ssh::{ask, log, Error, Greeted, Offer};
+use bu_ssh::{
+    ask, log,
+    tunnel::{Layer, Tunnel},
+    Error, Greeted, Offer,
+};
 use client::Client;
 use options::{Exit, Plan, Request};
 use reach::{Peer, Reached};
@@ -83,10 +88,21 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     if let Some(order) = &plan.order {
         return share::order(plan, order);
     }
-    match share::join(plan)? {
+    let joined = share::join(plan)?;
+    if !matches!(joined, Joined::Alone) && Layer::named(settings.word("tunnel")).is_some() {
+        log::info(
+            "A session on a shared connection makes no tunnel: only the master can have one.",
+        );
+    }
+    match joined {
         Joined::Alone => {}
         Joined::Road(pipe) => {
             if let Some(status) = Client::shared(plan, pipe) {
+                return Ok(status);
+            }
+        }
+        Joined::Other(master) => {
+            if let Some(status) = master.session(plan) {
                 return Ok(status);
             }
         }
@@ -127,11 +143,11 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     let trusted = trust::check(plan, &mut book, &from, unproven.key())?;
     let line = login::enter(plan, unproven.accept(), &from, trusted.sure)?;
     reach::mark(plan, line.stream(), from.address);
+    let tunnel = tunnel(plan, trusted.sure)?;
     if settings.yes("permitlocalcommand") {
         if let Some(command) = settings.some("localcommand") {
             let mut all = config::tokens(settings, &plan.facts);
-            // There is no tunnel device.
-            all.set(b'T', "NONE");
+            all.set(b'T', tunnel.as_ref().map_or("NONE", |tunnel| &tunnel.name));
             let command = all.expand(command, false).map_err(|why| {
                 log::error(&format!("LocalCommand: {why}"));
                 Exit(255)
@@ -142,8 +158,32 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
             }
         }
     }
-    let status = Client::new(plan, book, trusted, &mut from, Road::Own(line)).run();
-    status.ok_or(Exit(255))
+    let mut client = Client::new(plan, book, trusted, &mut from, Road::Own(line));
+    client.tunnel = tunnel;
+    client.run().ok_or(Exit(255))
+}
+/// The device for a tunnel, if the settings want one and the host is the right one.
+fn tunnel(plan: &Plan, sure: bool) -> Result<Option<Tunnel>, Exit> {
+    let settings = &plan.settings;
+    let Some(layer) = Layer::named(settings.word("tunnel")).filter(|_| sure) else {
+        return Ok(None);
+    };
+    let (own, _) = keywords::devices(settings.word("tunneldevice"));
+    match Tunnel::open(layer, own) {
+        Ok(tunnel) => {
+            log::debug(&format!("Tunnel at the interface {}", tunnel.name));
+            Ok(Some(tunnel))
+        }
+        Err(error) => {
+            let why = bu_diag::file_error(&error);
+            log::error(&format!("Tunnel device open failed: {why}"));
+            log::error("Could not request tunnel forwarding.");
+            match settings.yes("exitonforwardfailure") {
+                true => Err(Exit(255)),
+                false => Ok(None),
+            }
+        }
+    }
 }
 /// Why there is not even the greeting of a server.
 fn foreign(from: &Peer, error: &Error) -> Exit {

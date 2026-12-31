@@ -18,7 +18,8 @@ pub fn record(public: &[u8], hash: u8) -> Option<(u8, Vec<u8>)> {
     let number = match kind(&public)? {
         Kind::Rsa => 1,
         Kind::Ed25519 => 4,
-        _ => 3,
+        Kind::P256 | Kind::P384 | Kind::P521 => 3,
+        Kind::SkEd25519 | Kind::SkP256 => return None,
     };
     let sum = bu_cipher::hash(if hash == 1 { 160 } else { 256 }, &public);
     Some((number, sum))

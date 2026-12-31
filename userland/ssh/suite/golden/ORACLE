@@ -19,3 +19,6 @@ two-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 proxy-ended	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh -F none -o ProxyCommand /bin/sh -c : web true	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stderr and status match the golden
 no-master	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh -F none -S absent -O check web	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stderr and status match the golden
 names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh	openssh-client 1:10.0p1-7+deb13u4
+settings-tunnel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh	openssh-client 1:10.0p1-7+deb13u4
+settings-frames	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh	openssh-client 1:10.0p1-7+deb13u4
+bad-tunnel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh -w 1:x web	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stderr and status match the golden

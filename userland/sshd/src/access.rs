@@ -392,7 +392,7 @@ impl Judge<'_> {
         let command = self.named("authorizedprincipalscommand");
         if file.is_none() && command.is_none() {
             return Some(match certificate.names(self.owner.name.as_bytes()) {
-                true => self.now(Grant::default()),
+                true => self.now(Grant::of_certificate()),
                 false => Err("the certificate is not for this user".into()),
             });
         }

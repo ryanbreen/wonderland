@@ -1,5 +1,6 @@
 //! The agent that keeps the keys of a user (RFC 9987).
 use super::{
+    bound::{Route, BIND, LIMIT},
     wire::{Fields, Put},
     Error, Key, Result,
 };
@@ -19,6 +20,7 @@ pub mod message {
     pub const LOCK: u8 = 22;
     pub const UNLOCK: u8 = 23;
     pub const ADD_ID_CONSTRAINED: u8 = 25;
+    pub const EXTENSION: u8 = 27;
 }
 use message::*;
 /// The flags that choose the hash of RSA (section 3.6.1).
@@ -27,16 +29,23 @@ pub const SHA_512: u32 = 4;
 const WRONG: Error = Error::Wrong("something that no agent sends");
 
 /// What limits the use of a key in an agent (section 3.2.7).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Limits {
     /// The seconds until the agent forgets it.
     pub life: Option<u32>,
     /// The user has to allow each signature.
     pub confirm: bool,
+    /// The hosts that it is for. Without one, it is for all.
+    pub routes: Vec<Route>,
+    /// How to reach the security key that has it.
+    pub provider: Option<Vec<u8>>,
 }
+/// The name of the limit that says that.
+const PROVIDER: &[u8] = b"sk-provider@openssh.com";
 impl Limits {
     const LIFETIME: u8 = 1;
     const CONFIRM: u8 = 2;
+    const EXTENSION: u8 = 255;
 
     /// The limits at the end of a request. One that is unknown here is an error, because the key
     /// would be of more use than its owner wants.
@@ -46,17 +55,36 @@ impl Limits {
             match fields.byte()? {
                 Self::LIFETIME => limits.life = Some(fields.number()?),
                 Self::CONFIRM => limits.confirm = true,
+                Self::EXTENSION => match fields.string()? {
+                    LIMIT if limits.routes.is_empty() => {
+                        limits.routes = Route::read(fields.string()?)?;
+                    }
+                    PROVIDER if limits.provider.is_none() => {
+                        limits.provider = Some(fields.string()?.to_vec());
+                    }
+                    _ => return Err(Error::Wrong("a limit that is not known here")),
+                },
                 _ => return Err(Error::Wrong("a limit that is not known here")),
             }
         }
         Ok(limits)
     }
-    fn put(self, out: &mut Vec<u8>) {
+    fn put(&self, out: &mut Vec<u8>) {
         if let Some(life) = self.life {
             out.push(Self::LIFETIME);
             out.number(life);
         }
         out.extend(self.confirm.then_some(Self::CONFIRM));
+        if let Some(provider) = &self.provider {
+            out.push(Self::EXTENSION);
+            out.string(PROVIDER);
+            out.string(provider);
+        }
+        if !self.routes.is_empty() {
+            out.push(Self::EXTENSION);
+            out.string(LIMIT);
+            out.string(&Route::write(&self.routes));
+        }
     }
 }
 
@@ -123,19 +151,38 @@ impl<S: Read + Write> Agent<S> {
         key: &Key,
         certificate: Option<&[u8]>,
         comment: &[u8],
-        limits: Limits,
+        limits: &Limits,
     ) -> Result<bool> {
         let none = || io::Error::other("the key has no primes");
         let mut fields = key.fields(certificate).ok_or_else(none)?;
-        let mut message = Vec::with_capacity(fields.len() + comment.len() + 16);
-        message.push(match limits == Limits::default() {
+        let mut own = Vec::new();
+        limits.put(&mut own);
+        let mut message = Vec::with_capacity(fields.len() + comment.len() + own.len() + 8);
+        message.push(match own.is_empty() {
             true => ADD_IDENTITY,
             false => ADD_ID_CONSTRAINED,
         });
         message.extend(&fields);
         bu_sys::wipe(&mut fields);
         message.string(comment);
-        limits.put(&mut message);
+        message.extend(own);
+        self.tell(message)
+    }
+    /// Tell the agent which server this connection leads to, so that it can use keys that are for
+    /// some hosts alone. `signature` is the one of the server for the session.
+    pub fn bind(
+        &mut self,
+        host: &[u8],
+        session: &[u8],
+        signature: &[u8],
+        forwards: bool,
+    ) -> Result<bool> {
+        let mut message = vec![EXTENSION];
+        message.string(BIND);
+        message.string(host);
+        message.string(session);
+        message.string(signature);
+        message.push(u8::from(forwards));
         self.tell(message)
     }
     /// Let the agent forget a key.

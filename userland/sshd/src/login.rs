@@ -17,6 +17,7 @@ use bu_login::{
     su,
 };
 use bu_ssh::{
+    bound::METHOD,
     certificate::{plain, Certificate},
     config::shown,
     log::debug,
@@ -342,7 +343,11 @@ impl<'a> Gate<'a> {
             let Some((_, asker, steps)) = &mut begun else {
                 return Err(wrong("nothing"));
             };
-            let method = Method::named(name);
+            let method = match name == METHOD.as_bytes() {
+                // The same, but the client signs the key of this server too.
+                true => Some(Method::Key),
+                false => Method::named(name),
+            };
             debug(&format!(
                 "userauth-request for user {} service ssh-connection method {}",
                 shown(user),
@@ -356,7 +361,10 @@ impl<'a> Gate<'a> {
                     Ok(Answer::Bad(String::new()))
                 }
                 Some(Method::Nothing) => Ok(self.nothing(asker)),
-                Some(Method::Key) => self.key(line.session(), asker, &request, fields),
+                Some(Method::Key) => {
+                    let host = (name == METHOD.as_bytes()).then(|| line.host());
+                    self.key(line.session(), host, asker, &request, fields)
+                }
                 Some(Method::Password) => self.password(asker, fields),
                 Some(Method::Interactive) => self.interactive(line, asker),
                 None => Ok(Answer::Bad(format!("refused method '{}'", shown(name)))),
@@ -565,16 +573,23 @@ impl<'a> Gate<'a> {
         }
     }
 
-    /// A key (section 7), which comes with a signature or to find out whether one would help.
+    /// A key (section 7), which comes with a signature or to find out whether one would help. The
+    /// client can name the key of the server, which has to be `host` then.
     fn key(
         &mut self,
         session: &[u8],
+        host: Option<&[u8]>,
         asker: &Asker,
         request: &[u8],
         mut fields: Fields,
     ) -> Result<Answer, Error> {
         let signed = fields.flag()?;
         let (algorithm, key) = (fields.string()?, fields.string()?);
+        if let Some(host) = host {
+            if fields.string()? != host {
+                return Ok(Answer::Bad("a login that is for another server".into()));
+            }
+        }
         let (status, grant) = match self.decide(asker, algorithm, key) {
             Ok(found) => found,
             Err(why) => return Ok(Answer::Bad(why)),
@@ -591,8 +606,12 @@ impl<'a> Gate<'a> {
         // The key signs under its own name, also when a certificate comes with it.
         let certificate = Certificate::read(key).ok();
         let own = certificate.as_ref().map_or(key, |c| &c.key);
-        if !serve::signed(own, plain(algorithm), &told, signature) {
+        let Ok(proof) = serve::signed(own, plain(algorithm), &told, signature) else {
             return Ok(Answer::Bad("a wrong signature".into()));
+        };
+        let wanted = self.config.values("pubkeyauthoptions", Some(&asker.to));
+        if let Some(why) = grant.unproven(proof, wanted.map_or(&[], Vec::as_slice)) {
+            return Ok(Answer::Bad(why));
         }
         self.used.push(own.to_vec());
         self.shown = key.to_vec();

@@ -19,13 +19,20 @@ pub struct Terminal {
     old: Option<Termios>,
     /// Whether every key goes to the far side now.
     raw: bool,
+    /// Another process sets its modes.
+    alone: bool,
 }
 impl Terminal {
     pub fn new() -> Self {
         Self {
             old: bu_sys::terminal_attributes(fd()).ok(),
             raw: false,
+            alone: false,
         }
+    }
+    /// Leave its modes to another process from now on.
+    pub fn let_be(&mut self) {
+        (self.raw, self.alone) = (false, true);
     }
     pub fn is_raw(&self) -> bool {
         self.raw
@@ -50,7 +57,9 @@ impl Terminal {
     }
     /// Let each key through, and all that comes to the screen.
     pub fn enter(&mut self) {
-        let Some(old) = &self.old else { return };
+        let Some(old) = self.old.as_ref().filter(|_| !self.alone) else {
+            return;
+        };
         let new = through(old);
         self.raw = bu_sys::set_terminal_attributes(fd(), TCSADRAIN, &new).is_ok();
     }

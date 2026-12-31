@@ -12,6 +12,8 @@ pub enum Task {
     Version,
     /// Make a key.
     Make,
+    /// Save the keys that a security key keeps.
+    Download,
     /// Make the keys of a host that are missing.
     Hosts,
     Find(String),
@@ -30,6 +32,10 @@ pub enum Task {
     Certify,
     /// Print what is in certificates.
     Show,
+    /// Make a list of revoked keys, or add to one.
+    Revoke,
+    /// Tell whether keys are on one.
+    Ask,
     /// Make or check the signature of a file.
     Signature(sign::Task),
 }
@@ -59,9 +65,12 @@ pub struct Options {
     /// What -O says: the one hash of a record, what a certificate allows, or how to sign.
     pub extras: Vec<Vec<u8>>,
     pub wish: Wish,
-    /// The file of revoked keys.
+    /// The file of revoked keys, and whether a list of them gets more.
     pub revoked: Option<PathBuf>,
+    pub adds: bool,
     pub generic: bool,
+    /// Where security keys are.
+    pub provider: Option<Vec<u8>>,
     pub quiet: bool,
     pub loud: bool,
     /// -l and -H beside another task.
@@ -90,6 +99,9 @@ usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]
                   [-z serial_number] file ...
        ssh-keygen -L [-f input_keyfile]
        ssh-keygen -A [-a rounds] [-f prefix_path]
+       ssh-keygen -k -f krl_file [-u] [-C comment] [-s ca_public]
+                  [-z version_number] file ...
+       ssh-keygen -Q [-l] -f krl_file [file ...]
        ssh-keygen -Y find-principals -s signature_file -f allowed_signers_file
                   [-O option]
        ssh-keygen -Y match-principals -I signer_identity -f allowed_signers_file
@@ -107,10 +119,9 @@ fn usage() -> Exit {
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
 /// Options of the original that are missing here, and what they are for.
-const MISSING: [(&[u8], &str); 3] = [
-    (b"DKw", "keys in hardware"),
+const MISSING: [(&[u8], &str); 2] = [
+    (b"D", "keys in smart cards"),
     (b"M", "primes for a key exchange"),
-    (b"Qku", "lists of revoked keys"),
 ];
 
 /// The kind of a new key by its name, and by its bits where they choose it.
@@ -121,11 +132,8 @@ fn kind(name: &[u8]) -> Result<Kind> {
         b"ed25519" => Kind::Ed25519,
         b"ecdsa" => Kind::P256,
         b"rsa" | b"rsa-sha2-256" | b"rsa-sha2-512" => Kind::Rsa,
-        name if name.windows(3).any(|part| part == b"-sk" || part == b"sk-") => {
-            return Err(fatal(&format!(
-                "keys in hardware are not supported: {text}"
-            )));
-        }
+        b"ed25519-sk" => Kind::SkEd25519,
+        b"ecdsa-sk" => Kind::SkP256,
         name => match Kind::named(name) {
             Some(kind) => kind,
             None => return Err(fatal(&format!("unknown key type {text}"))),
@@ -174,7 +182,9 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         extras: Vec::new(),
         wish: Wish::default(),
         revoked: None,
+        adds: false,
         generic: false,
+        provider: None,
         quiet: false,
         loud: false,
         prints: false,
@@ -284,6 +294,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
             }
             b't' => options.kind = Some((kind(one.value)?, text())),
             b'v' => level += 1,
+            b'w' => options.provider = Some(own),
             b'Y' => signature = Some(one.value),
             b'Z' => {
                 // A file without a cipher would hold the key as it is.
@@ -306,10 +317,11 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         _ => log::Level::Debug3,
     });
     options.loud = level > 0;
-    if tasks[usize::from(b's')] || signature.is_some() {
+    let lists = b"kQ".iter().any(|own| tasks[usize::from(*own)]);
+    if tasks[usize::from(b's')] || lists || signature.is_some() {
         let files = words[rest..].iter();
         options.wish.files = files.map(|name| bu_sys::os_str(name).into()).collect();
-        if options.wish.files.is_empty() && signature.is_none() {
+        if options.wish.files.is_empty() && signature.is_none() && !lists {
             log::error("Too few arguments.");
             return Err(usage());
         }
@@ -337,7 +349,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     options.prints = has(b'l');
     options.hashes = has(b'H');
     let host = host.unwrap_or_default();
+    options.adds = has(b'u');
     options.task = match () {
+        () if has(b'k') => Task::Revoke,
+        () if has(b'Q') => Task::Ask,
         () if has(b's') => Task::Certify,
         () if has(b'L') => Task::Show,
         () if has(b'F') => Task::Find(host),
@@ -352,11 +367,24 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         () if has(b'c') => Task::Comment,
         () if has(b'r') => Task::Records(host),
         () if has(b'A') => Task::Hosts,
+        () if has(b'K') => Task::Download,
         () => Task::Make,
     };
-    let extras = matches!(options.task, Task::Records(_) | Task::Certify);
+    let hard = options
+        .kind
+        .as_ref()
+        .is_some_and(|(kind, _)| kind.is_hard());
+    let extras = match options.task {
+        Task::Records(_) | Task::Certify => true,
+        Task::Make => hard,
+        _ => false,
+    };
     if !extras && !options.extras.is_empty() {
-        return Err(fatal("-O is not supported without -r, -s, or -Y"));
+        let text = "-O is not supported without -r, -s, -Y, or a key of a security key";
+        return Err(fatal(text));
+    }
+    if options.adds && !has(b'k') {
+        return Err(fatal("-u is not supported without -k"));
     }
     if options.wish.kept && !has(b's') {
         return Err(fatal("-U is not supported without -s or -Y sign"));

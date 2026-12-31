@@ -2,6 +2,7 @@
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
     certificate::{self, Certificate, MARK},
+    hard::Hard,
     host::{kind, rsa_bits, rsa_hash, Kind},
     sealed,
     wire::{Fields, Put},
@@ -17,10 +18,15 @@ use std::io;
 
 /// A private key, and the public one of it in the form of SSH.
 pub struct Key {
-    private: Private,
+    half: Half,
     kind: Kind,
     public: Vec<u8>,
     comment: Option<Vec<u8>>,
+}
+enum Half {
+    Own(Private),
+    /// A security key has it.
+    Hard(Hard),
 }
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,11 +120,20 @@ impl Key {
             }
         };
         Some(Self {
-            private,
+            half: Half::Own(private),
             kind,
             public,
             comment: None,
         })
+    }
+    /// One of a security key, whose public half has the form of SSH.
+    pub(crate) fn hardware(kind: Kind, public: Vec<u8>, hard: Hard) -> Self {
+        Self {
+            half: Half::Hard(hard),
+            kind,
+            public,
+            comment: None,
+        }
     }
     /// The key in the private part of a file of OpenSSH, once nothing hides that part. The public
     /// half stands elsewhere in the file.
@@ -158,6 +173,11 @@ impl Key {
         };
         let within = shown.map(Certificate::read).transpose()?;
         let within = within.map(|own| own.key);
+        if kind.is_hard() {
+            let key = hard(fields, kind, within)?;
+            let shown = shown.map_or_else(|| key.public.clone(), <[u8]>::to_vec);
+            return Ok(Some((key, shown)));
+        }
         let Some((private, half)) = secret(fields, kind, within.as_deref())? else {
             return Ok(None);
         };
@@ -183,7 +203,22 @@ impl Key {
             }
             None => out.string(Fields(&self.public).string().ok()?),
         }
-        match &self.private {
+        let private = match &self.half {
+            Half::Own(private) => private,
+            Half::Hard(own) => {
+                let mut public = Fields(&self.public);
+                public.string().ok()?;
+                // The certificate has the point of a curve, but the rest stands here again.
+                if certificate.is_some() && self.kind == Kind::SkP256 {
+                    public.string().ok()?;
+                    public.string().ok()?;
+                }
+                out.extend(public.0);
+                own.write(&mut out);
+                return Some(out);
+            }
+        };
+        match private {
             Private::Edwards(name, seed) => {
                 let public = name.public(seed);
                 out.string(&public);
@@ -222,8 +257,24 @@ impl Key {
     pub fn comment(&self) -> Option<&[u8]> {
         self.comment.as_deref()
     }
-    pub fn private(&self) -> &Private {
-        &self.private
+    /// None is for a key that a security key has.
+    pub fn private(&self) -> Option<&Private> {
+        match &self.half {
+            Half::Own(private) => Some(private),
+            Half::Hard(_) => None,
+        }
+    }
+    pub fn hard(&self) -> Option<&Hard> {
+        match &self.half {
+            Half::Own(_) => None,
+            Half::Hard(own) => Some(own),
+        }
+    }
+    /// The same key again, if a security key has the secret.
+    pub fn twin(&self) -> Option<Self> {
+        let mut twin = Self::hardware(self.kind, self.public.clone(), self.hard()?.clone());
+        twin.comment = self.comment.clone();
+        Some(twin)
     }
     /// The public key, in the form of SSH.
     pub fn public(&self) -> &[u8] {
@@ -233,10 +284,12 @@ impl Key {
         self.kind
     }
     /// The signature of a message with one of the algorithms of the kind, in the
-    /// form of SSH.
+    /// form of SSH. What a security key has is `hard::sign` for.
     pub fn sign(&self, algorithm: &str, message: &[u8]) -> Result<Vec<u8>> {
+        let none = || io::Error::other("a security key has the key");
+        let private = self.private().ok_or_else(none)?;
         let own = match self.kind.curve() {
-            Some((_, bits)) => self.private.pair(bits, message).map(|(r, s)| {
+            Some((_, bits)) => private.pair(bits, message).map(|(r, s)| {
                 let mut own = Vec::new();
                 own.integer(&r);
                 own.integer(&s);
@@ -244,7 +297,7 @@ impl Key {
             }),
             None => {
                 let bits = rsa_hash(algorithm.as_bytes());
-                self.private.sign(Algorithm::Pkcs1(bits), message)?
+                private.sign(Algorithm::Pkcs1(bits), message)?
             }
         };
         let own = own.ok_or_else(|| io::Error::other("the key cannot sign"))?;
@@ -253,6 +306,27 @@ impl Key {
         out.string(&own);
         Ok(out)
     }
+}
+/// A key of a security key after its name. `within` is the public key of a certificate.
+fn hard(fields: &mut Fields, kind: Kind, within: Option<Vec<u8>>) -> Result<Key> {
+    let mut public = Vec::new();
+    public.string(kind.algorithms().as_bytes());
+    if kind == Kind::SkEd25519 {
+        public.string(fields.string()?);
+    } else if let Some(own) = &within {
+        let mut own = Fields(own);
+        own.string()?;
+        public.string(own.string()?);
+        public.string(own.string()?);
+    } else {
+        public.string(fields.string()?);
+        public.string(fields.string()?);
+    }
+    public.string(fields.string()?);
+    if !is_whole(&public) || within.is_some_and(|own| own != public) {
+        return Err(super::Error::Wrong("another public key"));
+    }
+    Ok(Key::hardware(kind, public, Hard::read(fields)?))
 }
 /// A private key after its name, and its copy of the public half, or None for a key that is of no
 /// use. `within` is the public key of a certificate, which has what is left out here then.
@@ -435,13 +509,6 @@ pub fn bits(key: &[u8]) -> usize {
 /// What the messages of ssh(1) and sshd(8) call a kind of key.
 pub fn title(key: &[u8]) -> &'static str {
     let name = Fields(key).string().unwrap_or_default();
-    // An agent of others can have keys that are in hardware.
-    if name.starts_with(b"sk-") {
-        return match name.starts_with(b"sk-ssh-ed25519") {
-            true => "ED25519-SK",
-            false => "ECDSA-SK",
-        };
-    }
     match (
         Kind::named(certificate::plain(name)),
         name.ends_with(MARK.as_bytes()),
@@ -450,6 +517,10 @@ pub fn title(key: &[u8]) -> &'static str {
         (Some(Kind::Ed25519), true) => "ED25519-CERT",
         (Some(Kind::Rsa), false) => "RSA",
         (Some(Kind::Rsa), true) => "RSA-CERT",
+        (Some(Kind::SkEd25519), false) => "ED25519-SK",
+        (Some(Kind::SkEd25519), true) => "ED25519-SK-CERT",
+        (Some(Kind::SkP256), false) => "ECDSA-SK",
+        (Some(Kind::SkP256), true) => "ECDSA-SK-CERT",
         (_, false) => "ECDSA",
         (_, true) => "ECDSA-CERT",
     }
@@ -484,7 +555,7 @@ pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
 /// A key in two forms would be two keys for a list that takes one away, so a zero that has no
 /// place in front of a number of RSA (RFC 4251 section 5) makes it none. One of a kind that is not
 /// known here passes.
-pub(crate) fn is_whole(key: &[u8]) -> bool {
+pub fn is_whole(key: &[u8]) -> bool {
     let fits = |kind: Kind| -> Result<bool> {
         let mut fields = Fields(key);
         let name = fields.string()?;
@@ -495,6 +566,16 @@ pub(crate) fn is_whole(key: &[u8]) -> bool {
                 sizes && name.ends_with(own) && point[0] == 4
             }
             None if kind == Kind::Ed25519 => fields.string()?.len() == 32,
+            None if kind == Kind::SkEd25519 => {
+                let own = fields.string()?;
+                fields.string()?;
+                own.len() == 32
+            }
+            None if kind == Kind::SkP256 => {
+                let (own, point) = (fields.string()?, fields.string()?);
+                fields.string()?;
+                own == b"nistp256" && matches!(point, [4, rest @ ..] if rest.len() == 64)
+            }
             None => {
                 let mut number = || -> Result<bool> {
                     let digits = fields.string()?;

@@ -228,7 +228,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   Refuse RSA keys with fewer bits. It is 1024 otherwise.
 
 - **`RevokedHostKeys`**\
-  A file with keys that count no longer: public keys, one in a line, or a list that ssh-keygen `-k` of OpenSSH makes. When it cannot be read, no host is trusted.
+  A file with keys that count no longer: public keys, one in a line, or a key revocation list as [ssh-keygen(1)](ssh-keygen.md) `-k` makes it. When it cannot be read, a line is not a key, or a list is damaged, no host is trusted. An empty text file revokes nothing.
 
 - **`UpdateHostKeys`**\
   Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes, no, or ask. ask is for a shell on a terminal, and does nothing with a command or BatchMode. It is yes, and no when UserKnownHostsFile names files.
@@ -274,7 +274,10 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   What to try, in this order: publickey, keyboard-interactive, and password.
 
 - **`PubkeyAuthentication`**, **`KbdInteractiveAuthentication`**, **`PasswordAuthentication`**\
-  yes, or no. PubkeyAuthentication can also be unbound, which is the same as yes here. host-bound is an error: see [Limits](#limits).
+  yes, or no. With yes, a login with a key also names the key of the host in what it signs, when the server knows such logins. An agent needs that for keys that [ssh-add(1)](ssh-add.md) limits to some hosts. PubkeyAuthentication can also be host-bound, which is the same as yes, and unbound, which leaves the host out.
+
+- **`SecurityKeyProvider`**\
+  Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as `/dev/hidraw3`, or the socket of a program that acts as one. `$NAME` takes it from the environment. Without this line, `SSH_SK_PROVIDER` does so.
 
 - **`KbdInteractiveDevices`**\
   What to name to the server as the way in which it should ask.
@@ -356,7 +359,13 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   Where RemoteForward with SOCKS may connect to, as HOST:PORT: any, none, or places. \* stands for any port.
 
 - **`ExitOnForwardFailure`**\
-  yes: end the connection when ssh or the server cannot listen for a forwarding.
+  yes: end the connection when ssh or the server cannot listen for a forwarding, or has no device for a tunnel.
+
+- **`Tunnel`**\
+  yes or point-to-point: carry packets between a network device here and one on the server. ethernet: carry Ethernet frames. It is no otherwise. See Tunnels in [ssh(1)](ssh.md).
+
+- **`TunnelDevice`**\
+  The numbers of the two devices, as LOCAL\[:REMOTE]. any is for the next free one, and usual for both.
 
 - **`ClearAllForwardings`**\
   yes: forward nothing, whatever other lines and options say.
@@ -383,7 +392,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   Where xauth(1) is (usually `/usr/bin/xauth`). On macOS, /opt/X11/bin/xauth stands for the usual one when it is there.
 
 - **`ChannelTimeout`**\
-  Close what is idle for some time, as `KIND=TIME`. A KIND is session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, x11-connection, or a pattern. global is for all of them together. session alone fits none of these, as in the original, and session:\* fits each session.
+  Close what is idle for some time, as `KIND=TIME`. A KIND is session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, x11-connection, tun-connection, or a pattern. global is for all of them together. session alone fits none of these, as in the original, and session:\* fits each session.
 
 ## Algorithms
 
@@ -395,7 +404,7 @@ The usual lists:
 - Ciphers: `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr
 - MACs: `umac-64-etm@openssh.com`, `umac-128-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512-etm@openssh.com`, `hmac-sha1-etm@openssh.com`, `umac-64@openssh.com`, `umac-128@openssh.com`, hmac-sha2-256, hmac-sha2-512, and hmac-sha1
 - KexAlgorithms: mlkem768x25519-sha256 and sntrup761x25519-sha512, which also hold against quantum computers, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, ecdh-sha2-nistp521, diffie-hellman-group-exchange-sha256, diffie-hellman-group16-sha512, diffie-hellman-group18-sha512, and diffie-hellman-group14-sha256
-- Keys: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and certificates of each
+- Keys: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, rsa-sha2-512, and rsa-sha2-256, and certificates of each
 
 Old servers and devices can need one of these. Each is weak, so name it only in the block of the host that has nothing better:
 
@@ -441,10 +450,9 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, and Tunnel
-- PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
+- GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, and ProxyUseFdpass
 
-These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, and TunnelDevice. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start with GSSAPI, and HostbasedAcceptedAlgorithms. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
 
 Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
 

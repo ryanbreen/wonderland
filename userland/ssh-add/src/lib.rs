@@ -5,13 +5,17 @@
 use bu_ssh::{
     agent::Limits,
     ask::{self, Secret},
+    bound::Route,
     certificate::Certificate,
     config,
     door::is_own,
     file::{self, beside, Stuck},
+    hard::{self, Person, Place},
     is_signed,
     key::{self, title, Print},
-    kind, letters, log,
+    kind,
+    known::Line,
+    letters, log,
     own::Who,
     wire::Fields,
     Agent, Error, Key, Kind,
@@ -32,11 +36,22 @@ struct Exit(u8);
 type Result<T> = std::result::Result<T, Exit>;
 
 const USAGE: &str = "\
-usage: ssh-add [-CcDdkLlqvXx] [-E fingerprint_hash] [-t life] [file ...]
+usage: ssh-add [-CcDdKkLlqvXx] [-E fingerprint_hash] [-H hostkey_file]
+               [-h destination_constraint] [-S provider] [-t life] [file ...]
        ssh-add -T pubkey ...
 ";
 /// The files that are taken when the user names none, in ~/.ssh.
-const USUAL: [&str; 3] = ["id_rsa", "id_ecdsa", "id_ed25519"];
+const USUAL: [&str; 5] = [
+    "id_rsa",
+    "id_ecdsa",
+    "id_ecdsa_sk",
+    "id_ed25519",
+    "id_ed25519_sk",
+];
+/// The files of known hosts for all users.
+const ALL: [&str; 2] = ["/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"];
+/// The security keys that are plugged in, as a provider.
+const INTERNAL: &[u8] = b"internal";
 
 fn usage() -> Exit {
     log::raw(USAGE.as_bytes());
@@ -76,6 +91,8 @@ enum Task {
     Remove,
     Clear,
     Test,
+    /// Take the keys that a security key keeps.
+    Fetch,
     /// -l, -L, -x, or -X.
     Other(u8),
 }
@@ -87,6 +104,48 @@ struct Options {
     /// Which of a key and its certificate are meant.
     keys: bool,
     certificates: bool,
+    /// How to reach the security key.
+    provider: Vec<u8>,
+    /// What -h says, and the files of known hosts that have the keys for it.
+    routes: Vec<String>,
+    known: Vec<PathBuf>,
+}
+impl Options {
+    /// The limits of a key. Only one of a security key has a provider.
+    fn limits(&self, key: &Key) -> Limits {
+        Limits {
+            provider: key.hard().map(|_| self.provider.clone()),
+            ..self.limits.clone()
+        }
+    }
+    /// Look the hosts of -h up.
+    fn look_up(&mut self) -> Result<()> {
+        if self.routes.is_empty() {
+            return Ok(());
+        }
+        let files = match self.known.is_empty() {
+            false => self.known.clone(),
+            true => {
+                let folder = Who::new().folder();
+                let own = ["known_hosts", "known_hosts2"].map(|name| folder.join(name));
+                own.into_iter().chain(ALL.map(PathBuf::from)).collect()
+            }
+        };
+        let mut lines = Vec::new();
+        for file in files {
+            match fs::read(&file) {
+                Ok(text) => lines.extend(text.split(|b| *b == b'\n').filter_map(Line::read)),
+                Err(error) => {
+                    log::debug(&format!("known hosts {}: {}", file.display(), why(&error)));
+                }
+            }
+        }
+        for text in &self.routes {
+            let route = Route::named(text, &lines).map_err(|why| fatal(&why))?;
+            self.limits.routes.push(route);
+        }
+        Ok(())
+    }
 }
 fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
     let (given, rest) = letters::read(words, b"CDKLTXcdklqvx", b"EHSehst").ok_or_else(usage)?;
@@ -97,10 +156,15 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
         quiet: false,
         keys: true,
         certificates: true,
+        provider: env::var_os("SSH_SK_PROVIDER")
+            .filter(|own| !own.is_empty())
+            .map_or_else(|| INTERNAL.to_vec(), OsString::into_vec),
+        routes: Vec::new(),
+        known: Vec::new(),
     };
     let mut level = 0;
     let mut other = None;
-    let mut tasks = [false; 3];
+    let mut tasks = [false; 4];
     for one in &given {
         let text = config::shown(one.value);
         let letter = char::from(one.letter);
@@ -114,6 +178,12 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
             b'd' => tasks[0] = true,
             b'D' => tasks[1] = true,
             b'T' => tasks[2] = true,
+            b'K' => tasks[3] = true,
+            b'S' => options.provider = one.value.to_vec(),
+            b'h' => options
+                .routes
+                .push(String::from_utf8_lossy(one.value).into_owned()),
+            b'H' => options.known.push(bu_sys::os_str(one.value).into()),
             b'E' => {
                 options.print = Print::named(one.value)
                     .ok_or_else(|| fatal(&format!("Invalid hash algorithm \"{text}\"")))?;
@@ -130,12 +200,8 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
             b'k' => (options.keys, options.certificates) = (true, false),
             b'q' => options.quiet = true,
             b'v' => level += 1,
-            b'h' | b'H' => {
-                let what = "limits of where a key can be used";
-                return Err(fatal(&format!("-{letter} is not supported: {what}")));
-            }
             _ => {
-                let text = format!("-{letter} is not supported: keys in hardware");
+                let text = format!("-{letter} is not supported: keys in smart cards");
                 return Err(fatal(&text));
             }
         }
@@ -146,13 +212,21 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
         2 => log::Level::Debug2,
         _ => log::Level::Debug3,
     });
+    if options.provider != INTERNAL {
+        // The agent can be in another folder.
+        let own = Path::new(bu_sys::os_str(&options.provider)).to_path_buf();
+        if let Ok(whole) = own.canonicalize() {
+            options.provider = whole.into_os_string().into_vec();
+        }
+    }
     options.task = match (other, tasks) {
-        (Some(_), [true, ..] | [_, true, _]) => {
+        (Some(_), [true, ..] | [_, true, ..]) => {
             return Err(fatal("Invalid combination of actions"));
         }
         (Some(letter), _) => Task::Other(letter),
-        (None, [_, true, _]) => Task::Clear,
-        (None, [_, _, true]) => Task::Test,
+        (None, [_, true, ..]) => Task::Clear,
+        (None, [_, _, true, _]) => Task::Test,
+        (None, [.., true]) => Task::Fetch,
         (None, [true, ..]) => Task::Remove,
         (None, _) => Task::Add,
     };
@@ -356,8 +430,8 @@ impl Work {
         let comment = comment.map_or_else(|| name.clone().into_bytes(), <[u8]>::to_vec);
         let mut done = Ok(());
         if self.options.keys {
-            let limits = self.options.limits;
-            match refused(self.agent.add(&key, None, &comment, limits)) {
+            let limits = self.options.limits(&key);
+            match refused(self.agent.add(&key, None, &comment, &limits)) {
                 Ok(()) => self.added(&format!("Identity added: {name} ({})", shown(&comment))),
                 Err(why) => {
                     log::plain(&format!("Could not add identity \"{name}\": {why}"));
@@ -376,8 +450,9 @@ impl Work {
             return done;
         };
         let name = beside(file, "-cert.pub").display().to_string();
-        let limits = self.options.limits;
-        match refused(self.agent.add(&key, Some(&certificate), &comment, limits)) {
+        let limits = self.options.limits(&key);
+        let added = self.agent.add(&key, Some(&certificate), &comment, &limits);
+        match refused(added) {
             Ok(()) => self.added(&format!("Certificate added: {name} ({id})")),
             Err(why) => {
                 log::error(&format!("Certificate {name} ({id}) add failed: {why}"));
@@ -386,10 +461,41 @@ impl Work {
         }
         done
     }
+    /// Give the agent the keys that a security key keeps.
+    fn fetch(&mut self) -> Result<()> {
+        let mut user = Person::new("Enter PIN for authenticator: ".into(), None);
+        let all =
+            Place::named(&self.options.provider).and_then(|place| hard::kept(&place, 1, &mut user));
+        let all = all.map_err(|why| {
+            log::error(&format!("Unable to load resident keys: {why}"));
+            Exit(1)
+        })?;
+        if all.is_empty() {
+            self.say("No keys to download");
+        }
+        let mut done = Ok(());
+        for own in all {
+            let key = own.key;
+            let name = format!(
+                "{} {}",
+                title(key.public()),
+                self.options.print.text(key.public())
+            );
+            let limits = self.options.limits(&key);
+            match refused(self.agent.add(&key, None, b"", &limits)) {
+                Ok(()) => self.added(&format!("Resident identity added: {name}")),
+                Err(why) => {
+                    log::plain(&format!("Could not add identity \"{name}\": {why}"));
+                    done = Err(Exit(1));
+                }
+            }
+        }
+        done
+    }
     /// Say that the agent has a key now, and what limits its use.
     fn added(&self, text: &str) {
         self.say(text);
-        let limits = self.options.limits;
+        let limits = &self.options.limits;
         if let Some(life) = limits.life {
             self.say(&format!("Lifetime set to {life} seconds"));
         }
@@ -508,10 +614,13 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
         log::plain(&format!("Error connecting to agent: {}", why(&error)));
         Exit(2)
     })?;
-    let (options, rest) = options(words)?;
+    let (mut options, rest) = options(words)?;
     let task = options.task;
+    if matches!(task, Task::Add | Task::Fetch) {
+        options.look_up()?;
+    }
     // Another user can have taken a path where an agent was. Root has access to an agent anyway.
-    if matches!(task, Task::Add | Task::Other(b'x' | b'X')) && !is_own(&agent) {
+    if matches!(task, Task::Add | Task::Fetch | Task::Other(b'x' | b'X')) && !is_own(&agent) {
         log::plain("The agent belongs to another user, and gets no key and no password.");
         return Err(Exit(2));
     }
@@ -524,6 +633,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
         Task::Other(letter @ (b'l' | b'L')) => return work.list(letter == b'l'),
         Task::Other(letter) => return work.lock(letter == b'x'),
         Task::Clear => return work.clear(),
+        Task::Fetch => return work.fetch(),
         Task::Test if rest == words.len() => return Err(fatal("no keys to test")),
         Task::Test => Work::test,
         Task::Remove => Work::remove,

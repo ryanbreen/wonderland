@@ -11,6 +11,7 @@ fixture = []
 [dependencies]
 bu-cipher = { path = "../bu-cipher" }
 bu-diag = { path = "../bu-diag" }
+bu-fido = { path = "../bu-fido" }
 bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
 bu-inet = { path = "../bu-inet" }
@@ -21,6 +22,7 @@ bu-syslog = { path = "../bu-syslog" }
 
 [dev-dependencies]
 bu-damage = { path = "../bu-damage" }
+bu-fido = { path = "../bu-fido", features = ["fixture"] }
 
 [lints]
 workspace = true

@@ -28,6 +28,7 @@ pub enum Request {
     Show(Box<Plan>),
     Run(Box<Plan>),
 }
+#[derive(Clone)]
 pub struct Plan {
     pub settings: Settings,
     pub facts: Facts,
@@ -45,6 +46,8 @@ pub struct Plan {
     pub led: bool,
     /// What -O asks of the master of a shared connection.
     pub order: Option<String>,
+    /// The kind of the terminal, if it is not in the environment.
+    pub term: Option<Vec<u8>>,
 }
 /// Why nothing runs: the status, after any text went to standard error.
 pub struct Exit(pub u8);
@@ -223,6 +226,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         handed,
         led,
         order,
+        term: None,
     });
     plan.settle()?;
     if let Some(what) = refused.filter(|_| !show) {
@@ -686,27 +690,13 @@ impl Plan {
                 "ProxyUseFdpass",
                 "ProxyCommand has to carry the data",
             ),
-            ("tunnel", "Tunnel", "use -L, -R, or -D"),
         ] {
             if !matches!(settings.word(name), b"no" | b"false") {
                 return no(shown, why);
             }
         }
-        if settings.word("pubkeyauthentication") == b"host-bound" {
-            // The original logs in all the same where the server has no such logins. Here none has.
-            return no(
-                "PubkeyAuthentication host-bound",
-                "logins do not name the key of the host",
-            );
-        }
         if settings.some("pkcs11provider").is_some() {
             return no("PKCS11Provider", "use an agent for the keys of a token");
-        }
-        if settings.word("securitykeyprovider") != b"internal" {
-            return no(
-                "SecurityKeyProvider",
-                "use an agent for the keys of a token",
-            );
         }
         None
     }
