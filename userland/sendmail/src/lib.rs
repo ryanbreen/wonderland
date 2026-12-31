@@ -18,6 +18,8 @@ mod rules;
 mod saved;
 mod session;
 mod settings;
+#[cfg(test)]
+mod tests;
 use address::{Found, Place, Recipient, Rights, Site, Stop};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
@@ -37,6 +39,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+/// What mailq shows of a message that everybody has, while its sender does not know.
+const OWED: &str = "Deferred: the report to the sender";
 const DATE: &str = "%a, %d %b %Y %H:%M:%S %z";
 
 /// An error with its exit status. Sendmail writes most of its own to standard output.
@@ -167,8 +171,9 @@ struct Open {
 struct Service {
     role: Role,
     rules: Rules,
-    /// The domains whose hosts cannot be reached, and why, for as long as this process runs.
-    lost: RefCell<BTreeMap<Vec<u8>, Reply>>,
+    /// The hosts of a domain that give no service, and why, for as long as this process runs. A
+    /// domain without a host is one whose hosts nobody knows.
+    lost: RefCell<BTreeMap<(Vec<u8>, Vec<u8>), Reply>>,
     site: Site,
     route: Route,
     queue: Queue,
@@ -228,7 +233,7 @@ impl Service {
             role,
             rules: settings.rules_with(set)?,
             lost: RefCell::default(),
-            site: Site::read(set.aliases.as_deref())?,
+            site: Site::read(set.aliases.as_deref(), &settings)?,
             // The environment of the server is that of whoever started it.
             route: Route::new(trusted && role != Role::Server, settings)?,
             queue: Queue { directory },
@@ -289,37 +294,124 @@ impl Service {
         })
     }
 
-    /// Connect to the first host that takes the mail of a domain and can be reached.
-    fn reach(&self, domain: &[u8], to: &[Recipient]) -> Result<Open, Reply> {
-        if let Some(open) = self.kept(domain) {
-            return Ok(open);
-        }
-        if let Some(reply) = self.lost.borrow().get(domain) {
+    /// The ways to the hosts that take the mail of a domain, the best one first.
+    fn ways(&self, domain: &[u8]) -> Result<Vec<Route>, Reply> {
+        let key = (domain.to_vec(), Vec::new());
+        if let Some(reply) = self.lost.borrow().get(&key) {
             return Err(reply.clone());
         }
         let own = |name: &[u8]| self.site.is_own(name);
-        let mut last: Option<Reply> = None;
-        let mut try_all = || {
-            for host in exchange::hosts(domain, own, exchange::ask)? {
-                let route = self.route.exchange(&host, &self.site.host);
-                self.talk(to, &format!("Connecting to {route} via esmtp..."));
-                match Relay::open(&route, self.verbose) {
-                    Ok(relay) => {
-                        let domain = domain.to_vec();
-                        return Ok(Open { relay, route, domain });
+        match exchange::hosts(domain, own, exchange::ask) {
+            Ok(hosts) => Ok(hosts.iter().map(|host| self.route.exchange(host, &self.site.host)).collect()),
+            Err(reply) => {
+                self.lost.borrow_mut().insert(key, reply.clone());
+                Err(reply)
+            }
+        }
+    }
+
+    /// Connect to one of the hosts of a domain.
+    fn reach(&self, domain: &[u8], route: Route, to: &[(Recipient, Reply)]) -> Result<Open, Reply> {
+        let key = (domain.to_vec(), route.name().to_vec());
+        if let Some(reply) = self.lost.borrow().get(&key) {
+            return Err(reply.clone());
+        }
+        let names: Vec<_> = to.iter().map(|(r, _)| shown(&r.address)).collect();
+        self.say(format_args!("{}... Connecting to {route} via esmtp...", names.join(",")));
+        match Relay::open(&route, self.verbose) {
+            Ok(relay) => Ok(Open {
+                relay,
+                route,
+                domain: domain.to_vec(),
+            }),
+            Err(reply) => {
+                self.lost.borrow_mut().insert(key, reply.clone());
+                Err(reply)
+            }
+        }
+    }
+
+    /// Give the message to one host of a domain. Those whom it puts off come back, and can go to
+    /// the next one. Whom it refuses for good goes to none, and neither does somebody for whom it
+    /// may have the message, who would get two then.
+    fn offer(
+        &self,
+        open: Open,
+        envelope: &Envelope,
+        to: Vec<(Recipient, Reply)>,
+        message: &mut Saved,
+        outcome: &mut Outcome,
+    ) -> Vec<(Recipient, Reply)> {
+        let to = to.into_iter().map(|(r, _)| r).collect();
+        let mut left = Vec::new();
+        for (recipient, reply, sure) in self.relay(open, envelope, to, message, outcome) {
+            if sure && reply.later() {
+                left.push((recipient, reply));
+            } else {
+                outcome.refused.push((recipient, reply));
+            }
+        }
+        left
+    }
+
+    /// Try the hosts of a domain, one after the other (RFC 5321, section 5.1).
+    fn pass_on(
+        &self,
+        domain: &[u8],
+        ways: impl FnOnce() -> Result<Vec<Route>, Reply>,
+        envelope: &Envelope,
+        to: Vec<Recipient>,
+        message: &mut Saved,
+        outcome: &mut Outcome,
+    ) {
+        let nobody = Reply::trouble("no host takes the mail");
+        let mut left: Vec<_> = to.into_iter().map(|r| (r, nobody.clone())).collect();
+        // The first one that answers is the best one for the next message too, and stays open.
+        let (mut first, mut known) = (None, None);
+        if let Some(open) = self.kept(domain) {
+            known = Some(open.route.name().to_vec());
+            left = self.offer(open, envelope, left, message, outcome);
+            if left.is_empty() {
+                return;
+            }
+            first = self.open.take();
+        }
+        let mut answered = known.is_some();
+        let ways = ways().unwrap_or_else(|reply| {
+            // Those whom a host put off have its reply.
+            if !answered {
+                left.iter_mut().for_each(|one| one.1 = reply.clone());
+            }
+            Vec::new()
+        });
+        for route in ways {
+            if known.as_deref() == Some(route.name()) {
+                continue;
+            }
+            match self.reach(domain, route, &left) {
+                Ok(open) => {
+                    left = self.offer(open, envelope, left, message, outcome);
+                    let open = self.open.take();
+                    if !answered {
+                        first = open;
+                        answered = true;
+                    } else if let Some(open) = open {
+                        self.quit(open);
                     }
-                    // One that may be better later counts more than one that is sure.
-                    Err(reply) if last.as_ref().is_none_or(|last| !last.later()) => last = Some(reply),
-                    Err(_) => {}
+                }
+                Err(reply) => {
+                    left.iter_mut().for_each(|one| one.1 = reply.clone());
+                    if !reply.later() {
+                        break;
+                    }
                 }
             }
-            Err(last.take().unwrap_or_else(|| Reply::trouble("no host takes the mail")))
-        };
-        let found = try_all();
-        if let Err(reply) = &found {
-            self.lost.borrow_mut().insert(domain.to_vec(), reply.clone());
+            if left.is_empty() {
+                break;
+            }
         }
-        found
+        outcome.refused.append(&mut left);
+        self.open.replace(first);
     }
 
     /// Give the message to the hosts of the recipients' own domains.
@@ -337,14 +429,12 @@ impl Service {
             domains.entry(domain.to_ascii_lowercase()).or_default().push(recipient);
         }
         for (domain, to) in domains {
-            match self.reach(&domain, &to) {
-                Ok(open) => self.relay(open, envelope, to, message, outcome),
-                Err(reply) => outcome.refused.extend(to.into_iter().map(|r| (r, reply.clone()))),
-            }
+            self.pass_on(&domain, || self.ways(&domain), envelope, to, message, outcome);
         }
     }
 
-    /// Give the message to an open relay.
+    /// Give the message to an open relay, and return the recipients that it did not take, why, and
+    /// whether that is sure.
     fn relay(
         &self,
         mut open: Open,
@@ -352,7 +442,7 @@ impl Service {
         to: Vec<Recipient>,
         message: &mut Saved,
         outcome: &mut Outcome,
-    ) {
+    ) -> Vec<(Recipient, Reply, bool)> {
         let fate = (!open.relay.tells()).then_some(Fate::Relayed);
         let extras = Extras {
             eight: message.eight,
@@ -369,35 +459,35 @@ impl Service {
                 original: r.original.clone(),
             })
             .collect();
+        let mut refused = Vec::new();
         let done = open
             .relay
-            .submit(&envelope.sender, &addresses, &extras, |out| {
+            .submit(&envelope.sender, &addresses, &extras, &mut refused, |out| {
                 message.send(out, true)
             });
         let addresses: Vec<_> = to.iter().map(address).collect();
-        let refused = match done {
-            Ok(refused) => {
+        let broken = match done {
+            Ok(()) => {
                 self.open.replace(Some(open));
-                refused
+                None
             }
             Err(e) => {
                 let text = format!("{}: {}", open.route, bu_diag::file_error(&e));
-                let reply = Reply::trouble(&text);
-                addresses
-                    .iter()
-                    .map(|a| (a.clone(), reply.clone()))
-                    .collect()
+                Some((Reply::trouble(&text), !open.relay.doubt))
             }
         };
+        let mut left = Vec::new();
         for (recipient, address) in to.into_iter().zip(addresses) {
-            match refused.iter().find(|(a, _)| *a == address) {
-                Some((_, reply)) => outcome.refused.push((recipient, reply.clone())),
+            let known = refused.iter().find(|(a, _)| *a == address);
+            match known.map(|(_, reply)| (reply.clone(), true)).or_else(|| broken.clone()) {
+                Some((reply, sure)) => left.push((recipient, reply, sure)),
                 None => {
                     self.talk(std::slice::from_ref(&recipient), "Sent");
                     outcome.sent.push((recipient, fate));
                 }
             }
         }
+        left
     }
 
     /// Whom the recipients lead to, if no mail server of this host takes them. Nobody who
@@ -506,7 +596,8 @@ impl Service {
             let to = envelope.recipients.clone();
             match self.connect(&to) {
                 Ok(relay) => {
-                    self.relay(relay, envelope, to, message, &mut outcome);
+                    let left = self.relay(relay, envelope, to, message, &mut outcome);
+                    outcome.refused.extend(left.into_iter().map(|(r, reply, _)| (r, reply)));
                     if !outcome.refused.is_empty() {
                         outcome.had = self.taken(envelope, &outcome.sent, plan.led);
                     }
@@ -567,7 +658,10 @@ impl Service {
                 self.send_out(envelope, std::mem::take(&mut away), message, &mut outcome);
             } else {
             match closed.map_or_else(|| self.connect(&away), Err) {
-                Ok(relay) => self.relay(relay, envelope, away, message, &mut outcome),
+                Ok(relay) => {
+                    let left = self.relay(relay, envelope, away, message, &mut outcome);
+                    outcome.refused.extend(left.into_iter().map(|(r, reply, _)| (r, reply)));
+                }
                 Err(reply) => {
                     let refused = away.into_iter().map(|r| (r, reply.clone()));
                     outcome.refused.extend(refused);
@@ -705,6 +799,7 @@ impl Service {
             reason: String::new(),
             // Nobody waits for a report.
             warned: true,
+            owed: Vec::new(),
         };
         loop {
             let settled = self.attempt(&own, self.expand(&own), &mut text);
@@ -732,31 +827,60 @@ impl Service {
         }
     }
 
-    /// The reports that the sender wants (-N).
+    /// Of whom the sender wants to hear that they have the message, and nobody else tells.
+    fn owed(&self, envelope: &Envelope, sent: &[(Recipient, Option<Fate>)]) -> Vec<(Fate, Line)> {
+        if envelope.sender.is_empty() {
+            return Vec::new();
+        }
+        let line = |(r, fate): &(Recipient, Option<Fate>)| {
+            let line = Line {
+                address: r.address.clone(),
+                reply: None,
+                original: r.original.clone(),
+            };
+            fate.filter(|_| wants(envelope, r, "SUCCESS")).map(|fate| (fate, line))
+        };
+        sent.iter().filter_map(line).collect()
+    }
+
+    /// Tell the sender about those who have the message. What nobody has or keeps stays in `owed`.
+    fn pay(
+        &self,
+        envelope: &Envelope,
+        owed: &mut Vec<(Fate, Line)>,
+        message: &mut Saved,
+    ) -> io::Result<()> {
+        let mut done = Ok(());
+        for fate in [Fate::Delivered, Fate::Relayed] {
+            let lines = owed.iter().filter(|(f, _)| *f == fate);
+            let lines: Vec<_> = lines.map(|(_, line)| line.clone()).collect();
+            if lines.is_empty() {
+                continue;
+            }
+            match self.report(envelope, message, fate, lines) {
+                Ok(Told::Somebody) => {}
+                Ok(Told::Nobody) if age(envelope) >= self.rules.patience => {
+                    let what = "Dropped a report: too old, and nobody takes it";
+                    self.log(&envelope.id, &envelope.sender, what);
+                }
+                Ok(_) => continue,
+                Err(e) => {
+                    done = Err(e);
+                    continue;
+                }
+            }
+            owed.retain(|(f, _)| *f != fate);
+        }
+        done
+    }
+
+    /// Tell the sender about those who will not get the message.
     fn tell(
         &self,
         envelope: &Envelope,
         message: &mut Saved,
         settled: &Settled,
     ) -> io::Result<Told> {
-        if !envelope.sender.is_empty() {
-            for fate in [Fate::Delivered, Fate::Relayed] {
-                let names: Vec<_> = settled
-                    .sent
-                    .iter()
-                    .filter(|(r, f)| *f == Some(fate) && wants(envelope, r, "SUCCESS"))
-                    .map(|(r, _)| Line {
-                        address: r.address.clone(),
-                        reply: None,
-                        original: r.original.clone(),
-                    })
-                    .collect();
-                if !names.is_empty() {
-                    // The recipients have the message, whatever becomes of this.
-                    let _ = self.report(envelope, message, fate, names);
-                }
-            }
-        }
         let names = self.lines(envelope, &settled.never, "FAILURE");
         if names.is_empty() {
             return Ok(Told::Somebody);
@@ -927,6 +1051,7 @@ impl Service {
             errors: set.errors,
             reason: String::new(),
             warned: false,
+            owed: Vec::new(),
         };
         let lost = hops > self.rules.hops;
         if set.wait && !lost {
@@ -951,6 +1076,21 @@ impl Service {
             if self.queue.keep(&waiting, &mut message).is_err() {
                 // The caller hears that nobody keeps the message for these.
                 settled.never.append(&mut settled.later);
+            }
+        }
+        let mut owed = self.owed(&envelope, &settled.sent);
+        if self.pay(&envelope, &mut owed, &mut message).is_err() || !owed.is_empty() {
+            // The queue tries it again, as a message that waits for nobody else.
+            let rest = Envelope {
+                id: queue::id(created)?,
+                recipients: Vec::new(),
+                reason: OWED.into(),
+                owed,
+                ..envelope.clone()
+            };
+            if let Err(e) = self.queue.keep(&rest, &mut message) {
+                let e = address::named(&self.queue.directory, &e);
+                bu_sys::eprintln!("sendmail: the message was sent, and the report of it is lost: {e}");
             }
         }
         // Without a sender nobody gets a report, and the caller hears of it.
@@ -1029,42 +1169,71 @@ impl Service {
     }
 
     fn again(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
-        // The queue has to know who got the message, or they would get it again.
-        let plan = self.expand(&envelope);
-        let room = self.queue.reserve(&envelope, plan.room)?;
-        let settled = self.attempt(&envelope, plan, &mut message);
-        let left = [&settled.later[..], &settled.never].concat();
-        if left.is_empty() {
-            self.queue.remove(&envelope.id)?;
-            return self.tell(&envelope, &mut message, &settled).map(drop);
-        }
+        let mut settled = Settled::default();
         let mut waiting = envelope.clone();
-        waiting.wait_for(&self.site, &left, settled.had.clone());
-        // The sender hears once that a message waits longer than usual.
+        // Without a recipient only a report is left to do.
+        if !envelope.recipients.is_empty() {
+            // The queue has to know who got the message, or they would get it again.
+            let plan = self.expand(&envelope);
+            let room = self.queue.reserve(&envelope, plan.room)?;
+            settled = self.attempt(&envelope, plan, &mut message);
+            let left = [&settled.later[..], &settled.never].concat();
+            waiting.wait_for(&self.site, &left, settled.had.clone());
+            // And who of them the sender has to hear of, whenever this run ends. Those whom the
+            // message does not reach stay until the sender knows.
+            waiting.owed.extend(self.owed(&envelope, &settled.sent));
+            if left.is_empty() {
+                if waiting.owed.is_empty() {
+                    return self.queue.remove(&envelope.id);
+                }
+                waiting.reason = OWED.into();
+            }
+            self.queue.replace(room, &waiting)?;
+        }
+        let noted = waiting.clone();
+        let mut done = self.pay(&envelope, &mut waiting.owed, &mut message);
+        // The sender hears once that a message waits longer than usual. A run that ends before the
+        // queue knows of it leaves that to the next one.
         let names = self.lines(&envelope, &settled.later, "DELAY");
         let late = self.rules.warn.is_some_and(|warn| age(&envelope) >= warn);
-        let warn = late && !envelope.warned && !names.is_empty();
-        waiting.warned |= warn;
-        self.queue.replace(room, &waiting)?;
-        if warn && !envelope.sender.is_empty() && envelope.errors != b'q' {
+        let due = late && !envelope.warned && !names.is_empty();
+        if due && !envelope.sender.is_empty() && envelope.errors != b'q' {
             let until = envelope.created.saturating_add(self.rules.patience);
-            let _ = self.report(&envelope, &mut message, Fate::Delayed(until), names);
-        }
-        let told = self.tell(&envelope, &mut message, &settled)?;
-        if told == Told::Nobody && age(&envelope) >= self.rules.patience {
-            for (recipient, _) in &settled.never {
-                let what = "Dropped: too old, and nobody takes the report";
-                self.log(&envelope.id, &recipient.address, what);
+            match self.report(&envelope, &mut message, Fate::Delayed(until), names) {
+                Ok(told) => waiting.warned = told == Told::Somebody,
+                Err(e) => done = Err(e),
             }
-        } else if told != Told::Somebody || settled.never.is_empty() {
+        }
+        let over = match self.tell(&envelope, &mut message, &settled) {
+            Ok(Told::Somebody) => true,
+            Ok(Told::Nobody) if age(&envelope) >= self.rules.patience => {
+                for (recipient, _) in &settled.never {
+                    let what = "Dropped: too old, and nobody takes the report";
+                    self.log(&envelope.id, &recipient.address, what);
+                }
+                true
+            }
             // Without a report the refused recipients stay, and are tried again.
-            return Ok(());
+            Ok(_) => false,
+            Err(e) => {
+                done = Err(e);
+                false
+            }
+        };
+        if over && !settled.never.is_empty() {
+            waiting.wait_for(&self.site, &settled.later, settled.noted());
         }
-        if settled.later.is_empty() {
-            return self.queue.remove(&envelope.id);
+        if waiting.recipients.is_empty() {
+            waiting.reason = OWED.into();
         }
-        waiting.wait_for(&self.site, &settled.later, settled.noted());
-        self.queue.write(&waiting)
+        let kept = if waiting.recipients.is_empty() && waiting.owed.is_empty() {
+            self.queue.remove(&envelope.id)
+        } else if waiting != noted {
+            self.queue.write(&waiting)
+        } else {
+            Ok(())
+        };
+        kept.and(done)
     }
 
     /// What mailq(1) shows, of the messages that the run would take if there is one.

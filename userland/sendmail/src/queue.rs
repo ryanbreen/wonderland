@@ -5,6 +5,7 @@ use crate::{
     address::{known, Recipient, Stop},
     options,
     relay::Reply,
+    report::{Fate, Line},
     rights,
     saved::Saved,
 };
@@ -65,6 +66,21 @@ pub struct Envelope {
     pub reason: String,
     /// Whether the sender knows that it is still here.
     pub warned: bool,
+    /// Those who have the message, of which the sender does not know yet and wants to.
+    pub owed: Vec<(Fate, Line)>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// After how many more writes a test ends the run.
+    pub static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+/// The place after each write, where a test can end the run.
+fn wrote() {
+    #[cfg(test)]
+    WRITES.with(|left| {
+        assert_ne!(left.replace(left.get().wrapping_sub(1)), 1, "the run ends here");
+    });
 }
 
 fn wrong(text: &str) -> io::Error {
@@ -95,9 +111,16 @@ impl Envelope {
             line(&stop.0).max(line(stop.0.waiting())) + name
         });
         let new: usize = new.sum();
+        // What the sender is to hear of them.
+        let owes = |to: &Recipient| match crate::wants(self, to, "SUCCESS") {
+            true => to.address.len() + 2 + to.original.as_ref().map_or(0, |o| o.len() + 2),
+            false => 0,
+        };
+        let theirs: usize = self.recipients.iter().map(owes).sum();
+        let owed = theirs.max(found.iter().map(|(to, _)| owes(to)).sum());
         // The new reason comes in place of the old one too.
         let rest = self.encode().len() - old - self.reason.len();
-        rest + new.max(old + led) + ROOM
+        rest + new.max(old + led) + owed + ROOM
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -142,6 +165,12 @@ impl Envelope {
         for address in &self.had.led {
             line(b'C', address);
         }
+        for (fate, one) in &self.owed {
+            if let Some(original) = &one.original {
+                line(b'o', original);
+            }
+            line(if *fate == Fate::Delivered { b'd' } else { b'r' }, &one.address);
+        }
         if let Some(notify) = &self.notify {
             line(b'N', notify.as_bytes());
         }
@@ -175,6 +204,7 @@ impl Envelope {
             errors: b'p',
             reason: String::new(),
             warned: false,
+            owed: Vec::new(),
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
         let (mut failed, mut plain) = (None, false);
@@ -196,6 +226,14 @@ impl Envelope {
                     original: original.take(),
                     ..Recipient::new(value.to_vec(), *key != b'R')
                 }),
+                b'd' | b'r' => envelope.owed.push((
+                    if *key == b'd' { Fate::Delivered } else { Fate::Relayed },
+                    Line {
+                        address: value.to_vec(),
+                        reply: None,
+                        original: original.take(),
+                    },
+                )),
                 b'I' => plain = true,
                 b'n' => notify = Some(options::notify(value).map_err(|_| wrong("a wrong line"))?),
                 b'o' if options::original(value) => original = Some(value.to_vec()),
@@ -308,7 +346,10 @@ impl Queue {
         let kept = message
             .copy(&mut file, true)
             .and_then(|()| file.sync_all())
-            .and_then(|()| self.write(envelope));
+            .and_then(|()| {
+                wrote();
+                self.write(envelope)
+            });
         if kept.is_err() {
             let _ = fs::remove_file(path);
         }
@@ -351,6 +392,7 @@ impl Queue {
         file.write_all(&room)
             .and_then(|()| file.sync_all())
             .inspect_err(|_| self.forget(&envelope.id))?;
+        wrote();
         Ok(file)
     }
 
@@ -367,6 +409,7 @@ impl Queue {
             file.sync_all()?;
             let id = &envelope.id;
             fs::rename(self.path("tf", id), self.path("qf", id))?;
+            wrote();
             self.sync()
         };
         write().inspect_err(|_| self.forget(&envelope.id))
@@ -380,7 +423,10 @@ impl Queue {
     pub fn remove(&self, id: &str) -> io::Result<()> {
         self.forget(id);
         fs::remove_file(self.path("qf", id))?;
-        fs::remove_file(self.path("df", id))
+        wrote();
+        fs::remove_file(self.path("df", id))?;
+        wrote();
+        Ok(())
     }
 
     /// The IDs of the messages, oldest first.
@@ -494,6 +540,17 @@ mod tests {
             errors: b'm',
             reason: "Connection refused\nX".into(),
             warned: true,
+            owed: vec![
+                (
+                    Fate::Delivered,
+                    Line {
+                        address: b"seven@d".to_vec(),
+                        reply: None,
+                        original: Some(b"rfc822;seven".to_vec()),
+                    },
+                ),
+                (Fate::Relayed, Line { address: b"eight@d".to_vec(), ..Line::default() }),
+            ],
         };
         // The time that the original's 6BP3qB stands for.
         assert!(envelope.id.starts_with("6BP3qB0"), "{}", envelope.id);
@@ -551,11 +608,20 @@ mod tests {
             errors: b'm',
             reason: String::new(),
             warned: false,
+            owed: Vec::new(),
         };
         let first = envelope.room(&found, 0);
         assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");
         envelope.recipients = found.iter().map(|(to, _)| to.clone()).collect();
         envelope.reason = "Deferred: Connection refused".into();
         assert!((envelope.encode().len()..=first).contains(&envelope.room(&found, 0)));
+        // All of them can get the message at once, and the sender wants to hear of each.
+        envelope.notify = Some("SUCCESS".into());
+        let room = envelope.room(&found, 0);
+        envelope.recipients.clear();
+        let line = |(to, _): &Stop| Line { address: to.address.clone(), ..Line::default() };
+        envelope.owed = found.iter().map(|stop| (Fate::Relayed, line(stop))).collect();
+        envelope.had.ours = found.iter().filter_map(known).collect();
+        assert!((envelope.encode().len()..LIMIT as usize * 2).contains(&room), "{room}");
     }
 }

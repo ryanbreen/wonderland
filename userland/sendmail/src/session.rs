@@ -614,6 +614,7 @@ impl Session<'_> {
             errors: b'm',
             reason: String::new(),
             warned: false,
+            owed: Vec::new(),
         };
         let kept = self.house.queue.keep(&envelope, &mut saved).and_then(|()| (self.house.accepted)(&id));
         Ok(match kept {
@@ -844,6 +845,7 @@ fn address(text: &[u8]) -> Result<Vec<u8>, Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Settings;
 
     #[test]
     fn addresses_of_commands() {
@@ -909,7 +911,7 @@ mod tests {
             directory: folder.clone(),
         };
         let house = House {
-            site: &Site::read(Some(&empty)).unwrap(),
+            site: &Site::read(Some(&empty), &Settings::default()).unwrap(),
             rules: &rules,
             policy: Ok(Policy::parse(b"friend.example\n", b"spam@x.example REJECT\n")),
             queue: &queue,

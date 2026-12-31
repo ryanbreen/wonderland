@@ -441,7 +441,7 @@ fn guest(set: &Options, port: &Port, client: &TcpStream, ip: IpAddr, end: PipeWr
     client.set_write_timeout(Some(rules.command))?;
     let mut link = Link::new(Box::new(client.try_clone()?), Box::new(client.try_clone()?));
     // What needs root is done.
-    let site = address::Site::read(set.aliases.as_deref())?;
+    let site = address::Site::read(set.aliases.as_deref(), &Settings::read(set.settings.as_deref())?)?;
     let policy = Policy::read();
     let queue = queue(set);
     receiver(&queue)?;

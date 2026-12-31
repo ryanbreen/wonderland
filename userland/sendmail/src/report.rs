@@ -3,7 +3,7 @@ use crate::{relay::Reply, saved::Saved};
 use std::io::{self, Write};
 
 /// What became of a recipient.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fate {
     Failed,
     Delivered,
@@ -14,7 +14,7 @@ pub enum Fate {
 }
 
 /// A recipient, why it has no message, and what the sender called it (RFC 3461).
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub address: Vec<u8>,
     pub reply: Option<Reply>,

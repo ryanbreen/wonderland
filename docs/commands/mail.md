@@ -231,7 +231,7 @@ mail knows MIME, which messages use for files, for pictures, and for text that i
 
 When a message has the same text in several forms, mail shows the plain one. HTML alone is shown as text, with the address of each link behind it. A message in the message is shown with its own header. Everything else is one line, such as \[Part 2: plan.pdf, application/pdf, 1234 bytes].
 
-detach saves these files byte for byte as they were sent. It never writes over a file: a second plan.pdf becomes plan-1.pdf. Folders in the name of a file do not count, and a dot or a hyphen at its start becomes an underscore. A part without a name is called part-2 or message-2.eml, with its number.
+detach saves these files byte for byte as they were sent. It never writes over a file: a second plan.pdf becomes plan-1.pdf. Folders in the name of a file do not count, and a dot or a hyphen at its start becomes an underscore. A part without a name is called part-2 or message-2.eml, with its number. Who can read the file depends on the umask, as for every new file, so run `umask 077` before mail to keep it to yourself.
 
 `-A` and `~@` send files as attachments, with a type that comes from the end of their names. What is more than ASCII in a subject, in the names of people, or in a field of `-a` is encoded on its way out.
 

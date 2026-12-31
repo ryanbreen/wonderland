@@ -150,7 +150,10 @@ such as [Part 2: plan.pdf, application/pdf, 1234 bytes].
 .PP
 detach saves these files byte for byte as they were sent. It never writes over a file: a second plan.pdf becomes
 plan\-1.pdf. Folders in the name of a file do not count, and a dot or a hyphen at its start becomes an underscore. A
-part without a name is called part\-2 or message\-2.eml, with its number.
+part without a name is called part\-2 or message\-2.eml, with its number. Who can read the file depends on the umask, as
+for every new file, so run
+.B umask 077
+before mail to keep it to yourself.
 .PP
 .B \-A
 and

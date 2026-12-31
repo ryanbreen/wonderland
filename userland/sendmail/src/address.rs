@@ -3,6 +3,7 @@ use crate::{
     message,
     relay::Reply,
     rights::{self, Unread},
+    settings::Settings,
 };
 use bu_sys::accounts::{self, User};
 use std::{
@@ -159,6 +160,9 @@ fn unread(path: &Path, e: &io::Error) -> Reply {
     Reply::ours(451, &format!("4.3.0 {}", named(path, e)))
 }
 
+/// More names of this host.
+pub const NAMES: &str = "/etc/mail/local-host-names";
+
 /// The names of this host, and its aliases.
 pub struct Site {
     pub host: Vec<u8>,
@@ -173,20 +177,28 @@ pub struct Site {
 type Aliases = BTreeMap<Vec<u8>, Vec<u8>>;
 
 impl Site {
-    pub fn read(aliases: Option<&Path>) -> io::Result<Self> {
+    pub fn read(aliases: Option<&Path>, settings: &Settings) -> io::Result<Self> {
         let (host, known) = host()?;
         let mut others = vec![b"localhost".to_vec()];
         if let Some(dot) = host.iter().position(|&b| b == b'.') {
             others.push(host[..dot].to_vec());
         }
         // The class of names that mail for this host may use, one on a line.
-        let (more, all) = names(Path::new("/etc/mail/local-host-names"));
+        let (mut more, mut all) = names(Path::new(NAMES));
+        for (path, optional) in &settings.lists {
+            match fs::read(path) {
+                Ok(text) => more = [&more[..], b"\n", &text].concat(),
+                Err(_) if *optional => {}
+                Err(e) => all = all.and(Err(unread(path, &e))),
+            }
+        }
         others.extend(
             more.split(|&b| b == b'\n')
                 .map(|line| line.split(|&b| b == b'#').next().unwrap_or_default())
                 .map(|line| line.trim_ascii().to_vec())
                 .filter(|line| !line.is_empty()),
         );
+        others.extend(settings.names.iter().cloned());
         let found = default_aliases();
         let path = aliases.unwrap_or(&found);
         let aliases = match fs::read(path) {
@@ -986,6 +998,15 @@ mod tests {
         let folder = std::env::temp_dir();
         assert!(names(&folder).1.is_err_and(|reply| reply.later()));
         assert!(names(&folder.join("no such file")).1.is_ok());
+        // Fw names a list that has to be there, unless it says otherwise.
+        for (optional, waits) in [(true, false), (false, true)] {
+            let mut settings = Settings::default();
+            settings.names.push(b"other.example".to_vec());
+            settings.lists.push((folder.join("no such file"), optional));
+            let site = Site::read(None, &settings).unwrap();
+            assert_eq!(site.known.is_err(), waits);
+            assert!(site.is_own(b"Other.example"));
+        }
 
         let mut site = site("");
         site.known = Err(Reply::ours(451, "4.3.0 no"));

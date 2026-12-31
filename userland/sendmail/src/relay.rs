@@ -110,8 +110,13 @@ impl Route {
             ..self.clone()
         }
     }
+    /// The same way to another port, where a test has its server.
+    #[cfg(test)]
+    pub fn at(self, port: u16) -> Self {
+        Self { port, ..self }
+    }
     /// The host without the period that can end a full name.
-    fn name(&self) -> &[u8] {
+    pub fn name(&self) -> &[u8] {
         self.host.strip_suffix(b".").unwrap_or(&self.host)
     }
     /// Whether the relay is this host's own mail server, which then knows best what to do
@@ -163,6 +168,8 @@ pub struct Relay {
     /// Show the conversation on standard output. An error there changes nothing about
     /// the message, which the relay can have by then.
     talk: bool,
+    /// Whether it can have the message although nobody heard so: it broke off after the end.
+    pub doubt: bool,
 }
 impl Relay {
     pub fn open(route: &Route, talk: bool) -> Result<Self, Reply> {
@@ -257,6 +264,7 @@ impl Relay {
             link: BufReader::new(Box::new(stream)),
             offers: Vec::new(),
             talk,
+            doubt: false,
         };
         Ok((relay, identity, login))
     }
@@ -308,6 +316,7 @@ impl Relay {
             link: BufReader::new(Box::new(client)),
             offers: Vec::new(),
             talk: self.talk,
+            doubt: false,
         })
     }
     /// Sign in. A relay that has no logins says later whether it takes the mail without. A
@@ -451,15 +460,18 @@ impl Relay {
         self.reply()
     }
 
-    /// Submit one message, and return the recipients that do not get it, each with
-    /// the relay's reply. The body is asked for only when a recipient was accepted.
+    /// Submit one message, and add the recipients that do not get it to `refused`, each with
+    /// the relay's reply. After an error none of the others has it, unless there is a `doubt`.
+    /// The body is asked for only when a recipient was accepted.
     pub fn submit(
         &mut self,
         from: &[u8],
         to: &[To],
         extras: &Extras<'_>,
+        refused: &mut Vec<(Vec<u8>, Reply)>,
         body: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    ) -> io::Result<Vec<(Vec<u8>, Reply)>> {
+    ) -> io::Result<()> {
+        self.doubt = false;
         let mut words = Vec::new();
         if self.offers(b"SIZE") {
             words.extend(format!(" SIZE={}", extras.size).bytes());
@@ -481,9 +493,9 @@ impl Relay {
         let reply = self.ask(&[b"MAIL FROM:<", from, b">", &words])?;
         if reply.code != 250 {
             let all: Vec<_> = to.iter().map(|one| one.address.clone()).collect();
-            return Ok(refuse(&all, &reply).collect());
+            refused.extend(refuse(&all, &reply));
+            return Ok(());
         }
-        let mut refused = Vec::new();
         let mut accepted = Vec::new();
         for To { address, notify, original } in to {
             let mut words = Vec::new();
@@ -502,15 +514,16 @@ impl Relay {
             }
         }
         if accepted.is_empty() {
-            return Ok(refused);
+            return Ok(());
         }
         let reply = self.ask(&[b"DATA"])?;
         if reply.code != 354 {
             refused.extend(refuse(&accepted, &reply));
-            return Ok(refused);
+            return Ok(());
         }
         let mut out = BufWriter::new(self.link.get_mut());
         body(&mut out)?;
+        self.doubt = true;
         out.write_all(b".\r\n")?;
         out.flush()?;
         drop(out);
@@ -518,10 +531,11 @@ impl Relay {
             let _ = writeln!(bu_sys::stdout(), ">>> .");
         }
         let reply = self.reply()?;
+        self.doubt = false;
         if reply.code != 250 {
             refused.extend(refuse(&accepted, &reply));
         }
-        Ok(refused)
+        Ok(())
     }
     /// Drop what a refused message left behind, so that another can follow.
     pub fn reset(&mut self) -> io::Result<()> {

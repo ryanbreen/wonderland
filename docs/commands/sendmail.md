@@ -27,7 +27,7 @@ The message goes to the mail server of SMTPHOST and SMTPPORT, to the relay of `/
 
 With `-bd` it is the mail server itself, which takes mail over the network and gives it to the mail servers of other domains. See [The mail server](#the-mail-server) below.
 
-Mail is for this host if its address has no domain, or has the name of this host, its name without the domain, localhost, a loopback address in brackets, or a name in `/etc/mail/local-host-names`. The part of a name after a plus sign is left out when no alias and no account has the whole name. While `/etc/mail/local-host-names` or `/etc/hosts` exists and cannot be read, mail with another domain waits in the queue, unless a mail server on this host takes it.
+Mail is for this host if its address has no domain, or has the name of this host, its name without the domain, localhost, a loopback address in brackets, or a name in `/etc/mail/local-host-names` or in a line Cw or Fw of `/etc/mail/sendmail.cf`. The part of a name after a plus sign is left out when no alias and no account has the whole name. While `/etc/mail/local-host-names` or `/etc/hosts` exists and cannot be read, or a file that Fw names, mail with another domain waits in the queue, unless a mail server on this host takes it.
 
 An address without a domain gets the name of this host, in full where `/etc/hosts` gives it. A message gets a Received field, and Date, From, and Message-Id fields if it has none. The name in From is that of `-F`, or that of the account. A user other than root who names another sender leaves an X-Authentication-Warning field. When some recipients do not get the message, the others still do, and the sender gets a report.
 
@@ -145,6 +145,9 @@ A name before the host and a colon, such as esmtp:, chooses another line with M.
 - **`Kauthinfo hash FILE`**\
   The file with the logins, in place of `/etc/mail/authinfo`.
 
+- **`CwNAME ...`**, **`FwFILE`**\
+  More names of this host, and a file with one on each line. With Fw-o the file need not exist.
+
 Besides these, only the options of the mail server count. The original reads all lines.
 
 A line of `/etc/mail/authinfo` has a relay, by its name or its address, and how to sign in there:
@@ -221,7 +224,7 @@ These options count, in lines such as O `MaxMessageSize=10000000`, or with `-O`:
 - **`PidFile=FILE`**\
   Where the number of the server's process is, `/run/sendmail.pid` by default.
 
-Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. One that cannot be reached leaves it to the next. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer, and a host that puts the message off, get it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
+Mail for another domain goes to the hosts that its MX records name, the best first, or else to the host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go to the next one at once, and what no host takes is tried again later. What a host refuses for good goes back to the sender. When a connection breaks after the end of the message, the host may have it, so it waits, and no other host gets it at once. A host that offers TLS gets the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without a name server's answer gets it later. A domain that is not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it to the sender at once.
 
 ## Aliases
 
@@ -292,13 +295,13 @@ SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the m
   The queue of the mail server. When root starts the server and there is none, it is made for root and the group of the user mail. So is a queue that `-oQ` names. The server does not start with a queue that this user cannot write.
 
 - **`/var/spool/mqueue-client`**\
-  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. Their format is that of this command, and files of the original are refused.
+  The queue of the users. It must exist, and its user must have the right to write it. Each message has two files, with the text and with the envelope. When there is no room for a new envelope, the queue is not run, since nobody could note who has a message by then. That error is in the system log. A message that all have stays while its sender is still to hear of that, and the next run makes the report. A report can come twice when a run is ended in between. Their format is that of this command, and files of the original are refused.
 
 ## Limits
 
 Refused with an error: the modes `-ba`, `-bP`, and `-bt`, `-qG`, `-qQ`, the options `-c`, `-d`, `-D`, `-e`, `-M`, `-p`, `-P`, `-Q`, `-s`, `-T`, `-U`, and `-X`, and all other names and letters of `-O` and `-o`.
 
-The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable, virtusertable, and genericstable. An address with a character outside ASCII is refused. In `/etc/mail/access`, a recipient with DISCARD loses the message, and the others get it.
+The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable, virtusertable, and genericstable. In Cw and Fw, macros, other classes, programs, and tables are left out. An address with a character outside ASCII is refused. In `/etc/mail/access`, a recipient with DISCARD loses the message, and the others get it.
 
 The host in DS is called itself, and never a mail exchanger of its domain. Addresses in the message's own fields get a domain and are otherwise sent as written.
 
