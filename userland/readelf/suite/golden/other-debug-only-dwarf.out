@@ -1,0 +1,1325 @@
+section '.eh_frame_hdr' has the NOBITS type - its contents are unreliable.
+section '.eh_frame' has the NOBITS type - its contents are unreliable.
+Contents of the .debug_aranges section:
+
+  Length:                   76
+  Version:                  2
+  Offset into .debug_info:  0
+  Pointer Size:             8
+  Segment Size:             0
+
+    Address            Length
+    00000000000003e0 000000000000001c
+    0000000000000400 0000000000000050
+    0000000000000460 0000000000000008
+    0000000000000000 0000000000000000
+
+Contents of the .debug_info section:
+
+  Compilation Unit @ offset 0:
+   Length:        0x51e (32-bit)
+   Version:       5
+   Unit Type:     DW_UT_compile (1)
+   Abbrev Offset: 0
+   Pointer Size:  8
+ <0><c>: Abbrev Number: 28 (DW_TAG_compile_unit)
+    <d>   DW_AT_producer    : (indirect string, offset: 0x5): GNU C++17 14.2.0 -mlittle-endian -mabi=lp64 -g -O2 -fno-exceptions -fPIC -fasynchronous-unwind-tables
+    <11>   DW_AT_language    : 33	(C++14)
+    <12>   DW_AT_name        : (indirect line string, offset: 0): inline.cc
+    <16>   DW_AT_comp_dir    : (indirect line string, offset: 0xa): .
+    <1a>   DW_AT_ranges      : 0x3c
+    <1e>   DW_AT_low_pc      : 0
+    <26>   DW_AT_stmt_list   : 0
+ <1><2a>: Abbrev Number: 29 (DW_TAG_namespace)
+    <2b>   DW_AT_name        : (indirect string, offset: 0xed): shapes
+    <2f>   DW_AT_decl_file   : 1
+    <30>   DW_AT_decl_line   : 2
+    <31>   DW_AT_decl_column : 11
+    <32>   DW_AT_sibling     : <0x149>
+ <2><36>: Abbrev Number: 30 (DW_TAG_structure_type)
+    <37>   DW_AT_name        : Box
+    <3b>   DW_AT_byte_size   : 8
+    <3c>   DW_AT_decl_file   : 1
+    <3d>   DW_AT_decl_line   : 5
+    <3e>   DW_AT_decl_column : 8
+    <3f>   DW_AT_sibling     : <0x74>
+ <3><43>: Abbrev Number: 16 (DW_TAG_member)
+    <44>   DW_AT_name        : (indirect string, offset: 0x17c): width
+    <48>   DW_AT_decl_file   : 1
+    <48>   DW_AT_decl_line   : 6
+    <48>   DW_AT_decl_column : 9
+    <49>   DW_AT_type        : <0x149>
+    <4d>   DW_AT_data_member_location: 0
+ <3><4e>: Abbrev Number: 16 (DW_TAG_member)
+    <4f>   DW_AT_name        : (indirect string, offset: 0x153): height
+    <53>   DW_AT_decl_file   : 1
+    <53>   DW_AT_decl_line   : 6
+    <53>   DW_AT_decl_column : 16
+    <54>   DW_AT_type        : <0x149>
+    <58>   DW_AT_data_member_location: 4
+ <3><59>: Abbrev Number: 31 (DW_TAG_subprogram)
+    <5a>   DW_AT_external    : 1
+    <5a>   DW_AT_name        : (indirect string, offset: 0x118): area
+    <5e>   DW_AT_decl_file   : 1
+    <5f>   DW_AT_decl_line   : 7
+    <60>   DW_AT_decl_column : 40
+    <61>   DW_AT_linkage_name: (indirect string, offset: 0x101): _ZNK6shapes3Box4areaEv
+    <65>   DW_AT_type        : <0x149>
+    <69>   DW_AT_declaration : 1
+    <69>   DW_AT_object_pointer: <0x6d>
+ <4><6d>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <6e>   DW_AT_type        : <0x155>
+    <72>   DW_AT_artificial  : 1
+ <4><72>: Abbrev Number: 0
+ <3><73>: Abbrev Number: 0
+ <2><74>: Abbrev Number: 5 (DW_TAG_const_type)
+    <75>   DW_AT_type        : <0x36>
+ <2><79>: Abbrev Number: 32 (DW_TAG_structure_type)
+    <7a>   DW_AT_name        : (indirect string, offset: 0x7d): Tuple<int, shapes::Box, shapes::Tuple<> >
+    <7e>   DW_AT_byte_size   : 1
+    <7f>   DW_AT_decl_file   : 1
+    <80>   DW_AT_decl_line   : 3
+    <81>   DW_AT_decl_column : 33
+    <82>   DW_AT_sibling     : <0x9a>
+ <3><86>: Abbrev Number: 33 (DW_TAG_GNU_template_parameter_pack)
+    <87>   DW_AT_name        : T
+ <4><89>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <8a>   DW_AT_type        : <0x149>
+ <4><8e>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <8f>   DW_AT_type        : <0x36>
+ <4><93>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <94>   DW_AT_type        : <0x143>
+ <4><98>: Abbrev Number: 0
+ <3><99>: Abbrev Number: 0
+ <2><9a>: Abbrev Number: 9 (DW_TAG_subprogram)
+    <9b>   DW_AT_external    : 1
+    <9b>   DW_AT_name        : (indirect string, offset: 0xfc): take
+    <9f>   DW_AT_decl_file   : 1
+    <9f>   DW_AT_decl_line   : 31
+    <a0>   DW_AT_decl_column : 5
+    <a1>   DW_AT_linkage_name: (indirect string, offset: 0x226): _ZN6shapes4takeENS_5TupleIJiNS_3BoxENS0_IJEEEEEEONS0_IJPKcEEEPFvzE
+    <a5>   DW_AT_type        : <0x149>
+    <a9>   DW_AT_declaration : 1
+    <a9>   DW_AT_sibling     : <0xbd>
+ <3><ad>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <ae>   DW_AT_type        : <0x79>
+ <3><b2>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <b3>   DW_AT_type        : <0x30f>
+ <3><b7>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <b8>   DW_AT_type        : <0x314>
+ <3><bc>: Abbrev Number: 0
+ <2><bd>: Abbrev Number: 17 (DW_TAG_structure_type)
+    <be>   DW_AT_name        : (indirect string, offset: 0x163): Tuple<char const*>
+    <c2>   DW_AT_declaration : 1
+ <2><c2>: Abbrev Number: 9 (DW_TAG_subprogram)
+    <c3>   DW_AT_external    : 1
+    <c3>   DW_AT_name        : (indirect string, offset: 0xb2): add<int, long int>
+    <c7>   DW_AT_decl_file   : 1
+    <c7>   DW_AT_decl_line   : 25
+    <c8>   DW_AT_decl_column : 6
+    <c9>   DW_AT_linkage_name: (indirect string, offset: 0x201): _ZN6shapes3addIilEEDTplfp_fp0_ET_T0_
+    <cd>   DW_AT_type        : <0x351>
+    <d1>   DW_AT_declaration : 1
+    <d1>   DW_AT_sibling     : <0xee>
+ <3><d5>: Abbrev Number: 7 (DW_TAG_template_type_param)
+    <d6>   DW_AT_name        : T
+    <d8>   DW_AT_type        : <0x149>
+ <3><dc>: Abbrev Number: 7 (DW_TAG_template_type_param)
+    <dd>   DW_AT_name        : U
+    <df>   DW_AT_type        : <0x351>
+ <3><e3>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <e4>   DW_AT_type        : <0x149>
+ <3><e8>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <e9>   DW_AT_type        : <0x351>
+ <3><ed>: Abbrev Number: 0
+ <2><ee>: Abbrev Number: 9 (DW_TAG_subprogram)
+    <ef>   DW_AT_external    : 1
+    <ef>   DW_AT_name        : (indirect string, offset: 0x1da): measure<int, long int, char>
+    <f3>   DW_AT_decl_file   : 1
+    <f3>   DW_AT_decl_line   : 14
+    <f4>   DW_AT_decl_column : 56
+    <f5>   DW_AT_linkage_name: (indirect string, offset: 0x1a4): _ZN6shapes7measureIJilcEEEiRKNS_3BoxEDpT_
+    <f9>   DW_AT_type        : <0x149>
+    <fd>   DW_AT_declaration : 1
+    <fd>   DW_AT_sibling     : <0x12d>
+ <3><101>: Abbrev Number: 18 (DW_TAG_GNU_template_parameter_pack)
+    <102>   DW_AT_name        : T
+    <104>   DW_AT_sibling     : <0x118>
+ <4><108>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <109>   DW_AT_type        : <0x149>
+ <4><10d>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <10e>   DW_AT_type        : <0x351>
+ <4><112>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <113>   DW_AT_type        : <0x39d>
+ <4><117>: Abbrev Number: 0
+ <3><118>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <119>   DW_AT_type        : <0x3a4>
+ <3><11d>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <11e>   DW_AT_type        : <0x149>
+ <3><122>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <123>   DW_AT_type        : <0x351>
+ <3><127>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <128>   DW_AT_type        : <0x39d>
+ <3><12c>: Abbrev Number: 0
+ <2><12d>: Abbrev Number: 34 (DW_TAG_subprogram)
+    <12e>   DW_AT_name        : (indirect string, offset: 0x182): twice
+    <132>   DW_AT_decl_file   : 1
+    <133>   DW_AT_decl_line   : 10
+    <134>   DW_AT_decl_column : 50
+    <135>   DW_AT_type        : <0x149>
+    <139>   DW_AT_declaration : 1
+    <139>   DW_AT_sibling     : <0x143>
+ <3><13d>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <13e>   DW_AT_type        : <0x3a4>
+ <3><142>: Abbrev Number: 0
+ <2><143>: Abbrev Number: 17 (DW_TAG_structure_type)
+    <144>   DW_AT_name        : (indirect string, offset: 0x75): Tuple<>
+    <148>   DW_AT_declaration : 1
+ <2><148>: Abbrev Number: 0
+ <1><149>: Abbrev Number: 35 (DW_TAG_base_type)
+    <14a>   DW_AT_byte_size   : 4
+    <14b>   DW_AT_encoding    : 5	(signed)
+    <14c>   DW_AT_name        : int
+ <1><150>: Abbrev Number: 5 (DW_TAG_const_type)
+    <151>   DW_AT_type        : <0x149>
+ <1><155>: Abbrev Number: 6 (DW_TAG_pointer_type)
+    <156>   DW_AT_byte_size   : 8
+    <156>   DW_AT_type        : <0x74>
+ <1><15a>: Abbrev Number: 5 (DW_TAG_const_type)
+    <15b>   DW_AT_type        : <0x155>
+ <1><15f>: Abbrev Number: 19 (DW_TAG_subprogram)
+    <160>   DW_AT_external    : 1
+    <160>   DW_AT_name        : (indirect string, offset: 0x269): stream
+    <164>   DW_AT_decl_file   : 1
+    <164>   DW_AT_decl_line   : 40
+    <165>   DW_AT_decl_column : 5
+    <165>   DW_AT_linkage_name: (indirect string, offset: 0x11d): _ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c
+    <169>   DW_AT_type        : <0x149>
+    <16d>   DW_AT_low_pc      : 0x3ec
+    <175>   DW_AT_high_pc     : 0x10
+    <17d>   DW_AT_frame_base  : 1 byte block: 9c 	(DW_OP_call_frame_cfa)
+    <17f>   DW_AT_call_all_calls: 1
+    <17f>   DW_AT_sibling     : <0x2e0>
+ <2><183>: Abbrev Number: 10 (DW_TAG_formal_parameter)
+    <184>   DW_AT_name        : n
+    <186>   DW_AT_decl_file   : 1
+    <186>   DW_AT_decl_line   : 40
+    <187>   DW_AT_decl_column : 16
+    <188>   DW_AT_type        : <0x149>
+    <18c>   DW_AT_location    : 0x10 (location list)
+    <190>   DW_AT_GNU_locviews: 0xc
+ <2><194>: Abbrev Number: 36 (DW_TAG_structure_type)
+    <195>   DW_AT_byte_size   : 4
+    <196>   DW_AT_decl_file   : 1
+    <197>   DW_AT_decl_line   : 41
+    <198>   DW_AT_decl_column : 19
+    <199>   DW_AT_sibling     : <0x24c>
+ <3><19d>: Abbrev Number: 11 (DW_TAG_subprogram)
+    <19e>   DW_AT_name        : (indirect string, offset: 0x6c): <lambda>
+    <1a2>   DW_AT_artificial  : 1
+    <1a2>   DW_AT_declaration : 1
+    <1a2>   DW_AT_object_pointer: <0x1aa>
+    <1a6>   DW_AT_sibling     : <0x1bf>
+ <4><1aa>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <1ab>   DW_AT_type        : <0x1af>
+    <1af>   DW_AT_artificial  : 1
+ <4><1af>: Abbrev Number: 6 (DW_TAG_pointer_type)
+    <1b0>   DW_AT_byte_size   : 8
+    <1b0>   DW_AT_type        : <0x194>
+ <4><1b4>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <1b5>   DW_AT_type        : <0x1b9>
+ <4><1b9>: Abbrev Number: 20 (DW_TAG_rvalue_reference_type)
+    <1ba>   DW_AT_byte_size   : 8
+    <1ba>   DW_AT_type        : <0x194>
+ <4><1be>: Abbrev Number: 0
+ <3><1bf>: Abbrev Number: 11 (DW_TAG_subprogram)
+    <1c0>   DW_AT_name        : (indirect string, offset: 0x6c): <lambda>
+    <1c4>   DW_AT_artificial  : 1
+    <1c4>   DW_AT_declaration : 1
+    <1c4>   DW_AT_object_pointer: <0x1cc>
+    <1c8>   DW_AT_sibling     : <0x1e1>
+ <4><1cc>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <1cd>   DW_AT_type        : <0x1af>
+    <1d1>   DW_AT_artificial  : 1
+ <4><1d1>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <1d2>   DW_AT_type        : <0x1d6>
+ <4><1d6>: Abbrev Number: 12 (DW_TAG_reference_type)
+    <1d7>   DW_AT_byte_size   : 8
+    <1d7>   DW_AT_type        : <0x1db>
+ <4><1db>: Abbrev Number: 5 (DW_TAG_const_type)
+    <1dc>   DW_AT_type        : <0x194>
+ <4><1e0>: Abbrev Number: 0
+ <3><1e1>: Abbrev Number: 37 (DW_TAG_subprogram)
+    <1e2>   DW_AT_name        : (indirect string, offset: 0x6c): <lambda>
+    <1e6>   DW_AT_artificial  : 1
+    <1e6>   DW_AT_declaration : 1
+    <1e6>   DW_AT_deleted     : 1
+    <1e6>   DW_AT_object_pointer: <0x1ee>
+    <1ea>   DW_AT_sibling     : <0x1f4>
+ <4><1ee>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <1ef>   DW_AT_type        : <0x1af>
+    <1f3>   DW_AT_artificial  : 1
+ <4><1f3>: Abbrev Number: 0
+ <3><1f4>: Abbrev Number: 11 (DW_TAG_subprogram)
+    <1f5>   DW_AT_name        : (indirect string, offset: 0x6b): ~<lambda>
+    <1f9>   DW_AT_artificial  : 1
+    <1f9>   DW_AT_declaration : 1
+    <1f9>   DW_AT_object_pointer: <0x201>
+    <1fd>   DW_AT_sibling     : <0x20c>
+ <4><201>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <202>   DW_AT_type        : <0x1af>
+    <206>   DW_AT_artificial  : 1
+ <4><206>: Abbrev Number: 3 (DW_TAG_formal_parameter)
+    <207>   DW_AT_type        : <0x149>
+    <20b>   DW_AT_artificial  : 1
+ <4><20b>: Abbrev Number: 0
+ <3><20c>: Abbrev Number: 38 (DW_TAG_member)
+    <20d>   DW_AT_name        : __n
+    <211>   DW_AT_decl_file   : 1
+    <212>   DW_AT_decl_line   : 41
+    <213>   DW_AT_decl_column : 18
+    <214>   DW_AT_type        : <0x149>
+    <218>   DW_AT_data_member_location: 0
+ <3><219>: Abbrev Number: 39 (DW_TAG_subprogram)
+    <21a>   DW_AT_name        : (indirect string, offset: 0xa7): operator()
+    <21e>   DW_AT_type        : <0x149>
+    <222>   DW_AT_artificial  : 1
+    <222>   DW_AT_object_pointer: <0x231>
+    <226>   DW_AT_inline      : 3	(declared as inline and inlined)
+ <4><227>: Abbrev Number: 6 (DW_TAG_pointer_type)
+    <228>   DW_AT_byte_size   : 8
+    <228>   DW_AT_type        : <0x1db>
+ <4><22c>: Abbrev Number: 5 (DW_TAG_const_type)
+    <22d>   DW_AT_type        : <0x227>
+ <4><231>: Abbrev Number: 21 (DW_TAG_formal_parameter)
+    <232>   DW_AT_name        : (indirect string, offset: 0x1f7): __closure
+    <236>   DW_AT_type        : <0x22c>
+    <23a>   DW_AT_artificial  : 1
+ <4><23a>: Abbrev Number: 22 (DW_TAG_formal_parameter)
+    <23b>   DW_AT_name        : m
+    <23d>   DW_AT_decl_file   : 1
+    <23d>   DW_AT_decl_line   : 41
+    <23e>   DW_AT_decl_column : 25
+    <23f>   DW_AT_type        : <0x149>
+ <4><243>: Abbrev Number: 40 (DW_TAG_variable)
+    <244>   DW_AT_name        : n
+    <246>   DW_AT_type        : <0x150>
+    <24a>   DW_AT_artificial  : 1
+ <4><24a>: Abbrev Number: 0
+ <3><24b>: Abbrev Number: 0
+ <2><24c>: Abbrev Number: 23 (DW_TAG_variable)
+    <24d>   DW_AT_name        : (indirect string, offset: 0xe3): more
+    <251>   DW_AT_decl_file   : 1
+    <251>   DW_AT_decl_line   : 41
+    <252>   DW_AT_decl_column : 10
+    <253>   DW_AT_type        : <0x194>
+    <257>   DW_AT_location    : 0x28 (location list)
+    <25b>   DW_AT_GNU_locviews: 0x26
+ <2><25f>: Abbrev Number: 41 (DW_TAG_inlined_subroutine)
+    <260>   DW_AT_abstract_origin: <0x219>
+    <264>   DW_AT_entry_pc    : 0x3ec
+    <26c>   DW_AT_GNU_entry_view: 3
+    <26d>   DW_AT_ranges      : 0x2c
+    <271>   DW_AT_call_file   : 1
+    <272>   DW_AT_call_line   : 42
+    <273>   DW_AT_call_column : 16
+    <274>   DW_AT_sibling     : <0x29e>
+ <3><278>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <279>   DW_AT_abstract_origin: <0x231>
+    <27d>   DW_AT_location    : 0x39 (location list)
+    <281>   DW_AT_GNU_locviews: 0x37
+ <3><285>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <286>   DW_AT_abstract_origin: <0x23a>
+    <28a>   DW_AT_location    : 0x4d (location list)
+    <28e>   DW_AT_GNU_locviews: 0x4b
+ <3><292>: Abbrev Number: 42 (DW_TAG_lexical_block)
+    <293>   DW_AT_ranges      : 0x2c
+ <4><297>: Abbrev Number: 24 (DW_TAG_variable)
+    <298>   DW_AT_abstract_origin: <0x243>
+ <4><29c>: Abbrev Number: 0
+ <3><29d>: Abbrev Number: 0
+ <2><29e>: Abbrev Number: 43 (DW_TAG_inlined_subroutine)
+    <29f>   DW_AT_abstract_origin: <0x219>
+    <2a3>   DW_AT_entry_pc    : 0x3ec
+    <2ab>   DW_AT_GNU_entry_view: 6
+    <2ac>   DW_AT_low_pc      : 0x3ec
+    <2b4>   DW_AT_high_pc     : 0
+    <2bc>   DW_AT_call_file   : 1
+    <2bd>   DW_AT_call_line   : 42
+    <2be>   DW_AT_call_column : 26
+ <3><2bf>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <2c0>   DW_AT_abstract_origin: <0x231>
+    <2c4>   DW_AT_location    : 0x5d (location list)
+    <2c8>   DW_AT_GNU_locviews: 0x5b
+ <3><2cc>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <2cd>   DW_AT_abstract_origin: <0x23a>
+    <2d1>   DW_AT_location    : 0x71 (location list)
+    <2d5>   DW_AT_GNU_locviews: 0x6f
+ <3><2d9>: Abbrev Number: 24 (DW_TAG_variable)
+    <2da>   DW_AT_abstract_origin: <0x243>
+ <3><2de>: Abbrev Number: 0
+ <2><2df>: Abbrev Number: 0
+ <1><2e0>: Abbrev Number: 19 (DW_TAG_subprogram)
+    <2e1>   DW_AT_external    : 1
+    <2e1>   DW_AT_name        : (indirect string, offset: 0xf4): library
+    <2e5>   DW_AT_decl_file   : 1
+    <2e5>   DW_AT_decl_line   : 38
+    <2e6>   DW_AT_decl_column : 5
+    <2e6>   DW_AT_linkage_name: (indirect string, offset: 0x192): _ZNSs6appendEPKcm
+    <2ea>   DW_AT_type        : <0x149>
+    <2ee>   DW_AT_low_pc      : 0x3e8
+    <2f6>   DW_AT_high_pc     : 0x4
+    <2fe>   DW_AT_frame_base  : 1 byte block: 9c 	(DW_OP_call_frame_cfa)
+    <300>   DW_AT_call_all_calls: 1
+    <300>   DW_AT_sibling     : <0x30f>
+ <2><304>: Abbrev Number: 25 (DW_TAG_formal_parameter)
+    <305>   DW_AT_name        : n
+    <307>   DW_AT_decl_file   : 1
+    <307>   DW_AT_decl_line   : 38
+    <308>   DW_AT_decl_column : 17
+    <308>   DW_AT_type        : <0x149>
+    <30c>   DW_AT_location    : 1 byte block: 50 	(DW_OP_reg0 (x0))
+ <2><30e>: Abbrev Number: 0
+ <1><30f>: Abbrev Number: 20 (DW_TAG_rvalue_reference_type)
+    <310>   DW_AT_byte_size   : 8
+    <310>   DW_AT_type        : <0xbd>
+ <1><314>: Abbrev Number: 6 (DW_TAG_pointer_type)
+    <315>   DW_AT_byte_size   : 8
+    <315>   DW_AT_type        : <0x319>
+ <1><319>: Abbrev Number: 44 (DW_TAG_subroutine_type)
+    <31a>   DW_AT_sibling     : <0x320>
+ <2><31e>: Abbrev Number: 45 (DW_TAG_unspecified_parameters)
+ <2><31f>: Abbrev Number: 0
+ <1><320>: Abbrev Number: 13 (DW_TAG_subprogram)
+    <321>   DW_AT_specification: <0x9a>
+    <325>   DW_AT_low_pc      : 0x3e0
+    <32d>   DW_AT_high_pc     : 0x8
+    <335>   DW_AT_frame_base  : 1 byte block: 9c 	(DW_OP_call_frame_cfa)
+    <337>   DW_AT_call_all_calls: 1
+    <337>   DW_AT_sibling     : <0x351>
+ <2><33b>: Abbrev Number: 8 (DW_TAG_formal_parameter)
+    <33c>   DW_AT_type        : <0x79>
+    <340>   DW_AT_location    : 1 byte block: 50 	(DW_OP_reg0 (x0))
+ <2><342>: Abbrev Number: 8 (DW_TAG_formal_parameter)
+    <343>   DW_AT_type        : <0x30f>
+    <347>   DW_AT_location    : 1 byte block: 51 	(DW_OP_reg1 (x1))
+ <2><349>: Abbrev Number: 8 (DW_TAG_formal_parameter)
+    <34a>   DW_AT_type        : <0x314>
+    <34e>   DW_AT_location    : 1 byte block: 52 	(DW_OP_reg2 (x2))
+ <2><350>: Abbrev Number: 0
+ <1><351>: Abbrev Number: 14 (DW_TAG_base_type)
+    <352>   DW_AT_byte_size   : 8
+    <353>   DW_AT_encoding    : 5	(signed)
+    <354>   DW_AT_name        : (indirect string, offset: 0x15a): long int
+ <1><358>: Abbrev Number: 13 (DW_TAG_subprogram)
+    <359>   DW_AT_specification: <0xc2>
+    <35d>   DW_AT_low_pc      : 0x460
+    <365>   DW_AT_high_pc     : 0x8
+    <36d>   DW_AT_frame_base  : 1 byte block: 9c 	(DW_OP_call_frame_cfa)
+    <36f>   DW_AT_call_all_calls: 1
+    <36f>   DW_AT_sibling     : <0x39d>
+ <2><373>: Abbrev Number: 7 (DW_TAG_template_type_param)
+    <374>   DW_AT_name        : T
+    <376>   DW_AT_type        : <0x149>
+ <2><37a>: Abbrev Number: 7 (DW_TAG_template_type_param)
+    <37b>   DW_AT_name        : U
+    <37d>   DW_AT_type        : <0x351>
+ <2><381>: Abbrev Number: 10 (DW_TAG_formal_parameter)
+    <382>   DW_AT_name        : a
+    <384>   DW_AT_decl_file   : 1
+    <384>   DW_AT_decl_line   : 25
+    <385>   DW_AT_decl_column : 12
+    <386>   DW_AT_type        : <0x149>
+    <38a>   DW_AT_location    : 0x82 (location list)
+    <38e>   DW_AT_GNU_locviews: 0x7e
+ <2><392>: Abbrev Number: 25 (DW_TAG_formal_parameter)
+    <393>   DW_AT_name        : b
+    <395>   DW_AT_decl_file   : 1
+    <395>   DW_AT_decl_line   : 25
+    <396>   DW_AT_decl_column : 17
+    <396>   DW_AT_type        : <0x351>
+    <39a>   DW_AT_location    : 1 byte block: 51 	(DW_OP_reg1 (x1))
+ <2><39c>: Abbrev Number: 0
+ <1><39d>: Abbrev Number: 14 (DW_TAG_base_type)
+    <39e>   DW_AT_byte_size   : 1
+    <39f>   DW_AT_encoding    : 8	(unsigned char)
+    <3a0>   DW_AT_name        : (indirect string, offset: 0xe8): char
+ <1><3a4>: Abbrev Number: 12 (DW_TAG_reference_type)
+    <3a5>   DW_AT_byte_size   : 8
+    <3a5>   DW_AT_type        : <0x74>
+ <1><3a9>: Abbrev Number: 13 (DW_TAG_subprogram)
+    <3aa>   DW_AT_specification: <0xee>
+    <3ae>   DW_AT_low_pc      : 0x400
+    <3b6>   DW_AT_high_pc     : 0x50
+    <3be>   DW_AT_frame_base  : 1 byte block: 9c 	(DW_OP_call_frame_cfa)
+    <3c0>   DW_AT_call_all_calls: 1
+    <3c0>   DW_AT_sibling     : <0x4d6>
+ <2><3c4>: Abbrev Number: 18 (DW_TAG_GNU_template_parameter_pack)
+    <3c5>   DW_AT_name        : T
+    <3c7>   DW_AT_sibling     : <0x3db>
+ <3><3cb>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <3cc>   DW_AT_type        : <0x149>
+ <3><3d0>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <3d1>   DW_AT_type        : <0x351>
+ <3><3d5>: Abbrev Number: 2 (DW_TAG_template_type_param)
+    <3d6>   DW_AT_type        : <0x39d>
+ <3><3da>: Abbrev Number: 0
+ <2><3db>: Abbrev Number: 10 (DW_TAG_formal_parameter)
+    <3dc>   DW_AT_name        : box
+    <3e0>   DW_AT_decl_file   : 1
+    <3e0>   DW_AT_decl_line   : 14
+    <3e1>   DW_AT_decl_column : 75
+    <3e2>   DW_AT_type        : <0x3a4>
+    <3e6>   DW_AT_location    : 0x9d (location list)
+    <3ea>   DW_AT_GNU_locviews: 0x99
+ <2><3ee>: Abbrev Number: 46 (DW_TAG_GNU_formal_parameter_pack)
+    <3ef>   DW_AT_decl_file   : 1
+    <3f0>   DW_AT_decl_line   : 14
+    <3f1>   DW_AT_decl_column : 81
+    <3f2>   DW_AT_sibling     : <0x418>
+ <3><3f6>: Abbrev Number: 26 (DW_TAG_formal_parameter)
+    <3f7>   DW_AT_type        : <0x149>
+    <3fb>   DW_AT_location    : 0xb8 (location list)
+    <3ff>   DW_AT_GNU_locviews: 0xb4
+ <3><403>: Abbrev Number: 26 (DW_TAG_formal_parameter)
+    <404>   DW_AT_type        : <0x351>
+    <408>   DW_AT_location    : 0xd3 (location list)
+    <40c>   DW_AT_GNU_locviews: 0xcf
+ <3><410>: Abbrev Number: 8 (DW_TAG_formal_parameter)
+    <411>   DW_AT_type        : <0x39d>
+    <415>   DW_AT_location    : 1 byte block: 53 	(DW_OP_reg3 (x3))
+ <3><417>: Abbrev Number: 0
+ <2><418>: Abbrev Number: 23 (DW_TAG_variable)
+    <419>   DW_AT_name        : (indirect string, offset: 0x176): total
+    <41d>   DW_AT_decl_file   : 1
+    <41d>   DW_AT_decl_line   : 15
+    <41e>   DW_AT_decl_column : 9
+    <41f>   DW_AT_type        : <0x149>
+    <423>   DW_AT_location    : 0xee (location list)
+    <427>   DW_AT_GNU_locviews: 0xea
+ <2><42b>: Abbrev Number: 47 (DW_TAG_variable)
+    <42c>   DW_AT_name        : all
+    <430>   DW_AT_decl_file   : 1
+    <431>   DW_AT_decl_line   : 16
+    <432>   DW_AT_decl_column : 15
+    <433>   DW_AT_type        : <0x4d6>
+    <437>   DW_AT_location    : 2 byte block: 91 70 	(DW_OP_fbreg: -16)
+ <2><43a>: Abbrev Number: 48 (DW_TAG_lexical_block)
+    <43b>   DW_AT_low_pc      : 0x41c
+    <443>   DW_AT_high_pc     : 0x28
+ <3><44b>: Abbrev Number: 49 (DW_TAG_variable)
+    <44c>   DW_AT_name        : n
+    <44e>   DW_AT_decl_file   : 1
+    <44f>   DW_AT_decl_line   : 17
+    <450>   DW_AT_decl_column : 14
+    <451>   DW_AT_type        : <0x149>
+    <455>   DW_AT_location    : 0x107 (location list)
+    <459>   DW_AT_GNU_locviews: 0x103
+ <3><45d>: Abbrev Number: 15 (DW_TAG_variable)
+    <45e>   DW_AT_name        : (indirect string, offset: 0x1ce): __for_range
+    <462>   DW_AT_type        : <0x4ed>
+    <466>   DW_AT_artificial  : 1
+    <466>   DW_AT_location    : 0x122 (location list)
+    <46a>   DW_AT_GNU_locviews: 0x11c
+ <3><46e>: Abbrev Number: 15 (DW_TAG_variable)
+    <46f>   DW_AT_name        : (indirect string, offset: 0xd7): __for_begin
+    <473>   DW_AT_type        : <0x4f2>
+    <477>   DW_AT_artificial  : 1
+    <477>   DW_AT_location    : 0x141 (location list)
+    <47b>   DW_AT_GNU_locviews: 0x13d
+ <3><47f>: Abbrev Number: 15 (DW_TAG_variable)
+    <480>   DW_AT_name        : (indirect string, offset: 0x188): __for_end
+    <484>   DW_AT_type        : <0x4f2>
+    <488>   DW_AT_artificial  : 1
+    <488>   DW_AT_location    : 0x15b (location list)
+    <48c>   DW_AT_GNU_locviews: 0x157
+ <3><490>: Abbrev Number: 27 (DW_TAG_inlined_subroutine)
+    <491>   DW_AT_abstract_origin: <0x4f7>
+    <495>   DW_AT_entry_pc    : 0x41c
+    <49d>   DW_AT_GNU_entry_view: 1
+    <49e>   DW_AT_ranges      : 0xc
+    <4a2>   DW_AT_call_file   : 1
+    <4a2>   DW_AT_call_line   : 18
+    <4a3>   DW_AT_call_column : 31
+ <4><4a4>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <4a5>   DW_AT_abstract_origin: <0x501>
+    <4a9>   DW_AT_location    : 0x175 (location list)
+    <4ad>   DW_AT_GNU_locviews: 0x173
+ <4><4b1>: Abbrev Number: 27 (DW_TAG_inlined_subroutine)
+    <4b2>   DW_AT_abstract_origin: <0x50d>
+    <4b6>   DW_AT_entry_pc    : 0x41c
+    <4be>   DW_AT_GNU_entry_view: 3
+    <4bf>   DW_AT_ranges      : 0x1c
+    <4c3>   DW_AT_call_file   : 1
+    <4c3>   DW_AT_call_line   : 11
+    <4c4>   DW_AT_call_column : 20
+ <5><4c5>: Abbrev Number: 4 (DW_TAG_formal_parameter)
+    <4c6>   DW_AT_abstract_origin: <0x517>
+    <4ca>   DW_AT_location    : 0x184 (location list)
+    <4ce>   DW_AT_GNU_locviews: 0x182
+ <5><4d2>: Abbrev Number: 0
+ <4><4d3>: Abbrev Number: 0
+ <3><4d4>: Abbrev Number: 0
+ <2><4d5>: Abbrev Number: 0
+ <1><4d6>: Abbrev Number: 50 (DW_TAG_array_type)
+    <4d7>   DW_AT_type        : <0x150>
+    <4db>   DW_AT_sibling     : <0x4e6>
+ <2><4df>: Abbrev Number: 51 (DW_TAG_subrange_type)
+    <4e0>   DW_AT_type        : <0x4e6>
+    <4e4>   DW_AT_upper_bound : 2
+ <2><4e5>: Abbrev Number: 0
+ <1><4e6>: Abbrev Number: 14 (DW_TAG_base_type)
+    <4e7>   DW_AT_byte_size   : 8
+    <4e8>   DW_AT_encoding    : 7	(unsigned)
+    <4e9>   DW_AT_name        : (indirect string, offset: 0xc5): long unsigned int
+ <1><4ed>: Abbrev Number: 12 (DW_TAG_reference_type)
+    <4ee>   DW_AT_byte_size   : 8
+    <4ee>   DW_AT_type        : <0x4d6>
+ <1><4f2>: Abbrev Number: 6 (DW_TAG_pointer_type)
+    <4f3>   DW_AT_byte_size   : 8
+    <4f3>   DW_AT_type        : <0x150>
+ <1><4f7>: Abbrev Number: 52 (DW_TAG_subprogram)
+    <4f8>   DW_AT_specification: <0x12d>
+    <4fc>   DW_AT_inline      : 3	(declared as inline and inlined)
+    <4fd>   DW_AT_sibling     : <0x50d>
+ <2><501>: Abbrev Number: 22 (DW_TAG_formal_parameter)
+    <502>   DW_AT_name        : box
+    <506>   DW_AT_decl_file   : 1
+    <506>   DW_AT_decl_line   : 10
+    <507>   DW_AT_decl_column : 67
+    <508>   DW_AT_type        : <0x3a4>
+ <2><50c>: Abbrev Number: 0
+ <1><50d>: Abbrev Number: 53 (DW_TAG_subprogram)
+    <50e>   DW_AT_specification: <0x59>
+    <512>   DW_AT_object_pointer: <0x517>
+    <516>   DW_AT_inline      : 3	(declared as inline and inlined)
+ <2><517>: Abbrev Number: 21 (DW_TAG_formal_parameter)
+    <518>   DW_AT_name        : (indirect string, offset: 0): this
+    <51c>   DW_AT_type        : <0x15a>
+    <520>   DW_AT_artificial  : 1
+ <2><520>: Abbrev Number: 0
+ <1><521>: Abbrev Number: 0
+
+Contents of the .debug_abbrev section:
+
+  Number TAG (0)
+   1      DW_TAG_formal_parameter    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   2      DW_TAG_template_type_param    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   3      DW_TAG_formal_parameter    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT value: 0     DW_FORM value: 0
+   4      DW_TAG_formal_parameter    [no children]
+    DW_AT_abstract_origin DW_FORM_ref4
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   5      DW_TAG_const_type    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   6      DW_TAG_pointer_type    [no children]
+    DW_AT_byte_size    DW_FORM_implicit_const: 8
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   7      DW_TAG_template_type_param    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   8      DW_TAG_formal_parameter    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_exprloc
+    DW_AT value: 0     DW_FORM value: 0
+   9      DW_TAG_subprogram    [has children]
+    DW_AT_external     DW_FORM_flag_present
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_linkage_name DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   10      DW_TAG_formal_parameter    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   11      DW_TAG_subprogram    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT_object_pointer DW_FORM_ref4
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   12      DW_TAG_reference_type    [no children]
+    DW_AT_byte_size    DW_FORM_implicit_const: 8
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   13      DW_TAG_subprogram    [has children]
+    DW_AT_specification DW_FORM_ref4
+    DW_AT_low_pc       DW_FORM_addr
+    DW_AT_high_pc      DW_FORM_data8
+    DW_AT_frame_base   DW_FORM_exprloc
+    DW_AT_call_all_calls DW_FORM_flag_present
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   14      DW_TAG_base_type    [no children]
+    DW_AT_byte_size    DW_FORM_data1
+    DW_AT_encoding     DW_FORM_data1
+    DW_AT_name         DW_FORM_strp
+    DW_AT value: 0     DW_FORM value: 0
+   15      DW_TAG_variable    [no children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   16      DW_TAG_member    [no children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_implicit_const: 6
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_data_member_location DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   17      DW_TAG_structure_type    [no children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT value: 0     DW_FORM value: 0
+   18      DW_TAG_GNU_template_parameter_pack    [has children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   19      DW_TAG_subprogram    [has children]
+    DW_AT_external     DW_FORM_flag_present
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_implicit_const: 5
+    DW_AT_linkage_name DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_low_pc       DW_FORM_addr
+    DW_AT_high_pc      DW_FORM_data8
+    DW_AT_frame_base   DW_FORM_exprloc
+    DW_AT_call_all_calls DW_FORM_flag_present
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   20      DW_TAG_rvalue_reference_type    [no children]
+    DW_AT_byte_size    DW_FORM_implicit_const: 8
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   21      DW_TAG_formal_parameter    [no children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT value: 0     DW_FORM value: 0
+   22      DW_TAG_formal_parameter    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   23      DW_TAG_variable    [no children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   24      DW_TAG_variable    [no children]
+    DW_AT_abstract_origin DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   25      DW_TAG_formal_parameter    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_implicit_const: 1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_implicit_const: 17
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_exprloc
+    DW_AT value: 0     DW_FORM value: 0
+   26      DW_TAG_formal_parameter    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   27      DW_TAG_inlined_subroutine    [has children]
+    DW_AT_abstract_origin DW_FORM_ref4
+    DW_AT_entry_pc     DW_FORM_addr
+    DW_AT_GNU_entry_view DW_FORM_data1
+    DW_AT_ranges       DW_FORM_sec_offset
+    DW_AT_call_file    DW_FORM_implicit_const: 1
+    DW_AT_call_line    DW_FORM_data1
+    DW_AT_call_column  DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   28      DW_TAG_compile_unit    [has children]
+    DW_AT_producer     DW_FORM_strp
+    DW_AT_language     DW_FORM_data1
+    DW_AT_name         DW_FORM_line_strp
+    DW_AT_comp_dir     DW_FORM_line_strp
+    DW_AT_ranges       DW_FORM_sec_offset
+    DW_AT_low_pc       DW_FORM_addr
+    DW_AT_stmt_list    DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   29      DW_TAG_namespace    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   30      DW_TAG_structure_type    [has children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_byte_size    DW_FORM_data1
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   31      DW_TAG_subprogram    [has children]
+    DW_AT_external     DW_FORM_flag_present
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_linkage_name DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT_object_pointer DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   32      DW_TAG_structure_type    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_byte_size    DW_FORM_data1
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   33      DW_TAG_GNU_template_parameter_pack    [has children]
+    DW_AT_name         DW_FORM_string
+    DW_AT value: 0     DW_FORM value: 0
+   34      DW_TAG_subprogram    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   35      DW_TAG_base_type    [no children]
+    DW_AT_byte_size    DW_FORM_data1
+    DW_AT_encoding     DW_FORM_data1
+    DW_AT_name         DW_FORM_string
+    DW_AT value: 0     DW_FORM value: 0
+   36      DW_TAG_structure_type    [has children]
+    DW_AT_byte_size    DW_FORM_data1
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   37      DW_TAG_subprogram    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT_declaration  DW_FORM_flag_present
+    DW_AT_deleted      DW_FORM_flag_present
+    DW_AT_object_pointer DW_FORM_ref4
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   38      DW_TAG_member    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_data_member_location DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   39      DW_TAG_subprogram    [has children]
+    DW_AT_name         DW_FORM_strp
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT_object_pointer DW_FORM_ref4
+    DW_AT_inline       DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   40      DW_TAG_variable    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_artificial   DW_FORM_flag_present
+    DW_AT value: 0     DW_FORM value: 0
+   41      DW_TAG_inlined_subroutine    [has children]
+    DW_AT_abstract_origin DW_FORM_ref4
+    DW_AT_entry_pc     DW_FORM_addr
+    DW_AT_GNU_entry_view DW_FORM_data1
+    DW_AT_ranges       DW_FORM_sec_offset
+    DW_AT_call_file    DW_FORM_data1
+    DW_AT_call_line    DW_FORM_data1
+    DW_AT_call_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   42      DW_TAG_lexical_block    [has children]
+    DW_AT_ranges       DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   43      DW_TAG_inlined_subroutine    [has children]
+    DW_AT_abstract_origin DW_FORM_ref4
+    DW_AT_entry_pc     DW_FORM_addr
+    DW_AT_GNU_entry_view DW_FORM_data1
+    DW_AT_low_pc       DW_FORM_addr
+    DW_AT_high_pc      DW_FORM_data8
+    DW_AT_call_file    DW_FORM_data1
+    DW_AT_call_line    DW_FORM_data1
+    DW_AT_call_column  DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   44      DW_TAG_subroutine_type    [has children]
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   45      DW_TAG_unspecified_parameters    [no children]
+    DW_AT value: 0     DW_FORM value: 0
+   46      DW_TAG_GNU_formal_parameter_pack    [has children]
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   47      DW_TAG_variable    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_exprloc
+    DW_AT value: 0     DW_FORM value: 0
+   48      DW_TAG_lexical_block    [has children]
+    DW_AT_low_pc       DW_FORM_addr
+    DW_AT_high_pc      DW_FORM_data8
+    DW_AT value: 0     DW_FORM value: 0
+   49      DW_TAG_variable    [no children]
+    DW_AT_name         DW_FORM_string
+    DW_AT_decl_file    DW_FORM_data1
+    DW_AT_decl_line    DW_FORM_data1
+    DW_AT_decl_column  DW_FORM_data1
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_location     DW_FORM_sec_offset
+    DW_AT_GNU_locviews DW_FORM_sec_offset
+    DW_AT value: 0     DW_FORM value: 0
+   50      DW_TAG_array_type    [has children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   51      DW_TAG_subrange_type    [no children]
+    DW_AT_type         DW_FORM_ref4
+    DW_AT_upper_bound  DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+   52      DW_TAG_subprogram    [has children]
+    DW_AT_specification DW_FORM_ref4
+    DW_AT_inline       DW_FORM_data1
+    DW_AT_sibling      DW_FORM_ref4
+    DW_AT value: 0     DW_FORM value: 0
+   53      DW_TAG_subprogram    [has children]
+    DW_AT_specification DW_FORM_ref4
+    DW_AT_object_pointer DW_FORM_ref4
+    DW_AT_inline       DW_FORM_data1
+    DW_AT value: 0     DW_FORM value: 0
+
+Raw dump of debug contents of section .debug_line:
+
+  Offset:                      0
+  Length:                      274
+  DWARF Version:               5
+  Address size (bytes):        8
+  Segment selector (bytes):    0
+  Prologue Length:             42
+  Minimum Instruction Length:  4
+  Maximum Ops per Instruction: 1
+  Initial value of 'is_stmt':  1
+  Line Base:                   -5
+  Line Range:                  14
+  Opcode Base:                 13
+
+ Opcodes:
+  Opcode 1 has 0 args
+  Opcode 2 has 1 arg
+  Opcode 3 has 1 arg
+  Opcode 4 has 1 arg
+  Opcode 5 has 1 arg
+  Opcode 6 has 0 args
+  Opcode 7 has 0 args
+  Opcode 8 has 0 args
+  Opcode 9 has 1 arg
+  Opcode 10 has 0 args
+  Opcode 11 has 0 args
+  Opcode 12 has 1 arg
+
+ The Directory Table (offset 0x22, lines 1, columns 1):
+  Entry	Name
+  0	(indirect line string, offset: 0xa): .
+
+ The File Name Table (offset 0x2c, lines 2, columns 2):
+  Entry	Dir	Name
+  0	0	(indirect line string, offset: 0): inline.cc
+  1	0	(indirect line string, offset: 0): inline.cc
+
+ Line Number Statements:
+  [0x00000036]  Set column to 56
+  [0x00000038]  Extended opcode 2: set Address to 0x400
+  [0x00000043]  Advance Line by 13 to 14
+  [0x00000045]  Copy
+  [0x00000046]  Set is_stmt to 0
+  [0x00000047]  Copy (view 1)
+  [0x00000048]  Special opcode 19: advance Address by 4 to 0x404 and Line by 0 to 14
+  [0x00000049]  Special opcode 19: advance Address by 4 to 0x408 and Line by 0 to 14
+  [0x0000004a]  Set column to 9
+  [0x0000004c]  Special opcode 20: advance Address by 4 to 0x40c and Line by 1 to 15
+  [0x0000004d]  Set column to 15
+  [0x0000004f]  Special opcode 20: advance Address by 4 to 0x410 and Line by 1 to 16
+  [0x00000050]  Set column to 24
+  [0x00000052]  Special opcode 33: advance Address by 8 to 0x418 and Line by 0 to 16
+  [0x00000053]  Set column to 5
+  [0x00000055]  Extended opcode 4: set Discriminator to 1
+  [0x00000059]  Set is_stmt to 1
+  [0x0000005a]  Special opcode 20: advance Address by 4 to 0x41c and Line by 1 to 17
+  [0x0000005b]  Set column to 50
+  [0x0000005d]  Advance Line by -7 to 10
+  [0x0000005f]  Copy (view 1)
+  [0x00000060]  Set column to 5
+  [0x00000062]  Special opcode 6: advance Address by 0 to 0x41c and Line by 1 to 11 (view 2)
+  [0x00000063]  Set column to 40
+  [0x00000065]  Special opcode 1: advance Address by 0 to 0x41c and Line by -4 to 7 (view 3)
+  [0x00000066]  Set column to 55
+  [0x00000068]  Copy (view 4)
+  [0x00000069]  Set is_stmt to 0
+  [0x0000006a]  Copy (view 5)
+  [0x0000006b]  Set column to 14
+  [0x0000006d]  Extended opcode 4: set Discriminator to 3
+  [0x00000071]  Advance Line by 10 to 17
+  [0x00000073]  Copy (view 6)
+  [0x00000074]  Set column to 5
+  [0x00000076]  Extended opcode 4: set Discriminator to 1
+  [0x0000007a]  Special opcode 19: advance Address by 4 to 0x420 and Line by 0 to 17
+  [0x0000007b]  Set column to 24
+  [0x0000007d]  Special opcode 20: advance Address by 4 to 0x424 and Line by 1 to 18
+  [0x0000007e]  Set column to 70
+  [0x00000080]  Advance Line by -11 to 7
+  [0x00000082]  Special opcode 33: advance Address by 8 to 0x42c and Line by 0 to 7
+  [0x00000083]  Special opcode 19: advance Address by 4 to 0x430 and Line by 0 to 7
+  [0x00000084]  Set column to 25
+  [0x00000086]  Extended opcode 4: set Discriminator to 1
+  [0x0000008a]  Special opcode 23: advance Address by 4 to 0x434 and Line by 4 to 11
+  [0x0000008b]  Extended opcode 4: set Discriminator to 1
+  [0x0000008f]  Special opcode 19: advance Address by 4 to 0x438 and Line by 0 to 11
+  [0x00000090]  Set column to 15
+  [0x00000092]  Extended opcode 4: set Discriminator to 4
+  [0x00000096]  Special opcode 12: advance Address by 0 to 0x438 and Line by 7 to 18 (view 1)
+  [0x00000097]  Set column to 5
+  [0x00000099]  Extended opcode 4: set Discriminator to 2
+  [0x0000009d]  Set is_stmt to 1
+  [0x0000009e]  Special opcode 18: advance Address by 4 to 0x43c and Line by -1 to 17
+  [0x0000009f]  Extended opcode 4: set Discriminator to 1
+  [0x000000a3]  Copy (view 1)
+  [0x000000a4]  Set column to 1
+  [0x000000a6]  Set is_stmt to 0
+  [0x000000a7]  Special opcode 36: advance Address by 8 to 0x444 and Line by 3 to 20
+  [0x000000a8]  Special opcode 19: advance Address by 4 to 0x448 and Line by 0 to 20
+  [0x000000a9]  Special opcode 19: advance Address by 4 to 0x44c and Line by 0 to 20
+  [0x000000aa]  Advance PC by 4 to 0x450
+  [0x000000ac]  Extended opcode 1: End of Sequence
+
+  [0x000000af]  Set column to 6
+  [0x000000b1]  Extended opcode 2: set Address to 0x460
+  [0x000000bc]  Advance Line by 24 to 25
+  [0x000000be]  Copy
+  [0x000000bf]  Set column to 1
+  [0x000000c1]  Set is_stmt to 0
+  [0x000000c2]  Special opcode 7: advance Address by 0 to 0x460 and Line by 2 to 27 (view 1)
+  [0x000000c3]  Special opcode 19: advance Address by 4 to 0x464 and Line by 0 to 27
+  [0x000000c4]  Advance PC by 4 to 0x468
+  [0x000000c6]  Extended opcode 1: End of Sequence
+
+  [0x000000c9]  Set column to 75
+  [0x000000cb]  Extended opcode 2: set Address to 0x3e0
+  [0x000000d6]  Advance Line by 30 to 31
+  [0x000000d8]  Copy
+  [0x000000d9]  Set column to 5
+  [0x000000db]  Special opcode 6: advance Address by 0 to 0x3e0 and Line by 1 to 32 (view 1)
+  [0x000000dc]  Set column to 1
+  [0x000000de]  Set is_stmt to 0
+  [0x000000df]  Special opcode 6: advance Address by 0 to 0x3e0 and Line by 1 to 33 (view 2)
+  [0x000000e0]  Set column to 20
+  [0x000000e2]  Set is_stmt to 1
+  [0x000000e3]  Special opcode 38: advance Address by 8 to 0x3e8 and Line by 5 to 38
+  [0x000000e4]  Set column to 22
+  [0x000000e6]  Copy (view 1)
+  [0x000000e7]  Set column to 32
+  [0x000000e9]  Set is_stmt to 0
+  [0x000000ea]  Copy (view 2)
+  [0x000000eb]  Set column to 19
+  [0x000000ed]  Set is_stmt to 1
+  [0x000000ee]  Special opcode 21: advance Address by 4 to 0x3ec and Line by 2 to 40
+  [0x000000ef]  Set column to 5
+  [0x000000f1]  Special opcode 6: advance Address by 0 to 0x3ec and Line by 1 to 41 (view 1)
+  [0x000000f2]  Special opcode 6: advance Address by 0 to 0x3ec and Line by 1 to 42 (view 2)
+  [0x000000f3]  Set column to 17
+  [0x000000f5]  Special opcode 4: advance Address by 0 to 0x3ec and Line by -1 to 41 (view 3)
+  [0x000000f6]  Set column to 30
+  [0x000000f8]  Copy (view 4)
+  [0x000000f9]  Set is_stmt to 0
+  [0x000000fa]  Copy (view 5)
+  [0x000000fb]  Set column to 17
+  [0x000000fd]  Set is_stmt to 1
+  [0x000000fe]  Copy (view 6)
+  [0x000000ff]  Set column to 30
+  [0x00000101]  Copy (view 7)
+  [0x00000102]  Set is_stmt to 0
+  [0x00000103]  Copy (view 8)
+  [0x00000104]  Set column to 41
+  [0x00000106]  Copy (view 9)
+  [0x00000107]  Set column to 28
+  [0x00000109]  Extended opcode 4: set Discriminator to 2
+  [0x0000010d]  Special opcode 20: advance Address by 4 to 0x3f0 and Line by 1 to 42
+  [0x0000010e]  Set column to 1
+  [0x00000110]  Special opcode 20: advance Address by 4 to 0x3f4 and Line by 1 to 43
+  [0x00000111]  Advance PC by 8 to 0x3fc
+  [0x00000113]  Extended opcode 1: End of Sequence
+
+
+Contents of the .debug_str section:
+
+  0x00000000 74686973 00474e55 20432b2b 31372031 this.GNU C++17 1
+  0x00000010 342e322e 30202d6d 6c697474 6c652d65 4.2.0 -mlittle-e
+  0x00000020 6e646961 6e202d6d 6162693d 6c703634 ndian -mabi=lp64
+  0x00000030 202d6720 2d4f3220 2d666e6f 2d657863  -g -O2 -fno-exc
+  0x00000040 65707469 6f6e7320 2d665049 43202d66 eptions -fPIC -f
+  0x00000050 6173796e 6368726f 6e6f7573 2d756e77 asynchronous-unw
+  0x00000060 696e642d 7461626c 6573007e 3c6c616d ind-tables.~<lam
+  0x00000070 6264613e 00547570 6c653c3e 00547570 bda>.Tuple<>.Tup
+  0x00000080 6c653c69 6e742c20 73686170 65733a3a le<int, shapes::
+  0x00000090 426f782c 20736861 7065733a 3a547570 Box, shapes::Tup
+  0x000000a0 6c653c3e 203e006f 70657261 746f7228 le<> >.operator(
+  0x000000b0 29006164 643c696e 742c206c 6f6e6720 ).add<int, long 
+  0x000000c0 696e743e 006c6f6e 6720756e 7369676e int>.long unsign
+  0x000000d0 65642069 6e74005f 5f666f72 5f626567 ed int.__for_beg
+  0x000000e0 696e006d 6f726500 63686172 00736861 in.more.char.sha
+  0x000000f0 70657300 6c696272 61727900 74616b65 pes.library.take
+  0x00000100 005f5a4e 4b367368 61706573 33426f78 ._ZNK6shapes3Box
+  0x00000110 34617265 61457600 61726561 005f5a53 4areaEv.area._ZS
+  0x00000120 746c7349 53743131 63686172 5f747261 tlsISt11char_tra
+  0x00000130 69747349 63454552 53743133 62617369 itsIcEERSt13basi
+  0x00000140 635f6f73 74726561 6d496354 5f455335 c_ostreamIcT_ES5
+  0x00000150 5f630068 65696768 74006c6f 6e672069 _c.height.long i
+  0x00000160 6e740054 75706c65 3c636861 7220636f nt.Tuple<char co
+  0x00000170 6e73742a 3e00746f 74616c00 77696474 nst*>.total.widt
+  0x00000180 68007477 69636500 5f5f666f 725f656e h.twice.__for_en
+  0x00000190 64005f5a 4e537336 61707065 6e644550 d._ZNSs6appendEP
+  0x000001a0 4b636d00 5f5a4e36 73686170 6573376d Kcm._ZN6shapes7m
+  0x000001b0 65617375 7265494a 696c6345 45456952 easureIJilcEEEiR
+  0x000001c0 4b4e535f 33426f78 45447054 5f005f5f KNS_3BoxEDpT_.__
+  0x000001d0 666f725f 72616e67 65006d65 61737572 for_range.measur
+  0x000001e0 653c696e 742c206c 6f6e6720 696e742c e<int, long int,
+  0x000001f0 20636861 723e005f 5f636c6f 73757265  char>.__closure
+  0x00000200 005f5a4e 36736861 70657333 61646449 ._ZN6shapes3addI
+  0x00000210 696c4545 4454706c 66705f66 70305f45 ilEEDTplfp_fp0_E
+  0x00000220 545f5430 5f005f5a 4e367368 61706573 T_T0_._ZN6shapes
+  0x00000230 3474616b 65454e53 5f355475 706c6549 4takeENS_5TupleI
+  0x00000240 4a694e53 5f33426f 78454e53 305f494a JiNS_3BoxENS0_IJ
+  0x00000250 45454545 45454f4e 53305f49 4a504b63 EEEEEEONS0_IJPKc
+  0x00000260 45454550 46767a45 00737472 65616d00 EEEPFvzE.stream.
+
+Contents of the .debug_line_str section:
+
+  0x00000000 696e6c69 6e652e63 63002e00          inline.cc...
+
+Contents of the .debug_loclists section:
+
+Table at Offset 0
+  Length:          0x18d
+  DWARF version:   5
+  Address size:    8
+  Segment size:    0
+  Offset entries:  0
+
+    Offset   Begin            End              Expression
+
+    0000000c v000000000000000 v000000000000000 location view pair
+    0000000e v000000000000000 v000000000000000 location view pair
+
+    00000010 00000000000003ec (base address)
+    00000019 v000000000000000 v000000000000000 views at 0000000c for:
+             00000000000003ec 00000000000003f4 (DW_OP_reg0 (x0))
+    0000001e v000000000000000 v000000000000000 views at 0000000e for:
+             00000000000003f4 00000000000003fc (DW_OP_breg1 (x1): -2; DW_OP_stack_value)
+    00000025 <End of list>
+
+    00000026 v000000000000002 v000000000000008 location view pair
+
+    00000028 v000000000000002 v000000000000008 views at 00000026 for:
+             00000000000003ec 00000000000003ec (DW_OP_reg0 (x0); DW_OP_piece: 4)
+    00000036 <End of list>
+
+    00000037 v000000000000003 v000000000000005 location view pair
+
+    00000039 v000000000000003 v000000000000005 views at 00000037 for:
+             00000000000003ec 00000000000003ec (DW_OP_implicit_pointer: <0x24c> 0)
+    0000004a <End of list>
+
+    0000004b v000000000000003 v000000000000005 location view pair
+
+    0000004d v000000000000003 v000000000000005 views at 0000004b for:
+             00000000000003ec 00000000000003ec (DW_OP_lit2; DW_OP_stack_value)
+    0000005a <End of list>
+
+    0000005b v000000000000005 v000000000000008 location view pair
+
+    0000005d v000000000000005 v000000000000008 views at 0000005b for:
+             00000000000003ec 00000000000003ec (DW_OP_implicit_pointer: <0x24c> 0)
+    0000006e <End of list>
+
+    0000006f v000000000000005 v000000000000008 location view pair
+
+    00000071 v000000000000005 v000000000000008 views at 0000006f for:
+             00000000000003ec 00000000000003ec (DW_OP_reg0 (x0))
+    0000007d <End of list>
+
+    0000007e v000000000000000 v000000000000000 location view pair
+    00000080 v000000000000000 v000000000000000 location view pair
+
+    00000082 0000000000000460 (base address)
+    0000008b v000000000000000 v000000000000000 views at 0000007e for:
+             0000000000000460 0000000000000464 (DW_OP_reg0 (x0))
+    00000090 v000000000000000 v000000000000000 views at 00000080 for:
+             0000000000000464 0000000000000468 (DW_OP_entry_value: (DW_OP_reg0 (x0)); DW_OP_stack_value)
+    00000098 <End of list>
+
+    00000099 v000000000000000 v000000000000000 location view pair
+    0000009b v000000000000000 v000000000000000 location view pair
+
+    0000009d 0000000000000400 (base address)
+    000000a6 v000000000000000 v000000000000000 views at 00000099 for:
+             0000000000000400 0000000000000448 (DW_OP_reg0 (x0))
+    000000ab v000000000000000 v000000000000000 views at 0000009b for:
+             0000000000000448 0000000000000450 (DW_OP_entry_value: (DW_OP_reg0 (x0)); DW_OP_stack_value)
+    000000b3 <End of list>
+
+    000000b4 v000000000000000 v000000000000001 location view pair
+    000000b6 v000000000000001 v000000000000000 location view pair
+
+    000000b8 0000000000000400 (base address)
+    000000c1 v000000000000000 v000000000000001 views at 000000b4 for:
+             0000000000000400 000000000000041c (DW_OP_reg1 (x1))
+    000000c6 v000000000000001 v000000000000000 views at 000000b6 for:
+             000000000000041c 0000000000000450 (DW_OP_entry_value: (DW_OP_reg1 (x1)); DW_OP_stack_value)
+    000000ce <End of list>
+
+    000000cf v000000000000000 v000000000000001 location view pair
+    000000d1 v000000000000001 v000000000000000 location view pair
+
+    000000d3 0000000000000400 (base address)
+    000000dc v000000000000000 v000000000000001 views at 000000cf for:
+             0000000000000400 000000000000041c (DW_OP_reg2 (x2))
+    000000e1 v000000000000001 v000000000000000 views at 000000d1 for:
+             000000000000041c 0000000000000450 (DW_OP_entry_value: (DW_OP_reg2 (x2)); DW_OP_stack_value)
+    000000e9 <End of list>
+
+    000000ea v000000000000001 v000000000000001 location view pair
+    000000ec v000000000000001 v000000000000000 location view pair
+
+    000000ee 0000000000000400 (base address)
+    000000f7 v000000000000001 v000000000000001 views at 000000ea for:
+             0000000000000400 000000000000041c (DW_OP_lit0; DW_OP_stack_value)
+    000000fd v000000000000001 v000000000000000 views at 000000ec for:
+             000000000000041c 0000000000000450 (DW_OP_reg6 (x6))
+    00000102 <End of list>
+
+    00000103 v000000000000000 v000000000000000 location view pair
+    00000105 v000000000000000 v000000000000000 location view pair
+
+    00000107 0000000000000420 (base address)
+    00000110 v000000000000000 v000000000000000 views at 00000103 for:
+             0000000000000420 0000000000000430 (DW_OP_reg1 (x1))
+    00000115 v000000000000000 v000000000000000 views at 00000105 for:
+             0000000000000430 0000000000000450 (DW_OP_breg5 (x5): -4)
+    0000011b <End of list>
+
+    0000011c v000000000000000 v000000000000001 location view pair
+    0000011e v000000000000001 v000000000000000 location view pair
+    00000120 v000000000000000 v000000000000000 location view pair
+
+    00000122 000000000000041c (base address)
+    0000012b v000000000000000 v000000000000001 views at 0000011c for:
+             000000000000041c 000000000000041c (DW_OP_reg5 (x5))
+    00000130 v000000000000001 v000000000000000 views at 0000011e for:
+             000000000000041c 000000000000044c (DW_OP_reg31 (sp))
+    00000135 v000000000000000 v000000000000000 views at 00000120 for:
+             000000000000044c 0000000000000450 (DW_OP_breg31 (sp): -16; DW_OP_stack_value)
+    0000013c <End of list>
+
+    0000013d v000000000000000 v000000000000000 location view pair
+    0000013f v000000000000000 v000000000000001 location view pair
+
+    00000141 000000000000041c (base address)
+    0000014a v000000000000000 v000000000000000 views at 0000013d for:
+             000000000000041c 0000000000000424 (DW_OP_reg5 (x5))
+    0000014f v000000000000000 v000000000000001 views at 0000013f for:
+             0000000000000424 000000000000043c (DW_OP_breg5 (x5): -4; DW_OP_stack_value)
+    00000156 <End of list>
+
+    00000157 v000000000000000 v000000000000000 location view pair
+    00000159 v000000000000000 v000000000000000 location view pair
+
+    0000015b 000000000000041c (base address)
+    00000164 v000000000000000 v000000000000000 views at 00000157 for:
+             000000000000041c 000000000000044c (DW_OP_fbreg: -4; DW_OP_stack_value)
+    0000016b v000000000000000 v000000000000000 views at 00000159 for:
+             000000000000044c 0000000000000450 (DW_OP_breg31 (sp): -4; DW_OP_stack_value)
+    00000172 <End of list>
+
+    00000173 v000000000000001 v000000000000000 location view pair
+
+    00000175 v000000000000001 v000000000000000 views at 00000173 for:
+             000000000000041c 0000000000000438 (DW_OP_reg0 (x0))
+    00000181 <End of list>
+
+    00000182 v000000000000003 v000000000000005 location view pair
+
+    00000184 v000000000000003 v000000000000005 views at 00000182 for:
+             000000000000041c 000000000000041c (DW_OP_reg0 (x0))
+    00000190 <End of list>
+
+Contents of the .debug_rnglists section:
+
+
+ Table at Offset: 0:
+  Length:          0x57
+  DWARF version:   5
+  Address size:    8
+  Segment size:    0
+  Offset entries:  0
+    Offset   Begin    End
+    0000000c 000000000000041c (base address)
+    00000015 000000000000041c 000000000000041c  (start == end)
+    00000018 000000000000042c 0000000000000438 
+    0000001b <End of list>
+    0000001c 000000000000041c (base address)
+    00000025 000000000000041c 000000000000041c  (start == end)
+    00000028 000000000000042c 0000000000000434 
+    0000002b <End of list>
+    0000002c 00000000000003ec (base address)
+    00000035 00000000000003ec 00000000000003ec  (start == end)
+    00000038 00000000000003ec 00000000000003f0 
+    0000003b <End of list>
+    0000003c 00000000000003e0 00000000000003fc 
+    00000046 0000000000000400 0000000000000450 
+    00000050 0000000000000460 0000000000000468 
+    0000005a <End of list>
+

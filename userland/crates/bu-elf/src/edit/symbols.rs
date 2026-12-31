@@ -1,8 +1,6 @@
 //! Which symbols reach the output, and under what name, binding, and order.
-use super::{
-    parts::{Part, COMMON},
-    *,
-};
+use super::{parts::Part, *};
+use crate::{ABSOLUTE, COMMON, RESERVED};
 
 const SECTION: u8 = 3;
 const FILE: u8 = 4;
@@ -12,8 +10,8 @@ const WEAK: u8 = 2;
 const UNIQUE: u8 = 10;
 
 #[derive(Default)]
-pub(super) struct Entry {
-    pub name: Vec<u8>,
+pub(super) struct Entry<'a> {
+    pub name: Cow<'a, [u8]>,
     pub binding: u8,
     pub kind: u8,
     pub other: u8,
@@ -30,7 +28,7 @@ pub(super) struct Entry {
 pub(super) enum Place {
     #[default]
     Undefined,
-    Reserved(u16),
+    Reserved(usize),
     Part(usize),
 }
 
@@ -40,14 +38,14 @@ fn required(args: &Args, dest: &[u8], name: &[u8]) -> Error {
 }
 
 /// Choose the symbols, drop the relocations that lose theirs, and add the new ones.
-pub(super) fn select(
-    elf: &Elf,
+pub(super) fn select<'a>(
+    elf: &Elf<'a>,
     table: Option<usize>,
     parts: &mut [Part],
     args: &Args,
     mode: &Mode,
     dest: &[u8],
-) -> Result<Vec<Entry>> {
+) -> Result<Vec<Entry<'a>>> {
     let input = match table {
         Some(table) => elf.symbols(&elf.sections[table]).map_err(bad)?,
         None => Vec::new(),
@@ -63,12 +61,13 @@ pub(super) fn select(
         }
     }
     let mut out: Vec<Entry> = Vec::new();
+    let mut missing = std::collections::HashMap::new();
     for (i, sym) in input.iter().enumerate().skip(1) {
         let (kind, binding) = (sym.info & 15, sym.info >> 4);
         let place = match sym.shndx {
             0 => Place::Undefined,
-            n if n >= 0xff00 => Place::Reserved(n),
-            n => Place::Part(n.into()),
+            RESERVED.. => Place::Reserved(sym.shndx),
+            n => Place::Part(n),
         };
         let home = match place {
             Place::Part(n) => Some(parts.get(n).ok_or_else(|| bad("invalid symbol section"))?),
@@ -78,16 +77,17 @@ pub(super) fn select(
         // The other options know a symbol by its new name. The symbol of a section
         // has no name of its own.
         let name = if kind == SECTION {
-            sym.name.to_vec()
+            sym.name.into()
         } else {
             rename(sym.name, args)?
         };
         let own = match home {
-            Some(p) if kind == SECTION => &p.name,
+            Some(p) if kind == SECTION => &p.name[..],
             _ => &name,
         };
         let local = !matches!(binding, GLOBAL | WEAK);
-        let mapping = object && elf.machine == 183 && kind == 0 && sym.mapping();
+        let mapping =
+            object && matches!(elf.machine, 40 | 183) && matches!(kind, 0 | 6) && sym.mapping();
         let named = |key| args.matches(key, own);
         let mut keep = if mode.all {
             false
@@ -109,7 +109,7 @@ pub(super) fn select(
         if keep && named("strip-symbol") {
             if needed[i] {
                 let end = b"' because it is named in a relocation";
-                return Err(args.report(&[b"not stripping symbol `", &own[..], end].concat()));
+                return Err(args.report(&[b"not stripping symbol `", own, end].concat()));
             }
             keep = false;
         }
@@ -121,14 +121,18 @@ pub(super) fn select(
             || (kind == SECTION && args.has("keep-section-symbols") && !mode.all && !mode.debug);
         if !keep || gone {
             if needed[i] && !mode.all {
-                return Err(required(args, dest, own));
+                missing.insert(i as u32, own.to_vec());
             }
             continue;
         }
         let mut entry = Entry {
             name: name.clone(),
             binding,
-            kind,
+            // What a section of thread-local storage holds is thread-local.
+            kind: match home {
+                Some(p) if kind == 0 && p.flags & 0x400 != 0 => 6,
+                _ => kind,
+            },
             other: sym.other,
             section: place,
             value: sym.value,
@@ -137,8 +141,11 @@ pub(super) fn select(
         };
         if let (Some(p), false) = (home, object) {
             // An executable's symbols hold addresses, so they move with their section.
-            let moved = p.addr.wrapping_sub(elf.sections[sym.shndx as usize].addr);
+            let moved = p.addr.wrapping_sub(elf.sections[sym.shndx].addr);
             entry.value = entry.value.wrapping_add(moved);
+            if !elf.layout.wide {
+                entry.value &= u64::from(u32::MAX)
+            }
         }
         if kind != SECTION {
             bind(&mut entry, own, args);
@@ -151,6 +158,18 @@ pub(super) fn select(
             }
         }
         out.push(entry);
+    }
+    // The report names the symbol that the first of the relocations is without.
+    if let Some(name) = parts
+        .iter()
+        .filter(|p| p.live() && !missing.is_empty())
+        .flat_map(|p| {
+            let rows = p.rows.iter().flat_map(|r| r.rows.iter().map(|r| r.symbol));
+            rows.chain((p.kind == 17).then_some(p.info))
+        })
+        .find_map(|n| missing.get(&n))
+    {
+        return Err(required(args, dest, name));
     }
     for spec in args.values("add-symbol") {
         add(&mut out, parts, args, spec, object)?;
@@ -169,20 +188,23 @@ pub(super) fn select(
             }
         }
     }
-    order(&mut out, parts, object);
+    order(&mut out, parts, object || matches!(elf.machine, 3 | 62));
     Ok(out)
 }
 
-fn rename(name: &[u8], args: &Args) -> Result<Vec<u8>> {
-    let mut new = name;
+fn rename<'a>(name: &'a [u8], args: &Args) -> Result<Cow<'a, [u8]>> {
+    let mut new = Cow::from(name);
     for spec in args.values("redefine-sym") {
         let (from, to) = pair(spec)?;
         if from == name {
-            new = to;
+            new = to.to_vec().into();
             break;
         }
     }
-    Ok([args.get("prefix-symbols").unwrap_or_default(), new].concat())
+    Ok(match args.get("prefix-symbols") {
+        Some(prefix) => [prefix, &new].concat().into(),
+        None => new,
+    })
 }
 
 fn bind(entry: &mut Entry, name: &[u8], args: &Args) {
@@ -225,10 +247,10 @@ fn add(out: &mut Vec<Entry>, parts: &[Part], args: &Args, spec: &[u8], object: b
         None => (None, place),
     };
     let mut entry = Entry {
-        name: name.to_vec(),
+        name: name.to_vec().into(),
         binding: 255,
         section: match section {
-            None => Place::Reserved(0xfff1),
+            None => Place::Reserved(ABSOLUTE),
             Some(s) => Place::Part(
                 parts
                     .iter()
@@ -278,10 +300,11 @@ fn add(out: &mut Vec<Entry>, parts: &[Part], args: &Args, spec: &[u8], object: b
 }
 
 /// Locals come first (gABI, "Symbol Table"). An image names each of its sections,
-/// so a section whose symbol went missing gets a new one after the other locals.
-fn order(out: &mut Vec<Entry>, parts: &[Part], object: bool) {
+/// so a section whose symbol went missing gets a new one after the other locals. An
+/// object does not, and neither does an image for x86.
+fn order(out: &mut Vec<Entry>, parts: &[Part], bare: bool) {
     out.sort_by_key(|e| e.binding != LOCAL);
-    if out.is_empty() || object {
+    if out.is_empty() || bare {
         return;
     }
     let mut named = vec![false; parts.len()];

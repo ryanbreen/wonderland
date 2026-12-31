@@ -8,6 +8,14 @@
     {"id":"types","source":"gnu","argv":["-t","i","PKc","RKi","N3tab4NodeE","raw"]},
     {"id":"extra","source":"gnu","argv":["-_","__Z4pushi","_foo"]},
     {"id":"stream","source":"gnu","argv":["-s","gnu-v3"]},
-    {"id":"template","source":"gnu","argv":["-i","_Z3runIiEvT_","_Z3logSs","_Z3putPKcS0_"]}
+    {"id":"template","source":"gnu","argv":["-i","_Z3runIiEvT_","_Z3logSs","_Z3putPKcS0_"]},
+    {"id":"packs","source":"gnu","argv":["_Z3fooIJidEEvDpT_","_Z3fooIiJcEEvT_DpT0_","_Z1fIiEDTcl3barfp_EET_","_ZN1aUlvE_clEv","_Z2f5I1QEvT_Qsr3FooIS1_E5value"]},
+    {"id":"grammar","source":"gnu","argv":[]},
+    {"id":"without-parameters","source":"gnu","argv":["-p"]},
+    {"id":"type-names","source":"gnu","argv":["-t"]},
+    {"id":"rust","source":"gnu","argv":[]},
+    {"id":"rust-brief","source":"gnu","argv":["-i"]},
+    {"id":"rust-only","source":"gnu","argv":["-s","rust"]},
+    {"id":"bad-style","source":"gnu","argv":["-s","ada","_Z1fv"]}
   ]
 }

@@ -4,12 +4,10 @@
 
 Measure ELF section sizes.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [11 test cases](../../userland/size/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [15 test cases](../../userland/size/suite).
 
 > [!NOTE]
-> **What's missing:** 32-bit and big-endian files.
->
-> **Limits:** This command reads little-endian ELF64 files, and archives of them. It reads no other format, so `--target=binary` is refused.
+> **Limits:** This command reads ELF files, plain bytes with `--target=binary`, and no other format.
 
 ## Examples
 
@@ -45,7 +43,7 @@ Read a.out when no file is specified. For an archive, give each object a separat
   Include tentative definitions in the uninitialized storage count.
 
 - **`--target=NAME`**\
-  Accept the names of the ELF formats, such as elf64-littleaarch64, and refuse any other. The file itself says which format it has, so NAME changes nothing in the report.
+  Accept the names of the ELF formats, such as elf64-littleaarch64, and binary. An ELF file itself says which format it has, so an ELF name changes nothing in the report. With binary, any file is one section of data.
 
 ## Related
 

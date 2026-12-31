@@ -1,0 +1,7 @@
+int
+char const*
+DpT_
+void (A::*)(int)
+int [3]
+word void (*)(), (decltype(nullptr))
+std::vector<int, std::allocator<int> >

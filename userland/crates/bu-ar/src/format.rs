@@ -93,10 +93,7 @@ impl Member {
                 &mut kept
             }
             Source::File(path) => {
-                let mut external = File::open(path).map_err(|e| Error::file(path, e))?;
-                if !external.metadata()?.is_file() {
-                    return Err("expected regular file".into());
-                }
+                let mut external = super::named(path).map_err(|e| Error::file(path, e))?;
                 return Ok(io::copy(&mut external, out)?);
             }
             Source::Inline(data) => {

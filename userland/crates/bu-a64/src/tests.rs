@@ -40,7 +40,6 @@ fn invalid_masks_and_unhandled_classes_are_distinct() {
     assert!(undefined(0x9200fc00));
     assert!(undefined(0x0000ffff));
     assert!(!undefined(0x0420e3e7));
-    assert!(decode(0x0420e3e7, 0, DEFAULT).is_none());
 }
 
 #[test]
@@ -54,14 +53,14 @@ fn sve_multiplications_take_their_element_from_the_encoding() {
     ] {
         let tokens = decode(word, 0, DEFAULT).unwrap().tokens;
         let words = tokens.iter().map(|t| match t {
-            Token::Text(_, text) => text.as_str(),
-            Token::Target(_) => "",
+            Token::Text(_, text) => &**text,
+            Token::Target(_) | Token::Note(_) => "",
         });
         assert_eq!(words.collect::<String>(), text);
     }
     // A BFloat16 has no negated form, and only half-words have a bfmul.
-    assert!(decode(0x65264ccb, 0, DEFAULT).is_none());
-    assert!(decode(0x64a82a0e, 0, DEFAULT).is_none());
+    assert!(undefined(0x65264ccb));
+    assert!(undefined(0x64a82a0e));
 }
 
 #[test]
@@ -81,4 +80,52 @@ fn mops_notes_distinguish_a_sequence_from_an_isolated_epilogue() {
     assert!(!has_note(0x19420420, 4));
     assert!(!has_note(0x19820420, 8));
     assert!(has_note(0x19820420, 12));
+}
+
+/// The text of an instruction without its colors.
+fn text(word: u32) -> String {
+    let tokens = decode(word, 0, DEFAULT).unwrap().tokens;
+    let words = tokens.iter().map(|t| match t {
+        Token::Text(_, text) => &**text,
+        Token::Target(_) | Token::Note(_) => "",
+    });
+    words.collect()
+}
+
+#[test]
+fn sve_and_sme_operands() {
+    for (word, expected) in [
+        (0x2558e0ee, "ptrue\tp14.h, vl7"),
+        (0x04a5c1ca, "sqincw\tz10.s, #14, mul #6"),
+        (0xa526efbf, "ld2w\t{z31.s-z0.s}, p3/z, [x29, #12, mul vl]"),
+        (0x851fa3f4, "ldnt1w\t{z20.s}, p0/z, [z31.s]"),
+        (0xa5df7287, "ldff1sb\t{z7.h}, p4/z, [x20, xzr]"),
+        (0x052c3baa, "pmov\tp10.h, z29"),
+        (0x253c60a1, "psel\tp1, p8, p5.b[w12, 3]"),
+        (0xc0062620, "movaz\t{z0.b-z3.b}, za0h.b [w13, 4:7]"),
+        (
+            0xc138b914,
+            "bfmax\t{z20.h-z23.h}, {z20.h-z23.h}, {z24.h-z27.h}",
+        ),
+        (0xe120018d, "str\tza[w12, 13], [x12, #13, mul vl]"),
+    ] {
+        assert_eq!(text(word), expected, "{word:#x}");
+    }
+}
+
+/// Every word has a text: a decoded one, or that it is undefined.
+#[test]
+fn any_word_can_be_shown() {
+    let mut word = 0x9e37_79b9u32;
+    for _ in 0..500_000 {
+        word ^= word << 13;
+        word ^= word >> 17;
+        word ^= word << 5;
+        for aliases in [true, false] {
+            let options = Options { aliases, ..DEFAULT };
+            if let Some(inst) = decode(word, 0x1000, options) {
+                assert!(!inst.tokens.is_empty())
+            }
+        }
+    }
 }

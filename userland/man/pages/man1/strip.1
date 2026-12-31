@@ -11,8 +11,10 @@ For a regular archive, edit each object in order and rebuild the symbol
 index from the retained definitions. A member that is not an object is
 reported and copied as it is. Any other member error prevents publication.
 The command stages each result beside its destination and installs it by
-rename, so a failure leaves the input as it was. Other hard links still
-refer to the original contents.
+rename, so a failure leaves the input as it was.
+A file with several hard links is written in place, and so is one whose
+owner or attributes a new file cannot get. If that fails, the message names the
+staged file, which stays.
 An operand @FILE is replaced with the words in FILE.
 .SH OPTIONS
 .TP
@@ -66,8 +68,10 @@ Write archives without dates, owners, and modes (the default), or keep them.
 .TP
 .B \-F FORMAT, \-I FORMAT, \-O FORMAT
 Name the format of both files, of the input, or of the output:
-elf64\-littleaarch64, elf64\-x86\-64, elf64\-little, or binary, which takes the
-file as bytes, even an archive. The last option that names a side decides.
+an ELF format such as elf64\-littleaarch64, elf32\-i386, or elf32\-littlearm, or
+binary, which takes the file as bytes, even an archive. The last option that names a
+side decides. \-\-info lists the names. A linked file with dynamic tables keeps its class
+and its machine.
 .TP
 .B \-v, \-\-verbose
 Name each file as it is written.
@@ -75,9 +79,10 @@ Name each file as it is written.
 .B \-\-info
 List the formats, and exit.
 .SH LIMITS
-The editor handles little-endian ELF64 objects for AArch64 and x86-64.
-The result must fit in memory. Thin archive editing, plugin loading,
-and note coalescing (\-M) are unavailable.
+This command edits ELF files only. The result must fit in memory. Thin archive editing,
+plugin loading, and note coalescing (\-M) are unavailable.
+What follows the end of the ELF file, such as the signature of a kernel module, is dropped,
+as the original does. On macOS, a new file does not get the access control list of the old one.
 .SH EXAMPLE
 Take the symbols out of a program, into a second file.
 .EX

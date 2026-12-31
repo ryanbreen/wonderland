@@ -248,7 +248,8 @@ impl<'a> Types<'a> {
         write!(out, "{id:#x}: (kind {}) ", base.kind)?;
         out.write_all(&self.declaration(id, DEPTH)?.text)?;
         if t.kind == 14 {
-            let slice = word(t.extra, 4);
+            // Two halves, whose order in the word is that of the bytes.
+            let slice = word(t.extra, 4).rotate_left(if self.dict.big { 16 } else { 0 });
             let bits = slice >> 16;
             let offset = slice & u16::MAX as u32;
             if offset != 0 || Some(bits as u64) != size.checked_mul(8) {

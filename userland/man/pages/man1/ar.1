@@ -10,9 +10,10 @@ Choose an operation letter and combine it with modifiers in either order.
 An initial dash is optional. Other options can stand anywhere before a double
 dash. Member names are byte strings.
 Updates follow archive symlinks and stage the result beside the target.
-The completed file replaces the target by rename unless it has multiple
-hard links. In that case ar copies the result into the original inode
-to preserve the links. This last copy is not atomic.
+The completed file replaces the target by rename, with its owner, mode, and attributes.
+A file with several hard links is written in place, and so is one whose
+owner or attributes a new file cannot get. If that fails, the message names the
+staged file, which stays.
 .SH OPERATIONS
 .TP
 .B r
@@ -144,7 +145,8 @@ member that a script names, is missing.
 The reader accepts BSD extended names and GNU long names.
 Member data streams through the command. The member directory, name
 tables, symbol index, and current object's ELF tables must fit in memory.
-Indexed member offsets must fit in 32 bits.
+Indexed member offsets must fit in 32 bits. On macOS, a new file does not get the access
+control list of the old one.
 The command rejects \-\-plugin and \-\-target because it has no plugin
 loader or BFD target selector.
 .PP

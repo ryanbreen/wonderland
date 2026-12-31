@@ -1,0 +1,2238 @@
+
+isa64.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <.text>:
+       0:	dc c7                	fadd   %st,%st(7)
+       2:	f3 0f 5f d4          	maxss  %xmm4,%xmm2
+       6:	62 f6 74 4a 13 1b    	vcvtsh2ss (%rbx),%xmm1,%xmm3{%k2}
+       c:	c4 e3 79 62 f4 e7    	vpcmpistrm $0xe7,%xmm4,%xmm6
+      12:	c4 e2 79 d3 e4       	vpdpwusds %xmm4,%xmm0,%xmm4
+      17:	c4 e2 42 da 0b       	vsm4key4 (%rbx),%xmm7,%xmm1
+      1c:	c4 e1 cc 5e 1b       	vdivps (%rbx),%ymm6,%ymm3
+      21:	62 f1 ff 09 2f 0b    	vcomxsd (%rbx),%xmm1{%k1}
+      27:	c4 e2 fd 0a e1       	vpsignd %ymm1,%ymm0,%ymm4
+      2c:	62 f6 7d 09 98 c4    	vfmadd132ph %xmm4,%xmm0,%xmm0{%k1}
+      32:	62 f2 45 58 73 2b    	vpshrdvd (%rbx){1to16},%zmm7,%zmm5
+      38:	62 f5 7c 08 1d 0b    	vcvtss2sh (%rbx),%xmm0,%xmm1
+      3e:	f3 0f 5a c0          	cvtss2sd %xmm0,%xmm0
+      42:	62 f5 7d 49 6c 23    	vcvttps2uqqs (%rbx),%zmm4{%k1}
+      48:	62 f2 fd 8b 54 d6    	vpopcntw %xmm6,%xmm2{%k3}{z}
+      4e:	c4 e2 7a b1 2b       	vbcstnebf162ps (%rbx),%xmm5
+      53:	48 f7 13             	notq   (%rbx)
+      56:	c4 e1 f9 de d9       	vpmaxub %xmm1,%xmm0,%xmm3
+      5b:	66 0f 38 de fe       	aesdec %xmm6,%xmm7
+      60:	62 f5 7c 0a 78 1b    	vcvttph2udq (%rbx),%xmm3{%k2}
+      66:	66 0f 38 14 23       	blendvps %xmm0,(%rbx),%xmm4
+      6b:	c4 e2 d9 ac 03       	vfnmadd213pd (%rbx),%xmm4,%xmm0
+      70:	62 f2 7e 09 12 03    	vpmovusqb %xmm0,(%rbx){%k1}
+      76:	f3 ad                	rep lods %ds:(%rsi),%eax
+      78:	66 99                	cwtd
+      7a:	d8 ee                	fsubr  %st(6),%st
+      7c:	9e                   	sahf
+      7d:	c4 e1 7d df 23       	vpandn (%rbx),%ymm0,%ymm4
+      82:	8f e8 78 a3 13 27    	vpperm %xmm2,(%rbx),%xmm0,%xmm2
+      88:	c4 e1 78 2e 0b       	vucomiss (%rbx),%xmm1
+      8d:	c4 e3 41 4a 3b c7    	vblendvps %xmm12,(%rbx),%xmm7,%xmm7
+      93:	c4 e3 79 60 2b 9e    	vpcmpestrm $0x9e,(%rbx),%xmm5
+      99:	c4 e1 f9 d5 c9       	vpmullw %xmm1,%xmm0,%xmm1
+      9e:	c4 e2 7d 0b c9       	vpmulhrsw %ymm1,%ymm0,%ymm1
+      a3:	62 f2 fd 2a 1a 2b    	vbroadcastf64x2 (%rbx),%ymm5{%k2}
+      a9:	8f e8 78 b6 e3 2c    	vpmadcswd %xmm2,%xmm3,%xmm0,%xmm4
+      af:	70 44                	jo     0xf5
+      b1:	c4 e1 79 e6 23       	vcvttpd2dqx (%rbx),%xmm4
+      b6:	48 83 13 97          	adcq   $0xffffffffffffff97,(%rbx)
+      ba:	62 f6 7d 49 9b f5    	vfmsub132sh %xmm5,%xmm0,%xmm6{%k1}
+      c0:	48 83 3b 6f          	cmpq   $0x6f,(%rbx)
+      c4:	c4 e2 7b 5c d5       	tdpfp16ps %tmm0,%tmm5,%tmm2
+      c9:	0f ae 03             	fxsave (%rbx)
+      cc:	c4 e1 fd 6f f2       	vmovdqa %ymm2,%ymm6
+      d1:	f3 0f e6 2b          	cvtdq2pd (%rbx),%xmm5
+      d5:	0f b9 df             	ud1    %edi,%ebx
+      d8:	66 0f bf dc          	movsww %sp,%bx
+      dc:	0f 51 ff             	sqrtps %xmm7,%xmm7
+      df:	62 f3 64 0a c2 1b 10 	vcmpeq_osph (%rbx),%xmm3,%k3{%k2}
+      e6:	66 0f 38 80 03       	invept (%rbx),%rax
+      eb:	c4 e1 7b 5e e8       	vdivsd %xmm0,%xmm0,%xmm5
+      f0:	f3 48 0f ae 23       	ptwriteq (%rbx)
+      f5:	62 f5 7f 08 7a ef    	vcvtudq2ph %xmm7,%xmm5
+      fb:	c4 e3 79 17 23 c3    	vextractps $0xc3,%xmm4,(%rbx)
+     101:	62 f1 55 ab db 0b    	vpandd (%rbx),%ymm5,%ymm1{%k3}{z}
+     107:	d2 e7                	shl    %cl,%bh
+     109:	66 0f 38 28 13       	pmuldq (%rbx),%xmm2
+     10e:	f6 d3                	not    %bl
+     110:	62 f6 64 cb a8 df    	vfmadd213bf16 %zmm7,%zmm3,%zmm3{%k3}{z}
+     116:	c4 e3 61 22 e3 72    	vpinsrd $0x72,%ebx,%xmm3,%xmm4
+     11c:	c4 e1 fe 2d f2       	vcvtss2si %xmm2,%rsi
+     121:	66 0f d0 33          	addsubpd (%rbx),%xmm6
+     125:	62 f3 fd 49 1b 23 9e 	vextractf64x4 $0x9e,%zmm4,(%rbx){%k1}
+     12c:	de 1b                	ficomps (%rbx)
+     12e:	62 f3 7c ab 57 13 00 	vreducesh $0x0,(%rbx),%xmm0,%xmm2{%k3}{z}
+     135:	f2 0f 10 0b          	movsd  (%rbx),%xmm1
+     139:	62 f6 7d 29 13 e7    	vcvtph2psx %xmm7,%ymm4{%k1}
+     13f:	0f 1e 1b             	nopl   (%rbx)
+     142:	c4 e1 fc 10 c4       	vmovups %ymm4,%ymm0
+     147:	f2 0f 38 fc 2b       	aor    %ebp,(%rbx)
+     14c:	62 f5 ff 28 7a 3b    	vcvtuqq2phy (%rbx),%xmm7
+     152:	62 f2 45 ab 50 cd    	vpdpbusd %ymm5,%ymm7,%ymm1{%k3}{z}
+     158:	0f 30                	wrmsr
+     15a:	c4 e2 7d e4 03       	cmpexadd %eax,%eax,(%rbx)
+     15f:	c4 e1 7d 6c d8       	vpunpcklqdq %ymm0,%ymm0,%ymm3
+     164:	8f e9 78 c1 03       	vphaddbw (%rbx),%xmm0
+     169:	62 f6 6e 4a d6 1b    	vfmulcph (%rbx),%zmm2,%zmm3{%k2}
+     16f:	d9 ff                	fcos
+     171:	f3 0f 52 c9          	rsqrtss %xmm1,%xmm1
+     175:	c4 e1 fd 55 2b       	vandnpd (%rbx),%ymm0,%ymm5
+     17a:	c4 e1 5d c2 f8 14    	vcmpneq_uspd %ymm0,%ymm4,%ymm7
+     180:	62 f1 ff 58 2e f8    	vucomxsd {sae},%xmm0,%xmm7
+     186:	0f 2e 13             	ucomiss (%rbx),%xmm2
+     189:	62 f6 56 58 56 3b    	vfmaddcph (%rbx){1to16},%zmm5,%zmm7
+     18f:	66 f7 13             	notw   (%rbx)
+     192:	0f 91 3b             	setno  (%rbx)
+     195:	62 f6 55 2a 99 c8    	vfmadd132sh %xmm0,%xmm5,%xmm1{%k2}
+     19b:	a1 c8 ed 4a 18 c8 fc 	movabs 0xf8bafcc8184aedc8,%eax
+     1a2:	ba f8 
+     1a4:	de 33                	fidivs (%rbx)
+     1a6:	c4 e1 f8 c2 d5 01    	vcmpltps %xmm5,%xmm0,%xmm2
+     1ac:	d9 f5                	fprem1
+     1ae:	c4 e1 e9 fc 1b       	vpaddb (%rbx),%xmm2,%xmm3
+     1b3:	c4 e3 79 33 d7 66    	kshiftld $0x66,%k7,%k2
+     1b9:	c4 e1 d8 54 33       	vandps (%rbx),%xmm4,%xmm6
+     1be:	dc 2b                	fsubrl (%rbx)
+     1c0:	62 f3 7f 18 66 03 46 	vfpclassbf16 $0x46,(%rbx){1to8},%k0
+     1c7:	0f df f6             	pandn  %mm6,%mm6
+     1ca:	c4 e1 42 c2 23 0d    	vcmpgess (%rbx),%xmm7,%xmm4
+     1d0:	0f 01 de             	skinit
+     1d3:	62 f3 7c 8b 26 2b 49 	vgetmantph $0x49,(%rbx),%xmm5{%k3}{z}
+     1da:	c4 e1 7a c2 33 0c    	vcmpneq_oqss (%rbx),%xmm0,%xmm6
+     1e0:	0f 46 fa             	cmovbe %edx,%edi
+     1e3:	c4 e1 de c2 6c 96 2b 	vcmpnltss 0x2b(%rsi,%rdx,4),%xmm4,%xmm5
+     1ea:	05 
+     1eb:	fe 0b                	decb   (%rbx)
+     1ed:	66 0f 3a 62 03 17    	pcmpistrm $0x17,(%rbx),%xmm0
+     1f3:	c4 e2 4d 47 1b       	vpsllvd (%rbx),%ymm6,%ymm3
+     1f8:	c4 e1 67 c2 3b 09    	vcmpngesd (%rbx),%xmm3,%xmm7
+     1fe:	d8 03                	fadds  (%rbx)
+     200:	c4 e2 79 e6 03       	cmpbexadd %eax,%eax,(%rbx)
+     205:	c4 e1 63 c2 c3 17    	vcmpord_ssd %xmm3,%xmm3,%xmm0
+     20b:	da 23                	fisubl (%rbx)
+     20d:	66 83 3b 8e          	cmpw   $0xff8e,(%rbx)
+     211:	c4 e1 cd e8 33       	vpsubsb (%rbx),%ymm6,%ymm6
+     216:	62 f5 7f ab 6f 03    	vmovrsb (%rbx),%ymm0{%k3}{z}
+     21c:	66 cb                	lretw
+     21e:	f3 0f 5e 33          	divss  (%rbx),%xmm6
+     222:	62 f1 ff ab 7f e8    	vmovdqu16 %ymm5,%ymm0{%k3}{z}
+     228:	c4 e2 7b 49 c0       	tilezero %tmm0
+     22d:	62 f2 7e 08 14 c4    	vpmovusqw %xmm0,%xmm4
+     233:	c4 e1 ff 59 03       	vmulsd (%rbx),%xmm0,%xmm0
+     238:	62 f2 7e 8b 22 e1    	vpmovsqb %xmm4,%xmm1{%k3}{z}
+     23e:	62 f5 7f 18 7d e2    	vcvtuw2ph {rn-sae},%zmm2,%zmm4
+     244:	62 f2 fd 58 1b 33    	vbroadcastf64x4 (%rbx){1to8},%zmm6
+     24a:	62 f3 7f 09 66 13 52 	vfpclassbf16x $0x52,(%rbx),%k2{%k1}
+     251:	0f d5 c6             	pmullw %mm6,%mm0
+     254:	c4 e7 79 f9 74 3e 55 	t2rpntlvwz1rst1 0x55(%rsi,%rdi,1),%tmm6
+     25b:	66 0f 7d c6          	hsubpd %xmm6,%xmm0
+     25f:	da 03                	fiaddl (%rbx)
+     261:	62 f5 7d cb 2f 03    	vcomisbf16 (%rbx),%xmm0{%k3}{z}
+     267:	0f 00 23             	verr   (%rbx)
+     26a:	c4 e1 4c 46 dc       	kxnorw %k4,%k6,%k3
+     26f:	62 f6 7c 28 9a e0    	vfmsub132bf16 %ymm0,%ymm0,%ymm4
+     275:	66 cf                	iretw
+     277:	cf                   	iret
+     278:	c4 e3 75 06 fa 74    	vperm2f128 $0x74,%ymm2,%ymm1,%ymm7
+     27e:	62 f2 7e 29 35 2b    	vpmovqd %ymm5,(%rbx){%k1}
+     284:	62 f3 5d 29 50 23 5e 	vrangeps $0x5e,(%rbx),%ymm4,%ymm4{%k1}
+     28b:	0f c7 fe             	rdseed %esi
+     28e:	db e1                	fndisi(8087 only)
+     290:	39 d1                	cmp    %edx,%ecx
+     292:	f3 0f 01 ec          	uiret
+     296:	c4 e2 75 bc 13       	vfnmadd231ps (%rbx),%ymm1,%ymm2
+     29b:	48 83 0b 6b          	orq    $0x6b,(%rbx)
+     29f:	62 f5 fc 29 6c cb    	vcvttpd2udqs %ymm3,%xmm1{%k1}
+     2a5:	8f e8 78 96 c4 38    	vpmacswd %xmm3,%xmm4,%xmm0,%xmm0
+     2ab:	02 03                	add    (%rbx),%al
+     2ad:	62 f2 fd 58 5b 2b    	vbroadcasti64x4 (%rbx){1to8},%zmm5
+     2b3:	62 f6 7d 48 9f f0    	vfnmsub132sh %xmm0,%xmm0,%xmm6
+     2b9:	df 0b                	fisttps (%rbx)
+     2bb:	0f 6b fe             	packssdw %mm6,%mm7
+     2be:	0f 38 02 c9          	phaddd %mm1,%mm1
+     2c2:	0f 38 1d 0b          	pabsw  (%rbx),%mm1
+     2c6:	66 0f 38 db 23       	aesimc (%rbx),%xmm4
+     2cb:	0f e2 cd             	psrad  %mm5,%mm1
+     2ce:	0f 18 1b             	prefetcht2 (%rbx)
+     2d1:	d0 ce                	ror    $1,%dh
+     2d3:	8f e8 78 a6 1b 9d    	vpmadcsswd %xmm9,(%rbx),%xmm0,%xmm3
+     2d9:	f2 0f 00 f4          	lkgs   %esp
+     2dd:	0f b0 23             	cmpxchg %ah,(%rbx)
+     2e0:	0f 5e cd             	divps  %xmm5,%xmm1
+     2e3:	0f 01 3b             	invlpg (%rbx)
+     2e6:	62 f3 7c 0a c2 3b 00 	vcmpeqph (%rbx),%xmm0,%k7{%k2}
+     2ed:	d2 03                	rolb   %cl,(%rbx)
+     2ef:	c4 e2 78 5e e6       	tdpbuud %tmm0,%tmm6,%tmm4
+     2f4:	62 f2 7d cb 54 0b    	vpopcntb (%rbx),%zmm1{%k3}{z}
+     2fa:	62 f5 7e 4a 5e d8    	vdivsh %xmm0,%xmm0,%xmm3{%k2}
+     300:	c4 e1 4d 73 d8 55    	vpsrldq $0x55,%ymm0,%ymm6
+     306:	62 f6 7d 0a 4d e6    	vrcpsh %xmm6,%xmm0,%xmm4{%k2}
+     30c:	c4 e2 f9 9a cc       	vfmsub132pd %xmm4,%xmm0,%xmm1
+     311:	c4 e1 7b d0 3b       	vaddsubps (%rbx),%xmm0,%xmm7
+     316:	c4 e2 e9 3f 13       	vpmaxud (%rbx),%xmm2,%xmm2
+     31b:	62 f1 fd 2a 78 1b    	vcvttpd2uqq (%rbx),%ymm3{%k2}
+     321:	c4 e1 f5 db f4       	vpand  %ymm4,%ymm1,%ymm6
+     326:	62 f5 7c 38 58 13    	vaddph (%rbx){1to16},%ymm0,%ymm2
+     32c:	d9 fd                	fscale
+     32e:	c4 e2 79 e3 3b       	cmpaexadd %eax,%edi,(%rbx)
+     333:	d1 3b                	sarl   $1,(%rbx)
+     335:	f5                   	cmc
+     336:	66 0f 38 dc d2       	aesenc %xmm2,%xmm2
+     33b:	d1 13                	rcll   $1,(%rbx)
+     33d:	c4 e2 78 f2 3b       	andn   (%rbx),%eax,%edi
+     342:	62 f1 ef 28 7b 33    	vcvtusi2sdq (%rbx),%xmm2,%xmm6
+     348:	0f 95 f1             	setne  %cl
+     34b:	c4 e2 7d 40 33       	vpmulld (%rbx),%ymm0,%ymm6
+     350:	62 f6 7d 4a 96 ef    	vfmaddsub132ph %zmm7,%zmm0,%zmm5{%k2}
+     356:	48 83 1b 3e          	sbbq   $0x3e,(%rbx)
+     35a:	da d7                	fcmovbe %st(7),%st
+     35c:	f2 0f 38 f8 1b       	enqcmd (%rbx),%rbx
+     361:	62 f1 fc 09 5b 2b    	vcvtqq2psx (%rbx),%xmm5{%k1}
+     367:	8f e8 50 cf d5 94    	vpcomq $0x94,%xmm5,%xmm5,%xmm2
+     36d:	66 ff 03             	incw   (%rbx)
+     370:	c4 e2 49 05 0b       	vphsubw (%rbx),%xmm6,%xmm1
+     375:	c4 e2 c9 bd 2b       	vfnmadd231sd (%rbx),%xmm6,%xmm5
+     37a:	f2 0f 38 f1 e9       	crc32  %ecx,%ebp
+     37f:	c4 e1 fc c2 5c 10 69 	vcmpnleps 0x69(%rax,%rdx,1),%ymm0,%ymm3
+     386:	06 
+     387:	0f ba 23 a5          	btl    $0xa5,(%rbx)
+     38b:	f6 33                	divb   (%rbx)
+     38d:	8f e9 c0 01 de       	blcs   %rsi,%rdi
+     392:	62 f1 fd 2a 72 0b a4 	vprolq $0xa4,(%rbx),%ymm0{%k2}
+     399:	62 f2 6d 58 15 23    	vprolvd (%rbx){1to16},%zmm2,%zmm4
+     39f:	62 f6 55 8b aa e9    	vfmsub213ph %xmm1,%xmm5,%xmm5{%k3}{z}
+     3a5:	62 f3 7f 58 c2 3b 14 	vcmpbfneq_us16 (%rbx){1to32},%zmm0,%k7
+     3ac:	f2 0f 01 fe          	rmpupdate
+     3b0:	62 f2 65 28 7d 3b    	vpermt2b (%rbx),%ymm3,%ymm7
+     3b6:	0f 38 f9 03          	movdiri %eax,(%rbx)
+     3ba:	0f ba 3b cc          	btcl   $0xcc,(%rbx)
+     3be:	c4 e1 49 ee c0       	vpmaxsw %xmm0,%xmm6,%xmm0
+     3c3:	62 f5 7e 29 5b 33    	vcvttph2dq (%rbx),%ymm6{%k1}
+     3c9:	c4 e3 cd 7e 0b 67    	vfnmsubss (%rbx),%xmm6,%xmm6,%xmm1
+     3cf:	c4 e1 7d 5b 0b       	vcvtps2dq (%rbx),%ymm1
+     3d4:	f3 0f 01 ee          	clui
+     3d8:	62 f2 7d 48 5b 03    	vbroadcasti32x8 (%rbx),%zmm0
+     3de:	66 0f b7 2b          	movzww (%rbx),%bp
+     3e2:	66 c8 13 d2 05       	enterw $0xd213,$0x5
+     3e7:	f3 0f d6 ca          	movq2dq %mm2,%xmm1
+     3eb:	62 f3 7d 2a 19 0b 7d 	vextractf32x4 $0x7d,%ymm1,(%rbx){%k2}
+     3f2:	0f 50 f0             	movmskps %xmm0,%esi
+     3f5:	c4 e1 79 c2 6c 3b 0a 	vcmpgtpd 0xa(%rbx,%rdi,1),%xmm0,%xmm5
+     3fc:	0e 
+     3fd:	0f 38 ca ef          	sha1msg2 %xmm7,%xmm5
+     401:	62 f1 fd 2a 79 03    	vcvtpd2uqq (%rbx),%ymm0{%k2}
+     407:	62 f5 7e 28 18 2b    	vcvtph2hf8y (%rbx),%xmm5
+     40d:	62 f2 7e 08 28 ed    	vpmovm2b %k5,%xmm5
+     413:	62 f2 fd ab 36 03    	vpermq (%rbx),%ymm0,%ymm0{%k3}{z}
+     419:	c4 e2 f9 07 3b       	vphsubsw (%rbx),%xmm0,%xmm7
+     41e:	0f 16 e8             	movlhps %xmm0,%xmm5
+     421:	c4 e2 7d bf e6       	vfnmsub231ss %xmm6,%xmm0,%xmm4
+     426:	0f f4 1b             	pmuludq (%rbx),%mm3
+     429:	66 0f 38 3b db       	pminud %xmm3,%xmm3
+     42e:	c4 e3 f9 31 e5 52    	kshiftrq $0x52,%k5,%k4
+     434:	66 0f 58 d2          	addpd  %xmm2,%xmm2
+     438:	de cc                	fmulp  %st,%st(4)
+     43a:	f7 2b                	imull  (%rbx)
+     43c:	c4 e1 6d 54 d3       	vandpd %ymm3,%ymm2,%ymm2
+     441:	8f e9 78 d3 c1       	vphaddubq %xmm1,%xmm0
+     446:	66 0f 3a 44 23 13    	pclmulqdq $0x13,(%rbx),%xmm4
+     44c:	8f e8 50 ee 74 91 13 	vpcomgtud 0x13(%rcx,%rdx,4),%xmm5,%xmm6
+     453:	02 
+     454:	0f 1b 03             	bndstx %bnd0,(%rbx)
+     457:	8f e9 f8 94 e2       	vpshlb %xmm2,%xmm0,%xmm4
+     45c:	62 f5 7d 2a 1d 33    	vcvtps2phxy (%rbx),%xmm6{%k2}
+     462:	66 0f 3a 17 2b f8    	extractps $0xf8,%xmm5,(%rbx)
+     468:	48 0f ae 2b          	xrstor64 (%rbx)
+     46c:	48 f7 1b             	negq   (%rbx)
+     46f:	ff 1b                	lcall  *(%rbx)
+     471:	c4 e2 79 4b 54 11 11 	tileloaddt1 0x11(%rcx,%rdx,1),%tmm2
+     478:	c4 e1 78 99 c2       	ktestw %k2,%k0
+     47d:	d9 13                	fsts   (%rbx)
+     47f:	d9 ca                	fxch   %st(2)
+     481:	62 f6 74 58 bc 23    	vfnmadd231bf16 (%rbx){1to32},%zmm1,%zmm4
+     487:	c4 e3 69 02 f8 0d    	vpblendd $0xd,%xmm0,%xmm2,%xmm7
+     48d:	66 83 1b a2          	sbbw   $0xffa2,(%rbx)
+     491:	48 d1 13             	rclq   $1,(%rbx)
+     494:	62 f2 7e 28 13 ed    	vpmovusdw %ymm5,%xmm5
+     49a:	0f 38 05 3b          	phsubw (%rbx),%mm7
+     49e:	48 ff 0b             	decq   (%rbx)
+     4a1:	0f fa e6             	psubd  %mm6,%mm4
+     4a4:	db 13                	fistl  (%rbx)
+     4a6:	c4 e1 fe e6 2b       	vcvtdq2pd (%rbx),%ymm5
+     4ab:	0f 78 0b             	vmread %rcx,(%rbx)
+     4ae:	0f eb ec             	por    %mm4,%mm5
+     4b1:	0f 56 0b             	orps   (%rbx),%xmm1
+     4b4:	c4 e1 7a 70 d3 a2    	vpshufhw $0xa2,%xmm3,%xmm2
+     4ba:	c4 e2 78 6e 74 bd 05 	t2rpntlvwz0 0x5(%rbp,%rdi,4),%tmm6
+     4c1:	f3 0f 12 f1          	movsldup %xmm1,%xmm6
+     4c5:	66 83 0b 30          	orw    $0x30,(%rbx)
+     4c9:	62 f2 fd 09 7d 03    	vpermt2w (%rbx),%xmm0,%xmm0{%k1}
+     4cf:	c4 e1 ff c2 e3 00    	vcmpeqsd %xmm3,%xmm0,%xmm4
+     4d5:	0f 01 db             	vmsave
+     4d8:	d9 f0                	f2xm1
+     4da:	66 0f ba 33 fa       	btrw   $0xfa,(%rbx)
+     4df:	c4 e1 d5 64 03       	vpcmpgtb (%rbx),%ymm5,%ymm0
+     4e4:	c4 e1 fc 2b 2b       	vmovntps %ymm5,(%rbx)
+     4e9:	0f ce                	bswap  %esi
+     4eb:	62 f2 7e cb 20 fe    	vpmovswb %zmm7,%ymm6{%k3}{z}
+     4f1:	c4 e1 fe 11 0b       	vmovss %xmm1,(%rbx)
+     4f6:	62 f5 7d 08 7b e2    	vcvtph2qq %xmm2,%xmm4
+     4fc:	8d 13                	lea    (%rbx),%edx
+     4fe:	62 f2 7d 4a c6 4c b3 	vgatherpf0dps 0x1d4(%rbx,%zmm6,4){%k2}
+     505:	75 
+     506:	62 f1 7f cb 7a cb    	vcvtudq2ps %zmm3,%zmm1{%k3}{z}
+     50c:	66 0f 19 33          	nopw   (%rbx)
+     510:	dd 03                	fldl   (%rbx)
+     512:	0f 38 cd f4          	sha256msg2 %xmm4,%xmm6
+     516:	62 f5 7d 29 78 3b    	vcvttph2uqq (%rbx),%ymm7{%k1}
+     51c:	66 d1 2b             	shrw   $1,(%rbx)
+     51f:	66 0f 38 3a 23       	pminuw (%rbx),%xmm4
+     524:	da 3b                	fidivrl (%rbx)
+     526:	c4 e1 ed c2 d2 1f    	vcmptrue_uspd %ymm2,%ymm2,%ymm2
+     52c:	c4 e2 7d 39 ce       	vpminsd %ymm6,%ymm0,%ymm1
+     531:	c4 e1 f9 6e 3b       	vmovq  (%rbx),%xmm7
+     536:	0f 2f c1             	comiss %xmm1,%xmm0
+     539:	62 f1 7f 0a 7f ce    	vmovdqu8 %xmm1,%xmm6{%k2}
+     53f:	c4 e1 7f c2 33 1f    	vcmptrue_ussd (%rbx),%xmm0,%xmm6
+     545:	0f b7 d6             	movzwl %si,%edx
+     548:	c4 e3 f1 6a 23 47    	vfmaddss (%rbx),%xmm4,%xmm1,%xmm4
+     54e:	c4 e1 7a c2 a1 c5 47 	vcmpunord_sss 0x347c5(%rcx),%xmm0,%xmm4
+     555:	03 00 13 
+     558:	66 d1 3b             	sarw   $1,(%rbx)
+     55b:	62 f5 7c 29 5d c5    	vminph %ymm5,%ymm0,%ymm0{%k1}
+     561:	ff 03                	incl   (%rbx)
+     563:	62 f2 7d cb 62 cd    	vpexpandb %zmm5,%zmm1{%k3}{z}
+     569:	62 f5 7d 58 6b 03    	vcvtps2iubs (%rbx){1to16},%zmm0
+     56f:	62 f5 7e 09 74 03    	vcvtph2bf8sx (%rbx),%xmm0{%k1}
+     575:	c4 e3 45 7a d4 4e    	vfnmaddss %xmm4,%xmm4,%xmm7,%xmm2
+     57b:	c4 e1 71 73 fa 4d    	vpslldq $0x4d,%xmm2,%xmm1
+     581:	dd 0b                	fisttpll (%rbx)
+     583:	62 f1 7c 38 c2 6c 17 	vcmpnle_uqps 0x10(%rdi,%rdx,1){1to8},%ymm0,%k5
+     58a:	04 16 
+     58c:	66 0f 50 d2          	movmskpd %xmm2,%edx
+     590:	0f 9c ee             	setl   %dh
+     593:	c4 e1 7d e5 c9       	vpmulhw %ymm1,%ymm0,%ymm1
+     598:	62 f3 7d 09 03 1b 8b 	valignd $0x8b,(%rbx),%xmm0,%xmm3{%k1}
+     59f:	c4 e2 71 e8 0b       	cmpsxadd %ecx,%ecx,(%rbx)
+     5a4:	62 f2 f5 cb 73 0b    	vpshrdvq (%rbx),%zmm1,%zmm1{%k3}{z}
+     5aa:	62 f2 fd 2a 55 ce    	vpopcntq %ymm6,%ymm1{%k2}
+     5b0:	62 f5 7e 48 7b 03    	vcvtusi2shl (%rbx),%xmm0,%xmm0
+     5b6:	c4 e1 fc c6 1b 94    	vshufps $0x94,(%rbx),%ymm0,%ymm3
+     5bc:	0f 9e 13             	setle  (%rbx)
+     5bf:	62 f2 7d 09 7e 0b    	vpermt2d (%rbx),%xmm0,%xmm1{%k1}
+     5c5:	0f d7 ef             	pmovmskb %mm7,%ebp
+     5c8:	62 f2 fd 28 66 1b    	vpblendmw (%rbx),%ymm0,%ymm3
+     5ce:	62 f5 de 08 7b 13    	vcvtusi2shq (%rbx),%xmm4,%xmm2
+     5d4:	c4 e2 f9 1c c5       	vpabsb %xmm5,%xmm0
+     5d9:	0f 92 13             	setb   (%rbx)
+     5dc:	66 dd 23             	frstors (%rbx)
+     5df:	66 0f f7 db          	maskmovdqu %xmm3,%xmm3
+     5e3:	f2 0f 1a 03          	bndcu  (%rbx),%bnd0
+     5e7:	c4 e2 45 b8 c1       	vfmadd231ps %ymm1,%ymm7,%ymm0
+     5ec:	62 f1 7e 8b 2e 3b    	vucomxss (%rbx),%xmm7{%k3}{z}
+     5f2:	0f 0f cb b7          	pmulhrw %mm3,%mm1
+     5f6:	c4 e2 7a 5f ce       	ttransposed %tmm6,%tmm1
+     5fb:	48 0f 35             	sysexitq
+     5fe:	62 f6 45 28 ac 03    	vfnmadd213ph (%rbx),%ymm7,%ymm0
+     604:	f3 0f 38 df 13       	aesdec256kl (%rbx),%xmm2
+     609:	fa                   	cli
+     60a:	c4 e1 7a 5b 23       	vcvttps2dq (%rbx),%xmm4
+     60f:	dd e4                	fucom  %st(4)
+     611:	c4 e2 78 49 1b       	ldtilecfg (%rbx)
+     616:	ef                   	out    %eax,(%dx)
+     617:	0f ae 33             	xsaveopt (%rbx)
+     61a:	48 83 33 97          	xorq   $0xffffffffffffff97,(%rbx)
+     61e:	0f 5f 03             	maxps  (%rbx),%xmm0
+     621:	62 f5 7c 8b 5b 0b    	vcvtdq2phx (%rbx),%xmm1{%k3}{z}
+     627:	8f e8 58 cd 8b e2 b3 	vpcomtruew 0xb3e2(%rbx),%xmm4,%xmm1
+     62e:	00 00 07 
+     631:	62 f3 ed 2a 3e f7 3b 	vpcmpuw $0x3b,%ymm7,%ymm2,%k6{%k2}
+     638:	f6 3b                	idivb  (%rbx)
+     63a:	62 f5 7e 28 2d ea    	vcvtsh2si %xmm2,%ebp
+     640:	f3 0f 38 fc 2b       	axor   %ebp,(%rbx)
+     645:	66 0f a0             	pushw  %fs
+     648:	c4 e2 7d 32 d2       	vpmovzxbq %xmm2,%ymm2
+     64d:	c4 e1 51 c2 f1 2f    	vcmppd $0x2f,%xmm1,%xmm5,%xmm6
+     653:	62 f2 7e 09 25 fc    	vpmovsqd %xmm7,%xmm4{%k1}
+     659:	c4 e2 c9 aa 23       	vfmsub213pd (%rbx),%xmm6,%xmm4
+     65e:	66 0f 13 03          	movlpd %xmm0,(%rbx)
+     662:	7a 2b                	jp     0x68f
+     664:	c4 e3 f1 69 db 6c    	vfmaddpd %xmm3,%xmm6,%xmm1,%xmm3
+     66a:	62 f2 fd 8b cb 3b    	vrcp28sd (%rbx),%xmm0,%xmm7{%k3}{z}
+     670:	c4 e2 c3 f5 23       	pdep   (%rbx),%rdi,%rsp
+     675:	e2 e3                	loop   0x65a
+     677:	62 f3 fd 29 19 23 e3 	vextractf64x2 $0xe3,%ymm4,(%rbx){%k1}
+     67e:	0f 0f cb a4          	pfmax  %mm3,%mm1
+     682:	c4 e3 f9 6b 2b 85    	vfmaddsd (%rbx),%xmm8,%xmm0,%xmm5
+     688:	62 f3 7d 48 18 cc 86 	vinsertf32x4 $0x86,%xmm4,%zmm0,%zmm1
+     68f:	c4 e1 fd 67 c2       	vpackuswb %ymm2,%ymm0,%ymm0
+     694:	c4 e3 79 30 fb c5    	kshiftrb $0xc5,%k3,%k7
+     69a:	62 f3 7d 29 39 03 b1 	vextracti32x4 $0xb1,%ymm0,(%rbx){%k1}
+     6a1:	0f 9f f2             	setg   %dl
+     6a4:	c4 e2 f9 1e cc       	vpabsd %xmm4,%xmm1
+     6a9:	f3 0f bd c6          	lzcnt  %esi,%eax
+     6ad:	0f 38 01 33          	phaddw (%rbx),%mm6
+     6b1:	62 f6 7c 2a 42 d8    	vgetexpbf16 %ymm0,%ymm3{%k2}
+     6b7:	d1 2b                	shrl   $1,(%rbx)
+     6b9:	62 f2 44 48 6d e0    	tcvtrowps2phh %edi,%tmm0,%zmm4
+     6bf:	66 f7 0b 79 3a       	testw  $0x3a79,(%rbx)
+     6c4:	0f b4 0b             	lfs    (%rbx),%ecx
+     6c7:	f3 0f 5d 1b          	minss  (%rbx),%xmm3
+     6cb:	c4 e1 f9 57 d5       	vxorpd %xmm5,%xmm0,%xmm2
+     6d0:	62 f5 7e cb 5f e5    	vmaxsh %xmm5,%xmm0,%xmm4{%k3}{z}
+     6d6:	c4 e2 f9 a9 03       	vfmadd213sd (%rbx),%xmm0,%xmm0
+     6db:	f3 48 0f 2a 2b       	cvtsi2ssq (%rbx),%xmm5
+     6e0:	66 0f 3a 42 f2 31    	mpsadbw $0x31,%xmm2,%xmm6
+     6e6:	62 f6 65 2a ae dc    	vfnmsub213ph %ymm4,%ymm3,%ymm3{%k2}
+     6ec:	62 f3 7d 08 1e da 05 	vpcmpnltud %xmm2,%xmm0,%k3
+     6f3:	c4 e2 fd 33 c8       	vpmovzxwd %xmm0,%ymm1
+     6f8:	0f 0f cb bf          	pavgusb %mm3,%mm1
+     6fc:	62 f2 fe 08 38 fe    	vpmovm2q %k6,%xmm7
+     702:	c4 e2 5d 0d 23       	vpermilpd (%rbx),%ymm4,%ymm4
+     707:	62 f2 7d 49 c8 f6    	vexp2ps %zmm6,%zmm6{%k1}
+     70d:	62 f5 fd 48 5a 2b    	vcvtpd2phz (%rbx),%xmm5
+     713:	66 48 0f 3a 16 cc 11 	pextrq $0x11,%xmm1,%rsp
+     71a:	c4 e1 79 eb 03       	vpor   (%rbx),%xmm0,%xmm0
+     71f:	c4 e1 54 c2 23 0f    	vcmptrueps (%rbx),%ymm5,%ymm4
+     725:	62 f2 55 29 67 f5    	vcvt2ps2phx %ymm5,%ymm5,%ymm6{%k1}
+     72b:	62 f2 7e 29 74 1b    	vcvtph2bf8y (%rbx),%xmm3{%k1}
+     731:	62 f3 fd 49 26 13 4a 	vgetmantpd $0x4a,(%rbx),%zmm2{%k1}
+     738:	0f 29 e4             	movaps %xmm4,%xmm4
+     73b:	0f 0f cb 8e          	pfpnacc %mm3,%mm1
+     73f:	62 f2 fd 49 2d 33    	vscalefsd (%rbx),%xmm0,%xmm6{%k1}
+     745:	66 9c                	pushfw
+     747:	62 f3 7c 2a c2 f6 5f 	vcmpph $0x5f,%ymm6,%ymm0,%k6{%k2}
+     74e:	62 f3 6d 48 3e e6 d8 	vpcmpub $0xd8,%zmm6,%zmm2,%k4
+     755:	0f 41 e3             	cmovno %ebx,%esp
+     758:	0f 03 33             	lsl    (%rbx),%esi
+     75b:	62 f2 fd ab 46 0b    	vpsravq (%rbx),%ymm0,%ymm1{%k3}{z}
+     761:	66 0f 01 cc          	tdcall
+     765:	0f 16 33             	movhps (%rbx),%xmm6
+     768:	66 c9                	leavew
+     76a:	f3 0f 09             	wbnoinvd
+     76d:	f2 48 0f 38 f1 33    	crc32q (%rbx),%rsi
+     773:	62 f5 7f 58 18 03    	vcvt2ph2hf8 (%rbx){1to32},%zmm0,%zmm0
+     779:	d8 13                	fcoms  (%rbx)
+     77b:	8f e8 78 cc da 06    	vpcomfalseb %xmm2,%xmm0,%xmm3
+     781:	62 f3 e5 58 52 23 9b 	vminmaxpd $0x9b,(%rbx){1to8},%zmm3,%zmm4
+     788:	62 f2 fe 48 29 d8    	vpmovw2m %zmm0,%k3
+     78e:	f2 0f c2 dc e4       	cmpsd  $0xe4,%xmm4,%xmm3
+     793:	0f 65 c2             	pcmpgtw %mm2,%mm0
+     796:	c4 e3 f9 cf f0 72    	vgf2p8affineinvqb $0x72,%xmm0,%xmm0,%xmm6
+     79c:	66 0f c2 d0 02       	cmplepd %xmm0,%xmm2
+     7a1:	62 f2 fd 38 44 03    	vplzcntq (%rbx){1to4},%ymm0
+     7a7:	c4 e2 43 6c d9       	ttdpfp16ps %tmm7,%tmm1,%tmm3
+     7ac:	f3 0f 10 cc          	movss  %xmm4,%xmm1
+     7b0:	c4 e1 f9 6a 13       	vpunpckhdq (%rbx),%xmm0,%xmm2
+     7b5:	62 f5 7e 09 18 2b    	vcvtph2hf8x (%rbx),%xmm5{%k1}
+     7bb:	62 f2 7d 28 8a ef    	vcompressps %ymm5,%ymm7
+     7c1:	d3 0b                	rorl   %cl,(%rbx)
+     7c3:	62 f2 7e 8b 74 03    	vcvtph2bf8x (%rbx),%xmm0{%k3}{z}
+     7c9:	c4 e1 7e c2 f1 1b    	vcmpfalse_osss %xmm1,%xmm0,%xmm6
+     7cf:	62 f2 dd 2a 26 23    	vptestmw (%rbx),%ymm4,%k4{%k2}
+     7d5:	c4 e1 de c2 2b 14    	vcmpneq_usss (%rbx),%xmm4,%xmm5
+     7db:	66 0f 3a 09 ff 92    	roundpd $0x92,%xmm7,%xmm7
+     7e1:	c4 e2 49 e0 03       	cmpoxadd %esi,%eax,(%rbx)
+     7e6:	0f 70 e5 f8          	pshufw $0xf8,%mm5,%mm4
+     7ea:	62 f5 7d 28 51 fa    	vsqrtbf16 %ymm2,%ymm7
+     7f0:	c4 e1 61 5e ec       	vdivpd %xmm4,%xmm3,%xmm5
+     7f5:	62 f2 fd 58 3b 3b    	vpminuq (%rbx){1to8},%zmm0,%zmm7
+     7fb:	c4 e1 7f c2 b9 bf aa 	vcmpgtsd 0x1aabf(%rcx),%xmm0,%xmm7
+     802:	01 00 0e 
+     805:	c4 e1 cb c2 23 15    	vcmpnlt_uqsd (%rbx),%xmm6,%xmm4
+     80b:	62 f2 55 48 14 e4    	vprorvd %zmm4,%zmm5,%zmm4
+     811:	62 f2 7e 08 39 c0    	vpmovd2m %xmm0,%k0
+     817:	62 f3 7c 2a 66 2b 07 	vfpclassphy $0x7,(%rbx),%k5{%k2}
+     81e:	c4 e2 79 e7 03       	cmpaxadd %eax,%eax,(%rbx)
+     823:	c4 e2 7d cf d2       	vgf2p8mulb %ymm2,%ymm0,%ymm2
+     828:	66 0f 3a 16 3b 6e    	pextrd $0x6e,%xmm7,(%rbx)
+     82e:	f3 0f 38 f8 fa       	uwrmsr %rdx,%rdi
+     833:	c4 e3 45 4c d7 20    	vpblendvb %ymm2,%ymm7,%ymm7,%ymm2
+     839:	f2 0f 12 ef          	movddup %xmm7,%xmm5
+     83d:	c4 e3 e1 7f d4 fe    	vfnmsubsd %xmm4,%xmm15,%xmm3,%xmm2
+     843:	62 f5 ff 8b 7a 3b    	vcvtuqq2phx (%rbx),%xmm7{%k3}{z}
+     849:	66 0f 2b 2b          	movntpd %xmm5,(%rbx)
+     84d:	8f e8 50 9e eb 1e    	vpmacsdd %xmm1,%xmm3,%xmm5,%xmm5
+     853:	0f 01 ca             	clac
+     856:	62 f1 fc 18 5b 03    	vcvtqq2ps (%rbx){1to2},%xmm0
+     85c:	0f 52 c7             	rsqrtps %xmm7,%xmm0
+     85f:	62 f3 7f 58 c2 23 01 	vcmpbflt16 (%rbx){1to32},%zmm0,%k4
+     866:	8f e9 78 c6 fd       	vphaddwd %xmm5,%xmm7
+     86b:	8f e9 78 d1 f3       	vphaddubw %xmm3,%xmm6
+     870:	0f 01 f5             	lmsw   %bp
+     873:	0f 01 c7             	pbndkb
+     876:	c4 e1 f9 75 23       	vpcmpeqw (%rbx),%xmm0,%xmm4
+     87b:	62 f6 7d 49 4f fd    	vrsqrtsh %xmm5,%xmm0,%xmm7{%k1}
+     881:	f2 0f 01 ca          	erets
+     885:	62 f5 fc ab 6c 13    	vcvttpd2udqsy (%rbx),%xmm2{%k3}{z}
+     88b:	c4 e1 fc 53 e2       	vrcpps %ymm2,%ymm4
+     890:	0f 0f cb 1c          	pf2iw  %mm3,%mm1
+     894:	c4 e1 f8 51 23       	vsqrtps (%rbx),%xmm4
+     899:	0f c1 fd             	xadd   %edi,%ebp
+     89c:	c4 e1 f4 42 ca       	kandnq %k2,%k1,%k1
+     8a1:	aa                   	stos   %al,%es:(%rdi)
+     8a2:	c4 e2 7c d2 eb       	vpdpwuud %ymm3,%ymm0,%ymm5
+     8a7:	62 f5 7d 29 5b ee    	vcvtph2dq %xmm6,%ymm5{%k1}
+     8ad:	c4 e2 79 dc 0b       	vaesenc (%rbx),%xmm0,%xmm1
+     8b2:	c4 e1 f9 10 d0       	vmovupd %xmm0,%xmm2
+     8b7:	0f bc 33             	bsf    (%rbx),%esi
+     8ba:	66 48 0f 3a 22 e1 2d 	pinsrq $0x2d,%rcx,%xmm4
+     8c1:	66 f7 2b             	imulw  (%rbx)
+     8c4:	0f 6f f4             	movq   %mm4,%mm6
+     8c7:	f3 0f b8 ee          	popcnt %esi,%ebp
+     8cb:	c4 e1 5d c2 83 1e b1 	vcmpnge_uqpd 0xb11e(%rbx),%ymm4,%ymm0
+     8d2:	00 00 19 
+     8d5:	8f e8 40 9f cd 90    	vpmacsdqh %xmm9,%xmm5,%xmm7,%xmm1
+     8db:	62 f2 e5 2a 76 e2    	vpermi2q %ymm2,%ymm3,%ymm4{%k2}
+     8e1:	f7 13                	notl   (%rbx)
+     8e3:	66 0f 5b e3          	cvtps2dq %xmm3,%xmm4
+     8e7:	c4 e1 fd d3 ff       	vpsrlq %xmm7,%ymm0,%ymm7
+     8ec:	0f b3 0b             	btr    %ecx,(%rbx)
+     8ef:	c4 e1 6a 52 0b       	vrsqrtss (%rbx),%xmm2,%xmm1
+     8f4:	c4 e2 79 22 ce       	vpmovsxbq %xmm6,%xmm1
+     8f9:	62 f1 5d 38 df 13    	vpandnd (%rbx){1to8},%ymm4,%ymm2
+     8ff:	66 0f e6 ee          	cvttpd2dq %xmm6,%xmm5
+     903:	0f 48 2b             	cmovs  (%rbx),%ebp
+     906:	62 f1 ff 48 c2 54 13 	vcmpltsd 0x308(%rbx,%rdx,1),%xmm0,%k2
+     90d:	61 01 
+     90f:	62 f3 7d 0a 53 c6 45 	vminmaxss $0x45,%xmm6,%xmm0,%xmm0{%k2}
+     916:	f3 0f 38 dc 23       	aesenc128kl (%rbx),%xmm4
+     91b:	62 f3 74 38 0a c9 a0 	vrndscalesh $0xa0,{sae},%xmm1,%xmm1,%xmm1
+     922:	62 f2 7d ab 76 23    	vpermi2d (%rbx),%ymm0,%ymm4{%k3}{z}
+     928:	c4 e1 6d 58 23       	vaddpd (%rbx),%ymm2,%ymm4
+     92d:	d9 eb                	fldpi
+     92f:	62 f2 7d 29 77 03    	vpermi2ps (%rbx),%ymm0,%ymm0{%k1}
+     935:	f3 0f 5c d5          	subss  %xmm5,%xmm2
+     939:	0f 97 13             	seta   (%rbx)
+     93c:	c4 e1 7d d7 ee       	vpmovmskb %ymm6,%ebp
+     941:	0f 38 fc 1b          	aadd   %ebx,(%rbx)
+     945:	0f 01 c2             	vmlaunch
+     948:	c4 e1 c9 fd 1b       	vpaddw (%rbx),%xmm6,%xmm3
+     94d:	62 f1 fc 48 79 c6    	vcvtpd2udq %zmm6,%ymm0
+     953:	62 f1 7c 18 c2 ba 9a 	vcmpnge_uqps 0x819a(%rdx){1to4},%xmm0,%k7
+     95a:	81 00 00 19 
+     95e:	48 0f c7 2b          	xsaves64 (%rbx)
+     962:	0f e4 f6             	pmulhuw %mm6,%mm6
+     965:	c4 e2 7a 50 dc       	vpdpbsud %xmm4,%xmm0,%xmm3
+     96a:	0f 4b 0b             	cmovnp (%rbx),%ecx
+     96d:	62 f3 7d 49 0a 1b 0f 	vrndscaless $0xf,(%rbx),%xmm0,%xmm3{%k1}
+     974:	0f f1 0b             	psllw  (%rbx),%mm1
+     977:	c4 e2 79 13 eb       	vcvtph2ps %xmm3,%xmm5
+     97c:	62 f2 7d 49 a2 7c 36 	vscatterdps %zmm7,0xd4(%rsi,%zmm6,1){%k1}
+     983:	35 
+     984:	c4 e1 f8 16 d3       	vmovlhps %xmm3,%xmm0,%xmm2
+     989:	62 f5 7e 28 2a 3b    	vcvtsi2shl (%rbx),%xmm0,%xmm7
+     98f:	c4 e2 55 06 03       	vphsubd (%rbx),%ymm5,%ymm0
+     994:	0f 18 13             	prefetcht1 (%rbx)
+     997:	f3 0f 38 d8 03       	aesencwide128kl (%rbx)
+     99c:	c4 e2 7d be 33       	vfnmsub231ps (%rbx),%ymm0,%ymm6
+     9a1:	62 f1 fc 8b 78 03    	vcvttpd2udqx (%rbx),%xmm0{%k3}{z}
+     9a7:	d9 e8                	fld1
+     9a9:	c4 e2 7d 0e 2b       	vtestps (%rbx),%ymm5
+     9ae:	c4 e2 c9 ae 3b       	vfnmsub213pd (%rbx),%xmm6,%xmm7
+     9b3:	48 0f b7 1b          	movzwq (%rbx),%rbx
+     9b7:	c4 e2 f9 9b 33       	vfmsub132sd (%rbx),%xmm0,%xmm6
+     9bc:	c4 e1 7d e6 33       	vcvttpd2dqy (%rbx),%xmm6
+     9c1:	c4 e1 fe 16 f5       	vmovshdup %ymm5,%ymm6
+     9c6:	8f e9 f8 01 fc       	t1mskc %rsp,%rax
+     9cb:	d0 f9                	sar    $1,%cl
+     9cd:	c4 e1 78 2f e4       	vcomiss %xmm4,%xmm4
+     9d2:	8f e9 f8 9b 33       	vpshaq (%rbx),%xmm0,%xmm6
+     9d7:	de 0b                	fimuls (%rbx)
+     9d9:	0f 37                	getsec
+     9db:	0f 0f cb 97          	pfrsqrt %mm3,%mm1
+     9df:	0f 2d 2b             	cvtps2pi (%rbx),%mm5
+     9e2:	c4 e1 fd 46 c8       	kxnord %k0,%k0,%k1
+     9e7:	62 f5 7f 18 6b 33    	vcvtbf162iubs (%rbx){1to8},%xmm6
+     9ed:	c8 b8 12 4a          	enter  $0x12b8,$0x4a
+     9f1:	66 0f 38 24 cc       	pmovsxwq %xmm4,%xmm1
+     9f6:	c4 e2 79 91 6c b6 74 	vpgatherqd %xmm0,0x74(%rsi,%xmm6,4),%xmm5
+     9fd:	62 f1 7e 28 c2 23 02 	vcmpless (%rbx),%xmm0,%k4
+     a04:	f2 0f 38 f1 13       	crc32l (%rbx),%edx
+     a09:	62 f2 7e 28 29 d8    	vpmovb2m %ymm0,%k3
+     a0f:	c4 e1 de c2 44 17 04 	vcmpnge_uqss 0x4(%rdi,%rdx,1),%xmm4,%xmm0
+     a16:	19 
+     a17:	da e9                	fucompp
+     a19:	c4 e2 78 b0 33       	vcvtneoph2ps (%rbx),%xmm6
+     a1e:	f3 0f 51 13          	sqrtss (%rbx),%xmm2
+     a22:	8f e9 7c 81 d3       	vfrczpd %ymm3,%ymm2
+     a27:	0f 01 ee             	rdpkru
+     a2a:	62 f2 fd 28 7f d3    	vpermt2pd %ymm3,%ymm0,%ymm2
+     a30:	0f e0 f1             	pavgb  %mm1,%mm6
+     a33:	c4 e1 79 ed eb       	vpaddsw %xmm3,%xmm0,%xmm5
+     a38:	c4 e2 7f cb ff       	vsha512rnds2 %xmm7,%ymm0,%ymm7
+     a3d:	c4 e1 f8 91 13       	kmovq  %k2,(%rbx)
+     a42:	62 f3 ed 2a 73 13 ec 	vpshrdq $0xec,(%rbx),%ymm2,%ymm2{%k2}
+     a49:	c4 e2 fd be d2       	vfnmsub231pd %ymm2,%ymm0,%ymm2
+     a4e:	62 f1 fe 28 7a d4    	vcvtuqq2pd %ymm4,%ymm2
+     a54:	62 f6 45 18 ab d0    	vfmsub213sh {rn-sae},%xmm0,%xmm7,%xmm2
+     a5a:	0f 0f cb aa          	pfsubr %mm3,%mm1
+     a5e:	c4 e1 fd 5d e4       	vminpd %ymm4,%ymm0,%ymm4
+     a63:	48 0f b6 13          	movzbq (%rbx),%rdx
+     a67:	c4 e2 f9 9f 13       	vfnmsub132sd (%rbx),%xmm0,%xmm2
+     a6c:	c4 e5 78 fd f3       	tdpbf8ps %tmm0,%tmm3,%tmm6
+     a71:	48 63 3b             	movslq (%rbx),%rdi
+     a74:	c4 e2 7e d2 3b       	vpdpwsud (%rbx),%ymm0,%ymm7
+     a79:	c4 e2 71 bb 13       	vfmsub231ss (%rbx),%xmm1,%xmm2
+     a7e:	62 f2 7d 49 a3 5c 1b 	vscatterqps %ymm3,0x6c(%rbx,%zmm3,1){%k1}
+     a85:	1b 
+     a86:	62 f5 7c 4a 5a c2    	vcvtph2pd %xmm2,%zmm0{%k2}
+     a8c:	e3 0b                	jrcxz  0xa99
+     a8e:	c4 e2 d9 98 2b       	vfmadd132pd (%rbx),%xmm4,%xmm5
+     a93:	f3 0f 70 c4 14       	pshufhw $0x14,%xmm4,%xmm0
+     a98:	66 0f c6 f5 e7       	shufpd $0xe7,%xmm5,%xmm6
+     a9d:	c4 e1 7b 5d f7       	vminsd %xmm7,%xmm0,%xmm6
+     aa2:	f2 0f ae f0          	umwait %eax
+     aa6:	0f 0d 0b             	prefetchw (%rbx)
+     aa9:	c4 e3 7d 46 fd 86    	vperm2i128 $0x86,%ymm5,%ymm0,%ymm7
+     aaf:	62 f1 fc ab 78 1b    	vcvttpd2udqy (%rbx),%xmm3{%k3}{z}
+     ab5:	62 f1 ed ab df fe    	vpandnq %ymm6,%ymm2,%ymm7{%k3}{z}
+     abb:	0f 01 c5             	pconfig
+     abe:	62 f1 fc 28 79 1b    	vcvtpd2udqy (%rbx),%xmm3
+     ac4:	c4 e2 fd e9 3b       	cmpnsxadd %rax,%rdi,(%rbx)
+     ac9:	0f 69 de             	punpckhwd %mm6,%mm3
+     acc:	83 1b de             	sbbl   $0xffffffde,(%rbx)
+     acf:	e0 13                	loopne 0xae4
+     ad1:	f3 0f ae 23          	ptwritel (%rbx)
+     ad5:	0f c7 3b             	vmptrst (%rbx)
+     ad8:	0f 75 ff             	pcmpeqw %mm7,%mm7
+     adb:	c4 e1 c8 c2 3b 02    	vcmpleps (%rbx),%xmm6,%xmm7
+     ae1:	d9 e4                	ftst
+     ae3:	62 f2 65 4a 4a ed    	tilemovrow %ebx,%tmm5,%zmm5{%k2}
+     ae9:	62 f2 fd ab 4f f6    	vrsqrt14sd %xmm6,%xmm0,%xmm6{%k3}{z}
+     aef:	c4 e3 7d 19 c1 9e    	vextractf128 $0x9e,%ymm0,%xmm1
+     af5:	f2 0f a6 c3          	sm2
+     af9:	62 f6 7d 0a bf e2    	vfnmsub231sh %xmm2,%xmm0,%xmm4{%k2}
+     aff:	f3 0f 38 f8 23       	enqcmds (%rbx),%rsp
+     b04:	62 f3 55 08 52 23 14 	vminmaxps $0x14,(%rbx),%xmm5,%xmm4
+     b0b:	c4 e2 fd 8e 33       	vpmaskmovq %ymm6,%ymm0,(%rbx)
+     b10:	c4 e1 ff 70 33 40    	vpshuflw $0x40,(%rbx),%ymm6
+     b16:	df 3b                	fistpll (%rbx)
+     b18:	c4 e2 ed 9d 3b       	vfnmadd132sd (%rbx),%xmm2,%xmm7
+     b1d:	c4 e1 41 69 f3       	vpunpckhwd %xmm3,%xmm7,%xmm6
+     b22:	c4 e2 68 f7 ed       	bextr  %edx,%ebp,%ebp
+     b27:	c4 e3 ed 7c c6 d5    	vfnmsubps %ymm6,%ymm13,%ymm2,%ymm0
+     b2d:	c4 e2 7d d2 fa       	vpdpwusd %ymm2,%ymm0,%ymm7
+     b32:	0f 38 00 13          	pshufb (%rbx),%mm2
+     b36:	83 23 3a             	andl   $0x3a,(%rbx)
+     b39:	66 48 0f 3a 61 ee 81 	pcmpestriq $0x81,%xmm6,%xmm5
+     b40:	0f dd d6             	paddusw %mm6,%mm2
+     b43:	8f e9 7c 80 23       	vfrczps (%rbx),%ymm4
+     b48:	66 0f ba 23 f8       	btw    $0xf8,(%rbx)
+     b4d:	62 f2 fd 2a 27 3b    	vptestmq (%rbx),%ymm0,%k7{%k2}
+     b53:	0f 5d f2             	minps  %xmm2,%xmm6
+     b56:	62 f3 74 cb 53 cc d2 	vminmaxsh $0xd2,%xmm4,%xmm1,%xmm1{%k3}{z}
+     b5d:	c4 e1 7c c2 64 9e 15 	vcmpneqps 0x15(%rsi,%rbx,4),%ymm0,%ymm4
+     b64:	04 
+     b65:	0f 14 13             	unpcklps (%rbx),%xmm2
+     b68:	c4 e2 e9 28 13       	vpmuldq (%rbx),%xmm2,%xmm2
+     b6d:	c4 e1 79 d4 13       	vpaddq (%rbx),%xmm0,%xmm2
+     b72:	d8 fe                	fdivr  %st(6),%st
+     b74:	62 f5 7e 2a 74 03    	vcvtph2bf8sy (%rbx),%xmm0{%k2}
+     b7a:	db d0                	fcmovnbe %st(0),%st
+     b7c:	0f 38 04 c9          	pmaddubsw %mm1,%mm1
+     b80:	0f 0f cb bb          	pswapd %mm3,%mm1
+     b84:	62 f2 fd 29 ca c5    	vrcp28pd %ymm5,%ymm0{%k1}
+     b8a:	62 f6 7c 18 4c 33    	vrcpbf16 (%rbx){1to8},%xmm6
+     b90:	c4 e2 c1 a6 33       	vfmaddsub213pd (%rbx),%xmm7,%xmm6
+     b95:	c4 e1 61 6d ee       	vpunpckhqdq %xmm6,%xmm3,%xmm5
+     b9a:	c4 e1 fc 58 13       	vaddps (%rbx),%ymm0,%ymm2
+     b9f:	c4 e3 7b f0 13 3b    	rorx   $0x3b,(%rbx),%edx
+     ba5:	f3 0f bc e7          	tzcnt  %edi,%esp
+     ba9:	0f 45 0b             	cmovne (%rbx),%ecx
+     bac:	62 f1 6e 4a c2 3b 1e 	vcmpgt_oqss (%rbx),%xmm2,%k7{%k2}
+     bb3:	c4 e1 f4 4a cf       	kaddq  %k7,%k1,%k1
+     bb8:	0f 54 0b             	andps  (%rbx),%xmm1
+     bbb:	c4 e2 79 93 6c b5 71 	vgatherqps %xmm0,0x71(%rbp,%xmm6,4),%xmm5
+     bc2:	c4 e1 79 2e 13       	vucomisd (%rbx),%xmm2
+     bc7:	c4 e1 44 4b e6       	kunpckwd %k6,%k7,%k4
+     bcc:	f3 0f ae cc          	rdgsbase %esp
+     bd0:	0f 38 08 f8          	psignb %mm0,%mm7
+     bd4:	62 f2 7e 0a 21 0b    	vpmovsdb %xmm1,(%rbx){%k2}
+     bda:	d9 e0                	fchs
+     bdc:	62 f5 7f 48 1b d2    	vcvt2ph2hf8s %zmm2,%zmm0,%zmm2
+     be2:	66 98                	cbtw
+     be4:	0f 9a d8             	setp   %al
+     be7:	da de                	fcmovu %st(6),%st
+     be9:	f2 0f 79 ef          	insertq %xmm7,%xmm5
+     bed:	0f 0e                	femms
+     bef:	d9 2b                	fldcw  (%rbx)
+     bf1:	66 0f 38 41 da       	phminposuw %xmm2,%xmm3
+     bf6:	d8 1b                	fcomps (%rbx)
+     bf8:	1a c3                	sbb    %bl,%al
+     bfa:	7e 44                	jle    0xc40
+     bfc:	c4 e1 78 77          	vzeroupper
+     c00:	0f 38 f0 23          	movbe  (%rbx),%esp
+     c04:	62 f3 dd 8b 55 de ca 	vfixupimmsd $0xca,%xmm6,%xmm4,%xmm3{%k3}{z}
+     c0b:	df 03                	filds  (%rbx)
+     c0d:	62 f6 45 08 2d ce    	vscalefsh %xmm6,%xmm7,%xmm1
+     c13:	62 f2 7e 4a 23 d3    	vpmovsdw %zmm2,%ymm3{%k2}
+     c19:	0f ff 03             	ud0    (%rbx),%eax
+     c1c:	d9 33                	fnstenv (%rbx)
+     c1e:	0f 01 dc             	stgi
+     c21:	62 f2 66 38 27 03    	vptestnmd (%rbx){1to8},%ymm3,%k0
+     c27:	d2 d2                	rcl    %cl,%dl
+     c29:	66 0f 01 ce          	seamops
+     c2d:	66 0f 38 df 0b       	aesdeclast (%rbx),%xmm1
+     c32:	0f c7 2b             	xsaves (%rbx)
+     c35:	62 f5 7d 0a 1d 13    	vcvtps2phxx (%rbx),%xmm2{%k2}
+     c3b:	df e9                	fucomip %st(1),%st
+     c3d:	c4 e2 d9 29 d9       	vpcmpeqq %xmm1,%xmm4,%xmm3
+     c42:	62 f1 7e 08 7b 2b    	vcvtusi2ssl (%rbx),%xmm0,%xmm5
+     c48:	c4 e2 f9 41 1b       	vphminposuw (%rbx),%xmm3
+     c4d:	c4 e1 7f 2c 13       	vcvttsd2si (%rbx),%edx
+     c52:	0f dc eb             	paddusb %mm3,%mm5
+     c55:	c4 e2 46 51 ee       	vpdpbsuds %ymm6,%ymm7,%ymm5
+     c5a:	62 f5 7e ab 58 03    	vaddsh (%rbx),%xmm0,%xmm0{%k3}{z}
+     c60:	0f 79 d2             	vmwrite %rdx,%rdx
+     c63:	48 f7 0b 8a 07 75 59 	testq  $0x5975078a,(%rbx)
+     c6a:	c4 e1 7f c2 74 1a 20 	vcmpeq_ossd 0x20(%rdx,%rbx,1),%xmm0,%xmm6
+     c71:	10 
+     c72:	c4 e1 fb e6 03       	vcvtpd2dqx (%rbx),%xmm0
+     c77:	f2 0f 5d 0b          	minsd  (%rbx),%xmm1
+     c7b:	c4 e1 fd fa e3       	vpsubd %ymm3,%ymm0,%ymm4
+     c80:	0f 6e 1b             	movd   (%rbx),%mm3
+     c83:	62 f5 fc 09 5b ee    	vcvtqq2ph %xmm6,%xmm5{%k1}
+     c89:	62 f3 7d 18 3f 3b 06 	vpcmpnleb (%rbx){1to4},%xmm0,%k7
+     c90:	0f 38 c8 13          	sha1nexte (%rbx),%xmm2
+     c94:	d8 d4                	fcom   %st(4)
+     c96:	62 f2 67 4a 9b 33    	v4fmaddss (%rbx),%xmm3,%xmm6{%k2}
+     c9c:	62 f5 45 ab 5c 33    	vsubbf16 (%rbx),%ymm7,%ymm6{%k3}{z}
+     ca2:	48 cb                	lretq
+     ca4:	66 0f 38 22 e7       	pmovsxbq %xmm7,%xmm4
+     ca9:	62 f1 7d ab 7b f7    	vcvtps2qq %xmm7,%ymm6{%k3}{z}
+     caf:	62 f2 7d 49 1b 2b    	vbroadcastf32x8 (%rbx),%zmm5{%k1}
+     cb5:	62 f5 7c 18 5b d1    	vcvtdq2ph {rn-sae},%zmm1,%ymm2
+     cbb:	48 0f c7 1b          	xrstors64 (%rbx)
+     cbf:	c4 e1 f8 52 ea       	vrsqrtps %xmm2,%xmm5
+     cc4:	c4 e1 41 e1 ea       	vpsraw %xmm2,%xmm7,%xmm5
+     cc9:	f3 48 0f 1e cc       	rdsspq %rsp
+     cce:	62 f2 45 4a 27 13    	vptestmd (%rbx),%zmm7,%k2{%k2}
+     cd4:	c4 e1 79 e7 33       	vmovntdq %xmm6,(%rbx)
+     cd9:	dc 3b                	fdivrl (%rbx)
+     cdb:	0f f2 fc             	pslld  %mm4,%mm7
+     cde:	62 f2 7f 4a aa 0b    	v4fnmaddps (%rbx),%zmm0,%zmm1{%k2}
+     ce4:	62 f1 fd 18 6f 3b    	vmovdqa64 (%rbx){1to2},%xmm7
+     cea:	0f 01 d1             	xsetbv
+     ced:	c4 e1 fd 42 f6       	kandnd %k6,%k0,%k6
+     cf2:	80 1b d6             	sbbb   $0xd6,(%rbx)
+     cf5:	62 f3 5d 2a 1e d4 03 	vpcmpud $0x3,%ymm4,%ymm4,%k2{%k2}
+     cfc:	d9 ea                	fldl2e
+     cfe:	0f 0f cb a7          	pfrsqit1 %mm3,%mm1
+     d02:	c4 e2 c1 bf e4       	vfnmsub231sd %xmm4,%xmm7,%xmm4
+     d07:	c4 e2 78 48 d5       	ttmmultf32ps %tmm0,%tmm5,%tmm2
+     d0c:	8f e8 78 ef 3b 06    	vpcomfalseuq (%rbx),%xmm0,%xmm7
+     d12:	f3 0f 01 ff          	psmash
+     d16:	32 1b                	xor    (%rbx),%bl
+     d18:	c4 e1 f9 59 ff       	vmulpd %xmm7,%xmm0,%xmm7
+     d1d:	62 f5 7f 4a 68 db    	vcvttbf162ibs %zmm3,%zmm3{%k2}
+     d23:	0f 00 ca             	str    %edx
+     d26:	c4 e1 5e c2 03 07    	vcmpordss (%rbx),%xmm4,%xmm0
+     d2c:	c4 e1 7d 4a ec       	kaddb  %k4,%k0,%k5
+     d31:	62 f3 dd cb 0b fe f0 	vrndscalesd $0xf0,%xmm6,%xmm4,%xmm7{%k3}{z}
+     d38:	f7 f3                	div    %ebx
+     d3a:	66 0f 2a e4          	cvtpi2pd %mm4,%xmm4
+     d3e:	85 f6                	test   %esi,%esi
+     d40:	c4 e2 65 96 3b       	vfmaddsub132ps (%rbx),%ymm3,%ymm7
+     d45:	f3 0f 38 f6 e3       	adox   %ebx,%esp
+     d4a:	c4 e1 45 62 0b       	vpunpckldq (%rbx),%ymm7,%ymm1
+     d4f:	f3 0f 2c f0          	cvttss2si %xmm0,%esi
+     d53:	66 0f 70 f9 ef       	pshufd $0xef,%xmm1,%xmm7
+     d58:	0f fc e2             	paddb  %mm2,%mm4
+     d5b:	62 f3 54 49 c2 ff 0f 	vcmptrueph %zmm7,%zmm5,%k7{%k1}
+     d62:	fc                   	cld
+     d63:	c4 e2 f9 ab fa       	vfmsub213sd %xmm2,%xmm0,%xmm7
+     d68:	c4 e2 5b f6 da       	mulx   %edx,%esp,%ebx
+     d6d:	c4 e3 7d 48 cc 4f    	vpermil2ps $0xf,%ymm4,%ymm4,%ymm0,%ymm1
+     d73:	c4 e2 7a 6c e1       	ttdpbf16ps %tmm0,%tmm1,%tmm4
+     d78:	62 f2 fd 0a a0 74 3d 	vpscatterdq %xmm6,0x198(%rbp,%xmm7,1){%k2}
+     d7f:	33 
+     d80:	0f ae 3b             	clflush (%rbx)
+     d83:	c4 e2 7d ad fc       	vfnmadd213ss %xmm4,%xmm0,%xmm7
+     d88:	c4 e1 ed c2 03 08    	vcmpeq_uqpd (%rbx),%ymm2,%ymm0
+     d8e:	f2 0f 38 f8 e7       	urdmsr %rsp,%rdi
+     d93:	62 f3 7f 09 c2 ec 02 	vcmpbfle16 %xmm4,%xmm0,%k5{%k1}
+     d9a:	62 f2 7e 58 74 13    	vcvtph2bf8 (%rbx){1to32},%ymm2
+     da0:	f3 0f c7 33          	vmxon  (%rbx)
+     da4:	c4 e3 79 4b da 53    	vblendvpd %xmm5,%xmm2,%xmm0,%xmm3
+     daa:	62 f2 7d 49 42 f0    	vgetexpps %zmm0,%zmm6{%k1}
+     db0:	d9 ed                	fldln2
+     db2:	d9 c1                	fld    %st(1)
+     db4:	62 f6 7d 49 b9 2b    	vfmadd231sh (%rbx),%xmm0,%xmm5{%k1}
+     dba:	62 f5 ff 08 6f 3b    	vmovrsw (%rbx),%xmm7
+     dc0:	62 f5 fc 08 6c 33    	vcvttpd2udqsx (%rbx),%xmm6
+     dc6:	f3 0f 58 2b          	addss  (%rbx),%xmm5
+     dca:	62 f3 7f 4a 08 0b e3 	vrndscalebf16 $0xe3,(%rbx),%zmm1{%k2}
+     dd1:	62 f2 fd 2a 62 d2    	vpexpandw %ymm2,%ymm2{%k2}
+     dd7:	c4 e1 79 99 cc       	ktestb %k4,%k1
+     ddc:	c4 e1 79 e2 d5       	vpsrad %xmm5,%xmm0,%xmm2
+     de1:	ed                   	in     (%dx),%eax
+     de2:	62 f2 e5 8b 43 d1    	vgetexpsd %xmm1,%xmm3,%xmm2{%k3}{z}
+     de8:	c4 e2 7d e2 13       	cmpbxadd %eax,%edx,(%rbx)
+     ded:	c4 e2 6d 46 cd       	vpsravd %ymm5,%ymm2,%ymm1
+     df2:	66 0f 38 37 3b       	pcmpgtq (%rbx),%xmm7
+     df7:	0f 00 03             	sldt   (%rbx)
+     dfa:	c4 e2 4d 9f 3b       	vfnmsub132ss (%rbx),%xmm6,%xmm7
+     dff:	f3 0f 01 2b          	rstorssp (%rbx)
+     e03:	66 0f 38 40 fb       	pmulld %xmm3,%xmm7
+     e08:	0f 01 cb             	stac
+     e0b:	f7 03 e7 12 32 57    	testl  $0x573212e7,(%rbx)
+     e11:	c4 e1 75 d0 f0       	vaddsubpd %ymm0,%ymm1,%ymm6
+     e16:	66 0f 14 3b          	unpcklpd (%rbx),%xmm7
+     e1a:	62 f1 7c 8b 78 23    	vcvttps2udq (%rbx),%xmm4{%k3}{z}
+     e20:	df c4                	ffreep %st(4)
+     e22:	0f ef e3             	pxor   %mm3,%mm4
+     e25:	62 f5 44 48 5c 03    	vsubph (%rbx),%zmm7,%zmm0
+     e2b:	8f e9 78 c2 fe       	vphaddbd %xmm6,%xmm7
+     e30:	62 f3 7d cb 42 03 4e 	vdbpsadbw $0x4e,(%rbx),%zmm0,%zmm0{%k3}{z}
+     e37:	0f 00 2b             	verw   (%rbx)
+     e3a:	c4 e1 f9 c6 0b 07    	vshufpd $0x7,(%rbx),%xmm0,%xmm1
+     e40:	c4 e1 45 7c 2b       	vhaddpd (%rbx),%ymm7,%ymm5
+     e45:	c4 e1 fd c2 03 10    	vcmpeq_ospd (%rbx),%ymm0,%ymm0
+     e4b:	62 f6 54 0a 2c f2    	vscalefbf16 %xmm2,%xmm5,%xmm6{%k2}
+     e51:	62 f2 7d 09 63 d1    	vpcompressb %xmm2,%xmm1{%k1}
+     e57:	c4 e1 79 98 c8       	kortestb %k0,%k1
+     e5c:	c4 e2 61 6c c7       	tcmmimfp16ps %tmm3,%tmm7,%tmm0
+     e61:	80 03 16             	addb   $0x16,(%rbx)
+     e64:	62 f3 fd 2a 18 c9 77 	vinsertf64x2 $0x77,%xmm1,%ymm0,%ymm1{%k2}
+     e6b:	c4 e3 fd 0a 3b f6    	vroundss $0xf6,(%rbx),%xmm0,%xmm7
+     e71:	0f 01 e8             	serialize
+     e74:	8f e9 78 01 0b       	blcfill (%rbx),%eax
+     e79:	62 f5 fd 18 5a ef    	vcvtpd2ph {rn-sae},%zmm7,%xmm5
+     e7f:	c4 e2 79 af e7       	vfnmsub213ss %xmm7,%xmm0,%xmm4
+     e84:	62 f6 7e cb d7 f1    	vfmulcsh %xmm1,%xmm0,%xmm6{%k3}{z}
+     e8a:	62 f5 7f 48 6c 2b    	vcvttsd2usis (%rbx),%ebp
+     e90:	62 f1 fc 09 79 2b    	vcvtpd2udqx (%rbx),%xmm5{%k1}
+     e96:	f3 0f 01 fe          	rmpadjust
+     e9a:	66 0f 38 32 ce       	pmovzxbq %xmm6,%xmm1
+     e9f:	f2 0f 2d 03          	cvtsd2si (%rbx),%eax
+     ea3:	f3 0f c2 fc cc       	cmpss  $0xcc,%xmm4,%xmm7
+     ea8:	c4 e3 f9 14 13 29    	vpextrb $0x29,%xmm2,(%rbx)
+     eae:	66 0f 51 03          	sqrtpd (%rbx),%xmm0
+     eb2:	c4 e1 7d f5 13       	vpmaddwd (%rbx),%ymm0,%ymm2
+     eb7:	0f 09                	wbinvd
+     eb9:	66 0f 38 35 ce       	pmovzxdq %xmm6,%xmm1
+     ebe:	66 0f 5d f3          	minpd  %xmm3,%xmm6
+     ec2:	c4 e1 f9 68 ec       	vpunpckhbw %xmm4,%xmm0,%xmm5
+     ec7:	62 f6 5d 08 bb 0b    	vfmsub231sh (%rbx),%xmm4,%xmm1
+     ecd:	0f 4a e2             	cmovp  %edx,%esp
+     ed0:	62 f3 fd 08 66 e1 35 	vfpclasspd $0x35,%xmm1,%k4
+     ed7:	8f e9 78 e2 c0       	vphsubwd %xmm0,%xmm0
+     edc:	8f e8 70 85 ca de    	vpmacssww %xmm13,%xmm2,%xmm1,%xmm1
+     ee2:	0f 01 c6             	wrmsrns
+     ee5:	d9 fc                	frndint
+     ee7:	0f 42 e2             	cmovb  %edx,%esp
+     eea:	c4 e2 d1 92 4c 9d 24 	vgatherdpd %xmm5,0x24(%rbp,%xmm3,4),%xmm1
+     ef1:	66 0f ba 3b 4e       	btcw   $0x4e,(%rbx)
+     ef6:	c4 e1 79 d9 fc       	vpsubusw %xmm4,%xmm0,%xmm7
+     efb:	c4 e2 f9 ea 03       	cmppxadd %rax,%rax,(%rbx)
+     f00:	c4 e2 7d 2c 03       	vmaskmovps (%rbx),%ymm0,%ymm0
+     f05:	62 f3 fd 28 67 ca 1d 	vfpclasssd $0x1d,%xmm2,%k1
+     f0c:	c4 e5 5b fd c5       	tdpbhf8ps %tmm4,%tmm5,%tmm0
+     f11:	8f ea f8 12 c2 5c de 	lwpins $0xbb1ede5c,%edx,%rax
+     f18:	1e bb 
+     f1a:	66 0f c2 f3 04       	cmpneqpd %xmm3,%xmm6
+     f1f:	62 f2 45 08 75 fa    	vpermi2b %xmm2,%xmm7,%xmm7
+     f25:	c4 e2 f9 e5 3b       	cmpnexadd %rax,%rdi,(%rbx)
+     f2a:	f2 0f 5c f2          	subsd  %xmm2,%xmm6
+     f2e:	62 f3 ed ab 43 13 a2 	vshufi64x2 $0xa2,(%rbx),%ymm2,%ymm2{%k3}{z}
+     f35:	66 0f 38 31 33       	pmovzxbd (%rbx),%xmm6
+     f3a:	62 f5 7f 29 69 f2    	vcvtbf162ibs %ymm2,%ymm6{%k1}
+     f40:	62 f3 6e 4a c2 df 16 	vcmpnle_uqsh %xmm7,%xmm2,%k3{%k2}
+     f47:	0f bb 23             	btc    %esp,(%rbx)
+     f4a:	c4 e2 7d 18 e5       	vbroadcastss %xmm5,%ymm4
+     f4f:	62 f5 7d 18 7c 2b    	vcvttph2w (%rbx){1to8},%xmm5
+     f55:	c4 e1 fd ef fb       	vpxor  %ymm3,%ymm0,%ymm7
+     f5a:	62 f2 fe 2a 27 d7    	vptestnmq %ymm7,%ymm0,%k2{%k2}
+     f60:	c4 e3 59 79 03 77    	vfnmaddpd %xmm7,(%rbx),%xmm4,%xmm0
+     f66:	c4 e1 f9 fe c0       	vpaddd %xmm0,%xmm0,%xmm0
+     f6b:	48 f7 33             	divq   (%rbx)
+     f6e:	80 23 70             	andb   $0x70,(%rbx)
+     f71:	d3 33                	shll   %cl,(%rbx)
+     f73:	c4 e1 fc c2 d3 08    	vcmpeq_uqps %ymm3,%ymm0,%ymm2
+     f79:	62 f1 fe 29 7f 03    	vmovdqu64 %ymm0,(%rbx){%k1}
+     f7f:	62 f3 fd ab 57 33 f7 	vreducesd $0xf7,(%rbx),%xmm0,%xmm6{%k3}{z}
+     f86:	c4 e1 f6 2a fe       	vcvtsi2ss %rsi,%xmm1,%xmm7
+     f8b:	c4 e1 cc c2 c4 0e    	vcmpgtps %ymm4,%ymm6,%ymm0
+     f91:	8f e9 78 e1 dc       	vphsubbw %xmm4,%xmm3
+     f96:	0f 9d 13             	setge  (%rbx)
+     f99:	c4 e1 ff 77          	vzeroall
+     f9d:	d9 23                	fldenv (%rbx)
+     f9f:	d8 df                	fcomp  %st(7)
+     fa1:	66 0f 38 29 de       	pcmpeqq %xmm6,%xmm3
+     fa6:	0f 2c d6             	cvttps2pi %xmm6,%mm2
+     fa9:	62 f3 45 58 3f 0b 5d 	vpcmpb $0x5d,(%rbx){1to16},%zmm7,%k1
+     fb0:	0f 38 c9 0b          	sha1msg1 (%rbx),%xmm1
+     fb4:	c4 e2 79 2a 1b       	vmovntdqa (%rbx),%xmm3
+     fb9:	c4 e1 7d 46 c1       	kxnorb %k1,%k0,%k0
+     fbe:	d9 e5                	fxam
+     fc0:	62 f6 7d 49 af e0    	vfnmsub213sh %xmm0,%xmm0,%xmm4{%k1}
+     fc6:	62 f6 7d cb a8 2b    	vfmadd213ph (%rbx),%zmm0,%zmm5{%k3}{z}
+     fcc:	f2 0f f0 33          	lddqu  (%rbx),%xmm6
+     fd0:	0f 3a cc 3b 1c       	sha1rnds4 $0x1c,(%rbx),%xmm7
+     fd5:	dd ee                	fucomp %st(6)
+     fd7:	c4 e7 61 fd e2       	tdphf8ps %tmm3,%tmm2,%tmm4
+     fdc:	62 f1 7c 38 c2 e2 07 	vcmpordps {sae},%zmm2,%zmm0,%k4
+     fe3:	0f 2b 13             	movntps %xmm2,(%rbx)
+     fe6:	c4 e1 51 c2 03 03    	vcmpunordpd (%rbx),%xmm5,%xmm0
+     fec:	66 0f 38 81 33       	invvpid (%rbx),%rsi
+     ff1:	62 f6 64 8b be fd    	vfnmsub231bf16 %xmm5,%xmm3,%xmm7{%k3}{z}
+     ff7:	c4 e1 e8 15 13       	vunpckhps (%rbx),%xmm2,%xmm2
+     ffc:	62 f2 d5 28 b4 03    	vpmadd52luq (%rbx),%ymm5,%ymm0
+    1002:	0f ab 23             	bts    %esp,(%rbx)
+    1005:	c4 e2 69 90 64 36 5a 	vpgatherdd %xmm2,0x5a(%rsi,%xmm6,1),%xmm4
+    100c:	72 7c                	jb     0x108a
+    100e:	c4 e2 79 b0 13       	vcvtneeph2ps (%rbx),%xmm2
+    1013:	62 f2 fd 09 b5 0b    	vpmadd52huq (%rbx),%xmm0,%xmm1{%k1}
+    1019:	62 f2 fe 28 28 cc    	vpmovm2w %k4,%ymm1
+    101f:	0f d1 23             	psrlw  (%rbx),%mm4
+    1022:	66 0f 38 23 d1       	pmovsxwd %xmm1,%xmm2
+    1027:	48 f7 23             	mulq   (%rbx)
+    102a:	62 f5 7f 09 1e 33    	vcvthf82ph (%rbx),%xmm6{%k1}
+    1030:	8f e8 78 ef db 00    	vpcomltuq %xmm3,%xmm0,%xmm3
+    1036:	66 ff 1b             	lcallw *(%rbx)
+    1039:	66 f7 1b             	negw   (%rbx)
+    103c:	62 f2 7d 29 66 de    	vpblendmb %ymm6,%ymm0,%ymm3{%k1}
+    1042:	c4 e1 e5 ea f6       	vpminsw %ymm6,%ymm3,%ymm6
+    1047:	c4 e2 79 db 3b       	vaesimc (%rbx),%xmm7
+    104c:	62 f5 7d 18 69 da    	vcvtps2ibs {rn-sae},%zmm2,%zmm3
+    1052:	62 f2 7e 28 24 3b    	vpmovsqw %ymm7,(%rbx)
+    1058:	73 7c                	jae    0x10d6
+    105a:	a6                   	cmpsb  %es:(%rdi),%ds:(%rsi)
+    105b:	62 f3 7c 58 c2 b0 98 	vcmpfalse_osph 0x2bd98(%rax){1to32},%zmm0,%k6
+    1062:	bd 02 00 1b 
+    1066:	66 0f 3a 40 f6 2a    	dpps   $0x2a,%xmm6,%xmm6
+    106c:	62 f1 5c 58 c2 44 b4 	vcmpeqps 0x1ec(%rsp,%rsi,4){1to16},%zmm4,%k0
+    1073:	7b 00 
+    1075:	48 83 23 c3          	andq   $0xffffffffffffffc3,(%rbx)
+    1079:	f2 0f d6 c2          	movdq2q %xmm2,%mm0
+    107d:	c4 e1 cb c2 4c 33 37 	vcmpordsd 0x37(%rbx,%rsi,1),%xmm6,%xmm1
+    1084:	07 
+    1085:	d0 13                	rclb   $1,(%rbx)
+    1087:	c4 e2 58 f3 0b       	blsr   (%rbx),%esp
+    108c:	62 f1 fc 08 78 d6    	vcvttpd2udq %xmm6,%xmm2
+    1092:	c4 e1 65 e4 c9       	vpmulhuw %ymm1,%ymm3,%ymm1
+    1097:	62 f3 7d 48 26 ce ec 	vgetmantps $0xec,%zmm6,%zmm1
+    109e:	62 f2 7d 58 4c 0b    	vrcp14ps (%rbx){1to16},%zmm1
+    10a4:	f3 0f 01 fd          	rmpquery
+    10a8:	c4 e2 fa f5 23       	pext   (%rbx),%rax,%rsp
+    10ad:	a7                   	cmpsl  %es:(%rdi),%ds:(%rsi)
+    10ae:	c4 e1 f1 56 e3       	vorpd  %xmm3,%xmm1,%xmm4
+    10b3:	83 33 f9             	xorl   $0xfffffff9,(%rbx)
+    10b6:	0f 4d 33             	cmovge (%rbx),%esi
+    10b9:	66 83 2b 88          	subw   $0xff88,(%rbx)
+    10bd:	62 f3 fd cb 1a d0 f6 	vinsertf64x4 $0xf6,%ymm0,%zmm0,%zmm2{%k3}{z}
+    10c4:	62 f2 4e 2a 52 2b    	vdpbf16ps (%rbx),%ymm6,%ymm5{%k2}
+    10ca:	8f e9 78 12 c5       	llwpcb %ebp
+    10cf:	62 f6 7d 2a b6 c4    	vfmaddsub231ph %ymm4,%ymm0,%ymm0{%k2}
+    10d5:	c4 e1 7d d1 d5       	vpsrlw %xmm5,%ymm0,%ymm2
+    10da:	c4 e3 7d 18 fe 93    	vinsertf128 $0x93,%xmm6,%ymm0,%ymm7
+    10e0:	62 f2 c5 ab 4d 03    	vrcp14sd (%rbx),%xmm7,%xmm0{%k3}{z}
+    10e6:	62 f2 7d 8b ca cc    	vrcp28ps %xmm4,%xmm1{%k3}{z}
+    10ec:	c4 e2 79 0f 0b       	vtestpd (%rbx),%xmm1
+    10f1:	62 f6 55 28 9a 23    	vfmsub132ph (%rbx),%ymm5,%ymm4
+    10f7:	f3 0f 01 c6          	wrmsrlist
+    10fb:	d9 d0                	fnop
+    10fd:	c4 e1 fc c2 2b 0a    	vcmpngtps (%rbx),%ymm0,%ymm5
+    1103:	df 23                	fbld   (%rbx)
+    1105:	62 f3 fd 08 3e 0b 05 	vpcmpnltuw (%rbx),%xmm0,%k1
+    110c:	62 f2 6f 29 52 33    	vp4dpwssd (%rbx),%ymm2,%ymm6{%k1}
+    1112:	0f 38 1e cb          	pabsd  %mm3,%mm1
+    1116:	48 0f ba 23 ce       	btq    $0xce,(%rbx)
+    111b:	0f 57 e6             	xorps  %xmm6,%xmm4
+    111e:	62 f3 7d 4a 43 33 08 	vshufi32x4 $0x8,(%rbx),%zmm0,%zmm6{%k2}
+    1125:	c4 e2 5d b6 f3       	vfmaddsub231ps %ymm3,%ymm4,%ymm6
+    112a:	c4 e2 e0 f3 da       	blsi   %rdx,%rbx
+    112f:	0f 90 03             	seto   (%rbx)
+    1132:	0f 6a 23             	punpckhdq (%rbx),%mm4
+    1135:	c4 e2 6d 9d eb       	vfnmadd132ss %xmm3,%xmm2,%xmm5
+    113a:	62 f3 c5 48 53 23 ae 	vminmaxsd $0xae,(%rbx),%xmm7,%xmm4
+    1141:	62 f3 7c 8b 56 d0 43 	vreduceph $0x43,%xmm0,%xmm2{%k3}{z}
+    1148:	66 0f 10 ce          	movupd %xmm6,%xmm1
+    114c:	62 f5 7e 28 5a f7    	vcvtsh2sd %xmm7,%xmm0,%xmm6
+    1152:	6f                   	outsl  %ds:(%rsi),(%dx)
+    1153:	62 f5 fc 48 6d 2b    	vcvttpd2dqs (%rbx),%ymm5
+    1159:	66 d3 33             	shlw   %cl,(%rbx)
+    115c:	0f 93 c6             	setae  %dh
+    115f:	62 f5 76 2a 5c f3    	vsubsh %xmm3,%xmm1,%xmm6{%k2}
+    1165:	66 0f 01 cf          	seamcall
+    1169:	c4 e1 5d fb f4       	vpsubq %ymm4,%ymm4,%ymm6
+    116e:	48 f7 3b             	idivq  (%rbx)
+    1171:	0f ae 2b             	xrstor (%rbx)
+    1174:	14 4c                	adc    $0x4c,%al
+    1176:	0f 01 fd             	rdpru
+    1179:	0f 96 fd             	setbe  %ch
+    117c:	66 d9 23             	fldenvs (%rbx)
+    117f:	62 f3 e5 ab 38 c8 81 	vinserti64x2 $0x81,%xmm0,%ymm3,%ymm1{%k3}{z}
+    1186:	62 f3 e5 58 3f 3b 88 	vpcmpw $0x88,(%rbx){1to8},%zmm3,%k7
+    118d:	8f e9 78 12 c8       	slwpcb %eax
+    1192:	c4 e1 78 93 d6       	kmovw  %k6,%edx
+    1197:	62 f2 ed 49 40 2b    	vpmullq (%rbx),%zmm2,%zmm5{%k1}
+    119d:	c4 e1 d8 14 c2       	vunpcklps %xmm2,%xmm4,%xmm0
+    11a2:	db c8                	fcmovne %st(0),%st
+    11a4:	f2 0f 01 e9          	xresldtrk
+    11a8:	c4 e1 7b c2 b0 b3 3d 	vcmpgesd 0x13db3(%rax),%xmm0,%xmm6
+    11af:	01 00 0d 
+    11b2:	8f e9 78 d2 ef       	vphaddubd %xmm7,%xmm5
+    11b7:	c4 e1 7e c2 13 16    	vcmpnle_uqss (%rbx),%xmm0,%xmm2
+    11bd:	c4 e1 76 59 ff       	vmulss %xmm7,%xmm1,%xmm7
+    11c2:	62 f3 7d 29 66 03 f8 	vfpclasspsy $0xf8,(%rbx),%k0{%k1}
+    11c9:	8f e9 70 93 1b       	vprotq %xmm1,(%rbx),%xmm3
+    11ce:	8f e8 78 ee 1b 16    	vpcomud $0x16,(%rbx),%xmm0,%xmm3
+    11d4:	f3 0f ae f6          	umonitor %rsi
+    11d8:	c4 e3 f9 61 1b 58    	vpcmpestriq $0x58,(%rbx),%xmm3
+    11de:	d9 ee                	fldz
+    11e0:	c4 e1 fc 28 c2       	vmovaps %ymm2,%ymm0
+    11e5:	6e                   	outsb  %ds:(%rsi),(%dx)
+    11e6:	0f 38 8a 03          	movrs  (%rbx),%al
+    11ea:	66 0f 3a cf fb 7b    	gf2p8affineinvqb $0x7b,%xmm3,%xmm7
+    11f0:	66 0f c2 e7 e5       	cmppd  $0xe5,%xmm7,%xmm4
+    11f5:	0f 61 03             	punpcklwd (%rbx),%mm0
+    11f8:	0b 1b                	or     (%rbx),%ebx
+    11fa:	0f 58 2b             	addps  (%rbx),%xmm5
+    11fd:	0f 38 07 f0          	phsubsw %mm0,%mm6
+    1201:	c4 e3 49 20 3b 89    	vpinsrb $0x89,(%rbx),%xmm6,%xmm7
+    1207:	0f 0f 3b 8a          	pfnacc (%rbx),%mm7
+    120b:	62 f6 65 18 b8 0b    	vfmadd231ph (%rbx){1to8},%xmm3,%xmm1
+    1211:	0f f6 3b             	psadbw (%rbx),%mm7
+    1214:	c4 e1 fc 57 fa       	vxorps %ymm2,%ymm0,%ymm7
+    1219:	0f ae 0b             	fxrstor (%rbx)
+    121c:	c4 e3 c5 ce c4 2d    	vgf2p8affineqb $0x2d,%ymm4,%ymm7,%ymm0
+    1222:	62 f5 7d cb 6a 1b    	vcvttps2iubs (%rbx),%zmm3{%k3}{z}
+    1228:	62 f3 fd 09 66 0b 31 	vfpclasspdx $0x31,(%rbx),%k1{%k1}
+    122f:	c7 03 5a aa e2 52    	movl   $0x52e2aa5a,(%rbx)
+    1235:	0f ee 13             	pmaxsw (%rbx),%mm2
+    1238:	d9 f3                	fpatan
+    123a:	48 0f c7 23          	xsavec64 (%rbx)
+    123e:	f2 0f 2b 33          	movntsd %xmm6,(%rbx)
+    1242:	62 f2 7f 08 9a 23    	v4fmaddps (%rbx),%xmm0,%xmm4
+    1248:	66 0f 38 fc 1b       	aand   %ebx,(%rbx)
+    124d:	c4 e1 d7 58 eb       	vaddsd %xmm3,%xmm5,%xmm5
+    1252:	0f c4 03 38          	pinsrw $0x38,(%rbx),%mm0
+    1256:	62 f6 7c 18 b8 23    	vfmadd231bf16 (%rbx){1to8},%xmm0,%xmm4
+    125c:	0f 01 13             	lgdt   (%rbx)
+    125f:	0f fe ed             	paddd  %mm5,%mm5
+    1262:	db 03                	fildl  (%rbx)
+    1264:	62 f3 dd 58 1f 23 83 	vpcmpq $0x83,(%rbx){1to8},%zmm4,%k4
+    126b:	c4 e2 7b 51 1b       	vpdpbssds (%rbx),%xmm0,%xmm3
+    1270:	0f 38 09 fd          	psignw %mm5,%mm7
+    1274:	62 f2 6d 49 4d d8    	vrcp14ss %xmm0,%xmm2,%xmm3{%k1}
+    127a:	c4 e3 f9 0d c2 44    	vblendpd $0x44,%xmm2,%xmm0,%xmm0
+    1280:	62 f3 7e 2a c2 1b 5b 	vcmpsh $0x5b,(%rbx),%xmm0,%k3{%k2}
+    1287:	66 0f 3a 0c 23 42    	blendps $0x42,(%rbx),%xmm4
+    128d:	c4 e2 78 f5 33       	bzhi   %eax,(%rbx),%esi
+    1292:	c4 e1 fb 12 d4       	vmovddup %xmm4,%xmm2
+    1297:	62 f3 6d 28 23 2b 93 	vshuff32x4 $0x93,(%rbx),%ymm2,%ymm5
+    129e:	d3 d9                	rcr    %cl,%ecx
+    12a0:	a4                   	movsb  %ds:(%rsi),%es:(%rdi)
+    12a1:	c4 e3 e5 5d dd 49    	vfmaddsubpd %ymm5,%ymm4,%ymm3,%ymm3
+    12a7:	66 dd 33             	fnsaves (%rbx)
+    12aa:	66 a5                	movsw  %ds:(%rsi),%es:(%rdi)
+    12ac:	66 0f 7c e1          	haddpd %xmm1,%xmm4
+    12b0:	66 0f 2e 23          	ucomisd (%rbx),%xmm4
+    12b4:	c4 e1 f8 98 e9       	kortestq %k1,%k5
+    12b9:	66 c3                	retw
+    12bb:	c4 e1 4d 15 03       	vunpckhpd (%rbx),%ymm6,%ymm0
+    12c0:	62 f2 7d 09 7f 13    	vpermt2ps (%rbx),%xmm0,%xmm2{%k1}
+    12c6:	62 f2 fd 29 a3 74 b9 	vscatterqpd %ymm6,0x120(%rcx,%ymm7,4){%k1}
+    12cd:	24 
+    12ce:	c4 e1 7e 6f 03       	vmovdqu (%rbx),%ymm0
+    12d3:	c4 e2 fd 17 ea       	vptest %ymm2,%ymm5
+    12d8:	8f e9 78 83 fb       	vfrczsd %xmm3,%xmm7
+    12dd:	79 6c                	jns    0x134b
+    12df:	c4 e1 49 14 33       	vunpcklpd (%rbx),%xmm6,%xmm6
+    12e4:	8f e9 50 99 03       	vpshaw %xmm5,(%rbx),%xmm0
+    12e9:	fe ca                	dec    %dl
+    12eb:	8f e9 78 82 23       	vfrczss (%rbx),%xmm4
+    12f0:	c4 e3 e9 22 03 38    	vpinsrq $0x38,(%rbx),%xmm2,%xmm0
+    12f6:	c4 e2 79 48 dd       	tmmultf32ps %tmm0,%tmm5,%tmm3
+    12fb:	66 0f c7 33          	vmclear (%rbx)
+    12ff:	c4 e3 6d 49 3b 5c    	vpermil2pd $0xc,%ymm5,(%rbx),%ymm2,%ymm7
+    1305:	62 f5 7e 08 1b 13    	vcvtph2hf8sx (%rbx),%xmm2
+    130b:	62 f2 fd 8b 3f 33    	vpmaxuq (%rbx),%xmm0,%xmm6{%k3}{z}
+    1311:	62 f6 7d cb 9e 1b    	vfnmsub132ph (%rbx),%zmm0,%zmm3{%k3}{z}
+    1317:	62 f1 6e 4a c2 33 11 	vcmplt_oqss (%rbx),%xmm2,%k6{%k2}
+    131e:	d9 e9                	fldl2t
+    1320:	8f e8 70 ec 1b 60    	vpcomub $0x60,(%rbx),%xmm1,%xmm3
+    1326:	c4 e2 79 58 3b       	vpbroadcastd (%rbx),%xmm7
+    132b:	dc 1b                	fcompl (%rbx)
+    132d:	c4 e2 7d 59 13       	vpbroadcastq (%rbx),%ymm2
+    1332:	0f 01 d5             	xend
+    1335:	f3 0f ae 33          	clrssbsy (%rbx)
+    1339:	c4 e1 f8 c2 83 ed d0 	vcmpunordps 0x2d0ed(%rbx),%xmm0,%xmm0
+    1340:	02 00 03 
+    1343:	62 f3 fd 28 39 03 4b 	vextracti64x2 $0x4b,%ymm0,(%rbx)
+    134a:	62 f5 7d 38 7a 03    	vcvttph2qq (%rbx){1to4},%ymm0
+    1350:	66 0f 38 38 dc       	pminsb %xmm4,%xmm3
+    1355:	56                   	push   %rsi
+    1356:	c4 e1 61 5c db       	vsubpd %xmm3,%xmm3,%xmm3
+    135b:	c4 e2 f9 f7 d7       	shlx   %rax,%rdi,%rdx
+    1360:	c4 e2 f9 df 0b       	vaesdeclast (%rbx),%xmm0,%xmm1
+    1365:	d9 f7                	fincstp
+    1367:	c4 e1 fe c2 e9 1c    	vcmpneq_osss %xmm1,%xmm0,%xmm5
+    136d:	c4 e2 51 ae 03       	vfnmsub213ps (%rbx),%xmm5,%xmm0
+    1372:	62 f5 7e 0a 18 fd    	vcvtph2hf8 %xmm5,%xmm7{%k2}
+    1378:	dd d3                	fst    %st(3)
+    137a:	de 2b                	fisubrs (%rbx)
+    137c:	66 48 0f 3a 60 0b 76 	pcmpestrmq $0x76,(%rbx),%xmm1
+    1383:	c4 e1 fd e0 23       	vpavgb (%rbx),%ymm0,%ymm4
+    1388:	48 cf                	iretq
+    138a:	62 f5 54 2a 74 e0    	vcvtbiasph2bf8s %ymm0,%ymm5,%xmm4{%k2}
+    1390:	c4 e1 f9 f1 03       	vpsllw (%rbx),%xmm0,%xmm0
+    1395:	8f ea 78 12 ca 1f bc 	lwpval $0x6d9cbc1f,%edx,%eax
+    139c:	9c 6d 
+    139e:	0f 60 1b             	punpcklbw (%rbx),%mm3
+    13a1:	c4 e1 79 7e de       	vmovd  %xmm3,%esi
+    13a6:	62 f3 67 38 c2 03 22 	vcmpbf16 $0x22,(%rbx){1to16},%ymm3,%k0
+    13ad:	0f 4f 03             	cmovg  (%rbx),%eax
+    13b0:	f3 0f 2a 03          	cvtsi2ssl (%rbx),%xmm0
+    13b4:	f2 0f 01 ff          	pvalidate
+    13b8:	0f ae 13             	ldmxcsr (%rbx)
+    13bb:	62 f2 f5 48 3d fd    	vpmaxsq %zmm5,%zmm1,%zmm7
+    13c1:	62 f1 6f 28 7b 1b    	vcvtusi2sdl (%rbx),%xmm2,%xmm3
+    13c7:	df 1b                	fistps (%rbx)
+    13c9:	c4 e2 79 02 ef       	vphaddd %xmm7,%xmm0,%xmm5
+    13ce:	f2 0f 2a 13          	cvtsi2sdl (%rbx),%xmm2
+    13d2:	c4 e1 fd 4a c1       	kaddd  %k1,%k0,%k0
+    13d7:	c4 e2 7d aa dd       	vfmsub213ps %ymm5,%ymm0,%ymm3
+    13dc:	f2 0f 2c ef          	cvttsd2si %xmm7,%ebp
+    13e0:	0f 77                	emms
+    13e2:	c4 e2 7f cd e7       	vsha512msg2 %ymm7,%ymm4
+    13e7:	f2 0f e6 23          	cvtpd2dq (%rbx),%xmm4
+    13eb:	62 f6 7c 0a ac 03    	vfnmadd213bf16 (%rbx),%xmm0,%xmm0{%k2}
+    13f1:	0f 94 cc             	sete   %ah
+    13f4:	62 f1 fe 0a e6 d6    	vcvtqq2pd %xmm6,%xmm2{%k2}
+    13fa:	62 f1 7c 08 79 1b    	vcvtps2udq (%rbx),%xmm3
+    1400:	66 83 03 9c          	addw   $0xff9c,(%rbx)
+    1404:	62 f3 7d 8b 56 2b b8 	vreduceps $0xb8,(%rbx),%xmm5{%k3}{z}
+    140b:	c4 e1 f9 e6 e0       	vcvttpd2dq %xmm0,%xmm4
+    1410:	62 f5 74 58 18 13    	vcvtbiasph2hf8 (%rbx){1to32},%zmm1,%ymm2
+    1416:	0f 64 3b             	pcmpgtb (%rbx),%mm7
+    1419:	62 f2 fd 2a 11 e6    	vpsravw %ymm6,%ymm0,%ymm4{%k2}
+    141f:	c4 e1 7d c2 c3 01    	vcmpltpd %ymm3,%ymm0,%ymm0
+    1425:	c4 e5 78 f8 7c bd 02 	t2rpntlvwz0rs 0x2(%rbp,%rdi,4),%tmm7
+    142c:	c4 e1 fc 47 e0       	kxorq  %k0,%k0,%k4
+    1431:	c4 e2 7d 19 2b       	vbroadcastsd (%rbx),%ymm5
+    1436:	c4 e2 fd b9 13       	vfmadd231sd (%rbx),%xmm0,%xmm2
+    143b:	62 f3 7d 49 08 d8 79 	vrndscaleps $0x79,%zmm0,%zmm3{%k1}
+    1442:	c4 e1 7c 4a d3       	kaddw  %k3,%k0,%k2
+    1447:	62 f3 fd 09 51 d4 f1 	vrangesd $0xf1,%xmm4,%xmm0,%xmm2{%k1}
+    144e:	8f e8 78 cc ca 9c    	vpcomb $0x9c,%xmm2,%xmm0,%xmm1
+    1454:	0f 01 cf             	encls
+    1457:	48 ff 03             	incq   (%rbx)
+    145a:	c4 e3 f9 30 cc e5    	kshiftrw $0xe5,%k4,%k1
+    1460:	62 f3 75 48 51 e3 88 	vrangess $0x88,%xmm3,%xmm1,%xmm4
+    1467:	f6 2b                	imulb  (%rbx)
+    1469:	f6 1b                	negb   (%rbx)
+    146b:	66 0f e7 2b          	movntdq %xmm5,(%rbx)
+    146f:	62 f1 ff 09 c2 c7 1a 	vcmpngt_uqsd %xmm7,%xmm0,%k0{%k1}
+    1476:	83 03 fa             	addl   $0xfffffffa,(%rbx)
+    1479:	c4 e1 49 c4 f4 9d    	vpinsrw $0x9d,%esp,%xmm6,%xmm6
+    147f:	62 f2 fd 0a 88 cb    	vexpandpd %xmm3,%xmm1{%k2}
+    1485:	62 f5 7e 08 2c f6    	vcvttsh2si %xmm6,%esi
+    148b:	e1 80                	loope  0x140d
+    148d:	62 f3 64 58 27 ee 98 	vgetmantsh $0x98,{sae},%xmm6,%xmm3,%xmm5
+    1494:	8f e9 78 02 0b       	blcmsk (%rbx),%eax
+    1499:	66 d1 13             	rclw   $1,(%rbx)
+    149c:	d0 0b                	rorb   $1,(%rbx)
+    149e:	8f e9 c0 92 f5       	vprotd %xmm5,%xmm7,%xmm6
+    14a3:	c4 e1 79 5a 13       	vcvtpd2psx (%rbx),%xmm2
+    14a8:	c4 e2 fd 1d 03       	vpabsw (%rbx),%ymm0
+    14ad:	62 f3 5e 0a c2 64 13 	vcmpeq_ussh 0x52(%rbx,%rdx,1),%xmm4,%k4{%k2}
+    14b4:	29 18 
+    14b6:	c4 e2 4e d3 23       	vpdpwsuds (%rbx),%ymm6,%ymm4
+    14bb:	c4 e1 f5 f2 c8       	vpslld %xmm0,%ymm1,%ymm1
+    14c0:	0f d8 d0             	psubusb %mm0,%mm2
+    14c3:	0f 33                	rdpmc
+    14c5:	c4 e1 7b 51 cb       	vsqrtsd %xmm3,%xmm0,%xmm1
+    14ca:	c4 e1 7b 5c 2b       	vsubsd (%rbx),%xmm0,%xmm5
+    14cf:	c4 e1 ed e9 dd       	vpsubsw %ymm5,%ymm2,%ymm3
+    14d4:	c4 e2 fd 9e 0b       	vfnmsub132pd (%rbx),%ymm0,%ymm1
+    14d9:	c4 e1 d7 7c 0b       	vhaddps (%rbx),%ymm5,%ymm1
+    14de:	0f 01 d6             	xtest
+    14e1:	c4 e2 61 3e 3b       	vpmaxuw (%rbx),%xmm3,%xmm7
+    14e6:	dc 0b                	fmull  (%rbx)
+    14e8:	f3 0f 01 ef          	stui
+    14ec:	d9 1b                	fstps  (%rbx)
+    14ee:	62 f5 54 2a 1b d5    	vcvtbiasph2hf8s %ymm5,%ymm5,%xmm2{%k2}
+    14f4:	66 0f 73 df 66       	psrldq $0x66,%xmm7
+    14f9:	62 f5 ee 28 2a 03    	vcvtsi2shq (%rbx),%xmm2,%xmm0
+    14ff:	c4 e1 c9 65 e3       	vpcmpgtw %xmm3,%xmm6,%xmm4
+    1504:	0f 5c 0b             	subps  (%rbx),%xmm1
+    1507:	62 f1 fd 8b 7b 1b    	vcvtpd2qq (%rbx),%xmm3{%k3}{z}
+    150d:	8f e8 78 8e d7 64    	vpmacssdd %xmm6,%xmm7,%xmm0,%xmm2
+    1513:	c4 e1 d9 c2 c2 0b    	vcmpfalsepd %xmm2,%xmm4,%xmm0
+    1519:	62 f6 6c 2a ba 03    	vfmsub231bf16 (%rbx),%ymm2,%ymm0{%k2}
+    151f:	c4 e1 55 d2 0b       	vpsrld (%rbx),%ymm5,%ymm1
+    1524:	f3 0f 38 d8 13       	aesencwide256kl (%rbx)
+    1529:	62 f2 fd 2a 8b cc    	vpcompressq %ymm1,%ymm4{%k2}
+    152f:	c4 e1 7a 5a 13       	vcvtss2sd (%rbx),%xmm0,%xmm2
+    1534:	f6 23                	mulb   (%rbx)
+    1536:	62 f2 7d 49 c6 54 b8 	vgatherpf1dps 0x1b8(%rax,%zmm7,4){%k1}
+    153d:	6e 
+    153e:	6d                   	insl   (%dx),%es:(%rdi)
+    153f:	62 f2 7d 4a a1 6c 1a 	vpscatterqd %ymm5,0x28(%rdx,%zmm3,1){%k2}
+    1546:	0a 
+    1547:	62 f2 fd ab c8 3b    	vexp2pd (%rbx),%ymm7{%k3}{z}
+    154d:	c4 e2 59 ab c5       	vfmsub213ss %xmm5,%xmm4,%xmm0
+    1552:	f3 0f 1b 03          	bndmk  (%rbx),%bnd0
+    1556:	c4 e2 e9 90 5c 3c 13 	vpgatherdq %xmm2,0x13(%rsp,%xmm7,1),%xmm3
+    155d:	c4 e2 7c d3 3b       	vpdpwuuds (%rbx),%ymm0,%ymm7
+    1562:	62 f5 7d 0a 6d 23    	vcvttps2qqs (%rbx),%xmm4{%k2}
+    1568:	c4 e1 fd c2 83 46 d7 	vcmpneqpd 0x1d746(%rbx),%ymm0,%ymm0
+    156f:	01 00 04 
+    1572:	da 1b                	ficompl (%rbx)
+    1574:	62 f6 65 09 9d 0b    	vfnmadd132sh (%rbx),%xmm3,%xmm1{%k1}
+    157a:	c4 e1 e7 2a 3b       	vcvtsi2sdq (%rbx),%xmm3,%xmm7
+    157f:	62 f1 7e 58 7a 1b    	vcvtudq2pd (%rbx){1to8},%zmm3
+    1585:	0f ba 33 13          	btrl   $0x13,(%rbx)
+    1589:	c4 e2 79 ba e1       	vfmsub231ps %xmm1,%xmm0,%xmm4
+    158e:	0f 02 03             	lar    (%rbx),%eax
+    1591:	62 f2 fd 29 5a 1b    	vbroadcasti64x2 (%rbx),%ymm3{%k1}
+    1597:	62 f3 7d cb 1a 03 b7 	vinsertf32x8 $0xb7,(%rbx),%zmm0,%zmm0{%k3}{z}
+    159e:	c4 e1 fc 55 0b       	vandnps (%rbx),%ymm0,%ymm1
+    15a3:	66 0f 38 cf c1       	gf2p8mulb %xmm1,%xmm0
+    15a8:	8f e9 78 e3 23       	vphsubdq (%rbx),%xmm4
+    15ad:	62 f2 7e 08 72 e9    	vcvtneps2bf16 %xmm1,%xmm5
+    15b3:	66 ff 2b             	ljmpw  *(%rbx)
+    15b6:	62 f6 5f 2a d6 13    	vfcmulcph (%rbx),%ymm4,%ymm2{%k2}
+    15bc:	66 0f 01 cd          	seamret
+    15c0:	0f c7 23             	xsavec (%rbx)
+    15c3:	da 2b                	fisubrl (%rbx)
+    15c5:	62 f5 7f 4a 74 c2    	vcvt2ph2bf8s %zmm2,%zmm0,%zmm0{%k2}
+    15cb:	c4 e2 7d 35 1b       	vpmovzxdq (%rbx),%ymm3
+    15d0:	f3 0f 01 ca          	eretu
+    15d4:	62 f3 7e 0a c2 c9 13 	vcmpunord_ssh %xmm1,%xmm0,%k1{%k2}
+    15db:	62 f2 65 4a cd e1    	vrsqrt28ss %xmm1,%xmm3,%xmm4{%k2}
+    15e1:	62 f2 57 2a 72 fc    	vcvtne2ps2bf16 %ymm4,%ymm5,%ymm7{%k2}
+    15e7:	62 f2 7e 09 11 1b    	vpmovusdb %xmm3,(%rbx){%k1}
+    15ed:	62 f6 7d 4a 4e 23    	vrsqrtph (%rbx),%zmm4{%k2}
+    15f3:	62 f2 cd 08 cd 3b    	vrsqrt28sd (%rbx),%xmm6,%xmm7
+    15f9:	0f 38 cc 23          	sha256msg1 (%rbx),%xmm4
+    15fd:	f3 0f 16 1b          	movshdup (%rbx),%xmm3
+    1601:	f3 0f 1a d4          	bndcl  %rsp,%bnd2
+    1605:	62 f2 44 08 74 0b    	vcvtbiasph2bf8 (%rbx),%xmm7,%xmm1
+    160b:	c4 e3 79 32 e8 76    	kshiftlb $0x76,%k0,%k5
+    1611:	c4 e1 7e 12 13       	vmovsldup (%rbx),%ymm2
+    1616:	0f 55 c0             	andnps %xmm0,%xmm0
+    1619:	c4 e1 78 c2 0b 0d    	vcmpgeps (%rbx),%xmm0,%xmm1
+    161f:	c4 e2 f9 ec 03       	cmplxadd %rax,%rax,(%rbx)
+    1624:	62 f2 7e 09 72 0b    	vcvtneps2bf16x (%rbx),%xmm1{%k1}
+    162a:	0f 01 d7             	enclu
+    162d:	0f 01 e6             	smsw   %esi
+    1630:	0f 01 fb             	mwaitx %eax,%ecx,%ebx
+    1633:	f3 0f 01 fa          	mcommit
+    1637:	48 99                	cqto
+    1639:	7b 54                	jnp    0x168f
+    163b:	c4 e1 fe c2 13 12    	vcmple_oqss (%rbx),%xmm0,%xmm2
+    1641:	c4 e2 fd a8 33       	vfmadd213pd (%rbx),%ymm0,%ymm6
+    1646:	f3 0f 5b d2          	cvttps2dq %xmm2,%xmm2
+    164a:	c4 e3 79 31 e1 f1    	kshiftrd $0xf1,%k1,%k4
+    1650:	66 0f 55 13          	andnpd (%rbx),%xmm2
+    1654:	da 0b                	fimull (%rbx)
+    1656:	6c                   	insb   (%dx),%es:(%rdi)
+    1657:	66 0f 38 f8 1b       	movdir64b (%rbx),%rbx
+    165c:	d9 fe                	fsin
+    165e:	66 ff 23             	jmpw   *(%rbx)
+    1661:	0f a2                	cpuid
+    1663:	c4 e1 d7 c2 e6 02    	vcmplesd %xmm6,%xmm5,%xmm4
+    1669:	fb                   	sti
+    166a:	66 d3 1b             	rcrw   %cl,(%rbx)
+    166d:	78 ff                	js     0x166e
+    166f:	0f e1 eb             	psraw  %mm3,%mm5
+    1672:	62 f2 7d 4a 5a 13    	vbroadcasti32x4 (%rbx),%zmm2{%k2}
+    1678:	62 f2 4d 8b 8d 13    	vpermb (%rbx),%xmm6,%xmm2{%k3}{z}
+    167e:	f2 0f 70 df 14       	pshuflw $0x14,%xmm7,%xmm3
+    1683:	c4 e1 fd 2b 3b       	vmovntpd %ymm7,(%rbx)
+    1688:	62 f3 4d 8b 57 f3 52 	vreducess $0x52,%xmm3,%xmm6,%xmm6{%k3}{z}
+    168f:	62 f3 fd 4a 66 0b 0e 	vfpclasspdz $0xe,(%rbx),%k1{%k2}
+    1696:	d9 f6                	fdecstp
+    1698:	c4 e2 4b 5e cb       	tdpbssd %tmm6,%tmm3,%tmm1
+    169d:	62 f2 7d 29 52 2b    	vpdpwssd (%rbx),%ymm0,%ymm5{%k1}
+    16a3:	62 f3 75 2a 3e e3 01 	vpcmpltub %ymm3,%ymm1,%k4{%k2}
+    16aa:	5f                   	pop    %rdi
+    16ab:	c4 e2 7d dd fc       	vaesenclast %ymm4,%ymm0,%ymm7
+    16b0:	62 f3 7c 58 08 e1 73 	vrndscaleph $0x73,{sae},%zmm1,%zmm4
+    16b7:	8f e9 c0 01 e6       	tzmsk  %rsi,%rdi
+    16bc:	c4 e1 78 5f 13       	vmaxps (%rbx),%xmm0,%xmm2
+    16c1:	0f 68 e4             	punpckhbw %mm4,%mm4
+    16c4:	62 f2 7d 08 cc 13    	vrsqrt28ps (%rbx),%xmm2
+    16ca:	f2 0f 2a c5          	cvtsi2sd %ebp,%xmm0
+    16ce:	c4 e2 69 a8 c6       	vfmadd213ps %xmm6,%xmm2,%xmm0
+    16d3:	66 0f 16 1b          	movhpd (%rbx),%xmm3
+    16d7:	62 f2 fd 0a 7e 2b    	vpermt2q (%rbx),%xmm0,%xmm5{%k2}
+    16dd:	66 0f 3a 0d 33 03    	blendpd $0x3,(%rbx),%xmm6
+    16e3:	62 f5 7d 29 79 c2    	vcvtph2uqq %xmm2,%ymm0{%k1}
+    16e9:	c4 e2 d1 04 33       	vpmaddubsw (%rbx),%xmm5,%xmm6
+    16ee:	66 d3 0b             	rorw   %cl,(%rbx)
+    16f1:	c4 e1 63 2a 2b       	vcvtsi2sdl (%rbx),%xmm3,%xmm5
+    16f6:	62 f2 7d 4a 1a 3b    	vbroadcastf32x4 (%rbx),%zmm7{%k2}
+    16fc:	0f 0b                	ud2
+    16fe:	62 f2 7d ab 4f d4    	vrsqrt14ss %xmm4,%xmm0,%xmm2{%k3}{z}
+    1704:	0f 01 fc             	clzero
+    1707:	df f7                	fcomip %st(7),%st
+    1709:	0f 43 d5             	cmovae %ebp,%edx
+    170c:	0f 1a 03             	bndldx (%rbx),%bnd0
+    170f:	dd c2                	ffree  %st(2)
+    1711:	c4 e1 7b 2d 13       	vcvtsd2si (%rbx),%edx
+    1716:	c4 e2 4d eb 1b       	cmpnpxadd %esi,%ebx,(%rbx)
+    171b:	0f 38 cb d1          	sha256rnds2 %xmm0,%xmm1,%xmm2
+    171f:	0f 0f cb ae          	pfacc  %mm3,%mm1
+    1723:	0f 4e ff             	cmovle %edi,%edi
+    1726:	c4 e2 7d 34 0b       	vpmovzxwq (%rbx),%ymm1
+    172b:	66 0f 3a 0e e1 00    	pblendw $0x0,%xmm1,%xmm4
+    1731:	62 f2 7d 8b 59 f8    	vbroadcasti32x2 %xmm0,%xmm7{%k3}{z}
+    1737:	f2 48 0f 2a 1b       	cvtsi2sdq (%rbx),%xmm3
+    173c:	48 f7 2b             	imulq  (%rbx)
+    173f:	c4 e1 60 12 c3       	vmovhlps %xmm3,%xmm3,%xmm0
+    1744:	f9                   	stc
+    1745:	0f aa                	rsm
+    1747:	0f c7 33             	vmptrld (%rbx)
+    174a:	62 f1 7d 48 78 33    	vcvttps2uqq (%rbx),%zmm6
+    1750:	c4 e2 7d ed 0b       	cmpgexadd %eax,%ecx,(%rbx)
+    1755:	c4 e2 7c 50 ea       	vpdpbuud %ymm2,%ymm0,%ymm5
+    175a:	62 f1 4d ab ef 3b    	vpxord (%rbx),%ymm6,%ymm7{%k3}{z}
+    1760:	62 f1 fd 09 e2 e2    	vpsraq %xmm2,%xmm0,%xmm4{%k1}
+    1766:	62 f2 fd 09 39 13    	vpminsq (%rbx),%xmm0,%xmm2{%k1}
+    176c:	62 f5 7e 29 1b 33    	vcvtph2hf8sy (%rbx),%xmm6{%k1}
+    1772:	66 0f 3a 21 c0 1c    	insertps $0x1c,%xmm0,%xmm0
+    1778:	66 83 13 21          	adcw   $0x21,(%rbx)
+    177c:	db e3                	fninit
+    177e:	62 f3 7d 29 27 f0 85 	vgetmantss $0x85,%xmm0,%xmm0,%xmm6{%k1}
+    1785:	62 f2 4d 49 6d eb    	tcvtrowps2phl %esi,%tmm3,%zmm5{%k1}
+    178b:	62 f5 7c 28 7c 13    	vcvttph2uw (%rbx),%ymm2
+    1791:	62 f2 e5 8b 75 3b    	vpermi2w (%rbx),%xmm3,%xmm7{%k3}{z}
+    1797:	8f e8 50 cf a9 35 78 	vpcomleq 0x37835(%rcx),%xmm5,%xmm5
+    179e:	03 00 01 
+    17a1:	c4 e3 61 0e 2b 62    	vpblendw $0x62,(%rbx),%xmm3,%xmm5
+    17a7:	48 0f ae 0b          	fxrstor64 (%rbx)
+    17ab:	db f1                	fcomi  %st(1),%st
+    17ad:	c4 e2 f9 b6 de       	vfmaddsub231pd %xmm6,%xmm0,%xmm3
+    17b2:	d9 f2                	fptan
+    17b4:	0f 00 d1             	lldt   %ecx
+    17b7:	48 0f 07             	sysretq
+    17ba:	c4 e2 7b 6b ee       	ttcmmimfp16ps %tmm0,%tmm6,%tmm5
+    17bf:	62 f2 fd 49 42 e8    	vgetexppd %zmm0,%zmm5{%k1}
+    17c5:	df 33                	fbstp  (%rbx)
+    17c7:	c4 e1 7b 93 c1       	kmovd  %k1,%eax
+    17cc:	62 f5 fd 0a 5a 2b    	vcvtpd2phx (%rbx),%xmm5{%k2}
+    17d2:	c4 e1 79 c2 2b 12    	vcmple_oqpd (%rbx),%xmm0,%xmm5
+    17d8:	f2 0f 5e 3b          	divsd  (%rbx),%xmm7
+    17dc:	c4 e1 fe 53 0b       	vrcpss (%rbx),%xmm0,%xmm1
+    17e1:	62 f1 4d 08 72 c9 6b 	vprold $0x6b,%xmm1,%xmm6
+    17e8:	de 03                	fiadds (%rbx)
+    17ea:	62 f3 fd 49 3b 23 40 	vextracti64x4 $0x40,%zmm4,(%rbx){%k1}
+    17f1:	62 f2 fd 4a 15 ca    	vprolvq %zmm2,%zmm0,%zmm1{%k2}
+    17f7:	c4 e1 69 61 d5       	vpunpcklwd %xmm5,%xmm2,%xmm2
+    17fc:	f3 0f 38 fb dc       	encodekey256 %esp,%ebx
+    1801:	c4 e1 f5 74 dd       	vpcmpeqb %ymm5,%ymm1,%ymm3
+    1806:	62 f6 7d 2a bc d0    	vfnmadd231ph %ymm0,%ymm0,%ymm2{%k2}
+    180c:	c4 e1 f9 98 e9       	kortestd %k1,%k5
+    1811:	c4 e2 41 0c d3       	vpermilps %xmm3,%xmm7,%xmm2
+    1816:	62 f2 7f 4a 74 2b    	vcvt2ph2bf8 (%rbx),%zmm0,%zmm5{%k2}
+    181c:	62 f2 7f 28 68 2b    	vp2intersectd (%rbx),%ymm0,%k5
+    1822:	62 f3 fd 28 66 0b ec 	vfpclasspdy $0xec,(%rbx),%k1
+    1829:	f2 0f 5f 3b          	maxsd  (%rbx),%xmm7
+    182d:	0f 38 f6 03          	wrssd  %eax,(%rbx)
+    1831:	48 98                	cltq
+    1833:	0f 05                	syscall
+    1835:	0f 4c 2b             	cmovl  (%rbx),%ebp
+    1838:	0f 01 c3             	vmresume
+    183b:	90                   	nop
+    183c:	0f 38 03 13          	phaddsw (%rbx),%mm2
+    1840:	62 f3 5d 09 3e 6c 14 	vpcmpnleub 0x220(%rsp,%rdx,1),%xmm4,%k5{%k1}
+    1847:	22 06 
+    1849:	62 f5 7c 38 6b dc    	vcvtph2iubs {rd-sae},%zmm4,%zmm3
+    184f:	62 f3 fd 08 1e 44 15 	vpcmpnequq 0x760(%rbp,%rdx,1),%xmm0,%k0
+    1856:	76 04 
+    1858:	0f ae 1b             	stmxcsr (%rbx)
+    185b:	66 0f 38 3e da       	pmaxuw %xmm2,%xmm3
+    1860:	62 f3 7f 49 66 1b 4b 	vfpclassbf16z $0x4b,(%rbx),%k3{%k1}
+    1867:	c4 e2 79 b1 33       	vbcstnesh2ps (%rbx),%xmm6
+    186c:	c4 e1 7d 2f 1b       	vcomisd (%rbx),%xmm3
+    1871:	62 f3 6d 49 55 33 eb 	vfixupimmss $0xeb,(%rbx),%xmm2,%xmm6{%k1}
+    1878:	c4 e1 f8 5c e6       	vsubps %xmm6,%xmm0,%xmm4
+    187d:	c4 e1 f8 99 d0       	ktestq %k0,%k2
+    1882:	c4 e2 79 5e eb       	tdpbusd %tmm0,%tmm3,%tmm5
+    1887:	db 3b                	fstpt  (%rbx)
+    1889:	66 0f 3a 63 fc e8    	pcmpistri $0xe8,%xmm4,%xmm7
+    188f:	c4 e1 fd 45 c7       	kord   %k7,%k0,%k0
+    1894:	0f d2 03             	psrld  (%rbx),%mm0
+    1897:	f6 13                	notb   (%rbx)
+    1899:	c4 e2 f9 25 03       	vpmovsxdq (%rbx),%xmm0
+    189e:	0f 01 c8             	monitor %rax,%ecx,%edx
+    18a1:	62 f5 7e 08 6d dc    	vcvttss2sis %xmm4,%ebx
+    18a7:	c4 e3 79 61 fc 16    	vpcmpestri $0x16,%xmm4,%xmm7
+    18ad:	d0 3b                	sarb   $1,(%rbx)
+    18af:	62 f5 fd 58 6c 0b    	vcvttpd2uqqs (%rbx){1to8},%zmm1
+    18b5:	0f 01 df             	invlpga
+    18b8:	0f c7 0b             	cmpxchg8b (%rbx)
+    18bb:	62 f2 7e 2a 26 e9    	vptestnmb %ymm1,%ymm0,%k5{%k2}
+    18c1:	0f f9 1b             	psubw  (%rbx),%mm3
+    18c4:	db c2                	fcmovnb %st(2),%st
+    18c6:	66 0f 38 10 03       	pblendvb %xmm0,(%rbx),%xmm0
+    18cb:	f2 0f 01 c6          	rdmsrlist
+    18cf:	d2 c3                	rol    %cl,%bl
+    18d1:	c4 e2 59 ef 3b       	cmpgxadd %esp,%edi,(%rbx)
+    18d6:	62 f2 fd 0a a1 64 9e 	vpscatterqq %xmm4,0x3a8(%rsi,%xmm3,4){%k2}
+    18dd:	75 
+    18de:	62 f1 7e 28 79 f1    	vcvtss2usi %xmm1,%esi
+    18e4:	62 f6 65 49 43 0b    	vgetexpsh (%rbx),%xmm3,%xmm1{%k1}
+    18ea:	c4 e5 79 f8 6c 96 75 	t2rpntlvwz1rs 0x75(%rsi,%rdx,4),%tmm5
+    18f1:	62 f2 7e 08 30 c2    	vpmovwb %xmm0,%xmm2
+    18f7:	8f e8 78 97 e7 a0    	vpmacsdql %xmm10,%xmm7,%xmm0,%xmm4
+    18fd:	d9 f8                	fprem
+    18ff:	62 f2 7d 08 88 2b    	vexpandps (%rbx),%xmm5
+    1905:	66 0f 1b c2          	bndmov %bnd0,%bnd2
+    1909:	c4 e2 68 6c f1       	tcmmrlfp16ps %tmm2,%tmm1,%tmm6
+    190e:	62 f6 74 8b 98 ea    	vfmadd132bf16 %xmm2,%xmm1,%xmm5{%k3}{z}
+    1914:	8f e8 78 ce 33 9b    	vpcomd $0x9b,(%rbx),%xmm0,%xmm6
+    191a:	c6 03 44             	movb   $0x44,(%rbx)
+    191d:	62 f5 7c 09 6c 13    	vcvttps2udqs (%rbx),%xmm2{%k1}
+    1923:	d8 c9                	fmul   %st(1),%st
+    1925:	0f 12 d8             	movhlps %xmm0,%xmm3
+    1928:	66 0f 38 2a 1b       	movntdqa (%rbx),%xmm3
+    192d:	c4 e2 79 49 1b       	sttilecfg (%rbx)
+    1932:	d8 3b                	fdivrs (%rbx)
+    1934:	62 f2 7e 48 38 e1    	vpmovm2d %k1,%zmm4
+    193a:	c4 e2 fd 23 2b       	vpmovsxwd (%rbx),%ymm5
+    193f:	66 f7 23             	mulw   (%rbx)
+    1942:	c4 e3 79 15 c9 9b    	vpextrw $0x9b,%xmm1,%ecx
+    1948:	66 0f c2 fd 06       	cmpnlepd %xmm5,%xmm7
+    194d:	ff d3                	call   *%rbx
+    194f:	f2 0f 38 f0 33       	crc32b (%rbx),%esi
+    1954:	66 0f 38 15 23       	blendvpd %xmm0,(%rbx),%xmm4
+    1959:	48 d1 03             	rolq   $1,(%rbx)
+    195c:	c4 e1 60 12 2b       	vmovlps (%rbx),%xmm3,%xmm5
+    1961:	0f 0f cb a0          	pfcmpgt %mm3,%mm1
+    1965:	c4 e2 d1 9c 3b       	vfnmadd132pd (%rbx),%xmm5,%xmm7
+    196a:	66 0f 2f fa          	comisd %xmm2,%xmm7
+    196e:	f3 90                	pause
+    1970:	94                   	xchg   %eax,%esp
+    1971:	62 f3 ed 49 50 2b 03 	vrangepd $0x3,(%rbx),%zmm2,%zmm5{%k1}
+    1978:	62 f6 7d 28 42 d4    	vgetexpph %ymm4,%ymm2
+    197e:	62 f5 7d 58 1d e5    	vcvtps2phx {ru-sae},%zmm5,%ymm4
+    1984:	62 f3 7c 18 66 13 49 	vfpclassph $0x49,(%rbx){1to8},%k2
+    198b:	62 f2 fe 08 39 ea    	vpmovq2m %xmm2,%k5
+    1991:	c4 e1 78 c2 c2 1f    	vcmptrue_usps %xmm2,%xmm0,%xmm0
+    1997:	80 3b dc             	cmpb   $0xdc,(%rbx)
+    199a:	62 f2 fd 2a 14 33    	vprorvq (%rbx),%ymm0,%ymm6{%k2}
+    19a0:	c4 e2 fd 01 2b       	vphaddw (%rbx),%ymm0,%ymm5
+    19a5:	66 0f 3a 41 dc 29    	dppd   $0x29,%xmm4,%xmm3
+    19ab:	c4 e3 fd 44 db 11    	vpclmulhqhqdq %ymm3,%ymm0,%ymm3
+    19b1:	62 f2 7d 4a a0 54 95 	vpscatterdd %zmm2,0x5c(%rbp,%zmm2,4){%k2}
+    19b8:	17 
+    19b9:	8f e9 f8 9a 1b       	vpshad (%rbx),%xmm0,%xmm3
+    19be:	c4 e2 7f cc e6       	vsha512msg1 %xmm6,%ymm4
+    19c3:	62 f3 7f 58 26 13 54 	vgetmantbf16 $0x54,(%rbx){1to32},%zmm2
+    19ca:	62 f5 7f 2a 7a 2b    	vcvtudq2phy (%rbx),%xmm5{%k2}
+    19d0:	c4 e3 65 38 23 fa    	vinserti128 $0xfa,(%rbx),%ymm3,%ymm4
+    19d6:	c4 e1 de c2 d0 0e    	vcmpgtss %xmm0,%xmm4,%xmm2
+    19dc:	62 f3 7f 48 56 fe cf 	vreducebf16 $0xcf,%zmm6,%zmm7
+    19e3:	de c6                	faddp  %st,%st(6)
+    19e5:	22 33                	and    (%rbx),%dh
+    19e7:	66 6d                	insw   (%dx),%es:(%rdi)
+    19e9:	c4 e2 7d 30 eb       	vpmovzxbw %xmm3,%ymm5
+    19ee:	f3 0f 2b 3b          	movntss %xmm7,(%rbx)
+    19f2:	62 f3 55 4a 1e 64 34 	vpcmpequd 0x840(%rsp,%rsi,1),%zmm5,%k4{%k2}
+    19f9:	21 00 
+    19fb:	66 f7 3b             	idivw  (%rbx)
+    19fe:	0f e7 33             	movntq %mm6,(%rbx)
+    1a01:	f2 0f 01 e8          	xsusldtrk
+    1a05:	66 0f 6c 33          	punpcklqdq (%rbx),%xmm6
+    1a09:	dc 13                	fcoml  (%rbx)
+    1a0b:	d1 1b                	rcrl   $1,(%rbx)
+    1a0d:	0f fb 3b             	psubq  (%rbx),%mm7
+    1a10:	db ef                	fucomi %st(7),%st
+    1a12:	c4 e3 fd 44 2b ee    	vpclmulqdq $0xee,(%rbx),%ymm0,%ymm5
+    1a18:	0f ed 13             	paddsw (%rbx),%mm2
+    1a1b:	d7                   	xlat   %ds:(%rbx)
+    1a1c:	62 f2 fd 2a 89 23    	vpexpandq (%rbx),%ymm4{%k2}
+    1a22:	0f 01 da             	vmload
+    1a25:	0f 08                	invd
+    1a27:	8f e8 68 ed 2b 58    	vpcomuw $0x58,(%rbx),%xmm2,%xmm5
+    1a2d:	c4 e1 7b e6 e9       	vcvtpd2dq %xmm1,%xmm5
+    1a32:	c4 e1 42 c2 2b 17    	vcmpord_sss (%rbx),%xmm7,%xmm5
+    1a38:	48 0f ba 2b d7       	btsq   $0xd7,(%rbx)
+    1a3d:	62 f3 ed 58 25 3b ff 	vpternlogq $0xff,(%rbx){1to8},%zmm2,%zmm7
+    1a44:	66 0f a9             	popw   %gs
+    1a47:	c4 e2 55 3a e7       	vpminuw %ymm7,%ymm5,%ymm4
+    1a4c:	8f e8 cc a2 c0 38    	vpcmov %ymm0,%ymm3,%ymm6,%ymm0
+    1a52:	62 f2 7e cb 6d e3    	tcvtrowps2bf16l %eax,%tmm3,%zmm4{%k3}{z}
+    1a58:	f3 0f 38 fa d7       	encodekey128 %edi,%edx
+    1a5d:	c4 e7 78 f9 74 1e 01 	t2rpntlvwz0rst1 0x1(%rsi,%rbx,1),%tmm6
+    1a64:	62 f1 fe 48 7b 23    	vcvtusi2ssq (%rbx),%xmm0,%xmm4
+    1a6a:	f3 0f c7 f5          	senduipi %rbp
+    1a6e:	f3 0f a7 f7          	sm4
+    1a72:	62 f1 c7 49 c2 13 0a 	vcmpngtsd (%rbx),%xmm7,%k2{%k1}
+    1a79:	62 f1 c5 49 c2 3b 11 	vcmplt_oqpd (%rbx),%zmm7,%k7{%k1}
+    1a80:	dc e2                	fsub   %st,%st(2)
+    1a82:	0f 0f cb 90          	pfcmpge %mm3,%mm1
+    1a86:	db e0                	fneni(8087 only)
+    1a88:	0f ae e9             	lfence
+    1a8b:	66 0f 38 2b e4       	packusdw %xmm4,%xmm4
+    1a90:	62 f3 55 28 73 03 74 	vpshrdd $0x74,(%rbx),%ymm5,%ymm0
+    1a97:	f3 0f 53 f5          	rcpss  %xmm5,%xmm6
+    1a9b:	62 f3 d5 29 23 e5 36 	vshuff64x2 $0x36,%ymm5,%ymm5,%ymm4{%k1}
+    1aa2:	0f ad fe             	shrd   %cl,%edi,%esi
+    1aa5:	0f a3 1b             	bt     %ebx,(%rbx)
+    1aa8:	62 f5 7d 28 68 2b    	vcvttps2ibs (%rbx),%ymm5
+    1aae:	c4 e3 f9 7d cd cb    	vfnmsubpd %xmm5,%xmm12,%xmm0,%xmm1
+    1ab4:	0f 01 c0             	enclv
+    1ab7:	0f f3 13             	psllq  (%rbx),%mm2
+    1aba:	c4 e2 fd 09 c6       	vpsignw %ymm6,%ymm0,%ymm0
+    1abf:	48 0f ba 3b fd       	btcq   $0xfd,(%rbx)
+    1ac4:	c4 e2 55 36 d1       	vpermd %ymm1,%ymm5,%ymm2
+    1ac9:	c4 e3 69 44 23 10    	vpclmullqhqdq (%rbx),%xmm2,%xmm4
+    1acf:	62 f3 7d cb 25 1b df 	vpternlogd $0xdf,(%rbx),%zmm0,%zmm3{%k3}{z}
+    1ad6:	c4 e2 cd 91 5c 3a 23 	vpgatherqq %ymm6,0x23(%rdx,%ymm7,1),%ymm3
+    1add:	df 2b                	fildll (%rbx)
+    1adf:	c4 e1 fc 5d ce       	vminps %ymm6,%ymm0,%ymm1
+    1ae4:	c4 e1 fd 6b f2       	vpackssdw %ymm2,%ymm0,%ymm6
+    1ae9:	62 f5 7c 09 59 d2    	vmulph %xmm2,%xmm0,%xmm2{%k1}
+    1aef:	c4 e2 79 ac da       	vfnmadd213ps %xmm2,%xmm0,%xmm3
+    1af4:	62 f6 7e 48 57 f1    	vfmaddcsh %xmm1,%xmm0,%xmm6
+    1afa:	66 0f 5f cd          	maxpd  %xmm5,%xmm1
+    1afe:	c4 e3 f9 68 ff 4e    	vfmaddps %xmm7,%xmm4,%xmm0,%xmm7
+    1b04:	62 f3 5d 29 38 ef 24 	vinserti32x4 $0x24,%xmm7,%ymm4,%ymm5{%k1}
+    1b0b:	c4 e1 40 59 da       	vmulps %xmm2,%xmm7,%xmm3
+    1b10:	0f 01 f9             	rdtscp
+    1b13:	62 f5 45 08 58 dd    	vaddbf16 %xmm5,%xmm7,%xmm3
+    1b19:	c4 e3 f9 09 cc 6d    	vroundpd $0x6d,%xmm4,%xmm1
+    1b1f:	62 f2 fd 4a c6 4c 99 	vgatherpf0dpd 0xa8(%rcx,%ymm3,4){%k2}
+    1b26:	15 
+    1b27:	0f ea f7             	pminsw %mm7,%mm6
+    1b2a:	8f e9 50 98 33       	vpshab %xmm5,(%rbx),%xmm6
+    1b2f:	66 0f 38 17 e8       	ptest  %xmm0,%xmm5
+    1b34:	0f de 33             	pmaxub (%rbx),%mm6
+    1b37:	c4 e2 62 5e cf       	tdpbsud %tmm3,%tmm7,%tmm1
+    1b3c:	c4 e3 dd 40 03 07    	vdpps  $0x7,(%rbx),%ymm4,%ymm0
+    1b42:	f3 0f 2d 2b          	cvtss2si (%rbx),%ebp
+    1b46:	62 f5 7c 29 6d eb    	vcvttps2dqs %ymm3,%ymm5{%k1}
+    1b4c:	0f 01 d0             	xgetbv
+    1b4f:	8f e9 70 95 3b       	vpshlw %xmm1,(%rbx),%xmm7
+    1b54:	62 f1 65 cb eb 0b    	vpord  (%rbx),%zmm3,%zmm1{%k3}{z}
+    1b5a:	80 33 ac             	xorb   $0xac,(%rbx)
+    1b5d:	c4 e2 67 50 d0       	vpdpbssd %ymm0,%ymm3,%ymm2
+    1b62:	0f bd 03             	bsr    (%rbx),%eax
+    1b65:	c4 e2 52 5c d0       	tdpbf16ps %tmm5,%tmm0,%tmm2
+    1b6a:	c4 e3 f9 33 c1 17    	kshiftlq $0x17,%k1,%k0
+    1b70:	66 0f 38 20 3b       	pmovsxbw (%rbx),%xmm7
+    1b75:	62 f6 7f 09 57 1b    	vfcmaddcsh (%rbx),%xmm0,%xmm3{%k1}
+    1b7b:	62 f5 7d 48 7d d6    	vcvtph2w %zmm6,%zmm2
+    1b81:	66 0f 38 3f 0b       	pmaxud (%rbx),%xmm1
+    1b86:	f3 0f ae e3          	ptwrite %ebx
+    1b8a:	c4 e2 d5 38 ed       	vpminsb %ymm5,%ymm5,%ymm5
+    1b8f:	0f 74 ed             	pcmpeqb %mm5,%mm5
+    1b92:	c4 e3 59 42 f6 ef    	vmpsadbw $0xef,%xmm6,%xmm4,%xmm6
+    1b98:	c4 e2 fd 24 dd       	vpmovsxwq %xmm5,%ymm3
+    1b9d:	0f 49 23             	cmovns (%rbx),%esp
+    1ba0:	c4 e1 54 41 f7       	kandw  %k7,%k5,%k6
+    1ba5:	0f 18 23             	prefetchrst2 (%rbx)
+    1ba8:	48 d1 1b             	rcrq   $1,(%rbx)
+    1bab:	62 f1 7d 28 79 d0    	vcvtps2uqq %xmm0,%ymm2
+    1bb1:	62 f2 fd 48 2c 0b    	vscalefpd (%rbx),%zmm0,%zmm1
+    1bb7:	0f 35                	sysexitl
+    1bb9:	62 f5 7c 58 79 fe    	vcvtph2udq {ru-sae},%ymm6,%zmm7
+    1bbf:	62 f1 fc 2a 5b 03    	vcvtqq2psy (%rbx),%xmm0{%k2}
+    1bc5:	c4 e3 79 df e3 bd    	vaeskeygenassist $0xbd,%xmm3,%xmm4
+    1bcb:	62 f2 7d 58 2d f9    	vscalefss {ru-sae},%xmm1,%xmm0,%xmm7
+    1bd1:	c4 e2 59 a9 c7       	vfmadd213ss %xmm7,%xmm4,%xmm0
+    1bd6:	62 f2 7d 8b c4 13    	vpconflictd (%rbx),%xmm2{%k3}{z}
+    1bdc:	62 f3 6e 4a c2 b9 ff 	vcmpfalse_ossh 0xf0ff(%rcx),%xmm2,%k7{%k2}
+    1be3:	f0 00 00 1b 
+    1be7:	62 f2 fd 48 10 c5    	vpsrlvw %zmm5,%zmm0,%zmm0
+    1bed:	66 0f 7f e1          	movdqa %xmm4,%xmm1
+    1bf1:	c4 e1 fb f0 2b       	vlddqu (%rbx),%xmm5
+    1bf6:	c4 e1 fc 41 fb       	kandq  %k3,%k0,%k7
+    1bfb:	c4 e2 f8 f3 13       	blsmsk (%rbx),%rax
+    1c00:	8f e9 78 db 03       	vphaddudq (%rbx),%xmm0
+    1c05:	c4 e1 fd 47 d5       	kxord  %k5,%k0,%k2
+    1c0a:	62 f3 7f 0a c2 f0 16 	vcmpbfnle_uq16 %xmm0,%xmm0,%k6{%k2}
+    1c11:	0f 38 06 e3          	phsubd %mm3,%mm4
+    1c15:	c4 e3 d5 5c e3 2c    	vfmaddsubps %ymm3,%ymm2,%ymm5,%ymm4
+    1c1b:	c4 e1 79 17 03       	vmovhpd %xmm0,(%rbx)
+    1c20:	62 f5 66 2a 5d 0b    	vminsh (%rbx),%xmm3,%xmm1{%k2}
+    1c26:	c4 e3 7d 39 f4 2d    	vextracti128 $0x2d,%ymm6,%xmm4
+    1c2c:	62 f3 7d 08 1f 0b 77 	vpcmpd $0x77,(%rbx),%xmm0,%k1
+    1c33:	f6 ed                	imul   %ch
+    1c35:	62 f5 7c 48 6a df    	vcvttph2iubs %zmm7,%zmm3
+    1c3b:	c4 e2 7d 21 13       	vpmovsxbd (%rbx),%ymm2
+    1c40:	c4 e2 65 9b 0b       	vfmsub132ss (%rbx),%xmm3,%xmm1
+    1c45:	fe c2                	inc    %dl
+    1c47:	0f 0f cb 9a          	pfsub  %mm3,%mm1
+    1c4b:	c4 e1 78 16 23       	vmovhps (%rbx),%xmm0,%xmm4
+    1c50:	71 54                	jno    0x1ca6
+    1c52:	62 f5 7e 8b 2f 0b    	vcomxsh (%rbx),%xmm1{%k3}{z}
+    1c58:	0f 01 1b             	lidt   (%rbx)
+    1c5b:	f2 0f 7d d9          	hsubps %xmm1,%xmm3
+    1c5f:	62 f1 7d 8b 7f ed    	vmovdqa32 %xmm5,%xmm5{%k3}{z}
+    1c65:	62 f1 dd ab eb 23    	vporq  (%rbx),%ymm4,%ymm4{%k3}{z}
+    1c6b:	c4 e1 de 5c 33       	vsubss (%rbx),%xmm4,%xmm6
+    1c70:	62 f2 7e ab 31 e8    	vpmovdb %ymm5,%xmm0{%k3}{z}
+    1c76:	c4 e1 e2 c2 23 0f    	vcmptruess (%rbx),%xmm3,%xmm4
+    1c7c:	de 23                	fisubs (%rbx)
+    1c7e:	0f 62 d8             	punpckldq %mm0,%mm3
+    1c81:	62 f2 fe 08 2a d4    	vpbroadcastmb2q %k4,%xmm2
+    1c87:	0f 99 ee             	setns  %dh
+    1c8a:	c4 e2 79 45 13       	vpsrlvd (%rbx),%xmm0,%xmm2
+    1c8f:	9c                   	pushf
+    1c90:	0f 01 ff             	tlbsync
+    1c93:	66 0f 3a 61 03 90    	pcmpestri $0x90,(%rbx),%xmm0
+    1c99:	0f f5 33             	pmaddwd (%rbx),%mm6
+    1c9c:	62 f3 7e 58 c2 d5 1e 	vcmpgt_oqsh {sae},%xmm5,%xmm0,%k2
+    1ca3:	62 f1 cf 08 7b f9    	vcvtusi2sd %rcx,%xmm6,%xmm7
+    1ca9:	0f 0f cb 96          	pfrcp  %mm3,%mm1
+    1cad:	62 f2 7e cb 4a f9    	tcvtrowd2ps %eax,%tmm1,%zmm7{%k3}{z}
+    1cb3:	dd 23                	frstor (%rbx)
+    1cb5:	62 f5 7f 2a 6a d4    	vcvttbf162iubs %ymm4,%ymm2{%k2}
+    1cbb:	c4 e2 42 f7 1b       	sarx   %edi,(%rbx),%ebx
+    1cc0:	c4 e1 7e 5f 1b       	vmaxss (%rbx),%xmm0,%xmm3
+    1cc5:	8f e9 c8 97 f5       	vpshlq %xmm5,%xmm6,%xmm6
+    1cca:	de d9                	fcompp
+    1ccc:	c4 e1 f8 44 f5       	knotq  %k5,%k6
+    1cd1:	48 0f 38 f6 3b       	wrssq  %rdi,(%rbx)
+    1cd6:	62 f5 7c 09 51 03    	vsqrtph (%rbx),%xmm0{%k1}
+    1cdc:	c4 e2 fd 2b c0       	vpackusdw %ymm0,%ymm0,%ymm0
+    1ce1:	62 f1 dd 09 c2 13 07 	vcmpordpd (%rbx),%xmm4,%k2{%k1}
+    1ce8:	f7 d8                	neg    %eax
+    1cea:	c4 e1 79 f9 33       	vpsubw (%rbx),%xmm0,%xmm6
+    1cef:	df 13                	fists  (%rbx)
+    1cf1:	f3 0f 01 e8          	setssbsy
+    1cf5:	8f e8 50 ee 03 01    	vpcomleud (%rbx),%xmm5,%xmm0
+    1cfb:	0f 01 fe             	invlpgb
+    1cfe:	62 f3 7d 49 3f a9 a1 	vpcmpneqb 0xf6a1(%rcx),%zmm0,%k5{%k1}
+    1d05:	f6 00 00 04 
+    1d09:	0f f8 fe             	psubb  %mm6,%mm7
+    1d0c:	de f1                	fdivp  %st,%st(1)
+    1d0e:	66 0f be 0b          	movsbw (%rbx),%cx
+    1d12:	62 f2 7d 28 53 ce    	vpdpwssds %ymm6,%ymm0,%ymm1
+    1d18:	62 f2 6f 2a 53 23    	vp4dpwssds (%rbx),%ymm2,%ymm4{%k2}
+    1d1e:	da 33                	fidivl (%rbx)
+    1d20:	c4 e3 7d 08 f6 c6    	vroundps $0xc6,%ymm6,%ymm6
+    1d26:	62 f3 fd 4a 1f 4c 96 	vpcmpneqq 0x1880(%rsi,%rdx,4),%zmm0,%k1{%k2}
+    1d2d:	62 04 
+    1d2f:	66 0f ae 33          	clwb   (%rbx)
+    1d33:	62 f3 45 48 54 c0 cc 	vfixupimmps $0xcc,%zmm0,%zmm7,%zmm0
+    1d3a:	c4 e1 79 44 e8       	knotb  %k0,%k5
+    1d3f:	c4 e1 7f e6 1b       	vcvtpd2dqy (%rbx),%xmm3
+    1d44:	62 f2 fd 0a 83 3b    	vpmultishiftqb (%rbx),%xmm0,%xmm7{%k2}
+    1d4a:	8f e8 50 ee e8 00    	vpcomltud %xmm0,%xmm5,%xmm5
+    1d50:	f4                   	hlt
+    1d51:	62 f3 7f 09 c2 4c 31 	vcmpbfeq_uq16 0x680(%rcx,%rsi,1),%xmm0,%k1{%k1}
+    1d58:	68 08 
+    1d5a:	0f a7 d0             	xcrypt-cbc
+    1d5d:	48 0f ae 23          	xsave64 (%rbx)
+    1d61:	d8 0b                	fmuls  (%rbx)
+    1d63:	66 0f 56 13          	orpd   (%rbx),%xmm2
+    1d67:	c4 e1 7f c2 7c 9d 32 	vcmpunord_ssd 0x32(%rbp,%rbx,4),%xmm0,%xmm7
+    1d6e:	13 
+    1d6f:	99                   	cltd
+    1d70:	62 f5 7e 28 1b d3    	vcvtph2hf8s %ymm3,%xmm2
+    1d76:	66 0f ae f7          	tpause %edi
+    1d7a:	c4 e1 54 c2 fd 14    	vcmpneq_usps %ymm5,%ymm5,%ymm7
+    1d80:	66 f7 33             	divw   (%rbx)
+    1d83:	62 f2 7d 4a c6 6c 90 	vscatterpf0dps 0xd4(%rax,%zmm2,4){%k2}
+    1d8a:	35 
+    1d8b:	62 f6 7d 48 4c c9    	vrcpph %zmm1,%zmm1
+    1d91:	c4 e1 71 da 33       	vpminub (%rbx),%xmm1,%xmm6
+    1d96:	8f e9 f8 90 c3       	vprotb %xmm3,%xmm0,%xmm0
+    1d9b:	62 f5 7f 08 7a 3b    	vcvtudq2phx (%rbx),%xmm7
+    1da1:	29 13                	sub    %edx,(%rbx)
+    1da3:	66 0f ae 3b          	clflushopt (%rbx)
+    1da7:	f3 0f 38 de 23       	aesenc256kl (%rbx),%xmm4
+    1dac:	62 f2 5f 8b ab 33    	v4fnmaddss (%rbx),%xmm4,%xmm6{%k3}{z}
+    1db2:	62 f1 fe 38 78 13    	vcvttss2usi (%rbx){1to4},%rdx
+    1db8:	66 a7                	cmpsw  %es:(%rdi),%ds:(%rsi)
+    1dba:	62 f1 fd 58 c2 44 b5 	vcmpngt_uqpd 0x300(%rbp,%rsi,4){1to8},%zmm0,%k0
+    1dc1:	60 1a 
+    1dc3:	d9 fa                	fsqrt
+    1dc5:	c4 e1 67 c2 e0 16    	vcmpnle_uqsd %xmm0,%xmm3,%xmm4
+    1dcb:	0f e8 c4             	psubsb %mm4,%mm0
+    1dce:	c4 e2 c5 45 cb       	vpsrlvq %ymm3,%ymm7,%ymm1
+    1dd3:	c4 e1 de c2 e9 6c    	vcmpss $0x6c,%xmm1,%xmm4,%xmm5
+    1dd9:	66 83 33 db          	xorw   $0xffdb,(%rbx)
+    1ddd:	0f 38 1c 1b          	pabsb  (%rbx),%mm3
+    1de1:	62 f2 fd 4a 70 0b    	vpshldvw (%rbx),%zmm0,%zmm1{%k2}
+    1de7:	c4 e1 78 44 ef       	knotw  %k7,%k5
+    1dec:	62 f5 fe 18 78 d6    	vcvttsh2usi {sae},%xmm6,%rdx
+    1df2:	d9 f1                	fyl2x
+    1df4:	c4 e2 7b 4a 5c 3c 55 	tileloaddrs 0x55(%rsp,%rdi,1),%tmm3
+    1dfb:	0f f7 f8             	maskmovq %mm0,%mm7
+    1dfe:	8f e9 78 01 33       	blsic  (%rbx),%eax
+    1e03:	f2 0f 51 33          	sqrtsd (%rbx),%xmm6
+    1e07:	c4 e2 49 9a 1b       	vfmsub132ps (%rbx),%xmm6,%xmm3
+    1e0c:	62 f1 ff 2a 7a 1b    	vcvtuqq2psy (%rbx),%xmm3{%k2}
+    1e12:	62 f2 fd 58 4e 03    	vrsqrt14pd (%rbx){1to8},%zmm0
+    1e18:	62 f3 7c 48 66 0b 14 	vfpclassphz $0x14,(%rbx),%k1
+    1e1f:	8f e8 78 87 23 35    	vpmacssdql %xmm3,(%rbx),%xmm0,%xmm4
+    1e25:	0f 01 fa             	monitorx %rax,%ecx,%edx
+    1e28:	62 f5 fc 08 6d 1b    	vcvttpd2dqsx (%rbx),%xmm3
+    1e2e:	0f d3 e2             	psrlq  %mm2,%mm4
+    1e31:	62 f1 6d 48 72 03 d5 	vprord $0xd5,(%rbx),%zmm2
+    1e38:	c4 e1 7d 45 d7       	korb   %k7,%k0,%k2
+    1e3d:	dc 03                	faddl  (%rbx)
+    1e3f:	0f b5 2b             	lgs    (%rbx),%ebp
+    1e42:	0f 38 0a f8          	psignd %mm0,%mm7
+    1e46:	0f b2 03             	lss    (%rbx),%eax
+    1e49:	0f 01 c9             	mwait  %eax,%ecx
+    1e4c:	0f 00 de             	ltr    %esi
+    1e4f:	0f 38 0b e8          	pmulhrsw %mm0,%mm5
+    1e53:	66 0f 38 39 eb       	pminsd %xmm3,%xmm5
+    1e58:	8f e9 f8 96 d9       	vpshld %xmm1,%xmm0,%xmm3
+    1e5d:	c4 e1 7d dc e4       	vpaddusb %ymm4,%ymm0,%ymm4
+    1e62:	8f e8 68 86 e8 a1    	vpmacsswd %xmm10,%xmm0,%xmm2,%xmm5
+    1e68:	62 f2 7d 4a 19 eb    	vbroadcastf32x2 %xmm3,%zmm5{%k2}
+    1e6e:	f3 0f 2a cc          	cvtsi2ss %esp,%xmm1
+    1e72:	f6 0b 7a             	testb  $0x7a,(%rbx)
+    1e75:	8f e8 78 ef 03 01    	vpcomleuq (%rbx),%xmm0,%xmm0
+    1e7b:	da c0                	fcmovb %st(0),%st
+    1e7d:	c4 e2 f9 bb 03       	vfmsub231sd (%rbx),%xmm0,%xmm0
+    1e82:	c4 e1 e5 dd 2b       	vpaddusw (%rbx),%ymm3,%ymm5
+    1e87:	c4 e2 7d 1a 23       	vbroadcastf128 (%rbx),%ymm4
+    1e8c:	db 0b                	fisttpl (%rbx)
+    1e8e:	66 0f 3a 60 fb 47    	pcmpestrm $0x47,%xmm3,%xmm7
+    1e94:	db 2b                	fldt   (%rbx)
+    1e96:	66 0f 5e c5          	divpd  %xmm5,%xmm0
+    1e9a:	c4 e2 fd 3c d0       	vpmaxsb %ymm0,%ymm0,%ymm2
+    1e9f:	48 d3 33             	shlq   %cl,(%rbx)
+    1ea2:	62 f2 7e 08 3a cd    	vpbroadcastmw2d %k5,%xmm1
+    1ea8:	0f 66 13             	pcmpgtd (%rbx),%mm2
+    1eab:	0f a5 e4             	shld   %cl,%esp,%esp
+    1eae:	8f e8 48 8f 1b 77    	vpmacssdqh %xmm7,(%rbx),%xmm6,%xmm3
+    1eb4:	0f 01 f8             	swapgs
+    1eb7:	66 0f 38 34 03       	pmovzxwq (%rbx),%xmm0
+    1ebc:	62 f2 7d 4a 55 03    	vpopcntd (%rbx),%zmm0{%k2}
+    1ec2:	62 f6 77 58 d7 d8    	vfcmulcsh {ru-sae},%xmm0,%xmm1,%xmm3
+    1ec8:	0f 0f cb 9e          	pfadd  %mm3,%mm1
+    1ecc:	c4 e1 7c 47 f6       	kxorw  %k6,%k0,%k6
+    1ed1:	0f d9 3b             	psubusw (%rbx),%mm7
+    1ed4:	62 f1 ff 08 79 ea    	vcvtsd2usi %xmm2,%rbp
+    1eda:	dd 3b                	fnstsw (%rbx)
+    1edc:	d9 f4                	fxtract
+    1ede:	f3 0f 1e cf          	rdsspd %edi
+    1ee2:	8f e8 78 ec 33 07    	vpcomtrueub (%rbx),%xmm0,%xmm6
+    1ee8:	0f be 23             	movsbl (%rbx),%esp
+    1eeb:	66 0f 38 21 33       	pmovsxbd (%rbx),%xmm6
+    1ef0:	b2 c9                	mov    $0xc9,%dl
+    1ef2:	62 f3 7c 09 67 f3 12 	vfpclasssh $0x12,%xmm3,%k6{%k1}
+    1ef9:	66 0f 2d 1b          	cvtpd2pi (%rbx),%mm3
+    1efd:	c4 e2 6d 2f 2b       	vmaskmovpd %ymm5,%ymm2,(%rbx)
+    1f02:	0f c2 03 c6          	cmpps  $0xc6,(%rbx),%xmm0
+    1f06:	c4 e1 7d 50 e9       	vmovmskpd %ymm1,%ebp
+    1f0b:	62 f5 ce 48 2a fb    	vcvtsi2sh %rbx,%xmm6,%xmm7
+    1f11:	62 f6 7c 2a 4e 13    	vrsqrtbf16 (%rbx),%ymm2{%k2}
+    1f17:	48 0f be 33          	movsbq (%rbx),%rsi
+    1f1b:	62 f2 7d 0a 2c ec    	vscalefps %xmm4,%xmm0,%xmm5{%k2}
+    1f21:	c4 e2 c5 99 33       	vfmadd132sd (%rbx),%xmm7,%xmm6
+    1f26:	c4 e1 fc 4b ee       	kunpckdq %k6,%k0,%k5
+    1f2b:	f3 0f ae d0          	wrfsbase %eax
+    1f2f:	48 0f ba 33 e5       	btrq   $0xe5,(%rbx)
+    1f34:	c4 e1 f9 44 ec       	knotd  %k4,%k5
+    1f39:	c4 e2 79 20 ed       	vpmovsxbw %xmm5,%xmm5
+    1f3e:	7d 03                	jge    0x1f43
+    1f40:	66 0f 38 82 1b       	invpcid (%rbx),%rbx
+    1f45:	c4 e2 f9 bc d9       	vfnmadd231pd %xmm1,%xmm0,%xmm3
+    1f4a:	62 f2 7e 4a 34 33    	vpmovqw %zmm6,(%rbx){%k2}
+    1f50:	62 f3 54 ab 52 cb 22 	vminmaxph $0x22,%ymm3,%ymm5,%ymm1{%k3}{z}
+    1f57:	0f 0f cb a6          	pfrcpit1 %mm3,%mm1
+    1f5b:	da c8                	fcmove %st(0),%st
+    1f5d:	66 0f 3a 20 c5 3b    	pinsrb $0x3b,%ebp,%xmm0
+    1f63:	0f b6 23             	movzbl (%rbx),%esp
+    1f66:	66 0f 3a 14 3b e6    	pextrb $0xe6,%xmm7,(%rbx)
+    1f6c:	dd 1b                	fstpl  (%rbx)
+    1f6e:	62 f6 4c 29 9c 1b    	vfnmadd132bf16 (%rbx),%ymm6,%ymm3{%k1}
+    1f74:	66 0f 15 c6          	unpckhpd %xmm6,%xmm0
+    1f78:	0f c7 1b             	xrstors (%rbx)
+    1f7b:	f2 0f d0 03          	addsubps (%rbx),%xmm0
+    1f7f:	62 f5 fc ab 5b 23    	vcvtqq2phy (%rbx),%xmm4{%k3}{z}
+    1f85:	83 2b 97             	subl   $0xffffff97,(%rbx)
+    1f88:	c4 e3 55 7b 1b cf    	vfnmaddsd %xmm12,(%rbx),%xmm5,%xmm3
+    1f8e:	77 fb                	ja     0x1f8b
+    1f90:	62 f1 fd 09 72 c6 43 	vprorq $0x43,%xmm6,%xmm0{%k1}
+    1f97:	62 f3 7e 49 c2 fa 05 	vcmpnltsh %xmm2,%xmm0,%k7{%k1}
+    1f9e:	d9 03                	flds   (%rbx)
+    1fa0:	7c 13                	jl     0x1fb5
+    1fa2:	de ef                	fsubrp %st,%st(7)
+    1fa4:	62 f1 ff 38 78 c9    	vcvttsd2usi {sae},%xmm1,%rcx
+    1faa:	0f 2a d8             	cvtpi2ps %mm0,%xmm3
+    1fad:	c4 e1 5d c2 64 be 7d 	vcmpgt_oqpd 0x7d(%rsi,%rdi,4),%ymm4,%ymm4
+    1fb4:	1e 
+    1fb5:	62 f2 7d 4a 71 cf    	vpshldvd %zmm7,%zmm0,%zmm1{%k2}
+    1fbb:	c4 e1 74 42 f8       	kandnw %k0,%k1,%k7
+    1fc0:	f3 0f 38 d8 1b       	aesdecwide256kl (%rbx)
+    1fc5:	66 0f 2c 1b          	cvttpd2pi (%rbx),%mm3
+    1fc9:	c4 e2 51 9e 1b       	vfnmsub132ps (%rbx),%xmm5,%xmm3
+    1fce:	62 f2 7d 4a 65 03    	vblendmps (%rbx),%zmm0,%zmm0{%k2}
+    1fd4:	62 f1 ff 48 7a e4    	vcvtuqq2ps %zmm4,%ymm4
+    1fda:	c4 e1 e1 66 23       	vpcmpgtd (%rbx),%xmm3,%xmm4
+    1fdf:	c4 e1 63 c2 23 1e    	vcmpgt_oqsd (%rbx),%xmm3,%xmm4
+    1fe5:	0f ba 2b d4          	btsl   $0xd4,(%rbx)
+    1fe9:	66 83 23 52          	andw   $0x52,(%rbx)
+    1fed:	c4 e1 f9 c2 98 a0 9a 	vcmpnlepd 0x29aa0(%rax),%xmm0,%xmm3
+    1ff4:	02 00 06 
+    1ff7:	c4 e3 f5 78 dc 7d    	vfnmaddps %ymm4,%ymm7,%ymm1,%ymm3
+    1ffd:	8f e9 78 cb c1       	vphadddq %xmm1,%xmm0
+    2002:	0f 0f cb 0d          	pi2fd  %mm3,%mm1
+    2006:	c4 e1 e9 76 13       	vpcmpeqd (%rbx),%xmm2,%xmm2
+    200b:	c4 e3 c5 6e 23 e4    	vfmsubss (%rbx),%xmm14,%xmm7,%xmm4
+    2011:	c4 e1 f9 c2 54 97 38 	vcmpgepd 0x38(%rdi,%rdx,4),%xmm0,%xmm2
+    2018:	0d 
+    2019:	c4 e1 7d 5a 03       	vcvtpd2psy (%rbx),%xmm0
+    201e:	c4 e2 79 a6 fa       	vfmaddsub213ps %xmm2,%xmm0,%xmm7
+    2023:	66 48 0f 38 f5 33    	wrussq %rsi,(%rbx)
+    2029:	66 0f 3a 22 1b d2    	pinsrd $0xd2,(%rbx),%xmm3
+    202f:	c4 e1 49 63 d1       	vpacksswb %xmm1,%xmm6,%xmm2
+    2034:	c4 e1 7d 5f 03       	vmaxpd (%rbx),%ymm0,%ymm0
+    2039:	83 3b 5f             	cmpl   $0x5f,(%rbx)
+    203c:	c4 e1 f1 12 23       	vmovlpd (%rbx),%xmm1,%xmm4
+    2041:	8f e9 78 d6 1b       	vphadduwd (%rbx),%xmm3
+    2046:	c4 e2 4a 6b e1       	ttcmmrlfp16ps %tmm6,%tmm1,%tmm4
+    204b:	62 f3 7d 49 3b cb 8d 	vextracti32x8 $0x8d,%zmm1,%ymm3{%k1}
+    2052:	c4 e1 f8 c2 0b 05    	vcmpnltps (%rbx),%xmm0,%xmm1
+    2058:	62 f2 d7 28 68 fa    	vp2intersectq %ymm2,%ymm5,%k7
+    205e:	cb                   	lret
+    205f:	c4 e1 7a ae 1b       	vstmxcsr (%rbx)
+    2064:	0f 01 ef             	wrpkru
+    2067:	63 f1                	movsxd %ecx,%esi
+    2069:	0f 3a 0f 2b 28       	palignr $0x28,(%rbx),%mm5
+    206e:	62 f5 fd 09 6d 13    	vcvttpd2qqs (%rbx),%xmm2{%k1}
+    2074:	c4 e1 fd 41 f0       	kandd  %k0,%k0,%k6
+    2079:	c4 e1 f8 c2 ee 1a    	vcmpngt_uqps %xmm6,%xmm0,%xmm5
+    207f:	62 f2 7d 49 64 23    	vpblendmd (%rbx),%zmm0,%zmm4{%k1}
+    2085:	0f e3 d7             	pavgw  %mm7,%mm2
+    2088:	62 f2 7d 28 43 03    	vgetexpss (%rbx),%xmm0,%xmm0
+    208e:	f3 0f c7 fa          	rdpid  %rdx
+    2092:	dc 23                	fsubl  (%rbx)
+    2094:	c4 e1 7e 5e 13       	vdivss (%rbx),%xmm0,%xmm2
+    2099:	62 f2 dd 08 64 ff    	vpblendmq %xmm7,%xmm4,%xmm7
+    209f:	c4 e1 51 c2 b1 b3 a4 	vcmpngepd 0x3a4b3(%rcx),%xmm5,%xmm6
+    20a6:	03 00 09 
+    20a9:	f3 0f a6 ef          	sm3
+    20ad:	62 f2 45 18 51 03    	vpdpbusds (%rbx){1to4},%xmm7,%xmm0
+    20b3:	c4 e1 fd 70 33 7f    	vpshufd $0x7f,(%rbx),%ymm6
+    20b9:	62 f2 7e 09 32 03    	vpmovqb %xmm0,(%rbx){%k1}
+    20bf:	62 f6 4d cb ba d2    	vfmsub231ph %zmm2,%zmm6,%zmm2{%k3}{z}
+    20c5:	c4 e1 c4 46 fb       	kxnorq %k3,%k7,%k7
+    20ca:	f3 89 33             	xrelease mov %esi,(%rbx)
+    20cd:	62 f5 ff 38 6d cc    	vcvttsd2sis {sae},%xmm4,%rcx
+    20d3:	c4 e1 fa 51 3b       	vsqrtss (%rbx),%xmm0,%xmm7
+    20d8:	c4 e2 4d 08 e1       	vpsignb %ymm1,%ymm6,%ymm4
+    20dd:	8f e8 48 95 c2 50    	vpmacsww %xmm5,%xmm2,%xmm6,%xmm0
+    20e3:	c4 e3 f9 21 3b 1a    	vinsertps $0x1a,(%rbx),%xmm0,%xmm7
+    20e9:	62 f5 7e 8b 2e ee    	vucomxsh %xmm6,%xmm5{%k3}{z}
+    20ef:	c4 e2 79 6f 4c 15 4e 	t2rpntlvwz1t1 0x4e(%rbp,%rdx,1),%tmm1
+    20f6:	62 f3 7d 58 66 23 b7 	vfpclassps $0xb7,(%rbx){1to16},%k4
+    20fd:	76 2b                	jbe    0x212a
+    20ff:	c4 e1 d2 2a 33       	vcvtsi2ssq (%rbx),%xmm5,%xmm6
+    2104:	db e5                	frstpm(287 only)
+    2106:	0f 01 d8             	vmrun
+    2109:	62 f3 cd cb 3a 33 a9 	vinserti64x4 $0xa9,(%rbx),%zmm6,%zmm6{%k3}{z}
+    2110:	c4 e1 dc 45 d3       	korq   %k3,%k4,%k2
+    2115:	66 0f 38 30 c4       	pmovzxbw %xmm4,%xmm0
+    211a:	db 1b                	fistpl (%rbx)
+    211c:	66 0f 59 cc          	mulpd  %xmm4,%xmm1
+    2120:	c4 e2 79 da e6       	vsm3msg2 %xmm6,%xmm0,%xmm4
+    2125:	62 f2 fd 28 cc 2b    	vrsqrt28pd (%rbx),%ymm5
+    212b:	c4 e2 e9 ba ea       	vfmsub231pd %xmm2,%xmm2,%xmm5
+    2130:	0f 07                	sysretl
+    2132:	0f 31                	rdtsc
+    2134:	c4 e3 7d 0c 0b 50    	vblendps $0x50,(%rbx),%ymm0,%ymm1
+    213a:	48 a5                	movsq  %ds:(%rsi),%es:(%rdi)
+    213c:	c4 e2 fd 00 fe       	vpshufb %ymm6,%ymm0,%ymm7
+    2141:	c4 e1 7d 29 f3       	vmovapd %ymm6,%ymm3
+    2146:	0f ae 23             	xsave  (%rbx)
+    2149:	c4 e1 f9 d8 f0       	vpsubusb %xmm0,%xmm0,%xmm6
+    214e:	f2 0f 01 d9          	vmgexit
+    2152:	0f 0f d6 94          	pfmin  %mm6,%mm2
+    2156:	62 f6 6d cb 9c f1    	vfnmadd132ph %zmm1,%zmm2,%zmm6{%k3}{z}
+    215c:	c4 e1 cb c2 ed 89    	vcmpsd $0x89,%xmm5,%xmm6,%xmm5
+    2162:	f2 0f 59 3b          	mulsd  (%rbx),%xmm7
+    2166:	8f e8 50 cf 91 f8 8b 	vpcomneqq 0x8bf8(%rcx),%xmm5,%xmm2
+    216d:	00 00 05 
+    2170:	d2 2b                	shrb   %cl,(%rbx)
+    2172:	d9 3b                	fnstcw (%rbx)
+    2174:	62 f2 fd 48 8a 23    	vcompresspd %zmm4,(%rbx)
+    217a:	c4 e1 fa c2 a8 bf 74 	vcmpnless 0x74bf(%rax),%xmm0,%xmm5
+    2181:	00 00 06 
+    2184:	d9 f9                	fyl2xp1
+    2186:	f2 0f 7c cb          	haddps %xmm3,%xmm1
+    218a:	62 f2 7e 08 15 dc    	vpmovusqd %xmm3,%xmm4
+    2190:	62 f5 7c 29 7d 0b    	vcvtph2uw (%rbx),%ymm1{%k1}
+    2196:	0f bf 23             	movswl (%rbx),%esp
+    2199:	48 0f ae 03          	fxsave64 (%rbx)
+    219d:	62 f2 7d 48 8b c6    	vpcompressd %zmm0,%zmm6
+    21a3:	ff 2b                	ljmp   *(%rbx)
+    21a5:	0f 01 dd             	clgi
+    21a8:	c4 e3 e9 44 23 00    	vpclmullqlqdq (%rbx),%xmm2,%xmm4
+    21ae:	0f 01 c4             	vmxoff
+    21b1:	c4 e1 78 5a 3b       	vcvtps2pd (%rbx),%xmm7
+    21b6:	62 f5 fc 48 5b 0b    	vcvtqq2phz (%rbx),%xmm1
+    21bc:	9d                   	popf
+    21bd:	d9 ec                	fldlg2
+    21bf:	62 f5 fe 08 79 c1    	vcvtsh2usi %xmm1,%rax
+    21c5:	c4 e3 f9 16 33 8b    	vpextrq $0x8b,%xmm6,(%rbx)
+    21cb:	f3 0f ae eb          	incsspd %ebx
+    21cf:	a5                   	movsl  %ds:(%rsi),%es:(%rdi)
+    21d0:	62 f2 7d 49 89 dc    	vpexpandd %zmm4,%zmm3{%k1}
+    21d6:	62 f5 7e 58 7d 13    	vcvtw2ph (%rbx){1to32},%zmm2
+    21dc:	0f c5 f1 69          	pextrw $0x69,%mm1,%esi
+    21e0:	62 f5 7d 28 5d f0    	vminbf16 %ymm0,%ymm0,%ymm6
+    21e6:	c4 e1 7f 2a e7       	vcvtsi2sd %edi,%xmm0,%xmm4
+    21eb:	0f 67 f9             	packuswb %mm1,%mm7
+    21ee:	62 f5 7c 4a 68 23    	vcvttph2ibs (%rbx),%zmm4{%k2}
+    21f4:	d8 2b                	fsubrs (%rbx)
+    21f6:	48 d3 0b             	rorq   %cl,(%rbx)
+    21f9:	0f 01 0b             	sidt   (%rbx)
+    21fc:	0f 76 cd             	pcmpeqd %mm5,%mm1
+    21ff:	62 f6 6c 29 aa ed    	vfmsub213bf16 %ymm5,%ymm2,%ymm5{%k1}
+    2205:	c4 e1 79 90 2b       	kmovb  (%rbx),%k5
+    220a:	c4 e2 51 03 dc       	vphaddsw %xmm4,%xmm5,%xmm3
+    220f:	c4 e2 fd 3b fa       	vpminud %ymm2,%ymm0,%ymm7
+    2214:	c4 e2 7d e1 03       	cmpnoxadd %eax,%eax,(%rbx)
+    2219:	c4 e1 55 47 e9       	kxorb  %k1,%k5,%k5
+    221e:	75 2b                	jne    0x224b
+    2220:	db e2                	fnclex
+    2222:	66 ff 0b             	decw   (%rbx)
+    2225:	db e4                	fnsetpm(287 only)
+    2227:	8f e9 c0 01 ef       	blcic  %rdi,%rdi
+    222c:	cd df                	int    $0xdf
+    222e:	f3 0f ae c4          	rdfsbase %esp
+    2232:	62 f5 fe 08 6f 3b    	vmovrsq (%rbx),%xmm7
+    2238:	c4 e1 f9 ae 13       	vldmxcsr (%rbx)
+    223d:	48 0f bf ce          	movswq %si,%rcx
+    2241:	c4 e1 fa c2 2b 01    	vcmpltss (%rbx),%xmm0,%xmm5
+    2247:	c4 e1 fd c2 f2 02    	vcmplepd %ymm2,%ymm0,%ymm6
+    224d:	62 f5 7e 0a 6f 1b    	vmovrsd (%rbx),%xmm3{%k2}
+    2253:	c4 e1 79 f4 e1       	vpmuludq %xmm1,%xmm0,%xmm4
+    2258:	c4 e2 dd 3d db       	vpmaxsd %ymm3,%ymm4,%ymm3
+    225d:	0f 0f cb b6          	pfrcpit2 %mm3,%mm1
+    2261:	f7 3b                	idivl  (%rbx)
+    2263:	c4 e1 f8 c2 44 b6 3e 	vcmpord_sps 0x3e(%rsi,%rsi,4),%xmm0,%xmm0
+    226a:	17 
+    226b:	f7 1b                	negl   (%rbx)
+    226d:	ad                   	lods   %ds:(%rsi),%eax
+    226e:	0f e5 2b             	pmulhw (%rbx),%mm5
+    2271:	c4 e1 67 c2 13 1d    	vcmpge_oqsd (%rbx),%xmm3,%xmm2
+    2277:	c4 e1 79 f7 ee       	vmaskmovdqu %xmm6,%xmm5
+    227c:	c4 e3 f1 0b 13 87    	vroundsd $0x87,(%rbx),%xmm1,%xmm2
+    2282:	c4 e1 f0 56 3b       	vorps  (%rbx),%xmm1,%xmm7
+    2287:	c4 e2 d1 ad e9       	vfnmadd213sd %xmm1,%xmm5,%xmm5
+    228c:	0f 12 3b             	movlps (%rbx),%xmm7
+    228f:	c4 e2 78 da 2b       	vsm3msg1 (%rbx),%xmm0,%xmm5
+    2294:	f7 fe                	idiv   %esi
+    2296:	98                   	cwtl
+    2297:	62 f2 fd 4a c6 74 37 	vscatterpf1dpd 0x130(%rdi,%ymm6,1){%k2}
+    229e:	26 
+    229f:	dd 33                	fnsave (%rbx)
+    22a1:	62 f2 c5 48 71 1b    	vpshldvq (%rbx),%zmm7,%zmm3
+    22a7:	c4 e2 78 6b ee       	tconjtcmmimfp16ps %tmm0,%tmm6,%tmm5
+    22ac:	c4 e1 64 45 d6       	korw   %k6,%k3,%k2
+    22b1:	0f 47 c0             	cmova  %eax,%eax
+    22b4:	f3 0f ae de          	wrgsbase %esi
+    22b8:	62 f3 7d 48 1b 13 19 	vextractf32x8 $0x19,%zmm2,(%rbx)
+    22bf:	c4 e1 7b c2 ca 1b    	vcmpfalse_ossd %xmm2,%xmm0,%xmm1
+    22c5:	c4 e2 4f da 03       	vsm4rnds4 (%rbx),%ymm6,%ymm0
+    22ca:	62 f3 fd ab 56 d6 f0 	vreducepd $0xf0,%ymm6,%ymm2{%k3}{z}
+    22d1:	62 f2 44 48 52 d0    	vdpphps %zmm0,%zmm7,%zmm2
+    22d7:	c4 e2 7d 99 13       	vfmadd132ss (%rbx),%xmm0,%xmm2
+    22dc:	c4 e3 fd 01 03 c5    	vpermpd $0xc5,(%rbx),%ymm0
+    22e2:	80 2b 6a             	subb   $0x6a,(%rbx)
+    22e5:	66 0f b6 23          	movzbw (%rbx),%sp
+    22e9:	62 f1 4e 58 7b f3    	vcvtusi2ss %ebx,{ru-sae},%xmm6,%xmm6
+    22ef:	f3 0f 01 ea          	saveprevssp
+    22f3:	48 0f c7 0b          	cmpxchg16b (%rbx)
+    22f7:	c4 e2 7a b0 13       	vcvtneebf162ps (%rbx),%xmm2
+    22fc:	d9 e1                	fabs
+    22fe:	62 f6 7d 38 ad d7    	vfnmadd213sh {rd-sae},%xmm7,%xmm0,%xmm2
+    2304:	62 f2 75 2a cb 13    	vrcp28ss (%rbx),%xmm1,%xmm2{%k2}
+    230a:	0f 01 d9             	vmmcall
+    230d:	c4 e1 78 98 fa       	kortestw %k2,%k7
+    2312:	cc                   	int3
+    2313:	0f 18 0b             	prefetcht0 (%rbx)
+    2316:	f2 86 23             	xacquire xchg %ah,(%rbx)
+    2319:	0f d4 e3             	paddq  %mm3,%mm4
+    231c:	8f e9 78 c3 03       	vphaddbq (%rbx),%xmm0
+    2321:	62 f5 fd 28 5a 3b    	vcvtpd2phy (%rbx),%xmm7
+    2327:	c4 e1 fd c2 0b 13    	vcmpunord_spd (%rbx),%ymm0,%ymm1
+    232d:	f8                   	clc
+    232e:	c4 e1 f9 60 ef       	vpunpcklbw %xmm7,%xmm0,%xmm5
+    2333:	c4 e3 79 de fa 77    	vsm3rnds2 $0x77,%xmm2,%xmm0,%xmm7
+    2339:	0f 5b 2b             	cvtdq2ps (%rbx),%xmm5
+    233c:	62 f5 ff 58 7a ee    	vcvtuqq2ph {ru-sae},%zmm6,%xmm5
+    2342:	62 f5 45 8b 5e c8    	vdivbf16 %xmm0,%xmm7,%xmm1{%k3}{z}
+    2348:	d0 23                	shlb   $1,(%rbx)
+    234a:	62 f3 7d 09 66 13 ef 	vfpclasspsx $0xef,(%rbx),%k2{%k1}
+    2351:	62 f5 ff 48 7a 2b    	vcvtuqq2phz (%rbx),%xmm5
+    2357:	66 0f 54 d6          	andpd  %xmm6,%xmm2
+    235b:	dd 13                	fstl   (%rbx)
+    235d:	8f e9 78 d7 e7       	vphadduwq %xmm7,%xmm4
+    2362:	f3 0f 38 dd 03       	aesdec128kl (%rbx),%xmm0
+    2367:	c4 e1 7d f8 cf       	vpsubb %ymm7,%ymm0,%ymm1
+    236c:	c4 e3 79 6f ee bf    	vfmsubsd %xmm11,%xmm6,%xmm0,%xmm5
+    2372:	c4 e2 c9 ee 2b       	cmplexadd %rsi,%rbp,(%rbx)
+    2377:	66 0f 38 3c 33       	pmaxsb (%rbx),%xmm6
+    237c:	0f 01 d4             	vmfunc
+    237f:	0f 0f cb b4          	pfmul  %mm3,%mm1
+    2383:	62 f5 7e 08 6e c1    	vmovw  %xmm1,%xmm0
+    2389:	7f e0                	jg     0x236b
+    238b:	62 f2 fd 09 8d 2b    	vpermw (%rbx),%xmm0,%xmm5{%k1}
+    2391:	66 0f 5c dc          	subpd  %xmm4,%xmm3
+    2395:	48 83 03 2c          	addq   $0x2c,(%rbx)
+    2399:	62 f5 7c 38 5e 33    	vdivph (%rbx){1to16},%ymm0,%ymm6
+    239f:	62 f3 4f 0a c2 ff 1d 	vcmpbfge_oq16 %xmm7,%xmm6,%k7{%k2}
+    23a6:	62 f2 fd 28 77 d9    	vpermi2pd %ymm1,%ymm0,%ymm3
+    23ac:	c4 e2 7d 79 df       	vpbroadcastw %xmm7,%ymm3
+    23b1:	0f 0d 1b             	prefetch (%rbx)
+    23b4:	0f 0d 13             	prefetchwt1 (%rbx)
+    23b7:	62 f2 c5 08 65 eb    	vblendmpd %xmm3,%xmm7,%xmm5
+    23bd:	dc f1                	fdiv   %st,%st(1)
+    23bf:	66 9d                	popfw
+    23c1:	f1                   	int1
+    23c2:	62 f3 fd 0a 03 cb c1 	valignq $0xc1,%xmm3,%xmm0,%xmm1{%k2}
+    23c9:	c4 e1 fd e3 3b       	vpavgw (%rbx),%ymm0,%ymm7
+    23ce:	62 f6 74 8b ae d2    	vfnmsub213bf16 %xmm2,%xmm1,%xmm2{%k3}{z}
+    23d4:	0f fd 23             	paddw  (%rbx),%mm4
+    23d7:	62 f3 fd cb 09 cc 95 	vrndscalepd $0x95,%zmm4,%zmm1{%k3}{z}
+    23de:	c4 e1 59 ec 13       	vpaddsb (%rbx),%xmm4,%xmm2
+    23e3:	48 0f 1d 23          	nopq   (%rbx)
+    23e7:	c4 e1 79 51 3b       	vsqrtpd (%rbx),%xmm7
+    23ec:	62 f6 4d 18 a6 f4    	vfmaddsub213ph {rn-sae},%zmm4,%zmm6,%zmm6
+    23f2:	62 f2 7d 08 44 cb    	vplzcntd %xmm3,%xmm1
+    23f8:	48 a7                	cmpsq  %es:(%rdi),%ds:(%rsi)
+    23fa:	c4 e1 f9 99 c9       	ktestd %k1,%k1
+    23ff:	f3 48 0f ae e8       	incsspq %rax
+    2404:	62 f5 7c cb 69 ea    	vcvtph2ibs %zmm2,%zmm5{%k3}{z}
+    240a:	c4 e2 65 b9 3b       	vfmadd231ss (%rbx),%xmm3,%xmm7
+    240f:	0f 40 1b             	cmovo  (%rbx),%ebx
+    2412:	c4 e1 53 10 dc       	vmovsd %xmm4,%xmm5,%xmm3
+    2417:	62 f3 7d cb 3a ed 83 	vinserti32x8 $0x83,%ymm5,%zmm0,%zmm5{%k3}{z}
+    241e:	0f c3 03             	movnti %eax,(%rbx)
+    2421:	66 0f 5a e9          	cvtpd2ps %xmm1,%xmm5
+    2425:	66 0f 79 fa          	extrq  %xmm2,%xmm7
+    2429:	c4 e2 79 bd cc       	vfnmadd231ss %xmm4,%xmm0,%xmm1
+    242e:	62 f1 fd 58 c2 3b 0c 	vcmpneq_oqpd (%rbx){1to8},%zmm0,%k7
+    2435:	48 d3 2b             	shrq   %cl,(%rbx)
+    2438:	62 f1 c5 58 c2 54 32 	vcmpeqpd 0x118(%rdx,%rsi,1){1to8},%zmm7,%k2
+    243f:	23 00 
+    2441:	c4 e1 78 c2 2b db    	vcmpps $0xdb,(%rbx),%xmm0,%xmm5
+    2447:	d8 33                	fdivs  (%rbx)
+    2449:	66 0f 73 fa 59       	pslldq $0x59,%xmm2
+    244e:	c4 e1 7d 7d 33       	vhsubpd (%rbx),%ymm0,%ymm6
+    2453:	0f c7 f0             	rdrand %eax
+    2456:	62 f3 c5 28 54 2b 4d 	vfixupimmpd $0x4d,(%rbx),%ymm7,%ymm5
+    245d:	66 6f                	outsw  %ds:(%rsi),(%dx)
+    245f:	62 f1 7e 0a 6f eb    	vmovdqu32 %xmm3,%xmm5{%k2}
+    2465:	c4 e1 47 5f c0       	vmaxsd %xmm0,%xmm7,%xmm0
+    246a:	62 f6 7f 2a 56 e7    	vfcmaddcph %ymm7,%ymm0,%ymm4{%k2}
+    2470:	62 f6 45 49 be 3b    	vfnmsub231ph (%rbx),%zmm7,%zmm7{%k1}
+    2476:	f2 0f 1b c5          	bndcn  %rbp,%bnd0
+    247a:	48 0f ae 33          	xsaveopt64 (%rbx)
+    247e:	66 0f 38 25 f3       	pmovsxdq %xmm3,%xmm6
+    2483:	62 f5 7d cb 59 03    	vmulbf16 (%rbx),%zmm0,%zmm0{%k3}{z}
+    2489:	0f 06                	clts
+    248b:	f3 0f 01 ed          	testui
+    248f:	fd                   	std
+    2490:	f2 0f 5a 1b          	cvtsd2ss (%rbx),%xmm3
+    2494:	62 f6 5d 49 a9 03    	vfmadd213sh (%rbx),%xmm4,%xmm0{%k1}
+    249a:	db de                	fcmovnu %st(6),%st
+    249c:	83 13 11             	adcl   $0x11,(%rbx)
+    249f:	c4 e2 c1 37 33       	vpcmpgtq (%rbx),%xmm7,%xmm6
+    24a4:	c4 e2 79 9c c6       	vfnmadd132ps %xmm6,%xmm0,%xmm0
+    24a9:	66 0f 57 1b          	xorpd  (%rbx),%xmm3
+    24ad:	62 f2 7e 28 33 0b    	vpmovdw %ymm1,(%rbx)
+    24b3:	f7 33                	divl   (%rbx)
+    24b5:	f6 e7                	mul    %bh
+    24b7:	62 f2 7e ab 72 1b    	vcvtneps2bf16y (%rbx),%xmm3{%k3}{z}
+    24bd:	c4 e1 fb 5a 03       	vcvtsd2ss (%rbx),%xmm0,%xmm0
+    24c2:	62 f3 f5 2a 1e 03 57 	vpcmpuq $0x57,(%rbx),%ymm1,%k0{%k2}
+    24c9:	83 0b 96             	orl    $0xffffff96,(%rbx)
+    24cc:	62 f3 7f 48 c2 a1 cc 	vcmpbftrue16 0x69cc(%rcx),%zmm0,%k4
+    24d3:	69 00 00 0f 
+    24d7:	0f 0f cb 0c          	pi2fw  %mm3,%mm1
+    24db:	62 f2 fd 38 c4 23    	vpconflictq (%rbx){1to4},%ymm4
+    24e1:	62 f2 fe 48 26 0b    	vptestnmw (%rbx),%zmm0,%k1
+    24e7:	f3 0f 38 dc e3       	loadiwkey %xmm3,%xmm4
+    24ec:	66 0f 38 3d d9       	pmaxsd %xmm1,%xmm3
+    24f1:	62 f2 ed ab 72 d2    	vpshrdvw %ymm2,%ymm2,%ymm2{%k3}{z}
+    24f7:	62 f3 7f 28 66 0b a7 	vfpclassbf16y $0xa7,(%rbx),%k1
+    24fe:	c4 e2 6d 98 d6       	vfmadd132ps %ymm6,%ymm2,%ymm2
+    2503:	c4 e2 79 6b ea       	tconjtfp16 %tmm2,%tmm5
+    2508:	8f e9 f8 01 d5       	blsfill %rbp,%rax
+    250d:	c4 e1 65 41 e2       	kandb  %k2,%k3,%k4
+    2512:	62 f6 74 08 9e 0b    	vfnmsub132bf16 (%rbx),%xmm1,%xmm1
+    2518:	80 0b 49             	orb    $0x49,(%rbx)
+    251b:	ae                   	scas   %es:(%rdi),%al
+    251c:	62 f2 7e 0a 10 da    	vpmovuswb %xmm3,%xmm2{%k2}
+    2522:	c4 e1 7b c2 aa ff 74 	vcmple_oqsd 0x174ff(%rdx),%xmm0,%xmm5
+    2529:	01 00 12 
+    252c:	62 f5 fc 28 6d 13    	vcvttpd2dqsy (%rbx),%xmm2
+    2532:	62 f5 4d 09 5f 13    	vmaxbf16 (%rbx),%xmm6,%xmm2{%k1}
+    2538:	0f 5a 2b             	cvtps2pd (%rbx),%xmm5
+    253b:	62 f3 5d 18 3e 2b 02 	vpcmpleub (%rbx){1to4},%xmm4,%k5
+    2542:	c4 e1 5e c2 ce 1a    	vcmpngt_uqss %xmm6,%xmm4,%xmm1
+    2548:	de e2                	fsubp  %st,%st(2)
+    254a:	66 0f 3a df 03 0b    	aeskeygenassist $0xb,(%rbx),%xmm0
+    2550:	c4 e2 7a 4b 4c 98 5c 	tilestored %tmm1,0x5c(%rax,%rbx,4)
+    2557:	0f 1c 03             	cldemote (%rbx)
+    255a:	0f 53 33             	rcpps  (%rbx),%xmm6
+    255d:	62 f1 ff 0a 7a 13    	vcvtuqq2psx (%rbx),%xmm2{%k2}
+    2563:	0f 44 c9             	cmove  %ecx,%ecx
+    2566:	c4 e1 67 c2 7c 18 11 	vcmpnlesd 0x11(%rax,%rbx,1),%xmm3,%xmm7
+    256d:	06 
+    256e:	c4 e1 79 c2 54 38 68 	vcmpeq_uspd 0x68(%rax,%rdi,1),%xmm0,%xmm2
+    2575:	18 
+    2576:	c4 e1 fd f3 eb       	vpsllq %xmm3,%ymm0,%ymm5
+    257b:	c4 e3 f9 63 03 b7    	vpcmpistri $0xb7,(%rbx),%xmm0
+    2581:	0f da fc             	pminub %mm4,%mm7
+    2584:	66 0f 6d 1b          	punpckhqdq (%rbx),%xmm3
+    2588:	62 f6 7d 18 2c 2b    	vscalefph (%rbx){1to8},%xmm0,%xmm5
+    258e:	66 0f 3a 0b ff b7    	roundsd $0xb7,%xmm7,%xmm7
+    2594:	8f e9 f0 91 3b       	vprotw (%rbx),%xmm1,%xmm7
+    2599:	ff 0b                	decl   (%rbx)
+    259b:	0f db ea             	pand   %mm2,%mm5
+    259e:	c4 e2 7d 31 d8       	vpmovzxbd %xmm0,%ymm3
+    25a3:	66 0f 38 33 ff       	pmovzxwd %xmm7,%xmm7
+    25a8:	0f 32                	rdmsr
+    25aa:	0f 01 c1             	vmcall
+    25ad:	62 f5 ff 48 5a f3    	vcvtsd2sh %xmm3,%xmm0,%xmm6
+    25b3:	0f c6 f4 64          	shufps $0x64,%xmm4,%xmm6
+    25b7:	d9 fb                	fsincos
+    25b9:	0f 18 03             	prefetchnta (%rbx)
+    25bc:	c4 e3 f9 60 1b 64    	vpcmpestrmq $0x64,(%rbx),%xmm3
+    25c2:	62 f3 f5 29 27 f6 18 	vgetmantsd $0x18,%xmm6,%xmm1,%xmm6{%k1}
+    25c9:	c4 e3 7d 1d 2b fe    	vcvtps2ph $0xfe,%ymm5,(%rbx)
+    25cf:	c4 e2 51 92 4c 39 23 	vgatherdps %xmm5,0x23(%rcx,%xmm7,1),%xmm1
+    25d6:	c4 e1 f9 c2 88 e5 fd 	vcmpneq_ospd 0xfde5(%rax),%xmm0,%xmm1
+    25dd:	00 00 1c 
+    25e0:	c4 e1 67 c2 8a 75 10 	vcmpnltsd 0x1075(%rdx),%xmm3,%xmm1
+    25e7:	00 00 05 
+    25ea:	c4 e1 fb c2 23 1c    	vcmpneq_ossd (%rbx),%xmm0,%xmm4
+    25f0:	c4 e1 fb c2 e9 08    	vcmpeq_uqsd %xmm1,%xmm0,%xmm5
+    25f6:	c3                   	ret
+    25f7:	62 f5 fe 08 6c 3b    	vcvttss2usis (%rbx),%rdi
+    25fd:	c4 e1 f8 50 c1       	vmovmskps %xmm1,%rax
+    2602:	f3 0f 38 d8 0b       	aesdecwide128kl (%rbx)
+    2607:	62 f1 7e 08 2f 13    	vcomxss (%rbx),%xmm2
+    260d:	62 f1 7d 49 7a 3b    	vcvttps2qq (%rbx),%zmm7{%k1}
+    2613:	c4 e1 42 5d 0b       	vminss (%rbx),%xmm7,%xmm1
+    2618:	de 13                	ficoms (%rbx)
+    261a:	66 0f ba 2b 1e       	btsw   $0x1e,(%rbx)
+    261f:	66 0f 38 f5 2b       	wrussd %ebp,(%rbx)
+    2624:	c4 e1 5d 4b cf       	kunpckbw %k7,%k4,%k1
+    2629:	66 0f 28 d6          	movapd %xmm6,%xmm2
+    262d:	da 13                	ficoml (%rbx)
+    262f:	66 ff 13             	callw  *(%rbx)
+    2632:	0f 0f cb b0          	pfcmpeq %mm3,%mm1
+    2636:	c4 e2 55 16 fc       	vpermps %ymm4,%ymm5,%ymm7
+    263b:	f2 0f 58 1b          	addsd  (%rbx),%xmm3
+    263f:	c9                   	leave
+    2640:	fe 03                	incb   (%rbx)
+    2642:	c4 e1 77 7d 2b       	vhsubps (%rbx),%ymm1,%ymm5
+    2647:	0f 34                	sysenter
+    2649:	62 f5 f6 58 7b cc    	vcvtusi2sh %rsp,{ru-sae},%xmm1,%xmm1
+    264f:	62 f2 7f 48 6d d0    	tcvtrowps2bf16h %eax,%tmm0,%zmm2
+    2655:	66 0f 3a ce 03 55    	gf2p8affineqb $0x55,(%rbx),%xmm0
+    265b:	0f 59 c4             	mulps  %xmm4,%xmm0
+    265e:	f3 0f 59 f0          	mulss  %xmm0,%xmm6
+    2662:	62 f3 e5 28 71 f6 74 	vpshldq $0x74,%ymm6,%ymm3,%ymm6
+    2669:	c4 e1 4e 2a 2b       	vcvtsi2ssl (%rbx),%xmm6,%xmm5
+    266e:	c4 e1 7d 5a d0       	vcvtpd2ps %ymm0,%xmm2
+    2673:	62 f5 4e 09 59 c5    	vmulsh %xmm5,%xmm6,%xmm0{%k1}
+    2679:	0f 10 03             	movups (%rbx),%xmm0
+    267c:	62 f5 7c ab 5b 0b    	vcvtdq2phy (%rbx),%xmm1{%k3}{z}
+    2682:	0f 01 03             	sgdt   (%rbx)
+    2685:	62 f3 7d 49 66 1b 71 	vfpclasspsz $0x71,(%rbx),%k3{%k1}
+    268c:	0f e9 f1             	psubsw %mm1,%mm6
+    268f:	c4 e1 fc 5b f7       	vcvtdq2ps %ymm7,%ymm6
+    2694:	c4 e1 7a 58 3b       	vaddss (%rbx),%xmm0,%xmm7
+    2699:	9f                   	lahf
+    269a:	d8 23                	fsubs  (%rbx)
+    269c:	8f e8 58 cd 03 a3    	vpcomw $0xa3,(%rbx),%xmm4,%xmm0
+    26a2:	c4 e3 fd 6d 3b 76    	vfmsubpd (%rbx),%ymm7,%ymm0,%ymm7
+    26a8:	eb c3                	jmp    0x266d
+    26aa:	62 f5 7e 8b 74 ff    	vcvtph2bf8s %xmm7,%xmm7{%k3}{z}
+    26b0:	66 0f 3a 0a dc 38    	roundss $0x38,%xmm4,%xmm3
+    26b6:	0f 98 23             	sets   (%rbx)
+    26b9:	c4 e2 79 4a 54 96 44 	tileloaddrst1 0x44(%rsi,%rdx,4),%tmm2
+    26c0:	0f 0f cb 1d          	pf2id  %mm3,%mm1
+    26c4:	c4 e2 79 78 1b       	vpbroadcastb (%rbx),%xmm3
+    26c9:	de 3b                	fidivrs (%rbx)
+    26cb:	8f e9 78 c7 e5       	vphaddwq %xmm5,%xmm4
+    26d0:	d1 03                	roll   $1,(%rbx)
+    26d2:	66 d9 33             	fnstenvs (%rbx)
+    26d5:	62 f5 fc 08 5b 2b    	vcvtqq2phx (%rbx),%xmm5
+    26db:	de ff                	fdivrp %st,%st(7)
+    26dd:	62 f2 fd 0a 1f d4    	vpabsq %xmm4,%xmm2{%k2}
+    26e3:	62 f3 7d cb 71 2b 26 	vpshldd $0x26,(%rbx),%zmm0,%zmm5{%k3}{z}
+    26ea:	62 f6 7d 2a bd e1    	vfnmadd231sh %xmm1,%xmm0,%xmm4{%k2}
+    26f0:	66 0f 3a 08 33 bc    	roundps $0xbc,(%rbx),%xmm6
+    26f6:	62 f1 fd ab ef 0b    	vpxorq (%rbx),%ymm0,%ymm1{%k3}{z}
+    26fc:	62 f2 fd 0a 4c df    	vrcp14pd %xmm7,%xmm3{%k2}
+    2702:	dc 33                	fdivl  (%rbx)
+    2704:	62 f3 7f 2a 52 23 e3 	vminmaxbf16 $0xe3,(%rbx),%ymm0,%ymm4{%k2}
+    270b:	62 f5 74 38 5f cf    	vmaxph {sae},%zmm7,%zmm1,%zmm1
+    2711:	62 f2 45 4a 26 fe    	vptestmb %zmm6,%zmm7,%k7{%k2}
+    2717:	c4 e3 6d 6c c1 f4    	vfmsubps %ymm15,%ymm1,%ymm2,%ymm0
+    271d:	48 d1 3b             	sarq   $1,(%rbx)
+    2720:	62 f5 7c 48 2f 1b    	vcomish (%rbx),%xmm3
+    2726:	f7 23                	mull   (%rbx)
+    2728:	62 f1 dd 2a db 13    	vpandq (%rbx),%ymm4,%ymm2{%k2}
+    272e:	dd de                	fstp   %st(6)
+    2730:	62 f1 fd ab 7a 1b    	vcvttpd2qq (%rbx),%ymm3{%k3}{z}
+    2736:	c4 e2 45 8e 0b       	vpmaskmovd %ymm1,%ymm7,(%rbx)
+    273b:	f3 0f 6f c7          	movdqu %xmm7,%xmm0
+    273f:	8f e9 60 02 f5       	blci   %ebp,%ebx
+    2744:	c4 e2 7b 4b 54 34 2a 	tileloadd 0x2a(%rsp,%rsi,1),%tmm2
+    274b:	c4 e1 45 42 f0       	kandnb %k0,%k7,%k6
+    2750:	c4 e5 7a fd fc       	tdphbf8ps %tmm0,%tmm4,%tmm7
+    2755:	62 f2 fd 49 a2 5c 13 	vscatterdpd %zmm3,0x1f0(%rbx,%ymm2,1){%k1}
+    275c:	3e 
+    275d:	c4 e2 e1 af fa       	vfnmsub213sd %xmm2,%xmm3,%xmm7
+    2762:	62 f3 7c 08 66 2b ee 	vfpclassphx $0xee,(%rbx),%k5
+    2769:	c4 e3 f9 41 d8 0a    	vdppd  $0xa,%xmm0,%xmm0,%xmm3
+    276f:	c4 e2 ed 93 44 3c 3c 	vgatherqpd %ymm2,0x3c(%rsp,%ymm7,1),%ymm0
+    2776:	66 0f 38 f6 d8       	adcx   %eax,%ebx
+    277b:	c4 e2 f9 47 03       	vpsllvq (%rbx),%xmm0,%xmm0
+    2780:	d1 ee                	shr    $1,%esi
+    2782:	62 f5 5e 49 51 d4    	vsqrtsh %xmm4,%xmm4,%xmm2{%k1}
+    2788:	66 0f 38 dd 1b       	aesenclast (%rbx),%xmm3
+    278d:	c4 e1 7a 2c 03       	vcvttss2si (%rbx),%eax
+    2792:	c4 e2 79 6e 74 bb 59 	t2rpntlvwz1 0x59(%rbx,%rdi,4),%tmm6
+    2799:	c4 e2 7d 5a 03       	vbroadcasti128 (%rbx),%ymm0
+    279e:	80 13 3f             	adcb   $0x3f,(%rbx)
+    27a1:	c4 e2 7b b0 1b       	vcvtneobf162ps (%rbx),%xmm3
+    27a6:	c4 e2 fd de 33       	vaesdec (%rbx),%ymm0,%ymm6
+    27ab:	0f ec fc             	paddsb %mm4,%mm7
+    27ae:	c4 e1 7c c2 0b 1d    	vcmpge_oqps (%rbx),%ymm0,%ymm1
+    27b4:	0f 15 03             	unpckhps (%rbx),%xmm0
+    27b7:	0f 9b f1             	setnp  %cl
+    27ba:	c4 e3 79 16 13 dd    	vpextrd $0xdd,%xmm2,(%rbx)
+    27c0:	c4 e2 68 51 d5       	vpdpbuuds %xmm5,%xmm2,%xmm2
+    27c5:	c4 e2 e5 b8 23       	vfmadd231pd (%rbx),%ymm3,%ymm4
+    27ca:	74 7c                	je     0x2848
+    27cc:	c4 e2 eb f7 33       	shrx   %rdx,(%rbx),%rsi
+    27d1:	c4 e3 f9 32 fe 01    	kshiftlw $0x1,%k6,%k7
+    27d7:	66 d1 03             	rolw   $1,(%rbx)
+    27da:	48 83 2b 0f          	subq   $0xf,(%rbx)
+    27de:	62 f1 7c 38 c2 0b 11 	vcmplt_oqps (%rbx){1to8},%ymm0,%k1
+    27e5:	62 f3 7d 49 67 ff e9 	vfpclassss $0xe9,%xmm7,%k7{%k1}
+    27ec:	c4 e2 fd 96 ee       	vfmaddsub132pd %ymm6,%ymm0,%ymm5
+    27f1:	8f e8 50 ef 23 4e    	vpcomuq $0x4e,(%rbx),%xmm5,%xmm4
+    27f7:	62 f5 7c 08 2e fa    	vucomish %xmm2,%xmm7
+    27fd:	c4 e1 fd f6 0b       	vpsadbw (%rbx),%ymm0,%ymm1
+    2802:	62 f5 5e 0a 11 d6    	vmovsh %xmm2,%xmm4,%xmm6{%k2}
+    2808:	c4 e2 78 6f 4c 91 33 	t2rpntlvwz0t1 0x33(%rcx,%rdx,4),%tmm1
+    280f:	d2 1b                	rcrb   %cl,(%rbx)
+    2811:	66 c7 03 0b 5d       	movw   $0x5d0b,(%rbx)
+    2816:	c4 e3 79 0f 03 a1    	vpalignr $0xa1,(%rbx),%xmm0,%xmm0
+    281c:	0f 63 2b             	packsswb (%rbx),%mm5
+    281f:	62 f2 fd 4a 12 f5    	vpsllvw %zmm5,%zmm0,%zmm6{%k2}

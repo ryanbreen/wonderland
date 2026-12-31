@@ -590,6 +590,18 @@
       "tree": [
         "out"
       ]
-    }
+    },
+    {"id": "other-class", "source": "gnu", "argv": ["-O", "elf32-i386", "-j", ".data", "x64.o", "out"], "fixture": "other-code", "tree": ["out"]},
+    {"id": "other-flat", "source": "gnu", "argv": ["-O", "binary", "i386.so", "out"], "fixture": "other-code", "tree": ["out"]},
+    {"id": "other-names", "source": "gnu", "argv": ["--prefix-symbols=my_", "--rename-section", ".text=.code", "big.o", "out"], "fixture": "other-code", "tree": ["out"]},
+    {"id": "other-section", "source": "gnu", "argv": ["--add-section", ".note=notes", "--set-section-flags", ".note=alloc,readonly", "--dump-section", ".text=code", "i386.o", "out"], "fixture": "other-code", "tree": ["out", "code"]},
+    {"id": "other-relocations", "source": "gnu", "argv": ["-R", ".eh_frame", "-W", "entry", "-G", "visible", "i386.o", "out"], "fixture": "other-code", "tree": ["out"]},
+    {"id": "other-copy", "source": "gnu", "argv": ["big.so", "out"], "fixture": "other-big", "tree": ["out"]},
+    {"id": "other-property", "source": "gnu", "argv": ["-O", "elf64-x86-64", "property.o", "out"], "fixture": "other-format", "tree": ["out"]},
+    {"id": "other-addend", "source": "gnu", "argv": ["-O", "elf32-x86-64", "wide.o", "out"], "fixture": "other-format", "tree": ["out"]},
+    {"id": "other-linked", "source": "gnu", "argv": ["-O", "elf32-i386", "kernel.elf", "out"], "fixture": "other-class", "tree": ["out"]},
+    {"id": "other-narrow", "source": "gnu", "argv": ["-O", "elf32-i386", "small64.o", "out"], "fixture": "other-class", "tree": ["out"]},
+    {"id": "other-widen", "source": "gnu", "argv": ["-O", "elf64-x86-64", "small32.o", "out"], "fixture": "other-class", "tree": ["out"]},
+    {"id": "other-stack", "source": "gnu", "argv": ["-O", "elf64-x86-64", "stack.o", "out"], "fixture": "other-class", "tree": ["out"]}
   ]
 }

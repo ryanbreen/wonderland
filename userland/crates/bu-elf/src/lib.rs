@@ -1,4 +1,4 @@
-//! ELF64 little-endian objects, System V gABI chapters 4 and 5.
+//! ELF objects of 32 and 64 bits in both byte orders, System V gABI chapters 4 and 5.
 #![forbid(unsafe_code)]
 #[derive(Clone, Debug, Default)]
 pub struct Section<'a> {
@@ -21,8 +21,13 @@ pub struct Symbol<'a> {
     pub size: u64,
     pub info: u8,
     pub other: u8,
-    pub shndx: u16,
+    /// The index of the section, zero for none, or a reserved index above `RESERVED`.
+    pub shndx: usize,
 }
+/// What is added to the reserved indices, whose numbers a file of very many sections has too.
+pub const RESERVED: usize = 0xffff_0000;
+pub const ABSOLUTE: usize = RESERVED | 0xfff1;
+pub const COMMON: usize = RESERVED | 0xfff2;
 pub struct Program<'a> {
     pub kind: u32,
     pub flags: u32,
@@ -36,29 +41,39 @@ pub struct Program<'a> {
 }
 pub struct Elf<'a> {
     pub bytes: &'a [u8],
+    pub layout: Layout,
     pub kind: u16,
     pub machine: u16,
+    pub flags: u32,
     pub entry: u64,
     pub shoff: u64,
     pub phoff: u64,
     pub shstrndx: usize,
     pub sections: Vec<Section<'a>>,
     pub programs: Vec<Program<'a>>,
+    /// For `spread`, in an unlinked object of 32 bits.
+    bases: Vec<u64>,
 }
+pub mod attributes;
 pub mod cli;
 pub mod contents;
 pub mod debug;
 pub mod edit;
+pub mod functions;
+pub mod kinds;
+pub mod layout;
 pub mod names;
+mod screen;
 mod tables;
+pub mod targets;
 pub mod versions;
+pub use layout::Layout;
+use layout::{file, program, section};
 pub use tables::*;
 
 type Result<T> = std::result::Result<T, &'static str>;
-/// The diagnostic for a file that is not a little-endian ELF64 object.
+/// The diagnostic for a file that is not an ELF object.
 pub const FORMAT: &str = "file format not recognized";
-/// An ELF file, but of 32 bits or with its high bytes first.
-pub const CLASS: &str = "only little-endian 64-bit ELF files are supported";
 const BAD: &str = "invalid ELF table";
 fn region(b: &[u8], off: u64, len: u64) -> Result<&[u8]> {
     let end = off.checked_add(len).ok_or(BAD)?;
@@ -68,63 +83,97 @@ pub fn string(b: &[u8], off: u64) -> Result<&[u8]> {
     let s = b.get(off as usize..).ok_or(BAD)?;
     Ok(&s[..s.iter().position(|x| *x == 0).ok_or(BAD)?])
 }
-// These readers operate on fixed-size entries after validating the table.
-fn half(b: &[u8], i: usize) -> u16 {
-    u16::from_le_bytes(b[i..i + 2].try_into().unwrap())
-}
-fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
-}
-fn long(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
-}
 impl<'a> Elf<'a> {
-    pub fn parse(b: &'a [u8]) -> Result<Self> {
-        if b.starts_with(b"\x7fELF") && b.len() >= 52 && b[4..6] != [2, 1] {
-            return Err(CLASS);
+    /// The file as an object: an object file has sections, and a core file has segments.
+    pub fn object(b: &'a [u8]) -> Result<Self> {
+        let elf = Self::parse(b)?;
+        match elf.kind {
+            1 if elf.shoff == 0 => Err(FORMAT),
+            4 if elf.programs.is_empty() => Err(FORMAT),
+            _ => Ok(elf),
         }
-        if b.len() < 64
-            || !b.starts_with(b"\x7fELF\x02\x01\x01")
-            || word(b, 20) != 1
-            || half(b, 52) != 64
+    }
+    /// Any bytes as one section of data, in what the reference calls the binary format.
+    pub fn raw(bytes: &'a [u8], wide: bool) -> Self {
+        let size = bytes.len() as u64;
+        let data = Section {
+            name: b".data",
+            kind: 1,
+            flags: 3,
+            size,
+            align: 1,
+            data: bytes,
+            ..Section::default()
+        };
+        Self {
+            bytes,
+            layout: Layout { wide, little: true },
+            kind: 0,
+            machine: 0,
+            flags: 0,
+            entry: 0,
+            shoff: 0,
+            phoff: 0,
+            shstrndx: 0,
+            sections: vec![Section::default(), data],
+            programs: vec![],
+            bases: vec![],
+        }
+    }
+    /// Whether this is what `raw` made. A file has no sections without a place for them.
+    pub fn is_raw(&self) -> bool {
+        self.kind == 0 && self.shoff == 0 && !self.sections.is_empty()
+    }
+    pub fn parse(b: &'a [u8]) -> Result<Self> {
+        let l = Layout::of(b).ok_or(FORMAT)?;
+        let header = l.file_header();
+        let half = |place| l.half(b, l.at(place));
+        if b.len() < header
+            || b[6] != 1
+            || l.word(b, 20) != 1
+            || usize::from(half(file::EHSIZE)) != header
         {
             return Err(FORMAT);
         }
-        let (shoff, phoff) = (long(b, 40), long(b, 32));
-        let mut n = half(b, 60) as u64;
-        let mut shstrndx = half(b, 62) as usize;
-        let mut np = half(b, 56) as u64;
+        let shoff = l.address(b, l.at(file::SHOFF));
+        let phoff = l.address(b, l.at(file::PHOFF));
+        let mut n = u64::from(half(file::SHNUM));
+        let mut shstrndx = usize::from(half(file::SHSTRNDX));
+        let mut np = u64::from(half(file::PHNUM));
+        let (row, program) = (l.section_header(), l.program_header());
         if shoff != 0 {
-            let first = region(b, shoff, 64)?;
+            let first = region(b, shoff, row as u64)?;
             if n == 0 {
-                n = long(first, 32)
+                n = l.address(first, l.at(section::SIZE))
             }
             if shstrndx == 65535 {
-                shstrndx = word(first, 40) as usize
+                shstrndx = l.word(first, l.at(section::LINK)) as usize
             }
             if np == 65535 {
-                np = word(first, 44) as u64
+                np = l.word(first, l.at(section::INFO)) as u64
             }
         }
-        if n != 0 && (shoff < 64 || half(b, 58) != 64)
-            || np != 0 && (phoff < 64 || half(b, 54) != 56)
+        if n != 0 && (shoff < header as u64 || usize::from(half(file::SHENTSIZE)) != row)
+            || np != 0 && (phoff < header as u64 || usize::from(half(file::PHENTSIZE)) != program)
         {
             return Err(BAD);
         }
         let mut sections = Vec::new();
-        for s in region(b, shoff, n.checked_mul(64).ok_or(BAD)?)?.chunks_exact(64) {
-            let (kind, offset, size) = (word(s, 4), long(s, 24), long(s, 32));
+        for s in region(b, shoff, n.checked_mul(row as u64).ok_or(BAD)?)?.chunks_exact(row) {
+            let get = |place| l.address(s, l.at(place));
+            let kind = l.word(s, 4);
+            let (offset, size) = (get(section::OFFSET), get(section::SIZE));
             sections.push(Section {
                 name: b"",
                 kind,
-                flags: long(s, 8),
-                addr: long(s, 16),
+                flags: get(section::FLAGS),
+                addr: get(section::ADDR),
                 offset,
                 size,
-                link: word(s, 40),
-                info: word(s, 44),
-                align: long(s, 48),
-                entsize: long(s, 56),
+                link: l.word(s, l.at(section::LINK)),
+                info: l.word(s, l.at(section::INFO)),
+                align: get(section::ALIGN),
+                entsize: get(section::ENTSIZE),
                 data: if matches!(kind, 0 | 8) {
                     &[]
                 } else {
@@ -135,21 +184,22 @@ impl<'a> Elf<'a> {
         if shstrndx != 0 {
             let names = sections.get(shstrndx).ok_or(BAD)?.data;
             for (i, s) in sections.iter_mut().enumerate() {
-                s.name = string(names, word(b, shoff as usize + i * 64) as u64)?
+                s.name = string(names, l.word(b, shoff as usize + i * row) as u64)?
             }
         }
         let mut programs = Vec::new();
-        for p in region(b, phoff, np * 56)?.chunks_exact(56) {
-            let (offset, filesz) = (long(p, 8), long(p, 32));
+        for p in region(b, phoff, np * program as u64)?.chunks_exact(program) {
+            let get = |place| l.address(p, l.at(place));
+            let (offset, filesz) = (get(program::OFFSET), get(program::FILESZ));
             programs.push(Program {
-                kind: word(p, 0),
-                flags: word(p, 4),
+                kind: l.word(p, 0),
+                flags: l.word(p, l.at(program::FLAGS)),
                 offset,
-                addr: long(p, 16),
-                paddr: long(p, 24),
+                addr: get(program::VADDR),
+                paddr: get(program::PADDR),
                 filesz,
-                memsz: long(p, 40),
-                align: long(p, 48),
+                memsz: get(program::MEMSZ),
+                align: get(program::ALIGN),
                 // An emptied segment may keep an offset past the end of the file.
                 data: if filesz == 0 {
                     &[]
@@ -160,40 +210,95 @@ impl<'a> Elf<'a> {
         }
         Ok(Self {
             bytes: b,
-            kind: half(b, 16),
-            machine: half(b, 18),
-            entry: long(b, 24),
+            layout: l,
+            kind: l.half(b, 16),
+            machine: l.half(b, 18),
+            flags: l.word(b, l.at(file::FLAGS)),
+            entry: l.address(b, l.at(file::ENTRY)),
             shoff,
             phoff,
             shstrndx,
+            bases: if !l.wide && l.half(b, 16) == 1 {
+                contents::bases(&sections)
+            } else {
+                vec![]
+            },
             sections,
             programs,
         })
+    }
+    /// The digits of an address in the reports that show all of them.
+    pub fn digits(&self) -> usize {
+        self.layout.address_size() * 2
     }
     pub fn section(&self, name: &[u8]) -> Option<&Section<'a>> {
         self.sections.iter().find(|s| s.name == name)
     }
     pub fn symbols(&self, s: &Section<'a>) -> Result<Vec<Symbol<'a>>> {
-        if !matches!(s.kind, 2 | 11) || s.entsize != 24 || !s.size.is_multiple_of(24) {
+        let mut symbols = read_symbols(self.layout, s.data, self.symbol_names(s)?)?;
+        if let Some(more) = self.extended(s) {
+            for (i, symbol) in symbols.iter_mut().enumerate() {
+                self.extend(symbol, more, i)?
+            }
+        }
+        Ok(symbols)
+    }
+    /// One symbol of a table, by its index.
+    fn symbol(&self, s: &Section<'a>, index: usize) -> Result<Symbol<'a>> {
+        let names = self.symbol_names(s)?;
+        let row = s.data.chunks_exact(self.layout.symbol()).nth(index);
+        let mut symbol = read_symbol(self.layout, row.ok_or(BAD)?, names)?;
+        if symbol.shndx == ELSEWHERE {
+            if let Some(more) = self.extended(s) {
+                self.extend(&mut symbol, more, index)?
+            }
+        }
+        Ok(symbol)
+    }
+    /// The section indices that have no room in the symbols of a table: SHT_SYMTAB_SHNDX.
+    fn extended(&self, table: &Section) -> Option<&'a [u8]> {
+        let of = |s: &&Section| {
+            let link = self.sections.get(s.link as usize);
+            s.kind == 18 && link.is_some_and(|t| std::ptr::eq(t.data, table.data))
+        };
+        self.sections.iter().rev().find(of).map(|s| s.data)
+    }
+    fn extend(&self, symbol: &mut Symbol, more: &[u8], index: usize) -> Result<()> {
+        if symbol.shndx == ELSEWHERE {
+            let word = more.chunks_exact(4).nth(index).ok_or(BAD)?;
+            symbol.shndx = self.layout.word(word, 0) as usize;
+        }
+        Ok(())
+    }
+    /// The strings of a table of symbols, whose own form is checked too.
+    fn symbol_names(&self, s: &Section<'a>) -> Result<&'a [u8]> {
+        let size = self.layout.symbol() as u64;
+        if !matches!(s.kind, 2 | 11) || s.entsize != size || !s.size.is_multiple_of(size) {
             return Err(BAD);
         }
-        let names = self.sections.get(s.link as usize).ok_or(BAD)?.data;
-        read_symbols(s.data, names)
+        Ok(self.sections.get(s.link as usize).ok_or(BAD)?.data)
     }
 }
-fn read_symbols<'a>(data: &[u8], names: &'a [u8]) -> Result<Vec<Symbol<'a>>> {
-    data.chunks_exact(24)
-        .map(|b| {
-            Ok(Symbol {
-                name: string(names, word(b, 0) as u64)?,
-                info: b[4],
-                other: b[5],
-                shndx: half(b, 6),
-                value: long(b, 8),
-                size: long(b, 16),
-            })
-        })
+/// SHN_XINDEX: another section has the index.
+const ELSEWHERE: usize = RESERVED | 0xffff;
+fn read_symbols<'a>(l: Layout, data: &[u8], names: &'a [u8]) -> Result<Vec<Symbol<'a>>> {
+    data.chunks_exact(l.symbol())
+        .map(|b| read_symbol(l, b, names))
         .collect()
+}
+fn read_symbol<'a>(l: Layout, b: &[u8], names: &'a [u8]) -> Result<Symbol<'a>> {
+    use layout::symbol::*;
+    Ok(Symbol {
+        name: string(names, l.word(b, 0) as u64)?,
+        info: b[l.at(INFO)],
+        other: b[l.at(OTHER)],
+        shndx: match l.half(b, l.at(SHNDX)).into() {
+            n @ 0xff00.. => RESERVED | n,
+            n => n,
+        },
+        value: l.address(b, l.at(VALUE)),
+        size: l.address(b, l.at(SIZE)),
+    })
 }
 
 pub fn dynamic_tag(tag: u64) -> &'static str {

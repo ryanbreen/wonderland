@@ -1,4 +1,4 @@
-//! ELF64 relative relocations (System V gABI, Relative Relocation Table).
+//! Relative relocations (System V gABI, Relative Relocation Table).
 use super::*;
 use bu_elf::Symbol;
 
@@ -6,13 +6,12 @@ use bu_elf::Symbol;
 // without allocating an array for up to 63 locations per word.
 pub(super) fn report(v: &View, s: &Section, w: &mut dyn Write) -> Result {
     let e = v.e;
-    if s.entsize != 8 || !s.data.len().is_multiple_of(8) {
+    let unit = e.layout.address_size();
+    let digits = e.digits();
+    if s.entsize != unit as u64 || !s.data.len().is_multiple_of(unit) {
         return Err(bad("invalid RELR entry size"));
     }
-    let words = s
-        .data
-        .chunks_exact(8)
-        .map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+    let words = s.data.chunks_exact(unit).map(|b| e.layout.address(b, 0));
     let entries = words.len();
     let locations: u64 = words
         .clone()
@@ -49,28 +48,34 @@ pub(super) fn report(v: &View, s: &Section, w: &mut dyn Write) -> Result {
     symbols.retain(|s| !s.name.is_empty() && !s.mapping() && !matches!(s.info & 15, 3 | 4 | 6));
     symbols.sort_unstable_by_key(|s| (s.shndx, s.value));
 
-    // Track the last slot covered. A bitmap advances by 63 slots,
+    // Track the last slot covered. A bitmap advances by 63 slots, or by 31,
     // including unset bits. An even word starts a new run.
     let mut base: Option<u64> = None;
     for (index, word) in words.enumerate() {
-        write!(w, "{index:04}:  {word:016x} ")?;
+        write!(w, "{index:04}:  {word:0digits$x} ")?;
         if word & 1 == 0 {
             address(e, &symbols, w, word)?;
             base = Some(word);
             continue;
         }
         let start = base.ok_or_else(|| bad("RELR bitmap before address"))?;
+        let unit = unit as u64;
         base = Some(
             start
-                .checked_add(63 * 8)
+                .checked_add((unit * 8 - 1) * unit)
                 .ok_or_else(|| bad("RELR address overflow"))?,
         );
         let mut bits = word & !1;
         while bits != 0 {
-            address(e, &symbols, w, start + u64::from(bits.trailing_zeros()) * 8)?;
+            address(
+                e,
+                &symbols,
+                w,
+                start + u64::from(bits.trailing_zeros()) * unit,
+            )?;
             bits &= bits - 1;
             if bits != 0 {
-                write!(w, "{:24}", "")?;
+                write!(w, "{:width$}", "", width = 8 + digits)?;
             }
         }
     }
@@ -78,15 +83,14 @@ pub(super) fn report(v: &View, s: &Section, w: &mut dyn Write) -> Result {
 }
 
 fn address(e: &Elf, symbols: &[Symbol], w: &mut dyn Write, addr: u64) -> Result {
-    write!(w, "{addr:016x}  ")?;
+    let digits = e.digits();
+    write!(w, "{addr:0digits$x}  ")?;
     // Section order breaks ties when TLS and ordinary storage overlap.
     for (index, section) in e.sections.iter().enumerate() {
         if section.flags & 2 != 0 && addr >= section.addr && addr - section.addr < section.size {
-            let end = symbols.partition_point(|s| (usize::from(s.shndx), s.value) <= (index, addr));
+            let end = symbols.partition_point(|s| (s.shndx, s.value) <= (index, addr));
             let (name, base) = match symbols[..end].last() {
-                Some(s) if usize::from(s.shndx) == index && s.value >= section.addr => {
-                    (s.name, s.value)
-                }
+                Some(s) if s.shndx == index && s.value >= section.addr => (s.name, s.value),
                 _ => (section.name, section.addr),
             };
             w.write_all(name)?;

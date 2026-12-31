@@ -24,7 +24,7 @@ Select dynamic symbols, external names, undefined references, definitions, or no
 Include the symbols that name sections and source files.
 .TP
 .B \-\-special\-syms
-Include the mapping symbols of AArch64, such as $x and $d.
+Include the mapping symbols of Arm files, such as $x and $d.
 .TP
 .B \-\-synthetic
 Include a name such as puts@plt for each entry of the procedure linkage table.
@@ -33,7 +33,7 @@ Include a name such as puts@plt for each entry of the procedure linkage table.
 Order by value, reverse the sort, preserve table order, or sort by size.
 .TP
 .B \-A, \-S, \-C
-Include file names, include nonzero sizes, or decode Itanium C++ names.
+Include file names, include nonzero sizes, or decode C++ and Rust names.
 .TP
 .B \-l, \-\-line\-numbers
 Add the source file and line of each symbol, from DWARF debugging data.
@@ -69,8 +69,8 @@ Do not report files without symbols.
 .B \-e, \-X VALUE
 Accepted for compatibility, without effect.
 .SH LIMITS
-This command reads little-endian ELF64 files. It has no plugins, so the
-symbols of objects for link-time optimization are those of their symbol table.
+This command has no plugins, so the symbols of objects for link-time optimization
+are those of their symbol table.
 .SH EXAMPLE
 List the symbols that a program looks for elsewhere.
 .EX

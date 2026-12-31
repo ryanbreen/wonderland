@@ -1,0 +1,8 @@
+0000000000001f20 a _DYNAMIC
+0000000000001fe0 a _GLOBAL_OFFSET_TABLE_
+0000000000000460 W decltype ({parm#1}+{parm#2}) shapes::add<int, long>(int, long)	././inline.cc:25
+00000000000003e0 T shapes::take(shapes::Tuple<int, shapes::Box, shapes::Tuple<> >, shapes::Tuple<char const*>&&, void (*)(...))	././inline.cc:31
+0000000000000400 W int shapes::measure<int, long, char>(shapes::Box const&, int, long, char)	././inline.cc:14
+00000000000003e8 T std::string::append(char const*, unsigned long)	././inline.cc:38
+00000000000003ec T std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)	././inline.cc:40
+0000000000000468 r __GNU_EH_FRAME_HDR

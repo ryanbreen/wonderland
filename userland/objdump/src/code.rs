@@ -1,13 +1,13 @@
 //! The disassembly of -d, -D, and -S.
 use crate::{
     jumps::{Art, Colors},
-    names::{self, Class, Label, Labels},
+    names::{self, Class, Label, Labels, Place},
     refused,
     source::Source,
     View,
 };
 use bu_a64::{Style, Token};
-use bu_elf::{cli::*, versions::Versions};
+use bu_elf::{cli::*, kinds::older_name, versions::Versions};
 use std::{borrow::Cow, io::Write};
 
 /// The most memory that a section without contents may take.
@@ -31,6 +31,8 @@ struct Fix {
 #[derive(Clone, Copy, PartialEq)]
 enum Contents {
     Code,
+    /// Code in the T32 instructions of 32-bit Arm.
+    Thumb,
     Data,
 }
 
@@ -46,17 +48,47 @@ pub struct Code<'a, 'v> {
     offsets: bool,
     every: bool,
     wide: bool,
-    /// Whether data is stored high byte first. Instructions never are.
+    /// Whether data is stored high byte first.
     big: bool,
+    /// Whether instructions are, which is only so in files of older Arm processors.
+    big_code: bool,
     /// Whether to write the relocations after each instruction.
     fixes: bool,
     width: usize,
     only: Option<&'a [u8]>,
     jumps: Option<Colors>,
     colors: Colors,
-    options: bu_a64::Options,
+    machine: Machine,
     /// The size of the last unit, which is also how data objects are grouped.
     unit: usize,
+}
+
+/// The symbol of a relocation, and its address if this file has it.
+type Named<'a> = Option<(&'a [u8], Option<u64>)>;
+/// A color for all of a text, or none if each part has its own.
+type Ink = Option<Style>;
+
+/// Whose instructions to read, and how to write them.
+#[derive(Clone, Copy)]
+enum Machine {
+    A64(bu_a64::Options),
+    A32 {
+        names: bu_a32::Names,
+        /// Which instructions there are, whatever the mapping symbols say.
+        thumb: Option<bool>,
+    },
+    X86(bu_x86::Options),
+}
+
+/// What one line shows: an instruction, or data between instructions.
+struct Unit {
+    kind: Contents,
+    size: usize,
+    /// How many bytes make a number of the encoding.
+    group: usize,
+    tokens: Vec<Token>,
+    /// Where a jump goes.
+    jump: Option<u64>,
 }
 
 /// One section's bytes and what is known about them.
@@ -81,50 +113,132 @@ impl Part<'_> {
             0 => self.map.first().map_or(Contents::Code, |m| m.1),
             n => self.map[n - 1].1,
         };
-        if kind == Contents::Code {
-            return (kind, 4);
+        match kind {
+            Contents::Code => return (kind, 4),
+            Contents::Thumb => return (kind, 2),
+            Contents::Data => {}
         }
+        (kind, self.piece(address, next))
+    }
+    /// Where the contents at an address start.
+    fn start(&self, address: u64) -> u64 {
+        let next = self.map.partition_point(|(a, _)| *a <= address);
+        next.checked_sub(1)
+            .map_or(self.base, |n| self.map[n].0.max(self.base))
+    }
+    /// The size of the data at an address, up to the next mapping symbol.
+    fn piece(&self, address: u64, next: usize) -> usize {
         let room = self
             .map
             .get(next)
             .map_or(4, |(a, _)| a.wrapping_sub(address));
-        let size = match address % 4 {
+        match address % 4 {
             0 if room >= 4 => 4,
             0 | 2 if room >= 2 => 2,
             _ => 1,
-        };
-        (kind, size)
+        }
     }
 }
 
-/// The words of all -M options, or a message for each one that is not known.
-fn decoding(a: &Args) -> bu_a64::Options {
-    let mut options = bu_a64::Options {
-        aliases: true,
-        notes: false,
-    };
+/// How to read the instructions of a file, by its machine and the words of all -M
+/// options. A message tells of each word that is not known.
+fn machine(v: &View) -> Result<Machine> {
     let given: Vec<_> =
-        a.0.options
+        v.a.0
+            .options
             .iter()
             .filter(|o| o.name == "disassembler-options")
             .filter_map(|o| o.value)
             .map(|v| v.to_string_lossy())
             .collect();
     let text = given.join(",");
-    let mut rest = text.as_str();
-    while !rest.is_empty() {
-        let (word, tail) = rest.split_once(',').unwrap_or((rest, ""));
-        match word {
-            "" => {}
-            "aliases" => options.aliases = true,
-            "no-aliases" => options.aliases = false,
-            "notes" => options.notes = true,
-            "no-notes" => options.notes = false,
-            _ => bu_sys::eprintln!("objdump: unrecognised disassembler option: {rest}"),
+    let words = text.split(',').filter(|w| !w.is_empty());
+    let unknown = |word: &str| {
+        // The rest of the words come along, as the reference writes it.
+        let at = word.as_ptr() as usize - text.as_ptr() as usize;
+        bu_sys::eprintln!("objdump: unrecognised disassembler option: {}", &text[at..])
+    };
+    match v.machine {
+        183 => {
+            let mut options = bu_a64::Options {
+                aliases: true,
+                notes: false,
+            };
+            for word in words {
+                match word {
+                    "aliases" => options.aliases = true,
+                    "no-aliases" => options.aliases = false,
+                    "notes" => options.notes = true,
+                    "no-notes" => options.notes = false,
+                    _ => unknown(word),
+                }
+            }
+            Ok(Machine::A64(options))
         }
-        rest = tail;
+        40 => {
+            use bu_a32::Names;
+            let (mut names, mut thumb) = (Names::Gcc, None);
+            for word in words {
+                match word {
+                    "reg-names-gcc" => names = Names::Gcc,
+                    "reg-names-raw" => names = Names::Raw,
+                    "reg-names-std" => names = Names::Std,
+                    "reg-names-apcs" => names = Names::Apcs,
+                    "reg-names-atpcs" => names = Names::Atpcs,
+                    "reg-names-special-atpcs" => names = Names::SpecialAtpcs,
+                    "force-thumb" => thumb = Some(true),
+                    "no-force-thumb" => thumb = None,
+                    _ => unknown(word),
+                }
+            }
+            Ok(Machine::A32 { names, thumb })
+        }
+        machine @ (3 | 6 | 62) => {
+            let mut options = bu_x86::Options {
+                bits: if machine == 62 { 64 } else { 32 },
+                intel: false,
+                swapped: true,
+                suffix: false,
+                data: None,
+                address: None,
+            };
+            let name = v.a.get("architecture").unwrap_or_default();
+            match name.split(|b| *b == b':').next() {
+                Some(b"i8086") => options.bits = 16,
+                Some(b"i386") if name.starts_with(b"i386:x") => options.bits = 64,
+                Some(b"i386") => options.bits = 32,
+                _ => {}
+            }
+            options.intel = name.ends_with(b":intel");
+            for word in words {
+                match word {
+                    "x86-64" | "i386" | "i8086" => {
+                        options.bits = match word {
+                            "x86-64" => 64,
+                            "i386" => 32,
+                            _ => 16,
+                        };
+                        options.data = None;
+                        options.address = None;
+                    }
+                    "att" => (options.intel, options.swapped) = (false, true),
+                    "intel" => (options.intel, options.swapped) = (true, false),
+                    "att-mnemonic" => (options.intel, options.swapped) = (false, true),
+                    "intel-mnemonic" => options.swapped = false,
+                    "addr64" => options.address = Some(64),
+                    "addr32" => options.address = Some(32),
+                    "addr16" => options.address = Some(16),
+                    "data32" => options.data = Some(32),
+                    "data16" => options.data = Some(16),
+                    "suffix" => options.suffix = true,
+                    "amd64" | "intel64" => {}
+                    _ => unknown(word),
+                }
+            }
+            Ok(Machine::X86(options))
+        }
+        _ => Err(bad("disassembly is available for Arm and x86 only")),
     }
-    options
 }
 
 /// How to color, by the word that an option takes.
@@ -146,12 +260,12 @@ pub fn colors(a: &Args, option: &str, word: Option<&[u8]>) -> Result<Colors> {
 }
 
 /// The instruction width of --insn-width, which the reference limits too.
-pub fn width(a: &Args) -> Result<usize> {
+pub fn width(a: &Args) -> Result<Option<usize>> {
     let Some(text) = a.get("insn-width") else {
-        return Ok(4);
+        return Ok(None);
     };
     match bu_elf::debug::number(text) {
-        n @ 1..=49 => Ok(n as usize),
+        n @ 1..=49 => Ok(Some(n as usize)),
         _ => Err(bad("error: instruction width must be in the range 1 to 49")),
     }
 }
@@ -167,6 +281,10 @@ impl<'a, 'v> Code<'a, 'v> {
                 Some(colors(a, "visualize-jumps", word)?)
             }
         };
+        let machine = machine(v)?;
+        // Whether an option says that the high byte comes first.
+        let order = a.last(&["endian", "E"]).and_then(|option| a.get(option));
+        let order = order.map(|v| v == b"B" || v == b"big");
         Ok(Self {
             v,
             labels: Labels::new(v)?,
@@ -182,28 +300,29 @@ impl<'a, 'v> Code<'a, 'v> {
             offsets: a.has("file-offsets"),
             every: a.has("show-all-symbols"),
             wide: a.has("wide"),
-            big: match a.last(&["endian", "E"]) {
-                Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
-                None => false,
-            },
+            big: order.unwrap_or(!v.e.layout.little),
+            // An option speaks of the instructions of 32-bit Arm too, unless EF_ARM_BE8 does.
+            big_code: v.machine == 40
+                && v.e.flags & 0x0080_0000 == 0
+                && order.unwrap_or(!v.e.little_code()),
             fixes: a.has("reloc") || a.has("dynamic-reloc"),
-            width: width(a)?,
+            width: width(a)?.unwrap_or(match machine {
+                Machine::A64(_) | Machine::A32 { .. } => 4,
+                Machine::X86(_) => 7,
+            }),
             only: a.get("disassemble").filter(|name| !name.is_empty()),
             jumps,
             colors: match a.get("disassembler-color") {
                 None => Colors::Off,
                 word => colors(a, "disassembler-color", word)?,
             },
-            options: decoding(a),
+            machine,
             unit: 1,
         })
     }
 
     pub fn run(&mut self, w: &mut dyn Write) -> Result {
         let v = self.v;
-        if v.e.machine != 183 {
-            return Err(bad("disassembly is available for AArch64 only"));
-        }
         let versions = v.e.versions().map_err(bad)?;
         for (index, s) in v.e.sections.iter().enumerate() {
             let code = s.flags & 4 != 0;
@@ -223,7 +342,7 @@ impl<'a, 'v> Code<'a, 'v> {
                 }
                 Cow::Owned(vec![0; s.size as usize])
             } else {
-                v.contents(index)?
+                v.e.contents(index).map_err(bad)?
             };
             self.section(index, &data, &versions, w)?;
         }
@@ -260,11 +379,7 @@ impl<'a, 'v> Code<'a, 'v> {
         // With --disassemble=SYMBOL, the end of what the symbol covers.
         let mut until = if self.only.is_some() { 0 } else { stop };
         while at < stop {
-            let next = self
-                .labels
-                .of(index)
-                .find(|l| l.value > at)
-                .map_or(stop, |l| l.value.min(stop));
+            let next = self.labels.next(index, at).map_or(stop, |a| a.min(stop));
             if until <= at {
                 let here = self.labels.find(v, at, index, true).and_then(|p| p.label);
                 if let Some(l) = here.filter(|l| l.value == at && Some(&*l.name) == self.only) {
@@ -289,7 +404,7 @@ impl<'a, 'v> Code<'a, 'v> {
             return l.value.saturating_add(l.size).min(stop);
         }
         self.labels
-            .of(l.section)
+            .from(l.section, l.value)
             .find(|n| n.value > l.value && n.class == Class::Function)
             .map_or(stop, |n| n.value.min(stop))
     }
@@ -298,18 +413,20 @@ impl<'a, 'v> Code<'a, 'v> {
     /// to show a section that holds none, reads it as data.
     fn map(&self, index: usize) -> Result<Vec<(u64, Contents)>> {
         let e = self.v.e;
-        if self.all {
+        let arm = e.machine == 40;
+        if self.all && !arm {
             return Ok(vec![(0, Contents::Code)]);
         }
-        if e.sections[index].flags & 4 == 0 {
+        if !self.all && e.sections[index].flags & 4 == 0 {
             return Ok(vec![(0, Contents::Data)]);
         }
         let mut map = Vec::new();
         if let Some(table) = e.sections.iter().find(|s| s.kind == 2) {
             for s in e.symbols(table).map_err(bad)? {
-                if usize::from(s.shndx) == index && s.mapping() {
+                if s.shndx == index && s.mapping() {
                     let kind = match s.name.get(1) {
-                        Some(b'd') => Contents::Data,
+                        Some(b'd') if !self.all => Contents::Data,
+                        Some(b't') if arm => Contents::Thumb,
                         _ => Contents::Code,
                     };
                     map.push((s.value.wrapping_add(self.v.adjust), kind))
@@ -335,10 +452,10 @@ impl<'a, 'v> Code<'a, 'v> {
             }
             for r in e.relocations(table).map_err(bad)? {
                 let undefined = r.symbol.as_ref().is_none_or(|s| s.shndx == 0);
-                let value = r.symbol.as_ref().map_or(0, |s| s.value);
+                let value = r.symbol.as_ref().map_or(0, |s| s.place(e.machine).1);
                 fixes.push(Fix {
                     address: r.offset.wrapping_add(self.v.adjust),
-                    kind: r.kind,
+                    kind: older_name(e.machine, r.code).unwrap_or(r.kind),
                     name: names::relocated(e, versions, &r),
                     addend: r.addend.unwrap_or(0),
                     value: (!undefined).then(|| value.wrapping_add(self.v.adjust)),
@@ -386,8 +503,8 @@ impl<'a, 'v> Code<'a, 'v> {
             if let Some(source) = &mut self.source {
                 source.show(v, &self.labels, part.index, at, w)?
             }
-            let (kind, size) = part.contents(at);
-            let size = if object { rest.len().min(ROW) } else { size };
+            let unit = if object { None } else { self.read(part, at)? };
+            let size = unit.as_ref().map_or(rest.len().min(ROW), |u| u.size);
             self.start(part, at, w)?;
             let Some(bytes) = part.bytes(at, size) else {
                 writeln!(w, "Address {at:#x} is out of bounds.\n")?;
@@ -396,22 +513,33 @@ impl<'a, 'v> Code<'a, 'v> {
             if let Some(art) = &art {
                 write!(w, "{}", art.row(at))?
             }
-            if object {
-                self.object(bytes, w)?
-            } else {
-                self.unit = size;
+            if let Some(unit) = unit {
+                self.unit = unit.group;
+                let line = if self.wide {
+                    self.width.max(size)
+                } else {
+                    self.width
+                };
+                let row = |from: usize, w: &mut dyn Write| {
+                    self.raw(part, at, from..size.min(from + line), stop, unit.kind, w)
+                };
                 if self.raw {
-                    self.raw(part, at, 0..size, stop, kind, w)?;
+                    row(0, w)?;
                     write!(w, "\t")?
                 }
-                self.unit(part, at, kind, bytes, w)?;
-            }
-            if self.raw && !object {
-                for from in (self.width..size).step_by(self.width) {
-                    writeln!(w)?;
-                    self.start(part, at + from as u64, w)?;
-                    self.raw(part, at, from..size, stop, kind, w)?;
+                self.unit(part, at, &unit.tokens, w)?;
+                if self.raw {
+                    for from in (line..size).step_by(line) {
+                        writeln!(w)?;
+                        self.start(part, at + from as u64, w)?;
+                        if let Some(art) = &art {
+                            write!(w, "{}", art.rest(at))?
+                        }
+                        row(from, w)?;
+                    }
                 }
+            } else {
+                self.object(bytes, w)?
             }
             if !self.wide {
                 writeln!(w)?
@@ -427,15 +555,16 @@ impl<'a, 'v> Code<'a, 'v> {
 
     /// The line that names the symbol at the start of a chunk.
     fn heading(&self, part: &Part, at: u64, w: &mut dyn Write) -> Result {
+        let v = self.v;
         writeln!(w)?;
         let exact: Vec<_> = self
             .labels
-            .of(part.index)
-            .filter(|l| self.every && l.value == at)
+            .from(part.index, at)
+            .take_while(|l| self.every && l.value == at)
             .collect();
         for i in 0..exact.len().max(1) {
             if self.addresses {
-                write!(w, "{at:016x} ")?
+                write!(w, "{at:0width$x} ", width = v.e.digits())?
             }
             match exact.get(i) {
                 Some(l) => {
@@ -443,7 +572,7 @@ impl<'a, 'v> Code<'a, 'v> {
                     w.write_all(&self.v.names.show(&l.name))?;
                     write!(w, ">")?;
                 }
-                None => self.place(part, at, false, w)?,
+                None => self.place(part, at, w)?,
             }
             self.offset(part, at, w)?;
             writeln!(w, ":")?;
@@ -452,25 +581,47 @@ impl<'a, 'v> Code<'a, 'v> {
     }
 
     /// "<name+0x10>", in color if it is part of an instruction.
-    fn place(&self, part: &Part, at: u64, ink: bool, w: &mut dyn Write) -> Result {
-        let Some(p) = self.labels.find(self.v, at, part.index, !ink) else {
-            return Ok(());
+    fn place(&self, part: &Part, at: u64, w: &mut dyn Write) -> Result {
+        match self.labels.find(self.v, at, part.index, true) {
+            Some(p) => self.name(&p, None, w),
+            None => Ok(()),
+        }
+    }
+    fn name(&self, p: &Place, ink: Option<Ink>, w: &mut dyn Write) -> Result {
+        let ink = |style, text: &[u8], w: &mut dyn Write| match ink {
+            Some(ink) => self.ink(ink.unwrap_or(style), text, w),
+            None => w.write_all(text),
         };
-        let ink = |style, text: &[u8], w: &mut dyn Write| {
-            if ink {
-                self.ink(style, text, w)
-            } else {
-                w.write_all(text)
-            }
-        };
-        write!(w, "<")?;
-        ink(Style::Symbol, &self.v.names.show(p.name), w)?;
+        ink(Style::Text, b"<", w)?;
+        let versioned = p.label.is_some_and(|l| l.versioned);
+        let version = p.name.iter().position(|b| *b == b'@' && versioned);
+        let (name, version) = p.name.split_at(version.unwrap_or(p.name.len()));
+        ink(Style::Symbol, &self.v.names.show(name), w)?;
+        if !version.is_empty() {
+            ink(Style::Symbol, version, w)?
+        }
         if p.offset != 0 {
             let sign: &[u8] = if p.before { b"-0x" } else { b"+0x" };
             ink(Style::Immediate, sign, w)?;
             ink(Style::Immediate, format!("{:x}", p.offset).as_bytes(), w)?;
         }
-        write!(w, ">")
+        ink(Style::Text, b">", w)
+    }
+
+    /// How far a place is from its name.
+    fn distance(&self, by: u64, all: Ink, w: &mut dyn Write) -> Result {
+        if by == 0 {
+            return Ok(());
+        }
+        let before = (by as i64) < 0;
+        let (sign, by): (&[u8], _) = if before {
+            (b"-0x", by.wrapping_neg())
+        } else {
+            (b"+0x", by)
+        };
+        let style = all.unwrap_or(Style::Immediate);
+        self.ink(style, sign, w)?;
+        self.ink(style, format!("{by:x}").as_bytes(), w)
     }
 
     fn offset(&self, part: &Part, at: u64, w: &mut dyn Write) -> Result {
@@ -490,8 +641,12 @@ impl<'a, 'v> Code<'a, 'v> {
         if !self.prefix {
             return write!(w, "{at:width$x}:\t", width = part.digits);
         }
-        write!(w, "{at:016x} ")?;
-        self.place(part, at, false, w)?;
+        let width = self.v.e.digits();
+        if self.labels.is_empty() {
+            return write!(w, "0x{at:0width$x} ");
+        }
+        write!(w, "{at:0width$x} ")?;
+        self.place(part, at, w)?;
         self.offset(part, at, w)?;
         write!(w, " ")
     }
@@ -507,7 +662,7 @@ impl<'a, 'v> Code<'a, 'v> {
         w: &mut dyn Write,
     ) -> Result {
         let width = self.width.max(self.unit);
-        for j in rest.clone().take(self.width).step_by(self.unit) {
+        for j in rest.clone().step_by(self.unit) {
             let place = at + j as u64;
             let whole = place + self.unit as u64 <= stop;
             if let Some(bytes) = part.bytes(place, self.unit).filter(|_| whole) {
@@ -515,21 +670,32 @@ impl<'a, 'v> Code<'a, 'v> {
             }
             write!(w, " ")?
         }
-        for _ in (rest.end..width).step_by(self.unit) {
-            field(w, b"", 2 * self.unit + 1)?
-        }
-        Ok(())
+        let missing = width.saturating_sub(rest.end).div_ceil(self.unit);
+        field(w, b"", missing * (2 * self.unit + 1))
     }
 
     /// A unit as one number.
     fn hex(&self, bytes: &[u8], kind: Contents, w: &mut dyn Write) -> Result {
-        let value = self.value(bytes, kind);
-        write!(w, "{value:0width$x}", width = 2 * bytes.len())
+        let mut digits = [0; 8];
+        let text = &mut digits[..2 * bytes.len()];
+        let digit = |n: u8| b"0123456789abcdef"[usize::from(n)];
+        for (i, b) in self.value(bytes, kind).to_be_bytes()[4 - bytes.len()..]
+            .iter()
+            .enumerate()
+        {
+            text[2 * i] = digit(b >> 4);
+            text[2 * i + 1] = digit(b & 15);
+        }
+        w.write_all(text)
     }
 
     fn value(&self, bytes: &[u8], kind: Contents) -> u32 {
         let join = |n, b: &u8| n << 8 | u32::from(*b);
-        if self.big && kind == Contents::Data {
+        let big = match kind {
+            Contents::Data => self.big,
+            _ => self.big_code,
+        };
+        if big {
             bytes.iter().fold(0, join)
         } else {
             bytes.iter().rev().fold(0, join)
@@ -556,34 +722,123 @@ impl<'a, 'v> Code<'a, 'v> {
         Ok(())
     }
 
-    fn unit(
-        &self,
-        part: &Part,
-        at: u64,
-        kind: Contents,
-        bytes: &[u8],
-        w: &mut dyn Write,
-    ) -> Result {
-        let value = self.value(bytes, kind);
+    /// The instruction or the data at an address. None means that the bytes end first.
+    fn read(&self, part: &Part, at: u64) -> Result<Option<Unit>> {
+        let word = |style, text: String| Token::Text(style, text.into());
+        let (kind, size) = part.contents(at);
         if kind == Contents::Data {
-            let name = match bytes.len() {
+            let value = part.bytes(at, size).map_or(0, |b| self.value(b, kind));
+            let name = match size {
                 4 => ".word\t",
                 2 => ".short\t",
                 _ => ".byte\t",
             };
-            self.ink(Style::SubMnemonic, name.as_bytes(), w)?;
-            let text = format!("0x{value:0width$x}", width = bytes.len() * 2);
-            return self.ink(Style::Immediate, text.as_bytes(), w);
+            return Ok(Some(Unit {
+                kind,
+                size,
+                group: size,
+                tokens: vec![
+                    word(Style::SubMnemonic, name.into()),
+                    word(
+                        Style::Immediate,
+                        format!("0x{value:0width$x}", width = size * 2),
+                    ),
+                ],
+                jump: None,
+            }));
         }
-        let Some(inst) = bu_a64::decode(value, at, self.options) else {
-            self.ink(Style::SubMnemonic, b".inst\t", w)?;
-            self.ink(Style::Immediate, format!("0x{value:08x}").as_bytes(), w)?;
-            return self.ink(Style::Comment, b" ; undefined", w);
+        let undefined = |digits: usize, value: u32| {
+            let text = format!("@ <UNDEFINED> instruction: 0x{value:0digits$x}");
+            vec![word(Style::Text, "\t\t".into()), word(Style::Comment, text)]
         };
-        for token in inst.tokens {
+        let (size, group, tokens, branch) = match self.machine {
+            Machine::A32 { names, thumb } if thumb.unwrap_or(kind == Contents::Thumb) => {
+                let half = |at| {
+                    part.bytes(at, 2)
+                        .map(|b| self.value(b, Contents::Thumb) as u16)
+                };
+                let first = half(at).unwrap_or(0);
+                let long = bu_a32::is_long(first);
+                let second = half(at + 2).filter(|_| long);
+                let size = if long { 4 } else { 2 };
+                // An IT block reaches four instructions, and what is before those tells
+                // where they start.
+                let back = at - part.start(at);
+                let before = |n| ((at - back.min(n)) & !1..at).step_by(2).filter_map(half);
+                let block = before(16)
+                    .any(|half| half >> 8 == 0xbf)
+                    .then(|| before(64).collect::<Vec<u16>>())
+                    .and_then(|before| bu_a32::block(&before));
+                match bu_a32::thumb(first, second.unwrap_or(0), at, block, names) {
+                    Some(inst) => (size, 2, inst.tokens, inst.branch),
+                    None => {
+                        let value = second.map_or(u32::from(first), |second| {
+                            u32::from(first) << 16 | u32::from(second)
+                        });
+                        (size, 2, undefined(size * 2, value), None)
+                    }
+                }
+            }
+            Machine::A32 { names, .. } => {
+                let value = part.bytes(at, 4).map_or(0, |b| self.value(b, kind));
+                match bu_a32::arm(value, at, names) {
+                    Some(inst) => (4, 4, inst.tokens, inst.branch),
+                    None => (4, 4, undefined(8, value), None),
+                }
+            }
+            Machine::A64(options) => {
+                let value = part.bytes(at, 4).map_or(0, |b| self.value(b, kind));
+                let (tokens, branch) = match bu_a64::decode(value, at, options) {
+                    Some(inst) => (inst.tokens, inst.branch),
+                    None => (
+                        vec![
+                            word(Style::SubMnemonic, ".inst\t".into()),
+                            word(Style::Immediate, format!("0x{value:08x}")),
+                            word(Style::Comment, " ; undefined".into()),
+                        ],
+                        None,
+                    ),
+                };
+                (4, 4, tokens, branch)
+            }
+            Machine::X86(options) => {
+                let from = at.wrapping_sub(part.base) as usize;
+                let code = part.data.get(from..).unwrap_or_default();
+                match bu_x86::decode(code, at, options) {
+                    Some(inst) => (inst.size, 1, inst.tokens, inst.branch),
+                    None => (
+                        1,
+                        1,
+                        vec![
+                            word(Style::SubMnemonic, ".byte ".into()),
+                            word(
+                                Style::Immediate,
+                                match code[0] {
+                                    0 => "0".into(),
+                                    byte => format!("{byte:#x}"),
+                                },
+                            ),
+                        ],
+                        None,
+                    ),
+                }
+            }
+        };
+        Ok(Some(Unit {
+            kind,
+            size,
+            group,
+            tokens,
+            jump: branch.map(|b| b.target),
+        }))
+    }
+
+    fn unit(&self, part: &Part, at: u64, tokens: &[Token], w: &mut dyn Write) -> Result {
+        for token in tokens {
             match token {
-                Token::Text(style, text) => self.ink(style, text.as_bytes(), w)?,
-                Token::Target(target) => self.target(part, at, target, w)?,
+                Token::Text(style, text) => self.ink(*style, text.as_bytes(), w)?,
+                Token::Target(target) => self.target(part, at, *target, None, w)?,
+                Token::Note(target) => self.target(part, at, *target, Some(Style::Comment), w)?,
             }
         }
         Ok(())
@@ -591,33 +846,54 @@ impl<'a, 'v> Code<'a, 'v> {
 
     /// The address that an instruction refers to. In an unlinked object the relocation
     /// tells it, and the name if another file defines the symbol.
-    fn target(&self, part: &Part, at: u64, target: u64, w: &mut dyn Write) -> Result {
+    /// `all` is a color for all of it.
+    fn target(&self, part: &Part, at: u64, target: u64, all: Ink, w: &mut dyn Write) -> Result {
         let (target, name) = self.resolve(part, at, target);
+        let target = if self.v.e.layout.address_size() == 4 {
+            target & 0xffff_ffff
+        } else {
+            target
+        };
+        if self.labels.is_empty() && name.is_none() {
+            // Without symbols there is nothing to go by.
+            let style = all.unwrap_or(Style::Address);
+            let width = if self.prefix { self.v.e.digits() } else { 0 };
+            if self.addresses {
+                self.ink(style, b"0x", w)?;
+                self.ink(style, format!("{target:0width$x}").as_bytes(), w)?;
+            }
+            return self.offset(part, target, w);
+        }
         if self.addresses {
             let text = if self.prefix {
-                format!("{target:016x}")
+                format!("{target:0width$x}", width = self.v.e.digits())
             } else {
                 format!("{target:x}")
             };
-            self.ink(Style::Address, text.as_bytes(), w)?;
+            self.ink(all.unwrap_or(Style::Address), text.as_bytes(), w)?;
         }
-        if let Some(name) = name {
-            write!(w, "{}<", if self.addresses { " " } else { "" })?;
-            self.ink(Style::Symbol, &self.v.names.show(name), w)?;
-            write!(w, ">")?;
-        } else if self
-            .labels
-            .find(self.v, target, part.index, false)
-            .is_some()
-        {
+        if let Some((name, value)) = name {
             if self.addresses {
-                write!(w, " ")?
+                self.ink(all.unwrap_or(Style::Text), b" ", w)?
             }
-            self.place(part, target, true, w)?;
+            self.ink(all.unwrap_or(Style::Text), b"<", w)?;
+            let version = name.iter().position(|b| *b == b'@').unwrap_or(name.len());
+            let (name, version) = name.split_at(version);
+            self.ink(all.unwrap_or(Style::Symbol), &self.v.names.show(name), w)?;
+            if !version.is_empty() {
+                self.ink(all.unwrap_or(Style::Symbol), version, w)?
+            }
+            self.distance(target.wrapping_sub(value.unwrap_or(target)), all, w)?;
+            self.ink(all.unwrap_or(Style::Text), b">", w)?;
+        } else if let Some(p) = self.labels.find(self.v, target, part.index, false) {
+            if self.addresses {
+                self.ink(all.unwrap_or(Style::Text), b" ", w)?
+            }
+            self.name(&p, Some(all), w)?;
             let others = self
                 .labels
-                .of(part.index)
-                .filter(|l| self.every && l.value == target && target != 0);
+                .from(part.index, target)
+                .take_while(|l| self.every && l.value == target && target != 0);
             for l in others.skip(1) {
                 write!(w, ",\n\t<")?;
                 self.ink(Style::Symbol, &self.v.names.show(&l.name), w)?;
@@ -627,7 +903,7 @@ impl<'a, 'v> Code<'a, 'v> {
         self.offset(part, target, w)
     }
 
-    fn resolve<'p>(&self, part: &'p Part, at: u64, target: u64) -> (u64, Option<&'p [u8]>) {
+    fn resolve<'p>(&self, part: &'p Part, at: u64, target: u64) -> (u64, Named<'p>) {
         let find = |address| {
             let i = part.fixes.partition_point(|f| f.address < address);
             part.fixes
@@ -635,16 +911,19 @@ impl<'a, 'v> Code<'a, 'v> {
                 .filter(|f| f.address == address && f.named)
         };
         if self.v.e.kind == 1 {
-            match find(at) {
+            // The relocation of an x86 instruction is somewhere within it.
+            match find(at).filter(|_| matches!(self.v.machine, 40 | 183)) {
                 Some(f) => match f.value {
                     Some(value) => (value, None),
-                    None => (0, Some(&f.name)),
+                    None => (0, Some((&f.name, None))),
                 },
                 None => (target, None),
             }
         } else {
-            // A slot that the dynamic linker fills goes by the name of its symbol.
-            (target, find(target).map(|f| &*f.name))
+            // A slot that the dynamic linker fills goes by the name of its symbol, unless
+            // the file is stripped.
+            let slot = find(target).filter(|_| !self.labels.dynamic);
+            (target, slot.map(|f| (&*f.name, f.value)))
         }
     }
 
@@ -652,18 +931,16 @@ impl<'a, 'v> Code<'a, 'v> {
         let mut jumps = Vec::new();
         let mut at = start;
         while at < stop {
-            let (kind, size) = part.contents(at);
-            let word = part.bytes(at, 4).filter(|_| kind == Contents::Code);
-            if let Some(word) = word.and_then(|b| b.try_into().ok()) {
-                let inst = bu_a64::decode(u32::from_le_bytes(word), at, self.options);
-                if let Some(branch) = inst.and_then(|i| i.branch) {
-                    let (target, name) = self.resolve(part, at, branch.target);
-                    if name.is_none() && (start..stop).contains(&target) {
-                        jumps.push((at, target))
-                    }
+            let Ok(Some(unit)) = self.read(part, at) else {
+                break;
+            };
+            if let Some(target) = unit.jump {
+                let (target, name) = self.resolve(part, at, target);
+                if name.is_none() && (start..stop).contains(&target) {
+                    jumps.push((at, target))
                 }
             }
-            at += size as u64;
+            at += unit.size as u64;
         }
         Art::new(jumps.into_iter(), colors)
     }
@@ -714,8 +991,8 @@ impl<'a, 'v> Code<'a, 'v> {
         if code == 0 {
             return w.write_all(text);
         }
-        write!(w, "\x1b[{start}{code}m")?;
+        w.write_all(format!("\x1b[{start}{code}m").as_bytes())?;
         w.write_all(text)?;
-        write!(w, "\x1b[0m")
+        w.write_all(b"\x1b[0m")
     }
 }

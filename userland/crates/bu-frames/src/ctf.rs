@@ -1,5 +1,5 @@
-//! CTF version 3 dictionaries and archives, little-endian ELF64.
-use super::{word, Ctf, Error, Result, Tool, Write};
+//! CTF version 3 dictionaries and archives, in either byte order.
+use super::{word, Ctf, Error, Result, Symbol, Tool, Write};
 use std::borrow::Cow;
 use std::cell::Cell;
 
@@ -22,9 +22,14 @@ fn string(b: &[u8], off: usize) -> Result<&[u8]> {
     Ok(&s[..len])
 }
 
-fn long(b: &[u8], i: usize) -> Result<usize> {
-    let a = b.get(i..).and_then(|v| v.first_chunk::<8>()).ok_or(BAD)?;
-    u64::from_le_bytes(*a).try_into().map_err(|_| BAD)
+fn long(b: &[u8], i: usize, big: bool) -> Result<usize> {
+    let a = *b.get(i..).and_then(|v| v.first_chunk::<8>()).ok_or(BAD)?;
+    let n = if big {
+        u64::from_be_bytes(a)
+    } else {
+        u64::from_le_bytes(a)
+    };
+    n.try_into().map_err(|_| BAD)
 }
 
 struct Member<'a> {
@@ -33,16 +38,17 @@ struct Member<'a> {
 }
 
 fn members(data: &[u8]) -> Result<Vec<Member<'_>>> {
-    if !data.starts_with(&ARCHIVE.to_le_bytes()) {
+    let big = data.starts_with(&ARCHIVE.to_be_bytes());
+    if !big && !data.starts_with(&ARCHIVE.to_le_bytes()) {
         return Ok(vec![Member {
             name: b".ctf",
             data,
         }]);
     }
     // CTF archive, 64-bit directory offsets relative to the two tables.
-    let count = long(data, 16)?;
-    let names = data.get(long(data, 24)?..).ok_or(BAD)?;
-    let records = data.get(long(data, 32)?..).ok_or(BAD)?;
+    let count = long(data, 16, big)?;
+    let names = data.get(long(data, 24, big)?..).ok_or(BAD)?;
+    let records = data.get(long(data, 32, big)?..).ok_or(BAD)?;
     let dir = data
         .get(40..)
         .and_then(|d| d.get(..count.checked_mul(16)?))
@@ -50,9 +56,9 @@ fn members(data: &[u8]) -> Result<Vec<Member<'_>>> {
     let mut result = Vec::new();
     let mut remaining = data.len();
     for entry in dir.chunks_exact(16) {
-        let name = string(names, long(entry, 0)?)?;
-        let record = records.get(long(entry, 8)?..).ok_or(BAD)?;
-        let len = long(record, 0)?;
+        let name = string(names, long(entry, 0, big)?)?;
+        let record = records.get(long(entry, 8, big)?..).ok_or(BAD)?;
+        let len = long(record, 0, big)?;
         remaining = remaining
             .checked_sub(len)
             .and_then(|n| n.checked_sub(name.len()))
@@ -65,9 +71,41 @@ fn members(data: &[u8]) -> Result<Vec<Member<'_>>> {
     Ok(result)
 }
 
+/// The header and the body of a dictionary, with the low byte of each word first.
+struct Whole<'a> {
+    header: Cow<'a, [u8]>,
+    body: Cow<'a, [u8]>,
+    /// The words had their high byte first.
+    big: bool,
+}
+impl<'a> Whole<'a> {
+    fn read(data: &'a [u8]) -> Result<Self> {
+        let header = data.get(..HEADER).ok_or(MAGIC)?;
+        if !header.starts_with(&[0xdf, 0xf2]) {
+            return Ok(Self {
+                header: header.into(),
+                body: body(header, data)?,
+                big: false,
+            });
+        }
+        let turn = |part: &mut [u8]| part.chunks_exact_mut(4).for_each(<[u8]>::reverse);
+        let mut own = header.to_vec();
+        own[..2].reverse();
+        turn(&mut own[4..]);
+        let mut body = body(&own, data)?.into_owned();
+        let strings = word(&own, 44) as usize;
+        turn(body.get_mut(..strings).ok_or(BAD)?);
+        Ok(Self {
+            header: own.into(),
+            body: body.into(),
+            big: true,
+        })
+    }
+}
+
 // Keep the stored flags even when the dictionary body needs inflating.
-fn body(data: &[u8]) -> Result<Cow<'_, [u8]>> {
-    let (h, b) = data.split_at_checked(HEADER).ok_or(MAGIC)?;
+fn body<'a>(h: &[u8], data: &'a [u8]) -> Result<Cow<'a, [u8]>> {
+    let b = &data[HEADER..];
     // CTF format, preamble. The on-disk version number for v3 is 4.
     if !h.starts_with(&[0xf2, 0xdf]) || h[2] < 4 {
         return Err(MAGIC);
@@ -120,11 +158,12 @@ struct Dict<'a> {
     external: &'a [u8],
     types: Vec<Type<'a>>,
     base: u32,
+    big: bool,
 }
 
 impl<'a> Dict<'a> {
-    fn parse(data: &'a [u8], b: &'a [u8], external: &'a [u8]) -> Result<Self> {
-        let h = data.get(..HEADER).ok_or(MAGIC)?;
+    fn parse(whole: &'a Whole, external: &'a [u8]) -> Result<Self> {
+        let (h, b) = (&*whole.header, &*whole.body);
         let mut parts: [&[u8]; 8] = [&[]; 8];
         let mut end = b.len();
         for i in (0..8).rev() {
@@ -144,6 +183,7 @@ impl<'a> Dict<'a> {
             external,
             types,
             base,
+            big: whole.big,
         })
     }
 
@@ -207,7 +247,7 @@ impl<'a> Dict<'a> {
     fn report(
         &self,
         parent: Option<&Dict>,
-        symbols: &[u8],
+        symbols: &[Symbol],
         work: &Cell<usize>,
         out: &mut dyn Write,
     ) -> Result<()> {
@@ -228,14 +268,14 @@ impl<'a> Dict<'a> {
             // Unindexed tables follow defined STT_OBJECT or STT_FUNC symbols
             // (ELF gABI, symbol table). Zero type IDs still consume a slot.
             let mut syms = symbols
-                .chunks_exact(24)
-                .filter(|s| s[4] & 15 == kind as u8 && word(s, 0) != 0 && (s[6] != 0 || s[7] != 0));
+                .iter()
+                .filter(|s| s.kind == kind as u8 && s.name != 0 && s.defined);
             for slot in self.parts[kind].chunks_exact(4) {
                 let id = word(slot, 0);
                 let name = if !index.is_empty() {
                     self.name(word(names.next().ok_or(BAD)?, 0))?
                 } else if let Some(sym) = syms.next() {
-                    string(self.external, word(sym, 0) as usize)?
+                    string(self.external, sym.name as usize)?
                 } else {
                     break;
                 };
@@ -276,9 +316,9 @@ pub(super) fn dump(section: &Ctf, tool: Tool, out: &mut dyn Write) -> Result<()>
     let selected = section.parent.unwrap_or(b".ctf");
     let parent = files.iter().find(|m| m.name == selected).ok_or(MISSING)?;
     let external = section.strings.unwrap_or_default();
-    let symbols = section.symbols.unwrap_or_default();
-    let bytes = body(parent.data)?;
-    let root = Dict::parse(parent.data, &bytes, external)?;
+    let symbols = &section.symbols[..];
+    let whole = Whole::read(parent.data)?;
+    let root = Dict::parse(&whole, external)?;
     match tool {
         Tool::Objdump => {
             out.write_all(b"Contents of CTF section ")?;
@@ -302,8 +342,8 @@ pub(super) fn dump(section: &Ctf, tool: Tool, out: &mut dyn Write) -> Result<()>
         if std::ptr::eq(m, parent) {
             root.report(None, symbols, &work, out)?;
         } else {
-            let bytes = body(m.data)?;
-            let child = Dict::parse(m.data, &bytes, external)?;
+            let whole = Whole::read(m.data)?;
+            let child = Dict::parse(&whole, external)?;
             child.report(Some(&root), symbols, &work, out)?;
         }
     }

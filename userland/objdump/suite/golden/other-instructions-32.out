@@ -1,0 +1,872 @@
+
+isa32.o:     file format elf32-i386
+
+
+Disassembly of section .text:
+
+00000000 <.text>:
+   0:	f3 0f ae c2          	rdfsbase %edx
+   4:	dc e6                	fsub   %st,%st(6)
+   6:	db e5                	frstpm(287 only)
+   8:	66 0f 38 38 d9       	pminsb %xmm1,%xmm3
+   d:	0f 01 d1             	xsetbv
+  10:	66 0f 38 25 23       	pmovsxdq (%ebx),%xmm4
+  15:	0f 4c 0b             	cmovl  (%ebx),%ecx
+  18:	0f ae 33             	xsaveopt (%ebx)
+  1b:	0f b6 cc             	movzbl %ah,%ecx
+  1e:	0f 1a 0b             	bndldx (%ebx),%bnd1
+  21:	0f 74 d9             	pcmpeqb %mm1,%mm3
+  24:	0f 5c c7             	subps  %xmm7,%xmm0
+  27:	0f eb 13             	por    (%ebx),%mm2
+  2a:	d8 da                	fcomp  %st(2)
+  2c:	de cc                	fmulp  %st,%st(4)
+  2e:	de 33                	fidivs (%ebx)
+  30:	cb                   	lret
+  31:	66 0f 38 37 13       	pcmpgtq (%ebx),%xmm2
+  36:	d9 e1                	fabs
+  38:	0f ec f4             	paddsb %mm4,%mm6
+  3b:	f3 0f 38 fb c5       	encodekey256 %ebp,%eax
+  40:	66 ff 2b             	ljmpw  *(%ebx)
+  43:	66 61                	popaw
+  45:	d9 fd                	fscale
+  47:	0f 61 03             	punpcklwd (%ebx),%mm0
+  4a:	d0 3b                	sarb   $1,(%ebx)
+  4c:	0f 0d 13             	prefetchwt1 (%ebx)
+  4f:	f3 0f d6 c1          	movq2dq %mm1,%xmm0
+  53:	f3 0f 5f d6          	maxss  %xmm6,%xmm2
+  57:	0f 38 1d e5          	pabsw  %mm5,%mm4
+  5b:	0f 75 2b             	pcmpeqw (%ebx),%mm5
+  5e:	d9 ff                	fcos
+  60:	66 f7 3b             	idivw  (%ebx)
+  63:	0f 01 c9             	mwait  %eax,%ecx
+  66:	0f 93 13             	setae  (%ebx)
+  69:	66 0f 3a 09 13 51    	roundpd $0x51,(%ebx),%xmm2
+  6f:	24 13                	and    $0x13,%al
+  71:	66 0f 79 ec          	extrq  %xmm4,%xmm5
+  75:	66 0f 3a 0b c4 f5    	roundsd $0xf5,%xmm4,%xmm0
+  7b:	0f 56 ea             	orps   %xmm2,%xmm5
+  7e:	de 1b                	ficomps (%ebx)
+  80:	de 23                	fisubs (%ebx)
+  82:	0f 6b d4             	packssdw %mm4,%mm2
+  85:	0f 0f cb aa          	pfsubr %mm3,%mm1
+  89:	66 98                	cbtw
+  8b:	0f 07                	sysret
+  8d:	f3 0f 01 d9          	vmgexit
+  91:	f3 0f c7 33          	vmxon  (%ebx)
+  95:	0f 0f cb 1c          	pf2iw  %mm3,%mm1
+  99:	0f 0f cb b0          	pfcmpeq %mm3,%mm1
+  9d:	0f 38 f6 03          	wrssd  %eax,(%ebx)
+  a1:	0f 00 2b             	verw   (%ebx)
+  a4:	f3 0f 01 2b          	rstorssp (%ebx)
+  a8:	66 0f 3a 21 ff c7    	insertps $0xc7,%xmm7,%xmm7
+  ae:	de fb                	fdivrp %st,%st(3)
+  b0:	d9 fe                	fsin
+  b2:	66 0f 2b 3b          	movntpd %xmm7,(%ebx)
+  b6:	eb 2b                	jmp    0xe3
+  b8:	82 3b ec             	cmpb   $0xec,(%ebx)
+  bb:	66 0f 38 3b db       	pminud %xmm3,%xmm3
+  c0:	66 0f 38 24 0b       	pmovsxwq (%ebx),%xmm1
+  c5:	0f 00 d8             	ltr    %eax
+  c8:	ee                   	out    %al,(%dx)
+  c9:	db c5                	fcmovnb %st(5),%st
+  cb:	0f 0f cb ae          	pfacc  %mm3,%mm1
+  cf:	0f 0f cb bb          	pswapd %mm3,%mm1
+  d3:	cf                   	iret
+  d4:	f3 90                	pause
+  d6:	0f 52 33             	rsqrtps (%ebx),%xmm6
+  d9:	d3 ea                	shr    %cl,%edx
+  db:	f2 0f 1a cb          	bndcu  %ebx,%bnd1
+  df:	f3 0f 38 de 1b       	aesenc256kl (%ebx),%xmm3
+  e4:	66 6d                	insw   (%dx),%es:(%edi)
+  e6:	66 0f 38 40 e3       	pmulld %xmm3,%xmm4
+  eb:	f2 0f 11 f9          	movsd  %xmm7,%xmm1
+  ef:	56                   	push   %esi
+  f0:	0f 01 0b             	sidtl  (%ebx)
+  f3:	66 d1 0b             	rorw   $1,(%ebx)
+  f6:	dd 13                	fstl   (%ebx)
+  f8:	de d9                	fcompp
+  fa:	0f 38 04 fe          	pmaddubsw %mm6,%mm7
+  fe:	f3 0f bc 13          	tzcnt  (%ebx),%edx
+ 102:	dc 0b                	fmull  (%ebx)
+ 104:	0f b7 d2             	movzwl %dx,%edx
+ 107:	db cf                	fcmovne %st(7),%st
+ 109:	0f 01 fd             	rdpru
+ 10c:	d9 f2                	fptan
+ 10e:	d3 2b                	shrl   %cl,(%ebx)
+ 110:	82 23 7e             	andb   $0x7e,(%ebx)
+ 113:	66 f7 0b 91 e0       	testw  $0xe091,(%ebx)
+ 118:	f3 0f 5b de          	cvttps2dq %xmm6,%xmm3
+ 11c:	db e2                	fnclex
+ 11e:	0f 94 c1             	sete   %cl
+ 121:	f3 0f 11 03          	movss  %xmm0,(%ebx)
+ 125:	0f 77                	emms
+ 127:	0f 08                	invd
+ 129:	0f 38 c9 fb          	sha1msg1 %xmm3,%xmm7
+ 12d:	0f ae 1b             	stmxcsr (%ebx)
+ 130:	0f 01 d6             	xtest
+ 133:	0f ff 03             	ud0    (%ebx),%eax
+ 136:	de c5                	faddp  %st,%st(5)
+ 138:	0f 38 c8 fa          	sha1nexte %xmm2,%xmm7
+ 13c:	d8 f2                	fdiv   %st(2),%st
+ 13e:	f2 0f 7c 13          	haddps (%ebx),%xmm2
+ 142:	de 3b                	fidivrs (%ebx)
+ 144:	d9 f9                	fyl2xp1
+ 146:	f9                   	stc
+ 147:	de f4                	fdivp  %st,%st(4)
+ 149:	0f 98 1b             	sets   (%ebx)
+ 14c:	0f bb c6             	btc    %eax,%esi
+ 14f:	f6 1b                	negb   (%ebx)
+ 151:	d8 c0                	fadd   %st(0),%st
+ 153:	0f 35                	sysexit
+ 155:	0f 18 1b             	prefetcht2 (%ebx)
+ 158:	f7 23                	mull   (%ebx)
+ 15a:	0f 38 0b 3b          	pmulhrsw (%ebx),%mm7
+ 15e:	0f 0f cb 0d          	pi2fd  %mm3,%mm1
+ 162:	0f 11 d9             	movups %xmm3,%xmm1
+ 165:	66 0f 7f dc          	movdqa %xmm3,%xmm4
+ 169:	4a                   	dec    %edx
+ 16a:	a7                   	cmpsl  %es:(%edi),%ds:(%esi)
+ 16b:	66 0f 17 03          	movhpd %xmm0,(%ebx)
+ 16f:	0f b9 e7             	ud1    %edi,%esp
+ 172:	0f 5d 0b             	minps  (%ebx),%xmm1
+ 175:	82 0b b0             	orb    $0xb0,(%ebx)
+ 178:	66 d1 2b             	shrw   $1,(%ebx)
+ 17b:	0f c5 d7 fe          	pextrw $0xfe,%mm7,%edx
+ 17f:	0f 01 c4             	vmxoff
+ 182:	0f 01 e8             	serialize
+ 185:	66 0f 38 fc 0b       	aand   %ecx,(%ebx)
+ 18a:	66 f7 33             	divw   (%ebx)
+ 18d:	34 7c                	xor    $0x7c,%al
+ 18f:	0f c7 fb             	rdseed %ebx
+ 192:	66 0f 38 3d fa       	pmaxsd %xmm2,%xmm7
+ 197:	66 0f 38 23 ea       	pmovsxwd %xmm2,%xmm5
+ 19c:	f3 0f 2a ce          	cvtsi2ss %esi,%xmm1
+ 1a0:	f2 0f f0 2b          	lddqu  (%ebx),%xmm5
+ 1a4:	0f 01 df             	invlpga
+ 1a7:	0f ae 23             	xsave  (%ebx)
+ 1aa:	66 0f 38 30 23       	pmovzxbw (%ebx),%xmm4
+ 1af:	d9 e4                	ftst
+ 1b1:	d9 f8                	fprem
+ 1b3:	f2 0f 38 f8 2b       	enqcmd (%ebx),%ebp
+ 1b8:	66 0f 11 ef          	movupd %xmm5,%xmm7
+ 1bc:	66 0f 38 81 2b       	invvpid (%ebx),%ebp
+ 1c1:	dd d0                	fst    %st(0)
+ 1c3:	0f 01 f6             	lmsw   %si
+ 1c6:	f2 0f 51 c3          	sqrtsd %xmm3,%xmm0
+ 1ca:	f1                   	int1
+ 1cb:	66 0f 15 cd          	unpckhpd %xmm5,%xmm1
+ 1cf:	0f 01 da             	vmload
+ 1d2:	0f ae 03             	fxsave (%ebx)
+ 1d5:	0f b3 ce             	btr    %ecx,%esi
+ 1d8:	66 0f 38 82 13       	invpcid (%ebx),%edx
+ 1dd:	ce                   	into
+ 1de:	66 0f 12 0b          	movlpd (%ebx),%xmm1
+ 1e2:	71 54                	jno    0x238
+ 1e4:	f3 0f 01 ea          	saveprevssp
+ 1e8:	f3 0f ae 23          	ptwrite (%ebx)
+ 1ec:	0f 0f cb a4          	pfmax  %mm3,%mm1
+ 1f0:	e0 fa                	loopne 0x1ec
+ 1f2:	0f fd e8             	paddw  %mm0,%mm5
+ 1f5:	90                   	nop
+ 1f6:	d9 ee                	fldz
+ 1f8:	0f 32                	rdmsr
+ 1fa:	0f 90 cc             	seto   %ah
+ 1fd:	0f cc                	bswap  %esp
+ 1ff:	66 0f 5e 3b          	divpd  (%ebx),%xmm7
+ 203:	66 83 13 11          	adcw   $0x11,(%ebx)
+ 207:	0f 01 d4             	vmfunc
+ 20a:	d9 f3                	fpatan
+ 20c:	0f 38 00 ce          	pshufb %mm6,%mm1
+ 210:	66 83 23 1d          	andw   $0x1d,(%ebx)
+ 214:	ac                   	lods   %ds:(%esi),%al
+ 215:	f3 0f 01 fa          	mcommit
+ 219:	66 6f                	outsw  %ds:(%esi),(%dx)
+ 21b:	0f 0f cb b7          	pmulhrw %mm3,%mm1
+ 21f:	66 dd 33             	fnsaves (%ebx)
+ 222:	0f 1b 1b             	bndstx %bnd3,(%ebx)
+ 225:	0f f1 d6             	psllw  %mm6,%mm2
+ 228:	66 0f 38 34 2b       	pmovzxwq (%ebx),%xmm5
+ 22d:	f2 0f 79 d8          	insertq %xmm0,%xmm3
+ 231:	03 13                	add    (%ebx),%edx
+ 233:	d2 d6                	rcl    %cl,%dh
+ 235:	0f 01 c2             	vmlaunch
+ 238:	f2 0f 2c c5          	cvttsd2si %xmm5,%eax
+ 23c:	d8 2b                	fsubrs (%ebx)
+ 23e:	66 ff 23             	jmpw   *(%ebx)
+ 241:	66 0f c6 23 75       	shufpd $0x75,(%ebx),%xmm4
+ 246:	0f c6 e5 25          	shufps $0x25,%xmm5,%xmm4
+ 24a:	da 2b                	fisubrl (%ebx)
+ 24c:	7a 6c                	jp     0x2ba
+ 24e:	0f 01 13             	lgdtl  (%ebx)
+ 251:	83 3b 55             	cmpl   $0x55,(%ebx)
+ 254:	de 13                	ficoms (%ebx)
+ 256:	0f c3 2b             	movnti %ebp,(%ebx)
+ 259:	da 03                	fiaddl (%ebx)
+ 25b:	66 0f 38 41 03       	phminposuw (%ebx),%xmm0
+ 260:	82 13 90             	adcb   $0x90,(%ebx)
+ 263:	66 0f 2d 03          	cvtpd2pi (%ebx),%mm0
+ 267:	d9 ea                	fldl2e
+ 269:	dd 1b                	fstpl  (%ebx)
+ 26b:	fc                   	cld
+ 26c:	f7 f9                	idiv   %ecx
+ 26e:	66 0f 38 10 f6       	pblendvb %xmm0,%xmm6,%xmm6
+ 273:	66 0f 3a 40 2b 01    	dpps   $0x1,(%ebx),%xmm5
+ 279:	0f 76 33             	pcmpeqd (%ebx),%mm6
+ 27c:	27                   	daa
+ 27d:	f5                   	cmc
+ 27e:	0f e7 0b             	movntq %mm1,(%ebx)
+ 281:	0f 1d 0b             	nopl   (%ebx)
+ 284:	66 d3 03             	rolw   %cl,(%ebx)
+ 287:	f3 89 0b             	xrelease mov %ecx,(%ebx)
+ 28a:	0f 16 c4             	movlhps %xmm4,%xmm0
+ 28d:	0f 4d 0b             	cmovge (%ebx),%ecx
+ 290:	f2 86 3b             	xacquire xchg %bh,(%ebx)
+ 293:	66 0f 38 df fc       	aesdeclast %xmm4,%xmm7
+ 298:	dd 23                	frstor (%ebx)
+ 29a:	66 06                	pushw  %es
+ 29c:	f2 0f 01 ff          	pvalidate
+ 2a0:	80 2b 57             	subb   $0x57,(%ebx)
+ 2a3:	96                   	xchg   %eax,%esi
+ 2a4:	f2 0f 38 fc 3b       	aor    %edi,(%ebx)
+ 2a9:	66 0f c2 e0 06       	cmpnlepd %xmm0,%xmm4
+ 2ae:	66 c8 74 bd 71       	enterw $0xbd74,$0x71
+ 2b3:	0f 09                	wbinvd
+ 2b5:	8d 1b                	lea    (%ebx),%ebx
+ 2b7:	d7                   	xlat   %ds:(%ebx)
+ 2b8:	0f 01 3b             	invlpg (%ebx)
+ 2bb:	dc 33                	fdivl  (%ebx)
+ 2bd:	66 0f 58 13          	addpd  (%ebx),%xmm2
+ 2c1:	0f 57 c0             	xorps  %xmm0,%xmm0
+ 2c4:	0f 16 3b             	movhps (%ebx),%xmm7
+ 2c7:	0f ae 2b             	xrstor (%ebx)
+ 2ca:	0f f5 d6             	pmaddwd %mm6,%mm2
+ 2cd:	db e1                	fndisi(8087 only)
+ 2cf:	df 13                	fists  (%ebx)
+ 2d1:	d9 e9                	fldl2t
+ 2d3:	f3 0f 38 d8 03       	aesencwide128kl (%ebx)
+ 2d8:	f3 0f ae cb          	rdgsbase %ebx
+ 2dc:	0f 06                	clts
+ 2de:	d9 f6                	fdecstp
+ 2e0:	66 0f 5b 1b          	cvtps2dq (%ebx),%xmm3
+ 2e4:	0f 43 f7             	cmovae %edi,%esi
+ 2e7:	0f 01 f9             	rdtscp
+ 2ea:	70 33                	jo     0x31f
+ 2ec:	f3 0f ae ed          	incsspd %ebp
+ 2f0:	f2 0f a6 c4          	sm2
+ 2f4:	f2 0f 38 f0 fa       	crc32  %dl,%edi
+ 2f9:	0f bd 2b             	bsr    (%ebx),%ebp
+ 2fc:	66 0f 38 2b 0b       	packusdw (%ebx),%xmm1
+ 301:	f3 0f 52 c1          	rsqrtss %xmm1,%xmm0
+ 305:	0f 01 db             	vmsave
+ 308:	ff 0b                	decl   (%ebx)
+ 30a:	66 0f 3a 16 2b 8e    	pextrd $0x8e,%xmm5,(%ebx)
+ 310:	0f 2c f1             	cvttps2pi %xmm1,%mm6
+ 313:	0f d9 2b             	psubusw (%ebx),%mm5
+ 316:	0f 01 d8             	vmrun
+ 319:	66 0f 29 03          	movapd %xmm0,(%ebx)
+ 31d:	d1 db                	rcr    $1,%ebx
+ 31f:	d8 cd                	fmul   %st(5),%st
+ 321:	0f e0 d1             	pavgb  %mm1,%mm2
+ 324:	66 0f ba 23 fe       	btw    $0xfe,(%ebx)
+ 329:	0f 01 d7             	enclu
+ 32c:	f3 0f a7 f1          	sm4
+ 330:	0f 01 ee             	rdpkru
+ 333:	0f 54 ed             	andps  %xmm5,%xmm5
+ 336:	ff 1b                	lcall  *(%ebx)
+ 338:	66 0f 38 39 e6       	pminsd %xmm6,%xmm4
+ 33d:	83 2b 7d             	subl   $0x7d,(%ebx)
+ 340:	0f c7 2b             	xsaves (%ebx)
+ 343:	37                   	aaa
+ 344:	0f 38 fc 13          	aadd   %edx,(%ebx)
+ 348:	66 0f 2a e1          	cvtpi2pd %mm1,%xmm4
+ 34c:	0f 40 23             	cmovo  (%ebx),%esp
+ 34f:	66 0f 38 cf 0b       	gf2p8mulb (%ebx),%xmm1
+ 354:	83 13 9c             	adcl   $0xffffff9c,(%ebx)
+ 357:	0f 9b e8             	setnp  %al
+ 35a:	d0 f9                	sar    $1,%cl
+ 35c:	d2 2b                	shrb   %cl,(%ebx)
+ 35e:	3f                   	aas
+ 35f:	d9 03                	flds   (%ebx)
+ 361:	66 0f c7 33          	vmclear (%ebx)
+ 365:	dc 23                	fsubl  (%ebx)
+ 367:	db f1                	fcomi  %st(1),%st
+ 369:	dd d9                	fstp   %st(1)
+ 36b:	66 0f 5d 1b          	minpd  (%ebx),%xmm3
+ 36f:	0f 01 c1             	vmcall
+ 372:	0f f4 e0             	pmuludq %mm0,%mm4
+ 375:	66 0f b6 2b          	movzbw (%ebx),%bp
+ 379:	f3 0f 16 c5          	movshdup %xmm5,%xmm0
+ 37d:	f2 0f 7d 0b          	hsubps (%ebx),%xmm1
+ 381:	d0 13                	rclb   $1,(%ebx)
+ 383:	0f 14 23             	unpcklps (%ebx),%xmm4
+ 386:	66 0f 73 fa e2       	pslldq $0xe2,%xmm2
+ 38b:	d9 f1                	fyl2x
+ 38d:	0f a6 d0             	xsha256
+ 390:	a8 cb                	test   $0xcb,%al
+ 392:	db 13                	fistl  (%ebx)
+ 394:	0f 9d e2             	setge  %dl
+ 397:	f3 0f 51 ef          	sqrtss %xmm7,%xmm5
+ 39b:	0f 37                	getsec
+ 39d:	f3 0f 1e cf          	rdsspd %edi
+ 3a1:	0f 5f c2             	maxps  %xmm2,%xmm0
+ 3a4:	f3 0f 09             	wbnoinvd
+ 3a7:	0f 0f cb a6          	pfrcpit1 %mm3,%mm1
+ 3ab:	0f c7 23             	xsavec (%ebx)
+ 3ae:	0f 01 cf             	encls
+ 3b1:	66 f7 1b             	negw   (%ebx)
+ 3b4:	66 0f 7d 1b          	hsubpd (%ebx),%xmm3
+ 3b8:	66 0f e6 eb          	cvttpd2dq %xmm3,%xmm5
+ 3bc:	66 0f 57 1b          	xorpd  (%ebx),%xmm3
+ 3c0:	66 0f 3a ce e2 dc    	gf2p8affineqb $0xdc,%xmm2,%xmm4
+ 3c6:	66 0f 7c 1b          	haddpd (%ebx),%xmm3
+ 3ca:	0f fc dd             	paddb  %mm5,%mm3
+ 3cd:	a4                   	movsb  %ds:(%esi),%es:(%edi)
+ 3ce:	0f 0f cb b6          	pfrcpit2 %mm3,%mm1
+ 3d2:	0f 01 fe             	invlpgb
+ 3d5:	0f 2d f0             	cvtps2pi %xmm0,%mm6
+ 3d8:	ec                   	in     (%dx),%al
+ 3d9:	0f f7 ff             	maskmovq %mm7,%mm7
+ 3dc:	66 0f 38 db fa       	aesimc %xmm2,%xmm7
+ 3e1:	0f 01 c3             	vmresume
+ 3e4:	66 0f 38 35 f5       	pmovzxdq %xmm5,%xmm6
+ 3e9:	0f 01 c5             	pconfig
+ 3ec:	0f dd de             	paddusw %mm6,%mm3
+ 3ef:	0f 0d 2b             	prefetch (%ebx)
+ 3f2:	66 c7 03 58 31       	movw   $0x3158,(%ebx)
+ 3f7:	66 0f 3a 0c 3b 29    	blendps $0x29,(%ebx),%xmm7
+ 3fd:	dd e4                	fucom  %st(4)
+ 3ff:	f3 0f 38 d8 1b       	aesdecwide256kl (%ebx)
+ 404:	f3 0f 5e 1b          	divss  (%ebx),%xmm3
+ 408:	cd e4                	int    $0xe4
+ 40a:	dc 2b                	fsubrl (%ebx)
+ 40c:	0f ba 33 a5          	btrl   $0xa5,(%ebx)
+ 410:	df 03                	filds  (%ebx)
+ 412:	0f 18 23             	prefetchrst2 (%ebx)
+ 415:	66 83 0b e8          	orw    $0xffe8,(%ebx)
+ 419:	df f0                	fcomip %st(0),%st
+ 41b:	ff 03                	incl   (%ebx)
+ 41d:	0f 0f cb a0          	pfcmpgt %mm3,%mm1
+ 421:	0f ba 23 7c          	btl    $0x7c,(%ebx)
+ 425:	0f 0d 0b             	prefetchw (%ebx)
+ 428:	66 d3 1b             	rcrw   %cl,(%ebx)
+ 42b:	0f ae 3b             	clflush (%ebx)
+ 42e:	f3 0f e6 da          	cvtdq2pd %xmm2,%xmm3
+ 432:	66 0f 59 3b          	mulpd  (%ebx),%xmm7
+ 436:	0f 38 f1 3b          	movbe  %edi,(%ebx)
+ 43a:	0f f3 c4             	psllq  %mm4,%mm0
+ 43d:	df 2b                	fildll (%ebx)
+ 43f:	0f 0f cb 94          	pfmin  %mm3,%mm1
+ 443:	0f 02 1b             	lar    (%ebx),%ebx
+ 446:	6d                   	insl   (%dx),%es:(%edi)
+ 447:	c8 80 16 27          	enter  $0x1680,$0x27
+ 44b:	0f 30                	wrmsr
+ 44d:	d8 03                	fadds  (%ebx)
+ 44f:	66 0f 38 de 03       	aesdec (%ebx),%xmm0
+ 454:	0f ab d4             	bts    %edx,%esp
+ 457:	0f fa 33             	psubd  (%ebx),%mm6
+ 45a:	66 d9 23             	fldenvs (%ebx)
+ 45d:	66 0f ba 3b c6       	btcw   $0xc6,(%ebx)
+ 462:	f2 0f 5a c7          	cvtsd2ss %xmm7,%xmm0
+ 466:	e1 13                	loope  0x47b
+ 468:	db 2b                	fldt   (%ebx)
+ 46a:	f3 0f 38 d8 13       	aesencwide256kl (%ebx)
+ 46f:	d8 0b                	fmuls  (%ebx)
+ 471:	66 f7 2b             	imulw  (%ebx)
+ 474:	0f ad e5             	shrd   %cl,%esp,%ebp
+ 477:	d9 c8                	fxch   %st(0)
+ 479:	af                   	scas   %es:(%edi),%eax
+ 47a:	fe 03                	incb   (%ebx)
+ 47c:	0f dc ff             	paddusb %mm7,%mm7
+ 47f:	f7 2b                	imull  (%ebx)
+ 481:	df c5                	ffreep %st(5)
+ 483:	f3 0f ae dc          	wrgsbase %esp
+ 487:	d2 c7                	rol    %cl,%bh
+ 489:	2c d9                	sub    $0xd9,%al
+ 48b:	66 a5                	movsw  %ds:(%esi),%es:(%edi)
+ 48d:	f2 0f 5f ed          	maxsd  %xmm5,%xmm5
+ 491:	0f f9 e8             	psubw  %mm0,%mm5
+ 494:	f2 0f 12 0b          	movddup (%ebx),%xmm1
+ 498:	d8 13                	fcoms  (%ebx)
+ 49a:	0f 00 c3             	sldt   %ebx
+ 49d:	f7 f6                	div    %esi
+ 49f:	0f d3 3b             	psrlq  (%ebx),%mm7
+ 4a2:	da 3b                	fidivrl (%ebx)
+ 4a4:	0f c7 1b             	xrstors (%ebx)
+ 4a7:	d2 23                	shlb   %cl,(%ebx)
+ 4a9:	db e3                	fninit
+ 4ab:	0f 2f c1             	comiss %xmm1,%xmm0
+ 4ae:	f6 ea                	imul   %dl
+ 4b0:	98                   	cwtl
+ 4b1:	dd 33                	fnsave (%ebx)
+ 4b3:	0f e3 fc             	pavgw  %mm4,%mm7
+ 4b6:	7e 44                	jle    0x4fc
+ 4b8:	0f 50 d2             	movmskps %xmm2,%edx
+ 4bb:	f3 0f ae 33          	clrssbsy (%ebx)
+ 4bf:	76 33                	jbe    0x4f4
+ 4c1:	ff 13                	call   *(%ebx)
+ 4c3:	0f e4 ed             	pmulhuw %mm5,%mm5
+ 4c6:	d9 fc                	frndint
+ 4c8:	66 d3 13             	rclw   %cl,(%ebx)
+ 4cb:	0f 38 f9 03          	movdiri %eax,(%ebx)
+ 4cf:	f3 0f 6f 1b          	movdqu (%ebx),%xmm3
+ 4d3:	da 0b                	fimull (%ebx)
+ 4d5:	f3 0f 1a 0b          	bndcl  (%ebx),%bnd1
+ 4d9:	f2 0f 70 d4 94       	pshuflw $0x94,%xmm4,%xmm2
+ 4de:	0f 99 ce             	setns  %dh
+ 4e1:	0f 18 13             	prefetcht1 (%ebx)
+ 4e4:	0f f2 1b             	pslld  (%ebx),%mm3
+ 4e7:	0f 01 ff             	tlbsync
+ 4ea:	66 0f f7 dd          	maskmovdqu %xmm5,%xmm3
+ 4ee:	0f 4a 2b             	cmovp  (%ebx),%ebp
+ 4f1:	66 9d                	popfw
+ 4f3:	63 1b                	arpl   %ebx,(%ebx)
+ 4f5:	f2 0f 01 e9          	xresldtrk
+ 4f9:	0f 63 1b             	packsswb (%ebx),%mm3
+ 4fc:	dc 13                	fcoml  (%ebx)
+ 4fe:	0f 42 1b             	cmovb  (%ebx),%ebx
+ 501:	ab                   	stos   %eax,%es:(%edi)
+ 502:	0f 38 03 03          	phaddsw (%ebx),%mm0
+ 506:	0f 00 cd             	str    %ebp
+ 509:	0f 67 0b             	packuswb (%ebx),%mm1
+ 50c:	66 0f 3a 42 0b c1    	mpsadbw $0xc1,(%ebx),%xmm1
+ 512:	80 03 3e             	addb   $0x3e,(%ebx)
+ 515:	dd 3b                	fnstsw (%ebx)
+ 517:	df ec                	fucomip %st(4),%st
+ 519:	0f a3 2b             	bt     %ebp,(%ebx)
+ 51c:	0f 38 0a 03          	psignd (%ebx),%mm0
+ 520:	0f ae ee             	lfence
+ 523:	f4                   	hlt
+ 524:	0f b5 2b             	lgs    (%ebx),%ebp
+ 527:	d8 3b                	fdivrs (%ebx)
+ 529:	d8 1b                	fcomps (%ebx)
+ 52b:	0f d8 3b             	psubusb (%ebx),%mm7
+ 52e:	0f fe ea             	paddd  %mm2,%mm5
+ 531:	0f 5b d0             	cvtdq2ps %xmm0,%xmm2
+ 534:	0f 38 1c dd          	pabsb  %mm5,%mm3
+ 538:	66 0f bf 03          	movsww (%ebx),%ax
+ 53c:	cc                   	int3
+ 53d:	0f 01 03             	sgdtl  (%ebx)
+ 540:	0f 44 23             	cmove  (%ebx),%esp
+ 543:	66 0f 70 33 91       	pshufd $0x91,(%ebx),%xmm6
+ 548:	f7 3b                	idivl  (%ebx)
+ 54a:	0f 13 3b             	movlps %xmm7,(%ebx)
+ 54d:	f3 aa                	rep stos %al,%es:(%edi)
+ 54f:	a6                   	cmpsb  %es:(%edi),%ds:(%esi)
+ 550:	f3 0f a6 ec          	sm3
+ 554:	0f c2 de 04          	cmpneqps %xmm6,%xmm3
+ 558:	66 83 3b 7b          	cmpw   $0x7b,(%ebx)
+ 55c:	d9 1b                	fstps  (%ebx)
+ 55e:	db ed                	fucomi %st(5),%st
+ 560:	0f ba 3b ff          	btcl   $0xff,(%ebx)
+ 564:	0f 38 cb c1          	sha256rnds2 %xmm0,%xmm1,%xmm0
+ 568:	66 0f 3a 08 d7 4a    	roundps $0x4a,%xmm7,%xmm2
+ 56e:	0f 55 fc             	andnps %xmm4,%xmm7
+ 571:	73 88                	jae    0x4fb
+ 573:	d9 e0                	fchs
+ 575:	0f 38 07 d4          	phsubsw %mm4,%mm2
+ 579:	0f f8 0b             	psubb  (%ebx),%mm1
+ 57c:	0f 15 2b             	unpckhps (%ebx),%xmm5
+ 57f:	d4 b9                	aam    $0xb9
+ 581:	db 03                	fildl  (%ebx)
+ 583:	0f 12 c9             	movhlps %xmm1,%xmm1
+ 586:	d1 3b                	sarl   $1,(%ebx)
+ 588:	0f 0f 23 96          	pfrcp  (%ebx),%mm4
+ 58c:	0f a5 33             	shld   %cl,%esi,(%ebx)
+ 58f:	f2 0f 58 df          	addsd  %xmm7,%xmm3
+ 593:	0f 01 dc             	stgi
+ 596:	0f 0f cb 0c          	pi2fw  %mm3,%mm1
+ 59a:	0f 0f cb 8e          	pfpnacc %mm3,%mm1
+ 59e:	0f 0f cb 97          	pfrsqrt %mm3,%mm1
+ 5a2:	0f 3a cc d0 78       	sha1rnds4 $0x78,%xmm0,%xmm2
+ 5a7:	f3 0f b8 c1          	popcnt %ecx,%eax
+ 5ab:	0f 0b                	ud2
+ 5ad:	0f 46 03             	cmovbe (%ebx),%eax
+ 5b0:	0f 79 c0             	vmwrite %eax,%eax
+ 5b3:	66 0f 38 14 d8       	blendvps %xmm0,%xmm0,%xmm3
+ 5b8:	ff 2b                	ljmp   *(%ebx)
+ 5ba:	de 2b                	fisubrs (%ebx)
+ 5bc:	66 0f 3a 0d 3b fd    	blendpd $0xfd,(%ebx),%xmm7
+ 5c2:	66 a7                	cmpsw  %es:(%edi),%ds:(%esi)
+ 5c4:	0f d4 e6             	paddq  %mm6,%mm4
+ 5c7:	66 0f 5a 2b          	cvtpd2ps (%ebx),%xmm5
+ 5cb:	d9 f5                	fprem1
+ 5cd:	0c 98                	or     $0x98,%al
+ 5cf:	db d7                	fcmovnbe %st(7),%st
+ 5d1:	0f 38 ca f3          	sha1msg2 %xmm3,%xmm6
+ 5d5:	66 0f 38 28 dd       	pmuldq %xmm5,%xmm3
+ 5da:	dc e8                	fsubr  %st,%st(0)
+ 5dc:	6c                   	insb   (%dx),%es:(%edi)
+ 5dd:	f2 0f 59 e8          	mulsd  %xmm0,%xmm5
+ 5e1:	9f                   	lahf
+ 5e2:	74 cf                	je     0x5b3
+ 5e4:	0f 0f cb 1d          	pf2id  %mm3,%mm1
+ 5e8:	66 0f 3a 62 0b 74    	pcmpistrm $0x74,(%ebx),%xmm1
+ 5ee:	0f 01 fc             	clzero
+ 5f1:	0f be 23             	movsbl (%ebx),%esp
+ 5f4:	66 0f 3a 63 c9 2c    	pcmpistri $0x2c,%xmm1,%xmm1
+ 5fa:	66 0f 01 0b          	sidtw  (%ebx)
+ 5fe:	da 33                	fidivl (%ebx)
+ 600:	7d 92                	jge    0x594
+ 602:	d2 03                	rolb   %cl,(%ebx)
+ 604:	dd 03                	fldl   (%ebx)
+ 606:	66 f7 13             	notw   (%ebx)
+ 609:	0f ed f3             	paddsw %mm3,%mm6
+ 60c:	0f 38 1e f2          	pabsd  %mm2,%mm6
+ 610:	0f 34                	sysenter
+ 612:	66 cb                	lretw
+ 614:	0f 78 e4             	vmread %esp,%esp
+ 617:	0f 95 3b             	setne  (%ebx)
+ 61a:	0f bf 1b             	movswl (%ebx),%ebx
+ 61d:	f3 0f 2c d7          	cvttss2si %xmm7,%edx
+ 621:	66 0f 3a 22 33 de    	pinsrd $0xde,(%ebx),%xmm6
+ 627:	f7 d3                	not    %ebx
+ 629:	66 ff 03             	incw   (%ebx)
+ 62c:	d8 23                	fsubs  (%ebx)
+ 62e:	66 99                	cwtd
+ 630:	f2 0f 2b 03          	movntsd %xmm0,(%ebx)
+ 634:	7b 03                	jnp    0x639
+ 636:	f2 0f 38 f0 13       	crc32b (%ebx),%edx
+ 63b:	40                   	inc    %eax
+ 63c:	f6 33                	divb   (%ebx)
+ 63e:	c6 03 2a             	movb   $0x2a,(%ebx)
+ 641:	f2 0f d6 c5          	movdq2q %xmm5,%mm0
+ 645:	66 c9                	leavew
+ 647:	f3 0f c7 fd          	rdpid  %ebp
+ 64b:	0f 9c c7             	setl   %bh
+ 64e:	66 0f 3a 20 03 f5    	pinsrb $0xf5,(%ebx),%xmm0
+ 654:	66 0f 38 22 2b       	pmovsxbq (%ebx),%xmm5
+ 659:	0f 31                	rdtsc
+ 65b:	82 33 17             	xorb   $0x17,(%ebx)
+ 65e:	b6 23                	mov    $0x23,%dh
+ 660:	66 0f 38 29 0b       	pcmpeqq (%ebx),%xmm1
+ 665:	66 0f 2e 23          	ucomisd (%ebx),%xmm4
+ 669:	0f 45 ec             	cmovne %esp,%ebp
+ 66c:	72 c6                	jb     0x634
+ 66e:	d9 fb                	fsincos
+ 670:	f3 0f c2 c7 21       	cmpss  $0x21,%xmm7,%xmm0
+ 675:	0f 69 dd             	punpckhwd %mm5,%mm3
+ 678:	0f 38 08 03          	psignb (%ebx),%mm0
+ 67c:	f7 1b                	negl   (%ebx)
+ 67e:	66 0f be da          	movsbw %dl,%bx
+ 682:	0f 2e e0             	ucomiss %xmm0,%xmm4
+ 685:	f3 0f 38 dc 3b       	aesenc128kl (%ebx),%xmm7
+ 68a:	9c                   	pushf
+ 68b:	0f c7 3b             	vmptrst (%ebx)
+ 68e:	db e4                	fnsetpm(287 only)
+ 690:	de e2                	fsubp  %st,%st(2)
+ 692:	66 0f 38 2a 13       	movntdqa (%ebx),%xmm2
+ 697:	66 0f 5c 2b          	subpd  (%ebx),%xmm5
+ 69b:	f3 0f 38 fc 0b       	axor   %ecx,(%ebx)
+ 6a0:	0f df ed             	pandn  %mm5,%mm5
+ 6a3:	66 d9 33             	fnstenvs (%ebx)
+ 6a6:	d2 e6                	shl    %cl,%dh
+ 6a8:	df 1b                	fistps (%ebx)
+ 6aa:	0f ee d1             	pmaxsw %mm1,%mm2
+ 6ad:	f6 e2                	mul    %dl
+ 6af:	f2 0f 2d 03          	cvtsd2si (%ebx),%eax
+ 6b3:	77 1b                	ja     0x6d0
+ 6b5:	0f 5a c0             	cvtps2pd %xmm0,%xmm0
+ 6b8:	66 0f 38 3c e6       	pmaxsb %xmm6,%xmm4
+ 6bd:	0f 4e e4             	cmovle %esp,%esp
+ 6c0:	f3 0f 1b 0b          	bndmk  (%ebx),%bnd1
+ 6c4:	14 ff                	adc    $0xff,%al
+ 6c6:	3c 3b                	cmp    $0x3b,%al
+ 6c8:	0f 38 cd 2b          	sha256msg2 (%ebx),%xmm5
+ 6cc:	f7 0b ef 3d f6 6b    	testl  $0x6bf63def,(%ebx)
+ 6d2:	66 d1 23             	shlw   $1,(%ebx)
+ 6d5:	db df                	fcmovnu %st(7),%st
+ 6d7:	d9 3b                	fnstcw (%ebx)
+ 6d9:	0f ef eb             	pxor   %mm3,%mm5
+ 6dc:	0f bc 2b             	bsf    (%ebx),%ebp
+ 6df:	0f e5 3b             	pmulhw (%ebx),%mm7
+ 6e2:	f2 0f 1b dd          	bndcn  %ebp,%bnd3
+ 6e6:	66 0f 6d 0b          	punpckhqdq (%ebx),%xmm1
+ 6ea:	66 ff 0b             	decw   (%ebx)
+ 6ed:	66 ff 13             	callw  *(%ebx)
+ 6f0:	d9 33                	fnstenv (%ebx)
+ 6f2:	d1 0b                	rorl   $1,(%ebx)
+ 6f4:	75 54                	jne    0x74a
+ 6f6:	83 03 04             	addl   $0x4,(%ebx)
+ 6f9:	d9 fa                	fsqrt
+ 6fb:	66 0f 3a cf d9 63    	gf2p8affineinvqb $0x63,%xmm1,%xmm3
+ 701:	f2 0f 2a 13          	cvtsi2sd (%ebx),%xmm2
+ 705:	66 0f 3a 0e c7 ae    	pblendw $0xae,%xmm7,%xmm0
+ 70b:	66 0f 38 3a 23       	pminuw (%ebx),%xmm4
+ 710:	f3 0f 59 23          	mulss  (%ebx),%xmm4
+ 714:	0f 01 f8             	swapgs
+ 717:	0f 38 02 fc          	phaddd %mm4,%mm7
+ 71b:	0f 0f cb a7          	pfrsqit1 %mm3,%mm1
+ 71f:	f7 13                	notl   (%ebx)
+ 721:	66 0f 38 f5 1b       	wrussd %ebx,(%ebx)
+ 726:	66 0f b7 03          	movzww (%ebx),%ax
+ 72a:	66 0f 38 32 d4       	pmovzxbq %xmm4,%xmm2
+ 72f:	f6 2b                	imulb  (%ebx)
+ 731:	f3 0f 1e fa          	endbr64
+ 735:	66 0f 1c 0b          	nopw   (%ebx)
+ 739:	d3 1b                	rcrl   %cl,(%ebx)
+ 73b:	83 1b 43             	sbbl   $0x43,(%ebx)
+ 73e:	0f 38 05 33          	phsubw (%ebx),%mm6
+ 742:	66 0f 3a df c0 d0    	aeskeygenassist $0xd0,%xmm0,%xmm0
+ 748:	0f 92 23             	setb   (%ebx)
+ 74b:	db 0b                	fisttpl (%ebx)
+ 74d:	66 0f 38 3e 03       	pmaxuw (%ebx),%xmm0
+ 752:	7c 2b                	jl     0x77f
+ 754:	0f 70 e0 33          	pshufw $0x33,%mm0,%mm4
+ 758:	0f 0f cb 9e          	pfadd  %mm3,%mm1
+ 75c:	66 0f 54 33          	andpd  (%ebx),%xmm6
+ 760:	0f 9f 03             	setg   (%ebx)
+ 763:	6e                   	outsb  %ds:(%esi),(%dx)
+ 764:	66 0f 2f 3b          	comisd (%ebx),%xmm7
+ 768:	f2 0f d0 13          	addsubps (%ebx),%xmm2
+ 76c:	66 0f ba 2b 0c       	btsw   $0xc,(%ebx)
+ 771:	9e                   	sahf
+ 772:	0f 0e                	femms
+ 774:	f6 13                	notb   (%ebx)
+ 776:	0f 9e d0             	setle  %al
+ 779:	0f 33                	rdpmc
+ 77b:	f3 0f 5d fc          	minss  %xmm4,%xmm7
+ 77f:	66 83 1b e3          	sbbw   $0xffe3,(%ebx)
+ 783:	0f 00 23             	verr   (%ebx)
+ 786:	f2 0f 5c 1b          	subsd  (%ebx),%xmm3
+ 78a:	0f 38 cc e7          	sha256msg1 %xmm7,%xmm4
+ 78e:	e2 f4                	loop   0x784
+ 790:	c3                   	ret
+ 791:	66 0f ae f6          	tpause %esi
+ 795:	78 a0                	js     0x737
+ 797:	0f da 03             	pminub (%ebx),%mm0
+ 79a:	d9 f7                	fincstp
+ 79c:	de ec                	fsubrp %st,%st(4)
+ 79e:	d3 03                	roll   %cl,(%ebx)
+ 7a0:	0f 91 2b             	setno  (%ebx)
+ 7a3:	da 23                	fisubl (%ebx)
+ 7a5:	82 1b 41             	sbbb   $0x41,(%ebx)
+ 7a8:	0f c4 cf 72          	pinsrw $0x72,%edi,%mm1
+ 7ac:	d9 23                	fldenv (%ebx)
+ 7ae:	0f 68 33             	punpckhbw (%ebx),%mm6
+ 7b1:	d3 13                	rcll   %cl,(%ebx)
+ 7b3:	df 23                	fbld   (%ebx)
+ 7b5:	fb                   	sti
+ 7b6:	dc 03                	faddl  (%ebx)
+ 7b8:	6f                   	outsl  %ds:(%esi),(%dx)
+ 7b9:	0f 6e c1             	movd   %ecx,%mm0
+ 7bc:	66 0f e7 3b          	movntdq %xmm7,(%ebx)
+ 7c0:	da 1b                	ficompl (%ebx)
+ 7c2:	0f 5e 33             	divps  (%ebx),%xmm6
+ 7c5:	83 23 ec             	andl   $0xffffffec,(%ebx)
+ 7c8:	0f 18 0b             	prefetcht0 (%ebx)
+ 7cb:	0f 0f cb bf          	pavgusb %mm3,%mm1
+ 7cf:	66 0f 3a 44 0b c0    	pclmulqdq $0xc0,(%ebx),%xmm1
+ 7d5:	e3 b3                	jecxz  0x78a
+ 7d7:	0f 0f cb b4          	pfmul  %mm3,%mm1
+ 7db:	dc 1b                	fcompl (%ebx)
+ 7dd:	0f f6 c2             	psadbw %mm2,%mm0
+ 7e0:	d8 33                	fdivs  (%ebx)
+ 7e2:	66 83 33 6d          	xorw   $0x6d,(%ebx)
+ 7e6:	f3 0f 2b 3b          	movntss %xmm7,(%ebx)
+ 7ea:	df 0b                	fisttps (%ebx)
+ 7ec:	0f 01 d9             	vmmcall
+ 7ef:	0f e8 d5             	psubsb %mm5,%mm2
+ 7f2:	da e9                	fucompp
+ 7f4:	f3 0f 38 df 3b       	aesdec256kl (%ebx),%xmm7
+ 7f9:	66 dd 23             	frstors (%ebx)
+ 7fc:	d3 33                	shll   %cl,(%ebx)
+ 7fe:	0f 29 0b             	movaps %xmm1,(%ebx)
+ 801:	f2 0f e6 c8          	cvtpd2dq %xmm0,%xmm1
+ 805:	0f 01 fa             	monitorx %eax,%ecx,%edx
+ 808:	66 0f 50 c4          	movmskpd %xmm4,%eax
+ 80c:	0f 01 c0             	enclv
+ 80f:	0f 9a fe             	setp   %dh
+ 812:	66 0f d0 f2          	addsubpd %xmm2,%xmm6
+ 816:	66 cf                	iretw
+ 818:	f3 0f 5c 0b          	subss  (%ebx),%xmm1
+ 81c:	d9 e8                	fld1
+ 81e:	0f 38 09 2b          	psignw (%ebx),%mm5
+ 822:	66 ff 1b             	lcallw *(%ebx)
+ 825:	fe 0b                	decb   (%ebx)
+ 827:	db e0                	fneni(8087 only)
+ 829:	0f 49 f3             	cmovns %ebx,%esi
+ 82c:	dd eb                	fucomp %st(3)
+ 82e:	66 0f 14 d0          	unpcklpd %xmm0,%xmm2
+ 832:	66 0f 38 20 3b       	pmovsxbw (%ebx),%xmm7
+ 837:	0f 01 e1             	smsw   %ecx
+ 83a:	0f 00 d3             	lldt   %ebx
+ 83d:	d5 fc                	aad    $0xfc
+ 83f:	a5                   	movsl  %ds:(%esi),%es:(%edi)
+ 840:	2f                   	das
+ 841:	f6 3b                	idivb  (%ebx)
+ 843:	66 60                	pushaw
+ 845:	d9 d0                	fnop
+ 847:	0f 62 23             	punpckldq (%ebx),%mm4
+ 84a:	d8 ff                	fdivr  %st(7),%st
+ 84c:	66 0f 51 2b          	sqrtpd (%ebx),%xmm5
+ 850:	0f b2 23             	lss    (%ebx),%esp
+ 853:	f2 0f 5d cf          	minsd  %xmm7,%xmm1
+ 857:	66 0f 38 80 0b       	invept (%ebx),%ecx
+ 85c:	f2 0f 38 f1 13       	crc32l (%ebx),%edx
+ 861:	0f 47 23             	cmova  (%ebx),%esp
+ 864:	66 c3                	retw
+ 866:	0f 01 dd             	clgi
+ 869:	0f 4f e1             	cmovg  %ecx,%esp
+ 86c:	0f 01 cb             	stac
+ 86f:	66 83 2b 43          	subw   $0x43,(%ebx)
+ 873:	66 0f 6c 13          	punpcklqdq (%ebx),%xmm2
+ 877:	0f e1 f2             	psraw  %mm2,%mm6
+ 87a:	0f 60 33             	punpcklbw (%ebx),%mm6
+ 87d:	0f 3a 0f 2b 6b       	palignr $0x6b,(%ebx),%mm5
+ 882:	f3 0f 38 d8 0b       	aesdecwide128kl (%ebx)
+ 887:	dc 3b                	fdivrl (%ebx)
+ 889:	0f 66 cd             	pcmpgtd %mm5,%mm1
+ 88c:	df 3b                	fistpll (%ebx)
+ 88e:	0f c7 0b             	cmpxchg8b (%ebx)
+ 891:	66 0f 01 13          	lgdtw  (%ebx)
+ 895:	d9 ed                	fldln2
+ 897:	0f de 1b             	pmaxub (%ebx),%mm3
+ 89a:	d9 eb                	fldpi
+ 89c:	9d                   	popf
+ 89d:	66 0f c2 23 f2       	cmppd  $0xf2,(%ebx),%xmm4
+ 8a2:	0f 03 2b             	lsl    (%ebx),%ebp
+ 8a5:	66 0f 3a 41 f7 8b    	dppd   $0x8b,%xmm7,%xmm6
+ 8ab:	66 0f 3a 0a f0 4a    	roundss $0x4a,%xmm0,%xmm6
+ 8b1:	0f c0 0b             	xadd   %cl,(%ebx)
+ 8b4:	f3 0f 38 fa eb       	encodekey128 %ebx,%ebp
+ 8b9:	0f 2a 3b             	cvtpi2ps (%ebx),%xmm7
+ 8bc:	66 0f ae 3b          	clflushopt (%ebx)
+ 8c0:	1f                   	pop    %ds
+ 8c1:	66 0f 3a 14 23 8d    	pextrb $0x8d,%xmm4,(%ebx)
+ 8c7:	de 03                	fiadds (%ebx)
+ 8c9:	f2 0f 01 e8          	xsusldtrk
+ 8cd:	0f 6f d8             	movq   %mm0,%mm3
+ 8d0:	66 83 03 5c          	addw   $0x5c,(%ebx)
+ 8d4:	79 83                	jns    0x859
+ 8d6:	0f 01 ef             	wrpkru
+ 8d9:	66 0f 55 33          	andnpd (%ebx),%xmm6
+ 8dd:	66 0f 01 cc          	tdcall
+ 8e1:	0f 97 e0             	seta   %al
+ 8e4:	0f 2b 0b             	movntps %xmm1,(%ebx)
+ 8e7:	66 0f 5f 2b          	maxpd  (%ebx),%xmm5
+ 8eb:	0f 01 ca             	clac
+ 8ee:	0f 38 01 ce          	phaddw %mm6,%mm1
+ 8f2:	0f 01 1b             	lidtl  (%ebx)
+ 8f5:	d8 d7                	fcom   %st(7)
+ 8f7:	c9                   	leave
+ 8f8:	0f a2                	cpuid
+ 8fa:	0f 0f cb 8a          	pfnacc %mm3,%mm1
+ 8fe:	0f c7 f1             	rdrand %ecx
+ 901:	0f 38 06 eb          	phsubd %mm3,%mm5
+ 905:	f3 0f 70 0b 6b       	pshufhw $0x6b,(%ebx),%xmm1
+ 90a:	66 0f 3a 17 03 ad    	extractps $0xad,%xmm0,(%ebx)
+ 910:	0f db 23             	pand   (%ebx),%mm4
+ 913:	0f 1c 03             	cldemote (%ebx)
+ 916:	0f e2 c7             	psrad  %mm7,%mm0
+ 919:	f6 23                	mulb   (%ebx)
+ 91b:	f3 0f 38 f6 0b       	adox   (%ebx),%ecx
+ 920:	7f 8b                	jg     0x8ad
+ 922:	66 0f 56 de          	orpd   %xmm6,%xmm3
+ 926:	1a 33                	sbb    (%ebx),%dh
+ 928:	60                   	pusha
+ 929:	0f b1 c4             	cmpxchg %eax,%esp
+ 92c:	f2 0f ae f0          	umwait %eax
+ 930:	66 0f 2c 0b          	cvttpd2pi (%ebx),%mm1
+ 934:	0f 58 c1             	addps  %xmm1,%xmm0
+ 937:	da 13                	ficoml (%ebx)
+ 939:	0f 51 2b             	sqrtps (%ebx),%xmm5
+ 93c:	0f 48 ea             	cmovs  %edx,%ebp
+ 93f:	d9 f4                	fxtract
+ 941:	d0 1b                	rcrb   $1,(%ebx)
+ 943:	0f c7 33             	vmptrld (%ebx)
+ 946:	f2 0f 5e 0b          	divsd  (%ebx),%xmm1
+ 94a:	0f d1 23             	psrlw  (%ebx),%mm4
+ 94d:	0f ba 2b 90          	btsl   $0x90,(%ebx)
+ 951:	66 0f ae 33          	clwb   (%ebx)
+ 955:	de 0b                	fimuls (%ebx)
+ 957:	0f 01 de             	skinit
+ 95a:	66 0f 3a 61 0b 40    	pcmpestri $0x40,(%ebx),%xmm1
+ 960:	f6 db                	neg    %bl
+ 962:	f3 0f 38 dd 1b       	aesdec128kl (%ebx),%xmm3
+ 967:	f3 0f 58 d5          	addss  %xmm5,%xmm2
+ 96b:	f3 0f 53 e4          	rcpss  %xmm4,%xmm4
+ 96f:	66 9c                	pushfw
+ 971:	df 33                	fbstp  (%ebx)
+ 973:	0f ae 0b             	fxrstor (%ebx)
+ 976:	66 0f 38 33 13       	pmovzxwd (%ebx),%xmm2
+ 97b:	f3 0f 5a 03          	cvtss2sd (%ebx),%xmm0
+ 97f:	da d5                	fcmovbe %st(5),%st
+ 981:	f3 0f 38 dc d3       	loadiwkey %xmm3,%xmm2
+ 986:	0f 59 c0             	mulps  %xmm0,%xmm0
+ 989:	0f 53 3b             	rcpps  (%ebx),%xmm7
+ 98c:	f3 0f 2d de          	cvtss2si %xmm6,%ebx
+ 990:	0f d5 03             	pmullw (%ebx),%mm0
+ 993:	d9 2b                	fldcw  (%ebx)
+ 995:	fa                   	cli
+ 996:	0f 18 03             	prefetchnta (%ebx)
+ 999:	0f aa                	rsm
+ 99b:	66 17                	popw   %ss
+ 99d:	f3 0f 38 f8 1b       	enqcmds (%ebx),%ebx
+ 9a2:	0f 6a dc             	punpckhdq %mm4,%mm3
+ 9a5:	66 0f 01 1b          	lidtw  (%ebx)
+ 9a9:	f3 0f ae f6          	umonitor %esi
+ 9ad:	0f b4 23             	lfs    (%ebx),%esp
+ 9b0:	f7 33                	divl   (%ebx)
+ 9b2:	da cd                	fcmove %st(5),%st
+ 9b4:	fd                   	std
+ 9b5:	66 0f 38 3f e5       	pmaxud %xmm5,%xmm4
+ 9ba:	83 0b 08             	orl    $0x8,(%ebx)
+ 9bd:	66 0f 38 dc ca       	aesenc %xmm2,%xmm1
+ 9c2:	0f 65 e1             	pcmpgtw %mm1,%mm4
+ 9c5:	0f d2 33             	psrld  (%ebx),%mm6
+ 9c8:	d9 e5                	fxam
+ 9ca:	83 33 b3             	xorl   $0xffffffb3,(%ebx)
+ 9cd:	d9 f0                	f2xm1
+ 9cf:	0f 05                	syscall
+ 9d1:	66 f7 23             	mulw   (%ebx)
+ 9d4:	c7 03 08 a0 37 86    	movl   $0x8637a008,(%ebx)
+ 9da:	0f 01 d5             	xend
+ 9dd:	66 0f 73 df a8       	psrldq $0xa8,%xmm7
+ 9e2:	f6 0b 9a             	testb  $0x9a,(%ebx)
+ 9e5:	0f 01 d0             	xgetbv
+ 9e8:	0f 41 3b             	cmovno (%ebx),%edi
+ 9eb:	0f ae 13             	ldmxcsr (%ebx)
+ 9ee:	0f 01 c6             	wrmsrns
+ 9f1:	d9 13                	fsts   (%ebx)
+ 9f3:	0f 01 fb             	mwaitx %eax,%ecx,%ebx
+ 9f6:	f3 0f 12 3b          	movsldup (%ebx),%xmm7
+ 9fa:	66 0f 3a 60 f0 aa    	pcmpestrm $0xaa,%xmm0,%xmm6
+ a00:	0f 96 cf             	setbe  %bh
+ a03:	d9 c2                	fld    %st(2)
+ a05:	dd 0b                	fisttpll (%ebx)
+ a07:	db 1b                	fistpl (%ebx)
+ a09:	0f fb 0b             	psubq  (%ebx),%mm1
+ a0c:	d0 0b                	rorb   $1,(%ebx)
+ a0e:	0f ea 3b             	pminsw (%ebx),%mm7
+ a11:	0f 01 c8             	monitor %eax,%ecx,%edx
+ a14:	0f 4b 0b             	cmovnp (%ebx),%ecx
+ a17:	66 0f 38 17 0b       	ptest  (%ebx),%xmm1
+ a1c:	66 0f 01 03          	sgdtw  (%ebx)
+ a20:	0f e9 3b             	psubsw (%ebx),%mm7
+ a23:	66 d3 3b             	sarw   %cl,(%ebx)
+ a26:	0f d7 cd             	pmovmskb %mm5,%ecx
+ a29:	66 0f 38 31 da       	pmovzxbd %xmm2,%xmm3
+ a2e:	66 0f 38 dd c4       	aesenclast %xmm4,%xmm0
+ a33:	66 0f 38 21 c9       	pmovsxbd %xmm1,%xmm1
+ a38:	0f c2 c1 97          	cmpps  $0x97,%xmm1,%xmm0
+ a3c:	61                   	popa
+ a3d:	0f 0f cb 90          	pfcmpge %mm3,%mm1
+ a41:	f8                   	clc
+ a42:	66 0f 38 15 33       	blendvpd %xmm0,(%ebx),%xmm6
+ a47:	66 0f 38 f6 2b       	adcx   (%ebx),%ebp
+ a4c:	d2 cb                	ror    %cl,%bl
+ a4e:	f3 0f bd d7          	lzcnt  %edi,%edx
+ a52:	f2 0f c2 e8 b4       	cmpsd  $0xb4,%xmm0,%xmm5
+ a57:	f3 0f ae d4          	wrfsbase %esp
+ a5b:	f3 0f 01 e8          	setssbsy
+ a5f:	99                   	cltd
+ a60:	db 3b                	fstpt  (%ebx)
+ a62:	66 0f 1a 03          	bndmov (%ebx),%bnd0
+ a66:	dd c7                	ffree  %st(7)
+ a68:	d9 ec                	fldlg2
+ a6a:	da dd                	fcmovu %st(5),%st
+ a6c:	66 0f 38 f8 2b       	movdir64b (%ebx),%ebp
+ a71:	0f 0f cb 9a          	pfsub  %mm3,%mm1
+ a75:	da c1                	fcmovb %st(1),%st
+ a77:	0f 64 13             	pcmpgtb (%ebx),%mm2
+ a7a:	66 0f ba 33 03       	btrw   $0x3,(%ebx)
