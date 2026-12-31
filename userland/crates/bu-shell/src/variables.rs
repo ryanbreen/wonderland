@@ -585,7 +585,7 @@ impl Shell {
             Own::CallLines => list(self.call_lines()),
             Own::Commands => {
                 let mut map = Map::default();
-                for (name, (path, _)) in &self.hashed {
+                for (name, (path, ..)) in &self.hashed {
                     map.insert(name.clone(), path.clone());
                 }
                 Value::Map(map)
@@ -665,7 +665,7 @@ impl Shell {
     fn put_meaning(&mut self, own: Own, name: Bytes, value: Bytes) {
         if own == Own::Commands {
             if !value.contains(&b'/') || !self.refuses(&value) {
-                self.hashed.insert(name, (value, 0));
+                self.hashed.insert(name, (value, 0, true));
             }
         } else if builtins::is_alias_name(&name) {
             self.aliases.insert(name, value);

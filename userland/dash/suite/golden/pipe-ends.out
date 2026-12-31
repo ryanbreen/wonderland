@@ -2,3 +2,16 @@
 codex1
 done
 =0
+#2
+done
+=0
+#3
+done
+=0
+#4
+a
+b
+c.txt
+e
+../script: 1: cannot open nosuch: No such file
+=0

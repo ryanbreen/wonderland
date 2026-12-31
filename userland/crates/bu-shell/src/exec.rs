@@ -1096,8 +1096,11 @@ impl Shell {
             self.jobs.apart.push(pid);
         }
         // This fails if the text does not fit in memory, too.
-        let result = self.read_capture(reader.into(), pid, &mut text);
-        let status = self.wait_child(pid, whole)?;
+        let (result, status) = self.outlast(|shell| {
+            let result = shell.read_capture(reader.into(), pid, &mut text);
+            (result, shell.wait_child(pid, whole))
+        });
+        let status = status?;
         if self.interactive {
             // The prompt tells of a job that ended while its substitution ran.
             self.poll_jobs();
@@ -1109,6 +1112,7 @@ impl Shell {
             self.run_traps()?;
             self.substituted = Some(status);
         }
+        self.heed_interrupt()?;
         if let Err(error) = result {
             self.error_about(b"command substitution", &file_error(&error));
             return Err(self.abort());
@@ -1135,7 +1139,9 @@ impl Shell {
             return Ok(());
         }
         // `wait_child` ends what this begins.
-        self.traps.relay(true);
+        if self.traps.apart {
+            self.traps.relay(true);
+        }
         const PAUSE: Duration = Duration::from_millis(10);
         let mut part = vec![0; 1 << 16];
         while !self.traps.relayed() {
@@ -1251,16 +1257,18 @@ impl Shell {
         let keeps = std::mem::take(&mut self.own.keeps);
         let scope = self.saved.len();
         self.line = self.line_of(if self.dash { command.line } else { command.end });
-        let opened = self.redirect(&command.redirects);
+        // In dash the action for EXIT comes after their end, except with `&`.
+        let stay = replaces || starts && (!self.dash || keeps);
+        let opened = if stay {
+            self.redirect_for_good(&command.redirects)
+        } else {
+            self.redirect(&command.redirects)
+        };
         if let Ok(true) = opened {
             self.line = self.line_of(command.line);
         }
         let result = match opened {
-            // In dash the action for EXIT comes after their end, except with `&`.
-            Ok(true) if replaces || starts && (!self.dash || keeps) => {
-                self.keep(scope);
-                self.compound(command, true, starts)
-            }
+            Ok(true) if stay => self.compound(command, true, starts),
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
                 let outer = self.trace_scope.replace(scope);
                 let result = self.compound(command, false, false);
@@ -2465,10 +2473,16 @@ impl Shell {
         let calls = matches!(run, Run::Function(_));
         let programs = usize::from(outside && !calls && builtins::command_starts(words, self));
         self.subshells -= programs;
+        // The other shells still write a trace, for which they need what was there before.
+        let stay = settles && self.bash;
+        let open = |shell: &mut Self| match stay {
+            true => shell.redirect_for_good(own),
+            false => shell.redirect(own),
+        };
         let opened = if hidden.is_empty() {
-            self.redirect(own)
+            open(self)
         } else {
-            self.without_given(command, |shell| shell.redirect(own))
+            self.without_given(command, open)
         };
         self.subshells += programs;
         self.outside = outside;
@@ -2493,6 +2507,7 @@ impl Shell {
             self.given.lasts = special && !self.lenient();
         }
         self.outside &= matches!(run, Run::File);
+        self.heed_interrupt()?;
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
             Run::Builtin(builtin) => {
@@ -2830,7 +2845,7 @@ impl Shell {
                 }
             }
         }
-        if stays && self.dash && !matches!(found, Found::Path(_)) {
+        if stays && self.dash && redirects.is_empty() && !matches!(found, Found::Path(_)) {
             // There is nothing to start a process for.
             return self.execute(words, found);
         }
@@ -2859,16 +2874,8 @@ impl Shell {
                 let given = shell.take_given(command);
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
-                let (ends, scope) = (shell.ends.len(), shell.saved.len());
-                let mut opened = Ok(true);
-                for redirect in redirects {
-                    opened = shell.redirect(std::slice::from_ref(redirect));
-                    // The next one could open a copy of what this one replaced.
-                    shell.keep(scope);
-                    if !matches!(opened, Ok(true)) {
-                        break;
-                    }
-                }
+                let ends = shell.ends.len();
+                let opened = shell.redirect_for_good(redirects);
                 // The redirections have opened the names of theirs.
                 shell.ends.truncate(ends);
                 if !opened? {
@@ -2947,7 +2954,7 @@ impl Shell {
             return self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         }
         if let Some((path, remembered)) = self.known_path(name) {
-            if let Some((_, uses)) = self.hashed.get_mut(name).filter(|_| remembered) {
+            if let Some((_, uses, _)) = self.hashed.get_mut(name).filter(|_| remembered) {
                 *uses += 1;
             }
             return Found::Path(path);
@@ -2958,7 +2965,7 @@ impl Shell {
             // In psh, `cd` would change the meaning of a relative one.
             let empty = || self.value(b"PATH").is_none_or(|path| path.is_empty());
             if self.dash || self.bash && !empty() || path.starts_with(b"/") {
-                self.hashed.insert(name.to_vec(), (path.clone(), 1));
+                self.hashed.insert(name.to_vec(), (path.clone(), 1, false));
             }
         }
         found
@@ -2967,13 +2974,13 @@ impl Shell {
     /// Where a command is as far as the shell remembers that, if it still holds, and whether
     /// that is the remembered path. In dash, no path holds after a change of the working
     /// directory. In the other shells, a file there comes before a path that is remembered from
-    /// a later part of `PATH`.
+    /// a later part of `PATH`, but not before one that was given by hand.
     fn known_path(&self, name: &[u8]) -> Option<(Bytes, bool)> {
-        let (path, uses) = self.hashed.get(name)?;
+        let (path, uses, given) = self.hashed.get(name)?;
         if !is_executable(path) || self.dash && *uses == crate::dash::STALE {
             return None;
         }
-        if !self.dash {
+        if !self.dash && !given {
             let folders = self.value(b"PATH").unwrap_or_default();
             if folders
                 .split(|&b| b == b':')
@@ -2991,7 +2998,7 @@ impl Shell {
 
     /// The path that is remembered for a command, as the built-ins show it.
     pub fn remembered(&self, name: &[u8]) -> Option<Bytes> {
-        let (path, _) = self.hashed.get(name)?;
+        let (path, ..) = self.hashed.get(name)?;
         let here = !path.starts_with(b"/") && !path.starts_with(b"./") && is_executable(path);
         Some([if here { &b"./"[..] } else { b"" }, path].concat())
     }
@@ -3092,7 +3099,10 @@ impl Shell {
         if self.traps.passes {
             self.traps.unmute();
         }
-        self.traps.leave(true);
+        if let Some(number) = self.traps.leave(true) {
+            self.traps.leave(false);
+            self.die(number);
+        }
         self.restore_stack();
         let error = sys::execute(&own_path, &arguments, environment);
         self.traps.leave(false);

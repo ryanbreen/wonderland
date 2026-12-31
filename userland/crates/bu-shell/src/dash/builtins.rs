@@ -8,7 +8,7 @@ use crate::{
     input::Input,
     parser::is_name,
     script::Script,
-    shell::{Flow, Shell, Unwind},
+    shell::{Flow, Hashed, Shell, Unwind},
     traps,
 };
 use bu_diag::{file_error, NOT_FOUND};
@@ -485,14 +485,14 @@ fn describe(shell: &mut Shell, name: &[u8], long: bool, standard: bool) -> Optio
     }
     let hashed = shell.hashed.get(name).filter(|_| !standard);
     let (path, tracked) = match hashed {
-        Some((path, _)) => (path.clone(), true),
+        Some((path, ..)) => (path.clone(), true),
         None => match shell.search_path(name, folders) {
             // A path is there also if it cannot run.
             Found::Path(path)
                 if !name.contains(&b'/') || Path::new(OsStr::from_bytes(&path)).exists() =>
             {
                 if !standard && !name.contains(&b'/') {
-                    shell.hashed.insert(name.to_vec(), (path.clone(), 0));
+                    shell.hashed.insert(name.to_vec(), (path.clone(), 0, false));
                 }
                 (path, false)
             }
@@ -558,7 +558,7 @@ fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     if names.is_empty() {
         let all = shell.hashed.values();
-        let line = |(path, uses): &(Bytes, usize)| {
+        let line = |(path, uses, _): &Hashed| {
             let mark: &[u8] = if *uses == STALE { b"*" } else { b"" };
             [&path[..], mark, b"\n"].concat()
         };
@@ -621,7 +621,7 @@ fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return fail(shell, &[b"can't cd to ", &target[..]].concat());
     };
     shell.place = Some(new.clone());
-    for (_, uses) in shell.hashed.values_mut() {
+    for (_, uses, _) in shell.hashed.values_mut() {
         *uses = STALE;
     }
     let old = shell.value(b"PWD").unwrap_or_default();

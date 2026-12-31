@@ -88,7 +88,8 @@ pub struct Traps {
     /// Whether this shell runs a substitution of one with job control. It is in no job, and
     /// neither it nor its programs stop for the keys that stop one.
     pub apart: bool,
-    /// Whether such a shell passes Ctrl-C on to its children, which can have stopped.
+    /// Whether the shell waits, and catches Ctrl-C only for that long. One that is `apart` passes
+    /// it on to its children, which can have stopped, and a script of dash ends after its command.
     relays: bool,
     /// A script cannot trap what it started with ignored.
     pub locked: bool,
@@ -105,7 +106,8 @@ pub struct Traps {
     begun: u32,
     /// How often SIGTSTP had been caught when nobody waited for a job to have it.
     stops: u32,
-    /// Whether another program is about to take the place of the shell.
+    /// Whether another program is about to take the place of the shell, whose signals are then
+    /// that program's.
     leaving: bool,
     /// The signals with a handler, in two forms.
     numbers: Vec<i32>,
@@ -115,7 +117,7 @@ pub struct Traps {
     /// Whether a signal that ends the shell waits, as with an action for EXIT.
     held: bool,
     /// Whether a signal that ends the shell does so at once, as in dash, where the action for
-    /// EXIT does not run then. Only the interrupt key waits for the command that runs.
+    /// EXIT does not run then.
     plain: bool,
     /// Whether there is an action for a condition that only bash has.
     pub pseudo: bool,
@@ -370,7 +372,7 @@ impl Traps {
             _ if self.states[number as usize].muted || self.starts_ignored(number) => {
                 Action::Ignore
             }
-            _ if FATAL.contains(&number) && (self.held || self.waits_for_exit(number)) => {
+            _ if FATAL.contains(&number) && !self.leaving && (self.held || self.exit_acts()) => {
                 Action::Catch
             }
             SIGINT if self.relays => Action::Catch,
@@ -378,13 +380,9 @@ impl Traps {
         }
     }
 
-    /// Whether a signal does not end the process at once: with an action for EXIT, and the
-    /// interrupt key in dash, which waits for the command that runs.
-    fn waits_for_exit(&self, number: i32) -> bool {
-        if self.plain {
-            return number == SIGINT;
-        }
-        self.actions.contains_key(&EXIT)
+    /// Whether a signal that ends the shell has it run the action for EXIT first.
+    fn exit_acts(&self) -> bool {
+        !self.plain && self.actions.contains_key(&EXIT)
     }
 
     /// Give a signal the action it should have now.
@@ -438,8 +436,6 @@ impl Traps {
         let old = std::mem::replace(&mut self.session, session);
         if old != session {
             self.apply_to([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU]);
-        } else if self.plain {
-            self.apply(SIGINT);
         }
         old
     }
@@ -459,20 +455,44 @@ impl Traps {
         came.into_iter().find(ends)
     }
 
-    /// Let Ctrl-C come to a shell that is `apart` while it waits for a child, or no longer.
-    pub fn relay(&mut self, on: bool) {
-        if self.apart {
-            self.relays = on;
-            self.apply(SIGINT);
-        }
+    /// Whether this is a script of dash. Ctrl-C ends it at once, except while it waits for a
+    /// command, which can go on after the key.
+    pub fn outlasts(&self) -> bool {
+        self.plain && !self.apart && !self.session.interactive
     }
 
-    /// Whether it came and ends the shell, as it would have done without `relay`.
+    /// Catch Ctrl-C while the shell waits for a child, or no longer. True means that it came and
+    /// ends the shell, as it would have done without this. The answer is from after the change, so
+    /// that none is forgotten.
+    pub fn relay(&mut self, on: bool) -> bool {
+        self.relays = on;
+        self.apply(SIGINT);
+        !on && self.is_cut_short()
+    }
+
+    /// Whether Ctrl-C came to a shell that is `apart` in the meantime, and ends it.
     pub fn relayed(&self) -> bool {
-        let own = [SIGINT, EXIT]
-            .iter()
-            .any(|number| self.actions.contains_key(number));
-        self.relays && !own && self.interrupting() == Some(SIGINT)
+        self.apart && self.relays && self.is_cut_short()
+    }
+
+    /// Whether Ctrl-C came that nothing has acted on, and only `relay` caught it.
+    fn is_cut_short(&self) -> bool {
+        !self.actions.contains_key(&SIGINT) && !self.exit_acts() && self.has_come(SIGINT)
+    }
+
+    /// Whether this one was caught, and nothing has acted on it.
+    fn has_come(&self, number: i32) -> bool {
+        caught(number) != self.states[number as usize].seen
+    }
+
+    /// Whether a script has to end now, because Ctrl-C came and has no action. No command may
+    /// start then, which could have a part of its text only.
+    #[inline]
+    pub fn cuts_script(&self) -> bool {
+        self.handles_any()
+            && !self.session.interactive
+            && !self.actions.contains_key(&SIGINT)
+            && self.pending().any(|number| number == SIGINT)
     }
 
     /// Let the end of a child interrupt a wait from now on.
@@ -503,10 +523,10 @@ impl Traps {
         self.children && caught(SIGCHLD) != self.ends
     }
 
-    /// How many signals came to a handler, to compare with a later number.
+    /// How many signals came to a handler, to compare with a later number. It only grows, also
+    /// when one of them has no handler any more.
     pub fn arrivals(&self) -> u32 {
-        let numbers = self.numbers.iter().map(|&number| caught(number));
-        numbers.fold(0, u32::wrapping_add)
+        SIGNALS.map(caught).fold(0, u32::wrapping_add)
     }
 
     /// Wait for a key. A signal ends the wait, also one that came since `seen` of `arrivals`
@@ -593,12 +613,19 @@ impl Traps {
     }
 
     /// Pass an ignored SIGCHLD on to the program that takes the shell's
-    /// place, or take it back after that failed.
-    pub fn leave(&mut self, leaving: bool) {
+    /// place, and the signals that end it, or take them back after that failed.
+    /// The result is one that came before and ends the shell.
+    pub fn leave(&mut self, leaving: bool) -> Option<i32> {
+        self.leaving = leaving;
+        let mut ends = self.numbers.clone();
+        ends.retain(|number| FATAL.contains(number) && !self.actions.contains_key(number));
         if self.actions.contains_key(&SIGCHLD) {
-            self.leaving = leaving;
             self.apply(SIGCHLD);
         }
+        if self.actions.contains_key(&EXIT) {
+            self.apply_to(FATAL);
+        }
+        ends.into_iter().find(|&number| leaving && self.has_come(number))
     }
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach
@@ -621,6 +648,8 @@ impl Traps {
         }
         self.children = false;
         self.window = false;
+        self.relays = false;
+        self.held = false;
         self.keys = None;
         self.exiting = false;
         self.busy.retain(|&number| number != SIGCHLD);
@@ -635,6 +664,16 @@ impl Traps {
                 .filter(|&n| self.states[n as usize].now.is_some())
                 .collect::<Vec<_>>(),
         );
+    }
+
+    /// Begin with nothing pending, as a process does that has just started: what came before was
+    /// for its parent.
+    pub fn forget_all(&mut self) {
+        for number in SIGNALS {
+            self.states[number as usize].seen = caught(number);
+        }
+        self.begun = self.arrivals();
+        (self.ends, self.stops) = (caught(SIGCHLD), caught(SIGTSTP));
     }
 
     /// Begin a subshell that this process runs in its own place. It has no
@@ -875,6 +914,16 @@ impl Shell {
             }
         }
         Ok(())
+    }
+
+    /// End the script if the interrupt key came, before anything else starts.
+    #[inline]
+    pub fn heed_interrupt(&mut self) -> Flow {
+        // One that waited with the signal of the action that runs comes after that action.
+        if !self.traps.cuts_script() || self.trapped.is_some() && self.traps.is_calm() {
+            return Ok(());
+        }
+        self.run_traps()
     }
 
     /// Whether a built-in that a signal interrupted reads on. In bash it does

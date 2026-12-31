@@ -13,3 +13,26 @@ dash -c 'x=$(kill -INT $$; echo in >&2); echo no'; echo $?
 dash -c 'trap "" INT; (sleep .1; kill -INT $$) & sleep .3; echo yes'; echo $?
 %%
 dash -c 'trap "echo bye" EXIT; (sleep .1; kill -INT $$) & sleep .3; echo no'; echo $?
+%%
+dash -c 'echo "got $(kill -INT $$)"; echo no'; echo $?
+%%
+dash -c 'exec echo "got $(kill -INT $$)"; echo no'; echo $?
+%%
+dash -c 'trap "echo bye" EXIT; exec echo "got $(kill -INT $$)"; echo no'; echo $?
+%%
+dash -c 'f() { echo "in $1"; }; f "got $(kill -INT $$)"; echo no'; echo $?
+%%
+dash -c 'echo a >"f$(kill -INT $$)"; echo no'; echo $?; ls
+%%
+dash -c 'x=$(kill -INT $$)$(echo second >&2); echo no'; echo $?
+%%
+dash -c 'trap "echo caught" INT; echo "got $(kill -INT $$)"; echo yes'; echo $?
+%%
+dash -c '(sleep .2; kill -INT $$) & sleep .5 | { cat; echo last; }; echo no'; echo $?
+%%
+trap 'echo caught' INT
+v=$(kill -INT "$$"; echo A)$(echo B; :)
+echo "$? <$v>"
+%%
+: | env echo "ran$(dash -c 'kill -INT "$PPID"')"
+echo "$?"

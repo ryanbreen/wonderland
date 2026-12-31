@@ -2,3 +2,13 @@ echo codex1
 mkfifo ack
 ( read -r reply <ack ) >/dev/null | { cat; echo ready >ack; }
 echo done
+%%
+mkfifo ack
+( read -r reply ) >/dev/null <ack | { cat; echo ready >ack; }
+echo done
+%%
+mkfifo ack
+{ ( read -r reply ) >/dev/null <ack; } | { cat; echo ready >ack; }
+echo done
+%%
+( echo a ) 2>e <nosuch | cat; ls; cat e

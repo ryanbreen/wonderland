@@ -25,7 +25,7 @@ use std::{
     path::Path,
 };
 
-/// A pipe holds this much without a reader.
+/// Most pipes hold this much without a reader.
 const PIPE_ROOM: usize = 4096;
 
 /// Process substitutions use the numbers from this one down. A script with
@@ -39,6 +39,20 @@ impl Shell {
     pub fn redirect(&mut self, redirects: &[Redirect]) -> Flow<bool> {
         for redirect in redirects {
             if !self.redirect_one(redirect)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The same in a process that is there for this command only, which holds nothing of what it
+    /// had before. The next one could wait for the end of that, or open a copy of it.
+    pub fn redirect_for_good(&mut self, redirects: &[Redirect]) -> Flow<bool> {
+        let scope = self.saved.len();
+        for redirect in redirects {
+            let opened = self.redirect_one(redirect);
+            self.keep(scope);
+            if !opened? {
                 return Ok(false);
             }
         }
@@ -382,7 +396,7 @@ impl Shell {
             // because the process ends here.
             let _ = sys::replace(reader.as_raw_fd(), 0);
             (1..3).for_each(sys::close);
-            let _ = bu_sys::accounts::session::close_from(3);
+            close_rest();
             let answer = loop {
                 match sys::read(0, &mut [0]) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -413,12 +427,8 @@ impl Shell {
             }
         }
         let (reader, mut writer) = io::pipe()?;
-        if text.len() <= PIPE_ROOM {
-            writer.write_all(text)?;
-            return Ok(File::from(OwnedFd::from(reader)));
-        }
-        // Most pipes have room for more than that. A process of its own writes the rest. It ends
-        // with the last reader, and nobody has to wait for it.
+        // Nobody reads yet, and a pipe can have less room than most. A process of its own writes
+        // what does not fit. It ends with the last reader, and nobody has to wait for it.
         bu_sys::nonblocking(writer.as_fd())?;
         let mut rest = &text[..];
         while !rest.is_empty() {
@@ -433,11 +443,14 @@ impl Shell {
             return Ok(File::from(OwnedFd::from(reader)));
         }
         let started = self.start_apart(false, |_| {
-            // It holds nothing that a reader could wait for. No handle of a number closes it
-            // later, because the process ends here.
-            let _ = sys::replace(writer.as_raw_fd(), 1);
+            // It holds nothing that a reader could wait for, and no reader of its own. No handle
+            // of a number closes it later, because the process ends here.
+            sys::close(reader.as_raw_fd());
+            if sys::replace(writer.as_raw_fd(), 1).is_err() {
+                sys::leave(1);
+            }
             [0, 2].into_iter().for_each(sys::close);
-            let _ = bu_sys::accounts::session::close_from(3);
+            close_rest();
             sys::wait_again(1);
             // This fails if the reader ends early.
             let _ = crate::shell::write_all(1, rest);
@@ -730,6 +743,16 @@ fn descriptor(text: &[u8]) -> Option<i32> {
 pub fn copy(fd: i32) -> io::Result<i32> {
     // A low `ulimit -n` can leave only the script's own numbers.
     sys::duplicate(fd, sys::FIRST_COPY).or_else(|_| sys::duplicate(fd, 3))
+}
+
+/// Close every descriptor from 3 up. Where the system can neither do that nor list them, as
+/// without `/proc`, it is each number that one can have, or the first million of them.
+fn close_rest() {
+    if bu_sys::accounts::session::close_from(3).is_err() {
+        let most = sys::limit(sys::Limit::Files).ok().and_then(|[soft, _]| soft);
+        let most = most.map_or(1 << 20, |most| most.min(1 << 20)) as i32;
+        (3..most).for_each(sys::close);
+    }
 }
 
 /// A file that has the text, and no name.

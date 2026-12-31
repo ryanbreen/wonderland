@@ -81,6 +81,10 @@ impl Substitution {
     }
 }
 
+/// The path that the shell remembers for a command, how often it was used, and whether it was
+/// given by hand.
+pub type Hashed = (Bytes, usize, bool);
+
 /// What the locale says of one category, and the values of the variables that
 /// name the locale, with whether each is `inherited`. It is empty before the
 /// first use.
@@ -443,8 +447,8 @@ pub struct Shell {
     pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
-    /// Remembered command paths and their use counts.
-    pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
+    /// Remembered command paths.
+    pub hashed: BTreeMap<Bytes, Hashed>,
     numbers: RefCell<Localized<Numbers>>,
     times: RefCell<Localized<Times>>,
     collation: RefCell<Localized<Collation>>,
@@ -1381,6 +1385,7 @@ impl Shell {
         self.trace_scope = None;
         let kept = self.kept_traps(false);
         self.traps.enter_child(muted, self.bash, &kept);
+        self.traps.forget_all();
         self.interactive = false;
         self.control = false;
         self.terminal = Terminal::default();

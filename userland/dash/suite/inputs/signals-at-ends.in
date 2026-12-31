@@ -148,3 +148,7 @@ f() { trap 'echo hup $?; return' HUP; (kill -HUP $$; exit 5); }; f; echo $?
 f() { trap 'echo hup $?; return 3' HUP; (kill -HUP $$; exit 5); }; f; echo $?
 %%
 f() { trap 'echo hup $?' HUP; return $(kill -HUP $$; echo 5); }; f; echo $?
+%%
+trap 'echo stopped; exit 9' TERM
+trap 'trap - HUP; kill -TERM "$$"; echo continued; exit 0' HUP
+kill -HUP "$$"

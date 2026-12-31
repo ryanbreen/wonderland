@@ -17,3 +17,7 @@ PATH=$PWD/a:$PWD/b:$PATH; prog; x=$(prog); echo $x; rm a/prog; x=$(prog); echo $
 type cat | cat >t; hash >h; wc -l <h
 %%
 nosuch; echo $?; nosuch | cat; (nosuch); echo $?
+%%
+dash -i -c 'nosuch 2>e || echo missing; cat e; nosuch >f; echo $?; ls' 2>/dev/null
+%%
+dash -i -c 'nosuch 2>e <missing; echo $?; ls' 2>/dev/null

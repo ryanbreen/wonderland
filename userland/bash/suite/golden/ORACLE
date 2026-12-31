@@ -170,6 +170,8 @@ slices-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 errexit-errors	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 bash	bash 5.2.37-2+b10
 signals-while-waiting	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 hash-current-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+interrupt-in-text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+pipe-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 subscript-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < subscript-commands.in; the reference runs the commands in the text, and prints `ran' for each	bash 5.2.37-2+b10
 paste-keys	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash --norc -i on a terminal; the reference runs the rest of a paste after Ctrl-C in it, and takes a paste in vi command mode as commands	bash 5.2.37-2+b10
 disown-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < disown-status.in; the reference gives 0 for a process that ended after `disown'	bash 5.2.37-2+b10

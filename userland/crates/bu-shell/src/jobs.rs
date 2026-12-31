@@ -176,6 +176,8 @@ impl Shell {
     /// nobody to wait for when a dead disk holds that one, which not even SIGKILL ends then.
     /// With `heeds`, a signal that waits is a reason not to start it.
     pub fn start_apart(&mut self, heeds: bool, run: impl FnOnce(&mut Self)) -> Option<i32> {
+        // A shell that ignores the end of its children has no status of them.
+        self.traps.watch_children();
         let mut waits = self.traps.handled();
         for signal in [
             Signal::HUP,
@@ -196,7 +198,8 @@ impl Shell {
         let waited = self.traps.child_waits();
         let result = sys::fork();
         if let Ok(Fork::Child) = result {
-            if bu_sys::process::setsid().is_ok() && matches!(sys::fork(), Ok(Fork::Child)) {
+            let second = bu_sys::process::setsid().and_then(|_| sys::fork());
+            if let Ok(Fork::Child) = second {
                 self.jobs.own.clear();
                 self.jobs.apart.clear();
                 self.jobs.early.clear();
@@ -207,16 +210,19 @@ impl Shell {
                 let _ = old.restore();
                 run(self);
             }
-            std::process::exit(0);
+            // The status tells the shell whether the second one has started.
+            std::process::exit(second.is_err().into());
         }
+        let started = |pid: &i32| loop {
+            match sys::wait(*pid, true, false) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                ended => break matches!(ended, Ok(Some((_, status))) if status.success()),
+            }
+        };
         let pid = match result {
-            Ok(Fork::Parent(pid)) => Some(pid),
+            Ok(Fork::Parent(pid)) => Some(pid).filter(started),
             _ => None,
         };
-        if let Some(pid) = pid {
-            let interrupted = |error: io::Error| error.kind() == io::ErrorKind::Interrupted;
-            while sys::wait(pid, true, false).is_err_and(interrupted) {}
-        }
         let _ = old.restore();
         // Its SIGCHLD has come now, and can stand for that of a job too. Then there is news of one.
         let seen = caught(signal::SIGCHLD);
@@ -307,12 +313,28 @@ impl Shell {
     ) -> Option<(i32, State)> {
         // The wait also hears that a stopped job goes on.
         self.jobs.list.iter_mut().for_each(|job| job.again = None);
-        self.traps.relay(true);
+        let apart = self.traps.apart;
+        if apart {
+            self.traps.relay(true);
+        }
         let result = self.await_any(pids, changes, wakes);
-        if self.traps.relayed() {
+        if apart && self.traps.relay(false) {
             self.die(SIGINT);
         }
-        self.traps.relay(false);
+        result
+    }
+
+    /// Wait for a command in `run`. If Ctrl-C comes to a script of dash meanwhile, the script ends
+    /// when the command has ended.
+    pub fn outlast<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        if !self.traps.outlasts() {
+            return run(self);
+        }
+        self.traps.relay(true);
+        let result = run(self);
+        if self.traps.relay(false) {
+            self.die(SIGINT);
+        }
         result
     }
 
@@ -585,7 +607,11 @@ impl Shell {
 
     /// Wait for the job that has the shell's place, and set the status. The
     /// result has the status of each process.
-    pub fn finish_foreground(&mut self, mut job: Job) -> Flow<Vec<i32>> {
+    pub fn finish_foreground(&mut self, job: Job) -> Flow<Vec<i32>> {
+        self.outlast(|shell| shell.finish_job(job))
+    }
+
+    fn finish_job(&mut self, mut job: Job) -> Flow<Vec<i32>> {
         if self.dash && job.number == 0 {
             job.number = crate::dash::jobs::take_number(self);
         }

@@ -2,3 +2,7 @@ mkdir next; echo 'echo local' >next/cat; chmod +x next/cat
 old=$PATH; PATH=:$PATH; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null; cd ..
 PATH=.:$old; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null; cd ..
 PATH=$old; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null
+cd ..; echo 'echo given' >given; chmod +x given; given=$PWD/given
+PATH=$old:; hash -p "$given" cat; cd next; value=$(cat); echo "<$value>"; cat; cd ..
+PATH=:$old; hash -p "$given" cat; cd next; value=$(cat); echo "<$value>"; cat; cd ..
+BASH_CMDS[cat]=$given; cd next; value=$(cat); echo "<$value>"; cat

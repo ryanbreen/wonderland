@@ -1436,7 +1436,7 @@ fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.hashed.clear();
     } else if names.is_empty() && !shell.hashed.is_empty() {
         let mut text = b"hits\tcommand\n".to_vec();
-        for (path, uses) in shell.hashed.values() {
+        for (path, uses, _) in shell.hashed.values() {
             text.extend(format!("{uses:4}\t").as_bytes());
             text.extend(path);
             text.push(b'\n');
@@ -1452,7 +1452,7 @@ fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         if !matches!(shell.look_up(name), Found::Path(_)) {
             shell.error_about(&[b"hash: ", &name[..]].concat(), "not found");
             status = 1;
-        } else if let Some((_, uses)) = shell.hashed.get_mut(name) {
+        } else if let Some((_, uses, _)) = shell.hashed.get_mut(name) {
             *uses = 0;
         }
     }
