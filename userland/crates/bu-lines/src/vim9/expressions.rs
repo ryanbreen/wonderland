@@ -1421,8 +1421,11 @@ impl Compiler<'_> {
     /// Make a value fit where a type is wanted. The number is that of an argument, or 0. A list
     /// that comes there knows what its items are from then on.
     pub(super) fn wanted(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
-        let code = self.fitting(value, want, argument)?;
-        Ok(marked(code, want))
+        let code = self.fitting(value, want, argument);
+        match want {
+            Type::List(_) | Type::Dict(_) => code.map(|code| marked(code, want)),
+            _ => code,
+        }
     }
     /// The same for what a function gives back, which can be anything where it goes.
     pub(super) fn fitting(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {

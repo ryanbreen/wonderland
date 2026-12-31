@@ -102,12 +102,13 @@ impl Default for Floor {
 }
 impl Floor {
     /// Whether the calls of functions took all their room.
+    #[inline(always)]
     fn is_far(&self) -> bool {
         // One that another thread made has its own room, and says nothing.
         (ROOM..ROOM * 4).contains(&self.0.abs_diff(here()))
     }
 }
-#[inline(never)]
+#[inline(always)]
 fn here() -> usize {
     let one = 0_u8;
     std::ptr::from_ref(std::hint::black_box(&one)).addr()
@@ -345,6 +346,7 @@ impl Editor {
     }
     /// Fail if :lockvar keeps a variable of a script. A message has the name that the command
     /// has for it, or that of the lock.
+    #[inline]
     pub(crate) fn slot_is_free(
         &mut self,
         slot: &Slot,

@@ -191,11 +191,19 @@ impl Compiler<'_> {
         };
         self.go(count);
         // Measured: these are refused in the sandbox, and so nothing of them comes out of it.
-        let outside = matches!(
-            word,
-            "{" | "class" | "abstract" | "interface" | "enum" | "type" | "import" | "vim9script"
-        );
-        if outside && self.editor.is_boxed() {
+        let outside = |word| {
+            matches!(
+                word,
+                "{" | "class"
+                    | "abstract"
+                    | "interface"
+                    | "enum"
+                    | "type"
+                    | "import"
+                    | "vim9script"
+            )
+        };
+        if self.editor.is_boxed() && outside(word) {
             let text = shown(self.text_at(start));
             let error = self.fail::<()>(format!("E48: Not allowed in sandbox: {text}"));
             return error

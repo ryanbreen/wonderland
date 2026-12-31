@@ -1343,8 +1343,10 @@ impl Machine<'_> {
             function: true,
         });
         self.editor.nine.depth += 1;
-        let boxed = usize::from(closure.map_or(def.boxed, |closure| closure.boxed));
-        self.editor.sandboxes += boxed;
+        let boxed = closure.map_or(def.boxed, |closure| closure.boxed);
+        if boxed {
+            self.editor.sandboxes += 1;
+        }
         let outer = closure.map(|closure| closure.outer.clone());
         let around = Around {
             base: std::mem::replace(&mut self.own.base, base),
@@ -1379,7 +1381,9 @@ impl Machine<'_> {
         self.own.outer = around.outer;
         (self.own.loose, self.own.deferred_base) = (around.loose, around.deferred);
         self.editor.nine.depth -= 1;
-        self.editor.sandboxes -= boxed;
+        if boxed {
+            self.editor.sandboxes -= 1;
+        }
         self.editor.sources.pop();
         result
     }
