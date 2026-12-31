@@ -113,7 +113,8 @@ impl Drop for Fenced {
 }
 /// Run one request of SIOCETHTOOL. How much the kernel writes depends on the
 /// driver, so the record is copied to the end of a mapping with a fence behind
-/// it: a longer answer is an error, and overwrites nothing.
+/// it: a longer answer is an error, and overwrites nothing. The record is what
+/// the kernel left there, after an error too.
 pub fn port(name: &[u8; 16], record: &mut [u8]) -> Result<()> {
     let socket = open(AF_INET, SOCK_DGRAM, 0)?;
     let fenced = Fenced::new(record.len())?;
@@ -128,12 +129,10 @@ pub fn port(name: &[u8; 16], record: &mut [u8]) -> Result<()> {
     // SAFETY: the ifreq is a whole one, and its pointer is to the record. No
     // request of SIOCETHTOOL has a pointer in its record.
     let done = unsafe { c_ioctl(socket.as_raw_fd(), SIOCETHTOOL, ifreq.as_mut_ptr()) };
-    if done < 0 {
-        return Err(Error::last_os_error());
-    }
+    let result = if done < 0 { Err(Error::last_os_error()) } else { Ok(()) };
     // SAFETY: the same bytes, which the kernel has finished with.
     unsafe { std::ptr::copy_nonoverlapping(copy, record.as_mut_ptr(), record.len()) };
-    Ok(())
+    result
 }
 
 /// Whether the kernel has a protocol of netlink(7).

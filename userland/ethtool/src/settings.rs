@@ -309,13 +309,15 @@ pub fn link_state(reply: &Reply) -> Result<(String, Object)> {
             let mut why: Vec<Json> = vec![known.map_or_else(|| state.into(), |k| k.0.into())];
             if let Some(more) = a.u8(6) {
                 let name = (more as usize).checked_sub(1).and_then(|i| known?.1.get(i));
-                why.push(name.map_or_else(|| state.into(), |n| (*n).into()))
+                why.push(name.map_or_else(|| more.into(), |n| (*n).into()))
             }
+            let numbers = [state, a.u8(6).unwrap_or(0)];
             let shown: Vec<_> = why
                 .iter()
-                .map(|w| match w {
+                .zip(numbers)
+                .map(|(w, number)| match w {
                     Json::Str(s) => lossy(s),
-                    _ => state.to_string(),
+                    _ => number.to_string(),
                 })
                 .collect();
             text.push_str(&format!(" ({})", shown.join(", ")));

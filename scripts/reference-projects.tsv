@@ -186,7 +186,7 @@ own	dialog	help version print-version create-rc says-nothing says-option says-tr
 own	dnsdomainname	refuse
 own	dumpkeys	long compose
 own	eqn	marks delimiters-given over-lines one-line old-names mistake not-ended missing option help version
-own	ethtool	eee-json qsfp-fast cmis-laser registers-e1000e registers-igb older older-pause older-rings older-coalesce older-channels older-eee older-fec older-stamping older-set-features
+own	ethtool	eee-json qsfp-fast cmis-laser registers-e1000e registers-igb older older-pause older-rings older-coalesce older-channels older-eee older-fec older-stamping older-set-features link-sub-state link-sub-state-json older-count
 own	fbset	info show mode database timing unknown
 own	fd	help version says-option says-pattern says-slash says-size says-folder says-time says-command says-hidden says-hidden-glob says-apart refuses-hyperlink refuses-gen-completions
 own	fgconsole	active next
@@ -213,7 +213,7 @@ own	man	page-ps page-html page-commands device-unknown preprocessor-unknown
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
 own	neqn	marks mistake option help version
-own	nft	help version version-build option-wrong optimize monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name own-longer own-knows own-interface own-lost own-narrow change-reset-counters change-reset-rules change-reset-after-list change-reset-beside change-reset-monitor change-reset-range
+own	nft	help version version-build option-wrong monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name own-longer own-knows own-interface own-lost own-narrow change-reset-counters change-reset-rules change-reset-after-list change-reset-beside change-reset-monitor change-reset-range
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
 own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-command bad-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early

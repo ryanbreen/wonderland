@@ -4,7 +4,7 @@
 
 Show how a network port runs, or set it.
 
-Compared with **ethtool 6.14.2**, the version in Debian 13, in 136 of its [150 test cases](../../userland/ethtool/suite).
+Compared with **ethtool 6.14.2**, the version in Debian 13, in 142 of its [159 test cases](../../userland/ethtool/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -273,7 +273,7 @@ An option also has the older names `--show-offload` and `--offload` (`-k` and `-
 
 ethtool needs the kernel of Linux or Breenix. On macOS and FreeBSD, whose ports [ifconfig(8)](ifconfig.md) sets, it says that it is not supported.
 
-On Breenix, a driver answers for what it knows of its device: the link, its settings, the driver's name, the features, the lengths of the rings, the counters, and the permanent address. The settings of a link can be changed where the card has a PHY. The kernel refuses the rest. An older Breenix knows none of this.
+On Breenix, a driver answers for what it knows of its device: the link, its settings, the driver's name, the features, the lengths of the rings, the counters, and the permanent address. The settings of a link can be changed where the card has a PHY. When a link was up and does not return within 10 seconds of `-s` or `-r`, the kernel puts the settings before that back. The kernel refuses the rest. An older Breenix knows none of this.
 
 ## Related
 

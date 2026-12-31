@@ -319,10 +319,13 @@ impl Link {
     const MASTER_STATE: usize = 18;
 
     fn read(tool: &mut Tool, dev: &[u8]) -> Result<std::result::Result<Self, Fail>> {
-        // The first call tells how many words a mask has, as a negative number.
+        // The first call tells how many words a mask has, as a negative number,
+        // and the count holds where the call has an error as well.
         let mut first = record(&[call::LINK_SETTINGS], 48);
-        if run(tool, dev, &mut first)?.is_ok() {
-            let words = (first[Self::WORDS] as i8).unsigned_abs() as usize;
+        let told = run(tool, dev, &mut first)?.is_ok();
+        let count = first[Self::WORDS] as i8;
+        if told || count < 0 {
+            let words = count.unsigned_abs() as usize;
             let mut data = record(&[call::LINK_SETTINGS], 48 + 12 * words);
             data[Self::WORDS] = words as u8;
             check!(run(tool, dev, &mut data));

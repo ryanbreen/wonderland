@@ -75,6 +75,9 @@ pub fn page(tool: &mut Tool, reply: &Reply) -> Result<Page> {
     };
     let (can, wanted, active, never) = (set(2)?, set(3)?, set(4)?, set(5)?);
     let names = tool.names(None, FEATURES)?;
+    if let Some(why) = tool.unnamed() {
+        tool.say(&why)
+    }
     let list: Vec<Feature> = names
         .iter()
         .enumerate()
@@ -146,12 +149,21 @@ pub fn change(tool: &mut Tool, words: Words) -> Result<()> {
             None => list.push((name, on)),
         }
     }
+    let unnamed = tool.unnamed();
+    if let Some(why) = &unnamed {
+        tool.say(why)
+    }
     let request = Change::Named(list.clone());
     let ask = Ask::new(cmd::FEATURES_SET).flags(COMPACT).with(|r| request.put(r, 3));
-    let replies = tool.get(ask, 92)?;
+    let status = if tool.has(cmd::FEATURES_SET)? { 92 } else { 1 };
+    let replies = tool.get(ask, status)?;
     let Some(reply) = replies.first() else {
         return Ok(());
     };
+    const MALFORMED: &[u8] = b"malformed diff info from kernel\n";
+    if let Some(why) = unnamed {
+        return Err(refuse([MALFORMED, &why].concat(), status));
+    }
     let a = reply.attrs()?;
     let mut set = |kind| -> Result<Bits> {
         a.get(kind)
@@ -160,6 +172,10 @@ pub fn change(tool: &mut Tool, words: Words) -> Result<()> {
             .map(Option::unwrap_or_default)
     };
     let (refused, changed) = (set(3)?, set(4)?);
+    if refused.size == 0 || changed.size == 0 {
+        tool.say(MALFORMED);
+        return Ok(());
+    }
     let asked = |name: &[u8]| list.iter().rev().find(|l| l.0 == name).map(|l| l.1);
     let expected = refused.list.is_empty() && changed.list.iter().all(|b| asked(&b.name) == Some(b.on));
     if !expected {
@@ -183,8 +199,9 @@ pub fn change(tool: &mut Tool, words: Words) -> Result<()> {
         }
         tool.out.write_all(&text)?
     }
-    let all = !list.is_empty() && list.iter().all(|l| refused.list.iter().any(|b| b.name == l.0));
-    if all && changed.list.is_empty() {
+    // Nothing that was asked was done, or no name was one of the kernel's.
+    let mut known = list.iter().filter(|l| names.contains(&l.0));
+    if known.all(|l| refused.list.iter().any(|b| b.name == l.0)) {
         return Err(refuse("Could not change any device features\n", 1));
     }
     Ok(())

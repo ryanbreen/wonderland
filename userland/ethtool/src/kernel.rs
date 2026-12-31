@@ -137,6 +137,8 @@ pub struct Tool<'a> {
     /// that has no such family, or with --disable-netlink.
     family: Option<Option<Family>>,
     sets: BTreeMap<u32, Names>,
+    /// What the kernel said when it refused a list of names.
+    unnamed: Option<Vec<u8>>,
     /// The objects of --json, once something was asked.
     pub list: Option<Vec<Json>>,
 }
@@ -192,6 +194,7 @@ impl<'a> Tool<'a> {
             all: false,
             family: None,
             sets: BTreeMap::new(),
+            unnamed: None,
             list: None,
         }
     }
@@ -386,6 +389,10 @@ impl<'a> Tool<'a> {
         }
         Ok(names)
     }
+    /// The lines for the last list of names that the kernel refused, once.
+    pub fn unnamed(&mut self) -> Option<Vec<u8>> {
+        self.unnamed.take()
+    }
     fn fetch(&mut self, dev: Option<&[u8]>, set: u32) -> Result<Vec<Vec<u8>>> {
         if !self.has(cmd::STRSET)? {
             return match (dev, sets::built_in(set)) {
@@ -406,7 +413,10 @@ impl<'a> Tool<'a> {
         });
         let list = match self.ask_of(dev.unwrap_or_default(), false, ask)? {
             Ok(list) => list,
-            Err(_) => return Ok(vec![]),
+            Err(e) => {
+                self.unnamed = Some(refused(&e.0));
+                return Ok(vec![]);
+            }
         };
         let mut names = vec![];
         for reply in &list {

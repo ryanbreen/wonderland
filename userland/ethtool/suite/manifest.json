@@ -2050,6 +2050,129 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "set-feature-in-part",
+      "argv": [
+        "-K",
+        "eth0",
+        "sg",
+        "off",
+        "gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-feature-in-part",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-no-feature",
+      "argv": [
+        "-K",
+        "eth0",
+        "ufo",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-no-feature",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-one-known",
+      "argv": [
+        "-K",
+        "eth0",
+        "ufo",
+        "on",
+        "gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-one-known",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-refused-another",
+      "argv": [
+        "-K",
+        "eth0",
+        "rx-gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-refused-another",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-unnamed",
+      "argv": [
+        "-K",
+        "eth0",
+        "tso",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "set-unnamed",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-unnamed-refused",
+      "argv": [
+        "-K",
+        "eth0",
+        "rx-gro",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "set-unnamed-refused",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-sub-state",
+      "argv": [
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "link-sub-state",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-sub-state-json",
+      "argv": [
+        "--json",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "link-sub-state",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "older-count",
+      "argv": [
+        "--disable-netlink",
+        "eth0"
+      ],
+      "source": "manual",
+      "fixture": "older-count",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

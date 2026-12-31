@@ -14,6 +14,7 @@ coalesce-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88
 channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 channels-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+eee-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --json --show-eee eth0	ethtool 1:6.14.2-1; manual: ours starts with the array, and the reference with an empty line
 fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 fec-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 fec-counters	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
@@ -102,13 +103,26 @@ qsfp	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 eth
 qsfp-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 cmis	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 cmis-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+qsfp-fast	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the nominal rate above 25.4 Gbps from byte 222 and the tolerance of the wavelength in units of 0.005 nm, as SFF-8636 says
+cmis-laser	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the tolerance of the wavelength in units of 0.005 nm, as CMIS says
+registers-e1000e	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours names the bus of every e1000e device, which is PCI Express
 registers-e1000	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+registers-igb	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours shows the registers that the dump holds
 registers-tg3	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 registers-hex	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
 older-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -a eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -g eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -c eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -l eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-eee eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-fec eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -T eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
 older-flags	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 older-set	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 older-wake	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -K eth0 tx-checksum-ip-generic off	ethtool 1:6.14.2-1; manual: ours tells which features stayed as they were
 older-set-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 older-set-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 older-set-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
@@ -134,17 +148,12 @@ bad-word	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2
 no-value	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 many-options	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
 long-name	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
-eee-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --json --show-eee eth0	ethtool 1:6.14.2-1; manual: ours starts with the array, and the reference with an empty line
-qsfp-fast	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the nominal rate above 25.4 Gbps from byte 222 and the tolerance of the wavelength in units of 0.005 nm, as SFF-8636 says
-cmis-laser	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the tolerance of the wavelength in units of 0.005 nm, as CMIS says
-registers-e1000e	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours names the bus of every e1000e device, which is PCI Express
-registers-igb	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours shows the registers that the dump holds
-older	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -a eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -g eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -c eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -l eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-eee eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-fec eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -T eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
-older-set-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -K eth0 tx-checksum-ip-generic off	ethtool 1:6.14.2-1; manual: ours tells which features stayed as they were
+set-feature-in-part	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-no-feature	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-one-known	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-refused-another	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-unnamed	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-unnamed-refused	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+link-sub-state	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool eth0	ethtool 1:6.14.2-1; manual: ours gives the number of the sub-state
+link-sub-state-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --json eth0	ethtool 1:6.14.2-1; manual: ours gives the number of the sub-state
+older-count	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink eth0	ethtool 1:6.14.2-1; manual: ours takes the count of mask words that comes with an error too
