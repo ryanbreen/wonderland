@@ -123,8 +123,9 @@ pub fn compile(pattern: &[u8], options: Options, any_behind: bool) -> Result<Reg
         .collect();
     names.sort();
     let special = p.special || p.verbs;
+    let mut loops = 0;
     if p.highest_ref == 0 && !special {
-        assign_memo_ids(&mut branches, 0);
+        loops = assign_memo_ids(&mut branches, 0);
     }
     // Only skip starts that cannot reach the literal in ANY alternative.
     let required = required_literal(&branches[0]).and_then(|(c, fold, mut bound)| {
@@ -153,6 +154,7 @@ pub fn compile(pattern: &[u8], options: Options, any_behind: bool) -> Result<Reg
         straight,
         branches,
         groups,
+        loops,
         names,
         required: required
             .filter(|&(.., bound)| !p.verbs && bound >= texted)

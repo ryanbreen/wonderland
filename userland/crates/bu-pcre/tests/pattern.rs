@@ -264,3 +264,26 @@ fn a_lookbehind_with_a_limit_keeps_it() {
     assert_eq!(find("(?<=xa{1,300})b", &text), Ok(Some(301..302)));
     assert_eq!(find("(?<=xa+)b", &text), Ok(Some(301..302)));
 }
+
+/// One without a limit looks no further back than its text goes, and not twice at the same text.
+#[test]
+fn a_lookbehind_without_a_limit_takes_no_time_for_other_text() {
+    let options = Options { charset: Charset::Utf8, icase: false, whole: false };
+    let text = "ix: 5 12\n".repeat(20_000) + "id: \t7";
+    let end = text.len();
+    for (pattern, found) in [
+        (r"(?<=id:\s*)\d", Some(end - 1..end)), (r"(?<=id[\s\S]*)\d", Some(end - 1..end)), (r"(?<=od[\s\S]*)\d", None), (r"(?<=o\D.{3,}(?:id)*:\s*)\d", None),
+        (r"(?<!i\D*)\d", Some(6..7)), (r"(?<=^id:\s+)\d", None), (r"(?<=\bid:\s+)\d", Some(end - 1..end)), (r"(?<=(?=id)(\w+):\s+)\d", Some(end - 1..end)),
+    ] {
+        let regex = Regex::with_any_lookbehind(pattern.as_bytes(), options).unwrap();
+        assert_eq!(regex.search(&text, 0, 20 * end), Ok(found), "{pattern}");
+    }
+    let find = |pattern: &str, text: &str| {
+        Regex::with_any_lookbehind(pattern.as_bytes(), options).unwrap().captures(text).unwrap()
+    };
+    // The nearest place counts, and those behind it where it does not do.
+    assert_eq!(find("(?<=(a+))b", "xaaab"), Some(vec![Some(4..5), Some(3..4)]));
+    assert_eq!(find("(?<=(a+)(?<!xaa)a)b", "xaaaab"), Some(vec![Some(5..6), Some(3..4)]));
+    assert_eq!(find("(?<=(?>a{3}|a)a{9,})b", &("a".repeat(11) + "b")), None);
+    assert_eq!(find("(?<=(?>a{3}|a)a{9,})b", &("a".repeat(12) + "b")), Some(vec![Some(12..13)]));
+}

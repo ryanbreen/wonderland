@@ -220,7 +220,7 @@ impl Session {
             "break" | "pow_break" => {
                 // The terminal of a program has no line, and nothing comes of a break there.
                 let count = match word { Some(word) => { let Some(count) = self.numeric(context, name, word) else { return true }; Some(count) } None => None };
-                self.send_break(context, id, count, name == "pow_break");
+                self.send_break(id, count, name == "pow_break");
             }
             "bumpleft" | "bumpright" => {
                 let number = window!().number;

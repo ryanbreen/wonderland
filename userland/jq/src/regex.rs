@@ -65,19 +65,23 @@ fn escape(after: &str) -> (usize, Option<char>) {
         _ => (after.chars().next().map_or(0, char::len_utf8), None),
     }
 }
-/// The first character that a pattern asks for, and what comes after it.
-fn letter(mut rest: &str, extended: bool) -> Option<(char, &str)> {
+/// A pattern after the comments at its start, and after the spaces where those are nothing.
+fn after_comments(mut rest: &str, extended: bool) -> &str {
     loop {
         rest = if let Some((_, after)) = rest.strip_prefix("(?#").and_then(|r| r.split_once(')')) {
             after
         } else if extended && rest.starts_with(|c: char| c.is_ascii_whitespace()) {
             &rest[1..]
         } else if extended && rest.starts_with('#') {
-            rest.split_once('\n')?.1
+            rest.split_once('\n').map_or("", |(_, after)| after)
         } else {
-            break;
+            return rest;
         }
     }
+}
+/// The first character that a pattern asks for, and what comes after it.
+fn letter(rest: &str, extended: bool) -> Option<(char, &str)> {
+    let rest = after_comments(rest, extended);
     let first = rest.chars().next()?;
     let after = &rest[first.len_utf8()..];
     if first == '\\' {
@@ -148,6 +152,10 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
             text.push(' ');
             let comment = || after.split_once('\n').map_or("", |(_, rest)| rest);
             rest = if next == '#' { comment() } else { after };
+            continue;
+        }
+        if !class && after_comments(rest, false).len() < rest.len() {
+            rest = after_comments(rest, false);
             continue;
         }
         if !class {
@@ -290,10 +298,6 @@ fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
                 continue;
             }
             '{' if !class && after.starts_with(',') => text.push('\\'),
-            '(' if !class && after.starts_with("?#") && after.contains(')') => {
-                rest = after.split_once(')').map_or("", |(_, rest)| rest);
-                continue;
-            }
             '(' if !class && after.starts_with("?^") => {
                 return fail("Regex failure: undefined group option");
             }
@@ -410,7 +414,7 @@ fn in_other_letters(rest: &str, extended: bool) -> Option<(usize, Option<String>
                 left = after;
             }
             let length = rest.len() - left.len();
-            quantifier(left).is_none().then(|| (length, Some(c.to_string())))
+            quantifier(after_comments(left, extended)).is_none().then(|| (length, Some(c.to_string())))
         })
     })
 }

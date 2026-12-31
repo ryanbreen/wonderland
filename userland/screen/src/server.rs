@@ -24,6 +24,7 @@ pub const WINDOW: u64 = 2 << 60;
 pub const EXEC: u64 = 3 << 60;
 pub const BACKTICK: u64 = 4 << 60;
 pub const BLANKER: u64 = 5 << 60;
+pub const LINE: u64 = 6 << 60;
 const KIND: u64 = 7 << 60;
 
 /// So long a new session waits for the client that started it.
@@ -209,6 +210,7 @@ impl Session {
         for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller, &mut self.partings); }
         let _ = std::fs::remove_file(&self.socket);
         std::mem::take(&mut self.partings).finish(&mut self.poller);
+        crate::line::wait();
     }
 
     fn handle(&mut self, event: &Event) {
@@ -241,6 +243,7 @@ impl Session {
             }
             BACKTICK => self.read_backtick(id),
             BLANKER => self.read_blanker(id),
+            LINE => self.hear_line(id),
             _ => self.welcome(),
         }
     }
@@ -420,7 +423,8 @@ impl Session {
             Timer::Silence(id, number) => self.silence_over(id, number),
             Timer::Flush(id) => self.flush_log(id),
             Timer::Paste(id) => self.paste_more(id),
-            Timer::Gone(id, pid) => if self.windows.get(&id).is_some_and(|window| window.pid == pid && (pid != 0 || window.program.is_none())) { self.program_ended(id); },
+            Timer::Gone(id, pid) => if self.windows.get(&id).is_some_and(|window| window.pid == pid && (pid != 0 || window.program.is_none() && window.line.is_none())) { self.program_ended(id); },
+            Timer::Line(id) => self.line_is_late(id),
             Timer::Backtick(id, number) => self.refresh_backtick(id, number),
             Timer::Idle(id) => self.is_idle(id),
             Timer::Sleep(number) => if self.asleep.as_ref().is_some_and(|(own, _)| *own == number) { self.wake(); },

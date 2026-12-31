@@ -3,10 +3,10 @@ use crate::{
     format::Place,
     log::Log,
     model::{Context, Flow, Id, Lock, Over, Session, Timer, Window},
-    server::WINDOW,
+    server::{LINE, WINDOW},
 };
 use bu_mux::{history::History, program, text};
-use bu_sys::terminal::{Termios, Winsize};
+use bu_sys::{events::Interest, terminal::{Termios, Winsize}};
 use libvt::{Notice, TermEmu};
 use std::{
     os::{fd::AsFd, unix::process::CommandExt},
@@ -28,7 +28,7 @@ pub struct New {
 }
 
 /// So long can someone read that a program did not start.
-const FAILED: Duration = Duration::from_secs(2);
+pub const FAILED: Duration = Duration::from_secs(2);
 
 /// Whether a name fits a pattern with `*` and `?`.
 pub fn glob(pattern: &str, name: &str) -> bool {
@@ -182,7 +182,7 @@ impl Session {
         let folder = context.folder.clone().unwrap_or_else(|| self.folder.clone());
         let mut window = Window {
             id, number, given_title: title.clone(), title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
-            is_zombie: false, is_line: false, breaks: None, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
+            is_zombie: false, is_line: false, line: None, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
             flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), echoes: true, bell: false, active: false,
             silent: false, log: None, lock: defaults.writelock, writer: None, encoding: defaults.encoding, reader: Default::default(), bce: defaults.bce,
             dynamic_title: defaults.dynamic_title, group, is_group, exec: None, held: false, used: 0, access: self.first_access(context.user),
@@ -208,9 +208,10 @@ impl Session {
         window.is_line = window.words.first().is_some_and(|word| crate::line::is_line(word));
         if window.is_line {
             let failed = |error: std::io::Error| format!("Cannot exec '{}': {}", window.words[0], bu_diag::file_error(&error));
-            let line = crate::line::open(&window.words).map_err(failed)?;
-            window.typed.join(&line, &mut self.poller, WINDOW | u64::from(window.id)).map_err(failed)?;
-            (window.program, window.pid, window.tty, window.ended, window.is_zombie) = (Some(line), 0, window.words[0].clone(), None, false);
+            let line = crate::line::Line::begin(&window.words).map_err(failed)?;
+            self.poller.add(line.bell(), LINE | u64::from(window.id), Interest::Read).map_err(failed)?;
+            self.after(crate::line::LONG, Timer::Line(window.id));
+            (window.line, window.pid, window.tty, window.ended, window.is_zombie) = (Some(line), 0, window.words[0].clone(), None, false);
             return Ok(());
         }
         let size = window.size();
@@ -353,7 +354,8 @@ impl Session {
     pub fn write_window(&mut self, id: Id, bytes: &[u8]) {
         let Some(window) = self.windows.get_mut(&id) else { return };
         let bytes = window.encoding.write(bytes);
-        let Some(program) = &mut window.program else { return };
+        // A line may not be open yet.
+        let Some(program) = &mut window.program else { if window.line.is_some() { window.typed.keep(&bytes); } return };
         window.typed.write(program, &bytes);
         window.typed.watch(program, &mut self.poller, WINDOW | u64::from(id));
     }
@@ -550,8 +552,7 @@ impl Session {
         let Some(window) = self.windows.get_mut(&id) else { return };
         let failed = window.ended.is_none_or(|end| !end.success());
         if self.settings.zombie.is_none() || self.settings.zombie_onerror && !failed { return self.close_window(id); }
-        if let Some(program) = &window.program { let _ = self.poller.remove(program.as_fd()); }
-        window.close();
+        window.close(&mut self.poller);
         (window.is_zombie, window.pid) = (true, 0);
         let is_line = window.is_line;
         let how = match window.ended.map(|end| (end.code(), std::os::unix::process::ExitStatusExt::signal(&end))) {
@@ -576,11 +577,10 @@ impl Session {
         self.close_log(id);
         let Some(mut window) = self.windows.remove(&id) else { return };
         if let Some(program) = &window.program {
-            let _ = self.poller.remove(program.as_fd());
             // Its shell hears of it, and so does what runs in the foreground.
             for pid in [bu_sys::accounts::session::foreground_group(program.as_fd()).ok(), Some(window.pid)].into_iter().flatten().filter(|pid| *pid > 1 && !window.is_line) { let _ = bu_sys::signal::kill(-pid, bu_sys::signal::SIGHUP); }
         }
-        window.close();
+        window.close(&mut self.poller);
         for other in self.windows.values_mut().filter(|other| other.group == Some(id)) { other.group = window.group; }
         for other in [&mut self.current, &mut self.previous] { if *other == Some(id) { *other = None; } }
         for saved in self.layouts.iter_mut().flatten() { for shown in saved.windows.values_mut().filter(|shown| **shown == Some(id)) { *shown = None; } }

@@ -77,6 +77,7 @@ mod request {
     const BSD: bool = cfg!(not(any(target_os = "linux", target_os = "breenix")));
     pub const EXCLUSIVE: u32 = if BSD { 0x2000_740d } else { 0x540c };
     pub const SIGNALS: u32 = if BSD { 0x4004_746a } else { 0x5415 };
+    pub const WAITING: u32 = if BSD { 0x4004_7473 } else { 0x5411 };
     pub const BREAK: u32 = if BSD { 0x2000_747b } else { 0x5427 };
     pub const NO_BREAK: u32 = if BSD { 0x2000_747a } else { 0x5428 };
 }
@@ -133,6 +134,13 @@ pub fn discard_output(line: BorrowedFd<'_>) -> io::Result<()> {
             _ => Err(io::Error::last_os_error()),
         }
     }
+}
+
+/// How many bytes were written to a line and are not sent yet.
+pub fn waiting_output(line: BorrowedFd<'_>) -> io::Result<u32> {
+    let mut count = 0;
+    ask(line, request::WAITING, &mut count)?;
+    Ok(count)
 }
 
 /// Begin or end the break of a line, on which no data goes meanwhile. The beginning can wait

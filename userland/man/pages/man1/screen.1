@@ -517,9 +517,10 @@ info shows the signals of the modem at the line: RTS, CTS, DTR, DSR, CD, and RI,
 are in braces if the line is used without a modem, as it is here, and CTS and CD are in parentheses if the system looks
 after them. NO\-TTY? stands for a line that has no signals.
 .PP
-A break of any type begins once all that was typed before it is sent, and the server does its other work meanwhile. It also
-waits for no line that is closed: what was typed there still goes out. Only pow_break throws that away. A line keeps its
-settings when its window ends.
+A break of any type begins once all that was typed before it is sent. When a window ends, what was typed there still goes
+out while the line takes it, and what the line does not take for a second is thrown away. pow_break throws it away at once.
+All this, and opening a line, holds up no other window. A new window for a line that is still being closed waits for that,
+and a message says so after a second. A line keeps its settings when its window ends.
 .SH FILES
 .TP
 .B /etc/screenrc, ~/.screenrc

@@ -87,11 +87,16 @@ enum Atom {
 struct Look {
     positive: bool,
     branches: Branches,
-    /// The least and the greatest number of characters to go back for each branch, which
-    /// are known once all groups are.
-    behind: Option<OnceLock<Vec<(usize, usize)>>>,
+    /// How far to go back for each branch, which is known once all groups are.
+    behind: Option<OnceLock<Vec<Behind>>>,
     /// Whether nothing goes back into it once it matched.
     settled: bool,
+}
+/// How far a branch of a lookbehind goes back: over a least and a greatest number of characters,
+/// or, without a limit, to the nearest place where its text can start.
+enum Behind {
+    Within(usize, usize),
+    Nearest(run::Way),
 }
 enum Condition {
     Group(Vec<usize>),
@@ -127,6 +132,8 @@ pub struct Regex {
     /// The same, if a search never has to go back in it.
     straight: Option<straight::Straight>,
     groups: usize,
+    /// How many repeats keep the places where their exit was tried.
+    loops: usize,
     /// The groups that have names, by their numbers.
     names: Vec<(usize, String)>,
     // Mandatory literal, with its other cases, and maximum bytes before it.

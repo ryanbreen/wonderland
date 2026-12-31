@@ -105,9 +105,9 @@ pub struct Window {
     pub tty: String,
     pub ended: Option<std::process::ExitStatus>,
     pub is_zombie: bool,
-    /// It has a line of the computer in place of a program, and maybe a break on it.
+    /// It has a line of the computer in place of a program, whose bytes are in `program` once it is open.
     pub is_line: bool,
-    pub breaks: Option<crate::line::Break>,
+    pub line: Option<crate::line::Line>,
     pub vt: TermEmu,
     pub history: History,
     pub typed: Typed,
@@ -274,6 +274,8 @@ pub enum Timer {
     Flush(Id),
     Paste(Id),
     Gone(Id, i32),
+    /// A line should be open by now.
+    Line(Id),
     Backtick(u32, u64),
     Idle(Id),
     Sleep(u64),

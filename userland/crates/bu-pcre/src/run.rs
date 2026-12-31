@@ -1,11 +1,13 @@
 use super::straight::{Step, Straight};
 use super::Captures;
-use super::{class, Atom, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
+use super::{class, Atom, Behind, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
 use bu_bytes::{Charset, Unit};
 use std::ops::Range;
 
 mod longest;
+mod nearest;
 pub use longest::longest;
+pub use nearest::Way;
 
 // The pending work is a linked stack in an arena. A choice keeps a pointer
 // to its continuation, not a copy of the entire stack or capture array.
@@ -23,6 +25,9 @@ enum Task<'a> {
     Branch(&'a Branches, usize),
     /// A branch of a lookbehind, from a number of characters back, which is this place.
     Back(&'a Look, usize, usize, usize),
+    /// The same for a branch without a limit: from the nearest place where its text can start,
+    /// at this one or before it. There the way back is at these nodes, or it is not begun.
+    Nearest(&'a Look, usize, usize, Option<u64>),
     /// Settle all choices since there were this many.
     Cut(usize),
     /// The end of an assertion that holds, which goes back to where it started.
@@ -143,17 +148,19 @@ struct State<'t> {
     edges: (bool, bool),
     origin: usize,
     steps: usize,
-    /// A bit for each loop and place where its exit was tried.
+    /// A bit for each place from the origin on and loop where its exit was tried.
     seen: Vec<u64>,
+    loops: usize,
     // Slot zero records the current reported start (\K).
     slots: Vec<Option<Range<usize>>>,
     undo: Vec<Undo>,
     longest: longest::Longest,
+    /// Where the last way back of a lookbehind without a limit came to nothing.
+    lost: Vec<nearest::Lost>,
 }
 
-/// The least and the greatest number of characters to go back for each branch of an
-/// assertion, if it looks behind.
-fn widths(look: &Look) -> &[(usize, usize)] {
+/// How far to go back for each branch of an assertion, if it looks behind.
+fn widths(look: &Look) -> &[Behind] {
     let widths = look.behind.as_ref().and_then(|widths| widths.get());
     widths.map_or(&[], Vec::as_slice)
 }
@@ -428,9 +435,11 @@ impl<'a> State<'a> {
             origin: offset,
             steps,
             seen: Vec::new(),
+            loops: re.loops,
             slots: Vec::new(),
             undo: Vec::new(),
             longest: Default::default(),
+            lost: Vec::new(),
         }
     }
     fn finish(&mut self, start: usize, end: usize) -> Captures {
@@ -756,21 +765,46 @@ impl<'a> State<'a> {
                 }
                 Back(look, i, count, from) => {
                     self.tick()?;
-                    let widths = widths(look);
-                    if count > widths[i].0 {
+                    let Behind::Within(least, _) = widths(look)[i] else {
+                        unreachable!("a branch with a limit")
+                    };
+                    if count > least {
                         // One character less is one character on.
                         let next = from + self.charset.first(&self.text[from..]);
                         stack.save(Back(look, i, count - 1, next), pos, self.undo.len());
-                    } else if let Some(width) = widths.get(i + 1) {
-                        let (first, from) = self.farthest(&look.branches[i + 1], width.1, pos);
-                        stack.save(Back(look, i + 1, first, from), pos, self.undo.len());
+                    } else if let Some(next) = self.back(look, i + 1, pos) {
+                        stack.save(next, pos, self.undo.len());
                     }
-                    if count < widths[i].0 {
+                    if count < least {
                         stop = Some(Stop::No);
                     }
                     stack.push(At(pos));
                     pos = from;
                     stack.push(Seq(&look.branches[i]));
+                }
+                Nearest(look, i, from, nodes) => {
+                    let Behind::Nearest(way) = &widths(look)[i] else {
+                        unreachable!("a branch without a limit")
+                    };
+                    if nodes.is_none() {
+                        if let Some(next) = self.back(look, i + 1, pos) {
+                            stack.save(next, pos, self.undo.len());
+                        }
+                    }
+                    match self.nearest(way, from, nodes)? {
+                        // Its text is there, and has no more to say.
+                        Some(_) if way.exact && !self.verbs => {}
+                        Some((from, nodes)) => {
+                            if nodes != 0 {
+                                let next = Nearest(look, i, from, Some(nodes));
+                                stack.save(next, pos, self.undo.len());
+                            }
+                            stack.push(At(pos));
+                            pos = from;
+                            stack.push(Seq(&look.branches[i]));
+                        }
+                        None => stop = Some(Stop::No),
+                    }
                 }
                 Cut(choices) => stack.choices.truncate(choices),
                 Held { choices, pos: from } => {
@@ -1083,13 +1117,18 @@ impl<'a> State<'a> {
                 ..self.levels
             });
         }
-        stack.push(match widths(look) {
-            [first, ..] => {
-                let (count, from) = self.farthest(&look.branches[0], first.1, pos);
-                Task::Back(look, 0, count, from)
+        let back = self.back(look, 0, pos);
+        stack.push(back.unwrap_or(Task::Branch(&look.branches, 0)));
+    }
+    /// What goes back from POS for a branch of a lookbehind, if there is one with this number.
+    fn back(&mut self, look: &'a Look, i: usize, pos: usize) -> Option<Task<'a>> {
+        Some(match widths(look).get(i)? {
+            Behind::Within(_, most) => {
+                let (count, from) = self.farthest(&look.branches[i], *most, pos);
+                Task::Back(look, i, count, from)
             }
-            [] => Task::Branch(&look.branches, 0),
-        });
+            Behind::Nearest(_) => Task::Nearest(look, i, pos, None),
+        })
     }
 
     /// End the innermost assertion or call, or the whole match. The groups that are open
@@ -1117,9 +1156,6 @@ impl<'a> State<'a> {
             }
         }
         let mut before = self.charset.units(&self.text[..pos]);
-        if most == usize::MAX {
-            return (before.count(), 0);
-        }
         let (mut count, mut from) = (0, pos);
         while let Some(c) = before.next_back().filter(|_| count < most) {
             from -= c.width();
@@ -1130,7 +1166,8 @@ impl<'a> State<'a> {
         (count, from)
     }
     fn revisited(&mut self, id: usize, pos: usize) -> bool {
-        let bit = id * (self.text.len() + 1) + pos;
+        // A search far into a long text needs no room for what is before it.
+        let bit = (pos - self.origin) * self.loops + id;
         if bit / 64 >= self.seen.len() {
             if bit > MAX_SEEN {
                 return false;
