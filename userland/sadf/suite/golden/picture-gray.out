@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="1060" height="1920" font-size="16">
+<text x="0" y="30" fill="#000000">Linux 7.0.14-linuxkit (made-up) &#9;2026-12-25 &#9;_aarch64_&#9;(3 CPU)</text>
+<!-- A_MEMORY, item 0 -->
+<g id="memory-0" transform="translate(0,60)">
+<!-- view 1: Memory utilization (1) -->
+<g transform="translate(0,0)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (1)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">MBmemfree (3945.31, 3984.38)</text>
+<text x="795" y="55" fill="#bebebe">MBavail (8876.95, 8964.85)</text>
+<text x="795" y="70" fill="#000000">MBmemused (5763.66, 5860.35)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-40.6">2000</text>
+<text x="-5" y="-85.2">4000</text>
+<text x="-5" y="-129.9">6000</text>
+<text x="-5" y="-174.5">8000</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-44.6H720M0,-89.2H720M0,-133.9H720M0,-178.5H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="none" stroke="#696969" d="M273.54,-88.02L273.55,-88.02L273.56,-88.89"/>
+<path fill="none" stroke="#bebebe" d="M273.54,-198.04L273.55,-198.04L273.56,-200.00"/>
+<path fill="none" stroke="#000000" d="M273.54,-130.74L273.55,-130.74L273.56,-128.58"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<!-- view 2: Memory utilization (2) -->
+<g transform="translate(0,310)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (2)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">%memused (36.89, 37.51)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">20</text>
+<text x="-5" y="-76.0">40</text>
+<text x="-5" y="-116.0">60</text>
+<text x="-5" y="-156.0">80</text>
+<text x="-5" y="-196.0">100</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="#696969" d="M273.54,0.00V-75.01H273.55V0.00zM273.55,0.00V-73.77H273.56V0.00z"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<!-- view 3: Memory utilization (3) -->
+<g transform="translate(0,620)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (3)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">MBbuffers x10 (295.90, 298.83)</text>
+<text x="795" y="55" fill="#bebebe">MBcached (4931.64, 4980.47)</text>
+<text x="795" y="70" fill="#000000">MBcommit (12176.89, 12297.45)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.7">2500</text>
+<text x="-5" y="-77.3">5000</text>
+<text x="-5" y="-118.0">7500</text>
+<text x="-5" y="-158.6">10000</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.7H720M0,-81.3H720M0,-122.0H720M0,-162.6H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="none" stroke="#696969" d="M273.54,-48.12L273.55,-48.12L273.56,-48.60"/>
+<path fill="none" stroke="#bebebe" d="M273.54,-80.21L273.55,-80.21L273.56,-81.00"/>
+<path fill="none" stroke="#000000" d="M273.54,-198.04L273.55,-198.04L273.56,-200.00"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<!-- view 4: Memory utilization (4) -->
+<g transform="translate(0,930)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (4)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">%commit (69.27, 69.96)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.0">20</text>
+<text x="-5" y="-76.0">40</text>
+<text x="-5" y="-116.0">60</text>
+<text x="-5" y="-156.0">80</text>
+<text x="-5" y="-196.0">100</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.0H720M0,-80.0H720M0,-120.0H720M0,-160.0H720M0,-200.0H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="#696969" d="M273.54,0.00V-138.55H273.55V0.00zM273.55,0.00V-139.92H273.56V0.00z"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<!-- view 5: Memory utilization (5) -->
+<g transform="translate(0,1240)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (5)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">MBactive (5917.97, 5976.56)</text>
+<text x="795" y="55" fill="#bebebe">MBinact (2958.99, 2988.28)</text>
+<text x="795" y="70" fill="#000000">MBdirty x1000 (1.22, 1.23)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-62.9">2000</text>
+<text x="-5" y="-129.9">4000</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-66.9H720M0,-133.9H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="none" stroke="#696969" d="M273.54,-198.04L273.55,-198.04L273.56,-200.00"/>
+<path fill="none" stroke="#bebebe" d="M273.54,-99.02L273.55,-99.02L273.56,-100.00"/>
+<path fill="none" stroke="#000000" d="M273.54,-40.75L273.55,-40.75L273.56,-41.18"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+<!-- view 6: Memory utilization (6) -->
+<g transform="translate(0,1550)">
+<rect width="1050" height="300" fill="#ffffff"/>
+<text x="5" y="20" fill="#000000">Memory utilization (6)</text>
+<g font-size="12">
+<text x="795" y="25" fill="#000000">(least, most)</text>
+<text x="795" y="40" fill="#696969">MBanonpg (2465.82, 2490.24)</text>
+<text x="795" y="55" fill="#bebebe">MBslab (591.80, 597.66)</text>
+<text x="795" y="70" fill="#000000">MBkstack x100 (16.77, 16.94)</text>
+<text x="795" y="85" fill="#a9a9a9">MBpgtbl x10 (44.39, 44.83)</text>
+<text x="795" y="100" fill="#708090">MBvmused x10 (65.10, 65.74)</text>
+<g transform="translate(70,240)">
+<g fill="#000000" text-anchor="end">
+<text x="-5" y="4.0">0</text>
+<text x="-5" y="-36.2">500</text>
+<text x="-5" y="-76.3">1000</text>
+<text x="-5" y="-116.5">1500</text>
+<text x="-5" y="-156.6">2000</text>
+</g>
+<g fill="#000000">
+<text transform="translate(0.0,12) rotate(45)">00:00:00</text>
+<text transform="translate(60.0,12) rotate(45)">02:00:00</text>
+<text transform="translate(120.0,12) rotate(45)">04:00:00</text>
+<text transform="translate(180.0,12) rotate(45)">06:00:00</text>
+<text transform="translate(240.0,12) rotate(45)">08:00:00</text>
+<text transform="translate(300.0,12) rotate(45)">10:00:00</text>
+<text transform="translate(360.0,12) rotate(45)">12:00:00</text>
+<text transform="translate(420.0,12) rotate(45)">14:00:00</text>
+<text transform="translate(480.0,12) rotate(45)">16:00:00</text>
+<text transform="translate(540.0,12) rotate(45)">18:00:00</text>
+<text transform="translate(600.0,12) rotate(45)">20:00:00</text>
+<text transform="translate(660.0,12) rotate(45)">22:00:00</text>
+<text transform="translate(720.0,12) rotate(45)">00:00:00</text>
+</g>
+<text x="-10" y="30" text-anchor="end" fill="#000000">UTC</text>
+<path d="M0,-40.2H720M0,-80.3H720M0,-120.5H720M0,-160.6H720M60.0,0V-200M120.0,0V-200M180.0,0V-200M240.0,0V-200M300.0,0V-200M360.0,0V-200M420.0,0V-200M480.0,0V-200M540.0,0V-200M600.0,0V-200M660.0,0V-200M720.0,0V-200" fill="none" stroke="#bebebe"/>
+<path fill="none" stroke="#696969" d="M273.54,-198.04L273.55,-198.04L273.56,-200.00"/>
+<path fill="none" stroke="#bebebe" d="M273.54,-47.53L273.55,-47.53L273.56,-48.00"/>
+<path fill="none" stroke="#000000" d="M273.54,-134.67L273.55,-134.67L273.56,-136.02"/>
+<path fill="none" stroke="#a9a9a9" d="M273.54,-35.65L273.55,-35.65L273.56,-36.00"/>
+<path fill="none" stroke="#708090" d="M273.54,-52.28L273.55,-52.28L273.56,-52.80"/>
+<path d="M0,-200V0H720" fill="none" stroke="#000000" stroke-width="2"/>
+</g>
+</g>
+</g>
+</g>
+<!-- the picture is 1060 by 1920 -->
+</svg>

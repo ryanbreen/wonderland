@@ -1,0 +1,5 @@
+io_setup(8, 0x700000000000)             = -1 EINVAL (Invalid argument) (INJECTED)
+io_submit(0x1000, 3, [{aio_data=0x1, aio_lio_opcode=IOCB_CMD_PREAD, aio_fildes=5, aio_buf=0x700000000010, aio_nbytes=16, aio_offset=4096}, {aio_data=0x2, aio_lio_opcode=IOCB_CMD_PWRITE, aio_fildes=1, aio_buf="text", aio_nbytes=4, aio_offset=0, aio_flags=IOCB_FLAG_RESFD, aio_resfd=9}, {aio_data=0x3, aio_lio_opcode=IOCB_CMD_PWRITEV, aio_fildes=1, aio_buf=[{iov_base="ab", iov_len=2}], aio_offset=0}]) = -1 EINVAL (Invalid argument) (INJECTED)
+io_cancel(0x1000, {aio_data=0x1, aio_lio_opcode=IOCB_CMD_PREAD, aio_fildes=5}, 0x700000000170) = -1 EINVAL (Invalid argument) (INJECTED)
+io_getevents(0x1000, 1, 4, 0x700000000190, {tv_sec=1, tv_nsec=5}) = -1 EINVAL (Invalid argument) (INJECTED)
++++ exited with 0 +++

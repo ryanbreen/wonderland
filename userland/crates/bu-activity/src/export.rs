@@ -209,7 +209,7 @@ impl Fields {
     }
 }
 /// A text in XML, which cannot hold these characters as they are.
-fn marked(text: &[u8]) -> Vec<u8> {
+pub(super) fn marked(text: &[u8]) -> Vec<u8> {
     let mut out = String::new();
     for c in String::from_utf8_lossy(text).chars() {
         match c {

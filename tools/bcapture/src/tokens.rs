@@ -240,7 +240,7 @@ pub fn trace(text: &[u8]) -> Vec<u8> {
             let (before, rest) = line.split_at(at);
             let blanks = rest.iter().take_while(|b| **b == b' ').count();
             let digits = rest[blanks..].iter().take_while(|b| b.is_ascii_digit()).count();
-            let is_id = [&b": Process "[..], b"si_pid=", b"si_uid="].iter().any(|lead| before.ends_with(lead));
+            let is_id = [&b": Process "[..], b"si_pid=", b"si_uid=", b"kill(", b"pidfd_open("].iter().any(|lead| before.ends_with(lead));
             let since = before.is_empty() && blanks > 0 && follows(&rest[blanks + digits..], b".000000 ");
             if before.is_empty() && follows(rest, b"0000000000.000000 ") {
                 out.extend(b"{time}");

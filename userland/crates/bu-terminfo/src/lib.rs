@@ -14,10 +14,12 @@ use std::{
 };
 mod binary;
 mod expand;
+mod explain;
 mod infocmp;
 mod query;
 mod scan;
 mod source;
+mod sources;
 mod termcap;
 mod toe;
 mod tools;

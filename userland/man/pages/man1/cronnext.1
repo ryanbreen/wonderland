@@ -9,8 +9,8 @@ Print the time of the first job as
 a space, and seconds since the epoch. Exit with status 1 if no job matches.
 Without a TABLE, the installed ones count: /etc/crontab, the files in /etc/cron.d, and
 the personal ones in /var/spool/cron/crontabs of accounts that exist. Files whose name
-starts with a period or a number sign, or ends with a tilde, .rpmorig, .rpmnew, or
-\&.rpmsave, are left out.
+starts with a period or a number sign, or ends with a tilde, .rpmorig, .rpmnew, .rpmsave,
+or one of the ends that crond(8) lists for dpkg, are left out, as crond leaves them out.
 .PP
 The owner of an installed personal table is its user. A named TABLE is read as a personal
 one, wherever it is, and its owner is its name as given.
@@ -85,7 +85,7 @@ after an asterisk, such as */2, both day fields must match. After a change of th
 of a later month is not an hour late. And a job whose command starts with a minus sign, such as
 "5 4 * * * \-b" or "@hourly \-c", counts, while cronie's takes the line for a mistake.
 .PP
-crond and crontab(1) refuse a table with A~B or a minus sign before a line, and crond
-reads only the files in /etc/cron.d whose names have no period.
+cron(8) and crontab(1) refuse a table with A~B or a minus sign before a line, and cron
+reads only the files in /etc/cron.d whose names have no period. crond(8) takes them all.
 .SH SEE ALSO
 crontab(5), crond(8)

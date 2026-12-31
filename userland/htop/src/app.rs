@@ -405,7 +405,8 @@ impl App {
     /// After the columns have changed, or what is hidden.
     pub fn complete(&mut self) {
         let needs = self.needs();
-        self.table.complete(&self.proc, needs);
+        let now = self.now();
+        self.table.complete(&self.proc, needs, now);
         self.known = needs;
         self.arrange();
     }

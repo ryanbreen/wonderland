@@ -14,5 +14,8 @@ bu-sys = { path = "../bu-sys" }
 bu-syslog = { path = "../bu-syslog" }
 bu-time = { path = "../bu-time" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true

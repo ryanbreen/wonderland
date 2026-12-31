@@ -296,6 +296,7 @@ command	timedatectl	status,show,set-time,set-timezone,list-timezones,set-local-r
 command	timedatectl set-local-rtc,timedatectl set-ntp	yes,no
 command	timedatectl ntp-servers,timedatectl revert	interface
 command	timedatectl status,timedatectl show,timedatectl set-time,timedatectl set-timezone,timedatectl list-timezones,timedatectl timesync-status,timedatectl show-timesync	-
+without	strace	--kvm --secontext
 without	hostnamectl,localectl,timedatectl	-M --machine
 command	make	target|file	-B --always-make -C:dir --directory=dir -d --debug? -e --environment-overrides -f:file --file=file --makefile=file -h --help -i --ignore-errors -I:dir --include-dir=dir -j? --jobs? -k --keep-going -l? --load-average? -L
 command	make		--check-symlink-times -n --just-print --dry-run --recon -o:file --old-file=file --assume-old=file -O?none,line,target,recurse --output-sync?none,line,target,recurse -p --print-data-base -q --question -r --no-builtin-rules
@@ -320,14 +321,13 @@ without	cron	-x
 without	e2fsck,fsck.ext3,fsck.ext2,fsck.ext4	-d -F -j
 without	fdisk	-n --noauto-pt --nocheck-collisions -C --cylinders -H --heads -S --sectors
 without	flock	-c --command
-without	infocmp	-F -i
 without	ipcalc	-g --geoinfo
 without	join	--first --second --also --empty --field --output --separator --only
 without	lastlog	-C --clear -S --set -a
 without	lessecho	-o -c -p -d -m -n -e -f
 without	lscpu	--arm-id --arm-model --annotate
 without	lsof	-A -C -D -J -j -k -m -z -Z
-without	lspci	-q -qq -Q -p -M -A -O -H1 -H2 -G
+without	lspci	-H1 -H2
 without	m4	-W --word-regexp
 without	mount	--beneath --exclusive
 without	mpstat	-U

@@ -482,6 +482,13 @@ impl Oracle {
                 cell.mount_fixture(&process, &format!("rw,X-mount.owner={user}"));
             }
         }
+        // A fixture of top with memory nodes gives those and the counts of its processors.
+        if self.name() == "top" && scratch.join("0/sys/devices/system/node").is_dir() {
+            for name in ["sys/devices/system", "proc/stat"] {
+                let source = scratch.join("0").join(name);
+                cell.mount(container, &source, &format!("/{name}"), "ro")?;
+            }
+        }
         let mut mount = |src: &Path, dst: &str| cell.mount(container, src, dst, "ro");
         // lastlog -R requires chroot. Keep the capability set empty
         // and supply the two databases at the container's root.
