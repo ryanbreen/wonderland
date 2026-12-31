@@ -1,0 +1,5 @@
+Sep 21 14:15:53 prog[123]: boot two again
+Sep 21 14:25:00 prog[123]: much later
+-- Boot 33333333333333333333333333333333 --
+Sep 21 15:20:00 prog[123]: boot three
+Sep 22 15:13:20 prog[123]: the last

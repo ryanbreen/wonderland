@@ -14,7 +14,10 @@ mod act;
 mod list;
 mod show;
 mod status;
+mod systemd;
 mod timers;
+
+pub use systemd::{all_well, can_reload};
 
 const NAME: &str = "systemctl";
 const HELP: &str = "\
@@ -446,6 +449,9 @@ fn told(code: ExitCode) -> u8 {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
+    if systemd::speaks(&args) {
+        return ExitCode::from(systemd::main(&args));
+    }
     let (options, operands) = match options(&args) {
         Ok(found) => found,
         Err(Wrong::Said(status)) => return ExitCode::from(status),
